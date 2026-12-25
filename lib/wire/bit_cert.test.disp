@@ -1,0 +1,117 @@
+open use "../surface.disp"
+open use "../option.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "bit_expr.disp"
+open use "graph.disp"
+open use "bit_proof.disp"
+open use "bit_cong.disp"
+open use "bit_cert.disp"
+open use "bit_specs.disp"
+open use "bit_cert_examples.disp"
+open use raw "../list.disp"
+
+let x := ShiftExpr.SAtom(0)
+let y := ShiftExpr.SAtom(1)
+let z := ShiftExpr.SZero
+let add := ShiftExpr.SAdd
+let shl := ShiftExpr.SShl1
+let st := ShiftStep.new
+let L := ShiftDir.SLeft
+let R := ShiftDir.SRight
+let xy := add(x, y)
+
+let max32 := ones(5)
+let env := {i} => if (is_zero(i)) { max32 } else { band(5, max32, bdec(5, max32)) }
+let env1 := {i} => (is_zero(i), i == 1)
+
+// Atom substitution is partial for Track B and unrestricted for a supplied dictionary.
+let bx := BitExpr.BVar(0)
+let by1 := BitExpr.BVar(1)
+let ba := BitExpr.BAdd
+let bs := BitExpr.BSub
+let sh := BitExpr.BShl1
+let clr := BitExpr.BAnd(bx, bs(bx, BitExpr.BOne))
+test track_b_atom(0) = Some(bx)
+test track_b_atom(1) = Some(clr)
+test track_b_atom(2) = Some(BitExpr.BAnd(bx, BitExpr.BNeg(bx)))
+test track_b_atom(3) = Some(BitExpr.BAnd(clr, bs(clr, BitExpr.BOne)))
+test track_b_atom(4) = None
+test expand_track_b_shift(shl(add(ShiftExpr.SAtom(2), z))) = Some(sh(ba(isolate_lsb_expr, BitExpr.BZero)))
+test expand_track_b_shift(add(x, shl(ShiftExpr.SAtom(4)))) = None
+test expand_shift(BitExpr.BVar, shl(xy)) = sh(ba(bx, by1))
+test bit_eval(5, env, expand_shift(BitExpr.BVar, shl(xy))) = shift_eval(5, env, shl(xy))
+
+// Each pass pairs adjacent terms in a right-associated sum and replaces each pair by a shift.
+let rec sum_x := {n} => if (n == 1) { x } else { add(x, sum_x(nat_pred(n))) }
+let rec pairs := {n, path} =>
+	if (n == 1) { [st(path, ShiftRule.SAddToShl1)] }
+	else { [st(path, ShiftRule.SAssocL), st(append(path, [L]), ShiftRule.SAddToShl1),
+		...pairs(nat_pred(n), append(path, [R]))] }
+let to2 := pairs(1)
+let to4 := {p} => append(pairs(2, p), to2(p))
+let to8 := {p} => append(pairs(4, p), to4(p))
+let to16 := {p} => append(pairs(8, p), to8(p))
+let to32 := {p} => append(pairs(16, p), to16(p))
+let b4 := sh(sh(bx))
+let b8 := sh(b4)
+let b16 := sh(b8)
+let b32 := sh(b16)
+
+let steps3 := to2([R])
+let steps5 := to4([R])
+let steps9 := to8([R])
+let steps33 := to32([R])
+let steps7 := [st([], ShiftRule.SComm), ...to8([])]
+let steps15 := [st([], ShiftRule.SComm), ...to16([])]
+let steps31 := [st([], ShiftRule.SComm), ...to32([])]
+
+let impl3 := ba(bx, sh(bx))
+let impl5 := ba(bx, b4)
+let impl7 := bs(b8, bx)
+let impl15 := bs(b16, bx)
+let impl31 := bs(b32, bx)
+let impl33 := ba(bx, b32)
+let impl_xor := BitExpr.BXor(ba(bx, b8), clr)
+let impl_15_clr2 := ba(impl15, clear_two_lsbs_expr)
+
+// Endpoint computation and trace validity checks.
+test trace_valid(sum_x(3), steps3) = true
+test trace_rhs(sum_x(3), steps3) = impl3
+test trace_valid(sum_x(5), steps5) = true
+test trace_rhs(sum_x(5), steps5) = impl5
+test trace_valid(add(sum_x(7), x), steps7) = true
+test cancel_rhs(sum_x(7), x, steps7) = impl7
+test trace_valid(add(sum_x(15), x), steps15) = true
+test cancel_rhs(sum_x(15), x, steps15) = impl15
+test trace_valid(add(sum_x(31), x), steps31) = true
+test cancel_rhs(sum_x(31), x, steps31) = impl31
+test trace_valid(sum_x(33), steps33) = true
+test trace_rhs(sum_x(33), steps33) = impl33
+test trace_valid(sum_x(9), steps9) = true
+test trace_valid(y, []) = true
+
+// Negative validity checks: bad trace, unknown atom, wrong endpoint.
+let bad_atom := ShiftExpr.SAtom(4)
+test trace_valid(x, [st([], ShiftRule.SComm)]) = false
+test trace_valid(bad_atom, []) = false
+test trace_valid(add(x, bad_atom), []) = false
+test trace_rhs(sum_x(3), steps3) == impl5 = false
+test cancel_rhs(sum_x(7), x, steps7) == impl15 = false
+test cancel_rhs(sum_x(7), x, steps7) == bs(bx, b8) = false
+
+// All 11 concrete `BitExpr` `SimSquare` certificates are verified in checked `bit_cert_examples.disp`.
+test square3(1, env1) = qed
+test square5(1, env1) = qed
+test square7(1, env1) = qed
+test square15(1, env1) = qed
+test square31(1, env1) = qed
+test square33(1, env1) = qed
+test square_xor(1, env1) = qed
+test square_15_clr2(1, env1) = qed
+test square_xor_comm(1, env1) = qed
+test square_and_comm(1, env1) = qed
+test square_sub_nested(1, env1) = qed
+test bit_eval(5, env, thirty_one_x_spec) = bit_eval(5, env, impl31)
+test bit_eval(5, env, nine_x_xor_clear_lsb_spec) = bit_eval(5, env, impl_xor)
+test bit_eval(5, env, fifteen_x_plus_clear_two_lsbs_spec) = bit_eval(5, env, impl_15_clr2)

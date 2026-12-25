@@ -1,0 +1,42 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "core_index.disp"
+raw open use raw "assoc_buckets.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "core_index.disp"
+open use "assoc_buckets.disp"
+
+let Rows := List(Tree)
+
+/// Insert each new row in both the result and its index so later duplicates lose.
+raw let rec merge : {src : Rows, dst : Rows, index : Rows} -> Rows :=>
+	if (src.is_nil) { dst }
+	else if (is_stem(bucket_get(index, src.head.fst, []))) { merge(src.tail, dst, index) }
+	else { merge(src.tail, cons(src.head, dst), bucket_put(index, src.head, [])) }
+
+raw let indexed : Rows -> Rows -> Rows := {src, dst} => merge(src, dst, bucket_build(dst, []))
+
+let rec indexed_correct : {src : Rows, dst : Rows} ->
+	Eq(indexed(src, dst), st_merge_core_map_spec(src, dst)) :=>
+	if (src.is_nil) { qed }
+	else {
+		let key := src.head.fst
+		seq(bucket_correct(dst, key, []),
+			if (is_stem(assoc_lookup(dst, key))) { seq(indexed_correct(src.tail, dst), qed) }
+			else { seq(indexed_correct(src.tail, cons(src.head, dst)), qed) })
+	}
+
+/// A small import can cost less to scan than building its destination index.
+raw let rec wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide(tl, nat_pred(n)) }, xs)
+
+raw rec st_use_core_index : Rows -> Bool := {src} => wide(src, 127)
+raw st_merge_core_map_fast : Rows -> Rows -> Rows := {src, dst} =>
+	if (st_use_core_index(src)) { indexed(src, dst) } else { st_merge_core_map_spec(src, dst) }
+
+rec st_merge_core_map_correct : {src : Rows, dst : Rows} ->
+	Eq(st_merge_core_map_fast(src, dst), st_merge_core_map_spec(src, dst)) :=>
+	if (st_use_core_index(src)) { seq(indexed_correct(src, dst), qed) } else { qed }

@@ -1,0 +1,138 @@
+raw open use "../surface.disp"
+raw open use "search.disp"
+raw open use raw "../list.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../option.disp"
+
+raw export Record.new("WirePolicy", {
+	name : List(Nat)
+	rules : List(WRule)
+	size_w : Nat
+	span_w : Nat
+	budget : Nat
+})
+
+raw export Record.new("PolicyScore", {
+	all_ok : Bool
+	target_cost : Nat
+	search_moves : Nat
+	traces : List(Pair(WExpr, Pair(WExpr, List(WStep))))
+})
+
+/// The ordered input trees identify each cohort. Keep all four scores for replay.
+raw export Record.new("GenReceipt", {
+	incumbent : WirePolicy
+	candidate : WirePolicy
+	train : List(WExpr)
+	heldout : List(WExpr)
+	horizon : Nat
+	inc_train : PolicyScore
+	cand_train : PolicyScore
+	inc_heldout : PolicyScore
+	cand_heldout : PolicyScore
+	kind : List(Nat)
+})
+
+raw GenReceipt.promoted : Any := {r} => GenReceipt.kind(r) != "rejected"
+raw GenReceipt.policy : Any := {r} =>
+	if (GenReceipt.promoted(r)) { GenReceipt.candidate(r) } else { GenReceipt.incumbent(r) }
+raw GenReceipt.inc_cost : Any := {r} => PolicyScore.target_cost(GenReceipt.inc_heldout(r))
+raw GenReceipt.cand_cost : Any := {r} => PolicyScore.target_cost(GenReceipt.cand_heldout(r))
+raw GenReceipt.inc_moves : Any := {r} => PolicyScore.search_moves(GenReceipt.inc_heldout(r))
+raw GenReceipt.cand_moves : Any := {r} => PolicyScore.search_moves(GenReceipt.cand_heldout(r))
+
+raw cohorts_disjoint : Any := {train, heldout} => not(any(train, member(heldout)))
+
+raw wire_target_cost : Any := {e} => {
+	let (size, span, _) := wexpr_metrics(e)
+	Nat.add(size, Nat.mul(4, span))
+}
+
+raw PolicyScore.outputs : Any := {score} =>
+	map(PolicyScore.traces(score), {trial} => { let (_, out, _) := trial; out })
+
+raw let rec eval_tasks := {pol, tasks, all_ok, cost, moves, acc} =>
+	if (tasks.is_nil) { PolicyScore.new(all_ok, cost, moves, reverse(acc)) }
+	else {
+		let e := tasks.head
+		let (out, steps, attempted_moves) := wexpr_search_metered(WirePolicy.rules(pol),
+			WirePolicy.size_w(pol), WirePolicy.span_w(pol), WirePolicy.budget(pol), e)
+		let ok := wtrace_apply(e, steps) == Some(out)
+		eval_tasks(pol, tasks.tail, all_ok && ok, Nat.add(cost, wire_target_cost(out)),
+			Nat.add(moves, attempted_moves), cons((e, out, steps), acc))
+	}
+
+/// Evaluate a `WirePolicy` on a workload, checking every rewrite trace with `wtrace_apply`.
+raw wire_eval_policy : Any := {pol, tasks} => eval_tasks(pol, tasks, true, 0, 0, [])
+
+/// Lifetime economic objective: `search_moves + H * target_cost`.
+raw wire_lifetime_cost : Any := {score, horizon_h} =>
+	Nat.add(PolicyScore.search_moves(score), Nat.mul(horizon_h, PolicyScore.target_cost(score)))
+
+/// Classify candidate vs incumbent on held-out tasks: `"target"`, `"discovery"`, or `"rejected"`.
+raw wire_gate_kind : Any := {inc_s, cand_s, horizon_h} =>
+	if (not(PolicyScore.all_ok(inc_s) && PolicyScore.all_ok(cand_s))) { "rejected" }
+	else if (nat_lt(PolicyScore.target_cost(cand_s), PolicyScore.target_cost(inc_s))
+		&& nat_lt(wire_lifetime_cost(cand_s, horizon_h), wire_lifetime_cost(inc_s, horizon_h))) { "target" }
+	else if (PolicyScore.target_cost(cand_s) == PolicyScore.target_cost(inc_s)
+		&& nat_lt(PolicyScore.search_moves(cand_s), PolicyScore.search_moves(inc_s))
+		&& PolicyScore.outputs(cand_s) == PolicyScore.outputs(inc_s)) { "discovery" }
+	else { "rejected" }
+
+/// Single-axis equal-budget mutations over `WirePolicy` (rule pruning and span weighting).
+raw wire_mutate_policy : Any := {pol} => {
+	let r := WirePolicy.rules(pol)
+	let sw := WirePolicy.size_w(pol)
+	let sp := WirePolicy.span_w(pol)
+	let b := WirePolicy.budget(pol)
+	let no_comm := filter(r, {x} => x != WRule.Comm)
+	let no_al := filter(r, {x} => x != WRule.AssocL)
+	[
+		WirePolicy.new("raise_span_w", r, sw, 4, b),
+		WirePolicy.new("drop_comm", no_comm, sw, sp, b),
+		WirePolicy.new("drop_assoc_l", no_al, sw, sp, b),
+		WirePolicy.new("zeros_first", [WRule.ZeroR, WRule.ZeroL, WRule.AssocR], sw, sp, b),
+	]
+}
+
+raw let pick_better := {horizon_h, tasks, cand, best} => {
+	let s := wire_eval_policy(cand, tasks)
+	if (not(PolicyScore.all_ok(s))) { best }
+	else if (nat_lt(wire_lifetime_cost(s, horizon_h), wire_lifetime_cost(best.snd, horizon_h))) { (cand, s) }
+	else { best }
+}
+
+/// Equal-budget promotion gate combining policy budget enforcement with `wire_gate_kind`.
+raw wire_gate_policy : Any := {inc, cand, inc_s, cand_s, horizon_h} =>
+	if (nat_le(WirePolicy.budget(cand), WirePolicy.budget(inc))) { wire_gate_kind(inc_s, cand_s, horizon_h) }
+	else { "rejected" }
+
+/// Run one train-then-heldout promotion generation without peeking at held-out during selection.
+raw wire_evolve_gen : Any := {inc, train, heldout, horizon_h} => {
+	let inc_tr := wire_eval_policy(inc, train)
+	let (cand, cand_tr) := reduce(pick_better(horizon_h, train), (inc, inc_tr), reverse(wire_mutate_policy(inc)))
+	let inc_ho := wire_eval_policy(inc, heldout)
+	let cand_ho := wire_eval_policy(cand, heldout)
+	let kind := if (cohorts_disjoint(train, heldout)) {
+		wire_gate_policy(inc, cand, inc_ho, cand_ho, horizon_h)
+	} else { "rejected" }
+	GenReceipt.new(inc, cand, train, heldout, horizon_h, inc_tr, cand_tr, inc_ho, cand_ho, kind)
+}
+
+raw let rec evolve_loop_seen := {inc, cohorts, horizon_h, seen} =>
+	if (cohorts.is_nil) { (inc, []) }
+	else {
+		let (train, heldout) := cohorts.head
+		let fresh := cohorts_disjoint(seen, train) && cohorts_disjoint(seen, heldout)
+		let r0 := wire_evolve_gen(inc, train, heldout, horizon_h)
+		let r := if (fresh) { r0 }
+			else { GenReceipt.new(inc, GenReceipt.candidate(r0), train, heldout, horizon_h,
+				GenReceipt.inc_train(r0), GenReceipt.cand_train(r0),
+				GenReceipt.inc_heldout(r0), GenReceipt.cand_heldout(r0), "rejected") }
+		let seen2 := append(seen, append(train, heldout))
+		let (final_pol, rest) := evolve_loop_seen(GenReceipt.policy(r), cohorts.tail, horizon_h, seen2)
+		(final_pol, cons(r, rest))
+	}
+
+/// Run multi-generation recursive policy evolution across fresh disjoint `(train, heldout)` cohorts.
+raw wire_evolve_loop : Any := {inc, cohorts, horizon_h} => evolve_loop_seen(inc, cohorts, horizon_h, [])

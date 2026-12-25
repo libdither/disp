@@ -1,0 +1,7 @@
+// Raw consumers get just the implementation. Checked imports verify the replacement.
+raw open use raw "export_index_impl.disp"
+open use "../surface.disp"
+open use "export_index.disp"
+let impl := use "export_index_impl.disp"
+
+st_finalize_exports := { new := impl.st_finalize_exports_fast; proof := impl.st_finalize_exports_correct }

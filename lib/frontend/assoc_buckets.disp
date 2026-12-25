@@ -1,0 +1,48 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+
+let Rows := List(Tree)
+raw let find_row : Tree -> Tree -> Tree := raw_assoc_lookup
+
+/// Read a bounded prefix, stopping at a shared ending or a tuple tag.
+raw let rec slot_at : Tree -> Tree -> Nat -> Tree := {key, end, budget} =>
+	triage(t, {c} => c, {h, tl} =>
+		if (tl == end || tl.is_nil || is_fork(h.fst) || is_zero(budget)) { h }
+		else { slot_at(tl, end, nat_pred(budget)) }, key)
+
+/// Classify the first three left children along the right spine as leaf, stem, or fork.
+raw let rec shape : Tree -> Tree := {x} => triage(0, {_} => 1, {_, _} => 2, x)
+raw let rec shape_slot : Tree -> Tree := {key} => {
+	let more := key.snd
+	let tail := more.snd
+	(shape(key.fst), shape(more.fst), shape(tail.fst))
+}
+
+/// An empty header chooses tree shapes. A singleton carries the suffix to skip.
+raw let rec slot : Tree -> Tree -> Tree := {key, plan} =>
+	if (plan.is_nil) { shape_slot(key) } else { slot_at(key, plan.fst, 15) }
+
+raw let bucket : Rows -> Tree -> Tree := {index, b} => find_row(index, b).fst
+
+/// Each new bucket shadows its predecessor. Keep the entire row for exact comparisons.
+raw bucket_put : Rows -> Tree -> Tree -> Rows := {index, row, plan} => {
+	let b := slot(row.fst, plan)
+	cons((b, cons(row, bucket(index, b))), index)
+}
+
+raw rec bucket_build : {rows : Rows, plan : Tree} -> Rows :=>
+	if (rows.is_nil) { [] } else { bucket_put(bucket_build(rows.tail, plan), rows.head, plan) }
+
+raw bucket_get : Rows -> Tree -> Tree -> Tree := {index, k, plan} =>
+	find_row(bucket(index, slot(k, plan)), k)
+
+rec bucket_correct : {rows : Rows, k : Tree, plan : Tree} ->
+	Eq(bucket_get(bucket_build(rows, plan), k, plan), assoc_lookup(rows, k)) :=>
+	if (rows.is_nil) { qed }
+	else if (rows.head.fst == k) { qed }
+	else if (slot(rows.head.fst, plan) == slot(k, plan)) { seq(bucket_correct(rows.tail, k, plan), qed) }
+	else { seq(bucket_correct(rows.tail, k, plan), qed) }

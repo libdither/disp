@@ -474,7 +474,8 @@ raw fld_type_of :: {bs : List(Tree), types : List(Tree), owners : List(Tree), lt
 raw rec fld_param_types :: {ty : Tree, val : Tree} -> List(Tree) :=> {
 	let u := ty_unwrap(ty)
 	let (tag, pay) := val
-	if (tag != "Rec" && tag != "Lam") { [] }
+	if (tag == "Opaque") { fld_param_types(u, pay.snd) }
+	else if (tag != "Rec" && tag != "Lam") { [] }
 	else {
 		let (nm, body) := pay
 		if (tag == "Rec") { cons((nm, t(u)), fld_param_types(u, body)) }

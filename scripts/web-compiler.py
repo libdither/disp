@@ -5,6 +5,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -59,8 +60,10 @@ def main():
     with TemporaryDirectory(prefix="disp-web-") as tmp:
         dag, ids = Path(tmp) / "trees", Path(tmp) / "roots"
         before = vfs_hash()
+        # Match the worker's cwd-relative keys, in-memory manifests and default proof policy.
+        env = dict(os.environ, DISP_ROOT=str(ROOT), DISP_MOD_CACHE="0", DISP_PROOF_POLICY="")
         subprocess.run([compiler, "run", "--raw", "--allow-all-io", SOURCE, "--", dag, ids],
-                       cwd=ROOT, check=True)
+                       cwd=ROOT, env=env, check=True)
         data = pack(dag.read_bytes(), [int(i) for i in ids.read_text().split()])
         fresh = check(data)
         if vfs_hash() != before:

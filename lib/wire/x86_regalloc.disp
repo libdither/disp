@@ -1,0 +1,419 @@
+raw open use raw "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "x86_state.disp"
+raw open use raw "../x86/emit.disp"
+raw open use raw "../x86/verify.disp"
+
+/// The caller supplies valid, non-wrapping byte ranges outside the private stack.
+raw export Record.new("MemRange", {base : Nat, off : Nat, len : Nat, writable : Bool})
+/// slots[v] is the proposed physical register for virtual register v.
+raw export Record.new("XPlan", {pool : List(Reg), slots : List(Reg), inputs : List(Nat), ranges : List(MemRange)})
+raw export Record.new("XLoop", {measure : Nat, width : Nat, live_in : List(Nat), live_out : List(Nat)})
+
+/// Local(v, src, body) gives v exactly the lifetime of body, initially copying src.
+raw export Enum.new("XBlock", Enum.fix({Self} => <
+	Seq : [List(Self)], If : [Nat, Self, Self], While : [XLoop, Self, Self],
+	Local : [Nat, Nat, Self], SpillScope : [List(Reg), Self, List(Reg)],
+	Move : [Nat, Nat], Add : [Nat, Nat], Dec : [Nat, Nat],
+	Load : [Nat, Nat, Nat], Store : [Nat, Nat, Nat], CallBox : [Nat, Nat, Nat, Nat]
+>))
+raw export Enum.new("XCheck", < Ok : [List(XInstr)], Err : [List(Nat)] >)
+
+raw let end_off := {r} => raw_nat_add(MemRange.off(r), MemRange.len(r))
+
+/// Distinct base registers alone give no evidence of separation.
+raw ranges_disjoint :: {a : MemRange, b : MemRange} -> Bool :=>
+	MemRange.base(a) == MemRange.base(b)
+	&& (nat_le(end_off(a), MemRange.off(b)) || nat_le(end_off(b), MemRange.off(a)))
+
+raw let rec separated := {rs} =>
+	if (rs.is_nil) { true }
+	else {
+		let r := rs.head
+		all(rs.tail, {s} =>
+			not(MemRange.writable(r) || MemRange.writable(s)) || ranges_disjoint(r, s))
+			&& separated(rs.tail)
+	}
+
+raw let rec aligned := {n} =>
+	if (nat_lt(n, 8)) { is_zero(n) } else { aligned(raw_nat_sub(n, 8)) }
+
+raw let covers := {ranges, base, off, write} =>
+	Nat(off) && aligned(off) && any(ranges, {r} =>
+		MemRange.base(r) == base && MemRange.writable(r) == write
+		&& nat_le(MemRange.off(r), off) && nat_le(raw_nat_add(8, off), end_off(r)))
+
+raw let volatile := [Reg.RAX, Reg.RCX, Reg.RDX, Reg.RSI, Reg.RDI, Reg.R8, Reg.R9, Reg.R10, Reg.R11]
+raw let saved := [Reg.RBX, Reg.RBP, Reg.R12, Reg.R13, Reg.R14, Reg.R15]
+raw let distinct := {xs} => length(dedup(xs)) == length(xs)
+raw let subset := {xs, ys} => all(xs, member(ys))
+raw let phys := {plan, v} => raw_nth(XPlan.slots(plan), v)
+raw let available := {plan, live} => {
+	let regs := map(live, phys(plan))
+	all(live, {v} => Nat(v) && nat_lt(v, length(XPlan.slots(plan))))
+		&& distinct(regs) && subset(regs, XPlan.pool(plan)) && subset(regs, append(volatile, saved))
+}
+
+raw let bad_frame := XCheck.Err("unbalanced spill frame")
+raw let exhausted := XCheck.Err("exhausted registers")
+raw let bad_live := XCheck.Err("invalid live interval")
+raw let bad_step := XCheck.Err("missing loop decrease")
+raw let bad_tail := XCheck.Err("wrong tail")
+raw let bounds := XCheck.Err("out of bounds")
+raw let ok := XCheck.Ok
+
+/// A scalar step cannot observe the different counter values inside an unrolled chunk.
+raw let rec independent := {m, block} =>
+	match block {
+		Seq(xs) => all(xs, {x} => independent(m, x)),
+		If(v, a, b) => m != v && independent(m, a) && independent(m, b),
+		Local(v, src, body) => m != v && m != src && independent(m, body),
+		SpillScope(_, body, _) => independent(m, body),
+		While(loop, body, tail) => m != XLoop.measure(loop) && independent(m, body) && independent(m, tail),
+		Move(d, s) => m != d && m != s,
+		Add(d, s) => m != d && m != s,
+		Load(d, b, _) => m != d && m != b,
+		Store(b, _, s) => m != b && m != s,
+		Dec(v, _) => m != v,
+		CallBox(a, b, c, e) => not(member([a, b, c, e], m)),
+		_ => false,
+	}
+
+/// The last operation is the sole permitted write to the guarded unsigned counter.
+raw measure_decreases :: {loop : XLoop, body : XBlock} -> Bool :=>
+	match body {
+		Seq(xs) => {
+			let k := XLoop.width(loop)
+			let m := XLoop.measure(loop)
+			let rev := raw_rev(xs)
+			Nat(k) && not(is_zero(k) || rev.is_nil) && rev.head == XBlock.Dec(m, k)
+				&& independent(m, XBlock.Seq(rev.tail))
+		},
+		_ => false,
+	}
+
+raw let work := {body} =>
+	match body {
+		Seq(xs) => raw_rev(raw_rev(xs).tail),
+		_ => [],
+	}
+
+raw let rec copies := {n, xs} =>
+	if (is_zero(n)) { [] } else { append(xs, copies(nat_pred(n), xs)) }
+
+raw let tail_matches := {loop, body, tail} => {
+	let k := XLoop.width(loop)
+	if (k == 1) { tail == XBlock.Seq([]) }
+	else {
+		measure_decreases(XLoop.with_width(loop, 1), tail)
+			&& not(work(tail).is_nil) && nat_le(k, length(work(body)))
+			&& work(body) == copies(k, work(tail))
+	}
+}
+
+/// Virtual execution carries the unspent source fuel across sequence and loop boundaries.
+raw export Enum.new("XEval", < Done : [List(U64), List(U64), Nat], Err : [XStatus] >)
+
+raw let resume_eval := {result, next} =>
+	match result {
+		Done(vs, mem, fuel) => next(vs, mem, fuel),
+		Err(_) => result,
+	}
+
+raw let access_word := {base, off, mem, next} => {
+	let addr := U64.add(base, U64.of_nat(off))
+	if (U64.lt_u(addr, base) || not(U64.is_zero(U64.bit_and(addr, U64.of_nat(7))))
+		|| not(U64.lt_u(addr, U64.of_nat(raw_nat_mul(length(mem), 8))))) { XEval.Err(XStatus.OOB) }
+	else { next(U64.to_nat(U64.shr_u(addr, U64.of_nat(3)))) }
+}
+
+raw let sum_box := {add, a, b, c, e} => add(add(add(a, b), c), e)
+
+/// Spill frames are private. A local may extend the virtual file only for its body.
+raw rec eval_xblock :: {block : XBlock, vregs : List(U64), mem : List(U64), fuel : Nat} -> XEval :=> {
+	let get := raw_nth(vregs)
+	let left := nat_pred(fuel)
+	let put := {v, x} => XEval.Done(raw_list_set_at(vregs, v, x), mem, left)
+	let run := {body} => eval_xblock(body, vregs, mem, left)
+	match block {
+		Seq(xs) =>
+			if (xs.is_nil) { XEval.Done(vregs, mem, fuel) }
+			else { resume_eval(eval_xblock(xs.head, vregs, mem, fuel), eval_xblock(XBlock.Seq(xs.tail))) },
+		SpillScope(_, body, _) => eval_xblock(body, vregs, mem, fuel),
+		_ => if (is_zero(fuel)) { XEval.Err(XStatus.Fuel) }
+		else {
+			match block {
+				Local(v, src, body) => {
+					let pad := copies(raw_nat_sub(succ(v), length(vregs)), [U64.zero])
+					let inner := raw_list_set_at(append(vregs, pad), v, get(src))
+					resume_eval(eval_xblock(body, inner, mem, left), {out, words, rest} => {
+						let outer := map(zip(vregs, out), pair_snd)
+						XEval.Done(raw_list_set_at(outer, v, get(v)), words, rest)
+					})
+				},
+				If(v, yes, no) => run(if (U64.is_zero(get(v))) { no } else { yes }),
+				While(loop, body, tail) => {
+					let count := get(XLoop.measure(loop))
+					if (U64.is_zero(count)) { XEval.Done(vregs, mem, left) }
+					else {
+						let step := if (U64.lt_u(count, U64.of_nat(XLoop.width(loop)))) { tail } else { body }
+						resume_eval(run(step), eval_xblock(block))
+					}
+				},
+				Move(d, s) => put(d, get(s)),
+				Add(d, s) => put(d, U64.add(get(d), get(s))),
+				Dec(v, k) => put(v, U64.sub(get(v), U64.of_nat(k))),
+				CallBox(a, b, c, e) => put(a, sum_box(U64.add, get(a), get(b), get(c), get(e))),
+				Load(d, b, off) => access_word(get(b), off, mem, {i} => put(d, raw_nth(mem, i))),
+				Store(b, off, s) => access_word(get(b), off, mem, {i} =>
+					XEval.Done(vregs, raw_list_set_at(mem, i, get(s)), left)),
+				_ => XEval.Err(XStatus.BadPc),
+			}
+		},
+	}
+}
+
+raw export Record.new("XScope", {plan : XPlan, live : List(Nat), frame : List(Reg)})
+
+raw let bind := {result, next} =>
+	match result {
+		Ok(code) => next(code),
+		Err(_) => result,
+	}
+
+raw let after := {pc, code} => raw_nat_add(length(code), pc)
+
+raw let writable := {scope, dst} => {
+	let plan := XScope.plan(scope)
+	let r := phys(plan, dst)
+	if (any(XPlan.ranges(plan), {m} => MemRange.base(m) == dst)) { XCheck.Err("mutable base") }
+	else if (member(saved, r) && not(member(XScope.frame(scope), r))) { bad_frame }
+	else { ok([]) }
+}
+
+/// CallBox writes only the accumulator, even if a source is a saved register.
+raw let instruction := {scope, block} => {
+	let plan := XScope.plan(scope)
+	let r := phys(plan)
+	let uses := {vs} => subset(vs, XScope.live(scope))
+	let write := {dst, args, code} =>
+		if (not(uses(cons(dst, args)))) { bad_live }
+		else { bind(writable(scope, dst), {_} => ok(code)) }
+	match block {
+		Move(d, s) => write(d, [s], [XInstr.MovReg(r(d), r(s))]),
+		Add(d, s) => write(d, [s], [XInstr.Add(r(d), r(s))]),
+		Load(d, b, off) =>
+			if (covers(XPlan.ranges(plan), b, off, false)) { write(d, [b], [XInstr.Load(r(d), r(b), off)]) }
+			else { bounds },
+		Store(b, off, s) =>
+			if (not(uses([b, s]))) { bad_live }
+			else if (covers(XPlan.ranges(plan), b, off, true)) { ok([XInstr.Store(r(b), off, r(s))]) }
+			else { bounds },
+		CallBox(a, b, c, e) =>
+			if (not(distinct([a, b, c, e]))) { bad_live }
+			else { write(a, [b, c, e], map([b, c, e], {s} => XInstr.Add(r(a), r(s)))) },
+		Dec(_, _) => bad_step,
+		_ => XCheck.Err("unsupported instruction"),
+	}
+}
+
+raw let rec compile := {scope, pc, block} => {
+	let plan := XScope.plan(scope)
+	let r := phys(plan)
+	let live := XScope.live(scope)
+	let frame := XScope.frame(scope)
+	match block {
+		Seq(xs) =>
+			if (xs.is_nil) { ok([]) }
+			else {
+				bind(compile(scope, pc, xs.head), {first} =>
+					bind(compile(scope, after(pc, first), XBlock.Seq(xs.tail)), {rest} => ok(append(first, rest))))
+			},
+		Local(v, src, body) => {
+			let active := cons(v, live)
+			if (member(live, v) || not(member(live, src))) { bad_live }
+			else if (not(available(plan, active))) { exhausted }
+			else {
+				let inner := XScope.with_live(scope, active)
+				bind(writable(inner, v), {_} =>
+					bind(compile(inner, succ(pc), body), {code} => ok(cons(XInstr.MovReg(r(v), r(src)), code))))
+			}
+		},
+		SpillScope(push, body, pop) => {
+			let stack := append(push, frame)
+			if (reverse(push) != pop || not(distinct(stack) && subset(push, XPlan.pool(plan))
+				&& subset(push, saved)) || any(push, member(map(live, r)))) { bad_frame }
+			else {
+				bind(compile(XScope.with_frame(scope, stack), after(pc, push), body), {code} =>
+					ok(concat([map(push, XInstr.Push), code, map(pop, XInstr.Pop)])))
+			}
+		},
+		If(v, yes, no) =>
+			if (not(member(live, v))) { bad_live }
+			else {
+				let start := succ(succ(pc))
+				bind(compile(scope, start, yes), {left} => {
+					let other := succ(after(start, left))
+					bind(compile(scope, other, no), {right} => ok(concat([
+						[XInstr.CmpImm32(r(v), 0), XInstr.Jcc(Cond.E, other)],
+						left, [XInstr.Jmp(after(other, right))], right
+					])))
+				})
+			},
+		While(loop, body, tail) => {
+			let m := XLoop.measure(loop)
+			let k := XLoop.width(loop)
+			let carried := XLoop.live_in(loop)
+			if (not(member(live, m) && distinct(carried) && subset(carried, live)
+				&& subset(live, carried) && XLoop.live_out(loop) == carried)) { bad_live }
+			else if (not(measure_decreases(loop, body))) { bad_step }
+			else if (not(tail_matches(loop, body, tail))) { bad_tail }
+			else {
+				let emit_loop := {start, width, step} =>
+					bind(compile(scope, succ(succ(start)), XBlock.Seq(work(step))), {code} => {
+						let exit := raw_nat_add(4, after(start, code))
+						ok(concat([[XInstr.CmpImm32(r(m), width), XInstr.Jcc(Cond.B, exit)],
+							code, [XInstr.SubImm32(r(m), width), XInstr.Jmp(start)]]))
+					})
+				bind(writable(scope, m), {_} => bind(emit_loop(pc, k, body), {main} =>
+					if (k == 1) { ok(main) }
+					else { bind(emit_loop(after(pc, main), 1, tail), {rest} => ok(append(main, rest))) }))
+			}
+		},
+		_ => instruction(scope, block),
+	}
+}
+
+raw validate_structured_x86 :: {plan : XPlan, block : XBlock} -> XCheck :=> {
+	let live := XPlan.inputs(plan)
+	let ranges := XPlan.ranges(plan)
+	if (not(available(plan, live))) { exhausted }
+	else if (not(subset(map(ranges, MemRange.base), live))) { bad_live }
+	else if (not(all(ranges, {r} => Nat(MemRange.off(r)) && Nat(MemRange.len(r))))) { bounds }
+	else if (not(separated(ranges))) { XCheck.Err("unproved aliasing") }
+	else { compile(XScope.new(plan, live, []), 0, block) }
+}
+
+/// Check the emitted bytes independently. Peephole validation remains a separate stage.
+raw lower_xblock :: {plan : XPlan, block : XBlock} -> XCheck :=>
+	bind(validate_structured_x86(plan, block), {code} => {
+		let prog := append(code, [XInstr.Ret])
+		if (x86_verify_encoded(prog, x86_emit(prog))) { ok(prog) }
+		else { XCheck.Err("encoding mismatch") }
+	})
+
+raw lower_structured_x86 :: XPlan -> XBlock -> XCheck := lower_xblock
+
+/// Only live virtual names have a physical interpretation at a block boundary.
+raw regs_match :: {plan : XPlan, live : List(Nat), vregs : List(U64), x86_regs : List(U64)} -> Bool :=>
+	all(live, {v} => nat_lt(v, length(vregs)) && nat_lt(v, length(XPlan.slots(plan)))
+		&& nat_lt(Reg.code(phys(plan, v)), length(x86_regs))
+		&& raw_nth(vregs, v) == x86_reg_get(x86_regs, phys(plan, v)))
+
+/// Compare a candidate program on this input. Exhausting either budget proves nothing.
+raw xblock_corresponds :: {
+	plan : XPlan, block : XBlock, prog : List(XInstr), vregs : List(U64), st : XState, fuel : Nat
+} -> Bool :=> {
+	let agrees := regs_match(plan, XPlan.inputs(plan))
+	is_zero(XState.pc(st)) && not(XState.halted(st)) && agrees(vregs, XState.regs(st))
+	&& match eval_xblock(block, vregs, XState.mem(st), fuel) {
+		Done(vs, mem, _) => match x86_run_from(fuel, XAlu.u64, prog, st) {
+			Ok(out) => XState.halted(out) && agrees(vs, XState.regs(out)) && mem == XState.mem(out)
+				&& x86_callee_saved(st) == x86_callee_saved(out)
+				&& XState.call_stack(st) == XState.call_stack(out)
+				&& XState.val_stack(st) == XState.val_stack(out),
+			Err(_) => false,
+		},
+		Err(_) => false,
+	}
+}
+
+/// Validate and check the exact emitted program from a related pair of entry states.
+raw check_xblock :: {plan : XPlan, block : XBlock, vregs : List(U64), st : XState, fuel : Nat} -> Bool :=>
+	match lower_xblock(plan, block) {
+		Ok(prog) => xblock_corresponds(plan, block, prog, vregs, st, fuel),
+		Err(_) => false,
+	}
+
+/// The certificate specializes the allocation, leaving every entry word symbolic.
+raw let box_regs := [Reg.RAX, Reg.RDI, Reg.RSI, Reg.RDX]
+raw let box_plan := XPlan.new(box_regs, box_regs, [0, 1, 2, 3], [])
+raw box_chain :: Nat -> XBlock := {n} => XBlock.Seq(copies(n, [XBlock.CallBox(0, 1, 2, 3)]))
+raw let box_program := {lower, n} =>
+	match lower(box_plan, box_chain(n)) {
+		Ok(prog) => prog,
+		Err(_) => [],
+	}
+
+raw let box_alu := {add, flags} => x86_sym_alu(add, U64.shl, U64.shr_u, flags, x86_flags_logic)
+raw let box_entry := {a, b, c, e, rcx, rbx, rsp, rbp, high, mem, calls, spills} =>
+	XState.new([a, rcx, e, rbx, rsp, rbp, c, b, ...high], Flags.zero, mem, 0, calls, spills, false)
+
+raw let observe_box := {result} =>
+	match result {
+		Ok(st) => (XState.regs(st), XState.mem(st), XState.call_stack(st), XState.val_stack(st),
+			XState.pc(st), XState.halted(st)),
+		Err(_) => false,
+	}
+
+/// Stage the same x86 steps at known PCs, rejecting deviations from the straight-line path.
+raw let rec load_path := {prog, pc} =>
+	if (prog.is_nil) { {_alu, st} => XStep.Ok(st) }
+	else {
+		let step := x86_decode_instr(pc, prog.head)
+		let next := load_path(prog.tail, succ(pc))
+		{alu, st} =>
+			if (XState.halted(st) || XState.pc(st) != pc) { XStep.Err(XStatus.BadPc) }
+			else {
+				let result := step(alu, st)
+				if (result.fst) { next(alu, result.snd) } else { XStep.Err(result.snd) }
+			}
+	}
+
+/// Stop before Ret so the contract applies inside an arbitrary spill frame.
+raw let box_step := load_path(box_program(validate_structured_x86, 1), 0)
+
+raw let box_contract := {project, alu, entry, spec, x} => {
+	let out := entry(spec(x))
+	Eq(project(observe_box(box_step(alu, entry(x)))),
+		project((XState.regs(out), XState.mem(out), XState.call_stack(out), XState.val_stack(out), 3, false)))
+}
+
+/// Any projection observes the specified sum and the original frame, including private slots.
+raw box_x86_claim := {project : Any -> Any, add : Any -> Any -> Any, flags : Any -> Any -> Any} ->
+	{b : Any, c : Any, e : Any, rcx : Any, rbx : Any, rsp : Any, rbp : Any} ->
+	{high : Any, mem : Any, calls : Any, spills : Any} -> {
+		let entry := {x} => box_entry(x, b, c, e, rcx, rbx, rsp, rbp, high, mem, calls, spills)
+		{x : Any} -> box_contract(project, box_alu(add, flags), entry, {a} => sum_box(add, a, b, c, e), x)
+	}
+
+raw box_x86_proof := {_project, _add, _flags, _b, _c, _e, _rcx, _rbx, _rsp, _rbp} =>
+	{_high, _mem, _calls, _spills, _x} => qed
+
+raw let rec apply_boxes := {n, spec, x} =>
+	if (is_zero(n)) { x } else { apply_boxes(nat_pred(n), spec, spec(x)) }
+
+/// The caller may use any summary certified against the actual one-box instruction stream.
+raw box_chain_x86_claim := {n} => {
+	let run := load_path(box_program(lower_xblock, n), 0)
+	{add : Any -> Any -> Any, flags : Any -> Any -> Any, a : Any, b : Any, c : Any, e : Any,
+		rcx : Any, rbx : Any, rsp : Any, rbp : Any, high : Any, mem : Any, spec : Any -> Any} -> {
+		let entry := {x} => box_entry(x, b, c, e, rcx, rbx, rsp, rbp, high, mem, [], [])
+		let alu := box_alu(add, flags)
+		{step : {x : Any} -> box_contract({out} => out.fst.head, alu, entry, spec, x)} ->
+			Eq(observe_box(run(alu, entry(a))),
+				(XState.regs(entry(apply_boxes(n, spec, a))), mem, [], [], raw_nat_mul(n, 3), true))
+	}
+}
+
+raw let rec use_boxes := {n, step, spec, x} =>
+	if (is_zero(n)) { qed }
+	else { seq(step(x), use_boxes(nat_pred(n), step, spec, spec(x))) }
+
+raw box_chain_x86_proof := {n, _add, _flags, a, _b, _c, _e, _rcx, _rbx, _rsp, _rbp, _high, _mem, spec, step} =>
+	use_boxes(n, step, spec, a)

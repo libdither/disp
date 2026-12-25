@@ -1,0 +1,11 @@
+// Experimental packing sequence, checked against the runtime implementation.
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../x86/isa.disp"
+
+/// Optimized 2-instruction (12-byte) fork word packer: `(r << 33) + 4*l + 2` via `LEA`.
+raw rt_fork_opt_x86 :: List(XInstr) := [
+	XInstr.ShlImm(Reg.RDX, 33),
+	XInstr.Lea(Reg.RCX, Reg.RDX, Reg.RSI, 4, 2)
+]

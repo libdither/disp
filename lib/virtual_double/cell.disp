@@ -1,0 +1,14 @@
+open use "../surface.disp"
+
+/// Each pair of inputs related by R yields outputs related by S.
+RelCell : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	R : A -> B -> Type_0, S : C -> D -> Type_0, f : A -> C, g : B -> D} -> Type_0 :=>
+	{a : A, b : B} -> R(a, b) -> S(f(a), g(b))
+
+/// Stack two cells. The lower cell consumes the upper cell's witness.
+RelPaste : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0, F : Type_0,
+	R : A -> B -> Type_0, S : C -> D -> Type_0, T : E -> F -> Type_0,
+	f : A -> C, g : B -> D, h : C -> E, k : D -> F,
+	p : RelCell(A, B, C, D, R, S, f, g), q : RelCell(C, D, E, F, S, T, h, k)} ->
+	RelCell(A, B, E, F, R, T, {a} => h(f(a)), {b} => k(g(b))) :=>
+	{a, b, r} => q(f(a), g(b), p(a, b, r))
