@@ -2,7 +2,7 @@
 """Lightweight performance telemetry, canary runner, and Pareto report for Disp.
 
 Subcommands:
-  run     Run fixed canary workloads (quick or full) and append JSONL telemetry.
+  run     Run fixed canary workloads (quick, edits or full) and append JSONL telemetry.
   wrap    Wrap any command, stream output live, record verify/GC/JIT telemetry.
   report  Print a post-hoc Pareto breakdown, bottleneck flags, and slowest decls.
   diff    Compare two commits, labels, or compiler SHA prefixes in the perf log.
@@ -19,6 +19,7 @@ import datetime as dt
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -35,7 +36,7 @@ DEFAULT_DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / ".disp-cache/native/
 DEFAULT_LOG = Path(os.environ.get("DISP_PERF_LOG") or ROOT / ".disp-cache/perf-log.jsonl")
 CAPPED = ROOT / "scripts/capped.sh"
 
-# Fixed canary workloads. `quick` stays under ~30-60s warm; `full` adds cold + self-build.
+# Warm workloads reuse verified imports when available. The first run includes filling the cache.
 WORKLOADS: dict[str, dict] = {
     "loader_test": {
         "presets": ("quick", "full"),
@@ -43,7 +44,7 @@ WORKLOADS: dict[str, dict] = {
         "args": ["test", "--profile", "lib/frontend/loader.test.disp"],
         "mod_cache": True,
         "timeout_s": 120,
-        "desc": "Frontend/loader test suite (304 tests, unverified runtime)",
+        "desc": "Frontend and loader tests",
     },
     "word_laws_warm": {
         "presets": ("quick", "full"),
@@ -66,16 +67,23 @@ WORKLOADS: dict[str, dict] = {
         "kind": "disp",
         "args": ["test", "--verify", "--profile", "lib/wire/bit_cert.test.disp"],
         "mod_cache": True,
-        "timeout_s": 240,
+        "timeout_s": 900,
         "desc": "Warm disk-cached verification of lib/wire/bit_cert.test.disp",
     },
     "warm_single_proof": {
         "presets": ("quick", "full"),
         "kind": "proof_warm",
-        "policy": "closure:0:2048,mod:0:2048,full|auto|stage_first",
+        "policy": "full|auto|default",
         "mod_cache": True,
-        "timeout_s": 180,
-        "desc": "Warm single-proof throughput (exp/hr) via scripts/proof_evolve.py --mode warm",
+        "timeout_s": 600,
+        "desc": "Throughput on six proofs with preloaded imports",
+    },
+    "warm_file_edit": {
+        "presets": ("edits", "full"),
+        "kind": "proof_edit",
+        "mod_cache": True,
+        "timeout_s": 420,
+        "desc": "Median latency restoring the final declaration or block in three real modules",
     },
     "word_laws_cold": {
         "presets": ("full",),
@@ -97,7 +105,7 @@ WORKLOADS: dict[str, dict] = {
         "presets": ("full",),
         "kind": "self_build",
         "mod_cache": False,
-        "timeout_s": 420,
+        "timeout_s": 600,
         "desc": "Single-stage compiler self-build into a temp ELF64 binary",
     },
 }
@@ -178,7 +186,7 @@ def rel_path(p: str) -> str:
 
 
 def parse_stderr_telemetry(lines: list[str]) -> dict:
-    """Parse `verify_ns`, `verify_edges_ns`, and `test_ns` emitted by `disp --profile`."""
+    """Parse per-declaration work and reuse emitted by `disp --profile`."""
     search_ns = 0
     check_ns = 0
     extra_ns = 0
@@ -191,6 +199,7 @@ def parse_stderr_telemetry(lines: list[str]) -> dict:
     by_mod: dict[str, dict[str, float | int]] = {}
     decl_rows: list[tuple[float, dict]] = []
     errors: list[str] = []
+    reuse: dict[str, int] = {}
 
     for raw in lines:
         ln = raw.rstrip("\r\n")
@@ -237,6 +246,13 @@ def parse_stderr_telemetry(lines: list[str]) -> dict:
                     "stage": st,
                 },
             ))
+        elif ln.startswith("verify_reuse "):
+            parts = ln[13:].rsplit(" ", 4)
+            if len(parts) != 5 or not all(x.isdecimal() for x in parts[1:]):
+                errors.append(ln)
+                continue
+            for key, value in zip(("total", "reused", "checked", "prefix"), parts[1:]):
+                reuse[key] = reuse.get(key, 0) + int(value)
         elif ln.startswith("verify_edges_ns "):
             parts = ln[16:].rsplit(" ", 3)
             if len(parts) != 4:
@@ -276,6 +292,7 @@ def parse_stderr_telemetry(lines: list[str]) -> dict:
         "tests_s": round(tests_ns / 1e9, 4),
         "tests_count": tests_count,
         "stage_counts": dict(stage_counts),
+        **({"reuse": reuse} if reuse else {}),
         "top_decls": [row for _, row in decl_rows[:10]],
         "by_module": by_mod,
         "stderr_tail": errors[-5:],
@@ -340,7 +357,8 @@ def run_measured(
     run_env.setdefault("DISP_ROOT", str(ROOT))
     run_env["DISP_MEM_MAX"] = mem_max
     run_env["DISP_SWAP_MAX"] = swap_max
-    run_env["DISP_TIMEOUT"] = str(timeout_s)
+    run_env["DISP_TIMEOUT"] = "0"
+    cmd = ["timeout", "--kill-after=5s", str(timeout_s), *cmd]
 
     with tempfile.TemporaryDirectory(prefix="disp-perf-") as td:
         prof_path = Path(td) / "elf_profile.bin"
@@ -373,6 +391,8 @@ def run_measured(
         proc.returncode = os.waitstatus_to_exitcode(status)
         t_out.join()
         t_err.join()
+        proc.stdout.close()
+        proc.stderr.close()
         wall_s = time.monotonic() - t0
 
         telem = parse_stderr_telemetry(err_lines)
@@ -464,9 +484,47 @@ def format_one_line(rec: dict) -> str:
     pw = rec.get("proof_warm")
     if pw:
         bits.append(f"exp/hr={pw.get('verified_experiments_per_hour')} (fresh={pw.get('fresh_disk_cache_exp_per_hour')})")
+    if "proof_edit" in rec:
+        bits.append(f"median_edit={rec['proof_edit']['median_s']:.4f}s")
     if rec.get("host_load1") is not None:
         bits.append(f"load={rec['host_load1']:.2f}")
     return " ".join(bits)
+
+
+def proof_summary(kind: str, data: dict) -> dict:
+    """Condense a successful benchmark. A partial run cannot provide a comparison point."""
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        raise ValueError("proof workload failed or returned no result")
+    metric = "median_s" if kind == "proof_edit" else "mean_single_proof_s"
+    if not math.isfinite(data[metric]) or data[metric] <= 0:
+        raise ValueError("invalid proof latency")
+    if kind == "proof_warm":
+        return {
+            "policy": data["policy"],
+            "preload_wall_s": data["preload_wall_s"],
+            metric: data[metric],
+            "verified_experiments_per_hour": data["verified_experiments_per_hour"],
+            "fresh_disk_cache_mean_s": data.get("fresh_disk_cache_mean_s"),
+            "fresh_disk_cache_exp_per_hour": data.get("fresh_disk_cache_exp_per_hour"),
+        }
+    modules = {}
+    if not isinstance(data["modules"], dict) or not data["modules"]:
+        raise ValueError("missing edit modules")
+    for name, row in data["modules"].items():
+        if not row["edits"] or not math.isfinite(row["median_s"]) or row["median_s"] <= 0:
+            raise ValueError("invalid edit samples")
+        for sample in row["edits"]:
+            if not math.isfinite(sample["wall_s"]) or sample["wall_s"] <= 0 or sample["target_decls"] < 1:
+                raise ValueError("expected a timed, verified edit")
+        modules[name] = {
+            "median_s": row["median_s"],
+            "unchanged_s": row["unchanged"]["wall_s"],
+            "preload_s": row["initial"]["wall_s"],
+            "samples_s": [e["wall_s"] for e in row["edits"]],
+            "checked": [e["target_decls"] for e in row["edits"]],
+            "reuse": [e["reuse"] for e in row["edits"]],
+        }
+    return {"median_s": data[metric], "policy": data["policy"], "modules": modules}
 
 
 def run_workload(
@@ -511,13 +569,13 @@ def run_workload(
             rec.update(metrics)
             rec["output_bytes"] = out_bin.stat().st_size if out_bin.is_file() else None
             rec["stdout_tail"] = out[-1].strip() if out else ""
-    elif kind == "proof_warm":
+    elif kind in ("proof_warm", "proof_edit"):
         cmd = [
-            sys.executable, str(ROOT / "scripts/proof_evolve.py"),
+            sys.executable, str(ROOT / "scripts/proof_bench.py"),
             "--disp", str(disp),
-            "--mode", "warm",
-            "--policy", spec["policy"],
-            "--timeout-s", str(min(timeout_s, 180)),
+            "--mode", "warm" if kind == "proof_warm" else "edit",
+            "--policy", spec.get("policy", ""),
+            "--timeout-s", str(timeout_s),
         ]
         if cache_dir is not None:
             cmd.extend(["--cache-dir", str(cache_dir)])
@@ -528,21 +586,11 @@ def run_workload(
             elf_profile=False, stream=False, view_names=view_names,
         )
         rec.update(metrics)
-        raw_out = "".join(out)
-        try:
-            data = json.loads(raw_out[raw_out.index("{") :]) if "{" in raw_out else {}
-        except json.JSONDecodeError:
-            data = {}
-        if data:
-            rec["ok"] = bool(rec["ok"] and data.get("ok"))
-            rec["proof_warm"] = {
-                "policy": spec["policy"],
-                "preload_wall_s": data.get("preload_wall_s"),
-                "mean_single_proof_s": data.get("mean_single_proof_s"),
-                "verified_experiments_per_hour": data.get("verified_experiments_per_hour"),
-                "fresh_disk_cache_mean_s": data.get("fresh_disk_cache_mean_s"),
-                "fresh_disk_cache_exp_per_hour": data.get("fresh_disk_cache_exp_per_hour"),
-            }
+        if rec["ok"]:
+            try:
+                rec[kind] = proof_summary(kind, json.loads("".join(out)))
+            except (ValueError, KeyError, TypeError) as exc:
+                rec.update(ok=False, error=f"invalid benchmark result: {exc}")
     else:
         raise ValueError(f"unknown workload kind: {kind}")
     return rec
@@ -709,6 +757,20 @@ def latest_by_workload(records: list[dict]) -> dict[str, dict]:
     return latest
 
 
+def comparison_seconds(rec: dict) -> float:
+    """Exclude setup, teardowns and unchanged replays when comparing edit latency."""
+    if "proof_edit" in rec:
+        return rec["proof_edit"]["median_s"]
+    if "proof_warm" in rec:
+        return rec["proof_warm"]["mean_single_proof_s"]
+    return rec["wall_s"]
+
+
+def comparable(a: dict, b: dict) -> bool:
+    return all(a.get(k, {}).get("policy") == b.get(k, {}).get("policy")
+               for k in ("proof_edit", "proof_warm")) and a.get("mod_cache") == b.get("mod_cache")
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     paths = [Path(p) for p in args.log] if args.log else [DEFAULT_LOG]
     records = load_log(paths)
@@ -772,15 +834,15 @@ def cmd_report(args: argparse.Namespace) -> int:
         cur_sha = cur.get("compiler_sha256")
         prev = None
         for r in reversed(records):
-            if r.get("workload") == w and r is not cur and r.get("compiler_sha256") != cur_sha:
+            if r.get("ok") and r.get("workload") == w and r is not cur and comparable(cur, r) and r.get("compiler_sha256") != cur_sha:
                 prev = r
                 break
-        if prev and prev.get("wall_s"):
-            pct = 100.0 * (cur["wall_s"] - prev["wall_s"]) / prev["wall_s"]
+        if cur.get("ok") and prev and comparison_seconds(prev):
+            pct = 100.0 * (comparison_seconds(cur) / comparison_seconds(prev) - 1)
             prev_deltas.append({
                 "workload": w,
-                "prev_wall_s": prev["wall_s"],
-                "cur_wall_s": cur["wall_s"],
+                "prev_wall_s": comparison_seconds(prev),
+                "cur_wall_s": comparison_seconds(cur),
                 "delta_pct": round(pct, 1),
                 "prev_tag": prev.get("label") or prev.get("commit"),
                 "cur_tag": cur.get("label") or cur.get("commit"),
@@ -812,6 +874,10 @@ def cmd_report(args: argparse.Namespace) -> int:
             f"{v.get('check_s', 0.0):6.2f}s {rec.get('other_s', 0.0):6.2f}s "
             f"{rec.get('peak_rss_mb', 0.0):7.1f} {gc:>7s} {traps:>5s} {tag:<16s}"
         )
+        if "proof_edit" in rec:
+            for name, row in rec["proof_edit"]["modules"].items():
+                print(f"  -> {name} median edit={row['median_s']:.4f}s unchanged={row['unchanged_s']:.4f}s "
+                      f"checked={row['checked']}")
         pw = rec.get("proof_warm")
         if pw:
             print(
@@ -884,18 +950,28 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
     print(f"=== Perf Diff: {args.base} -> {args.head} ({len(shared)} workloads) ===")
     print(f"{'workload':<20s} {'base':>8s} {'head':>8s} {'delta':>8s} {'chk_b':>7s} {'chk_h':>7s} {'rss_b':>7s} {'rss_h':>7s}")
+    failed = False
     for w in shared:
         b, h = base_map[w], head_map[w]
-        pct = 100.0 * (h["wall_s"] - b["wall_s"]) / max(b["wall_s"], 1e-6)
+        if not b.get("ok") or not h.get("ok"):
+            print(f"{w:<20s} comparison unavailable (failed run)")
+            failed = True
+            continue
+        if not comparable(b, h):
+            print(f"{w:<20s} comparison unavailable (policy or cache setting changed)")
+            failed = True
+            continue
+        before, after = comparison_seconds(b), comparison_seconds(h)
+        pct = 100.0 * (after - before) / max(before, 1e-6)
         sign = "+" if pct >= 0 else ""
         flag = "  !!" if pct > 10.0 else ("  *" if pct < -10.0 else "")
         bv, hv = b.get("verify") or {}, h.get("verify") or {}
         print(
-            f"{w:<20s} {b['wall_s']:7.2f}s {h['wall_s']:7.2f}s {sign + f'{pct:.1f}%':>8s} "
+            f"{w:<20s} {before:7.2f}s {after:7.2f}s {sign + f'{pct:.1f}%':>8s} "
             f"{bv.get('check_s', 0.0):6.2f}s {hv.get('check_s', 0.0):6.2f}s "
             f"{b.get('peak_rss_mb', 0.0):7.1f} {h.get('peak_rss_mb', 0.0):7.1f}{flag}"
         )
-    return 0
+    return int(failed)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -903,7 +979,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd_name", required=True)
 
     p_run = sub.add_parser("run", help="Run fixed canary workloads and append telemetry")
-    p_run.add_argument("--preset", choices=("quick", "full"), default="quick")
+    p_run.add_argument("--preset", choices=("quick", "edits", "full"), default="quick")
     p_run.add_argument("--only", help="Comma-separated subset of workload names")
     p_run.add_argument("--list", action="store_true", help="List available canary workloads")
     p_run.add_argument("--disp", type=Path, default=DEFAULT_DISP, help="Path to native disp binary")
