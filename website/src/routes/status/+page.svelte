@@ -140,7 +140,8 @@
   const trustGraph = $derived.by(() => {
     const anchorSet = new Set(anchorCheckers.map(a => a.id))
     const checkerSet = new Set(checkerNodes.map(c => c.id))
-    const shortLbl = (lbl: string) => (lbl.startsWith('disp-kernel:') ? 'disp-kernel' : lbl === 'check_module_eff' ? 'check_mod' : lbl)
+    const isCoreCheck = (lbl: string) => lbl === 'check_cert' || lbl === 'check_module_eff'
+    const shortLbl = (lbl: string) => (lbl.startsWith('disp-kernel:') ? 'disp-kernel' : isCoreCheck(lbl) ? 'check_cert' : lbl)
     const nodesIn: TrustNodeIn[] = checkerNodes.map(n => ({
       id: n.id,
       label: shortLbl(n.label),
@@ -157,7 +158,7 @@
       shortId: n.shortId,
       anchors: n.logicalAnchors,
       equivGroup:
-        n.label === 'H_FULL' || n.label === 'check_module_eff' || n.label.startsWith('disp-kernel:')
+        n.label === 'H_FULL' || isCoreCheck(n.label) || n.label.startsWith('disp-kernel:')
           ? 'core-kernel'
           : undefined,
       strength: n.strength,
@@ -186,8 +187,8 @@
         isSoundReduces &&
         srcN &&
         dstN &&
-        (srcN.label === 'H_FULL' || srcN.label === 'check_module_eff' || srcN.label.startsWith('disp-kernel:')) &&
-        (dstN.label === 'H_FULL' || dstN.label === 'check_module_eff' || dstN.label.startsWith('disp-kernel:'))
+        (srcN.label === 'H_FULL' || isCoreCheck(srcN.label) || srcN.label.startsWith('disp-kernel:')) &&
+        (dstN.label === 'H_FULL' || isCoreCheck(dstN.label) || dstN.label.startsWith('disp-kernel:'))
       if (rev || sameCoreEquiv) {
         const pk = pairKey(e.src, e.dst)
         if (seenMutual.has(pk)) continue
@@ -489,6 +490,7 @@
 </svelte:head>
 
 <div class="status-shell">
+  <h1 class="sr-only">Disp Status &amp; Capabilities</h1>
   <!-- Quiet inline view switcher (no heavy header bar, strictly zero pills) -->
   <nav class="view-tabs" aria-label="Status sections">
     <button type="button" class="vtab" class:active={activeView === 'capabilities'} onclick={() => pickView('capabilities')}>

@@ -16,6 +16,10 @@
 
   let { children } = $props();
 
+  const canonicalUrl = $derived(
+    `https://disp-lang.net${base && page.url.pathname.startsWith(base) ? page.url.pathname.slice(base.length) || "/" : page.url.pathname}`,
+  );
+
   // adopt the stored preference once hydrated, then follow OS changes
   $effect(() => theme.sync());
 
@@ -99,14 +103,9 @@
     setVtName(navEl, "none");
     setVtName(mainEl, phase === "old" ? "page-old" : "page");
     setVtName(footerEl, phase === "old" ? "foot-old" : "foot");
-    if (mainEl) {
-      for (const el of mainEl.querySelectorAll<HTMLElement>(".head-words, .defbox, .hero-sub, .hero-code")) {
-        setVtName(el, "none");
-      }
-      if (window.innerWidth >= 981) {
-        for (const [sel, name] of VT_PANELS) {
-          setVtName(mainEl.querySelector<HTMLElement>(sel), name);
-        }
+    if (mainEl && window.innerWidth >= 981) {
+      for (const [sel, name] of VT_PANELS) {
+        setVtName(mainEl.querySelector<HTMLElement>(sel), name);
       }
     }
   }
@@ -398,6 +397,16 @@
   </svg>
 {/snippet}
 
+<svelte:head>
+  <link rel="canonical" href={canonicalUrl} />
+  <meta property="og:site_name" content="disp" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content={canonicalUrl} />
+  <meta property="og:title" content="disp — self-verifying tree calculus language" />
+  <meta property="og:description" content="A self-verifying dependently-typed language built on tree calculus. Types are programs; the checker checks itself." />
+  <meta name="twitter:card" content="summary" />
+</svelte:head>
+
 <div class="shell" class:app={isApp} class:fullscreen={hideChrome}>
   {#if !hideChrome}
   <header
@@ -598,7 +607,7 @@
         </p>
       </div>
       <div class="footcol">
-        <h4>Explore</h4>
+        <p class="foot-h">Explore</p>
         <a href="{base}/learn/">Learn</a>
         <a href="{base}/playground/">Playground</a>
         <a href="{base}/status/">Status</a>
@@ -606,7 +615,7 @@
         <a href="{base}/compare/">Compare</a>
       </div>
       <div class="footcol">
-        <h4>Project</h4>
+        <p class="foot-h">Project</p>
         <a href={REPO} target="_blank" rel="noopener">Source</a>
         <a href="{REPO}/blob/main/FOUNDATIONS.md" target="_blank" rel="noopener"
           >Foundations</a
@@ -1054,10 +1063,11 @@
     flex-direction: column;
     gap: 0.35rem;
   }
-  .footcol h4 {
+  .footcol .foot-h {
     margin: 0 0 0.4rem;
     font-family: var(--font-body);
     font-size: 0.78rem;
+    font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.09em;
     color: var(--fg-faint);

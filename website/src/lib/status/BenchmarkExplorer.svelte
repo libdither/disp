@@ -286,11 +286,11 @@
       <span class="muted">Click any benchmark to expand its sortable variants &amp; sync the graph</span>
     </div>
     <div class="suite-tabs mono" role="tablist" aria-label="Filter benchmarks by suite">
-      <button type="button" class="mini-btn" class:active={suiteFilter === 'all'} onclick={() => (suiteFilter = 'all')}>
+      <button type="button" role="tab" aria-selected={suiteFilter === 'all'} class="mini-btn" class:active={suiteFilter === 'all'} onclick={() => (suiteFilter = 'all')}>
         All ({suiteCounts.all ?? 0})
       </button>
       {#each (['d1', 'd2', 'd3', 'd4', 'd5'] as DomainId[]) as did}
-        <button type="button" class="mini-btn" class:active={suiteFilter === did} onclick={() => (suiteFilter = did)}>
+        <button type="button" role="tab" aria-selected={suiteFilter === did} class="mini-btn" class:active={suiteFilter === did} onclick={() => (suiteFilter = did)}>
           {domainById.get(did)?.short ?? did} ({suiteCounts[did] ?? 0})
         </button>
       {/each}
@@ -410,29 +410,29 @@
                   <thead>
                     <tr>
                       <th class="r">#</th>
-                      <th class="sortable" onclick={() => setSort('lang', 1)}>Language{sortArrow('lang')}</th>
-                      <th class="sortable" onclick={() => setSort('variant', 1)}>Variant{sortArrow('variant')}</th>
+                      <th class="sortable"><button type="button" class="sort-btn" onclick={() => setSort('lang', 1)}>Language{sortArrow('lang')}</button></th>
+                      <th class="sortable"><button type="button" class="sort-btn" onclick={() => setSort('variant', 1)}>Variant{sortArrow('variant')}</button></th>
 
                       {#if bm.domain === 'd1'}
-                        <th class="r sortable" onclick={() => setSort('elapsedSec', 1)}>Time{sortArrow('elapsedSec')}</th>
-                        <th class="r sortable" onclick={() => setSort('speedRatio', 1)}>Slowdown{sortArrow('speedRatio')}</th>
-                        <th class="r sortable" onclick={() => setSort('memMb', 1)}>Memory{sortArrow('memMb')}</th>
-                        <th class="r sortable" onclick={() => setSort('gzBytes', 1)}>Code Size{sortArrow('gzBytes')}</th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('elapsedSec', 1)}>Time{sortArrow('elapsedSec')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('speedRatio', 1)}>Slowdown{sortArrow('speedRatio')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('memMb', 1)}>Memory{sortArrow('memMb')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('gzBytes', 1)}>Code Size{sortArrow('gzBytes')}</button></th>
                       {:else if bm.domain === 'd2'}
-                        <th class="r sortable" onclick={() => setSort('rps', -1)}>Throughput{sortArrow('rps')}</th>
-                        <th class="r sortable" onclick={() => setSort('latAvgMs', 1)}>Avg Lat{sortArrow('latAvgMs')}</th>
-                        <th class="r sortable" onclick={() => setSort('latMaxMs', 1)}>Max Tail{sortArrow('latMaxMs')}</th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('rps', -1)}>Throughput{sortArrow('rps')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('latAvgMs', 1)}>Avg Lat{sortArrow('latAvgMs')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('latMaxMs', 1)}>Max Tail{sortArrow('latMaxMs')}</button></th>
                       {:else if bm.domain === 'd3' || bm.domain === 'd4'}
-                        <th class="r sortable" onclick={() => setSort('timeMs', 1)}>Time{sortArrow('timeMs')}</th>
-                        <th class="r sortable" onclick={() => setSort('speedRatio', 1)}>Slowdown{sortArrow('speedRatio')}</th>
-                        <th class="r sortable" onclick={() => setSort('memMb', 1)}>Memory{sortArrow('memMb')}</th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('timeMs', 1)}>Time{sortArrow('timeMs')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('speedRatio', 1)}>Slowdown{sortArrow('speedRatio')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('memMb', 1)}>Memory{sortArrow('memMb')}</button></th>
                       {:else}
-                        <th class="r sortable" onclick={() => setSort('passPct', -1)}>Pass Rate{sortArrow('passPct')}</th>
-                        <th class="r sortable" onclick={() => setSort('tcbLoc', 1)}>Kernel LOC{sortArrow('tcbLoc')}</th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('passPct', -1)}>Pass Rate{sortArrow('passPct')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('tcbLoc', 1)}>Kernel LOC{sortArrow('tcbLoc')}</button></th>
                       {/if}
 
-                      <th class="r sortable" onclick={() => setSort('hv', -1)}>
-                        Balance{sortArrow('hv')}
+                      <th class="r sortable">
+                        <button type="button" class="sort-btn" onclick={() => setSort('hv', -1)}>Balance{sortArrow('hv')}</button>
                         <InfoTip align="right" title="Per-Variant Balance Score" text="0–100 single-point hypervolume across all dimensions measured by this benchmark (higher = closer to ideal on every axis)." />
                       </th>
                     </tr>
@@ -788,11 +788,24 @@
     text-align: right;
   }
   table.data-tbl th.sortable {
-    cursor: pointer;
     user-select: none;
   }
-  table.data-tbl th.sortable:hover {
+  table.data-tbl th.sortable .sort-btn {
+    all: unset;
+    cursor: pointer;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+  }
+  table.data-tbl th.sortable .sort-btn:hover,
+  table.data-tbl th.sortable .sort-btn:focus-visible {
     color: var(--fg);
+  }
+  table.data-tbl th.sortable .sort-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 3px;
   }
   table.data-tbl td {
     padding: 0.4rem 0.55rem;

@@ -54,8 +54,8 @@
 
 <div class="container wiki-idx">
   <nav class="crumbs-row" aria-label="Breadcrumb">
-    <a href="{base}/compare">← Back to Compare matrix</a>
-    <a href="{base}/compare/rubric">Grading rubric (G1–G5)</a>
+    <a href="{base}/compare/">← Back to Compare matrix</a>
+    <a href="{base}/compare/rubric/">Grading rubric (G1–G5)</a>
   </nav>
 
   <header class="idx-head">
@@ -101,7 +101,7 @@
 
   <div class="grid">
     {#each filtered as item (item.slug)}
-      <a class="wcard" class:special={item.kind !== 'lang'} href="{base}/compare/{item.slug}">
+      <a class="wcard" class:special={item.kind !== 'lang'} href="{base}/compare/{item.slug}/">
         <div class="wcard-top">
           <div>
             <h2>{item.name}</h2>
@@ -131,13 +131,15 @@
 
         <p class="wcard-snip">{item.snippet}</p>
 
-        <div class="wcard-foot">
-          {#if item.verifiedDate}<span>verified {item.verifiedDate}</span>{/if}
-          {#if item.refCount > 0}<span>{item.refCount} refs</span>{/if}
-          {#if item.driftCommits && item.driftCommits >= 50}
-            <span class="drift-pill" title="Upstream commits since survey date">+{item.driftCommits.toLocaleString()} commits</span>
-          {/if}
-        </div>
+        {#if item.verifiedDate || item.refCount > 0 || (item.driftCommits && item.driftCommits >= 50)}
+          <div class="wcard-foot">
+            {#if item.verifiedDate}<span>verified {item.verifiedDate}</span>{/if}
+            {#if item.refCount > 0}<span>{item.refCount} refs</span>{/if}
+            {#if item.driftCommits && item.driftCommits >= 50}
+              <span class="drift-pill" title="Upstream commits since survey date">+{item.driftCommits.toLocaleString()} commits</span>
+            {/if}
+          </div>
+        {/if}
       </a>
     {/each}
     {#if !filtered.length}

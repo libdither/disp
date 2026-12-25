@@ -106,11 +106,16 @@
       }
       node.files.push({ path: p, name: segs[segs.length - 1] })
     }
+    const sortDir = (n: DirNode) => {
+      n.dirs.sort((a, b) => Number(a.name === 'archive') - Number(b.name === 'archive') || a.name.localeCompare(b.name))
+      for (const d of n.dirs) sortDir(d)
+    }
+    sortDir(root)
     return root
   })
 
   let libraryOpen = $state(true)
-  let collapsed = $state(new Set(['lib/tests']))
+  let collapsed = $state(new Set(['lib/tests', 'lib/archive']))
   function toggleDir(path: string) {
     const next = new Set(collapsed)
     if (next.has(path)) next.delete(path)

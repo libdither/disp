@@ -40,7 +40,7 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's trusted core (<a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a>,
-    471 lines) is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
+    751 lines) is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
     <strong>it runs your program on symbolic unknowns and checks an explicit effect-tree proof.</strong>
   </p>
 
@@ -54,7 +54,7 @@
   <TraceWidget
     title="Inside one typecheck"
     codeTitle="bool_to_nat : Bool -> Nat"
-    intro="An untrusted cert-generator proposes proof ops; the 471-line verified core replays them on a symbolic tree machine."
+    intro="An untrusted cert-generator proposes proof ops; the 751-line verified core replays them on a symbolic tree machine."
     frames={checkFrames}
   />
   <p>
@@ -87,7 +87,7 @@
     <code>ROW_IND</code>, <code>ROW_FULL</code>) so a module can opt into only the logical strength
     it needs.
   </p>
-  <Deep title="How the 471-line core stays sound (and how it is proved)">
+  <Deep title="How the 751-line core stays sound (and how it is proved)">
     <p>
       Inside <code>core/sym_machine.disp</code>, concrete values are unforgeable stems
       <code>t(x)</code> while symbolic expressions use numeral-tagged <code>Val</code> variants
@@ -101,7 +101,7 @@
       The core engine is op-agnostic and enforces one iron rule: <code>eff_pure(_)</code>
       <strong>never closes a goal</strong>. Every branch must terminate in a verified handler rule.
       Soundness is proved directly on the <strong>actual exported binary trees</strong> of
-      <code>core/kernel.disp</code> (1,204 lines across <code>core/*.disp</code>, hash-pinned in
+      <code>core/kernel.disp</code> (1,596 lines across <code>core/*.disp</code>, hash-pinned in
       <code>core/kernel.lock.json</code>) in two independent proof assistants:
     </p>
     <ul>
@@ -116,7 +116,7 @@
         <strong>Zero trust in proof search:</strong> <code>lib/theories/auto.disp</code> (and
         domain generators like <code>lib/theories/cubical.disp</code>) can be arbitrarily clever or
         buggy — every generated <code>Eff</code> certificate is replayed by the pinned
-        <code>t0-root</code> verifier <code>check_module_eff</code> in <code>core/kernel.disp</code>.
+        <code>t0-root</code> verifier <code>check_cert</code> in <code>core/kernel.disp</code>.
       </li>
     </ul>
   </Deep>
@@ -129,7 +129,7 @@
         <tr><td>Set theory</td><td>a set</td><td>primitive membership <span class="math">v ∈ T</span></td></tr>
         <tr><td>Martin-Löf (Lean, Rocq, Agda)</td><td>a syntactic type</td><td>a derivation <span class="math">Γ ⊢ v : T</span> in a host-language kernel</td></tr>
         <tr><td>NuPRL</td><td>a predicate over untyped λ-terms</td><td>tactics over opaque λ-terms (observed only by running)</td></tr>
-        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 471-line Lean/Rocq-verified core inside disp</td></tr>
+        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 751-line Lean/Rocq-verified core inside disp</td></tr>
       </tbody>
     </table>
     <p>
@@ -212,7 +212,7 @@
     Polymorphic code can pass <code>x</code> along, put it in a pair, or hand it to a callback —
     never crack it open. For convenience when callers should omit type arguments at runtime,
     <code>[A, B] -&gt; ...</code> (sugar for <code>Implicit</code>) erases the type parameter at
-    the call site (currently instantiated to <code>Tree</code>, so use explicit
+    the call site (currently instantiated to <code>Any</code>, so use explicit
     <code>&#123;A : Type&#125;</code> when you want parametricity enforced):
   </p>
   <Code

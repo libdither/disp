@@ -17,9 +17,9 @@
 
 <section class="container" style="padding:3rem 0">
   <h1>Pages</h1>
-  <p>Every HTML page in the repository, served from its place in the tree.</p>
+  <p>Curated HTML pages from the repository, served from their place in the tree.</p>
   {#each groups as [dir, pages]}
-    <h3><code>{dir}</code></h3>
+    <h2><code>{dir}</code></h2>
     <ul>
       {#each pages as p}
         <li>

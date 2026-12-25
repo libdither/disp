@@ -877,6 +877,35 @@
     }
     refreshSubject(out)
     updateSubject()
+    if (!subject && !pinned && v) {
+      const text = v.state.doc.toString()
+      const firstDef = out.defs.find((d) => d.h != null)
+      const firstTest = out.tests[0]
+      if (firstDef && firstDef.h != null) {
+        setSubject({
+          key: `def:${firstDef.name}:${firstDef.line}:${firstDef.h}`,
+          kind: 'def',
+          title: firstDef.name,
+          line: firstDef.line,
+          endLine: firstDef.endLine,
+          h: firstDef.h,
+          term: { path: activeTab().path, text, line: firstDef.line, value: firstDef.h }
+        })
+      } else if (firstTest && firstTest.line != null) {
+        const lineText = v.state.doc.line(Math.min(firstTest.line, v.state.doc.lines)).text.replace(/\s*\/\/.*$/, '')
+        setSubject({
+          key: `test:${firstTest.line}:${firstTest.lhsH}:${firstTest.rhsH}`,
+          kind: 'test',
+          title: lineText,
+          line: firstTest.line,
+          endLine: firstTest.endLine,
+          lhsH: firstTest.lhsH,
+          rhsH: firstTest.rhsH,
+          pass: firstTest.pass,
+          term: { path: activeTab().path, text, line: firstTest.line, side: 'lhs', value: firstTest.lhsH }
+        })
+      }
+    }
     if (live && !coldLoad && out.elapsedMs > 2500) {
       setLive(false, false)
       toast(`Live checking paused: the last run took ${fmtMs(out.elapsedMs)}. Ctrl+Enter still runs.`)
@@ -2130,6 +2159,7 @@
 />
 
 <div class="pg" bind:this={shell} class:narrow data-pane={pane}>
+  <h1 class="sr-only">Disp Playground</h1>
   <div class="toolbox" class:expanded={toolsOpen} bind:this={toolbox}>
     {#if narrow}
       <MobileToolbar file={activeTab().title} {busy} activity={progress?.current || progress?.label}
@@ -2150,27 +2180,29 @@
     {#if narrow}
       <button class="ibtn word" onclick={() => openPalette('')}>Commands</button>
     {/if}
-    <div class="tabs" role="tablist">
-      {#each tabs as tb (tb.id)}
-        <div
-          class="tab"
-          class:active={tb.id === activeTabId}
-          class:preview={tb.preview}
-          class:lesson={tb.kind === 'lesson'}
-          role="tab"
-          aria-selected={tb.id === activeTabId}
-          tabindex="0"
-          title={tb.kind === 'lesson' ? `Interactive Guide lesson (${tb.title})` : tb.path}
-          onclick={() => tb.id !== activeTabId && activate(tb.id)}
-          ondblclick={() => (tb.preview = false)}
-          onkeydown={(e) => e.key === 'Enter' && tb.id !== activeTabId && activate(tb.id)}
-        >
-          {#if tb.kind === 'lesson'}<span class="tab-badge" aria-hidden="true">G</span>{/if}
-          <span>{tb.title}</span>
-          {#if isDirty(tb)}<span class="dirty" title="Edited — will never be overwritten">●</span>{/if}
-          <button class="x" onclick={(e) => { e.stopPropagation(); closeTab(tb.id) }} aria-label="close {tb.title}">×</button>
-        </div>
-      {/each}
+    <div class="tabs-wrap">
+      <div class="tabs" role="tablist" aria-label="Open files">
+        {#each tabs as tb (tb.id)}
+          <div
+            class="tab"
+            class:active={tb.id === activeTabId}
+            class:preview={tb.preview}
+            class:lesson={tb.kind === 'lesson'}
+            role="tab"
+            aria-selected={tb.id === activeTabId}
+            tabindex="0"
+            title={tb.kind === 'lesson' ? `Interactive Guide lesson (${tb.title})` : tb.path}
+            onclick={() => tb.id !== activeTabId && activate(tb.id)}
+            ondblclick={() => (tb.preview = false)}
+            onkeydown={(e) => e.key === 'Enter' && tb.id !== activeTabId && activate(tb.id)}
+          >
+            {#if tb.kind === 'lesson'}<span class="tab-badge" aria-hidden="true">G</span>{/if}
+            <span>{tb.title}</span>
+            {#if isDirty(tb)}<span class="dirty" title="Edited — will never be overwritten">●</span>{/if}
+            <button class="x" onclick={(e) => { e.stopPropagation(); closeTab(tb.id) }} aria-label="close {tb.title}">×</button>
+          </div>
+        {/each}
+      </div>
       <button class="tab-add" onclick={() => void newWorkspaceTab()} title="New workspace tab (uses your default preset)" aria-label="new tab">+</button>
     </div>
     <div class="status">
@@ -2740,6 +2772,13 @@
     height: 1.45rem !important;
     font-size: 0.68rem !important;
   }
+  .tabs-wrap {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+  }
   .tabs {
     flex: 0 1 auto;
     min-width: 0;
@@ -3257,9 +3296,6 @@
   .about p:last-child {
     margin-bottom: 0;
   }
-  .about b {
-    color: var(--fg);
-  }
   .aboutx {
     position: absolute;
     top: 0.35rem;
@@ -3371,7 +3407,8 @@
     gap: 0.35rem;
     white-space: normal;
   }
-  .pg.narrow .tabs { flex: 1 1 100%; flex-wrap: wrap; }
+  .pg.narrow .tabs-wrap { flex: 1 1 100%; flex-wrap: wrap; }
+  .pg.narrow .tabs { flex: 0 1 auto; flex-wrap: wrap; }
   .pg.narrow .tab { max-width: 100%; overflow-wrap: anywhere; }
   .pg.narrow .ibtn, .pg.narrow .stact, .pg.narrow .tab, .pg.narrow .tab-add {
     min-height: 38px;
