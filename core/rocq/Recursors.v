@@ -16,14 +16,16 @@ Proof.
   - exact (ih _ (proj1 (reaches_iff_step m r) h)).
 Qed.
 
+Lemma sigma_start A F x y : mAdvance 66 (mStart (tSigma A F) (TFork x y)) =
+    MRun (TFork (TStem (TFork (TStem (TFork TLeaf t_and_then)) A))
+    (TFork TLeaf (secondField F x y))) x nil.
+Proof. destruct F, y; reflexivity. Qed.
+
 Lemma sigma_split {A F x y r} (e : EvalsTo (tSigma A F) (TFork x y) r) :
   exists m, EvalsTo A x m /\ Seq m (secondField F x y) r.
 Proof.
   pose proof (advance_inv 66 e) as h.
-  assert (start : mAdvance 66 (mStart (tSigma A F) (TFork x y)) =
-    MRun (TFork (TStem (TFork (TStem (TFork TLeaf t_and_then)) A))
-    (TFork TLeaf (secondField F x y))) x nil) by (destruct F, y; reflexivity).
-  rewrite start in h.
+  rewrite sigma_start in h.
   apply reaches_run_fork_inv in h.
   change (Reaches (MRun (TFork (TStem (TFork TLeaf t_and_then)) A) x
     (FS (TFork TLeaf (secondField F x y)) x :: nil)) r) in h.

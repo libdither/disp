@@ -19,6 +19,21 @@ export Enum.with_tags(fact_tag, "Layer", <
 	LValid  : { call : Tree, orig : Val },
 >)
 
+/// Logical histories retain order and duplicate writes. Dedicated buckets already
+/// are projections, so their compiled comparisons remain direct tree equality.
+rec project_changes := {xs, subst} =>
+	if let Fork(entry, rest) = xs {
+		let tail := project_changes(rest, subst)
+		let keep := if (subst) { OpEnv.is_l_subst(entry) } else { OpEnv.is_l_eq(entry) || OpEnv.is_l_neq(entry) }
+		if (keep) { cons(entry, tail) } else { tail }
+	} else { t }
+
+let history_eq := {subst} => if (is_leaf(empty_env.snd)) {
+	{a, b} => project_changes(a, subst) == project_changes(b, subst)
+} else { tree_eq }
+same_subst := history_eq(true)
+same_eqs := history_eq(false)
+
 rec row_has := {row, cap} =>
 	if let Fork(c, rest) = row { c == cap || row_has(rest, cap) } else { false }
 ENV_VALID := Layer.LValid(t, v_leaf).fst
@@ -297,7 +312,7 @@ impl Ops {
 			let (x, P) := entry.snd
 			let next := if (Layer.is_l_typed(entry) && not(ctx.env.pruned) && (v_is_sym(x) || Ops.composite(x)) &&
 				(Env.deep_val(before, x) != Env.deep_val(ctx.env, x) ||
-					(before.eqs != ctx.env.eqs && Ops.composite(Env.resolve(ctx.env, x)))) &&
+					(not(same_eqs(before.eqs, ctx.env.eqs)) && Ops.composite(Env.resolve(ctx.env, x)))) &&
 				not(env_has_pair(rest, ENV_TYPED, x, P))) {
 				Ops.decompose(Ops.learn_sequence_base(8, ctx, 512), ctx, 512, P, x)
 			} else { ctx.env }
@@ -305,7 +320,7 @@ impl Ops {
 		} else { ctx.env }
 	/// Finish an inversion once, using only facts that predate the learned substitutions.
 	after_subst := {ctx, env} =>
-		if (ctx.env.subst == env.subst) { env }
+		if (same_subst(ctx.env.subst, env.subst)) { env }
 		else { Ops.split_facts(ctx.env.facts, ctx.with_env(env), ctx.env) }
 	invert := {steps, ctx, m, tail} => Ops.after_subst(ctx, Ops.invert_base(steps, ctx, m, tail))
 	learn_sequence := {fuel, ctx, steps, parts} =>

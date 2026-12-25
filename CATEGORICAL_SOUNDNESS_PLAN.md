@@ -1,6 +1,6 @@
 # Categorical Semantics, Proof Engineering & Kernel Refinement Plan
 
-*Revision 3 — finalized after two rounds of adversarial review (2026-12-23).*
+*Revision 3 (2026-12-23). Sections 1–4 record the original baseline and goals. See [implementation results](#implementation-results) for the verification boundary and measurements.*
 
 ## 1. Goals & Honest Trust Boundary
 
@@ -184,7 +184,7 @@ Focus on the actual bulk identified by line audit rather than monotonicity (alre
 
 ---
 
-## 5. Settled Design Decisions & Remaining Open Choices
+## 5. Design decisions and results
 
 ### Settled by review
 
@@ -195,7 +195,23 @@ Focus on the actual bulk identified by line audit rather than monotonicity (alre
 5. **Lean/Rocq parity:** Keep `Realizability`, `Spec`, `BSpec`, and strict audit coverage 1:1 parallel; allow idiomatic automation inside `Model` and `Sound`.
 6. **Sequencing:** Run Phases 1, 2, and 3 independently of `OPTIMIZATION_PLAN.md`, prove store refinement in Phase 4, and gate Phase 5 on an externally verified refinement bridge.
 
-### Remaining choices for final sign-off
+### Implementation results
 
-- **Starting order:** Should we execute **Phase 1 (Realizability bridge in Lean/Rocq)** first, **Phase 4a (logical change detection for `FlatStore`/`SixBucketStore`)** first, or run **Phase 1 + Phase 2** together as one focused Lean/Rocq PR?
-- **Phase 3 scope:** Inside Phase 3, should we prioritize **3a (setoid-hom `SetoidCat` + partial-tracker `PER`)** or **3b/3c (`auto.disp` budgets/caching + `tactics.disp` `reify_eff` fixes)** first?
+**Independent verification.** The two `Realizability` modules expose formation and membership separately, including closure under dependent constructors and a symbolic elimination check. In the empty context at 128 steps, the exported `Ops.triage_domain` grants elimination for `Tree` and denies it for `Any`. Both predicates accept every closed tree. The two `Equivalence` modules prove `store_replay` for every input and output of the exported checkers. `core/paired.py` generates proof terms from the independent flat export. Both provers check those terms against the exported trees. Strict verification also audits the independent `passed` helper. Rocq reports 99 closed declarations for the paired run and 92 for each standalone run. Run `./core/verify.sh --strict` for the paired audit, `./core/flat.sh` for the standalone flat audit and `./core/verify_ext.sh --strict` for the extensions.
+
+**Proof engineering.** The automation prototype missed the 10% minimum line saving in both provers. Combined Model and Sound lines including helpers went from 4,297 to 4,287 in Lean and 3,816 to 3,823 in Rocq. Combined compile times on a shared machine went from 54.916 to 95.028 seconds and 12.618 to 17.746 seconds respectively. The original proofs remain in place.
+
+**Search and replay.** The Rust `refinement_profiles` test measures cold search and cold replay with separate empty memo tables. To reproduce the comparison, keep the kernel, fixtures and profiler fixed and substitute only the pre-change `lib/theories/auto.disp` for the first run. The checked-import tests compare both the type and value of the bootstrap PER specialization to the library.
+
+| Goal | Search interactions | Packed proof words | Replay interactions |
+|---|---:|---:|---:|
+| Presheaf identity | 2,087,626 → 2,098,329 | 2,092 → 2,087 | 915,733 → 914,361 |
+| Discrete PER | 2,284,219 → 2,299,628 | 2,098 → 2,089 | 969,979 → 967,279 |
+| Tagged lookup to a known hit | 2,635,174 → 2,643,734 | 2,085 → 2,079 | 1,111,925 → 1,111,505 |
+| Tagged lookup on an arbitrary tail | 77,339,390 → 77,609,156 | 2,499 → 2,293 | 58,587,576 → 58,506,634 |
+
+The arbitrary-tail certificate first establishes totality of `env_lookup_tagged` on trees. A second claim proves that prepending an unrelated memo entry preserves the lookup for every tail and key, including misses. Both claims are packed and checked under `ROW_FULL`. Cold replay took 0.41 seconds for the known hit and 27.19 seconds for the arbitrary tail. Search work increased on all four goals. The savings are in proof size and replay interactions. Wall times varied with load.
+
+Choice limits apply along each search path, including erased applications, each successive formation application, universe guesses and induction prefixes. Failed signature attempts are reused within the same continuation and path. Shared closed formations remain available. General reuse of inversion proofs across goals is open. The Day construction retains presentations and compares them by balanced observations.
+
+**Refinement boundary.** The pinned bucket checker is the reference. For the flat checker, `flat_transfer` uses the direct equivalence and the identity translator, preserving the complete dependency tree. `comparison_formed` interprets the pointwise comparison at level zero. Independently of `store_replay`, `certified_transfer` derives the same transfer *if* the reference checker accepts a proof of that comparison. The checked lookup lemma covers only the reader. An independent acceptance witness for the entire comparison remains open. The Ackermann tests exercise both stores under both rows. No rule has been removed, and open extension contexts remain outside this transfer theorem.
