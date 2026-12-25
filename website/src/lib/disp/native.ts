@@ -1,5 +1,4 @@
-// Browser host for scripts/web-compiler.disp. The only host effects are reads
-// of the virtual sources, an item callback, and a collection hint.
+// Browser host for scripts/web-compiler.disp. The loader sees a read-only filesystem rooted at /.
 import type { DispBootBrowserSession as Session } from './disp-boot-browser.ts'
 import { restoreTrees, type CompilerImage } from './snapshot.ts'
 
@@ -50,7 +49,8 @@ export class NativeFrontend {
     // Discard all transient artifacts, including dependents. Editing any warm
     // input also invalidates the whole verified snapshot for this session.
     const s = this.#s
-    if (this.#warm && this.#list(this.#roots[6]).some(kv => this.#name(s.left(s.left(kv))) === changed))
+    const key = changed.slice(1) // The loader stores paths relative to its working directory.
+    if (this.#warm && this.#list(this.#roots[6]).some(kv => this.#name(s.left(s.left(kv))) === key))
       this.#warm = false
     this.#cache = this.#warm ? this.#roots[6] : this.#zero
   }
@@ -103,9 +103,13 @@ export class NativeFrontend {
     const effect = this.#name(s.left(tag)) + '/' + this.#name(s.right(tag))
     switch (effect) {
       case 'Runtime/gc_tick': return this.#zero
-      case 'Env/get':
-        if (this.#name(arg) === 'DISP_ROOT') return s.fork(this.#text('Some'), this.#text('/'))
+      case 'Env/cwd': return this.#text('/')
+      case 'Env/get': {
+        const key = this.#name(arg)
+        if (key === 'DISP_ROOT') return s.fork(this.#text('Some'), this.#text('/'))
+        if (key === 'DISP_MOD_CACHE') return s.fork(this.#text('Some'), this.#text('0'))
         return s.fork(this.#text('None'), this.#zero)
+      }
       case 'FS/exists': return this.#files.has(this.#name(arg)) ? this.#zero : this.#false
       case 'FS/read_file': {
         const path = this.#name(arg)
