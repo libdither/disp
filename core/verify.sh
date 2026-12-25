@@ -223,8 +223,12 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   cp core/rocq/*.v "$TMP_ROCQ/"
   if [ "$STRICT" = "1" ]; then
     # Rocq prints identical closed-context lines without naming the theorem.
+    ROCQ_AUDIT_FILES=("$TMP_ROCQ/Proofs.v" "$TMP_ROCQ/StoreReplay.v" "$TMP_ROCQ/Replay.v" "$TMP_ROCQ/Realizability.v")
+    if [ "$PAIRED" -eq 1 ]; then
+      ROCQ_AUDIT_FILES+=("$TMP_ROCQ/Equivalence.v")
+    fi
     for theorem in "${CERT_AUDIT[@]}" "${REPLAY[@]}" "${EQUIV[@]}" "${ROCQ_SEMANTICS[@]}"; do
-      if ! grep -Fxq "Print Assumptions $theorem." "$TMP_ROCQ/Proofs.v" "$TMP_ROCQ/StoreReplay.v" "$TMP_ROCQ/Replay.v" "$TMP_ROCQ/Equivalence.v" "$TMP_ROCQ/Realizability.v"; then
+      if ! grep -Fxq "Print Assumptions $theorem." "${ROCQ_AUDIT_FILES[@]}"; then
         echo "ERROR: --strict failed — missing Rocq audit for $theorem" >&2
         exit 1
       fi
