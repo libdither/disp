@@ -74,6 +74,58 @@ test b_check(4, 2048, Pair(map_nat, Fn(Nat, Bool)), (copy_nat, wrapped)) = false
 let dep_sig := Sigma(map_nat, {f} => Pi(Nat, {n} => Eq(f(n), f(n))))
 test b_check(4, 2048, dep_sig, (copy_nat, {_n} => t)) = true
 
+// The two fields fit separately. Repeating one should not require a universe proof.
+let field_ty := Pair(Nat, Bool)
+let field_val := (3, true)
+let both_ty := Pair(field_ty, field_ty)
+let both_val := (field_val, field_val)
+let both_pf := auto_cert(5, 512, both_ty, both_val).fst
+test auto_cert(5, 512, field_ty, field_val) = t(ProofOp.Pure_Check(512))
+test check_eff(H_PURE, both_ty, both_val, ProofOp.Pure_Check(512)) = false
+test check_cert(Cert.new(ROW_PURE, [], both_ty, both_val, both_pf)) = true
+test check_cert(Cert.new(ROW_PURE, [], both_ty, (field_val, (false, true)), both_pf)) = false
+test auto_cert(5, 512, both_ty, (field_val, (false, true))) = t
+
+// Argument types alternate across the application spine.
+let alternating := {rhs} => Pi(Type_0, {A} => Pi(Type_0, {B} =>
+	Pi(Fn(A, B), {f} => Pi(Fn(B, A), {g} => Pi(A, {x} => Eq(f(g(f(x))), rhs(f, g, x)))))))
+let alternating_ty := alternating({f, g, x} => f(g(f(x))))
+let short_ty := alternating({f, _g, x} => f(x))
+let by_refl := {_A, _B, _f, _g, _x} => t
+let app_pf := auto_cert_row(ROW_BASE, 4, 2048, alternating_ty, by_refl).fst
+test check_eff(H_BASE, alternating_ty, by_refl, app_pf) = true
+test check_eff(H_BASE, short_ty, by_refl, app_pf) = false
+test auto_cert_row(ROW_BASE, 4, 2048, short_ty, by_refl) = t
+
+// Duplicating a symbolic argument builds a large repeated operand.
+let rec duplicated := {n} => if (is_zero(n)) { {x} => x } else {
+	let f := duplicated(nat_pred(n))
+	{x} => (f(x), f(x))
+}
+let repeated := duplicated(10)
+let same_tree := Pi(Tree, {x} => Eq(repeated(x), repeated(x)))
+let bad_tree := Pi(Tree, {x} => Eq(repeated(x), t))
+let tree_witness := {_x} => t
+let memo_pf := auto_cert_row(ROW_IND, 3, 4096, same_tree, tree_witness).fst
+test check_eff(H_IND, same_tree, tree_witness, memo_pf) = true
+test check_eff(H_BASE, same_tree, tree_witness, memo_pf) = false
+test check_eff(H_IND, bad_tree, tree_witness, memo_pf) = false
+test auto_cert_row(ROW_IND, 3, 4096, bad_tree, tree_witness) = t
+
+// The first signature returns the wrong abstract type. Its continuation has to backtrack.
+let a_ty := v_sym(0)
+let b_ty := v_sym(1)
+let f_sym := v_sym(2)
+let arg_sym := v_sym(3)
+let sig_env := empty_env.push_fact(Layer.LUniv(a_ty, 0)).push_fact(Layer.LUniv(b_ty, 0))
+	.push_fact(Layer.LTyped(arg_sym, a_ty))
+	.push_fact(Layer.LPi(f_sym, a_ty, v_fork(v_leaf, b_ty)))
+	.push_fact(Layer.LPi(f_sym, a_ty, v_fork(v_leaf, a_ty)))
+let sig_ctx := Ctx.new(sig_env, 4)
+let sig_goal := Goal.Eff(Mach.MRun(f_sym, arg_sym, [MFrame.FRes(b_ty)]))
+let sig_pf := auto_cert_goal(ROW_BASE, 3, 128, sig_ctx, sig_goal).fst
+test eff_engine(H_BASE, sig_pf, Req.new(sig_ctx, sig_goal, sig_pf)) = true
+
 // A typed helper is available only after its certificate passes replay.
 let hint := ((t("CutHint"), "helper"), map_nat, copy_nat)
 let hint_proofs := auto_cert_module(4, 2048, [hint])

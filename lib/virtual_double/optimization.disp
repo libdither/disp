@@ -1,0 +1,25 @@
+open use "../surface.disp"
+open use "cell.disp"
+
+/// A graph cell at one input. The output representation needs only a left inverse.
+DecodeCell : {C : Type_0, D : Type_0, encode : C -> D, decode : D -> C,
+	back : {c : C} -> Eq(decode(encode(c)), c),
+	x : C, y : D, edge : Eq(encode(x), y)} -> Eq(x, decode(y)) :=>
+	seq(edge, seq(back(x), qed))
+
+/// Paste graph cells while keeping the intermediate result in its encoded form.
+FuseCells : {B : Type_0, C : Type_0, D : Type_0, E : Type_0,
+	mid : B -> C, out : D -> E, spec : B -> D, fast : C -> E,
+	second : {b : B} -> Eq(out(spec(b)), fast(mid(b))),
+	x : B, y : C, first : Eq(mid(x), y)} -> Eq(out(spec(x)), fast(y)) :=>
+	seq(first, seq(second(x), qed))
+
+/// A lossy representation is sufficient when the final observation respects it.
+ObserveCell : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, O : Type_0,
+	R : A -> B -> Type_0, S : C -> D -> Type_0, spec : A -> C, fast : B -> D,
+	cell : RelCell(A, B, C, D, R, S, spec, fast),
+	encode : A -> B, enter : {a : A} -> R(a, encode(a)),
+	observe : C -> O, read : D -> O,
+	exit : {c : C, d : D} -> S(c, d) -> Eq(observe(c), read(d)),
+	a : A} -> Eq(observe(spec(a)), read(fast(encode(a)))) :=>
+	exit(spec(a), fast(encode(a)), cell(a, encode(a), enter(a)))

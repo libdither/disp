@@ -1,0 +1,74 @@
+// Unit tests for `assoc_index.disp`, `assoc_plan.disp`, and `assoc_shape.disp`.
+open use "../surface.disp"
+open use "assoc.disp"
+open use "assoc_index.disp"
+let raw_index := use raw "assoc_index.disp"
+let planned := use "assoc_plan.disp"
+let raw_planned := use raw "assoc_plan.disp"
+let shaped := use "assoc_shape.disp"
+let raw_shaped := use raw "assoc_shape.disp"
+
+test raw_index.assoc_build = assoc_build
+test raw_index.assoc_get = assoc_get
+test raw_planned.plan = planned.plan
+test raw_planned.read_binding = planned.read_binding
+test raw_shaped.plan = shaped.plan
+test raw_shaped.read_binding = shaped.read_binding
+
+// 1. Suffix-aware bucket index (`assoc_index.disp`)
+let rows := [("alpha", 3), ("apple", t), ("ax", t("a")), ("alpha", 1), t, t(4), (0, 6), (t(5), 8)]
+let query := assoc_get(assoc_build(rows))
+test query("alpha") = t(3)
+test query("apple") = t(t)
+test query("ax") = t(t("a"))
+test query("aps") = t
+test query(t) = t(t)
+test query(4) = t(4)
+test query(t(5)) = t(8)
+test query(1) = t
+test assoc_get(assoc_build([]), t) = t
+
+let suffix := [("step0_helper", 0), ("step1_helper", 1), ("step10_helper", 10), ("step0_helper", 2)]
+let indexed_suffix := assoc_get(assoc_build(suffix))
+test indexed_suffix("step0_helper") = t(0)
+test indexed_suffix("step10_helper") = t(10)
+test indexed_suffix("step20_helper") = t
+
+let pairs := [(("meta", t), t), (("meta", t(1)), 7), (("meta", t), 8), (("tag", t), 3)]
+let indexed_pairs := assoc_get(assoc_build(pairs))
+test indexed_pairs(("meta", t)) = t(t)
+test indexed_pairs(("meta", t(1))) = t(7)
+test indexed_pairs(("meta", t(2))) = t
+test indexed_pairs(("tag", t)) = t(3)
+
+let long := [("abcdefghijklmnop0", 7), ("abcdefghijklmnop1", 8), ("abcdefghijklmnop0", 9)]
+let indexed_long := assoc_get(assoc_build(long))
+test indexed_long("abcdefghijklmnop0") = t(7)
+test indexed_long("abcdefghijklmnop1") = t(8)
+test indexed_long("abcdefghijklmnop2") = t
+
+// 2. Width-gated planner (`assoc_plan.disp`): cutoff at 96 probes x 192 rows
+let rec pad := {n, acc} =>
+	if (is_zero(n)) { acc } else { pad(nat_pred(n), cons(("p", n), acc)) }
+let xs95 := pad(95, [])
+let xs96 := pad(96, [])
+let env191 := pad(188, long)
+let env192 := pad(189, long)
+test planned.use_index(xs95, env192) = false
+test planned.use_index(xs96, env191) = false
+test planned.use_index(xs96, env192) = true
+test planned.read_binding(planned.plan(xs95, env192), "abcdefghijklmnop1") = t(8)
+test planned.read_binding(planned.plan(xs96, env192), "abcdefghijklmnop0") = t(7)
+test planned.read_binding(planned.plan(xs96, env192), "abcdefghijklmnop1") = t(8)
+test planned.read_binding(planned.plan(xs96, env192), "abcdefghijklmnop2") = t
+
+// 3. Compound-key shape guard (`assoc_shape.disp`)
+let plain_env := [("alpha", 1), ("beta", t)]
+let mixed_env := [("alpha", 1), (("__method__", "m"), 2)]
+test shaped.plan([], plain_env).head = false
+test shaped.plan([("x", 0)], plain_env).head = true
+test shaped.plan([("x", 0)], mixed_env).head = false
+test shaped.read_binding(shaped.plan([("x", 0)], plain_env), ("__method__", "m")) = t
+test shaped.read_binding(shaped.plan([("x", 0)], plain_env), "beta") = t(t)
+test shaped.read_binding(shaped.plan([("x", 0)], mixed_env), ("__method__", "m")) = t(2)
+test shaped.read_binding(shaped.plan([("x", 0)], mixed_env), ("__method__", "missing")) = t

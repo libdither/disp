@@ -1,0 +1,47 @@
+open use "lib/surface.disp"
+
+rec n_add : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { b } else { succ(n_add(nat_pred(a), b)) }
+
+rec n_mul : {a : Nat, b : Nat} -> Nat :=>
+	if (is_zero(a)) { 0 } else { n_add(b, n_mul(nat_pred(a), b)) }
+
+n_zero_add : {a : Nat} -> Eq(n_add(0, a), a) :=> qed
+n_succ_add : {a : Nat, b : Nat} -> Eq(n_add(succ(a), b), succ(n_add(a, b))) :=> qed
+
+rec n_add_zero : {a : Nat} -> Eq(n_add(a, 0), a) :=>
+	if (is_zero(a)) { qed } else { n_add_zero(nat_pred(a)) }
+
+rec n_add_succ : {a : Nat, b : Nat} -> Eq(n_add(a, succ(b)), succ(n_add(a, b))) :=>
+	if (is_zero(a)) { qed } else { n_add_succ(nat_pred(a), b) }
+
+rec n_add_comm : {a : Nat, b : Nat} -> Eq(n_add(a, b), n_add(b, a)) :=>
+	if (is_zero(a)) { n_add_zero(b) }
+	else { seq(n_add_comm(nat_pred(a), b), n_add_succ(b, nat_pred(a))) }
+
+rec n_add_assoc : {a : Nat, b : Nat, c : Nat} ->
+	Eq(n_add(n_add(a, b), c), n_add(a, n_add(b, c))) :=>
+	if (is_zero(a)) { qed } else { n_add_assoc(nat_pred(a), b, c) }
+
+rec n_mul_zero : {a : Nat} -> Eq(n_mul(a, 0), 0) :=>
+	if (is_zero(a)) { qed } else { n_mul_zero(nat_pred(a)) }
+
+rec n_mul_one : {a : Nat} -> Eq(n_mul(a, 1), a) :=>
+	if (is_zero(a)) { qed } else { n_mul_one(nat_pred(a)) }
+
+rec n_add_swap : {a : Nat, b : Nat, c : Nat} ->
+	Eq(n_add(a, n_add(b, c)), n_add(b, n_add(a, c))) :=>
+	if (is_zero(a)) { qed }
+	else { seq(n_add_swap(nat_pred(a), b, c), n_add_succ(b, n_add(nat_pred(a), c))) }
+
+rec n_mul_succ : {a : Nat, b : Nat} -> Eq(n_mul(a, succ(b)), n_add(a, n_mul(a, b))) :=>
+	if (is_zero(a)) { qed }
+	else { seq(n_mul_succ(nat_pred(a), b), n_add_swap(b, nat_pred(a), n_mul(nat_pred(a), b))) }
+
+rec n_mul_comm : {a : Nat, b : Nat} -> Eq(n_mul(a, b), n_mul(b, a)) :=>
+	if (is_zero(a)) { n_mul_zero(b) }
+	else { seq(n_mul_comm(nat_pred(a), b), n_mul_succ(b, nat_pred(a))) }
+
+n_add_example : Eq(n_add(16, 4), n_add(4, 16)) := n_add_comm(16, 4)
+n_mul_example : Eq(n_mul(8, 4), n_mul(4, 8)) := n_mul_comm(8, 4)
+n_product : Eq(n_mul(8, 4), 32) := qed

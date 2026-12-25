@@ -1,5 +1,5 @@
 // ============================================================================
-// Tests for Lawful Cartesian Cubes, 2-Box `CartKan`, and Strict `GlueCore`
+// Tests for Lawful Cartesian Cubes and 2-Box `CartKan`
 // (`lib/tests/cart_cubical.test.disp`)
 // ============================================================================
 open use "../surface.disp"
@@ -8,7 +8,6 @@ open use "../presheaf.disp"
 open use "../presheaf/cart_cube.disp"
 open use "../presheaf/cart_cube_laws.disp"
 open use "../presheaf/kan_core.disp"
-open use "../presheaf/glue_core.disp"
 open use "../presheaf/cart_kan.disp"
 
 // 1. Canonical Cartesian cube category & laws
@@ -35,19 +34,3 @@ let _disc_ops : CartKan.Ops(CartCube.discrete(Nat)) := CartKan.discrete_ops(Nat)
 let p_nat : CartCube.Path(CartCube.discrete(Nat), 7, 7) :=
 	CartKan.refl(CartCube.discrete(Nat), _disc_ops, 7)
 test (CartKan.trans(CartCube.discrete(Nat), _disc_ops, 7, 7, 7, p_nat, p_nat)).fst = 7
-
-// 4. Universal strict slice presheaf lawfulness of `GlueCore.GluePSh` instantiated at `CartCube`
-let bool_psh : CartCube.PSh := CartCube.discrete(Bool)
-let not_eq : CartKan.Equiv(bool_psh, bool_psh) := (
-	({_m, b} => not(b), {_x, _y, _f, _v} => qed),
-	({_m, b} => not(b), {_x, _y, _f, _v} => qed),
-	{_m, b} => if (b) { qed } else { qed },
-	{_m, a} => if (a) { qed } else { qed }
-)
-let phi_i0 : {m : Nat} -> CartCube.Hom(m, 1) -> Bool :=> {f} => CartCube.eval_cof(Cof.CEq0(0), m, 1, f)
-let _glue_ok : GlueCore.UnivAtIsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, 1,
-	GlueCore.GluePSh(CartCube.Hom, CartCube.comp, phi_i0, bool_psh, bool_psh, not_eq)) :=
-	GlueCore.glue_lawful(CartCube.Hom, CartCube.id, CartCube.comp,
-		phi_i0, bool_psh, bool_psh, not_eq,
-		CartCubeLaws.law_id_r, CartCubeLaws.law_assoc, CartCubeLaws.discrete_lawful(Bool))
-test (_glue_ok.fst(0, CartCube.i0, (false, (true, qed)))) = qed

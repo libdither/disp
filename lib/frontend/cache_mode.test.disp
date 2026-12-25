@@ -1,0 +1,54 @@
+// A host can lose or regain access to its executable between requests.
+// The two imports of the same source must agree even across this transition.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../io.disp"
+open use raw "loader.disp"
+
+let source := {prefix, file} => raw_str_concat([prefix, [34], file, [34, 10]])
+let files := [
+	("seed.disp", source("open use raw ", "dep.disp")),
+	("main.disp", source("open use ", "wrapper.disp")),
+	("wrapper.disp", raw_append(source("let R := use raw ", "dep.disp"), source("let C := use ", "dep.disp"))),
+	("dep.disp", "raw marker := t")
+]
+
+let interpret := {available, action} =>
+	IO.handle({x} => x, {eff, op, arg, resume} => {
+		let response := if (eff == "Env") {
+			if (op == "cwd") { "/project" }
+			else if (arg == "DISP_MOD_CACHE_DIR") { ("Some", "/cache") }
+			else { ("None", t) }
+		} else if (eff == "FS") {
+			if (op == "file_region" && available && arg.fst == "/proc/self/exe") {
+				("Ok", "", "0123456789abcdef0123456789abcdef")
+			} else if (op == "read_file") {
+				if let Stem(v) = raw_assoc_lookup(files, arg) { ("Ok", v) } else { ("Err", "missing file") }
+			} else if (op == "exists") { is_stem(raw_assoc_lookup(files, arg)) }
+			else { ("Err", "unavailable") }
+		} else if (eff == "Rand" || eff == "Clock") { "1" }
+		else { ("Err", "unavailable") }
+		resume(response)
+	}, action)
+
+let load := {path, available, previous} => {
+	let fresh := interpret(available, cli_session_fresh(previous))
+	interpret(available, cli_compile_file_session(path, false, [], [], true, fresh, ([], []), false))
+}
+let seed_on := load("seed.disp", true, cli_session_empty)
+let seed_off := load("seed.disp", false, cli_session_empty)
+let session := {result} => { let (_, _, saved) := result; saved }
+let on := session(seed_on)
+let off := session(seed_off)
+
+test seed_on.fst = "Ok"
+test seed_off.fst = "Ok"
+test raw_len(on.fst) = 1
+test raw_len(off.fst) = 1
+test interpret(false, cli_session_fresh(on)) = on
+test interpret(true, cli_session_fresh(off)) = off
+test load("main.disp", true, on).fst = "Ok"
+test load("main.disp", false, off).fst = "Ok"
+test load("main.disp", true, off).fst = "Ok"
+test load("main.disp", false, on).fst = "Ok"

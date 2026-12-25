@@ -1,0 +1,332 @@
+raw open use "../surface.disp"
+raw open use "graph.disp"
+raw open use raw "../list.disp"
+raw open use raw "../option.disp"
+raw open use raw "../raw_util.disp"
+
+raw export Enum.new("WireStatus", < Done : [List(Tree)], Fault : [Tree], Stuck : [Tree], Fuel >)
+
+raw let rec indices := {xs, start} =>
+	if (xs.is_nil) { [] } else { cons(start, indices(xs.tail, succ(start))) }
+
+raw let node_ids := {g} => indices(Graph.nodes(g), 1)
+raw let node_at := {g, id} => raw_nth(Graph.nodes(g), nat_pred(id))
+raw let src_id := {e} => Port.node(Edge.src(e))
+raw let dst_id := {e} => Port.node(Edge.dst(e))
+raw let incoming := {edges, id} => filter(edges, {e} => dst_id(e) == id)
+
+raw let rec first_ready := {edges, pending, done} =>
+	if (pending.is_nil) { None }
+	else if (all(incoming(edges, pending.head), {e} => is_zero(src_id(e)) || member(done, src_id(e)))) {
+		Some(pending.head)
+	} else { first_ready(edges, pending.tail, done) }
+
+/// Always take the smallest ready ID, even when it has just become ready.
+raw let rec schedule := {edges, pending, done} =>
+	if (pending.is_nil) { Some(reverse(done)) }
+	else if let Some(next) = first_ready(edges, pending, done) {
+		schedule(edges, filter(pending, {id} => id != next), cons(next, done))
+	} else { None }
+
+raw wire_schedule :: Graph(Op) -> Option(List(Nat)) := {g} => schedule(Graph.edges(g), node_ids(g), [])
+raw acyclic :: Graph(Op) -> Bool := {g} => wire_schedule(g) != None
+
+/// Replace dialect operations with their signatures for predicates that only inspect ports.
+raw wire_signatures :: {spec_of : Op -> OpSpec, g : Graph(Op)} -> Graph(OpSpec) :=>
+	Graph.with_nodes(g, map(Graph.nodes(g), {n} => Node.with_op(n, spec_of(Node.op(n)))))
+
+raw let node_ports := {g, id} => OpSpec.ports(Node.op(node_at(g, id)))
+raw let sources := {g, id} =>
+	if (is_zero(id)) { Ports.inputs(Graph.ports(g)) } else { Ports.outputs(node_ports(g, id)) }
+raw let destinations := {g, id} =>
+	if (is_zero(id)) { Ports.outputs(Graph.ports(g)) } else { Ports.inputs(node_ports(g, id)) }
+
+raw let kind_at := {ports, p} => raw_nth(ports(Port.node(p)), Port.slot(p))
+raw let in_range := {count, ports, p} =>
+	nat_le(Port.node(p), count) && nat_lt(Port.slot(p), length(ports(Port.node(p))))
+
+raw let edges_match := {g} => {
+	let count := length(Graph.nodes(g))
+	let src := sources(g)
+	let dst := destinations(g)
+	all(Graph.edges(g), {e} =>
+		in_range(count, src, Edge.src(e)) && in_range(count, dst, Edge.dst(e))
+		&& kind_at(src, Edge.src(e)) == kind_at(dst, Edge.dst(e)))
+}
+
+raw let uses := {g, endpoint, p} => length(filter(Graph.edges(g), {e} => endpoint(e) == p))
+
+raw let every_port := {g, ports, check} =>
+	all(cons(0, node_ids(g)), {id} => {
+		let kinds := ports(g, id)
+		all(indices(kinds, 0), {slot} => check(Port.new(id, slot), raw_nth(kinds, slot)))
+	})
+
+raw let admits := {parent, child} =>
+	parent == child || parent == Mode.FP || child == Mode.Rev || (parent == Mode.Eff && child == Mode.Lin)
+
+raw let children_match := {regions, mode, n} => {
+	let ids := Node.children(n)
+	let expected := OpSpec.children(Node.op(n))
+	length(ids) == length(expected) && all(zip(ids, expected), {entry} => {
+		if (not(nat_lt(entry.fst, length(regions)))) { false }
+		else {
+			let child := raw_nth(regions, entry.fst)
+			admits(mode, Graph.mode(child)) && Graph.ports(child) == entry.snd
+		}
+	})
+}
+
+raw let wired := {regions, g} =>
+	all(Graph.nodes(g), children_match(regions, Graph.mode(g))) && edges_match(g)
+	&& every_port(g, destinations, {p, _kind} => uses(g, Edge.dst, p) == 1)
+
+/// Child indices start at zero and each region sees only the preceding table prefix.
+raw let rec check_regions := {check, prefix, rest} =>
+	if (rest.is_nil) { true }
+	else { check(prefix, rest.head) && check_regions(check, append(prefix, [rest.head]), rest.tail) }
+
+raw well_wired_in :: {regions : List(Graph(Op)), spec_of : Op -> OpSpec, g : Graph(Op)} -> Bool :=>
+	check_regions({prior, r} => wired(prior, wire_signatures(spec_of, r)), [], append(regions, [g]))
+
+raw well_wired :: {spec_of : Op -> OpSpec, g : Graph(Op)} -> Bool :=> wired([], wire_signatures(spec_of, g))
+
+raw let linear := {g} => every_port(g, sources, {p, kind} =>
+	kind == Kind.TreeCopy || kind == Kind.ClosCopy || uses(g, Edge.src, p) == 1)
+
+raw linear_ports :: {spec_of : Op -> OpSpec, g : Graph(Op)} -> Bool :=> linear(wire_signatures(spec_of, g))
+
+raw let every_kind := {g, check} => {
+	let ports_ok := {ps} => all(Ports.inputs(ps), check) && all(Ports.outputs(ps), check)
+	ports_ok(Graph.ports(g)) && all(Graph.nodes(g), {n} => {
+		let spec := Node.op(n)
+		ports_ok(OpSpec.ports(spec)) && all(OpSpec.children(spec), ports_ok)
+	})
+}
+
+raw first_order :: Graph(OpSpec) -> Bool := {g} =>
+	every_kind(g, {k} => k != Kind.ClosCopy && k != Kind.ClosLin)
+	&& all(Graph.nodes(g), {n} => nat_le(OpSpec.max_resumes(Node.op(n)), 1))
+
+raw all_linear_trees :: Graph(OpSpec) -> Bool := {g} => every_kind(g, {k} => k == Kind.TreeLin)
+
+/// Named tags distinguish closed gates from unrelated dialects with the same numeric indices.
+raw export Enum.new("RevOp", < Swap, Cnot, NotL, Box : [Ports] >)
+
+raw let pair_wires := [Kind.TreeLin, Kind.TreeLin]
+raw let gate_spec := OpSpec.new(Ports.new(pair_wires, pair_wires), [], 0)
+
+/// Only the three two-wire primitives and transparent calls to checked Rev children are closed.
+raw let closed_rev := {spec_of, n} => {
+	let op := Node.op(n)
+	if (op == RevOp.Swap || op == RevOp.Cnot || op == RevOp.NotL) { spec_of(op) == gate_spec }
+	else if let RevOp.Box(ps) = op {
+		Ports.inputs(ps) == Ports.outputs(ps) && spec_of(op) == OpSpec.new(ps, [ps], 1)
+	} else { false }
+}
+
+raw let preset := {g} => {
+	let mode := Graph.mode(g)
+	if (mode == Mode.FP) { true }
+	else if (mode == Mode.Eff) { first_order(g) }
+	else { (mode == Mode.Lin || mode == Mode.Rev) && first_order(g) && all_linear_trees(g) }
+}
+
+raw let mode_ok := {spec_of, regions, g} => {
+	let sigs := wire_signatures(spec_of, g)
+	wired(regions, sigs) && acyclic(sigs) && linear(sigs) && preset(sigs)
+	&& (Graph.mode(g) != Mode.Rev || all(Graph.nodes(g), closed_rev(spec_of)))
+}
+
+raw check_mode_in :: {regions : List(Graph(Op)), spec_of : Op -> OpSpec, g : Graph(Op)} -> Bool :=>
+	check_regions(mode_ok(spec_of), [], append(regions, [g]))
+
+raw check_mode :: {spec_of : Op -> OpSpec, g : Graph(Op)} -> Bool :=> mode_ok(spec_of, [], g)
+
+/// A step can return a status directly or ask the evaluator to enter a child.
+raw export Enum.new("WireCall", < Box, Switch, Loop >)
+
+raw let bind_values := {id, values} =>
+	zip(map(indices(values, 0), {slot} => Port.new(id, slot)), values)
+
+raw let rec gather := {inputs, env, slots} =>
+	if (slots.is_nil) { WireStatus.Done([]) }
+	else if let Stem(src) = raw_assoc_lookup(inputs, slots.head) {
+		if let Stem(value) = raw_assoc_lookup(env, src) {
+			let result := gather(inputs, env, slots.tail)
+			match result {
+				WireStatus.Done(rest) => WireStatus.Done(cons(value, rest)),
+				_ => result,
+			}
+		} else { WireStatus.Stuck("missing source") }
+	} else { WireStatus.Stuck("missing or duplicate input") }
+
+raw let read_args := {g, id, env} => {
+	let inputs := map(incoming(Graph.edges(g), id), {e} => (Port.slot(Edge.dst(e)), Edge.src(e)))
+	if (is_zero(id) && length(inputs) != length(Ports.outputs(Graph.ports(g)))) { WireStatus.Stuck("output arity") }
+	else { gather(inputs, env, indices(inputs, 0)) }
+}
+
+raw let switch_arm := {enter, children, args, fuel} =>
+	if (length(children) != 2 || args.is_nil) { (WireStatus.Stuck("switch arity"), fuel) }
+	else if (is_leaf(args.head)) { enter(children.head, args.tail, fuel) }
+	else if let Fork(a, b) = args.head { enter(children.tail.head, [a, b, ...args.tail], fuel) }
+	else { (WireStatus.Fault("switch tag"), fuel) }
+
+/// The node paid for the first iteration. Each fork pays again and feeds back the entire state.
+raw let rec iterate := {enter, child, state, fuel} => {
+	let (result, left) := enter(child, state, fuel)
+	match result {
+		WireStatus.Done(xs) =>
+			if (xs.is_nil || length(xs) != length(state)) { (WireStatus.Stuck("loop arity"), left) }
+			else if (is_leaf(xs.head)) { (WireStatus.Done(xs.tail), left) }
+			else if (not(is_fork(xs.head))) { (WireStatus.Fault("loop tag"), left) }
+			else if (is_zero(left)) { (WireStatus.Fuel, 0) }
+			else { iterate(enter, child, xs, nat_pred(left)) },
+		_ => (result, left),
+	}
+}
+
+raw let dispatch := {enter, step_op, n, args, fuel} => {
+	let children := Node.children(n)
+	let action := step_op(Node.op(n), children, args, fuel)
+	if (action == WireCall.Switch) { switch_arm(enter, children, args, fuel) }
+	else if (action != WireCall.Box && action != WireCall.Loop) { (action, fuel) }
+	else if (length(children) != 1) { (WireStatus.Stuck("child arity"), fuel) }
+	else if (action == WireCall.Box) { enter(children.head, args, fuel) }
+	else { iterate(enter, children.head, cons(t, args), fuel) }
+}
+
+raw let rec execute := {step, g, ids, env, fuel} =>
+	if (ids.is_nil) { (read_args(g, 0, env), fuel) }
+	else if (is_zero(fuel)) { (WireStatus.Fuel, 0) }
+	else {
+		let id := ids.head
+		let input := read_args(g, id, env)
+		match input {
+			WireStatus.Done(args) => {
+				let (result, left) := step(node_at(g, id), args, nat_pred(fuel))
+				match result {
+					WireStatus.Done(ys) => execute(step, g, ids.tail, append(bind_values(id, ys), env), left),
+					_ => (result, left),
+				}
+			},
+			_ => (input, fuel),
+		}
+	}
+
+raw let rec run_region := {regions, step, limit, g, inputs, fuel} => {
+	let enter := {id, args, left} =>
+		if (nat_lt(id, limit)) { run_region(regions, step, id, raw_nth(regions, id), args, left) }
+		else { (WireStatus.Stuck("child index"), left) }
+	if (length(inputs) != length(Ports.inputs(Graph.ports(g)))) { (WireStatus.Stuck("input arity"), fuel) }
+	else if let Some(ids) = wire_schedule(g) {
+		execute(step(enter), g, ids, bind_values(0, inputs), fuel)
+	} else { (WireStatus.Stuck("cycle"), fuel) }
+}
+
+/// Compatibility entry point for prevalidated graphs and callbacks that check their own arity.
+raw wire_run :: {
+	regions : List(Graph(Op)), step_op : Op -> List(Nat) -> List(Tree) -> Nat -> Any,
+	g : Graph(Op), inputs : List(Tree), fuel : Nat
+} -> WireStatus :=> run_region(regions, {enter} => dispatch(enter, step_op), length(regions), g, inputs, fuel).fst
+
+raw let checked_step := {spec_of, step_op, enter, n, args, fuel} => {
+	let spec := spec_of(Node.op(n))
+	let ports := OpSpec.ports(spec)
+	if (length(args) != length(Ports.inputs(ports))) { (WireStatus.Stuck("input arity"), fuel) }
+	else if (length(Node.children(n)) != length(OpSpec.children(spec))) { (WireStatus.Stuck("child arity"), fuel) }
+	else {
+		let (result, left) := dispatch(enter, step_op, n, args, fuel)
+		if let WireStatus.Done(ys) = result {
+			if (length(ys) != length(Ports.outputs(ports))) { (WireStatus.Stuck("output arity"), left) }
+			else { (result, left) }
+		} else { (result, left) }
+	}
+}
+
+/// Check the declared arities at every dispatch, including child calls and loop iterations.
+raw wire_eval :: {
+	regions : List(Graph(Op)), spec_of : Op -> OpSpec, step_op : Op -> List(Nat) -> List(Tree) -> Nat -> Any,
+	g : Graph(Op), inputs : List(Tree), fuel : Nat
+} -> WireStatus :=> run_region(regions, checked_step(spec_of, step_op), length(regions), g, inputs, fuel).fst
+
+raw let valid_selection := {g, sel} =>
+	not(sel.is_nil) && length(dedup(sel)) == length(sel) && all(sel, member(node_ids(g)))
+
+/// Follow paths outside the selection, stopping at the graph boundary.
+raw let rec no_return := {edges, sel, seen, frontier} =>
+	if (frontier.is_nil) { true }
+	else if (any(frontier, member(sel))) { false }
+	else {
+		let visited := append(frontier, seen)
+		let next := filter(edges, {e} => member(frontier, src_id(e)) && not(member(visited, dst_id(e))))
+		no_return(edges, sel, visited, dedup(map(next, dst_id)))
+	}
+
+raw let crossing := {g, sel, from, to} =>
+	filter(Graph.edges(g), {e} => member(sel, from(e)) && not(member(sel, to(e))))
+
+raw convex_box :: {g : Graph(Op), sel : List(Nat)} -> Bool :=>
+	valid_selection(g, sel) && no_return(Graph.edges(g), sel, [0],
+		filter(map(crossing(g, sel, src_id, dst_id), dst_id), {id} => not(is_zero(id))))
+
+raw let rec position := {xs, x} =>
+	if (xs.is_nil || xs.head == x) { 0 } else { succ(position(xs.tail, x)) }
+
+raw let project_edges := {g, ids, border, inputs, outputs} => {
+	let local_id := {id} => if (is_zero(border)) { succ(position(ids, id)) } else { position(ids, id) }
+	let keep := {e} => member(ids, src_id(e)) || member(ids, dst_id(e))
+	let rename := {e, p, cuts} =>
+		if (member(ids, Port.node(p))) { Port.with_node(p, local_id(Port.node(p))) }
+		else { Port.new(border, position(cuts, e)) }
+	map(filter(Graph.edges(g), keep), {e} =>
+		Edge.new(rename(e, Edge.src(e), inputs), rename(e, Edge.dst(e), outputs)))
+}
+
+/// Both projections use the same crossing-edge order. The box gets the last outer ID.
+raw let split_box := {g, sel} => {
+	let inside := filter(node_ids(g), member(sel))
+	let outside := filter(node_ids(g), {id} => not(member(sel, id)))
+	let inputs := crossing(g, sel, dst_id, src_id)
+	let outputs := crossing(g, sel, src_id, dst_id)
+	let outer := project_edges(g, cons(0, outside), succ(length(outside)), outputs, inputs)
+	let inner := project_edges(g, inside, 0, inputs, outputs)
+	(outside, inside, outer, inner, inputs, outputs)
+}
+
+/// Extract a valid selection with a dialect-specific box constructor and fresh region index.
+raw extract_box_as :: {
+	spec_of : Op -> OpSpec, make_box : Ports -> Op, index : Nat, g : Graph(Op), sel : List(Nat)
+} -> Pair(Graph(Op), Graph(Op)) :=> {
+	let (outside, inside, outer, inner, inputs, outputs) := split_box(g, sel)
+	let src := sources(wire_signatures(spec_of, g))
+	let kind := {e} => kind_at(src, Edge.src(e))
+	let ports := Ports.new(map(inputs, kind), map(outputs, kind))
+	let box := Node.new(make_box(ports), [index])
+	let nodes := append(map(outside, node_at(g)), [box])
+	(Graph.new(Graph.mode(g), Graph.ports(g), nodes, outer),
+		Graph.new(Graph.mode(g), ports, map(inside, node_at(g)), inner))
+}
+
+/// For a signature graph the box has one child, region zero, with its own interface.
+raw extract_box :: {g : Graph(OpSpec), sel : List(Nat)} -> Pair(Graph(OpSpec), Graph(OpSpec)) :=>
+	extract_box_as({s} => s, {ps} => OpSpec.new(ps, [ps], 1), 0, g, sel)
+
+raw let expanded_order := {g, sel} => {
+	let (outside, inside, outer, inner, _, _) := split_box(g, sel)
+	let box := succ(length(outside))
+	let order := {ids, edges} => schedule(edges, indices(ids, 1), [])
+	if let Some(xs) = order(append(outside, [box]), outer) {
+		if let Some(ys) = order(inside, inner) {
+			let original := {ids, id} => raw_nth(ids, nat_pred(id))
+			let body := map(ys, original(inside))
+			Some(concat(map(xs, {id} => if (id == box) { body } else { [original(outside, id)] })))
+		} else { None }
+	} else { None }
+}
+
+raw order_preserving_box :: {g : Graph(Op), sel : List(Nat)} -> Bool :=>
+	if let Some(ids) = wire_schedule(g) {
+		valid_selection(g, sel) && expanded_order(g, sel) == Some(ids)
+	} else { false }

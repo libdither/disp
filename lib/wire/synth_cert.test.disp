@@ -1,0 +1,169 @@
+open use "../surface.disp"
+open use raw "../option.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "synth_cert.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use raw "x86_state.disp"
+open use raw "../gpu/f32.disp"
+open use raw "../gpu/ir.disp"
+open use raw "../gpu/eval.disp"
+open use raw "../gpu/surface.disp"
+
+let x := BitExpr.BVar(0)
+let y := BitExpr.BVar(1)
+let commute := {e} => if let BAdd(a, b) = e { BitExpr.BAdd(b, a) } else { e }
+let z32 := zeros(5)
+let w1 := one_word(5)
+let high := shr1_c(5, z32, true).fst
+let max32 := ones(5)
+let u := U64.of_nat
+let wide := {a} => (a, z32)
+let env := {i} => if (is_zero(i)) { max32 } else { w1 }
+let admitted := {s, e} =>
+	if let Some(entry) = admit_candidate(s, e) {
+		let (tag, code, _) := entry
+		tag == s && code == e && bit_eval(5, env, e) == synth_spec(s, 5, env)
+	} else { false }
+
+test admitted(SynthSpec.TripleX, triple_x) = true
+test admitted(SynthSpec.FiveX, five_x) = true
+test admitted(SynthSpec.AvgCarryless, avg_carryless) = true
+test admitted(SynthSpec.CarrySave, carry_save) = true
+test admitted(SynthSpec.IsolatePlusClear, isolate_plus_clear) = true
+
+let naive := BitExpr.BShr1(BitExpr.BAdd(x, y))
+test cegis_counterexample(SynthSpec.AvgCarryless, naive) = Some((w1, max32))
+test bit_eval(5, env, naive) = z32
+test synth_spec(SynthSpec.AvgCarryless, 5, env) = high
+test admit_candidate(SynthSpec.AvgCarryless, naive) = None
+test cegis_counterexample(SynthSpec.TripleX, five_x) = Some((w1, z32))
+test admit_candidate(SynthSpec.TripleX, five_x) = None
+
+// These agree on all challenges but have no certificate for this syntax.
+let other := BitExpr.BAdd(x, BitExpr.BAdd(x, x))
+test cegis_counterexample(SynthSpec.TripleX, other) = None
+test admit_candidate(SynthSpec.TripleX, other) = None
+let rec raw_other : {d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(other, d, env), synth_spec(SynthSpec.TripleX, d, env)) :=> qed
+let fresh : CertEntry := admit_with_proof(SynthSpec.TripleX, other,
+	{d, env} => lift_spec(d, env, other, synth_spec(SynthSpec.TripleX, d, env), raw_other(d, env)))
+let unpack := {entry} => { let (tag, expr, _) := entry; (tag, expr) }
+test unpack(fresh) = (SynthSpec.TripleX, other)
+let extra_arg := BitExpr.BOr(triple_x, BitExpr.BVar(2))
+test cegis_counterexample(SynthSpec.TripleX, extra_arg) = None
+test admit_candidate(SynthSpec.TripleX, extra_arg) = None
+
+let code := {e} => if let Some(p) = lower_bitexpr_x86(e) { p } else { [] }
+let checked_run := {e, args, want} => {
+	let prog := code(e)
+	let bytes := x86_emit(prog)
+	let fuel := length(prog)
+	let initial := x86_init_state(args, [U64.one])
+	let decoded := x86_decode_bytes(bytes).snd
+	x86_verify_encoded(prog, bytes) && x86_exec(decoded, args, [U64.one], fuel) == XStatus.Done(want, [U64.one]) &&
+		if let Ok(st) = x86_run_from(fuel, XAlu.u64, prog, initial) {
+			XState.halted(st) && x86_reg_get(XState.regs(st), Reg.RAX) == want &&
+				x86_callee_saved(st) == x86_callee_saved(initial)
+		} else { false }
+}
+
+let top := wide(high)
+let all_bits := wide(max32)
+let args2 := [all_bits, U64.one]
+test code(triple_x).head = XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, 2, 0)
+test code(five_x).head = XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, 4, 0)
+test code(nine_x).head = XInstr.Lea(Reg.RAX, Reg.RDI, Reg.RDI, 8, 0)
+test code(commute(triple_x)) = code(triple_x)
+test code(commute(five_x)) = code(five_x)
+test code(commute(nine_x)) = code(nine_x)
+test checked_run(nine_x, args2, wide(bit_eval(5, env, nine_x))) = true
+test checked_run(commute(nine_x), args2, wide(bit_eval(5, env, commute(nine_x)))) = true
+test checked_run(triple_x, args2, U64.sub(all_bits, u(2))) = true
+test checked_run(five_x, args2, U64.sub(all_bits, u(4))) = true
+test checked_run(avg_carryless, args2, top) = true
+test checked_run(carry_save, args2, U64.zero) = true
+test checked_run(isolate_plus_clear, [u(12)], u(12)) = true
+test checked_run(naive, args2, U64.zero) = true
+test lower_bitexpr_x86(BitExpr.BVar(4)) = None
+
+let complement := BitExpr.BOr(BitExpr.BNot(x), BitExpr.BZero)
+test bit_eval(5, env, complement) = z32
+test checked_run(complement, args2, U64.zero) = true
+
+let xs := [u(7), all_bits, top]
+let ys := [u(10), U64.one, top]
+let blank := [U64.zero, U64.zero, U64.zero]
+let gpu_ok := {e, inputs, want} =>
+	if let Some(k) = lower_bitexpr_gpu(length(inputs), e) {
+		gpu_validate_kernel(k) && g_eval(k, 1, 1, append(inputs, [blank]), [u(3)], 100) ==
+			GStatus.Done(append(inputs, [want]))
+	} else { false }
+test lower_bitexpr_gpu(2, BitExpr.BVar(2)) = None
+test lower_bitexpr_gpu(2, BitExpr.BNot(extra_arg)) = None
+test lower_bitexpr_gpu(0, x) = None
+test lower_bitexpr_gpu(1, BitExpr.BAdd(GExpr.GlobalIdX, x)) = None
+test lower_bitexpr_x86(BitExpr.BAdd(x, GExpr.GlobalIdX)) = None
+test lower_bitexpr_x86(BitExpr.BShl1(BitExpr.BVar(4))) = None
+test gpu_ok(triple_x, [xs], [u(21), U64.sub(all_bits, u(2)), top]) = true
+test gpu_ok(five_x, [xs], [u(35), U64.sub(all_bits, u(4)), top]) = true
+test gpu_ok(avg_carryless, [xs, ys], [u(8), top, top]) = true
+test gpu_ok(carry_save, [xs, ys], [u(17), U64.zero, U64.zero]) = true
+test gpu_ok(isolate_plus_clear, [xs], xs) = true
+test gpu_ok(complement, [xs], [U64.sub(all_bits, u(7)), U64.zero, U64.sub(top, U64.one)]) = true
+
+// Automated counted x86-64 loop lowering for unary certified BitExprs.
+let six_expr := BitExpr.BShl1(triple_x)
+let nine_expr := BitExpr.BAdd(triple_x, BitExpr.BShl1(triple_x))
+let rec iter_bit := {n, e, inc, a} =>
+	if (is_zero(n)) { a }
+	else {
+		let b := bit_eval(5, {_i} => a, e)
+		iter_bit(nat_pred(n), e, inc, if (inc) { plus(5, b, one_word(5)) } else { b })
+	}
+let run_loop := {e, inc, a, n} =>
+	if let Some(code) = lower_unary_loop_x86(e, inc) {
+		let bytes := x86_emit(code)
+		let want := (iter_bit(n, e, inc, a), zeros(5))
+		x86_verify_encoded(code, bytes) &&
+			x86_exec(x86_decode_bytes(bytes).snd, [(a, ones(5)), u(n)], [], 128) == XStatus.Done(want, [])
+	} else { false }
+let fused := {e, scale, inc} => {
+	let want := Some([
+		XInstr.MovReg(Reg.RAX, Reg.RDI), XInstr.CmpImm32(Reg.RSI, 0), XInstr.Jcc(Cond.E, 6),
+		XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, scale, if (inc) { 1 } else { 0 }),
+		XInstr.SubImm32(Reg.RSI, 1), XInstr.Jcc(Cond.NE, 3),
+		XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret
+	])
+	lower_unary_loop_x86(e, inc) == want && lower_unary_loop_x86(commute(e), inc) == want
+}
+test fused(triple_x, 2, false) = true
+test fused(triple_x, 2, true) = true
+test fused(five_x, 4, false) = true
+test fused(five_x, 4, true) = true
+test fused(nine_x, 8, false) = true
+test fused(nine_x, 8, true) = true
+
+let nine_step := [XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, 8, 1)]
+test x86_emit(nine_step) = [72, 141, 132, 192, 1, 0, 0, 0]
+test x86_verify_encoded(nine_step, x86_emit(nine_step)) = true
+test run_loop(nine_x, false, high, 3) = true
+test run_loop(nine_x, true, ones(5), 4) = true
+test run_loop(commute(nine_x), true, u(7).fst, 3) = true
+test run_loop(commute(five_x), false, ones(5), 2) = true
+test run_loop(commute(triple_x), true, high, 0) = true
+test run_loop(commute(nine_expr), true, ones(5), 3) = true
+test run_loop(triple_x, false, ones(5), 3) = true
+test run_loop(triple_x, true, u(7).fst, 4) = true
+test run_loop(five_x, false, u(13).fst, 3) = true
+test run_loop(five_x, true, ones(5), 2) = true
+test run_loop(six_expr, false, u(11).fst, 3) = true
+test run_loop(nine_expr, true, u(5).fst, 4) = true
+test run_loop(nine_expr, true, ones(5), 0) = true
+test lower_unary_loop_x86(BitExpr.BAdd(x, y), false) = None
+test lower_unary_loop_x86(BitExpr.BNot(BitExpr.BVar(4)), false) = None

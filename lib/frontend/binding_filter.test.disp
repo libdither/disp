@@ -1,0 +1,87 @@
+// Tests for installed `binding_filter` optimizations and guard rejections.
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "binding_filter.disp"
+open use "binding_filter_verified.disp"
+let checked := use "binding_filter.opt.disp"
+let raw_opt := use raw "binding_filter.opt.disp"
+let state := use raw "state.disp"
+
+test state.st_unshadowed_meta = checked.unshadowed_meta
+test state.st_unshadowed_meta = raw_opt.unshadowed_meta_fast
+test state.st_matching_records = checked.matching_records
+test state.st_matching_records = raw_opt.matching_records_fast
+test state.st_guards_of_exports = checked.exported_guards
+test state.st_guards_of_exports = raw_opt.exported_guards_fast
+
+// 1. Metadata shadowing: tagged entries, builder/rec_fields descriptors, empty env, compound env
+let meta_rows := [
+	(("__method__", "m"), 1),
+	(("__builder__", "Box"), 2),
+	(("__rec_fields__", "Box"), 3),
+	(("__rec_fields__", "Keep"), 4),
+	("Box", 5),
+	("Keep", 6),
+	(t, 7)
+]
+let incoming := [("Box", 99), ("Other", t)]
+test state.st_unshadowed_meta(meta_rows, []) = meta_rows
+test state.st_unshadowed_meta([], incoming) = []
+test state.st_unshadowed_meta(meta_rows, incoming) = unshadowed_meta_spec(meta_rows, incoming)
+test state.st_unshadowed_meta(meta_rows, incoming) = [
+	(("__method__", "m"), 1),
+	(("__rec_fields__", "Keep"), 4),
+	("Keep", 6),
+	(t, 7)
+]
+// Adversarial: a compound key inside incoming must still shadow the matching metadata row.
+let compound_incoming := [("Box", 99), (("__method__", "m"), 1)]
+test state.st_unshadowed_meta(meta_rows, compound_incoming) = unshadowed_meta_spec(meta_rows, compound_incoming)
+test state.st_unshadowed_meta(meta_rows, compound_incoming) = [
+	(("__rec_fields__", "Keep"), 4),
+	("Keep", 6),
+	(t, 7)
+]
+
+// 2. Record matching & exported guards across cutoff (96 x 192), duplicates, and long prefixes
+let rec pad_env := {n, acc} =>
+	if (is_zero(n)) { acc } else { pad_env(nat_pred(n), cons((raw_str_concat(["k", raw_nat_to_str(n)]), n), acc)) }
+let rec pad_recs := {n, acc} =>
+	if (is_zero(n)) { acc } else {
+		let k := raw_str_concat(["k", raw_nat_to_str(n)])
+		pad_recs(nat_pred(n), cons(((k, n), n), acc))
+	}
+let small_env := [("a", 1), ("a", 2), ("b", t), ("c", 3)]
+let small_recs := [(("a", 1), 10), (("a", 2), 20), (("b", t), 30), (("b", 5), 40), (("missing", 1), 50)]
+test state.st_matching_records([], small_env) = []
+test state.st_matching_records(small_recs, []) = []
+test state.st_matching_records(small_recs, small_env) = [(("a", 1), 10), (("b", t), 30)]
+test state.st_matching_records(small_recs, small_env) = matching_records_spec(small_recs, small_env)
+
+let small_guards := [("a", 1), ("missing", 2), ("b", 3), ("a", 4)]
+test state.st_guards_of_exports([], small_env) = []
+test state.st_guards_of_exports(small_guards, []) = []
+test state.st_guards_of_exports(small_guards, small_env) = [("a", 1), ("b", 3), ("a", 4)]
+test state.st_guards_of_exports(small_guards, small_env) = exported_guards_spec(small_guards, small_env)
+
+// Above cutoff (100 probes x 196 rows), including long >15-byte shared prefixes and shadowed values
+let long_env := raw_append([("abcdefghijklmnop0", 7), ("abcdefghijklmnop1", t), ("abcdefghijklmnop0", 9)], pad_env(193, []))
+let long_recs := raw_append(
+	[(("abcdefghijklmnop0", 7), 1), (("abcdefghijklmnop0", 9), 2), (("abcdefghijklmnop1", t), 3), (("abcdefghijklmnop2", 0), 4)],
+	pad_recs(96, [])
+)
+test state.st_matching_records(long_recs, long_env) = matching_records_spec(long_recs, long_env)
+let long_guards := raw_append([("abcdefghijklmnop0", 1), ("abcdefghijklmnop2", 2), ("abcdefghijklmnop1", 3)], pad_env(97, []))
+test state.st_guards_of_exports(long_guards, long_env) = exported_guards_spec(long_guards, long_env)
+
+// 3. Guard rejection: ignoring the lookup key cannot pass `raw_assoc_lookup`'s equivalence guard.
+let broken := {rows, _k} => if (rows.is_nil) { t } else { t(rows.head.snd) }
+let propose := {f} => {
+	let g := typed_fn2_equiv_guard(List(Tree), Tree, Tree)
+	g(t(raw_assoc_lookup), { value := t({ new := f; proof := {_rows, _k} => qed }); guard := t })
+}
+test raw_assoc_lookup([("a", 1)], "b") = t
+test broken([("a", 1)], "b") = t(1)
+test propose(raw_assoc_lookup).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")

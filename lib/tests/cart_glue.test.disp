@@ -1,0 +1,29 @@
+// Strict lawfulness of the Cartesian Glue presheaf for Boolean negation.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../presheaf.disp"
+open use "../presheaf/cart_cube.disp"
+open use "../presheaf/cart_cube_laws.disp"
+open use "../presheaf/kan_core.disp"
+open use "../presheaf/glue_core.disp"
+open use "../presheaf/cart_kan.disp"
+
+let bool_psh : CartCube.PSh := CartCube.discrete(Bool)
+let not_eq : CartKan.Equiv(bool_psh, bool_psh) := (
+	({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+	({_m, b} => not(b), {_x, _y, _f, _v} => qed),
+	{_m, b} => if (b) { qed } else { qed },
+	{_m, a} => if (a) { qed } else { qed }
+)
+
+// Keep the cofibration under a fixed point while specializing the universal proof.
+let rec phi_i0 : {m : Nat} -> CartCube.Hom(m, 1) -> Bool :=> {f} => CartCube.eval_cof(Cof.CEq0(0), m, 1, f)
+test phi_i0(0, CartCube.i0) = true
+test phi_i0(0, CartCube.i1) = false
+
+let _glue_ok : GlueCore.UnivAtIsLawful(Nat, CartCube.Hom, CartCube.id, CartCube.comp, 1,
+	GlueCore.GluePSh(CartCube.Hom, CartCube.comp, phi_i0, bool_psh, bool_psh, not_eq)) :=
+	GlueCore.glue_lawful(CartCube.Hom, CartCube.id, CartCube.comp,
+		phi_i0, bool_psh, bool_psh, not_eq,
+		CartCubeLaws.law_id_r, CartCubeLaws.law_assoc, CartCubeLaws.discrete_lawful(Bool))
+test (_glue_ok.fst(0, CartCube.i0, (false, (true, qed)))) = qed

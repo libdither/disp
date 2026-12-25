@@ -7,6 +7,10 @@ open use raw "loader.disp"
 open use raw "rows.disp"
 open use raw "../guards.disp"
 
+test cli_normalize_path("/../lib/./../core/file") = "/core/file"
+test cli_normalize_path("a/../../lib/file") = "../lib/file"
+test cli_join_path("/", "../file") = "/file"
+
 let verify := {settings, batch} =>
 	cli_verify_batch(batch, mk_front_state([settings])).fst
 let step_a := {s} => { let (_, a, _) := s; a }

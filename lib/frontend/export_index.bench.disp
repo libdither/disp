@@ -1,0 +1,62 @@
+// Run each arm in a fresh, memory-capped process to avoid sharing memoized work.
+// bin/disp run --raw lib/frontend/export_index.bench.disp -- scan mixed
+// bin/disp run --raw lib/frontend/export_index.bench.disp -- installed mixed
+// Each row gives the arm, sample, input size, start ns and stop ns.
+// Alternate which arm runs first over seven pairs. Compare medians of stop minus start.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../io.disp"
+raw open use raw "export_index.disp"
+raw let state := use raw "state.disp"
+raw let surface := use raw "../surface.disp"
+raw let eff_bind := IO.bind
+
+raw let exports := {r} => zip(r.fst, r.snd)
+
+/// The step0, step1, ... naming pattern from the fan benchmark.
+raw let rec fan := {n, suffix, acc} =>
+	if (is_zero(n)) { acc }
+	else {
+		let i := nat_pred(n)
+		let name := raw_str_concat(["step", raw_nat_to_str(i), suffix])
+		fan(i, suffix, cons((name, i), acc))
+	}
+
+raw let sample := {name} =>
+	if (name == "state") { exports(state) }
+	else if (name == "surface") { exports(surface) }
+	else if (name == "mixed") { raw_append(exports(surface), exports(state)) }
+	else if (name == "fan256") { fan(256, "", []) }
+	else if (name == "fan512") { fan(512, "", []) }
+	else if (name == "fan1024") { fan(1024, "", []) }
+	else if (name == "fan2048") { fan(2048, "", []) }
+	// One outlier still selects the scan. Two can defeat the sample.
+	// Either route remains quadratic in the worst case.
+	else if (name == "collisions") { fan(256, "x", []) }
+	else if (name == "skewed") { raw_append(fan(255, "x", []), [("step255y", 255)]) }
+	else if (name == "outliers") { raw_append(fan(254, "x", []), [("step254y", 254), ("step255y", 255)]) }
+	else { [] }
+
+raw main := {
+	args <- IO.args
+	let mode := args.head
+	let name := args.tail.head
+	let expected := sample(name)
+	if (expected.is_nil || not(args.tail.tail.is_nil) || not(raw_mem(["scan", "installed"], mode))) {
+		_ <- IO.eprint("scan|installed  state|surface|mixed|fan256|fan512|fan1024|fan2048|collisions|skewed|outliers")
+		IO.exit(2)
+	} else {
+		let f := if (mode == "scan") { st_finalize_exports_spec } else { state.st_finalize_exports }
+		// Simulate opening state, surface, then state again. Only the last state bindings survive.
+		let input := if (name == "mixed") { raw_append(raw_rev(expected), raw_rev(exports(state))) }
+			else { raw_rev(expected) }
+		let size := raw_nat_to_str(raw_len(input))
+		start <- IO.monotonic_ns
+		// Force the full result after the clock read, before asking for the stop time.
+		if (f(if (start.is_nil) { [] } else { input }) == expected) {
+			stop <- IO.monotonic_ns
+			IO.print(raw_str_concat([mode, " ", name, " ", size, " ", start, " ", stop]))
+		} else { IO.exit(1) }
+	}
+}

@@ -22,14 +22,26 @@ def check(exe, args, reject=None, expected_exit=1, **env):
     print(f"{' '.join(map(str, args))} {elapsed:.2f}s, child peak so far {rss / 1024:.0f} MiB", flush=True)
     print(result.stdout, end="")
     tests = []
+    verifs = []
     for line in result.stderr.splitlines():
         if line.startswith("test_ns "):
             path, index, begin, end = line[8:].rsplit(" ", 3)
             tests.append(((int(end) - int(begin)) / 1e6, path, index))
+        elif line.startswith("verify_ns "):
+            parts = line[10:].rsplit(" ", 8)
+            if len(parts) == 9:
+                vpath, decl, t0, t_search, t_init, t_done, n_deps, used_extra, stage = parts
+                verifs.append(((int(t_done) - int(t0)) / 1e6, (int(t_search) - int(t0)) / 1e6,
+                               (int(t_init) - int(t_search)) / 1e6, (int(t_done) - int(t_init)) / 1e6,
+                               vpath, decl, n_deps, used_extra, stage))
+        elif line.startswith("verify_edges_ns "):
+            pass
         else:
             print(line)
     for ms, path, i in sorted(tests, reverse=True):
         print(f"  {path} test {i} {ms:.3f} ms")
+    for total_ms, s_ms, i_ms, e_ms, vpath, decl, n_deps, used_extra, stage in sorted(verifs, reverse=True)[:5]:
+        print(f"  verify {vpath}:{decl} total={total_ms:.1f}ms (search={s_ms:.1f} check={i_ms:.1f} extra={e_ms:.1f} deps={n_deps} extra_src={used_extra} stage={stage})")
     if reject is not None:
         if result.returncode != expected_exit or reject not in result.stderr:
             raise RuntimeError(f"expected rejection naming {reject!r}, got {result.returncode}")
@@ -52,7 +64,7 @@ def fixtures(exe):
                         'idU : Unit -> Unit := {x} => x\n'
                         'test idU(t) = t\n')
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
-        tests = check(exe, ["test", "--verify", root], DISP_MEMO_CACHE="0")
+        tests = check(exe, ["test", "--verify", root], DISP_MEMO_CACHE="0", DISP_MOD_CACHE="0")
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         cpu = (after.ru_utime - before.ru_utime) + (after.ru_stime - before.ru_stime)
         print(f"Cold surface import took {cpu:.3f} CPU seconds", flush=True)
@@ -141,12 +153,16 @@ esac
 WEIGHTS = {
     "tests/bridge_ua_binnat": 1042, "search/repr_binnat": 746, "tests/cart_s1": 620,
     "tests/presheaf_ext": 597, "x86/proofs": 416, "x86/proofs_opt": 412, "x86/proofs_fo": 402,
-    "x86/proofs_pcm": 387, "tests/cart_cubical": 360, "tests/presheaf": 333,
+    "x86/proofs_pcm": 387, "tests/cart_glue": 360, "tests/presheaf": 333,
     "tests/cubical": 296, "tests/groupoid": 255, "gpu/proofs": 250, "wasm/proofs_loops": 246,
     "wasm/proofs": 236, "tests/cart_ua": 230, "search/repr_difflist": 222,
     "tests/flywheel_closed": 191, "search/scorer": 174, "tests/presheaf_laws": 138,
-    "bench/verify_pilot": 123, "search/refine": 119, "domain": 104,
-    "flywheel/kernel_cert": 82, "tests/per": 60,
+    "bench/verify_pilot": 123, "tests/cart_cubical": 120, "search/refine": 119, "domain": 104,
+    "flywheel/kernel_cert": 82, "tests/per": 60, "frontend/binding_filter": 180,
+    "wire/bit_proof": 310, "wire/x86_loop_proof": 310, "wire/search": 230,
+    "wire/evolve": 205, "wire/array_sum": 190, "wire/sum4": 185, "wire/synth_cert": 175,
+    "wire/bit_laws": 100, "wire/rt_fork": 90, "wire/code_slot": 80, "wire/sym_gate": 65, "wire/rev": 65,
+    "wire/sym_bool": 55, "wire/higher_order": 45, "wire/x86_regalloc": 45,
     "test/algebra.cases": 550, "test/checked.cases": 105, "test/guards.cases": 91,
     "test/methods.cases": 205, "test/trust.cases": 235, "test/hosted.cases": 125,
 }

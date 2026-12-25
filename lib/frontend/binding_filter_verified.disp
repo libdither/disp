@@ -1,0 +1,21 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "binding_filter.disp"
+let checked := use "binding_filter.opt.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function trees approved by the guards.
+installed_unshadowed_meta : Eq(state.st_unshadowed_meta, checked.unshadowed_meta) := qed
+installed_matching_records : Eq(state.st_matching_records, checked.matching_records) := qed
+installed_exported_guards : Eq(state.st_guards_of_exports, checked.exported_guards) := qed
+
+/// Observe the full ordered lists produced by the installed functions on every input.
+installed_unshadowed_meta_correct : {xs : List(Tree), env : List(Tree)} ->
+	Eq(state.st_unshadowed_meta(xs, env), unshadowed_meta_spec(xs, env)) :=
+	checked.unshadowed_meta_correct
+installed_matching_records_correct : {xs : List(Tree), env : List(Tree)} ->
+	Eq(state.st_matching_records(xs, env), matching_records_spec(xs, env)) :=
+	checked.matching_records_correct
+installed_exported_guards_correct : {xs : List(Tree), env : List(Tree)} ->
+	Eq(state.st_guards_of_exports(xs, env), exported_guards_spec(xs, env)) :=
+	checked.exported_guards_correct

@@ -1,0 +1,231 @@
+open use "../surface.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use "graph.disp"
+open use raw "eval.disp"
+open use "higher_order.disp"
+
+let copy := Kind.TreeCopy
+let lin := Kind.TreeLin
+let cc := Kind.ClosCopy
+let cl := Kind.ClosLin
+let edge := {a, i, b, j} => Edge.new(Port.new(a, i), Port.new(b, j))
+let connect := {a, b} => edge(a, 0, b, 0)
+let node := {op} => Node.new(op, [])
+let fp := {ins, outs, nodes, edges} => Graph.new(Mode.FP, Ports.new(ins, outs), nodes, edges)
+let valid := {p} => check_ho_graph(p.fst, p.snd)
+let done := {x} => WireStatus.Done([x])
+
+/// Sample the source interpreter and both stages of lowering for each supported expression form.
+let both := {expr, x, expected} =>
+	if let Lowered(p) = lower_fp(expr) {
+		if let Lowered(q) = fp_to_eff(p) {
+			all(append(q.fst, [q.snd]), {g} => Graph.mode(g) == Mode.Eff)
+			&& check_mode_in(q.fst, HoSpec, q.snd)
+			&& eval_ho_expr(expr, x) == expected && run_or_source(expr, x, 16) == expected
+			&& run_fp(p, [x], 16) == expected && run_eff(q, [x], 16) == expected
+		} else { false }
+	} else { false }
+
+let inc := HoExpr.Map(Unary.Inc)
+let sum := HoExpr.Fold(Binary.Add, 0)
+let cube := HoExpr.Power(3)
+let token := HoExpr.MatchToken(7)
+let handler := HoExpr.Handle(Unary.Inc)
+test both(inc, [0, 3, 5], done([1, 4, 6])) = true
+test both(HoExpr.Map(Unary.Pred), [2, 4], done([1, 3])) = true
+test both(inc, [], done([])) = true
+test both(sum, [2, 3, 4], done(9)) = true
+test both(HoExpr.Fold(Binary.Mul, 2), [3, 4], done(24)) = true
+test both(HoExpr.Fold(Binary.Add, 8), [], done(8)) = true
+test both(cube, 3, done(27)) = true
+test both(HoExpr.Power(0), 5, done(1)) = true
+test both(HoExpr.Power(1), 5, done(5)) = true
+test both(token, [7, 3], done(Some([3]))) = true
+test both(token, [5, 7], done(None)) = true
+test both(token, [], done(None)) = true
+test both(handler, 4, done(5)) = true
+test both(HoExpr.Apply(Unary.Pred), 5, done(4)) = true
+test both(HoExpr.Known(Unary.Inc), 5, done(6)) = true
+test lower_ho(handler) = lower_ho(HoExpr.Known(Unary.Inc))
+test both(HoExpr.Ignore(inc), [5], done([5])) = true
+test both(HoExpr.Raise, 42, WireStatus.Fault("argument")) = true
+test both(HoExpr.Ignore(HoExpr.Raise), 42, WireStatus.Fault("argument")) = true
+
+/// These five fixtures also have proofs quantified over inputs.
+test list_map_ok([1, 2]) = qed
+test list_fold_ok([1, 2]) = qed
+test power_ok(3) = qed
+test parser_ok([7, 4]) = qed
+test tail1_ok(2) = qed
+
+let fallback := HoExpr.Reflect
+let inspect := HoExpr.Ignore(HoExpr.InspectCode)
+test lower_ho(fallback) = LowerOutcome.Fallback("reflection")
+test run_or_source(fallback, (t, t), 0) = done(true)
+test run_or_source(HoExpr.Ignore(fallback), 3, 0) = done(3)
+test run_or_source(inspect, 3, 0) = WireStatus.Stuck("intensional code inspection")
+test run_or_source(handler, 3, 4) = eval_ho_expr(handler, 3)
+test run_or_source(handler, 3, 1) = WireStatus.Fuel
+test ho_coverage([inc, sum, fallback, cube, token, handler, inspect]) =
+	(5, 2, ["reflection", "intensional code inspection"])
+test ho_coverage([]) = (0, 0, [])
+
+/// Consume a linear capture, then return the argument.
+let body := {k} =>
+	if (k == copy || k == cc) { fp([k, copy], [copy], [], [edge(0, 1, 0, 0)]) }
+	else { fp([k, copy], [copy], [node(HoOp.Release(k))], [connect(0, 1), edge(0, 1, 0, 0)]) }
+let make := {k} => Node.new(HoOp.MkClos([k], [copy]), [0])
+let duplicate := {k, out} =>
+	([body(k)], fp([k], [out, out], [make(k)], [connect(0, 1), connect(1, 0), edge(1, 0, 0, 1)]))
+let capture_twice := {k, out} => ([body(k)], fp([k], [out, out], [make(k), make(k)],
+	[connect(0, 1), connect(0, 2), connect(1, 0), edge(2, 0, 0, 1)]))
+test valid(duplicate(copy, cc)) = true
+test valid(duplicate(cc, cc)) = true
+test valid(duplicate(lin, cl)) = false
+test valid(duplicate(cl, cl)) = false
+test valid(duplicate(lin, cc)) = false
+test valid(capture_twice(copy, cc)) = true
+test valid(capture_twice(cc, cc)) = true
+test valid(capture_twice(lin, cl)) = false
+test valid(capture_twice(cl, cl)) = false
+
+let once := ([body(lin)], fp([lin, copy], [copy], [make(lin), node(HoOp.AppClos(cl, [copy]))],
+	[connect(0, 1), connect(1, 2), edge(0, 1, 2, 1), connect(2, 0)]))
+test valid(once) = true
+test run_fp(once, [8, 42], 4) = done(42)
+test fp_to_eff(duplicate(copy, cc)) = LowerOutcome.Fallback("escaping closure")
+let delayed := fp([copy], [copy], [node(HoOp.Fault)], [connect(1, 0)])
+let unused := fp([], [], [Node.new(HoOp.MkClos([], [copy]), [0]), node(HoOp.Discard(cc))], [connect(1, 2)])
+test run_fp(([delayed], unused), [], 2) = WireStatus.Done([])
+
+/// Both programs own region zero. Only the producer consumes the buffer and returns a copyable zero.
+let buf := Kind.MemBuf
+let consume := fp([buf], [copy], [node(HoOp.Release(buf)), node(HoOp.Const(0))], [connect(0, 1), connect(2, 0)])
+let producer := ([consume], fp([], [cc], [Node.new(HoOp.MkClos([], [buf]), [0])], [connect(1, 0)]))
+let identity := fp([buf], [buf], [], [connect(0, 0)])
+let consumer := {k} => ([identity], fp([cc, k], [copy, copy], [node(HoOp.AppClos(cc, [k]))],
+	[connect(0, 1), edge(0, 1, 1, 1), connect(1, 0), edge(1, 0, 0, 1)]))
+let escape := {k, fuel} =>
+	if let Done(xs) = run_fp(producer, [], 1) { run_fp(consumer(k), [xs.head, 42], fuel) }
+	else { WireStatus.Stuck("producer") }
+test valid(producer) && valid(consumer(buf)) = true
+test escape(buf, 3) = WireStatus.Done([0, 0])
+test escape(buf, 2) = WireStatus.Fuel
+test escape(copy, 3) = WireStatus.Stuck("closure interface")
+let wrong_result := HoValue.Closure([identity], 0, [], Ports.new([buf], [buf]), [])
+test run_fp(consumer(buf), [wrong_result, 42], 3) = WireStatus.Stuck("closure interface")
+let wrong_code := HoValue.Closure([identity], 0, [], Ports.new([buf], [copy]), [])
+test run_fp(consumer(buf), [wrong_code, 42], 3) = WireStatus.Stuck("closure code")
+// An escaping linear closure capturing a `MemBuf` cannot be duplicated via a `ClosCopy` boundary.
+let lin_body := fp([buf, copy], [copy], [node(HoOp.Release(buf))], [connect(0, 1), edge(0, 1, 0, 0)])
+let lin_producer := ([lin_body], fp([buf], [cl], [Node.new(HoOp.MkClos([buf], [copy]), [0])], [connect(0, 1), connect(1, 0)]))
+let dup_cc := ([], fp([cc], [cc, cc], [], [connect(0, 0), edge(0, 0, 0, 1)]))
+test valid(lin_producer) && valid(dup_cc) = true
+let escaped_lin :=
+	if let Done(xs) = run_fp(lin_producer, [42], 2) { run_fp(dup_cc, [xs.head], 2) }
+	else { WireStatus.Stuck("lin_producer") }
+test escaped_lin = WireStatus.Stuck("input kind")
+
+let affine := Resumption.Affine01
+let multi := Resumption.Multi
+let release := node(HoOp.Release(lin))
+let cleanup := fp([lin, copy], [], [release], [connect(0, 1)])
+let drop := {clean} => {
+	let has := not(clean.is_nil)
+	let op := HoOp.Suspend(affine, [lin], [copy], 0, has)
+	let children := if (has) { [0, 1] } else { [0] }
+	([body(lin), ...clean], fp([lin, copy], [], [Node.new(op, children)], [connect(0, 1), edge(0, 1, 1, 1)]))
+}
+let abandoned := drop([])
+test check_mode_in(abandoned.fst, HoSpec, abandoned.snd) = true
+test valid(abandoned) = false
+test valid(drop([fp([lin, copy], [], [], [])])) = false
+test valid(drop([fp([lin, copy], [], [node(HoOp.Discard(lin))], [connect(0, 1)])])) = false
+test valid(drop([fp([], [], [], [])])) = false
+test valid(drop([cleanup])) = true
+test run_fp(drop([cleanup]), [9, 3], 4) = WireStatus.Done([])
+let fault_cleanup := fp([lin, copy], [], [release, node(HoOp.Fault)], [connect(0, 1)])
+test run_fp(drop([fault_cleanup]), [9, 3], 4) = WireStatus.Fault("argument")
+
+let twice := {r, k, in_env} => {
+	let frame := if (in_env) { [] } else { [k] }
+	let env := if (in_env) { [k, copy] } else { [copy] }
+	let op := HoOp.Suspend(r, frame, env, 2, false)
+	([body(k)], fp([k, copy], [copy, copy], [Node.new(op, [0])],
+		[connect(0, 1), edge(0, 1, 1, 1), connect(1, 0), edge(1, 1, 0, 1)]))
+}
+test valid(twice(affine, copy, false)) = false
+test valid(twice(multi, cc, false)) = true
+test run_fp(twice(multi, copy, false), [2, 7], 4) = WireStatus.Done([7, 7])
+let exclusive := [lin, cl, Kind.MemBuf, Kind.CodeSlot, Kind.ResToken]
+let rejected := {in_env, k} => {
+	let p := twice(multi, k, in_env)
+	check_mode_in(p.fst, HoSpec, p.snd) && not(valid(p))
+}
+test all(exclusive, rejected(false)) = true
+test all(exclusive, rejected(true)) = true
+
+/// Omission from the declared frame cannot hide a live buffer.
+let dup := twice(multi, copy, false)
+let bypass := fp([copy, copy, Kind.MemBuf], [copy, copy, Kind.MemBuf], Graph.nodes(dup.snd),
+	[edge(0, 2, 0, 2), ...Graph.edges(dup.snd)])
+test check_mode_in(dup.fst, HoSpec, bypass) = true
+test check_ho_graph(dup.fst, bypass) = false
+
+let boxed := {id} => Node.new(HoOp.Box(Graph.ports(dup.snd)), [id])
+let inner := Graph.with_nodes(dup.snd, [boxed(1)])
+let outer := {id} => Graph.with_nodes(bypass, [boxed(id)])
+let table := append(dup.fst, [dup.snd, inner])
+test check_mode_in(table, HoSpec, outer(1)) = true
+test check_ho_graph(table, outer(1)) = false
+test check_mode_in(table, HoSpec, outer(2)) = true
+test check_ho_graph(table, outer(2)) = false
+test check_ho_graph(table, inner) = true
+let pure := fp([copy, copy], [copy, copy], [], [connect(0, 0), edge(0, 1, 0, 1)])
+test check_ho_graph([pure], outer(0)) = true
+let spans := {k} => Graph.with_ports(outer(2), Ports.new([copy, copy, k], [copy, copy, k]))
+test all(exclusive, {k} => check_mode_in(table, HoSpec, spans(k)) && not(check_ho_graph(table, spans(k)))) = true
+
+let enter := {x} => [x]
+let execute := {p, xs} => run_eff(p, xs, 8)
+let replay := {expr} =>
+	if let Lowered(p) = lower_ho(expr) {
+		let claim := SimSquare(Nat, Any, Any, List(Nat), Any, eval_ho_expr(handler), enter, execute, {_x, y} => y, p)
+		b_check_module_row(ROW_HYBRID, 5, 65536, [(t, claim, tail1_ok)])
+	} else { false }
+test replay(handler) = true
+test replay(HoExpr.Power(1)) = false
+
+let lowered_fuel := {p, args, fuel} =>
+	if let Lowered(q) = fp_to_eff(p) { run_eff(q, args, fuel) } else { WireStatus.Stuck("fallback") }
+let lowered_run := {p, args} => lowered_fuel(p, args, 8)
+test lowered_run(drop([cleanup]), [2, 3]) = WireStatus.Done([])
+test lowered_run(drop([fault_cleanup]), [2, 3]) = WireStatus.Fault("argument")
+test lowered_run(dup, [2, 7]) = WireStatus.Done([7, 7])
+
+/// One suspension plus two body nodes becomes two boxes plus two body nodes.
+let one_node := fp([copy, copy], [copy], [node(HoOp.Apply1(Unary.Inc))], [edge(0, 1, 1, 0), connect(1, 0)])
+let replay_twice := ([one_node], dup.snd)
+test run_fp(replay_twice, [2, 7], 2) = WireStatus.Fuel
+test run_fp(replay_twice, [2, 7], 3) = WireStatus.Done([8, 8])
+test lowered_fuel(replay_twice, [2, 7], 2) = WireStatus.Fuel
+test lowered_fuel(replay_twice, [2, 7], 3) = WireStatus.Fuel
+test lowered_fuel(replay_twice, [2, 7], 4) = WireStatus.Done([8, 8])
+
+let source_fuel := {expr, x, fuel} =>
+	if let Lowered(p) = lower_fp(expr) { run_fp(p, [x], fuel) } else { WireStatus.Stuck("fallback") }
+test source_fuel(inc, [2, 7], 3) = WireStatus.Fuel
+test source_fuel(inc, [2, 7], 4) = done([3, 8])
+test source_fuel(sum, [2, 7], 3) = WireStatus.Fuel
+test source_fuel(sum, [2, 7], 4) = done(9)
+test source_fuel(HoExpr.Ignore(handler), 2, 4) = WireStatus.Fuel
+test source_fuel(HoExpr.Ignore(handler), 2, 5) = done(2)
+
+let skip := fp([], [copy], [node(HoOp.Const(5))], [connect(1, 0)])
+let fail := fp([copy, copy], [copy], [node(HoOp.Fault)], [connect(1, 0)])
+let branch := fp([copy], [copy], [Node.new(HoOp.Switch, [0, 1])], [connect(0, 1), connect(1, 0)])
+let choice := ([skip, fail], branch)
+test run_fp(choice, [t], 4) = done(5)
+test lowered_run(choice, [t]) = done(5)
+test lowered_run(choice, [(t, t)]) = WireStatus.Fault("argument")

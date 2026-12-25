@@ -1,0 +1,72 @@
+// Phase 3 worked case tests: 3-shape <-> 2-shape codec, ROW_BASE vs ROW_PURE, and diverging Loop.
+open use "../surface.disp"
+open use "../option.disp"
+open use "graph.disp"
+open use "sym_bool.disp"
+open use raw "../../core/kernel.disp"
+open use raw "../theories/auto.disp"
+open use raw "eval.disp"
+
+// 1. Structural checks on all three graphs and malformed wire-tree rejection.
+test check_mode_in(bool_regions, bool_op_spec, bool_not_graph) = true
+test check_mode_in(bool_regions, bool_op_spec, bool_id_graph) = true
+test check_mode_in(bool_regions, bool_op_spec, bool_loop_graph) = true
+
+// Malformed encodings outside the image of `enc_tree` return `None`.
+test dec_tree(t(t)) = None
+test dec_tree(((t(t), t), t)) = None
+test dec_tree((t, t(t))) = None
+test dec_tree(enc_tree((t, t(t)))) = Some((t, t(t)))
+
+// 2. Concrete execution of negation, identity, and diverging loop.
+test run_bool_graph(bool_not_graph, true, 4) = Some(false)
+test run_bool_graph(bool_not_graph, false, 4) = Some(true)
+test run_bool_graph(bool_id_graph, true, 4) = Some(true)
+test run_bool_graph(bool_id_graph, false, 4) = Some(false)
+let copy := Kind.TreeCopy
+let no_output := Graph.new(Mode.Eff, Ports.new([copy], []), [], [])
+let two_outputs := Graph.new(Mode.Eff, Ports.new([copy], [copy, copy]), [], [
+	Edge.new(Port.new(0, 0), Port.new(0, 0)), Edge.new(Port.new(0, 0), Port.new(0, 1))
+])
+test run_bool_graph(no_output, true, 4) = None
+test run_bool_graph(two_outputs, true, 4) = None
+test wire_eval(bool_regions, bool_op_spec, bool_step, bool_loop_graph, [enc_tree(true)], 8) = WireStatus.Fuel
+test run_bool_graph(bool_loop_graph, true, 8) = None
+
+// 3. Explicit kernel replay under ROW_BASE vs ROW_PURE (OPTIMIZATION_PLAN.md Section 3.C).
+let run_val := {g, b} =>
+	if let Some(v) = run_bool_graph(g, b, 4) { v } else { (t, t) }
+
+let ty_bool := {b : Bool} -> Bool
+let ty_eq_not := {b : Bool} -> Eq(run_val(bool_not_graph, b), not(b))
+let ty_id_eq_not := {b : Bool} -> Eq(run_val(bool_id_graph, b), not(b))
+
+let pf_not_bool := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, ty_bool, run_val(bool_not_graph))
+let pf_id_bool := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, ty_bool, run_val(bool_id_graph))
+let pf_not_eq := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, ty_eq_not, {_b} => qed)
+let pf_id_eq_not := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, ty_id_eq_not, {_b} => qed)
+
+// Negation passes both Bool membership and dependent equality under ROW_BASE.
+test is_stem(pf_not_bool) = true
+test check_cert(Cert.new(ROW_BASE, [], ty_bool, run_val(bool_not_graph), stem_child(pf_not_bool))) = true
+test is_stem(pf_not_eq) = true
+test check_cert(Cert.new(ROW_BASE, [], ty_eq_not, {_b} => qed, stem_child(pf_not_eq))) = true
+
+// Identity passes Bool membership under ROW_BASE, but FAILS dependent equality with `not`.
+test is_stem(pf_id_bool) = true
+test check_cert(Cert.new(ROW_BASE, [], ty_bool, run_val(bool_id_graph), stem_child(pf_id_bool))) = true
+test is_stem(pf_id_eq_not) = false
+test check_cert(Cert.new(ROW_BASE, [], ty_id_eq_not, {_b} => qed, stem_child(pf_not_eq))) = false
+
+// Replaying Pi function introduction under ROW_PURE (without Cap.Pi) MUST fail!
+test check_cert(Cert.new(ROW_PURE, [], ty_bool, run_val(bool_not_graph), stem_child(pf_not_bool))) = false
+test check_cert(Cert.new(ROW_PURE, [], ty_eq_not, {_b} => qed, stem_child(pf_not_eq))) = false
+
+// A total Boolean result must be present for every input, including the loop case.
+let returns := {g, b} => if let Some(_) = run_bool_graph(g, b, 4) { true } else { false }
+let total := {g} => {b : Bool} -> Eq(returns(g, b), true)
+let pf_total := auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, total(bool_id_graph), {_b} => qed)
+test is_stem(pf_total) = true
+test check_cert(Cert.new(ROW_BASE, [], total(bool_id_graph), {_b} => qed, stem_child(pf_total))) = true
+test is_stem(auto_cert_row(ROW_BASE, CHECK_DEPTH, 65536, total(bool_loop_graph), {_b} => qed)) = false
+test check_cert(Cert.new(ROW_BASE, [], total(bool_loop_graph), {_b} => qed, stem_child(pf_total))) = false

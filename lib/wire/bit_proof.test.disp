@@ -1,0 +1,86 @@
+open use "../surface.disp"
+open use "../option.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "bit_proof.disp"
+
+let x := ShiftExpr.SAtom(0)
+let y := ShiftExpr.SAtom(1)
+let z := ShiftExpr.SZero
+let add := ShiftExpr.SAdd
+let shl := ShiftExpr.SShl1
+let twice := {a} => add(a, a)
+let three := {a} => add(a, twice(a))
+let five := {a} => add(a, twice(twice(a)))
+let triple := {a} => add(a, shl(a))
+let five_s := {a} => add(a, shl(shl(a)))
+let st := ShiftStep.new
+let L := ShiftDir.SLeft
+let R := ShiftDir.SRight
+let A := ShiftDir.SArg
+let xy := add(x, y)
+let yx := add(y, x)
+
+// Single-step rule tests covering all 7 ShiftRules.
+test shift_trace_apply(x, []) = Some(x)
+test shift_trace_apply(xy, [st([], ShiftRule.SComm)]) = Some(yx)
+test shift_trace_apply(add(xy, z), [st([], ShiftRule.SAssocR)]) = Some(add(x, add(y, z)))
+test shift_trace_apply(add(x, add(y, z)), [st([], ShiftRule.SAssocL)]) = Some(add(xy, z))
+test shift_trace_apply(add(x, z), [st([], ShiftRule.SZeroR)]) = Some(x)
+test shift_trace_apply(add(z, y), [st([], ShiftRule.SZeroL)]) = Some(y)
+test shift_trace_apply(shl(x), [st([], ShiftRule.SShl1ToAdd)]) = Some(twice(x))
+test shift_trace_apply(twice(x), [st([], ShiftRule.SAddToShl1)]) = Some(shl(x))
+
+// Multi-generation compositions: 3x, 5x, 6x, 9x, 10x, 15x, and hybrid atom+shift (`triple_x + clear_lsb`).
+let t3 := triple(x)
+let t5 := five_s(x)
+let six_s := shl(t3)
+let nine_s := triple(t3)
+let ten_s := shl(t5)
+let fifteen_s := triple(t5)
+let six_tr := [st([], ShiftRule.SShl1ToAdd), st([L, R], ShiftRule.SShl1ToAdd), st([R, R], ShiftRule.SShl1ToAdd)]
+let nine_tr := [
+	st([R], ShiftRule.SShl1ToAdd),
+	st([L, R], ShiftRule.SShl1ToAdd),
+	st([R, L, R], ShiftRule.SShl1ToAdd),
+	st([R, R, R], ShiftRule.SShl1ToAdd),
+]
+let ten_tr := [
+	st([], ShiftRule.SShl1ToAdd),
+	st([L, R], ShiftRule.SShl1ToAdd), st([L, R, L], ShiftRule.SShl1ToAdd), st([L, R, R], ShiftRule.SShl1ToAdd),
+	st([R, R], ShiftRule.SShl1ToAdd), st([R, R, L], ShiftRule.SShl1ToAdd), st([R, R, R], ShiftRule.SShl1ToAdd),
+]
+let fifteen_tr := [
+	st([R], ShiftRule.SShl1ToAdd),
+	st([L, R], ShiftRule.SShl1ToAdd), st([L, R, L], ShiftRule.SShl1ToAdd), st([L, R, R], ShiftRule.SShl1ToAdd),
+	st([R, L, R], ShiftRule.SShl1ToAdd), st([R, L, R, L], ShiftRule.SShl1ToAdd), st([R, L, R, R], ShiftRule.SShl1ToAdd),
+	st([R, R, R], ShiftRule.SShl1ToAdd), st([R, R, R, L], ShiftRule.SShl1ToAdd), st([R, R, R, R], ShiftRule.SShl1ToAdd),
+]
+test shift_trace_apply(t3, [st([R], ShiftRule.SShl1ToAdd)]) = Some(three(x))
+test shift_trace_apply(three(x), [st([R], ShiftRule.SAddToShl1)]) = Some(t3)
+test shift_trace_apply(t5, [st([R], ShiftRule.SShl1ToAdd), st([R, L], ShiftRule.SShl1ToAdd), st([R, R], ShiftRule.SShl1ToAdd)]) = Some(five(x))
+test shift_trace_apply(six_s, six_tr) = Some(twice(three(x)))
+test shift_trace_apply(nine_s, nine_tr) = Some(three(three(x)))
+test shift_trace_apply(ten_s, ten_tr) = Some(twice(five(x)))
+test shift_trace_apply(fifteen_s, fifteen_tr) = Some(three(five(x)))
+test shift_trace_apply(add(t3, y), [st([L, R], ShiftRule.SShl1ToAdd)]) = Some(add(three(x), y))
+test shift_trace_apply(shl(xy), [st([A], ShiftRule.SComm)]) = Some(shl(yx))
+
+// Negative rejections: mismatched operands, invalid paths, wrong rule targets.
+test shift_trace_apply(xy, [st([], ShiftRule.SAddToShl1)]) = None
+test shift_trace_apply(x, [st([L], ShiftRule.SComm)]) = None
+test shift_trace_apply(xy, [st([A], ShiftRule.SComm)]) = None
+test shift_trace_apply(shl(x), [st([L], ShiftRule.SShl1ToAdd)]) = None
+test shift_trace_apply(t3, [st([R], ShiftRule.SShl1ToAdd), st([], ShiftRule.SZeroR)]) = None
+
+// Concrete evaluation & `shift_trace_sim_square` checks at depth 5 (32-bit words), including hybrid bit-atom env.
+let max32 := ones(5)
+let env := {i} => if (is_zero(i)) { max32 } else { band(5, max32, bdec(5, max32)) }
+test shift_eval(5, env, six_s) = shift_eval(5, env, twice(three(x)))
+test shift_eval(5, env, nine_s) = shift_eval(5, env, three(three(x)))
+test shift_eval(5, env, ten_s) = shift_eval(5, env, twice(five(x)))
+test shift_eval(5, env, fifteen_s) = shift_eval(5, env, three(five(x)))
+test shift_eval(5, env, add(t3, y)) = shift_eval(5, env, add(three(x), y))
+let env1 := {i} => (is_zero(i), i == 1)
+test shift_trace_sim_square(1, six_s, six_tr, twice(three(x)), qed, env1) = qed
+test shift_trace_sim_square(1, fifteen_s, fifteen_tr, three(five(x)), qed, env1) = qed

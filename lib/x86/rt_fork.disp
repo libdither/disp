@@ -1,0 +1,14 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "isa.disp"
+
+/// Baseline 6-instruction (24-byte) fork word packer: `((r << 33) | (l << 2)) + 2`.
+raw rt_fork_base_x86 :: List(XInstr) := [
+	XInstr.MovReg(Reg.RCX, Reg.RDX),
+	XInstr.ShlImm(Reg.RCX, 33),
+	XInstr.MovReg(Reg.R9, Reg.RSI),
+	XInstr.ShlImm(Reg.R9, 2),
+	XInstr.Or(Reg.RCX, Reg.R9),
+	XInstr.AddImm32(Reg.RCX, 2)
+]

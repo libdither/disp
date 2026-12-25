@@ -1,0 +1,92 @@
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "rt_fork.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use raw "x86_state.disp"
+open use raw "../x86/rt_fork.disp"
+open use raw "rt_fork_asm.disp"
+
+let base_bytes := x86_emit(rt_fork_base_x86)
+let opt_bytes := x86_emit(rt_fork_opt_x86)
+
+test length(rt_fork_base_x86) = 6
+test length(rt_fork_opt_x86) = 2
+test length(base_bytes) = 24
+test length(opt_bytes) = 12
+test x86_verify_encoded(rt_fork_base_x86, base_bytes) = true
+test x86_verify_encoded(rt_fork_opt_x86, opt_bytes) = true
+
+let base_ret := append(rt_fork_base_x86, [XInstr.Ret])
+let opt_ret := append(rt_fork_opt_x86, [XInstr.Ret])
+let check_pair := {ctx, l, r} => {
+	let saved := AbiSaved.new(U64.of_nat(11), U64.of_nat(12), U64.of_nat(13),
+		U64.of_nat(14), U64.of_nat(15), U64.of_nat(16), U64.of_nat(17))
+	let regs := AbiRegs.new(U64.of_nat(1), U64.of_nat(8), U64.of_nat(9),
+		U64.of_nat(10), U64.of_nat(11), saved)
+	let init := x86_abi_state(ctx, l, r, U64.of_nat(99), regs, Flags.zero, [U64.of_nat(7)])
+	let o1 := rt_fork_observe(x86_run_from(7, XAlu.u64, base_ret, init))
+	let o2 := rt_fork_observe(x86_run_from(3, XAlu.u64, opt_ret, init))
+	o1 != false && o1 == o2
+}
+
+let z4 := zeros(4)
+let z3 := zeros(3)
+let z2 := zeros(2)
+let z1 := zeros(1)
+let max31 := valid_child31(ones(4), ones(3), ones(2), ones(1), true)
+let top_bit_l := U64.shl(U64.one, U64.of_nat(30))
+let overflow_l := U64.shl(U64.one, U64.of_nat(31))
+
+test check_pair(U64.of_nat(4096), U64.zero, U64.zero) = true
+test check_pair(U64.of_nat(4096), U64.of_nat(1), U64.of_nat(2)) = true
+test check_pair(U64.of_nat(4096), U64.of_nat(12345), U64.of_nat(67890)) = true
+test check_pair(U64.of_nat(4096), top_bit_l, max31) = true
+test check_pair(U64.of_nat(4096), max31, max31) = true
+test check_pair(U64.of_nat(4096), max31, U64.max) = true
+
+// Negative check: violating the 31-bit invariant (bit 31 set in l AND bit 0 set in r) disagrees!
+test check_pair(U64.of_nat(4096), overflow_l, U64.one) = false
+
+// Check depth-polymorphic disjointness + carryless add=or instantiated at k = 4 (64-bit Word(6)).
+let sr_max := (zeros(5), shl1(5, U64.max.fst))
+let sl_max := shift_up2(5, zeros(1), max31).fst
+test fork_band_zero(4, U64.max.fst, max31.fst, true, qed) = qed
+test disjoint_add_eq_or(6, sr_max, sl_max, fork_band_zero(4, U64.max.fst, max31.fst, true, qed)) = qed
+test fork_band_zero(4, U64.zero.fst, valid_child31(z4, z3, z2, z1, false).fst, false, qed) = qed
+
+// End-to-end composition of rt_fork_base_sym + rt_fork_opt_sym + rt_fork_x86_combine on concrete U64 ALU.
+let s33 := U64.of_nat(33)
+let s2 := U64.of_nat(2)
+let u_saved := AbiSaved.new(U64.of_nat(11), U64.of_nat(12), U64.of_nat(13),
+	U64.of_nat(14), U64.of_nat(15), U64.of_nat(16), U64.of_nat(17))
+let u_regs := AbiRegs.new(U64.of_nat(1), U64.of_nat(8), U64.of_nat(9),
+	U64.of_nat(10), U64.of_nat(11), u_saved)
+let u_init := x86_abi_state(U64.of_nat(4096), max31, U64.max, U64.of_nat(99), u_regs, Flags.zero, [U64.of_nat(7)])
+let u_or := U64.bit_or(U64.shl(U64.max, s33), U64.shl(max31, s2))
+let u_add := U64.add(U64.shl(U64.max, s33), U64.shl(max31, s2))
+let u_base_out := rt_fork_observe(x86_run_from(7, XAlu.u64, base_ret, u_init))
+let u_opt_out := rt_fork_observe(x86_run_from(3, XAlu.u64, opt_ret, u_init))
+let u_frame := {v} => (
+	true, true, U64.of_nat(4096), v, U64.of_nat(1), U64.of_nat(8),
+	U64.of_nat(10), U64.of_nat(11), u_saved, [U64.of_nat(7)], [], []
+)
+test rt_fork_x86_combine(
+	u_or, u_add, qed, u_base_out, u_opt_out, {v} => U64.add(v, s2), u_frame,
+	rt_fork_base_sym(U64.add, U64.bit_or, U64.shl, x86_flags_add, x86_flags_logic,
+		U64.of_nat(4096), max31, U64.max, U64.of_nat(99),
+		U64.of_nat(1), U64.of_nat(8), U64.of_nat(9), U64.of_nat(10), U64.of_nat(11),
+		U64.of_nat(11), U64.of_nat(12), U64.of_nat(13), U64.of_nat(14),
+		U64.of_nat(15), U64.of_nat(16), U64.of_nat(17), Flags.zero, [U64.of_nat(7)]),
+	rt_fork_opt_sym(U64.add, U64.bit_or, U64.shl, x86_flags_add, x86_flags_logic,
+		U64.of_nat(4096), max31, U64.max, U64.of_nat(99),
+		U64.of_nat(1), U64.of_nat(8), U64.of_nat(9), U64.of_nat(10), U64.of_nat(11),
+		U64.of_nat(11), U64.of_nat(12), U64.of_nat(13), U64.of_nat(14),
+		U64.of_nat(15), U64.of_nat(16), U64.of_nat(17), Flags.zero, [U64.of_nat(7)])
+) = qed

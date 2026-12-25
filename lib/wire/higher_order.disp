@@ -1,0 +1,491 @@
+open use "../surface.disp"
+open use "graph.disp"
+open use raw "eval.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../raw_util.disp"
+
+export Enum.idx("Resumption", < Tail1, Affine01, Multi >)
+export Enum.idx("Unary", < Inc, Pred >)
+export Enum.idx("Binary", < Add, Mul >)
+let Kinds := List(Kind)
+export Enum.idx("HoOp", <
+	Box : [Ports]
+	Switch
+	MkClos : [Kinds, Kinds]
+	AppClos : [Kind, Kinds]
+	Perform : [Resumption, Kind]
+	ListMap
+	ListFold : [Nat]
+	Discard : [Kind]
+	Release : [Kind]
+	Suspend : [Resumption, Kinds, Kinds, Nat, Bool]
+	Apply1 : [Unary]
+	Apply2 : [Binary]
+	MapPrim : [Unary]
+	FoldPrim : [Binary, Nat]
+	Const : [Nat]
+	Token : [Nat]
+	Fault
+>)
+let Regions := List(Graph(HoOp))
+let HoProgram := Pair(Regions, Graph(HoOp))
+let Captures := List(Any)
+export Enum.variants("HoValue", [variant("Closure", ["Regions", "Nat", "Kinds", "Ports", "Captures"])])
+export Enum.variants("LowerOutcome", [variant("Lowered", ["HoProgram"]), variant("Fallback", ["String"])])
+
+let copy := Kind.TreeCopy
+let unary := Ports.new([copy], [copy])
+let binary := Ports.new([copy, copy], [copy])
+let copyable := {k} => k == copy || k == Kind.ClosCopy
+let closure_kind := {env} => if (all(env, copyable)) { Kind.ClosCopy } else { Kind.ClosLin }
+let rec copies := {n} => if (is_zero(n)) { [] } else { cons(copy, copies(nat_pred(n))) }
+let simple := {ps} => OpSpec.new(ps, [], 0)
+let signature := {params} => Ports.new(params, [copy])
+let with_env := {env, ps} => Ports.new(append(env, Ports.inputs(ps)), Ports.outputs(ps))
+let call := {k, params} => OpSpec.new(with_env([k], signature(params)), [], 1)
+
+/// The first child resumes with the complete frame and handler environment. The second cleans up.
+HoSpec : Any := {op} =>
+	match op {
+		HoOp.Box(ps) => OpSpec.new(ps, [ps], 1),
+		HoOp.Switch => OpSpec.new(unary, [Ports.new([], [copy]), binary], 0),
+		MkClos(env, params) => OpSpec.new(Ports.new(env, [closure_kind(env)]),
+			[with_env(env, signature(params))], 0),
+		AppClos(k, params) => call(k, params),
+		Perform(_, k) => call(k, [copy]),
+		ListMap => call(Kind.ClosCopy, [copy]),
+		ListFold(_) => call(Kind.ClosCopy, [copy]),
+		Discard(k) => simple(Ports.new([k], [])),
+		Release(k) => simple(Ports.new([k], [])),
+		Suspend(r, frame, env, shots, cleanup) => {
+			let live := append(frame, env)
+			let extra := if (cleanup) { [Ports.new(live, [])] } else { [] }
+			OpSpec.new(Ports.new(live, copies(shots)), cons(Ports.new(live, [copy]), extra),
+				if (r == Resumption.Multi) { raw_nat_max(2, shots) } else { 1 })
+		},
+		Apply2(_) => simple(binary),
+		Const(_) => simple(Ports.new([], [copy])),
+		HoOp.Fault => simple(Ports.new([], [copy])),
+		_ => simple(unary),
+	}
+
+let closure := {k} => k == Kind.ClosCopy || k == Kind.ClosLin
+let legal := {op} =>
+	match op {
+		AppClos(k, _) => closure(k),
+		Perform(r, k) => r == Resumption.Tail1 && closure(k),
+		Discard(k) => copyable(k),
+		Release(k) => not(copyable(k)),
+		Suspend(r, frame, env, shots, cleanup) => {
+			let reusable := all(frame, copyable) && all(env, copyable)
+			if (r == Resumption.Multi) { reusable }
+			else { r == Resumption.Affine01 && nat_le(shots, 1) && (reusable || cleanup) }
+		},
+		_ => true,
+	}
+
+/// Boxes and branches inherit child effects. Calling an unknown closure may suspend. Creating one is safe.
+let may_suspend := {prior, n} =>
+	match Node.op(n) {
+		Suspend(_, _, _, _, _) => true,
+		MkClos(_, _) => false,
+		AppClos(_, _) => true,
+		Perform(_, _) => true,
+		ListMap => true,
+		ListFold(_) => true,
+		_ => any(Node.children(n), raw_nth(prior)),
+	}
+
+/// A linear wire spanning a suspension would be missing from both child interfaces.
+let rec frames_ok := {g, suspends, done, ids} =>
+	if (ids.is_nil) { true }
+	else {
+		let id := ids.head
+		let n := raw_nth(Graph.nodes(g), nat_pred(id))
+		let visible := {e} => {
+			let src := Edge.src(e)
+			let from := Port.node(src)
+			let dst := Port.node(Edge.dst(e))
+			if (not(member(done, from)) || dst == id || (dst != 0 && member(done, dst))) { true }
+			else {
+				let ks := if (from == 0) { Ports.inputs(Graph.ports(g)) }
+					else { Ports.outputs(OpSpec.ports(HoSpec(Node.op(raw_nth(Graph.nodes(g), nat_pred(from)))))) }
+				copyable(raw_nth(ks, Port.slot(src)))
+			}
+		}
+		(not(suspends(n)) || all(Graph.edges(g), visible)) && frames_ok(g, suspends, cons(id, done), ids.tail)
+	}
+
+let rec check_frames := {prior, rest} =>
+	if (rest.is_nil) { true }
+	else {
+		let g := rest.head
+		let suspends := may_suspend(prior)
+		Graph.mode(g) == Mode.FP && all(Graph.nodes(g), {n} => legal(Node.op(n)))
+		&& if let Some(ids) = wire_schedule(g) {
+			frames_ok(g, suspends, [0], ids) && check_frames(append(prior, [any(Graph.nodes(g), suspends)]), rest.tail)
+		} else { false }
+	}
+
+check_ho_graph : Any := {regions, g} =>
+	check_mode_in(regions, HoSpec, g) && check_frames([], append(regions, [g]))
+
+let rec list_map : List(Nat) -> (Nat -> Nat) -> List(Nat) := {xs, f} =>
+	if (xs.is_nil) { [] } else { cons(f(xs.head), list_map(xs.tail, f)) }
+let rec list_fold : List(Nat) -> Nat -> (Nat -> Nat -> Nat) -> Nat := {xs, init, f} =>
+	if (xs.is_nil) { init } else { list_fold(xs.tail, f(init, xs.head), f) }
+let rec add : Nat -> Nat -> Nat := {x, y} => if (is_zero(x)) { y } else { succ(add(nat_pred(x), y)) }
+let rec mul : Nat -> Nat -> Nat := {x, y} => if (is_zero(x)) { 0 } else { add(y, mul(nat_pred(x), y)) }
+let fn1 := {f} => if (f == Unary.Inc) { succ } else { nat_pred }
+let fn2 := {f} => if (f == Binary.Add) { add } else { mul }
+let rec map_prim : List(Nat) -> Unary -> List(Nat) := {xs, f} =>
+	if (xs.is_nil) { [] } else { cons(fn1(f, xs.head), map_prim(xs.tail, f)) }
+let rec fold_prim : List(Nat) -> Binary -> Nat -> Nat := {xs, f, acc} =>
+	if (xs.is_nil) { acc } else { fold_prim(xs.tail, f, fn2(f, acc, xs.head)) }
+let satisfy := {accept, xs} =>
+	if (xs.is_nil) { None } else if (accept(xs.head)) { Some(xs.tail) } else { None }
+let token := {wanted} => satisfy({x} => x == wanted)
+
+let done := {x} => WireStatus.Done([x])
+let primitive := {op, args} =>
+	match op {
+		HoOp.Box(_) => WireCall.Box,
+		HoOp.Switch => WireCall.Switch,
+		Apply1(f) => done(fn1(f, args.head)),
+		Apply2(f) => done(fn2(f, args.head, args.tail.head)),
+		MapPrim(f) => done(map_prim(args.head, f)),
+		FoldPrim(f, seed) => done(fold_prim(args.head, f, seed)),
+		Const(n) => done(n),
+		Token(n) => {
+			let xs := args.head
+			done(if (xs.is_nil) { None } else if (xs.head == n) { Some(xs.tail) } else { None })
+		},
+		Discard(_) => WireStatus.Done([]),
+		Release(_) => WireStatus.Done([]),
+		HoOp.Fault => WireStatus.Fault("argument"),
+		_ => WireStatus.Stuck("higher-order operation in Eff"),
+	}
+
+let rec resume := {enter, id, args, n, acc, fuel} =>
+	if (is_zero(n)) { (WireStatus.Done(raw_rev(acc)), fuel) }
+	else {
+		let (result, left) := enter(id, args, fuel)
+		match result {
+			Done(xs) => resume(enter, id, args, nat_pred(n), cons(xs.head, acc), left),
+			_ => (result, left),
+		}
+	}
+
+let rec traverse := {apply, xs, acc, folding, fuel} =>
+	if (xs.is_nil) { (done(if (folding) { acc } else { raw_rev(acc) }), fuel) }
+	else {
+		let (result, left) := apply(if (folding) { [acc, xs.head] } else { [xs.head] }, fuel)
+		match result {
+			Done(v) => traverse(apply, xs.tail, if (folding) { v.head } else { cons(v.head, acc) }, folding, left),
+			_ => (result, left),
+		}
+	}
+
+/// The callee owns the code table. Check its capture kinds and both sides of its public interface.
+let invoke_closure := {run, regions, value, k, expected, use_fn, fuel} =>
+	if let HoValue.Closure(origin, id, env, ps, captured) = value {
+		let body := raw_nth(origin, id)
+		if (ps != expected || closure_kind(env) != k || length(env) != length(captured)) {
+			(WireStatus.Stuck("closure interface"), fuel)
+		}
+		else if (not(nat_lt(id, length(origin))) || Graph.ports(body) != with_env(env, ps)
+			|| (origin != regions && not(check_ho_graph(origin, body)))) {
+			(WireStatus.Stuck("closure code"), fuel)
+		}
+		else { use_fn({xs, left} => run(origin, body, append(captured, xs), left)) }
+	} else { (WireStatus.Stuck("closure value"), fuel) }
+
+let fp_step := {run, regions, n, args, fuel} => {
+	let op := Node.op(n)
+	let children := Node.children(n)
+	let enter := {id, xs, left} => run(regions, raw_nth(regions, id), xs, left)
+	let call := {k, ps, use_fn} => invoke_closure(run, regions, args.head, k, ps, use_fn, fuel)
+	let apply := {f} => f(args.tail, fuel)
+	match op {
+		HoOp.Box(_) => enter(children.head, args, fuel),
+		HoOp.Switch =>
+			if (is_leaf(args.head)) { enter(children.head, [], fuel) }
+			else if let Fork(a, b) = args.head { enter(children.tail.head, [a, b], fuel) }
+			else { (WireStatus.Fault("switch tag"), fuel) },
+		MkClos(env, params) => (done(HoValue.Closure(regions, children.head, env, signature(params), args)), fuel),
+		AppClos(k, params) => call(k, signature(params), apply),
+		Perform(_, k) => call(k, unary, apply),
+		ListMap => call(Kind.ClosCopy, unary, {f} => traverse(f, args.tail.head, [], false, fuel)),
+		ListFold(seed) => call(Kind.ClosCopy, binary, {f} => traverse(f, args.tail.head, seed, true, fuel)),
+		Suspend(_, _, _, shots, cleanup) =>
+			if (is_zero(shots) && cleanup) { enter(children.tail.head, args, fuel) }
+			else { resume(enter, children.head, args, shots, [], fuel) },
+		_ => (primitive(op, args), fuel),
+	}
+}
+
+/// Checked graphs have one producer per destination slot, already evaluated in schedule order.
+let rec read_slots := {edges, values, id, slot, kinds} =>
+	if (kinds.is_nil) { [] }
+	else {
+		let e := filter(edges, {edge} => Edge.dst(edge) == Port.new(id, slot)).head
+		let src := Edge.src(e)
+		let x := raw_nth(values(Port.node(src)), Port.slot(src))
+		cons(x, read_slots(edges, values, id, succ(slot), kinds.tail))
+	}
+
+let rec execute_fp := {step, g, ids, values, fuel} =>
+	if (ids.is_nil) { (WireStatus.Done(read_slots(Graph.edges(g), values, 0, 0, Ports.outputs(Graph.ports(g)))), fuel) }
+	else if (is_zero(fuel)) { (WireStatus.Fuel, 0) }
+	else {
+		let id := ids.head
+		let n := raw_nth(Graph.nodes(g), nat_pred(id))
+		let args := read_slots(Graph.edges(g), values, id, 0, Ports.inputs(OpSpec.ports(HoSpec(Node.op(n)))))
+		let (result, left) := step(n, args, nat_pred(fuel))
+		match result {
+			Done(ys) => execute_fp(step, g, ids.tail, {from} => if (from == id) { ys } else { values(from) }, left),
+			_ => (result, left),
+		}
+	}
+
+let value_matches_kind := {k, v} =>
+	if (k == Kind.ClosCopy || k == Kind.ClosLin) {
+		if let HoValue.Closure(_, _, env, _, _) = v { closure_kind(env) == k } else { false }
+	} else {
+		if let HoValue.Closure(_, _, _, _, _) = v { false } else { true }
+	}
+
+let rec inputs_match_kinds := {ks, vs} =>
+	if (ks.is_nil) { vs.is_nil }
+	else if (vs.is_nil) { false }
+	else { value_matches_kind(ks.head, vs.head) && inputs_match_kinds(ks.tail, vs.tail) }
+
+let rec fp_region := {regions, g, inputs, fuel} =>
+	if (length(inputs) != length(Ports.inputs(Graph.ports(g)))) { (WireStatus.Stuck("input arity"), fuel) }
+	else if (not(inputs_match_kinds(Ports.inputs(Graph.ports(g)), inputs))) { (WireStatus.Stuck("input kind"), fuel) }
+	else if let Some(ids) = wire_schedule(g) {
+		execute_fp(fp_step(fp_region, regions), g, ids, {_id} => inputs, fuel)
+	} else { (WireStatus.Stuck("cycle"), fuel) }
+
+run_fp : Any := {program, inputs, fuel} =>
+	if (check_ho_graph(program.fst, program.snd)) { fp_region(program.fst, program.snd, inputs, fuel).fst }
+	else { WireStatus.Stuck("invalid FP graph") }
+
+run_eff : Any := {program, inputs, fuel} =>
+	wire_run(program.fst, {op, _children, args, _fuel} => primitive(op, args),
+		program.snd, inputs, fuel)
+
+export Enum.variants("HoExpr", [
+	variant("Known", ["Unary"]),
+	variant("Apply", ["Unary"]),
+	variant("Handle", ["Unary"]),
+	variant("Map", ["Unary"]),
+	variant("Fold", ["Binary", "Nat"]),
+	variant("Power", ["Nat"]),
+	variant("MatchToken", ["Nat"]),
+	variant("Ignore", ["HoExpr"]),
+	variant("Raise", []),
+	variant("Reflect", []),
+	variant("InspectCode", [])
+])
+
+let rec pow := {n, x} =>
+	if (is_zero(n)) { 1 } else if (n == 1) { x } else { mul(pow(nat_pred(n), x), x) }
+
+/// Standalone source semantics. InspectCode needs a code context unavailable to a value-only interpreter.
+rec eval_ho_expr : Any := {expr, x} =>
+	match expr {
+		Known(f) => done(fn1(f, x)),
+		Apply(f) => done(fn1(f, x)),
+		Handle(f) => done(fn1(f, x)),
+		Map(f) => done(list_map(x, fn1(f))),
+		Fold(f, seed) => done(list_fold(x, seed, fn2(f))),
+		Power(n) => done(pow(n, x)),
+		MatchToken(n) => done(token(n, x)),
+		Ignore(arg) => {
+			let result := eval_ho_expr(arg, x)
+			if let Done(_) = result { done(x) } else { result }
+		},
+		Raise => WireStatus.Fault("argument"),
+		Reflect => done(is_fork(x)),
+		InspectCode => WireStatus.Stuck("intensional code inspection"),
+	}
+
+let edge := {a, i, b, j} => Edge.new(Port.new(a, i), Port.new(b, j))
+let connect := {a, b} => edge(a, 0, b, 0)
+let node := {op} => Node.new(op, [])
+let graph := {nodes, edges} => Graph.new(Mode.FP, unary, nodes, edges)
+let single := {n} => graph([n], [connect(0, 1), connect(1, 0)])
+let unit1 := {f} => single(node(HoOp.Apply1(f)))
+let unit2 := {f} => Graph.new(Mode.FP, binary, [node(HoOp.Apply2(f))],
+	[connect(0, 1), edge(0, 1, 1, 1), connect(1, 0)])
+let box := {id} => Node.new(HoOp.Box(unary), [id])
+let invoke := {id, params, op} => graph([Node.new(HoOp.MkClos([], params), [id]), node(op)],
+	[connect(1, 2), edge(0, 0, 2, 1), connect(2, 0)])
+
+/// Unroll the static exponent before the graph sees its base.
+let rec power := {n} =>
+	if (is_zero(n)) { graph([node(HoOp.Const(1))], [connect(1, 0)]) }
+	else if (n == 1) { graph([], [connect(0, 0)]) }
+	else {
+		let id := nat_pred(n)
+		let g := power(id)
+		graph(append(Graph.nodes(g), [node(HoOp.Apply2(Binary.Mul))]),
+			[connect(id, 0), connect(nat_pred(id), id), edge(0, 0, id, 1), ...Graph.edges(g).tail])
+	}
+
+let built := {regions, g} => LowerOutcome.Lowered((regions, g))
+let closed := {f, op} => built([unit1(f)], invoke(0, [copy], op))
+let tail_call := HoOp.Perform(Resumption.Tail1, Kind.ClosCopy)
+rec lower_fp : Any := {expr} =>
+	match expr {
+		Known(f) => built([unit1(f)], single(box(0))),
+		Apply(f) => closed(f, HoOp.AppClos(Kind.ClosCopy, [copy])),
+		Handle(f) => closed(f, tail_call),
+		Map(f) => closed(f, HoOp.ListMap),
+		Fold(f, seed) => built([unit2(f)], invoke(0, [copy, copy], HoOp.ListFold(seed))),
+		Power(n) => built([], power(n)),
+		MatchToken(n) => built([], single(node(HoOp.Token(n)))),
+		Raise => built([], graph([node(HoOp.Fault)], [connect(1, 0)])),
+		Ignore(arg) => {
+			let result := lower_fp(arg)
+			match result {
+				Lowered(p) => built(append(p.fst, [p.snd]), graph([box(length(p.fst)), node(HoOp.Discard(copy))],
+					[connect(0, 1), connect(1, 2), connect(0, 0)])),
+				_ => result,
+			}
+		},
+		Reflect => LowerOutcome.Fallback("reflection"),
+		InspectCode => LowerOutcome.Fallback("intensional code inspection"),
+	}
+
+let eff := {g} => Graph.with_mode(g, Mode.Eff)
+let direct := {n} => Some(eff(single(n)))
+let specialize := {regions, g} => {
+	let nodes := Graph.nodes(g)
+	if (length(nodes) != 2) { None }
+	else if let MkClos(env, params) = Node.op(nodes.head) {
+		let id := Node.children(nodes.head).head
+		let body := raw_nth(regions, id)
+		let op := Node.op(nodes.tail.head)
+		if (not(env.is_nil) || g != invoke(id, params, op)) { None }
+		else if (params == [copy] && (op == tail_call || op == HoOp.AppClos(Kind.ClosCopy, [copy]))) { direct(box(id)) }
+		else if (length(Graph.nodes(body)) != 1) { None }
+		else {
+			let code := Node.op(Graph.nodes(body).head)
+			match code {
+				Apply1(f) => if (body == unit1(f) && op == HoOp.ListMap) { direct(node(HoOp.MapPrim(f))) } else { None },
+				Apply2(f) => if let ListFold(seed) = op {
+					if (body == unit2(f)) { direct(node(HoOp.FoldPrim(f, seed))) } else { None }
+				} else { None },
+				_ => None,
+			}
+		}
+	} else { None }
+}
+
+/// In an isolated suspension each statically chosen resumption becomes one first-order call.
+let expand := {g} => {
+	let n := Graph.nodes(g).head
+	let op := Node.op(n)
+	let children := Node.children(n)
+	let ps := OpSpec.ports(HoSpec(op))
+	let live := Ports.inputs(ps)
+	let shots := length(Ports.outputs(ps))
+	let drop := is_zero(shots)
+	let count := if (drop && length(children) == 2) { 1 } else { shots }
+	let outputs := if (drop) { [] } else { [copy] }
+	let target := if (drop) { children.tail } else { [children.head] }
+	let call_node := Node.new(HoOp.Box(Ports.new(live, outputs)), target)
+	let edges := Graph.edges(g)
+	let ins := filter(edges, {e} => Port.node(Edge.dst(e)) == 1)
+	let outs := filter(edges, {e} => Port.node(Edge.dst(e)) == 0)
+	let rec calls := {i} =>
+		if (is_zero(i)) { ([], []) }
+		else {
+			let (ns, es) := calls(nat_pred(i))
+			let feed := map(ins, {e} => Edge.new(Edge.src(e), Port.with_node(Edge.dst(e), i)))
+			(cons(call_node, ns), append(feed, es))
+		}
+	let (nodes, inputs) := calls(count)
+	let results := map(outs, {e} => {
+		let src := Edge.src(e)
+		if (Port.node(src) == 0) { e } else { Edge.new(Port.new(succ(Port.slot(src)), 0), Edge.dst(e)) }
+	})
+	Graph.new(Mode.Eff, Graph.ports(g), nodes, append(inputs, results))
+}
+
+let rec eliminate := {regions, prior, rest} => {
+	let g := rest.head
+	let advance := {out} =>
+		if (rest.tail.is_nil) {
+			if (check_mode_in(prior, HoSpec, out)) { built(prior, out) }
+			else { LowerOutcome.Fallback("non-first-order interface") }
+		}
+		else { eliminate(regions, append(prior, [out]), rest.tail) }
+	if (any(Graph.nodes(g), {n} => HoOp.is_suspend(Node.op(n)))) {
+		if (length(Graph.nodes(g)) == 1) { advance(expand(g)) }
+		else { LowerOutcome.Fallback("nested suspension") }
+	}
+	else if (first_order(wire_signatures(HoSpec, g))) { advance(eff(g)) }
+	else if let Some(out) = specialize(regions, g) { advance(out) }
+	else { LowerOutcome.Fallback("escaping closure") }
+}
+
+/// Both machines charge one per executed node, recursively, up to the first fault or exhaustion.
+/// A suspension costs one FP node and one Eff box per call entered (including cleanup). Add each body in both.
+/// A specialized closure call costs two FP nodes and one Eff box plus the body. Map/fold costs 2+n vs 1.
+fp_to_eff : Any := {p} =>
+	if (check_ho_graph(p.fst, p.snd)) { eliminate(p.fst, [], append(p.fst, [p.snd])) }
+	else { LowerOutcome.Fallback("invalid FP graph") }
+
+lower_ho : Any := {expr} => {
+	let result := lower_fp(expr)
+	match result {
+		Lowered(p) => fp_to_eff(p),
+		_ => result,
+	}
+}
+
+/// Check completed lowerings against their own source. Exhaustion reports only the target's fuel budget.
+run_or_source : Any := {expr, input, fuel} =>
+	match lower_ho(expr) {
+		Lowered(p) => {
+			let result := run_eff(p, [input], fuel)
+			if (result == WireStatus.Fuel || result == eval_ho_expr(expr, input)) { result }
+			else { WireStatus.Stuck("source mismatch") }
+		},
+		Fallback(_) => eval_ho_expr(expr, input),
+	}
+
+rec ho_coverage : Any := {workload} =>
+	if (workload.is_nil) { (0, 0, []) }
+	else {
+		let (ok, skipped, reasons) := ho_coverage(workload.tail)
+		match lower_ho(workload.head) {
+			Lowered(_) => (succ(ok), skipped, reasons),
+			Fallback(reason) => (ok, succ(skipped), cons(reason, reasons)),
+		}
+	}
+
+let elab_settings := [("seed_depth", 8), ("seed_fuel", 65536), ...elab_settings]
+let enter := {x} => [x]
+let execute := {p, xs} => run_eff(p, xs, 8)
+/// Each square proves one fixed lowering for every input of its source type.
+let square := {A, expr} =>
+	if let Lowered(p) = lower_ho(expr) {
+		SimSquare(A, Any, HoProgram, List(A), Any, eval_ho_expr(expr), enter, execute, {_x, status} => status, p)
+	} else { Eq(false, true) }
+
+let inc := {xs} => list_map(xs, succ)
+let rec map_inc : {xs : List(Nat)} -> Eq(map_prim(xs, Unary.Inc), inc(xs)) := {xs} =>
+	if (xs.is_nil) { qed } else { seq(map_inc(xs.tail), qed) }
+let rec fold_sum : {xs : List(Nat), acc : Nat} -> Eq(fold_prim(xs, Binary.Add, acc), list_fold(xs, acc, add)) :=
+	{xs, acc} => if (xs.is_nil) { qed } else { seq(fold_sum(xs.tail, add(acc, xs.head)), qed) }
+
+list_map_ok : square(List(Nat), HoExpr.Map(Unary.Inc)) := {xs} => seq(map_inc(xs), qed)
+list_fold_ok : square(List(Nat), HoExpr.Fold(Binary.Add, 0)) := {xs} => seq(fold_sum(xs, 0), qed)
+power_ok : square(Nat, HoExpr.Power(3)) := {_x} => qed
+parser_ok : square(List(Nat), HoExpr.MatchToken(7)) := {_xs} => qed
+tail1_ok : square(Nat, HoExpr.Handle(Unary.Inc)) := {_x} => qed
