@@ -99,7 +99,7 @@ raw impl Derive {
 	}
 
 	/// Fuel bounds equation attempts, including failed induction and worker checks.
-	run_with := {policy, target, hints, train, fuel, deadline} => {
+	run_with := {policy, target, hints, train, laws, fuel, deadline} => {
 		let (_, arity, base) := target
 		let input := Roles.input(base)
 		let role := if (is_stem(input)) { input } else { Roles.bind(base) }
@@ -109,8 +109,9 @@ raw impl Derive {
 			else if (not(fusion.is_nil)) { [fusion] }
 			else if (is_stem(input)) { Transport.keys(input.fst, hints) }
 			else if (is_stem(role)) { Derive.order(role.fst, hints) } else { [] }
-		let keys := prefix(order, fuel)
+		let keys := if (laws.is_nil) { prefix(order, fuel) } else { laws }
 		if (train && arity != 1) { Archive.fail("training expects a unary list function") }
+		else if (not(all(laws, {law} => raw_mem(order, law)))) { Archive.fail("law outside target grammar") }
 		else {
 			ref <- if (train) { v <- measure(base); IO.pure(t(v)) } else { IO.pure(t) }
 			let problem := Problem.new({_} => keys, {_} => 0, evaluate(base, role.fst, ref, deadline, policy))
@@ -126,6 +127,6 @@ raw impl Derive {
 		}
 	}
 
-	run := {target, hints, train, fuel, deadline} =>
-		Derive.run_with(("", "-", "full", []), target, hints, train, fuel, deadline)
+	train := {target, hints, laws, fuel, deadline} =>
+		Derive.run_with(("", "-", "full", []), target, hints, true, laws, fuel, deadline)
 }

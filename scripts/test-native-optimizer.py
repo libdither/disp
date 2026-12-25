@@ -58,6 +58,8 @@ def main(compiler, tmp):
     opt("--time-ms=-1", error="invalid number")
     opt("--replay=bad", "--llm=echo", error="incompatible options")
     opt("--llm-arg=x", error="incompatible options")
+    opt("--external-only", error="incompatible options")
+    opt("--external-only", "--target=bad", error="incompatible options")
     opt("--target=bad", "--train-target=bad", error="incompatible options")
     opt("--target=bad", "--out=a", "--target=other", error="exactly one")
     fd = os.open(store, os.O_RDONLY | os.O_DIRECTORY)
@@ -114,7 +116,28 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     assert not (store / "active").exists()
     opt(train, valid, *hold, "--fuel=1", error="reused problem")
     fresh = ["--heldout-target=lib/raw_util.disp:raw_nat_add", "--heldout-target=lib/raw_util.disp:raw_rev"]
+    # The same training trace produces exactly three local challengers. The external arm
+    # must supply all three, with no fallback when a batch is malformed.
+    def batch(directory, targets, *options, error="reason=exhausted", external=False):
+        return run("opt", "--recursive", f"--state-dir={directory}", train, valid, *targets, "--fuel=12",
+                   "--external-only", *options, error=error, external=external)
+
+    external = tmp / "external"
+    accepted = batch(external, hold, f"--llm={model}", "--llm-arg=*E/X\n*E/R\n*B/X", external=True)
+    batch_id = re.search(r"response ([0-9a-f]{64}) accepted for validation", accepted)
+    assert batch_id and not (external / "active").exists(), accepted
+    for i, answer in enumerate(("*B/X", "*E/X\n*E/R\n*E/X", "*E/X\n*E/R\n*BOIEAL/RXM", "*E/X\n*E/R\n*?/X")):
+        invalid = tmp / f"invalid-{i}"
+        failed = batch(invalid, hold, f"--llm={model}", "--llm-arg=" + answer,
+                       error="invalid external policy batch", external=True)
+        assert " rejected" in failed and "proposal " not in failed and not (invalid / "active").exists()
     model.unlink()
+    replayed = batch(external, fresh, "--replay=" + batch_id[1])
+    assert batch_id[0] in replayed, replayed
+    mismatch = tmp / "mismatch"
+    mismatch.mkdir()
+    (mismatch / key).write_bytes((store / key).read_bytes())
+    batch(mismatch, hold, replay, error="response belongs to a different request")
     log = opt(train, valid, *fresh, replay, "--fuel=12", error="reason=exhausted")
     assert response[0] in log, log
     (store / key).write_text("changed")
@@ -180,6 +203,18 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     rules.mkdir()
     flags = ("opt", "--recursive", "--derive", f"--state-dir={rules}")
     subject = "--target=test/fixtures/optimizer/pattern_end.disp:pattern_end"
+    opt("--law=sacoasbc", error="incompatible options")
+    run(*flags, subject, "--law=sacoasbc", error="expected distinct training laws")
+    pair = ("--train-target=bench/proposals/frames.disp:frame",
+            "--validation-target=bench/proposals/frames.disp:block")
+    run(*flags, *pair, "--law=sacoasbc", "--law=sacoasbc", error="expected distinct training laws")
+    run(*flags, *pair, "--fuel=2", "--law=sacoasbc", error="expected one law per attempt")
+    run(*flags, *pair, "--law=not-a-law", error="law outside target grammar")
+    assert not (rules / "equations").exists()
+    trial = tmp / "proposed"
+    log = run(*flags[:-1], f"--state-dir={trial}", *pair, "--law=sacsasbc", "--law=sacoasbc")
+    assert "law=sacoasbc " in log.splitlines()[0] and " attempts=2 " in log, log
+    assert " attempts=1 " in log.splitlines()[1], log
     cold = run(*flags, subject, "--fuel=1")
     assert "law=- " in cold and "attempts=1 " in cold, cold
     training = "train " + "0" * 64 + " c00100001 sacoasbc 40 20\n"

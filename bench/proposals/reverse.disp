@@ -1,0 +1,12 @@
+open use "lib/surface.disp"
+open use "frames.disp"
+open use "../../test/fixtures/optimizer/streams.disp"
+
+rec reverse_into : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { reverse_into(xs.tail, cons(xs.head, ys)) }
+
+packet : List(Nat) -> List(Nat) := {xs} => reverse_into(escape(xs), [])
+batch : List(Nat) -> List(Nat) := {xs} => reverse_into(copy_runs(xs), [])
+
+push : {prefix : List(Nat), data : List(Nat), rest : List(Nat)} -> List(Nat) :=>
+	reverse_into(interpolate(prefix, data), rest)

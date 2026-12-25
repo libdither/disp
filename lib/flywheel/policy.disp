@@ -110,4 +110,12 @@ raw impl Policy {
 			], [Policy.full])
 		}
 	candidates := {parent, rows, seeds} => unique(raw_append(Policy.learn(rows), seeds), [parent, []])
+
+	/// Every slot must contain a distinct, valid challenger.
+	batch := {parent, slots, lines} =>
+		if (raw_len(lines) != slots) { [] }
+		else {
+			let accepted := unique(map(lines, Policy.read), [parent, []])
+			if (raw_len(accepted) == slots) { accepted } else { [] }
+		}
 }
