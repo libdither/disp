@@ -720,6 +720,21 @@ raw let rec try_policy_stages_io := {
 		}
 	}
 
+// Equal entries and reads keep the ordered certificate pool identical.
+// Only the first miss needs to enter the IO loop and open a search environment.
+raw let rec reuse_prefix := {entries, deps, old, prior, done, n, rev} => {
+	let stop := (entries, deps, prior, done, n, t((old, rev, n, n, true, true, true)))
+	if (entries.is_nil || old.is_nil || not(is_fork(deps))) { stop }
+	else {
+		let (prev, reads, _, cert, _) := old.head
+		if (entries.head != prev || t(deps.head) != reads) { stop }
+		else {
+			reuse_prefix(entries.tail, deps.tail, old.tail, cons(prior_fact(prev), prior),
+				cons(cert, done), succ(n), cons(old.head, rev))
+		}
+	}
+}
+
 // Local reads index the earlier certificates. With the same ordered pool
 // and the same raw references they resolve identically, even for a wide join.
 raw let previous_direct := {revision, reads} =>
@@ -1011,13 +1026,13 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 			let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
 			let search_edges := filter_fitting(row, mod_edges)
 			let key := (cur_path, pins, es, pol_res.snd, has_per_entry, mod_edges, fs_guards(next_st), fs_mod_cache(next_st))
-			let revision := if (is_stem(previous) && not(any(entries, explicit_hint))) {
+			let (todo, pending, prior_rev, done_rev, prefix_len, revision) := if (is_stem(previous) && not(any(entries, explicit_hint))) {
 				let old := if let Stem(xs) = raw_assoc_lookup(previous.fst, key) { xs } else { [] }
-				t((old, [], 0, 0, true, true, true))
-			} else { t }
+				reuse_prefix(entries, dep_lists, old, [], [], 0, [])
+			} else { (entries, dep_lists, [], [], 0, t) }
 			result <- verify_policy_entries_io(
 				cur_path, pol_res.snd, row, depth, fuel, mod_edges, search_edges,
-				entries, dep_lists, has_per_entry, [], [], 0, t, t, profile, revision
+				todo, pending, has_per_entry, prior_rev, done_rev, prefix_len, t, t, profile, revision
 			)
 			let diagnose := {resume} => {
 				let (claims, deps, prior, done, n) := if let Stem(ctx) = resume { ctx } else { (entries, dep_lists, [], [], 0) }
