@@ -1,0 +1,243 @@
+open use "../surface.disp"
+open use "graph.disp"
+open use raw "../option.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+
+let elab_settings := [("seed_depth", 9), ("seed_fuel", 2048), ...elab_settings]
+let Dialect := List(Nat)
+export Record.new("CodePkg", { mode : Mode, dialect : Dialect, ports : Ports, body : Any })
+export Record.new("ArtifactKey", {
+	canonical_hash : Nat
+	mode : Mode
+	dialect : Dialect
+	handler_id : Nat
+	repr_id : Nat
+	target_id : Nat
+	abi_id : Nat
+})
+export Enum.idx("Tier", < Interpreted, Specialized, VerifiedNative >)
+
+/// Unary programs use one bit per instruction (successor or saturating predecessor).
+let rec valid_body := {ops, left} =>
+	if (ops.is_nil) { true }
+	else { is_fork(ops) && not(is_zero(left)) && (ops.head == 0 || ops.head == 1)
+		&& valid_body(ops.tail, nat_pred(left)) }
+
+validate_pkg : Any := {pkg} => {
+	let mode := CodePkg.mode(pkg)
+	let k := if (mode == Mode.Lin) { Kind.TreeLin } else { Kind.TreeCopy }
+	(mode == Mode.FP || mode == Mode.Eff || mode == Mode.Lin)
+	&& pkg == CodePkg.new(mode, [0, 1], Ports.new([k], [k]), CodePkg.body(pkg))
+	&& valid_body(CodePkg.body(pkg), 8)
+}
+
+/// A leading one preserves length, so the code is injective even for all-zero bodies.
+let rec encode := {ops, n} =>
+	if (ops.is_nil) { n }
+	else { encode(ops.tail, raw_nat_add(ops.head, raw_nat_add(n, n))) }
+
+pkg_key : Any := {pkg} => ArtifactKey.new(encode(CodePkg.body(pkg), 1), CodePkg.mode(pkg), CodePkg.dialect(pkg))
+
+let rec interpret := {ops, x} =>
+	if (ops.is_nil) { x }
+	else { interpret(ops.tail, if (is_zero(ops.head)) { succ(x) } else { nat_pred(x) }) }
+
+interpret_pkg : Any := {pkg} => interpret(CodePkg.body(pkg))
+
+SlotFn : Type_0 := ArtifactKey -> Nat -> Nat
+export Record.new("SlotStats", { configured : Bool, hits : Nat, misses : Nat, config_cost : Nat })
+export Record.new("Installed", { tier : Tier, artifact : SlotFn, proof : Any })
+export Enum.idx("Pending", < Idle, Ready : [Installed] >)
+export Record.new("CodeSlot", {
+	pkg : CodePkg
+	key : ArtifactKey
+	active : Installed
+	pending : Pending
+	in_flight : Nat
+	stats : SlotStats
+})
+
+let rekey := {pkg, key} => pkg_key(pkg, ArtifactKey.handler_id(key), ArtifactKey.repr_id(key),
+	ArtifactKey.target_id(key), ArtifactKey.abi_id(key))
+
+key_valid : Any := {pkg, key} =>
+	validate_pkg(pkg) && Nat(ArtifactKey.handler_id(key)) && Nat(ArtifactKey.repr_id(key))
+	&& Nat(ArtifactKey.target_id(key)) && Nat(ArtifactKey.abi_id(key))
+	&& key == rekey(pkg, key)
+
+let agrees := {spec, key, fn} =>
+	SimSquare(Nat, Nat, SlotFn, Nat, Nat, spec, {x} => x,
+		{code} => code(key), {_x, y} => y, fn)
+
+SlotSim : Any := {pkg} => agrees(interpret_pkg(pkg))
+
+let interpreter := {pkg} => Installed.new(Tier.Interpreted, {_ctx} => interpret_pkg(pkg), {_x} => qed)
+
+let higher := {active, target} =>
+	(target == Tier.Specialized && active == Tier.Interpreted)
+	|| (target == Tier.VerifiedNative && active != Tier.VerifiedNative)
+
+/// Recheck public records against this package and key, even on a configured hit.
+let installed_valid := {pkg, key, code} => {
+	let tier := Installed.tier(code)
+	if (tier == Tier.Interpreted) { code == interpreter(pkg) }
+	else {
+		let fn := Installed.artifact(code)
+		let proof := Installed.proof(code)
+		(tier == Tier.Specialized || tier == Tier.VerifiedNative)
+		&& code == Installed.new(tier, fn, proof)
+		&& b_check_module_row(ROW_HYBRID, 5, 8192, [(t, SlotSim(pkg, key, fn), proof)])
+	}
+}
+
+let pending_valid := {pkg, key, active, pending} =>
+	if let Ready(next) = pending {
+		pending == Pending.Ready(next) && higher(Installed.tier(active), Installed.tier(next))
+		&& installed_valid(pkg, key, next)
+	} else { pending == Pending.Idle }
+
+let stats_valid := {stats} => {
+	let (configured, hits, misses, paid) := stats
+	stats == SlotStats.new(configured, hits, misses, paid)
+	&& Bool(configured) && Nat(hits) && Nat(misses) && Nat(paid)
+}
+
+slot_valid : Any := {s} => {
+	let (pkg, key, active, pending, busy, stats) := s
+	s == CodeSlot.new(pkg, key, active, pending, busy, stats)
+	&& key_valid(pkg, key) && Nat(busy) && stats_valid(stats)
+	&& installed_valid(pkg, key, active) && pending_valid(pkg, key, active, pending)
+}
+
+let interpreted := {pkg, key, stats} =>
+	CodeSlot.new(pkg, key, interpreter(pkg), Pending.Idle, 0, SlotStats.with_configured(stats, false))
+
+new_slot : Any := {pkg, key} =>
+	if (key_valid(pkg, key)) {
+		Some(interpreted(pkg, key, SlotStats.new(false, 0, 0, 0)))
+	} else { None }
+
+let hit := {s, ctx} => SlotStats.configured(CodeSlot.stats(s)) && CodeSlot.key(s) == ctx
+let cost := {s} => succ(length(CodePkg.body(CodeSlot.pkg(s))))
+let on_miss := {s, ctx} => {
+	let stats := CodeSlot.stats(s)
+	SlotStats.new(SlotStats.configured(stats) || CodeSlot.key(s) == ctx,
+		SlotStats.hits(stats), succ(SlotStats.misses(stats)), raw_nat_add(cost(s), SlotStats.config_cost(stats)))
+}
+
+let run_installed := {s, ctx, x} => {
+	let stats := CodeSlot.stats(s)
+	let next := SlotStats.with_hits(stats, succ(SlotStats.hits(stats)))
+	(Installed.artifact(CodeSlot.active(s), ctx, x), CodeSlot.with_stats(s, next))
+}
+
+let dispatch := {spec, s, ctx, x} =>
+	if (hit(s, ctx)) { run_installed(s, ctx, x) }
+	else { (spec(CodeSlot.pkg(s), x), CodeSlot.with_stats(s, on_miss(s, ctx))) }
+
+let execute := {valid, spec, s, ctx, x} =>
+	if (valid(s) && Nat(x)) { dispatch(spec, s, ctx, x) } else { (None, s) }
+
+catalytic_exec : Any := execute(slot_valid, interpret_pkg)
+
+/// A split call pins its installed code until the consumer releases the result.
+begin_call : Any := {s, ctx, x} =>
+	if (slot_valid(s) && Nat(x)) {
+		dispatch(interpret_pkg, CodeSlot.with_in_flight(s, succ(CodeSlot.in_flight(s))), ctx, x)
+	} else { (None, s) }
+
+end_call : Any := {s} =>
+	if (slot_valid(s)) { CodeSlot.with_in_flight(s, nat_pred(CodeSlot.in_flight(s))) } else { s }
+
+let stage := {valid, s, target, key, artifact, proof_verified} =>
+	if (valid(s) && key == CodeSlot.key(s) && proof_verified == true && is_fork(artifact)) {
+		let next := Installed.new(target, artifact.fst, artifact.snd)
+		let staged := CodeSlot.with_pending(s, Pending.Ready(next))
+		if (valid(staged)) { staged } else { s }
+	} else { s }
+
+stage_promotion : Any := stage(slot_valid)
+
+let charge := {s} => {
+	let stats := CodeSlot.stats(s)
+	SlotStats.with_config_cost(stats, raw_nat_add(cost(s), SlotStats.config_cost(stats)))
+}
+
+let swap := {valid, pay, s} =>
+	if (valid(s) && is_zero(CodeSlot.in_flight(s))) {
+		if let Ready(next) = CodeSlot.pending(s) {
+			CodeSlot.new(CodeSlot.pkg(s), CodeSlot.key(s), next, Pending.Idle, 0, SlotStats.with_configured(pay(s), true))
+		} else { s }
+	} else { s }
+
+quiescent_swap : Any := swap(slot_valid, charge)
+
+let observe := {result} => (result.fst, CodeSlot.pkg(result.snd))
+
+/// Abstract over validation and charging so the kernel can follow a successful promotion symbolically.
+catalytic_tier_sim : {s : CodeSlot, tier : Tier, fn : SlotFn, spec : CodePkg -> Nat -> Nat,
+	valid : CodeSlot -> Bool, pay : CodeSlot -> SlotStats,
+	square : agrees(spec(CodeSlot.pkg(s)), CodeSlot.key(s), fn)} -> {
+	let key := CodeSlot.key(s)
+	let idle := CodeSlot.with_in_flight(s, 0)
+	let ready := CodeSlot.with_pending(idle, Pending.Ready(Installed.new(tier, fn, square)))
+	let next := swap(valid, pay, stage(valid, idle, tier, key, (fn, square), true))
+	Eq(valid(idle), true) -> Eq(valid(ready), true) -> Eq(valid(next), true) ->
+	{x : Nat} -> Eq(observe(execute(valid, spec, next, key, x)), (spec(CodeSlot.pkg(s), x), CodeSlot.pkg(s)))
+} := {_s, _tier, _fn, _spec, _valid, _pay, square, _start, _staged, _swapped, x} => seq(square(x), qed)
+
+/// Even reinstalling the same package discards both private artifacts once quiescent.
+update_pkg : Any := {s, pkg} =>
+	if (slot_valid(s) && is_zero(CodeSlot.in_flight(s)) && validate_pkg(pkg)) {
+		interpreted(pkg, rekey(pkg, CodeSlot.key(s)), CodeSlot.stats(s))
+	} else { s }
+
+let rec serve := {step, state, requests} =>
+	if (requests.is_nil) { ([], state) }
+	else {
+		let (y, next) := step(state, requests.head)
+		let (ys, final) := serve(step, next, requests.tail)
+		(cons(y, ys), final)
+	}
+
+let invoke := {s, x} => catalytic_exec(s, CodeSlot.key(s), x)
+exec_map : Any := serve(invoke)
+
+let serve_primary := {a, spare, pkg, x} => {
+	let slot := if (CodeSlot.pkg(a) == pkg) { a } else { update_pkg(a, pkg) }
+	if (CodeSlot.pkg(slot) != pkg) { (None, a, spare) }
+	else {
+		let (y, next) := invoke(slot, x)
+		(y, next, spare)
+	}
+}
+
+/// Route a turn to the resident package, replacing the first slot only on a miss.
+let turn := {slots, request} => {
+	let (a, spare) := slots
+	let (pkg, x) := request
+	if let Some(b) = spare {
+		if (CodeSlot.pkg(b) == pkg) {
+			let (y, next) := invoke(b, x)
+			(y, a, Some(next))
+		} else { serve_primary(a, spare, pkg, x) }
+	} else { serve_primary(a, spare, pkg, x) }
+}
+
+exec_adaptive_repl : Any := serve(turn)
+
+/// An external upgrade can already be queued. A self-upgrade is staged during the first call.
+let upgrade := {stage, s, requests} =>
+	if (requests.is_nil) { ([], s) }
+	else {
+		let (y, busy) := begin_call(s, CodeSlot.key(s), requests.head)
+		let next := if (y == None) { s } else { quiescent_swap(end_call(stage(busy))) }
+		let (ys, final) := exec_map(next, requests.tail)
+		(cons(y, ys), final)
+	}
+
+exec_hot_swap : Any := upgrade({s} => s)
+
+exec_self_upgrade : Any := {s, tier, artifact, verified} =>
+	upgrade({busy} => stage_promotion(busy, tier, CodeSlot.key(busy), artifact, verified), s)

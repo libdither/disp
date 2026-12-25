@@ -1,0 +1,21 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use raw "../guards.disp"
+
+let Rows := List(Tree)
+raw let seen_key : Tree -> Tree -> Bool := raw_mem
+
+/// Visit the newest binding first. Prepending each winner restores declaration order.
+raw rec st_dedup_exports_rev : {rev_xs : Rows, seen : Tree, acc : Rows} -> Rows :=>
+	if (rev_xs.is_nil) { acc }
+	else {
+		let entry := rev_xs.head
+		if (seen_key(seen, entry.fst)) { st_dedup_exports_rev(rev_xs.tail, seen, acc) }
+		else { st_dedup_exports_rev(rev_xs.tail, cons(entry.fst, seen), cons(entry, acc)) }
+	}
+
+raw st_finalize_exports_spec : Rows -> Rows := {xs} => st_dedup_exports_rev(xs, [], [])
+guard(typed_fn_equiv_guard(Rows, Rows)) st_finalize_exports : Rows -> Rows := st_finalize_exports_spec

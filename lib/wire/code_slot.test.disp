@@ -1,0 +1,174 @@
+open use "../surface.disp"
+open use "graph.disp"
+open use "code_slot.disp"
+open use raw "../option.disp"
+open use raw "../raw_util.disp"
+
+let unary := Ports.new([Kind.TreeLin], [Kind.TreeLin])
+let pkg := CodePkg.new(Mode.Lin, [0, 1], unary, [0, 0])
+let dec := CodePkg.with_body(pkg, [1])
+let key := pkg_key(pkg, 1, 2, 3, 4)
+let fresh := {p} => if let Some(s) = new_slot(p, pkg_key(p, 1, 2, 3, 4)) { s } else { None }
+let cold := fresh(pkg)
+let tier := {s} => Installed.tier(CodeSlot.active(s))
+let twice := {_ctx, n} => succ(succ(n))
+let proof := {_n} => qed
+let identity := {_ctx, n} => n
+let specialize := {s} => stage_promotion(s, Tier.Specialized, key, (twice, proof), true)
+
+test validate_pkg(pkg) = true
+test validate_pkg(CodePkg.with_mode(pkg, Mode.Rev)) = false
+test validate_pkg(CodePkg.with_dialect(pkg, [1, 0])) = false
+test validate_pkg(CodePkg.with_ports(pkg, Ports.new([], []))) = false
+test validate_pkg(CodePkg.with_body(pkg, [2])) = false
+test validate_pkg(CodePkg.with_body(pkg, [0, 0, 0, 0, 0, 0, 0, 0, 0])) = false
+test new_slot(dec, key) = None
+test new_slot(pkg, ArtifactKey.with_handler_id(key, false)) = None
+test new_slot(pkg, ArtifactKey.with_repr_id(key, [1])) = None
+test new_slot(pkg, ArtifactKey.with_target_id(key, succ(false))) = None
+test new_slot(pkg, ArtifactKey.with_abi_id(key, false)) = None
+test slot_valid(cold) = true
+
+let staged := specialize(cold)
+let fast := quiescent_swap(staged)
+test slot_valid(staged) = true
+test slot_valid(fast) = true
+test ArtifactKey.canonical_hash(key) = 4
+test tier(staged) = Tier.Interpreted
+test tier(fast) = Tier.Specialized
+test CodeSlot.pending(fast) = Pending.Idle
+test catalytic_exec(fast, key, 5).fst = 7
+test CodeSlot.pkg(catalytic_exec(fast, key, 5).snd) = pkg
+test stage_promotion(cold, Tier.Specialized, key, (twice, proof), false) = cold
+test stage_promotion(cold, Tier.Specialized, key, (identity, proof), true) = cold
+
+let forged := Installed.new(Tier.VerifiedNative, identity, proof)
+let poisoned := CodeSlot.with_pending(cold, Pending.Ready(forged))
+let corrupt := CodeSlot.with_active(fast, forged)
+test slot_valid(poisoned) = false
+test quiescent_swap(poisoned) = poisoned
+test catalytic_exec(quiescent_swap(poisoned), key, 5) = (None, poisoned)
+test slot_valid(corrupt) = false
+test catalytic_exec(corrupt, key, 5) = (None, corrupt)
+test begin_call(corrupt, key, 5) = (None, corrupt)
+test specialize(poisoned) = poisoned
+test update_pkg(corrupt, dec) = corrupt
+test exec_map(corrupt, [5]) = ([None], corrupt)
+test slot_valid(CodeSlot.with_active(cold, Installed.with_tier(forged, Tier.Interpreted))) = false
+test slot_valid(CodeSlot.with_pending(cold, false)) = false
+test slot_valid(CodeSlot.with_in_flight(cold, false)) = false
+test slot_valid(CodeSlot.with_active(fast, Installed.with_proof(CodeSlot.active(fast), {_n} => false))) = false
+test catalytic_exec(fast, key, false) = (None, fast)
+
+let bad_key := ArtifactKey.with_handler_id(key, false)
+let malformed := CodeSlot.with_key(cold, bad_key)
+test slot_valid(malformed) = false
+test stage_promotion(malformed, Tier.Specialized, bad_key, (twice, proof), true) = malformed
+test stage_promotion(cold, Tier.Specialized, bad_key, (twice, proof), true) = cold
+
+let bound := {ctx, x} => if (ctx == key) { twice(ctx, x) } else { 0 }
+let queued := stage_promotion(fast, Tier.VerifiedNative, key, (bound, proof), true)
+let call := begin_call(queued, key, 3)
+let busy := call.snd
+let native := quiescent_swap(end_call(busy))
+
+test call.fst = 5
+test CodeSlot.in_flight(busy) = 1
+test quiescent_swap(busy) = busy
+test tier(native) = Tier.VerifiedNative
+test CodeSlot.in_flight(native) = 0
+test CodeSlot.pending(native) = Pending.Idle
+test specialize(native) = native
+test slot_valid(native) = true
+test catalytic_exec(native, key, 5).fst = 7
+
+let native_sim := {x : Nat} -> {
+	let (y, next) := catalytic_exec(native, key, x)
+	Eq((y, CodeSlot.pkg(next)), (interpret_pkg(pkg, x), pkg))
+}
+test b_check_module_row(ROW_HYBRID, 5, 8192, [(t, native_sim, proof)]) = true
+
+let bad_busy := CodeSlot.with_pending(busy, Pending.Ready(forged))
+test end_call(bad_busy) = bad_busy
+test exec_hot_swap(busy, [false]) = ([None], busy)
+
+let wrong_context := {ctx} => {
+	let rejected := stage_promotion(cold, Tier.Specialized, ctx, (twice, proof), true)
+	let (y, next) := catalytic_exec(native, ctx, 4)
+	rejected == cold && y == 6 && CodeSlot.pkg(next) == pkg && CodeSlot.key(next) == key
+	&& CodeSlot.active(next) == CodeSlot.active(native)
+	&& CodeSlot.stats(next) == SlotStats.new(true, 1, 1, 9)
+}
+
+test wrong_context(ArtifactKey.with_canonical_hash(key, 0)) = true
+test wrong_context(ArtifactKey.with_mode(key, Mode.Eff)) = true
+test wrong_context(ArtifactKey.with_dialect(key, [0])) = true
+test wrong_context(ArtifactKey.with_target_id(key, 0)) = true
+test wrong_context(ArtifactKey.with_abi_id(key, 0)) = true
+test wrong_context(ArtifactKey.with_handler_id(key, 0)) = true
+test wrong_context(ArtifactKey.with_repr_id(key, 0)) = true
+
+let other := ArtifactKey.with_handler_id(key, 0)
+let rebind := if let Some(s) = new_slot(pkg, other) { s } else { None }
+test stage_promotion(rebind, Tier.VerifiedNative, other, (bound, proof), true) = rebind
+test slot_valid(CodeSlot.with_key(queued, other)) = false
+test slot_valid(CodeSlot.with_key(native, other)) = false
+
+let changed := update_pkg(queued, dec)
+let dec_key := pkg_key(dec, 1, 2, 3, 4)
+test slot_valid(changed) = true
+test slot_valid(CodeSlot.with_active(changed, CodeSlot.active(fast))) = false
+test CodeSlot.pkg(changed) = dec
+test CodeSlot.key(changed) = dec_key
+test tier(changed) = Tier.Interpreted
+test CodeSlot.pending(changed) = Pending.Idle
+test quiescent_swap(changed) = changed
+test CodeSlot.stats(changed) = SlotStats.new(false, 0, 0, 3)
+test catalytic_exec(changed, key, 7).fst = 6
+test catalytic_exec(changed, dec_key, 7).fst = 6
+test specialize(changed) = changed
+test stage_promotion(changed, Tier.Specialized, dec_key, (twice, proof), true) = changed
+test tier(update_pkg(queued, pkg)) = Tier.Interpreted
+test update_pkg(queued, CodePkg.with_body(pkg, [2])) = queued
+test update_pkg(busy, dec) = busy
+test catalytic_exec(update_pkg(busy, dec), key, 5).fst = 7
+test update_pkg(end_call(busy), dec) = CodeSlot.with_stats(changed, SlotStats.new(false, 1, 0, 3))
+
+let requests := [4, 4, 1, 4]
+let mapped := exec_map(cold, requests)
+let swapped := exec_hot_swap(staged, requests)
+test mapped.fst = [6, 6, 3, 6]
+test CodeSlot.stats(mapped.snd) = SlotStats.new(true, 3, 1, 3)
+test swapped.fst = mapped.fst
+test exec_self_upgrade(cold, Tier.Specialized, (twice, proof), true, requests) = swapped
+test tier(swapped.snd) = Tier.Specialized
+test CodeSlot.pkg(swapped.snd) = pkg
+test CodeSlot.stats(swapped.snd) = SlotStats.new(true, 3, 1, 6)
+
+let turns := [(pkg, 4), (dec, 4), (pkg, 1), (dec, 0)]
+let one := exec_adaptive_repl((cold, None), turns)
+let two := exec_adaptive_repl((cold, Some(fresh(dec))), turns)
+let primary := {repl} => { let (_, a, _) := repl; CodeSlot.stats(a) }
+let spare := {repl} => {
+	let (_, _, extra) := repl
+	if let Some(s) = extra { CodeSlot.stats(s) } else { None }
+}
+
+test one.fst = [6, 3, 3, 0]
+test two.fst = one.fst
+test primary(one) = SlotStats.new(true, 0, 4, 10)
+test primary(two) = SlotStats.new(true, 1, 1, 3)
+test spare(two) = SlotStats.new(true, 1, 1, 2)
+
+let bad := CodePkg.with_body(pkg, [2])
+test exec_adaptive_repl((cold, None), [(bad, 5)]) = ([None], cold, None)
+
+/// Price each reserved slot in the same units as configuration bits.
+let total := {repl, area} => {
+	let (_, a, extra) := repl
+	let price := {s} => raw_nat_add(area, SlotStats.config_cost(CodeSlot.stats(s)))
+	if let Some(b) = extra { raw_nat_add(price(a), price(b)) } else { price(a) }
+}
+
+test (total(one, 3), total(two, 3)) = (13, 11)
+test (total(one, 6), total(two, 6)) = (16, 17)

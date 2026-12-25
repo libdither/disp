@@ -281,12 +281,7 @@ impl CartUA {
 							else { {_m, _b} => qed }
 						} else {
 							if (is_proj) {
-								{m, v} => {
-									let fib := v.snd
-									seq(fib.snd,
-									seq(CartCube.eq_t((to.fst)(m, fib.fst), v.fst, fib.snd),
-										{ let (_b, f2) := v; let (_a, _p) := f2; qed }))
-								}
+								{_m, v} => { let (_b, _a, p) := v; seq(p, qed) }
 							} else { {_m, _a} => qed }
 						}
 					}
@@ -297,12 +292,8 @@ impl CartUA {
 						if (is_10) { {m, w} => seq(CartCube.unit_eta(w.snd), { let (_b, _u) := w; qed }) }
 						else {
 							{m, v} => {
-								let fib := v.snd
-								seq(fib.snd,
-								seq(retr(m, fib.fst),
-								seq(CartCube.eq_t((to.fst)(m, (from.fst)(m, v.fst)), v.fst, sect(m, v.fst)),
-								seq(CartCube.eq_t((to.fst)(m, fib.fst), v.fst, fib.snd),
-									{ let (_b, f2) := v; let (_a, _p) := f2; qed }))))
+								let (b, a, p) := v
+								seq(p, seq(retr(m, a), seq(sect(m, b), qed)))
 							}
 						}
 					}

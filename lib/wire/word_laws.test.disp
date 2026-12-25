@@ -1,0 +1,67 @@
+// Kernel-verified tests for `lib/wire/word_laws.disp`: modular arithmetic, masking, and codec.
+open use "../surface.disp"
+open use "word_laws.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../gpu/f32.disp"
+open use raw "../raw_util.disp"
+
+let z5 := zeros(5)
+let z6 := zeros(6)
+let w32 := {hi16, lo16} => u32_word(hi16, lo16)
+let u32_lo := {w} => w.fst
+let max32 := w32(65535, 65535)
+let bit32 := {i} => U64.shl(U64.one, U64.of_nat(i))
+
+// Canonical zero alignment with `lib/wasm/u64.disp`.
+test z5 = u32_zero
+test z6 = U64.zero
+
+// Agreement between `plus(5)` / `plus(6)` and `u32_add` / `U64.add` on zeroes, carries, and max words.
+test (plus(5, u32_lo(U64.zero), u32_lo(U64.zero)), z5) = u32_add(U64.zero, U64.zero)
+test (plus(5, u32_lo(U64.one), u32_lo(max32)), z5) = u32_add(U64.one, max32)
+test (plus(5, u32_lo(max32), u32_lo(max32)), z5) = u32_add(max32, max32)
+test plus(6, max32, U64.one) = U64.add(max32, U64.one)
+test plus(6, U64.max, U64.one) = U64.zero
+test adc(6, plus(6, max32, U64.max), U64.zero, true).fst = max32
+test adc_plus_carry(6, max32, U64.max, U64.zero) = qed
+
+// Four-word left-fold vs balanced sum agreement on carries and maximal inputs.
+let sum4_l := {a, b, c, e} => plus(5, plus(5, plus(5, a, b), c), e)
+let sum4_b := {a, b, c, e} => plus(5, plus(5, a, b), plus(5, c, e))
+test sum4_l(u32_lo(max32), u32_lo(max32), u32_lo(max32), u32_lo(max32)) =
+	sum4_b(u32_lo(max32), u32_lo(max32), u32_lo(max32), u32_lo(max32))
+test sum4_l(u32_lo(w32(32768, 1)), u32_lo(w32(32768, 2)), u32_lo(w32(16384, 3)), u32_lo(w32(49152, 4))) =
+	sum4_b(u32_lo(w32(32768, 1)), u32_lo(w32(32768, 2)), u32_lo(w32(16384, 3)), u32_lo(w32(49152, 4)))
+
+// Deferred masking and shift-mask agreement on wrapping sums.
+let wide := plus(6, max32, w32(0, 7))
+test mask_lo(5, wide) = u32_add(max32, w32(0, 7))
+test U64.shr_u(U64.shl(wide, U64.of_nat(32)), U64.of_nat(32)) = mask_lo(5, wide)
+
+// Studio <-> Disp codec round-trips on every single-bit position 0..31 plus zero and max32.
+let c5 := studio_codec(5)
+let enc5 := c5.fst
+let dec5 := { let (_, inverse, _) := c5; inverse }
+
+test dec5(enc5(z5)) = z5
+test dec5(enc5(u32_lo(max32))) = u32_lo(max32)
+
+// Read the path as a binary index, with a left branch contributing 1 and a right branch 0.
+let rec studio_one_hot := {d, index, bit} =>
+	if (is_zero(d)) { if (index == bit) { 1 } else { 0 } }
+	else {
+		let k := nat_pred(d)
+		let next := raw_nat_add(index, index)
+		(studio_one_hot(k, succ(next), bit), studio_one_hot(k, next, bit))
+	}
+
+let rec check_all_bits := {i} =>
+	if (nat_le(32, i)) { true }
+	else {
+		let w := u32_lo(bit32(i))
+		let s := enc5(w)
+		s == studio_one_hot(5, 0, i) && dec5(s) == w &&
+			(plus(5, w, w), z5) == u32_add(bit32(i), bit32(i)) && check_all_bits(succ(i))
+	}
+
+test check_all_bits(0) = true

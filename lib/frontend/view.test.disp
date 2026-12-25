@@ -1,0 +1,17 @@
+// Both bootstrap paths use the same checked module before emitting native code.
+open use raw "../prelude.disp"
+open use raw "cli.disp"
+
+let module := {arity, body} => ("FoMod", [("FoFn", (arity, 0), body)], 0)
+let placeholder := {arity} => module(arity, ("Var", 0))
+let view := {name, handle, arity} => {
+	let fo := placeholder(arity)
+	cli_checked_view_fo(name, handle, (fo, fo, []))
+}
+
+test view("tree_eq", tree_eq, 2) = ("Ok", module(2, ("Eq", ("Var", 0), ("Var", 1))))
+test view("tree_eq", t, 2).fst = "Err"
+test view("tree_eq", tree_eq, 1).fst = "Err"
+test view("tree_eq", tree_eq, 3).fst = "Err"
+test view("row_subset", t, 2).fst = "Err"
+test view("disp_lex", t, 1) = ("Ok", placeholder(1))

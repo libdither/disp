@@ -1,0 +1,524 @@
+open use raw "../surface.disp"
+open use raw "synth_cert.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "x86_state.disp"
+open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../theories/auto.disp"
+open use "word_laws.disp"
+
+let elab_settings := [("seed_depth", 12), ("seed_fuel", 8192), ...elab_settings]
+/// Masking the LEA sum once is equivalent to masking at both additions.
+lea_mask_add : {d : Nat, base : Word(succ(d)), scaled : Word(succ(d)), disp : Word(succ(d))} ->
+	Eq(mask_lo(d, plus(succ(d), plus(succ(d), base, scaled), disp)),
+		add_masked(d, add_masked(d, mask_lo(d, base), mask_lo(d, scaled)), mask_lo(d, disp))) :=>
+	seq(mask_add(d, base, scaled), seq(mask_add(d, plus(succ(d), base, scaled), disp), qed))
+
+let bits32 := U64.of_nat(32)
+/// The two final machine shifts implement that projection on an arbitrary register.
+lea_mask_shift : {x : Word(6)} ->
+	Eq(U64.shr_u(U64.shl(x, bits32), bits32), mask_lo(5, x)) := {x} =>
+	mask_shift32(x.fst, x.snd)
+
+// Keep this definition identical to bit_laws.shl1_c. The proof only needs this
+// one shift, and the synthesis module checks lea_value against bit_eval.
+/// Reference one-bit shift with carry for the concrete register proof.
+rec lea_shl1_c : {d : Nat} -> (Word(d) -> Bool -> Pair(Word(d), Bool)) := {d} =>
+	if (is_zero(d)) { {a, c} => (c, a) }
+	else { {a, c} => {
+		let k := nat_pred(d)
+		let (l, m) := lea_shl1_c(k, a.fst, c)
+		let (h, o) := lea_shl1_c(k, a.snd, m)
+		((l, h), o)
+	} }
+
+/// Logical shift left by 1 bit on depth-`d` words.
+lea_shl1 : {d : Nat} -> (Word(d) -> Word(d)) := {d, a} => lea_shl1_c(d, a, false).fst
+
+let shift1_type := {d : Nat} -> Bool -> Word(d) -> Pair(Word(d), Bool)
+let shift2_type := {d : Nat} -> Word(1) -> Word(succ(d)) -> Pair(Word(succ(d)), Word(1))
+let rec up : shift1_type := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
+	else {
+		let lo := up(nat_pred(d), fill, w.fst)
+		let hi := up(nat_pred(d), lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
+	}
+let rec up2 : shift2_type := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
+	else {
+		let lo := up2(nat_pred(d), fill, w.fst)
+		let hi := up2(nat_pred(d), lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
+	}
+let rec up_one : {d : Nat, c : Bool, a : Word(d)} ->
+	Eq(up(d, c, a), lea_shl1_c(d, a, c)) := {d} =>
+	if (is_zero(d)) { {_c, _a} => qed }
+	else { {c, a} => {
+		let k := nat_pred(d)
+		seq(up_one(k, c, a.fst), seq(up_one(k, up(k, c, a.fst).snd, a.snd), qed))
+	} }
+let double := {d, fill, a} => {
+	let first := lea_shl1_c(succ(d), a, fill.snd)
+	let second := lea_shl1_c(succ(d), first.fst, fill.fst)
+	(second.fst, (second.snd, first.snd))
+}
+let law2 := {d : Nat, fill : Word(1), a : Word(succ(d))} ->
+	Eq(up2(d, fill, a), double(d, fill, a))
+let rec pf2 := {d} =>
+	if (is_zero(d)) { {_c, _a} => qed }
+	else { {c, a} => {
+		let k := nat_pred(d)
+		seq(pf2(k, c, a.fst), seq(pf2(k, up2(k, c, a.fst).snd, a.snd), qed))
+	} }
+let env2 := {
+	let e := Ty.assume_verified(empty_env, Nat -> Type_0, Word)
+	let f := Ty.assume_verified(e, {d : Nat} -> (Word(d) -> Bool -> Pair(Word(d), Bool)), lea_shl1_c)
+	Ty.assume_verified(f, shift2_type, up2)
+}
+let up_two : law2 := pf2 by stem_child(auto_cert_env(ROW_FULL, 16, 8192, env2, law2, pf2))
+
+// Construct the Pi and induction certificates in a small environment. The
+// module checker independently replays them using the declared dependencies.
+let pi := ProofOp.Pi_Check(65536).with_k
+let ind := ProofOp.Ind_Check(65536).with_k
+let done := ProofOp.Pure_Check(65536)
+let split := {i, ty, a, b, c} => ProofOp.Pure_StepHyp(i, v_conc(ty), 4096).with_k((a, b, c))
+let rec intros := {n, rest} => if (is_zero(n)) { rest } else { pi(intros(nat_pred(n), rest)) }
+let start := {env, claim, fn} => (Ctx.new(env, 0), goal_call(v_conc(claim), v_conc(fn)), {pf} => pf)
+let param := {script} => {
+	let (ctx, goal, wrap) := script
+	let (_, dom, rest, _) := stem_child(Ops.read(Ctx.env(ctx), goal, 4096))
+	let i := Ctx.next(ctx)
+	let next := Ctx.new(Ty.assume(Ctx.env(ctx), dom, i), succ(i))
+	let body := goal_body(v_left(rest), v_right(rest), v_sym(i))
+	let emit := {pf} => wrap(ProofOp.Pi_Check(4096).with_k(pf))
+	let state := (next, body, emit)
+	(state, v_sym(i))
+}
+
+let rec app := {script, f, args} =>
+	if (args.is_nil) { (script, f) }
+	else {
+		let (ctx, goal, wrap) := script
+		let env := Ctx.env(ctx)
+		let x := args.head
+		if let Stem(i) = env_lookup_memo(Env.memo(env), env, f, x) { app(script, v_sym(i), args.tail) }
+		else {
+			let sig := stem_child(env_lookup_tagged(Env.facts(env), ENV_PI, f))
+			let ty := stem_child(eval_mach(env, 65536, Mach.MRun(sig.snd, x, [])))
+			let i := Ctx.next(ctx)
+			let next := Ctx.new(Ops.call_env(ctx, f, x, ty), succ(i))
+			let arg := if (sig.fst == v_conc(Word(5) -> Word(5))) {
+				let u := ProofOp.Univ_Check(128)
+				ProofOp.Univ_Transfer(128, 0).with_k(ProofOp.Univ_Check(128).with_k(pi((u, u))))
+			} else if (sig.fst == v_conc(Type_0)) { ProofOp.Univ_Check(128) }
+			else if (v_is_sym(sig.fst) && Env.has_type(env, x, sig.fst)) { ProofOp.Univ_Transfer(256, 0).with_k(ProofOp.Univ_Check(128)) }
+			else if (Ops.close(ctx, goal_call(sig.fst, x), 4096)) { ProofOp.Pure_Check(4096) }
+			else { stem_child(auto_cert_goal(ROW_BASE, 6, 4096, ctx, goal_call(sig.fst, x))) }
+			let emit := {pf} => wrap(ProofOp.Pi_App(f, sig, x, 65536).with_k((arg, pf)))
+			app((next, goal, emit), v_sym(i), args.tail)
+		}
+	}
+
+let unpack := {script, x, pair_case} => {
+	let (ctx, goal, wrap) := script
+	let ty := stem_child(env_lookup_tagged(Env.facts(Ctx.env(ctx)), ENV_TYPED, x))
+	let arm := {r} => if (Env.pruned(Ctx.env(Req.ctx(r)))) { true } else { Req.ctx(r) }
+	let next := Ops.step_hyp(arm, ctx, goal, x.snd, ty, 4096, (qed, qed, qed))
+	let step := ProofOp.Pure_StepHyp(x.snd, ty, 4096)
+	let done := ProofOp.Pure_Check(0)
+	let emit := {pf} => wrap(step.with_k(if (pair_case) { (done, done, pf) } else { pf }))
+	(next, goal, emit)
+}
+let parts := {script, x} => {
+	let i := Ctx.next(script.fst)
+	(unpack(script, x, true), v_sym(i), v_sym(succ(i)))
+}
+let close_goal := {script} => { let (ctx, goal, wrap) := script; wrap(stem_child(auto_cert_goal(ROW_BASE, 6, 65536, ctx, goal))) }
+let intro := {s} => param(s).fst
+let induction := {script} => {
+	let (ctx, goal, wrap) := script
+	let (_, dom, rest, _) := stem_child(Ops.read(Ctx.env(ctx), goal, 4096))
+	let i := Ctx.next(ctx)
+	let fn := v_right(rest)
+	let facts := Ty.assume(Ctx.env(ctx), dom, i).push_fact(Layer.LRec(fn, Sig.new(dom, v_left(rest)), v_sym(i)))
+	let next := Ctx.new(facts, succ(i))
+	let body := goal_body(v_left(rest), fn, v_sym(i))
+	(next, body, {pf} => wrap(ind(pf)))
+}
+let rec_app := {script, fn, x, args} => {
+	let (ctx, goal, wrap) := script
+	let env := Ctx.env(ctx)
+	let (sig, _) := stem_child(env_lookup_tagged(Env.facts(env), ENV_REC, fn))
+	let ty := stem_child(eval_mach(env, 65536, Mach.MRun(sig.snd, x, [])))
+	let i := Ctx.next(ctx)
+	let next := Ctx.new(Ops.call_env(ctx, fn, x, ty), succ(i))
+	let emit := {pf} => wrap(ProofOp.Ind_App(fn, x, 65536).with_k((done, pf)))
+	app((next, goal, emit), v_sym(i), args)
+}
+
+let W : Type_0 := Word32 by ProofOp.Univ_Check(128)
+let V : Type_0 := Word64 by ProofOp.Univ_Check(128)
+let sh_family := {d} => Word(d) -> Bool -> Pair(Word(d), Bool)
+let ref_ok : {d : Nat} -> {_} => sh_family(d)(lea_shl1_c(d)) := {_d} => qed
+let spec := {family, f, lemma, d} => {
+	let goal := goal_call(v_conc(family(d)), v_conc(f(d)))
+	let sig := (v_conc(Nat), v_conc({i} => {_} => family(i)(f(i))))
+	let ctx := Ctx.new(Ops.call_env(Ctx.new(empty_env, 0), v_conc(lemma), v_conc(d), v_conc(v_conc_val(sig.snd)(d))), 1)
+	let begin := (ctx, goal, {p} => p)
+	let (s1, a) := param(begin)
+	let (s2, _) := app(s1, v_conc(f(d)), [a])
+	ProofOp.Pi_App(v_conc(lemma), sig, v_conc(d), 65536).with_k((done, close_goal(s2)))
+}
+let ref32 : sh_family(5) := lea_shl1_c(5) by spec(sh_family, lea_shl1_c, ref_ok, 5)
+
+let shift_law := {k, op} => {a : V} -> ({b} => b == U64.of_nat(k)) -> Pair(The(W, op(a.fst)), W)
+let once := lea_shl1(5)
+let twice := {a} => once(once(a))
+let thrice := {a} => once(twice(a))
+let one_law := {d : Nat, c : Bool, a : Word(d)} -> Eq(up(d, c, a), lea_shl1_c(d, a, c))
+let word_env := {W, V} => Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, W), Type_0, V)
+let shift_env := {base, ref32} => {
+	let a := Ty.assume_verified(base, sh_family(5), ref32)
+	let b := Ty.assume_verified(a, shift1_type, up)
+	Ty.assume_verified(b, one_law, up_one)
+}
+let double_env := {s} => {
+	let (ctx, goal, wrap) := s
+	let env := Ty.assume_verified(Ctx.env(ctx), shift2_type, up2)
+	(Ctx.new(Ty.assume_verified(env, law2, up_two), Ctx.next(ctx)), goal, wrap)
+}
+let ref_shift := {s, a, b} => {
+	let (s1, res) := app(s, v_conc(ref32), [a, b])
+	parts(s1, res)
+}
+let rec shift_halves := {s, a, b, n} =>
+	if (is_zero(n)) { (s, a, b) }
+	else {
+		let (s1, l, carry) := ref_shift(s, a, v_false)
+		let (s2, h, _) := ref_shift(s1, b, carry)
+		shift_halves(s2, l, h, nat_pred(n))
+	}
+let block_shift := {s, x, two} => {
+	let args := if (two) { [v_conc(5), v_conc(zeros(1)), x] } else { [v_conc(6), v_false, x] }
+	let (s1, _) := app(if (two) { double_env(s) } else { s }, v_conc(up), args)
+	app(s1, v_conc(if (two) { up_two } else { up_one }), args).fst
+}
+let shift_pr := {env, d, op} => {
+	let (s0, x) := param(start(env, shift_law(d, op), U64.shl))
+	let (s1, a, b) := parts(s0, x)
+	let (s2, l, h) := shift_halves(s1, a, b, 1)
+	let (s3, _, _) := shift_halves(s2, l, h, nat_pred(d))
+	let end := if (d == 3) { block_shift(block_shift(s3, x, false), v_fork(l, h), true) }
+		else { block_shift(s3, x, d == 2) }
+	close_goal(intro(end))
+}
+let sl1 : shift_law(1, once) := U64.shl by shift_pr(shift_env(word_env(W, V), ref32), 1, once)
+let sl2 : shift_law(2, twice) := U64.shl by shift_pr(shift_env(word_env(W, V), ref32), 2, twice)
+let sl3 : shift_law(3, thrice) := U64.shl by shift_pr(shift_env(word_env(W, V), ref32), 3, thrice)
+
+let wide_type := V -> V -> Bool -> Pair(V, Bool)
+let narrow_type := W -> W -> Bool -> Pair(W, Bool)
+// Pass both types at the proof site so replay has their universe certificates.
+let adders := {lo, hi} => {
+	let words := Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, hi), Type_0, lo)
+	Ty.assume_verified(Ty.assume_verified(words, wide_type, u64_adc), narrow_type, word_adc32)
+}
+let low_law := {a : V, b : V} -> Pair(The(W, plus(5, a.fst, b.fst)), W)
+let low_proof := {adders} => {
+	let law := {a : V, b : V} -> Eq(U64.add(a, b), plus(6, a, b))
+	let env := Ty.assume_verified(adders, law, u64_add_eq_plus)
+	let ref := v_conc(word_adc32)
+	let (s1, a) := param(start(env, low_law, U64.add))
+	let (s2, al, ah) := parts(s1, a)
+	let (s3, wide) := app(s2, v_conc(u64_adc), [a])
+	let (s4, low) := app(s3, ref, [al])
+	let (s5, high) := app(s4, ref, [ah])
+	let (s6, b) := param(s5)
+	let (s7, bl, bh) := parts(s6, b)
+	let (s8, sum) := app(s7, wide, [b, v_false])
+	let (s9, lo) := app(s8, low, [bl, v_false])
+	let (s10, hi) := app(s9, high, [bh])
+	let (s11, _, carry) := parts(s10, lo)
+	let (s12, upper) := app(s11, hi, [carry])
+	let (s13, _, _) := parts(s12, upper)
+	let (s14, _, _) := parts(s13, sum)
+	let (end, _) := app(s14, v_conc(u64_add_eq_plus), [a, b])
+	close_goal(end)
+}
+let add_low : low_law := U64.add by low_proof(adders(W, V))
+
+let lea_env := {base, add, ref, k, op, shl} => {
+	let a := Ty.assume_verified(base, low_law, add)
+	let b := Ty.assume_verified(a, sh_family(5), ref)
+	let c := Ty.assume_verified(b, narrow_type, word_adc32)
+	Ty.assume_verified(c, shift_law(k, op), shl)
+}
+let add_halves := {s, x, y} => {
+	let (s1, sum) := app(s, v_conc(word_adc32), [v_left(x), v_left(y), v_false])
+	let (s2, lo, _) := parts(s1, sum)
+	let (s3, wide) := app(s2, v_conc(add_low), [x, y])
+	let (s4, low, hi) := parts(s3, wide)
+	(unpack(s4, low, false), v_fork(lo, hi))
+}
+let lea_step := {s, x, k} => {
+	let (s1, l, _) := shift_halves(s, v_left(x), v_right(x), k)
+	let (s2, shifted) := app(s1, v_conc(U64.shl), [x, v_conc(U64.of_nat(k))])
+	let (s3, low, hi) := parts(s2, shifted)
+	add_halves(unpack(s3, low, false), x, v_fork(l, hi))
+}
+
+let abi := {rax, rsi, rdi, rcx, rdx, rbx, rsp, rbp, high, flags, mem, pc, cs, vs, halt} =>
+	XState.new([rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi, ...high], flags, mem, pc, cs, vs, halt)
+
+let observe := {out} =>
+	if let Ok(st) = out {
+		if (XState.halted(st)) { XStatus.Done(XState.regs(st).head, XState.mem(st)) } else { XStatus.Fuel }
+	} else { out.snd }
+
+let straight := {code, spec} =>
+	{x : V, rax : Any, rsi : Any, rcx : Any, rdx : Any, rbx : Any, rsp : Any, rbp : Any,
+	high : Any, flags : Any, mem : Any} -> {
+		let init := abi(rax, rsi, x, rcx, rdx, rbx, rsp, rbp, high, flags, mem, 0, [], [], false)
+		let final := abi((spec(x.fst), zeros(5)), rsi, x, rcx, rdx, rbx, rsp, rbp, high, flags, mem, 3, [], [], true)
+		let args := [x, rsi, rdx, rcx]
+		let st := x86_init_state(args, [rax])
+		let projected := observe(x86_run_from(4, XAlu.u64, code, st))
+		Eq((x86_run_from(4, XAlu.u64, code, init), x86_exec(code, args, [rax], 4)),
+			(XStep.Ok(final), projected))
+	}
+let direct := {_x, _rax, _rsi, _rcx, _rdx, _rbx, _rsp, _rbp, _high, _flags, _mem} => qed
+let straight_proof := {env, claim, k} => {
+	let (s, w) := param(start(env, claim, direct))
+	let (s1, l, h) := parts(s, w)
+	let (end, _) := lea_step(s1, v_fork(l, h), k)
+	let (_, _, wrap) := end
+	wrap(intros(10, ProofOp.Pure_Check(131072)))
+}
+
+let bit_spec := lea_value(plus(5), lea_shl1(5))
+let straight_claim := {scale} => straight(lea_straight_x86(scale), bit_spec(scale))
+
+/// The emitted four-instruction program returns zero-extended bit_eval and preserves every other register.
+triple_x86_ok : straight_claim(2) := direct by
+	straight_proof(lea_env(word_env(W, V), add_low, ref32, 1, once, sl1), straight_claim(2), 1)
+/// Four instructions implement the direct scale-four expression.
+five_x86_ok : straight_claim(4) := direct by
+	straight_proof(lea_env(word_env(W, V), add_low, ref32, 2, twice, sl2), straight_claim(4), 2)
+/// Four instructions implement the direct scale-eight expression.
+nine_x86_ok : straight_claim(8) := direct by
+	straight_proof(lea_env(word_env(W, V), add_low, ref32, 3, thrice, sl3), straight_claim(8), 3)
+
+let step_type := W -> W
+let verify_step := {env, op, k, inc} => {
+	let (s, a) := param(start(env, step_type, op))
+	let rec shift := {s, x, n} =>
+		if (is_zero(n)) { (s, x) }
+		else {
+			let (s1, y, _) := ref_shift(s, x, v_false)
+			shift(s1, y, nat_pred(n))
+		}
+	let (s1, y) := shift(s, a, k)
+	let (s2, sum) := app(s1, v_conc(word_adc32), [a, y, v_false])
+	let (s3, lo, _) := parts(s2, sum)
+	let end := if (inc) {
+		let (s4, res) := app(s3, v_conc(word_adc32), [lo, v_conc(U64.one.fst), v_false])
+		parts(s4, res).fst
+	} else { s3 }
+	close_goal(end)
+}
+let one32 : W := U64.one.fst by ProofOp.Pure_Check(65536)
+let one64 : V := U64.one by ProofOp.Pure_Check(131072)
+let with_one := {env, a, b} => Ty.assume_verified(Ty.assume_verified(env, W, a), V, b)
+
+// PC 5 consumes four more instructions at zero. Its nonzero branch
+// reaches PC 5 again in three steps. ABI entry costs two steps more.
+let three := {x} => succ(succ(succ(x)))
+let rec left : Nat -> Nat := {n} =>
+	if (is_zero(n)) { 4 } else { three(left(nat_pred(n))) }
+let zero_flag : Nat -> Bool := is_zero
+let Repeat := {n : Nat, A : Type_0} -> (A -> A) -> A -> A
+let rec repeat : Repeat := {n, A, f, x} =>
+	if (is_zero(n)) { x } else { repeat(nat_pred(n), A, f, f(x)) }
+let exact := {x, y} => y == x
+let sig_at := {f, a, b, out} => {_} => (exact(a) -> exact(b) -> out)(f)
+// Reuse the concrete comparison at count zero in each base case.
+let cmp_type := exact(U64.zero) -> exact(U64.zero) -> exact(Flags.new(true, false, false, false))
+let cmp_zero : cmp_type := x86_flags_sub by pi(pi(ProofOp.Pure_Check(262144)))
+
+// A counter only has to encode the prefix through n. Requiring SUB and
+// CMP to satisfy these laws rules out a wrapping initial count.
+let Counter := Nat -> Any
+let Prefix := Nat -> Type_0
+let below := {P} => {k : Nat} -> P(succ(k)) -> P(k)
+let decrement := {P, r} => {k : Nat} -> P(succ(k)) ->
+	sig_at(U64.sub, r(succ(k)), U64.one, exact(r(k)))
+let sign_overflow := Pair(Any, Any)
+let other := Pair(Any, sign_overflow)
+let immediate := {v} => v == U64.zero || v == U64.one
+let flags := {P, r} => {k : Nat} -> P(succ(k)) -> {_} =>
+	(exact(r(succ(k))) -> {b : immediate} ->
+		Pair(exact(if (b == U64.zero) { false } else { zero_flag(k) }), other))(x86_flags_sub)
+// Entry starts at PC 0 with arbitrary flags. The induction hypothesis
+// starts at PC 5 with ZF recording termination. RET halts only at top level.
+// Equality of the entire register list covers all seven AbiSaved slots.
+let step_at := {code, step} =>
+	{P : Prefix, r : Counter, less : below(P), sub : decrement(P, r), fl : flags(P, r)} ->
+	Eq(r(0), U64.zero) ->
+	{rax : Any, flags0 : Any, rcx : Any, rdx : Any, rbx : Any, rsp : Any, rbp : Any, high : Any, mem : Any} ->
+	{n : Nat} -> P(n) -> {x : V, di : Any, cf : Any, sf : Any, of : Any, entry : Bool} -> (if (entry) { Eq(di, x) } else { Any }) -> {
+		let st := if (entry) { abi(rax, r(n), di, rcx, rdx, rbx, rsp, rbp, high, flags0, mem, 0, [], [], false) }
+		else { abi(x, r(n), di, rcx, rdx, rbx, rsp, rbp, high, Flags.new(zero_flag(n), cf, sf, of), mem, 5, [], [], false) }
+		let answer := (repeat(n, W, step, x.fst), zeros(5))
+		let good := {out} =>
+			out == XStep.Ok(abi(answer, U64.zero, di, rcx, rdx, rbx, rsp, rbp, high, XState.flags(out.snd), mem, 8, [], [], true))
+		let fuel := if (entry) { succ(succ(left(n))) } else { left(n) }
+		{_} => (exact(fuel) -> good)(x86_load_state(code)(XAlu.u64, st))
+	}
+let tail_pf := {_n, _fits, _x, _di, _cf, _sf, _of, _entry, _input} => qed
+let inv_pf := {_P, _r, _less, _sub, _fl, _zero, _ax, _flags, _cx, _dx, _bx, _sp, _bp, _high, _mem} => tail_pf
+let rec intro_n := {n, s} => if (is_zero(n)) { s } else { intro_n(nat_pred(n), intro(s)) }
+let loop_env := {base, step} => {
+	let comparison := Ty.assume_verified(base, cmp_type, cmp_zero)
+	let a := Ty.assume_verified(comparison, Repeat, repeat)
+	let b := Ty.assume_verified(a, Nat -> Bool, zero_flag)
+	let c := Ty.assume_verified(b, Nat -> Nat, left)
+	Ty.assume_verified(c, W -> W, step)
+}
+let enter_case := {s, z} => {
+	let (ctx, goal, _) := s
+	let n := Ctx.next(ctx)
+	let i := nat_pred(n)
+	let k := succ(n)
+	let env := if (z) { Ctx.env(ctx).push_subst(i, v_leaf) }
+		else { Ty.assume(Ctx.env(ctx), v_conc(Nat), k).push_subst(i, v_fork(v_leaf, v_sym(k))) }
+	(Ctx.new(env, if (z) { n } else { succ(k) }), goal, {p} => p)
+}
+// In this binder order, symbols 0 and 1 are the prefix and representation.
+// Symbol 2 is r(0), followed by the predecessor, SUB and flags witnesses.
+let pred_pc := {s, k, fit} => {
+	let c := v_fork(v_leaf, k)
+	let (a, before) := app(s, v_sym(1), [c])
+	let (b, after) := app(a, v_sym(1), [k])
+	let (d, _) := app(b, v_conc(zero_flag), [k])
+	let (e, bound) := app(d, v_sym(3), [k, fit])
+	let (f, _) := app(e, v_sym(4), [k, fit])
+	let (g, _) := app(f, v_sym(5), [k, fit])
+	let (h, _) := app(g, v_conc(U64.sub), [before, v_conc(U64.one)])
+	let (j, fl) := app(h, v_conc(x86_flags_sub), [before, v_conc(U64.one)])
+	let (j1, cmp) := app(j, v_conc(x86_flags_sub), [before, v_conc(U64.zero)])
+	let (j2, _, rem) := parts(j1, cmp)
+	let (j3, _, tail0) := parts(j2, rem)
+	let (j4, _, _) := parts(j3, tail0)
+	let (m, _, rest) := parts(j4, fl)
+	let (m1, cf, tail) := parts(m, rest)
+	let (m2, sf, of) := parts(m1, tail)
+	(m2, bound, after, [cf, sf, of])
+}
+let loop_start := {env, code, step} =>
+	induction(intro_n(13, app(intro_n(2, start(env, step_at(code, step), inv_pf)), v_sym(1), [v_leaf]).fst))
+
+// Ind_App records the specialized x86_load_state function. Applying it
+// to the remaining fuel lets the kernel fold the recursive execution.
+let rec newest_pi := {facts} =>
+	if (facts.is_nil) { v_leaf }
+	else if (Layer.is_l_pi(facts.head)) { let (_, fn, _) := facts.head; fn }
+	else { newest_pi(facts.tail) }
+let apply_run := {s, fuel} =>
+	app(s, newest_pi(Env.facts(Ctx.env(s.fst))), [fuel]).fst
+let loop_iter := {s, step, k, bound, value, rest, di} => {
+	let (s1, fuel) := app(s, v_conc(left), [k])
+	let (s2, _) := app(s1, v_conc(repeat), [k, v_conc(W), v_conc(step), v_left(value)])
+	let (s3, _) := rec_app(s2, v_conc(tail_pf), k, [bound, value, di, ...append(rest, [v_false, v_leaf])])
+	apply_run(s3, fuel)
+}
+let split_entry := {s} => {
+	let (ctx, _, wrap) := s
+	let i := nat_pred(Ctx.next(ctx))
+	let finish := pi(pi(done))
+	wrap(split(i, Bool, finish, finish, done))
+}
+let loop_base := {initial} => {
+	let a := enter_case(initial, true)
+	let (z, result) := app(a, v_conc(cmp_zero), [v_conc(U64.zero), v_conc(U64.zero)])
+	let (b, _) := app(unpack(z, result, false), v_sym(0), [v_leaf])
+	let (c, x) := param(intro(b))
+	let (e, _, _) := parts(c, x)
+	split_entry(intro_n(5, e))
+}
+let loop_succ := {initial, step, sh, inc} => {
+	let k := v_sym(succ(Ctx.next(initial.fst)))
+	let n := v_fork(v_leaf, k)
+	let next := enter_case(initial, false)
+	let (s, _) := app(next, v_conc(left), [k])
+	let (a, _) := app(s, v_sym(1), [n])
+	let (b, _) := app(a, v_sym(0), [n])
+	let (c, _) := app(b, v_sym(0), [k])
+	let (p, valid) := param(c)
+	let (after, bound, _, rest) := pred_pc(p, k, valid)
+	let (start, x) := param(after)
+	let (in_reg, l, h) := parts(start, x)
+	let (q, out) := lea_step(in_reg, v_fork(l, h), sh)
+	let (r, result) := if (inc) { add_halves(q, out, v_conc(U64.one)) } else { (q, out) }
+	let (t1, di) := param(app(r, v_conc(repeat), [k, v_conc(W), v_conc(step), v_left(result)]).fst)
+	let t2 := loop_iter(t1, step, k, bound, result, rest, di)
+	split_entry(intro_n(4, t2))
+}
+let loop_proof := {env, prog, step, sh, inc} => {
+	let initial := loop_start(loop_env(env, step), prog, step)
+	let (_, _, wrap) := initial
+	let i := nat_pred(Ctx.next(initial.fst))
+	let rec_case := split(i, Nat, loop_succ(initial, step, sh, inc), done, done)
+	wrap(split(i, Nat, loop_base(initial), done, rec_case))
+}
+
+// The two public lowerings are linked to these programs by lea_lowerings_ok.
+let loop_code := {scale, inc} => if let Some(p) = lea_loop_x86(scale, inc) { p } else { [] }
+let recurrence := {scale, inc, x} => {
+	let y := bit_spec(scale, x)
+	if (inc) { plus(5, y, one32) } else { y }
+}
+
+let step_triple : step_type := recurrence(2, false) by
+	verify_step(with_one(lea_env(word_env(W, V), add_low, ref32, 1, once, sl1), one32, one64), recurrence(2, false), 1, false)
+let code_triple := loop_code(2, false)
+/// The emitted 3x loop takes 6 + 3n steps for a valid counter, including RET.
+triple_loop_ok : step_at(code_triple, step_triple) := inv_pf by
+	loop_proof(with_one(lea_env(word_env(W, V), add_low, ref32, 1, once, sl1), one32, one64), code_triple, step_triple, 1, false)
+let step_triple_inc : step_type := recurrence(2, true) by
+	verify_step(with_one(lea_env(word_env(W, V), add_low, ref32, 1, once, sl1), one32, one64), recurrence(2, true), 1, true)
+let code_triple_inc := loop_code(2, true)
+/// The emitted 3x+1 loop takes 6 + 3n steps for a valid counter, including RET.
+triple_inc_loop_ok : step_at(code_triple_inc, step_triple_inc) := inv_pf by
+	loop_proof(with_one(lea_env(word_env(W, V), add_low, ref32, 1, once, sl1), one32, one64), code_triple_inc, step_triple_inc, 1, true)
+
+let step_five : step_type := recurrence(4, false) by
+	verify_step(with_one(lea_env(word_env(W, V), add_low, ref32, 2, twice, sl2), one32, one64), recurrence(4, false), 2, false)
+let code_five := loop_code(4, false)
+/// The emitted 5x loop takes 6 + 3n steps for a valid counter, including RET.
+five_loop_ok : step_at(code_five, step_five) := inv_pf by
+	loop_proof(with_one(lea_env(word_env(W, V), add_low, ref32, 2, twice, sl2), one32, one64), code_five, step_five, 2, false)
+let step_five_inc : step_type := recurrence(4, true) by
+	verify_step(with_one(lea_env(word_env(W, V), add_low, ref32, 2, twice, sl2), one32, one64), recurrence(4, true), 2, true)
+let code_five_inc := loop_code(4, true)
+/// The emitted 5x+1 loop takes 6 + 3n steps for a valid counter, including RET.
+five_inc_loop_ok : step_at(code_five_inc, step_five_inc) := inv_pf by
+	loop_proof(with_one(lea_env(word_env(W, V), add_low, ref32, 2, twice, sl2), one32, one64), code_five_inc, step_five_inc, 2, true)
+
+let step_nine : step_type := recurrence(8, false) by
+	verify_step(with_one(lea_env(word_env(W, V), add_low, ref32, 3, thrice, sl3), one32, one64), recurrence(8, false), 3, false)
+let code_nine := loop_code(8, false)
+/// The emitted 9x loop takes 6 + 3n steps for a valid counter, including RET.
+nine_loop_ok : step_at(code_nine, step_nine) := inv_pf by
+	loop_proof(with_one(lea_env(word_env(W, V), add_low, ref32, 3, thrice, sl3), one32, one64), code_nine, step_nine, 3, false)
+let step_nine_inc : step_type := recurrence(8, true) by
+	verify_step(with_one(lea_env(word_env(W, V), add_low, ref32, 3, thrice, sl3), one32, one64), recurrence(8, true), 3, true)
+let code_nine_inc := loop_code(8, true)
+/// The emitted 9x+1 loop takes 6 + 3n steps for a valid counter, including RET.
+nine_inc_loop_ok : step_at(code_nine_inc, step_nine_inc) := inv_pf by
+	loop_proof(with_one(lea_env(word_env(W, V), add_low, ref32, 3, thrice, sl3), one32, one64), code_nine_inc, step_nine_inc, 3, true)

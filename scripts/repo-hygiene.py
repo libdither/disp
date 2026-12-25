@@ -4,7 +4,7 @@
 Fails if:
 1. Any tracked file matches `.gitignore` (`git ls-files -c -i --exclude-standard`).
 2. Any committed `.pdf` has a tracked sibling `.typ` source.
-3. Any local link or `#anchor` in active top-level/plan Markdown docs is broken.
+3. Any local link or `#anchor` in active guides or plans is broken.
 """
 
 from pathlib import Path
@@ -22,6 +22,9 @@ ACTIVE_DOCS = [
     "OPTIMIZATION_PLAN.md",
     "FOUNDATIONS.md",
     "scripts/README.md",
+    "bench/antt/README.md",
+    "bench/assoc/README.md",
+    "bench/proposals/README.md",
     "research/LINEAR_EFFECT_WIRING.md",
     "research/LIFETIME_OPTIMIZATION.md",
 ]

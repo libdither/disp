@@ -1,0 +1,53 @@
+// Kernel-verified tests for `lib/wire/bit_laws.disp`: bitwise, shift, SWAR average, and CEGIS laws.
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use raw "../wasm/u64.disp"
+
+let u32_lo := {w} => w.fst
+let u16 := {n} => u32_lo(U64.of_nat(n)).fst
+let w32 := {hi, lo} => (u16(lo), u16(hi))
+let max32 := u32_lo(U64.max)
+let hi32 := w32(32768, 1)
+let mid32 := w32(49152, 7)
+let w42 := u32_lo(U64.of_nat(42))
+let w12 := u32_lo(U64.of_nat(12))
+
+// Canonical constants at 32-bit depth.
+test ones(5) = max32
+test one_word(5) = u32_lo(U64.one)
+
+// Concrete checks on synthesized multipliers and shifts.
+test plus(5, w42, shl1(5, w42)) = u32_lo(U64.of_nat(126))
+test plus(5, w42, shl1(5, shl1(5, w42))) = u32_lo(U64.of_nat(210))
+test plus(5, max32, shl1(5, max32)) = plus(5, max32, plus(5, max32, max32))
+
+// Floor averages with overflow, odd sums, and carries between halves.
+let avg := {a, b} => plus(5, band(5, a, b), shr1(5, bxor(5, a, b)))
+test avg(max32, max32) = max32
+test avg(max32, u32_lo(U64.one)) = w32(32768, 0)
+test avg(w32(0, 65535), w32(1, 0)) = w32(0, 65535)
+test avg(w32(0, 65535), u32_lo(U64.one)) = w32(0, 32768)
+test avg(hi32, mid32) = shr1_c(5, adc(5, hi32, mid32, false).fst, adc(5, hi32, mid32, false).snd).fst
+
+// Concrete checks on carry-save identity and isolate/clear LSB partition.
+test plus(5, bxor(5, hi32, mid32), shl1(5, band(5, hi32, mid32))) = plus(5, hi32, mid32)
+test band(5, w12, bneg(5, w12)) = u32_lo(U64.of_nat(4))
+test band(5, w12, bdec(5, w12)) = u32_lo(U64.of_nat(8))
+test bdec(5, w12) = bsub(5, w12, one_word(5))
+test bsub(5, hi32, hi32) = zeros(5)
+test bsub(0, plus(0, true, true), true) = true
+test bsub(5, plus(5, max32, w42), w42) = max32
+test bsub(5, zeros(5), hi32) = bneg(5, hi32)
+test bxor(5, mid32, hi32) = bxor(5, hi32, mid32)
+test band(5, mid32, hi32) = band(5, hi32, mid32)
+test plus(5, band(5, mid32, bneg(5, mid32)), band(5, mid32, bdec(5, mid32))) = mid32
+
+// The first set bit is in the high half, or absent.
+let isolate := {a} => band(5, a, bneg(5, a))
+let clear := {a} => band(5, a, bdec(5, a))
+let high_bits := w32(49152, 0)
+test (isolate(zeros(5)), clear(zeros(5))) = (zeros(5), zeros(5))
+test (isolate(high_bits), clear(high_bits)) = (w32(16384, 0), w32(32768, 0))
+test band(5, isolate(high_bits), clear(high_bits)) = zeros(5)
+test adc(5, isolate(high_bits), clear(high_bits), false) = (high_bits, false)

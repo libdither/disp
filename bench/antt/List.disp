@@ -1,0 +1,82 @@
+open use "lib/surface.disp"
+open use "Nat.disp"
+
+rec l_length : {xs : List(Nat)} -> Nat :=>
+	if (xs.is_nil) { 0 } else { succ(l_length(xs.tail)) }
+
+rec l_append : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { ys } else { cons(xs.head, l_append(xs.tail, ys)) }
+
+rec l_map : {xs : List(Nat), f : Nat -> Nat} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { cons(f(xs.head), l_map(xs.tail, f)) }
+
+rec l_fold : {xs : List(Nat), f : Nat -> Nat -> Nat, z : Nat} -> Nat :=>
+	if (xs.is_nil) { z } else { f(xs.head, l_fold(xs.tail, f, z)) }
+
+rec l_rev_append : {xs : List(Nat), acc : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { acc } else { l_rev_append(xs.tail, cons(xs.head, acc)) }
+
+l_reverse : {xs : List(Nat)} -> List(Nat) :=> l_rev_append(xs, [])
+
+l_nil_append : {xs : List(Nat)} -> Eq(l_append([], xs), xs) :=> qed
+
+rec l_append_nil : {xs : List(Nat)} -> Eq(l_append(xs, []), xs) :=>
+	if (xs.is_nil) { qed } else { l_append_nil(xs.tail) }
+
+rec l_append_assoc : {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
+	Eq(l_append(l_append(xs, ys), zs), l_append(xs, l_append(ys, zs))) :=>
+	if (xs.is_nil) { qed } else { l_append_assoc(xs.tail, ys, zs) }
+
+rec l_length_append : {xs : List(Nat), ys : List(Nat)} ->
+	Eq(l_length(l_append(xs, ys)), n_add(l_length(xs), l_length(ys))) :=>
+	if (xs.is_nil) { qed } else { l_length_append(xs.tail, ys) }
+
+rec l_length_map : {xs : List(Nat), f : Nat -> Nat} ->
+	Eq(l_length(l_map(xs, f)), l_length(xs)) :=>
+	if (xs.is_nil) { qed } else { l_length_map(xs.tail, f) }
+
+rec l_map_id : {xs : List(Nat)} -> Eq(l_map(xs, {a} => a), xs) :=>
+	if (xs.is_nil) { qed } else { l_map_id(xs.tail) }
+
+rec l_map_comp : {xs : List(Nat), f : Nat -> Nat, g : Nat -> Nat} ->
+	Eq(l_map(l_map(xs, g), f), l_map(xs, {x} => f(g(x)))) :=>
+	if (xs.is_nil) { qed } else { l_map_comp(xs.tail, f, g) }
+
+rec l_map_append : {xs : List(Nat), f : Nat -> Nat, ys : List(Nat)} ->
+	Eq(l_map(l_append(xs, ys), f), l_append(l_map(xs, f), l_map(ys, f))) :=>
+	if (xs.is_nil) { qed } else { l_map_append(xs.tail, f, ys) }
+
+rec l_fold_append : {xs : List(Nat), f : Nat -> Nat -> Nat, z : Nat, ys : List(Nat)} ->
+	Eq(l_fold(l_append(xs, ys), f, z), l_fold(xs, f, l_fold(ys, f, z))) :=>
+	if (xs.is_nil) { qed } else { l_fold_append(xs.tail, f, z, ys) }
+
+rec l_rev_length : {xs : List(Nat), acc : List(Nat)} ->
+	Eq(l_length(l_rev_append(xs, acc)), n_add(l_length(xs), l_length(acc))) :=>
+	if (xs.is_nil) { qed }
+	else { seq(l_rev_length(xs.tail, cons(xs.head, acc)), n_add_succ(l_length(xs.tail), l_length(acc))) }
+
+l_length_reverse : {xs : List(Nat)} -> Eq(l_length(l_reverse(xs)), l_length(xs)) :=>
+	seq(l_rev_length(xs, []), seq(n_add_zero(l_length(xs)), qed))
+
+rec l_rev_append_append : {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
+	Eq(l_append(l_rev_append(xs, ys), zs), l_rev_append(xs, l_append(ys, zs))) :=>
+	if (xs.is_nil) { qed } else { l_rev_append_append(xs.tail, cons(xs.head, ys), zs) }
+
+rec l_reverse_acc : {xs : List(Nat), acc : List(Nat)} ->
+	Eq(l_rev_append(l_rev_append(xs, acc), []), l_append(l_rev_append(acc, []), xs)) :=>
+	if (xs.is_nil) { l_append_nil(l_rev_append(acc, [])) }
+	else {
+		seq(l_reverse_acc(xs.tail, cons(xs.head, acc)),
+		seq(l_rev_append_append(acc, [xs.head], xs.tail),
+		l_rev_append_append(acc, [], xs)))
+	}
+
+l_involution : {xs : List(Nat)} -> Eq(l_reverse(l_reverse(xs)), xs) :=>
+	seq(l_reverse_acc(xs, []), qed)
+
+l_eight : {x : Nat} -> List(Nat) :=> l_append([x, 1, 2, 3], [4, 8, 16, 32])
+l_sixteen : {x : Nat} -> List(Nat) :=> l_append(l_eight(x), l_reverse(l_eight(x)))
+l_reverse_example : Eq(l_reverse(l_eight(0)), [32, 16, 8, 4, 3, 2, 1, 0]) := qed
+l_involution_example : Eq(l_reverse(l_reverse(l_eight(0))), l_eight(0)) := l_involution(l_eight(0))
+l_length_example : Eq(l_length(l_append(l_sixteen(0), l_sixteen(0))), 32) := qed
+l_sum : Eq(l_fold(l_eight(0), n_add, 0), 66) := qed

@@ -1,0 +1,37 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../virtual_double/select.disp"
+raw open use raw "assoc.disp"
+open use "../surface.disp"
+open use raw "../guards.disp"
+open use "../virtual_double/select.disp"
+open use "assoc.disp"
+
+let Rows := List(Tree)
+
+/// Only builder and record-field descriptors inherit the binding's name.
+raw rec binding_name : Tree -> Tree := {entry} => {
+	let key := entry.fst
+	if (key.fst == "__builder__" || key.fst == "__rec_fields__") { key.snd } else { key }
+}
+
+/// Retain older metadata only for names untouched by the open.
+raw unshadowed_meta_spec : Rows -> Rows -> Rows := {entries, incoming} =>
+	select_rows(entries, {e} => not(is_stem(assoc_lookup(incoming, binding_name(e)))), [])
+
+raw rec record_name : Tree -> Tree := {entry} => { let key := entry.fst; key.fst }
+raw rec record_match : Tree -> Tree -> Bool := {entry, hit} => { let key := entry.fst; hit == t(key.snd) }
+
+/// A record belongs to this binding only if both its name and its value match.
+raw matching_records_spec : Rows -> Rows -> Rows := {records, bindings} =>
+	select_rows(records, {e} => record_match(e, assoc_lookup(bindings, record_name(e))), [])
+
+/// An exported name carries its guard even when its value is a leaf.
+raw exported_guards_spec : Rows -> Rows -> Rows := {guards, exports} =>
+	select_rows(guards, {g} => is_stem(assoc_lookup(exports, g.fst)), [])
+
+let check := typed_fn2_equiv_guard(Rows, Rows, Rows)
+guard(check) unshadowed_meta : Rows -> Rows -> Rows := unshadowed_meta_spec
+guard(check) matching_records : Rows -> Rows -> Rows := matching_records_spec
+guard(check) exported_guards : Rows -> Rows -> Rows := exported_guards_spec

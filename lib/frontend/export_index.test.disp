@@ -1,0 +1,95 @@
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "export_index.disp"
+open use "export_index_verified.disp"
+let checked := use "export_index.opt.disp"
+let index := use "export_index_impl.disp"
+let state := use raw "state.disp"
+let front := use raw "frontend.disp"
+let surface := use raw "../surface.disp"
+
+test state.st_finalize_exports = checked.st_finalize_exports
+test state.st_finalize_exports = index.st_finalize_exports_fast
+test state.st_finalize_exports([]) = []
+
+let rev := [("ax", 9), ("by", 8), ("cx", 6), ("by", 5), ("ax", 7)]
+let winners := [("cx", 6), ("by", 8), ("ax", 9)]
+let rec older := {n, xs} =>
+	if (is_zero(n)) { xs } else { older(nat_pred(n), cons(("ax", n), xs)) }
+let below := raw_append(rev, older(186, []))
+let at := raw_append(rev, older(187, []))
+test index.st_use_export_index(below) = false
+test index.st_use_export_index(at) = true
+test state.st_finalize_exports(rev) = winners
+test state.st_finalize_exports(below) = winners
+test state.st_finalize_exports(at) = winners
+test state.st_finalize_exports(at) = st_finalize_exports_spec(at)
+
+/// All fifteen equality patterns on four suffixes. The scan handles any three-way tie.
+let sample := {a, b, c, d} => raw_append([(a, 4), (b, 3), (c, 2), (d, 1)], older(188, []))
+let choose := {a, b, c, d} => index.st_use_export_index(sample(a, b, c, d))
+test choose("ax", "bx", "cx", "dx") = false
+test choose("ay", "bx", "cx", "dx") = false
+test choose("ax", "by", "cx", "dx") = false
+test choose("ax", "bx", "cy", "dx") = false
+test choose("ax", "bx", "cx", "dy") = false
+test choose("ax", "bx", "cy", "dy") = true
+test choose("ax", "by", "cx", "dy") = true
+test choose("ax", "by", "cy", "dx") = true
+test choose("ax", "bx", "cy", "dz") = true
+test choose("ax", "by", "cx", "dz") = true
+test choose("ax", "by", "cz", "dx") = true
+test choose("ax", "by", "cy", "dz") = true
+test choose("ax", "by", "cz", "dy") = true
+test choose("ax", "by", "cz", "dz") = true
+test choose("ax", "by", "cz", "dw") = true
+let skewed := sample("ay", "bx", "cx", "dx")
+let paired := sample("ax", "bx", "cy", "dy")
+test state.st_finalize_exports(skewed) = st_finalize_exports_spec(skewed)
+test state.st_finalize_exports(paired) = [("dy", 1), ("cy", 2), ("bx", 3), ("ax", 4)]
+
+/// Non-string keys and non-pair entries are also in the domain of the theorem.
+let trees := [("by", 1), ("ax", 2), t, t(1), (t, 3), (1, 4), (t(5), 6)]
+let many := raw_append(trees, older(200, []))
+test index.st_use_export_index(many) = true
+test state.st_finalize_exports(many) = st_finalize_exports_spec(many)
+
+/// Reopening state in a barrel moves its bindings past surface, preserving both records.
+let exports := {r} => zip(r.fst, r.snd)
+let include_file := {file} => raw_str_concat(["open use ", [34], file, [34, 10]])
+let src := raw_str_concat([include_file("state"), include_file("surface"), include_file("state")])
+let cfg := state.mk_front_config(false, [], false, [], [])
+let read := front.front_start_source(cfg, src)
+test read.fst = "Ok"
+let supply := {fs, path, r} => {
+	let request := front.front_run_local(fs)
+	let (_, waiting) := request.snd
+	front.front_supply_module(waiting, path, state.mk_mod_art(exports(r), [], [], []))
+}
+let first := supply(read.snd, "state", state)
+test first.fst = "Ok"
+let second := supply(first.snd, "surface", surface)
+test second.fst = "Ok"
+let reopened := front.front_step(second.snd)
+test reopened.fst = "EmitItem"
+let emitted := reopened.snd
+let ready := emitted.snd
+test index.st_use_export_index(state.fs_exports_rev(ready)) = true
+let done := front.front_step(ready)
+test done.fst = "Done"
+test state.art_exports(done.snd) = raw_append(exports(surface), exports(state))
+let names := raw_append(surface.fst, state.fst)
+let values := raw_append(surface.snd, state.snd)
+test state.art_record(done.snd) = (names, values)
+
+/// A nonempty bucket alone cannot establish membership.
+let broken := {keys, _k} => not(keys.is_nil)
+let propose := {f} => {
+	let guard_fn := typed_fn2_equiv_guard(Tree, Tree, Bool)
+	guard_fn(t(raw_mem), { value := t({ new := f; proof := {_keys, _k} => qed }); guard := t })
+}
+test raw_mem(["bx"], "ax") = false
+test broken(["bx"], "ax") = true
+test propose(raw_mem).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")

@@ -1,0 +1,107 @@
+open use "../surface.disp"
+open use "word_laws.disp"
+open use raw "synth_cert.disp"
+open use "x86_loop_proof.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use raw "x86_state.disp"
+
+let u := U64.of_nat
+let saved := AbiSaved.new(u(11), u(12), u(13), u(14), u(15), u(16), u(17))
+let regs := AbiRegs.new(u(1), u(2), u(3), u(4), u(5), saved)
+let mem := [u(8), U64.max, u(10)]
+let entry := {x, n} => x86_abi_state(x, u(n), u(6), u(7), regs, Flags.new(true, true, true, true), mem)
+let loop := {scale, inc} => if let Some(p) = lea_loop_x86(scale, inc) { p } else { [] }
+let rec expect := {scale, inc, n, a} =>
+	if (is_zero(n)) { (a, zeros(5)) }
+	else {
+		let b := U64.mul((a, zeros(5)), u(succ(scale))).fst
+		expect(scale, inc, nat_pred(n), if (inc) { plus(5, b, U64.one.fst) } else { b })
+	}
+let run := {p, st, fuel} => x86_run_from(fuel, XAlu.u64, p, st)
+let result := {st} => x86_reg_get(XState.regs(st), Reg.RAX)
+let agrees := {p, st, fuel, want} =>
+	if let Ok(out) = run(p, st, fuel) {
+		XState.halted(out) && result(out) == want && x86_callee_saved(out) == saved &&
+			XState.mem(out) == mem && XState.call_stack(out) == [] && XState.val_stack(out) == []
+	} else { false }
+let check_loop := {scale, inc, n, x} => {
+	let p := loop(scale, inc)
+	let bytes := x86_emit(p)
+	let args := [x, u(n)]
+	let fuel := raw_nat_add(6, raw_nat_mul(3, n))
+	let st := entry(x, n)
+	let want := expect(scale, inc, n, x.fst)
+	x86_verify_encoded(p, bytes) && agrees(p, st, fuel, want) &&
+		run(p, st, nat_pred(fuel)) == XStep.Err(XStatus.Fuel) &&
+		x86_exec(p, args, mem, nat_pred(fuel)) == XStatus.Fuel &&
+		x86_exec(x86_decode_bytes(bytes).snd, args, mem, fuel) == XStatus.Done(want, mem)
+}
+let straight := {scale} => {
+	let p := lea_straight_x86(scale)
+	let want := expect(scale, false, 1, U64.max.fst)
+	let st := entry(U64.max, 0)
+	agrees(p, st, 4, want) && x86_exec(p, [U64.max], mem, 4) == XStatus.Done(want, mem)
+}
+test straight(2) = true
+test straight(4) = true
+test straight(8) = true
+
+let cases := {scale, inc} =>
+	check_loop(scale, inc, 0, U64.max) && check_loop(scale, inc, 1, U64.zero) &&
+	check_loop(scale, inc, 3, U64.max) && check_loop(scale, inc, 5, (u(7).fst, U64.max.fst))
+test cases(2, false) = true
+test cases(2, true) = true
+test cases(4, false) = true
+test cases(4, true) = true
+test cases(8, false) = true
+test cases(8, true) = true
+
+let p := loop(8, true)
+let start := entry(U64.max, 3)
+let want := expect(8, true, 3, U64.max.fst)
+let changed := {i, instr} => raw_list_set_at(p, i, instr)
+let wrong_scale := changed(3, XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, 4, 1))
+let wrong_disp := changed(3, XInstr.Lea(Reg.RAX, Reg.RAX, Reg.RAX, 8, 0))
+let wrong_back := changed(5, XInstr.Jcc(Cond.NE, 6))
+let unmasked := raw_list_set_at(changed(6, XInstr.Nop), 7, XInstr.Nop)
+let clobber := append(changed(8, XInstr.MovReg(Reg.RBX, Reg.RAX)), [XInstr.Ret])
+test agrees(p, start, 15, want) = true
+test agrees(p, start, 14, want) = false
+test agrees(wrong_scale, start, 15, want) = false
+test agrees(wrong_disp, start, 15, want) = false
+test agrees(wrong_back, start, 15, want) = false
+test agrees(unmasked, start, 15, want) = false
+test agrees(clobber, start, 16, want) = false
+test x86_exec(clobber, [U64.max, u(3)], mem, 16) = XStatus.Done(want, mem)
+
+// RET consumes a return address or rejects an unbalanced value stack.
+let at_ret := {cs, vs} =>
+	XState.new(XState.regs(start), XState.flags(start), mem, 8, cs, vs, false)
+test x86_step_with(XAlu.u64, p, at_ret([], [u(1)])) = XStep.Err(XStatus.StackUnderflow)
+test x86_step_with(XAlu.u64, p, at_ret([8, 2], [u(1)])) = XStep.Ok(at_ret([2], [u(1)]))
+
+let rec advance := {step, n, st} =>
+	if (is_zero(n)) { XStep.Ok(st) }
+	else if let Ok(next) = step(st) { advance(step, nat_pred(n), next) }
+	else { XStep.Err(XStatus.BadPc) }
+let frame := {scale, inc} => {
+	let calls := [1, 2]
+	let spills := [u(19), u(20)]
+	let st := XState.new(XState.regs(start), XState.flags(start), mem, 0, calls, spills, false)
+	let step := x86_step_with(XAlu.u64, loop(scale, inc))
+	if let Ok(out) = advance(step, 14, st) {
+		XState.pc(out) == 8 && not(XState.halted(out)) && XState.mem(out) == mem &&
+			XState.call_stack(out) == calls && XState.val_stack(out) == spills &&
+			x86_callee_saved(out) == saved && result(out) == expect(scale, inc, 3, U64.max.fst)
+	} else { false }
+}
+test frame(2, false) && frame(2, true) = true
+test frame(4, false) && frame(4, true) = true
+test frame(8, false) && frame(8, true) = true

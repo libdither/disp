@@ -1,0 +1,240 @@
+open use "../surface.disp"
+open use "../option.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "graph.disp"
+
+let elab_settings := [("seed_depth", 8), ("seed_fuel", 4096), ...elab_settings]
+
+/// Compositional shift-and-add expression over arbitrary atomic word terms `SAtom(i)`.
+export Enum.idx("ShiftExpr", Enum.fix({Self} => <
+	SAtom : [Nat]
+	SZero
+	SAdd : [Self, Self]
+	SShl1 : [Self]
+>))
+export Enum.idx("ShiftDir", < SLeft, SRight, SArg >)
+export Enum.idx("ShiftRule", <
+	SComm, SAssocR, SAssocL, SZeroR, SZeroL, SShl1ToAdd, SAddToShl1
+>)
+export Record.new("ShiftStep", { path : List(ShiftDir), rule : ShiftRule })
+
+let sadd := ShiftExpr.SAdd
+let sshl := ShiftExpr.SShl1
+let szero := ShiftExpr.SZero
+
+let rec fold_shift : ShiftExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
+	match e {
+		SAtom(i) => env(i),
+		SZero => zeros(d),
+		SAdd(l, r) => plus(d, fold_shift(l, d, env), fold_shift(r, d, env)),
+		SShl1(a) => shl1(d, fold_shift(a, d, env)),
+	}
+
+/// Evaluate a `ShiftExpr` at any word depth `d` over an arbitrary atom environment `env`.
+shift_eval : {d : Nat} -> (Nat -> Word(d)) -> ShiftExpr -> Word(d) := {d, env, e} => fold_shift(e, d, env)
+
+let rec r_comm : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SAdd(l, r) = e { Some(sadd(r, l)) } else { None }
+let rec r_assoc_r : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SAdd(l, r) = e { if let SAdd(a, b) = l { Some(sadd(a, sadd(b, r))) } else { None } } else { None }
+let rec r_assoc_l : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SAdd(l, r) = e { if let SAdd(b, c) = r { Some(sadd(sadd(l, b), c)) } else { None } } else { None }
+let rec r_zero_r : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SAdd(l, r) = e { if (r == szero) { Some(l) } else { None } } else { None }
+let rec r_zero_l : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SAdd(l, r) = e { if (l == szero) { Some(r) } else { None } } else { None }
+let rec r_shl : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SShl1(a) = e { Some(sadd(a, a)) } else { None }
+let rec r_unshl : ShiftExpr -> Option(ShiftExpr) := {e} =>
+	if let SAdd(l, r) = e { if (l == r) { Some(sshl(l)) } else { None } } else { None }
+
+/// Apply one root shift-and-add rewrite rule.
+rec shift_rule_apply : ShiftRule -> ShiftExpr -> Option(ShiftExpr) := {rule, e} =>
+	match rule {
+		SComm => r_comm(e),
+		SAssocR => r_assoc_r(e),
+		SAssocL => r_assoc_l(e),
+		SZeroR => r_zero_r(e),
+		SZeroL => r_zero_l(e),
+		SShl1ToAdd => r_shl(e),
+		SAddToShl1 => r_unshl(e),
+	}
+
+let rec under : Option(ShiftExpr) -> (ShiftExpr -> ShiftExpr) -> Option(ShiftExpr) := {res, ctx} =>
+	if let Some(x) = res { Some(ctx(x)) } else { None }
+
+rec shift_step_apply : List(ShiftDir) -> ShiftRule -> ShiftExpr -> Option(ShiftExpr) := {path, rule, e} =>
+	if (path.is_nil) { shift_rule_apply(rule, e) }
+	else {
+		match path.head {
+			SLeft => if let SAdd(l, r) = e { under(shift_step_apply(path.tail, rule, l), {x} => sadd(x, r)) } else { None },
+			SRight => if let SAdd(l, r) = e { under(shift_step_apply(path.tail, rule, r), sadd(l)) } else { None },
+			SArg => if let SShl1(a) = e { under(shift_step_apply(path.tail, rule, a), sshl) } else { None },
+		}
+	}
+
+let rec bind_opt : Option(ShiftExpr) -> (ShiftExpr -> Option(ShiftExpr)) -> Option(ShiftExpr) := {res, next} =>
+	if let Some(x) = res { next(x) } else { None }
+
+/// Replay a sequence of targeted shift-and-add rewrites (steps-first opaque entry for downstream proofs).
+rec shift_trace_replay : List(ShiftStep) -> ShiftExpr -> Option(ShiftExpr) := {steps, e} =>
+	if (steps.is_nil) { Some(e) }
+	else { bind_opt(shift_step_apply(ShiftStep.path(steps.head), ShiftStep.rule(steps.head), e), shift_trace_replay(steps.tail)) }
+
+/// Replay a sequence of targeted shift-and-add rewrites from `e`.
+shift_trace_apply : ShiftExpr -> List(ShiftStep) -> Option(ShiftExpr) := {e, steps} => shift_trace_replay(steps, e)
+
+let Valid := {f, e, res} => if let Some(out) = res { Eq(f(e), f(out)) } else { Unit }
+
+let rec success : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A, out : ShiftExpr, res : Option(ShiftExpr)} ->
+	Eq(res, Some(out)) -> Valid(f, e, res) -> Eq(f(e), f(out)) :=>
+	{_ok} => if (res == Some(out)) { {pf} => pf } else { {_pf} => qed }
+
+let rec r_comm_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	comm : {a : ShiftExpr, b : ShiftExpr} -> Eq(f(sadd(a, b)), f(sadd(b, a)))} ->
+	Valid(f, e, r_comm(e)) :=> if let SAdd(l, r) = e { comm(l, r) } else { qed }
+
+let rec r_assoc_r_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	assoc : {a : ShiftExpr, b : ShiftExpr, c : ShiftExpr} -> Eq(f(sadd(sadd(a, b), c)), f(sadd(a, sadd(b, c))))} ->
+	Valid(f, e, r_assoc_r(e)) :=>
+	if let SAdd(l, r) = e { if let SAdd(a, b) = l { assoc(a, b, r) } else { qed } } else { qed }
+
+let rec r_assoc_l_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	assoc : {a : ShiftExpr, b : ShiftExpr, c : ShiftExpr} -> Eq(f(sadd(sadd(a, b), c)), f(sadd(a, sadd(b, c))))} ->
+	Valid(f, e, r_assoc_l(e)) :=>
+	if let SAdd(l, r) = e { if let SAdd(b, c) = r { seq(assoc(l, b, c), qed) } else { qed } } else { qed }
+
+let rec r_zero_r_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	zero_r : {a : ShiftExpr} -> Eq(f(sadd(a, szero)), f(a))} ->
+	Valid(f, e, r_zero_r(e)) :=>
+	if let SAdd(l, r) = e { if (r == szero) { zero_r(l) } else { qed } } else { qed }
+
+let rec r_zero_l_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	zero_l : {a : ShiftExpr} -> Eq(f(sadd(szero, a)), f(a))} ->
+	Valid(f, e, r_zero_l(e)) :=>
+	if let SAdd(l, r) = e { if (l == szero) { zero_l(r) } else { qed } } else { qed }
+
+let rec r_shl_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	dbl : {a : ShiftExpr} -> Eq(f(sshl(a)), f(sadd(a, a)))} ->
+	Valid(f, e, r_shl(e)) :=> if let SShl1(a) = e { dbl(a) } else { qed }
+
+let rec r_unshl_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A,
+	dbl : {a : ShiftExpr} -> Eq(f(sshl(a)), f(sadd(a, a)))} ->
+	Valid(f, e, r_unshl(e)) :=>
+	if let SAdd(l, r) = e { if (l == r) { seq(dbl(l), qed) } else { qed } } else { qed }
+
+/// Keep associativity and shift-doubling opaque when applied to evaluated subexpressions.
+let rec assoc_at : {d : Nat, a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(plus(d, plus(d, a, b), c), plus(d, a, plus(d, b, c))) :=> plus_assoc(d, a, b, c)
+
+let rec dbl_at : {d : Nat, a : Word(d)} -> Eq(shl1(d, a), plus(d, a, a)) :=> shl1_eq_double(d, a)
+
+let rec ev_comm : {d : Nat, env : Nat -> Word(d), a : ShiftExpr, b : ShiftExpr} ->
+	Eq(shift_eval(d, env, sadd(a, b)), shift_eval(d, env, sadd(b, a))) :=> {
+	let f := shift_eval(d, env); plus_comm(d, f(a), f(b))
+}
+
+let rec ev_assoc : {d : Nat, env : Nat -> Word(d), a : ShiftExpr, b : ShiftExpr, c : ShiftExpr} ->
+	Eq(shift_eval(d, env, sadd(sadd(a, b), c)), shift_eval(d, env, sadd(a, sadd(b, c)))) :=> {
+	let f := shift_eval(d, env); assoc_at(d, f(a), f(b), f(c))
+}
+
+let rec ev_zero_r : {d : Nat, env : Nat -> Word(d), a : ShiftExpr} ->
+	Eq(shift_eval(d, env, sadd(a, szero)), shift_eval(d, env, a)) :=>
+	seq(adc_zero(d, shift_eval(d, env, a)), qed)
+
+let rec ev_zero_l : {d : Nat, env : Nat -> Word(d), a : ShiftExpr} ->
+	Eq(shift_eval(d, env, sadd(szero, a)), shift_eval(d, env, a)) :=>
+	seq(adc_left(d, shift_eval(d, env, a)), qed)
+
+let rec ev_dbl : {d : Nat, env : Nat -> Word(d), a : ShiftExpr} ->
+	Eq(shift_eval(d, env, sshl(a)), shift_eval(d, env, sadd(a, a))) :=>
+	dbl_at(d, shift_eval(d, env, a))
+
+let rec word_root : {d : Nat, env : Nat -> Word(d), rule : ShiftRule, e : ShiftExpr} ->
+	Valid(shift_eval(d, env), e, shift_rule_apply(rule, e)) :=>
+	match rule {
+		SComm => r_comm_ok(e, Word(d), shift_eval(d, env), ev_comm(d, env)),
+		SAssocR => r_assoc_r_ok(e, Word(d), shift_eval(d, env), ev_assoc(d, env)),
+		SAssocL => r_assoc_l_ok(e, Word(d), shift_eval(d, env), ev_assoc(d, env)),
+		SZeroR => r_zero_r_ok(e, Word(d), shift_eval(d, env), ev_zero_r(d, env)),
+		SZeroL => r_zero_l_ok(e, Word(d), shift_eval(d, env), ev_zero_l(d, env)),
+		SShl1ToAdd => r_shl_ok(e, Word(d), shift_eval(d, env), ev_dbl(d, env)),
+		SAddToShl1 => r_unshl_ok(e, Word(d), shift_eval(d, env), ev_dbl(d, env)),
+	}
+
+let Root := {f} => {rule : ShiftRule, e : ShiftExpr} -> Valid(f, e, shift_rule_apply(rule, e))
+let Step := {f} => {path : List(ShiftDir), rule : ShiftRule, e : ShiftExpr} -> Valid(f, e, shift_step_apply(path, rule, e))
+
+let rec op_cong1 : {A : Type_0, a : A, b : A} -> Eq(a, b) -> {op : A -> A} -> Eq(op(a), op(b)) :=> {_e, _op} => qed
+let rec op_cong2 : {A : Type_0, a : A, b : A, c : A, e : A} ->
+	Eq(a, b) -> Eq(c, e) -> {op : A -> A -> A} -> Eq(op(a, c), op(b, e)) :=> {_l, _r, _op} => qed
+
+let AddLaw := {f, op} => {a : ShiftExpr, b : ShiftExpr} -> Eq(f(sadd(a, b)), op(f(a), f(b)))
+let ShlLaw := {f, op} => {a : ShiftExpr} -> Eq(f(sshl(a)), op(f(a)))
+
+let rec step_ok : {A : Type_0, f : ShiftExpr -> A, root : Root(f),
+	add_op : A -> A -> A, add_law : AddLaw(f, add_op),
+	shl_op : A -> A, shl_law : ShlLaw(f, shl_op)} -> Step(f) :=> {
+	let rec go := {path, rule, e} =>
+		if (path.is_nil) { root(rule, e) }
+		else {
+			match path.head {
+				SLeft => if let SAdd(l, r) = e {
+					seq(add_law(l, r), seq(go(path.tail, rule, l),
+						if let Some(x) = shift_step_apply(path.tail, rule, l) {
+							seq(add_law(x, r), seq(op_cong2(A, f(l), f(x), f(r), f(r), qed, qed, add_op), qed))
+						} else { qed }))
+				} else { qed },
+				SRight => if let SAdd(l, r) = e {
+					seq(add_law(l, r), seq(go(path.tail, rule, r),
+						if let Some(x) = shift_step_apply(path.tail, rule, r) {
+							seq(add_law(l, x), seq(op_cong2(A, f(l), f(l), f(r), f(x), qed, qed, add_op), qed))
+						} else { qed }))
+				} else { qed },
+				SArg => if let SShl1(a) = e {
+					seq(shl_law(a), seq(go(path.tail, rule, a),
+						if let Some(x) = shift_step_apply(path.tail, rule, a) {
+							seq(shl_law(x), seq(op_cong1(A, f(a), f(x), qed, shl_op), qed))
+						} else { qed }))
+				} else { qed },
+			}
+		}
+	go
+}
+
+let rec ev_add : {d : Nat, env : Nat -> Word(d)} -> AddLaw(shift_eval(d, env), plus(d)) :=> {_a, _b} => qed
+let rec ev_shl : {d : Nat, env : Nat -> Word(d)} -> ShlLaw(shift_eval(d, env), shl1(d)) :=> {_a} => qed
+
+let rec word_step : {d : Nat, env : Nat -> Word(d)} -> Step(shift_eval(d, env)) :=>
+	step_ok(Word(d), shift_eval(d, env), word_root(d, env), plus(d), ev_add(d, env), shl1(d), ev_shl(d, env))
+
+let rec bind_ok : {e : ShiftExpr, A : Type_0, f : ShiftExpr -> A, res : Option(ShiftExpr),
+	next : ShiftExpr -> Option(ShiftExpr)} ->
+	Valid(f, e, res) -> ({x : ShiftExpr} -> Valid(f, x, next(x))) -> Valid(f, e, bind_opt(res, next)) :=>
+	if let Some(x) = res { {_pf, rest} => seq(rest(x), qed) } else { {_pf, _rest} => qed }
+
+let rec trace_ok : {steps : List(ShiftStep), A : Type_0, f : ShiftExpr -> A, step : Step(f), e : ShiftExpr} ->
+	Valid(f, e, shift_trace_replay(steps, e)) :=>
+	if (steps.is_nil) { qed }
+	else {
+		let path := ShiftStep.path(steps.head)
+		let rule := ShiftStep.rule(steps.head)
+		bind_ok(e, A, f, shift_step_apply(path, rule, e), shift_trace_replay(steps.tail),
+			step(path, rule, e), trace_ok(steps.tail, A, f, step))
+	}
+
+/// Any accepted shift-and-add rewrite trace preserves evaluation at every word depth.
+rec shift_trace_sound : {d : Nat, env : Nat -> Word(d), e : ShiftExpr, steps : List(ShiftStep), out : ShiftExpr} ->
+	Eq(shift_trace_apply(e, steps), Some(out)) -> Eq(shift_eval(d, env, e), shift_eval(d, env, out)) :=>
+	{ok} => success(e, Word(d), shift_eval(d, env), out, shift_trace_apply(e, steps), ok,
+		trace_ok(steps, Word(d), shift_eval(d, env), word_step(d, env), e))
+
+/// Certify any synthesized shift-and-add composition against its reference expression at every depth.
+shift_trace_sim_square : {d : Nat, spec_e : ShiftExpr, steps : List(ShiftStep), impl_e : ShiftExpr} ->
+	Eq(shift_trace_apply(spec_e, steps), Some(impl_e)) ->
+	SimSquare(Nat -> Word(d), Word(d), ShiftExpr, Nat -> Word(d), Word(d),
+		{env} => shift_eval(d, env, spec_e), {env} => env,
+		{code, env} => shift_eval(d, env, code), {_env, v} => v, impl_e) :=>
+	{ok, env} => seq(shift_trace_sound(d, env, spec_e, steps, impl_e, ok), qed)

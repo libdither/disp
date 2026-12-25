@@ -1,0 +1,17 @@
+open use "lib/surface.disp"
+open use "../../test/fixtures/optimizer/streams.disp"
+
+rec duplicate_into : {xs : List(Nat), rest : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { rest } else { cons(xs.head, cons(xs.head, duplicate_into(xs.tail, rest))) }
+
+rec unwind : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { concatenate(unwind(xs.tail), [xs.head]) }
+
+rec tagged : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { concatenate(tagged(xs.tail), [0, xs.head]) }
+
+backwards : List(Nat) -> List(Nat) := {xs} => duplicate_into(unwind(xs), [])
+marked : List(Nat) -> List(Nat) := {xs} => duplicate_into(tagged(xs), [])
+
+selected : {rows : List(List(Nat)), mask : List(Nat), rest : List(Nat)} -> List(Nat) :=>
+	duplicate_into(active_rows(rows, mask), rest)

@@ -1,0 +1,415 @@
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "graph.disp"
+open use raw "../list.disp"
+open use raw "../option.disp"
+open use raw "../raw_util.disp"
+open use raw "eval.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "x86_state.disp"
+
+let elab_settings := [("seed_depth", 8), ...elab_settings]
+
+let sum_at : {d : Nat} -> Word(d) -> Word(d) -> Word(d) -> Word(d) -> Word(d) :=
+	{d, a, b, c, e} => plus(d, plus(d, plus(d, a, b), c), e)
+
+open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../theories/auto.disp"
+
+let W : Type_0 := Word32 by ProofOp.Univ_Check(128)
+
+/// Keep the depth application visible to Pi.App so it can reuse the generic proof.
+let at_five := {fn, family, value} => {
+	let T := family(5)
+	let env := Ops.call_env(Ctx.new(Ty.assume_verified(empty_env, Type_0, W), 0), v_conc(fn), v_conc(5), v_conc(T))
+	let goal := goal_call(v_conc(T), v_conc(value))
+	let call := ProofOp.Pi_App(v_conc(fn), (v_conc(Nat), v_conc(family)), v_conc(5), 131072)
+	if let Stem(pf) = auto_cert_goal(ROW_FULL, 3, 4096, Ctx.new(env, 1), goal) {
+		call.with_k((ProofOp.Pure_Check(1024), pf))
+	} else { false }
+}
+let sum_family := {d} => Word(d) -> Word(d) -> Word(d) -> Word(d) -> Word(d)
+let apply32 := {fn, x} => fn((x, 5).snd, x)
+sum4_spec : W -> W -> W -> W -> W := apply32(sum_at) by at_five(sum_at, sum_family, apply32(sum_at))
+
+zext32 : W -> Word(6) := {w} => (w, zeros(5))
+
+export Enum.idx("ArithOp", < Add32 >)
+export Enum.idx("SumExpr", Enum.fix({Self} => < Arg : [Nat], Sum : [Self, Self] >))
+
+let copy := Kind.TreeCopy
+let four_ports := Ports.new([copy, copy, copy, copy], [copy])
+arith_spec : ArithOp -> OpSpec := {_op} => OpSpec.new(Ports.new([copy, copy], [copy]), [], 0)
+let step_at := {d, op, _children, args, _fuel} =>
+	if (op == ArithOp.Add32 && length(args) == 2) {
+		WireStatus.Done([plus(d, args.head, args.tail.head)])
+	} else { WireStatus.Fault("expected binary Add32") }
+
+arith_step : Any := step_at(5)
+
+let arg := Port.new(0)
+let out := {id} => Port.new(id, 0)
+let rec build := {expr, nodes, edges} =>
+	match expr {
+		Arg(i) => (arg(i), nodes, edges),
+		Sum(l, r) => {
+			let (x, ns, es) := build(l, nodes, edges)
+			let (y, ns2, es2) := build(r, ns, es)
+			let id := succ(length(ns2))
+			(out(id), cons(Node.new(ArithOp.Add32, []), ns2),
+				[Edge.new(y, Port.new(id, 1)), Edge.new(x, out(id)), ...es2])
+		},
+	}
+
+lower_sum_expr : Any := {expr} => {
+	let (root, nodes, edges) := build(expr, [], [])
+	Graph.new(Mode.Eff, four_ports, reverse(nodes), reverse(cons(Edge.new(root, arg(0)), edges)))
+}
+
+let input := SumExpr.Arg
+let add := SumExpr.Sum
+sum4_source : SumExpr := add(add(add(input(0), input(1)), input(2)), input(3))
+sum4_graph_left : Graph(ArithOp) := lower_sum_expr(sum4_source) by ProofOp.Pure_Check(131072)
+
+let source := {g, p} => Edge.src(filter(Graph.edges(g), {e} => Edge.dst(e) == p).head)
+
+let valid_arith := {g} =>
+	Graph.mode(g) == Mode.Eff && Graph.ports(g) == four_ports &&
+	all(Graph.nodes(g), {n} => Node.op(n) == ArithOp.Add32) && check_mode(arith_spec, g)
+
+/// Rotate ((x + c) + e) to (x + (c + e)) only when node 3 alone consumes node 2.
+reassoc_sum4 : Any := {g} => {
+	let x := out(2)
+	let c := Port.new(2, 1)
+	let y := out(3)
+	let e := Port.new(3, 1)
+	let uses := filter(Graph.edges(g), {edge} => Edge.src(edge) == out(2))
+	if (length(Graph.nodes(g)) != 3 || not(valid_arith(g)) || uses != [Edge.new(out(2), y)] ||
+		source(g, x) != out(1) || source(g, arg(0)) != out(3)) { None }
+	else {
+		let rotate := {p} =>
+			if (p == x) { c } else if (p == c) { e } else if (p == e) { y } else if (p == y) { x } else { p }
+		let result := Graph.with_edges(g, map(Graph.edges(g), {edge} => {
+			let dst := Edge.dst(edge)
+			Edge.new(source(g, rotate(dst)), dst)
+		}))
+		if (check_mode(arith_spec, result)) { Some(result) } else { None }
+	}
+}
+sum4_graph_bal : Graph(ArithOp) := reassoc_sum4(sum4_graph_left).snd by ProofOp.Pure_Check(131072)
+
+let Four := {d} => Pair(Word(d), Pair(Word(d), Pair(Word(d), Word(d))))
+let spec := {d, x} => { let (a, b, c, e) := x; sum_at(d, a, b, c, e) }
+let enter := {x} => { let (a, b, c, e) := x; [a, b, c, e] }
+let run := {d, g, xs} => wire_run([], step_at(d), g, xs, 4)
+let expect := {_x, y} => WireStatus.Done([y])
+let square := {d} => SimSquare(Four(d), Word(d), Graph(ArithOp), List(Word(d)), Any, spec(d), enter, run(d), expect)
+let rotation := {d : Nat, a : Word(d), b : Word(d), c : Word(d), e : Word(d)} ->
+	Eq(plus(d, plus(d, plus(d, a, b), c), e), plus(d, plus(d, a, b), plus(d, c, e)))
+let rec rotate_sum : rotation := {d, a, b, c, e} => plus4_reassoc(d, a, b, c, e)
+
+// Restrict proof search to the word operations. The loader replays each script against its actual imports.
+let prove := {
+	let words := Ty.assume_verified(empty_env, Nat -> Type_0, Word)
+	let zeroes := Ty.assume_verified(words, {d : Nat} -> Word(d), zeros)
+	let adder := {d : Nat} -> Word(d) -> Word(d) -> Bool -> Pair(Word(d), Bool)
+	let env := Ty.assume_verified(Ty.assume_verified(zeroes, adder, adc), rotation, rotate_sum)
+	{claim, proof} => stem_child(auto_cert_env(ROW_FULL, 16, 131072, env, claim, proof))
+}
+let graph_claim := {g} => {d : Nat} -> square(d, g)
+let direct := {_d, _x} => qed
+sum4_left_graph_ok : graph_claim(sum4_graph_left) := direct by prove(graph_claim(sum4_graph_left), direct)
+let rewrite := {d} =>
+	sim_rewrite(Four(d), Word(d), Graph(ArithOp), List(Word(d)), Any, spec(d), enter, run(d), expect,
+		sum4_graph_left, sum4_graph_bal, sum4_left_graph_ok(d), {x} => {
+			let (a, b, c, e) := x
+			seq(rotate_sum(d, a, b, c, e), qed)
+		})
+
+sum4_bal_graph_ok : graph_claim(sum4_graph_bal) := rewrite by prove(graph_claim(sum4_graph_bal), rewrite)
+
+let pool := [Reg.RAX, Reg.RSI, Reg.RDX, Reg.RCX]
+let move := {dst, src} => if (dst == src) { [] } else { [XInstr.MovReg(dst, src)] }
+let finish := [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]
+
+/// Reuse the left register at last use. Otherwise copy to a free register or reject.
+let rec allocate := {g, ids, env, code} => {
+	let reg := {p} => stem_child(raw_assoc_lookup(env, p))
+	if (ids.is_nil) {
+		let result := reg(source(g, arg(0)))
+		Some(append(code, append(move(Reg.RAX, result), finish)))
+	} else {
+		let id := ids.head
+		let l := reg(source(g, out(id)))
+		let r := reg(source(g, Port.new(id, 1)))
+		let future := filter(Graph.edges(g), {edge} => member(cons(0, ids.tail), Port.node(Edge.dst(edge))))
+		let live := filter(env, {v} => any(future, {edge} => Edge.src(edge) == v.fst))
+		let free := filter(pool, {dst} => dst != r && not(any(live, {v} => v.snd == dst)))
+		if (free.is_nil) { None }
+		else {
+			let dst := if (member(free, l)) { l } else { free.head }
+			let next := append(move(dst, l), [XInstr.Add(dst, r)])
+			allocate(g, ids.tail, cons((out(id), dst), live), append(code, next))
+		}
+	}
+}
+
+lower_arith_x86 : Any := {g} =>
+	if (not(valid_arith(g))) { None }
+	else if let Some(ids) = wire_schedule(g) {
+		allocate(g, ids, zip(map([0, 1, 2, 3], arg), pool), move(Reg.RAX, Reg.RDI))
+	} else { None }
+
+let program := {g} => if let Some(code) = lower_arith_x86(g) { code } else { [] }
+sum4_x86_left : List(Any) := program(sum4_graph_left)
+sum4_x86_bal : List(Any) := program(sum4_graph_bal)
+
+sum4_bytes_left : List(Nat) := x86_emit(sum4_x86_left)
+sum4_bytes_bal : List(Nat) := x86_emit(sum4_x86_bal)
+
+sum4_observe : Any := {result} =>
+	match result {
+		Ok(st) => (
+			XState.halted(st), x86_reg_get(XState.regs(st), Reg.RAX), XState.mem(st),
+			x86_callee_saved(st), XState.call_stack(st), XState.val_stack(st)
+		),
+		Err(_) => false,
+	}
+
+let extend := {d, w} => (w, zeros(d))
+let abi := {code} => {
+	let load := x86_load_state(code)
+	{d} =>
+	{a : Word(d), b : Word(d), c : Word(d), e : Word(d)} ->
+	{rax : Any, r8 : Any, r9 : Any, r10 : Any, r11 : Any} ->
+	{rbx : Any, rsp : Any, rbp : Any, r12 : Any, r13 : Any, r14 : Any, r15 : Any} ->
+	{flags : Any, mem : Any, fl_add : Any -> Any -> Any, fl_logic : Any -> Any} -> {
+		let saved := AbiSaved.new(rbx, rsp, rbp, r12, r13, r14, r15)
+		let regs := AbiRegs.new(rax, r8, r9, r10, r11, saved)
+		let z := extend(d)
+		let init := x86_abi_state(z(a), z(b), z(c), z(e), regs, flags, mem)
+		let alu := x86_sym_alu(plus(succ(d)), U64.shl, U64.shr_u, fl_add, fl_logic)
+		Eq(sum4_observe(load(alu, init, 7)), (true, zext32(sum_at(d, a, b, c, e)), mem, saved, [], []))
+	}
+}
+let abi_claim := {code} => {d : Nat} -> abi(code, d)
+let left_pf := {_d, _a, _b, _c, _e} =>
+	{_rax, _r8, _r9, _r10, _r11} => {_rbx, _rsp, _rbp, _r12, _r13, _r14, _r15} =>
+	{_flags, _mem, _fl_add, _fl_logic} => qed
+let bal_pf := {d, a, b, c, e} =>
+	{_rax, _r8, _r9, _r10, _r11} => {_rbx, _rsp, _rbp, _r12, _r13, _r14, _r15} =>
+	{_flags, _mem, _fl_add, _fl_logic} => seq(rotate_sum(d, a, b, c, e), qed)
+
+sum4_x86_left_ok : abi_claim(sum4_x86_left) := left_pf by prove(abi_claim(sum4_x86_left), left_pf)
+sum4_x86_bal_ok : abi_claim(sum4_x86_bal) := bal_pf by prove(abi_claim(sum4_x86_bal), bal_pf)
+
+// Keep the concrete operators opaque while the kernel steps the program. Each
+// application replays a checked signature, including the two operands' types.
+let V : Type_0 := Word64 by ProofOp.Univ_Check(128)
+let zero32 : W := zeros(5) by ProofOp.Pure_Check(131072)
+let zero64 : V := U64.zero by ProofOp.Pure_Check(131072)
+let wide_type := V -> V -> Bool -> Pair(V, Bool)
+let narrow_type := W -> W -> Bool -> Pair(W, Bool)
+// Pass both types at the proof site so replay has their universe certificates.
+let adders := {lo, hi} => {
+	let words := Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, hi), Type_0, lo)
+	Ty.assume_verified(Ty.assume_verified(words, wide_type, u64_adc), narrow_type, word_adc32)
+}
+let auto := {ctx, goal} => stem_child(auto_cert_goal(ROW_BASE, 8, 8192, ctx, goal))
+
+// A script carries the current goal, its symbolic context, and the proof steps
+// already chosen. Replay checks the steps against the module's verified imports.
+let start := {env, claim, fn} => (Ctx.new(env, 0), goal_call(v_conc(claim), v_conc(fn)), {pf} => pf)
+let param := {script} => {
+	let (ctx, goal, wrap) := script
+	let (_, dom, rest, _) := stem_child(Ops.read(Ctx.env(ctx), goal, 4096))
+	let i := Ctx.next(ctx)
+	let next := Ctx.new(Ty.assume(Ctx.env(ctx), dom, i), succ(i))
+	let body := goal_body(v_left(rest), v_right(rest), v_sym(i))
+	let emit := {pf} => wrap(ProofOp.Pi_Check(4096).with_k(pf))
+	let state := (next, body, emit)
+	(state, v_sym(i))
+}
+
+let rec app := {script, f, args} =>
+	if (args.is_nil) { (script, f) }
+	else {
+		let (ctx, goal, wrap) := script
+		let env := Ctx.env(ctx)
+		let x := args.head
+		if let Stem(i) = env_lookup_memo(Env.memo(env), env, f, x) { app(script, v_sym(i), args.tail) }
+		else {
+			let sig := stem_child(env_lookup_tagged(Env.facts(env), ENV_PI, f))
+			let ty := stem_child(eval_mach(env, 8192, Mach.MRun(sig.snd, x, [])))
+			let i := Ctx.next(ctx)
+			let next := Ctx.new(Ops.call_env(ctx, f, x, ty), succ(i))
+			let arg := auto(ctx, goal_call(sig.fst, x))
+			let emit := {pf} => wrap(ProofOp.Pi_App(f, sig, x, 8192).with_k((arg, pf)))
+			app((next, goal, emit), v_sym(i), args.tail)
+		}
+	}
+
+let unpack := {script, x, pair_case} => {
+	let (ctx, goal, wrap) := script
+	let ty := stem_child(env_lookup_tagged(Env.facts(Ctx.env(ctx)), ENV_TYPED, x))
+	let arm := {r} => if (Env.pruned(Ctx.env(Req.ctx(r)))) { true } else { Req.ctx(r) }
+	let next := Ops.step_hyp(arm, ctx, goal, x.snd, ty, 4096, (qed, qed, qed))
+	let step := ProofOp.Pure_StepHyp(x.snd, ty, 4096)
+	let done := ProofOp.Pure_Check(0)
+	let emit := {pf} => wrap(step.with_k(if (pair_case) { (done, done, pf) } else { pf }))
+	(next, goal, emit)
+}
+let parts := {script, x} => {
+	let i := Ctx.next(script.fst)
+	(unpack(script, x, true), v_sym(i), v_sym(succ(i)))
+}
+let close_goal := {script} => { let (ctx, goal, wrap) := script; wrap(auto(ctx, goal)) }
+
+/// A concrete add returns two 32-bit halves. Its low half depends only on the two low inputs.
+let low_law := {a : V, b : V} -> Pair(The(W, plus(5, a.fst, b.fst)), W)
+let low_proof := {adders} => {
+	let law := {a : V, b : V} -> Eq(U64.add(a, b), plus(6, a, b))
+	let env := Ty.assume_verified(adders, law, u64_add_eq_plus)
+	let ref := v_conc(word_adc32)
+	let (s1, a) := param(start(env, low_law, U64.add))
+	let (s2, al, ah) := parts(s1, a)
+	let (s3, wide) := app(s2, v_conc(u64_adc), [a])
+	let (s4, low) := app(s3, ref, [al])
+	let (s5, high) := app(s4, ref, [ah])
+	let (s6, b) := param(s5)
+	let (s7, bl, bh) := parts(s6, b)
+	let (s8, sum) := app(s7, wide, [b, v_false])
+	let (s9, lo) := app(s8, low, [bl, v_false])
+	let (s10, hi) := app(s9, high, [bh])
+	let (s11, _, carry) := parts(s10, lo)
+	let (s12, upper) := app(s11, hi, [carry])
+	let (s13, _, _) := parts(s12, upper)
+	let (s14, _, _) := parts(s13, sum)
+	let (end, _) := app(s14, v_conc(u64_add_eq_plus), [a, b])
+	close_goal(end)
+}
+let add_low : low_law := U64.add by low_proof(adders(W, V))
+
+// The ABI ignores flags, but each concrete add evaluates the sign and zero tests.
+let sign := {w} => U64.bit_at(w, 63)
+let rec expose_bits := {i, d, n, finish} =>
+	if (is_zero(d)) { finish(n) }
+	else {
+		let k := nat_pred(d)
+		let step := ProofOp.Pure_StepHyp(i, v_conc(Word(d)), 4096)
+		let done := ProofOp.Pure_Check(0)
+		let fork := expose_bits(n, k, succ(succ(n)), {next} => expose_bits(succ(n), k, next, finish))
+		step.with_k((done, done, fork))
+	}
+let sign64 : V -> Bool := sign by
+	ProofOp.Pi_Check(4096).with_k(expose_bits(0, 6, 1, {_} => ProofOp.Pure_Check(131072)))
+
+let zero_test := {A, z} => {_} => (A -> Bool)({w} => w == z)
+let zero_law := {A : Type_0, z : A, _eq : DecEq(A)} -> zero_test(A, z)
+let test_zero : zero_law := {_A, _z, _eq} => qed
+
+let flags_type := V -> V -> Any
+let flag_proof := {adders, zero64, test_zero, sign64} => {
+	let env := Ty.assume_verified(Ty.assume_verified(Ty.assume_verified(adders, V, zero64),
+		zero_law, test_zero), V -> Bool, sign64)
+	let ctx := Ctx.new(env, 0)
+	let family := {d} => DecEq(Word(d))
+	let next := Ctx.new(Ops.call_env(ctx, v_conc(word_dec), v_conc(6), v_conc(family(6))), 1)
+	let dec := ProofOp.Pi_App(v_conc(word_dec), (v_conc(Nat), v_conc(family)), v_conc(6), 131072)
+	let goal := goal_call(v_conc(flags_type), v_conc(x86_flags_add))
+	let s := v_conc(sign64)
+	let script := (next, goal, {pf} => dec.with_k((ProofOp.Pure_Check(512), pf)))
+	let (s1, _) := app(script, v_conc(test_zero), [v_conc(V), v_conc(zero64), v_sym(0)])
+	let (s2, a) := param(s1)
+	let (s3, wide) := app(s2, v_conc(u64_adc), [a])
+	let (s4, _) := app(s3, s, [a])
+	let (s5, b) := param(s4)
+	let (s6, sum) := app(s5, wide, [b, v_false])
+	let (s7, _) := app(s6, s, [b])
+	let (s8, result, _) := parts(s7, sum)
+	let (s9, _) := app(s8, s, [result])
+	let (end, _) := app(s9, v_conc(U64.is_zero), [result])
+	close_goal(end)
+}
+let flags_add : flags_type := x86_flags_add by flag_proof(adders(W, V), zero64, test_zero, sign64)
+
+let concrete_abi := {code} =>
+	{a : W, b : W, c : W, e : W} ->
+	{rax : Any, r8 : Any, r9 : Any, r10 : Any, r11 : Any} ->
+	{rbx : Any, rsp : Any, rbp : Any, r12 : Any, r13 : Any, r14 : Any, r15 : Any} ->
+	{flags : Any, mem : Any} -> {
+		let saved := AbiSaved.new(rbx, rsp, rbp, r12, r13, r14, r15)
+		let regs := AbiRegs.new(rax, r8, r9, r10, r11, saved)
+		let init := x86_abi_state(zext32(a), zext32(b), zext32(c), zext32(e), regs, flags, mem)
+		// Delay specialization until all the ABI arguments are in scope.
+		let result := sum4_spec((mem, a).snd, b, c, e)
+		Eq(sum4_observe(x86_run_from(7, XAlu.u64, code, init)), (true, zext32(result), mem, saved, [], []))
+	}
+
+let concrete_pf := {_a, _b, _c, _e} =>
+	{_rax, _r8, _r9, _r10, _r11} => {_rbx, _rsp, _rbp, _r12, _r13, _r14, _r15} =>
+	{_flags, _mem} => qed
+
+let ext := {a} => v_fork(a, v_conc(zero32))
+let add32 := {script, a, b} => {
+	let (next, result) := app(script, v_conc(word_adc32), [a, b, v_false])
+	let (end, lo, _) := parts(next, result)
+	(end, lo)
+}
+
+let execute_add := {script, x, y} => {
+	let (ref, lo) := add32(script, v_left(x), v_left(y))
+	let (flags, _) := app(ref, v_conc(flags_add), [x, y])
+	let (sum, result) := app(flags, v_conc(add_low), [x, y])
+	let (split, l, h) := parts(sum, result)
+	(unpack(split, l, false), v_fork(lo, h))
+}
+
+let rec check_state := {n} =>
+	if (is_zero(n)) { ProofOp.Pure_Check(131072) }
+	else { ProofOp.Pi_Check(131072).with_k(check_state(nat_pred(n))) }
+
+let prove_concrete := {adders, zero32, code, balanced} => {
+	let env := Ty.assume_verified(Ty.assume_verified(Ty.assume_verified(adders, W, zero32),
+		flags_type, flags_add), low_law, add_low)
+	let goal := goal_call(v_conc(concrete_abi(code)), v_conc(concrete_pf))
+	let run := {ctx} => {
+		let (s1, a) := param((ctx, goal, {pf} => pf))
+		let (s2, b) := param(s1)
+		let (s3, c) := param(s2)
+		let (s4, e) := param(s3)
+		let (ab, x) := execute_add(s4, ext(a), ext(b))
+		let (end, _) := if (balanced) {
+			let (ce, y) := execute_add(ab, ext(c), ext(e))
+			let (sum, _) := execute_add(ce, x, y)
+			let (abc, v) := add32(sum, v_left(x), c)
+			let (total, _) := add32(abc, v, e)
+			app(total, v_sym(0), [a, b, c, e])
+		} else {
+			let (abc, y) := execute_add(ab, x, ext(c))
+			execute_add(abc, y, ext(e))
+		}
+		let (_, _, wrap) := end
+		wrap(check_state(14))
+	}
+	let ctx := Ctx.new(env, 0)
+	if (balanced) {
+		let family := {d} => {a : Word(d), b : Word(d), c : Word(d), e : Word(d)} ->
+			Eq(plus(d, plus(d, plus(d, a, b), c), e), plus(d, plus(d, a, b), plus(d, c, e)))
+		let next := Ctx.new(Ops.call_env(ctx, v_conc(rotate_sum), v_conc(5), v_conc(family(5))), 1)
+		let op := ProofOp.Pi_App(v_conc(rotate_sum), (v_conc(Nat), v_conc(family)), v_conc(5), 131072)
+		op.with_k((ProofOp.Pure_Check(512), run(next)))
+	} else { run(ctx) }
+}
+
+/// Seven concrete x86 steps return the wrapping 32-bit sum and preserve the ABI state.
+sum4_x86_left_u64_ok : concrete_abi(sum4_x86_left) := concrete_pf by
+	prove_concrete(adders(W, V), zero32, sum4_x86_left, false)
+
+/// The balanced schedule satisfies the same contract with the actual U64 ALU.
+sum4_x86_bal_u64_ok : concrete_abi(sum4_x86_bal) := concrete_pf by
+	prove_concrete(adders(W, V), zero32, sum4_x86_bal, true)

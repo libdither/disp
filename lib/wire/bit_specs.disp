@@ -1,0 +1,49 @@
+// Named concrete `BitExpr` Track B specifications (`lib/wire/bit_specs.disp`).
+open use "../surface.disp"
+open use "bit_expr.disp"
+
+/// Reference specification `3 * x` as a right-associated sum.
+triple_x_spec : BitExpr := times_x(3)
+/// Reference specification `5 * x` as a right-associated sum.
+five_x_spec : BitExpr := times_x(5)
+/// Reference specification `6 * x` as a right-associated sum.
+six_x_spec : BitExpr := times_x(6)
+/// Reference specification `7 * x` as a right-associated sum.
+seven_x_spec : BitExpr := times_x(7)
+/// Reference specification `9 * x` as a right-associated sum.
+nine_x_spec : BitExpr := times_x(9)
+/// Reference specification `10 * x` as a right-associated sum.
+ten_x_spec : BitExpr := times_x(10)
+/// Reference specification `11 * x` as a right-associated sum.
+eleven_x_spec : BitExpr := times_x(11)
+/// Reference specification `15 * x` as a right-associated sum.
+fifteen_x_spec : BitExpr := times_x(15)
+/// Reference specification `18 * x` as a right-associated sum.
+eighteen_x_spec : BitExpr := times_x(18)
+/// Reference specification `21 * x` as a right-associated sum.
+twenty_one_x_spec : BitExpr := times_x(21)
+/// Reference specification `27 * x` as a right-associated sum.
+twenty_seven_x_spec : BitExpr := times_x(27)
+/// Reference specification `30 * x` as a right-associated sum.
+thirty_x_spec : BitExpr := times_x(30)
+/// Reference specification `31 * x` as a right-associated sum.
+thirty_one_x_spec : BitExpr := times_x(31)
+/// Reference specification `33 * x` as a right-associated sum.
+thirty_three_x_spec : BitExpr := times_x(33)
+
+/// Reference specification for clearing the lowest set bit (`x & (x - 1)`).
+clear_lsb_spec : BitExpr := clear_lsb_expr
+/// Reference specification for isolating the lowest set bit (`x & -x`).
+isolate_lsb_spec : BitExpr := isolate_lsb_expr
+/// Reference specification for clearing the two lowest set bits.
+clear_two_lsbs_spec : BitExpr := clear_two_lsbs_expr
+/// Reference specification `(3 * x) + clear_lsb(x)`.
+triple_plus_clear_lsb_spec : BitExpr := BitExpr.BAdd(triple_x_spec, clear_lsb_expr)
+/// Reference specification `(6 * x) + isolate_lsb(x)`.
+six_x_plus_isolate_lsb_spec : BitExpr := BitExpr.BAdd(six_x_spec, isolate_lsb_expr)
+/// Reference specification `(9 * x) + clear_lsb(x)`.
+nine_x_plus_clear_lsb_spec : BitExpr := BitExpr.BAdd(nine_x_spec, clear_lsb_expr)
+/// Reference specification `(9 * x) ^ clear_lsb(x)`.
+nine_x_xor_clear_lsb_spec : BitExpr := BitExpr.BXor(nine_x_spec, clear_lsb_expr)
+/// Reference specification `(15 * x) + clear_two_lsbs(x)`.
+fifteen_x_plus_clear_two_lsbs_spec : BitExpr := BitExpr.BAdd(fifteen_x_spec, clear_two_lsbs_expr)

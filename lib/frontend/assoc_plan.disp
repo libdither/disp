@@ -1,0 +1,28 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "assoc.disp"
+raw open use raw "assoc_index.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "assoc_index.disp"
+
+let Rows := List(Tree)
+
+/// Stop as soon as the required prefix exists.
+raw let rec wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tail} => if (is_zero(n)) { true } else { wide(tail, nat_pred(n)) }, xs)
+
+/// Index construction must pay for itself over this batch of probes.
+raw rec use_index : Rows -> Rows -> Bool := {xs, rows} =>
+	if (wide(xs, 95)) { wide(rows, 191) } else { false }
+
+raw plan : Rows -> Rows -> Rows := {xs, rows} =>
+	if (use_index(xs, rows)) { cons(true, assoc_build(rows)) } else { cons(false, rows) }
+
+raw rec read_binding : Rows -> Tree -> Tree := {index, key} =>
+	if (index.head) { assoc_get(index.tail, key) } else { assoc_lookup(index.tail, key) }
+
+rec plan_correct : {xs : Rows, rows : Rows, k : Tree} ->
+	Eq(read_binding(plan(xs, rows), k), assoc_lookup(rows, k)) :=>
+	if (use_index(xs, rows)) { assoc_correct(rows, k) } else { qed }
