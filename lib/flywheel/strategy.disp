@@ -138,9 +138,9 @@ raw let rec validate := {tools, policy, refs, cost, traces} =>
 
 raw impl Strategy {
 	/// Mine from the training split only. The validation split orders proposals before transfer.
-	learn := {tools, parent, rows, seeds, refs} =>
+	learn := {tools, policies, refs} =>
 		Problem.new(
-			{_} => Policy.candidates(parent, rows, seeds),
+			{_} => policies,
 			{policy} => raw_len(Policy.show(policy)),
 			{policy} => validate(tools, policy, refs, U64.zero, []))
 }

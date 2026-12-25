@@ -95,8 +95,8 @@ raw rec experiment_options := {compiler, args, flags} =>
 	if (args.is_nil) { IO.pure(raw_rev(flags)) }
 	else {
 		let (key, val) := fw_split_first(args.head, 61, [])
-		let boolean := raw_mem(["--rollback", "--info", "--help"], key) || (not(compiler) && key == "--recursive")
-		let many := not(compiler) && raw_mem(["--train-target", "--validation-target", "--heldout-target", "--target", "--llm-arg"], key)
+		let boolean := raw_mem(["--rollback", "--info", "--help"], key) || (not(compiler) && (key == "--recursive" || key == "--external-only"))
+		let many := not(compiler) && raw_mem(["--train-target", "--validation-target", "--heldout-target", "--target", "--llm-arg", "--law"], key)
 		let single := raw_mem(["--state-dir", "--fuel", "--time-ms", "--expected-uses"], key) ||
 			if (compiler) { key == "--strategy" || key == "--workload" } else { raw_mem(["--setup-ns", "--llm", "--replay", "--out", "--self-rebuild"], key) }
 		if (not(boolean || many || single) || (boolean && key != args.head) || (not(boolean) && val.is_nil)) {

@@ -57,7 +57,7 @@ raw let proof_stats := {trials} => {
 		" restored=", total(ProofAttempt.restored), " fallbacks=", raw_nat_to_str(raw_len(filter(attempts, ProofAttempt.retried)))])
 }
 
-raw let rec study := {config, phase, specs, rows} =>
+raw let rec study := {config, phase, specs, rows, laws} =>
 	if (specs.is_nil) { IO.pure(rows) }
 	else {
 		let (dir, fuel, deadline) := config
@@ -67,7 +67,7 @@ raw let rec study := {config, phase, specs, rows} =>
 		loaded <- load(dir, rows, specs.head)
 		let (id, target) := loaded
 		ready <- Cost.native
-		run <- Derive.run(target, hints, true, if (validation) { 1 } else { fuel }, deadline)
+		run <- Derive.train(target, hints, laws, if (validation) { 1 } else { fuel }, deadline)
 		end <- Cost.native
 		let (feature, ref, result) := run
 		let best := Search.winner(result)
@@ -82,7 +82,7 @@ raw let rec study := {config, phase, specs, rows} =>
 			" prepare_ns=", ns(start, ready), " search_ns=", ns(ready, end)
 		]))
 		_ <- IO.gc_tick
-		study(config, phase, specs.tail, [row, ...rows])
+		study(config, phase, specs.tail, [row, ...rows], laws)
 	}
 
 raw let report := {id, rows} => {
@@ -111,7 +111,7 @@ raw let rec solve := {budget, hints, graph, slots, evidence, runs} =>
 		let base := Sites.project(graph, slot)
 		let (_, base_fns, base_entry) := base
 		let n := Term.arity(raw_nth(base_fns, base_entry))
-		run <- Derive.run_with(policy, (t, n, base), hints, false, fuel, deadline)
+		run <- Derive.run_with(policy, (t, n, base), hints, false, [], fuel, deadline)
 		let (_, _, result) := run
 		if (not(Search.won(result))) { solve(budget, hints, graph, slots.tail, evidence, [run, ...runs]) }
 		else {
@@ -166,7 +166,7 @@ raw let replay := {config, store, mode, spec, path} => {
 }
 
 raw let allowed := ["--recursive", "--info", "--state-dir", "--time-ms", "--fuel", "--out",
-	"--train-target", "--validation-target", "--target"]
+	"--train-target", "--validation-target", "--target", "--law"]
 
 raw derive_cli := {argv, started} => {
 	let strategy := {s} => fw_split_first(s, 61, []).fst == "--proof-strategy"
@@ -177,6 +177,7 @@ raw derive_cli := {argv, started} => {
 	let train := experiment_values(flags, "--train-target")
 	let val := experiment_values(flags, "--validation-target")
 	let test := experiment_values(flags, "--target")
+	let laws := experiment_values(flags, "--law")
 	let path := experiment_option(flags, "--out", "")
 	let info := experiment_set_flag(flags, "--info")
 	let learning := not(train.is_nil) && not(val.is_nil) && test.is_nil && path.is_nil && not(info)
@@ -188,6 +189,7 @@ raw derive_cli := {argv, started} => {
 		IO.print(Archive.text([
 			"disp opt --recursive --derive --state-dir=DIR",
 			"  Learn using --train-target=file:fn --validation-target=file:fn (unary List(Nat) inputs)",
+			"  Supply one --law=KEY per training attempt to order the existing grammar. Validation stays independent.",
 			"  Apply using --target=file:fn [--out=ELF] or inspect using --info",
 			"  Add --proof-strategy=learn to revisit one approved training and validation pair per law",
 			"  Replay with --proof-strategy=auto (default), full, direct or local",
@@ -197,8 +199,11 @@ raw derive_cli := {argv, started} => {
 		]))
 	} else if (not(requested) || not(all(flags, {flag} => raw_mem(allowed, flag.fst))) || not(learning || apply)) {
 		Archive.fail("incompatible derivation options")
+	} else if (not(laws.is_nil) && (not(learning) || fitting || dedup(laws) != laws)) {
+		Archive.fail("expected distinct training laws")
 	} else {
-		f <- experiment_number(flags, "--fuel", if (learning) { "512" } else { "1" }, "512")
+		let budget := if (not(laws.is_nil)) { raw_nat_to_str(raw_len(laws)) } else if (learning) { "512" } else { "1" }
+		f <- experiment_number(flags, "--fuel", budget, "512")
 		ms <- experiment_number(flags, "--time-ms", "600000", "86400000")
 		let deadline := Cost.add(Cost.parse(started), Cost.scale(ms, Cost.parse("1000000")))
 		let config := (dir, U64.to_nat(f), deadline)
@@ -208,6 +213,7 @@ raw derive_cli := {argv, started} => {
 			guide <- ProofGuide.read(dir, store)
 			report_proofs(dir, store, guide)
 		}
+		else if (not(laws.is_nil) && raw_len(laws) != U64.to_nat(f)) { Archive.fail("expected one law per attempt") }
 		else if (deadline == U64.max || (learning && U64.is_zero(f))) { Archive.fail("invalid limit") }
 		else if (not(learning)) { replay(config, store, mode, test.head, path) }
 		else if (fitting) {
@@ -215,8 +221,8 @@ raw derive_cli := {argv, started} => {
 			report_proofs(dir, store, guide)
 		}
 		else {
-			discovered <- study(config, "train", train, store.snd)
-			rows <- study(config, "validate", val, discovered)
+			discovered <- study(config, "train", train, store.snd, laws)
+			rows <- study(config, "validate", val, discovered, [])
 			id <- LawStore.save(dir, rows)
 			report(id, rows)
 		}

@@ -1,0 +1,17 @@
+open use "lib/surface.disp"
+
+rec join : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+    if (xs.is_nil) { ys } else { cons(xs.head, join(xs.tail, ys)) }
+
+rec finish : {xs : List(Nat), ys : List(Nat)} -> List(Nat) :=>
+    if (xs.is_nil) { cons(0, ys) } else { cons(xs.head, finish(xs.tail, ys)) }
+
+rec escape : {xs : List(Nat)} -> List(Nat) :=>
+    if (xs.is_nil) { [] } else { join([1, xs.head], escape(xs.tail)) }
+
+frame : List(Nat) -> List(Nat) := {xs} => finish(escape(xs), [])
+
+rec copy_runs : {xs : List(Nat)} -> List(Nat) :=>
+    if (xs.is_nil) { [] } else { join([xs.head, xs.head, xs.head], copy_runs(xs.tail)) }
+
+block : List(Nat) -> List(Nat) := {xs} => finish(copy_runs(xs), [])
