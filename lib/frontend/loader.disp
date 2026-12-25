@@ -722,15 +722,15 @@ raw let rec try_policy_stages_io := {
 
 // Equal entries and reads keep the ordered certificate pool identical.
 // Only the first miss needs to enter the IO loop and open a search environment.
-raw let rec reuse_prefix := {entries, deps, old, prior, done, n, rev} => {
-	let stop := (entries, deps, prior, done, n, t((old, rev, n, n, true, true, true)))
+raw let rec reuse_prefix := {entries, deps, old, prior, done, n, rev, resumable} => {
+	let stop := (entries, deps, prior, done, n, t((old, rev, n, n, true, true, true)), resumable)
 	if (entries.is_nil || old.is_nil || not(is_fork(deps))) { stop }
 	else {
-		let (prev, reads, _, cert, _) := old.head
+		let (prev, reads, _, cert, (_, extra, _)) := old.head
 		if (entries.head != prev || t(deps.head) != reads) { stop }
 		else {
 			reuse_prefix(entries.tail, deps.tail, old.tail, cons(prior_fact(prev), prior),
-				cons(cert, done), succ(n), cons(old.head, rev))
+				cons(cert, done), succ(n), cons(old.head, rev), resumable && is_zero(extra))
 		}
 	}
 }
@@ -783,20 +783,10 @@ raw let record_entry := {revision, index, reused, entry, reads, direct, cert, me
 		t((rest, cons(item, rev), next_hits, next_prefix, matches))
 	} else { t }
 
-// Diagnosis uses full search and the initial atomic check. Fall back to
-// diagnosing from scratch if either could have produced a different prefix.
-raw let diagnostic_prefix := {revision, policy} =>
-	if let Stem((_, rev, _)) = revision {
-		policy == default_proof_policy && all(rev, {item} => {
-			let (_, _, _, _, (_, used_extra, _)) := item
-			is_zero(used_extra)
-		})
-	} else { false }
-
 raw let rec verify_policy_entries_io := {
 	cur_path, policy, row, depth, fuel, mod_edges, search_edges,
 	entries, dep_lists, has_per_entry, prior_rev, done_rev, done_len,
-	fit_opt, full_opt, profile, revision
+	fit_opt, full_opt, profile, revision, resumable
 } =>
 	if (entries.is_nil) { IO.pure(("Ok", raw_rev(done_rev), revision)) }
 	else {
@@ -828,8 +818,8 @@ raw let rec verify_policy_entries_io := {
 		}
 		let (cert_opt, t_search, t_init, t_done, method, fit_next, full_next) := step_res
 		if let Stem(cert) = cert_opt {
+			let (winning, used_extra, _) := method
 			_ <- if (timing) {
-				let (winning, used_extra, _) := method
 				let stage_tag := if (winning.is_nil) { "by" } else { winning.head.fst }
 				emit_verify_profile(cur_path, decl_name, t0, t_search, t_init, t_done, raw_len(Cert.deps(cert)), used_extra, stage_tag)
 			} else { IO.pure(t) }
@@ -842,9 +832,9 @@ raw let rec verify_policy_entries_io := {
 			verify_policy_entries_io(
 				cur_path, policy, row, depth, fuel, mod_edges, search_edges,
 				entries.tail, next_deps, has_per_entry, cons(fact, prior_rev), cons(cert, done_rev), succ(done_len),
-				fit_next, full_adv, profile, next
+				fit_next, full_adv, profile, next, resumable && is_zero(used_extra)
 			)
-		} else if (diagnostic_prefix(revision, policy)) {
+		} else if (resumable) {
 			IO.pure(("Err", t((entries, dep_lists, prior_rev, done_rev, done_len))))
 		} else { IO.pure(("Err", t)) }
 	}
@@ -1026,13 +1016,17 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 			let fuel := if (is_stem(sf)) { sf.fst } else { 16384 }
 			let search_edges := filter_fitting(row, mod_edges)
 			let key := (cur_path, pins, es, pol_res.snd, has_per_entry, mod_edges, fs_guards(next_st), fs_mod_cache(next_st))
-			let (todo, pending, prior_rev, done_rev, prefix_len, revision) := if (is_stem(previous) && not(any(entries, explicit_hint))) {
+			// Diagnosis repeats default full search and initial replay. A different policy,
+			// a wrapped hint or a different replay path requires a fresh diagnosis.
+			let plain := not(any(entries, explicit_hint))
+			let eligible := plain && pol_res.snd == default_proof_policy
+			let (todo, pending, prior_rev, done_rev, prefix_len, revision, resumable) := if (is_stem(previous) && plain) {
 				let old := if let Stem(xs) = raw_assoc_lookup(previous.fst, key) { xs } else { [] }
-				reuse_prefix(entries, dep_lists, old, [], [], 0, [])
-			} else { (entries, dep_lists, [], [], 0, t) }
+				reuse_prefix(entries, dep_lists, old, [], [], 0, [], eligible)
+			} else { (entries, dep_lists, [], [], 0, t, eligible) }
 			result <- verify_policy_entries_io(
 				cur_path, pol_res.snd, row, depth, fuel, mod_edges, search_edges,
-				todo, pending, has_per_entry, prior_rev, done_rev, prefix_len, t, t, profile, revision
+				todo, pending, has_per_entry, prior_rev, done_rev, prefix_len, t, t, profile, revision, resumable
 			)
 			let diagnose := {resume} => {
 				let (claims, deps, prior, done, n) := if let Stem(ctx) = resume { ctx } else { (entries, dep_lists, [], [], 0) }

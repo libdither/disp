@@ -137,6 +137,14 @@ test original.copy = copy
     write("caller.disp", good + "bad : Empty := t\n")
     run("--verify", "caller.disp", code=1, error="kernel verification failed: bad")
 
+    # Resuming after a verified prefix and diagnosing from scratch must agree.
+    errors = "left_bad : Empty := t\nkeep : Nat := x\nright_bad : Empty := t\n"
+    prefix = 'open use raw "lib/theories/tactics.disp"\nlet x : Nat := 16\n'
+    for witness in ("x", "16 by p_check(1)"):
+        write("failed.disp", prefix + f"consumer : Nat := {witness}\n" + errors)
+        run("test", "--verify", "--profile", "failed.disp", code=1,
+            error="kernel verification failed: left_bad, right_bad\n")
+
     # Reading the raw artifact first must not discharge the checked import.
     write("dual.disp", "raw impossible : Empty := t\n")
     write("reimport.disp", 'let early := use raw "dual.disp"\ntest early.impossible = t\n')

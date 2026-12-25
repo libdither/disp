@@ -153,11 +153,11 @@ esac
 WEIGHTS = {
     "tests/bridge_ua_binnat": 1042, "search/repr_binnat": 746, "tests/cart_s1": 620,
     "tests/presheaf_ext": 597, "x86/proofs": 416, "x86/proofs_opt": 412, "x86/proofs_fo": 402,
-    "x86/proofs_pcm": 387, "tests/cart_cubical": 360, "tests/presheaf": 333,
+    "x86/proofs_pcm": 387, "tests/cart_glue": 360, "tests/presheaf": 333,
     "tests/cubical": 296, "tests/groupoid": 255, "gpu/proofs": 250, "wasm/proofs_loops": 246,
     "wasm/proofs": 236, "tests/cart_ua": 230, "search/repr_difflist": 222,
     "tests/flywheel_closed": 191, "search/scorer": 174, "tests/presheaf_laws": 138,
-    "bench/verify_pilot": 123, "search/refine": 119, "domain": 104,
+    "bench/verify_pilot": 123, "tests/cart_cubical": 120, "search/refine": 119, "domain": 104,
     "flywheel/kernel_cert": 82, "tests/per": 60,
     "wire/bit_proof": 310, "wire/x86_loop_proof": 310, "wire/search": 230,
     "wire/evolve": 205, "wire/array_sum": 190, "wire/sum4": 185, "wire/synth_cert": 175,
