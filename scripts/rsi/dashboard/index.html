@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disp Continuous RSI — Live Monitor</title>
+<style>
+  :root {
+    --bg: #0d1117; --card: #161b22; --border: #30363d; --text: #e6edf3;
+    --muted: #8b949e; --green: #3fb950; --amber: #d29922; --red: #f85149;
+    --blue: #58a6ff; --purple: #bc8cff; --cyan: #39c5cf;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.45; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--card); }
+  h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+  h2 { margin: 0 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .banner { padding: 10px 20px; font-weight: 600; display: none; }
+  .banner.ok { background: #12261e; color: var(--green); border-bottom: 1px solid #238636; display: block; }
+  .banner.amber { background: #2b2111; color: var(--amber); border-bottom: 1px solid #9e6a03; display: block; }
+  .banner.red { background: #2d1418; color: var(--red); border-bottom: 1px solid #da3633; display: block; }
+  main { padding: 18px 20px 40px; max-width: 1440px; margin: 0 auto; display: grid; gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; overflow: hidden; }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 4px 10px; font-size: 13px; }
+  .kv .k { color: var(--muted); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 600; }
+  .pill.green { background: #12261e; color: var(--green); border: 1px solid #238636; }
+  .pill.amber { background: #2b2111; color: var(--amber); border: 1px solid #9e6a03; }
+  .pill.red { background: #2d1418; color: var(--red); border: 1px solid #da3633; }
+  .pill.blue { background: #122138; color: var(--blue); border: 1px solid #1f6feb; }
+  .pill.muted { background: #21262d; color: var(--muted); border: 1px solid var(--border); }
+  .bar { height: 7px; background: #21262d; border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
+  .bar > div { height: 100%; background: var(--blue); }
+  .bar.warn > div { background: var(--amber); }
+  .bar.crit > div { background: var(--red); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  pre { background: #0b0f14; border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .tab { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  .tab.active { background: #1f6feb; border-color: #388bfd; color: #fff; }
+  svg.chart { width: 100%; height: 220px; background: #0b0f14; border: 1px solid var(--border); border-radius: 6px; display: block; }
+  .meta { color: var(--muted); font-size: 12px; }
+  button.linkbtn { background: none; border: none; color: var(--blue); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Disp Continuous RSI — Live Monitor</h1>
+    <div class="meta" id="hdr-sub">Loading telemetry...</div>
+  </div>
+  <div id="hdr-pills"></div>
+</header>
+<div id="health-banner" class="banner"></div>
+
+<main>
+  <section class="grid-3" id="cluster-cards"></section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Last Swarm Run &amp; Queue</h2>
+      <div id="last-run-box" class="meta">No swarm runs recorded yet.</div>
+      <div id="log-drawer" style="display:none; margin-top:10px;">
+        <div class="meta" id="log-title"></div>
+        <pre id="log-content"></pre>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Phase 0 Calibration &amp; GB10 Vulkan Smoke</h2>
+      <div id="calib-box" class="meta">Pending Phase 0 calibration.</div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Target Performance Curve (Lower = Faster)</h2>
+      <div class="tabs" id="target-tabs"></div>
+      <svg class="chart" id="target-chart" viewBox="0 0 600 220"></svg>
+      <div class="meta" id="target-caption" style="margin-top:6px;"></div>
+    </div>
+    <div class="card">
+      <h2>Discovery &amp; Verification Curve (Lower = Faster)</h2>
+      <div class="tabs" id="disc-tabs"></div>
+      <svg class="chart" id="disc-chart" viewBox="0 0 600 220"></svg>
+      <div class="meta" id="disc-caption" style="margin-top:6px;"></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Pareto Bottlenecks &amp; Slowest Declarations</h2>
+      <div id="pareto-box"></div>
+    </div>
+    <div class="card">
+      <h2>Periodic Monitor &amp; Watchdog Log</h2>
+      <div id="monitor-box" class="meta">No monitor entries yet.</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Recent Swarm Runs &amp; Failure Taxonomy</h2>
+    <div id="taxonomy-pills" style="margin-bottom:10px;"></div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr><th>Run ID</th><th>Stage</th><th>Status</th><th>Profile</th><th>Branch</th><th>Cold / Warm (s)</th><th>Delta</th><th>Reason / Log</th></tr>
+        </thead>
+        <tbody id="runs-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const TARGET_WORKLOADS = ["loader_test", "std_load", "domain_test_load", "verdict_load", "warm_file_edit", "self_build"];
+const DISC_WORKLOADS = ["word_laws_warm", "word_laws_cold", "synth_cert_warm", "synth_cert_cold", "bit_cert_warm", "warm_single_proof", "binding_filter_opt_cold", "antt_treeconv_15", "antt_fan_1024"];
+let selectedTarget = null;
+let selectedDisc = null;
+
+function el(tag, attrs, text) {
+  const node = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else node.setAttribute(k, String(v));
+  }
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+function pill(text, cls) { return el("span", { class: "pill " + cls }, text); }
+
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+function ageSeconds(ts, serverNowMs) {
+  if (!ts) return null;
+  const parsed = Date.parse(ts);
+  if (Number.isNaN(parsed)) return null;
+  return Math.max(0, Math.round((serverNowMs - parsed) / 1000));
+}
+
+function fmtAge(sec) {
+  if (sec === null) return "never";
+  if (sec < 90) return sec + "s ago";
+  if (sec < 3600) return Math.round(sec / 60) + "m ago";
+  return (sec / 3600).toFixed(1) + "h ago";
+}
+
+function renderBar(pct) {
+  const wrap = el("div", { class: "bar" + (pct > 85 ? " crit" : pct > 65 ? " warn" : "") });
+  const fill = el("div");
+  fill.style.width = Math.min(100, Math.max(0, pct)) + "%";
+  wrap.appendChild(fill);
+  return wrap;
+}
+
+function renderChart(svgId, captionId, seriesName, points, color) {
+  const svg = document.getElementById(svgId);
+  const cap = document.getElementById(captionId);
+  clear(svg);
+  if (!points || points.length === 0) {
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("x", "300"); t.setAttribute("y", "115"); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("fill", "#8b949e"); t.setAttribute("font-size", "13");
+    t.textContent = "No samples recorded yet for " + (seriesName || "workload");
+    svg.appendChild(t);
+    cap.textContent = "";
+    return;
+  }
+  const padL = 52, padR = 18, padT = 18, padB = 28, W = 600, H = 220;
+  const vals = points.map(p => p.val_s);
+  const minV = Math.min(...vals) * 0.9;
+  const maxV = Math.max(...vals) * 1.1 || 1;
+  const xOf = i => points.length === 1 ? (padL + W - padR) / 2 : padL + (i / (points.length - 1)) * (W - padL - padR);
+  const yOf = v => H - padB - ((v - minV) / Math.max(maxV - minV, 1e-6)) * (H - padT - padB);
+
+  for (let k = 0; k <= 3; k++) {
+    const v = minV + (k / 3) * (maxV - minV);
+    const y = yOf(v);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", padL); line.setAttribute("x2", W - padR);
+    line.setAttribute("y1", y); line.setAttribute("y2", y);
+    line.setAttribute("stroke", "#21262d");
+    svg.appendChild(line);
+    const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    lbl.setAttribute("x", padL - 6); lbl.setAttribute("y", y + 4); lbl.setAttribute("text-anchor", "end");
+    lbl.setAttribute("fill", "#8b949e"); lbl.setAttribute("font-size", "11");
+    lbl.textContent = v.toFixed(2) + "s";
+    svg.appendChild(lbl);
+  }
+
+  const d = points.map((p, i) => (i === 0 ? "M" : "L") + xOf(i).toFixed(1) + "," + yOf(p.val_s).toFixed(1)).join(" ");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  path.setAttribute("d", d); path.setAttribute("fill", "none"); path.setAttribute("stroke", color); path.setAttribute("stroke-width", "2");
+  svg.appendChild(path);
+
+  points.forEach((p, i) => {
+    const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    c.setAttribute("cx", xOf(i).toFixed(1)); c.setAttribute("cy", yOf(p.val_s).toFixed(1));
+    c.setAttribute("r", "3.5"); c.setAttribute("fill", color);
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    title.textContent = `${p.label || p.commit} (${p.ts}): ${p.val_s}s [arch=${p.arch || "?"}]`;
+    c.appendChild(title);
+    svg.appendChild(c);
+  });
+
+  const last = points[points.length - 1];
+  const first = points[0];
+  const delta = first.val_s > 0 ? (((last.val_s - first.val_s) / first.val_s) * 100).toFixed(1) : "0.0";
+  cap.textContent = `${seriesName}: ${points.length} sample(s) · latest ${last.val_s}s (${last.label || last.commit}, arch=${last.arch || "?"}) · span delta ${delta}%`;
+}
+
+async function showLog(name) {
+  const drawer = document.getElementById("log-drawer");
+  const title = document.getElementById("log-title");
+  const pre = document.getElementById("log-content");
+  drawer.style.display = "block";
+  title.textContent = "Log tail: " + name;
+  pre.textContent = "Loading...";
+  try {
+    const resp = await fetch("/api/logs/" + encodeURIComponent(name), { cache: "no-store" });
+    pre.textContent = resp.ok ? await resp.text() : ("HTTP " + resp.status);
+  } catch (e) {
+    pre.textContent = String(e);
+  }
+}
+
+async function refresh() {
+  try {
+    const resp = await fetch("/api/summary.json", { cache: "no-store" });
+    const serverDateHdr = resp.headers.get("Date");
+    const serverNowMs = serverDateHdr ? Date.parse(serverDateHdr) : Date.now();
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const data = await resp.json();
+    const hb = data.heartbeat || {};
+    const ctrl = hb.control || {};
+    const workers = hb.workers || [];
+    const breaker = hb.circuit_breaker || {};
+    const producers = hb.producers || {};
+
+    const hbAge = ageSeconds(hb.ts, serverNowMs);
+    document.getElementById("hdr-sub").textContent =
+      `Snapshot ${hb.ts || "?"} (${fmtAge(hbAge)}) · Watchdog ${fmtAge(ageSeconds(producers.watchdog, serverNowMs))} · Monitor ${fmtAge(ageSeconds(producers.monitor, serverNowMs))}`;
+
+    const pills = document.getElementById("hdr-pills");
+    clear(pills);
+    pills.appendChild(pill(breaker.tripped ? "CIRCUIT BREAKER TRIPPED" : "SYSTEM HEALTHY", breaker.tripped ? "red" : "green"));
+    pills.appendChild(document.createTextNode(" "));
+    pills.appendChild(pill("Gate: " + (ctrl.gate_stage || "idle"), ctrl.gate_active ? "blue" : "muted"));
+
+    const banner = document.getElementById("health-banner");
+    if (breaker.tripped) {
+      banner.className = "banner red";
+      banner.textContent = "CIRCUIT BREAKER ACTIVE: " + (breaker.reasons || []).join("; ");
+    } else if (hbAge === null || hbAge > 600) {
+      banner.className = "banner red";
+      banner.textContent = "STALE HEARTBEAT: watchdog snapshot is " + fmtAge(hbAge) + " (> 10m). Check rsi-watchdog.timer.";
+    } else if (hbAge > 180) {
+      banner.className = "banner amber";
+      banner.textContent = "DELAYED HEARTBEAT: watchdog snapshot is " + fmtAge(hbAge) + " (> 3m).";
+    } else {
+      const unreachable = workers.filter(w => !w.reachable).map(w => w.name);
+      if (unreachable.length > 0) {
+        banner.className = "banner amber";
+        banner.textContent = "Worker(s) unreachable: " + unreachable.join(", ");
+      } else {
+        banner.className = "banner ok";
+        banner.textContent = "All nodes healthy · watchdog fresh (" + fmtAge(hbAge) + ") · zero circuit breakers tripped.";
+      }
+    }
+
+    // Cluster cards
+    const cards = document.getElementById("cluster-cards");
+    clear(cards);
+    const ctrlCard = el("div", { class: "card" });
+    ctrlCard.appendChild(el("h2", null, "Control Host (x86_64)"));
+    const ctrlPct = ctrl.mem_total_gb ? (100 * ctrl.mem_used_gb / ctrl.mem_total_gb) : 0;
+    ctrlCard.appendChild(renderBar(ctrlPct));
+    const ctrlKv = el("div", { class: "kv" });
+    [
+      ["Load (1m/5m)", `${ctrl.load_1m ?? "?"} / ${ctrl.load_5m ?? "?"} (${ctrl.cores ?? "?"} cores)`],
+      ["RAM used/avail", `${ctrl.mem_used_gb ?? "?"} / ${ctrl.mem_avail_gb ?? "?"} GiB (${ctrl.mem_total_gb ?? "?"} total)`],
+      ["Disk free", `${ctrl.disk_free_gb ?? "?"} GiB`],
+      ["Gate status", ctrl.gate_active ? `${ctrl.gate_stage} (${ctrl.gate_run_id}, ${ctrl.gate_stage_age_s}s)` : "idle"],
+    ].forEach(([k, v]) => { ctrlKv.appendChild(el("div", { class: "k" }, k)); ctrlKv.appendChild(el("div", null, v)); });
+    ctrlCard.appendChild(ctrlKv);
+    cards.appendChild(ctrlCard);
+
+    workers.forEach(w => {
+      const wc = el("div", { class: "card" });
+      const head = el("h2", null, `${w.name} (ARM64 + GB10) `);
+      head.appendChild(pill(w.reachable ? "ONLINE" : "OFFLINE", w.reachable ? "green" : "red"));
+      wc.appendChild(head);
+      if (!w.reachable) {
+        wc.appendChild(el("div", { class: "meta" }, w.error || "unreachable"));
+      } else {
+        const cap = w.mem_cap_gb || 64;
+        const usedSlice = (w.slice_mem_gb || 0) + ((w.gpu_procs_mb || 0) / 1024);
+        wc.appendChild(renderBar(100 * usedSlice / cap));
+        const kv = el("div", { class: "kv" });
+        [
+          ["Load (1m/5m)", `${w.load_1m} / ${w.load_5m} (${w.cores} cores)`],
+          ["MemAvailable", `${w.mem_avail_gb} GiB free / ${w.mem_total_gb} GiB`],
+          ["rsi.slice cap", `${w.slice_mem_gb ?? 0} GiB cgroup + ${w.gpu_procs_mb ?? 0} MiB GPU / ${cap} GiB`],
+          ["GPU util", w.gpu_util_pct !== null && w.gpu_util_pct !== undefined ? `${w.gpu_util_pct}%` : "n/a"],
+          ["Disk free", `${w.disk_free_gb} GiB`],
+          ["Owned jobs", (w.owned_jobs || []).length ? w.owned_jobs.map(j => j.unit).join(", ") : "none"],
+        ].forEach(([k, v]) => { kv.appendChild(el("div", { class: "k" }, k)); kv.appendChild(el("div", null, v)); });
+        wc.appendChild(kv);
+      }
+      cards.appendChild(wc);
+    });
+
+    // Last run & queue
+    const lr = document.getElementById("last-run-box");
+    clear(lr);
+    const q = data.queue_counts || {};
+    const qRow = el("div", { style: "margin-bottom:10px; display:flex; flex-wrap:wrap; gap:6px;" });
+    Object.entries(q).forEach(([k, v]) => qRow.appendChild(pill(`${k}: ${v}`, v > 0 && k === "needs_human" ? "amber" : "muted")));
+    lr.appendChild(qRow);
+    if (data.last_run) {
+      const r = data.last_run;
+      const kv = el("div", { class: "kv" });
+      [
+        ["Run ID", r.run_id],
+        ["Status", `${r.status} (stage=${r.stage || "?"})`],
+        ["Branch / Profile", `${r.branch || "?"} · ${r.profile || "?"}`],
+        ["Cold / Warm", `${r.cold_verify_s ?? "-"}s / ${r.warm_verify_s ?? "-"}s`],
+        ["Paired Delta", r.paired_delta_pct !== undefined ? `${r.paired_delta_pct}%` : "-"],
+        ["Timestamp", r.ended_at || r.ts || "?"],
+        ["Reason", r.reject_reason || "ok"],
+      ].forEach(([k, v]) => { kv.appendChild(el("div", { class: "k" }, k)); kv.appendChild(el("div", null, v)); });
+      lr.appendChild(kv);
+      if (r.log_relpath) {
+        const btn = el("button", { class: "linkbtn", style: "margin-top:8px;" }, "Inspect log tail");
+        btn.addEventListener("click", () => showLog(r.log_relpath));
+        lr.appendChild(btn);
+      }
+    } else {
+      lr.appendChild(el("div", { class: "meta" }, "No swarm runs recorded yet."));
+    }
+
+    // Calibration & GB10
+    const cb = document.getElementById("calib-box");
+    clear(cb);
+    if (data.calibration) {
+      const tbl = el("table");
+      const thr = el("tr");
+      ["Workload", "x86 Native (s)", "ARM64 disp-boot (s)", "Ratio", "ARM64 RSS"].forEach(h => thr.appendChild(el("th", null, h)));
+      tbl.appendChild(el("thead").appendChild(thr).parentNode);
+      const tb = el("tbody");
+      (data.calibration.rows || []).forEach(row => {
+        const tr = el("tr");
+        [row.workload, row.x86_s, row.arm64_s, row.ratio_x ? row.ratio_x + "x" : "?", row.arm64_rss_mb ? row.arm64_rss_mb + " MB" : "?"].forEach(c => tr.appendChild(el("td", null, c)));
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      cb.appendChild(tbl);
+    } else {
+      cb.appendChild(el("div", { class: "meta" }, "No aarch64 calibration logged yet."));
+    }
+    if (data.gpu_smoke) {
+      const g = data.gpu_smoke;
+      const gdiv = el("div", { style: "margin-top:10px;" });
+      gdiv.appendChild(pill(g.ok ? "GB10 VULKAN SPIR-V OK" : "GB10 VULKAN FAILED", g.ok ? "green" : "red"));
+      gdiv.appendChild(el("span", { class: "meta", style: "margin-left:8px;" }, g.summary || ""));
+      cb.appendChild(gdiv);
+    }
+
+    // Benchmark charts
+    const series = data.series || {};
+    const allKeys = Object.keys(series);
+    const targetKeys = TARGET_WORKLOADS.filter(k => series[k]).concat(allKeys.filter(k => !TARGET_WORKLOADS.includes(k) && !DISC_WORKLOADS.includes(k)));
+    const discKeys = DISC_WORKLOADS.filter(k => series[k]);
+    if (!selectedTarget || !series[selectedTarget]) selectedTarget = targetKeys[0] || TARGET_WORKLOADS[0];
+    if (!selectedDisc || !series[selectedDisc]) selectedDisc = discKeys[0] || DISC_WORKLOADS[0];
+
+    const tt = document.getElementById("target-tabs"); clear(tt);
+    (targetKeys.length ? targetKeys : TARGET_WORKLOADS).forEach(k => {
+      const b = el("button", { class: "tab" + (k === selectedTarget ? " active" : "") }, k);
+      b.addEventListener("click", () => { selectedTarget = k; refresh(); });
+      tt.appendChild(b);
+    });
+    renderChart("target-chart", "target-caption", selectedTarget, series[selectedTarget], "#39c5cf");
+
+    const dtabs = document.getElementById("disc-tabs"); clear(dtabs);
+    (discKeys.length ? discKeys : DISC_WORKLOADS).forEach(k => {
+      const b = el("button", { class: "tab" + (k === selectedDisc ? " active" : "") }, k);
+      b.addEventListener("click", () => { selectedDisc = k; refresh(); });
+      dtabs.appendChild(b);
+    });
+    renderChart("disc-chart", "disc-caption", selectedDisc, series[selectedDisc], "#bc8cff");
+
+    // Pareto
+    const pb = document.getElementById("pareto-box"); clear(pb);
+    const pr = data.perf_report || {};
+    (pr.pareto || []).forEach(b => {
+      pb.appendChild(el("div", { class: "meta" }, `${b.bucket}: ${b.seconds}s (${b.share_pct}%)`));
+      pb.appendChild(renderBar(b.share_pct));
+    });
+    if ((pr.top_decls || []).length) {
+      const tbl = el("table", { style: "margin-top:8px;" });
+      const tb = el("tbody");
+      pr.top_decls.slice(0, 6).forEach(d => {
+        const tr = el("tr");
+        tr.appendChild(el("td", null, `${d.module}:${d.decl}`));
+        tr.appendChild(el("td", null, `${d.total_ms} ms (s=${d.search_ms} c=${d.check_ms})`));
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      pb.appendChild(tbl);
+    }
+
+    // Monitor log
+    const mb = document.getElementById("monitor-box"); clear(mb);
+    const mon = data.monitor_recent || [];
+    if (!mon.length) {
+      mb.appendChild(el("div", { class: "meta" }, "No periodic LLM monitor invocations recorded yet (watchdog running every 60s)."));
+    } else {
+      mon.slice(0, 8).forEach(m => {
+        const row = el("div", { style: "padding:6px 0; border-bottom:1px solid #30363d;" });
+        row.appendChild(pill(m.verdict || "ok", m.verdict === "healthy" ? "green" : "amber"));
+        row.appendChild(el("span", { class: "meta", style: "margin-left:8px;" }, m.ts || ""));
+        row.appendChild(el("div", { style: "margin-top:4px;" }, m.summary || (m.actions_taken || []).join("; ") || "checked"));
+        mb.appendChild(row);
+      });
+    }
+
+    // Runs table & taxonomy
+    const tax = document.getElementById("taxonomy-pills"); clear(tax);
+    Object.entries(data.failure_taxonomy || {}).forEach(([k, v]) => {
+      tax.appendChild(pill(`${k}: ${v}`, "red"));
+      tax.appendChild(document.createTextNode(" "));
+    });
+    const tbody = document.getElementById("runs-tbody"); clear(tbody);
+    (data.recent_runs || []).slice(0, 25).forEach(r => {
+      const tr = el("tr");
+      tr.appendChild(el("td", null, r.run_id || ""));
+      tr.appendChild(el("td", null, r.stage || ""));
+      const tdS = el("td");
+      const cls = r.status === "promoted" || r.status === "pr_opened" ? "green" : r.status === "running" ? "blue" : r.status === "needs_human" ? "amber" : "red";
+      tdS.appendChild(pill(r.status || "?", cls));
+      tr.appendChild(tdS);
+      tr.appendChild(el("td", null, r.profile || ""));
+      tr.appendChild(el("td", null, r.branch || ""));
+      tr.appendChild(el("td", null, `${r.cold_verify_s ?? "-"} / ${r.warm_verify_s ?? "-"}`));
+      tr.appendChild(el("td", null, r.paired_delta_pct !== undefined ? `${r.paired_delta_pct}%` : "-"));
+      const tdR = el("td");
+      tdR.appendChild(document.createTextNode(r.reject_reason || "ok"));
+      if (r.log_relpath) {
+        tdR.appendChild(document.createTextNode(" · "));
+        const btn = el("button", { class: "linkbtn" }, "log");
+        btn.addEventListener("click", () => showLog(r.log_relpath));
+        tdR.appendChild(btn);
+      }
+      tr.appendChild(tdR);
+      tbody.appendChild(tr);
+    });
+  } catch (err) {
+    const banner = document.getElementById("health-banner");
+    banner.className = "banner red";
+    banner.textContent = "Dashboard fetch error: " + String(err);
+  }
+}
+
+refresh();
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>
