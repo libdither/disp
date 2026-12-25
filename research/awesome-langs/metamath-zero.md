@@ -70,7 +70,7 @@ by *specification minimalism* rather than by an in-repo harness.
 - **The "spec small enough that others reimplement it" strategy.** disp gets
   evaluator plurality by running multiple backends in-repo; MM0 gets it for free
   because the spec fits in a person's head. Now that `core/kernel.disp` is down
-  to 471 LOC (proved sound in Lean 4 & Rocq 9), publishing it as a standalone
+  to 751 LOC (proved sound in Lean 4 & Rocq 9), publishing it as a standalone
   spec could buy a second independent accepting checker.
 - **The axiom ledger.** `thinking-sand`'s discipline — enumerate every claim that
   *cannot* be a theorem, classify it, price it — is exactly the honesty disp's
