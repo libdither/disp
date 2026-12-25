@@ -1,0 +1,50 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use "cell.disp"
+
+let Rows := List(Tree)
+let Test := Tree -> Bool
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+
+/// Keep entries in input order, including duplicates. Metadata can exceed the evaluator stack.
+raw rec select_rows : {xs : Rows, keep : Test, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else {
+		let next := if (keep(xs.head)) { cons(xs.head, acc) } else { acc }
+		select_rows(xs.tail, keep, next)
+	}
+
+let Loop := Rows -> Rows -> Rows -> Rows
+let Read := Rows -> Tree -> Tree
+
+/// An index represents a table if every query returns the same answer.
+LookupCell : {get : Read, lookup : Read, index : Rows, env : Rows} -> Type_0 :=>
+	{key : Tree} -> Eq(get(index, key), lookup(env, key))
+
+/// The loop may fuse the predicate with a different representation of the table.
+SelectCell.step : {run : Loop, keep : Rows -> Test, R : Rows -> Rows -> Type_0} -> Type_0 :=>
+	{i : Rows, env : Rows, agree : R(i, env), x : Tree, xs : Rows, acc : Rows} ->
+	Eq(run(cons(x, xs), i, acc), run(xs, i, if (keep(env, x)) { cons(x, acc) } else { acc }))
+
+/// Lift one row's lookup agreement to equality of the ordered lists.
+rec SelectCell.induct : {xs : Rows, run : Loop, keep : Rows -> Test, R : Rows -> Rows -> Type_0,
+	empty : {i : Rows, acc : Rows} -> Eq(run([], i, acc), rev_acc(acc, [])),
+	step : SelectCell.step(run, keep, R), acc : Rows} ->
+	RelCell(Rows, Rows, Rows, Rows, R, Eq,
+		{i} => run(xs, i, acc), {env} => select_rows(xs, keep(env), acc)) :=
+	{xs} => if (xs.is_nil) {
+		{_run, _keep, _R, empty, _step, acc, i, _env, _agree} => empty(i, acc)
+	} else { {run, keep, R, empty, step, acc, i, env, agree} => {
+		let next := if (keep(env, xs.head)) { cons(xs.head, acc) } else { acc }
+		seq(step(i, env, agree, xs.head, xs.tail, acc),
+			seq(SelectCell.induct(xs.tail, run, keep, R, empty, step, next, i, env, agree), qed))
+	} }
+
+/// An empty shadowing table cannot remove any row. Reuse the original tail.
+rec SelectCell.all : {xs : Rows, keep : Test, all : {x : Tree} -> Eq(keep(x), true), acc : Rows} ->
+	Eq(select_rows(xs, keep, acc), rev_acc(acc, xs)) :=>
+	if (xs.is_nil) { qed }
+	else { seq(all(xs.head), seq(SelectCell.all(xs.tail, keep, all, cons(xs.head, acc)), qed)) }

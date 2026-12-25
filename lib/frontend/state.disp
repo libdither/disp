@@ -14,6 +14,8 @@ raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "export_index.opt.disp"
+raw open use raw "core_index.opt.disp"
+raw open use raw "binding_filter.opt.disp"
 
 // ---- 1. List & association helpers (re-exported aliases over `lib/raw_util.disp`)
 
@@ -42,13 +44,13 @@ raw st_add_core_entry :: {cm : List(Tree), val : Tree, cir : Tree} -> List(Tree)
 	else { cons((val, cir), cm) }
 
 /// Merge `(val, pre_cir)` entries from `src` into `dst`, keeping existing keys in `dst`.
-raw rec st_merge_core_map :: {src : List(Tree), dst : List(Tree)} -> List(Tree) :=>
-	if (src.is_nil) { dst }
-	else {
-		let entry := src.head
-		if (is_stem(raw_assoc_lookup(dst, entry.fst))) { st_merge_core_map(src.tail, dst) }
-		else { st_merge_core_map(src.tail, cons(entry, dst)) }
-	}
+raw st_merge_core_map :: List(Tree) -> List(Tree) -> List(Tree) := st_merge_core_map_fast
+
+/// Retain older metadata only for names untouched by the incoming bindings.
+raw st_unshadowed_meta :: List(Tree) -> List(Tree) -> List(Tree) := unshadowed_meta_fast
+
+/// Retain records whose name and value both match the current bindings.
+raw st_matching_records :: List(Tree) -> List(Tree) -> List(Tree) := matching_records_fast
 
 // ---- 2. Module Artifact (`ModArt`) & Import Request (`ModReq`) constructors / accessors
 
@@ -101,10 +103,7 @@ raw art_export_guards :: {a : Tree} -> List(Tree) :=>
 	if (nat_le(9, raw_len(a.snd))) { raw_nth(a.snd, 8) } else { [] }
 
 /// The `(name, guard)` entries of `guards` whose name is exported in `exps`.
-raw rec st_guards_of_exports :: {guards : List(Tree), exps : List(Tree)} -> List(Tree) :=>
-	if (guards.is_nil) { [] }
-	else if (is_stem(raw_assoc_lookup(exps, guards.head.fst))) { cons(guards.head, st_guards_of_exports(guards.tail, exps)) }
-	else { st_guards_of_exports(guards.tail, exps) }
+raw st_guards_of_exports :: List(Tree) -> List(Tree) -> List(Tree) := exported_guards_fast
 
 raw mk_mod_req :: {path : Tree, is_raw : Tree, fills : List(Tree)} -> Tree :=>
 	("ModReq", [path, is_raw, fills])

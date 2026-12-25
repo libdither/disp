@@ -176,6 +176,45 @@ length, the other sampled more widely and could use the penultimate byte. Both i
 the two-outlier case in five paired trials, but lost all five on the mixed barrel and
 all three on surface. The simpler installed index remains the default.
 
+### Reusing the relation proof across a family of frontend scans
+
+To test whether proof infrastructure compounds across targets, we factored the shared
+lookup agreement and filtering induction into [SelectCell](lib/virtual_double/select.disp)
+and an unparameterized [bucket index](lib/frontend/assoc_buckets.disp) (supporting both
+27-bucket tree-shape slots for syntax trees and suffix-skipping slots for names, cached on
+disk with zero `given` parameters), paired with a width-gated
+[planner](lib/frontend/assoc_plan.disp) (`96 × 192` cutoff) and a
+[compound-key shape guard](lib/frontend/assoc_shape.disp).
+
+We then proved and installed four more frontend scans in [state.disp](lib/frontend/state.disp)
+and [module.disp](lib/frontend/module.disp), with checked installation theorems in
+[binding_filter_verified.disp](lib/frontend/binding_filter_verified.disp) and
+[core_index_verified.disp](lib/frontend/core_index_verified.disp):
+
+- **`unshadowed_meta`** (metadata shadowing on opens and finalization): O(1) tagged-pair
+  rejection via [assoc_shape.disp](lib/frontend/assoc_shape.disp) plus an O(1) empty-incoming
+  shortcut. Proof cost: 3.26 s.
+- **`matching_records`** and **`exported_guards`**: width-gated shared-suffix bucketing via
+  [assoc_plan.disp](lib/frontend/assoc_plan.disp). Marginal proof costs: **2.05 s** and
+  **1.30 s** (5 lines of proof each, versus 21.59 s for the original standalone export scan).
+- **`st_merge_core_map`**: 27-bucket tree-shape indexing gated at 128 source entries via
+  [core_index_impl.disp](lib/frontend/core_index_impl.disp), reusing `assoc_buckets.disp`.
+  Marginal proof cost: **3.56 s**.
+
+Guard re-checking in the overlays remains the main verification cost (5.3 s for
+`core_index.opt.disp`; keeping the three binding-filter proofs inline in
+[binding_filter.opt.disp](lib/frontend/binding_filter.opt.disp) avoids a cold un-deduplicated
+certificate blowup, finishing the opt file cold in ~101 s and the full cold
+[binding_filter.test.disp](lib/frontend/binding_filter.test.disp) suite in 177.5 s).
+[The association-list benchmark](bench/assoc/README.md) records five alternating native pairs
+across real, held-out and adversarial inputs (`unshadowed_meta` 2.83×–45.7× on real opens and
+33,816× on empty-env finalization; `st_merge_core_map` 1.77×–2.96× across all six real opens;
+adversarial worst cases 0.70×–0.95×). In alternating whole-compiler comparisons pinned to CPU 0
+against the pre-change compiler, real unmodified standard-library loads sped up consistently:
+`lib/domain.test.disp` **-21.9%** (`11.73 s → 9.16 s`, 5/5), `lib/verdict.disp` **-21.5%**
+(`0.845 s → 0.664 s`, 5/5), `lib/std.disp` **-12.3%** (`2.532 s → 2.220 s`, 5/5), and cold
+`lib/frontend/loader.test.disp` (`DISP_MOD_CACHE=0`) **-3.5%** (`16.55 s → 15.98 s`, 2/3).
+
 ## 6. Test external proposals
 
 [The proposal experiments](bench/proposals/README.md) compare search policies and

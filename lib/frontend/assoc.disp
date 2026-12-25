@@ -1,0 +1,6 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+
+/// First binding wins. A present leaf is distinct from a missing key.
+raw assoc_lookup : List(Tree) -> Tree -> Tree := raw_assoc_lookup

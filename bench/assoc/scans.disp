@@ -1,0 +1,31 @@
+// Original first-order loops. Measure these independently of the checked higher-order specifications.
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+
+raw let rec shadow := {entries, bindings, indexed, acc} =>
+	if (entries.is_nil) { raw_rev(acc) } else {
+		let key := entries.head.fst
+		let name := if (indexed) { key.fst } else if (key.fst == "__builder__" || key.fst == "__rec_fields__") { key.snd } else { key }
+		let next := if (is_stem(raw_assoc_lookup(bindings, name))) { acc } else { cons(entries.head, acc) }
+		shadow(entries.tail, bindings, indexed, next)
+	}
+
+raw unshadowed_meta := {entries, incoming} => shadow(entries, incoming, false, [])
+
+raw rec matching_records := {records, bindings} =>
+	if (records.is_nil) { [] } else {
+		let (name, value) := records.head.fst
+		let rest := matching_records(records.tail, bindings)
+		if (raw_assoc_lookup(bindings, name) == t(value)) { cons(records.head, rest) } else { rest }
+	}
+
+raw rec exported_guards := {guards, exports} =>
+	if (guards.is_nil) { [] }
+	else if (is_stem(raw_assoc_lookup(exports, guards.head.fst))) { cons(guards.head, exported_guards(guards.tail, exports)) }
+	else { exported_guards(guards.tail, exports) }
+
+raw rec st_merge_core_map := {src, dst} =>
+	if (src.is_nil) { dst }
+	else if (is_stem(raw_assoc_lookup(dst, src.head.fst))) { st_merge_core_map(src.tail, dst) }
+	else { st_merge_core_map(src.tail, cons(src.head, dst)) }
