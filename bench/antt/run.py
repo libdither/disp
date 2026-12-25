@@ -97,6 +97,19 @@ def check_profile(case: str, edit: str, rev: Revision, row: dict) -> str | None:
     return None
 
 
+def check_parity(seen: dict, row: dict) -> str | None:
+    """Compare identical inputs in either order. Reused declarations have no profile row."""
+    outcome = row["verdict"], row.get("diagnostic")
+    expected, deps = seen.setdefault(row["source_sha256"], (outcome, {}))
+    if outcome != expected:
+        return "verdict or diagnostic changed for identical source"
+    for name, count in row["deps"].items():
+        if name in deps and deps[name] != count:
+            return f"{name} dependency count changed from {deps[name]} to {count} for identical source"
+    deps.update(row["deps"])
+    return None
+
+
 def record(case: str, edit: str, rev: Revision, path: Path, result: dict) -> dict:
     lines = result["lines"]
     rc = result.get("rc", int(not result["ok"]))
@@ -247,6 +260,7 @@ def main() -> int:
             success = False
         for trial in range(1, args.repeat + 1):
             for case, variants in workloads:
+                seen = {}
                 for mode in modes:
                     sample = {**meta, "case": case, "mode": mode, "trial": trial}
                     requests = plan(variants, mode, args.fresh_edits)
@@ -256,6 +270,10 @@ def main() -> int:
                                               "error": error["error"]}), flush=True)
                         continue
                     for row in run_case(args, case, mode, path, cache, requests):
+                        if row["ok"]:
+                            problem = check_parity(seen, row)
+                            if problem:
+                                row.update(ok=False, error=problem)
                         success &= row["ok"]
                         print(json.dumps({**sample, **row}), flush=True)
     return int(not success)

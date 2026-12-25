@@ -92,6 +92,27 @@ root declarations. Avoid inferring a kernel speed ratio from these times. At Fan
 now occupies a small fraction of the request. At TreeConv 15 it is still worth studying both
 discovery and replay of the final equality.
 
+### Reporting a failed proof
+
+In a separate comparison, only the [loader's diagnostic path](../../lib/frontend/loader.disp)
+changed. The previous compiler searched the successful prefix again when it diagnosed
+a fresh root. The new one can resume at the first failure for the default policy when
+the prefix used the initial certificate checks and no explicit proof wrapped a hint.
+Both still diagnose the rest of the file.
+
+These are median wall seconds for fresh processes with primed imports, alternating
+compiler order. A bad join at width 1,024 follows 1,025 successful declarations.
+
+| Revision | Previous | Resume diagnosis | Pairs |
+| --- | ---: | ---: | ---: |
+| Fan 256 bad append | 6.41 | 4.25 | 4 |
+| Fan 256 bad join | 5.39 | 3.92 | 4 |
+| Fan 1024 bad join | 47.36 | 28.52 | 2 |
+
+All 110 pairs agreed on verdict, diagnostics, checked declaration order, dependency
+counts, replay path and search stage. They included 96 small pairs across four policies
+and 14 wide cases, including successful controls. The timings are from a shared host.
+
 ### Live edits
 
 [The edit driver](edits.py) opens one file and restores the base after every edit.
@@ -102,10 +123,10 @@ median request milliseconds after loading the base, with default Disp search and
 
 | Width | Checker | Append | Middle leaf | Shared function | Join |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 16 | AnTT | 5.5 | 5.3 | 5.5 | 5.5 |
-| 16 | Disp | 104 | 145 | 275 | 205 |
-| 256 | AnTT | 52 | 49 | 54 | 47 |
-| 256 | Disp | 1,396 | 3,485 | 4,394 | 1,893 |
+| 16 | AnTT | 6.2 | 5.8 | 6.2 | 6.6 |
+| 16 | Disp | 75 | 152 | 276 | 161 |
+| 256 | AnTT | 51 | 52 | 53 | 54 |
+| 256 | Disp | 869 | 3,118 | 3,978 | 1,169 |
 
 The AnTT timer covers sending the new text through the language server and reading diagnostics.
 The server also updates its editor indexes. A numbered definition request after each publication
@@ -118,8 +139,16 @@ All 272 primary requests passed their checks, including 64 intentional rejection
 restores. Fresh processes agreed on every distinct source. At width 256 Disp checked 1, 129, 258
 and 1 declarations for the four edits. An additional run with `--policy direct,full` reduced the
 middle leaf to two checks in both widths. Some failures took longer. With the default policy,
-restores after rejection reused all 258 declarations yet took 1,198 ms median, with only 5 ms
+restores after rejection reused all 258 declarations yet took 547 ms median, with only 4.7 ms
 in the reported root phases. Reuse counts alone cannot predict editor latency.
+
+An earlier run measured 1,198 ms on those restores. Profiling found the verifier built
+three IO continuations per unchanged declaration. A separate comparison changed only the
+prefix scan, alternating the two binaries in both orders. At width 256, median user CPU
+for an append fell from 1.43 s to 0.69 s and undo from 1.22 s to 0.59 s over four samples
+per binary. At width 1,024 the corresponding medians were 6.25 s to 3.68 s and 6.74 s to
+3.22 s over two samples. All 218 paired requests, including real modules, matched on
+verification results. Initial loads and the smallest edits gave mixed timings.
 
 ## Reading the JSON Lines output
 
@@ -131,6 +160,11 @@ in the reported root phases. Reuse counts alone cannot predict editor latency.
   The first request (`base`) starts the session with primed imports. Compare `unchanged` and individual edits separately.
   `wall_s` runs from sending the path to receiving its numbered result, excluding file writes.
   `session_peak_rss_mb` is the peak for the whole session, repeated on each row.
+
+Within a trial the runner compares identical source hashes across modes, unchanged requests
+and restores. It requires matching verdicts, full rejection messages and dependency counts
+for declarations checked in both requests. Use `--fresh-edits` with a fresh mode and
+`--mode warm` to cover all edits. Reused declarations have no individual timing row.
 
 Fan appends one lemma **after** the existing join, generalizes the middle leaf, changes the shared addition algorithm,
 or generalizes one field in the join. Each edit also has a `bad-*` variant. The bad shared edit keeps addition
