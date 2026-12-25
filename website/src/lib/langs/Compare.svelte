@@ -4,7 +4,7 @@
   // pick's scorecard notes plus write-up excerpts. All of it comes from
   // research/awesome-langs through the virtual:awesome-langs module.
   import { onMount, tick } from 'svelte'
-  import { replaceState } from '$app/navigation'
+  import { afterNavigate, replaceState } from '$app/navigation'
   import { base } from '$app/paths'
   import Radar, { type RadarSeries } from './Radar.svelte'
   import ClauseDots, { parseClauses, splitClause } from './ClauseDots.svelte'
@@ -84,6 +84,7 @@
 
   const rank = (l: Lang, key: SortKey) =>
     key === 'frontier' ? -(layerOf.get(l.slug) ?? 99) * 1000 + average(l.scores) : (value(l.scores[key]) ?? -1)
+  const pickIndex = $derived(new Map(picks.map((p, i) => [p.slug, i])))
   const rows = $derived.by(() => {
     const q = query.trim().toLowerCase()
     let out = scored.filter((l) => !q || l.name.toLowerCase().includes(q))
@@ -94,6 +95,15 @@
     if (sortAxis) {
       const key = sortAxis
       out = [...out].sort((a, b) => (sortDesc ? rank(b, key) - rank(a, key) : rank(a, key) - rank(b, key)))
+    }
+    if (picks.length) {
+      const pinned = out
+        .filter((l) => pickIndex.has(l.slug))
+        .sort((a, b) => pickIndex.get(a.slug)! - pickIndex.get(b.slug)!)
+      if (pinned.length) {
+        const rest = out.filter((l) => !pickIndex.has(l.slug))
+        out = [...pinned, ...rest]
+      }
     }
     return out
   })
@@ -110,9 +120,14 @@
     else sortAxis = null
   }
 
+  let matrixWrap: HTMLDivElement | undefined = $state()
   const pickOf = (slug: string) => picks.find((p) => p.slug === slug)
-  const langOf = (slug: string) => data.langs.find((l) => l.slug === slug)
+  const langOf = (slug: string) => {
+    const needle = slug.trim().toLowerCase()
+    return data.langs.find((l) => l.slug.toLowerCase() === needle)
+  }
   async function jumpTo(id: string) {
+    flushAllRows()
     await tick()
     const target = document.getElementById(id) ?? document.getElementById('comparison-table')
     target?.focus({ preventScroll: true })
@@ -126,6 +141,7 @@
       if (picks.length >= SLOT_COLORS.length) picks.shift()
       const used = new Set(picks.map((p) => p.slot))
       picks.push({ slug, slot: SLOT_COLORS.findIndex((_, s) => !used.has(s)) })
+      if (matrixWrap) matrixWrap.scrollTop = 0
       if (sync && matchMedia('(max-width: 960px), (pointer: coarse)').matches) void jumpTo('detail-' + slug)
     }
     if (sync) syncUrl()
@@ -143,11 +159,29 @@
       /* before router init / no history: the picks still show */
     }
   }
+  function applyUrlParams(params: URLSearchParams): void {
+    baseline = params.get('baseline') === 'theory' ? 'theory' : 'today'
+    const want = (params.get('lang') ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const next: { slug: string; slot: number }[] = []
+    for (const raw of want) {
+      if (next.length >= SLOT_COLORS.length) break
+      const lang = langOf(raw)
+      if (lang?.scored && !next.some((p) => p.slug === lang.slug)) {
+        next.push({ slug: lang.slug, slot: next.length })
+      }
+    }
+    const same = next.length === picks.length && next.every((p, i) => picks[i].slug === p.slug)
+    if (!same) picks = next
+    if (next.length && matrixWrap) matrixWrap.scrollTop = 0
+  }
+  afterNavigate(({ from, to }) => {
+    if (from && to) applyUrlParams(to.url.searchParams)
+  })
   onMount(() => {
-    const params = new URLSearchParams(location.search)
-    if (params.get('baseline') === 'theory') baseline = 'theory'
-    const want = params.get('lang')?.split(',') ?? []
-    for (const slug of want) if (langOf(slug)?.scored && !pickOf(slug)) toggle(slug, false)
+    applyUrlParams(new URLSearchParams(location.search))
     if (renderLimit >= rows.length) return
     let cancelled = false
     let raf = 0
@@ -306,7 +340,7 @@
           <button class="jump" onclick={() => jumpTo('detail-' + picks[0].slug)}>View selection ↓</button>
         {/if}
       </div>
-      <div class="matrix-wrap" id="comparison-table" tabindex="-1" onscroll={() => { hideTip(); flushAllRows() }}>
+      <div class="matrix-wrap" id="comparison-table" tabindex="-1" bind:this={matrixWrap} onscroll={() => { hideTip(); flushAllRows() }}>
         <table class="matrix">
           <thead>
             <tr>
@@ -347,9 +381,10 @@
                 {/each}
               </tr>
             {/each}
-            {#each visibleRows as lang (lang.slug)}
+            {#each visibleRows as lang, i (lang.slug)}
               {@const pick = pickOf(lang.slug)}
-              <tr class:picked={!!pick} style:--row-color={pick ? SLOT_COLORS[pick.slot] : null}>
+              {@const pinnedEnd = !!pick && i + 1 < visibleRows.length && !pickOf(visibleRows[i + 1].slug)}
+              <tr class:picked={!!pick} class:pinned-end={pinnedEnd} style:--row-color={pick ? SLOT_COLORS[pick.slot] : null}>
                 <th scope="row">
                   <span class="namecell">
                     <button id="project-{lang.slug}" class="rowbtn" aria-pressed={!!pick} onclick={() => toggle(lang.slug)}>
@@ -734,6 +769,10 @@
   }
   tr.picked th {
     box-shadow: inset 3px 0 0 var(--row-color);
+  }
+  tr.picked.pinned-end th,
+  tr.picked.pinned-end td {
+    border-bottom: 2px solid var(--border-strong);
   }
   .disp-row {
     --row-color: var(--cmp-0);
