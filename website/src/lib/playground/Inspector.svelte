@@ -205,7 +205,7 @@
     return unified ? (trace?.rules.filter((r) => r === R_BIND).length ?? 0) : Math.max(0, (bracket?.steps.length ?? 1) - 1)
   })
 
-  let realValue = -1
+  let realValue = $state(-1)
   let playing = $state(false)
   let speed = $state(4) // steps per second
   /// a clicked application that has to wait on what's below it: play up to where it fires, then stop

@@ -10,7 +10,6 @@ export type SiteStyle = 'original' | 'simple'
 
 export const THEME_KEY = 'disp-theme'
 export const STYLE_KEY = 'disp-style'
-export const FUNNY_KEY = 'disp-funny'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
@@ -43,15 +42,6 @@ function storedStyle(): SiteStyle {
   }
 }
 
-/// The field guide's jokes instead of its definitions; off unless asked for.
-function storedFunny(): boolean {
-  try {
-    return localStorage.getItem(FUNNY_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
 function systemTheme(): Theme {
   return typeof matchMedia === 'function' && matchMedia(DARK_QUERY).matches
     ? 'dark'
@@ -64,7 +54,6 @@ class ThemeStore {
   pref = $state<ThemePref>('system')
   system = $state<Theme>('light')
   style = $state<SiteStyle>('original')
-  funny = $state(false)
 
   /// 0 light … 1 dark, whatever the preference
   get mix(): number {
@@ -84,7 +73,6 @@ class ThemeStore {
     this.pref = storedPref()
     this.system = systemTheme()
     this.style = storedStyle()
-    this.funny = storedFunny()
     this.apply()
 
     if (typeof matchMedia !== 'function') return
@@ -138,17 +126,6 @@ class ThemeStore {
     this.setStyle(this.style === 'simple' ? 'original' : 'simple')
   }
 
-  setFunny(funny: boolean) {
-    this.funny = funny
-    try {
-      if (funny) localStorage.setItem(FUNNY_KEY, '1')
-      else localStorage.removeItem(FUNNY_KEY)
-    } catch {
-      // as above
-    }
-    this.apply()
-  }
-
   private apply() {
     if (typeof document === 'undefined') return
     const el = document.documentElement
@@ -170,7 +147,6 @@ class ThemeStore {
     if (intermediate) el.dataset.themeMix = '1'
     else delete el.dataset.themeMix
     el.dataset.style = this.style
-    el.dataset.funny = this.funny ? '1' : '0'
   }
 }
 

@@ -191,7 +191,7 @@
       >Carette, James and Sabry</a
     >). Here the choice is made by a tree's shape instead of a sum type, as tree calculus
     makes it, and the result is put back so the choice is never lost. The strand lattice runs a
-    similar instruction set as agents (<code>evaluators/rust-ic-strands/crate/src/twoway.rs</code>).
+    similar instruction set as agents (<code>archive/evaluators/rust-ic-strands/crate/src/twoway.rs</code>).
   </p>
 </div>
 

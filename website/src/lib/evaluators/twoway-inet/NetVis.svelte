@@ -1083,11 +1083,13 @@
   .counts div {
     display: flex;
     justify-content: space-between;
+    gap: 0.75rem;
     font-family: var(--font-mono);
     font-size: 0.74rem;
   }
   .counts span:last-child {
     color: var(--fg);
+    white-space: nowrap;
   }
   .detail {
     min-height: 5em;
