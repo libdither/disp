@@ -10,7 +10,7 @@ from pathlib import Path
 
 from compare import CORE_MATH, antt_profile
 from corpus import HERE, PRELUDE, numeral, revisions
-from run import ROOT, record
+from run import ROOT, check_parity, record
 
 
 class Corpus(unittest.TestCase):
@@ -109,6 +109,21 @@ class Profiles(unittest.TestCase):
             row = self.sample("bad-leaf", [fail + "step1"], code)
             self.assertEqual(row["verdict"], verdict)
             self.assertFalse(row["ok"])
+
+    def test_parity_with_partial_profiles(self):
+        fail = f"FAIL {self.path}: kernel verification failed: step0, step1, step2"
+        warm = self.sample("bad-shared", [fail], 1)
+        fresh = self.sample("bad-shared", [f"verify_ns {self.path} fan_add 1 2 3 4 0 0 full", fail], 1)
+        incomplete = self.sample("bad-shared", [fail.split(",")[0]], 1)
+        self.assertTrue(all(row["ok"] for row in (warm, fresh, incomplete)))
+        for first, second in ((warm, fresh), (fresh, warm)):
+            seen = {}
+            self.assertIsNone(check_parity(seen, first))
+            self.assertIsNone(check_parity(seen, second))
+            self.assertIn("diagnostic", check_parity(seen, incomplete))
+            changed = dict(fresh, deps={"fan_add": 1})
+            self.assertIn("fan_add", check_parity(seen, changed))
+            self.assertIsNone(check_parity(seen, dict(changed, source_sha256="other")))
 
 
 class Smoke(unittest.TestCase):
