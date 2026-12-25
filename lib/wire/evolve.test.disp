@@ -1,0 +1,115 @@
+open use "../surface.disp"
+open use raw "../list.disp"
+open use raw "../nat.disp"
+open use raw "../option.disp"
+open use "search.disp"
+open use raw "evolve.disp"
+
+let v := WExpr.WVar
+let z := WExpr.WZero
+let add := WExpr.WAdd
+
+let left4 := {a, b, c, d} => add(add(add(a, b), c), d)
+
+// Cohort 1: train & fresh held-out 4-word trees with redundant zeros.
+let train1 := [left4(add(v(0), z), v(1), v(2), v(3))]
+let heldout1 := [left4(v(0), v(1), add(v(2), z), v(3))]
+
+// Cohort 2: fresh held-out 4-word trees with mixed zero placements.
+let train2 := [left4(add(z, v(0)), add(v(1), z), v(2), v(3))]
+let heldout2 := [left4(v(0), add(z, v(1)), v(2), add(v(3), z))]
+
+// The baseline ignores critical path length and tries all five rules.
+let all_rules := [WRule.Comm, WRule.AssocL, WRule.AssocR, WRule.ZeroR, WRule.ZeroL]
+let baseline := WirePolicy.new("baseline", all_rules, 1, 0, 4)
+
+// The first generation shortens the critical path, then the second prunes rules.
+let evolved := wire_evolve_loop(baseline, [(train1, heldout1), (train2, heldout2)], 20)
+let final_pol := evolved.fst
+let receipts := evolved.snd
+let g1 := receipts.head
+let g2 := receipts.tail.head
+
+// The first promotion reduces held-out target cost.
+test length(receipts) = 2
+test GenReceipt.promoted(g1) = true
+test GenReceipt.kind(g1) = "target"
+test nat_lt(GenReceipt.cand_cost(g1), GenReceipt.inc_cost(g1)) = true
+
+// The second promotion reproduces the exact outputs with fewer proposals.
+test GenReceipt.promoted(g2) = true
+test GenReceipt.kind(g2) = "discovery"
+test GenReceipt.cand_cost(g2) = GenReceipt.inc_cost(g2)
+test nat_lt(GenReceipt.cand_moves(g2), GenReceipt.inc_moves(g2)) = true
+test WirePolicy.name(final_pol) = "zeros_first"
+
+// With no future reuse, extra search cannot pay for itself.
+let expensive := WirePolicy.new("expensive", all_rules, 1, 4, 8)
+let s_final := wire_eval_policy(final_pol, heldout2)
+let s_exp := wire_eval_policy(expensive, heldout2)
+test wire_gate_kind(s_final, s_exp, 0) = "rejected"
+
+// Reject a policy that only commutes operands.
+let regressed := WirePolicy.new("regressed", [WRule.Comm], 1, 4, 4)
+let s_reg := wire_eval_policy(regressed, heldout2)
+test wire_gate_kind(s_final, s_reg, 20) = "rejected"
+
+let replay := {score} =>
+	all(PolicyScore.traces(score), {trial} => {
+		let (e, out, steps) := trial
+		wtrace_apply(e, steps) == Some(out)
+	})
+let reproducible := {r} => {
+	let inc := GenReceipt.incumbent(r)
+	let cand := GenReceipt.candidate(r)
+	let check := {pol, tasks, score} => wire_eval_policy(pol, tasks) == score && replay(score)
+	check(inc, GenReceipt.train(r), GenReceipt.inc_train(r)) &&
+		check(cand, GenReceipt.train(r), GenReceipt.cand_train(r)) &&
+		check(inc, GenReceipt.heldout(r), GenReceipt.inc_heldout(r)) &&
+		check(cand, GenReceipt.heldout(r), GenReceipt.cand_heldout(r))
+}
+test reproducible(g1) = true
+test reproducible(g2) = true
+test GenReceipt.incumbent(g1) = baseline
+test GenReceipt.incumbent(g2) = GenReceipt.candidate(g1)
+test GenReceipt.candidate(g2) = final_pol
+test (GenReceipt.train(g2), GenReceipt.heldout(g2)) = (train2, heldout2)
+test PolicyScore.outputs(GenReceipt.inc_heldout(g2)) = PolicyScore.outputs(GenReceipt.cand_heldout(g2))
+
+test cohorts_disjoint(train1, heldout1) = true
+test cohorts_disjoint(train1, append(heldout1, train1)) = false
+let overlap := wire_evolve_gen(baseline, train1, train1, 20)
+test GenReceipt.kind(overlap) = "rejected"
+test GenReceipt.policy(overlap) = baseline
+
+// Removing different zeros gives equal cost but different output trees.
+let lhs := add(z, v(0))
+let rhs := add(v(1), z)
+let task := add(lhs, rhs)
+let left_only := WirePolicy.new("left", [WRule.ZeroL, WRule.Comm], 1, 0, 1)
+let right_only := WirePolicy.new("right", [WRule.ZeroR], 1, 0, 1)
+let left_score := wire_eval_policy(left_only, [task])
+let right_score := wire_eval_policy(right_only, [task])
+test PolicyScore.outputs(left_score) = [add(v(0), rhs)]
+test PolicyScore.outputs(right_score) = [add(lhs, v(1))]
+test PolicyScore.target_cost(left_score) = PolicyScore.target_cost(right_score)
+test (PolicyScore.search_moves(left_score), PolicyScore.search_moves(right_score)) = (6, 3)
+test wire_gate_kind(left_score, right_score, 20) = "rejected"
+
+let idle := WirePolicy.new("idle", all_rules, 1, 4, 0)
+let idle_score := wire_eval_policy(idle, [task])
+test PolicyScore.search_moves(idle_score) = 0
+test wire_lifetime_cost(idle_score, 0) = 0
+test PolicyScore.traces(idle_score) = [(task, task, [])]
+
+// Equal-budget preservation, direct over-budget rejection, and cross-generation cohort freshness.
+test WirePolicy.budget(final_pol) = WirePolicy.budget(baseline)
+let over_budget := WirePolicy.new("over_budget", [WRule.ZeroR, WRule.ZeroL, WRule.AssocR], 1, 4, 8)
+let s_base_ho1 := wire_eval_policy(baseline, heldout1)
+let s_over_ho1 := wire_eval_policy(over_budget, heldout1)
+test wire_gate_kind(s_base_ho1, s_over_ho1, 20) = "target"
+test wire_gate_policy(baseline, over_budget, s_base_ho1, s_over_ho1, 20) = "rejected"
+let stale_loop := wire_evolve_loop(baseline, [(train1, heldout1), (heldout1, heldout2)], 20)
+let stale_g2 := stale_loop.snd.tail.head
+test GenReceipt.kind(stale_g2) = "rejected"
+test GenReceipt.policy(stale_g2) = GenReceipt.policy(g1)

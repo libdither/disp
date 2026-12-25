@@ -12,6 +12,9 @@ raw let lint := {path} => (path, ["lint", path])
 
 raw impl CompilerWork {
 	symbolic := [
+		"row_subset", "compare_val", "check_eq_go", "deep_resolve", "env_lookup_memo",
+		"assume_verified", "call_env", "refine_ctx",
+		"pure_step", "pi_step", "univ_step", "ind_step", "dispatch_row",
 		"m_step_env", "m_steps_env_go", "sequence_at", "to_call", "typed_tail", "auto_search_run",
 		"invert_base", "learn_sequence_base"
 	]

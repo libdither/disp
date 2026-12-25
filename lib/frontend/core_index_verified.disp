@@ -1,0 +1,14 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "core_index.disp"
+let checked := use "core_index.opt.disp"
+let impl := use "core_index_impl.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function tree approved by the guard.
+installed_core_merge : Eq(state.st_merge_core_map, checked.st_merge_core_map) := qed
+
+/// Observe the full merged core map produced by the installed function on every input.
+installed_core_merge_correct : {src : List(Tree), dst : List(Tree)} ->
+	Eq(state.st_merge_core_map(src, dst), st_merge_core_map_spec(src, dst)) :=
+	impl.st_merge_core_map_correct

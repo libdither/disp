@@ -1,0 +1,17 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "assoc.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use raw "../guards.disp"
+
+let Rows := List(Tree)
+
+/// Keep existing entries, then the first occurrence of each fresh key.
+raw rec st_merge_core_map_spec : {src : Rows, dst : Rows} -> Rows :=>
+	if (src.is_nil) { dst }
+	else if (is_stem(assoc_lookup(dst, src.head.fst))) { st_merge_core_map_spec(src.tail, dst) }
+	else { st_merge_core_map_spec(src.tail, cons(src.head, dst)) }
+
+guard(typed_fn2_equiv_guard(Rows, Rows, Rows)) st_merge_core_map : Rows -> Rows -> Rows := st_merge_core_map_spec

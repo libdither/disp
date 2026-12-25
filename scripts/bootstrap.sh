@@ -10,6 +10,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+export DISP_ROOT="$ROOT_DIR"
 
 OUT="bin/disp-native"
 VERIFY_FIXPOINT=0
@@ -45,7 +46,8 @@ run_capped 6G 240 cargo build --locked --release --bin disp-boot --manifest-path
 
 mkdir -p "$(dirname "$OUT")"
 echo "==> [2/2] Bootstrapping standalone ELF64 $OUT..."
-run_capped 6G 600 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
+rm -f -- "$OUT.sources"
+run_capped 6G 1200 "$TARGET_DIR/release/disp-boot" bootstrap -o "$OUT"
 chmod +x "$OUT"
 ls -lh "$OUT"
 
@@ -53,9 +55,9 @@ if [ "$VERIFY_FIXPOINT" -eq 1 ]; then
   TMPD="$(mktemp -d "${TMPDIR:-/tmp}/disp-fixpoint-XXXXXX")"
   trap 'rm -rf "$TMPD"' EXIT
   echo "==> [fixpoint] Stage-1 ($OUT) self-build -> Stage-2..."
-  run_capped 6G 300 "$OUT" self-build -o "$TMPD/disp-stage2"
+  run_capped 6G 600 "$OUT" self-build -o "$TMPD/disp-stage2"
   echo "==> [fixpoint] Stage-2 self-build -> Stage-3..."
-  run_capped 6G 300 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"
+  run_capped 6G 600 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"
   S1_SHA="$(sha256sum "$OUT" | awk '{print $1}')"
   S2_SHA="$(sha256sum "$TMPD/disp-stage2" | awk '{print $1}')"
   S3_SHA="$(sha256sum "$TMPD/disp-stage3" | awk '{print $1}')"
@@ -70,7 +72,8 @@ if [ "$VERIFY_FIXPOINT" -eq 1 ]; then
   chmod +x "$OUT"
   echo "==> Fixpoint verified: Stage-2 == Stage-3 bit-for-bit ($S2_SHA), installed at $OUT"
 fi
-if [[ "$INPUTS" != "$(./scripts/compiler-key.sh)" ]]; then
+BUILT_INPUTS="$(./scripts/compiler-key.sh)"
+if [[ "$INPUTS" != "$BUILT_INPUTS" ]]; then
   echo "Compiler inputs changed during bootstrap" >&2
   exit 1
 fi

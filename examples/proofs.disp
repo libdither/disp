@@ -8,13 +8,15 @@ test accepts({n : Nat} -> Eq(n, n), n_eq_n) = true
 // A false statement is rejected — the symbolic ends have distinct shapes:
 test accepts({n : Nat} -> Eq(n, succ(n)), {_n} => qed) = false
 
-// Give the standalone checker the type of the addition used in the proof.
-let plus := as(Nat -> Nat -> Nat, Nat.add)
-
-// Induction is structural recursion on a strictly smaller sub-tree:
-rec add_zero_r : {n : Nat} -> Eq(plus(n, 0), n) :=>
+// Induction is structural recursion on a strictly smaller tree.
+rec add_zero_r : {n : Nat} -> Eq(Nat.add(n, 0), n) :=>
 	if (is_zero(n)) { qed } else { add_zero_r(nat_pred(n)) }
-test accepts({n : Nat} -> Eq(plus(n, 0), n), add_zero_r) = true
+
+// Check addition and its proof together so the proof can use the type of Nat.add.
+let addition := ("add", Nat -> Nat -> Nat, Nat.add)
+let claim := {n : Nat} -> Eq(Nat.add(n, 0), n)
+test check_all(CHECK_DEPTH, CHECK_FUEL, [addition, ("proof", claim, add_zero_r)]) = true
+test check_all(CHECK_DEPTH, CHECK_FUEL, [addition, ("proof", claim, {_n} => qed)]) = false
 
 // Opacity barrier: polymorphic code over `{A : Type}` cannot inspect `x`'s tree shape:
 test accepts({A : Type} -> A -> A, {_A, x} => x) = true

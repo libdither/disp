@@ -1,0 +1,222 @@
+open use "../surface.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../../core/eff.disp"
+open use raw "../x86/isa.disp"
+open use raw "../x86/eval.disp"
+open use raw "../x86/emit.disp"
+open use raw "../x86/verify.disp"
+open use raw "x86_state.disp"
+open use raw "x86_regalloc.disp"
+
+let w := U64.of_nat
+
+let regs := [Reg.RAX, Reg.RDI, Reg.RSI, Reg.RDX, Reg.RCX, Reg.R8, Reg.RBX, Reg.R12]
+let live := [0, 1, 2, 3, 4, 5]
+let plan := XPlan.new(regs, regs, live, [])
+let check := validate_structured_x86(plan)
+let lower := lower_structured_x86(plan)
+let err := XCheck.Err
+let code := {result} =>
+	match result {
+		Ok(prog) => prog,
+		Err(_) => [],
+	}
+
+let skip := XBlock.Seq([])
+let add := XBlock.Add(0, 1)
+let spill := XBlock.SpillScope
+let local := XBlock.Local
+let temp := local(6, 1, XBlock.Move(0, 6))
+let spilled := spill([Reg.RBX], temp, [Reg.RBX])
+let program := code(lower(spilled))
+test program = [
+	XInstr.Push(Reg.RBX), XInstr.MovReg(Reg.RBX, Reg.RDI),
+	XInstr.MovReg(Reg.RAX, Reg.RBX), XInstr.Pop(Reg.RBX), XInstr.Ret
+]
+test x86_verify_encoded(program, x86_emit(program)) = true
+test x86_verify_encoded(program, x86_emit(program.tail)) = false
+test check(temp) = err("unbalanced spill frame")
+test check(spill([Reg.RBX], temp, [])) = err("unbalanced spill frame")
+test check(spill([Reg.RBX], temp, [Reg.RBP])) = err("unbalanced spill frame")
+test check(spill([Reg.RBX, Reg.R12], temp, [Reg.RBX, Reg.R12])) = err("unbalanced spill frame")
+let leak := spill([Reg.RBX], skip, [])
+test check(XBlock.If(1, skip, leak)) = err("unbalanced spill frame")
+test check(XBlock.If(1, leak, skip)) = err("unbalanced spill frame")
+
+let slots := {rs} => validate_structured_x86(XPlan.with_slots(plan, append(regs, rs)))
+let outside := local(8, 1, skip)
+test check(outside) = err("exhausted registers")
+test validate_structured_x86(XPlan.with_slots(plan, []), skip) = err("exhausted registers")
+test slots([Reg.RAX], outside) = err("exhausted registers")
+test slots([Reg.RSP], outside) = err("exhausted registers")
+test slots([Reg.R11], outside) = err("exhausted registers")
+test check(XBlock.Move(0, 6)) = err("invalid live interval")
+
+let shared := XPlan.new([Reg.RAX, Reg.RDI, Reg.R10], [Reg.RAX, Reg.RDI, Reg.R10, Reg.R10], [0, 1], [])
+let first := local(2, 1, XBlock.Move(0, 2))
+let second := local(3, 1, XBlock.Add(0, 3))
+test validate_structured_x86(shared, local(2, 1, second)) = err("exhausted registers")
+let reuse := code(lower_structured_x86(shared, XBlock.Seq([first, second])))
+test x86_exec(reuse, [w(9)], [], 5) = XStatus.Done(w(18), [])
+
+let read := MemRange.new(5, 0, 16, false)
+let write := MemRange.new(5, 16, 8, true)
+let memory := {rs} => XPlan.with_ranges(plan, rs)
+let access := validate_structured_x86(memory([read, write]))
+let load := XBlock.Load(0, 5, 8)
+let store := XBlock.Store(5, 16, 0)
+test ranges_disjoint(read, write) = true
+test validate_structured_x86(memory([read, MemRange.with_off(write, 8)]), load) = err("unproved aliasing")
+test validate_structured_x86(memory([read, MemRange.with_base(write, 2)]), load) = err("unproved aliasing")
+test validate_structured_x86(memory([write, write]), store) = err("unproved aliasing")
+test access(XBlock.Store(5, 8, 0)) = err("out of bounds")
+test access(XBlock.Load(0, 5, 16)) = err("out of bounds")
+test access(XBlock.Load(0, 5, 1)) = err("out of bounds")
+test access(XBlock.Move(5, 0)) = err("mutable base")
+let move_word := code(lower_structured_x86(memory([read, write]), XBlock.Seq([load, store])))
+test x86_exec(move_word, [], [w(1), w(2), w(3)], 3) = XStatus.Done(w(2), [w(1), w(2), w(2)])
+
+let loop := XLoop.new(4, 4, live, live)
+let dec := XBlock.Dec(4)
+let box := XBlock.CallBox(0, 1, 2, 3)
+let main_step := XBlock.Seq([box, box, box, box, dec(4)])
+let tail_step := XBlock.Seq([box, dec(1)])
+let repeat := XBlock.While(loop)
+test measure_decreases(loop, main_step) = true
+test check(repeat(XBlock.Seq([box]), tail_step)) = err("missing loop decrease")
+test check(repeat(XBlock.Seq([box, dec(0)]), tail_step)) = err("missing loop decrease")
+test check(repeat(main_step, skip)) = err("wrong tail")
+test check(repeat(main_step, XBlock.Seq([box, dec(2)]))) = err("wrong tail")
+test check(repeat(main_step, XBlock.Seq([add, dec(1)]))) = err("wrong tail")
+test check(XBlock.While(XLoop.with_live_out(loop, live.tail), main_step, tail_step)) = err("invalid live interval")
+let scalar_loop := {op} => XBlock.While(XLoop.with_width(loop, 1), XBlock.Seq([op, dec(1)]), skip)
+test check(scalar_loop(leak)) = err("unbalanced spill frame")
+test check(scalar_loop(XBlock.If(1, XBlock.Add(4, 1), skip))) = err("missing loop decrease")
+test check(scalar_loop(scalar_loop(add))) = err("missing loop decrease")
+test check(scalar_loop(XBlock.Add(0, 4))) = err("missing loop decrease")
+test measure_decreases(loop, XBlock.Seq([XBlock.Move(4, 2), dec(4)])) = false
+let unrolled := code(lower(repeat(main_step, tail_step)))
+let scalar := code(lower(scalar_loop(box)))
+let runs := {count, expected} => {
+	let args := [w(1), w(2), w(3), w(count)]
+	let want := XStatus.Done(w(expected), [])
+	x86_exec(unrolled, args, [], 128) == want && x86_exec(scalar, args, [], 128) == want
+}
+test runs(0, 0) = true
+test runs(1, 6) = true
+test runs(2, 12) = true
+test runs(3, 18) = true
+test runs(4, 24) = true
+test runs(5, 30) = true
+test runs(6, 36) = true
+test runs(7, 42) = true
+test runs(8, 48) = true
+
+let branch := code(lower(XBlock.If(1, spilled, XBlock.Move(0, 2))))
+test x86_exec(branch, [w(3), w(5)], [], 10) = XStatus.Done(w(3), [])
+test x86_exec(branch, [w(0), w(5)], [], 10) = XStatus.Done(w(5), [])
+
+/// Quantify each saved register independently and observe both stacks at return.
+let observed := {result} =>
+	match result {
+		Ok(out) => (XState.halted(out), x86_callee_saved(out), XState.call_stack(out),
+			XState.val_stack(out), XState.mem(out), x86_reg_get(XState.regs(out), Reg.RAX)),
+		Err(_) => false,
+	}
+let entry := {a, saved, mem} => {
+	let z := U64.zero
+	x86_abi_state(a, z, z, z, AbiRegs.new(z, z, z, z, z, saved), Flags.zero, mem)
+}
+let execute := {st} => observed(x86_run_from(5, XAlu.u64, program, st))
+let spill_scope_preserves := {a : Any, rbx : Any, rsp : Any, rbp : Any, r12 : Any, r13 : Any, r14 : Any,
+	r15 : Any, mem : Any} -> {
+	let st := entry(a, AbiSaved.new(rbx, rsp, rbp, r12, r13, r14, r15), mem)
+	Eq(execute(st), (true, x86_callee_saved(st), [], [], mem, a))
+}
+let proof := {_a, _rbx, _rsp, _rbp, _r12, _r13, _r14, _r15, _mem} => qed
+let replay := {ty, term} =>
+	if let Stem(pf) = auto_cert(CHECK_DEPTH, 65536, ty, term) {
+		check_cert(Cert.new(ROW_FULL, [], ty, term, pf))
+	} else { false }
+test replay(spill_scope_preserves, proof) = true
+let saved := AbiSaved.new(w(3), w(4), w(5), w(12), w(13), w(14), w(15))
+test execute(entry(w(17), saved, [w(19)])) = (true, saved, [], [], [w(19)], w(17))
+
+let z := U64.zero
+let inputs := {a, b, c, e, n, base} => [a, b, c, e, w(n), base]
+let initial := {a, b, c, e, n, base, mem} =>
+	x86_abi_state(b, c, e, w(n), AbiRegs.new(a, base, w(9), w(10), w(11), saved), Flags.zero, mem)
+let compare := {p, block, a, b, c, e, n, base, mem} =>
+	check_xblock(p, block, inputs(a, b, c, e, n, base), initial(a, b, c, e, n, base, mem), 128)
+
+let both_loops := {a, b, c, e, n} =>
+	all([repeat(main_step, tail_step), scalar_loop(box)], {body} =>
+		compare(plan, body, a, b, c, e, n, z, [w(77)]))
+let loop_cases := {n} =>
+	both_loops(z, w(1), w(2), w(3), n) && both_loops(w(37), z, w(13), w(8), n)
+		&& both_loops(U64.max, w(1), U64.max, w(2), n)
+test all([0, 1, 2, 3, 4, 5, 6, 7, 8], loop_cases) = true
+test eval_xblock(repeat(main_step, tail_step), inputs(w(5), w(1), w(2), w(3), 5, z), [], 10)
+	= XEval.Done(inputs(w(35), w(1), w(2), w(3), 0, z), [], 0)
+
+let inner := local(7, 2, XBlock.Seq([XBlock.Add(6, 7), XBlock.CallBox(0, 6, 7, 3)]))
+let nested := spill([Reg.RBX], local(6, 1, spill([Reg.R12], inner, [Reg.R12])), [Reg.RBX])
+let choose := XBlock.If(1, nested, spilled)
+test compare(plan, choose, w(1), z, w(2), w(3), 0, z, []) = true
+test compare(plan, choose, w(7), w(4), w(2), w(3), 0, z, [w(17)]) = true
+test compare(plan, scalar_loop(choose), U64.max, w(3), w(9), w(7), 3, z, []) = true
+test check_xblock(shared, XBlock.Seq([first, second]), [z, w(9)], x86_init_state([w(9)], []), 5) = true
+test eval_xblock(spilled, [z, w(7)], [], 2) = XEval.Done([w(7), w(7)], [], 0)
+test eval_xblock(scalar_loop(box), inputs(z, z, z, z, 2, z), [], 4) = XEval.Err(XStatus.Fuel)
+
+let transfer := XBlock.Seq([load, choose, store])
+let transfer_case := compare(memory([read, write]), transfer)
+test transfer_case(w(8), w(1), w(2), w(3), 1, z, [w(13), U64.max, w(5), w(6)]) = true
+test transfer_case(z, w(7), w(4), z, 2, w(8), [w(9), w(3), w(2), w(1), U64.max]) = true
+test transfer_case(w(9), z, w(2), w(1), 3, z, [w(4), w(11), w(22)]) = true
+test eval_xblock(transfer, inputs(z, w(7), w(4), z, 2, w(8)), [w(9), w(3), w(2), w(1)], 7)
+	= XEval.Done(inputs(w(17), w(7), w(4), z, 2, w(8)), [w(9), w(3), w(2), w(17)], 0)
+test eval_xblock(load, inputs(z, z, z, z, 0, z), [w(5)], 1) = XEval.Err(XStatus.OOB)
+test eval_xblock(store, inputs(z, z, z, z, 0, w(1)), [z, z, z], 1) = XEval.Err(XStatus.OOB)
+
+// A clobber after the last addition cannot be detected by observing RAX alone.
+let good := code(lower(box))
+let corrupt := raw_list_set_at(append(good, [XInstr.Ret]), 3, XInstr.MovReg(Reg.RSI, Reg.RDI))
+let args := [w(1), w(2), w(3), w(4)]
+let vs := inputs(z, w(1), w(2), w(3), 4, z)
+let st := x86_init_state(args, [])
+test x86_exec(corrupt, args, [], 5) = x86_exec(good, args, [], 5)
+test xblock_corresponds(plan, box, good, vs, st, 5) = true
+test xblock_corresponds(plan, box, corrupt, vs, st, 5) = false
+test check_xblock(plan, box, vs, st, 3) = false
+test regs_match(plan, live, vs, XState.regs(st)) = true
+test regs_match(plan, live, vs.tail, XState.regs(st)) = false
+test regs_match(plan, [1, 2, 3], cons(w(99), vs.tail), XState.regs(st)) = true
+test check_xblock(plan, box, cons(w(99), vs.tail), st, 5) = false
+
+test replay(box_x86_claim, box_x86_proof) = true
+let chain_run := {n} =>
+	compare(plan, box_chain(n), U64.max, w(1), w(2), w(3), 0, z, [w(42)])
+test all([1, 2, 4, 8], chain_run) = true
+
+/// Count unary and binary proof operations without traversing their payloads.
+let rec cert_ops := {p} =>
+	if (not(is_fork(p)) || p == eff_pure) { 0 }
+	else if (is_eff_op(p)) { succ(cert_ops(eff_op_k(p))) }
+	else { raw_nat_add(cert_ops(p.fst), cert_ops(p.snd)) }
+
+let scale := {n} => {
+	let ty := box_chain_x86_claim(n)
+	let term := box_chain_x86_proof(n)
+	if let Stem(pf) = auto_cert(CHECK_DEPTH, 65536, ty, term) {
+		if (check_cert(Cert.new(ROW_FULL, [], ty, term, pf))) { cert_ops(pf) } else { 0 }
+	} else { 0 }
+}
+// One shared box contract. The caller adds 42 proof operations per call.
+test scale(1) = 71
+test scale(2) = 113
+test scale(4) = 197
+test scale(8) = 365
+test replay(box_chain_x86_claim(2), box_chain_x86_proof(1)) = false

@@ -229,6 +229,8 @@ bin/disp lint --strict --docs core lib
 
 A file contains definitions and `test` declarations. A test passes when its two sides reduce to the same tree. A normal import checks the imported module's annotations. Use `test --verify` to check annotations in a test root too. `run` and `build` check the entry module by default. Raw imports opt out of checking that module. See [the CLI tests](scripts/test-native-cli.py) for IO permissions, record and replay, and build targets.
 
+For repeated edits, keep `bin/disp test --verify --stdin --profile` running and send one path per line after saving. The verifier can reuse unchanged declarations from the last successful batch. A rejected edit leaves that batch available. Tests and guards still run. The [checker benchmarks](bench/antt/README.md) measure edit latency and the [proposal experiments](bench/proposals/README.md) compare local and model-assisted optimizer search.
+
 A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization study](scripts/optimizer-study.py) (see [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md)) exercises recursive search, measurement and rollback without a model service.
 
 For a clean self-build and the regression suites, run the following from the repository root. Each shard runs its own set of files. See [the test map](test/MIGRATION.md) for coverage and [the workflow](.github/workflows/test.yml) for the other integration tests.
@@ -317,9 +319,9 @@ lib/                        -- the language, written in itself (unified raw + ch
   tests/                    --   substrate-level tests, presheaf/world/cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
 
 test/                       -- checked source fixtures, optimizer fixtures and executable target tests
-bench/                      -- active benchmark suites (`games/`, `recursors.disp`)
+bench/                      -- checker workloads, proposal comparisons, hardware benchmarks, games and recursors
 research/                   -- active research & studio (`linear-effect-wiring/`, `signal-fabric/`, `awesome-langs/`, `LIFETIME_OPTIMIZATION.md`, `CLAIMS_OVER_TREES.md`, `THE_NATURE_OF_ABSTRACTION.typ`)
-archive/                    -- retired evaluators, `live-kernel/`, historical `research/`, `bench/`, `docs/` and `reports/` (hidden from default search via `.ignore`; see `archive/README.md`)
+archive/                    -- retired evaluators, standalone experiments and historical research (hidden from default search via `.ignore`, see `archive/README.md`)
 editors/                    -- editor support (vscode-disp)
 *.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
 ```

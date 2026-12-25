@@ -25,24 +25,32 @@ key="$("$ROOT/scripts/compiler-key.sh")"
 current() {
   [[ -x "$1" && -r "$1.sources" && "$(<"$1.sources")" == "$key" ]]
 }
+check_inputs() {
+  local now
+  now="$("$ROOT/scripts/compiler-key.sh")"
+  if [[ "$now" != "$key" ]]; then
+    echo "Compiler inputs changed during the build" >&2
+    exit 1
+  fi
+}
 build() (
   exec 9>"$cache/build.lock"
   flock 9
+  check_inputs
   current "$1" && exit 0
   local tmp
   tmp="$(mktemp -d "$cache/build.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
   if [[ -n "${2:-}" ]]; then
+    current "$2" || { echo "Native compiler changed before optimizer build" >&2; exit 1; }
     "$ROOT/scripts/capped.sh" "$2" self-build --with-optimizer -o "$tmp/disp" >&2
   else
     "$ROOT/scripts/bootstrap.sh" -o "$tmp/disp" >&2
   fi
-  if [[ "$("$ROOT/scripts/compiler-key.sh")" != "$key" ]]; then
-    echo "Compiler inputs changed during the build" >&2
-    exit 1
-  fi
+  check_inputs
   chmod +x "$tmp/disp"
   printf '%s\n' "$key" > "$tmp/disp.sources"
+  rm -f -- "$1.sources"
   mv -f "$tmp/disp" "$1"
   mv -f "$tmp/disp.sources" "$1.sources"
 )

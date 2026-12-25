@@ -89,12 +89,12 @@ raw impl Transfer {
 		Problem.new({_} => [parent], {_} => 0, {old} =>
 			collect(tools, train, [], "train", [], {examples, lines} => {
 				let rows := map(examples, {item} => Strategy.trace(item.fst, item.snd))
-				answers <- suggest(rows)
-				let (seeds, response) := answers
+				answers <- suggest(old, rows)
+				let (policies, response) := answers
 				let log := cons(raw_append("response=", response), lines)
 				collect(tools, validation, [], "reference", log, {refs, next} => {
 					// A new heuristic must retain the known solutions, including rare counterexamples.
-					let study := Strategy.learn(tools, old, rows, seeds, raw_append(examples, refs))
+					let study := Strategy.learn(tools, policies, raw_append(examples, refs))
 					Search.ask(study, {result} => {
 						logs <- show_attempts(SearchResult.attempts(result), next)
 						if (not(Search.won(result))) { Search.reject(("no validated proposal", logs)) }

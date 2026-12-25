@@ -1,0 +1,338 @@
+open use "../surface.disp"
+open use "../option.disp"
+open use "word_laws.disp"
+open use "graph.disp"
+
+let elab_settings := [("seed_depth", 8), ("seed_fuel", 8192), ...elab_settings]
+
+export Enum.idx("WExpr", Enum.fix({Self} => <
+	WVar : [Nat]
+	WZero
+	WAdd : [Self, Self]
+>))
+export Enum.idx("WRule", < AssocR, AssocL, Comm, ZeroR, ZeroL >)
+export Enum.idx("WDir", < Left, Right >)
+export Record.new("WStep", { path : List(WDir), rule : WRule })
+
+let rec fold_expr : WExpr -> ({d : Nat} -> (Nat -> Word(d)) -> Word(d)) := {e, d, env} =>
+	match e {
+		WVar(i) => env(i),
+		WZero => zeros(d),
+		WAdd(l, r) => plus(d, fold_expr(l, d, env), fold_expr(r, d, env)),
+	}
+
+wexpr_eval : {d : Nat} -> (Nat -> Word(d)) -> WExpr -> Word(d) := {d, env, e} => fold_expr(e, d, env)
+
+let rec root_apply : WExpr -> WRule -> Option(WExpr) := {e, rule} =>
+	if let WAdd(l, r) = e {
+		match rule {
+			AssocR => if let WAdd(a, b) = l { Some(WExpr.WAdd(a, WExpr.WAdd(b, r))) } else { None },
+			AssocL => if let WAdd(b, c) = r { Some(WExpr.WAdd(WExpr.WAdd(l, b), c)) } else { None },
+			Comm => Some(WExpr.WAdd(r, l)),
+			ZeroR => if (r == WExpr.WZero) { Some(l) } else { None },
+			ZeroL => if (l == WExpr.WZero) { Some(r) } else { None },
+		}
+	} else { None }
+
+wrule_apply : WRule -> WExpr -> Option(WExpr) := {r, e} => root_apply(e, r)
+
+let valid := {f, e, res} =>
+	if let Some(out) = res { Eq(f(e), f(out)) } else { Unit }
+
+let rec success : {e : WExpr, A : Type_0, f : WExpr -> A, out : WExpr, res : Option(WExpr)} ->
+	Eq(res, Some(out)) -> valid(f, e, res) -> Eq(f(e), f(out)) :=>
+	{_ok} => if (res == Some(out)) { {pf} => pf } else { {_pf} => qed }
+
+let add := WExpr.WAdd
+let rec root_ok : {e : WExpr, rule : WRule, A : Type_0, f : WExpr -> A,
+	assoc : {a : WExpr, b : WExpr, c : WExpr} -> Eq(f(add(add(a, b), c)), f(add(a, add(b, c)))),
+	comm : {a : WExpr, b : WExpr} -> Eq(f(add(a, b)), f(add(b, a))),
+	zero_r : {a : WExpr} -> Eq(f(add(a, WExpr.WZero)), f(a)),
+	zero_l : {a : WExpr} -> Eq(f(add(WExpr.WZero, a)), f(a))} -> valid(f, e, wrule_apply(rule, e)) :=>
+	if let WAdd(l, r) = e {
+		match rule {
+			AssocR => if let WAdd(a, b) = l { assoc(a, b, r) } else { qed },
+			AssocL => if let WAdd(b, c) = r { seq(assoc(l, b, c), qed) } else { qed },
+			Comm => comm(l, r),
+			ZeroR => if (r == WExpr.WZero) { zero_r(l) } else { qed },
+			ZeroL => if (l == WExpr.WZero) { zero_l(r) } else { qed },
+		}
+	} else { qed }
+
+/// Keep associativity opaque when applying it to evaluated subexpressions.
+let rec assoc_at : {d : Nat, a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(plus(d, plus(d, a, b), c), plus(d, a, plus(d, b, c))) :=> plus_assoc(d, a, b, c)
+
+let rec ev_assoc : {d : Nat, env : Nat -> Word(d), a : WExpr, b : WExpr, c : WExpr} ->
+	Eq(wexpr_eval(d, env, add(add(a, b), c)), wexpr_eval(d, env, add(a, add(b, c)))) :=> {
+		let f := wexpr_eval(d, env)
+		assoc_at(d, f(a), f(b), f(c))
+	}
+
+let rec ev_comm : {d : Nat, env : Nat -> Word(d), a : WExpr, b : WExpr} ->
+	Eq(wexpr_eval(d, env, add(a, b)), wexpr_eval(d, env, add(b, a))) :=> {
+		let f := wexpr_eval(d, env)
+		plus_comm(d, f(a), f(b))
+	}
+
+let rec ev_zero_r : {d : Nat, env : Nat -> Word(d), a : WExpr} ->
+	Eq(wexpr_eval(d, env, add(a, WExpr.WZero)), wexpr_eval(d, env, a)) :=>
+	seq(adc_zero(d, wexpr_eval(d, env, a)), qed)
+
+let rec ev_zero_l : {d : Nat, env : Nat -> Word(d), a : WExpr} ->
+	Eq(wexpr_eval(d, env, add(WExpr.WZero, a)), wexpr_eval(d, env, a)) :=>
+	seq(adc_left(d, wexpr_eval(d, env, a)), qed)
+
+let rec word_root : {d : Nat, env : Nat -> Word(d), rule : WRule, e : WExpr} ->
+	valid(wexpr_eval(d, env), e, wrule_apply(rule, e)) :=>
+	root_ok(e, rule, Word(d), wexpr_eval(d, env), ev_assoc(d, env), ev_comm(d, env),
+		ev_zero_r(d, env), ev_zero_l(d, env))
+
+wrule_sound : {d : Nat, env : Nat -> Word(d), rule : WRule, e : WExpr, out : WExpr} ->
+	Eq(wrule_apply(rule, e), Some(out)) -> Eq(wexpr_eval(d, env, e), wexpr_eval(d, env, out)) :=>
+	{ok} => success(e, Word(d), wexpr_eval(d, env), out, wrule_apply(rule, e), ok, word_root(d, env, rule, e))
+
+let under : Option(WExpr) -> (WExpr -> WExpr) -> Option(WExpr) := {res, ctx} =>
+	if let Some(x) = res { Some(ctx(x)) } else { None }
+
+rec wstep_apply : List(WDir) -> WRule -> WExpr -> Option(WExpr) := {path, rule, e} =>
+	if (path.is_nil) { wrule_apply(rule, e) }
+	else if let WAdd(l, r) = e {
+		match path.head {
+			Left => under(wstep_apply(path.tail, rule, l), {x} => add(x, r)),
+			Right => under(wstep_apply(path.tail, rule, r), add(l)),
+		}
+	} else { None }
+
+let Step := {f} => {path : List(WDir), rule : WRule, e : WExpr} -> valid(f, e, wstep_apply(path, rule, e))
+let Root := {f} => {rule : WRule, e : WExpr} -> valid(f, e, wrule_apply(rule, e))
+
+let rec op_cong : {A : Type_0, a : A, b : A, c : A, e : A} ->
+	Eq(a, b) -> Eq(c, e) -> {op : A -> A -> A} -> Eq(op(a, c), op(b, e)) :=> {_l, _r, _op} => qed
+
+let AddLaw := {f, op} => {a : WExpr, b : WExpr} -> Eq(f(add(a, b)), op(f(a), f(b)))
+
+/// The path induction only needs sound root rules and the evaluation law for addition.
+let rec step_ok : {A : Type_0, f : WExpr -> A, root : Root(f), op : A -> A -> A, law : AddLaw(f, op)} -> Step(f) :=> {
+	let rec go := {path, rule, e} =>
+		if (path.is_nil) { root(rule, e) }
+		else if let WAdd(l, r) = e {
+			seq(law(l, r), match path.head {
+				Left => seq(go(path.tail, rule, l),
+					if let Some(x) = wstep_apply(path.tail, rule, l) {
+						seq(law(x, r), seq(op_cong(A, f(l), f(x), f(r), f(r), qed, qed, op), qed))
+					} else { qed }),
+				Right => seq(go(path.tail, rule, r),
+					if let Some(x) = wstep_apply(path.tail, rule, r) {
+						seq(law(l, x), seq(op_cong(A, f(l), f(l), f(r), f(x), qed, qed, op), qed))
+					} else { qed }),
+			})
+		} else { qed }
+	go
+}
+
+let rec ev_add : {d : Nat, env : Nat -> Word(d)} -> AddLaw(wexpr_eval(d, env), plus(d)) :=>
+	{_a, _b} => qed
+
+let rec word_step : {d : Nat, env : Nat -> Word(d)} -> Step(wexpr_eval(d, env)) :=>
+	step_ok(Word(d), wexpr_eval(d, env), word_root(d, env), plus(d), ev_add(d, env))
+
+rec wstep_sound : {d : Nat, env : Nat -> Word(d), path : List(WDir), rule : WRule, e : WExpr, out : WExpr} ->
+	Eq(wstep_apply(path, rule, e), Some(out)) -> Eq(wexpr_eval(d, env, e), wexpr_eval(d, env, out)) :=>
+	{ok} => success(e, Word(d), wexpr_eval(d, env), out, wstep_apply(path, rule, e),
+		ok, word_step(d, env, path, rule, e))
+
+let rec bind_step : Option(WExpr) -> (WExpr -> Option(WExpr)) -> Option(WExpr) := {res, next} =>
+	if let Some(x) = res { next(x) } else { None }
+
+let rec bind_ok : {e : WExpr, A : Type_0, f : WExpr -> A, res : Option(WExpr), next : WExpr -> Option(WExpr)} ->
+	valid(f, e, res) -> ({x : WExpr} -> valid(f, x, next(x))) -> valid(f, e, bind_step(res, next)) :=>
+	if let Some(x) = res { {_pf, rest} => seq(rest(x), qed) } else { {_pf, _rest} => qed }
+
+let rec replay : List(WStep) -> WExpr -> Option(WExpr) := {steps, e} =>
+	if (steps.is_nil) { Some(e) }
+	else { bind_step(wstep_apply(WStep.path(steps.head), WStep.rule(steps.head), e), replay(steps.tail)) }
+
+wtrace_apply : WExpr -> List(WStep) -> Option(WExpr) := {e, steps} => replay(steps, e)
+
+let rec trace_ok : {steps : List(WStep), A : Type_0, f : WExpr -> A, step : Step(f), e : WExpr} ->
+	valid(f, e, replay(steps, e)) :=>
+	if (steps.is_nil) { qed }
+	else {
+		let path := WStep.path(steps.head)
+		let rule := WStep.rule(steps.head)
+		bind_ok(e, A, f, wstep_apply(path, rule, e), replay(steps.tail),
+			step(path, rule, e), trace_ok(steps.tail, A, f, step))
+	}
+
+rec wtrace_sound : {d : Nat, env : Nat -> Word(d), e : WExpr, steps : List(WStep), out : WExpr} ->
+	Eq(wtrace_apply(e, steps), Some(out)) -> Eq(wexpr_eval(d, env, e), wexpr_eval(d, env, out)) :=>
+	{ok} => success(e, Word(d), wexpr_eval(d, env), out, wtrace_apply(e, steps),
+		ok, trace_ok(steps, Word(d), wexpr_eval(d, env), word_step(d, env), e))
+
+wtrace_sim_square : {d : Nat, e : WExpr, steps : List(WStep), out : WExpr} ->
+	Eq(wtrace_apply(e, steps), Some(out)) ->
+	SimSquare(Nat -> Word(d), Word(d), WExpr, Nat -> Word(d), Word(d),
+		{env} => wexpr_eval(d, env, e), {env} => env,
+		{code, env} => wexpr_eval(d, env, code), {_env, v} => v, out) :=>
+	{ok, env} => seq(wtrace_sound(d, env, e, steps, out, ok), qed)
+
+// Untrusted proposals and lowering. Only successful replay certifies a result.
+open use raw "../list.disp"
+open use raw "../nat.disp"
+open use raw "../search/egraph.disp"
+open use raw "eval.disp"
+open use raw "../raw_util.disp"
+
+/// Compute size, critical path and the sum of subtree spans in one traversal.
+raw rec wexpr_metrics : Any := {e} =>
+	if let WAdd(l, r) = e {
+		let (ls, lh, lt) := wexpr_metrics(l)
+		let (rs, rh, rt) := wexpr_metrics(r)
+		let span := succ(Nat.max(lh, rh))
+		(succ(Nat.add(ls, rs)), span, Nat.add(span, Nat.add(lt, rt)))
+	} else { (1, 0, 0) }
+
+raw wexpr_size : Any := {e} => wexpr_metrics(e).fst
+raw wexpr_span : Any := {e} => { let (_, span, _) := wexpr_metrics(e); span }
+
+export Enum.idx("WOp", < Zero, Add >)
+raw let rec copies := {n} => if (is_zero(n)) { [] } else { cons(Kind.TreeCopy, copies(nat_pred(n))) }
+
+raw wop_spec : Any := {op} =>
+	if (op == WOp.Zero) { OpSpec.new(Ports.new([], copies(1)), [], 0) }
+	else if (op == WOp.Add) { OpSpec.new(Ports.new(copies(2), copies(1)), [], 0) }
+	else { None }
+
+raw wop_step : Any :=
+	{d, op, _children, args, _fuel} =>
+		if (op == WOp.Zero && args.is_nil) { WireStatus.Done([zeros(d)]) }
+		else if (op == WOp.Add && length(args) == 2) { WireStatus.Done([plus(d, args.head, args.tail.head)]) }
+		else { WireStatus.Fault("word operation or arity") }
+
+raw let rec lower := {e, nodes, edges} =>
+	match e {
+		WVar(i) => (Port.new(0, i), nodes, edges),
+		WZero => (Port.new(succ(length(nodes)), 0), cons(Node.new(WOp.Zero, []), nodes), edges),
+		WAdd(l, r) => {
+			let (a, ns, es) := lower(l, nodes, edges)
+			let (b, ns2, es2) := lower(r, ns, es)
+			let id := succ(length(ns2))
+			let p := Port.new(id, 0)
+			(p, cons(Node.new(WOp.Add, []), ns2), [Edge.new(a, p), Edge.new(b, Port.new(id, 1)), ...es2])
+		},
+	}
+
+raw wexpr_to_graph : Any := {arity, e} => {
+	let (root, nodes, edges) := lower(e, [], [])
+	Graph.new(Mode.Eff, Ports.new(copies(arity), copies(1)), reverse(nodes), cons(Edge.new(root, Port.new(0, 0)), edges))
+}
+
+/// Check lowering on these inputs, rejecting invalid ports before evaluating the expression.
+raw wexpr_to_graph_ok : Any := {d, inputs, e} => {
+	let g := wexpr_to_graph(length(inputs), e)
+	check_mode(wop_spec, g) && wire_eval([], wop_spec, wop_step(d), g, inputs, length(Graph.nodes(g))) ==
+		WireStatus.Done([wexpr_eval(d, raw_nth(inputs), e)])
+}
+
+raw rec wexpr_to_eg_term : Any := {e} =>
+	match e {
+		WVar(i) => (("var", i), []),
+		WZero => ("zero", []),
+		WAdd(l, r) => ("add", [wexpr_to_eg_term(l), wexpr_to_eg_term(r)]),
+	}
+
+raw rec eg_term_to_wexpr : Any := {term} => {
+	let (op, args) := term
+	if (op == "zero") { WExpr.WZero }
+	else if (op == "add") { WExpr.WAdd(eg_term_to_wexpr(args.head), eg_term_to_wexpr(args.tail.head)) }
+	else { WExpr.WVar(op.snd) }
+}
+
+raw let a := eg_pvar("a")
+raw let b := eg_pvar("b")
+raw let c := eg_pvar("c")
+raw let z := eg_pnode("zero", [])
+raw let sum := {l, r} => eg_pnode("add", [l, r])
+
+raw wexpr_eg_rule : Any := {rule} =>
+	if (rule == WRule.AssocR) { eg_rule(sum(sum(a, b), c), sum(a, sum(b, c))) }
+	else if (rule == WRule.AssocL) { eg_rule(sum(a, sum(b, c)), sum(sum(a, b), c)) }
+	else if (rule == WRule.Comm) { eg_rule(sum(a, b), sum(b, a)) }
+	else if (rule == WRule.ZeroR) { eg_rule(sum(a, z), a) }
+	else { eg_rule(sum(z, a), a) }
+
+raw let rec paths := {e} =>
+	if let WAdd(l, r) = e {
+		let below := {dir, child} => map(paths(child), {p} => cons(dir, p))
+		cons([], append(below(WDir.Left, l), below(WDir.Right, r)))
+	} else { [] }
+
+raw let proposals := {rules, e} => cross(rules, paths(e), {rule, path} => WStep.new(path, rule))
+raw let attempt := {e, step} => wstep_apply(WStep.path(step), WStep.rule(step), e)
+
+/// Recover a directed path to the extracted tree, including steps that do not improve its score.
+raw let rec recover := {rules, target, fuel, queue, seen} =>
+	if (queue.is_nil) { None }
+	else {
+		let (e, trace) := queue.head
+		if (e == target) { Some(raw_rev(trace)) }
+		else if (is_zero(fuel)) { None }
+		else {
+			let visit := {step, state} =>
+				if let Some(out) = attempt(e, step) {
+					let (next, visited) := state
+					if (member(visited, out)) { state }
+					else { (cons((out, cons(step, trace)), next), cons(out, visited)) }
+				} else { state }
+			let (next, visited) := reduce(visit, ([], seen), proposals(rules, e))
+			recover(rules, target, nat_pred(fuel), append(queue.tail, next), visited)
+		}
+	}
+
+/// Bound recovery by input size per saturation round. Never return an unreplayed extraction.
+raw wexpr_eg_optimize : Any := {rules, fuel, e} => {
+	let best := eg_optimize_term(wexpr_to_eg_term(e), map(rules, wexpr_eg_rule), fuel)
+	let out := eg_term_to_wexpr(best)
+	let budget := Nat.mul(fuel, wexpr_size(e))
+	if let Some(steps) = recover(rules, out, budget, [(e, [])], [e]) {
+		if (wtrace_apply(e, steps) == Some(out)) { (out, steps) } else { (e, []) }
+	} else { (e, []) }
+}
+
+raw let score := {size_w, span_w, e} => {
+	let (size, span, total) := wexpr_metrics(e)
+	(Nat.add(Nat.mul(size_w, size), Nat.mul(span_w, span)), Nat.mul(span_w, total))
+}
+
+raw let better := {x, y} => nat_lt(x.fst, y.fst) || (x.fst == y.fst && nat_lt(x.snd, y.snd))
+
+raw let rec improve := {rules, cost, budget, current, moves} => {
+	let (e, trace, _) := current
+	if (is_zero(budget)) { (e, raw_rev(trace), moves) }
+	else {
+		let choose := {step, state} => {
+			let (best, count) := state
+			let (_, _, best_score) := best
+			let next := if let Some(out) = attempt(e, step) {
+				let value := cost(out)
+				if (better(value, best_score)) { (out, cons(step, trace), value) } else { best }
+			} else { best }
+			(next, succ(count))
+		}
+		let (best, attempted) := reduce(choose, (current, moves), raw_rev(proposals(rules, e)))
+		if (best.fst == e) { (e, raw_rev(trace), attempted) }
+		else { improve(rules, cost, nat_pred(budget), best, attempted) }
+	}
+}
+
+/// Count every attempted rule and path, including failures and the final unsuccessful pass.
+raw wexpr_search_metered : Any := {rules, size_w, span_w, budget, e} => {
+	let cost := score(size_w, span_w)
+	improve(rules, cost, budget, (e, [], cost(e)), 0)
+}
+
+raw wexpr_search : Any := {rules, size_w, span_w, budget, e} => {
+	let (out, steps, _) := wexpr_search_metered(rules, size_w, span_w, budget, e)
+	(out, steps)
+}

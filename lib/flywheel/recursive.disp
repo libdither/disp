@@ -53,17 +53,28 @@ raw let prompt := raw_str_concat([
 	"Emitters: raw, optimized, memoized. Order most promising first. Return only the policy.", nl
 ])
 
-raw let seed := {dir, flags, examples} => {
+raw let suggest := {dir, flags, parent, examples} => {
+	let local := Policy.candidates(parent, examples, [])
+	let external := experiment_set_flag(flags, "--external-only")
 	let cmd := experiment_option(flags, "--llm", "")
 	let replay := experiment_option(flags, "--replay", "")
 	if (cmd != "" && replay != "") { Archive.fail("choose either a model or a saved response") }
-	else if (cmd == "" && replay == "") { IO.pure(([], "local")) }
+	else if (cmd == "" && replay == "") { IO.pure((local, "local")) }
 	else {
 		let rows := map(examples, {ex} => {
 			let (arity, pass, emitter) := ex
 			raw_str_concat(["arity ", raw_nat_to_str(arity), " winner ", [pass, 47, emitter]])
 		})
-		let query := raw_append(prompt, Archive.text(rows))
+		let slots := raw_len(local)
+		let request := if (external) {
+			raw_str_concat([
+				"Suggest ", raw_nat_to_str(slots), " distinct policies, one per line. Exclude ", Policy.show(parent), ".", nl,
+				"Use *P/E with nonempty ordered subsets P of BOIEAL and E of RXM.", nl,
+				"Passes in order are base, optimize, inline, e-graph, accumulator, linear memory.", nl,
+				"Emitters are raw, optimized, memoized. Return only the policies.", nl
+			])
+		} else { prompt }
+		let query := raw_append(request, Archive.text(rows))
 		key <- Archive.put(dir, "request", query)
 		answer <- if (cmd == "") {
 				saved <- Archive.get(dir, "response", replay)
@@ -83,9 +94,14 @@ raw let seed := {dir, flags, examples} => {
 		let data := if (nat_le(raw_len(answer), 256)) { answer } else { "" }
 		id <- Archive.put(dir, "response", raw_str_concat([key, nl, data]))
 		let rows := Archive.lines(data)
-		let rule := if (raw_len(rows) == 1) { Policy.read(rows.head) } else { [] }
-		_ <- IO.print(raw_str_concat(["response ", id, if (rule.is_nil) { " rejected" } else { " accepted for validation" }]))
-		IO.pure((if (rule.is_nil) { [] } else { [rule] }, id))
+		let rules := if (external) { Policy.batch(parent, slots, rows) }
+			else { Policy.batch([], 1, rows) }
+		_ <- IO.print(raw_str_concat(["response ", id, if (rules.is_nil) { " rejected" } else { " accepted for validation" }]))
+		if (external && rules.is_nil) { Archive.fail("invalid external policy batch") }
+		else {
+			let policies := if (external) { rules } else { Policy.candidates(parent, examples, rules) }
+			IO.pure((policies, id))
+		}
 	}
 }
 
@@ -133,7 +149,7 @@ raw let train_policy := {dir, parent, current, flags, load, tools, start, deadli
 		c <- load(heldout)
 		reserved <- reserve(dir, a, b, c)
 		let (history, prior, train_ids, valid_ids, test_ids) := reserved
-		let problem := Transfer.problem(tools, current, a, b, c, seed(dir, flags))
+		let problem := Transfer.problem(tools, current, a, b, c, suggest(dir, flags))
 		result <- Search.run(Cost.native, deadline, problem, fuel)
 		let ctx := [raw_append("history=", history), raw_append("prior=", prior), raw_append("setup_ns=", Cost.show(setup)),
 			group("training", a, train_ids), group("validation", b, valid_ids), group("heldout", c, test_ids)]
@@ -174,11 +190,14 @@ raw let rec apply_policy := {tools, dir, current, targets, out, fuel, deadline, 
 raw let valid_options := {flags, specs} => {
 	let has := experiment_set_flag(flags)
 	let controls := filter(["--rollback", "--info"], has)
-	let study := ["--train-target", "--validation-target", "--heldout-target", "--expected-uses", "--setup-ns", "--llm", "--replay", "--llm-arg"]
-	if (not(controls.is_nil)) {
+	let study := ["--train-target", "--validation-target", "--heldout-target", "--expected-uses", "--setup-ns", "--llm", "--replay", "--llm-arg", "--external-only"]
+	if (has("--law")) { false }
+	else if (not(controls.is_nil)) {
 		controls.tail.is_nil && all(flags, {f} => raw_mem(["--recursive", "--state-dir", controls.head], f.fst))
 	} else if (specs.is_nil) {
-		not(has("--out") || has("--self-rebuild") || (has("--llm") && has("--replay")) || (has("--llm-arg") && not(has("--llm"))))
+		not(has("--out") || has("--self-rebuild") || (has("--llm") && has("--replay")) ||
+			(has("--llm-arg") && not(has("--llm"))) ||
+			(has("--external-only") && not(has("--llm") || has("--replay"))))
 	} else { filter(study, has).is_nil }
 }
 
@@ -194,6 +213,7 @@ raw recursive_cli := {argv, started, load, tools, rebuild} => {
 			"  Learn with --train-target=file:fn --validation-target=file:fn and at least two --heldout-target=file:fn", nl,
 			"  Limits: --fuel=4096 --time-ms=600000 --expected-uses=1000 --setup-ns=0", nl,
 			"  Optional seed: --llm=COMMAND [--llm-arg=...] or --replay=RESPONSE_ID", nl,
+			"  --external-only requires one distinct policy per local proposal slot. No local fallback.", nl,
 			"  Use --target=file:fn [--out=PATH] [--self-rebuild=ELF] to search with the active policy, --info to inspect it, --rollback to restore its parent."
 		]))
 	} else if (not(valid_options(flags, specs))) { Archive.fail("incompatible options") }

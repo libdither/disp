@@ -33,6 +33,13 @@ jobs:
             fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+      - name: Check compiler inputs and benchmark drivers without a bootstrap
+        run: |
+          scripts/test-compiler-key.sh
+          python -B scripts/test-proof-bench.py
+          python -B bench/antt/test.py Corpus Profiles
+          python -B bench/antt/test_edits.py
+          python -B bench/proposals/test.py
 
   native-bootstrap:
     needs: changes
@@ -86,6 +93,7 @@ jobs:
         run: |
           python scripts/native-check.py bin/disp-native
           python scripts/test-native-cli.py bin/disp-native
+          DISP_NATIVE=bin/disp-native python -B bench/antt/test.py Smoke
       - if: matrix.suite == 'proofs'
         run: |
           python core/export.py --compiler bin/disp-native --check

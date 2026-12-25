@@ -8,6 +8,39 @@ import { readImage, SnapshotStaleError } from '../src/lib/disp/snapshot.ts'
 const image = readFileSync(new URL('../static/kernel.snap', import.meta.url))
 const run = (text: string) => runner.run(text, '/lib/tests/entry.disp', false, () => {}, true)
 
+test('relative, absolute and library imports reuse the same snapshot entry', () => {
+  const warm = runner.compiler.modules
+  assert.ok(warm > 0)
+  for (const path of ['../surface.disp', '/lib/surface.disp', 'lib/surface.disp']) {
+    const out = run(`open use "${path}"\ntest succ(0) = 1`)
+    assert.equal(out.ok, true, out.error)
+    assert.equal(runner.compiler.modules, warm, path)
+  }
+})
+
+test('a warm import still detects a cycle through the current buffer', () => {
+  const out = runner.run('open use "nat.disp"', '/lib/surface.disp', false, () => {}, true)
+  assert.match(out.error ?? '', /import cycle: \/lib\/surface\.disp/)
+})
+
+test('standard library methods and variant tags survive a re-export', () => {
+  const barrel = '/lib/tests/barrel.disp'
+  runner.writeFile(barrel, 'open use "../std.disp"')
+  try {
+    for (const path of ['../std.disp', 'barrel.disp']) {
+      const out = run([`open use "${path}"`,
+        'test [1, 2].map(succ) = [2, 3]',
+        'test Nat.checked_sub(5, 2).map(succ).unwrap_or(0) = 4',
+        'let n := match Some(3) { Some(x) => x, None => 0 }',
+        'test n = 3'].join('\n'))
+      assert.equal(out.ok, true, out.error)
+      assert.equal(out.tests.length, 3)
+    }
+  } finally {
+    runner.removeFile(barrel)
+  }
+})
+
 test('the playground checks annotations and guards with the same imported surface as the CLI', () => {
   const imports = 'open use "../surface.disp"\n'
   assert.equal(run(imports + 'n : Nat := 4\ntest n = 4').ok, true)
@@ -92,6 +125,10 @@ test('replacing a warm source drops cached verification, including on restore', 
   assert.equal(runner.compiler.modules, 0)
   const updated = run('open use raw "../nat.disp"\ntest edited = t(t)')
   assert.equal(updated.ok, true, updated.error)
+  assert.equal(runner.compiler.modules, 1)
+  const again = run('open use raw "/lib/nat.disp"\ntest edited = t(t)')
+  assert.equal(again.ok, true, again.error)
+  assert.equal(runner.compiler.modules, 1)
   runner.writeFile(path, saved)
   assert.ok((await runner.restoreSnapshot(image)).entries > 0)
 })

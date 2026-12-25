@@ -101,6 +101,10 @@ raw let TREE_I := t(t(t, t), t)
 raw let TREE_K := t(t)
 raw let TREE_S := t(t(t(t, t)), t)
 
+/// Intern the outer constructor of a captured value. Leave call heads and data below it alone.
+raw let cir_capture := {v} =>
+	if let Fork(l, r) = v { t(l, r) } else if let Stem(c) = v { t(c) } else { t }
+
 /// Lower a lambda-free `FlatCir` term to its exact canonical tree-calculus `Tree`.
 raw rec cir_to_tree :: {e : Tree} -> Tree :=> {
 	let (tag, pay) := e
@@ -114,14 +118,14 @@ raw rec cir_to_tree :: {e : Tree} -> Tree :=> {
 		if (ft == "CApp") {
 			let (ff, fx) := fpay
 			let fft := ff.fst
-			if (fft == "CS") { t(t(cir_to_tree(fx)), cir_to_tree(x)) }
+			if (fft == "CS") { t(t(cir_capture(cir_to_tree(fx))), cir_capture(cir_to_tree(x))) }
 			else if (fft == "CK") { cir_to_tree(fx) }
-			else { cir_to_tree(f)(cir_to_tree(x)) }
+			else { cir_to_tree(f)(cir_capture(cir_to_tree(x))) }
 		}
-		else if (ft == "CK") { t(t, cir_to_tree(x)) }
+		else if (ft == "CK") { t(t, cir_capture(cir_to_tree(x))) }
 		else if (ft == "CI") { cir_to_tree(x) }
-		else if (ft == "CS") { t(t(cir_to_tree(x))) }
-		else { cir_to_tree(f)(cir_to_tree(x)) }
+		else if (ft == "CS") { t(t(cir_capture(cir_to_tree(x)))) }
+		else { cir_to_tree(f)(cir_capture(cir_to_tree(x))) }
 	}
 	else { t }
 }

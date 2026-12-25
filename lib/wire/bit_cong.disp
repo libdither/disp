@@ -1,0 +1,276 @@
+// Compositional congruence, commutativity, linear-weight, and `SimSquare` combinators on `BitExpr`.
+open use "../surface.disp"
+open use "word_laws.disp"
+open use "bit_laws.disp"
+open use "bit_expr.disp"
+open use "graph.disp"
+
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+
+let rec op_cong2 : {A : Type_0, a : A, b : A, c : A, e : A} ->
+	Eq(a, b) -> Eq(c, e) -> {op : A -> A -> A} -> Eq(op(a, c), op(b, e)) :=> {_l, _r, _op} => qed
+
+let rec eq_sym_w : {A : Type_0, a : A, b : A} -> Eq(a, b) -> Eq(b, a) :=> {_h} => qed
+
+let rec eq_trans_w : {A : Type_0, a : A, b : A, c : A} -> Eq(a, b) -> Eq(b, c) -> Eq(a, c) :=> {_h1, _h2} => qed
+
+let rec eq_rw2 : {A : Type_0, x : A, x0 : A, y : A, y0 : A} ->
+	Eq(x, x0) -> Eq(y, y0) -> Eq(x0, y0) -> Eq(x, y) :=> {_h1, _h2, _h3} => qed
+
+let rec bin_cong : {A : Type_0, a1 : BitExpr, f : BitExpr -> A,
+	ctor : BitExpr -> BitExpr -> BitExpr, op : A -> A -> A,
+	law : {a : BitExpr, b : BitExpr} -> Eq(f(ctor(a, b)), op(f(a), f(b))),
+	b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(f(a1), f(b1)) -> Eq(f(a2), f(b2)) -> Eq(f(ctor(a1, a2)), f(ctor(b1, b2))) :=>
+	{h1, h2} => seq(law(a1, a2), seq(law(b1, b2),
+		seq(h1, seq(h2, seq(op_cong2(A, f(a1), f(b1), f(a2), f(b2), qed, qed, op), qed)))))
+
+let rec bin_swap : {A : Type_0, a1 : BitExpr, f : BitExpr -> A,
+	ctor : BitExpr -> BitExpr -> BitExpr, op : A -> A -> A,
+	law : {a : BitExpr, b : BitExpr} -> Eq(f(ctor(a, b)), op(f(a), f(b))),
+	comm : {x : A, y : A} -> Eq(op(x, y), op(y, x)),
+	b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(f(a1), f(b1)) -> Eq(f(a2), f(b2)) -> Eq(f(ctor(a1, a2)), f(ctor(b2, b1))) :=>
+	{h1, h2} => seq(law(a1, a2), seq(law(b2, b1),
+		seq(h1, seq(h2, seq(op_cong2(A, f(a1), f(b1), f(a2), f(b2), qed, qed, op),
+			seq(comm(f(b1), f(b2)), qed))))))
+
+let rec ev_add : {d : Nat} -> ({env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval(d, env, BitExpr.BAdd(a, b)), plus(d, bit_eval(d, env, a), bit_eval(d, env, b)))) := {d} =>
+	if (is_zero(d)) { {_env, _a, _b} => qed } else { {_env, _a, _b} => qed }
+
+let rec ev_sub : {d : Nat} -> ({env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval(d, env, BitExpr.BSub(a, b)), bsub(d, bit_eval(d, env, a), bit_eval(d, env, b)))) := {d} =>
+	if (is_zero(d)) { {_env, _a, _b} => qed } else { {_env, _a, _b} => qed }
+
+let rec ev_xor : {d : Nat} -> ({env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval(d, env, BitExpr.BXor(a, b)), bxor(d, bit_eval(d, env, a), bit_eval(d, env, b)))) := {d} =>
+	if (is_zero(d)) { {_env, _a, _b} => qed } else { {_env, _a, _b} => qed }
+
+let rec ev_and : {d : Nat} -> ({env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval(d, env, BitExpr.BAnd(a, b)), band(d, bit_eval(d, env, a), bit_eval(d, env, b)))) := {d} =>
+	if (is_zero(d)) { {_env, _a, _b} => qed } else { {_env, _a, _b} => qed }
+
+let rec ev_add_raw : {d : Nat, env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval_raw(BitExpr.BAdd(a, b), d, env), plus(d, bit_eval_raw(a, d, env), bit_eval_raw(b, d, env))) :=> qed
+
+let rec ev_sub_raw : {d : Nat, env : Nat -> Word(d), a : BitExpr, b : BitExpr} ->
+	Eq(bit_eval_raw(BitExpr.BSub(a, b), d, env), bsub(d, bit_eval_raw(a, d, env), bit_eval_raw(b, d, env))) :=> qed
+
+let rec ev_shl1_raw : {d : Nat, env : Nat -> Word(d), a : BitExpr} ->
+	Eq(bit_eval_raw(BitExpr.BShl1(a), d, env), shl1(d, bit_eval_raw(a, d, env))) :=> qed
+
+let rec assoc_at : {d : Nat, a : Word(d), b : Word(d), c : Word(d)} ->
+	Eq(plus(d, plus(d, a, b), c), plus(d, a, plus(d, b, c))) :=> plus_assoc(d, a, b, c)
+
+let rec zero_r_at : {d : Nat, a : Word(d)} -> Eq(plus(d, a, zeros(d)), a) :=> seq(adc_zero(d, a), qed)
+
+let rec zero_l_at : {d : Nat, a : Word(d)} -> Eq(plus(d, zeros(d), a), a) :=> seq(adc_left(d, a), qed)
+
+let rec dbl_at : {d : Nat, a : Word(d)} -> Eq(shl1(d, a), plus(d, a, a)) :=> shl1_eq_double(d, a)
+
+/// Congruence for `BitExpr.BAdd` over arbitrary `BitExpr` proofs.
+rec bit_add_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BAdd(a1, a2)), bit_eval(d, env, BitExpr.BAdd(b1, b2))) :=>
+	{h1, h2} => bin_cong(Word(d), a1, bit_eval(d, env), BitExpr.BAdd, plus(d), ev_add(d, env), b1, a2, b2, h1, h2)
+
+/// Commuted congruence for `BitExpr.BAdd` over arbitrary `BitExpr` proofs.
+rec bit_add_swap : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BAdd(a1, a2)), bit_eval(d, env, BitExpr.BAdd(b2, b1))) :=>
+	{h1, h2} => bin_swap(Word(d), a1, bit_eval(d, env), BitExpr.BAdd, plus(d), ev_add(d, env),
+		plus_comm(d), b1, a2, b2, h1, h2)
+
+/// Congruence for `BitExpr.BSub` over arbitrary `BitExpr` proofs.
+rec bit_sub_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BSub(a1, a2)), bit_eval(d, env, BitExpr.BSub(b1, b2))) :=>
+	{h1, h2} => bin_cong(Word(d), a1, bit_eval(d, env), BitExpr.BSub, bsub(d), ev_sub(d, env), b1, a2, b2, h1, h2)
+
+/// Congruence for `BitExpr.BXor` over arbitrary `BitExpr` proofs.
+rec bit_xor_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BXor(a1, a2)), bit_eval(d, env, BitExpr.BXor(b1, b2))) :=>
+	{h1, h2} => bin_cong(Word(d), a1, bit_eval(d, env), BitExpr.BXor, bxor(d), ev_xor(d, env), b1, a2, b2, h1, h2)
+
+/// Congruence for `BitExpr.BAnd` over arbitrary `BitExpr` proofs.
+rec bit_and_cong : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BAnd(a1, a2)), bit_eval(d, env, BitExpr.BAnd(b1, b2))) :=>
+	{h1, h2} => bin_cong(Word(d), a1, bit_eval(d, env), BitExpr.BAnd, band(d), ev_and(d, env), b1, a2, b2, h1, h2)
+
+/// Commuted congruence for `BitExpr.BXor` over arbitrary `BitExpr` proofs.
+rec bit_xor_swap : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BXor(a1, a2)), bit_eval(d, env, BitExpr.BXor(b2, b1))) :=>
+	{h1, h2} => bin_swap(Word(d), a1, bit_eval(d, env), BitExpr.BXor, bxor(d), ev_xor(d, env),
+		bxor_comm(d), b1, a2, b2, h1, h2)
+
+/// Commuted congruence for `BitExpr.BAnd` over arbitrary `BitExpr` proofs.
+rec bit_and_swap : {d : Nat, env : Nat -> Word(d), a1 : BitExpr, b1 : BitExpr, a2 : BitExpr, b2 : BitExpr} ->
+	Eq(bit_eval(d, env, a1), bit_eval(d, env, b1)) ->
+	Eq(bit_eval(d, env, a2), bit_eval(d, env, b2)) ->
+	Eq(bit_eval(d, env, BitExpr.BAnd(a1, a2)), bit_eval(d, env, BitExpr.BAnd(b2, b1))) :=>
+	{h1, h2} => bin_swap(Word(d), a1, bit_eval(d, env), BitExpr.BAnd, band(d), ev_and(d, env),
+		band_comm(d), b1, a2, b2, h1, h2)
+
+/// Reflexivity on concrete `bit_eval` for any `BitExpr`.
+rec bit_refl_sound : {d : Nat, env : Nat -> Word(d), a : BitExpr} ->
+	Eq(bit_eval(d, env, a), bit_eval(d, env, a)) :=> qed
+
+/// Transitivity on concrete `bit_eval` for arbitrary `BitExpr`.
+rec bit_trans : {d : Nat, env : Nat -> Word(d), a : BitExpr, b : BitExpr, c : BitExpr} ->
+	Eq(bit_eval(d, env, a), bit_eval(d, env, b)) ->
+	Eq(bit_eval(d, env, b), bit_eval(d, env, c)) ->
+	Eq(bit_eval(d, env, a), bit_eval(d, env, c)) :=>
+	{h1, h2} => eq_trans_w(Word(d), bit_eval(d, env, a), bit_eval(d, env, b), bit_eval(d, env, c), h1, h2)
+
+/// Lift any pointwise `bit_eval` equivalence proof into a `SimSquare` certificate.
+rec bit_sim_square : {d : Nat, spec_e : BitExpr, impl_e : BitExpr} ->
+	({env : Nat -> Word(d)} -> Eq(bit_eval(d, env, spec_e), bit_eval(d, env, impl_e))) ->
+	SimSquare(Nat -> Word(d), Word(d), BitExpr, Nat -> Word(d), Word(d),
+		{env} => bit_eval(d, env, spec_e), {env} => env,
+		{code, env} => bit_eval(d, env, code), {_env, v} => v, impl_e) :=> {pf} => pf
+
+// ---- O(AST-size) linear-weight proof calculus (`times_w`) ----
+
+/// Natural-number addition used by linear-weight `BitExpr` certificates.
+rec lin_nat_add : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(lin_nat_add(nat_pred(a), b)) }
+
+let rec times_w_go : Nat -> {d : Nat} -> Word(d) -> Word(d) := {n, d, a} =>
+	if (is_zero(n)) { zeros(d) } else { plus(d, a, times_w_go(nat_pred(n), d, a)) }
+
+/// Depth-indexed opaque repeated addition `n * a` on `Word(d)`.
+rec times_w : {d : Nat} -> Nat -> Word(d) -> Word(d) := {d, n, a} =>
+	if (is_zero(d)) { times_w_go(n, 0, a) } else { times_w_go(n, d, a) }
+
+let rec times_x_eval_go : {n : Nat} -> ({d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(times_x(n), d, env), times_w_go(n, d, env(0)))) := {n} =>
+	if (is_zero(n)) { {_d, _env} => qed }
+	else if (is_zero(nat_pred(n))) { {d, env} => seq(zero_r_at(d, env(0)), qed) }
+	else { {d, env} => seq(times_x_eval_go(nat_pred(n), d, env), qed) }
+
+let rec times_w_add_go : {n : Nat} -> ({m : Nat, d : Nat, a : Word(d)} ->
+	Eq(plus(d, times_w_go(n, d, a), times_w_go(m, d, a)),
+		times_w_go(lin_nat_add(n, m), d, a))) := {n} =>
+	if (is_zero(n)) { {m, d, a} => zero_l_at(d, times_w_go(m, d, a)) }
+	else { {m, d, a} =>
+		seq(assoc_at(d, a, times_w_go(nat_pred(n), d, a), times_w_go(m, d, a)),
+			seq(times_w_add_go(nat_pred(n), m, d, a), qed))
+	}
+
+let rec bit_shl1_to_add_raw : {a : BitExpr, d : Nat, env : Nat -> Word(d)} ->
+	Eq(bit_eval_raw(BitExpr.BShl1(a), d, env), bit_eval_raw(BitExpr.BAdd(a, a), d, env)) :=> {
+	let va := bit_eval_raw(a, d, env)
+	eq_rw2(Word(d),
+		bit_eval_raw(BitExpr.BShl1(a), d, env), shl1(d, va),
+		bit_eval_raw(BitExpr.BAdd(a, a), d, env), plus(d, va, va),
+		ev_shl1_raw(d, env, a), ev_add_raw(d, env, a, a), dbl_at(d, va))
+}
+
+let rec lin_add_go : {a : BitExpr, b : BitExpr, m : Nat, n : Nat, d : Nat,
+	env : Nat -> Word(d), base : Word(d)} ->
+	Eq(bit_eval_raw(a, d, env), times_w_go(m, d, base)) ->
+	Eq(bit_eval_raw(b, d, env), times_w_go(n, d, base)) ->
+	Eq(bit_eval_raw(BitExpr.BAdd(a, b), d, env), times_w_go(lin_nat_add(m, n), d, base)) :=> {ha, hb} => {
+	let vm := times_w_go(m, d, base)
+	let vn := times_w_go(n, d, base)
+	eq_trans_w(Word(d), bit_eval_raw(BitExpr.BAdd(a, b), d, env), plus(d, vm, vn),
+		times_w_go(lin_nat_add(m, n), d, base),
+		eq_trans_w(Word(d), bit_eval_raw(BitExpr.BAdd(a, b), d, env),
+			plus(d, bit_eval_raw(a, d, env), bit_eval_raw(b, d, env)), plus(d, vm, vn),
+			ev_add_raw(d, env, a, b),
+			op_cong2(Word(d), bit_eval_raw(a, d, env), vm, bit_eval_raw(b, d, env), vn, ha, hb, plus(d))),
+		times_w_add_go(m, n, d, base))
+}
+
+let rec lin_shl1_go : {a : BitExpr, n : Nat, d : Nat, env : Nat -> Word(d), base : Word(d)} ->
+	Eq(bit_eval_raw(a, d, env), times_w_go(n, d, base)) ->
+	Eq(bit_eval_raw(BitExpr.BShl1(a), d, env), times_w_go(lin_nat_add(n, n), d, base)) :=> {h} =>
+	eq_trans_w(Word(d), bit_eval_raw(BitExpr.BShl1(a), d, env),
+		bit_eval_raw(BitExpr.BAdd(a, a), d, env), times_w_go(lin_nat_add(n, n), d, base),
+		bit_shl1_to_add_raw(a, d, env), lin_add_go(a, a, n, n, d, env, base, h, h))
+
+let rec lin_sub_go : {a : BitExpr, b : BitExpr, k : Nat, n : Nat, d : Nat,
+	env : Nat -> Word(d), base : Word(d)} ->
+	Eq(bit_eval_raw(a, d, env), times_w_go(lin_nat_add(k, n), d, base)) ->
+	Eq(bit_eval_raw(b, d, env), times_w_go(n, d, base)) ->
+	Eq(bit_eval_raw(BitExpr.BSub(a, b), d, env), times_w_go(k, d, base)) :=> {ha, hb} => {
+	let vk := times_w_go(k, d, base)
+	let vn := times_w_go(n, d, base)
+	let ha_plus := eq_trans_w(Word(d), bit_eval_raw(a, d, env),
+		times_w_go(lin_nat_add(k, n), d, base), plus(d, vk, vn),
+		ha, eq_sym_w(Word(d), plus(d, vk, vn), times_w_go(lin_nat_add(k, n), d, base),
+			times_w_add_go(k, n, d, base)))
+	eq_trans_w(Word(d), bit_eval_raw(BitExpr.BSub(a, b), d, env), bsub(d, plus(d, vk, vn), vn), vk,
+		eq_trans_w(Word(d), bit_eval_raw(BitExpr.BSub(a, b), d, env),
+			bsub(d, bit_eval_raw(a, d, env), bit_eval_raw(b, d, env)), bsub(d, plus(d, vk, vn), vn),
+			ev_sub_raw(d, env, a, b),
+			op_cong2(Word(d), bit_eval_raw(a, d, env), plus(d, vk, vn),
+				bit_eval_raw(b, d, env), vn, ha_plus, hb, bsub(d))),
+		bsub_add_cancel(d, vk, vn))
+}
+
+/// Linear weight `0` for `BitExpr.BZero` relative to any base word `base`.
+rec lin_zero : {d : Nat} -> ({env : Nat -> Word(d), base : Word(d)} ->
+	Eq(bit_eval(d, env, BitExpr.BZero), times_w(d, 0, base))) := {d} =>
+	if (is_zero(d)) { {_env, _base} => qed } else { {_env, _base} => qed }
+
+/// Linear weight `1` for any expression `atom` relative to `bit_eval(d, env, atom)`.
+rec lin_atom : {d : Nat} -> ({env : Nat -> Word(d), atom : BitExpr} ->
+	Eq(bit_eval(d, env, atom), times_w(d, 1, bit_eval(d, env, atom)))) := {d} =>
+	if (is_zero(d)) { {env, atom} => seq(zero_r_at(0, bit_eval_raw(atom, 0, env)), qed) }
+	else { {env, atom} => seq(zero_r_at(d, bit_eval_raw(atom, d, env)), qed) }
+
+/// Linear weight `1` for `BitExpr.BVar(0)` relative to `env(0)`.
+rec lin_var0 : {d : Nat} -> ({env : Nat -> Word(d)} ->
+	Eq(bit_eval(d, env, bit_var0), times_w(d, 1, env(0)))) := {d} =>
+	if (is_zero(d)) { {env} => seq(zero_r_at(0, env(0)), qed) }
+	else { {env} => seq(zero_r_at(d, env(0)), qed) }
+
+/// Linear weight rule for `BitExpr.BAdd(a, b)`.
+rec lin_add : {d : Nat} -> ({env : Nat -> Word(d), base : Word(d), a : BitExpr, b : BitExpr,
+	m : Nat, n : Nat} ->
+	Eq(bit_eval(d, env, a), times_w(d, m, base)) ->
+	Eq(bit_eval(d, env, b), times_w(d, n, base)) ->
+	Eq(bit_eval(d, env, BitExpr.BAdd(a, b)), times_w(d, lin_nat_add(m, n), base))) := {d} =>
+	if (is_zero(d)) { {env, base, a, b, m, n, ha, hb} => lin_add_go(a, b, m, n, 0, env, base, ha, hb) }
+	else { {env, base, a, b, m, n, ha, hb} => lin_add_go(a, b, m, n, d, env, base, ha, hb) }
+
+/// Linear weight rule for `BitExpr.BShl1(a)`.
+rec lin_shl1 : {d : Nat} -> ({env : Nat -> Word(d), base : Word(d), a : BitExpr, n : Nat} ->
+	Eq(bit_eval(d, env, a), times_w(d, n, base)) ->
+	Eq(bit_eval(d, env, BitExpr.BShl1(a)), times_w(d, lin_nat_add(n, n), base))) := {d} =>
+	if (is_zero(d)) { {env, base, a, n, h} => lin_shl1_go(a, n, 0, env, base, h) }
+	else { {env, base, a, n, h} => lin_shl1_go(a, n, d, env, base, h) }
+
+/// Linear weight rule for `BitExpr.BSub(a, b)` when `a` has weight `k + n` and `b` has weight `n`.
+rec lin_sub : {d : Nat} -> ({env : Nat -> Word(d), base : Word(d), a : BitExpr, b : BitExpr,
+	k : Nat, n : Nat} ->
+	Eq(bit_eval(d, env, a), times_w(d, lin_nat_add(k, n), base)) ->
+	Eq(bit_eval(d, env, b), times_w(d, n, base)) ->
+	Eq(bit_eval(d, env, BitExpr.BSub(a, b)), times_w(d, k, base))) := {d} =>
+	if (is_zero(d)) { {env, base, a, b, k, n, ha, hb} => lin_sub_go(a, b, k, n, 0, env, base, ha, hb) }
+	else { {env, base, a, b, k, n, ha, hb} => lin_sub_go(a, b, k, n, d, env, base, ha, hb) }
+
+/// Linear weight `n` for the canonical `n`-term specification `times_x(n)`.
+rec lin_times_x : {d : Nat} -> ({env : Nat -> Word(d), n : Nat} ->
+	Eq(bit_eval(d, env, times_x(n)), times_w(d, n, env(0)))) := {d} =>
+	if (is_zero(d)) { {env, n} => times_x_eval_go(n, 0, env) }
+	else { {env, n} => times_x_eval_go(n, d, env) }
+
+/// Conclude concrete `bit_eval` equality from two matching linear-weight derivations.
+rec lin_eq : {d : Nat, env : Nat -> Word(d), base : Word(d), s : BitExpr, i : BitExpr, n : Nat} ->
+	Eq(bit_eval(d, env, s), times_w(d, n, base)) ->
+	Eq(bit_eval(d, env, i), times_w(d, n, base)) ->
+	Eq(bit_eval(d, env, s), bit_eval(d, env, i)) :=> {hs, hi} =>
+	eq_trans_w(Word(d), bit_eval(d, env, s), times_w(d, n, base), bit_eval(d, env, i),
+		hs, eq_sym_w(Word(d), bit_eval(d, env, i), times_w(d, n, base), hi))

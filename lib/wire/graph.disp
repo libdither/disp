@@ -1,0 +1,55 @@
+open use "../surface.disp"
+
+export Enum.idx("Mode", < FP, Eff, Lin, Rev >)
+export Enum.idx("Kind", < TreeCopy, TreeLin, ClosCopy, ClosLin, MemBuf, CodeSlot, ResToken >)
+
+let Kinds : Type_0 := List(Kind)
+export Record.new("Ports", { inputs : Kinds, outputs : Kinds })
+/// Node zero is the boundary, nodes start at one and slots start at zero.
+export Record.new("Port", { node : Nat, slot : Nat })
+export Record.new("Edge", { src : Port, dst : Port })
+export Record.poly("Node", {Op} => { op : Op, children : List(Nat) })
+let Edges : Type_0 := List(Edge)
+let Nodes : Type_0 -> Type_0 := {Op} => List(Node(Op))
+export Record.poly("Graph", {Op} => {
+	mode : Mode
+	ports : Ports
+	nodes : Nodes(Op)
+	edges : Edges
+})
+let Interfaces : Type_0 := List(Ports)
+export Record.new("OpSpec", { ports : Ports, children : Interfaces, max_resumes : Nat })
+
+/// The proof mentions execution of this particular artifact on every encoded input.
+SimSquare : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0} ->
+	(A -> B) -> (A -> I) -> (C -> I -> O) -> (A -> B -> O) -> C -> Type_0 :=
+	{A, _B, _C, _I, _O, spec, enter, run, expect, code} =>
+		{x : A} -> Eq(run(code, enter(x)), expect(x, spec(x)))
+
+sim_rewrite : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0,
+	spec : A -> B, enter : A -> I, run : C -> I -> O, expect : A -> B -> O, c1 : C, c2 : C} ->
+	SimSquare(A, B, C, I, O, spec, enter, run, expect, c1) ->
+	({x : A} -> Eq(run(c1, enter(x)), run(c2, enter(x)))) ->
+	SimSquare(A, B, C, I, O, spec, enter, run, expect, c2) :=
+	{_A, _B, _C, _I, _O, _spec, _enter, _run, _expect, _c1, _c2, square, same, x} =>
+		seq(square(x), seq(same(x), t))
+
+sim_spec_eq : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0,
+	f : A -> B, g : A -> B, enter : A -> I, run : C -> I -> O, expect : A -> B -> O, code : C} ->
+	SimSquare(A, B, C, I, O, f, enter, run, expect, code) ->
+	({x : A} -> Eq(f(x), g(x))) ->
+	SimSquare(A, B, C, I, O, g, enter, run, expect, code) :=
+	{_A, _B, _C, _I, _O, _f, _g, _enter, _run, _expect, _code, square, same, x} =>
+		seq(square(x), seq(same(x), t))
+
+/// The first stage returns exactly the encoding consumed by the second stage.
+sim_compose : {A : Type_0, B : Type_0, D : Type_0, C1 : Type_0, C2 : Type_0,
+	I : Type_0, M : Type_0, O : Type_0, f : A -> B, g : B -> D,
+	enter : A -> I, mid : B -> M, run1 : C1 -> I -> M, run2 : C2 -> M -> O,
+	expect : B -> D -> O, c1 : C1, c2 : C2} ->
+	SimSquare(A, B, C1, I, M, f, enter, run1, {_x, b} => mid(b), c1) ->
+	SimSquare(B, D, C2, M, O, g, mid, run2, expect, c2) ->
+	SimSquare(A, D, Pair(C1, C2), I, O, {x} => g(f(x)), enter,
+		{cs, i} => run2(cs.snd, run1(cs.fst, i)), {x} => expect(f(x)), (c1, c2)) :=
+	{_A, _B, _D, _C1, _C2, _I, _M, _O, f, _g, _enter, _mid, _run1, _run2, _expect, _c1, _c2, p, q, x} =>
+		seq(p(x), seq(q(f(x)), t))

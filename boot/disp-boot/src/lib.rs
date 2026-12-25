@@ -584,10 +584,6 @@ fn compile_target_to_x86(
         let msg = a.decode_disp_string(pay_h).unwrap_or_else(|| "unknown error".into());
         return Err(msg);
     }
-    let check = a.reduce(validate, fn_val, budget).map_err(|_| "view validation failed")?;
-    if a.reduce(check, pay_h, budget).map_err(|_| "view validation failed")? != arena::LEAF_ID {
-        return Err("unverified compiler binding".into());
-    }
     // Ok(pair(raw_fo_mod, pair(opt_fo_mod, prov)))
     let arena::Node::Fork(_, rest) = a.node(pay_h) else {
         return Err("bad core_extract Ok payload".into());
@@ -596,7 +592,15 @@ fn compile_target_to_x86(
         return Err("bad core_extract opt_fo_mod".into());
     };
     let arity = extract_fo_mod_arity(a, opt_fo_mod).ok_or("cannot decode FoMod arity")?;
-    let em_res = a.reduce(emit_fn, opt_fo_mod, budget).map_err(|_| "x86_emit_fo_mod failed")?;
+    let check = a.reduce(validate, fn_val, budget).map_err(|_| "view validation failed")?;
+    let checked = a.reduce(check, pay_h, budget).map_err(|_| "view validation failed")?;
+    let arena::Node::Fork(tag, fo_emit) = a.node(checked) else {
+        return Err("invalid compiler view result".into());
+    };
+    if a.decode_disp_string(tag).as_deref() != Some("Ok") {
+        return Err(a.decode_disp_string(fo_emit).unwrap_or_else(|| "unverified compiler binding".into()));
+    }
+    let em_res = a.reduce(emit_fn, fo_emit, budget).map_err(|_| "x86_emit_fo_mod failed")?;
     let arena::Node::Fork(code_h, tc_h) = a.node(em_res) else {
         return Err("x86_emit_fo_mod did not return pair(code, tconsts)".into());
     };
@@ -639,7 +643,7 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         .get_export("x86_emit_elf64_io_jit_split")
         .ok_or("lib/x86/elf64.disp missing export 'x86_emit_elf64_io_jit_split'")?;
 
-    let valid_view = cli_mod.get_export("cli_valid_view").ok_or("missing compiler view validator")?;
+    let checked_view = cli_mod.get_export("cli_checked_view_fo").ok_or("missing compiler view validator")?;
     let mut budget = 60_000_000_000i64;
     let mut compile = |a: &mut arena::Arena, name: &str, module: &stage0::CompiledModule, core: u32| {
         let value = module.get_binding(name).ok_or_else(|| format!("unknown compiler view: {name}"))?;
@@ -654,7 +658,7 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         let cir = stage0::encode_cir_to_precir(a, expr.unwrap_or(&stage0::Cir::Lit(value)));
         a.begin_scope();
         let label = a.encode_disp_string(name);
-        let validate = a.reduce(valid_view, label, &mut budget).map_err(|_| "invalid view name")?;
+        let validate = a.reduce(checked_view, label, &mut budget).map_err(|_| "invalid view name")?;
         let (arity, constants, code) = compile_target_to_x86(
             a, extract_fn, prelude_h, core, emit_x86_fn, value, cir, validate, &mut budget,
         )

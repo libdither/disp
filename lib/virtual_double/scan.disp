@@ -1,0 +1,57 @@
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+open use "cell.disp"
+
+let Rows := List(Tree)
+let Scan := {A} => Rows -> A -> Rows -> Rows
+let Has := {A} => A -> Tree -> Bool
+let Add := {A} => Tree -> A -> A
+
+/// Equations for a scan that keeps the first occurrence of each key, prepending to acc.
+ScanCell.nil : {A : Type_0, run : Scan(A)} -> Type_0 :=>
+	{state : A, acc : Rows} -> Eq(run([], state, acc), acc)
+ScanCell.cons : {key : Tree -> Tree, A : Type_0, run : Scan(A), has : Has(A), add : Add(A)} -> Type_0 :=>
+	{x : Tree, xs : Rows, state : A, acc : Rows} ->
+		Eq(run(cons(x, xs), state, acc),
+			if (has(state, key(x))) { run(xs, state, acc) }
+			else { run(xs, add(key(x), state), cons(x, acc)) })
+
+ScanCell.read : {A : Type_0, B : Type_0, R : A -> B -> Type_0, has : Has(A), contains : Has(B)} -> Type_0 :=>
+	{k : Tree} -> RelCell(A, B, Bool, Bool, R, Eq, {a} => has(a, k), {b} => contains(b, k))
+ScanCell.write : {A : Type_0, B : Type_0, R : A -> B -> Type_0, add : Add(A), put : Add(B)} -> Type_0 :=>
+	{k : Tree} -> RelCell(A, B, A, B, R, R, add(k), put(k))
+ScanCell : {A : Type_0, B : Type_0, R : A -> B -> Type_0, spec : Scan(A), fast : Scan(B), xs : Rows} ->
+	Type_0 :=>
+	{acc : Rows} -> RelCell(A, B, Rows, Rows, R, Eq,
+		{a} => spec(xs, a, acc), {b} => fast(xs, b, acc))
+
+/// A hit leaves both states alone. On a miss, paste the write cell above the tail scan.
+rec ScanCell.induct : {xs : Rows, key : Tree -> Tree, A : Type_0, B : Type_0,
+	R : A -> B -> Type_0, spec : Scan(A), fast : Scan(B),
+	has : Has(A), contains : Has(B), add : Add(A), put : Add(B),
+	nil_spec : ScanCell.nil(A, spec), nil_fast : ScanCell.nil(B, fast),
+	step_spec : ScanCell.cons(key, A, spec, has, add), step_fast : ScanCell.cons(key, B, fast, contains, put),
+	read : ScanCell.read(A, B, R, has, contains), write : ScanCell.write(A, B, R, add, put)} ->
+	ScanCell(A, B, R, spec, fast, xs) :=
+	{xs} => if (xs.is_nil) {
+		{_key, _A, _B, _R, _spec, _fast, _has, _contains, _add, _put, nil_spec, nil_fast,
+			_step_spec, _step_fast, _read, _write, acc, a, b, _rel} =>
+			seq(nil_spec(a, acc), seq(nil_fast(b, acc), qed))
+	} else {
+		{key, A, B, R, spec, fast, has, contains, add, put, nil_spec, nil_fast,
+			step_spec, step_fast, read, write, acc, a, b, rel} => {
+			let x := xs.head
+			let k := key(x)
+			let tail_cell := ScanCell.induct(xs.tail, key, A, B, R, spec, fast, has, contains,
+				add, put, nil_spec, nil_fast, step_spec, step_fast, read, write)
+			seq(read(k, a, b, rel), seq(step_spec(x, xs.tail, a, acc), seq(step_fast(x, xs.tail, b, acc),
+				if (has(a, k)) { seq(tail_cell(acc, a, b, rel), qed) }
+				else {
+					let more := cons(x, acc)
+					let keep := RelPaste(A, B, A, B, Rows, Rows, R, R, Eq, add(k), put(k),
+						{u} => spec(xs.tail, u, more), {v} => fast(xs.tail, v, more),
+						write(k), tail_cell(more))
+					seq(keep(a, b, rel), qed)
+				})))
+		}
+	}

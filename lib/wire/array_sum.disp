@@ -1,0 +1,468 @@
+open use "../surface.disp"
+let elab_settings := [("seed_depth", 8), ("seed_fuel", 8192), ...elab_settings]
+
+let Op := {A} => A -> A -> A
+/// Next index, remaining word count, accumulated prefix and immutable buffer.
+let State := {A} => Pair(Nat, Pair(Nat, Pair(A, List(A))))
+let Assoc := {A, op} => {a : A, b : A, c : A} -> Eq(op(op(a, b), c), op(a, op(b, c)))
+let Right := {A, op, z} => {a : A} -> Eq(op(a, z), a)
+
+// The exclusive end stays fixed. At entry it equals the buffer length.
+let rec advance : Nat -> Nat -> Nat := {n, i} =>
+	if (is_zero(n)) { i } else { advance(nat_pred(n), succ(i)) }
+
+// Total lookup. The bounds below exclude the empty-buffer fallback on every load.
+let rec read : {i : Nat, A : Type_0} -> List(A) -> A -> A := {i, A, mem, z} =>
+	if (mem.is_nil) { z }
+	else if (is_zero(i)) { mem.head }
+	else { read(nat_pred(i), A, mem.tail, z) }
+let Load := {A} => Nat -> List(A) -> A
+let Spec := {n : Nat, A : Type_0} -> Nat -> List(A) -> Load(A) -> Op(A) -> A -> A
+let Machine := {rem : Nat, A : Type_0} -> Nat -> Nat -> A -> List(A) -> Load(A) -> Op(A) -> List(State(A))
+
+/// Right fold of the next n cells.
+let rec spec_from : Spec := {n, A, i, mem, get, op, z} =>
+	if (is_zero(n)) { z } else { op(get(i, mem), spec_from(nat_pred(n), A, succ(i), mem, get, op, z)) }
+
+// A successful run returns a singleton final state. Fuel pays for loads, one unit each.
+let scalar_next := {n, i, acc, mem, get, op} => (succ(i), n, op(acc, get(i, mem)), mem)
+let rec scalar_loop : Machine :=
+	{rem, A, fuel, i, acc, mem, get, op} =>
+	if (is_zero(rem)) { [(i, 0, acc, mem)] }
+	else if (is_zero(fuel)) { [] }
+	else {
+		let (j, n, sum, buf) := scalar_next(nat_pred(rem), i, acc, mem, get, op)
+		scalar_loop(n, A, nat_pred(fuel), j, sum, buf, get, op)
+	}
+
+let rec le : Nat -> Nat -> Bool := {i, n} =>
+	if (is_zero(i)) { true } else if (is_zero(n)) { false } else { le(nat_pred(i), nat_pred(n)) }
+let rec advance_succ : {n : Nat, i : Nat} -> Eq(advance(n, succ(i)), succ(advance(n, i))) := {n} =>
+	if (is_zero(n)) { {_i} => qed } else { {i} => seq(advance_succ(nat_pred(n), succ(i)), qed) }
+let rec advance_zero : {n : Nat} -> Eq(advance(n, 0), n) := {n} =>
+	if (is_zero(n)) { qed } else { seq(advance_succ(nat_pred(n), 0), seq(advance_zero(nat_pred(n)), qed)) }
+let rec within : {i : Nat, n : Nat} -> Eq(le(i, advance(n, i)), true) := {i} =>
+	if (is_zero(i)) { {_n} => qed }
+	else { {n} => seq(advance_succ(n, nat_pred(i)), seq(within(nat_pred(i), n), qed)) }
+
+let add4 := {n} => succ(succ(succ(succ(n))))
+let less4 := {n} => nat_lt(n, 4)
+let sub4 := {n} => nat_pred(nat_pred(nat_pred(nat_pred(n))))
+let sum4_bal := {op, a, b, c, e} => op(op(a, b), op(c, e))
+let chunk_next := {n, i, acc, mem, get, op} => {
+	let a := get(i, mem)
+	let b := get(succ(i), mem)
+	let c := get(succ(succ(i)), mem)
+	let e := get(succ(succ(succ(i))), mem)
+	(add4(i), n, op(acc, sum4_bal(op, a, b, c, e)), mem)
+}
+let rec chunk_loop : Machine :=
+	{rem, A, fuel, i, acc, mem, get, op} =>
+	if (less4(rem)) { scalar_loop(rem, A, fuel, i, acc, mem, get, op) }
+	else if (less4(fuel)) { [] }
+	else {
+		let (j, n, sum, buf) := chunk_next(sub4(rem), i, acc, mem, get, op)
+		chunk_loop(n, A, sub4(fuel), j, sum, buf, get, op)
+	}
+
+let ChunkLaw := {A, op} => {acc : A, a : A, b : A, c : A, e : A, tail : A} ->
+	Eq(op(op(acc, sum4_bal(op, a, b, c, e)), tail), op(acc, op(a, op(b, op(c, op(e, tail))))))
+
+/// The end index, remaining count at exit, prefix plus unread sum and untouched buffer.
+let finish := {A, s, get, op, z} => {
+	let (i, rem, acc, mem) := s
+	(advance(rem, i), 0, op(acc, spec_from(rem, A, i, mem, get, op, z)), mem)
+}
+
+// The last address read is strictly below the exclusive end in either step.
+rec scalar_load_bound : {i : Nat, n : Nat} ->
+	Eq(le(succ(i), advance(succ(n), i)), true) := {i, n} => seq(within(succ(i), n), qed)
+rec chunk_load_bound : {i : Nat, n : Nat} ->
+	Eq(le(add4(i), advance(add4(n), i)), true) := {i, n} => seq(within(add4(i), n), qed)
+
+rec scalar_invariant : {n : Nat, A : Type_0, i : Nat, acc : A, mem : List(A), get : Load(A),
+	op : Op(A), z : A, assoc : Assoc(A, op)} -> {
+	let next := scalar_next(n, i, acc, mem, get, op)
+	let start := (i, succ(n), acc, mem)
+	Eq(finish(A, next, get, op, z), finish(A, start, get, op, z))
+} := {n, A, i, acc, mem, get, op, z, assoc} =>
+	seq(scalar_load_bound(i, n),
+		seq(assoc(acc, get(i, mem), spec_from(n, A, succ(i), mem, get, op, z)), qed))
+
+rec chunk_invariant : {n : Nat, A : Type_0, i : Nat, acc : A, mem : List(A), get : Load(A),
+	op : Op(A), z : A, law : ChunkLaw(A, op)} -> {
+	let next := chunk_next(n, i, acc, mem, get, op)
+	let start := (i, add4(n), acc, mem)
+	Eq(finish(A, next, get, op, z), finish(A, start, get, op, z))
+} := {n, A, i, acc, mem, get, op, z, law} =>
+	seq(chunk_load_bound(i, n),
+		seq(law(acc, get(i, mem), get(succ(i), mem), get(succ(succ(i)), mem),
+			get(succ(succ(succ(i))), mem), spec_from(n, A, add4(i), mem, get, op, z)), qed))
+
+// Induct on the remaining count first. Exact fuel suffices at any starting index.
+let Sim := {rem : Nat, A : Type_0, i : Nat, acc : A, mem : List(A), get : Load(A), op : Op(A), z : A,
+	assoc : Assoc(A, op), right : Right(A, op, z)} ->
+	Eq(scalar_loop(rem, A, rem, i, acc, mem, get, op), [(advance(rem, i), 0, op(acc, spec_from(rem, A, i, mem, get, op, z)), mem)])
+rec scalar_loop_sim : Sim := {rem} =>
+	if (is_zero(rem)) { {_A, _i, acc, _mem, _get, _op, _z, _assoc, right} => seq(right(acc), qed) }
+	else { {A, i, acc, mem, get, op, z, assoc, right} => {
+		let n := nat_pred(rem)
+		seq(scalar_invariant(n, A, i, acc, mem, get, op, z, assoc),
+			seq(scalar_loop_sim(n, A, succ(i), op(acc, get(i, mem)), mem, get, op, z, assoc, right), qed))
+	} }
+
+let ChunksSim := {rem : Nat, A : Type_0, i : Nat, acc : A, mem : List(A), get : Load(A), op : Op(A), z : A,
+	assoc : Assoc(A, op), right : Right(A, op, z), law : ChunkLaw(A, op)} ->
+	Eq(chunk_loop(rem, A, rem, i, acc, mem, get, op), [(advance(rem, i), 0, op(acc, spec_from(rem, A, i, mem, get, op, z)), mem)])
+rec chunk_loop_sim : ChunksSim := {rem} =>
+	if (less4(rem)) { {A, i, acc, mem, get, op, z, assoc, right, _law} =>
+		seq(scalar_loop_sim(rem, A, i, acc, mem, get, op, z, assoc, right), qed) }
+	else { {A, i, acc, mem, get, op, z, assoc, right, law} => {
+		let (j, n, sum, buf) := chunk_next(sub4(rem), i, acc, mem, get, op)
+		seq(chunk_invariant(n, A, i, acc, mem, get, op, z, law),
+			seq(chunk_loop_sim(n, A, j, sum, buf, get, op, z, assoc, right, law), qed))
+	} }
+
+let Left := {A, op, z} => {a : A} -> Eq(op((a, z).snd, a), a)
+let rec chunk_assoc : {A : Type_0, op : Op(A), assoc : Assoc(A, op)} -> ChunkLaw(A, op) :=
+	{_A, op, assoc, acc, a, b, c, e, tail} => {
+		let ab := op(a, b)
+		let ce := op(c, e)
+		seq(assoc(c, e, tail), seq(assoc(ab, ce, tail),
+			seq(assoc(a, b, op(ce, tail)), seq(assoc(acc, op(ab, ce), tail), qed))))
+	}
+
+let Both := {n : Nat, A : Type_0, mem : List(A), get : Load(A), op : Op(A), z : A,
+	assoc : Assoc(A, op), right : Right(A, op, z), left : Left(A, op, z), wide : Bool} ->
+	Eq(if (wide) { chunk_loop(n, A, n, 0, z, mem, get, op) } else { scalar_loop(n, A, n, 0, z, mem, get, op) },
+		[(n, 0, spec_from(n, A, 0, mem, get, op, z), mem)])
+let rec both : Both := {n, A, mem, get, op, z, assoc, right, left, wide} =>
+	seq(advance_zero(n), seq(left(spec_from(n, A, 0, mem, get, op, z)),
+		if (wide) { seq(chunk_loop_sim(n, A, 0, z, mem, get, op, z, assoc, right, chunk_assoc(A, op, assoc)), qed) }
+		else { seq(scalar_loop_sim(n, A, 0, z, mem, get, op, z, assoc, right), qed) }))
+
+open use "graph.disp"
+open use "word_laws.disp"
+open use raw "eval.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../x86/isa.disp"
+
+/// The surrounding computation sees the admissible input and the box result only.
+box_sim_congruence : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0, R : Type_0,
+	spec : A -> B, enter : A -> I, run : C -> I -> O, expect : A -> B -> O,
+	b1 : C, b2 : C, context : A -> O -> R} ->
+	SimSquare(A, B, C, I, O, spec, enter, run, expect, b1) ->
+	SimSquare(A, B, C, I, O, spec, enter, run, expect, b2) ->
+	({x : A} -> Eq(context(x, run(b1, enter(x))), context(x, run(b2, enter(x))))) :=
+	{_A, _B, _C, _I, _O, _R, _spec, _enter, _run, _expect, _b1, _b2, _context, p, q, x} =>
+		seq(p(x), seq(q(x), qed))
+
+open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../theories/auto.disp"
+
+// These small fact sets guide certificate generation. The kernel replays each certificate against the imports.
+let words := Ty.assume_verified(empty_env, Nat -> Type_0, Word)
+let adder := {d : Nat} -> Word(d) -> Word(d) -> Bool -> Pair(Word(d), Bool)
+let with_adc := Ty.assume_verified(words, adder, adc)
+let law3 := {d} => Assoc(Word(d), plus(d))
+let law4 := {d : Nat, a : Word(d), b : Word(d), c : Word(d), e : Word(d)} ->
+	Eq(plus(d, plus(d, plus(d, a, b), c), e), plus(d, plus(d, a, b), plus(d, c, e)))
+let rec assoc_at : Pi(Nat, law3) := {d, a, b, c} => plus_assoc(d, a, b, c)
+let rec reassoc_at : law4 := {d, a, b, c, e} => plus4_reassoc(d, a, b, c, e)
+let arithmetic := Ty.assume_verified(Ty.assume_verified(with_adc, Pi(Nat, law3), assoc_at), law4, reassoc_at)
+
+let right_law := {d} => Right(Word(d), plus(d), zeros(d))
+let left_law := {d} => Left(Word(d), plus(d), zeros(d))
+let rec right_at : Pi(Nat, right_law) := {d, a} => plus_zero_r(d, a)
+let rec left_at : Pi(Nat, left_law) := {d, a} => plus_zero_l(d, a)
+
+let W : Type_0 := Word32 by ProofOp.Univ_Check(128)
+/// Form these types once, without expanding the bits of a concrete word in every proof.
+let form := {shape} => {A} => {_} => Type_0(shape(A))
+let formed := {W, shape, proof} => {
+	let sig := (v_conc(Type_0), v_conc(form(shape)))
+	ProofOp.Pi_App(v_conc(proof), sig, v_conc(W), 8192)
+		.with_k((ProofOp.Univ_Check(128), ProofOp.Univ_Check(128)))
+}
+let outputs := {A} => List(State(A))
+let mem_ok : Pi(Type_0, form(List)) := {_A} => qed
+let load_ok : Pi(Type_0, form(Load)) := {_A} => qed
+let bin_ok : Pi(Type_0, form(Op)) := {_A} => qed
+let state_ok : Pi(Type_0, form(State)) := {_A} => qed
+let output_ok : Pi(Type_0, form(outputs)) := {_A} => qed
+let Mem : Type_0 := List(W) by formed(W, List, mem_ok)
+let Reader : Type_0 := Load(W) by formed(W, Load, load_ok)
+let Bin : Type_0 := Op(W) by formed(W, Op, bin_ok)
+let State32 : Type_0 := State(W) by formed(W, State, state_ok)
+let Output : Type_0 := List(State32) by formed(W, outputs, output_ok)
+let count : Mem -> Nat := length by {
+	let env := Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, W), Type_0, Mem)
+	stem_child(auto_cert_env(ROW_FULL, 5, 8192, env, Mem -> Nat, length))
+}
+let zero32 : W := zeros(5) by ProofOp.Pure_Check(131072)
+let get32 : Reader := {i, mem} => read(i, W, mem, zero32) by {
+	let types := Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, W), Type_0, Mem)
+	let env := Ty.assume_verified(Ty.assume_verified(types, W, zero32),
+		{i : Nat, A : Type_0} -> List(A) -> A -> A, read)
+	stem_child(auto_cert_env(ROW_FULL, 5, 8192, env, Reader, {i, mem} => read(i, W, mem, zero32)))
+}
+
+// Pass the checked types and operations at the proof site so replay has their certificates.
+let at_five := {W, Mem, Reader, Bin, State32, Output, zero32, get32, count, target, value, laws} => {
+	let goal := goal_call(v_conc(target), v_conc(value))
+	let arrays := Ty.assume_verified(Ty.assume_verified(Ty.assume_verified(empty_env, Type_0, W), Mem -> Nat, count), Reader, get32)
+	let types := Ty.assume_verified(Ty.assume_verified(Ty.assume_verified(arrays, Type_0, Mem), Type_0, Reader), Type_0, Bin)
+	let more := Ty.assume_verified(Ty.assume_verified(Ty.assume_verified(types, Type_0, State32), Type_0, Output), W, zero32)
+	let loops := Ty.assume_verified(Ty.assume_verified(Ty.assume_verified(more, Spec, spec_from), Machine, scalar_loop), Machine, chunk_loop)
+	let init := Ctx.new(Ty.assume_verified(loops, Both, both), 0)
+	let d := v_conc(5)
+	let rec bind := {ctx, rest} =>
+		if (rest.is_nil) { stem_child(auto_cert_goal(ROW_FULL, 8, 16384, ctx, goal)) }
+		else {
+			let (fn, fam) := rest.head
+			let sig := (v_conc(Nat), v_conc(fam))
+			let ty := stem_child(eval_mach(Ctx.env(ctx), 16384, Mach.MRun(sig.snd, d, [])))
+			let next := Ctx.new(Ops.call_env(ctx, v_conc(fn), d, ty), succ(Ctx.next(ctx)))
+			ProofOp.Pi_App(v_conc(fn), sig, d, 16384).with_k((ProofOp.Pure_Check(512), bind(next, rest.tail)))
+		}
+	let ops := [(plus, {k} => Word(k) -> Word(k) -> Word(k)), (zeros, {k} => Word(k))]
+	if (laws) { bind(init, append(ops, [(assoc_at, law3),
+		(right_at, right_law), (left_at, left_law)])) } else { bind(init, ops) }
+}
+
+let init := {fn, mem, fuel} => {
+	let d := (mem, 5).snd
+	fn(count(mem), W, fuel, 0, zeros(d), mem, get32, plus(d))
+}
+let spec32 := {mem} => {
+	let d := (mem, 5).snd
+	spec_from(count(mem), W, 0, mem, get32, plus(d), zeros(d))
+}
+sum_array_spec : Mem -> W := spec32
+	by at_five(W, Mem, Reader, Bin, State32, Output, zero32, get32, count, Mem -> W, spec32, false)
+array_scalar_loop : Mem -> Nat -> Output := init(scalar_loop)
+	by at_five(W, Mem, Reader, Bin, State32, Output, zero32, get32, count, Mem -> Nat -> Output, init(scalar_loop), false)
+array_chunk_loop : Mem -> Nat -> Output := init(chunk_loop)
+	by at_five(W, Mem, Reader, Bin, State32, Output, zero32, get32, count, Mem -> Nat -> Output, init(chunk_loop), false)
+let result := {out} => if (out.is_nil) { zero32 } else { let (_, _, acc, _) := out.head; acc }
+let sum32 := {mem} => result(array_chunk_loop(mem, count(mem)))
+sum_array_chunk4 : Mem -> W := sum32
+	by at_five(W, Mem, Reader, Bin, State32, Output, zero32, get32, count, Mem -> W, sum32, false)
+
+/// Both schedules return the same sum, consume the buffer exactly and preserve its contents.
+let goal32 := {mem : List(W), wide : Bool} -> {
+	let n := count(mem)
+	let out := [(n, 0, sum_array_spec(mem), mem)]
+	Eq(if (wide) { array_chunk_loop(mem, n) } else { array_scalar_loop(mem, n) }, out)
+}
+let proof32 := {mem, wide} => {
+	let d := (mem, 5).snd
+	seq(both(count(mem), W, mem, get32, plus(d), zeros(d), assoc_at(d), right_at(d), left_at(d), wide), qed)
+}
+array_loops_ok : goal32 := proof32
+	by at_five(W, Mem, Reader, Bin, State32, Output, zero32, get32, count, goal32, proof32, true)
+let eq32 := {mem : Mem} -> Eq(sum_array_chunk4(mem), sum_array_spec(mem))
+let chunk32 := {mem} => seq(array_loops_ok(mem, true), qed)
+sum_array_chunk4_eq_spec : eq32 := chunk32
+	by at_five(W, Mem, Reader, Bin, State32, Output, zero32, get32, count, eq32, chunk32, true)
+
+// The handwritten x86 loops have concrete execution checks in array_sum.test.disp.
+// Each zero-extended input occupies one eight-byte ABI slot. Keep the low 32 bits at return.
+raw let array_return := [XInstr.ShlImm(Reg.RAX, 32), XInstr.ShrImm(Reg.RAX, 32), XInstr.Ret]
+
+raw let scalar_tail := {start} => [
+	XInstr.CmpImm32(Reg.R9, 0),
+	XInstr.Jcc(Cond.E, raw_nat_add(start, 7)),
+	XInstr.Load(Reg.R10, Reg.R8, 0),
+	XInstr.Add(Reg.RAX, Reg.R10),
+	XInstr.AddImm32(Reg.R8, 8),
+	XInstr.SubImm32(Reg.R9, 1),
+	XInstr.Jcc(Cond.NE, raw_nat_add(start, 2)),
+	...array_return
+]
+
+raw let clear_acc := XInstr.Xor(Reg.RAX, Reg.RAX)
+raw array_x86_scalar : List(Any) := [clear_acc, ...scalar_tail(1)] by ProofOp.Pure_Check(32768)
+
+raw let chunk_body := [
+	XInstr.Load(Reg.R10, Reg.R8, 0),
+	XInstr.Load(Reg.R11, Reg.R8, 8),
+	XInstr.Load(Reg.RDX, Reg.R8, 16),
+	XInstr.Load(Reg.RCX, Reg.R8, 24),
+	XInstr.Add(Reg.R10, Reg.R11),
+	XInstr.Add(Reg.RDX, Reg.RCX),
+	XInstr.Add(Reg.R10, Reg.RDX),
+	XInstr.Add(Reg.RAX, Reg.R10),
+	XInstr.AddImm32(Reg.R8, 32),
+	XInstr.SubImm32(Reg.R9, 4),
+	XInstr.CmpImm32(Reg.R9, 4),
+	XInstr.Jcc(Cond.AE, 3)
+]
+
+raw array_x86_unrolled4 : List(Any) := {
+	let tail_pc := raw_nat_add(3, length(chunk_body))
+	let entry := [clear_acc, XInstr.CmpImm32(Reg.R9, 4), XInstr.Jcc(Cond.B, tail_pc)]
+	append(entry, append(chunk_body, scalar_tail(tail_pc)))
+} by ProofOp.Pure_Check(32768)
+
+// Loop state is (buffer, next index, remaining count, prefix sum).
+export Enum.idx("ArrayOp", < Add32, Read, Chunk4, Test1, Test4, Stop, Branch, Repeat >)
+
+let copy := Kind.TreeCopy
+let buf := Kind.MemBuf
+let state := [buf, copy, copy, copy]
+let tagged := cons(copy, state)
+let chunk_ports := Ports.new([copy, copy, copy, copy], [copy])
+let done_ports := Ports.new(state, tagged)
+let step_ports := Ports.new([copy, copy, ...state], tagged)
+let body_ports := Ports.new(tagged, tagged)
+let loop_ports := Ports.new(state, state)
+let primitive := {ins, outs} => OpSpec.new(Ports.new(ins, outs), [], 0)
+
+array_spec : Any := {op} =>
+	match op {
+		Add32 => primitive([copy, copy], [copy]),
+		Read => primitive([buf, copy], [buf, copy, copy]),
+		Chunk4 => OpSpec.new(chunk_ports, [chunk_ports], 0),
+		Test1 => primitive([copy], [copy]),
+		Test4 => primitive([copy], [copy]),
+		Stop => primitive([], [copy]),
+		Branch => OpSpec.new(body_ports, [done_ports, step_ports], 0),
+		Repeat => OpSpec.new(loop_ports, [body_ports], 0),
+	}
+
+let test_count := {n, width} => {
+	let tag := if (nat_lt(n, width)) { t } else { ((t, t), raw_nat_sub(n, width)) }
+	WireStatus.Done([tag])
+}
+
+let step_at := {d, op, _children, args, _fuel} =>
+	match op {
+		Add32 => WireStatus.Done([plus(d, args.head, args.tail.head)]),
+		Read => {
+			let mem := args.head
+			let i := args.tail.head
+			if (nat_lt(i, length(mem))) { WireStatus.Done([mem, succ(i), raw_nth(mem, i)]) }
+			else { WireStatus.Fault("array load out of bounds") }
+		},
+		Chunk4 => WireCall.Box,
+		Test1 => test_count(args.head, 1),
+		Test4 => test_count(args.head, 4),
+		Stop => WireStatus.Done([t]),
+		Branch => WireCall.Switch,
+		Repeat => WireCall.Loop,
+	}
+
+array_step : Any := step_at(5)
+
+// List each destination's sources in input order. Node zero is the region boundary.
+let p := Port.new
+let input := p(0)
+let node := {op} => Node.new(op, [])
+let rec connect := {id, slot, sources} =>
+	if (sources.is_nil) { [] }
+	else { cons(Edge.new(sources.head, p(id, slot)), connect(id, succ(slot), sources.tail)) }
+let feed := {id} => connect(id, 0)
+let region := {ports, nodes, groups} => Graph.new(Mode.Eff, ports, nodes, concat(groups))
+let add := node(ArrayOp.Add32)
+let load := node(ArrayOp.Read)
+
+chunk4_region : Any := region(chunk_ports, [add, add, add], [
+	feed(1, [input(0), input(1)]),
+	feed(2, [input(2), input(3)]),
+	feed(3, [p(1, 0), p(2, 0)]),
+	feed(0, [p(3, 0)])
+])
+
+chunk4_left_region : Any := region(chunk_ports, [add, add, add], [
+	feed(1, [input(0), input(1)]),
+	feed(2, [p(1, 0), input(2)]),
+	feed(3, [p(2, 0), input(3)]),
+	feed(0, [p(3, 0)])
+])
+
+// A fork carries the feedback tag and the smaller count ahead of the original state.
+main_loop_region : Any := region(step_ports,
+	[load, load, load, load, Node.new(ArrayOp.Chunk4, [0]), add], [
+		feed(1, [input(2), input(3)]),
+		feed(2, [p(1, 0), p(1, 1)]),
+		feed(3, [p(2, 0), p(2, 1)]),
+		feed(4, [p(3, 0), p(3, 1)]),
+		feed(5, [p(1, 2), p(2, 2), p(3, 2), p(4, 2)]),
+		feed(6, [input(5), p(5, 0)]),
+		feed(0, [input(0), p(4, 0), p(4, 1), input(1), p(6, 0)])
+	])
+
+let scalar_step := region(step_ports, [load, add], [
+	feed(1, [input(2), input(3)]),
+	feed(2, [input(5), p(1, 2)]),
+	feed(0, [input(0), p(1, 0), p(1, 1), input(1), p(2, 0)])
+])
+
+let stop := region(done_ports, [node(ArrayOp.Stop)], [
+	feed(0, [p(1, 0), input(0), input(1), input(2), input(3)])
+])
+
+let body := {test_op, exit_id, step_id} =>
+	region(body_ports, [node(test_op), Node.new(ArrayOp.Branch, [exit_id, step_id])], [
+		feed(1, [input(3)]),
+		feed(2, [p(1, 0), input(1), input(2), input(3), input(4)]),
+		feed(0, [p(2, 0), p(2, 1), p(2, 2), p(2, 3), p(2, 4)])
+	])
+
+let loop := {id} => Node.new(ArrayOp.Repeat, [id])
+let transfer := {src, dst} => feed(dst, [p(src, 0), p(src, 1), p(src, 2), p(src, 3)])
+
+array_scalar_regions : List(Any) := [stop, scalar_step, body(ArrayOp.Test1, 0, 1)] by ProofOp.Pure_Check(32768)
+array_scalar : Graph(ArrayOp) := region(loop_ports, [loop(2)], [transfer(0, 1), transfer(1, 0)]) by ProofOp.Pure_Check(131072)
+
+array_chunk_regions : List(Any) := [
+	chunk4_region, main_loop_region, stop, body(ArrayOp.Test4, 2, 1), scalar_step, body(ArrayOp.Test1, 2, 4)
+] by ProofOp.Pure_Check(32768)
+array_chunk4 : Graph(ArrayOp) := region(loop_ports, [loop(3), loop(5)], [
+	transfer(0, 1), transfer(1, 2), transfer(2, 0)
+]) by ProofOp.Pure_Check(131072)
+
+// Evaluate the child through the actual Chunk4 dispatch. Its caller adds the result to acc.
+let box_call := region(chunk_ports, [Node.new(ArrayOp.Chunk4, [0])], [
+	feed(1, [input(0), input(1), input(2), input(3)]), feed(0, [p(1, 0)])
+])
+let Four := {d} => Pair(Word(d), Pair(Word(d), Pair(Word(d), Word(d))))
+let box_args := {x} => { let (a, b, c, e) := x; [a, b, c, e] }
+let box_spec := {d, x} => {
+	let (a, b, c, e) := x
+	plus(d, plus(d, plus(d, a, b), c), e)
+}
+let call := {d, g, args} => wire_run([g], step_at(d), box_call, args, 4)
+let expect := {_x, y} => WireStatus.Done([y])
+let context := {d, acc, x, result} =>
+	if let WireStatus.Done(ys) = result { WireStatus.Done([t, box_args(x), 4, 0, plus(d, acc, ys.head)]) }
+	else { result }
+let in_region := {d, acc, x, g} =>
+	wire_run([g], step_at(d), main_loop_region, [t, 0, box_args(x), 0, 4, acc], 9)
+// Start each step at the beginning of its load window. The loop inductions cover arbitrary indices.
+let model_step := {next, d, acc, xs} => {
+	let (i, n, sum, mem) := next(0, 0, acc, xs, {j, words} => raw_nth(words, j), plus(d))
+	WireStatus.Done([t, mem, i, n, sum])
+}
+let ScalarEq := {d : Nat, acc : Word(d), a : Word(d)} ->
+	Eq(wire_run([], step_at(d), scalar_step, [t, 0, [a], 0, 1, acc], 2), model_step(scalar_next, d, acc, [a]))
+let direct := {_d, _acc, _a} => qed
+scalar_region_ok : ScalarEq := direct by
+	stem_child(auto_cert_env(ROW_FULL, 8, 65536, arithmetic, ScalarEq, direct))
+
+/// Substituting the balanced child preserves the caller's complete feedback state.
+let BoxEq := {d : Nat, acc : Word(d), x : Four(d)} ->
+	Eq(in_region(d, acc, x, chunk4_left_region), in_region(d, acc, x, chunk4_region))
+let replace_box := {d, acc} =>
+	box_sim_congruence(Four(d), Word(d), Any, List(Word(d)), Any, Any,
+		box_spec(d), box_args, call(d), expect, chunk4_left_region, chunk4_region, context(d, acc),
+		{_x} => qed, {x} => {
+			let (a, b, c, e) := x
+			seq(reassoc_at(d, a, b, c, e), qed)
+		})
+let box_cert := auto_cert_env(ROW_FULL, 16, 262144, arithmetic, BoxEq, replace_box)
+chunk_box_congruence : BoxEq := replace_box by stem_child(box_cert)

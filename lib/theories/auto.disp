@@ -42,12 +42,23 @@ raw let indexed_family := {f} =>
 	v_is_conc(f) && is_fix_val(f) && v_k_shaped(v_right(f)) &&
 	is_wait_of(Enums.indexed_step, v_right(v_right(f)))
 
+/// True for name-tagged opaque wrappers `wait(omega, S(K(K(body)), K(nm)))`.
+raw let is_opaque_fix := {v} =>
+	v_k_shaped(v_right(v)) && {
+		let p := v_right(v_right(v))
+		v_is_fork(p) && v_is_stem(v_left(p)) &&
+		v_k_shaped(v_child(v_left(p))) &&
+		v_k_shaped(v_right(v_child(v_left(p)))) &&
+		v_k_shaped(v_right(p))
+	}
+
 raw let cut_hint := {env, f} =>
 	if let Stem(T) = env_lookup_tagged(env.facts, "CutHint", f) { t(T) }
 	else if (indexed_family(f)) {
 		if (env_has_pair(env.facts, "Unfold", f, t)) { t } else { t(Fn(Tree, Type_0)) }
 	}
-	else if (v_is_conc(f) && is_fix_val(f) && f != v_conc(tree_eq) && f != v_conc(and_then)) {
+	else if (v_is_conc(f) && is_fix_val(f) && f != v_conc(tree_eq) && f != v_conc(and_then) &&
+		not(is_opaque_fix(f))) {
 		env_lookup_tagged(env.facts, "RecursivePredicate", t)
 	} else { t }
 
@@ -197,12 +208,15 @@ raw let type_of := {env, x} =>
 	if let Stem(T) = env_lookup_tagged(env.facts, ENV_TYPED, x) { t(T) }
 	else { env_lookup_tagged(env.pred, ENV_PRED, x) }
 
-raw let three_cases := {n, op, arm} => Early.run({
-	l <- Early.unwrap_stem(arm(v_leaf, n), t)
-	s <- Early.unwrap_stem(arm(v_stem(v_sym(n)), succ(n)), t)
-	r <- Early.unwrap_stem(arm(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))), t)
-	Eff.pure(t(Eff.with_k(op, branch3(l, s, r))))
-})
+/// Explicit matches keep later branches unevaluated until the earlier ones succeed.
+raw let three_cases := {n, op, arm} =>
+	if let Stem(l) = arm(v_leaf, n) {
+		if let Stem(s) = arm(v_stem(v_sym(n)), succ(n)) {
+			if let Stem(r) = arm(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))) {
+				t(Eff.with_k(op, branch3(l, s, r)))
+			} else { t }
+		} else { t }
+	} else { t }
 
 raw let hyp_branch := {env, u, q, w, st} =>
 	if (is_fork(st) && only_descendants(Env.deep_val(env, q), env, u) &&
@@ -879,10 +893,14 @@ raw let synth_pi := {row, go, choice, depth, fl, ctx, A, fam, fn} => {
 	} else if (fn == v_conc(tree_eq) && is_fix_val(A) && row_has(row, Cap.Ind)) {
 		let env := e.push_fact(Layer.LRec(fn, (A, fam), v_sym(u)))
 		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), body) { t(ProofOp.Ind_Check(fl).with_k(pf)) } else { t }
-	} else if (is_fix_val(fn) && fn != v_conc(tree_eq) && row_has(row, Cap.Ind)) {
+	} else if (is_fix_val(fn) && fn != v_conc(tree_eq) &&
+		not(is_opaque_fix(fn)) && row_has(row, Cap.Ind)) {
 		let env := e.push_fact(Layer.LRec(fn, (A, fam), v_sym(u)))
 		let g := Goal.Eff(m_step_core_go(false, fn, v_sym(u), [MFrame.FFam(fam, v_sym(u))]))
 		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), g) { t(ProofOp.Ind_Check(fl).with_k(ProofOp.Pure_StepGoal(1).with_k(pf))) } else { t }
+	} else if (is_fix_val(fn) && is_opaque_fix(fn) && row_has(row, Cap.Pi)) {
+		let g := Goal.Eff(m_step_core_go(false, fn, v_sym(u), [MFrame.FFam(fam, v_sym(u))]))
+		if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), g) { t(ProofOp.Pi_Check(fl).with_k(ProofOp.Pure_StepGoal(1).with_k(pf))) } else { t }
 	} else if (row_has(row, Cap.Pi)) {
 		let intro := {goal} =>
 			if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), goal) { t(ProofOp.Pi_Check(fl).with_k(pf)) } else { t }
@@ -1079,13 +1097,92 @@ raw let check_value := {share, row, go, choice, descend, choices, stuck, init_d,
 			let tail := if ((v == v_leaf || is_fix_val(T)) && row_has(row, Cap.Univ)) {
 				Ops.transfer(fl, ctx.env, Mach.MRun(T, v, nil))
 			} else { t }
-			// A known tail may be an intersection or refinement without a universe proof.
-			let proof := if let Stem((ty, _)) = tail { find_transfer(descend, choices, fl, init_d, ctx, ty, 0) } else { t }
-			if (is_stem(proof)) { proof }
-			else { synth_effect(row, go, choice, stuck, init_d, depth, fl, ctx, goal, goal_call(T, v)) }
+			let direct := {c} => synth_effect(row, go, choice, stuck, init_d, depth, fl, c, goal, goal_call(T, v))
+			if let Stem((ty, value)) = tail {
+				let form := {x} => find_transfer(descend, choices, fl, init_d, ctx, x, 0)
+				// A repeated closed pair can be cheaper to check than to form in a universe.
+				if (v_is_conc(ty) && v_is_conc(value) && is_stem(sigma_parts(ty))) {
+					if let Stem(pf) = direct(ctx) { t(pf) } else { form(ty) }
+				} else if let Stem(pf) = form(ty) { t(pf) }
+				// An intersection or refinement may have no universe proof.
+				else { direct(ctx) }
+			} else { direct(ctx) }
 		}
 	}
 }
+
+raw let memo_window := 2048
+
+/// Only memoize repeated symbolic operands expensive enough to offset extra lookups during replay.
+raw let rec shared_call := {ctx, left, fl, m, seen, tried} =>
+	if (is_zero(left)) { t }
+	else if let Mach.MRun(f, x, _) = m {
+		let key := (f, x)
+		let next := {xs, ys} => shared_call(ctx, nat_pred(left), nat_pred(fl),
+			m_step_env(ctx.env, false, m), xs, ys)
+		if (not(v_is_sym(x) && v_is_fork(f) && v_is_stem(v_left(f))) || row_has(tried, key)) { next(seen, tried) }
+		else if (not(row_has(seen, key))) { next(cons(key, seen), tried) }
+		else {
+			let call := Mach.MRun(f, x, nil)
+			let hit := if (Mach.is_m_run(m_steps_env_go(512, ctx.env, false, call))) { eval_mach(ctx.env, memo_window, call) }
+				else { t }
+			if (is_stem(hit) && v_wf(ctx.next, f) && v_wf(ctx.next, x)) {
+				let u := ctx.next
+				let env := ctx.env.push_memo(key, u).push_eq(v_sym(u), hit.fst).push_subst(u, hit.fst)
+				t((fl, Ctx.new(env, succ(u)), ProofOp.Ind_MemoEval(f, x, memo_window)))
+			} else { next(seen, cons(key, tried)) }
+		}
+	} else { t }
+
+/// Leave ambiguous signatures, erased arguments, recursion and cuts to ordinary backtracking.
+raw let rec one_signature := {facts, f, sig} =>
+	if let Fork((tag, p), rest) = facts {
+		if (tag == ENV_PI && p.fst == f) {
+			if (is_stem(sig) && sig.fst != p.snd) { t }
+			else { one_signature(rest, f, t(p.snd)) }
+		} else if ((p.fst == f && (tag == ENV_REC || tag == "CutHint")) ||
+			(tag == ENV_PI && p.fst == erased_head(f))) { t }
+		else { one_signature(rest, f, sig) }
+	} else { sig }
+
+/// A known argument at an assumed universe needs only the usual Transfer proof.
+raw let known_call := {row, fl, ctx, cur} =>
+	if let Mach.MStuck(f, x, _) = cur {
+		let env := ctx.env
+		if (not(v_is_sym(f) && row_has(row, Cap.Pi) && row_has(row, Cap.Univ))) { t }
+		else if let Stem(sig) = one_signature(env.facts, f, t) {
+			let A := Env.resolve(env, sig.fst)
+			let lvl := env_lookup_tagged(env.facts, ENV_UNIV, A)
+			if (is_stem(lvl) && Env.has_type(env, x, A)) {
+				let (_, m) := auto_search_run(row, false, ctx, fl, 0, Mach.MRun(sig.snd, x, nil))
+				if let Mach.MDone(ty) = m {
+					let next := Ops.call_env(ctx, f, x, Env.resolve(env, ty))
+					let px := ProofOp.Univ_Transfer(fl, lvl.fst)
+					t((Ctx.new(next, succ(ctx.next)), ProofOp.Pi_App(f, sig, x, fl), px))
+				} else { t }
+			} else { t }
+		} else { t }
+	} else { t }
+
+/// Save proof frames explicitly so a long application spine doesn't consume the evaluator stack.
+raw let rec peel_calls := {row, fl, levels, ctx, steps, cur, rev} =>
+	if (is_zero(levels)) { (levels, ctx, rev) }
+	else if let Stem((next, op, px)) = known_call(row, fl, ctx, cur) {
+		let start := m_resume(cur)
+		let calls := cons((steps, op, px, start), rev)
+		let next_levels := nat_pred(levels)
+		if (next.env.pruned) { (next_levels, next, calls) }
+		else {
+			let (n, stop) := auto_search_run(row, true, next, fl, 0, start)
+			peel_calls(row, fl, next_levels, next, n, stop, calls)
+		}
+	} else { (levels, ctx, rev) }
+
+raw let rec wrap_calls := {calls, proof} =>
+	if let Fork((n, op, px, _), tl) = calls {
+		if let Stem(pf) = proof { wrap_calls(tl, with_step_goal(n, t(op.with_k((px, pf))))) }
+		else { t }
+	} else { proof }
 
 // A failed argument proof can request the same application again. Backtrack
 // when the goal and all its premises already occur on this search path.
@@ -1094,32 +1191,50 @@ raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, level
 	else if (ctx.env.pruned) { t(ProofOp.Pure_Check(0)) }
 	else {
 		let ancestors := cons((ctx, goal), path)
+		// A fresh symbol rules out cycles with every earlier context.
 		let descend := {left, d, c, g} =>
-			synth_goal(share, row, fl, init_d, d, c, g, ancestors, nat_pred(levels), left)
+			synth_goal(share, row, fl, init_d, d, c, g,
+				if (ctx.next == c.next) { ancestors } else { [] }, nat_pred(levels), left)
 		let go := descend(choices)
 		let choice := if (is_zero(choices)) { t } else { t(descend(nat_pred(choices))) }
 		let stuck := {g, f, x, st} =>
 			if let Stem(branch) = choice { handle_stuck(branch, branch(init_d), row, depth, fl, ctx, g, f, x, st) }
 			else { t }
 		if let Goal.Eff(m) = goal {
-			let app := if (Mach.is_m_run(m) && row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) {
-				let ms := m.snd
-				let ms2 := ms.snd
-				if (is_fork(ms2.snd) && is_stem(choice)) { formation_app(stem_child(choice), depth, fl, ctx, goal, m) } else { t }
+			let pending := if let Mach.MRun(_, _, st) = m { not(is_nil(st)) } else { false }
+			let app := if (pending && row_has(row, Cap.Pi) && row_has(row, Cap.Univ) && is_stem(choice)) {
+				formation_app(stem_child(choice), depth, fl, ctx, goal, m)
 			} else { t }
 			if (is_stem(app)) { app }
 			else {
-				let (steps, cur) := auto_search_run(row, true, ctx, fl, 0, m)
+				let (steps, cur) := if (pending) { auto_search_run(row, true, ctx, fl, 0, m) } else { (0, m) }
 				let next := Goal.Eff(m_resume(cur))
-				let proof := match cur {
-					Mach.MStuck(f, x, st) => stuck(next, f, x, st),
+				match cur {
+					Mach.MStuck(f, x, st) => {
+						let (rem_levels, c, calls) := peel_calls(row, fl, levels, ctx, steps, cur, [])
+						if let Fork((_, _, _, start), _) = calls {
+							let end := synth_goal(share, row, fl, init_d, depth, c, Goal.Eff(start), [], rem_levels, choices)
+							wrap_calls(calls, end)
+						} else { with_step_goal(steps, stuck(next, f, x, st)) }
+					},
 					Mach.MRun(f, x, st) => if (is_nil(st)) {
-						check_value(share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next,
-							Env.resolve(ctx.env, f), Env.resolve(ctx.env, x))
+						let T := Env.resolve(ctx.env, f)
+						let v := Env.resolve(ctx.env, x)
+						// Try a single Check for closed leaf witnesses and pairs before searching for a formation proof.
+						let proof := if (v_is_conc(T) && v_is_conc(v) && (v == v_leaf || is_stem(sigma_parts(T))) &&
+							Ops.close(ctx, next, fl)) { t(ProofOp.Pure_Check(fl)) }
+						else { check_value(share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next, T, v) }
+						with_step_goal(steps, proof)
+					} else if (row_has(row, Cap.Ind) && nat_le(memo_window, fl)) {
+						// Retry the original operand with a checked memo. Charge the prefix scan to the remaining fuel.
+						if let Stem((left, c, op)) = shared_call(ctx, memo_window, fl, m, [], []) {
+							if let Stem(pf) = synth_goal(share, row, left, init_d, depth, c, goal, [], nat_pred(levels), choices) {
+								t(op.with_k(pf))
+							} else { t }
+						} else { t }
 					} else { t },
 					_ => t,
 				}
-				with_step_goal(steps, proof)
 			}
 		} else { synth_effect(row, go, choice, stuck, init_d, depth, fl, ctx, goal, goal) }
 	}
@@ -1174,10 +1289,11 @@ raw let rec cut_formations := {prove, types, pf} =>
 
 /// A closed proof starts with the same fresh variable number as its declaration.
 /// Open or higher-universe formations can still use ordinary local search.
-raw auto_cert_env := {row, depth, fuel, env, T, v} => {
+/// Proof search with explicit formation-sharing toggle (`share_form = true` matches `auto_cert_env`).
+raw auto_cert_env_with := {share_form, row, depth, fuel, env, T, v} => {
 	let solve := {share, e, ty, x} => synth_goal(share, row, fuel, depth, depth, Ctx.new(e, 0),
 		goal_call(v_conc(ty), v_conc(x)), [], fuel, fuel)
-	if (not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
+	if (not(share_form) || not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
 	else if let Stem(pf) = solve(true, env, T, v) {
 		let prove := {X} => solve(false, empty_env, Type_0, X)
 		let (proof, types) := collect_formations(pf, [])
@@ -1185,6 +1301,8 @@ raw auto_cert_env := {row, depth, fuel, env, T, v} => {
 		if (is_stem(shared)) { shared } else { solve(false, env, T, v) }
 	} else { t }
 }
+
+raw auto_cert_env := auto_cert_env_with(true)
 
 raw auto_cert_row := {row, depth, fuel, T, v} =>
 	auto_cert_env(row, depth, fuel, empty_env, T, v)
@@ -1196,8 +1314,8 @@ raw let add_hint := {env, name, T, v} =>
 		env.with_facts(cons(("CutHint", v_conc(v), T), env.facts))
 	} else { env }
 
-raw let assume_entry := {env, name, T, v} => add_hint(Ty.assume_closed(env, T, v), name, T, v)
-raw let assume_verified_entry := {env, name, T, v} => add_hint(Ty.assume_verified(env, T, v), name, T, v)
+raw assume_entry := {env, name, T, v} => add_hint(Ty.assume_closed(env, T, v), name, T, v)
+raw assume_verified_entry := {env, name, T, v} => add_hint(Ty.assume_verified(env, T, v), name, T, v)
 
 /// Synthesize a list of certificates `Some(List(pf))` for `List((name, (T, v)))`.
 /// `assume_fn` matches how replay assumes earlier entries (`Ty.assume_closed` for `pack_claims`,
@@ -1267,7 +1385,7 @@ raw b_check_module := b_check_module_row(ROW_FULL)
 raw let rec cert_in := {xs, x} =>
 	if let Fork(h, rest) = xs { h == x || cert_in(rest, x) } else { false }
 
-raw let rec collect_cert_deps := {xs, acc} =>
+raw rec collect_cert_deps := {xs, acc} =>
 	match xs {
 		Leaf => t(acc),
 		Fork(dep, rest) =>
@@ -1279,7 +1397,7 @@ raw let rec collect_cert_deps := {xs, acc} =>
 		_ => t,
 	}
 
-raw let rec assume_import_list := {hint, deps, env} =>
+raw rec assume_import_list := {hint, deps, env} =>
 	match deps {
 		Leaf => env,
 		Fork(dep, rest) => {
@@ -1295,7 +1413,7 @@ raw let rec assume_import_list := {hint, deps, env} =>
 raw import_context := {deps, env} =>
 	if let Stem(all) = collect_cert_deps(deps, nil) { t(assume_import_list(true, all, env)) } else { t }
 
-raw let rec prior_context_with := {assume_fn, assume_raw, prior, env} =>
+raw rec prior_context_with := {assume_fn, assume_raw, prior, env} =>
 	if let Fork(fact, rest) = prior {
 		let next := prior_context_with(assume_fn, assume_raw, rest, env)
 		if let Stem((name, T, v)) = fact { assume_fn(next, name, T, v) }

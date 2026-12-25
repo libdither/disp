@@ -1,0 +1,73 @@
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/frontend/state.disp"
+raw open use raw "../../lib/frontend/loader.disp"
+raw open use raw "../../lib/flywheel/core_extract.disp"
+raw open use raw "../../lib/flywheel/certified_extract.disp"
+raw open use raw "../../lib/x86/fo_x86.disp"
+raw open use raw "fixtures.disp"
+raw open use raw "../../lib/search/trial.disp"
+raw let eff_bind := IO.bind
+
+raw let fail := {s} => {
+	_ <- IO.eprint(s)
+	IO.exit(1)
+}
+
+raw let checked := {r} => if (r.fst == "Ok") { IO.pure(r.snd) } else { fail(r.snd) }
+
+raw let compile := {file} => {
+	r <- cli_compile_file(file, true, [], [], false, [])
+	batch <- checked(r)
+	IO.pure(batch.fst)
+}
+
+raw let native := {art, name} =>
+	if let Stem(handle) = raw_assoc_lookup(art_exports(art), name) {
+		extraction <- checked(core_extract_from_art(art, name))
+		fo <- checked(certify_extraction(handle, extraction))
+		let (code, constants) := x86_emit_fo_mod(fo)
+		if (code.is_nil) { fail(raw_append("bad emission ", name)) }
+		else { IO.pure((code, constants)) }
+	} else { fail(raw_append("missing function ", name)) }
+
+raw let measure := {code, args} => {
+	r <- IO.bench_x86_tree(code.fst, code.snd, args)
+	checked(r)
+}
+
+raw let rec pairs := {base, cand, args, label, repeat, reverse_order} =>
+	if (repeat.is_nil) { IO.pure(t) } else {
+		a <- measure(if (reverse_order) { cand } else { base }, args)
+		b <- measure(if (reverse_order) { base } else { cand }, args)
+		if (a.fst != b.fst) { fail(raw_append("different output ", label)) } else {
+			let (scan, fast) := if (reverse_order) { (b.snd, a.snd) } else { (a.snd, b.snd) }
+			_ <- IO.print(raw_str_concat([label, " ", Cost.show(scan), " ", Cost.show(fast)]))
+			_ <- IO.gc_tick
+			pairs(base, cand, args, label, repeat.tail, not(reverse_order))
+		}
+	}
+
+raw let rec cases := {base, cand, name, samples, repeat} =>
+	if (samples.is_nil) { IO.pure(t) } else {
+		let sample := samples.head
+		input <- fixture(name, sample)
+		let (xs, env) := input
+		let label := raw_str_concat([name, " ", sample, " ", raw_nat_to_str(raw_len(xs)), " ", raw_nat_to_str(raw_len(env))])
+		_ <- pairs(base, cand, [xs, env], label, repeat, false)
+		cases(base, cand, name, samples.tail, repeat)
+	}
+
+raw main := {
+	args <- IO.args
+	let name := args.head
+	ref <- compile("bench/assoc/scans.disp")
+	let impl_file := if (name == "st_merge_core_map") { "lib/frontend/core_index_impl.disp" }
+		else { "lib/frontend/binding_filter.opt.disp" }
+	opt <- compile(impl_file)
+	base <- native(ref, name)
+	cand <- native(opt, raw_append(name, "_fast"))
+	cases(base, cand, name, args.tail.tail, args.tail.head)
+}
