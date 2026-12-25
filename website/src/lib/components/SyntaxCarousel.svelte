@@ -13,6 +13,7 @@
     value: SyntaxViewId
     views?: readonly SyntaxViewId[]
     autoplay?: boolean
+    showPlay?: boolean
     autoplayIntervalMs?: number
     openHref?: string
     openTitle?: string
@@ -26,6 +27,7 @@
     value,
     views = SYNTAX_VIEW_ORDER,
     autoplay = false,
+    showPlay = false,
     autoplayIntervalMs = 3400,
     openHref,
     openTitle = 'Open in Playground',
@@ -317,7 +319,7 @@
 <svelte:window onpointerup={() => endDrag(false)} onblur={() => endDrag(false)} />
 
 <div class="hwheel-bar">
-  {#if autoplay}
+  {#if autoplay || showPlay}
     <button
       type="button"
       class="hwheel-play"
@@ -465,15 +467,15 @@
     -webkit-mask-image: linear-gradient(
       90deg,
       transparent 0%,
-      #000 14%,
-      #000 86%,
+      #000 18%,
+      #000 82%,
       transparent 100%
     );
     mask-image: linear-gradient(
       90deg,
       transparent 0%,
-      #000 14%,
-      #000 86%,
+      #000 18%,
+      #000 82%,
       transparent 100%
     );
   }

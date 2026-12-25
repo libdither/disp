@@ -296,10 +296,10 @@
           <section class="pillar">
             <h2>Specification-driven development</h2>
             <p>
-              You don't need to write implementations—write a specification
-              encoded using types, and disp searches for a formally verified
-              implementation and lowers it to fast native code better than any
-              agent can code.
+              Encode specifications directly as types. Disp checks implementations
+              against the kernel and searches for verified, fast native lowerings
+              — with proof-guided synthesis scaling from first-order fragments
+              toward general programs.
             </p>
           </section>
         </div>
@@ -310,7 +310,8 @@
         <div class="carousel-row">
           <SyntaxCarousel
             value={activeSyntax}
-            autoplay={true}
+            autoplay={false}
+            showPlay={true}
             openHref={playgroundHref}
             openTitle="Open this preset in Playground"
             onScrubStart={handleSyntaxScrubStart}
@@ -337,13 +338,13 @@
         <div class="run-actions">
           <button
             type="button"
-            class="run"
+            class="run labeled"
             class:stop={running}
             aria-label={running ? "Stop" : "Run & check"}
             disabled={!ready}
             onclick={running ? clearRun : run}
           >
-            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
               {#if running}
                 <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" />
               {:else}
@@ -351,17 +352,18 @@
                 <path d="m12 18 3 3 7-7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
               {/if}
             </svg>
+            <span>{running ? "Stop" : "Run"}</span>
           </button>
           {#if activePresetId === "first-program"}
             <button
               type="button"
-              class="break"
+              class="break labeled"
               class:restore={broken}
               aria-label={broken ? "Restore" : "Break it"}
               disabled={!ready || running}
               onclick={toggleBroken}
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 {#if broken}
                   <path d="M3 4v6h6M3.5 10a9 9 0 1 1 2.3 8.5" />
                 {:else}
@@ -369,6 +371,7 @@
                   <path d="M8 8a4 4 0 0 1 8 0M9 5 7 3m8 2 2-2M3 7l4 4m14-4-4 4M2 14h4m12 0h4M3 21l4-4m14 4-4-4M12 15v6" />
                 {/if}
               </svg>
+              <span>{broken ? "Restore" : "Break"}</span>
             </button>
           {:else}
             <button
@@ -501,14 +504,14 @@
             <p>The test only calls <code>sneaky(true)</code>. The checker also considers <code>false</code>. The function returns it unchanged, which breaks the promise to return a natural number.</p>
           {:else if result?.ok}
             <strong>✓ {result.tests.length}/{result.tests.length} tests passed{result.typeChecked ? " · Types verified" : ""}</strong>
-            {#if activePresetId === "first-program"}<p>Try the bug icon to see a test pass even when the type is wrong.</p>{/if}
+            {#if activePresetId === "first-program"}<p>Try <strong>Break</strong> to see a test pass even when the type is wrong.</p>{/if}
           {:else if result}
             {result.error ?? "A test failed. Open the program in Playground for details."}
           {:else if broken}
             Run the broken version to check its type, or restore the working program.
           {:else if activePresetId === "first-program"}
             <strong>What can a test miss?</strong>
-            <p>Run the tests, then try the bug icon. The checker considers both possible inputs, even when the test covers only one.</p>
+            <p>Click <strong>Run</strong>, then try <strong>Break</strong>. The checker considers both possible inputs, even when the test covers only one.</p>
           {:else}
             {activePreset.summary}
           {/if}
@@ -581,7 +584,6 @@
   .hero {
     position: relative;
     overflow: clip;
-    min-height: 100svh;
     margin-top: calc(-1 * var(--nav-h));
     padding: calc(clamp(2.25rem, 6vh, 4rem) + var(--nav-h)) 0 3.25rem;
   }
@@ -870,6 +872,13 @@
       background-color 0.14s ease,
       border-color 0.14s ease,
       color 0.14s ease;
+  }
+  .run-actions button.labeled {
+    width: auto;
+    gap: 5px;
+    padding: 0 9px;
+    font: 550 0.76rem/1 var(--font-body);
+    white-space: nowrap;
   }
   .run-actions .run { --ink: var(--ok); }
   .run-actions .break { --ink: var(--warn); }

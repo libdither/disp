@@ -66,8 +66,3 @@ export const examples: Example[] = manifest.map((m) => ({
   landing: 'landing' in m && m.landing === true,
   source: byFile.get(m.file) ?? ''
 }))
-
-/// The landing card's menu: hello first, then the rest in manifest order.
-export const landingExamples: Example[] = examples
-  .filter((e) => e.landing)
-  .sort((a, b) => Number(b.id === 'hello') - Number(a.id === 'hello'))

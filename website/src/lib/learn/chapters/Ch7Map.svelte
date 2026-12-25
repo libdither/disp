@@ -11,7 +11,7 @@
 
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
-    Everything else in the repository builds on the same 471-line verified core
+    Everything else in the repository builds on the same 751-line verified core
     (<code>core/kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">

@@ -40,10 +40,10 @@ export function resolveSurveyHref(href: string): { url: string; external: boolea
   const m = href.match(/^([A-Za-z0-9_.-]+)\.md(#.*)?$/)
   if (m) {
     const [, stem, hash = ''] = m
-    if (stem === 'AWESOME-LANGS') return { url: `${BASE_PATH}/compare${hash}`, external: false }
-    if (stem === '_AXES') return { url: `${BASE_PATH}/compare/rubric${hash}`, external: false }
+    if (stem === 'AWESOME-LANGS') return { url: `${BASE_PATH}/compare/${hash}`, external: false }
+    if (stem === '_AXES') return { url: `${BASE_PATH}/compare/rubric/${hash}`, external: false }
     if (stem.startsWith('_')) return { url: GH + href, external: true }
-    return { url: `${BASE_PATH}/compare/${stem}${hash}`, external: false }
+    return { url: `${BASE_PATH}/compare/${stem}/${hash}`, external: false }
   }
   if (href.startsWith('/')) return { url: `${BASE_PATH}${href}`, external: false }
   return { url: href, external: false }
