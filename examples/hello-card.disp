@@ -1,10 +1,9 @@
 // Disp web editor recompiles as you type
 open use "../std.disp"
 
-// Give the standalone checker the type of the addition we compose.
-let plus := as(Nat -> Nat -> Nat, Nat.add)
-let twice := {n} => plus(n, n)
-quadruple : Nat -> Nat := {n} => twice(twice(n))
+// The standalone checker can follow the recursion on n directly.
+rec quadruple : {n : Nat} -> Nat :=>
+    if (is_zero(n)) { 0 } else { succ(succ(succ(succ(quadruple(nat_pred(n)))))) }
 
 test quadruple(3) = 12
 test Nat.dbl(quadruple(2)) = 16

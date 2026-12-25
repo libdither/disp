@@ -71,13 +71,23 @@ raw let rec warm := {rows, cache} =>
 		else { warm(rows.tail, r.snd.snd) }
 	}
 
+// Re-exports repeat record metadata. Each open reverses lookup order, and
+// ambiguous patterns need every distinct tag. Keep both ends of each pair.
+raw let compact_import := {entry} => {
+	let (key, (tag, exports, meta, rest), manifest) := entry
+	let first := raw_rev(dedup(raw_rev(meta)))
+	let last := dedup(meta)
+	let rows := if (first == last) { first } else { raw_append(first, last) }
+	(key, (tag, exports, rows, rest), manifest)
+}
+
 raw main := {
 	args <- IO.args
 	if (args.is_nil || args.tail.is_nil) { die("expected image and index paths") }
 	else {
 		cache <- warm(warmup, [])
-		let virtual := map(cache, {entry} => pair(pair(cons(47, entry.fst.fst), entry.fst.snd), entry.snd))
-		let roots := [tree_eq, compile, inspect, expression, cir_to_tree, mk_elab_env([], [], false), virtual, cir_abstract_name, cir_eliminate]
+		let imports := map(cache, compact_import)
+		let roots := [tree_eq, compile, inspect, expression, cir_to_tree, mk_elab_env([], [], false), imports, cir_abstract_name, cir_eliminate]
 		packed <- IO.pack_elf_dag(args.head, roots)
 		if (packed.fst != "Ok") { die(packed.snd) }
 		else {
