@@ -21,8 +21,19 @@ python -B bench/proposals/laws.py --disp "$opt" --case frames --mixed \
     --store "$work/control" > "$work/control.jsonl"
 ```
 
-The control uses only Python's standard library and the built optimizer. To add model
-proposals, set `MODEL` to a local causal language model directory. The two GPU scripts
+The control uses only Python's standard library and the built optimizer. To rerun the
+equation comparison on CPU, use the [saved rankings](../../archive/bench/proposals/).
+This repeats search, proof generation and measurement in a new store.
+
+```sh
+for case in frames reverse duplicate; do
+    python -B bench/proposals/laws.py --disp "$opt" --case "$case" \
+        --ranking "archive/bench/proposals/$case.json" --mixed --fuel 6 \
+        --store "$work/replay-$case" > "$work/replay-$case.jsonl"
+done
+```
+
+To generate new suggestions, set `MODEL` to a local causal language model directory. The two GPU scripts
 use PyTorch, Transformers and a tokenizer with a chat template. They only read local
 weights. Ranking can run on a different machine. Copy its JSON back before running Disp.
 
@@ -108,6 +119,20 @@ the implementations. Identical machine code provides no evidence of faster execu
 
 ## Pilot results
 
+The [equation trials](../../archive/bench/proposals/equations.jsonl.gz) contain the
+digest of each ranking file, the proposals in evaluation order, approval decisions
+and held-out results. The [policy trials](../../archive/bench/proposals/policies.jsonl.gz)
+contain two learning rounds followed by their two groups of ten races. Both are
+gzip-compressed JSON Lines. Each record identifies the optimizer executable used.
+The [execution samples](../../archive/bench/proposals/cycles.json) group pairs of
+cycle counts by case and proposal source, with the empty-ledger control listed first
+in every pair. These files preserve historical measurements. Reruns build fresh proofs.
+
+We checked the saved rankings once more with a rebuilt optimizer and empty stores.
+All 21 held-out graphs, proof operation counts and executable digests matched the first
+trial for each case, including the controls. All 168 output checks passed, with two
+samples per input size. This run checked reproducibility and contributes no timings below.
+
 The pilot used a local Qwen3-0.6B checkpoint. Both DGX Sparks agreed on the first six
 equations in each ranking. Setup took 5.2–6.5 seconds per ranking and scoring about
 1.5 seconds. The table gives the one-based positions of the useful equations in the
@@ -130,6 +155,22 @@ equation first. The two unmixed alternatives missed it during training. All five
 stores produced the same optimized executable on the held-out program, including the
 two with no approved hint. The empty ledger found that solution on its first attempt
 too, so none of the five can claim transfer on this case.
+
+We also replayed the saved executables against a one-attempt search with an empty
+ledger. Each comparison used input size 1,024, one logical CPU, and 24 alternating
+pairs from each of the two trials. All 288 results matched the independent calculation.
+The ratio is the median of the 48 paired cycle ratios, control divided by candidate.
+It measures the emitted function and excludes proposal and proof costs.
+
+| Held-out operation | Candidate | Cycle ratio | Faster pairs |
+| --- | --- | ---: | ---: |
+| Framing | Model | 2.28 | 47 of 48 |
+| Reversal | Native | 2.73 | 46 of 48 |
+| Duplication | Model | 0.93 | 22 of 48 |
+
+The structural and model orders emitted byte-identical framing code. On reversal,
+the model produced the same executable as the empty ledger. On duplication both
+timed binaries were identical. That last row gives a sense of the measurement noise.
 
 For policy learning, both arms promoted a challenger in each of two alternating pairs.
 Each tried three policies with a 512-unit ceiling. Local search spent 88 units, the
