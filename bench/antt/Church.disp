@@ -1,0 +1,27 @@
+open use "lib/surface.disp"
+
+ChurchBool : Type_1 := {B : Type_0} -> B -> B -> B
+c_true : ChurchBool := {_B, yes, _no} => yes
+c_false : ChurchBool := {_B, _yes, no} => no
+c_and : ChurchBool -> ChurchBool -> ChurchBool :=
+	{a, b, B, yes, no} => a(B, b(B, yes, no), no)
+
+ChurchNat : Universe(3) := {A : Type_2} -> (A -> A) -> A -> A
+c_add : ChurchNat -> ChurchNat -> ChurchNat :=
+	{a, b, A, s, z} => a(A, s, b(A, s, z))
+c_mul : ChurchNat -> ChurchNat -> ChurchNat :=
+	{a, b, A, s} => a(A, b(A, s))
+c_one : ChurchNat := {_A, s, z} => s(z)
+c_two : ChurchNat := {_A, s, z} => s(s(z))
+c_three : ChurchNat := {_A, s, z} => s(s(s(z)))
+c_five : ChurchNat := {_A, s, z} => s(s(s(s(s(z)))))
+c_ten : ChurchNat := c_mul(c_two, c_five)
+c_ten_alt : ChurchNat := c_mul(c_five, c_two)
+
+ChurchTree : Type_2 := {T : Type_1} -> (T -> T -> T) -> T -> T
+c_leaf : ChurchTree := {_T, _node, leaf} => leaf
+c_node : ChurchTree -> ChurchTree -> ChurchTree :=
+	{a, b, T, node, leaf} => node(a(T, node, leaf), b(T, node, leaf))
+c_full : ChurchNat -> ChurchTree :=
+	{depth} => depth(ChurchTree, {t0} => c_node(t0, t0), c_leaf)
+c_force : ChurchTree -> ChurchBool := {tree} => tree(ChurchBool, c_and, c_true)
