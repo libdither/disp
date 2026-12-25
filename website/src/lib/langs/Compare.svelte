@@ -295,9 +295,9 @@
           </select>
         </label>
         <span class="wiki-links">
-          <a href="{base}/compare/wiki">Browse wiki</a>
+          <a href="{base}/compare/wiki/">Browse wiki</a>
           <span aria-hidden="true">·</span>
-          <a href="{base}/compare/rubric">Rubric</a>
+          <a href="{base}/compare/rubric/">Rubric</a>
           <span aria-hidden="true">·</span>
           <a href="{base}/status/">Live status</a>
         </span>
@@ -390,7 +390,7 @@
       {#if unscored.length}
         <p class="also">
           Also surveyed, unscored:
-          {#each unscored as l, i (l.slug)}{i ? ', ' : ''}<a href="{base}/compare/{l.slug}">{l.name}</a>{/each}.
+          {#each unscored as l, i (l.slug)}{i ? ', ' : ''}<a href="{base}/compare/{l.slug}/">{l.name}</a>{/each}.
         </p>
       {/if}
     </div>
@@ -415,10 +415,10 @@
         <article id="detail-{lang.slug}" class="card detail" tabindex="-1" style:--row-color={SLOT_COLORS[p.slot]}>
           <button class="jump" onclick={() => jumpTo('project-' + lang.slug)}>↑ Back to table</button>
           <header>
-            <h3><i class="sw" aria-hidden="true"></i><a class="detail-title-link" href="{base}/compare/{lang.slug}">{lang.name}</a></h3>
+            <h3><i class="sw" aria-hidden="true"></i><a class="detail-title-link" href="{base}/compare/{lang.slug}/">{lang.name}</a></h3>
             {#if lang.author}<span class="author">{lang.author}</span>{/if}
             <span class="links">
-              <a class="wiki-art-link" href="{base}/compare/{lang.slug}">full article</a>
+              <a class="wiki-art-link" href="{base}/compare/{lang.slug}/">full article</a>
               {#if lang.repoUrl}<a href={lang.repoUrl} target="_blank" rel="noopener">repo</a>{/if}
               <a href={lang.sourceUrl} target="_blank" rel="noopener">source</a>
             </span>
@@ -569,7 +569,7 @@
   /* ---- the matrix ---- */
   .matrix-wrap {
     overflow: auto;
-    max-height: clamp(18rem, 42vh, 27rem);
+    max-height: clamp(22rem, 52vh, 34rem);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-elev);

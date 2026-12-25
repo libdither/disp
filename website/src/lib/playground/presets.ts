@@ -31,7 +31,7 @@ export const DEFAULT_PRESET_ID = 'starter-raw'
 
 export const RAW_STARTER_SOURCE = `// Welcome to the Disp playground.
 // Edit anything — results and test checks update inline as you type.
-// Click any definition or test to inspect its tree on the right.
+// Click any definition or test to inspect its tree.
 
 open use raw "../prelude.disp"
 

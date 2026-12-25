@@ -471,12 +471,15 @@ export function loadWikiIndex(): {
     // Pull first prose paragraph under ## What it is (or closestHtml) as snippet
     const whatMatch = raw.match(/## What (?:it is|they are)\s*\n+([^\n#][^\n]*(?:\n[^\n#][^\n]*)*)/)
     const rawSnippet = whatMatch?.[1] ?? stripTags(l.closestHtml)
-    const snippet = rawSnippet
+    const cleanSnippet = rawSnippet
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/[*_`]/g, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 190)
+    const snippet =
+      cleanSnippet.length > 190
+        ? cleanSnippet.slice(0, 190).replace(/\s+\S*$/, '').replace(/[,;:\s]+$/, '') + '…'
+        : cleanSnippet
     const driftRepos = bySlug.get(l.slug) ?? []
     const maxDrift = driftRepos.reduce<number | null>(
       (m, r) => (r.commitsSince != null ? Math.max(m ?? 0, r.commitsSince) : m),
@@ -492,7 +495,7 @@ export function loadWikiIndex(): {
       scores: l.scored ? l.scores : undefined,
       verifiedDate: l.verifiedDate,
       refCount: art?.references.length ?? l.references.length,
-      snippet: snippet.length >= 188 ? snippet + '…' : snippet,
+      snippet,
       searchText: `${l.name} ${l.author ?? ''} ${stripTags(l.closestHtml)} ${raw.replace(/https?:\/\/\S+/g, '').slice(0, 4000)}`.toLowerCase(),
       driftCommits: maxDrift
     })
@@ -506,4 +509,4 @@ export function loadWikiIndex(): {
   }
 }
 
-export const wikiHref = (slug: string) => `${BASE_PATH}/compare/${slug}`
+export const wikiHref = (slug: string) => `${BASE_PATH}/compare/${slug}/`

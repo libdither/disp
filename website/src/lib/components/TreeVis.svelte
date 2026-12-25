@@ -2194,13 +2194,6 @@
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  /* play/pause is the primary — greener than the rest */
-  .mpi.play {
-    color: var(--g2);
-  }
-  .mpi.play:hover {
-    color: var(--accent);
-  }
   /* a selector that is ON lights up like the old solid toggle pill */
   .mpi.sel.on {
     border-color: var(--g2);

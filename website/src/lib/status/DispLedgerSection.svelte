@@ -83,16 +83,16 @@
       </div>
     </div>
     <div class="ledger-tabs mono" role="tablist" aria-label="Disp raw measurement ledgers">
-      <button type="button" class="mini-btn" class:active={openTab === 'elf'} onclick={() => toggleTab('elf')}>
+      <button type="button" role="tab" aria-selected={openTab === 'elf'} class="mini-btn" class:active={openTab === 'elf'} onclick={() => toggleTab('elf')}>
         Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? 12}) {openTab === 'elf' ? '▴' : '▾'}
       </button>
-      <button type="button" class="mini-btn" class:active={openTab === 'proofs'} onclick={() => toggleTab('proofs')}>
+      <button type="button" role="tab" aria-selected={openTab === 'proofs'} class="mini-btn" class:active={openTab === 'proofs'} onclick={() => toggleTab('proofs')}>
         Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) {openTab === 'proofs' ? '▴' : '▾'}
       </button>
-      <button type="button" class="mini-btn" class:active={openTab === 'runtime'} onclick={() => toggleTab('runtime')}>
+      <button type="button" role="tab" aria-selected={openTab === 'runtime'} class="mini-btn" class:active={openTab === 'runtime'} onclick={() => toggleTab('runtime')}>
         Runtime &amp; Evaluators {openTab === 'runtime' ? '▴' : '▾'}
       </button>
-      <button type="button" class="mini-btn" class:active={openTab === 'bounds'} onclick={() => toggleTab('bounds')}>
+      <button type="button" role="tab" aria-selected={openTab === 'bounds'} class="mini-btn" class:active={openTab === 'bounds'} onclick={() => toggleTab('bounds')}>
         Reference Bounds {openTab === 'bounds' ? '▴' : '▾'}
       </button>
     </div>
@@ -188,7 +188,7 @@
                   langId: 'disp-today',
                   langLabel: 'Disp (today)',
                   tier: 4,
-                  variant: '12/12 verified theorems (471-LOC kernel)',
+                  variant: `12/12 verified theorems (${numbersData!.dispD5Summary.tcbLoc}-LOC kernel)`,
                   sourceFile: numbersData!.dispD5Summary.pilotFile,
                   codeUrl: `${REPO}/${numbersData!.dispD5Summary.pilotFile}`,
                 })

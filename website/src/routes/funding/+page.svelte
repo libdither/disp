@@ -53,6 +53,12 @@
   const TH = 26; // track height
   const xOf = (amount: number) => BX + (amount / MAX) * TW;
   const fmt = (n: number) => "$" + n.toLocaleString("en-US");
+  const perCommitUsd =
+    stats.repo.commits > 0
+      ? stats.totals.lifetimeUsd / stats.repo.commits
+      : stats.totals.perCommitUsd;
+  const fmtPerCommit = (n: number) =>
+    n > 0 && n < 0.01 ? "<$0.01" : "$" + n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 </script>
 
 <svelte:head>
@@ -68,14 +74,14 @@
 
   <div class="grid">
     <div class="card">
-      <h3>Support for free!</h3>
+      <h2>Support for free!</h2>
       <p>Star, watch, use, open issues, contribute, or dm me your thoughts.</p>
       <a class="btn" href={REPO} target="_blank" rel="noopener"
         >Star on GitHub</a
       >
     </div>
     <div class="card">
-      <h3>GitHub Sponsors</h3>
+      <h2>GitHub Sponsors</h2>
       <p>Monthly or one-time, card-payment easy.</p>
       <a class="btn primary" href={SPONSOR} target="_blank" rel="noopener"
         >Sponsor on GitHub</a
@@ -83,7 +89,7 @@
     </div>
 
     <div class="card">
-      <h3>Monero</h3>
+      <h2>Monero</h2>
       <p>If you want to support anonymously: donate with Monero.</p>
       <a class="btn" href="{base}/funding/monero/">Donate XMR</a>
     </div>
@@ -247,6 +253,7 @@
         <circle cx={BX + TW * 0.86} cy={TY + TH + 8} r="2" class="daisy alt" />
       </svg>
     </div>
+    <p class="runway-hint">Scroll sideways to see all milestones →</p>
   </section>
 
   <!-- ================= the books ================= -->
@@ -275,7 +282,7 @@
       </div>
       <div class="stat">
         <span class="stat-num"
-          >${stats.totals.perCommitUsd.toLocaleString("en-US")}</span
+          >{fmtPerCommit(perCommitUsd)}</span
         >
         <span class="stat-label"
           >per commit ({stats.repo.commits.toLocaleString("en-US")} commits)</span
@@ -348,13 +355,22 @@
     gap: 1.1rem;
     margin-top: 2rem;
   }
-  .card h3 {
+  .card {
+    display: flex;
+    flex-direction: column;
+  }
+  .card h2 {
     margin: 0 0 0.5rem;
     font-size: 1.1rem;
   }
   .card p {
     color: var(--fg-muted);
     font-size: 0.93rem;
+    margin-bottom: 1rem;
+  }
+  .card .btn {
+    margin-top: auto;
+    align-self: flex-start;
   }
 
   /* ---- the runway garden ---- */
@@ -366,6 +382,18 @@
     overflow-x: auto;
     max-width: 100%;
     padding-bottom: 0.3rem;
+    scrollbar-gutter: stable;
+  }
+  .runway-hint {
+    display: none;
+    color: var(--fg-faint);
+    font-size: 0.78rem;
+    margin: 0.25rem 0 0;
+  }
+  @media (max-width: 600px) {
+    .runway-hint {
+      display: block;
+    }
   }
   .runway h2 {
     font-size: 1.6rem;
@@ -440,12 +468,6 @@
   }
   .daisy.alt {
     fill: var(--g4);
-  }
-  .runway-note {
-    color: var(--fg-faint);
-    font-size: 0.82rem;
-    font-style: italic;
-    margin-top: 0.4rem;
   }
 
   /* ---- the books ---- */

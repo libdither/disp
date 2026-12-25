@@ -52,12 +52,6 @@
 				} catch (e) {
 					document.documentElement.dataset.style = 'original'
 				}
-				try {
-					document.documentElement.dataset.funny =
-						localStorage.getItem('disp-funny') === '1' ? '1' : '0'
-				} catch (e) {
-					document.documentElement.dataset.funny = '0'
-				}
 			})()
 		</script>
 		<noscript>

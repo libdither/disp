@@ -80,7 +80,7 @@
   function goSlug(slug: string): void {
     jumpQuery = ''
     jumpOpen = false
-    goto(`${base}/compare/${slug}`)
+    goto(`${base}/compare/${slug}/`)
   }
 
   // Highlight active TOC heading as reader scrolls
@@ -117,9 +117,9 @@
 <div class="container wiki-page">
   <nav class="topbar" aria-label="Wiki navigation">
     <ol class="crumbs">
-      <li><a href="{base}/compare">Compare</a></li>
+      <li><a href="{base}/compare/">Compare</a></li>
       <li aria-hidden="true">/</li>
-      <li><a href="{base}/compare/wiki">Wiki</a></li>
+      <li><a href="{base}/compare/wiki/">Wiki</a></li>
       <li aria-hidden="true">/</li>
       <li aria-current="page">{article.title}</li>
     </ol>
@@ -153,7 +153,7 @@
         {/if}
       </div>
       {#if lang?.scored}
-        <a class="act-btn primary" href="{base}/compare?lang={lang.slug}">Compare on matrix</a>
+        <a class="act-btn primary" href="{base}/compare/?lang={lang.slug}">Compare on matrix</a>
       {/if}
       <a class="act-btn" href={article.sourceUrl} target="_blank" rel="noopener">Markdown source</a>
     </div>
@@ -261,7 +261,7 @@
             {/each}
           </div>
           <p class="sc-foot">
-            Graded on the shared <a href="{base}/compare/rubric">G1–G5 rubric</a>. Hover any dot for its grading clause.
+            Graded on the shared <a href="{base}/compare/rubric/">G1–G5 rubric</a>. Hover any dot for its grading clause.
           </p>
         </section>
       {/if}
@@ -311,7 +311,7 @@
           <h2 id="related">Related languages<a class="h-anchor" href="#related" aria-label="Link to Related languages">#</a></h2>
           <div class="related-grid">
             {#each article.related as peer (peer.slug)}
-              <a class="peer-card" href="{base}/compare/{peer.slug}">
+              <a class="peer-card" href="{base}/compare/{peer.slug}/">
                 <div class="peer-top">
                   <strong>{peer.name}</strong>
                   <span class="peer-avg">{peer.average}%</span>
@@ -328,13 +328,13 @@
 
       <nav class="pager" aria-label="Adjacent wiki articles">
         {#if data.prev}
-          <a class="pager-link" href="{base}/compare/{data.prev.slug}">← {data.prev.name}</a>
+          <a class="pager-link" href="{base}/compare/{data.prev.slug}/">← {data.prev.name}</a>
         {:else}
           <span></span>
         {/if}
-        <a class="pager-center" href="{base}/compare/wiki">All articles</a>
+        <a class="pager-center" href="{base}/compare/wiki/">All articles</a>
         {#if data.next}
-          <a class="pager-link right" href="{base}/compare/{data.next.slug}">{data.next.name} →</a>
+          <a class="pager-link right" href="{base}/compare/{data.next.slug}/">{data.next.name} →</a>
         {:else}
           <span></span>
         {/if}
@@ -402,7 +402,7 @@
             {/each}
           </dl>
 
-          <a class="ib-cta" href="{base}/compare?lang={lang.slug}">Compare on matrix →</a>
+          <a class="ib-cta" href="{base}/compare/?lang={lang.slug}">Compare on matrix →</a>
         </div>
       </aside>
     {/if}
@@ -1161,8 +1161,8 @@
   }
   .ib-meta div {
     display: grid;
-    grid-template-columns: 4.9rem minmax(0, 1fr);
-    gap: 0.45rem;
+    grid-template-columns: 4.3rem minmax(0, 1fr);
+    gap: 0.4rem;
     align-items: baseline;
   }
   .ib-meta dt {
