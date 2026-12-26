@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import tempfile
 from typing import Any, Iterator
@@ -275,10 +276,19 @@ def classify_diff_paths(paths: list[str], *, from_worker: bool = False) -> dict[
     other: list[str] = []
     worker_disallowed: list[str] = []
     for raw in paths:
-        p = raw.strip().lstrip("./")
+        p = raw.strip().replace("\\", "/")
+        while True:
+            p = p.lstrip("/")
+            if p.startswith("./"):
+                p = p[2:]
+            else:
+                break
         if not p:
             continue
-        if p in TIER1A_EXACT or p.startswith(TIER1A_PREFIXES):
+        p = posixpath.normpath(p)
+        if p == ".":
+            continue
+        if p in TIER1A_EXACT or p.startswith(TIER1A_PREFIXES) or p == ".." or p.startswith("../"):
             tier1a.append(p)
         elif p in TIER1B_EXACT or p.startswith(TIER1B_PREFIXES):
             tier1b.append(p)
