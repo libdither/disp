@@ -60,7 +60,7 @@ Cold model setup took `6,151.1 ms` (amortized to `0 ms` in persistent-worker mod
 | 16 | 192 | 574.7 | 35.9 | 27.8 | 83.5 | 3,590 MiB | 89.4% / 94.0% |
 | **32** | **384** | **1,090.0** | **34.1** | **29.4** | **88.1** | **6,012 MiB** | **93.7% / 95.0%** |
 
-Multi-prompt batching delivers **`7.0x`** higher policy throughput per prompt (`238.1 ms -> 34.1 ms`) than uncached single-prompt beam search while reaching `93.7%` mean GPU utilization. Across all 8 distinct prompt templates (token lengths `96–99`, exercising left-padding), single-prompt KV matches uncached `8/8` (`100%`) exactly; multi-prompt batched KV matches uncached `100%` on top-1 policy and `5/8` (`24/32` at `N=32`) on exact ordered top-3 (`bfloat16` batched-GEMM ULP tie-breaks at rank 2–3; `max |Δlogit| = 0.09–0.38` with `0.3125` on the unpadded `pad=0` row, while exact `float32` equivalence is verified offline in [test.py](test.py)).
+Multi-prompt batching delivers **`7.0x`** higher policy throughput per prompt (`238.1 ms -> 34.1 ms`) than uncached single-prompt beam search while reaching `93.7%` mean GPU utilization. Across all 8 distinct prompt templates (token lengths `96–99`, exercising left-padding), single-prompt KV matches uncached `8/8` (`100%`) exactly; multi-prompt batched KV matches uncached `100%` on top-1 policy and `5/8` at `N=8` (`24/32` at `N=32`) on exact ordered top-3 (`bfloat16` batched-GEMM ULP tie-breaks at rank 2–3; `max |Δlogit| = 0.09–0.38` with `0.3125` on the unpadded `pad=0` row, while exact `float32` equivalence is verified offline in [test.py](test.py)).
 
 ## 3. `embed_rank.py` (`all-MiniLM-L6-v2`) — Batched CUDA Embedding Retrieval
 

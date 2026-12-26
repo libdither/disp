@@ -723,7 +723,8 @@ pub fn parallel_bit_discover(
 
     let mut total_tested = 0u64;
     let mut total_worker_cpu = Some(0u64);
-    let mut hit_cap = false;
+    let mut candidate_capped = false;
+    let mut bucket_capped = false;
 
     // Seed size 1 atoms: variables + constants {0, 1}.
     let mut seed_nodes = Vec::new();
@@ -783,8 +784,8 @@ pub fn parallel_bit_discover(
     let n_threads = threads.max(1);
 
     for sz in 2..=max_size {
-        if hit_cap || total_tested >= candidate_cap {
-            hit_cap = true;
+        if candidate_capped || total_tested >= candidate_cap {
+            candidate_capped = true;
             break;
         }
         let mut work: Vec<WorkItem> = Vec::new();
@@ -1004,7 +1005,7 @@ pub fn parallel_bit_discover(
             .zip(layer_cpu)
             .and_then(|(a, b)| a.checked_add(b));
         if total_tested >= candidate_cap {
-            hit_cap = true;
+            candidate_capped = true;
         }
 
         // Deterministic merge ordered by chunk_idx.
@@ -1018,7 +1019,7 @@ pub fn parallel_bit_discover(
             for (sig, node) in chunk.novel {
                 if let std::collections::hash_map::Entry::Vacant(v) = seen.entry(sig) {
                     if buckets[sz].len() >= bucket_cap {
-                        hit_cap = true;
+                        bucket_capped = true;
                         break;
                     }
                     let id = arena.len() as u32;
@@ -1115,7 +1116,7 @@ pub fn parallel_bit_discover(
         threads: n_threads,
         candidates_tested: total_tested,
         unique_retained: arena.len(),
-        capped: hit_cap,
+        capped: candidate_capped || bucket_capped,
         wall_ns: start.elapsed().as_nanos(),
         worker_cpu_ns: total_worker_cpu,
         bucket_sizes: buckets.into_iter().skip(1).map(|b| b.len()).collect(),
@@ -1361,6 +1362,11 @@ mod tests {
             parallel_bit_discover(1, &extended_unary_targets(), 4, 3, 10_000_000, 4, 16, 2)
                 .unwrap();
         assert!(bucket_capped.capped, "dropping vacant signatures at bucket_cap must set capped");
+        assert_eq!(bucket_capped.bucket_sizes[1], 4);
+        assert!(
+            bucket_capped.bucket_sizes[2] > 0,
+            "hitting bucket_cap at size 2 must not abort higher size layers"
+        );
 
         let cand_capped =
             parallel_bit_discover(1, &extended_unary_targets(), 6, 4, 200, 10_000, 16, 2).unwrap();
