@@ -58,6 +58,7 @@ jobs:
         run: |
           npm run snapshot:check
           npm run test:editor
+          npm run category-data:check
           npm run status-graph
           npm run vfs-check
           npm run motion-check
@@ -75,6 +76,9 @@ jobs:
           else
             npx playwright-core install --with-deps chromium-headless-shell
           fi
+      - name: Published /pages/ 404 check
+        working-directory: website
+        run: npm run pages-check
       - name: Page transitions & vine rules
         working-directory: website
         run: npm run transitions-check

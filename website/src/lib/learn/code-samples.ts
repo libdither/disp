@@ -160,6 +160,59 @@ const META: Record<string, SampleMeta> = {
 }
 
 export const extraSamples: Record<string, Sample> = {
+  'records-try': {
+    id: 'records-try',
+    context: STD_CTX,
+    verifyTypes: true,
+    code: [
+      '// Anonymous `Record { ... }` schemas desugar to nested pairs with zero-overhead `.field` access:',
+      'let Box := Record { origin : Record { x : Nat, y : Nat }, size : Nat }',
+      'box_right : Box -> Nat := {b} => Nat.add(b.origin.x, b.size)',
+      'test box_right(((3, 4), 10)) = 13',
+      '',
+      '// Postfix `?` short-circuits `Option` / `Result` (and works in `raw` mode on `("Ok", v)` pairs):',
+      'inc_opt : Option(Nat) -> Option(Nat) := {opt} => {',
+      '\tlet n := opt?',
+      '\tSome(succ(n))',
+      '}',
+      'test inc_opt(Some(5)) = Some(6)',
+      'test inc_opt(None) = None'
+    ].join('\n'),
+    breakIt: {
+      label: 'Return a Bool from a checked Box -> Nat function',
+      code: [
+        'let Box := Record { origin : Record { x : Nat, y : Nat }, size : Nat }',
+        '// Returning `false` on the zero branch violates `Box -> Nat`:',
+        'bad_box : Box -> Nat := {b} => if (is_zero(b.origin.x)) { false } else { b.size }'
+      ].join('\n'),
+      expectKind: 'type-error',
+      why: 'The kernel projects through the anonymous nested `Record`, splits `b.origin.x`, and rejects `false` as a `Nat`.'
+    }
+  },
+  'erased-poly': {
+    id: 'erased-poly',
+    context: STD_CTX,
+    verifyTypes: true,
+    code: [
+      '// Curry-style erased polymorphism (`ErasedForall`): callers pass only values (zero runtime',
+      '// type argument), while the kernel still enforces opacity barriers on `A` and `B`:',
+      'id_erased : ErasedForall({A} => A -> A) := {x} => x',
+      'const_erased : ErasedForall({A} => ErasedForall({B} => A -> B -> A)) := {x, _y} => x',
+      '',
+      'test id_erased(42) = 42',
+      'test id_erased(true) = true',
+      'test const_erased(7, false) = 7'
+    ].join('\n'),
+    breakIt: {
+      label: 'Peek inside an erased polymorphic value',
+      code: [
+        '// Even with `A` erased at runtime, `ErasedForall` installs an opacity barrier:',
+        'peek_erased : ErasedForall({A} => A -> Bool) := {x} => is_fork(x)'
+      ].join('\n'),
+      expectKind: 'type-error',
+      why: '`ErasedForall` checks the body under an abstract `A : Type` barrier (`LPi`), so `is_fork(x)` is refused even though no type argument is passed at runtime.'
+    }
+  },
   effects: {
     id: 'effects',
     context: STD_CTX,

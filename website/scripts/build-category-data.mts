@@ -180,6 +180,7 @@ function classifyObj(id: string): { kind: ObjKind; stratum: number } {
 }
 
 function main() {
+  const checkOnly = process.argv.includes('--check')
   const files = [...walkDisp('core'), ...walkDisp('lib')]
   const rawObjects = new Map<string, { file: string }>()
   const morphisms: CatMorphism[] = []
@@ -187,7 +188,7 @@ function main() {
   let eqProofCount = 0
   let optProofCount = 0
 
-  let skippedFiles = 0
+  const parseErrors: { file: string; message: string }[] = []
   for (const file of files) {
     const src = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
     const lines = src.split('\n')
@@ -195,8 +196,8 @@ function main() {
     let items: any[]
     try {
       items = parseItems(src, file) as any[]
-    } catch {
-      skippedFiles++
+    } catch (err) {
+      parseErrors.push({ file, message: err instanceof Error ? err.message : String(err) })
       continue
     }
 
@@ -644,6 +645,27 @@ function main() {
     optEntries: optEntries.map(({ name, file, line }) => ({ name, file, line })),
   }
 
+  const curatedFiles = [...new Set([...twoCells.map(c => c.file), ...syntheticMorphs.map(m => m.file)])]
+  const missingCurated = curatedFiles.filter(f => !fs.existsSync(path.join(REPO_ROOT, f)))
+
+  if (parseErrors.length > 0 || missingCurated.length > 0) {
+    for (const e of parseErrors) {
+      console.error(`category-data: editor parser failed on ${e.file}: ${e.message}`)
+    }
+    for (const f of missingCurated) {
+      console.error(`category-data: curated repo path missing on disk: ${f}`)
+    }
+    process.exit(1)
+  }
+
+  if (checkOnly) {
+    console.log(
+      `category-data check ok: ${files.length} files parsed (0 skipped), ${curatedFiles.length} curated paths verified ` +
+      `(${out.stats.totalObjects} objects, ${out.stats.totalMorphisms} morphisms)`
+    )
+    return
+  }
+
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true })
   fs.writeFileSync(OUT_FILE, JSON.stringify(out, null, 2) + '\n')
   const graph = JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8')) as { nodes?: { kind?: string }[] }
@@ -655,8 +677,7 @@ function main() {
   console.log(
     `wrote ${path.relative(REPO_ROOT, OUT_FILE)}: ${out.stats.totalObjects} objects (${out.stats.coreObjects} core), ` +
     `${out.stats.totalMorphisms} morphisms in ${out.stats.homBundles} hom-bundles, ${out.stats.twoCells} featured 2-cells ` +
-    `(${out.stats.optRewrites} .opt rewrites, ${out.stats.optProofs} opt proofs, ${out.stats.eqProofs} eq proofs` +
-    `${skippedFiles ? `, ${skippedFiles} files skipped by editor parser` : ''})`
+    `(${out.stats.optRewrites} .opt rewrites, ${out.stats.optProofs} opt proofs, ${out.stats.eqProofs} eq proofs)`
   )
 }
 

@@ -119,6 +119,13 @@ test lhs = rhs                // compile-time equality check`}</pre>
     </li>
   </ul>
   <Code
+    code={samples['records-try'].code}
+    runnable
+    context={samples['records-try'].context}
+    verifyTypes={samples['records-try'].verifyTypes}
+    breakIt={samples['records-try'].breakIt}
+  />
+  <Code
     code={samples['effects'].code}
     runnable
     context={samples['effects'].context}

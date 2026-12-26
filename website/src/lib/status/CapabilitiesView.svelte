@@ -286,7 +286,10 @@
   }
 
   onMount(() => {
-    if (window.location.search) applySearchParams(new URLSearchParams(window.location.search))
+    const sp = window.location.search ? new URLSearchParams(window.location.search) : null
+    const viewParam = sp?.get('view')
+    if (viewParam === 'checkers' || viewParam === 'codebase') return
+    if (sp) applySearchParams(sp)
     const hash = window.location.hash
     if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
       openLedgerTab = 'elf'
