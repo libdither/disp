@@ -44,7 +44,7 @@ impl GlueCore {
 	let glue_id_core : {H : Type_0, g : H -> H, B : Type_0, h : B -> B} ->
 		({y : H} -> Eq(g(y), y)) ->
 		({y : B} -> Eq(h(y), y)) ->
-		{phi : H -> Bool, F : B -> Type_0, mk : {b : B} -> F(b)} ->
+		{phi : H -> Bool, F : B -> Type_0, mk : B -> Any} ->
 		({b : B, y : F(b)} -> Eq(mk(b), y)) ->
 		{x : H, v : Sigma(B, {b} => if (phi(x)) { F(b) } else { Unit })} ->
 		Eq((h(v.fst), if (phi(g(x))) { mk(h(v.fst)) } else { unit }), v) :=>
@@ -58,10 +58,10 @@ impl GlueCore {
 		B0 : Type_0, B : Type_0, h1 : B0 -> B, h2 : B0 -> B} ->
 		({y : H0} -> Eq(g2(y), g1(y))) ->
 		({y : B0} -> Eq(h1(y), h2(y))) ->
-		{phi : H -> Bool, F : B -> Type_0, mk : {b : B} -> F(b), x : H0, b : B0} ->
+		{phi : H -> Bool, mk : B -> Any, x : H0, b : B0} ->
 		Eq((h1(b), if (phi(g1(x))) { mk(h1(b)) } else { unit }),
 			(h2(b), if (phi(g2(x))) { mk(h2(b)) } else { unit })) :=>
-		{hg, hh, phi, _F, _mk, x, b} =>
+		{hg, hh, phi, _mk, x, b} =>
 			if (phi(g1(x))) { use_eq(hg(x), use_eq(hh(b), qed)) }
 			else { use_eq(hg(x), use_eq(hh(b), qed)) }
 
@@ -104,18 +104,17 @@ impl GlueCore {
 			(GlueCore.GlueU(Obj, Hom, comp_c, top, phi, B, F, mk)).snd(j, m, comp_c(j, k, m, g2, g1), f, v)) :=>
 		{assoc, lb, j, k, m, g1, g2, f, v} => {
 			let (vb, _vy) := v
-			let step := {_u} =>
-				glue_comp_core(
-					Hom(m, top), Hom(j, top),
-					{f_} => comp_c(j, k, top, comp_c(k, m, top, f_, g2), g1),
-					{f_} => comp_c(j, m, top, f_, comp_c(j, k, m, g2, g1)),
-					B.fst(m), B.fst(j),
-					{b_} => B.snd(j, k, g1, B.snd(k, m, g2, b_)),
-					{b_} => B.snd(j, m, comp_c(j, k, m, g2, g1), b_),
-					{f_} => assoc(j, k, m, top, f_, g2, g1),
-					{b_} => lb.snd(j, k, m, g1, g2, b_),
-					phi(j), F(j), mk(j), f, vb)
-			if (phi(k, comp_c(k, m, top, f, g2))) { step(unit) } else { step(unit) }
+			let p := glue_comp_core(
+				Hom(m, top), Hom(j, top),
+				{f_} => comp_c(j, k, top, comp_c(k, m, top, f_, g2), g1),
+				{f_} => comp_c(j, m, top, f_, comp_c(j, k, m, g2, g1)),
+				B.fst(m), B.fst(j),
+				{b_} => B.snd(j, k, g1, B.snd(k, m, g2, b_)),
+				{b_} => B.snd(j, m, comp_c(j, k, m, g2, g1), b_),
+				{f_} => assoc(j, k, m, top, f_, g2, g1),
+				{b_} => lb.snd(j, k, m, g1, g2, b_),
+				phi(j), mk(j), f, vb)
+			if (phi(k, comp_c(k, m, top, f, g2))) { p } else { p }
 		}
 
 	/// Strict slice presheaf lawfulness for `GlueCore.GlueU` over ANY lawful category and target presheaf `B`
