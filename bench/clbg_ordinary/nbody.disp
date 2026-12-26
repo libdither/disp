@@ -1,0 +1,274 @@
+// Pure ordinary Disp CLBG `n-body` (Q.40 signed fixed-point binary, zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+raw let rec b_trim_msb := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (msb.head) { msb }
+	else { b_trim_msb(msb.tail) }
+
+raw let b_canon := {bs} => raw_rev(b_trim_msb(raw_rev(bs)))
+
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head; let bh := b.head
+		let s := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cr := if (ah) { bh || c } else { bh && c }
+		[s, ...b_add_c(a.tail, b.tail, cr)]
+	}
+
+raw let b_add := {a, b} => b_add_c(a, b, false)
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (a.head == b.head) { b_lt_msb(a.tail, b.tail) }
+	else { b.head }
+
+raw let b_lt := {a, b} => {
+	let ma := b_trim_msb(raw_rev(a))
+	let mb := b_trim_msb(raw_rev(b))
+	let la := raw_len(ma); let lb := raw_len(mb)
+	if (la == lb) { b_lt_msb(ma, mb) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) {
+		if (not(bw)) { a }
+		else if (a.head) { [false, ...a.tail] }
+		else { [true, ...b_sub_b(a.tail, [], true)] }
+	} else {
+		let ah := a.head; let bh := b.head
+		let d := if (ah) { if (bh) { bw } else { not(bw) } } else { if (bh) { not(bw) } else { bw } }
+		let nb := if (ah) { bh && bw } else { bh || bw }
+		[d, ...b_sub_b(a.tail, b.tail, nb)]
+	}
+
+raw let b_sub := {a, b} => b_canon(b_sub_b(a, b, false))
+raw let b_shl1 := {a} => if (a.is_nil) { [] } else { [false, ...a] }
+
+raw let rec b_shl_k := {k, a} =>
+	if (is_zero(k) || a.is_nil) { a } else { b_shl_k(nat_pred(k), [false, ...a]) }
+
+raw let rec b_shr_k := {k, a} =>
+	if (is_zero(k) || a.is_nil) { a } else { b_shr_k(nat_pred(k), a.tail) }
+
+raw let rec b_mul_go := {small, big, acc} =>
+	if (small.is_nil) { acc }
+	else {
+		let acc1 := if (small.head) { b_add(acc, big) } else { acc }
+		b_mul_go(small.tail, b_shl1(big), acc1)
+	}
+
+raw let b_mul := {a, b} => if (a.is_nil || b.is_nil) { [] } else { b_mul_go(a, b, []) }
+
+raw let rec b_divmod_msb := {msb, den, q_rev, rem} =>
+	if (msb.is_nil) { (b_canon(q_rev), rem) }
+	else {
+		let r1 := if (msb.head) { [true, ...rem] } else { b_shl1(rem) }
+		if (b_lt(r1, den)) {
+			b_divmod_msb(msb.tail, den, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r1)
+		} else {
+			b_divmod_msb(msb.tail, den, [true, ...q_rev], b_sub(r1, den))
+		}
+	}
+
+raw let b_div := {a, b} => b_divmod_msb(b_trim_msb(raw_rev(a)), b, [], []).fst
+
+raw let b_push_bit := {x, bit} => if (x.is_nil && not(bit)) { [] } else { [bit, ...x] }
+
+raw let rec b_isqrt_pairs := {msb, root, rem} =>
+	if (msb.is_nil) { root }
+	else {
+		let hi := msb.head; let lo := msb.tail.head
+		let rem1 := b_push_bit(b_push_bit(rem, hi), lo)
+		let trial := if (root.is_nil) { [true] } else { [true, false, ...root] }
+		if (b_lt(rem1, trial)) {
+			b_isqrt_pairs(msb.tail.tail, b_shl1(root), rem1)
+		} else {
+			b_isqrt_pairs(msb.tail.tail, [true, ...root], b_sub(rem1, trial))
+		}
+	}
+
+raw let rec is_odd_len := {xs, p} =>
+	if (xs.is_nil) { p } else { is_odd_len(xs.tail, not(p)) }
+
+raw let b_isqrt := {x} => {
+	let msb := b_trim_msb(raw_rev(x))
+	let padded := if (is_odd_len(msb, false)) { [false, ...msb] } else { msb }
+	b_isqrt_pairs(padded, [], [])
+}
+
+raw let rec b_divmod10_msb := {msb, q_rev, r} =>
+	if (msb.is_nil) { (q_rev, r) }
+	else {
+		let r2 := raw_nat_add(r, r)
+		let r3 := if (msb.head) { succ(r2) } else { r2 }
+		if (nat_le(10, r3)) {
+			b_divmod10_msb(msb.tail, [true, ...q_rev], raw_nat_sub(r3, 10))
+		} else {
+			b_divmod10_msb(msb.tail, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r3)
+		}
+	}
+
+raw let rec b_to_str_go := {bs, acc} => {
+	let msb := b_trim_msb(raw_rev(bs))
+	if (msb.is_nil) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q_lsb, rem) := b_divmod10_msb(msb, [], 0)
+		b_to_str_go(q_lsb, [raw_nat_add(48, rem), ...acc])
+	}
+}
+
+// Signed Q.40 ops
+raw let s_norm := {neg, mag} => if (mag.is_nil) { (false, []) } else { (neg, mag) }
+raw let s_neg := {x} => s_norm(not(x.fst), x.snd)
+
+raw let s_add := {x, y} => {
+	let (nx, mx) := x; let (ny, my) := y
+	if (nx == ny) { s_norm(nx, b_add(mx, my)) }
+	else if (b_lt(mx, my)) { s_norm(ny, b_sub(my, mx)) }
+	else { s_norm(nx, b_sub(mx, my)) }
+}
+
+raw let s_sub := {x, y} => s_add(x, (not(y.fst), y.snd))
+raw let s_mul := {x, y} => s_norm(x.fst != y.fst, b_shr_k(40, b_mul(x.snd, y.snd)))
+raw let s_div := {x, y} => s_norm(x.fst != y.fst, b_div(b_shl_k(40, x.snd), y.snd))
+raw let s_sq := {x} => b_shr_k(40, b_mul(x.snd, x.snd))
+raw let b_sqrt_q40 := {m} => b_isqrt(b_shl_k(40, m))
+
+raw let BODY0 := ((false, []), (false, []), (false, []), (false, []), (false, []), (false, []), (false, [false, false, true, true, false, false, false, true, false, false, true, true, true, true, true, false, true, true, false, false, true, false, false, true, true, false, false, true, true, true, true, false, false, true, false, true, true, true, true, false, true, true, true, false, false, true]))
+raw let BODY1 := ((false, [false, true, true, false, true, true, false, false, true, true, true, true, false, false, false, false, true, false, true, true, false, false, false, false, false, false, false, true, false, true, true, false, true, true, true, false, true, false, true, true, false, false, true]), (true, [false, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false, false, false, true, true, true, true, false, true, false, true, false, true, false, false, false, false, true, false, false, true, false, true, false, false, true]), (true, [false, true, true, false, false, true, false, false, false, false, true, true, false, true, true, false, true, false, false, true, true, true, true, true, false, true, true, false, false, false, false, true, false, true, false, true, true]), (false, [false, true, true, true, true, false, false, true, false, false, true, true, true, false, true, true, false, false, true, false, true, true, false, false, false, false, false, true, true, true, false, false, true, true, false, true, true, false, false, true]), (false, [true, true, false, false, true, true, false, true, true, true, true, true, false, true, false, true, false, true, true, true, true, false, true, false, false, true, true, true, true, false, true, true, true, true, true, true, false, false, true, true, false, true]), (true, [true, true, true, false, true, false, false, true, false, true, true, false, false, true, true, true, true, false, true, false, true, true, false, true, false, false, true, false, true, true, true, false, false, true, true]), (false, [false, true, true, false, true, false, true, true, false, false, true, true, false, true, true, true, false, true, false, true, false, false, true, false, false, true, true, false, false, true, false, true, true, false, false, true]))
+raw let BODY2 := ((false, [true, false, true, false, false, true, true, false, true, false, false, true, true, false, false, true, true, false, false, false, false, true, true, true, false, true, true, false, false, true, true, true, true, true, true, false, true, false, true, false, false, false, false, true]), (false, [false, false, false, false, false, false, false, true, true, true, true, false, true, true, true, false, false, false, true, true, false, false, true, true, false, true, false, false, true, true, true, true, true, true, true, true, true, false, false, false, false, false, true]), (true, [true, false, true, true, false, true, false, true, true, true, true, false, false, false, false, true, true, true, true, true, false, false, true, false, true, false, true, true, false, false, true, false, true, true, true, false, false, true, true]), (true, [true, false, false, true, true, true, true, false, false, false, false, true, false, false, false, true, true, true, false, true, true, false, false, false, false, true, false, false, false, false, true, true, false, true, false, false, false, false, false, false, true]), (false, [true, false, false, true, true, true, true, true, true, false, false, false, true, true, true, true, true, true, false, true, true, false, false, true, false, true, true, true, true, false, true, false, true, true, false, false, true, false, true, true, true]), (false, [false, true, false, false, false, true, true, true, true, true, false, true, false, false, false, false, true, false, false, true, false, false, false, true, true, true, true, false, false, true, false, false, false, true]), (false, [true, false, false, false, false, true, false, true, true, false, false, false, false, true, false, false, true, false, false, true, false, true, false, true, true, true, false, false, false, true, true, true, false, true]))
+raw let BODY3 := ((false, [true, false, true, true, false, true, true, true, true, true, false, false, true, false, true, false, true, true, true, false, false, true, true, false, true, false, true, false, true, true, true, true, false, false, true, false, false, true, true, true, false, false, true, true]), (true, [true, true, false, false, true, true, false, false, true, true, false, false, true, false, false, false, true, true, false, true, false, true, true, false, false, false, true, false, true, true, true, false, false, false, true, true, true, false, false, false, true, true, true, true]), (true, [true, true, false, true, false, false, true, false, false, false, true, true, true, true, true, false, true, true, true, true, false, true, false, true, false, true, false, true, false, true, false, false, true, false, false, true, true, true]), (false, [false, true, false, false, true, false, false, false, true, false, false, true, true, false, false, true, false, true, false, true, false, false, true, true, true, false, false, false, true, true, false, false, true, false, true, false, true, false, false, false, true]), (false, [false, true, true, false, false, true, false, true, false, true, false, false, true, true, true, true, true, false, false, true, true, true, true, true, true, true, false, false, false, true, true, false, false, true, true, true, true, false, true, true]), (true, [false, true, true, true, true, false, true, false, true, true, true, true, true, true, true, false, true, false, true, true, false, true, true, true, true, false, true, false, false, false, true, true, false, true]), (false, [false, false, true, false, true, true, true, false, false, true, false, true, false, false, true, false, true, true, true, false, true, true, true, true, false, false, false, false, true, true, true]))
+raw let BODY4 := ((false, [false, false, true, true, false, true, false, true, false, true, false, false, false, false, false, true, false, false, true, false, true, false, true, true, true, true, false, false, true, true, false, false, true, false, false, false, false, true, true, false, true, true, true, true]), (true, [false, true, false, false, false, true, false, true, false, false, false, true, false, false, true, true, true, true, false, false, true, true, false, false, false, false, false, true, true, false, true, false, true, true, false, true, false, true, true, true, true, false, false, true, true]), (false, [false, false, false, true, true, false, true, false, true, true, true, false, false, true, false, false, true, true, true, false, false, true, true, true, true, true, false, false, false, true, true, true, true, false, true, true, false, true]), (false, [false, true, true, true, false, false, true, true, false, true, false, false, true, true, false, true, false, false, false, false, true, true, false, true, true, false, true, false, false, true, false, true, false, true, false, true, true, true, true, true]), (false, [false, false, false, true, false, true, false, false, false, true, true, true, false, false, false, true, true, false, false, false, true, true, false, false, false, true, true, true, true, true, false, false, false, false, false, true, true, false, false, true]), (true, [true, true, false, true, true, true, false, false, false, false, true, true, false, true, false, false, false, false, true, false, false, false, true, true, true, false, true, false, false, true, true, true, false, false, false, true]), (false, [true, false, false, true, true, false, false, true, false, true, false, true, true, false, false, true, true, true, true, false, false, false, true, false, true, false, true, false, false, false, false, true]))
+raw let DT := (false, [false, true, true, false, true, true, true, true, false, false, false, true, false, true, false, false, false, false, true, true, true, false, true, false, true, true, true, true, false, false, false, true, false, true])
+
+// 10^9 in LSB-first binary
+raw let B_1E9 := [
+	false, false, false, false, false, false, false, false, false,
+	true, false, true, false, false, true, true, false, true, false,
+	true, true, false, false, true, true, true, false, true, true, true
+]
+
+raw let rec extract_digits := {k, q, acc} =>
+	if (is_zero(k)) { (q, acc) }
+	else {
+		let (q1, rem) := b_divmod10_msb(b_trim_msb(raw_rev(q)), [], 0)
+		extract_digits(nat_pred(k), q1, [raw_nat_add(48, rem), ...acc])
+	}
+
+raw let fmt_q40 := {x} => {
+	let half := b_shl_k(39, [true])
+	let dec := b_shr_k(40, b_add(b_mul(B_1E9, x.snd), half))
+	let (ip, fp) := extract_digits(9, dec, [])
+	let sign := if (x.fst) { "-" } else { "" }
+	raw_str_concat([sign, b_to_str_go(ip, []), ".", fp])
+}
+
+// Pairwise interaction between body i and body j -> updated (bi', bj')
+raw let interact_pair := {bi, bj} => {
+	let (xi, yi, zi, vxi, vyi, vzi, mi) := bi
+	let (xj, yj, zj, vxj, vyj, vzj, mj) := bj
+	let dx := s_sub(xi, xj); let dy := s_sub(yi, yj); let dz := s_sub(zi, zj)
+	let d2 := b_add(b_add(s_sq(dx), s_sq(dy)), s_sq(dz))
+	let d := b_sqrt_q40(d2)
+	let d3 := b_shr_k(40, b_mul(d2, d))
+	let mag := (false, b_div(b_shl_k(40, DT.snd), d3))
+	let dmj := s_mul(mj, mag)
+	let dmi := s_mul(mi, mag)
+	let bi1 := (xi, yi, zi, s_sub(vxi, s_mul(dx, dmj)), s_sub(vyi, s_mul(dy, dmj)), s_sub(vzi, s_mul(dz, dmj)), mi)
+	let bj1 := (xj, yj, zj, s_add(vxj, s_mul(dx, dmi)), s_add(vyj, s_mul(dy, dmi)), s_add(vzj, s_mul(dz, dmi)), mj)
+	(bi1, bj1)
+}
+
+raw let drift := {b} => {
+	let (x, y, z, vx, vy, vz, m) := b
+	(s_add(x, s_mul(DT, vx)), s_add(y, s_mul(DT, vy)), s_add(z, s_mul(DT, vz)), vx, vy, vz, m)
+}
+
+raw let step_once := {bs} => {
+	let (b0, b1, b2, b3, b4) := bs
+	let (b0, b1) := interact_pair(b0, b1)
+	let (b0, b2) := interact_pair(b0, b2)
+	let (b0, b3) := interact_pair(b0, b3)
+	let (b0, b4) := interact_pair(b0, b4)
+	let (b1, b2) := interact_pair(b1, b2)
+	let (b1, b3) := interact_pair(b1, b3)
+	let (b1, b4) := interact_pair(b1, b4)
+	let (b2, b3) := interact_pair(b2, b3)
+	let (b2, b4) := interact_pair(b2, b4)
+	let (b3, b4) := interact_pair(b3, b4)
+	(drift(b0), drift(b1), drift(b2), drift(b3), drift(b4))
+}
+
+raw let rec step_n := {k, bs} =>
+	if (is_zero(k)) { bs } else { step_n(nat_pred(k), step_once(bs)) }
+
+raw let ke := {b} => {
+	let (_, _, _, vx, vy, vz, m) := b
+	let v2 := b_add(b_add(s_sq(vx), s_sq(vy)), s_sq(vz))
+	(false, b_shr_k(41, b_mul(m.snd, v2)))
+}
+
+raw let pe := {bi, bj} => {
+	let (xi, yi, zi, _, _, _, mi) := bi
+	let (xj, yj, zj, _, _, _, mj) := bj
+	let dx := s_sub(xi, xj); let dy := s_sub(yi, yj); let dz := s_sub(zi, zj)
+	let d2 := b_add(b_add(s_sq(dx), s_sq(dy)), s_sq(dz))
+	let d := b_sqrt_q40(d2)
+	let mm := b_shr_k(40, b_mul(mi.snd, mj.snd))
+	(false, b_div(b_shl_k(40, mm), d))
+}
+
+raw let total_energy := {bs} => {
+	let (b0, b1, b2, b3, b4) := bs
+	let k := s_add(s_add(s_add(ke(b0), ke(b1)), s_add(ke(b2), ke(b3))), ke(b4))
+	let p1 := s_add(s_add(pe(b0, b1), pe(b0, b2)), s_add(pe(b0, b3), pe(b0, b4)))
+	let p2 := s_add(s_add(pe(b1, b2), pe(b1, b3)), s_add(pe(b1, b4), pe(b2, b3)))
+	let p3 := s_add(pe(b2, b4), pe(b3, b4))
+	s_sub(k, s_add(s_add(p1, p2), p3))
+}
+
+raw let init_bodies := {_u} => {
+	let (_, _, _, vx1, vy1, vz1, m1) := BODY1
+	let (_, _, _, vx2, vy2, vz2, m2) := BODY2
+	let (_, _, _, vx3, vy3, vz3, m3) := BODY3
+	let (_, _, _, vx4, vy4, vz4, m4) := BODY4
+	let (x0, y0, z0, _, _, _, sm) := BODY0
+	let px := s_add(s_add(s_mul(vx1, m1), s_mul(vx2, m2)), s_add(s_mul(vx3, m3), s_mul(vx4, m4)))
+	let py := s_add(s_add(s_mul(vy1, m1), s_mul(vy2, m2)), s_add(s_mul(vy3, m3), s_mul(vy4, m4)))
+	let pz := s_add(s_add(s_mul(vz1, m1), s_mul(vz2, m2)), s_add(s_mul(vz3, m3), s_mul(vz4, m4)))
+	let b0 := (x0, y0, z0, s_neg(s_div(px, sm)), s_neg(s_div(py, sm)), s_neg(s_div(pz, sm)), sm)
+	(b0, BODY1, BODY2, BODY3, BODY4)
+}
+
+raw let nbody_main := {n} => {
+	let bs0 := init_bodies(0)
+	let e0 := total_energy(bs0)
+	let bs1 := step_n(n, bs0)
+	let e1 := total_energy(bs1)
+	raw_str_concat([fmt_q40(e0), [10], fmt_q40(e1), [10]])
+}
+
+raw let rec parse_nat_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
+
+raw solve := {arg} => nbody_main(parse_nat_go(arg, 0))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "1000" } else { args.head }
+	IO.write_stdout(solve(arg))
+}
