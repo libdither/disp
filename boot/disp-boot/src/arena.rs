@@ -133,8 +133,8 @@ pub(crate) struct Arena {
     /// `m_advance`'s handle (lib/machine.disp), registered via `recognizeNative` (0 = unset):
     /// `apply(m_advance, m) k` is answered by `step_machine` (machine.rs).
     pub(crate) machine_id: u32,
-    /// Certified native x86-64 morphisms: definition handle → machine code answering its saturated
-    /// applications (`morphism.rs`). The definition's own node is never touched.
+    /// Certified native x86-64 / AArch64 morphisms: definition handle → machine code answering
+    /// its saturated applications (`morphism.rs`). The definition's own node is never touched.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) morphisms: Morphisms,
     /// Bool `true`/`false` (the tree_eq fast-path results), built once at session
