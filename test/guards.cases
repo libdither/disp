@@ -255,3 +255,20 @@ let A := use "alias_tree.disp"
 open use raw "lib/guards.disp"
 guard(typed_fn_equiv_guard(Unit, Pair(Unit, Unit))) build : Unit -> Pair(Unit, Unit) := {x} => pair(x, t)
 build := { new := {x} => A.x(x); proof := {_} => t }
+
+/// reject duplicate exported field 'x'
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(fn_equiv_guard(Unit)) f : Unit -> Unit := {x} => x
+x : Unit := t
+f := { new := {x} => x; proof := {_x} => qed }
+x : Unit := t
+
+/// accept
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(fn_equiv_guard(Unit)) f : Unit -> Unit := {x} => x
+x : Unit := t
+f := { new := {x} => x; proof := {_x} => qed }
+x : Tree := t
+test x = t
