@@ -72,24 +72,24 @@
     },
     {
       name: 'Two-way programs',
-      kicker: 'Every step undoable',
-      blurb: 'Programs are trees built from five moves. Flip a run at any point, and firing runs it back.',
+      kicker: 'Two-way 1/3 · Counter machine',
+      blurb: 'Programs are trees built from five moves. Flip a run at any point, and firing runs it back — tracked by a sequence count per dot.',
       image: shot('two-way'),
       alt: 'A program tree with leaves, a run marker and a transport bar',
       href: `${base}/evaluators/two-way/`
     },
     {
       name: 'Two-way, as a net',
-      kicker: 'Only agents meeting',
-      blurb: 'The same programs with no counter: a walker moves through the program and leaves it unchanged.',
+      kicker: 'Two-way 2/3 · Walker net',
+      blurb: 'The same programs as a pure interaction net with no counter: a walker agent moves through the program and leaves it unchanged.',
       image: shot('two-way-inet'),
       alt: 'A net of program agents with a walker at the top, and a legend',
       href: `${base}/evaluators/two-way-inet/`
     },
     {
       name: 'Two-way, compiled',
-      kicker: 'No walker',
-      blurb: "Each part of the program becomes its own agent, and a move happens where the value meets its gate. Still in progress.",
+      kicker: 'Two-way 3/3 · Compiled net (WIP)',
+      blurb: 'Each part of the program compiles into its own gate agent, so moves fire where the value meets its gate (~300× fewer meetings than the walker net on addw; eval not yet compiled).',
       image: shot('two-way-compiled'),
       alt: 'Program nodes joined by lines to the runs going through them',
       href: `${base}/evaluators/two-way-compiled/`
@@ -98,7 +98,18 @@
       name: 'Spacetime wiring',
       kicker: '1 2D lattice · 5 chip targets',
       blurb: 'A programmable 2D cell-lattice simulator where Fabric, ASIC, FPGA, SIMT GPU (predicated), and a 1-ALU stored-program CPU all run the same wire programs from bottom-cell physics — with async/thermal regimes, zoomable seals, fault routing, physical † reversal, and disp tree lowering.',
+      image: shot('spacetime-wiring'),
+      alt: 'Spacetime wiring 2D cell-lattice simulator showing wired gates, thermal regimes, and target architecture controls',
       href: repoPage('archive/research/spacetime-wiring/index.html'),
+      reload: true
+    },
+    {
+      name: 'Wire-Tree Studio',
+      kicker: 'Programs on wires · 25 presets',
+      blurb: 'Interactive editor and evaluator for boxed linear effect circuits where the same graph describes a program, runs it live, and travels on a wire as data.',
+      image: shot('wire-tree-studio'),
+      alt: 'Wire-Tree Studio interactive circuit editor showing boxed linear wires, live signals, and preset controls',
+      href: repoPage('research/linear-effect-wiring/index.html'),
       reload: true
     }
   ]

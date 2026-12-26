@@ -39,8 +39,9 @@ bin/disp test --profile path/to/file.test.disp
 # Check a snippet with the standard surface imported
 scripts/probe.sh 'f : Nat -> Nat := {n} => n'
 
-# Check documentation annotations across the library
+# Check documentation annotations and tuple / pair-chain lints across the library
 bin/disp lint --strict --docs core lib
+bin/disp lint --strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain core lib
 
 # Build the compiler and compare two self-builds
 scripts/bootstrap.sh --verify-fixpoint`}</pre>

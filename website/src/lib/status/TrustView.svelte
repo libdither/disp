@@ -201,7 +201,7 @@
 </script>
 
 <section class="view-body">
-  <div class="plot-toolbar" style="margin-bottom:0.75rem">
+  <div class="plot-toolbar">
     <div class="sw-group">
       <span class="kicker">VIEW:</span>
       <button
@@ -349,18 +349,26 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.8rem 1.4rem;
-    padding: 0.45rem 0 0.7rem;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+    padding: 0.25rem 0 0.5rem;
     border-bottom: 1px solid var(--border);
-    margin-bottom: 0.9rem;
+    margin-bottom: 0.65rem;
     font-size: 0.8rem;
   }
-  .sw-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
+  .sw-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.85rem; }
   .sw-btn {
     color: var(--fg-muted);
     border-bottom: 1.5px solid transparent;
     padding: 0.15rem 0;
     font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  @media (max-width: 640px) {
+    .plot-toolbar { gap: 0.35rem 0.6rem; padding: 0.15rem 0 0.45rem; }
+    .sw-group { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; gap: 0.65rem; }
+    .sw-group::-webkit-scrollbar { display: none; }
+    .sw-group .kicker { display: none; }
   }
   .sw-btn:hover { color: var(--fg); }
   .sw-btn.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }

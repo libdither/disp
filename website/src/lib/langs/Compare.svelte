@@ -1190,7 +1190,11 @@
     .tip { display: none; }
   }
   @media (max-width: 680px) {
-    .matrix-wrap { scroll-padding-left: 8rem; }
+    .toolbar { gap: 0.35rem 0.6rem; margin-bottom: 0.45rem; font-size: 0.78rem; }
+    .toolbar input[type='search'] { width: 7.5rem; }
+    .wiki-links { margin-left: 0; font-size: 0.76rem; }
+    .hint { font-size: 0.74rem; }
+    .matrix-wrap { scroll-padding-left: 8rem; max-height: clamp(19rem, 54vh, 30rem); }
     .matrix { min-width: 38rem; }
     th.name { width: 8rem; }
     .namecell { flex-wrap: wrap; gap: 0.2rem; }

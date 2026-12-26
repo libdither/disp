@@ -152,7 +152,10 @@
       <tr><td><code>impl Type &#123; m := ... &#125;</code></td><td>Scoped method namespace enabling <code>val.m(...)</code> dot calls</td></tr>
       <tr><td><code>&#123;x, y&#125; =&gt; body</code></td><td>Curried value lambda (compiles away via bracket abstraction)</td></tr>
       <tr><td><code>A -&gt; B</code> / <code>&#123;x : A&#125; -&gt; B</code></td><td>Function type / dependent Pi type</td></tr>
-      <tr><td><code>[A, B] -&gt; T</code></td><td>Erased implicit type parameters (<code>Implicit</code>)</td></tr>
+      <tr><td><code>ErasedForall(&#123;A&#125; =&gt; T)</code></td><td>Curry-style erased polymorphism (zero runtime type arg, full parametricity)</td></tr>
+      <tr><td><code>[A, B] -&gt; T</code></td><td>Implicit type parameters (<code>Implicit</code>, for value-indexed GADTs)</td></tr>
+      <tr><td><code>Record &#123; x : Nat; y : Nat &#125;</code></td><td>Anonymous record schema with zero-overhead static <code>.field</code> projection</td></tr>
+      <tr><td><code>expr?</code> / <code>let (a, b) := expr?</code></td><td>Short-circuiting error unwrap for <code>Option</code>/<code>Result</code> and raw <code>("Ok", v)</code> pairs</td></tr>
       <tr><td><code>data T := A | B(x : Nat)</code></td><td>Algebraic sum type with checked constructors and eliminator</td></tr>
       <tr><td><code>Effect.idx("E", &lt; Op : A -&gt; B &gt;)</code></td><td>Algebraic effect declaration (compose with <code>+</code>, bind with <code>x &lt;- op</code>, handle via <code>Handler</code> / <code>Early.run</code>)</td></tr>
       <tr><td><code>match x &#123; A =&gt; ... &#125;</code> / <code>if let</code></td><td>Pattern match on variants, tree shapes (<code>Leaf</code>/<code>Stem</code>/<code>Fork</code>), or nested tuples</td></tr>

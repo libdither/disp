@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TwoWaySeriesNav from "$lib/evaluators/TwoWaySeriesNav.svelte";
   import NetVis from "$lib/evaluators/twoway-inet/NetVis.svelte";
 </script>
 
@@ -11,6 +12,7 @@
 </svelte:head>
 
 <div class="container page">
+  <TwoWaySeriesNav active="inet" />
   <h1>Two-way programs, <span class="grad-text">on an interaction net</span></h1>
   <p class="lede">
     The same programs as on <a href="../two-way/">the two-way page</a>, run as an interaction net: a net of
