@@ -251,12 +251,13 @@ def classify_diff_paths(paths: list[str], *, from_worker: bool = False) -> dict[
     other: list[str] = []
     worker_disallowed: list[str] = []
     for raw in paths:
-        if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw) or (len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"'):
+        s = raw.strip()
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw) or (len(s) >= 2 and s[0] == '"' and s[-1] == '"'):
             tier1a.append(raw)
             if from_worker:
                 worker_disallowed.append(raw)
             continue
-        p = raw.strip().replace("\\", "/")
+        p = s.replace("\\", "/")
         while True:
             p = p.lstrip("/")
             if p.startswith("./"):

@@ -150,6 +150,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "test",
             ".github/workflows",
             '"core/caf\\303\\251.disp"',
+            ' "core/a.disp"',
             "core/café.disp",
             "lib/foo\nbar.disp",
         ):
