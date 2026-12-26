@@ -654,7 +654,7 @@ def _runner_disp_verify(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome:
         elif mode == "verify":
             cmd = [str(disp_bin), "--verify", str(target_path)]
         elif mode == "lint":
-            cmd = [str(disp_bin), "lint", str(target_path)]
+            cmd = [str(disp_bin), "lint", "--strict", str(target_path)]
         else:
             cmd = [str(disp_bin), str(target_path)]
 
@@ -1122,7 +1122,7 @@ def _run_supervisor(args: argparse.Namespace) -> int:
             cmd += ["--arch", args.arch]
         if args.gpu:
             cmd.append("--gpu")
-        if args.capabilities:
+        if args.capabilities is not None:
             cmd += ["--capabilities", args.capabilities]
         if args.token_file:
             cmd += ["--token-file", str(args.token_file)]
