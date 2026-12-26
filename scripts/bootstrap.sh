@@ -13,6 +13,9 @@
 #   ./scripts/bootstrap.sh --seed <path>        # seed from a specific compiler executable
 #   ./scripts/bootstrap.sh --from-stage0        # opt out: build from scratch via Rust disp-boot
 #   ./scripts/bootstrap.sh --no-download        # do not fetch seed-latest from GitHub Releases
+#   ./scripts/bootstrap.sh --exact-seed-only    # use verified exact seed-latest/cache hit only; fail if no match
+#   ./scripts/bootstrap.sh --rebuild            # bypass exact cache/seed-latest hit and run full build
+#   ./scripts/bootstrap.sh --stage1-view-cache  # allow view cache in seeded Stage-1 while Stage-2/3 stay uncached
 #
 # Environment overrides:
 #   DISP_BOOTSTRAP_FROM_STAGE0=1   same as --from-stage0
@@ -31,6 +34,9 @@ MODE="seed"
 EXPLICIT_SEED=""
 NO_DOWNLOAD="${DISP_NO_SEED_DOWNLOAD:-0}"
 STRICT_SEED=0
+EXACT_SEED_ONLY=0
+REBUILD=0
+STAGE1_VIEW_CACHE=0
 if [[ "${DISP_BOOTSTRAP_FROM_STAGE0:-0}" == "1" ]]; then
   MODE="stage0"
 fi
@@ -52,10 +58,18 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --strict-seed) STRICT_SEED=1; shift ;;
     --no-download) NO_DOWNLOAD=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    --exact-seed-only) EXACT_SEED_ONLY=1; shift ;;
+    --rebuild) REBUILD=1; shift ;;
+    --stage1-view-cache) STAGE1_VIEW_CACHE=1; shift ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+
+if [[ "$EXACT_SEED_ONLY" -eq 1 && ( "$REBUILD" -eq 1 || "$MODE" == "stage0" || -n "$EXPLICIT_SEED" ) ]]; then
+  echo "ERROR: --exact-seed-only cannot be combined with --rebuild, --from-stage0, or --seed" >&2
+  exit 2
+fi
 
 SHARED_CACHE="${DISP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/disp/native}"
 SEED_URL="${DISP_SEED_URL:-https://github.com/libdither/disp/releases/download/seed-latest}"
@@ -262,7 +276,7 @@ run_seeded() {
   chmod +x "$TMPD/seed-exec"
   echo "==> [seeded] Seed ($seed_path) self-build -> Stage-1..."
   local vc_env="${DISP_VIEW_CACHE:-1}"
-  if [[ "$VERIFY_FIXPOINT" -eq 1 ]]; then
+  if [[ "$VERIFY_FIXPOINT" -eq 1 && "$STAGE1_VIEW_CACHE" -eq 0 ]]; then
     vc_env=0
   fi
   if ! DISP_VIEW_CACHE="$vc_env" run_capped 6G 600 "$TMPD/seed-exec" self-build -o "$TMPD/disp-stage1"; then
@@ -338,20 +352,27 @@ if [[ -n "$EXPLICIT_SEED" ]]; then
 fi
 
 # 2. Exact compiler-key cache hit (local shared cache -> remote seed-latest)
-if exact_hit_in_dir "$SHARED_CACHE/keyed/$INPUTS" "$VERIFY_FIXPOINT" "$INPUTS"; then
-  echo "==> Cache hit in $SHARED_CACHE/keyed/$INPUTS (0s build)"
-  install_output "$SHARED_CACHE/keyed/$INPUTS/disp" "$INPUTS" "$VERIFY_FIXPOINT"
-  exit 0
-fi
-
 REMOTE_TRIED=0
-if remote_key="$(fetch_remote_seed_key)" && [[ "$remote_key" == "$INPUTS" ]]; then
-  REMOTE_TRIED=1
-  if download_remote_seed "$TMPD/remote"; then
-    echo "==> Exact seed-latest hit for compiler key $INPUTS"
-    install_output "$TMPD/remote/seed" "$INPUTS" 1
+if [[ "$REBUILD" -eq 0 ]]; then
+  if exact_hit_in_dir "$SHARED_CACHE/keyed/$INPUTS" "$VERIFY_FIXPOINT" "$INPUTS"; then
+    echo "==> Cache hit in $SHARED_CACHE/keyed/$INPUTS (0s build)"
+    install_output "$SHARED_CACHE/keyed/$INPUTS/disp" "$INPUTS" "$VERIFY_FIXPOINT"
     exit 0
   fi
+
+  if remote_key="$(fetch_remote_seed_key)" && [[ "$remote_key" == "$INPUTS" ]]; then
+    REMOTE_TRIED=1
+    if download_remote_seed "$TMPD/remote" && [[ "$(tr -d '\r\n' < "$TMPD/remote/seed.sources")" == "$INPUTS" ]]; then
+      echo "==> Exact seed-latest hit for compiler key $INPUTS"
+      install_output "$TMPD/remote/seed" "$INPUTS" 1
+      exit 0
+    fi
+  fi
+fi
+
+if [[ "$EXACT_SEED_ONLY" -eq 1 ]]; then
+  echo "==> No verified exact seed hit for compiler key $INPUTS" >&2
+  exit 1
 fi
 
 # 3. Pick best local seed binary, or download seed-latest as a seed
