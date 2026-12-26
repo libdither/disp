@@ -52,6 +52,36 @@ impl Morphisms {
             live(spec) && e.x86.tconsts.iter().all(|&h| live(h as u32))
         });
     }
+
+    pub(crate) fn for_each_root(&self, mut f: impl FnMut(u32)) {
+        for (&spec, e) in &self.map {
+            f(spec);
+            for &tc in e.x86.tconsts.iter() {
+                f(tc as u32);
+            }
+        }
+    }
+
+    pub(crate) fn remap(&mut self, map: impl Fn(u32) -> Option<u32>) {
+        if self.map.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut self.map);
+        for (spec, mut e) in old {
+            if let Some(new_spec) = map(spec) {
+                let new_tcs: Option<Vec<u64>> = e
+                    .x86
+                    .tconsts
+                    .iter()
+                    .map(|&h| map(h as u32).map(u64::from))
+                    .collect();
+                if let Some(tcs) = new_tcs {
+                    e.x86.tconsts = Rc::new(tcs);
+                    self.map.insert(new_spec, e);
+                }
+            }
+        }
+    }
 }
 
 impl Arena {

@@ -386,6 +386,205 @@ impl Arena {
         }
     }
 
+    #[inline]
+    pub(crate) fn has_open_scopes(&self) -> bool {
+        !self.scopes.is_empty()
+    }
+
+    pub(crate) fn take_free_list(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.free_list)
+    }
+
+    pub(crate) fn restore_free_list(&mut self, mut holes: Vec<u32>) {
+        if holes.is_empty() {
+            return;
+        }
+        holes.extend(self.free_list.drain(..));
+        self.free_list = holes;
+    }
+
+    /// Root-preserving compacting GC above `watermark`: traces all nodes reachable from
+    /// `roots` and Arena's permanent/native/morphism roots, slides surviving nodes in
+    /// `[watermark..node_count)` densely in ascending order (preserving topological order
+    /// and hash-consing uniqueness), rebuilds `intern`, and remaps `roots`, `memo`,
+    /// `forced`, `morphisms`, and `profile`. Returns the number of reclaimed node slots.
+    pub(crate) fn gc_compact(&mut self, watermark: u32, roots: &mut [u32]) -> u32 {
+        if !self.scopes.is_empty() {
+            return 0;
+        }
+        debug_assert!(self.open_memo.is_empty());
+        let bl = self.base_len;
+        let wm = watermark.max(bl).max(3);
+        let top = self.node_count();
+        if top <= wm {
+            return 0;
+        }
+        let span = (top - wm) as usize;
+
+        // 1. Mark reachable nodes >= wm using a compact bitset.
+        let mut marked = vec![0u64; span.div_ceil(64)];
+        let mut work: Vec<u32> = Vec::new();
+        macro_rules! mark {
+            ($id:expr) => {{
+                let id = $id;
+                if id >= wm && id < top {
+                    let i = (id - wm) as usize;
+                    let w = i >> 6;
+                    let b = 1u64 << (i & 63);
+                    if marked[w] & b == 0 {
+                        marked[w] |= b;
+                        work.push(id);
+                    }
+                }
+            }};
+        }
+        for &r in roots.iter() {
+            mark!(r);
+        }
+        mark!(self.tt);
+        mark!(self.ff);
+        if self.tree_eq_id != 0 {
+            mark!(self.tree_eq_id);
+        }
+        if self.machine_id != 0 {
+            mark!(self.machine_id);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.morphisms.for_each_root(|id| {
+            mark!(id);
+        });
+        while let Some(id) = work.pop() {
+            match unpack(self.nodes[(id - bl) as usize]) {
+                Node::Leaf => {}
+                Node::Stem(c) => mark!(c),
+                Node::Fork(l, r) => {
+                    mark!(l);
+                    mark!(r);
+                }
+                Node::Susp(f, a) => {
+                    mark!(f);
+                    mark!(a);
+                }
+            }
+        }
+        drop(work);
+
+        // 2. Assign dense ascending compacted IDs to surviving nodes >= wm.
+        let mut remap = vec![0u32; span];
+        let mut next_id = wm;
+        for (wi, &bits0) in marked.iter().enumerate() {
+            let mut bits = bits0;
+            let base_i = wi << 6;
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                remap[base_i + tz] = next_id;
+                next_id += 1;
+            }
+        }
+        let new_top = next_id;
+        let reclaimed = top - new_top;
+        if reclaimed == 0 {
+            self.free_list.retain(|&h| h < wm);
+            return 0;
+        }
+
+        let map_id = |id: u32| -> Option<u32> {
+            if id == 0 {
+                None
+            } else if id < wm {
+                Some(id)
+            } else if id < top {
+                let nid = remap[(id - wm) as usize];
+                if nid != 0 { Some(nid) } else { None }
+            } else {
+                None
+            }
+        };
+
+        // 3. Collect permanent intern slots (< wm) and drop the old intern table before
+        //    allocating the compacted table so peak RSS never holds both tables at once.
+        let new_overlay_len = (new_top - bl) as usize;
+        let mut perm_slots: Vec<u64> = Vec::with_capacity((wm - bl) as usize);
+        for &slot in self.intern.iter() {
+            if (slot as u32) < wm {
+                perm_slots.push(slot);
+            }
+        }
+        self.intern = HashTable::new();
+        let mut new_intern = HashTable::with_capacity(new_overlay_len.max(1 << 16));
+        for slot in perm_slots {
+            new_intern.insert_unique(slot_hash(slot), slot, |&s| slot_hash(s));
+        }
+        for (wi, &bits0) in marked.iter().enumerate() {
+            let mut bits = bits0;
+            let base_i = wi << 6;
+            while bits != 0 {
+                let tz = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let i = base_i + tz;
+                let old_id = wm + i as u32;
+                let new_id = remap[i];
+                debug_assert!(new_id <= old_id);
+                let old_w = self.nodes[(old_id - bl) as usize];
+                let new_w = pack(match unpack(old_w) {
+                    Node::Leaf => Node::Leaf,
+                    Node::Stem(c) => Node::Stem(map_id(c).expect("live stem child")),
+                    Node::Fork(l, r) => Node::Fork(
+                        map_id(l).expect("live fork left"),
+                        map_id(r).expect("live fork right"),
+                    ),
+                    Node::Susp(f, a) => Node::Susp(
+                        map_id(f).expect("live susp f"),
+                        map_id(a).expect("live susp a"),
+                    ),
+                });
+                self.nodes[(new_id - bl) as usize] = new_w;
+                let h = word_hash(new_w);
+                let tag = (h ^ (h >> 32)) << 32;
+                new_intern.insert_unique(slot_hash(tag), tag | new_id as u64, |&s| slot_hash(s));
+            }
+        }
+        self.nodes.truncate(new_overlay_len);
+        let target_cap = new_overlay_len.saturating_add(2_500_000).max(1 << 20);
+        if self.nodes.capacity() > target_cap.saturating_mul(2) {
+            self.nodes.shrink_to(target_cap);
+        }
+        self.intern = new_intern;
+        self.free_list.retain(|&h| h < wm);
+
+        // 4. Remap caller roots and all internal tables referencing node handles.
+        for r in roots.iter_mut() {
+            if let Some(nr) = map_id(*r) {
+                *r = nr;
+            }
+        }
+        self.tt = map_id(self.tt).unwrap_or(self.tt);
+        self.ff = map_id(self.ff).unwrap_or(self.ff);
+        if self.tree_eq_id != 0 {
+            self.tree_eq_id = map_id(self.tree_eq_id).expect("live tree_eq_id");
+        }
+        if self.machine_id != 0 {
+            self.machine_id = map_id(self.machine_id).expect("live machine_id");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.morphisms.remap(map_id);
+        if !self.forced.is_empty() {
+            let mut nf = FxHashMap::default();
+            for (&k, &v) in &self.forced {
+                if let (Some(nk), Some(nv)) = (map_id(k), map_id(v)) {
+                    nf.insert(nk, nv);
+                }
+            }
+            self.forced = nf;
+        }
+        self.memo.remap(map_id);
+        if let Some(p) = self.profile.as_mut() {
+            p.remap(map_id);
+        }
+        reclaimed
+    }
+
     /// Label `handle` as definition `centre` taking `arity` arguments (turns profiling on).
     pub(crate) fn profile_label(&mut self, handle: u32, centre: u32, arity: u32) {
         let now = self.interactions;
