@@ -201,8 +201,15 @@ let selectedAgHist = "timeline_split";
 let selectedHubHist = "hub_tasks";
 let lastData = null;
 
+function finiteNum(v) {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 function fmtBytes(n) {
-  const v = Number(n || 0);
+  const v = Number(n);
+  if (!Number.isFinite(v) || v < 0) return "0 B";
   if (v >= 1024 * 1024 * 1024) return (v / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
   if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + " MiB";
   if (v >= 1024) return (v / 1024).toFixed(1) + " KiB";
@@ -210,13 +217,17 @@ function fmtBytes(n) {
 }
 
 function fmtTok(n) {
-  const v = Number(n || 0);
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "0";
   if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
   if (v >= 1e3) return (v / 1e3).toFixed(1) + "k";
   return String(Math.round(v));
 }
 
-function fmtMin(sec) { return (Number(sec || 0) / 60).toFixed(1); }
+function fmtMin(sec) {
+  const v = Number(sec);
+  return Number.isFinite(v) ? (v / 60).toFixed(1) : "0.0";
+}
 
 function fmtShortTime(iso) {
   if (!iso || iso.length < 16) return iso || "";
@@ -244,7 +255,7 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
   const cap = document.getElementById(captionId);
   clear(svg);
   clear(leg);
-  const validSeries = (seriesList || []).filter(s => s.points && s.points.some(p => p.v !== null && p.v !== undefined));
+  const validSeries = (seriesList || []).filter(s => s.points && s.points.some(p => finiteNum(p && p.v) !== null));
   if (!validSeries.length) {
     const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
     t.setAttribute("x", "300"); t.setAttribute("y", "115"); t.setAttribute("text-anchor", "middle");
@@ -264,10 +275,12 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
   });
 
   const padL = 52, padR = 18, padT = 18, padB = 28, W = 600, H = 220;
-  const allVals = validSeries.flatMap(s => s.points.map(p => p.v).filter(v => v !== null && v !== undefined));
-  const minV = (opts && opts.minV !== undefined) ? opts.minV : Math.min(0, ...allVals);
-  let maxV = (opts && opts.maxV !== undefined) ? opts.maxV : Math.max(...allVals) * 1.12;
-  if (maxV <= minV) maxV = minV + 1;
+  const allVals = validSeries.flatMap(s => s.points.map(p => finiteNum(p && p.v)).filter(v => v !== null));
+  const optMin = opts && finiteNum(opts.minV);
+  const optMax = opts && finiteNum(opts.maxV);
+  const minV = optMin !== null ? optMin : Math.min(0, ...allVals);
+  let maxV = optMax !== null ? optMax : Math.max(...allVals) * 1.12;
+  if (!Number.isFinite(maxV) || maxV <= minV) maxV = minV + 1;
   const nPts = Math.max(...validSeries.map(s => s.points.length));
   const isStacked = Boolean(opts && opts.stackedBars && validSeries.length === 2);
   const barW = isStacked ? Math.max(4, Math.min(20, (W - padL - padR) / Math.max(nPts, 1) - 2)) : 0;
@@ -305,8 +318,8 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
 
   if (isStacked) {
     for (let i = 0; i < nPts; i++) {
-      const v0 = Number((validSeries[0].points[i] || {}).v || 0);
-      const v1 = Number((validSeries[1].points[i] || {}).v || 0);
+      const v0 = finiteNum((validSeries[0].points[i] || {}).v) ?? 0;
+      const v1 = finiteNum((validSeries[1].points[i] || {}).v) ?? 0;
       const ts = (validSeries[0].points[i] || {}).ts || "";
       const x = xOf(i) - barW / 2;
       const yBase = yOf(0);
@@ -332,11 +345,13 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
     }
   } else {
     validSeries.forEach(s => {
+      const vals = s.points.map(p => finiteNum(p && p.v));
+      const nonNullCount = vals.filter(v => v !== null).length;
       let d = "";
       let open = false;
-      s.points.forEach((p, i) => {
-        if (p.v === null || p.v === undefined) { open = false; return; }
-        d += (open ? " L" : " M") + xOf(i).toFixed(1) + "," + yOf(p.v).toFixed(1);
+      vals.forEach((v, i) => {
+        if (v === null) { open = false; return; }
+        d += (open ? " L" : " M") + xOf(i).toFixed(1) + "," + yOf(v).toFixed(1);
         open = true;
       });
       if (d) {
@@ -345,23 +360,24 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
         path.setAttribute("stroke", s.color); path.setAttribute("stroke-width", "2");
         svg.appendChild(path);
       }
-      if (nPts <= 60) {
-        s.points.forEach((p, i) => {
-          if (p.v === null || p.v === undefined) return;
+      vals.forEach((v, i) => {
+        if (v === null) return;
+        const isolated = (i === 0 || vals[i - 1] === null) && (i === vals.length - 1 || vals[i + 1] === null);
+        if (nPts <= 60 || nonNullCount <= 60 || isolated) {
           const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-          c.setAttribute("cx", xOf(i).toFixed(1)); c.setAttribute("cy", yOf(p.v).toFixed(1));
-          c.setAttribute("r", "2.8"); c.setAttribute("fill", s.color);
+          c.setAttribute("cx", xOf(i).toFixed(1)); c.setAttribute("cy", yOf(v).toFixed(1));
+          c.setAttribute("r", isolated ? "3.5" : "2.8"); c.setAttribute("fill", s.color);
           const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-          title.textContent = `${s.name} @ ${p.ts}: ${p.v}${unit}`;
+          title.textContent = `${s.name} @ ${s.points[i].ts}: ${v}${unit}`;
           c.appendChild(title);
           svg.appendChild(c);
-        });
-      }
+        }
+      });
     });
   }
 
   const parts = validSeries.map(s => {
-    const nonNull = s.points.filter(p => p.v !== null && p.v !== undefined);
+    const nonNull = s.points.map(p => ({ p, v: finiteNum(p && p.v) })).filter(x => x.v !== null);
     const last = nonNull[nonNull.length - 1];
     if (!last) return s.name;
     return unit === "tok/m" ? `${s.name}: ${fmtTok(last.v)} tok/m` : `${s.name}: ${last.v}${unit}`;
@@ -588,7 +604,7 @@ function renderHubSyncAndBlackboard(data, serverNowMs) {
       tbl.appendChild(tb);
       wrap.appendChild(tbl);
       syncBox.appendChild(wrap);
-    } else if (!sync || !(sync.remotes || []).length) {
+    } else if (!(sync && sync.malformed) && (!sync || !(sync.remotes || []).length)) {
       syncBox.appendChild(el("div", { class: "meta" }, "No hub workers or synced remotes reported yet."));
     }
   }
@@ -781,7 +797,8 @@ function renderChart(svgId, captionId, seriesName, points, color) {
   const svg = document.getElementById(svgId);
   const cap = document.getElementById(captionId);
   clear(svg);
-  if (!points || points.length === 0) {
+  const cleanPts = (points || []).filter(p => finiteNum(p && p.val_s) !== null);
+  if (!cleanPts.length) {
     const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
     t.setAttribute("x", "300"); t.setAttribute("y", "115"); t.setAttribute("text-anchor", "middle");
     t.setAttribute("fill", "#8b949e"); t.setAttribute("font-size", "13");
@@ -791,10 +808,10 @@ function renderChart(svgId, captionId, seriesName, points, color) {
     return;
   }
   const padL = 52, padR = 18, padT = 18, padB = 28, W = 600, H = 220;
-  const vals = points.map(p => p.val_s);
+  const vals = cleanPts.map(p => Number(p.val_s));
   const minV = Math.min(...vals) * 0.9;
   const maxV = Math.max(...vals) * 1.1 || 1;
-  const xOf = i => points.length === 1 ? (padL + W - padR) / 2 : padL + (i / (points.length - 1)) * (W - padL - padR);
+  const xOf = i => cleanPts.length === 1 ? (padL + W - padR) / 2 : padL + (i / (cleanPts.length - 1)) * (W - padL - padR);
   const yOf = v => H - padB - ((v - minV) / Math.max(maxV - minV, 1e-6)) * (H - padT - padB);
 
   for (let k = 0; k <= 3; k++) {
@@ -812,14 +829,14 @@ function renderChart(svgId, captionId, seriesName, points, color) {
     svg.appendChild(lbl);
   }
 
-  const d = points.map((p, i) => (i === 0 ? "M" : "L") + xOf(i).toFixed(1) + "," + yOf(p.val_s).toFixed(1)).join(" ");
+  const d = cleanPts.map((p, i) => (i === 0 ? "M" : "L") + xOf(i).toFixed(1) + "," + yOf(Number(p.val_s)).toFixed(1)).join(" ");
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
   path.setAttribute("d", d); path.setAttribute("fill", "none"); path.setAttribute("stroke", color); path.setAttribute("stroke-width", "2");
   svg.appendChild(path);
 
-  points.forEach((p, i) => {
+  cleanPts.forEach((p, i) => {
     const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-    c.setAttribute("cx", xOf(i).toFixed(1)); c.setAttribute("cy", yOf(p.val_s).toFixed(1));
+    c.setAttribute("cx", xOf(i).toFixed(1)); c.setAttribute("cy", yOf(Number(p.val_s)).toFixed(1));
     c.setAttribute("r", "3.5"); c.setAttribute("fill", color);
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
     title.textContent = `${p.label || p.commit} (${p.ts}): ${p.val_s}s [arch=${p.arch || "?"}]`;
@@ -827,10 +844,10 @@ function renderChart(svgId, captionId, seriesName, points, color) {
     svg.appendChild(c);
   });
 
-  const last = points[points.length - 1];
-  const first = points[0];
-  const delta = first.val_s > 0 ? (((last.val_s - first.val_s) / first.val_s) * 100).toFixed(1) : "0.0";
-  cap.textContent = `${seriesName}: ${points.length} sample(s) · latest ${last.val_s}s (${last.label || last.commit}, arch=${last.arch || "?"}) · span delta ${delta}%`;
+  const last = cleanPts[cleanPts.length - 1];
+  const first = cleanPts[0];
+  const delta = Number(first.val_s) > 0 ? (((Number(last.val_s) - Number(first.val_s)) / Number(first.val_s)) * 100).toFixed(1) : "0.0";
+  cap.textContent = `${seriesName}: ${cleanPts.length} sample(s) · latest ${last.val_s}s (${last.label || last.commit}, arch=${last.arch || "?"}) · span delta ${delta}%`;
 }
 
 async function showLog(name) {
