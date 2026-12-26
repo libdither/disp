@@ -44,13 +44,124 @@ raw let rec filter_matching_val := {bound_val, certs} =>
 		else { tail }
 	} else { nil }
 
+raw let guard_cert_walk := cert_walk(t)
+raw let guard_check_cert := {c} => guard_cert_walk(c)
+
 raw let rec filter_valid_certs := {row, bound_val, certs} =>
 	if let Fork(c, rest) = certs {
 		let tail := filter_valid_certs(row, bound_val, rest)
-		if (is_cert_tree(c) && row_subset(Cert.row(c), row) && Cert.val(c) == bound_val && check_cert(c) == true) {
+		if (is_cert_tree(c) && row_subset(Cert.row(c), row) && Cert.val(c) == bound_val && guard_check_cert(c) == true) {
 			cons(c, tail)
 		} else { tail }
 	} else { nil }
+
+raw let rec guard_rev := {xs, acc} =>
+	if let Fork(h, rest) = xs { guard_rev(rest, cons(h, acc)) } else { acc }
+
+raw let rec cert_mem := {xs, x} =>
+	if let Fork(h, rest) = xs { h == x || cert_mem(rest, x) } else { false }
+
+raw let add_cert_unique := {c, xs} =>
+	if (cert_mem(xs, c)) { xs } else { cons(c, xs) }
+
+raw let rec find_verified_cert := {row, certs, T, v} =>
+	if let Fork(c, rest) = certs {
+		if (is_cert_tree(c) && row_subset(Cert.row(c), row) &&
+			Cert.ty(c) == T && Cert.val(c) == v && guard_check_cert(c) == true) {
+			t(c)
+		} else { find_verified_cert(row, rest, T, v) }
+	} else { t }
+
+raw let rec lift_obligations := {row, pool, entries, acc} =>
+	if (is_leaf(entries)) { t(acc) }
+	else if let Fork((_, (T, v)), rest) = entries {
+		if let Stem(c) = find_verified_cert(row, pool, T, v) {
+			lift_obligations(row, pool, rest, add_cert_unique(c, acc))
+		} else { t }
+	} else { t }
+
+raw let is_hint_label := {nm} => is_fork(nm) && nm.fst == t("CutHint")
+
+raw let rec partition_verified := {row, pool, entries, certs, missing_rev} =>
+	if (is_leaf(entries)) { (certs, guard_rev(missing_rev, nil)) }
+	else if let Fork(entry, rest) = entries {
+		let (nm, (T, v)) := entry
+		if (not(is_hint_label(nm))) {
+			if let Stem(c) = find_verified_cert(row, pool, T, v) {
+				partition_verified(row, pool, rest, add_cert_unique(c, certs), missing_rev)
+			} else {
+				partition_verified(row, pool, rest, certs, cons(entry, missing_rev))
+			}
+		} else {
+			partition_verified(row, pool, rest, certs, cons(entry, missing_rev))
+		}
+	} else { (certs, guard_rev(missing_rev, nil)) }
+
+raw let rec has_tv := {entries, T, v} =>
+	if let Fork((nm, (eT, ev)), rest) = entries {
+		(not(is_hint_label(nm)) && eT == T && ev == v) || has_tv(rest, T, v)
+	} else { false }
+
+raw let rec rename_tv := {entries, T, v, new_name} =>
+	if let Fork((nm, tv), rest) = entries {
+		let head := if (tv.fst == T && tv.snd == v && not(is_hint_label(nm))) { (new_name, tv) } else { (nm, tv) }
+		cons(head, rename_tv(rest, T, v, new_name))
+	} else { nil }
+
+raw let rec dedup_obligations := {entries, seen_rev} =>
+	if let Fork(entry, rest) = entries {
+		let (nm, (T, v)) := entry
+		if (is_hint_label(nm)) {
+			dedup_obligations(rest, cons(entry, seen_rev))
+		} else if (has_tv(seen_rev, T, v)) {
+			let next_seen := if (nm == "new") { rename_tv(seen_rev, T, v, "new") } else { seen_rev }
+			dedup_obligations(rest, next_seen)
+		} else {
+			dedup_obligations(rest, cons(entry, seen_rev))
+		}
+	} else { guard_rev(seen_rev, nil) }
+
+raw let check_carried := {req, row, bound_val, match_ec} =>
+	if let Stem(car_opt) = lookup_field(req, "carried") {
+		if let Stem((c_certs, ec)) = car_opt {
+			if (is_cert_tree(ec) &&
+				row_subset(Cert.row(ec), row) &&
+				match_ec(Cert.ty(ec), Cert.val(ec)) &&
+				guard_check_cert(ec) == true) {
+				t((filter_valid_certs(row, bound_val, c_certs), ec))
+			} else { t }
+		} else { t }
+	} else { t }
+
+raw let verify_guard_obs := {req, row, d, fl, edges, old_v, locals, target_obs, bound_val} => {
+	let obligations := guard_prepend(locals, target_obs)
+	let carried0 := check_carried(req, row, bound_val, {ec_ty, ec_val} =>
+		pack_tv(obligations) == (ec_ty, ec_val) || pack_tv(target_obs) == (ec_ty, ec_val))
+	if let Stem((c_certs, ec)) = carried0 {
+		Ok(BindCert(bound_val, c_certs, ec))
+	} else if let Stem(lifted) = lift_obligations(row, edges, target_obs, nil) {
+		Ok(BindCert(bound_val, filter_matching_val(bound_val, lifted), t))
+	} else {
+		let g_edges := expand_old_deps(edges, old_v)
+		let (verified, missing_obs) := partition_verified(row, g_edges, target_obs, nil, nil)
+		if (is_leaf(missing_obs)) {
+			Ok(BindCert(bound_val, filter_matching_val(bound_val, verified), t))
+		} else {
+			let (_, rem_locals) := partition_verified(row, g_edges, locals, verified, nil)
+			let rem_obs := dedup_obligations(guard_prepend(rem_locals, missing_obs), nil)
+			let carried1 := check_carried(req, row, bound_val, {ec_ty, ec_val} =>
+				pack_tv(rem_obs) == (ec_ty, ec_val))
+			if let Stem((c_certs, ec)) = carried1 {
+				Ok(BindCert(bound_val, c_certs, ec))
+			} else if let Stem((new_certs, equiv_cert)) = certify_imports_row(row, d, fl, g_edges, rem_obs) {
+				let lifted_bound := filter_matching_val(bound_val, verified)
+				let valid_certs := if (is_fork(lifted_bound)) { lifted_bound }
+					else { filter_matching_val(bound_val, new_certs) }
+				Ok(BindCert(bound_val, valid_certs, equiv_cert))
+			} else { Err("proof rejected by core/kernel.disp") }
+		}
+	}
+}
 
 /// Relation-generic verified rewrite guard: `checks(old, cand, pf)` is a list of
 /// `(name, (Type, val))` obligations verified by `check_cert`, and `wrap(cand)`
@@ -69,32 +180,15 @@ raw let guarded_checks := {checks, wrap, fn_type} => {old, req} =>
 			let d := field_or(u, "depth", CHECK_DEPTH)
 			let fl := field_or(u, "fuel", CHECK_FUEL)
 			let (edges, locals) := field_or(req, "context", (nil, nil))
-			let known := if (is_stem(fn_type)) {
+			let old_v := stem_child(old)
+			let core_checks := checks(old_v, cand, pf)
+			let target_obs := if (is_stem(fn_type)) {
 				let T := stem_child(fn_type)
-				guard_prepend(locals, [("old", T, stem_child(old)), ("new", T, cand)])
-			} else { locals }
-			let obligations := guard_prepend(known, checks(stem_child(old), cand, pf))
+				guard_prepend([("old", T, old_v), ("new", T, cand)], core_checks)
+			} else { core_checks }
 			let bound_val := wrap(cand)
 			if let Stem(row) = guard_row(req) {
-				let carried_ok := if let Stem(car_opt) = lookup_field(req, "carried") {
-					if let Stem((c_certs, ec)) = car_opt {
-						if (is_cert_tree(ec) &&
-							row_subset(Cert.row(ec), row) &&
-							pack_tv(obligations) == (Cert.ty(ec), Cert.val(ec)) &&
-							check_cert(ec) == true) {
-							t((filter_valid_certs(row, bound_val, c_certs), ec))
-						} else { t }
-					} else { t }
-				} else { t }
-				if let Stem((c_certs, ec)) = carried_ok {
-					Ok(BindCert(bound_val, c_certs, ec))
-				} else {
-					let g_edges := expand_old_deps(edges, stem_child(old))
-					if let Stem((new_certs, equiv_cert)) = certify_imports_row(row, d, fl, g_edges, obligations) {
-						let valid_certs := filter_matching_val(bound_val, new_certs)
-						Ok(BindCert(bound_val, valid_certs, equiv_cert))
-					} else { Err("proof rejected by core/kernel.disp") }
-				}
+				verify_guard_obs(req, row, d, fl, edges, old_v, locals, target_obs, bound_val)
 			} else { Err("missing or unrecognized checker row") }
 		}
 		else { Err("missing new/proof") }
