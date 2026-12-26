@@ -198,7 +198,7 @@
     }
   ],
   "dispD5Summary": {
-    "tcbLoc": 471,
+    "tcbLoc": 751,
     "verifSpeed": null,
     "pilotFile": "lib/bench/verify_pilot.disp",
     "kernelFile": "core/kernel.disp"
