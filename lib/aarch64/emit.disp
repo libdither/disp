@@ -1,0 +1,304 @@
+// Pure-Disp AArch64 (ARMv8-A) fixed-width 32-bit machine-code encoder (`List(AInstr) -> List(Nat)`).
+//
+// Emits exact ARMv8-A Architecture Reference Manual (DDI 0487) 32-bit little-endian instruction
+// words using small-byte (`0..255`) bitfield packing and O(1) `U64` two's-complement bit slicing.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. Fast byte/bitfield helpers (all intermediate Nats stay <= 255)
+
+raw let a64_u8_to_nat := {u8} => {
+	let (lo4, hi4) := u8
+	let (b01, b23) := lo4
+	let (b45, b67) := hi4
+	let n0 := if (b01.fst) { 1 } else { 0 }
+	let n1 := if (b01.snd) { n0 + 2 } else { n0 }
+	let n2 := if (b23.fst) { n1 + 4 } else { n1 }
+	let n3 := if (b23.snd) { n2 + 8 } else { n2 }
+	let n4 := if (b45.fst) { n3 + 16 } else { n3 }
+	let n5 := if (b45.snd) { n4 + 32 } else { n4 }
+	let n6 := if (b67.fst) { n5 + 64 } else { n5 }
+	if (b67.snd) { n6 + 128 } else { n6 }
+}
+
+raw let a64_u16_to_nat := {u16} => {
+	let (lo8, hi8) := u16
+	a64_u8_to_nat(lo8) + a64_u8_to_nat(hi8) * 256
+}
+
+raw let a64_u64_lo4 := {w} => {
+	let (lo32, _) := w
+	let (lo16, hi16) := lo32
+	(
+		(a64_u8_to_nat(lo16.fst), a64_u8_to_nat(lo16.snd)),
+		(a64_u8_to_nat(hi16.fst), a64_u8_to_nat(hi16.snd))
+	)
+}
+
+/// Split a 5-bit register number (`0..31`) into `(lo3, hi2)` (`0..7`, `0..3`).
+raw let a64_split5 := {c} =>
+	if (nat_le(16, c)) {
+		let c1 := raw_nat_sub(c, 16)
+		if (nat_le(8, c1)) { (raw_nat_sub(c1, 8), 3) } else { (c1, 2) }
+	} else if (nat_le(8, c)) { (raw_nat_sub(c, 8), 1) }
+	else { (c, 0) }
+
+/// Split a byte (`0..255`) into `(lo3, hi5)` (`0..7`, `0..31`) in O(1) via binary search.
+raw let a64_split8_35 := {b} => {
+	let b1 := if (nat_le(128, b)) { (raw_nat_sub(b, 128), 16) } else { (b, 0) }
+	let b2 := if (nat_le(64, b1.fst)) { (raw_nat_sub(b1.fst, 64), b1.snd + 8) } else { b1 }
+	let b3 := if (nat_le(32, b2.fst)) { (raw_nat_sub(b2.fst, 32), b2.snd + 4) } else { b2 }
+	let b4 := if (nat_le(16, b3.fst)) { (raw_nat_sub(b3.fst, 16), b3.snd + 2) } else { b3 }
+	if (nat_le(8, b4.fst)) { (raw_nat_sub(b4.fst, 8), succ(b4.snd)) } else { b4 }
+}
+
+/// Low 2 bits of a byte (`0..255`) in O(1).
+raw let a64_mod4_byte := {b} => {
+	let b1 := if (nat_le(128, b)) { raw_nat_sub(b, 128) } else { b }
+	let b2 := if (nat_le(64, b1)) { raw_nat_sub(b1, 64) } else { b1 }
+	let b3 := if (nat_le(32, b2)) { raw_nat_sub(b2, 32) } else { b2 }
+	let b4 := if (nat_le(16, b3)) { raw_nat_sub(b3, 16) } else { b3 }
+	let b5 := if (nat_le(8, b4)) { raw_nat_sub(b4, 8) } else { b4 }
+	if (nat_le(4, b5)) { raw_nat_sub(b5, 4) } else { b5 }
+}
+
+/// Split an unsigned 12-bit immediate (`0..4095`) into `(lo6, hi6)` (`0..63`, `0..63`).
+raw let a64_split12_66 := {imm} =>
+	if (nat_lt(imm, 64)) { (imm, 0) }
+	else {
+		let w := U64.of_nat(imm)
+		let (lo32, _) := w
+		let (lo16, _) := lo32
+		let (lo8, hi8) := lo16
+		let (l4, h4) := lo8
+		let (b45, b67) := h4
+		let (hi_l4, _) := hi8
+		let lo6 := a64_u8_to_nat((l4, (b45, (false, false))))
+		let hi6 := a64_u8_to_nat(((b67, hi_l4.fst), (hi_l4.snd, (false, false))))
+		(lo6, hi6)
+	}
+
+/// Split an unsigned 16-bit immediate (`0..65535`) into `(lo8, hi8)` (`0..255`, `0..255`).
+raw let a64_split16_88 := {imm} =>
+	if (nat_lt(imm, 256)) { (imm, 0) }
+	else {
+		let (lo32, _) := U64.of_nat(imm)
+		let (lo16, _) := lo32
+		(a64_u8_to_nat(lo16.fst), a64_u8_to_nat(lo16.snd))
+	}
+
+// ---- 2. Encoding family packers (each returns exactly 4 little-endian bytes `[b0, b1, b2, b3]`)
+
+/// Data-processing 3-register / indexed memory family: `b3 | (b2_hi+rm) | (b1_hi+rn_hi2) | (rd+rn_lo3*32)`.
+raw let enc_rrr := {ops, rd, rn, rm} => {
+	let (b3, (b2_hi, b1_hi)) := ops
+	let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+	[AReg.code(rd) + rn_lo3 * 32, b1_hi + rn_hi2, b2_hi + AReg.code(rm), b3]
+}
+
+/// Unsigned 12-bit immediate family (`ADD/SUB/CMP` imm12, `LDR/STR/LDRB/STRB` unsigned offset).
+raw let enc_imm12 := {ops, rd, rn, imm12} => {
+	let (b3, b2_hi) := ops
+	let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+	let (lo6, hi6) := a64_split12_66(imm12)
+	[AReg.code(rd) + rn_lo3 * 32, lo6 * 4 + rn_hi2, b2_hi + hi6, b3]
+}
+
+/// Bitfield / logical-mask family (`UBFM`, `SBFM`, `AND`/`ANDS` low-bit mask with `N=1`).
+raw let enc_bfm := {b3, rd, rn, immr, imms} => {
+	let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+	[AReg.code(rd) + rn_lo3 * 32, imms * 4 + rn_hi2, 64 + immr, b3]
+}
+
+/// Move-wide family (`MOVZ = 0xD2`, `MOVK = 0xF2`, `MOVN = 0x92`).
+raw let enc_movw := {b3, rd, imm16, hw} => {
+	let (lo8, hi8) := a64_split16_88(imm16)
+	let (lo_lo3, lo_hi5) := a64_split8_35(lo8)
+	let (hi_lo3, hi_hi5) := a64_split8_35(hi8)
+	[AReg.code(rd) + lo_lo3 * 32, lo_hi5 + hi_lo3 * 32, 128 + hw * 32 + hi_hi5, b3]
+}
+
+/// Load/store register-pair family (`STP`/`LDP` signed 7-bit word offset).
+raw let enc_pair := {ops, rt1, rt2, rn, imm7_u64} => {
+	let (b3, b2_hi) := ops
+	let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+	let (lo32, _) := imm7_u64
+	let (lo16, _) := lo32
+	let (lo8, _) := lo16
+	let (l4, h4) := lo8
+	let (b01, b23) := l4
+	let (b45, b67) := h4
+	let imm7_b0 := if (b01.fst) { 128 } else { 0 }
+	let imm7_hi6 := a64_u8_to_nat((((b01.snd, b23.fst), (b23.snd, b45.fst)), ((b45.snd, b67.fst), (false, false))))
+	[AReg.code(rt1) + rn_lo3 * 32, imm7_b0 + AReg.code(rt2) * 4 + rn_hi2, b2_hi + imm7_hi6, b3]
+}
+
+/// PC-relative 26-bit branch (`B = 0x14`, `BL = 0x94`).
+raw let enc_b26 := {b3_hi, rel} => {
+	let ((r0, r1), (r2, r3)) := a64_u64_lo4(rel)
+	[r0, r1, r2, b3_hi + a64_mod4_byte(r3)]
+}
+
+/// PC-relative 19-bit conditional/compare branch (`B.cond = 0x54`, `CBZ = 0xB4`, `CBNZ = 0xB5`).
+raw let enc_b19 := {b3, low5, rel} => {
+	let ((r0, r1), (r2, _)) := a64_u64_lo4(rel)
+	let (r0_lo3, r0_hi5) := a64_split8_35(r0)
+	let (r1_lo3, r1_hi5) := a64_split8_35(r1)
+	let (r2_lo3, _) := a64_split8_35(r2)
+	[low5 + r0_lo3 * 32, r0_hi5 + r1_lo3 * 32, r1_hi5 + r2_lo3 * 32, b3]
+}
+
+// ---- 3. Single-instruction and whole-program encoders
+
+/// Encode one `AInstr` into its exact 4 little-endian ARMv8-A machine-code bytes (`List(Nat)`).
+raw a64_encode_instr :: {instr : AInstr} -> List(Nat) :=>
+	match instr {
+		Mov(rd, rm) =>
+			if (AReg.is_sp(rd) || AReg.is_sp(rm)) { enc_imm12((145, 0), rd, rm, 0) }
+			else { enc_rrr((170, (0, 0)), rd, AReg.XZR, rm) },
+		MovZ(rd, imm16, hw) => enc_movw(210, rd, imm16, hw),
+		MovK(rd, imm16, hw) => enc_movw(242, rd, imm16, hw),
+		MovN(rd, imm16, hw) => enc_movw(146, rd, imm16, hw),
+		Add(rd, rn, rm)     => enc_rrr((139, (0, 0)), rd, rn, rm),
+		Adds(rd, rn, rm)    => enc_rrr((171, (0, 0)), rd, rn, rm),
+		Sub(rd, rn, rm)     => enc_rrr((203, (0, 0)), rd, rn, rm),
+		Subs(rd, rn, rm)    => enc_rrr((235, (0, 0)), rd, rn, rm),
+		Mul(rd, rn, rm)     => enc_rrr((155, (0, 124)), rd, rn, rm),
+		MSub(rd, rn, rm, ra) => {
+			let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+			[AReg.code(rd) + rn_lo3 * 32, 128 + AReg.code(ra) * 4 + rn_hi2, AReg.code(rm), 155]
+		},
+		UDiv(rd, rn, rm)    => enc_rrr((154, (192, 8)), rd, rn, rm),
+		SDiv(rd, rn, rm)    => enc_rrr((154, (192, 12)), rd, rn, rm),
+		And(rd, rn, rm)     => enc_rrr((138, (0, 0)), rd, rn, rm),
+		Orr(rd, rn, rm)     => enc_rrr((170, (0, 0)), rd, rn, rm),
+		Eor(rd, rn, rm)     => enc_rrr((202, (0, 0)), rd, rn, rm),
+		LslV(rd, rn, rm)    => enc_rrr((154, (192, 32)), rd, rn, rm),
+		LsrV(rd, rn, rm)    => enc_rrr((154, (192, 36)), rd, rn, rm),
+		AsrV(rd, rn, rm)    => enc_rrr((154, (192, 40)), rd, rn, rm),
+		AddImm(rd, rn, imm12)  => enc_imm12((145, 0), rd, rn, imm12),
+		AddsImm(rd, rn, imm12) => enc_imm12((177, 0), rd, rn, imm12),
+		SubImm(rd, rn, imm12)  => enc_imm12((209, 0), rd, rn, imm12),
+		SubsImm(rd, rn, imm12) => enc_imm12((241, 0), rd, rn, imm12),
+		LslImm(rd, rn, sh) =>
+			if (is_zero(sh)) { enc_bfm(211, rd, rn, 0, 63) }
+			else { enc_bfm(211, rd, rn, raw_nat_sub(64, sh), raw_nat_sub(63, sh)) },
+		LsrImm(rd, rn, sh)     => enc_bfm(211, rd, rn, sh, 63),
+		AsrImm(rd, rn, sh)     => enc_bfm(147, rd, rn, sh, 63),
+		Ubfx(rd, rn, lsb, w)   => enc_bfm(211, rd, rn, lsb, nat_pred(lsb + w)),
+		AndMask(rd, rn, w)     => enc_bfm(146, rd, rn, 0, nat_pred(w)),
+		TstMask(rn, w)         => enc_bfm(242, AReg.XZR, rn, 0, nat_pred(w)),
+		Tst(rn, rm)            => enc_rrr((234, (0, 0)), AReg.XZR, rn, rm),
+		Cmp(rn, rm)            => enc_rrr((235, (0, 0)), AReg.XZR, rn, rm),
+		CmpImm(rn, imm12)      => enc_imm12((241, 0), AReg.XZR, rn, imm12),
+		Cset(rd, cc)           => [AReg.code(rd) + 224, ACond.code(ACond.invert(cc)) * 16 + 7, 159, 154],
+		Csel(rd, rn, rm, cc) => {
+			let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+			[AReg.code(rd) + rn_lo3 * 32, ACond.code(cc) * 16 + rn_hi2, 128 + AReg.code(rm), 154]
+		},
+		Ldr(rt, rn, imm_w)     => enc_imm12((249, 64), rt, rn, imm_w),
+		Str(rt, rn, imm_w)     => enc_imm12((249, 0), rt, rn, imm_w),
+		LdrReg(rt, rn, rm)     => enc_rrr((248, (96, 120)), rt, rn, rm),
+		StrReg(rt, rn, rm)     => enc_rrr((248, (32, 120)), rt, rn, rm),
+		Ldrb(rt, rn, imm_b)    => enc_imm12((57, 64), rt, rn, imm_b),
+		Strb(rt, rn, imm_b)    => enc_imm12((57, 0), rt, rn, imm_b),
+		LdrbReg(rt, rn, rm)    => enc_rrr((56, (96, 104)), rt, rn, rm),
+		StrbReg(rt, rn, rm)    => enc_rrr((56, (32, 104)), rt, rn, rm),
+		StpPre(r1, r2, rn, d)  => enc_pair((169, 128), r1, r2, rn, d),
+		LdpPost(r1, r2, rn, d) => enc_pair((168, 192), r1, r2, rn, d),
+		Stp(r1, r2, rn, d)     => enc_pair((169, 0), r1, r2, rn, d),
+		Ldp(r1, r2, rn, d)     => enc_pair((169, 64), r1, r2, rn, d),
+		B(rel)                 => enc_b26(20, rel),
+		BCond(cc, rel)         => enc_b19(84, ACond.code(cc), rel),
+		Cbz(rt, rel)           => enc_b19(180, AReg.code(rt), rel),
+		Cbnz(rt, rel)          => enc_b19(181, AReg.code(rt), rel),
+		Bl(rel)                => enc_b26(148, rel),
+		Blr(rn) => {
+			let (rn_lo3, rn_hi2) := a64_split5(AReg.code(rn))
+			[rn_lo3 * 32, rn_hi2, 63, 214]
+		},
+		Ret                    => [192, 3, 95, 214],
+		Nop                    => [31, 32, 3, 213],
+		_                      => [31, 32, 3, 213],
+	}
+
+raw let a64_nat_to_u8 := {n} => {
+	let (lo32, _) := U64.of_nat(n)
+	let (lo16, _) := lo32
+	lo16.fst
+}
+
+/// Encode one `AInstr` into its 32-bit ARMv8-A instruction word (zero-extended in `U64`).
+raw a64_encode_word :: {instr : AInstr} -> U64 :=> {
+	let bs := a64_encode_instr(instr)
+	let b0 := bs.head
+	let r1 := bs.tail
+	let b1 := r1.head
+	let r2 := r1.tail
+	let b2 := r2.head
+	let b3 := r2.tail.head
+	(((a64_nat_to_u8(b0), a64_nat_to_u8(b1)), (a64_nat_to_u8(b2), a64_nat_to_u8(b3))), u32_zero)
+}
+
+raw let rec a64_encode_prog_rev := {xs, acc_rev} =>
+	match xs {
+		[] => raw_rev(acc_rev),
+		[ins, ...tl] => {
+			let bs := a64_encode_instr(ins)
+			let b0 := bs.head
+			let r1 := bs.tail
+			let b1 := r1.head
+			let r2 := r1.tail
+			let b2 := r2.head
+			let b3 := r2.tail.head
+			a64_encode_prog_rev(tl, [b3, b2, b1, b0, ...acc_rev])
+		},
+	}
+
+/// Assemble a `List(AInstr)` into little-endian ARMv8-A machine-code bytes (`4 * len(prog)` bytes).
+raw a64_encode_prog :: {prog : List(AInstr)} -> List(Nat) :=>
+	a64_encode_prog_rev(prog, [])
+
+// ---- 4. Minimal 64-bit immediate materializer (`a64_mov_u64`)
+
+raw let U16_MAX := {
+	let (lo32, _) := U64.max
+	lo32.fst
+}
+
+raw let a64_mov_u64_go := {rd, chunks} => {
+	let (w0, (w1, (w2, w3))) := chunks
+	let step := {hw, w, st} => {
+		let (started, acc_rev) := st
+		if (w == u16_zero) { st }
+		else {
+			let imm := a64_u16_to_nat(w)
+			let ins := if (started) { AInstr.MovK(rd, imm, hw) } else { AInstr.MovZ(rd, imm, hw) }
+			(true, [ins, ...acc_rev])
+		}
+	}
+	let st1 := step(0, w0, (false, []))
+	let st2 := step(1, w1, st1)
+	let st3 := step(2, w2, st2)
+	let (started, acc_rev) := step(3, w3, st3)
+	if (started) { raw_rev(acc_rev) } else { [AInstr.MovZ(rd, 0, 0)] }
+}
+
+/// Emit a minimal `MovZ`/`MovN` + non-zero `MovK` sequence loading 64-bit `val` into `rd`.
+raw a64_mov_u64 :: {rd : AReg, val : U64} -> List(AInstr) :=>
+	if (val == U64.zero) { [AInstr.MovZ(rd, 0, 0)] }
+	else if (val == U64.max) { [AInstr.MovN(rd, 0, 0)] }
+	else {
+		let (lo32, hi32) := val
+		let (w0, w1) := lo32
+		let (w2, w3) := hi32
+		if (w1 == U16_MAX && w2 == U16_MAX && w3 == U16_MAX) {
+			let (inv_lo32, _) := U64.bit_not(val)
+			[AInstr.MovN(rd, a64_u16_to_nat(inv_lo32.fst), 0)]
+		} else {
+			a64_mov_u64_go(rd, (w0, (w1, (w2, w3))))
+		}
+	}
