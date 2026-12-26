@@ -1,0 +1,172 @@
+// Pure ordinary Disp CLBG `mandelbrot` (Q4.28 signed fixed-point binary, zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+raw let rec b_trim_msb := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (msb.head) { msb }
+	else { b_trim_msb(msb.tail) }
+
+raw let b_canon := {bs} => raw_rev(b_trim_msb(raw_rev(bs)))
+
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head; let bh := b.head
+		let s := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cr := if (ah) { bh || c } else { bh && c }
+		[s, ...b_add_c(a.tail, b.tail, cr)]
+	}
+
+raw let b_add := {a, b} => b_add_c(a, b, false)
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (a.head == b.head) { b_lt_msb(a.tail, b.tail) }
+	else { b.head }
+
+raw let b_lt := {a, b} => {
+	let ma := b_trim_msb(raw_rev(a))
+	let mb := b_trim_msb(raw_rev(b))
+	let la := raw_len(ma); let lb := raw_len(mb)
+	if (la == lb) { b_lt_msb(ma, mb) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) {
+		if (not(bw)) { a }
+		else if (a.head) { [false, ...a.tail] }
+		else { [true, ...b_sub_b(a.tail, [], true)] }
+	} else {
+		let ah := a.head; let bh := b.head
+		let d := if (ah) { if (bh) { bw } else { not(bw) } } else { if (bh) { not(bw) } else { bw } }
+		let nb := if (ah) { bh && bw } else { bh || bw }
+		[d, ...b_sub_b(a.tail, b.tail, nb)]
+	}
+
+raw let b_sub := {a, b} => b_canon(b_sub_b(a, b, false))
+raw let b_shl1 := {a} => if (a.is_nil) { [] } else { [false, ...a] }
+
+raw let rec b_shl_k := {k, a} =>
+	if (is_zero(k) || a.is_nil) { a } else { b_shl_k(nat_pred(k), [false, ...a]) }
+
+raw let rec b_shr_k := {k, a} =>
+	if (is_zero(k) || a.is_nil) { a } else { b_shr_k(nat_pred(k), a.tail) }
+
+raw let rec b_mul_go := {small, big, acc} =>
+	if (small.is_nil) { acc }
+	else {
+		let acc1 := if (small.head) { b_add(acc, big) } else { acc }
+		b_mul_go(small.tail, b_shl1(big), acc1)
+	}
+
+raw let b_mul := {a, b} => if (a.is_nil || b.is_nil) { [] } else { b_mul_go(a, b, []) }
+
+raw let rec b_divmod_msb := {msb, den, q_rev, rem} =>
+	if (msb.is_nil) { (b_canon(q_rev), rem) }
+	else {
+		let r1 := if (msb.head) { [true, ...rem] } else { b_shl1(rem) }
+		if (b_lt(r1, den)) {
+			b_divmod_msb(msb.tail, den, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r1)
+		} else {
+			b_divmod_msb(msb.tail, den, [true, ...q_rev], b_sub(r1, den))
+		}
+	}
+
+raw let b_div := {a, b} => b_divmod_msb(b_trim_msb(raw_rev(a)), b, [], []).fst
+
+raw let rec b_from_nat := {n, acc} =>
+	if (is_zero(n)) { acc } else { b_from_nat(nat_pred(n), b_inc(acc)) }
+
+// Signed Q.28: (neg : Bool, mag : List(Bool))
+raw let s_norm := {neg, mag} => if (mag.is_nil) { (false, []) } else { (neg, mag) }
+
+raw let s_add := {x, y} => {
+	let (nx, mx) := x
+	let (ny, my) := y
+	if (nx == ny) { s_norm(nx, b_add(mx, my)) }
+	else if (b_lt(mx, my)) { s_norm(ny, b_sub(my, mx)) }
+	else { s_norm(nx, b_sub(mx, my)) }
+}
+
+raw let s_sub := {x, y} => s_add(x, (not(y.fst), y.snd))
+
+// Exact Mandelbrot pixel iteration (50 max iters, Q.28, escape > 4.0)
+// B_FOUR = 4 << 28 = 1 << 30
+raw let B_FOUR := b_shl_k(30, [true])
+raw let S_ONE := (false, b_shl_k(28, [true]))
+raw let S_ONE5 := (false, b_shl_k(27, [true, true]))
+
+raw let rec mand_iter := {k, cr, ci, zr, zi, tr, ti} =>
+	if (b_lt(B_FOUR, b_add(tr, ti))) { 0 }
+	else if (is_zero(k)) { 1 }
+	else {
+		// zi1 = (2 * zr * zi >> 28) + ci  (note: shift by 27 instead of 28 gives 2*!)
+		let zneg := zr.fst != zi.fst
+		let zprod := b_shr_k(27, b_mul(zr.snd, zi.snd))
+		let zi1 := s_add(s_norm(zneg, zprod), ci)
+		// zr1 = (tr - ti) + cr
+		let diff := if (b_lt(tr, ti)) { s_norm(true, b_sub(ti, tr)) } else { s_norm(false, b_sub(tr, ti)) }
+		let zr1 := s_add(diff, cr)
+		let tr1 := b_shr_k(28, b_mul(zr1.snd, zr1.snd))
+		let ti1 := b_shr_k(28, b_mul(zi1.snd, zi1.snd))
+		mand_iter(nat_pred(k), cr, ci, zr1, zi1, tr1, ti1)
+	}
+
+raw let rec shl_byte := {k, v} =>
+	if (is_zero(k)) { v } else { shl_byte(nat_pred(k), raw_nat_add(v, v)) }
+
+// Pack x = 0..n-1 into bytes
+raw let rec row_loop := {x, n, nb, ci, bacc, bnum, out_rev} =>
+	if (x == n) {
+		if (is_zero(bnum)) { out_rev }
+		else { [shl_byte(raw_nat_sub(8, bnum), bacc), ...out_rev] }
+	} else {
+		let cr_mag := b_div(b_shl_k(29, b_from_nat(x, [])), nb)
+		let cr := s_sub((false, cr_mag), S_ONE5)
+		let bit := mand_iter(50, cr, ci, (false, []), (false, []), [], [])
+		let bacc1 := raw_nat_add(raw_nat_add(bacc, bacc), bit)
+		let bnum1 := succ(bnum)
+		if (bnum1 == 8) {
+			row_loop(succ(x), n, nb, ci, 0, 0, [bacc1, ...out_rev])
+		} else {
+			row_loop(succ(x), n, nb, ci, bacc1, bnum1, out_rev)
+		}
+	}
+
+raw let rec col_loop := {y, n, nb, out_rev} =>
+	if (y == n) { raw_rev(out_rev) }
+	else {
+		let ci_mag := b_div(b_shl_k(29, b_from_nat(y, [])), nb)
+		let ci := s_sub((false, ci_mag), S_ONE)
+		let out1 := row_loop(0, n, nb, ci, 0, 0, out_rev)
+		col_loop(succ(y), n, nb, out1)
+	}
+
+raw let mand_main := {n} => {
+	let nb := b_from_nat(n, [])
+	let ns := raw_nat_to_str(n)
+	raw_str_concat(["P4", [10], ns, " ", ns, [10], col_loop(0, n, nb, [])])
+}
+
+raw let rec parse_nat_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
+
+raw solve := {arg} => mand_main(parse_nat_go(arg, 0))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "200" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

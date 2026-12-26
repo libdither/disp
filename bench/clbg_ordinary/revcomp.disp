@@ -1,0 +1,58 @@
+// Pure ordinary Disp CLBG `reverse-complement` (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+raw let comp_byte := {c} =>
+	if (c == 65 || c == 97) { 84 }       // A/a -> T
+	else if (c == 84 || c == 116 || c == 85 || c == 117) { 65 } // T/t/U/u -> A
+	else if (c == 67 || c == 99) { 71 }  // C/c -> G
+	else if (c == 71 || c == 103) { 67 } // G/g -> C
+	else if (c == 77 || c == 109) { 75 } // M/m -> K
+	else if (c == 75 || c == 107) { 77 } // K/k -> M
+	else if (c == 82 || c == 114) { 89 } // R/r -> Y
+	else if (c == 89 || c == 121) { 82 } // Y/y -> R
+	else if (c == 86 || c == 118) { 66 } // V/v -> B
+	else if (c == 66 || c == 98) { 86 }  // B/b -> V
+	else if (c == 72 || c == 104) { 68 } // H/h -> D
+	else if (c == 68 || c == 100) { 72 } // D/d -> H
+	else if (c == 87 || c == 119) { 87 } // W/w -> W
+	else if (c == 83 || c == 115) { 83 } // S/s -> S
+	else if (c == 78 || c == 110) { 78 } // N/n -> N
+	else { c }
+
+// Emit reversed seq (already reversed as list of complemented bytes) wrapped at 60 cols onto out_rev
+raw let rec emit_wrap := {xs, col, out_rev} =>
+	if (xs.is_nil) {
+		if (is_zero(col)) { out_rev } else { [10, ...out_rev] }
+	} else if (col == 60) {
+		emit_wrap(xs.tail, 1, [xs.head, 10, ...out_rev])
+	} else {
+		emit_wrap(xs.tail, succ(col), [xs.head, ...out_rev])
+	}
+
+raw let rec copy_hdr := {xs, out_rev} =>
+	if (xs.is_nil) { ([], out_rev) }
+	else if (xs.head == 10) { (xs.tail, [10, ...out_rev]) }
+	else { copy_hdr(xs.tail, [xs.head, ...out_rev]) }
+
+raw let rec rc_go := {xs, seq_rev, out_rev} =>
+	if (xs.is_nil) { raw_rev(emit_wrap(seq_rev, 0, out_rev)) }
+	else if (xs.head == 62) { // '>'
+		let out1 := emit_wrap(seq_rev, 0, out_rev)
+		let (rest, out2) := copy_hdr(xs, out1)
+		rc_go(rest, [], out2)
+	} else if (xs.head == 10) {
+		rc_go(xs.tail, seq_rev, out_rev)
+	} else {
+		rc_go(xs.tail, [comp_byte(xs.head), ...seq_rev], out_rev)
+	}
+
+raw solve := {input} => rc_go(input, [], [])
+
+raw main := {
+	input <- IO.read_all
+	IO.write_stdout(solve(input))
+}

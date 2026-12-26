@@ -1,0 +1,167 @@
+// Pure ordinary Disp CLBG `fannkuch-redux` (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+// LSB-first binary natural for fast arbitrary-size checksums
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head
+		let bh := b.head
+		let s := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cr := if (ah) { bh || c } else { bh && c }
+		[s, ...b_add_c(a.tail, b.tail, cr)]
+	}
+
+raw let rec b_add_nat := {bs, k} =>
+	if (is_zero(k)) { bs } else { b_add_nat(b_inc(bs), nat_pred(k)) }
+
+raw let rec b_trim := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (msb.head) { msb }
+	else { b_trim(msb.tail) }
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (a.head == b.head) { b_lt_msb(a.tail, b.tail) }
+	else { b.head }
+
+raw let b_lt := {a, b} => {
+	let ma := b_trim(raw_rev(a))
+	let mb := b_trim(raw_rev(b))
+	let la := raw_len(ma)
+	let lb := raw_len(mb)
+	if (la == lb) { b_lt_msb(ma, mb) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) {
+		if (not(bw)) { a }
+		else if (a.head) { [false, ...a.tail] }
+		else { [true, ...b_sub_b(a.tail, [], true)] }
+	} else {
+		let ah := a.head
+		let bh := b.head
+		let d := if (ah) { if (bh) { bw } else { not(bw) } } else { if (bh) { not(bw) } else { bw } }
+		let nb := if (ah) { bh && bw } else { bh || bw }
+		[d, ...b_sub_b(a.tail, b.tail, nb)]
+	}
+
+raw let rec b_divmod10_msb := {msb, q_rev, r} =>
+	if (msb.is_nil) { (q_rev, r) }
+	else {
+		let r2 := raw_nat_add(r, r)
+		let r3 := if (msb.head) { succ(r2) } else { r2 }
+		if (nat_le(10, r3)) {
+			b_divmod10_msb(msb.tail, [true, ...q_rev], raw_nat_sub(r3, 10))
+		} else {
+			b_divmod10_msb(msb.tail, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r3)
+		}
+	}
+
+raw let rec b_to_str_go := {bs, acc} => {
+	let msb := b_trim(raw_rev(bs))
+	if (msb.is_nil) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q_lsb, rem) := b_divmod10_msb(msb, [], 0)
+		b_to_str_go(q_lsb, [raw_nat_add(48, rem), ...acc])
+	}
+}
+
+raw let signed_str := {pos, neg} =>
+	if (b_lt(pos, neg)) { [45, ...b_to_str_go(b_sub_b(neg, pos, false), [])] }
+	else { b_to_str_go(b_sub_b(pos, neg, false), []) }
+
+raw let rec mk_iota := {i, n} =>
+	if (i == n) { [] } else { [i, ...mk_iota(succ(i), n)] }
+
+raw let rec mk_zeros := {n} =>
+	if (is_zero(n)) { [] } else { [0, ...mk_zeros(nat_pred(n))] }
+
+// Reverse first k elements of xs onto the tail after k elements
+raw let rec rev_prefix := {k, xs, acc} =>
+	if (is_zero(k)) { raw_append(acc, xs) }
+	else { rev_prefix(nat_pred(k), xs.tail, [xs.head, ...acc]) }
+
+raw let rec count_flips := {p, flips} => {
+	let q0 := p.head
+	if (is_zero(q0)) { flips }
+	else { count_flips(rev_prefix(succ(q0), p, []), succ(flips)) }
+}
+
+// Rotate first (i+1) elements left by 1: [p0, p1..pi, rest] -> [p1..pi, p0, rest]
+raw let rec insert_at := {k, x, xs} =>
+	if (is_zero(k)) { [x, ...xs] }
+	else { [xs.head, ...insert_at(nat_pred(k), x, xs.tail)] }
+
+raw let rot_left := {i, p} => insert_at(i, p.head, p.tail)
+
+raw let rec inc_count_at := {k, cs} =>
+	if (is_zero(k)) { (succ(cs.head), [succ(cs.head), ...cs.tail]) }
+	else {
+		let (v, tl) := inc_count_at(nat_pred(k), cs.tail)
+		(v, [cs.head, ...tl])
+	}
+
+raw let rec set_zero_at := {k, cs} =>
+	if (is_zero(k)) { [0, ...cs.tail] }
+	else { [cs.head, ...set_zero_at(nat_pred(k), cs.tail)] }
+
+raw let rec advance_carry := {i, n, p, cs} =>
+	if (i == n) { (false, p, cs) }
+	else {
+		let p1 := rot_left(i, p)
+		let (ci, cs1) := inc_count_at(i, cs)
+		if (nat_le(ci, i)) { (true, p1, cs1) }
+		else { advance_carry(succ(i), n, p1, set_zero_at(i, cs1)) }
+	}
+
+raw let rec fk_loop := {n, p, cs, sign, pos, neg, mf} => {
+	let f := if (is_zero(p.head)) { 0 } else { count_flips(p, 0) }
+	let mf1 := raw_nat_max(mf, f)
+	let pos1 := if (sign) { b_add_nat(pos, f) } else { pos }
+	let neg1 := if (sign) { neg } else { b_add_nat(neg, f) }
+	if (sign) {
+		let p0 := p.head
+		let p1 := p.tail.head
+		fk_loop(n, [p1, p0, ...p.tail.tail], cs, false, pos1, neg1, mf1)
+	} else {
+		let p0 := p.head
+		let p1 := p.tail.head
+		let p2 := p.tail.tail.head
+		let p_sw := [p0, p2, p1, ...p.tail.tail.tail]
+		let (more, p_next, cs_next) := advance_carry(2, n, p_sw, cs)
+		if (more) { fk_loop(n, p_next, cs_next, true, pos1, neg1, mf1) }
+		else { (pos1, neg1, mf1) }
+	}
+}
+
+raw let fk_main := {n} => {
+	let (pos, neg, mf) := fk_loop(n, mk_iota(0, n), mk_zeros(n), true, [], [], 0)
+	raw_str_concat([
+		signed_str(pos, neg), [10],
+		"Pfannkuchen(", raw_nat_to_str(n), ") = ", raw_nat_to_str(mf), [10]
+	])
+}
+
+raw let rec parse_nat_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
+
+raw solve := {arg} => fk_main(parse_nat_go(arg, 0))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "7" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

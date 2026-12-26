@@ -1,0 +1,267 @@
+// Pure ordinary Disp CLBG `k-nucleotide` (4-way radix trie for k=1,2,3,4,6,12,18, zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+// Unsigned LSB-first binary nat for counts & percentage division
+raw let rec b_trim_msb := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (msb.head) { msb }
+	else { b_trim_msb(msb.tail) }
+
+raw let b_canon := {bs} => raw_rev(b_trim_msb(raw_rev(bs)))
+
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head; let bh := b.head
+		let s := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cr := if (ah) { bh || c } else { bh && c }
+		[s, ...b_add_c(a.tail, b.tail, cr)]
+	}
+
+raw let b_add := {a, b} => b_add_c(a, b, false)
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (a.head == b.head) { b_lt_msb(a.tail, b.tail) }
+	else { b.head }
+
+raw let b_lt := {a, b} => {
+	let ma := b_trim_msb(raw_rev(a))
+	let mb := b_trim_msb(raw_rev(b))
+	let la := raw_len(ma); let lb := raw_len(mb)
+	if (la == lb) { b_lt_msb(ma, mb) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) {
+		if (not(bw)) { a }
+		else if (a.head) { [false, ...a.tail] }
+		else { [true, ...b_sub_b(a.tail, [], true)] }
+	} else {
+		let ah := a.head; let bh := b.head
+		let d := if (ah) { if (bh) { bw } else { not(bw) } } else { if (bh) { not(bw) } else { bw } }
+		let nb := if (ah) { bh && bw } else { bh || bw }
+		[d, ...b_sub_b(a.tail, b.tail, nb)]
+	}
+
+raw let b_sub := {a, b} => b_canon(b_sub_b(a, b, false))
+
+raw let b_shl1 := {a} => if (a.is_nil) { [] } else { [false, ...a] }
+
+raw let rec b_mul_go := {small, big, acc} =>
+	if (small.is_nil) { acc }
+	else {
+		let acc1 := if (small.head) { b_add(acc, big) } else { acc }
+		b_mul_go(small.tail, b_shl1(big), acc1)
+	}
+
+raw let b_mul := {a, b} => if (a.is_nil || b.is_nil) { [] } else { b_mul_go(a, b, []) }
+
+// Binary division returning (q_lsb, rem_lsb)
+raw let rec b_divmod_msb := {msb, den, q_rev, rem} =>
+	if (msb.is_nil) { (b_canon(q_rev), rem) }
+	else {
+		let r1 := if (msb.head) { [true, ...rem] } else { b_shl1(rem) }
+		if (b_lt(r1, den)) {
+			b_divmod_msb(msb.tail, den, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r1)
+		} else {
+			b_divmod_msb(msb.tail, den, [true, ...q_rev], b_sub(r1, den))
+		}
+	}
+
+raw let b_div := {a, b} => b_divmod_msb(b_trim_msb(raw_rev(a)), b, [], []).fst
+
+raw let rec b_divmod10_msb := {msb, q_rev, r} =>
+	if (msb.is_nil) { (q_rev, r) }
+	else {
+		let r2 := raw_nat_add(r, r)
+		let r3 := if (msb.head) { succ(r2) } else { r2 }
+		if (nat_le(10, r3)) {
+			b_divmod10_msb(msb.tail, [true, ...q_rev], raw_nat_sub(r3, 10))
+		} else {
+			b_divmod10_msb(msb.tail, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r3)
+		}
+	}
+
+raw let rec b_to_str_go := {bs, acc} => {
+	let msb := b_trim_msb(raw_rev(bs))
+	if (msb.is_nil) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q_lsb, rem) := b_divmod10_msb(msb, [], 0)
+		b_to_str_go(q_lsb, [raw_nat_add(48, rem), ...acc])
+	}
+}
+
+// Constant 200000 in LSB-first binary: 200000 = 0x30D40 = 0b110000110101000000
+raw let B_200000 := [false, false, false, false, false, false, true, false, true, false, true, true, false, false, false, false, true, true]
+
+// Format percentage: 100.0 * cnt / total to 3 decimal places ("NN.NNN")
+raw let fmt_pct := {cnt, total} => {
+	// rounded thousandths = (200000 * cnt + total) / (2 * total)
+	let num := b_add(b_mul(B_200000, cnt), total)
+	let den := b_shl1(total)
+	let val := b_div(num, den)
+	// extract 3 fractional digits then integer part
+	let (q1, d2) := b_divmod10_msb(b_trim_msb(raw_rev(val)), [], 0)
+	let (q2, d1) := b_divmod10_msb(b_trim_msb(raw_rev(q1)), [], 0)
+	let (q3, d0) := b_divmod10_msb(b_trim_msb(raw_rev(q2)), [], 0)
+	raw_str_concat([
+		b_to_str_go(q3, []), ".",
+		[raw_nat_add(48, d0), raw_nat_add(48, d1), raw_nat_add(48, d2)]
+	])
+}
+
+// Parse FASTA input: find ">THREE", skip to newline, decode ACGT -> 0,1,2,3
+raw let rec skip_nl := {xs} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head == 10) { xs.tail }
+	else { skip_nl(xs.tail) }
+
+raw let rec find_three := {xs} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head == 62 && not(xs.tail.is_nil) && xs.tail.head == 84 &&
+		not(xs.tail.tail.is_nil) && xs.tail.tail.head == 72 &&
+		not(xs.tail.tail.tail.is_nil) && xs.tail.tail.tail.head == 82) {
+		skip_nl(xs.tail)
+	} else { find_three(xs.tail) }
+
+raw let base_code := {c} =>
+	if (c == 65 || c == 97) { 0 }
+	else if (c == 67 || c == 99) { 1 }
+	else if (c == 71 || c == 103) { 2 }
+	else if (c == 84 || c == 116) { 3 }
+	else { 4 }
+
+raw let rec decode_seq := {xs, acc, len_b} =>
+	if (xs.is_nil || xs.head == 62) { (raw_rev(acc), len_b) }
+	else {
+		let b := base_code(xs.head)
+		if (b == 4) { decode_seq(xs.tail, acc, len_b) }
+		else { decode_seq(xs.tail, [b, ...acc], b_inc(len_b)) }
+	}
+
+// 4-way radix trie:
+// Empty = []
+// Leaf(cnt) = cnt (when k == 0)
+// Branch = (c0, c1, c2, c3) (when k > 0)
+raw let rec trie_inc := {k, xs, tr} =>
+	if (is_zero(k)) { b_inc(tr) }
+	else {
+		let (c0, c1, c2, c3) := if (tr.is_nil) { ([], [], [], []) } else { tr }
+		let b := xs.head
+		let k1 := nat_pred(k)
+		if (is_zero(b)) { (trie_inc(k1, xs.tail, c0), c1, c2, c3) }
+		else if (b == 1) { (c0, trie_inc(k1, xs.tail, c1), c2, c3) }
+		else if (b == 2) { (c0, c1, trie_inc(k1, xs.tail, c2), c3) }
+		else { (c0, c1, c2, trie_inc(k1, xs.tail, c3)) }
+	}
+
+raw let rec trie_get := {pat, tr} =>
+	if (pat.is_nil) { tr }
+	else if (tr.is_nil) { [] }
+	else {
+		let (c0, c1, c2, c3) := tr
+		let b := pat.head
+		if (is_zero(b)) { trie_get(pat.tail, c0) }
+		else if (b == 1) { trie_get(pat.tail, c1) }
+		else if (b == 2) { trie_get(pat.tail, c2) }
+		else { trie_get(pat.tail, c3) }
+	}
+
+raw let rec has_k := {k, xs} =>
+	if (is_zero(k)) { true }
+	else if (xs.is_nil) { false }
+	else { has_k(nat_pred(k), xs.tail) }
+
+raw let rec build_trie_go := {k, xs, tr} =>
+	if (not(has_k(k, xs))) { tr }
+	else { build_trie_go(k, xs.tail, trie_inc(k, xs, tr)) }
+
+// Insertion sort entries (key_id, key_str, count_bin) by count desc, key_id asc
+raw let entry_before := {a, b} => {
+	let (ka, _, ca) := a
+	let (kb, _, cb) := b
+	if (b_lt(cb, ca)) { true }
+	else if (b_lt(ca, cb)) { false }
+	else { nat_lt(ka, kb) }
+}
+
+raw let rec sort_insert := {x, ys} =>
+	if (ys.is_nil) { [x] }
+	else if (entry_before(x, ys.head)) { [x, ...ys] }
+	else { [ys.head, ...sort_insert(x, ys.tail)] }
+
+raw let rec sort_entries := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { sort_entries(xs.tail, sort_insert(xs.head, acc)) }
+
+raw let base_char := {b} =>
+	if (is_zero(b)) { 65 } else if (b == 1) { 67 } else if (b == 2) { 71 } else { 84 }
+
+raw let rec collect_k2_j := {i, j, sub, acc} =>
+	if (j == 4) { acc }
+	else {
+		let id := raw_nat_add(raw_nat_add(raw_nat_add(i, i), raw_nat_add(i, i)), j)
+		let cnt := trie_get([j], sub)
+		collect_k2_j(i, succ(j), sub, [(id, [base_char(i), base_char(j)], cnt), ...acc])
+	}
+
+raw let rec collect_k2 := {i, tr2, acc} =>
+	if (i == 4) { acc }
+	else {
+		let sub := trie_get([i], tr2)
+		collect_k2(succ(i), tr2, collect_k2_j(i, 0, sub, acc))
+	}
+
+raw let rec render_table := {entries, total, acc} =>
+	if (entries.is_nil) { raw_str_concat(raw_rev(acc)) }
+	else {
+		let (_, ks, cnt) := entries.head
+		let row := raw_str_concat([ks, " ", fmt_pct(cnt, total), [10]])
+		render_table(entries.tail, total, [row, ...acc])
+	}
+
+raw let query_line := {seq, pat_codes, pat_str} => {
+	let tr := build_trie_go(raw_len(pat_codes), seq, [])
+	let cnt := trie_get(pat_codes, tr)
+	raw_str_concat([b_to_str_go(cnt, []), [9], pat_str, [10]])
+}
+
+raw solve := {input} => {
+	let (seq, len_b) := decode_seq(find_three(input), [], [])
+	let tr1 := build_trie_go(1, seq, [])
+	let e1 := sort_entries([
+		(0, "A", trie_get([0], tr1)),
+		(1, "C", trie_get([1], tr1)),
+		(2, "G", trie_get([2], tr1)),
+		(3, "T", trie_get([3], tr1))
+	], [])
+	let tr2 := build_trie_go(2, seq, [])
+	let e2 := sort_entries(collect_k2(0, tr2, []), [])
+	let len_m1 := b_sub(len_b, [true])
+	raw_str_concat([
+		render_table(e1, len_b, []), [10],
+		render_table(e2, len_m1, []), [10],
+		query_line(seq, [2, 2, 3], "GGT"),
+		query_line(seq, [2, 2, 3, 0], "GGTA"),
+		query_line(seq, [2, 2, 3, 0, 3, 3], "GGTATT"),
+		query_line(seq, [2, 2, 3, 0, 3, 3, 3, 3, 0, 0, 3, 3], "GGTATTTTAATT"),
+		query_line(seq, [2, 2, 3, 0, 3, 3, 3, 3, 0, 0, 3, 3, 3, 0, 3, 0, 2, 3], "GGTATTTTAATTTATAGT")
+	])
+}
+
+raw main := {
+	input <- IO.read_all
+	IO.write_stdout(solve(input))
+}
