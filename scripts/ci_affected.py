@@ -48,7 +48,7 @@ STAGE0_RE = re.compile(
 WEBSITE_RE = re.compile(
     r"^(?:website/|research/awesome-langs/|lib/.*\.disp$|core/.*\.disp$|"
     r"core/[^/]*\.lock\.json$|IDEAS\.disp$|archive/live-kernel/.*\.disp$|"
-    r"examples/showcase\.disp$|bench/clbg/.*\.disp$|"
+    r"examples/[^/]+\.disp$|bench/clbg/.*\.disp$|"
     r"scripts/web-compiler\.|scripts/web-kernels\.disp$|.*\.typ$|"
     r"\.github/workflows/(?:test|website-check)\.yml$)"
 )
@@ -777,10 +777,10 @@ def analyze_changes(
     """Compute minimal sound CI execution plan for `changed_files`."""
     all_suites = discover_suites(repo_root)
 
-    # Reject control characters in changed paths immediately (fail closed before stripping).
-    if any("\n" in raw or "\r" in raw for raw in changed_files):
+    # Reject control characters or non-UTF-8 surrogates in changed paths immediately (fail closed).
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F or 0xDC80 <= ord(ch) <= 0xDCFF for raw in changed_files for ch in raw):
         return _full_result(
-            reason="control character in changed path",
+            reason="control or non-UTF-8 byte in changed path",
             boot=True,
             stage0=True,
             website=True,

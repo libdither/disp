@@ -362,7 +362,6 @@ jobs:
           gz_sha256=$gz_sha
           bin_sha256=$bin_sha
           EOF
-          sed -i 's/^[[:space:]]*//' "$asset.manifest"
           cp -f website/static/kernel.snap "$out/kernel.snap"
           sha256sum "$out/kernel.snap" | awk '{print $1}' > "$out/kernel.snap.sha256"
           notes="Rolling fixpoint-verified Linux x86-64 seed compiler and playground snapshot built from main ($GITHUB_SHA). Compiler key: $key. Verified nightly from Stage 0 (disp-boot)."

@@ -427,6 +427,18 @@ class TestSyntheticRepo(unittest.TestCase):
             self.assertEqual(kv["boot"], "true")
             self.assertRegex(kv["stdlib_key"], r"^[0-9a-f]{24}$")
 
+            # Verify --null CLI handles non-UTF-8 bytes cleanly (fails closed without UnicodeEncodeError).
+            zbad = repo / "zbad"
+            zbad.write_bytes(b"unknown\xffpath.txt\0")
+            gh_bad = repo / "gh_bad"
+            rc_bad = ca.main(["--event", "pull_request", "--repo-root", str(repo), "--null",
+                              "--files-file", str(zbad), "--github-output", str(gh_bad)])
+            self.assertEqual(rc_bad, 0)
+            kv_bad = dict(line.split("=", 1) for line in gh_bad.read_text().splitlines())
+            self.assertEqual(kv_bad["mode"], "full")
+            self.assertEqual(kv_bad["boot"], "true")
+            self.assertEqual(kv_bad["stage0"], "true")
+
     def test_shard_sizing_and_github_outputs(self) -> None:
         self.assertEqual(ca.compute_shard_count([], full=False), 0)
         self.assertEqual(ca.compute_shard_count(["lib/a.test.disp"], full=False), 1)

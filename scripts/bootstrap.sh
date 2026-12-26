@@ -251,17 +251,21 @@ download_remote_seed() {
     echo "WARNING: downloaded seed archive SHA-256 mismatch (got $got_gz, expected $want_gz)" >&2
     return 1
   fi
-  gzip -dc "$dest_dir/seed.gz" > "$dest_dir/seed" || return 1
-  chmod +x "$dest_dir/seed"
-  got_bin="$(file_sha256 "$dest_dir/seed")"
+  rm -f -- "$dest_dir/seed" "$dest_dir/seed.tmp"
+  gzip -dc "$dest_dir/seed.gz" > "$dest_dir/seed.tmp" || { rm -f -- "$dest_dir/seed.tmp"; return 1; }
+  got_bin="$(file_sha256 "$dest_dir/seed.tmp")"
   if [[ -z "$want_bin" || "$want_bin" != "$got_bin" ]]; then
     echo "WARNING: downloaded seed binary SHA-256 mismatch (got $got_bin, expected $want_bin)" >&2
+    rm -f -- "$dest_dir/seed.tmp"
     return 1
   fi
-  if ! compiler_works "$dest_dir/seed"; then
+  chmod +x "$dest_dir/seed.tmp"
+  if ! compiler_works "$dest_dir/seed.tmp"; then
     echo "WARNING: downloaded seed binary failed smoke check" >&2
+    rm -f -- "$dest_dir/seed.tmp"
     return 1
   fi
+  mv -f "$dest_dir/seed.tmp" "$dest_dir/seed"
   if [[ "$has_manifest" -eq 1 && -n "$seed_key" ]]; then
     store_in_shared_cache "$dest_dir/seed" "$seed_key" 1
   fi
@@ -418,9 +422,7 @@ for cand in "$OUT" "$SHARED_CACHE/seed-latest" "$ROOT_DIR/.disp-cache/native/dis
 done
 
 if [[ -z "$SEED_BIN" ]]; then
-  if [[ -x "$TMPD/remote/seed" ]]; then
-    SEED_BIN="$TMPD/remote/seed"
-  elif download_remote_seed "$TMPD/remote-seed" 0; then
+  if download_remote_seed "$TMPD/remote-seed" 0; then
     SEED_BIN="$TMPD/remote-seed/seed"
   fi
 fi

@@ -337,4 +337,18 @@ DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boo
   echo "FAIL 14c: normal --from-seed should still use legacy seed binary as build input, got:"; cat "$log"; exit 1
 }
 
-echo "test-bootstrap-seed: 14/14 passed"
+# 15. Normal bootstrap.sh (no --exact-seed-only) must never execute a bin_sha256-mismatched seed
+echo "change-bin-corrupt" >> "$repo/lib/frontend/cli.disp"
+key_bincorrupt="$("$repo/scripts/compiler-key.sh")"
+publish_remote_seed "$tmp/seed-v0" "$key_bincorrupt"
+sed -i 's/^bin_sha256=.*/bin_sha256=0000000000000000000000000000000000000000000000000000000000000000/' "$remote/disp-native-linux-x86_64.manifest"
+echo "0000000000000000000000000000000000000000000000000000000000000000" > "$remote/disp-native-linux-x86_64.sha256"
+rm -rf "$shared" "$repo/bin/disp-native"* "$repo/.disp-cache"
+mkdir -p "$shared"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" -o "$repo/bin/disp-native" >/dev/null 2>&1
+grep -q '^stage0:' "$log" || { echo "FAIL 15: expected Stage-0 fallback after bin_sha256 mismatch, got:"; cat "$log"; exit 1; }
+! grep -q '^self-build:v0:' "$log" || { echo "FAIL 15: rejected bin_sha256 seed must never be executed, got:"; cat "$log"; exit 1; }
+
+echo "test-bootstrap-seed: 15/15 passed"
