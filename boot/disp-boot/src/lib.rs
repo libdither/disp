@@ -786,6 +786,130 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
     Ok(elf_bytes.len())
 }
 
+/// Measure cold-arena reduction throughput on the standard `Nat.add(200,200)`,
+/// `Nat.mul(25,25)`, and `List.reverse(list 40)` workloads and emit JSON.
+pub fn bench_eval_std(repo_root: &Path, samples: usize) -> Result<String, String> {
+    let samples = samples.max(1);
+    let mut build_a = arena::Arena::new();
+    let mut compiler = stage0::Stage0Compiler::default();
+    let nat_mod = compiler.compile_file(&mut build_a, &repo_root.join("lib/nat.disp"), true, Vec::new())?;
+    let list_mod = compiler.compile_file(&mut build_a, &repo_root.join("lib/list.disp"), true, Vec::new())?;
+    let add_h = nat_mod.get_export("Nat.add").ok_or("lib/nat.disp missing export 'Nat.add'")?;
+    let mul_h = nat_mod.get_export("Nat.mul").ok_or("lib/nat.disp missing export 'Nat.mul'")?;
+    let rev_h = list_mod.get_export("reverse").ok_or("lib/list.disp missing export 'reverse'")?;
+
+    let mut dump_b = i64::MAX;
+    let mut add_tern = Vec::new();
+    let mut mul_tern = Vec::new();
+    let mut rev_tern = Vec::new();
+    build_a.dump_emit(add_h, &mut add_tern, &mut dump_b).map_err(|_| "dump Nat.add failed")?;
+    build_a.dump_emit(mul_h, &mut mul_tern, &mut dump_b).map_err(|_| "dump Nat.mul failed")?;
+    build_a.dump_emit(rev_h, &mut rev_tern, &mut dump_b).map_err(|_| "dump reverse failed")?;
+    let add_hash = sha256::sha256_hex(&add_tern);
+    let mul_hash = sha256::sha256_hex(&mul_tern);
+    let rev_hash = sha256::sha256_hex(&rev_tern);
+
+    let mk_nat = |a: &mut arena::Arena, n: usize| {
+        let mut c = arena::LEAF_ID;
+        for _ in 0..n {
+            c = a.fork(arena::LEAF_ID, c);
+        }
+        c
+    };
+    let mk_list = |a: &mut arena::Arena, n: usize| {
+        let mut c = arena::LEAF_ID;
+        for i in 0..n {
+            let v = mk_nat(a, i % 5);
+            c = a.fork(v, c);
+        }
+        c
+    };
+    let run_once = || -> Result<(f64, f64, f64, u64), String> {
+        let mut a = arena::Arena::new();
+        let mut i0 = 0usize;
+        let f_add = a.parse(&add_tern, &mut i0);
+        let mut i1 = 0usize;
+        let f_mul = a.parse(&mul_tern, &mut i1);
+        let mut i2 = 0usize;
+        let f_rev = a.parse(&rev_tern, &mut i2);
+        let mut budget = 100_000_000i64;
+
+        let t0 = std::time::Instant::now();
+        let n200a = mk_nat(&mut a, 200);
+        let n200b = mk_nat(&mut a, 200);
+        let p_add = a.reduce(f_add, n200a, &mut budget).map_err(|_| "Nat.add apply 1 failed")?;
+        let r_add = a.reduce(p_add, n200b, &mut budget).map_err(|_| "Nat.add apply 2 failed")?;
+        let add_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        let t1 = std::time::Instant::now();
+        let n25a = mk_nat(&mut a, 25);
+        let n25b = mk_nat(&mut a, 25);
+        let p_mul = a.reduce(f_mul, n25a, &mut budget).map_err(|_| "Nat.mul apply 1 failed")?;
+        let r_mul = a.reduce(p_mul, n25b, &mut budget).map_err(|_| "Nat.mul apply 2 failed")?;
+        let mul_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+        let t2 = std::time::Instant::now();
+        let l40 = mk_list(&mut a, 40);
+        let r_rev = a.reduce(f_rev, l40, &mut budget).map_err(|_| "reverse apply failed")?;
+        let rev_ms = t2.elapsed().as_secs_f64() * 1000.0;
+
+        let steps = a.interactions;
+
+        let got_add = a.decode_disp_nat(r_add);
+        if got_add != 400 {
+            return Err(format!("Nat.add(200,200) expected 400, got {got_add}"));
+        }
+        let got_mul = a.decode_disp_nat(r_mul);
+        if got_mul != 625 {
+            return Err(format!("Nat.mul(25,25) expected 625, got {got_mul}"));
+        }
+        let mut cur = r_rev;
+        for idx in 0..40usize {
+            let arena::Node::Fork(hd, tl) = a.node(cur) else {
+                return Err(format!("reverse(40) ended early at index {idx}"));
+            };
+            let got = a.decode_disp_nat(hd);
+            if got != (idx % 5) as u64 {
+                return Err(format!("reverse(40)[{idx}] expected {}, got {got}", idx % 5));
+            }
+            cur = tl;
+        }
+        if cur != arena::LEAF_ID {
+            return Err("reverse(40) did not end in nil".into());
+        }
+        Ok((add_ms, mul_ms, rev_ms, steps))
+    };
+
+    let (_, _, _, warm_steps) = run_once()?;
+    let mut add_runs = Vec::with_capacity(samples);
+    let mut mul_runs = Vec::with_capacity(samples);
+    let mut rev_runs = Vec::with_capacity(samples);
+    for _ in 0..samples {
+        let (am, mm, rm, st) = run_once()?;
+        if st != warm_steps {
+            return Err(format!("non-deterministic step count: {st} != {warm_steps}"));
+        }
+        add_runs.push(am);
+        mul_runs.push(mm);
+        rev_runs.push(rm);
+    }
+    let median = |v: &mut Vec<f64>| -> f64 {
+        v.sort_by(|a, b| a.total_cmp(b));
+        let mid = v.len() / 2;
+        if v.len() % 2 == 1 {
+            v[mid]
+        } else {
+            (v[mid - 1] + v[mid]) * 0.5
+        }
+    };
+    let add_med = median(&mut add_runs);
+    let mul_med = median(&mut mul_runs);
+    let rev_med = median(&mut rev_runs);
+    Ok(format!(
+        "{{\"backend\":\"disp-boot-native\",\"samples\":{samples},\"add200Ms\":{add_med:.3},\"mul25Ms\":{mul_med:.3},\"rev40Ms\":{rev_med:.3},\"totalSteps\":{warm_steps},\"addHash\":\"{add_hash}\",\"mulHash\":\"{mul_hash}\",\"revHash\":\"{rev_hash}\"}}"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1083,6 +1207,14 @@ mod tests {
         let (p2, f2, _) = check_disp_file_tests(&root.join("lib/wasm/emit.test.disp"), false).unwrap();
         assert_eq!(f2, 0);
         assert!(p2 >= 8);
+    }
+
+    #[test]
+    fn bench_eval_std_verifies_outputs_and_reports_json() {
+        let json = bench_eval_std(&repo_root(), 1).unwrap();
+        assert!(json.contains("\"backend\":\"disp-boot-native\""));
+        assert!(json.contains("\"samples\":1"));
+        assert!(json.contains("\"totalSteps\":"));
     }
 }
 } // mod native_host

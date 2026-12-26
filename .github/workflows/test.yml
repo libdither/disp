@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      website: ${{ steps.diff.outputs.website }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -26,13 +27,18 @@ jobs:
         run: |
           set -euo pipefail
           code=true
+          website=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/files"
             if ! grep -Eq '^(boot/|bin/|website/static/kernel\.snap$|core/|lib/|test/|examples/|scripts/|.*\.disp$|\.github/workflows/(test|nightly)\.yml$)' "$RUNNER_TEMP/files"; then
               code=false
             fi
+            if ! grep -Eq '^(website/|research/awesome-langs/|lib/.*\.disp$|core/.*\.disp$|core/[^/]*\.lock\.json$|IDEAS\.disp$|archive/live-kernel/.*\.disp$|scripts/web-compiler\.|scripts/web-kernels\.disp$|.*\.typ$|\.github/workflows/(test|website-check)\.yml$)' "$RUNNER_TEMP/files"; then
+              website=false
+            fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "website=$website" >> "$GITHUB_OUTPUT"
       - name: Check compiler inputs and benchmark drivers without a bootstrap
         run: |
           scripts/test-compiler-key.sh
@@ -120,9 +126,14 @@ jobs:
           python scripts/test-native-generation.py bin/optimizer
           python scripts/test-native-optimizer.py bin/optimizer
 
+  website:
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
+    uses: ./.github/workflows/website-check.yml
+
   check:
     if: always()
-    needs: [changes, native-bootstrap, native-library, native-tools]
+    needs: [changes, native-bootstrap, native-library, native-tools, website]
     runs-on: ubuntu-26.04
     steps:
       - env:
@@ -130,6 +141,7 @@ jobs:
         run: |
           jq -e '
             .changes.result == "success" and
-            ((if .changes.outputs.code == "false" then "skipped" else "success" end) as $wanted |
-              del(.changes) | all(.[]; .result == $wanted))
+            ((if .changes.outputs.code == "false" then "skipped" else "success" end) as $code |
+              [.["native-bootstrap"], .["native-library"], .["native-tools"]] | all(.[]; .result == $code)) and
+            (.website.result == (if .changes.outputs.website == "false" then "skipped" else "success" end))
           ' <<<"$NEEDS"
