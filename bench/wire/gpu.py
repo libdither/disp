@@ -2,9 +2,9 @@
 """Emit SPIR-V 1.3 shaders from `lib/wire/gpu_wire.disp`, validate them, and verify +
 benchmark them on Vulkan CPU and GPU targets (locally or across configurable remote hosts).
 
-Separates end-to-end invocation latency (buffer alloc + pipeline build + dispatch + readback)
-from persistent device-resident compute latency (reused buffers, pipeline, descriptor set,
-and pre-recorded command buffer with fence reset).
+Separates end-to-end invocation latency (host-to-GPU upload + compute dispatch + GPU-to-host
+readback on contiguous u32 buffers) from persistent device-resident compute latency (reused
+buffers, pipeline, descriptor set, and pre-recorded command buffer with fence reset).
 """
 
 import argparse
@@ -12,10 +12,12 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import shlex
 from statistics import median, quantiles
+import struct
 import subprocess
 import tempfile
 from time import perf_counter_ns
@@ -25,6 +27,32 @@ DISP = Path(os.environ.get("DISP_NATIVE") or ROOT / ".disp-cache/native/disp")
 
 VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU = 1
 VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU = 2
+
+# Exact kernel specs: (key, disp_expr, wg_x)
+# Uses `gpu_emit_spirv` directly for raw-vs-verified-opt pairs so unoptimized baselines
+# are not silently rewritten before emission.
+KERNEL_SPECS = (
+    ("sum4_left", "g_compile_spirv(gpu_kernel_sum4_left)", 64),
+    ("sum4_bal", "g_compile_spirv(gpu_kernel_sum4_bal)", 64),
+    ("avg_carryless", "g_compile_spirv(gpu_kernel_avg_carryless)", 64),
+    ("triple_shift", "g_compile_spirv(gpu_kernel_triple_shift)", 64),
+    ("triple_adds", "g_compile_spirv(gpu_kernel_triple_adds)", 64),
+    ("triple_mul_loop", "gpu_emit_spirv(gpu_kernel_triple_mul_loop)", 64),
+    ("triple_shift_loop", "gpu_emit_spirv(gpu_kernel_triple_shift_loop)", 64),
+    ("triple_affine_opt", "gpu_emit_spirv(gpu_kernel_triple_affine_opt)", 64),
+    ("iter_sqrt_raw", "gpu_emit_spirv(gpu_kernel_iter_sqrt_raw)", 256),
+    ("iter_sqrt_opt", "gpu_emit_spirv(gpu_kernel_iter_sqrt_opt)", 256),
+    ("iter_u32_load_raw", "gpu_emit_spirv(gpu_kernel_iter_u32_load_raw)", 256),
+    ("iter_u32_load_opt", "gpu_emit_spirv(gpu_kernel_iter_u32_load_opt)", 256),
+    ("dual_rcp_raw", "gpu_emit_spirv(gpu_kernel_dual_rcp_raw)", 256),
+    ("dual_rcp_opt", "gpu_emit_spirv(gpu_kernel_dual_rcp_opt)", 256),
+    ("straight_rle_raw", "gpu_emit_spirv(gpu_kernel_straight_rle_raw)", 256),
+    ("straight_rle_opt", "gpu_emit_spirv(gpu_kernel_straight_rle_opt)", 256),
+    ("const_add_loop_raw", "gpu_emit_spirv(gpu_kernel_const_add_loop_raw)", 256),
+    ("const_add_loop_opt", "gpu_emit_spirv(gpu_kernel_const_add_loop_opt)", 256),
+)
+
+WG_X_BY_FILE = {f"{k}.spv": wg for k, _expr, wg in KERNEL_SPECS}
 
 
 def load_vulkan_module():
@@ -309,6 +337,39 @@ class PersistentKernel:
         self.vk.vk_check(self.r.lib.vkResetFences(self.r.device, 1, ctypes.byref(f)), "vkResetFences")
         return dt
 
+    def end_to_end_ns(
+        self, in_bufs: list[tuple[int, ctypes.Array, int]], out_index: int, out_dst: ctypes.Array, out_bytes: int
+    ) -> int:
+        f = ctypes.c_uint64(self.fence)
+        si = self.vk.VkSubmitInfo(
+            sType=self.vk.VK_STRUCTURE_TYPE_SUBMIT_INFO, pNext=None,
+            waitSemaphoreCount=0, pWaitSemaphores=None, pWaitDstStageMask=None,
+            commandBufferCount=1, pCommandBuffers=ctypes.pointer(self.cb),
+            signalSemaphoreCount=0, pSignalSemaphores=None,
+        )
+        ptr = ctypes.c_void_p()
+        _obuf, omem, _onb = self.allocs[out_index]
+        t0 = perf_counter_ns()
+        for bi, src_arr, nbytes in in_bufs:
+            _ibuf, imem, _inb = self.allocs[bi]
+            self.vk.vk_check(
+                self.r.lib.vkMapMemory(self.r.device, imem, 0, self.vk.VK_WHOLE_SIZE, 0, ctypes.byref(ptr)),
+                "vkMapMemory(in)",
+            )
+            ctypes.memmove(ptr.value, src_arr, nbytes)
+            self.r.lib.vkUnmapMemory(self.r.device, imem)
+        self.vk.vk_check(self.r.lib.vkQueueSubmit(self.r.queue, 1, ctypes.byref(si), self.fence), "vkQueueSubmit")
+        self.vk.vk_check(self.r.lib.vkWaitForFences(self.r.device, 1, ctypes.byref(f), 1, 5_000_000_000), "vkWaitForFences")
+        self.vk.vk_check(
+            self.r.lib.vkMapMemory(self.r.device, omem, 0, self.vk.VK_WHOLE_SIZE, 0, ctypes.byref(ptr)),
+            "vkMapMemory(out)",
+        )
+        ctypes.memmove(out_dst, ptr.value, out_bytes)
+        self.r.lib.vkUnmapMemory(self.r.device, omem)
+        dt = perf_counter_ns() - t0
+        self.vk.vk_check(self.r.lib.vkResetFences(self.r.device, 1, ctypes.byref(f)), "vkResetFences")
+        return dt
+
     def read_output(self, buf_index: int) -> list[int]:
         _buf, mem, _nb = self.allocs[buf_index]
         return self.r._read_buffer(mem, len(self.buffers[buf_index]))
@@ -346,13 +407,23 @@ def require_equal(actual, expected, label: str) -> None:
 
 
 def make_inputs(n: int) -> tuple[list[int], list[int], list[int], list[int]]:
-    edges = [0, 1, 2, 7, 42, 0x55555555, 0xAAAAAAAA, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFE, 0xFFFFFFFF]
+    edges = [
+        0, 1, 2, 7, 42,
+        0x3F800000, 0x40000000, 0x40400000, 0x40800000,
+        0x55555555, 0xAAAAAAAA, 0x7F7FFFFF, 0x7F800000, 0x7FC00000,
+        0x7FFFFFFF, 0x80000000, 0xBF800000, 0xFFFFFFFE, 0xFFFFFFFF,
+    ]
     a, b, c, d = [0] * n, [0] * n, [0] * n, [0] * n
     s = 0x9E3779B97F4A7C15
     for i in range(n):
         if i < len(edges):
             v = edges[i]
-            a[i], b[i], c[i], d[i] = v, edges[(i * 3 + 1) % len(edges)], edges[(i * 5 + 2) % len(edges)], edges[(i * 7 + 3) % len(edges)]
+            a[i], b[i], c[i], d[i] = (
+                v,
+                edges[(i * 3 + 1) % len(edges)],
+                edges[(i * 5 + 2) % len(edges)],
+                edges[(i * 7 + 3) % len(edges)],
+            )
         else:
             s = (s * 6364136223846793005 + 1442695040888963407) & 0xFFFFFFFFFFFFFFFF
             a[i], b[i] = (s >> 32) & 0xFFFFFFFF, s & 0xFFFFFFFF
@@ -361,21 +432,157 @@ def make_inputs(n: int) -> tuple[list[int], list[int], list[int], list[int]]:
     return a, b, c, d
 
 
+def f32_rcp_u32(w: int) -> int:
+    """Exact 0-ULP IEEE-754 binary32 reciprocal matching `lib/gpu/f32.disp` and `spirv.disp`."""
+    w &= 0xFFFFFFFF
+    sgn = w & 0x80000000
+    ax = w & 0x7FFFFFFF
+    if ax == 0:
+        return sgn | 0x7F800000
+    if ax == 0x7F800000:
+        return sgn
+    if ax > 0x7F800000:
+        return 0x7FC00000
+    e_raw = ax >> 23
+    if e_raw == 0:
+        # Subnormal: 1 / (ax * 2^-149) = 2^149 / ax -> overflows to Inf unless ax >= 2^21.
+        if ax < 0x00200000:
+            return sgn | 0x7F800000
+        sh = 24 - ax.bit_length()
+        m = ax << sh
+        e_unb = -126 - sh
+    else:
+        m = 0x00800000 | (ax & 0x007FFFFF)
+        e_unb = e_raw - 127
+    # Value is m * 2^(e_unb - 23). Reciprocal is (2^46 / m) * 2^(-e_unb - 23).
+    # Compute q = floor(2^47 / m) if m == 2^23 else floor(2^47 / m), then normalize to 24-bit significand.
+    if m == 0x00800000:
+        exp_out = 127 - e_unb
+        if exp_out >= 255:
+            return sgn | 0x7F800000
+        if exp_out <= 0:
+            shift = 1 - exp_out
+            return sgn | (0x00800000 >> shift)
+        return sgn | (exp_out << 23)
+    # m in (2^23, 2^24): 2^23 < 2^47 / m < 2^24, so biased exponent is 126 - e_unb.
+    exp_out = 126 - e_unb
+    num = 1 << 47
+    q, rem = divmod(num, m)
+    if exp_out >= 255:
+        return sgn | 0x7F800000
+    if exp_out > 0:
+        # Round-to-nearest-even: compare 2*rem against m.
+        rem2 = rem << 1
+        if rem2 > m or (rem2 == m and (q & 1)):
+            q += 1
+            if q == 0x01000000:
+                q >>= 1
+                exp_out += 1
+                if exp_out >= 255:
+                    return sgn | 0x7F800000
+        return sgn | (exp_out << 23) | (q & 0x007FFFFF)
+    # Subnormal output: shift right by (1 - exp_out) bits with exact remainder.
+    shift = 1 - exp_out
+    if shift >= 26:
+        return sgn
+    low_mask = (1 << shift) - 1
+    q_sub = q >> shift
+    r_sub = ((q & low_mask) * m) + rem
+    half = m << (shift - 1)
+    if r_sub > half or (r_sub == half and (q_sub & 1)):
+        q_sub += 1
+    return sgn | q_sub
+
+
+def f32_sqrt_u32(w: int) -> int:
+    """Exact 0-ULP IEEE-754 binary32 square root matching `lib/gpu/f32.disp` and `spirv.disp`."""
+    w &= 0xFFFFFFFF
+    if w in (0, 0x80000000, 0x7F800000):
+        return w
+    if w > 0x7F800000:
+        return 0x7FC00000
+    e_raw = w >> 23
+    if e_raw == 0:
+        sh = 24 - w.bit_length()
+        m = w << sh
+        e = -126 - sh
+    else:
+        m = 0x00800000 | (w & 0x007FFFFF)
+        e = e_raw - 127
+    # Value is m * 2^(e - 23), with 2^23 <= m < 2^24.
+    if e & 1:
+        m <<= 1
+        e -= 1
+    # Now e is even, 2^23 <= m < 2^25. Scale by 2^25 so sqrt(m * 2^25) has 25 bits (24 + half-ULP guard).
+    s = m << 25
+    q = math.isqrt(s)
+    # Exact tie (q odd and q^2 == s) is impossible because s is even while q^2 is odd.
+    sig = (q + 1) >> 1
+    exp_out = (e >> 1) + 127
+    if sig == 0x01000000:
+        sig >>= 1
+        exp_out += 1
+    return (exp_out << 23) | (sig & 0x007FFFFF)
+
+
 def triple_loop_ref(v: int, iters: int) -> int:
-    x = v & 0xFFFFFFFF
-    for _ in range(iters):
-        x = (x * 3 + 1) & 0xFFFFFFFF
+    a, b, rem, x = 3, 1, iters & 0xFFFFFFFF, v & 0xFFFFFFFF
+    while rem:
+        if rem & 1:
+            x = (x * a + b) & 0xFFFFFFFF
+        b = (a * b + b) & 0xFFFFFFFF
+        a = (a * a) & 0xFFFFFFFF
+        rem >>= 1
     return x
+
+
+def iter_sqrt_ref(v: int, iters: int) -> int:
+    sv = f32_sqrt_u32(v)
+    x = 1
+    for _ in range(iters):
+        x = (((x + sv) & 0xFFFFFFFF) ^ (x >> 7)) & 0xFFFFFFFF
+    return x
+
+
+def iter_u32_load_ref(v: int, iters: int) -> int:
+    v &= 0xFFFFFFFF
+    x = 1
+    for _ in range(iters):
+        x = (((x + v) & 0xFFFFFFFF) ^ (x >> 5)) & 0xFFFFFFFF
+    return x
+
+
+def dual_rcp_ref(v: int, iters: int) -> tuple[int, int]:
+    if iters == 0:
+        return (0, 0)
+    rv = f32_rcp_u32(v)
+    last = (iters - 1) & 0xFFFFFFFF
+    return ((rv + last) & 0xFFFFFFFF, (rv ^ last) & 0xFFFFFFFF)
+
+
+def straight_rle_ref(v: int) -> tuple[int, int]:
+    rv = f32_rcp_u32(v)
+    return ((rv + 1) & 0xFFFFFFFF, (rv ^ 2) & 0xFFFFFFFF)
+
+
+CONST_ADD_STEP = (2 * 4 + 17 + f32_rcp_u32(0x40400000)) & 0xFFFFFFFF
+
+
+def const_add_loop_ref(v: int, iters: int) -> int:
+    return (v + CONST_ADD_STEP * iters) & 0xFFFFFFFF
 
 
 def summarize_deltas(a_ns: list[int], b_ns: list[int], deltas: list[int], elements: int) -> dict:
     q1, q2, q3 = quantiles(deltas, n=4) if len(deltas) >= 4 else (min(deltas), median(deltas), max(deltas))
+    a_med = median(a_ns) / 1e6
+    b_med = median(b_ns) / 1e6
     return {
         "elements": elements,
         "pairs": len(deltas),
         "b_wins": sum(1 for d in deltas if d > 0),
-        "a_median_ms": round(median(a_ns) / 1e6, 4),
-        "b_median_ms": round(median(b_ns) / 1e6, 4),
+        "a_median_ms": round(a_med, 4),
+        "b_median_ms": round(b_med, 4),
+        "speedup": round(a_med / b_med, 3) if b_med > 0 else 0.0,
         "median_delta_ms": round(median(deltas) / 1e6, 4),
         "quartiles_delta_ms": [round(q1 / 1e6, 4), round(q2 / 1e6, 4), round(q3 / 1e6, 4)],
         "raw_deltas_ns": deltas,
@@ -386,20 +593,24 @@ def verify_and_bench_worker(spv_dir: Path, kind: str, bench_n: int, pairs: int, 
     vk_mod = load_vulkan_module()
     runner = make_gpu_runner(vk_mod, kind)
     try:
-        # 1. Exact bit-for-bit verification on 1024 edge + pseudorandom inputs.
+        # 1. Exact bit-for-bit verification on 1024 edge + pseudorandom inputs across all 18 shaders.
         n = 1024
         a, b, c, d = make_inputs(n)
         zeros = [0] * n
 
-        def run_verified(name: str, bufs: list[list[int]], scalars: list[int], out_idx: int) -> list[int]:
+        def run_verified_all(name: str, bufs: list[list[int]], scalars: list[int]) -> list[list[int]]:
             elem_count = len(bufs[0])
-            groups = (elem_count + 63) // 64
+            wg = WG_X_BY_FILE[name]
+            groups = (elem_count + wg - 1) // wg
             res = runner.run_stages(
                 [{"spv_path": spv_dir / name, "bindings": list(range(len(bufs))), "scalars": scalars, "dispatch": (groups, 1, 1)}],
                 bufs,
-            )[out_idx]
+            )
             vk_mod.vk_check(runner.lib.vkResetDescriptorPool(runner.device, runner.desc_pool, 0), "resetDescPool")
             return res
+
+        def run_verified(name: str, bufs: list[list[int]], scalars: list[int], out_idx: int) -> list[int]:
+            return run_verified_all(name, bufs, scalars)[out_idx]
 
         exp_sum4 = [(a[i] + b[i] + c[i] + d[i]) & 0xFFFFFFFF for i in range(n)]
         require_equal(run_verified("sum4_left.spv", [a, b, c, d, zeros], [n], 4), exp_sum4, f"{kind}: sum4_left")
@@ -415,36 +626,72 @@ def verify_and_bench_worker(spv_dir: Path, kind: str, bench_n: int, pairs: int, 
         exp_loop8 = [triple_loop_ref(v, 8) for v in a]
         require_equal(run_verified("triple_mul_loop.spv", [a, zeros], [n, 8], 1), exp_loop8, f"{kind}: triple_mul_loop(8)")
         require_equal(run_verified("triple_shift_loop.spv", [a, zeros], [n, 8], 1), exp_loop8, f"{kind}: triple_shift_loop(8)")
+        require_equal(run_verified("triple_affine_opt.spv", [a, zeros], [n, 8], 1), exp_loop8, f"{kind}: triple_affine_opt(8)")
+        require_equal(run_verified("triple_affine_opt.spv", [a, zeros], [n, 0], 1), a, f"{kind}: triple_affine_opt(0)")
+
+        exp_sqrt5 = [iter_sqrt_ref(v, 5) for v in a]
+        require_equal(run_verified("iter_sqrt_raw.spv", [a, zeros], [n, 5], 1), exp_sqrt5, f"{kind}: iter_sqrt_raw(5)")
+        require_equal(run_verified("iter_sqrt_opt.spv", [a, zeros], [n, 5], 1), exp_sqrt5, f"{kind}: iter_sqrt_opt(5)")
+        require_equal(run_verified("iter_sqrt_opt.spv", [a, zeros], [n, 0], 1), zeros, f"{kind}: iter_sqrt_opt(0)")
+
+        exp_uload5 = [iter_u32_load_ref(v, 5) for v in a]
+        require_equal(run_verified("iter_u32_load_raw.spv", [a, zeros], [n, 5], 1), exp_uload5, f"{kind}: iter_u32_load_raw(5)")
+        require_equal(run_verified("iter_u32_load_opt.spv", [a, zeros], [n, 5], 1), exp_uload5, f"{kind}: iter_u32_load_opt(5)")
+
+        exp_drcp_1 = [dual_rcp_ref(v, 4)[0] for v in a]
+        exp_drcp_2 = [dual_rcp_ref(v, 4)[1] for v in a]
+        out_drcp_raw = run_verified_all("dual_rcp_raw.spv", [a, zeros, zeros], [n, 4])
+        out_drcp_opt = run_verified_all("dual_rcp_opt.spv", [a, zeros, zeros], [n, 4])
+        require_equal(out_drcp_raw[1], exp_drcp_1, f"{kind}: dual_rcp_raw[1]")
+        require_equal(out_drcp_raw[2], exp_drcp_2, f"{kind}: dual_rcp_raw[2]")
+        require_equal(out_drcp_opt[1], exp_drcp_1, f"{kind}: dual_rcp_opt[1]")
+        require_equal(out_drcp_opt[2], exp_drcp_2, f"{kind}: dual_rcp_opt[2]")
+
+        exp_srle_1 = [straight_rle_ref(v)[0] for v in a]
+        exp_srle_2 = [straight_rle_ref(v)[1] for v in a]
+        out_srle_raw = run_verified_all("straight_rle_raw.spv", [a, zeros, zeros], [n])
+        out_srle_opt = run_verified_all("straight_rle_opt.spv", [a, zeros, zeros], [n])
+        require_equal(out_srle_raw[1], exp_srle_1, f"{kind}: straight_rle_raw[1]")
+        require_equal(out_srle_raw[2], exp_srle_2, f"{kind}: straight_rle_raw[2]")
+        require_equal(out_srle_opt[1], exp_srle_1, f"{kind}: straight_rle_opt[1]")
+        require_equal(out_srle_opt[2], exp_srle_2, f"{kind}: straight_rle_opt[2]")
+
+        exp_cadd13 = [const_add_loop_ref(v, 13) for v in a]
+        require_equal(run_verified("const_add_loop_raw.spv", [a, zeros], [n, 13], 1), exp_cadd13, f"{kind}: const_add_loop_raw(13)")
+        require_equal(run_verified("const_add_loop_opt.spv", [a, zeros], [n, 13], 1), exp_cadd13, f"{kind}: const_add_loop_opt(13)")
 
         res: dict = {
             "device": runner.device_name,
             "kind": kind,
             "verified_elements": n,
-            "all_7_kernels_exact": True,
+            "verified_kernels": len(KERNEL_SPECS),
+            "all_kernels_exact": True,
         }
 
-        # 2. Persistent device-resident paired AB/BA benchmark (only on real GPU).
+        # 2. Persistent device-resident + end-to-end paired AB/BA benchmarks (only on real GPU).
         if kind == "gpu" and bench_n > 0:
             ba, bb, bc, bd = make_inputs(bench_n)
             bz = [0] * bench_n
-            bwg = (bench_n + 63) // 64
-            # Always check the first 64 indices (clamped to bench_n) plus mid/tail points independently.
             check_indices = sorted(
                 {i for i in range(min(64, bench_n))}
                 | {bench_n // 4, bench_n // 2, (3 * bench_n) // 4, bench_n - 1}
             )
 
-            def bench_persistent_pair(name_a: str, name_b: str, bufs: list[list[int]], scalars: list[int], expected_fn) -> dict:
-                ka = PersistentKernel(vk_mod, runner, spv_dir / name_a, bufs, scalars, (bwg, 1, 1))
-                kb = PersistentKernel(vk_mod, runner, spv_dir / name_b, bufs, scalars, (bwg, 1, 1))
+            def bench_persistent_pair(
+                name_a: str, name_b: str, bufs: list[list[int]], scalars: list[int], expected_fn, out_idx: int = -1
+            ) -> dict:
+                wga = (bench_n + WG_X_BY_FILE[name_a] - 1) // WG_X_BY_FILE[name_a]
+                wgb = (bench_n + WG_X_BY_FILE[name_b] - 1) // WG_X_BY_FILE[name_b]
+                ka = PersistentKernel(vk_mod, runner, spv_dir / name_a, bufs, scalars, (wga, 1, 1))
+                kb = PersistentKernel(vk_mod, runner, spv_dir / name_b, bufs, scalars, (wgb, 1, 1))
                 try:
                     # Warmup GPU clocks + verify actual benchmarked configuration outside timed region.
                     for _ in range(4):
                         ka.dispatch_ns()
                         kb.dispatch_ns()
-                    out_idx = len(bufs) - 1
-                    out_a = ka.read_output(out_idx)
-                    out_b = kb.read_output(out_idx)
+                    oi = (len(bufs) - 1) if out_idx < 0 else out_idx
+                    out_a = ka.read_output(oi)
+                    out_b = kb.read_output(oi)
                     require_equal(out_a, out_b, f"{name_a} vs {name_b} full output")
                     for idx in check_indices:
                         require_equal(out_a[idx], expected_fn(idx), f"{name_a}[{idx}] exact benchmark check")
@@ -464,6 +711,55 @@ def verify_and_bench_worker(spv_dir: Path, kind: str, bench_n: int, pairs: int, 
                     kb.close()
                     vk_mod.vk_check(runner.lib.vkResetDescriptorPool(runner.device, runner.desc_pool, 0), "resetDescPool")
 
+            def bench_e2e_pair(
+                name_a: str, name_b: str, bufs: list[list[int]], scalars: list[int], expected_fn,
+                in_indices: tuple[int, ...] = (0,), out_idx: int = -1,
+            ) -> dict:
+                """Time host-to-GPU upload + compute dispatch + GPU-to-host readback on contiguous u32 buffers."""
+                oi = (len(bufs) - 1) if out_idx < 0 else out_idx
+                wga = (bench_n + WG_X_BY_FILE[name_a] - 1) // WG_X_BY_FILE[name_a]
+                wgb = (bench_n + WG_X_BY_FILE[name_b] - 1) // WG_X_BY_FILE[name_b]
+                in_packed = []
+                for bi in in_indices:
+                    raw = struct.pack(f"<{len(bufs[bi])}I", *(v & 0xFFFFFFFF for v in bufs[bi]))
+                    arr = (ctypes.c_uint32 * len(bufs[bi])).from_buffer_copy(raw)
+                    in_packed.append((bi, arr, len(raw)))
+                out_count = len(bufs[oi])
+                out_bytes = out_count * 4
+                out_a = (ctypes.c_uint32 * out_count)()
+                out_b = (ctypes.c_uint32 * out_count)()
+                ka = PersistentKernel(vk_mod, runner, spv_dir / name_a, bufs, scalars, (wga, 1, 1))
+                kb = PersistentKernel(vk_mod, runner, spv_dir / name_b, bufs, scalars, (wgb, 1, 1))
+                try:
+                    for _ in range(2):
+                        ka.end_to_end_ns(in_packed, oi, out_a, out_bytes)
+                        kb.end_to_end_ns(in_packed, oi, out_b, out_bytes)
+                    require_equal(bytes(out_a), bytes(out_b), f"e2e {name_a} vs {name_b} full output")
+                    for idx in check_indices:
+                        require_equal(int(out_a[idx]), expected_fn(idx), f"e2e {name_a}[{idx}] exact check")
+
+                    a_ns, b_ns, deltas = [], [], []
+                    for p in range(pairs):
+                        if p % 2 == 0:
+                            ta = ka.end_to_end_ns(in_packed, oi, out_a, out_bytes)
+                            tb = kb.end_to_end_ns(in_packed, oi, out_b, out_bytes)
+                        else:
+                            tb = kb.end_to_end_ns(in_packed, oi, out_b, out_bytes)
+                            ta = ka.end_to_end_ns(in_packed, oi, out_a, out_bytes)
+                        a_ns.append(ta)
+                        b_ns.append(tb)
+                        deltas.append(ta - tb)
+                    return summarize_deltas(a_ns, b_ns, deltas, bench_n)
+                finally:
+                    ka.close()
+                    kb.close()
+                    vk_mod.vk_check(runner.lib.vkResetDescriptorPool(runner.device, runner.desc_pool, 0), "resetDescPool")
+
+            affine_iters = max(loop_iters, 32768)
+            sqrt_iters = 128
+            uload_iters = 512
+            drcp_iters = 64
+
             res["device_resident"] = {
                 "sum4_left_vs_bal": bench_persistent_pair(
                     "sum4_left.spv", "sum4_bal.spv", [ba, bb, bc, bd, bz], [bench_n],
@@ -477,8 +773,58 @@ def verify_and_bench_worker(spv_dir: Path, kind: str, bench_n: int, pairs: int, 
                     "triple_mul_loop.spv", "triple_shift_loop.spv", [ba, bz], [bench_n, loop_iters],
                     lambda i: triple_loop_ref(ba[i], loop_iters),
                 ),
+                f"triple_mul_vs_affine_opt_{affine_iters}iters": bench_persistent_pair(
+                    "triple_mul_loop.spv", "triple_affine_opt.spv", [ba, bz], [bench_n, affine_iters],
+                    lambda i: triple_loop_ref(ba[i], affine_iters),
+                ),
+                f"iter_sqrt_raw_vs_licm_{sqrt_iters}iters": bench_persistent_pair(
+                    "iter_sqrt_raw.spv", "iter_sqrt_opt.spv", [ba, bz], [bench_n, sqrt_iters],
+                    lambda i: iter_sqrt_ref(ba[i], sqrt_iters),
+                ),
+                f"iter_u32_load_raw_vs_licm_{uload_iters}iters": bench_persistent_pair(
+                    "iter_u32_load_raw.spv", "iter_u32_load_opt.spv", [ba, bz], [bench_n, uload_iters],
+                    lambda i: iter_u32_load_ref(ba[i], uload_iters),
+                ),
+                f"dual_rcp_raw_vs_pipeline_{drcp_iters}iters": bench_persistent_pair(
+                    "dual_rcp_raw.spv", "dual_rcp_opt.spv", [ba, bz, bz], [bench_n, drcp_iters],
+                    lambda i: dual_rcp_ref(ba[i], drcp_iters)[1],
+                    out_idx=2,
+                ),
+                "straight_rle_raw_vs_opt": bench_persistent_pair(
+                    "straight_rle_raw.spv", "straight_rle_opt.spv", [ba, bz, bz], [bench_n],
+                    lambda i: straight_rle_ref(ba[i])[1],
+                    out_idx=2,
+                ),
+                f"const_add_loop_raw_vs_pipeline_{affine_iters}iters": bench_persistent_pair(
+                    "const_add_loop_raw.spv", "const_add_loop_opt.spv", [ba, bz], [bench_n, affine_iters],
+                    lambda i: const_add_loop_ref(ba[i], affine_iters),
+                ),
             }
-            # Also report one full end-to-end (alloc + compile + full dispatch + readback) invocation and verify it.
+
+            res["end_to_end"] = {
+                f"triple_mul_vs_affine_opt_{affine_iters}iters": bench_e2e_pair(
+                    "triple_mul_loop.spv", "triple_affine_opt.spv", [ba, bz], [bench_n, affine_iters],
+                    lambda i: triple_loop_ref(ba[i], affine_iters),
+                ),
+                f"iter_sqrt_raw_vs_licm_{sqrt_iters}iters": bench_e2e_pair(
+                    "iter_sqrt_raw.spv", "iter_sqrt_opt.spv", [ba, bz], [bench_n, sqrt_iters],
+                    lambda i: iter_sqrt_ref(ba[i], sqrt_iters),
+                ),
+                f"iter_u32_load_raw_vs_licm_{uload_iters}iters": bench_e2e_pair(
+                    "iter_u32_load_raw.spv", "iter_u32_load_opt.spv", [ba, bz], [bench_n, uload_iters],
+                    lambda i: iter_u32_load_ref(ba[i], uload_iters),
+                ),
+                f"dual_rcp_raw_vs_pipeline_{drcp_iters}iters": bench_e2e_pair(
+                    "dual_rcp_raw.spv", "dual_rcp_opt.spv", [ba, bz, bz], [bench_n, drcp_iters],
+                    lambda i: dual_rcp_ref(ba[i], drcp_iters)[1],
+                    out_idx=2,
+                ),
+                f"const_add_loop_raw_vs_pipeline_{affine_iters}iters": bench_e2e_pair(
+                    "const_add_loop_raw.spv", "const_add_loop_opt.spv", [ba, bz], [bench_n, affine_iters],
+                    lambda i: const_add_loop_ref(ba[i], affine_iters),
+                ),
+            }
+
             t0 = perf_counter_ns()
             e2e_out = run_verified("sum4_bal.spv", [ba, bb, bc, bd, bz], [bench_n], 4)
             res["end_to_end_sum4_bal_ms"] = round((perf_counter_ns() - t0) / 1e6, 3)
@@ -491,15 +837,12 @@ def verify_and_bench_worker(spv_dir: Path, kind: str, bench_n: int, pairs: int, 
 
 
 def emit_spv_modules(out_dir: Path) -> dict[str, int]:
-    keys = (
-        "sum4_left", "sum4_bal", "avg_carryless",
-        "triple_shift", "triple_adds",
-        "triple_mul_loop", "triple_shift_loop",
-    )
+    entries = ",\n".join(f'  ("{k}", {expr})' for k, expr, _wg in KERNEL_SPECS)
     extract = (
         'open use "lib/surface.disp"\n'
         'open use raw "lib/raw_util.disp"\n'
         'open use raw "lib/io.disp"\n'
+        'open use raw "lib/gpu/spirv.disp"\n'
         'open use raw "lib/gpu/surface.disp"\n'
         'open use raw "lib/flywheel/elf_audit.disp"\n'
         'open use "lib/wire/gpu_wire.disp"\n'
@@ -512,21 +855,15 @@ def emit_spv_modules(out_dir: Path) -> dict[str, int]:
         '    emit(ps.tail)\n'
         '  }\n'
         'main := emit([\n'
-        '  ("sum4_left", g_compile_spirv(gpu_kernel_sum4_left)),\n'
-        '  ("sum4_bal", g_compile_spirv(gpu_kernel_sum4_bal)),\n'
-        '  ("avg_carryless", g_compile_spirv(gpu_kernel_avg_carryless)),\n'
-        '  ("triple_shift", g_compile_spirv(gpu_kernel_triple_shift)),\n'
-        '  ("triple_adds", g_compile_spirv(gpu_kernel_triple_adds)),\n'
-        '  ("triple_mul_loop", g_compile_spirv(gpu_kernel_triple_mul_loop)),\n'
-        '  ("triple_shift_loop", g_compile_spirv(gpu_kernel_triple_shift_loop)),\n'
+        f'{entries},\n'
         '])\n'
     )
     capped_env = dict(
         os.environ,
         DISP_ROOT=str(ROOT),
         DISP_MEM_MAX=os.environ.get("DISP_MEM_MAX", "3G"),
-        DISP_SWAP_MAX=os.environ.get("DISP_SWAP_MAX", "0"),
-        DISP_TIMEOUT=os.environ.get("DISP_TIMEOUT", "120"),
+        DISP_SWAP_MAX=os.environ.get("DISP_SWAP_MAX", "256M"),
+        DISP_TIMEOUT=os.environ.get("DISP_TIMEOUT", "180"),
     )
     r = subprocess.run(
         [str(ROOT / "scripts/capped.sh"), str(DISP), "run", "-e", extract],
@@ -542,7 +879,7 @@ def emit_spv_modules(out_dir: Path) -> dict[str, int]:
     spv_dir.mkdir()
     vk_mod = load_vulkan_module()
     sizes = {}
-    for k in keys:
+    for k, _expr, _wg in KERNEL_SPECS:
         if k not in values:
             raise RuntimeError(f"missing emitted SPIR-V module {k}")
         raw_bytes = bytes.fromhex(values[k].strip())
@@ -585,7 +922,7 @@ def run_remote_host(
         f'{cpu_part}'
         f'{gpu_env}"$py" bench/wire/gpu.py --worker "$tmp" --kind gpu --bench-n {bench_n} --pairs {pairs} --loop-iters {loop_iters}'
     )
-    r = subprocess.run([*remote_cmd, host, *remote_host_args, cmd], cwd=ROOT, text=True, capture_output=True, timeout=240)
+    r = subprocess.run([*remote_cmd, host, *remote_host_args, cmd], cwd=ROOT, text=True, capture_output=True, timeout=300)
     if r.returncode != 0:
         raise RuntimeError(f"remote GPU worker failed ({r.returncode}):\n{r.stdout}\n{r.stderr}")
     objs = [json.loads(line) for line in r.stdout.splitlines() if line.strip().startswith("{")]

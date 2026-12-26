@@ -805,3 +805,153 @@ let n524280 := raw_nat_mul(8, raw_nat_sub(n65536, 1))
 let k_lv_ov := g_kernel(0, 0, n524280, 0, 1, 1, [])
 test gpu_validate_kernel(k_lv_ov) = false
 test gpu_emit_spirv_words(k_lv_ov) = []
+
+// ---- 7. Optimizer v2 safety guards & negative (must-not-transform) regressions
+
+// Dead-For guard: must NOT fold `For(slot, a, lim, ...)` when `lim` reads `Var(slot)` and `a != Var(slot)`.
+let k_for_self_lim := g_kernel(1, 0, 1, 0, 1, 1, [
+	g_set(0, g_u32(1)),
+	g_for(0, g_xor(g_var(0), g_u32(1)), g_xor(g_var(0), g_u32(1)), 1,
+		g_store(0, g_u32(0), g_u32(42))
+	)
+])
+test gpu_validate_kernel(k_for_self_lim) = true
+test g_eval(k_for_self_lim, 1, 1, [[u(0)]], [], 4) = GStatus.Done([[u(42)]])
+test g_eval(gpu_opt_kernel(k_for_self_lim), 1, 1, [[u(0)]], [], 4) = GStatus.Done([[u(42)]])
+test g_eval(gpu_opt_pipeline_kernel(k_for_self_lim), 1, 1, [[u(0)]], [], 4) = GStatus.Done([[u(42)]])
+
+// Impure shift-combine (>= 32) and mul-by-0 reassociation must preserve OOB loads; AShrI32 clamps at 31.
+let k_impure_shifts := g_kernel(2, 0, 0, 0, 1, 1, [
+	g_store(1, g_u32(0), g_shl(g_shl(g_load(0, g_u32(99)), g_u32(20)), g_u32(20)))
+])
+test g_eval(gpu_opt_kernel(k_impure_shifts), 1, 1, [[u(1)], [u(0)]], [], 2) = GStatus.OOB
+let k_impure_shr := g_kernel(2, 0, 0, 0, 1, 1, [
+	g_store(1, g_u32(0), g_shr(g_shr(g_load(0, g_u32(99)), g_u32(20)), g_u32(20)))
+])
+test g_eval(gpu_opt_kernel(k_impure_shr), 1, 1, [[u(1)], [u(0)]], [], 2) = GStatus.OOB
+let k_impure_mul0 := g_kernel(2, 0, 0, 0, 1, 1, [
+	g_store(1, g_u32(0), g_mul(g_mul(g_load(0, g_u32(99)), g_u32(65536)), g_u32(65536)))
+])
+test g_eval(gpu_opt_kernel(k_impure_mul0), 1, 1, [[u(1)], [u(0)]], [], 2) = GStatus.OOB
+let k_ashr_clamp := g_kernel(2, 0, 0, 0, 1, 1, [
+	g_store(1, g_u32(0), g_ashr(g_ashr(g_load(0, g_u32(0)), g_u32(20)), g_u32(20)))
+])
+test gpu_opt_kernel(k_ashr_clamp) = GKernel.new(2, 0, 0, 0, 1, 1,
+	g_store(1, g_u32(0), g_ashr(g_load(0, g_u32(0)), g_u32(31)))
+)
+test g_eval(gpu_opt_kernel(k_ashr_clamp), 1, 1, [[mk_i32_neg8], [u(0)]], [], 2) = GStatus.Done([[mk_i32_neg8], [mk_i32_neg1]])
+test g_eval(gpu_opt_kernel(k_ashr_clamp), 1, 1, [[u(7)], [u(0)]], [], 2) = GStatus.Done([[u(7)], [u(0)]])
+
+// RLE negative guards: same-buffer Store, same-buffer AtomicAdd, Barrier, index-var clobber, and LdsLoad.
+let k_rle_store_alias := g_kernel(2, 0, 1, 0, 1, 1, [
+	g_set(0, g_load(0, g_u32(0))),
+	g_store(0, g_u32(0), g_u32(99)),
+	g_store(1, g_u32(0), g_add(g_var(0), g_load(0, g_u32(0))))
+])
+test g_eval(gpu_opt_rle_kernel(k_rle_store_alias), 1, 1, [[u(5)], [u(0)]], [], 4) = GStatus.Done([[u(99)], [u(104)]])
+
+let k_rle_atomic_alias := g_kernel(2, 0, 1, 0, 1, 1, [
+	g_set(0, g_load(0, g_u32(0))),
+	g_atomic_add(0, g_u32(0), g_u32(10)),
+	g_store(1, g_u32(0), g_add(g_var(0), g_load(0, g_u32(0))))
+])
+test g_eval(gpu_opt_rle_kernel(k_rle_atomic_alias), 1, 1, [[u(5)], [u(0)]], [], 4) = GStatus.Done([[u(15)], [u(20)]])
+
+let k_rle_barrier := g_kernel(2, 0, 1, 0, 2, 1, [
+	g_set(0, g_load(0, g_u32(0))),
+	g_when(GCmpOp.EqU32, g_lid_x, g_u32(1), g_store(0, g_u32(0), g_u32(77))),
+	g_barrier,
+	g_store(1, g_lid_x, g_add(g_var(0), g_load(0, g_u32(0))))
+])
+test g_eval(gpu_opt_rle_kernel(k_rle_barrier), 1, 1, [[u(3)], [u(0), u(0)]], [], 4) =
+	g_eval(k_rle_barrier, 1, 1, [[u(3)], [u(0), u(0)]], [], 4)
+
+let k_rle_idx_clobber := g_kernel(2, 0, 2, 0, 1, 1, [
+	g_set(0, g_u32(0)),
+	g_set(1, g_load(0, g_var(0))),
+	g_set(0, g_u32(1)),
+	g_store(1, g_u32(0), g_add(g_var(1), g_load(0, g_var(0))))
+])
+test g_eval(gpu_opt_rle_kernel(k_rle_idx_clobber), 1, 1, [[u(4), u(9)], [u(0)]], [], 4) = GStatus.Done([[u(4), u(9)], [u(13)]])
+
+let k_rle_lds := g_kernel(1, 0, 1, 4, 1, 1, [
+	g_lds_store(g_u32(0), g_u32(11)),
+	g_set(0, g_lds_load(g_u32(0))),
+	g_lds_store(g_u32(0), g_u32(22)),
+	g_store(0, g_u32(0), g_add(g_var(0), g_lds_load(g_u32(0))))
+])
+test g_eval(gpu_opt_rle_kernel(k_rle_lds), 1, 1, [[u(0)]], [], 4) = GStatus.Done([[u(33)]])
+
+// LICM negative guards: same-buffer write, Barrier, mutated limit, and conditional If guarding OOB Load.
+let k_licm_alias := g_kernel(1, 0, 2, 0, 1, 1, [
+	g_set(1, g_u32(0)),
+	g_for(0, g_u32(0), g_u32(3), 1, g_seq([
+		g_set(1, g_add(g_var(1), g_load(0, g_u32(0)))),
+		g_store(0, g_u32(0), g_add(g_load(0, g_u32(0)), g_u32(1)))
+	])),
+	g_store(0, g_u32(0), g_var(1))
+])
+test g_eval(gpu_opt_licm_kernel(k_licm_alias), 1, 1, [[u(1)]], [], 8) = GStatus.Done([[u(6)]])
+
+let k_licm_barrier := g_kernel(2, 0, 2, 0, 2, 1, [
+	g_set(1, g_u32(0)),
+	g_for(0, g_u32(0), g_u32(2), 1, g_seq([
+		g_set(1, g_add(g_var(1), g_load(0, g_u32(0)))),
+		g_barrier
+	])),
+	g_store(1, g_lid_x, g_var(1))
+])
+test g_eval(gpu_opt_licm_kernel(k_licm_barrier), 1, 1, [[u(5)], [u(0), u(0)]], [], 8) =
+	g_eval(k_licm_barrier, 1, 1, [[u(5)], [u(0), u(0)]], [], 8)
+
+let k_licm_mut_lim := g_kernel(2, 0, 3, 0, 1, 1, [
+	g_set(1, g_u32(3)),
+	g_set(2, g_u32(0)),
+	g_for(0, g_u32(0), g_var(1), 1, g_seq([
+		g_set(2, g_add(g_var(2), g_load(0, g_u32(0)))),
+		g_set(1, g_u32(1))
+	])),
+	g_store(1, g_u32(0), g_var(2))
+])
+test g_eval(gpu_opt_licm_kernel(k_licm_mut_lim), 1, 1, [[u(7)], [u(0)]], [], 8) = GStatus.Done([[u(7)], [u(7)]])
+
+let k_licm_cond_oob := g_kernel(2, 0, 1, 0, 1, 1, [
+	g_for(0, g_u32(0), g_u32(2), 1,
+		g_when(GCmpOp.EqU32, g_var(0), g_u32(99), g_store(1, g_u32(0), g_load(0, g_u32(99))))
+	)
+])
+test g_eval(gpu_opt_licm_kernel(k_licm_cond_oob), 1, 1, [[u(1)], [u(7)]], [], 8) = GStatus.Done([[u(1)], [u(7)]])
+
+// Affine pass: `a == 0` branch (`lim == 0` vs `lim > 0`), plus rejection of nonlinear, slot-mutating, and self-lim loops.
+let k_aff_a0 := g_kernel(1, 1, 2, 0, 1, 1, [
+	g_set(1, g_u32(9)),
+	g_for(0, g_u32(0), g_arg(0), 1, g_set(1, g_u32(42))),
+	g_store(0, g_u32(0), g_add(g_var(1), g_var(0)))
+])
+test g_eval(gpu_opt_affine_kernel(k_aff_a0), 1, 1, [[u(0)]], [u(0)], 8) = GStatus.Done([[u(9)]])
+test g_eval(gpu_opt_affine_kernel(k_aff_a0), 1, 1, [[u(0)]], [u(5)], 8) = GStatus.Done([[u(47)]])
+
+let k_aff_nonlin := g_kernel(1, 0, 2, 0, 1, 1, [
+	g_set(1, g_u32(2)),
+	g_for(0, g_u32(0), g_u32(3), 1, g_set(1, g_mul(g_var(1), g_var(1)))),
+	g_store(0, g_u32(0), g_var(1))
+])
+test g_eval(gpu_opt_affine_kernel(k_aff_nonlin), 1, 1, [[u(0)]], [], 8) = GStatus.Done([[u(256)]])
+
+let k_aff_mut_slot := g_kernel(1, 0, 2, 0, 1, 1, [
+	g_set(1, g_u32(0)),
+	g_for(0, g_u32(0), g_u32(6), 1, g_seq([
+		g_set(1, g_add(g_var(1), g_u32(1))),
+		g_set(0, g_add(g_var(0), g_u32(1)))
+	])),
+	g_store(0, g_u32(0), g_var(1))
+])
+test g_eval(gpu_opt_affine_kernel(k_aff_mut_slot), 1, 1, [[u(0)]], [], 10) = GStatus.Done([[u(3)]])
+
+let k_aff_lim_uses_s := g_kernel(1, 0, 2, 0, 1, 1, [
+	g_set(1, g_u32(2)),
+	g_for(0, g_u32(0), g_var(1), 1, g_set(1, g_u32(1))),
+	g_store(0, g_u32(0), g_add(g_var(1), g_var(0)))
+])
+test g_eval(gpu_opt_affine_kernel(k_aff_lim_uses_s), 1, 1, [[u(0)]], [], 8) =
+	g_eval(k_aff_lim_uses_s, 1, 1, [[u(0)]], [], 8)

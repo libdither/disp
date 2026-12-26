@@ -4,6 +4,7 @@ raw open use raw "../list.disp"
 raw open use raw "../option.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../gpu/ir.disp"
+raw open use raw "../gpu/opt.disp"
 raw open use raw "../gpu/surface.disp"
 open use "graph.disp"
 raw open use raw "eval.disp"
@@ -147,3 +148,72 @@ raw gpu_kernel_triple_mul_loop : Any := loop_kernel(g_add(g_mul(g_var(0), g_u32(
 /// Register-resident compute loop: `x = (x + (x << 1)) + 1` (CEGIS `triple_x`, `arg(1)` iterations).
 raw gpu_kernel_triple_shift_loop : Any :=
 	loop_kernel(g_add(g_add(g_var(0), g_shl(g_var(0), g_u32(1))), g_u32(1)))
+
+/// Verified `O(log N)` affine binary-exponentiation optimization of `gpu_kernel_triple_mul_loop`.
+raw gpu_kernel_triple_affine_opt : Any := gpu_opt_affine_kernel(gpu_kernel_triple_mul_loop)
+
+/// Iterative buffer-updating `SqrtF32` kernel (baseline before disjoint-buffer LICM).
+raw gpu_kernel_iter_sqrt_raw : Any := g_kernel(2, 2, 2, 0, 256, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_set(0, g_u32(1)),
+		g_for(1, g_u32(0), g_arg(1), 1, g_seq([
+			g_set(0, g_xor(g_add(g_var(0), g_fsqrt(g_load(0, g_gid_x))), g_shr(g_var(0), g_u32(7)))),
+			g_store(1, g_gid_x, g_var(0)),
+		])),
+	]))
+])
+
+/// Verified disjoint-buffer LICM optimization of `gpu_kernel_iter_sqrt_raw`.
+raw gpu_kernel_iter_sqrt_opt : Any := gpu_opt_licm_kernel(gpu_kernel_iter_sqrt_raw)
+
+/// Iterative buffer-updating U32 load-mix kernel (baseline before disjoint-buffer LICM).
+raw gpu_kernel_iter_u32_load_raw : Any := g_kernel(2, 2, 2, 0, 256, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_set(0, g_u32(1)),
+		g_for(1, g_u32(0), g_arg(1), 1, g_seq([
+			g_set(0, g_xor(g_add(g_var(0), g_load(0, g_gid_x)), g_shr(g_var(0), g_u32(5)))),
+			g_store(1, g_gid_x, g_var(0)),
+		])),
+	]))
+])
+
+/// Verified disjoint-buffer LICM optimization of `gpu_kernel_iter_u32_load_raw`.
+raw gpu_kernel_iter_u32_load_opt : Any := gpu_opt_licm_kernel(gpu_kernel_iter_u32_load_raw)
+
+/// Dual-output iterative `RcpF32` kernel (baseline before cross-store RLE + LICM).
+raw gpu_kernel_dual_rcp_raw : Any := g_kernel(3, 2, 1, 0, 256, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_for(0, g_u32(0), g_arg(1), 1, g_seq([
+			g_store(1, g_gid_x, g_add(g_frcp(g_load(0, g_gid_x)), g_var(0))),
+			g_store(2, g_gid_x, g_xor(g_frcp(g_load(0, g_gid_x)), g_var(0))),
+		])),
+	]))
+])
+
+/// Verified RLE + LICM pipeline optimization of `gpu_kernel_dual_rcp_raw`.
+raw gpu_kernel_dual_rcp_opt : Any := gpu_opt_pipeline_kernel(gpu_kernel_dual_rcp_raw)
+
+/// Loop-free dual-output `RcpF32` kernel (baseline before cross-store disjoint-buffer RLE).
+raw gpu_kernel_straight_rle_raw : Any := g_kernel(3, 1, 0, 0, 256, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_store(1, g_gid_x, g_add(g_frcp(g_load(0, g_gid_x)), g_u32(1))),
+		g_store(2, g_gid_x, g_xor(g_frcp(g_load(0, g_gid_x)), g_u32(2))),
+	]))
+])
+
+/// Verified cross-store disjoint-buffer RLE optimization of `gpu_kernel_straight_rle_raw`.
+raw gpu_kernel_straight_rle_opt : Any := gpu_opt_rle_kernel(gpu_kernel_straight_rle_raw)
+
+/// Constant-folded 0-ULP `RcpF32` + additive loop kernel (baseline before full verified pipeline).
+raw gpu_kernel_const_add_loop_raw : Any := g_kernel(2, 2, 2, 0, 256, 1, [
+	g_when(GCmpOp.LtU32, g_gid_x, g_arg(0), g_seq([
+		g_set(0, g_load(0, g_gid_x)),
+		g_for(1, g_u32(0), g_arg(1), 1,
+			g_set(0, g_add(g_var(0), g_add(g_add(g_mul(g_u32(2), g_u32(4)), g_u32(17)), g_frcp(g_f32("3.0")))))
+		),
+		g_store(1, g_gid_x, g_var(0)),
+	]))
+])
+
+/// Verified 0-ULP constant-fold + `O(1)` additive loop reduction of `gpu_kernel_const_add_loop_raw`.
+raw gpu_kernel_const_add_loop_opt : Any := gpu_opt_pipeline_kernel(gpu_kernel_const_add_loop_raw)
