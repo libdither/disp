@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+import hashlib
 import importlib.util
 import json
 import math
@@ -47,6 +48,7 @@ STAGE0_RE = re.compile(
 WEBSITE_RE = re.compile(
     r"^(?:website/|research/awesome-langs/|lib/.*\.disp$|core/.*\.disp$|"
     r"core/[^/]*\.lock\.json$|IDEAS\.disp$|archive/live-kernel/.*\.disp$|"
+    r"examples/showcase\.disp$|bench/clbg/.*\.disp$|"
     r"scripts/web-compiler\.|scripts/web-kernels\.disp$|.*\.typ$|"
     r"\.github/workflows/(?:test|website-check)\.yml$)"
 )
@@ -123,18 +125,43 @@ NON_CODE_EXACT = frozenset({
     "shell.nix",
 })
 
+BOOT_ROOTS = (
+    "core/kernel.disp",
+    "core/power_kernels.disp",
+    "lib/theories/recursor_cases.disp",
+    "lib/theories/refinement_cases.disp",
+    "lib/crypto/sha256.test.disp",
+    "lib/wasm/emit.test.disp",
+    "lib/nat.disp",
+    "lib/list.disp",
+)
+
 COMMAND_ROOTS = (
     "examples/stage2-syntax/demo_ml.disp",
+    "examples/hello.disp",
+    "examples/echo.disp",
     "test/generation-fixture.disp",
+    "lib/theories/tactics.disp",
+    "lib/flywheel/evidence.test.disp",
+    "lib/flywheel/policy.test.disp",
+    "lib/search/trial.test.disp",
+    "lib/tests/generation.test.disp",
+    "lib/tests/native_sugar.test.disp",
 )
 
 TARGETS_ROOTS = (
     "test/x86/programs.disp",
     "test/gpu/programs.disp",
+    "lib/wasm/isa.disp",
 )
 
 OPTIMIZER_ROOTS = (
     "lib/theories/elim.test.disp",
+    "bench/proposals/frames.disp",
+    "lib/flywheel/elf_audit.disp",
+    "lib/flywheel/policy.disp",
+    "lib/search/trial.disp",
+    "lib/parser.disp",
 )
 
 COMMAND_SCRIPT_TRIGGERS = frozenset({
@@ -215,7 +242,7 @@ def _parse_syntax_header(text: str, *, strict: bool) -> tuple[str | None, str]:
         return "", body
     spec = rest[1:end_q]
     trailing = rest[end_q + 1:].strip()
-    if trailing and not trailing.startswith("//"):
+    if trailing and not trailing.startswith(("//", ";")):
         if strict:
             raise ParseError(f"unexpected trailing tokens after #syntax header: {header_line!r}")
         return "", body
@@ -296,7 +323,7 @@ def _extract_disp_imports(text: str) -> list[str]:
 
 
 def _extract_ml_imports(text: str) -> list[str]:
-    """Extract `open "..."` and `use [raw] "..."` imports from `#syntax "ml"` modules."""
+    """Extract `open [raw] "..."` and `use [raw] "..."` imports from `#syntax "ml"` modules."""
     deps: list[str] = []
     i = 0
     n = len(text)
@@ -307,10 +334,6 @@ def _extract_ml_imports(text: str) -> list[str]:
             i += 1
             continue
         if ch == "-" and i + 1 < n and text[i + 1] == "-":
-            nl = text.find("\n", i + 2)
-            i = n if nl == -1 else nl + 1
-            continue
-        if ch == "/" and i + 1 < n and text[i + 1] == "/":
             nl = text.find("\n", i + 2)
             i = n if nl == -1 else nl + 1
             continue
@@ -333,14 +356,21 @@ def _extract_ml_imports(text: str) -> list[str]:
     m = len(tokens)
     for idx, (kind, val) in enumerate(tokens):
         if kind == "id" and val == "open":
-            if idx + 1 < m and tokens[idx + 1][0] == "str":
-                deps.append(tokens[idx + 1][1])
-        elif kind == "id" and val == "use":
             j = idx + 1
             if j < m and tokens[j] == ("id", "raw"):
                 j += 1
             if j < m and tokens[j][0] == "str":
                 deps.append(tokens[j][1])
+        elif kind == "id" and val == "use":
+            if idx > 0 and tokens[idx - 1] == ("sym", "."):
+                continue
+            j = idx + 1
+            if j < m and tokens[j] == ("id", "raw"):
+                j += 1
+            if j < m and tokens[j][0] == "str":
+                deps.append(tokens[j][1])
+            else:
+                raise ParseError(f"unexpected ML token after `use`: {tokens[j] if j < m else 'EOF'}")
     return deps
 
 
@@ -380,7 +410,25 @@ def _extract_sexp_imports(text: str) -> list[str]:
         if kind == "id" and val in ("use", "use-raw") and idx > 0 and tokens[idx - 1] == ("sym", "("):
             if idx + 1 < m and tokens[idx + 1][0] == "str":
                 deps.append(tokens[idx + 1][1])
+            else:
+                raise ParseError(f"unexpected sexp token after `{val}`: {tokens[idx + 1] if idx + 1 < m else 'EOF'}")
     return deps
+
+
+def _reject_symlink_components(rel_norm: str, repo_root: Path, base_rel: str) -> None:
+    cur = repo_root
+    for part in rel_norm.split("/"):
+        if not part or part == ".":
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            raise ParseError(f"symlinked import path component {rel_norm} from {base_rel}")
+    root_resolved = repo_root.resolve()
+    if cur.exists():
+        try:
+            cur.resolve().relative_to(root_resolved)
+        except ValueError as exc:
+            raise ParseError(f"resolved import {rel_norm} escapes repo root") from exc
 
 
 def resolve_import_path(base_rel: str, req: str, repo_root: Path, *, is_cases: bool = False) -> str:
@@ -405,9 +453,7 @@ def resolve_import_path(base_rel: str, req: str, repo_root: Path, *, is_cases: b
             norm = local
     if norm == ".." or norm.startswith("../") or norm.startswith("/"):
         raise ParseError(f"import {req!r} from {base_rel} escapes repo root: {norm}")
-    target = repo_root / norm
-    if target.is_symlink():
-        raise ParseError(f"symlinked import target {norm} from {base_rel}")
+    _reject_symlink_components(norm, repo_root, base_rel)
     return norm
 
 
@@ -524,7 +570,15 @@ def build_dependency_graph(repo_root: Path) -> tuple[dict[str, set[str]], dict[s
     if (repo_root / "test").is_dir():
         for p in (repo_root / "test").glob("*.cases"):
             candidates.add(p.relative_to(repo_root).as_posix())
-    for extra in ("GRADUAL.disp", "IDEAS.disp", "scripts/native-view.disp", "scripts/web-compiler.disp"):
+    for extra in (
+        "GRADUAL.disp",
+        "IDEAS.disp",
+        "scripts/native-view.disp",
+        "scripts/web-compiler.disp",
+        "examples/hello.disp",
+        "examples/echo.disp",
+        "bench/proposals/frames.disp",
+    ):
         if (repo_root / extra).is_file():
             candidates.add(extra)
 
@@ -581,6 +635,27 @@ def _is_non_code_path(path: str) -> bool:
     return False
 
 
+def compute_stdlib_key(forward: dict[str, set[str]] | None, repo_root: Path) -> str:
+    """Hash the exact live transitive closure of `lib/std.disp` for `disp-stdlib-mod-v1` caching."""
+    h = hashlib.sha256()
+    if forward is not None and "lib/std.disp" in forward:
+        paths = sorted(transitive_closure(forward, ["lib/std.disp"]))
+    else:
+        paths = sorted(
+            p.relative_to(repo_root).as_posix()
+            for base in ("core", "lib")
+            if (repo_root / base).is_dir()
+            for p in (repo_root / base).rglob("*.disp")
+            if p.is_file() and not p.is_symlink()
+        )
+    for rel in paths:
+        full = repo_root / rel
+        if not full.is_file():
+            continue
+        h.update(rel.encode("utf-8") + b"\0" + hashlib.sha256(full.read_bytes()).digest() + b"\0")
+    return h.hexdigest()[:24]
+
+
 def _full_result(
     *,
     reason: str,
@@ -588,6 +663,7 @@ def _full_result(
     stage0: bool,
     website: bool,
     all_suites: list[str],
+    stdlib_key: str,
 ) -> dict[str, Any]:
     shard_count = compute_shard_count(all_suites, full=True)
     return {
@@ -604,7 +680,91 @@ def _full_result(
         "run_tools": True,
         "tool_suites": list(ALL_TOOL_SUITES),
         "build_snap": True,
+        "stdlib_key": stdlib_key,
     }
+
+
+def _classify_changed_path(
+    p: str,
+    *,
+    repo_root: Path,
+    reverse: dict[str, set[str]],
+    all_suites_set: set[str],
+    cmd_deps: set[str],
+    tgt_deps: set[str],
+    opt_deps: set[str],
+    affected_suites: set[str],
+    tool_suites: set[str],
+) -> tuple[str | None, bool]:
+    """Classify one changed path; returns `(fail_closed_reason_or_None, saw_fast_python)`."""
+    if p.startswith("scripts/rsi/") or p in FAST_PYTHON_SCRIPTS:
+        return None, True
+    if p in COMMAND_SCRIPT_TRIGGERS:
+        tool_suites.add("command")
+        return None, False
+    if p in TARGETS_SCRIPT_TRIGGERS:
+        tool_suites.add("targets")
+        return None, False
+    if p in OPTIMIZER_SCRIPT_TRIGGERS:
+        tool_suites.add("optimizer")
+        return None, False
+    if p in PROOFS_SCRIPT_TRIGGERS:
+        tool_suites.add("proofs")
+        return None, False
+    if p.startswith("scripts/"):
+        return f"unknown script trigger: {p}", False
+
+    if p.startswith("bench/antt/"):
+        tool_suites.add("command")
+        return None, False
+    if p == "bench/proposals/frames.disp":
+        tool_suites.add("optimizer")
+        return None, False
+    if _is_non_code_path(p):
+        return None, False
+
+    if p.startswith(("lib/", "test/", "examples/")) or p in ("GRADUAL.disp", "IDEAS.disp"):
+        if p.startswith("lib/"):
+            if p.endswith(".md"):
+                return None, False
+            if not p.endswith(".disp"):
+                return f"unknown lib asset trigger: {p}", False
+            tool_suites.add("proofs")
+            if p.startswith("lib/flywheel/"):
+                tool_suites.add("optimizer")
+            if p.startswith("lib/gpu/"):
+                tool_suites.add("targets")
+            if not (repo_root / p).exists() and not p.endswith(".test.disp"):
+                return f"deleted library module: {p}", False
+        elif p.startswith(("test/x86/", "test/gpu/")):
+            tool_suites.add("targets")
+        elif p == "test/generation-fixture.disp":
+            tool_suites.add("command")
+        elif p.startswith("test/fixtures/optimizer/"):
+            tool_suites.add("optimizer")
+        elif p.startswith("examples/stage2-syntax/") or p in ("examples/hello.disp", "examples/echo.disp"):
+            tool_suites.add("command")
+        elif p.startswith("examples/"):
+            if p.endswith((".disp", ".md")):
+                return None, False
+            return f"unknown example asset trigger: {p}", False
+        elif p.startswith("test/") and not (p.endswith(".cases") or p.endswith(".disp")):
+            if p.endswith(".md"):
+                return None, False
+            return f"unknown test asset trigger: {p}", False
+
+        for dep_suite in transitive_closure(reverse, [p]):
+            if dep_suite in all_suites_set:
+                affected_suites.add(dep_suite)
+        if p in cmd_deps:
+            tool_suites.add("command")
+        if p in tgt_deps:
+            tool_suites.add("targets")
+        if p in opt_deps:
+            tool_suites.add("optimizer")
+        return None, False
+
+    return f"unknown changed path: {p}", False
 
 
 def analyze_changes(
@@ -612,28 +772,53 @@ def analyze_changes(
     *,
     event_name: str = "pull_request",
     repo_root: Path = ROOT,
-    push_changed_files: list[str] | None = None,
     graph: tuple[dict[str, set[str]], dict[str, set[str]]] | None = None,
 ) -> dict[str, Any]:
     """Compute minimal sound CI execution plan for `changed_files`."""
     all_suites = discover_suites(repo_root)
+
+    # Reject control characters in changed paths immediately (fail closed before stripping).
+    if any("\n" in raw or "\r" in raw for raw in changed_files):
+        return _full_result(
+            reason="control character in changed path",
+            boot=True,
+            stage0=True,
+            website=True,
+            all_suites=all_suites,
+            stdlib_key=compute_stdlib_key(graph[0] if graph is not None else None, repo_root),
+        )
+
     norm_files = sorted({normalize_relpath(p) for p in changed_files if normalize_relpath(p)})
+
+    # Build full dependency graph when needed; ANY parse error fails closed to full (with boot=True).
+    fwd_rev: tuple[dict[str, set[str]], dict[str, set[str]]] | None = graph
+    graph_err: str | None = None
+    if fwd_rev is None:
+        try:
+            fwd_rev = build_dependency_graph(repo_root)
+        except (ParseError, OSError, UnicodeDecodeError) as exc:
+            graph_err = str(exc)
+
+    stdlib_key = compute_stdlib_key(fwd_rev[0] if fwd_rev is not None else None, repo_root)
 
     # Push to main, workflow_dispatch, schedule, or anything other than pull_request: always full.
     if event_name != "pull_request":
-        stage0_files = [normalize_relpath(p) for p in (push_changed_files if push_changed_files is not None else norm_files)]
-        stage0 = any(STAGE0_RE.match(p) for p in stage0_files)
+        stage0 = any(STAGE0_RE.match(p) for p in norm_files)
         return _full_result(
             reason=f"full sweep for event {event_name}",
             boot=True,
             stage0=stage0,
             website=True,
             all_suites=all_suites,
+            stdlib_key=stdlib_key,
         )
 
-    boot = any(p.startswith("boot/") for p in norm_files)
     stage0 = any(STAGE0_RE.match(p) for p in norm_files)
     website = any(WEBSITE_RE.match(p) for p in norm_files)
+    boot = any(p.startswith(("boot/", "core/")) for p in norm_files)
+    if fwd_rev is not None:
+        boot_deps = transitive_closure(fwd_rev[0], [r for r in BOOT_ROOTS if r in fwd_rev[0]])
+        boot = boot or any(p in boot_deps for p in norm_files)
 
     if not norm_files:
         return {
@@ -650,31 +835,31 @@ def analyze_changes(
             "run_tools": False,
             "tool_suites": ["proofs"],
             "build_snap": False,
+            "stdlib_key": stdlib_key,
         }
 
-    # Check explicit global/compiler/workflow fail-closed triggers first.
     for p in norm_files:
         if p in GLOBAL_FULL_EXACT or p.startswith(GLOBAL_FULL_PREFIXES):
             return _full_result(
                 reason=f"global trigger: {p}",
-                boot=boot,
+                boot=boot or (graph_err is not None),
                 stage0=stage0,
                 website=website,
                 all_suites=all_suites,
+                stdlib_key=stdlib_key,
             )
 
-    # Build full dependency graph; ANY parse error fails closed to full.
-    try:
-        forward, reverse = graph if graph is not None else build_dependency_graph(repo_root)
-    except (ParseError, OSError, UnicodeDecodeError) as exc:
+    if fwd_rev is None:
         return _full_result(
-            reason=f"fail-closed graph parse error: {exc}",
-            boot=boot,
+            reason=f"fail-closed graph parse error: {graph_err}",
+            boot=True,
             stage0=stage0,
             website=website,
             all_suites=all_suites,
+            stdlib_key=stdlib_key,
         )
 
+    forward, reverse = fwd_rev
     compiler_inputs = transitive_closure(forward, [r for r in COMPILER_ROOTS if r in forward])
     for p in norm_files:
         if p in compiler_inputs:
@@ -684,15 +869,12 @@ def analyze_changes(
                 stage0=stage0,
                 website=website,
                 all_suites=all_suites,
+                stdlib_key=stdlib_key,
             )
 
-    # Precompute transitive dependency sets for native-tools entrypoints.
     cmd_deps = transitive_closure(forward, [r for r in COMMAND_ROOTS if r in forward])
     tgt_deps = transitive_closure(forward, [r for r in TARGETS_ROOTS if r in forward])
-    opt_roots = [
-        *OPTIMIZER_ROOTS,
-        *[k for k in forward if k.startswith("test/fixtures/optimizer/")],
-    ]
+    opt_roots = [*OPTIMIZER_ROOTS, *[k for k in forward if k.startswith("test/fixtures/optimizer/")]]
     opt_deps = transitive_closure(forward, [r for r in opt_roots if r in forward])
 
     all_suites_set = set(all_suites)
@@ -701,102 +883,27 @@ def analyze_changes(
     saw_fast_python = False
 
     for p in norm_files:
-        # Pure RSI / fast Python scripts (tested directly in `changes`).
-        if p.startswith("scripts/rsi/") or p in FAST_PYTHON_SCRIPTS:
-            saw_fast_python = True
-            continue
-        if p in COMMAND_SCRIPT_TRIGGERS:
-            tool_suites.add("command")
-            continue
-        if p in TARGETS_SCRIPT_TRIGGERS:
-            tool_suites.add("targets")
-            continue
-        if p in OPTIMIZER_SCRIPT_TRIGGERS:
-            tool_suites.add("optimizer")
-            continue
-        if p in PROOFS_SCRIPT_TRIGGERS:
-            tool_suites.add("proofs")
-            continue
-        if p.startswith("scripts/"):
+        fail_reason, is_fast_py = _classify_changed_path(
+            p,
+            repo_root=repo_root,
+            reverse=reverse,
+            all_suites_set=all_suites_set,
+            cmd_deps=cmd_deps,
+            tgt_deps=tgt_deps,
+            opt_deps=opt_deps,
+            affected_suites=affected_suites,
+            tool_suites=tool_suites,
+        )
+        if fail_reason is not None:
             return _full_result(
-                reason=f"unknown script trigger: {p}",
+                reason=fail_reason,
                 boot=boot,
                 stage0=stage0,
                 website=website,
                 all_suites=all_suites,
+                stdlib_key=stdlib_key,
             )
-
-        # Non-code docs/website/research/archive/bench paths (except bench/antt which feeds command smoke).
-        if p.startswith("bench/antt/"):
-            tool_suites.add("command")
-            continue
-        if _is_non_code_path(p):
-            continue
-
-        # Tracked Disp / cases / test / examples paths.
-        if p.startswith("lib/") or p.startswith("test/") or p.startswith("examples/") or p in ("GRADUAL.disp", "IDEAS.disp"):
-            if p.startswith("lib/") and p.endswith(".disp"):
-                # Every lib/*.disp edit must pass strict lint & web-compiler verification.
-                tool_suites.add("proofs")
-                if p.startswith("lib/flywheel/"):
-                    tool_suites.add("optimizer")
-                if p.startswith("lib/gpu/"):
-                    tool_suites.add("targets")
-                # Deleted non-test library file: fail closed if it wasn't just a removed test.
-                if not (repo_root / p).exists() and not p.endswith(".test.disp"):
-                    return _full_result(
-                        reason=f"deleted library module: {p}",
-                        boot=boot,
-                        stage0=stage0,
-                        website=website,
-                        all_suites=all_suites,
-                    )
-            elif p.startswith("test/x86/") or p.startswith("test/gpu/"):
-                tool_suites.add("targets")
-            elif p == "test/generation-fixture.disp":
-                tool_suites.add("command")
-            elif p.startswith("test/fixtures/optimizer/"):
-                tool_suites.add("optimizer")
-            elif p.startswith("examples/stage2-syntax/"):
-                tool_suites.add("command")
-            elif p.startswith("examples/") or p.startswith("test/") and not (p.endswith(".cases") or p.endswith(".disp")):
-                # Non-suite markdown/doc files under test/ (e.g. test/MIGRATION.md) or standalone examples/*.disp.
-                if p.endswith(".md"):
-                    continue
-                if p.startswith("examples/") and p.endswith(".disp"):
-                    # Standalone example (not demo_ml): no library suite imports it, lint doesn't scan examples.
-                    continue
-                return _full_result(
-                    reason=f"unknown test asset trigger: {p}",
-                    boot=boot,
-                    stage0=stage0,
-                    website=website,
-                    all_suites=all_suites,
-                )
-
-            # Reverse-dependent test suites through the transitive use-graph.
-            rev = transitive_closure(reverse, [p])
-            for dep_suite in rev:
-                if dep_suite in all_suites_set:
-                    affected_suites.add(dep_suite)
-
-            # Check if any native-tools entrypoint transitively depends on `p`.
-            if p in cmd_deps:
-                tool_suites.add("command")
-            if p in tgt_deps:
-                tool_suites.add("targets")
-            if p in opt_deps:
-                tool_suites.add("optimizer")
-            continue
-
-        # Any unknown root/top-level file (e.g. a new top-level .disp file): fail closed!
-        return _full_result(
-            reason=f"unknown changed path: {p}",
-            boot=boot,
-            stage0=stage0,
-            website=website,
-            all_suites=all_suites,
-        )
+        saw_fast_python = saw_fast_python or is_fast_py
 
     ordered_suites = sorted(affected_suites)
     ordered_tools = [t for t in ALL_TOOL_SUITES if t in tool_suites]
@@ -830,6 +937,7 @@ def analyze_changes(
         "run_tools": run_tools,
         "tool_suites": ordered_tools if ordered_tools else ["proofs"],
         "build_snap": build_snap,
+        "stdlib_key": stdlib_key,
     }
 
 
@@ -847,6 +955,7 @@ def write_github_outputs(result: dict[str, Any], out_path: Path) -> None:
         f"shard_count={result['shard_count']}",
         f"tool_suites={json.dumps(result['tool_suites'], separators=(',', ':'))}",
         f"library_files={json.dumps(result['library_files'], separators=(',', ':')) if result['mode'] == 'targeted' else ''}",
+        f"stdlib_key={result['stdlib_key']}",
     ]
     with out_path.open("a", encoding="utf-8") as f:
         for line in lines:
@@ -854,15 +963,19 @@ def write_github_outputs(result: dict[str, Any], out_path: Path) -> None:
 
 
 def _git_diff_files(base: str, head: str, repo_root: Path) -> list[str]:
-    out = subprocess.check_output(["git", "diff", "--name-only", base, head], cwd=repo_root, text=True)
-    return [ln.strip() for ln in out.splitlines() if ln.strip()]
+    out = subprocess.check_output(
+        ["git", "-c", "core.quotePath=false", "diff", "--no-renames", "--name-only", "-z", base, head],
+        cwd=repo_root,
+    )
+    return [chunk.decode("utf-8", errors="surrogateescape") for chunk in out.split(b"\0") if chunk]
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--event", default="pull_request", help="GitHub event name (pull_request, push, workflow_dispatch)")
     ap.add_argument("--repo-root", type=Path, default=ROOT)
-    ap.add_argument("--files-file", type=Path, help="File listing changed paths (one per line)")
+    ap.add_argument("--files-file", type=Path, help="File listing changed paths (one per line, or NUL-delimited with --null)")
+    ap.add_argument("--null", action="store_true", help="Read --files-file as NUL-delimited paths (matching git diff -z)")
     ap.add_argument("--git-diff", nargs=2, metavar=("BASE", "HEAD"), help="Compute changed paths via git diff BASE HEAD")
     ap.add_argument("--github-output", type=Path, help="Append GitHub Actions outputs to this file")
     ap.add_argument("--json", action="store_true", help="Print JSON summary to stdout")
@@ -872,7 +985,11 @@ def main(argv: list[str] | None = None) -> int:
     repo_root = args.repo_root.resolve()
     changed: list[str] = list(args.files)
     if args.files_file is not None:
-        changed.extend(ln.strip() for ln in args.files_file.read_text(encoding="utf-8").splitlines() if ln.strip())
+        if args.null:
+            raw = args.files_file.read_bytes()
+            changed.extend(chunk.decode("utf-8", errors="surrogateescape") for chunk in raw.split(b"\0") if chunk)
+        else:
+            changed.extend(ln.strip() for ln in args.files_file.read_text(encoding="utf-8").splitlines() if ln.strip())
     if args.git_diff is not None:
         changed.extend(_git_diff_files(args.git_diff[0], args.git_diff[1], repo_root))
 

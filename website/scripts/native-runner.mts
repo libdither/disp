@@ -24,7 +24,17 @@ function sources() {
 
 const wasm = readFileSync(new URL('../static/disp_boot.wasm', import.meta.url))
 export const runner = new DispRunner(new Uint8Array(wasm).buffer, sources())
-await runner.restoreSnapshot(readFileSync(new URL('../static/kernel.snap', import.meta.url)))
+const snapUrl = new URL('../static/kernel.snap', import.meta.url)
+let snapBytes: Buffer
+try {
+  snapBytes = readFileSync(snapUrl)
+} catch (err) {
+  if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+    throw new Error('Missing website/static/kernel.snap. Run `npm run snapshot:ensure` (or `python scripts/web-compiler.py --ensure`) first.')
+  }
+  throw err
+}
+await runner.restoreSnapshot(snapBytes)
 export const bracketReplay = (term: Cir) => replay(term, runner.compiler)
 
 export function runSnippet(name: string, src: string, verifyTypes: boolean) {
