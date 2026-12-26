@@ -1,0 +1,77 @@
+// Tests for installed `checked_exports` (`st_checked_exports`) optimization and guard rejection.
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "checked_exports.disp"
+open use "checked_exports_verified.disp"
+let checked := use "checked_exports.opt.disp"
+let raw_checked := use raw "checked_exports.opt.disp"
+let state := use raw "state.disp"
+
+test raw_checked.st_checked_exports_fast = checked.st_checked_exports_fast
+test state.st_checked_exports = checked.st_checked_exports
+test state.st_checked_exports = checked.st_checked_exports_fast
+
+let cert1 := ("Cert", 1)
+let cert2 := ("Cert", 2)
+let exps := [("pub_ok", 10), ("pub_mismatch", 99), ("only_priv", 20), ("pend", 30)]
+let facts := [
+	(10, [("pub_ok", cert1), (t("pub_ok"), cert1), ("missing", cert2)]),
+	(20, [(t("only_priv"), cert1)]),
+	(30, [("pend", t(0))]),
+	(40, [("pub_mismatch", cert1)])
+]
+test state.st_checked_exports([], exps) = []
+test state.st_checked_exports(facts, []) = []
+test state.st_checked_exports(facts, exps) = [(10, [("pub_ok", cert1)])]
+test state.st_checked_exports(facts, exps) = st_checked_exports_spec(facts, exps)
+
+// Non-string / arbitrary tree values and owners.
+let odd_exps := [(t, 1), (t(2), 2), ((3, 4), 5)]
+let odd_facts := [
+	(1, [(t, cert1)]),
+	(2, [(t(2), cert1)]),
+	(5, [((3, 4), cert1), ((3, 4), t(0))])
+]
+test state.st_checked_exports(odd_facts, odd_exps) = st_checked_exports_spec(odd_facts, odd_exps)
+
+// Cutoff at 96 facts x 192 exports, with shared suffixes.
+let rec mk_exps := {n, acc} =>
+	if (is_zero(n)) { acc }
+	else {
+		let nm := raw_str_concat(["fn_", raw_nat_to_str(n), "_suffix"])
+		mk_exps(nat_pred(n), cons((nm, n), acc))
+	}
+let rec mk_facts := {n, acc} =>
+	if (is_zero(n)) { acc }
+	else {
+		let nm := raw_str_concat(["fn_", raw_nat_to_str(n), "_suffix"])
+		let refs := [(nm, cert1), (t(nm), cert2), (nm, t(0))]
+		mk_facts(nat_pred(n), cons((n, refs), acc))
+	}
+let f95 := mk_facts(95, [])
+let f96 := mk_facts(96, [])
+let e191 := mk_exps(191, [])
+let e192 := mk_exps(192, [])
+test checked.st_use_checked_exports_index(f95, e192) = false
+test checked.st_use_checked_exports_index(f96, e191) = false
+test checked.st_use_checked_exports_index(f96, e192) = true
+
+let wide_facts := raw_append(facts, f96)
+let wide_exps := raw_append(exps, e192)
+test state.st_checked_exports(f95, e192) = st_checked_exports_spec(f95, e192)
+test state.st_checked_exports(wide_facts, wide_exps) = st_checked_exports_spec(wide_facts, wide_exps)
+test state.st_checked_exports(raw_append(odd_facts, f96), raw_append(odd_exps, e192)) =
+	st_checked_exports_spec(raw_append(odd_facts, f96), raw_append(odd_exps, e192))
+
+// Guard rejection: returning facts unchanged cannot pass `typed_fn2_equiv_guard(CheckedIndex, Rows, CheckedIndex)`.
+let drop_all := {_fs, _es} => []
+let broken := {fs, _es} => fs
+let propose := {f} => {
+	let CheckedIndex := List(Pair(Tree, List(Tree)))
+	let g := typed_fn2_equiv_guard(CheckedIndex, List(Tree), CheckedIndex)
+	g(t(drop_all), { value := t({ new := f; proof := {_a, _b} => qed }); guard := t })
+}
+test (drop_all(facts, exps) != broken(facts, exps)) = true
+test propose(drop_all).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")

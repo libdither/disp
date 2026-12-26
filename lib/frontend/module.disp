@@ -349,15 +349,8 @@ raw let named_records := {fs, name} =>
 raw let imported_record := {art} => t(record_meta(art_exports(art), art_checked(art), art_records(art)))
 
 /// An open can replace a checked name with an untyped binding of the very same value.
-raw let rec checked_shadow_all := {index, bindings} =>
-	if (index.is_nil || bindings.is_nil) { index }
-	else {
-		let (name, value) := bindings.head
-		checked_shadow_all(checked_shadow(index, value, name), bindings.tail)
-	}
-
 raw let replace_fields := {index, bindings, fields} =>
-	checked_merge(fields, checked_shadow_all(index, bindings))
+	checked_merge(fields, st_checked_shadow_all(index, bindings))
 
 /// Keep only checked facts whose owner name is not yet bound in `bindings`
 /// (preserves prior local checks when an `export` bundle shadows an existing `let`).
@@ -418,7 +411,8 @@ raw let rec record_values := {records} =>
 raw let open_fields := {fs, bindings, fields, records} => {
 	let checked := fs_with_checked(fs, replace_fields(fs_checked(fs), bindings, fields), opened_exports(fs, bindings, fields))
 	let incoming := matching_records(records, bindings)
-	let meta := st_append(record_values(incoming), fs_rec_meta(fs))
+	let meta := if (incoming.is_nil) { fs_rec_meta(fs) }
+		else { st_dedup_meta(st_append(record_values(incoming), fs_rec_meta(fs))) }
 	let next := fs_with_records(checked, meta, st_append(incoming, fs_records(fs)))
 	fs_set(next, 24, opened_records(fs, bindings, incoming))
 }
@@ -583,26 +577,6 @@ raw let checked_refs_with := {fs, deps, initial} => {
 
 raw let checked_refs := {fs, deps} => checked_refs_with(fs, deps, ([], []))
 
-/// A private or replaced declaration cannot publish a signature by sharing a value.
-raw let rec published_refs := {refs, value, exports} =>
-	if (refs.is_nil) { [] }
-	else {
-		let (owner, cert) := refs.head
-		let rest := published_refs(refs.tail, value, exports)
-		if (is_fork(owner) && is_fork(cert) && st_lookup(exports, owner) == t(value)) {
-			cons(refs.head, rest)
-		} else { rest }
-	}
-
-raw let rec checked_exports := {facts, exports} =>
-	if (facts.is_nil) { [] }
-	else {
-		let (value, refs) := facts.head
-		let public := published_refs(refs, value, exports)
-		let rest := checked_exports(facts.tail, exports)
-		if (public.is_nil) { rest } else { cons((value, public), rest) }
-	}
-
 raw let rec has_pending_entry := {verifs, entry} =>
 	not(verifs.is_nil) && (verifs.head.fst == entry || has_pending_entry(verifs.tail, entry))
 
@@ -627,7 +601,7 @@ raw let rec with_checks := {fs, name, deps} =>
 /// Defaults share the current batch. An explicit fill may carry only
 /// already verified references into the child and its cache key.
 raw let sealed_record := {meta} =>
-	record_meta(meta.fst, checked_exports(record_index(meta), meta.fst), map_records(record_children(meta), checked_exports))
+	record_meta(meta.fst, st_checked_exports(record_index(meta), meta.fst), map_records(record_children(meta), st_checked_exports))
 
 raw let eval_given := {fs, e} =>
 	if (e.fst == "Record") {
@@ -1014,24 +988,6 @@ raw let rec open_guarded := {fs, fields, guards, requests, acc, g_facts, g_edges
 		}
 	}
 
-raw let rec adopt_guards := {incoming, guards} =>
-	if (incoming.is_nil) { guards }
-	else {
-		let nm := incoming.head.fst
-		let next := if (is_stem(st_lookup(guards, nm))) { guards } else { cons(incoming.head, guards) }
-		adopt_guards(incoming.tail, next)
-	}
-
-// A guard may transform the payload or only install a policy. Do not attach
-// the payload's record fields or extraction recipe to a different tree.
-raw let rec open_metadata := {entries, src, bound} =>
-	if (entries.is_nil || src == bound) { entries }
-	else {
-		let nm := entries.head.fst
-		let rest := open_metadata(entries.tail, src, bound)
-		if (st_lookup(src, nm) == st_lookup(bound, nm)) { cons(entries.head, rest) } else { rest }
-	}
-
 // Remember the vocabulary supplied by imports. Local declarations may
 // replace a marker, in which case the declaration must actually run it.
 raw let opened_vocab := {vocab, exps} => {
@@ -1048,13 +1004,13 @@ raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, g
 	let bindings1 := st_splice_bindings(exps, fs_bindings(fs))
 	let exports1 := if (fs_is_barrel(fs)) { st_splice_bindings(exps, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
 	let base := shadow_fields(fs, exps)
-	let rec_meta1 := st_splice_bindings(open_metadata(art_rec_meta(mod_art), art_exports(mod_art), exps), fs_rec_meta(base))
+	let rec_meta1 := st_splice_meta(st_open_metadata(art_rec_meta(mod_art), art_exports(mod_art), exps), fs_rec_meta(base))
 	let cache1 := cons((cache_key, mod_art), fs_mod_cache(fs))
 	let prior := st_append(guard_requests(art_deltas(mod_art), exps), fs_deltas_rev(fs))
 	let deltas1 := cons(delta_open(path), prior)
 	let core_map1 := st_merge_core_map(art_core_map(mod_art), fs_core_map(fs))
 	let export_cirs1 :=
-		if (fs_is_barrel(fs)) { st_splice_bindings(open_metadata(art_export_cirs(mod_art), art_exports(mod_art), exps), fs_export_cirs(fs)) }
+		if (fs_is_barrel(fs)) { st_splice_bindings(st_open_metadata(art_export_cirs(mod_art), art_exports(mod_art), exps), fs_export_cirs(fs)) }
 		else { fs_export_cirs(fs) }
 	let types1 := st_append(art_export_types(mod_art), fs_types(fs))
 	let export_types1 :=
@@ -1067,7 +1023,7 @@ raw let splice_checked_art := {fs, path, mod_art, cache_key, rest_items, exps, g
 		bindings1,
 		exports1,
 		rec_meta1,
-		adopt_guards(art_export_guards(mod_art), guards),
+		st_adopt_guards(art_export_guards(mod_art), guards),
 		fs_raw_mode(fs),
 		rest_items,
 		mark_verify_edges(fs_pending_verifs(fs), not(g_edges.is_nil)),
@@ -1137,7 +1093,7 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 					let bindings1 := st_splice_bindings(kvs, fs_bindings(fs))
 					let exports1 := if (exports) { st_splice_bindings(kvs, fs_exports_rev(fs)) } else { fs_exports_rev(fs) }
 					let base := shadow_fields(fs, kvs)
-					let rec_meta1 := st_splice_bindings(st_append(tvs, pms), fs_rec_meta(base))
+					let rec_meta1 := st_splice_meta(st_append(tvs, pms), fs_rec_meta(base))
 					let local := with_checks(fs, "bundle", deps)
 					let pending_raw := fs_pending_verifs(local)
 					let pending := prior_list(pending_raw)
@@ -1150,7 +1106,7 @@ raw let commit_bundle := {fs, pay, rest, publish} => {
 							(v_next, bv.snd)
 						}
 					let tys := bundle_entries_to_types(bval.snd)
-					let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { adopt_guards(bundle_entries_to_guards(bval.snd, []), g_adopt) }
+					let guards1 := if (fs_raw_mode(fs)) { fs_guards(fs) } else { st_adopt_guards(bundle_entries_to_guards(bval.snd, []), g_adopt) }
 					let lexical := if (publish) { checked_merge(keep_new_facts(facts, fs_bindings(fs)), fs_checked(fs)) }
 						else { replace_fields(fs_checked(fs), kvs, facts) }
 					let published := if (exports) { replace_fields(fs_pub_checked(fs), kvs, facts) } else { fs_pub_checked(fs) }
@@ -1237,20 +1193,6 @@ raw front_start_parsed := {cfg, parsed} => {
 raw front_start_source :: {cfg : Tree, src : Tree} -> Tree :=>
 	front_start_parsed(cfg, parse_disp_source(src))
 
-/// Methods and variant descriptors use tagged keys. Plain record names are
-/// visible to an opener only when the same binding is actually exported.
-raw let rec exported_meta := {entries, exports, bindings, acc} =>
-	if (entries.is_nil) { st_rev(acc) }
-	else {
-		let name := entries.head.fst
-		let tag := name.fst
-		let keep := if (tag == "__method__" || tag == "__tagval__" || tag == "__params__") { true }
-			else if (tag == "__rec_fields__") { is_stem(st_lookup(exports, name.snd)) }
-			else if let Stem(value) = st_lookup(exports, name) { st_lookup(bindings, name) == t(value) }
-			else { false }
-		exported_meta(entries.tail, exports, bindings, if (keep) { cons(entries.head, acc) } else { acc })
-	}
-
 raw let rec pending_entries := {xs} =>
 	if (xs.is_nil) { [] } else { cons(xs.head.fst, pending_entries(xs.tail)) }
 
@@ -1278,13 +1220,13 @@ raw front_step :: {fs : Tree} -> Tree :=>
 						abstract_exports_go(st_rev(hyps_rev), raw_exports)
 					} else { raw_exports }
 				let records := if (fs_raw_mode(fs)) { [] } else {
-					map_records(matching_records(fs_pub_records(fs), final_exports), checked_exports)
+					map_records(matching_records(fs_pub_records(fs), final_exports), st_checked_exports)
 				}
-				let meta := exported_meta(fs_rec_meta(fs), final_exports, fs_bindings(fs), [])
+				let meta := st_exported_meta(fs_rec_meta(fs), final_exports, fs_bindings(fs))
 				let values := record_values(records)
 				let art := mk_mod_art_typed(
 					final_exports,
-					st_append(values, st_unshadowed_meta(meta, values)),
+					st_dedup_meta(st_append(values, st_unshadowed_meta(meta, values))),
 					st_rev(fs_tests_rev(fs)),
 					st_rev(fs_deltas_rev(fs)),
 					fs_core_map(fs),
@@ -1292,7 +1234,7 @@ raw front_step :: {fs : Tree} -> Tree :=>
 					fs_bindings(fs),
 					fs_export_types(fs),
 					st_guards_of_exports(fs_guards(fs), final_exports),
-					if (fs_raw_mode(fs)) { [] } else { checked_exports(fs_pub_checked(fs), final_exports) }
+					if (fs_raw_mode(fs)) { [] } else { st_checked_exports(fs_pub_checked(fs), final_exports) }
 				)
 				step_done(art_with_records(art, records))
 			}

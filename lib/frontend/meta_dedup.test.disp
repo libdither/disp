@@ -1,0 +1,82 @@
+// Tests for installed `meta_dedup` (`st_dedup_meta`) optimization, semantic preservation, and guard rejection.
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "assoc.disp"
+open use "meta_dedup.disp"
+open use "meta_dedup_props.disp"
+open use "meta_dedup_verified.disp"
+let checked := use "meta_dedup.opt.disp"
+let impl := use "meta_dedup_impl.disp"
+let raw_impl := use raw "meta_dedup_impl.disp"
+let state := use raw "state.disp"
+
+test raw_impl.st_dedup_meta_fast = impl.st_dedup_meta_fast
+test state.st_dedup_meta = checked.st_dedup_meta
+test state.st_dedup_meta = impl.st_dedup_meta_fast
+
+let k_tag := ("__tagval__", "Some")
+let k_meth := ("__method__", "map")
+let k_rec := ("__rec_fields__", "Point")
+let small := [
+	(k_tag, "OptA"),
+	(k_meth, 1),
+	(k_tag, "OptA"),
+	(k_rec, ["x", "y"]),
+	(k_tag, "OptB"),
+	(k_meth, 1),
+	("Point", 7),
+	(k_tag, "OptB"),
+	("Point", 7)
+]
+test state.st_dedup_meta([]) = []
+test state.st_dedup_meta(small) = st_dedup_meta_spec(small)
+test state.st_dedup_meta(small) = [
+	(k_tag, "OptA"),
+	(k_meth, 1),
+	(k_rec, ["x", "y"]),
+	(k_tag, "OptB"),
+	("Point", 7)
+]
+test assoc_lookup(state.st_dedup_meta(small), k_tag) = t("OptA")
+test conflicting_tag_spec(state.st_dedup_meta(small), k_tag, t) = true
+test conflicting_tag_spec(state.st_dedup_meta([(k_tag, "OptA"), (k_tag, "OptA")]), k_tag, t) = false
+
+// Non-string / arbitrary tree keys and values.
+let odd := [t, t(2), (t, 1), (t, 1), (t, 2), (t(3), t(4)), (t(3), t(4)), ((t, t), 5), ((t, t), 5)]
+test state.st_dedup_meta(odd) = st_dedup_meta_spec(odd)
+
+// Cutoff at 24 rows, including colliding first/last bytes and repeated tag conflicts.
+let rec pad_dups := {n, rows} =>
+	if (is_zero(n)) { rows }
+	else {
+		let key := raw_str_concat(["a_", raw_nat_to_str(n), "_z"])
+		pad_dups(nat_pred(n), cons((key, n), rows))
+	}
+let below := pad_dups(23, [])
+let at := pad_dups(24, [])
+test impl.st_use_meta_dedup_index(below) = false
+test impl.st_use_meta_dedup_index(at) = true
+
+let dup_wide := raw_append(raw_append(at, small), raw_append(at, small))
+test state.st_dedup_meta(below) = st_dedup_meta_spec(below)
+test state.st_dedup_meta(at) = st_dedup_meta_spec(at)
+test state.st_dedup_meta(dup_wide) = st_dedup_meta_spec(dup_wide)
+test raw_len(state.st_dedup_meta(dup_wide)) = 29
+test conflicting_tag_spec(state.st_dedup_meta(dup_wide), k_tag, t) = true
+test state.st_dedup_meta(raw_append(at, odd)) = st_dedup_meta_spec(raw_append(at, odd))
+
+// `st_splice_meta` deduplicates spliced rows while keeping latest-first order.
+test state.st_splice_meta([], small) = small
+test state.st_splice_meta(small, small) = state.st_dedup_meta(state.st_splice_bindings(small, small))
+
+// Guard rejection: dropping later rows cannot pass `typed_fn_equiv_guard(List(Tree), List(Tree))`.
+let id_rows := {xs} => xs
+let broken := {xs} => if (xs.is_nil) { [] } else { [xs.head] }
+let propose := {f} => {
+	let g := typed_fn_equiv_guard(List(Tree), List(Tree))
+	g(t(id_rows), { value := t({ new := f; proof := {_xs} => qed }); guard := t })
+}
+test (id_rows(small) != broken(small)) = true
+test propose(id_rows).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")

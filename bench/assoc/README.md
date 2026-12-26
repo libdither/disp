@@ -1,19 +1,29 @@
 # Reusable association-list optimizations in the frontend
 
-This benchmark compares four frontend association-list scans against verified replacements built on one shared
+This benchmark compares ten frontend association-list and metadata scans against verified replacements built on one shared
 foundation: [SelectCell and LookupCell](../../lib/virtual_double/select.disp),
 [unparameterized bucket indexing](../../lib/frontend/assoc_buckets.disp),
+[two-level bucket sets](../../lib/frontend/assoc_set.disp),
 [shared-suffix string bucketing](../../lib/frontend/assoc_index.disp),
 [a width-gated planner](../../lib/frontend/assoc_plan.disp), and
 [compound-key shape filtering](../../lib/frontend/assoc_shape.disp).
 
-All four replacements are checked by the untouched [pinned kernel](../../core/kernel.disp),
-re-verified through their [binding-filter](../../lib/frontend/binding_filter.opt.disp) and
-[core-map](../../lib/frontend/core_index.opt.disp) guards, and connected to the raw frontend in
+All ten replacements are checked by the untouched [pinned kernel](../../core/kernel.disp),
+re-verified through their overlay guards
+([binding_filter.opt.disp](../../lib/frontend/binding_filter.opt.disp),
+[core_index.opt.disp](../../lib/frontend/core_index.opt.disp),
+[meta_dedup.opt.disp](../../lib/frontend/meta_dedup.opt.disp),
+[guard_merge.opt.disp](../../lib/frontend/guard_merge.opt.disp),
+[checked_exports.opt.disp](../../lib/frontend/checked_exports.opt.disp),
+[open_meta.opt.disp](../../lib/frontend/open_meta.opt.disp),
+[exported_meta.opt.disp](../../lib/frontend/exported_meta.opt.disp),
+[checked_shadow.opt.disp](../../lib/frontend/checked_shadow.opt.disp)),
+and connected to the raw frontend in
 [state.disp](../../lib/frontend/state.disp) and [module.disp](../../lib/frontend/module.disp) by
-checked installation theorems
-([binding_filter_verified.disp](../../lib/frontend/binding_filter_verified.disp),
-[core_index_verified.disp](../../lib/frontend/core_index_verified.disp)).
+checked installation theorems (`*_verified.disp`). Exact `(key, value)` row deduplication
+([meta_dedup.disp](../../lib/frontend/meta_dedup.disp)) also carries kernel-checked semantic preservation theorems
+([meta_dedup_props.disp](../../lib/frontend/meta_dedup_props.disp)) proving preservation of both first-hit `assoc_lookup`
+and ambiguous variant detection (`conflicting_tag`).
 
 ## Running the microbenchmark
 
@@ -27,6 +37,12 @@ bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- unshadowed_meta 12
 bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- matching_records 12345 small empty below_xs below_env just_above wide_guards surface fan rebound suffix long_prefix
 bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- exported_guards 12345 small empty std below_xs below_env just_above wide_guards surface fan rebound suffix long_prefix
 bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_merge_core_map 12345 core_small core_surface core_guards core_std core_verdict core_eq core_nat core_collide
+bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_dedup_meta 12345 small dedup_std dedup_collide
+bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_adopt_guards 12345 small guard_std guard_wide guard_collide
+bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_checked_exports 12345 small ce_std ce_verdict ce_collide
+bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_open_metadata 12345 small om_std om_plain om_collide
+bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_exported_meta 12345 small em_std em_plain em_collide
+bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_checked_shadow_all 12345 small cs_std cs_disjoint cs_collide
 ```
 
 ## Proof-reuse costs
@@ -91,3 +107,51 @@ per-compiler pre-populated module caches so root opens, metadata shadowing and c
 | `disp test lib/std.disp` (warm imports) | 5 | 2.532 s | 2.220 s | -12.3% (1.14×) | 5/5 |
 | `disp test lib/std.test.disp` (warm imports) | 5 | 18.526 s | 17.996 s | -2.9% (1.03×) | 4/5 |
 | `disp test lib/frontend/loader.test.disp` (`DISP_MOD_CACHE=0`) | 3 | 16.550 s | 15.976 s | -3.5% (1.04×) | 2/3 |
+
+## Metadata deduplication & frontend scan wave (Wave 1 Track 1B)
+
+Exact `(key, value)` row deduplication eliminates exponential `fs_rec_meta` duplication across diamond opens while
+preserving all unique `(key, value)` pairs, first-hit lookups, and `conflicting_tag` ambiguity detection:
+
+| Module | `art_rec_meta` before | `art_rec_meta` after | Reduction | Unique keys / `(k, v)` | Tag conflicts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `lib/verdict.disp` | 13,360 | 472 | 28.3× | 461 / 472 | 0 → 0 |
+| `lib/std.disp` | 172,939 | 586 | 295.1× | 548 / 586 | 0 → 0 |
+| `lib/domain.test.disp` | 1,560,275 | 763 | 2,044.9× | 683 / 763 | 1 → 1 (`Split`) |
+
+After deduplication, `unshadowed_meta` on `std_list` shrinks from `172,939 × 50` (260.0M installed cycles) to
+`586 × 50` (342K installed cycles, 760× faster).
+
+### New scan microbenchmark medians (cycles, 5 alternating pairs on CPU 0)
+
+| Function | Sample | Scan median | Installed median | Speedup | Wins |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `st_dedup_meta` | `small` (`16`, below cutoff 24) | 6,194 | 6,308 | 0.98× | 1/5 |
+| `st_dedup_meta` | `dedup_std` (`4,232`, `4× (std + verdict)`) | 131,234,482 | 32,458,308 | 4.04× | 5/5 |
+| `st_dedup_meta` | `dedup_collide` (`1,024`, same first/last byte) | 8,569,912 | 9,816,160 | 0.87× | 0/5 |
+| `st_adopt_guards` | `small` (`16 × 16`, below cutoff `64 × 64`) | 9,690 | 11,552 | 0.84× | 0/5 |
+| `st_adopt_guards` | `guard_wide` (`256 × 256`) | 3,980,348 | 1,095,350 | 3.63× | 5/5 |
+| `st_adopt_guards` | `guard_collide` (`256 × 256`, same final byte) | 3,920,232 | 5,462,386 | 0.72× | 0/5 |
+| `st_checked_exports` | `small` (`16 × 16`, below cutoff `96 × 192`) | 20,824 | 20,368 | 1.02× | 2/5 |
+| `st_checked_exports` | `ce_std` (`183 × 514`, real `lib/std.disp`) | 3,473,048 | 1,481,962 | 2.34× | 5/5 |
+| `st_checked_exports` | `ce_collide` (`256 × 256`, shared suffix) | 3,982,590 | 1,260,042 | 3.16× | 5/5 |
+| `st_open_metadata` | `small` (`16 × 16 × 17`) | 39,292 | 47,500 | 0.83× | 0/5 |
+| `st_open_metadata` | `om_std` (`586 × 514 × 515`, real `lib/std.disp`) | 32,424,146 | 138,206 | 234.6× | 5/5 |
+| `st_open_metadata` | `om_plain` (`512 × 512 × 513`, plain keys) | 22,717,464 | 4,295,710 | 5.29× | 5/5 |
+| `st_open_metadata` | `om_collide` (`256 × 256 × 257`, shared suffix) | 5,184,948 | 3,597,916 | 1.44× | 4/5 |
+| `st_exported_meta` | `small` (`16 × 16 × 16`, below cutoff 96) | 24,510 | 26,144 | 0.94× | 0/5 |
+| `st_exported_meta` | `em_std` (`586 × 514 × 535`, real `lib/std.disp`) | 496,356 | 556,358 | 0.89× | 2/5 |
+| `st_exported_meta` | `em_plain` (`512 × 512 × 512`, plain keys) | 34,670,440 | 7,389,366 | 4.69× | 5/5 |
+| `st_exported_meta` | `em_collide` (`256 × 256 × 256`, shared suffix) | 10,192,018 | 2,793,456 | 3.65× | 5/5 |
+| `st_checked_shadow_all` | `small` (`16 × 16`, below cutoff `32 × 32`) | 21,964 | 13,946 | 1.57× | 4/5 |
+| `st_checked_shadow_all` | `cs_std` (`183 × 514`, real `lib/std.disp`) | 23,341,728 | 17,105,510 | 1.36× | 5/5 |
+| `st_checked_shadow_all` | `cs_disjoint` (`183 × 50`, real `std × list`) | 3,409,246 | 4,102,024 | 0.83× | 1/5 |
+| `st_checked_shadow_all` | `cs_collide` (`256 × 256`, colliding shapes) | 2,533,194 | 2,603,000 | 0.97× | 2/5 |
+
+### Cold whole-compiler paired timings (CPU 0, `DISP_MOD_CACHE=0`, 5 pairs)
+
+| Workload | Pairs | Incumbent median | Candidate median | Delta | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `verdict_load` (`lib/verdict.disp`) | 5 | 5.666 s | 5.291 s | -6.62% (1.07×) | 3/5 |
+| `std_load` (`lib/std.disp`) | 5 | 22.345 s | 20.340 s | -8.97% (1.10×) | 4/5 |
+| `domain_test_load` (`lib/domain.test.disp`) | 5 | 56.498 s | 39.136 s | -30.73% (1.44×) | 5/5 |

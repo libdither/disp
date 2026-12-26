@@ -1,0 +1,38 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "assoc.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use raw "../guards.disp"
+
+let Rows := List(Tree)
+let CheckedIndex := List(Pair(Tree, Rows))
+
+/// Retain only public certified references whose owner is exported with the same value.
+raw rec published_refs_spec : {refs : Rows, value : Tree, exports : Rows} -> Rows :=>
+	if (refs.is_nil) { [] }
+	else {
+		let (owner, cert) := refs.head
+		let rest := published_refs_spec(refs.tail, value, exports)
+		if (is_fork(owner)) {
+			if (is_fork(cert)) {
+				let hit := assoc_lookup(exports, owner)
+				if (hit == t(value)) { cons(refs.head, rest) } else { rest }
+			} else { rest }
+		} else { rest }
+	}
+
+/// Filter a checked-fact index to entries published by `exports`.
+raw rec st_checked_exports_spec : {facts : CheckedIndex, exports : Rows} -> CheckedIndex :=>
+	if (facts.is_nil) { [] }
+	else {
+		let (value, refs) := facts.head
+		let public := published_refs_spec(refs, value, exports)
+		let rest := st_checked_exports_spec(facts.tail, exports)
+		if (public.is_nil) { rest } else { cons((value, public), rest) }
+	}
+
+/// Guarded checked-export filter; verified overlays replace it via `typed_fn2_equiv_guard`.
+guard(typed_fn2_equiv_guard(CheckedIndex, Rows, CheckedIndex))
+st_checked_exports : CheckedIndex -> Rows -> CheckedIndex := st_checked_exports_spec

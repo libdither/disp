@@ -1,0 +1,128 @@
+// lint-allow-file(no-tree-type)
+// Raw consumers get only the fast implementation. Checked imports verify both proof and guard.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "assoc.disp"
+raw open use raw "assoc_buckets.disp"
+raw open use raw "checked_shadow.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "assoc_buckets.disp"
+open use "checked_shadow.disp"
+
+let Rows := List(Tree)
+
+raw let rec sget : Rows -> Tree -> Tree := {kidx, k} =>
+	if (kidx.is_nil) { t } else { bucket_get(kidx, k, []) }
+
+/// Skip bindings whose value is absent from `index` using a read-only shape-bucketed key index.
+raw let rec shadow_bucket_loop : {bs : Rows, index : Rows, kidx : Rows} -> Rows :=>
+	if (bs.is_nil) { index }
+	else {
+		let b := bs.head
+		if (is_stem(sget(kidx, row_val(b)))) {
+			shadow_bucket_loop(bs.tail, checked_shadow_one(index, row_val(b), row_nm(b)), kidx)
+		} else {
+			shadow_bucket_loop(bs.tail, index, kidx)
+		}
+	}
+
+raw let indexed_shadow : Rows -> Rows -> Rows := {index, bindings} =>
+	shadow_bucket_loop(bindings, index, bucket_build(index, []))
+
+raw let rec wide_rows : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide_rows(tl, nat_pred(n)) }, xs)
+
+/// Width gate: build a shape-bucketed key index at 32+ checked entries and 32+ bindings.
+raw rec st_use_shadow_index : Rows -> Rows -> Bool := {index, bindings} =>
+	if (wide_rows(index, 31)) { wide_rows(bindings, 31) } else { false }
+
+raw let shadow_small : Rows -> Rows -> Rows := {index, bindings} =>
+	if (index.is_nil) { [] } else { checked_shadow_loop(bindings, index) }
+
+/// Verified key-indexed bulk checked-shadow operation.
+raw st_checked_shadow_all_fast : Rows -> Rows -> Rows := {index, bindings} =>
+	if (st_use_shadow_index(index, bindings)) {
+		indexed_shadow(index, bindings)
+	} else {
+		shadow_small(index, bindings)
+	}
+
+let KeyCell : {kidx : Rows, index : Rows} -> Type_0 :=>
+	{q : Tree} -> Eq(is_stem(sget(kidx, q)), is_stem(assoc_lookup(index, q)))
+
+let rec sget_eq : {kidx : Rows, k : Tree} -> Eq(sget(kidx, k), bucket_get(kidx, k, [])) :=>
+	if (kidx.is_nil) { qed } else { qed }
+
+let sget_key_one : {index : Rows, q : Tree} ->
+	Eq(is_stem(sget(bucket_build(index, []), q)), is_stem(assoc_lookup(index, q))) :=
+	{index, q} => seq(sget_eq(bucket_build(index, []), q), seq(bucket_correct(index, q, []), qed))
+
+let rec shadow_one_miss : {index : Rows, value : Tree, nm : Tree} ->
+	Eq(if (is_stem(assoc_lookup(index, value))) { [] } else { checked_shadow_one(index, value, nm) },
+		if (is_stem(assoc_lookup(index, value))) { [] } else { index }) :=>
+	if (index.is_nil) { qed }
+	else if (index.head.fst == value) { qed }
+	else if (is_stem(assoc_lookup(index.tail, value))) { qed }
+	else { seq(shadow_one_miss(index.tail, value, nm), qed) }
+
+let rec shadow_one_keys : {index : Rows, value : Tree, nm : Tree, q : Tree} ->
+	Eq(is_stem(assoc_lookup(checked_shadow_one(index, value, nm), q)),
+		is_stem(assoc_lookup(index, q))) :=>
+	if (index.is_nil) { qed }
+	else if (index.head.fst == value) {
+		let refs := index.head.snd
+		let keep := unshadow_one(refs, nm)
+		if (keep == refs) { qed }
+		else if (index.head.fst == q) { qed }
+		else { qed }
+	} else if (index.head.fst == q) { qed }
+	else { seq(shadow_one_keys(index.tail, value, nm, q), qed) }
+
+let rec shadow_loop_miss : {tl : Rows, index : Rows, value : Tree, nm : Tree} ->
+	Eq(if (is_stem(assoc_lookup(index, value))) { [] } else { checked_shadow_loop(tl, checked_shadow_one(index, value, nm)) },
+		if (is_stem(assoc_lookup(index, value))) { [] } else { checked_shadow_loop(tl, index) }) :=>
+	if (is_stem(assoc_lookup(index, value))) { qed }
+	else { seq(shadow_one_miss(index, value, nm), qed) }
+
+let rec key_cell_step : {kidx : Rows, index : Rows, ok : KeyCell(kidx, index), value : Tree, nm : Tree} ->
+	KeyCell(kidx, checked_shadow_one(index, value, nm)) :=>
+	{q} => seq(shadow_one_keys(index, value, nm, q), seq(ok(q), qed))
+
+let rec shadow_bucket_correct : {bs : Rows, index : Rows, kidx : Rows, ok : KeyCell(kidx, index)} ->
+	Eq(shadow_bucket_loop(bs, index, kidx), checked_shadow_loop(bs, index)) :=>
+	if (bs.is_nil) { qed }
+	else {
+		let b := bs.head
+		let val := row_val(b)
+		let nm := row_nm(b)
+		if (is_stem(assoc_lookup(index, val))) {
+			seq(ok(val),
+				seq(shadow_bucket_correct(bs.tail, checked_shadow_one(index, val, nm), kidx,
+					key_cell_step(kidx, index, ok, val, nm)), qed))
+		} else {
+			seq(ok(val),
+				seq(shadow_loop_miss(bs.tail, index, val, nm),
+					seq(shadow_bucket_correct(bs.tail, index, kidx, ok), qed)))
+		}
+	}
+
+let rec shadow_loop_nil : {bs : Rows} -> Eq(checked_shadow_loop(bs, []), []) :=>
+	if (bs.is_nil) { qed } else { seq(shadow_loop_nil(bs.tail), qed) }
+
+let rec shadow_small_correct : {index : Rows, bindings : Rows} ->
+	Eq(shadow_small(index, bindings), st_checked_shadow_all_spec(index, bindings)) :=>
+	if (index.is_nil) { seq(shadow_loop_nil(bindings), qed) } else { qed }
+
+/// Pointwise exact-list equivalence between `st_checked_shadow_all_fast` and `st_checked_shadow_all_spec`.
+st_checked_shadow_all_correct : {index : Rows, bindings : Rows} ->
+	Eq(st_checked_shadow_all_fast(index, bindings), st_checked_shadow_all_spec(index, bindings)) :=
+	{index, bindings} =>
+		if (st_use_shadow_index(index, bindings)) {
+			shadow_bucket_correct(bindings, index, bucket_build(index, []), {q} => sget_key_one(index, q))
+		} else {
+			shadow_small_correct(index, bindings)
+		}
+
+st_checked_shadow_all := { new := st_checked_shadow_all_fast; proof := st_checked_shadow_all_correct }

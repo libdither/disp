@@ -1,0 +1,13 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "checked_shadow.disp"
+let checked := use "checked_shadow.opt.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function tree approved by the guard.
+installed_checked_shadow_all : Eq(state.st_checked_shadow_all, checked.st_checked_shadow_all) := qed
+
+/// Observe the full shadowed checked-fact index produced by the installed function on every input.
+installed_checked_shadow_all_correct : {index : List(Tree), bindings : List(Tree)} ->
+	Eq(state.st_checked_shadow_all(index, bindings), st_checked_shadow_all_spec(index, bindings)) :=
+	checked.st_checked_shadow_all_correct

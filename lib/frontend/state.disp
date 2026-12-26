@@ -16,6 +16,12 @@ raw open use raw "../raw_util.disp"
 raw open use raw "export_index.opt.disp"
 raw open use raw "core_index.opt.disp"
 raw open use raw "binding_filter.opt.disp"
+raw open use raw "meta_dedup.opt.disp"
+raw open use raw "guard_merge.opt.disp"
+raw open use raw "checked_exports.opt.disp"
+raw open use raw "open_meta.opt.disp"
+raw open use raw "exported_meta.opt.disp"
+raw open use raw "checked_shadow.opt.disp"
 
 // ---- 1. List & association helpers (re-exported aliases over `lib/raw_util.disp`)
 
@@ -51,6 +57,28 @@ raw st_unshadowed_meta :: List(Tree) -> List(Tree) -> List(Tree) := unshadowed_m
 
 /// Retain records whose name and value both match the current bindings.
 raw st_matching_records :: List(Tree) -> List(Tree) -> List(Tree) := matching_records_fast
+
+/// Deduplicate exact `(key, value)` metadata rows, preserving order and tag-conflict semantics.
+raw st_dedup_meta :: List(Tree) -> List(Tree) := st_dedup_meta_fast
+
+/// Splice incoming metadata rows onto `dst` and drop exact `(key, value)` duplicates.
+raw st_splice_meta :: {src : List(Tree), dst : List(Tree)} -> List(Tree) :=>
+	if (src.is_nil) { dst } else { st_dedup_meta(st_splice_bindings(src, dst)) }
+
+/// Adopt incoming `(name, guard)` entries whose name does not already have a guard in `guards`.
+raw st_adopt_guards :: List(Tree) -> List(Tree) -> List(Tree) := st_adopt_guards_fast
+
+/// Retain imported metadata rows whose binding in `src` survived guarding unchanged in `bound`.
+raw st_open_metadata :: List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := st_open_metadata_fast
+
+/// Filter module metadata to entries exported by `exports` matching `bindings`.
+raw st_exported_meta :: List(Tree) -> List(Tree) -> List(Tree) -> List(Tree) := st_exported_meta_fast
+
+/// Filter a checked-fact index to public certified entries published by `exports`.
+raw st_checked_exports :: List(Tree) -> List(Tree) -> List(Tree) := st_checked_exports_fast
+
+/// Shadow every `(name, value)` binding in `bindings` across a checked-fact index.
+raw st_checked_shadow_all :: List(Tree) -> List(Tree) -> List(Tree) := st_checked_shadow_all_fast
 
 // ---- 2. Module Artifact (`ModArt`) & Import Request (`ModReq`) constructors / accessors
 

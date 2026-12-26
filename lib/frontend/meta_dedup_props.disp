@@ -1,0 +1,119 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "assoc.disp"
+raw open use raw "meta_dedup.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "meta_dedup.disp"
+
+let Rows := List(Tree)
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+raw let seen_row : Rows -> Tree -> Bool := raw_mem
+
+/// Exact copy of `expr.disp:conflicting_tag` for `(key, value)` tag-conflict checking.
+raw rec conflicting_tag_spec : {rows : Rows, key : Tree, first : Tree} -> Bool :=>
+	if (rows.is_nil) { false }
+	else if (rows.head.fst != key) { conflicting_tag_spec(rows.tail, key, first) }
+	else if (not(is_stem(first))) { conflicting_tag_spec(rows.tail, key, t(rows.head.snd)) }
+	else if (rows.head.snd != first.fst) { true }
+	else { conflicting_tag_spec(rows.tail, key, first) }
+
+let rec dedup_fwd : {xs : Rows, seen : Rows} -> Rows :=>
+	if (xs.is_nil) { [] }
+	else if (seen_row(seen, xs.head)) { dedup_fwd(xs.tail, seen) }
+	else { cons(xs.head, dedup_fwd(xs.tail, cons(xs.head, seen))) }
+
+let rec dedup_go_eq_fwd : {xs : Rows, seen : Rows, acc : Rows} ->
+	Eq(st_dedup_meta_go(xs, seen, acc), rev_acc(acc, dedup_fwd(xs, seen))) :=>
+	if (xs.is_nil) { qed }
+	else if (seen_row(seen, xs.head)) { dedup_go_eq_fwd(xs.tail, seen, acc) }
+	else { dedup_go_eq_fwd(xs.tail, cons(xs.head, seen), cons(xs.head, acc)) }
+
+let rec mem_implies_lookup : {seen : Rows, r : Tree} ->
+	Eq(if (seen_row(seen, r)) { is_stem(assoc_lookup(seen, r.fst)) } else { true }, true) :=>
+	if (seen.is_nil) { qed }
+	else if (seen.head == r) { qed }
+	else if (seen.head.fst == r.fst) { if (seen_row(seen.tail, r)) { qed } else { qed } }
+	else { seq(mem_implies_lookup(seen.tail, r), qed) }
+
+let rec dedup_fwd_lookup : {xs : Rows, seen : Rows, k : Tree} ->
+	Eq(if (is_stem(assoc_lookup(seen, k))) { t } else { assoc_lookup(dedup_fwd(xs, seen), k) },
+		if (is_stem(assoc_lookup(seen, k))) { t } else { assoc_lookup(xs, k) }) :=>
+	if (is_stem(assoc_lookup(seen, k))) { qed }
+	else if (xs.is_nil) { qed }
+	else if (xs.head.fst == k) {
+		seq(mem_implies_lookup(seen, xs.head),
+			if (seen_row(seen, xs.head)) { qed } else { qed })
+	} else if (seen_row(seen, xs.head)) {
+		seq(dedup_fwd_lookup(xs.tail, seen, k), qed)
+	} else {
+		seq(dedup_fwd_lookup(xs.tail, cons(xs.head, seen), k), qed)
+	}
+
+/// Exact `(key, value)` row deduplication preserves first-hit `assoc_lookup` on every key.
+rec st_dedup_meta_preserves_lookup : {xs : Rows, k : Tree} ->
+	Eq(assoc_lookup(st_dedup_meta_spec(xs), k), assoc_lookup(xs, k)) :=>
+	seq(dedup_go_eq_fwd(xs, [], []),
+		seq(dedup_fwd_lookup(xs, [], k), qed))
+
+let rec all_key_eq : {seen : Rows, k : Tree, v : Tree} -> Bool :=>
+	if (seen.is_nil) { true }
+	else if (seen.head.fst == k) {
+		if (seen.head.snd == v) { all_key_eq(seen.tail, k, v) } else { false }
+	} else { all_key_eq(seen.tail, k, v) }
+
+let rec mem_all_key_eq : {seen : Rows, r : Tree, v : Tree} ->
+	Eq(if (all_key_eq(seen, r.fst, v)) { if (seen_row(seen, r)) { r.snd == v } else { true } } else { true }, true) :=>
+	if (seen.is_nil) { qed }
+	else if (seen.head == r) {
+		if (r.snd == v) { qed } else { qed }
+	} else if (seen.head.fst == r.fst) {
+		if (seen.head.snd == v) { seq(mem_all_key_eq(seen.tail, r, v), qed) } else { qed }
+	} else { seq(mem_all_key_eq(seen.tail, r, v), qed) }
+
+let rec no_key_all_eq : {seen : Rows, k : Tree, v : Tree} ->
+	Eq(if (is_stem(assoc_lookup(seen, k))) { true } else { all_key_eq(seen, k, v) }, true) :=>
+	if (seen.is_nil) { qed }
+	else if (seen.head.fst == k) { qed }
+	else { seq(no_key_all_eq(seen.tail, k, v), qed) }
+
+let rec dedup_fwd_conflict_seen : {xs : Rows, seen : Rows, k : Tree, v : Tree} ->
+	Eq(if (all_key_eq(seen, k, v)) { conflicting_tag_spec(dedup_fwd(xs, seen), k, t(v)) } else { false },
+		if (all_key_eq(seen, k, v)) { conflicting_tag_spec(xs, k, t(v)) } else { false }) :=>
+	if (not(all_key_eq(seen, k, v))) { qed }
+	else if (xs.is_nil) { qed }
+	else if (xs.head.fst != k) {
+		if (seen_row(seen, xs.head)) { seq(dedup_fwd_conflict_seen(xs.tail, seen, k, v), qed) }
+		else { seq(dedup_fwd_conflict_seen(xs.tail, cons(xs.head, seen), k, v), qed) }
+	} else if (xs.head.snd == v) {
+		if (seen_row(seen, xs.head)) { seq(dedup_fwd_conflict_seen(xs.tail, seen, k, v), qed) }
+		else { seq(dedup_fwd_conflict_seen(xs.tail, cons(xs.head, seen), k, v), qed) }
+	} else {
+		seq(mem_all_key_eq(seen, xs.head, v),
+			if (seen_row(seen, xs.head)) { qed } else { qed })
+	}
+
+let rec dedup_fwd_conflict_none : {xs : Rows, seen : Rows, k : Tree} ->
+	Eq(if (is_stem(assoc_lookup(seen, k))) { false } else { conflicting_tag_spec(dedup_fwd(xs, seen), k, t) },
+		if (is_stem(assoc_lookup(seen, k))) { false } else { conflicting_tag_spec(xs, k, t) }) :=>
+	if (is_stem(assoc_lookup(seen, k))) { qed }
+	else if (xs.is_nil) { qed }
+	else if (xs.head.fst != k) {
+		if (seen_row(seen, xs.head)) { seq(dedup_fwd_conflict_none(xs.tail, seen, k), qed) }
+		else { seq(dedup_fwd_conflict_none(xs.tail, cons(xs.head, seen), k), qed) }
+	} else {
+		seq(mem_implies_lookup(seen, xs.head),
+			if (seen_row(seen, xs.head)) { qed }
+			else {
+				seq(no_key_all_eq(seen, k, xs.head.snd),
+					seq(dedup_fwd_conflict_seen(xs.tail, cons(xs.head, seen), k, xs.head.snd), qed))
+			})
+	}
+
+/// Exact `(key, value)` row deduplication preserves ambiguous-tag detection (`expr.disp:conflicting_tag`).
+rec st_dedup_meta_preserves_conflict : {xs : Rows, k : Tree} ->
+	Eq(conflicting_tag_spec(st_dedup_meta_spec(xs), k, t), conflicting_tag_spec(xs, k, t)) :=>
+	seq(dedup_go_eq_fwd(xs, [], []),
+		seq(dedup_fwd_conflict_none(xs, [], k), qed))

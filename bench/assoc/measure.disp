@@ -50,23 +50,44 @@ raw let rec pairs := {base, cand, args, label, repeat, reverse_order} =>
 		}
 	}
 
+raw let case_pack := {name, sample, input} =>
+	if (name == "st_dedup_meta") {
+		let label := raw_str_concat([name, " ", sample, " ", raw_nat_to_str(raw_len(input))])
+		(label, [input])
+	} else if (name == "st_open_metadata" || name == "st_exported_meta") {
+		let (xs, a, b) := input
+		let label := raw_str_concat([name, " ", sample, " ", raw_nat_to_str(raw_len(xs)), " ", raw_nat_to_str(raw_len(a)), " ", raw_nat_to_str(raw_len(b))])
+		(label, [xs, a, b])
+	} else {
+		let (xs, env) := input
+		let label := raw_str_concat([name, " ", sample, " ", raw_nat_to_str(raw_len(xs)), " ", raw_nat_to_str(raw_len(env))])
+		(label, [xs, env])
+	}
+
 raw let rec cases := {base, cand, name, samples, repeat} =>
 	if (samples.is_nil) { IO.pure(t) } else {
 		let sample := samples.head
 		input <- fixture(name, sample)
-		let (xs, env) := input
-		let label := raw_str_concat([name, " ", sample, " ", raw_nat_to_str(raw_len(xs)), " ", raw_nat_to_str(raw_len(env))])
-		_ <- pairs(base, cand, [xs, env], label, repeat, false)
+		let (label, args) := case_pack(name, sample, input)
+		_ <- pairs(base, cand, args, label, repeat, false)
 		cases(base, cand, name, samples.tail, repeat)
 	}
+
+raw let opt_file := {name} =>
+	if (name == "st_merge_core_map") { "lib/frontend/core_index_impl.disp" }
+	else if (name == "st_dedup_meta") { "lib/frontend/meta_dedup_impl.disp" }
+	else if (name == "st_adopt_guards") { "lib/frontend/guard_merge_impl.disp" }
+	else if (name == "st_checked_exports") { "lib/frontend/checked_exports.opt.disp" }
+	else if (name == "st_open_metadata") { "lib/frontend/open_meta.opt.disp" }
+	else if (name == "st_exported_meta") { "lib/frontend/exported_meta.opt.disp" }
+	else if (name == "st_checked_shadow_all") { "lib/frontend/checked_shadow.opt.disp" }
+	else { "lib/frontend/binding_filter.opt.disp" }
 
 raw main := {
 	args <- IO.args
 	let name := args.head
 	ref <- compile("bench/assoc/scans.disp")
-	let impl_file := if (name == "st_merge_core_map") { "lib/frontend/core_index_impl.disp" }
-		else { "lib/frontend/binding_filter.opt.disp" }
-	opt <- compile(impl_file)
+	opt <- compile(opt_file(name))
 	base <- native(ref, name)
 	cand <- native(opt, raw_append(name, "_fast"))
 	cases(base, cand, name, args.tail.tail, args.tail.head)
