@@ -1,27 +1,42 @@
 # Disp
 
-Disp is a self-verified dependently-typed programming language built on the [tree calculus](https://github.com/barry-jay-personal/tree-calculus), a computation model whose programs can inspect other programs. That reflection is what lets types be ordinary functions: a type takes a value and returns true or false. The long-term goals are to:
- - Create the ultimate programming language, one that other programming languages can be re-created in and transpiled to.
- - Create a "decentralized" programming language, where different programmers can build and adopt new features (syntax, types) independently, with automatic translation between their dialects.
- - Use disp to create a general-purpose program optimizer: a program that takes a specification (a type, a predicate, or more generally a loss function) and returns something that maximally satisfies it.
- - Write the type of such optimizers and have the optimizer create itself, yielding an interpretable (symbolic) recursively self-improving optimizer.
- - Create hardware cost models at varying levels of detail and have the optimizer target to produce behaviorally equivalent code that minimizes cost for those hardware models.
+[![Playground](https://img.shields.io/badge/playground-disp--lang.net-2e8f83)](https://disp-lang.net/playground/)
+[![Tests](https://github.com/libdither/disp/actions/workflows/test.yml/badge.svg)](https://github.com/libdither/disp/actions/workflows/test.yml)
+[![Verified Core](https://github.com/libdither/disp/actions/workflows/core.yml/badge.svg)](https://github.com/libdither/disp/actions/workflows/core.yml)
+[![License: Unlicense](https://img.shields.io/badge/license-Unlicense-7f927f)](LICENSE)
+
+Disp is a self-hosted, dependently-typed programming language built on Barry Jay's [tree calculus](https://github.com/barry-jay-personal/tree-calculus) — a computation model where every value and every program is a binary tree that other programs can inspect directly, without quoting. Because programs can inspect programs, types are ordinary functions, and the compiler, proof checker, and optimizer all live in Disp itself.
+
+**[Website](https://disp-lang.net)** · **[Playground](https://disp-lang.net/playground/)** · **[Learn](https://disp-lang.net/learn/)** · **[Benchmarks & Status](https://disp-lang.net/status/)** · **[Language Comparison](https://disp-lang.net/compare/)**
+
+<a href="https://github.com/search?q=repo%3Alibdither%2Fdisp+path%3A*.disp&type=code">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/languages-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/languages-light.svg">
+    <img alt="Languages: Disp 28.4%, Python 15.0%, Rust 12.5%, TypeScript 9.9%, Svelte 7.8%, Lean 6.1%, HTML 5.8%, JavaScript 4.9%, Rocq 3.6%, Other 6.0%" src=".github/assets/languages-light.svg">
+  </picture>
+</a>
 
 ## Why Disp?
 
-[Rust](https://www.rust-lang.org/) is fast, but you can't verify your programs. [Lean](https://lean-lang.org/) can verify your programs, but it takes real effort and the result is usually not fast. And in every language you still write the implementation yourself: no toolchain takes a high-level specification and satisfies it for you. The closest thing today is a coding agent like Claude Code, which gets expensive at scale and still needs a language that can state formal specifications in the first place (Lean does not make this as easy as it could be).
+[Rust](https://www.rust-lang.org/) is fast, but it cannot formally verify general properties of your code. [Lean](https://lean-lang.org/) lets you verify programs, but proving properties takes heavy effort and the result is rarely fast. And in every mainstream language you still write the implementation by hand: no toolchain takes a high-level specification and derives a fast, verified implementation for you. Coding agents can search for implementations, but they are expensive at scale and still need a language designed for fast, modular specification checking.
 
-A language where all you write is the constraints, as detailed and rigorous as you need, with the implementation derived automatically, requires constraint checking that is itself fast and modular. This is the problem disp solves.
+Disp is built around that problem: write constraints as rigorously as you need, check them against a tiny machine-verified kernel, and let verified optimization passes derive faster code. Its long-term goals are:
 
-## AI usage
+- **A universal, extensible language:** User-definable surface syntaxes (`#syntax` dialects) and user-definable type theories that translate cleanly to and from other languages and dialects.
+- **Specification-driven optimization:** Treat a type, predicate, or loss function as input to a general-purpose optimizer that searches for a fast implementation meeting the spec.
+- **Interpretable self-improvement:** Because the compiler, checker, and optimizer are themselves Disp trees, the optimizer can target its own internals under the same formal verification gate.
+- **Explicit hardware cost models:** Target real CPUs and GPUs (x86-64, AArch64, WebAssembly, Vulkan SPIR-V) with verified lowerings and measured cost models.
 
-For disp in its current state, AI is heavily used for development. AI is mostly good for writing code and idea generation / reflection but still needs a lot of oversight for design decisions, especially for the field of PL design where good design is rather rare. AI use should be rather obvious based on how it writes, but as of 7/7/26 nearly all of the TypeScript host, type system kernel, standard library, tests, evaluator backends and documentation were written using Claude Opus 4.8 and Fable 5.
+## AI Usage
 
-The [Documentation](#documentation) section below details important docs and source files, whether they are human or AI-written, and how important they might be to read for understanding. The website's Learn page (`website/src/routes/learn/`) walks through the language from first principles with live, editable examples.
+Disp is developed with heavy AI assistance. AI is effective for writing code, proofs, tests, and drafts, while language design, architecture, and final review remain human-directed — especially in programming language design, where good abstractions are hard to find.
 
-## Disp by example 🤖
+Most of the current self-hosted compiler, standard library, verified kernels, Lean 4 and Rocq 9 proof scripts, native backends, website, and documentation were written with frontier coding models under human guidance and review. Core vision documents ([`GOALS.md`](GOALS.md), [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md), [`SUBSTRATE_GOALS.md`](SUBSTRATE_GOALS.md)) reflect the author's own design goals directly.
 
-This section is one file, top to bottom ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `bin/disp test --profile lib/tests/by_example.test.disp` runs its compile-time tests, and `npm --prefix website run validate:learn` runs each region (typechecking the annotated ones through disp's verified kernel `core/kernel.disp` via `lib/surface.disp`) alongside the Learn page's *Break it* counterexamples. Code blocks are tagged `rust` only to borrow GitHub's syntax highlighting; the code is disp. The website's Learn page (`website/src/lib/learn/`) runs the same examples inline in the browser.
+## Disp by Example
+
+Everything below comes directly from one checked file ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `bin/disp test --profile lib/tests/by_example.test.disp` runs its compile-time tests, and `npm --prefix website run validate:learn` verifies each annotated region through the kernel ([`core/kernel.disp`](core/kernel.disp)) alongside the [Learn page](https://disp-lang.net/learn/)'s live browser examples. Code blocks are tagged `rust` solely to borrow GitHub's syntax highlighting.
 
 <!-- The blocks below are copied from lib/tests/by_example.test.disp, which the test
      suite runs; the website's Learn page shows the same file. Edit that file, then run
@@ -116,7 +131,21 @@ test shape_of(t(t, t)) = "fork"
 test shape_of(not) = "fork"
 ```
 
-### Types, totality, and recursion
+### Dependent types, totality, and polymorphism
+
+<!-- example: types-dependent -->
+```rust
+// A refinement type carves out values passing any computable predicate:
+PosNat : Type := Refine(Nat, is_succ)
+inc_pos : Nat -> PosNat := {n} => succ(n)
+test inc_pos(0) = 1
+
+// A dependent function's return type can depend on its runtime argument:
+zero_or_nat : {n : Nat} -> if (is_zero(n)) { Unit } else { Nat } :=>
+	if (is_zero(n)) { unit } else { n }
+test zero_or_nat(0) = unit
+test zero_or_nat(4) = 4
+```
 
 <!-- example: types-totality -->
 ```rust
@@ -136,6 +165,18 @@ rec log2_go : PartialFn(Nat, Nat) := {fuel, n} =>
 	}
 test log2_go(8, 8) = (true, 3)
 test log2_go(2, 8) = (false, unit)
+```
+
+<!-- example: types-poly -->
+```rust
+// Explicit type parameter: caller passes the type, and the kernel seals `x`
+// behind an opacity barrier so polymorphic code cannot inspect its tree shape.
+id_val : {A : Type} -> A -> A := {_A, x} => x
+test id_val(Nat, 7) = 7
+
+// Erased implicit parameters (`[A, B] -> ...`): caller passes only values.
+swap_pair : [A, B] -> Pair(A, B) -> Pair(B, A) := {p} => (p.snd, p.fst)
+test swap_pair((1, true)) = (true, 1)
 ```
 
 ### Proofs and verified optimizations
@@ -206,34 +247,47 @@ test Claim.cegis(
 ) = (Some({x} => x), [false, true])
 ```
 
-The [native frontend](lib/frontend/cli.disp) elaborates these definitions and the [kernel](core/kernel.disp) checks proofs. See [FOUNDATIONS.md](FOUNDATIONS.md) for the design history.
+The [native frontend](lib/frontend/cli.disp) elaborates these definitions and the [kernel](core/kernel.disp) replays their proofs. See [`FOUNDATIONS.md`](FOUNDATIONS.md) for the design lineage behind each piece.
 
-## Status 🤖
+## What Works Today
 
-- The parser, elaborator, kernel, linter and command line run in Disp. A [Rust bootstrapper](boot/disp-boot/) reads the sources and builds the first Linux x86-64 executable. Two self-builds check that the compiler reproduces itself.
-- The [kernel](core/kernel.disp) checks a certificate and its dependencies with `check_cert`. The certificate's row determines which proof effects `eff_engine` may use. The eight families are `PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp` and the opt-in `IntensionalOp`. Type predicates issue separate `TyOp` requests for dependent functions, universes and W-types. [Proof search](lib/theories/auto.disp) runs outside the kernel, as do the [ten extension tiers](core/power_kernels.disp).
-- Direct machine-checked soundness: Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) prove soundness directly on the compiled binary trees of `core/kernel.disp` (`core/kernel.lock.json`, `./core/verify.sh --strict`) and `core/power_kernels.disp` (`core/power_kernels.lock.json`, `./core/verify_ext.sh --strict`), with zero `sorry`/`Admitted` and zero extra axioms. [The exporter](core/export.py) verifies both lockfiles and generates the Lean/Rocq proof inputs from the native trees on demand.
-- [Recursive optimization](OPTIMIZATION_PLAN.md) can search over programs and search policies, test a policy on unseen functions, and rebuild the compiler with a selected implementation. Promotions require separate validation and timing evidence. Optimization is opt-in.
-- The [playground](website/) runs a packed copy of the Disp frontend with a WebAssembly tree evaluator. The site still uses TypeScript for the editor, UI and browser adapters.
+- **Self-hosted compiler & bootstrap:** The parser, elaborator, type checker, linter, code generators, and CLI run in Disp ([`lib/frontend/`](lib/frontend/), [`lib/tools/`](lib/tools/)). A small [Rust bootstrapper](boot/disp-boot/) compiles the first Linux x86-64 executable, and `scripts/bootstrap.sh --verify-fixpoint` checks that two self-builds produce identical binaries.
+- **Verified algebraic-effect kernels:**
+  - The production kernel ([`core/kernel.disp`](core/kernel.disp)) replays certificates (`check_cert`) over eight effect families (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, and opt-in `IntensionalOp`), with type predicates issuing separate `TyOp` requests. Untrusted proof search ([`lib/theories/auto.disp`](lib/theories/auto.disp)) runs outside the kernel.
+  - A standalone minimal reference kernel ([`core/min_kernel.disp`](core/min_kernel.disp)) shrinks the trusted flat-store checker (`M_sym`) and anchors certified transfer chains so faster untrusted checkers can be verified inside Disp ([`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md)).
+  - A separate 10-tier proof-power extension hierarchy ([`core/power_kernels.disp`](core/power_kernels.disp)) stacks on `eff_engine` without being imported by `core/kernel.disp`.
+- **Direct Lean 4 and Rocq 9 soundness proofs:** Soundness is proved directly on the compiled binary trees of `core/kernel.disp`, `core/min_kernel.disp`, and `core/power_kernels.disp` (pinned in `core/*.lock.json` and exported by [`core/export.py`](core/export.py) and [`core/export_min.py`](core/export_min.py)) in both **Lean 4** ([`core/lean/`](core/lean/)) and **Rocq 9** ([`core/rocq/`](core/rocq/)), with zero `sorry`/`Admitted` and zero custom axioms (`./core/verify.sh --strict`, `./core/verify_min.sh --strict`, `./core/verify_ext.sh --strict`).
+- **Native codegen & hardware targets:** Pure-Disp x86-64 lowering ([`lib/x86/`](lib/x86/)) compiles all 10 [Computer Language Benchmarks Game](bench/clbg/README.md) tasks from ordinary Disp. Checked lowering and proof suites also cover [AArch64](lib/aarch64/), [WebAssembly](lib/wasm/), and [Vulkan SPIR-V GPU](lib/gpu/).
+- **Multi-syntax modules:** A `#syntax` header selects the parser per file, and modules import across syntaxes (for example, [`examples/stage2-syntax/demo_ml.disp`](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML syntax).
+- **Verified optimizations & opt-in self-evolution:** `*.opt.disp` overlays swap slow reference definitions for faster implementations only when backed by a kernel-checked equivalence proof, supported by reusable relational proof combinators ([`lib/virtual_double/`](lib/virtual_double/)). Opt-in self-evolution (`disp evolve`, [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md), [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md)) searches over implementations and proof policies with held-out timing gates and automatic rollback.
+- **Browser playground:** [disp-lang.net](https://disp-lang.net) ([`website/`](website/)) runs a packed Disp frontend on a WebAssembly tree evaluator, with TypeScript handling the editor UI and browser adapters.
 
-## Getting Started 🤖
+*What remains unproven:* The substrate, self-hosted compiler, verified kernels, and checked native lowerings are built. Whether autonomous library learning and search priors can generalize to unseen optimization problems and beat fixed heuristics once search costs are paid is still an open empirical bet (see [`FOUNDATIONS.md`](FOUNDATIONS.md)).
 
-Use Linux x86-64 with Bash, Cargo, Rust, GNU coreutils, findutils and `flock`. The first invocation takes a few minutes. Subsequent runs reuse the compiler when its source inputs match. `nix-shell` also supplies Python for the test harness and exporters, Wasmtime for Wasm execution, and Lean and Rocq for the proofs.
+## Getting Started
+
+To try Disp immediately without installing anything, open the [online playground](https://disp-lang.net/playground/) or walk through the interactive [Learn guide](https://disp-lang.net/learn/).
+
+### Local build
+
+Local native builds target **Linux x86-64** and require Bash, Rust/Cargo, GNU coreutils, findutils, and `flock`. The first invocation builds and caches the native compiler (a few minutes); subsequent runs reuse it while compiler inputs match. Running `nix-shell` ([`shell.nix`](shell.nix)) also supplies Python, Wasmtime, Lean 4, and Rocq 9.
 
 ```shell
 bin/disp --help
 bin/disp test --profile core/kernel.test.disp
 bin/disp run examples/hello.disp
 bin/disp lint --strict --docs core lib
+bin/disp test --verify examples/stage2-syntax/demo_ml.disp
 ```
 
-A file contains definitions and `test` declarations. A test passes when its two sides reduce to the same tree. A normal import checks the imported module's annotations. Use `test --verify` to check annotations in a test root too. `run` and `build` check the entry module by default. Raw imports opt out of checking that module. See [the CLI tests](scripts/test-native-cli.py) for IO permissions, record and replay, and build targets.
+How checks work:
+- A file contains definitions and `test` equations (`lhs = rhs`, passing when both sides reduce to the same tree).
+- Normal `use` imports verify the imported module's annotations; `raw` imports opt out of verification for that module.
+- `test --verify` also verifies annotations in the root test file (`run` and `build` verify the entry module by default).
+- For fast edit-check loops, keep `bin/disp test --verify --stdin --profile` open and send one file path per line — the loader reuses unchanged declarations from the last passing batch while still running tests and guards.
+- See [`scripts/test-native-cli.py`](scripts/test-native-cli.py) for IO permissions, record/replay, and build targets, and [`bench/clbg/README.md`](bench/clbg/README.md) for the CLBG benchmarks.
 
-For repeated edits, keep `bin/disp test --verify --stdin --profile` running and send one path per line after saving. The verifier can reuse unchanged declarations from the last successful batch. A rejected edit leaves that batch available. Tests and guards still run. The [checker benchmarks](bench/antt/README.md) measure edit latency and the [proposal experiments](bench/proposals/README.md) compare local and model-assisted optimizer search.
-
-A module can select its parser with a `#syntax` header. The [mixed-syntax example](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML. Try `bin/disp test --verify examples/stage2-syntax/demo_ml.disp`. The [optimization study](scripts/optimizer-study.py) (see [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md)) exercises recursive search, measurement and rollback without a model service.
-
-For a clean self-build and the regression suites, run the following from the repository root. Each shard runs its own set of files. See [the test map](test/MIGRATION.md) for coverage and [the workflow](.github/workflows/test.yml) for the other integration tests.
+### Full self-build, regression suites, and proof checks
 
 ```shell
 scripts/bootstrap.sh --verify-fixpoint
@@ -242,88 +296,91 @@ for i in {0..13}; do
   DISP_TIMEOUT=5400 scripts/capped.sh python scripts/native-check.py bin/disp-native --shard "$i/14" || break
 done
 scripts/verify-proofs.sh
+./core/verify_min.sh --strict
 ```
+
+See [`test/MIGRATION.md`](test/MIGRATION.md) for suite coverage and [`.github/workflows/test.yml`](.github/workflows/test.yml) for the full CI matrix.
+
+## Documentation
 
 Suggested reading order:
 
-1. [`FOUNDATIONS.md`](FOUNDATIONS.md): what disp is attempting, the lineage of every design piece, and the risk assessment. Written for a general reader.
-2. [`GOALS.md`](GOALS.md): the original goal statement.
-3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/theories/theories.test.disp`](lib/theories/theories.test.disp), and `lib/tests/`: the language and type system, demonstrated (the archived corpus under `archive/live-kernel/tests/` is a museum of an earlier surface).
-4. [`SYNTAX.typ`](SYNTAX.typ) and [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ): the formal surface grammar and the verified algebraic-effect kernel specification.
-5. Start with [tree primitives](core/primitives.disp), [effect trees](core/eff.disp) and the [symbolic machine](core/sym_machine.disp). Then read [certificate checking and proof dispatch](core/kernel.disp), the [extension tiers](core/power_kernels.disp), [proof search](lib/theories/auto.disp) and [surface syntax and guards](lib/surface_core.disp).
+1. [`FOUNDATIONS.md`](FOUNDATIONS.md) — what Disp is attempting, the lineage of every design piece, and the empirical bets.
+2. [`GOALS.md`](GOALS.md) & [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) — the original vision and the five type-system design checks.
+3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/theories/theories.test.disp`](lib/theories/theories.test.disp), and [`lib/tests/`](lib/tests/) — the language and type system in action.
+4. [`SYNTAX.typ`](SYNTAX.typ) & [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) — formal surface grammar and verified algebraic-effect kernel specification.
+5. Core source tour: [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`core/min_kernel.disp`](core/min_kernel.disp) → [`lib/theories/auto.disp`](lib/theories/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp).
 
-<a id="documentation"></a>
+### Guides and specifications
 
-## Documentation 🤖
+| Document | What it covers |
+|---|---|
+| [`GOALS.md`](GOALS.md) | Long-term vision: specification-driven synthesis and a self-improving optimizer. |
+| [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | Five checks for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). |
+| [`SUBSTRATE_GOALS.md`](SUBSTRATE_GOALS.md) | Draft goals for a reversible, local hardware/calculus substrate. |
+| [`FOUNDATIONS.md`](FOUNDATIONS.md) | Precedent for each design piece, why prior attempts stalled, Disp's bet, and falsifiable questions. |
+| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Kernel semantics, termination, checked imports, rewrite guards, 10 extension tiers, and Lean/Rocq proof scope. |
+| [`SYNTAX.typ`](SYNTAX.typ) | Authoritative surface grammar and AST specification. |
+| [`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md) | Minimal trusted kernel (`M_sym`), certified transfer chains, and verified checker refinement. |
+| [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md) | Measured verification costs, incremental checking, and verified optimization work. |
+| [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md) | Architecture and trust boundaries for continuous verified self-improvement. |
+| [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) | Claims as bounded witness/challenge tests over trees and compositional lenses. |
+| [`EVALUATOR.md`](EVALUATOR.md) | Historical notes on the retired TypeScript host and its five evaluator backends. |
 
-The 🧑/🤖 column estimates who typed the words; git does not record the split, so the percentages are honest guesses, and a plain 🤖 means the human share is under 10%. Everything passed through both hands regardless: AI drafts land through human review, and the human prose has picked up AI-written annotations. Quality is a reading guide, from 10/10 (polished and current) down to 1/10 (working notes, possibly stale, kept for the record).
+### Core and type-system source
 
-| Document | What it is | 🧑/🤖? | Quality |
-|---|---|---|---|
-| [`README.md`](README.md) | This file. The example section is machine-checked literate code. | 🧑 25% · 🤖 75% | 9/10 |
-| [`GOALS.md`](GOALS.md) | The long-term vision: neural-guided synthesis, self-improving optimizer. | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) | The five design goals for Disp's type system (refutation as meaning, sound shortcuts, evaluator-as-checker). | 🧑 85% · 🤖 15% | 8/10 |
-| [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Reference for kernel semantics, termination, checked imports, rewrite guards, ten extension tiers and the scope of the Lean and Rocq proofs. | 🤖 | 8/10 |
-| [`FOUNDATIONS.md`](FOUNDATIONS.md) | Every design piece's precedent, why prior attempts stalled, disp's bet, and the make-or-break questions. *Interesting Read* | 🤖 | 8/10 |
-| [`EVALUATOR.md`](EVALUATOR.md) | Historical account of the retired host and its five evaluator backends. | 🤖 | 6/10 |
-| [`SYNTAX.typ`](SYNTAX.typ) | Surface grammar and AST. Authoritative for the parser. | 🤖 | 7/10 |
-| [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) | The claim layer: a claim is a test on bounded runs under quantifiers over all trees; optimizations remove quantifiers; §9 the landed lens form. | 🤖 | 7/10 |
-| [`archive/live-kernel/TYPE_THEORY.typ`](archive/live-kernel/TYPE_THEORY.typ) | Type-theory spec for the *archived* two-op kernel (`archive/live-kernel/`). Superseded by [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ). *Long* | 🤖 | 5/10 |
-| [`archive/live-kernel/KERNEL_DESIGN.md`](archive/live-kernel/KERNEL_DESIGN.md) | Tree-calculus implementation idioms for the archived kernel: wait/fix, signatures, neutrals, bracket abstraction. | 🤖 | 6/10 |
+The type system is a library, so these files serve as both implementation and reference:
 
-The kernel is source code written to be read: the type system is a library, so these files are the type theory's implementation and its documentation at once.
+| Source file | Role |
+|---|---|
+| [`core/primitives.disp`](core/primitives.disp) | Booleans, pairs, tree inspection, recursion, natural-number order, and structural tree equality. |
+| [`core/eff.disp`](core/eff.disp) | Effect trees, continuations, sequencing, and handlers. |
+| [`core/sym_machine.disp`](core/sym_machine.disp) | Unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`, equality, and resolution. |
+| [`core/kernel.disp`](core/kernel.disp) | Production certificate checker (`TyOp`, eight proof families, `eff_engine`, and `check_cert`). |
+| [`core/min_kernel.disp`](core/min_kernel.disp) | Standalone minimal flat-store reference kernel (`M_sym`) for Layer 1 soundness and transfer chains. |
+| [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine`. |
+| [`lib/theories/auto.disp`](lib/theories/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). |
+| [`lib/surface.disp`](lib/surface.disp) | Surface types, declaration guards, enum/record builders, and checked loader integration. |
+| [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: honest search, finite checks, implication, and counterexample-guided search. |
 
-| Source file | What it is | 🧑/🤖? | Quality |
-|---|---|---|---|
-| [`core/primitives.disp`](core/primitives.disp) | Booleans, pairs, tree inspection, recursion, natural number order and tree equality. | 🤖 | 8/10 |
-| [`core/eff.disp`](core/eff.disp) | Effect trees, continuations, sequencing and handlers. | 🤖 | 8/10 |
-| [`core/sym_machine.disp`](core/sym_machine.disp) | Unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`, equality & resolution. | 🤖 | 8/10 |
-| [`core/kernel.disp`](core/kernel.disp) | Defines `TyOp`, dispatches proof operations and replays certificates with `check_cert`. `IndOp.Check` introduces induction, `IndOp.App` checks a recursive call on a strict subterm and `IndOp.MemoEval` records a computed result. | 🤖 | 8/10 |
-| [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine` (never imported by `core/kernel.disp`). | 🤖 | 8/10 |
-| [`lib/theories/auto.disp`](lib/theories/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). | 🤖 | 8/10 |
-| [`lib/surface.disp`](lib/surface.disp) | Re-exports surface types, declaration guards and enum and record builders. The [loader](lib/frontend/loader.disp) checks certificates against the pinned `check_cert`. | 🤖 | 8/10 |
-| [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: the honest search, the finite check, the lens law, implication between claims, counterexample-guided search. | 🤖 | 7/10 |
+`.typ` files are [Typst](https://typst.app/) sources compiled to PDFs for the site by [`website/scripts/build-pdfs.mts`](website/scripts/build-pdfs.mts). Historical docs and the retired two-op kernel live under [`archive/`](archive/README.md).
 
-The retired two-op kernel remains intact under [`archive/live-kernel/`](archive/live-kernel/) for legacy host tests and website playground examples.
+## Repository Layout
 
-`.typ` files are [Typst](https://typst.app/) sources; active `.typ` docs are compiled to PDFs for the site by [`website/scripts/build-pdfs.mts`](website/scripts/build-pdfs.mts).
+```text
+bin/disp                          -- launcher and source-keyed build cache
+boot/disp-boot/                   -- Rust bootstrapper (stage-0 seed and Wasm build)
+scripts/                          -- bootstrap, test runners, benchmarks, RSI tooling, and proof checks
+website/                          -- disp-lang.net playground, interactive docs, benchmarks, and status
 
-## Repository Layout 🤖
+core/                             -- verified kernels & direct Lean 4 / Rocq 9 soundness proofs
+  primitives.disp, eff.disp       --   tree primitives, effect trees, and handlers
+  sym_machine.disp                --   symbolic values, 6-field bucketed environment, and machine
+  kernel.disp                     --   production checker (`TyOp`, eight proof families, `check_cert`)
+  min_kernel.disp                 --   standalone minimal reference kernel (`M_sym`)
+  power_kernels.disp              --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
+  lean/, rocq/                    --   direct compiled-tree proofs (`verify.sh`, `verify_min.sh`, `verify_ext.sh`)
+  export.py, export_min.py        --   lockfile verification (`*.lock.json`) and proof exporters
 
-```
-bin/disp                    -- launcher and source-keyed build cache
-boot/disp-boot/             -- Rust bootstrapper
-scripts/                    -- bootstrap, tests, experiments, packaging and proof checks
-website/                    -- playground, editor, documentation and project status
+lib/                              -- the language and compiler, written in Disp
+  frontend/, tools/               --   parser, elaborator, checked loader, CLI, and linter
+  x86/, aarch64/, wasm/, gpu/     --   native x86-64, AArch64, WebAssembly, and Vulkan SPIR-V backends & proofs
+  wire/, stage/                   --   wire-graph IR, bit/word proofs, and staged native kernels
+  syntax/                         --   multi-syntax parsers, CSTs, and dialect definitions
+  flywheel/, search/              --   compiler self-evolution, scoring, and verified representation swaps
+  virtual_double/                 --   virtual double category relational proof combinators
+  prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
+  surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards
+  theories/                       --   untrusted proof search (`auto.disp`), tactics, and embedded type theories
+  presheaf/, worlds/              --   presheaf toposes (incl. cubical Kan) and contextual type worlds
+  tests/                          --   core/library test suites and `by_example.test.disp`
 
-core/                       -- the verified algebraic-effect kernel & direct Lean 4 / Rocq 9 proofs
-  primitives.disp, eff.disp --   tree operations, effect trees and handlers
-  sym_machine.disp          --   unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`
-  kernel.disp               --   `TyOp`, eight proof families, `eff_engine` and `check_cert`
-  power_kernels.disp        --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
-  lean/, rocq/              --   direct compiled-tree soundness proofs (`verify.sh --strict`, `verify_ext.sh --strict`)
-  *.lock.json, export.py     --   pinned kernel and extension tree hashes and proof exporter
-
-lib/                        -- the language, written in itself (unified raw + checked via `raw { ... }`)
-  frontend/, tools/         --   source loading, elaboration, CLI and developer tools
-  x86/                      --   instruction emitter, executable runtime and validation
-  flywheel/                 --   compiler optimization, generation and policy search
-  prelude.disp              --   the substrate: booleans, pairs, triage, wait/fix, tree_eq
-  surface.disp, surface_core.disp -- surface `:` hooks, `Path`/`Equiv`, `check_module` (`t0-root`), guards
-  nat.disp, list.disp, ...  --   unified stdlib (`enum`, `option`, `result`, `cmp`, `verdict`, `machine`, `trees`, `growth`, `stream`, `claim`, `cubical`, `traits/`, `*.opt.disp`)
-  theories/                 --   untrusted proof synthesizer (`auto.disp`), tactics (`tactics.disp`), and embedded theories (`stlc`, `bidir`, `cubical`, `linear`, `refinement`)
-  presheaf/                 --   presheaf toposes (`trees`, `setoid`, `sierpinski`, `metric`, `kripke`, `linear`, `sep`, `cubical`, `cubical_kan`, `cubical_s1`)
-  worlds/                   --   contextual type worlds (`data`, `level0`, `metered`, `pure`, `sierpinski`)
-  wasm/                     --   Wasm-0/1 ISA, graded interpreter, `U64`, morphisms, and kernel certification theorems (`proofs.disp`)
-  search/                   --   tropical `Score`/`Scorer`/`View`/`Library`/`Refinement` and verified repr swaps (`repr_difflist`, `repr_binnat`, `repr_cubical`)
-  tests/                    --   substrate-level tests, presheaf/world/cubical tests, the refuter, stream/growth tests, and `by_example.test.disp`
-
-test/                       -- checked source fixtures, optimizer fixtures and executable target tests
-bench/                      -- checker workloads, proposal comparisons, hardware benchmarks, games and recursors
-research/                   -- active research & studio (`linear-effect-wiring/`, `signal-fabric/`, `awesome-langs/`, `LIFETIME_OPTIMIZATION.md`, `CLAIMS_OVER_TREES.md`, `THE_NATURE_OF_ABSTRACTION.typ`)
-archive/                    -- retired evaluators, standalone experiments and historical research (hidden from default search via `.ignore`, see `archive/README.md`)
-editors/                    -- editor support (vscode-disp)
-*.md, *.typ                 -- docs for what runs today: the kernel, the host pipeline, the evaluator (rated in the Documentation table above)
+examples/                         -- runnable examples and multi-syntax demos
+test/                             -- checked `.cases` fixtures and target/optimizer test suites
+bench/                            -- CLBG tasks (`clbg/`), checker workloads (`antt/`, `assoc/`), proposals, and wire benchmarks
+research/                         -- active research notes, studios, and language surveys
+editors/                          -- editor support (`vscode-disp` TextMate grammar)
+archive/                          -- retired evaluators, old two-op kernel, and historical experiments
 ```
 
 ## Acknowledgments
@@ -332,4 +389,4 @@ Disp builds directly on Barry Jay's [tree calculus](https://github.com/barry-jay
 
 ## License
 
-This is licensed under the [Unlicense](LICENSE), i.e. it is dedicated to the public domain.
+Dedicated to the public domain under the [Unlicense](LICENSE).

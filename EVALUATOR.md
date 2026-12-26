@@ -1,6 +1,6 @@
 # The evaluator subsystem — architecture & backend map
 
-> Historical design of the retired TypeScript host. For the current compiler, see [Getting Started](README.md#getting-started-) and the [native CLI](lib/frontend/cli.disp).
+> Historical design of the retired TypeScript host. For the current compiler, see [Getting Started](README.md#getting-started) and the [native CLI](lib/frontend/cli.disp).
 
 disp's elaborator, verifier, and tests run over a **reduction backend** through one small
 `Session` ABI, so the *entire* pipeline is portable: swap the backend, the pipeline is
