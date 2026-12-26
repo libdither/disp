@@ -1,13 +1,25 @@
-// Pure ordinary Disp CLBG `fannkuch-redux` using stdlib `U64` checksums (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `fannkuch-redux` using certified `WordBuf` & stdlib `U64` (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_SIX := U64.of_nat(6)
+raw let U_SEVEN := U64.of_nat(7)
+raw let U_EIGHT := U64.of_nat(8)
 raw let U_TEN := U64.of_nat(10)
+raw let U_16 := U64.of_nat(16)
+raw let U_32 := U64.of_nat(32)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
 
 raw let rec u64_to_str_go := {v, acc} =>
 	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
@@ -20,87 +32,126 @@ raw let signed_str := {pos, neg} =>
 	if (U64.lt_u(pos, neg)) { [45, ...u64_to_str_go(U64.sub(neg, pos), [])] }
 	else { u64_to_str_go(U64.sub(pos, neg), []) }
 
-raw let rec mk_iota := {i, n} =>
-	if (i == n) { [] } else { [i, ...mk_iota(succ(i), n)] }
+// WordBuf layout (8 words = 64 bytes):
+//   bytes  0..15: p[0..n-1]
+//   bytes 16..31: pp[0..n-1] (flip scratch)
+//   bytes 32..47: cnt[0..n-1]
+//   word  6:      unboxed scalar return slot (flips / more) — avoids any pair boxing in hot loop
+//   word  7:      running max flips `mf` (rarely updated; keeps `fk_loop` at 5 unboxed register params)
+raw let rec init_p := {b, i, n} =>
+	if (U64.eq(i, n)) { b }
+	else {
+		let b1 := WordBuf.set8(b, i, i)
+		init_p(b1, U64.inc(i), n)
+	}
 
-raw let rec mk_zeros := {n} =>
-	if (is_zero(n)) { [] } else { [0, ...mk_zeros(nat_pred(n))] }
+raw let rec copy_p_to_pp := {b, i, n} =>
+	if (U64.eq(i, n)) { b }
+	else {
+		let v := WordBuf.get8(b, i)
+		let b1 := WordBuf.set8(b, U64.add(U_16, i), v)
+		copy_p_to_pp(b1, U64.inc(i), n)
+	}
 
-// Reverse first k elements of xs onto the tail after k elements
-raw let rec rev_prefix := {k, xs, acc} =>
-	if (is_zero(k)) { raw_append(acc, xs) }
-	else { rev_prefix(nat_pred(k), xs.tail, [xs.head, ...acc]) }
+raw let rec rev_pp := {b, lo, hi} =>
+	if (U64.le_u(hi, lo)) { b }
+	else {
+		let a := WordBuf.get8(b, lo)
+		let c := WordBuf.get8(b, hi)
+		let b1 := WordBuf.set8(b, lo, c)
+		let b2 := WordBuf.set8(b1, hi, a)
+		rev_pp(b2, U64.inc(lo), U64.sub(hi, U_ONE))
+	}
 
-raw let rec count_flips := {p, flips} => {
-	let q0 := p.head
-	if (is_zero(q0)) { flips }
-	else { count_flips(rev_prefix(succ(q0), p, []), succ(flips)) }
+raw let rec flip_pp := {b, q0, flips} => {
+	let qq := WordBuf.get8(b, U64.add(U_16, q0))
+	if (U64.is_zero(qq)) { WordBuf.set(b, U_SIX, flips) }
+	else {
+		let b1 := WordBuf.set8(b, U64.add(U_16, q0), q0)
+		let b2 :=
+			if (U64.lt_u(U_TWO, q0)) {
+				rev_pp(b1, U64.add(U_16, U_ONE), U64.sub(U64.add(U_16, q0), U_ONE))
+			} else { b1 }
+		flip_pp(b2, qq, U64.inc(flips))
+	}
 }
 
-// Rotate first (i+1) elements left by 1: [p0, p1..pi, rest] -> [p1..pi, p0, rest]
-raw let rec insert_at := {k, x, xs} =>
-	if (is_zero(k)) { [x, ...xs] }
-	else { [xs.head, ...insert_at(nat_pred(k), x, xs.tail)] }
-
-raw let rot_left := {i, p} => insert_at(i, p.head, p.tail)
-
-raw let rec inc_count_at := {k, cs} =>
-	if (is_zero(k)) { (succ(cs.head), [succ(cs.head), ...cs.tail]) }
+raw let count_flips := {b, n} => {
+	let p0 := WordBuf.get8(b, U_ZERO)
+	if (U64.is_zero(p0)) { WordBuf.set(b, U_SIX, U_ZERO) }
+	else if (U64.is_zero(WordBuf.get8(b, p0))) { WordBuf.set(b, U_SIX, U_ONE) }
 	else {
-		let (v, tl) := inc_count_at(nat_pred(k), cs.tail)
-		(v, [cs.head, ...tl])
+		let b1 := copy_p_to_pp(b, U_ONE, n)
+		flip_pp(b1, p0, U_ONE)
+	}
+}
+
+raw let rec shift_left := {b, j, i} =>
+	if (U64.eq(j, i)) { b }
+	else {
+		let v := WordBuf.get8(b, U64.inc(j))
+		let b1 := WordBuf.set8(b, j, v)
+		shift_left(b1, U64.inc(j), i)
 	}
 
-raw let rec set_zero_at := {k, cs} =>
-	if (is_zero(k)) { [0, ...cs.tail] }
-	else { [cs.head, ...set_zero_at(nat_pred(k), cs.tail)] }
+raw let rot_left := {b, i} => {
+	let p0 := WordBuf.get8(b, U_ZERO)
+	let b1 := shift_left(b, U_ZERO, i)
+	WordBuf.set8(b1, i, p0)
+}
 
-raw let rec advance_carry := {i, n, p, cs} =>
-	if (i == n) { (false, p, cs) }
+raw let rec advance_carry := {b, i, n} =>
+	if (U64.eq(i, n)) { WordBuf.set(b, U_SIX, U_ZERO) }
 	else {
-		let p1 := rot_left(i, p)
-		let (ci, cs1) := inc_count_at(i, cs)
-		if (nat_le(ci, i)) { (true, p1, cs1) }
-		else { advance_carry(succ(i), n, p1, set_zero_at(i, cs1)) }
+		let b1 := rot_left(b, i)
+		let ci_off := U64.add(U_32, i)
+		let ci := U64.inc(WordBuf.get8(b1, ci_off))
+		if (U64.le_u(ci, i)) {
+			let b2 := WordBuf.set8(b1, ci_off, ci)
+			WordBuf.set(b2, U_SIX, U_ONE)
+		} else {
+			let b2 := WordBuf.set8(b1, ci_off, U_ZERO)
+			advance_carry(b2, U64.inc(i), n)
+		}
 	}
 
-raw let rec fk_loop := {n, p, cs, sign, pos, neg, mf} => {
-	let f := if (is_zero(p.head)) { 0 } else { count_flips(p, 0) }
-	let mf1 := raw_nat_max(mf, f)
-	let fu := U64.of_nat(f)
-	let pos1 := if (sign) { U64.add(pos, fu) } else { pos }
-	let neg1 := if (sign) { neg } else { U64.add(neg, fu) }
-	if (sign) {
-		let p0 := p.head
-		let p1 := p.tail.head
-		fk_loop(n, [p1, p0, ...p.tail.tail], cs, false, pos1, neg1, mf1)
+raw let rec fk_loop := {b, n, sign, pos, neg} => {
+	let b1 := count_flips(b, n)
+	let f := WordBuf.get(b1, U_SIX)
+	let b1m := if (U64.lt_u(WordBuf.get(b1, U_SEVEN), f)) { WordBuf.set(b1, U_SEVEN, f) } else { b1 }
+	if (not(U64.is_zero(sign))) {
+		let p0 := WordBuf.get8(b1m, U_ZERO)
+		let p1 := WordBuf.get8(b1m, U_ONE)
+		let b2 := WordBuf.set8(b1m, U_ZERO, p1)
+		let b3 := WordBuf.set8(b2, U_ONE, p0)
+		fk_loop(b3, n, U_ZERO, U64.add(pos, f), neg)
 	} else {
-		let p0 := p.head
-		let p1 := p.tail.head
-		let p2 := p.tail.tail.head
-		let p_sw := [p0, p2, p1, ...p.tail.tail.tail]
-		let (more, p_next, cs_next) := advance_carry(2, n, p_sw, cs)
-		if (more) { fk_loop(n, p_next, cs_next, true, pos1, neg1, mf1) }
-		else { (pos1, neg1, mf1) }
+		let neg1 := U64.add(neg, f)
+		let p1 := WordBuf.get8(b1m, U_ONE)
+		let p2 := WordBuf.get8(b1m, U_TWO)
+		let b2 := WordBuf.set8(b1m, U_ONE, p2)
+		let b3 := WordBuf.set8(b2, U_TWO, p1)
+		let b4 := advance_carry(b3, U_TWO, n)
+		if (not(U64.is_zero(WordBuf.get(b4, U_SIX)))) { fk_loop(b4, n, U_ONE, pos, neg1) }
+		else { (pos, neg1, WordBuf.get(b4, U_SEVEN)) }
 	}
 }
 
 raw let fk_main := {n} => {
-	let (pos, neg, mf) := fk_loop(n, mk_iota(0, n), mk_zeros(n), true, U_ZERO, U_ZERO, 0)
+	let (pos, neg, mf) := WordBuf.with_zeros(U_EIGHT, {b} => {
+		let b1 := init_p(b, U_ZERO, n)
+		fk_loop(b1, n, U_ONE, U_ZERO, U_ZERO)
+	})
 	raw_str_concat([
 		signed_str(pos, neg), [10],
-		"Pfannkuchen(", raw_nat_to_str(n), ") = ", raw_nat_to_str(mf), [10]
+		"Pfannkuchen(", u64_to_str_go(n, []), ") = ", u64_to_str_go(mf, []), [10]
 	])
 }
 
-raw let rec parse_nat_go := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
-
-raw solve := {arg} => fk_main(parse_nat_go(arg, 0))
+raw solve := {arg} => fk_main(parse_u64(arg, U_ZERO))
 
 raw main := {
 	args <- IO.args
 	let arg := if (args.is_nil) { "7" } else { args.head }
-	IO.write_stdout(solve(arg))
+	IO.write_bytes(solve(arg))
 }

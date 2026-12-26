@@ -1,57 +1,107 @@
-// Pure ordinary Disp CLBG `mandelbrot` using stdlib `F64` / `U64` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `mandelbrot` using certified `WordBuf` & stdlib `F64`/`U64` (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
 raw open use raw "../../lib/f64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero
 raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_SEVEN := U64.of_nat(7)
 raw let U_EIGHT := U64.of_nat(8)
 raw let U_TEN := U64.of_nat(10)
-raw let U_FIFTY := U64.of_nat(50)
+raw let U_15 := U64.of_nat(15)
+raw let U_49 := U64.of_nat(49)
 
-raw let F_ZERO := F64.zero
 raw let F_ONE := F64.one
 raw let F_ONE5 := F64.of_hex("3ff8000000000000")
 raw let F_TWO := F64.of_hex("4000000000000000")
 raw let F_FOUR := F64.of_hex("4010000000000000")
 
-raw let rec mand_iter := {k, cr, ci, zr, zi, tr, ti} =>
+// Fast O(1) pre-interned Nat lookup for the >99% common Mandelbrot PBM byte runs (0, 255, contiguous edges).
+raw let u8_to_nat := {v} =>
+	if (U64.is_zero(v)) { 0 }
+	else if (U64.eq(v, U64.of_nat(255))) { 255 }
+	else if (U64.eq(v, U_ONE)) { 1 }
+	else if (U64.eq(v, U_THREE)) { 3 }
+	else if (U64.eq(v, U_SEVEN)) { 7 }
+	else if (U64.eq(v, U_15)) { 15 }
+	else if (U64.eq(v, U64.of_nat(31))) { 31 }
+	else if (U64.eq(v, U64.of_nat(63))) { 63 }
+	else if (U64.eq(v, U64.of_nat(127))) { 127 }
+	else if (U64.eq(v, U64.of_nat(128))) { 128 }
+	else if (U64.eq(v, U64.of_nat(192))) { 192 }
+	else if (U64.eq(v, U64.of_nat(224))) { 224 }
+	else if (U64.eq(v, U64.of_nat(240))) { 240 }
+	else if (U64.eq(v, U64.of_nat(248))) { 248 }
+	else if (U64.eq(v, U64.of_nat(252))) { 252 }
+	else if (U64.eq(v, U64.of_nat(254))) { 254 }
+	else { U64.to_nat(v) }
+
+// 5-parameter inner escape-time loop (50 exact IEEE-754 iterations).
+raw let rec mand_iter := {k, cr, ci, zr, zi} => {
+	let tr := F64.mul(zr, zr)
+	let ti := F64.mul(zi, zi)
 	if (F64.lt(F_FOUR, F64.add(tr, ti))) { U_ZERO }
 	else if (U64.is_zero(k)) { U_ONE }
 	else {
-		let zi1 := F64.add(F64.mul(F64.mul(F_TWO, zr), zi), ci)
+		let zi1 := F64.add(F64.mul(F64.add(zr, zr), zi), ci)
 		let zr1 := F64.add(F64.sub(tr, ti), cr)
-		let tr1 := F64.mul(zr1, zr1)
-		let ti1 := F64.mul(zi1, zi1)
-		mand_iter(U64.sub(k, U_ONE), cr, ci, zr1, zi1, tr1, ti1)
+		mand_iter(U64.sub(k, U_ONE), cr, ci, zr1, zi1)
+	}
+}
+
+// WordBuf layout:
+//   word  0:      unboxed output byte cursor `pos`
+//   words 1..n:   precomputed cr[x] = 2*x/nf - 1.5
+//   bytes (n+1)*8 .. : output PBM bitmap
+raw let rec init_cr := {b, x, n, inv_n} =>
+	if (U64.eq(x, n)) { b }
+	else {
+		let cr := F64.sub(F64.mul(F64.from_i64(x), inv_n), F_ONE5)
+		let b1 := WordBuf.set(b, U64.inc(x), cr)
+		init_cr(b1, U64.inc(x), n, inv_n)
 	}
 
-raw let rec row_loop := {x, n, nf, ci, bacc, bnum, out_rev} =>
+raw let rec row_loop := {b, x, n, ci, bacc, bnum, pos} =>
 	if (U64.eq(x, n)) {
-		if (U64.is_zero(bnum)) { out_rev }
-		else { [U64.to_nat(U64.shl(bacc, U64.sub(U_EIGHT, bnum))), ...out_rev] }
+		if (U64.is_zero(bnum)) { WordBuf.set(b, U_ZERO, pos) }
+		else {
+			let last := U64.shl(bacc, U64.sub(U_EIGHT, bnum))
+			let b1 := WordBuf.set8(b, pos, last)
+			WordBuf.set(b1, U_ZERO, U64.inc(pos))
+		}
 	} else {
-		let cr := F64.sub(F64.div(F64.mul(F_TWO, F64.from_i64(x)), nf), F_ONE5)
-		let bit := mand_iter(U_FIFTY, cr, ci, F_ZERO, F_ZERO, F_ZERO, F_ZERO)
+		let cr := WordBuf.get(b, U64.inc(x))
+		let bit := mand_iter(U_49, cr, ci, cr, ci)
 		let bacc1 := U64.bit_or(U64.shl(bacc, U_ONE), bit)
 		let bnum1 := U64.inc(bnum)
 		if (U64.eq(bnum1, U_EIGHT)) {
-			row_loop(U64.inc(x), n, nf, ci, U_ZERO, U_ZERO, [U64.to_nat(bacc1), ...out_rev])
+			let b1 := WordBuf.set8(b, pos, bacc1)
+			row_loop(b1, U64.inc(x), n, ci, U_ZERO, U_ZERO, U64.inc(pos))
 		} else {
-			row_loop(U64.inc(x), n, nf, ci, bacc1, bnum1, out_rev)
+			row_loop(b, U64.inc(x), n, ci, bacc1, bnum1, pos)
 		}
 	}
 
-raw let rec col_loop := {y, n, nf, out_rev} =>
-	if (U64.eq(y, n)) { raw_rev(out_rev) }
+raw let rec col_loop := {b, y, n, inv_n, pos} =>
+	if (U64.eq(y, n)) { WordBuf.set(b, U_ZERO, pos) }
 	else {
-		let ci := F64.sub(F64.div(F64.mul(F_TWO, F64.from_i64(y)), nf), F_ONE)
-		let out1 := row_loop(U_ZERO, n, nf, ci, U_ZERO, U_ZERO, out_rev)
-		col_loop(U64.inc(y), n, nf, out1)
+		let ci := F64.sub(F64.mul(F64.from_i64(y), inv_n), F_ONE)
+		let b1 := row_loop(b, U_ZERO, n, ci, U_ZERO, U_ZERO, pos)
+		col_loop(b1, U64.inc(y), n, inv_n, WordBuf.get(b1, U_ZERO))
+	}
+
+raw let rec emit_buf_rev := {b, start, idx, acc} =>
+	if (U64.eq(idx, start)) { acc }
+	else {
+		let i1 := U64.sub(idx, U_ONE)
+		emit_buf_rev(b, start, i1, [u8_to_nat(WordBuf.get8(b, i1)), ...acc])
 	}
 
 raw let rec parse_u64 := {xs, acc} =>
@@ -67,8 +117,19 @@ raw let rec u64_to_str_go := {v, acc} =>
 
 raw let mand_main := {n} => {
 	let nf := F64.from_i64(n)
+	let inv_n := F64.div(F_TWO, nf)
+	let row_bytes := U64.shr_u(U64.add(n, U_SEVEN), U_THREE)
+	let pbm_bytes := U64.mul(n, row_bytes)
+	let n1 := U64.inc(n)
+	let total_words := U64.add(n1, U64.shr_u(U64.add(pbm_bytes, U_SEVEN), U_THREE))
+	let pbm_start := U64.shl(n1, U_THREE)
+	let pixels := WordBuf.with_zeros(total_words, {b} => {
+		let b1 := init_cr(b, U_ZERO, n, inv_n)
+		let b2 := col_loop(b1, U_ZERO, n, inv_n, pbm_start)
+		emit_buf_rev(b2, pbm_start, WordBuf.get(b2, U_ZERO), [])
+	})
 	let ns := u64_to_str_go(n, [])
-	raw_str_concat(["P4", [10], ns, " ", ns, [10], col_loop(U_ZERO, n, nf, [])])
+	raw_str_concat(["P4", [10], ns, " ", ns, [10], pixels])
 }
 
 raw solve := {arg} => mand_main(parse_u64(arg, U_ZERO))
@@ -76,5 +137,5 @@ raw solve := {arg} => mand_main(parse_u64(arg, U_ZERO))
 raw main := {
 	args <- IO.args
 	let arg := if (args.is_nil) { "200" } else { args.head }
-	IO.write_stdout(solve(arg))
+	IO.write_bytes(solve(arg))
 }

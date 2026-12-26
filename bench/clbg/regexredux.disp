@@ -1,9 +1,10 @@
-// Pure ordinary Disp CLBG `regex-redux` using stdlib `U64` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `regex-redux` using certified `WordBuf` & rolling `U64` masks (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero
@@ -11,8 +12,52 @@ raw let U_ONE := U64.one
 raw let U_TWO := U64.of_nat(2)
 raw let U_THREE := U64.of_nat(3)
 raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_SEVEN := U64.of_nat(7)
 raw let U_EIGHT := U64.of_nat(8)
+raw let U_NINE := U64.of_nat(9)
 raw let U_TEN := U64.of_nat(10)
+raw let U_11 := U64.of_nat(11)
+raw let U_12 := U64.of_nat(12)
+
+raw let U_LT := U64.of_nat(60)
+raw let U_GT := U64.of_nat(62)
+raw let U_2C := U64.of_nat(50)
+raw let U_3C := U64.of_nat(51)
+raw let U_4C := U64.of_nat(52)
+raw let U_BAR := U64.of_nat(124)
+
+raw let U_A := U64.of_nat(65)
+raw let U_B := U64.of_nat(66)
+raw let U_C := U64.of_nat(67)
+raw let U_D := U64.of_nat(68)
+raw let U_G := U64.of_nat(71)
+raw let U_H := U64.of_nat(72)
+raw let U_K := U64.of_nat(75)
+raw let U_M := U64.of_nat(77)
+raw let U_N := U64.of_nat(78)
+raw let U_R := U64.of_nat(82)
+raw let U_S := U64.of_nat(83)
+raw let U_T := U64.of_nat(84)
+raw let U_V := U64.of_nat(86)
+raw let U_W := U64.of_nat(87)
+raw let U_Y := U64.of_nat(89)
+raw let U_a := U64.of_nat(97)
+raw let U_c := U64.of_nat(99)
+raw let U_g := U64.of_nat(103)
+raw let U_t := U64.of_nat(116)
+
+// WordBuf layout (2M words = 16 MB demand-zero):
+//   words  0..8:  9 pattern counts
+//   word   9:     unboxed sub output length
+//   word  10:     ilen
+//   word  11:     clen
+//   bytes 128 .. 128 + 8M-1: buffer A
+//   bytes 128 + 8M .. 16M-1: buffer B
+raw let BUF_WORDS := U64.shl(U_ONE, U64.of_nat(21))
+raw let BUF_A := U64.of_nat(128)
+raw let BUF_B := U64.add(BUF_A, U64.shl(U_ONE, U64.of_nat(23)))
 
 raw let rec u64_to_str_go := {v, acc} =>
 	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
@@ -21,158 +66,265 @@ raw let rec u64_to_str_go := {v, acc} =>
 		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
 	}
 
-raw let rec skip_line := {xs, ilen} =>
-	if (xs.is_nil) { ([], ilen) }
-	else if (xs.head == 10) { (xs.tail, U64.inc(ilen)) }
-	else { skip_line(xs.tail, U64.inc(ilen)) }
+raw let nat_to_u8 := {c} =>
+	if (c == 97) { U_a }
+	else if (c == 116) { U_t }
+	else if (c == 99) { U_c }
+	else if (c == 103) { U_g }
+	else if (c == 65) { U_A }
+	else if (c == 84) { U_T }
+	else if (c == 67) { U_C }
+	else if (c == 71) { U_G }
+	else if (c == 66) { U_B }
+	else if (c == 68) { U_D }
+	else if (c == 72) { U_H }
+	else if (c == 75) { U_K }
+	else if (c == 77) { U_M }
+	else if (c == 78) { U_N }
+	else if (c == 82) { U_R }
+	else if (c == 83) { U_S }
+	else if (c == 86) { U_V }
+	else if (c == 87) { U_W }
+	else if (c == 89) { U_Y }
+	else { U64.of_nat(c) }
 
-// Strip headers & newlines, returning (clean_seq, init_len, clean_len)
-raw let rec strip_go := {xs, ilen, clen, out_rev} =>
-	if (xs.is_nil) { (raw_rev(out_rev), ilen, clen) }
-	else if (xs.head == 62) {
-		let (rest, ilen1) := skip_line(xs.tail, U64.inc(ilen))
-		strip_go(rest, ilen1, clen, out_rev)
+raw let rec skip_line := {b, xs, ilen} =>
+	if (xs.is_nil) {
+		let b1 := WordBuf.set(b, U_TEN, ilen)
+		([], b1)
 	} else if (xs.head == 10) {
-		strip_go(xs.tail, U64.inc(ilen), clen, out_rev)
+		let b1 := WordBuf.set(b, U_TEN, U64.inc(ilen))
+		(xs.tail, b1)
+	} else { skip_line(b, xs.tail, U64.inc(ilen)) }
+
+raw let rec strip_to_buf := {b, xs, ilen, clen} =>
+	if (xs.is_nil) {
+		let b1 := WordBuf.set(b, U_TEN, ilen)
+		WordBuf.set(b1, U_11, clen)
+	} else if (xs.head == 62) {
+		let (rest, b1) := skip_line(b, xs.tail, U64.inc(ilen))
+		strip_to_buf(b1, rest, WordBuf.get(b1, U_TEN), clen)
+	} else if (xs.head == 10) {
+		strip_to_buf(b, xs.tail, U64.inc(ilen), clen)
 	} else {
-		strip_go(xs.tail, U64.inc(ilen), U64.inc(clen), [xs.head, ...out_rev])
+		let b1 := WordBuf.set8(b, U64.add(BUF_A, clen), nat_to_u8(xs.head))
+		strip_to_buf(b1, xs.tail, U64.inc(ilen), U64.inc(clen))
 	}
 
-// Base class: A/a=1, C/c=2, G/g=3, T/t=4, other=0
-raw let base_id := {c} =>
-	if (c == 65 || c == 97) { U_ONE }
-	else if (c == 67 || c == 99) { U_TWO }
-	else if (c == 71 || c == 103) { U_THREE }
-	else if (c == 84 || c == 116) { U_FOUR }
+raw let base_id_u8 := {c} =>
+	if (U64.eq(c, U_a) || U64.eq(c, U_A)) { U_ONE }
+	else if (U64.eq(c, U_c) || U64.eq(c, U_C)) { U_TWO }
+	else if (U64.eq(c, U_g) || U64.eq(c, U_G)) { U_THREE }
+	else if (U64.eq(c, U_t) || U64.eq(c, U_T)) { U_FOUR }
 	else { U_ZERO }
 
-raw let inc_if := {cond_b, cnt} => if (cond_b) { U64.inc(cnt) } else { cnt }
+raw let rec pack3 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { pack3(xs.tail, U64.bit_or(U64.shl(acc, U_THREE), U64.of_nat(xs.head))) }
 
-// Check all 9 8-base patterns on window (b0..b7) where each bi in 1..4 (non-zero)
-// Forward stems: agggtaaa = (1,3,3,3,4,1,1,1); reverse: tttaccct = (4,4,4,1,2,2,2,4)
-raw let rec count9_go := {xs, b0, b1, b2, b3, b4, b5, b6, ok, cs} =>
-	if (xs.is_nil) { cs }
+raw let WIN_MASK := U64.sub(U64.shl(U_ONE, U64.of_nat(24)), U_ONE)
+raw let LO12_MASK := U64.sub(U64.shl(U_ONE, U_12), U_ONE)
+raw let FWD_STEM := pack3([1, 3, 3, 3, 4, 1, 1, 1], U_ZERO)
+raw let REV_STEM := pack3([4, 4, 4, 1, 2, 2, 2, 4], U_ZERO)
+
+raw let M_P0 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U64.of_nat(21))))
+raw let M_P1 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U64.of_nat(18))))
+raw let M_P2 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U64.of_nat(15))))
+raw let M_P3 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U_12)))
+raw let M_P4 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U_NINE)))
+raw let M_P5 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U_SIX)))
+raw let M_P6 := U64.bit_and(WIN_MASK, U64.bit_not(U64.shl(U_SEVEN, U_THREE)))
+raw let M_P7 := U64.bit_and(WIN_MASK, U64.bit_not(U_SEVEN))
+
+raw let inc_cnt := {b, idx} => WordBuf.set(b, idx, U64.inc(WordBuf.get(b, idx)))
+
+raw let check_fwd := {b, df} =>
+	if (U64.is_zero(df)) { inc_cnt(b, U_ZERO) }
+	else if (U64.is_zero(U64.bit_and(df, M_P0))) { inc_cnt(b, U_ONE) }
+	else if (U64.is_zero(U64.bit_and(df, M_P1))) { inc_cnt(b, U_TWO) }
+	else if (U64.is_zero(U64.bit_and(df, M_P2))) { inc_cnt(b, U_THREE) }
+	else if (U64.is_zero(U64.bit_and(df, M_P3))) { inc_cnt(b, U_FOUR) }
+	else if (U64.is_zero(U64.bit_and(df, M_P4))) { inc_cnt(b, U_FIVE) }
+	else if (U64.is_zero(U64.bit_and(df, M_P5))) { inc_cnt(b, U_SIX) }
+	else if (U64.is_zero(U64.bit_and(df, M_P6))) { inc_cnt(b, U_SEVEN) }
+	else if (U64.is_zero(U64.bit_and(df, M_P7))) { inc_cnt(b, U_EIGHT) }
+	else { b }
+
+raw let check_rev := {b, dr} =>
+	if (U64.is_zero(dr)) { inc_cnt(b, U_ZERO) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P7))) { inc_cnt(b, U_ONE) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P6))) { inc_cnt(b, U_TWO) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P5))) { inc_cnt(b, U_THREE) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P4))) { inc_cnt(b, U_FOUR) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P3))) { inc_cnt(b, U_FIVE) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P2))) { inc_cnt(b, U_SIX) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P1))) { inc_cnt(b, U_SEVEN) }
+	else if (U64.is_zero(U64.bit_and(dr, M_P0))) { inc_cnt(b, U_EIGHT) }
+	else { b }
+
+raw let rec count9_go := {b, i, end, win, ok} =>
+	if (U64.eq(i, end)) { b }
 	else {
-		let b7 := base_id(xs.head)
-		if (U64.is_zero(b7)) {
-			count9_go(xs.tail, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, cs)
+		let bid := base_id_u8(WordBuf.get8(b, i))
+		if (U64.is_zero(bid)) {
+			count9_go(b, U64.inc(i), end, U_ZERO, U_ZERO)
 		} else {
-			let ok1 := if (U64.lt_u(ok, U_EIGHT)) { U64.inc(ok) } else { U_EIGHT }
-			let cs1 :=
-				if (not(U64.eq(ok1, U_EIGHT))) { cs }
+			let win1 := U64.bit_and(U64.bit_or(U64.shl(win, U_THREE), bid), WIN_MASK)
+			let ok1 := U64.inc(ok)
+			let b1 :=
+				if (U64.lt_u(ok1, U_EIGHT)) { b }
 				else {
-					let (c0, c1, c2, c3, c4, c5, c6, c7, c8) := cs
-					let f0 := U64.eq(b0, U_ONE); let f1 := U64.eq(b1, U_THREE); let f2 := U64.eq(b2, U_THREE); let f3 := U64.eq(b3, U_THREE)
-					let f4 := U64.eq(b4, U_FOUR); let f5 := U64.eq(b5, U_ONE); let f6 := U64.eq(b6, U_ONE); let f7 := U64.eq(b7, U_ONE)
-					let r0 := U64.eq(b0, U_FOUR); let r1 := U64.eq(b1, U_FOUR); let r2 := U64.eq(b2, U_FOUR); let r3 := U64.eq(b3, U_ONE)
-					let r4 := U64.eq(b4, U_TWO); let r5 := U64.eq(b5, U_TWO); let r6 := U64.eq(b6, U_TWO); let r7 := U64.eq(b7, U_FOUR)
-					let f_all := f0 && f1 && f2 && f3 && f4 && f5 && f6 && f7
-					let r_all := r0 && r1 && r2 && r3 && r4 && r5 && r6 && r7
-					let m0 := f_all || r_all
-					let m1 := (not(f0) && f1 && f2 && f3 && f4 && f5 && f6 && f7) || (r0 && r1 && r2 && r3 && r4 && r5 && r6 && not(r7))
-					let m2 := (f0 && not(f1) && f2 && f3 && f4 && f5 && f6 && f7) || (r0 && r1 && r2 && r3 && r4 && r5 && not(r6) && r7)
-					let m3 := (f0 && f1 && not(f2) && f3 && f4 && f5 && f6 && f7) || (r0 && r1 && r2 && r3 && r4 && not(r5) && r6 && r7)
-					let m4 := (f0 && f1 && f2 && not(f3) && f4 && f5 && f6 && f7) || (r0 && r1 && r2 && r3 && not(r4) && r5 && r6 && r7)
-					let m5 := (f0 && f1 && f2 && f3 && not(f4) && f5 && f6 && f7) || (r0 && r1 && r2 && not(r3) && r4 && r5 && r6 && r7)
-					let m6 := (f0 && f1 && f2 && f3 && f4 && not(f5) && f6 && f7) || (r0 && r1 && not(r2) && r3 && r4 && r5 && r6 && r7)
-					let m7 := (f0 && f1 && f2 && f3 && f4 && f5 && not(f6) && f7) || (r0 && not(r1) && r2 && r3 && r4 && r5 && r6 && r7)
-					let m8 := (f0 && f1 && f2 && f3 && f4 && f5 && f6 && not(f7)) || (not(r0) && r1 && r2 && r3 && r4 && r5 && r6 && r7)
-					(inc_if(m0, c0), inc_if(m1, c1), inc_if(m2, c2), inc_if(m3, c3), inc_if(m4, c4), inc_if(m5, c5), inc_if(m6, c6), inc_if(m7, c7), inc_if(m8, c8))
+					let df := U64.bit_xor(win1, FWD_STEM)
+					let dr := U64.bit_xor(win1, REV_STEM)
+					let ba :=
+						if (U64.is_zero(U64.bit_and(df, LO12_MASK)) || U64.is_zero(U64.shr_u(df, U_12))) {
+							check_fwd(b, df)
+						} else { b }
+					if (U64.is_zero(U64.bit_and(dr, LO12_MASK)) || U64.is_zero(U64.shr_u(dr, U_12))) {
+						check_rev(ba, dr)
+					} else { ba }
 				}
-			count9_go(xs.tail, b1, b2, b3, b4, b5, b6, b7, ok1, cs1)
+			count9_go(b1, U64.inc(i), end, win1, ok1)
 		}
 	}
 
-// 5 substitutions:
-// 1. tHa[Nt] -> <4>
-raw let rec sub1 := {xs, acc} =>
-	if (xs.is_nil) { raw_rev(acc) }
-	else if (xs.head == 116 && not(xs.tail.is_nil) && xs.tail.head == 72 &&
-		not(xs.tail.tail.is_nil) && xs.tail.tail.head == 97 &&
-		not(xs.tail.tail.tail.is_nil) && (xs.tail.tail.tail.head == 78 || xs.tail.tail.tail.head == 116)) {
-		sub1(xs.tail.tail.tail.tail, [62, 52, 60, ...acc])
-	} else {
-		sub1(xs.tail, [xs.head, ...acc])
+raw let write3 := {b, pos, c0, c1, c2} => {
+	let b1 := WordBuf.set8(b, pos, c0)
+	let b2 := WordBuf.set8(b1, U64.inc(pos), c1)
+	WordBuf.set8(b2, U64.add(pos, U_TWO), c2)
+}
+
+raw let rec sub1_go := {b, i, end, out} =>
+	if (U64.eq(i, end)) { WordBuf.set(b, U_NINE, U64.sub(out, BUF_B)) }
+	else {
+		let c0 := WordBuf.get8(b, i)
+		if (U64.eq(c0, U_t) && U64.le_u(U64.add(i, U_FOUR), end)
+			&& U64.eq(WordBuf.get8(b, U64.inc(i)), U_H)
+			&& U64.eq(WordBuf.get8(b, U64.add(i, U_TWO)), U_a)) {
+			let c3 := WordBuf.get8(b, U64.add(i, U_THREE))
+			if (U64.eq(c3, U_N) || U64.eq(c3, U_t)) {
+				let b1 := write3(b, out, U_LT, U_4C, U_GT)
+				sub1_go(b1, U64.add(i, U_FOUR), end, U64.add(out, U_THREE))
+			} else {
+				let b1 := WordBuf.set8(b, out, c0)
+				sub1_go(b1, U64.inc(i), end, U64.inc(out))
+			}
+		} else {
+			let b1 := WordBuf.set8(b, out, c0)
+			sub1_go(b1, U64.inc(i), end, U64.inc(out))
+		}
 	}
 
-// 2. aND|caN|Ha[DS]|WaS -> <3>
-raw let rec sub2 := {xs, acc} =>
-	if (xs.is_nil) { raw_rev(acc) }
-	else if (not(xs.tail.is_nil) && not(xs.tail.tail.is_nil)) {
-		let c0 := xs.head
-		let c1 := xs.tail.head
-		let c2 := xs.tail.tail.head
-		let hit := (c0 == 97 && c1 == 78 && c2 == 68) ||
-			(c0 == 99 && c1 == 97 && c2 == 78) ||
-			(c0 == 72 && c1 == 97 && (c2 == 68 || c2 == 83)) ||
-			(c0 == 87 && c1 == 97 && c2 == 83)
-		if (hit) { sub2(xs.tail.tail.tail, [62, 51, 60, ...acc]) }
-		else { sub2(xs.tail, [c0, ...acc]) }
-	} else { sub2(xs.tail, [xs.head, ...acc]) }
+raw let rec sub2_go := {b, i, end, out} =>
+	if (U64.eq(i, end)) { WordBuf.set(b, U_NINE, U64.sub(out, BUF_A)) }
+	else {
+		let c0 := WordBuf.get8(b, i)
+		let hit :=
+			if (U64.le_u(U64.add(i, U_THREE), end)
+				&& (U64.eq(c0, U_a) || U64.eq(c0, U_c) || U64.eq(c0, U_H) || U64.eq(c0, U_W))) {
+				let c1 := WordBuf.get8(b, U64.inc(i))
+				let c2 := WordBuf.get8(b, U64.add(i, U_TWO))
+				(U64.eq(c0, U_a) && U64.eq(c1, U_N) && U64.eq(c2, U_D))
+					|| (U64.eq(c0, U_c) && U64.eq(c1, U_a) && U64.eq(c2, U_N))
+					|| (U64.eq(c0, U_H) && U64.eq(c1, U_a) && (U64.eq(c2, U_D) || U64.eq(c2, U_S)))
+					|| (U64.eq(c0, U_W) && U64.eq(c1, U_a) && U64.eq(c2, U_S))
+			} else { false }
+		if (hit) {
+			let b1 := write3(b, out, U_LT, U_3C, U_GT)
+			sub2_go(b1, U64.add(i, U_THREE), end, U64.add(out, U_THREE))
+		} else {
+			let b1 := WordBuf.set8(b, out, c0)
+			sub2_go(b1, U64.inc(i), end, U64.inc(out))
+		}
+	}
 
-// 3. a[NSt]|BY -> <2>
-raw let rec sub3 := {xs, acc} =>
-	if (xs.is_nil) { raw_rev(acc) }
-	else if (not(xs.tail.is_nil)) {
-		let c0 := xs.head
-		let c1 := xs.tail.head
-		let hit := (c0 == 97 && (c1 == 78 || c1 == 83 || c1 == 116)) || (c0 == 66 && c1 == 89)
-		if (hit) { sub3(xs.tail.tail, [62, 50, 60, ...acc]) }
-		else { sub3(xs.tail, [c0, ...acc]) }
-	} else { sub3(xs.tail, [xs.head, ...acc]) }
+raw let rec sub3_go := {b, i, end, out} =>
+	if (U64.eq(i, end)) { WordBuf.set(b, U_NINE, U64.sub(out, BUF_B)) }
+	else {
+		let c0 := WordBuf.get8(b, i)
+		let hit :=
+			if (U64.le_u(U64.add(i, U_TWO), end) && (U64.eq(c0, U_a) || U64.eq(c0, U_B))) {
+				let c1 := WordBuf.get8(b, U64.inc(i))
+				(U64.eq(c0, U_a) && (U64.eq(c1, U_N) || U64.eq(c1, U_S) || U64.eq(c1, U_t)))
+					|| (U64.eq(c0, U_B) && U64.eq(c1, U_Y))
+			} else { false }
+		if (hit) {
+			let b1 := write3(b, out, U_LT, U_2C, U_GT)
+			sub3_go(b1, U64.add(i, U_TWO), end, U64.add(out, U_THREE))
+		} else {
+			let b1 := WordBuf.set8(b, out, c0)
+			sub3_go(b1, U64.inc(i), end, U64.inc(out))
+		}
+	}
 
-// 4. <[^>]*> -> |
-raw let rec find_gt := {xs} =>
-	if (xs.is_nil) { (false, []) }
-	else if (xs.head == 62) { (true, xs.tail) }
-	else { find_gt(xs.tail) }
+raw let rec find_byte := {b, i, end, target} =>
+	if (U64.eq(i, end)) { end }
+	else if (U64.eq(WordBuf.get8(b, i), target)) { i }
+	else { find_byte(b, U64.inc(i), end, target) }
 
-raw let rec sub4 := {xs, acc} =>
-	if (xs.is_nil) { raw_rev(acc) }
-	else if (xs.head == 60) {
-		let (found, rest) := find_gt(xs.tail)
-		if (found) { sub4(rest, [124, ...acc]) }
-		else { sub4(xs.tail, [60, ...acc]) }
-	} else { sub4(xs.tail, [xs.head, ...acc]) }
+raw let rec sub4_go := {b, i, end, out} =>
+	if (U64.eq(i, end)) { WordBuf.set(b, U_NINE, U64.sub(out, BUF_A)) }
+	else {
+		let c0 := WordBuf.get8(b, i)
+		if (U64.eq(c0, U_LT)) {
+			let gt := find_byte(b, U64.inc(i), end, U_GT)
+			if (U64.lt_u(gt, end)) {
+				let b1 := WordBuf.set8(b, out, U_BAR)
+				sub4_go(b1, U64.inc(gt), end, U64.inc(out))
+			} else {
+				let b1 := WordBuf.set8(b, out, c0)
+				sub4_go(b1, U64.inc(i), end, U64.inc(out))
+			}
+		} else {
+			let b1 := WordBuf.set8(b, out, c0)
+			sub4_go(b1, U64.inc(i), end, U64.inc(out))
+		}
+	}
 
-// 5. |[^|][^|]*| -> - (only need final length!)
-raw let rec find_bar := {xs} =>
-	if (xs.is_nil) { (false, []) }
-	else if (xs.head == 124) { (true, xs.tail) }
-	else { find_bar(xs.tail) }
+raw let rec sub5_len := {b, i, end, acc} =>
+	if (U64.eq(i, end)) { acc }
+	else if (U64.eq(WordBuf.get8(b, i), U_BAR) && U64.lt_u(U64.inc(i), end)
+		&& not(U64.eq(WordBuf.get8(b, U64.inc(i)), U_BAR))) {
+		let nxt := find_byte(b, U64.add(i, U_TWO), end, U_BAR)
+		if (U64.lt_u(nxt, end)) { sub5_len(b, U64.inc(nxt), end, U64.inc(acc)) }
+		else { sub5_len(b, U64.inc(i), end, U64.inc(acc)) }
+	} else {
+		sub5_len(b, U64.inc(i), end, U64.inc(acc))
+	}
 
-raw let rec sub5_len := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else if (xs.head == 124 && not(xs.tail.is_nil) && xs.tail.head != 124) {
-		let (found, rest) := find_bar(xs.tail.tail)
-		if (found) { sub5_len(rest, U64.inc(acc)) }
-		else { sub5_len(xs.tail, U64.inc(acc)) }
-	} else { sub5_len(xs.tail, U64.inc(acc)) }
-
-raw solve := {input} => {
-	let (seq, ilen, clen) := strip_go(input, U_ZERO, U_ZERO, [])
-	let zeros9 := (U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO)
-	let (c0, c1, c2, c3, c4, c5, c6, c7, c8) := count9_go(seq, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, U_ZERO, zeros9)
-	let s4 := sub4(sub3(sub2(sub1(seq, []), []), []), [])
-	let flen := sub5_len(s4, U_ZERO)
-	raw_str_concat([
-		"agggtaaa|tttaccct ", u64_to_str_go(c0, []), [10],
-		"[cgt]gggtaaa|tttaccc[acg] ", u64_to_str_go(c1, []), [10],
-		"a[act]ggtaaa|tttacc[agt]t ", u64_to_str_go(c2, []), [10],
-		"ag[act]gtaaa|tttac[agt]ct ", u64_to_str_go(c3, []), [10],
-		"agg[act]taaa|ttta[agt]cct ", u64_to_str_go(c4, []), [10],
-		"aggg[acg]aaa|ttt[cgt]ccct ", u64_to_str_go(c5, []), [10],
-		"agggt[cgt]aa|tt[acg]accct ", u64_to_str_go(c6, []), [10],
-		"agggta[cgt]a|t[acg]taccct ", u64_to_str_go(c7, []), [10],
-		"agggtaa[cgt]|[acg]ttaccct ", u64_to_str_go(c8, []), [10],
-		[10],
-		u64_to_str_go(ilen, []), [10],
-		u64_to_str_go(clen, []), [10],
-		u64_to_str_go(flen, []), [10]
-	])
-}
+raw solve := {input} =>
+	WordBuf.with_zeros(BUF_WORDS, {b} => {
+		let b1 := strip_to_buf(b, input, U_ZERO, U_ZERO)
+		let ilen := WordBuf.get(b1, U_TEN)
+		let clen := WordBuf.get(b1, U_11)
+		let b2 := count9_go(b1, BUF_A, U64.add(BUF_A, clen), U_ZERO, U_ZERO)
+		let b3 := sub1_go(b2, BUF_A, U64.add(BUF_A, clen), BUF_B)
+		let l1 := WordBuf.get(b3, U_NINE)
+		let b4 := sub2_go(b3, BUF_B, U64.add(BUF_B, l1), BUF_A)
+		let l2 := WordBuf.get(b4, U_NINE)
+		let b5 := sub3_go(b4, BUF_A, U64.add(BUF_A, l2), BUF_B)
+		let l3 := WordBuf.get(b5, U_NINE)
+		let b6 := sub4_go(b5, BUF_B, U64.add(BUF_B, l3), BUF_A)
+		let l4 := WordBuf.get(b6, U_NINE)
+		let flen := sub5_len(b6, BUF_A, U64.add(BUF_A, l4), U_ZERO)
+		raw_str_concat([
+			"agggtaaa|tttaccct ", u64_to_str_go(WordBuf.get(b6, U_ZERO), []), [10],
+			"[cgt]gggtaaa|tttaccc[acg] ", u64_to_str_go(WordBuf.get(b6, U_ONE), []), [10],
+			"a[act]ggtaaa|tttacc[agt]t ", u64_to_str_go(WordBuf.get(b6, U_TWO), []), [10],
+			"ag[act]gtaaa|tttac[agt]ct ", u64_to_str_go(WordBuf.get(b6, U_THREE), []), [10],
+			"agg[act]taaa|ttta[agt]cct ", u64_to_str_go(WordBuf.get(b6, U_FOUR), []), [10],
+			"aggg[acg]aaa|ttt[cgt]ccct ", u64_to_str_go(WordBuf.get(b6, U_FIVE), []), [10],
+			"agggt[cgt]aa|tt[acg]accct ", u64_to_str_go(WordBuf.get(b6, U_SIX), []), [10],
+			"agggta[cgt]a|t[acg]taccct ", u64_to_str_go(WordBuf.get(b6, U_SEVEN), []), [10],
+			"agggtaa[cgt]|[acg]ttaccct ", u64_to_str_go(WordBuf.get(b6, U_EIGHT), []), [10],
+			[10],
+			u64_to_str_go(ilen, []), [10],
+			u64_to_str_go(clen, []), [10],
+			u64_to_str_go(flen, []), [10]
+		])
+	})
 
 raw main := {
 	input <- IO.read_all
-	IO.write_stdout(solve(input))
+	IO.write_bytes(solve(input))
 }
