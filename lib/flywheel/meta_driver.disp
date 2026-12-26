@@ -13,6 +13,7 @@ raw open use raw "../record.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../io.disp"
+raw open use raw "../aarch64/fo_aarch64.disp"
 raw open use raw "../wasm/fo_opt.disp"
 raw open use raw "../frontend/parse.disp"
 raw open use raw "extract.disp"
@@ -235,16 +236,23 @@ raw meta_is_better := {require_cert, best_cyc, best_cert, cand_cyc, cand_cert} =
 
 // ---- 4. Silicon Multi-Sample Benchmarking (Single-Pass & 3-Trial Median) & Red-Team Parity Checking ----
 
-raw let rec meta_bench_samples_go := {code_bytes, tconsts, outs_rev, cyc_acc, samples} =>
+/// True for `"x86_64"` and legacy standalone x86-64 ELF64 seeds where `Runtime/host_arch` returns unit `(t, t)`.
+raw meta_is_x86_arch := {arch} => arch == "x86_64" || arch == (t, t)
+
+raw let rec meta_bench_samples_go := {is_a64, code_bytes, tconsts, outs_rev, cyc_acc, samples} =>
 	if (samples.is_nil) {
 		IO.pure(("Ok", raw_rev(outs_rev), cyc_acc))
 	} else {
-		res <- IO.bench_x86_tree(code_bytes, tconsts, samples.head)
+		res <- if (is_a64) {
+			IO.bench_aarch64_tree(code_bytes, tconsts, samples.head)
+		} else {
+			IO.bench_x86_tree(code_bytes, tconsts, samples.head)
+		}
 		if (res.fst != "Ok") {
 			IO.pure(res)
 		} else {
 			let (out_val, cyc) := res.snd
-			meta_bench_samples_go(code_bytes, tconsts, cons(out_val, outs_rev), U64.add(cyc_acc, cyc), samples.tail)
+			meta_bench_samples_go(is_a64, code_bytes, tconsts, cons(out_val, outs_rev), U64.add(cyc_acc, cyc), samples.tail)
 		}
 	}
 
@@ -274,19 +282,65 @@ raw meta_checked_view := {tools, target, winner} => {
 	}
 }
 
+/// Architecture-aware live view installation: dispatches to `IO.install_x86` on `"x86_64"` and
+/// `IO.install_aarch64` (gated by `a64_verify_emit` / `a64_verify_emit_memo`) on `"aarch64"`,
+/// returning `Err(...)` cleanly on unsupported hosts or under `--strict-kernel`.
 raw meta_install_checked := {tools, target, winner} => {
 	let checked := meta_checked_view(tools, target, winner)
 	if (checked.fst != "Ok") { IO.pure(checked) }
 	else {
 		let (fn_h, arity, tcs, bytes) := checked.snd
-		IO.install_x86(fn_h, bytes, tcs, arity, "kernel-certified")
+		let cand := MetaWinner.fo_mod(winner)
+		arch <- IO.host_arch
+		if (arch == "aarch64") {
+			if (a64_verify_emit(cand, bytes, tcs) || a64_verify_emit_memo(cand, bytes, tcs)) {
+				IO.install_aarch64(fn_h, bytes, tcs, arity, "kernel-certified")
+			} else {
+				IO.pure(("Err", "unverified aarch64 bytes or constants"))
+			}
+		} else if (meta_is_x86_arch(arch)) {
+			if (MetaTools.emit_raw(tools) == a64_emit_fo_mod || MetaTools.verify_x86(tools) == a64_verify_emit) {
+				IO.pure(("Err", "cannot install aarch64 bytes on x86_64"))
+			} else {
+				IO.install_x86(fn_h, bytes, tcs, arity, "kernel-certified")
+			}
+		} else {
+			IO.pure(("Err", "native jit install unsupported on host_arch"))
+		}
 	}
 }
 
-/// Benchmark `code_bytes` + `tconsts` across all `samples` via `IO.bench_x86_tree`.
+/// Compile and install a verified `FO_IR` module for `fn_h` on the current host architecture.
+raw meta_install_fo_view := {fn_h, fo_mod, arity, use_memo} => {
+	if (is_leaf(fn_h) || is_zero(arity) || not(nat_le(arity, 6))) {
+		IO.pure(("Err", "invalid native view"))
+	} else {
+		arch <- IO.host_arch
+		if (arch == "aarch64") {
+			let em := a64_emit_fo_mod_checked(use_memo, fo_mod)
+			if (em.fst != "Ok") { IO.pure(em) }
+			else {
+				let (bytes, tcs) := em.snd
+				IO.install_aarch64(fn_h, bytes, tcs, arity, "kernel-certified")
+			}
+		} else {
+			IO.pure(("Err", "meta_install_fo_view unsupported on host_arch"))
+		}
+	}
+}
+
+/// Benchmark `code_bytes` + `tconsts` across all `samples` via `IO.bench_x86_tree` or `IO.bench_aarch64_tree`.
 /// Returns `IO(Ok(pair(outputs, total_cycles_u64)) | Err(reason))`.
-raw meta_bench_samples := {code_bytes, tconsts, samples} =>
-	meta_bench_samples_go(code_bytes, tconsts, [], U64.zero, samples)
+raw meta_bench_samples := {code_bytes, tconsts, samples} => {
+	arch <- IO.host_arch
+	if (arch == "aarch64") {
+		meta_bench_samples_go(true, code_bytes, tconsts, [], U64.zero, samples)
+	} else if (meta_is_x86_arch(arch)) {
+		meta_bench_samples_go(false, code_bytes, tconsts, [], U64.zero, samples)
+	} else {
+		IO.pure(("Err", "native tree benchmark unsupported on host_arch"))
+	}
+}
 
 /// Exact median of three unsigned 64-bit cycle counts (`U64`).
 raw meta_u64_median3 := {a, b, c} =>
