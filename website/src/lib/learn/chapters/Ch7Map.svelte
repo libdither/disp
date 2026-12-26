@@ -200,7 +200,8 @@
   <p class="provenance-foot">
     Tutorial examples on this page are regions of <code>lib/tests/by_example.test.disp</code> (run
     by <code>bin/disp test</code> and synced to <code>README.md</code> via
-    <code>scripts/sync-examples.py</code>); §2.2's effects demo, §6.2's loophole demo, and all
+    <code>scripts/sync-examples.py</code>); standalone demos (§2.2's anonymous records/<code>?</code>
+    and effects, §4.4's <code>ErasedForall</code>, §6.2's loophole check) and all
     <em>Break it</em> samples live in <code>website/src/lib/learn/code-samples.ts</code> and are
     checked by <code>npm --prefix website run validate:learn</code>.
   </p>
