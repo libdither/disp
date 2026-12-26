@@ -14,11 +14,16 @@ cargo run --locked --release -- wire-synth --max-size=10 --budget=500000
 cargo run --locked --release -- wire-evolve --gens=1 --budget=40 --horizon=500
 cargo run --locked --release -- wire-evolve-study
 cargo run --locked --release -- wire-track-b --gen=1
+cargo run --locked --release -- wire-discover --threads=10 --max-k=129 --include-certs > discover.json
+python verify_discover.py discover.json --show-discoveries
 ```
 
-All four experiments accept `--threads=N`. The `wire-track-b` command runs
+All five experiments accept `--threads=N`. The `wire-track-b` command runs
 one generation. Use `--archive-json=PATH` or `--archive-json=-` to supply
-earlier expressions as a JSON array from a file or stdin.
+earlier expressions as a JSON array from a file or stdin. `wire-discover` runs
+a multi-core shift-add/shift-sub `BitCert` synthesizer, arena-based parallel
+bit-twiddling superoptimizer, and algebraic rewrite rule miner; see
+[ARM64 discovery results](RESULTS_ARM64.md).
 
 For the full study, run `python wire_evolve.py` from this directory. It uses
 [`bin/disp`](../../../bin/disp) locally unless `DISP_NATIVE` names a specific
