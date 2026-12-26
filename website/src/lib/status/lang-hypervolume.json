@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T19:09:31.136Z",
+  "generatedAt": "2026-12-25T23:39:03.587Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -157,7 +157,7 @@
       "label": "Formal Proofs & Trust",
       "short": "Proofs",
       "question": "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
-      "why": "Tests only catch bugs you think to test; Disp's 471-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.",
+      "why": "Tests only catch bugs you think to test; Disp's 751-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.",
       "measures": "Automated Vericoding spec pass rate (% of 12,504 specs, higher is better) coupled with auditable trusted kernel size (LOC, smaller is better) and verified runtime speed.",
       "coMeasured": "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (T0–T3 languages have no formal verifier and score None).",
       "unitHint": "higher spec reach % + smaller trusted kernel LOC",
@@ -1095,7 +1095,7 @@
         "Verified Speed"
       ],
       "externalUrl": "https://arxiv.org/pdf/2509.22908#page=9",
-      "baselineLabel": "Best pass: 82.2% (Dafny) · Smallest TCB: 471 LOC (Disp)",
+      "baselineLabel": "Best pass: 82.2% (Dafny) · Smallest TCB: 751 LOC (Disp)",
       "primaryMetric": {
         "key": "passPct",
         "label": "Pass Rate",
@@ -1114,8 +1114,8 @@
           "category": "Smallest Kernel",
           "langId": "disp-today",
           "langLabel": "Disp (today)",
-          "valueDisplay": "471 LOC",
-          "variant": "471-LOC kernel pilot"
+          "valueDisplay": "751 LOC",
+          "variant": "751-LOC kernel pilot"
         }
       ],
       "variantCount": 4,
@@ -13822,7 +13822,7 @@
       "label": "Disp (today)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "471-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C",
+      "tierNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C",
       "isDisp": true,
       "isIdeal": false,
       "execDomsCount": 2,
@@ -13882,7 +13882,7 @@
           "score": null,
           "rawValue": null,
           "headline": "12/12 pilot",
-          "subline": "471 LOC TCB",
+          "subline": "751 LOC TCB",
           "tasksCount": 12,
           "lowerBetter": false
         }
@@ -13920,12 +13920,12 @@
       "d5": {
         "hv": null,
         "passPct": null,
-        "tcbLoc": 471,
+        "tcbLoc": 751,
         "verifSpeed": null,
         "pilotPassed": 12,
         "pilotTotal": 12,
         "pilotFile": "lib/bench/verify_pilot.disp",
-        "src": "471-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
+        "src": "751-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
       },
       "tasks": {
         "d1:binarytrees": {
@@ -14138,9 +14138,9 @@
           "hv": null,
           "primaryVal": null,
           "primaryDisplay": "12/12 pilot",
-          "secondaryDisplay": "471 LOC kernel · 12k suite unmeasured",
-          "tcbLoc": 471,
-          "variant": "471-LOC kernel pilot",
+          "secondaryDisplay": "751 LOC kernel · 12k suite unmeasured",
+          "tcbLoc": 751,
+          "variant": "751-LOC kernel pilot",
           "provenance": {
             "kind": "local",
             "label": "Proof pilot (12/12)",
@@ -14155,14 +14155,14 @@
       "label": "Disp (goal)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "Unmeasured north-star goal: 471-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust",
+      "tierNote": "Unmeasured north-star goal: 751-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust",
       "isDisp": true,
       "isIdeal": true,
       "execDomsCount": 4,
       "execHv": 90.9,
       "execSafeHv": 90.9,
-      "univHv": 91.8,
-      "univSafeHv": 91.8,
+      "univHv": 91.5,
+      "univSafeHv": 91.5,
       "qualities": {
         "balance": {
           "score": 90.9,
@@ -14213,10 +14213,10 @@
           "lowerBetter": true
         },
         "trust": {
-          "score": 95.5,
+          "score": 93.8,
           "rawValue": 95,
           "headline": "95.0%",
-          "subline": "471 LOC TCB",
+          "subline": "751 LOC TCB",
           "tasksCount": 1,
           "lowerBetter": false
         }
@@ -14275,11 +14275,11 @@
         "minRamMb": 0.6
       },
       "d5": {
-        "hv": 95.5,
+        "hv": 93.8,
         "passPct": 95,
-        "tcbLoc": 471,
+        "tcbLoc": 751,
         "verifSpeed": 1,
-        "src": "471-LOC Lean/Rocq-proved kernel + automated proof/synthesis flywheel matching native speed (unmeasured goal target)"
+        "src": "751-LOC Lean/Rocq-proved kernel + automated proof/synthesis flywheel matching native speed (unmeasured goal target)"
       },
       "tasks": {
         "d1:binarytrees": {
@@ -14581,12 +14581,12 @@
         },
         "d5:vericoding": {
           "benchmarkId": "d5:vericoding",
-          "hv": 95.5,
+          "hv": 93.8,
           "primaryVal": 95,
           "primaryDisplay": "95% goal",
-          "secondaryDisplay": "471 LOC kernel · 1.0× native speed target",
+          "secondaryDisplay": "751 LOC kernel · 1.0× native speed target",
           "speedRatio": 1,
-          "tcbLoc": 471,
+          "tcbLoc": 751,
           "variant": "Goal target (proof flywheel)",
           "provenance": {
             "kind": "local",

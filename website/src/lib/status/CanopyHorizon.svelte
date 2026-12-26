@@ -27,6 +27,7 @@
     type CanopyKind,
     type CanopyLayerKey,
     type CanopyNodeMeta,
+    type RawGraphSnapshot,
   } from './canopy-data'
 
   interface GraphCheckerLike {
@@ -41,10 +42,12 @@
     checkerNodes = [],
     selectedCheckerId = $bindable<string | null>(null),
     kernelHash = '',
+    graphSnapshot,
   }: {
     checkerNodes?: GraphCheckerLike[]
     selectedCheckerId?: string | null
     kernelHash?: string
+    graphSnapshot: RawGraphSnapshot
   } = $props()
 
   // ── Reactive UI State ──────────────────────────────────────────────────────
@@ -120,7 +123,7 @@
   // Derived domain data
   const cfg = $derived(MODEL_CONFIGS[modelKey])
   const catalog = $derived(buildCanopyCatalog(modelKey))
-  const allEdges = $derived(buildCanopyEdges(modelKey))
+  const allEdges = $derived(buildCanopyEdges(modelKey, graphSnapshot))
   const edgeByKey = $derived(new Map(allEdges.map(e => [edgeKey(e), e])))
   const visibleNodeIds = $derived.by(() => {
     const ids = new Set<string>(CANOPY_TIERS.map(tr => tr.id))

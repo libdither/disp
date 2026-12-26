@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
-/// Extracts the real 2-Category of Disp from `core/` and `lib/` using Disp's own parser
-/// (`src/parse.ts`) plus verified `.opt.disp` rewrites and `GraphStore` compilation refinements.
+/// Extracts the real 2-Category of Disp from `core/` and `lib/` using Disp's parser
+/// (`website/src/lib/editor/parse.ts`) plus verified `.opt.disp` rewrites and native compiler refinements.
 /// Writes `website/src/lib/status/category-data.json`.
 
 import fs from 'node:fs'
@@ -11,6 +11,8 @@ import { parseItems } from '../src/lib/editor/parse.ts'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '../..')
 const OUT_FILE = path.resolve(__dirname, '../src/lib/status/category-data.json')
+const COUNTS_FILE = path.resolve(__dirname, '../src/lib/status/status-counts.json')
+const GRAPH_FILE = path.resolve(__dirname, '../src/lib/status/graph-data.json')
 
 type ObjKind = 'ground' | 'repr' | 'functor' | 'effect' | 'proof' | 'machine' | 'hub'
 type MorphKind = 'equiv' | 'opt' | 'functor' | 'fn'
@@ -185,11 +187,18 @@ function main() {
   let eqProofCount = 0
   let optProofCount = 0
 
+  let skippedFiles = 0
   for (const file of files) {
     const src = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8')
     const lines = src.split('\n')
     const isOpt = file.endsWith('.opt.disp')
-    const items = parseItems(src, file) as any[]
+    let items: any[]
+    try {
+      items = parseItems(src, file) as any[]
+    } catch {
+      skippedFiles++
+      continue
+    }
 
     for (const it of items) {
       if (it.tag !== 'field' || !it.name) continue
@@ -424,58 +433,58 @@ function main() {
       optCode: 'lib/growth.opt.disp :: accumulator-passing fast versions + T_sizes_inv proof',
     },
     {
-      id: 'tc:cranelift-jit',
-      name: 'U64 / Wasm ⇒ Cranelift Native JIT (20 views)',
+      id: 'tc:x86-elf64',
+      name: 'U64 / FO IR ⇒ Native x86-64 ELF64',
       category: 'jit-refinement',
       dom: 'U64',
       cod: 'Machine',
-      trust: 'TESTED',
-      speedup: '1.4×–336× vs JS (6.1× v128 SIMD)',
-      witness: 'disp:Wasm.exec ~ ext:wasm-cranelift (opt:build 3.1s)',
-      file: 'scripts/opt-build.ts',
+      trust: 'PROVED',
+      speedup: 'Zero-libc ELF64 · matched C on 10 CLBG tasks',
+      witness: 'lib/x86/verify.disp & lib/x86/proofs_tv.disp',
+      file: 'lib/x86/elf64.disp',
       square: {
-        tl: 'WInstr (Disp AST)', tr: 'U64 / f64', bl: 'Cranelift IR', br: 'x86_64 / v128',
-        top: 'Wasm.exec (graded spec)', bot: 'Cranelift JIT (scalar + v128 SIMD)',
-        left: 'lower_ssa', right: 'readback',
+        tl: 'FO IR (Disp AST)', tr: 'U64 / Bytes', bl: 'x86-64 Machine', br: 'ELF64 Binary',
+        top: 'x86/eval.disp (ISA spec)', bot: 'lib/x86/elf64.disp (native encoder)',
+        left: 'x86/lower.disp', right: 'verify.disp',
       },
-      specCode: 'lib/wasm/eval.disp :: graded Wasm interpreter (reference semantics)',
-      optCode: 'evaluators/wasm-eval/crate/src/wasm/jit.rs :: Cranelift 0.138 JIT + 16-reg v128 SIMD',
+      specCode: 'lib/x86/eval.disp :: reference x86-64 semantics & lowering proofs',
+      optCode: 'lib/x86/elf64.disp :: zero-libc x86-64 ELF64 lowering + translation validation',
     },
     {
-      id: 'tc:kernel-jit',
-      name: 'check_module_eff ⇒ Cranelift WTModule + .dag.gz',
+      id: 'tc:kernel-cache',
+      name: 'check_cert ⇒ Verified Module Cache (.disp-cache)',
       category: 'jit-refinement',
       dom: 'ModuleAST',
       cod: 'Verdict',
-      trust: 'TESTED',
-      speedup: '1.16× uncached · 221× cached snapshot',
+      trust: 'PROVED',
+      speedup: 'Persistent content-addressed ModArt cache',
       witness: 'Merkle SHA-256 + core/kernel.lock.json',
       file: 'core/kernel.disp',
       square: {
-        tl: 'ModuleAST', tr: 'Verdict', bl: 'TreeHandle (.dag.gz)', br: 'WTResult',
-        top: 'check_module_eff (core/kernel)', bot: 'Cranelift WTModule + GraphStore cache',
-        left: 'intern_dag', right: 'readback',
+        tl: 'ModuleAST', tr: 'Verdict', bl: 'Cached ModArt', br: 'Verified Verdict',
+        top: 'check_cert (core/kernel.disp)', bot: 'lib/frontend/mod_cache.disp',
+        left: 'hash_deps', right: 'seal_batch',
       },
-      specCode: 'core/kernel.disp :: check_module_eff (stratified effect-row typechecker)',
-      optCode: 'scripts/opt-build.ts + src/graph/unison.ts (.dag.gz snapshot hydration in 34ms)',
+      specCode: 'core/kernel.disp :: check_cert (751-LOC Lean/Rocq-proved kernel)',
+      optCode: 'lib/frontend/mod_cache.disp :: content-addressed verified module cache',
     },
     {
       id: 'tc:sym-machine',
-      name: 'm_step_env ⇒ Cranelift CallMemo',
+      name: 'm_advance ⇒ Native disp-boot Accelerator',
       category: 'jit-refinement',
       dom: 'Tree',
       cod: 'Machine',
       trust: 'TESTED',
-      speedup: '-23% reducer steps',
-      witness: 'disp:Machine ~ ext:wasm-cranelift',
+      speedup: 'Native register-stack dispatch in disp-boot',
+      witness: 'disp:Machine.advance ~ boot/disp-boot/src/machine.rs',
       file: 'core/sym_machine.disp',
       square: {
-        tl: 'Tree (Env × Term)', tr: 'Machine (Val)', bl: 'TreeHandle', br: 'WTVal',
-        top: 'm_step_env / eval_goal', bot: 'Cranelift WTModule (CallMemo)',
-        left: 'tree_handle', right: 'readback',
+        tl: 'Tree (Env × Term)', tr: 'Machine (Val)', bl: 'Arena Handle', br: 'Hash-Consed Val',
+        top: 'lib/machine.disp :: m_advance', bot: 'boot/disp-boot/src/machine.rs',
+        left: 'recognize_machine', right: 'intern_result',
       },
-      specCode: 'core/sym_machine.disp :: symbolic evaluator step & goal solver',
-      optCode: 'evaluators/wasm-eval/flywheel/kernel-accel.ts :: compiled WTModule view',
+      specCode: 'core/sym_machine.disp & lib/machine.disp :: symbolic tree machine',
+      optCode: 'boot/disp-boot/src/machine.rs :: native m_advance step loop over hash-consed arena',
     },
     {
       id: 'tc:early-unify',
@@ -504,9 +513,9 @@ function main() {
     { name: 'Nat.opt (4)', dom: 'Nat', cod: 'Nat', kind: 'opt', file: 'lib/nat.opt.disp', typeSig: 'Nat.add · dbl · sat_sub · chk_sub', twoCellIds: ['tc:nat-opt'] },
     { name: 'List.opt (10)', dom: 'List', cod: 'List', kind: 'opt', file: 'lib/list.opt.disp', typeSig: 'List.rev · map · filter · append · …', twoCellIds: ['tc:list-opt'] },
     { name: 'Growth.opt (3)', dom: 'List', cod: 'Nat', kind: 'opt', file: 'lib/growth.opt.disp', typeSig: 'sizes_upto · degree · all_zero', twoCellIds: ['tc:growth-opt'] },
-    { name: 'Cranelift JIT (20)', dom: 'U64', cod: 'Machine', kind: 'opt', file: 'scripts/opt-build.ts', typeSig: 'WInstr -> Cranelift native (v128)', twoCellIds: ['tc:cranelift-jit'] },
-    { name: 'check_module_eff', dom: 'ModuleAST', cod: 'Verdict', kind: 'opt', file: 'core/kernel.disp', typeSig: 'ModuleAST -> Verdict (WTModule)', twoCellIds: ['tc:kernel-jit'] },
-    { name: 'm_step_env', dom: 'Tree', cod: 'Machine', kind: 'opt', file: 'core/sym_machine.disp', typeSig: 'Tree -> Machine (CallMemo JIT)', twoCellIds: ['tc:sym-machine'] },
+    { name: 'x86-64 ELF64', dom: 'U64', cod: 'Machine', kind: 'opt', file: 'lib/x86/elf64.disp', typeSig: 'FO IR -> x86-64 ELF64 (verified)', twoCellIds: ['tc:x86-elf64'] },
+    { name: 'check_cert', dom: 'ModuleAST', cod: 'Verdict', kind: 'opt', file: 'core/kernel.disp', typeSig: 'ModuleAST -> Verdict (cached)', twoCellIds: ['tc:kernel-cache'] },
+    { name: 'm_advance', dom: 'Tree', cod: 'Machine', kind: 'opt', file: 'boot/disp-boot/src/machine.rs', typeSig: 'Tree -> Machine (native step loop)', twoCellIds: ['tc:sym-machine'] },
     { name: 'Option.ok_or', dom: 'Option', cod: 'Result', kind: 'functor', file: 'lib/result.disp', typeSig: 'Option(A) -> E -> Result(A, E)', twoCellIds: ['tc:early-unify'] },
     { name: 'Early.lift', dom: 'Result', cod: 'Early', kind: 'functor', file: 'lib/early.disp', typeSig: 'Result(A, E) -> Early(A)', twoCellIds: ['tc:early-unify'] },
     { name: 'Either.to_result', dom: 'Either', cod: 'Result', kind: 'functor', file: 'lib/either.disp', typeSig: 'Either(L, R) -> Result(R, L)', twoCellIds: ['tc:early-unify'] },
@@ -637,10 +646,17 @@ function main() {
 
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true })
   fs.writeFileSync(OUT_FILE, JSON.stringify(out, null, 2) + '\n')
+  const graph = JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8')) as { nodes?: { kind?: string }[] }
+  const checkerCount = (graph.nodes ?? []).filter(n => n.kind === 'checker').length
+  fs.writeFileSync(
+    COUNTS_FILE,
+    JSON.stringify({ checkerCount, categoryObjects: out.stats.totalObjects }, null, 2) + '\n',
+  )
   console.log(
     `wrote ${path.relative(REPO_ROOT, OUT_FILE)}: ${out.stats.totalObjects} objects (${out.stats.coreObjects} core), ` +
     `${out.stats.totalMorphisms} morphisms in ${out.stats.homBundles} hom-bundles, ${out.stats.twoCells} featured 2-cells ` +
-    `(${out.stats.optRewrites} .opt rewrites, ${out.stats.optProofs} opt proofs, ${out.stats.eqProofs} eq proofs)`
+    `(${out.stats.optRewrites} .opt rewrites, ${out.stats.optProofs} opt proofs, ${out.stats.eqProofs} eq proofs` +
+    `${skippedFiles ? `, ${skippedFiles} files skipped by editor parser` : ''})`
   )
 }
 
