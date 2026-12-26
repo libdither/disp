@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -33,13 +35,45 @@ from rsi.common import (
     permanent_lock,
     read_jsonl,
     state_paths,
-    utc_now,
 )
 
 VALID_KINDS = frozenset({"finding", "claim", "release", "tool", "alert"})
 MAX_RECORD_BYTES = 16 * 1024
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+MAX_TTL_S = 30.0 * 86400.0
+SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
 DEFAULT_CLAIM_TTL_S = 1800
+HASH_CHUNK_BYTES = 64 * 1024
+
+
+def sha256_file(path: Path, *, chunk_bytes: int = HASH_CHUNK_BYTES) -> str:
+    """Compute SHA-256 hex digest of a file using bounded streaming reads."""
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(chunk_bytes)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def atomic_write_bytes(target: Path, data: bytes, *, mode: int = 0o644) -> None:
+    """Atomically write bytes to `target` via sibling temp file, fsync, and os.replace."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp_name, mode)
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 class PayloadTooLargeError(ValueError):
@@ -73,17 +107,23 @@ def _parse_utc_strict(value: str | dt.datetime, label: str) -> dt.datetime:
         return value.astimezone(dt.timezone.utc)
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{label} must be an ISO-8601 UTC timestamp")
-    parsed = parse_utc(value.strip())
-    if parsed is None or parsed.tzinfo is None:
-        raise ValueError(f"invalid ISO-8601 UTC timestamp for {label}: {value!r}")
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"invalid ISO-8601 UTC timestamp for {label}: {value!r}") from exc
+    if parsed.tzinfo is None:
+        raise ValueError(f"{label} timestamp must include timezone offset or 'Z': {value!r}")
     return parsed.astimezone(dt.timezone.utc)
 
 
-def format_utc(ts: dt.datetime, *, precise: bool = False) -> str:
+def format_utc(ts: dt.datetime, *, precise: bool = True) -> str:
+    """Format a datetime as fixed-width canonical UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.ffffffZ`)."""
+    del precise  # Fixed-width microseconds preserve exact chronological order under lexical sort.
     utc_dt = ts.astimezone(dt.timezone.utc)
-    if precise or utc_dt.microsecond:
-        return utc_dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    return utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return utc_dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _clean_tags(tags: Any) -> list[str]:
@@ -126,10 +166,10 @@ def validate_record(record: dict[str, Any]) -> dict[str, Any]:
     rec_id = str(record.get("id") or "").strip() or f"bb-{uuid.uuid4().hex[:12]}"
     raw_ts = record.get("ts")
     if raw_ts is None or raw_ts == "":
-        ts_str = utc_now()
+        ts_str = format_utc(dt.datetime.now(dt.timezone.utc))
     else:
-        _parse_utc_strict(raw_ts, "ts")
-        ts_str = raw_ts.strip() if isinstance(raw_ts, str) else format_utc(raw_ts)
+        ts_dt = _parse_utc_strict(raw_ts, "ts")
+        ts_str = format_utc(ts_dt)
 
     artifact_sha = record.get("artifact_sha")
     if artifact_sha is None or artifact_sha == "":
@@ -144,7 +184,7 @@ def validate_record(record: dict[str, Any]) -> dict[str, Any]:
         expires_at_norm: str | None = None
     else:
         exp_dt = _parse_utc_strict(expires_at, "expires_at")
-        expires_at_norm = expires_at.strip() if isinstance(expires_at, str) else format_utc(exp_dt)
+        expires_at_norm = format_utc(exp_dt)
 
     tags = _clean_tags(record.get("tags"))
 
@@ -197,17 +237,20 @@ def build_record(
         raise ValueError("specify at most one of expires_at and ttl_s")
 
     now_dt = _parse_utc_strict(ts, "ts") if ts is not None else dt.datetime.now(dt.timezone.utc)
-    ts_str = ts.strip() if isinstance(ts, str) else format_utc(now_dt, precise=isinstance(ttl_s, float) and not ttl_s.is_integer())
+    ts_str = format_utc(now_dt)
 
     exp_val: str | None = None
     if ttl_s is not None:
-        if ttl_s <= 0:
-            raise ValueError("ttl_s must be positive")
-        exp_dt = now_dt + dt.timedelta(seconds=float(ttl_s))
-        exp_val = format_utc(exp_dt, precise=not float(ttl_s).is_integer())
+        if isinstance(ttl_s, bool) or not isinstance(ttl_s, (int, float)):
+            raise ValueError("ttl_s must be a finite positive number")
+        ttl_f = float(ttl_s)
+        if not math.isfinite(ttl_f) or ttl_f <= 0 or ttl_f > MAX_TTL_S:
+            raise ValueError(f"ttl_s must be finite and in (0, {int(MAX_TTL_S)}]")
+        exp_dt = now_dt + dt.timedelta(seconds=ttl_f)
+        exp_val = format_utc(exp_dt)
     elif expires_at is not None:
         exp_dt = _parse_utc_strict(expires_at, "expires_at")
-        exp_val = expires_at.strip() if isinstance(expires_at, str) else format_utc(exp_dt)
+        exp_val = format_utc(exp_dt)
 
     return validate_record({
         "id": record_id,
@@ -357,21 +400,30 @@ def reduce_blackboard(
         rkind = rec["kind"]
         if rkind == "claim":
             key = (rec["topic"], rec["author"])
+            prev = claims.get(key)
+            if prev is not None:
+                claim_by_id.pop(prev["id"], None)
             claims[key] = rec
             claim_by_id[rec["id"]] = key
         elif rkind == "release":
             meta = rec.get("meta") or {}
             cid = meta.get("claim_id")
-            if isinstance(cid, str) and cid in claim_by_id:
-                target_key = claim_by_id.pop(cid)
-                claims.pop(target_key, None)
-            own_key = (rec["topic"], rec["author"])
-            if own_key in claims:
-                removed = claims.pop(own_key)
-                claim_by_id.pop(removed["id"], None)
-            if meta.get("force"):
+            force = bool(meta.get("force"))
+            if force:
                 for k in [k for k in claims if k[0] == rec["topic"]]:
                     removed = claims.pop(k)
+                    claim_by_id.pop(removed["id"], None)
+            elif isinstance(cid, str) and cid:
+                target_key = claim_by_id.get(cid)
+                if target_key is not None:
+                    active = claims.get(target_key)
+                    if active is not None and active["id"] == cid and target_key[1] == rec["author"]:
+                        claims.pop(target_key, None)
+                        claim_by_id.pop(cid, None)
+            else:
+                own_key = (rec["topic"], rec["author"])
+                if own_key in claims:
+                    removed = claims.pop(own_key)
                     claim_by_id.pop(removed["id"], None)
 
     def _matches_meta(rec: dict[str, Any]) -> bool:
@@ -496,13 +548,7 @@ def prune_blackboard(
         view = reduce_blackboard(records, now=now_dt)
         active_claims = list(reversed(view["active_claims"]))
         recent_non_claims: list[dict[str, Any]] = []
-        for raw in records:
-            try:
-                rec = validate_record(raw)
-            except ValueError:
-                continue
-            if rec["kind"] in ("claim", "release"):
-                continue
+        for rec in reversed(view["entries"]):
             rec_dt = parse_utc(rec["ts"])
             if rec_dt is None or rec_dt.astimezone(dt.timezone.utc) >= cutoff:
                 recent_non_claims.append(rec)
@@ -511,21 +557,7 @@ def prune_blackboard(
 
         kept = sorted(recent_non_claims + active_claims, key=lambda r: (r["ts"], r["id"]))
         lines = "".join(json.dumps(r, sort_keys=False) + "\n" for r in kept)
-
-        paths["log"].parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp_name = tempfile.mkstemp(prefix=".blackboard.jsonl.", dir=paths["log"].parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(lines)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_name, paths["log"])
-        except Exception:
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
-            raise
+        atomic_write_bytes(paths["log"], lines.encode("utf-8"), mode=0o644)
 
     return {
         "before": before,

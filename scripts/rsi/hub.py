@@ -23,6 +23,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -41,10 +42,13 @@ if str(ROOT / "scripts") not in sys.path:
 
 from rsi.blackboard import (
     PayloadTooLargeError,
+    _parse_utc_strict,
+    atomic_write_bytes,
     ensure_safe_state_dir,
     format_utc,
     post_record,
     read_blackboard_view,
+    sha256_file,
 )
 from rsi.common import (
     load_config,
@@ -55,9 +59,9 @@ from rsi.common import (
     write_json_atomic,
 )
 
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-SAFE_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-SAFE_KIND_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+SAFE_ID_RE = re.compile(r"\A(?!.*\.\.)[A-Za-z0-9._:-]{1,128}\Z")
+SAFE_KIND_RE = re.compile(r"\A[A-Za-z0-9._-]{1,64}\Z")
 
 ARTIFACT_KINDS = frozenset({
     "wire_rule",
@@ -72,7 +76,30 @@ VALID_ARCHES = frozenset({"any", "aarch64", "x86_64"})
 MAX_ARTIFACT_BYTES_DEFAULT = 64 * 1024 * 1024
 MAX_JSON_BODY_BYTES = 1 * 1024 * 1024
 MAX_META_JSON_BYTES = 16 * 1024
+MAX_LEASE_S = 86400.0
+REQUEST_TIMEOUT_S = 30.0
 STREAM_CHUNK_BYTES = 64 * 1024
+
+
+def _reject_nonfinite(constant: str) -> Any:
+    raise ValueError(f"non-finite JSON constant is not allowed: {constant}")
+
+
+def _parse_json_strict(text: str) -> Any:
+    return json.loads(text, parse_constant=_reject_nonfinite)
+
+
+def _validate_positive_finite(value: Any, label: str, max_val: float) -> float:
+    if not _is_number(value):
+        raise HubError(HTTPStatus.BAD_REQUEST, f"invalid_{label}", f"{label} must be a finite positive number")
+    val = float(value)
+    if not math.isfinite(val) or val <= 0.0 or val > max_val:
+        raise HubError(
+            HTTPStatus.BAD_REQUEST,
+            f"invalid_{label}",
+            f"{label} must be finite and in (0, {int(max_val)}]",
+        )
+    return val
 
 # RFC 6598 CGNAT (/10) and Tailscale IPv6 ULA (/48) constructed without IP literals.
 _TAILSCALE_V4 = ipaddress.IPv4Network((0x64400000, 10))
@@ -180,6 +207,7 @@ class HubState:
         self.workers_path = self.base / "hub-workers.json"
 
         locks = self.paths["locks"]
+        # Keep `*_tx_lock` separate from `*_io_lock` (acquired by `write_json_atomic`) to avoid self-deadlock.
         self.queue_tx_lock = locks / "hub_queue.lock"
         self.queue_io_lock = locks / "hub_queue_io.lock"
         self.workers_tx_lock = locks / "hub_workers.lock"
@@ -222,18 +250,13 @@ class HubState:
             return False
         return bp.is_file() and mp.is_file()
 
-    def put_artifact(
+    def validate_artifact_metadata(
         self,
         sha256: str,
-        body: bytes,
         *,
         kind: str,
-        producer: str = "",
-        task_id: str = "",
-        verified_by: str = "",
         meta: dict[str, Any] | None = None,
-    ) -> tuple[dict[str, Any], bool]:
-        """Store verified immutable artifact bytes; returns `(metadata, existed)`."""
+    ) -> tuple[str, dict[str, Any]]:
         try:
             sha = _validate_sha256(sha256)
         except ValueError as exc:
@@ -246,18 +269,96 @@ class HubState:
                 f"invalid artifact kind {kind!r}; expected one of {sorted(ARTIFACT_KINDS)}",
             )
 
+        if meta is not None and not isinstance(meta, dict):
+            raise HubError(HTTPStatus.BAD_REQUEST, "invalid_meta", "meta must be a JSON object")
+        extra_meta = dict(meta or {})
+        if len(json.dumps(extra_meta).encode("utf-8")) > MAX_META_JSON_BYTES:
+            raise HubError(HTTPStatus.BAD_REQUEST, "meta_too_large", "meta exceeds 16 KiB limit")
+        return sha, extra_meta
+
+    def commit_verified_temp_artifact(
+        self,
+        sha256: str,
+        tmp_path: Path,
+        size: int,
+        *,
+        kind: str,
+        producer: str = "",
+        task_id: str = "",
+        verified_by: str = "",
+        extra_meta: dict[str, Any],
+    ) -> tuple[dict[str, Any], bool]:
+        """Atomically commit a pre-verified temp blob inside `cas_blobs_dir/<sha[:2]>/`."""
+        blob_path = self._blob_path(sha256)
+        meta_path = self._meta_path(sha256)
+        blob_path.parent.mkdir(parents=True, exist_ok=True)
+        meta_path.parent.mkdir(parents=True, exist_ok=True)
+
+        existed = False
+        try:
+            with self._mu_cas, permanent_lock(self.cas_lock, blocking=True):
+                if blob_path.is_file():
+                    existing_sha = sha256_file(blob_path)
+                    if existing_sha != sha256:
+                        raise HubError(
+                            HTTPStatus.INTERNAL_SERVER_ERROR,
+                            "cas_corruption",
+                            f"existing CAS blob for {sha256} failed integrity check",
+                        )
+                    try:
+                        tmp_path.unlink()
+                    except OSError:
+                        pass
+                    existing_meta = read_json(meta_path)
+                    if isinstance(existing_meta, dict):
+                        return existing_meta, True
+                    existed = True
+                else:
+                    os.chmod(tmp_path, 0o644)
+                    os.replace(tmp_path, blob_path)
+
+                meta_obj: dict[str, Any] = {
+                    "sha256": sha256,
+                    "kind": kind,
+                    "size": int(size),
+                    "producer": str(producer or "").strip(),
+                    "task_id": str(task_id or "").strip(),
+                    "created_at": self.now_iso(),
+                    "verified_by": str(verified_by or "").strip(),
+                    "meta": extra_meta,
+                }
+                write_json_atomic(meta_path, meta_obj, self.cas_io_lock)
+        except Exception:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+            raise
+
+        if not existed and meta_obj["producer"]:
+            self._increment_worker_artifacts(meta_obj["producer"])
+        return meta_obj, existed
+
+    def put_artifact(
+        self,
+        sha256: str,
+        body: bytes,
+        *,
+        kind: str,
+        producer: str = "",
+        task_id: str = "",
+        verified_by: str = "",
+        meta: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], bool]:
+        """Store verified immutable artifact bytes; returns `(metadata, existed)`."""
+        sha, extra_meta = self.validate_artifact_metadata(sha256, kind=kind, meta=meta)
+
         if len(body) > self.max_artifact_bytes:
             raise HubError(
                 HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
                 "artifact_too_large",
                 f"artifact exceeds limit of {self.max_artifact_bytes} bytes",
             )
-
-        extra_meta = dict(meta or {})
-        if not isinstance(extra_meta, dict):
-            raise HubError(HTTPStatus.BAD_REQUEST, "invalid_meta", "meta must be a JSON object")
-        if len(json.dumps(extra_meta).encode("utf-8")) > MAX_META_JSON_BYTES:
-            raise HubError(HTTPStatus.BAD_REQUEST, "meta_too_large", "meta exceeds 16 KiB limit")
 
         actual = hashlib.sha256(body).hexdigest()
         if actual != sha:
@@ -269,55 +370,31 @@ class HubState:
             )
 
         blob_path = self._blob_path(sha)
-        meta_path = self._meta_path(sha)
         blob_path.parent.mkdir(parents=True, exist_ok=True)
-        meta_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{sha}.", dir=blob_path.parent)
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(body)
+                f.flush()
+                os.fsync(f.fileno())
+        except Exception:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+            raise
 
-        existed = False
-        with self._mu_cas, permanent_lock(self.cas_lock, blocking=True):
-            if blob_path.is_file():
-                existing_sha = _sha256_file(blob_path)
-                if existing_sha != sha:
-                    raise HubError(
-                        HTTPStatus.INTERNAL_SERVER_ERROR,
-                        "cas_corruption",
-                        f"existing CAS blob for {sha} failed integrity check",
-                    )
-                existing_meta = read_json(meta_path)
-                if isinstance(existing_meta, dict):
-                    return existing_meta, True
-                existed = True
-            else:
-                fd, tmp_name = tempfile.mkstemp(prefix=f".{sha}.", dir=blob_path.parent)
-                try:
-                    with os.fdopen(fd, "wb") as f:
-                        f.write(body)
-                        f.flush()
-                        os.fsync(f.fileno())
-                    os.chmod(tmp_name, 0o644)
-                    os.replace(tmp_name, blob_path)
-                except Exception:
-                    try:
-                        os.unlink(tmp_name)
-                    except OSError:
-                        pass
-                    raise
-
-            meta_obj: dict[str, Any] = {
-                "sha256": sha,
-                "kind": kind,
-                "size": len(body),
-                "producer": str(producer or "").strip(),
-                "task_id": str(task_id or "").strip(),
-                "created_at": self.now_iso(),
-                "verified_by": str(verified_by or "").strip(),
-                "meta": extra_meta,
-            }
-            write_json_atomic(meta_path, meta_obj, self.cas_io_lock)
-
-        if not existed and meta_obj["producer"]:
-            self._increment_worker_artifacts(meta_obj["producer"])
-        return meta_obj, existed
+        return self.commit_verified_temp_artifact(
+            sha,
+            tmp_path,
+            len(body),
+            kind=kind,
+            producer=producer,
+            task_id=task_id,
+            verified_by=verified_by,
+            extra_meta=extra_meta,
+        )
 
     def get_artifact_meta(self, sha256: str) -> dict[str, Any]:
         try:
@@ -337,7 +414,7 @@ class HubState:
             raise HubError(HTTPStatus.BAD_REQUEST, "invalid_sha256", str(exc)) from exc
         if not blob_path.is_file():
             raise HubError(HTTPStatus.NOT_FOUND, "not_found", f"artifact blob not found: {sha}")
-        actual = _sha256_file(blob_path)
+        actual = sha256_file(blob_path)
         if actual != sha:
             raise HubError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -355,10 +432,10 @@ class HubState:
     ) -> list[dict[str, Any]]:
         since_dt: dt.datetime | None = None
         if since:
-            since_dt = parse_utc(since)
-            if since_dt is None or since_dt.tzinfo is None:
-                raise HubError(HTTPStatus.BAD_REQUEST, "invalid_since", f"invalid since timestamp: {since!r}")
-            since_dt = since_dt.astimezone(dt.timezone.utc)
+            try:
+                since_dt = _parse_utc_strict(since, "since")
+            except ValueError as exc:
+                raise HubError(HTTPStatus.BAD_REQUEST, "invalid_since", str(exc)) from exc
         limit_clamped = max(0, min(int(limit), 1000))
 
         items: list[dict[str, Any]] = []
@@ -526,9 +603,7 @@ class HubState:
         if not _is_int(max_attempts) or max_attempts < 1:
             raise HubError(HTTPStatus.BAD_REQUEST, "invalid_max_attempts", "max_attempts must be >= 1")
 
-        lease_s = body.get("lease_s", 300)
-        if not _is_number(lease_s) or float(lease_s) <= 0:
-            raise HubError(HTTPStatus.BAD_REQUEST, "invalid_lease_s", "lease_s must be positive")
+        lease_s = _validate_positive_finite(body.get("lease_s", 300), "lease_s", MAX_LEASE_S)
 
         now_str = self.now_iso()
         task: dict[str, Any] = {
@@ -579,11 +654,15 @@ class HubState:
             raise HubError(HTTPStatus.BAD_REQUEST, "invalid_cores", "cores must be a positive integer")
 
         gpu = bool(body.get("gpu", False))
-        raw_caps = body.get("capabilities", [])
-        if not isinstance(raw_caps, list) or not all(isinstance(c, str) and c.strip() for c in raw_caps):
-            raise HubError(HTTPStatus.BAD_REQUEST, "invalid_capabilities", "capabilities must be a list of strings")
-        capabilities = [c.strip() for c in raw_caps]
-        cap_set = set(capabilities)
+        if "capabilities" not in body or body["capabilities"] is None:
+            capabilities: list[str] = []
+            cap_set: set[str] | None = None
+        else:
+            raw_caps = body["capabilities"]
+            if not isinstance(raw_caps, list) or not all(isinstance(c, str) and c.strip() for c in raw_caps):
+                raise HubError(HTTPStatus.BAD_REQUEST, "invalid_capabilities", "capabilities must be a list of strings")
+            capabilities = [c.strip() for c in raw_caps]
+            cap_set = set(capabilities)
 
         self._upsert_worker(
             worker_id,
@@ -609,19 +688,19 @@ class HubState:
                     continue
                 if t.get("requires_gpu") and not gpu:
                     continue
-                if cap_set and t["kind"] not in cap_set:
+                if cap_set is not None and t["kind"] not in cap_set:
                     continue
                 eligible.append(t)
 
             if eligible:
                 eligible.sort(key=lambda t: (-int(t.get("priority", 0)), str(t.get("created_at", "")), t["task_id"]))
                 chosen = eligible[0]
-                lease_s = float(chosen.get("lease_s", 300))
+                lease_s = min(MAX_LEASE_S, max(0.001, float(chosen.get("lease_s", 300))))
                 exp_dt = now_dt + dt.timedelta(seconds=lease_s)
                 chosen["status"] = "leased"
                 chosen["leased_by"] = worker_id
                 chosen["attempts"] = int(chosen.get("attempts", 0)) + 1
-                chosen["lease_expires_at"] = format_utc(exp_dt, precise=not lease_s.is_integer())
+                chosen["lease_expires_at"] = format_utc(exp_dt)
                 chosen["updated_at"] = format_utc(now_dt)
                 leased = dict(chosen)
                 changed = True
@@ -641,8 +720,8 @@ class HubState:
             raise HubError(HTTPStatus.BAD_REQUEST, "missing_fields", "worker_id and task_id are required")
 
         extend_s = body.get("extend_s")
-        if extend_s is not None and (not _is_number(extend_s) or float(extend_s) <= 0):
-            raise HubError(HTTPStatus.BAD_REQUEST, "invalid_extend_s", "extend_s must be positive")
+        if extend_s is not None:
+            extend_s = _validate_positive_finite(extend_s, "extend_s", MAX_LEASE_S)
 
         with self._mu_queue, permanent_lock(self.queue_tx_lock, blocking=True):
             q = self._load_queue_unlocked()
@@ -663,8 +742,8 @@ class HubState:
                     f"worker {worker_id!r} does not hold active lease for {task_id!r}",
                     {"status": task.get("status"), "leased_by": task.get("leased_by")},
                 )
-            dur = float(extend_s if extend_s is not None else task.get("lease_s", 300))
-            task["lease_expires_at"] = format_utc(now_dt + dt.timedelta(seconds=dur), precise=not dur.is_integer())
+            dur = min(MAX_LEASE_S, max(0.001, float(extend_s if extend_s is not None else task.get("lease_s", 300))))
+            task["lease_expires_at"] = format_utc(now_dt + dt.timedelta(seconds=dur))
             task["updated_at"] = format_utc(now_dt)
             self._save_queue_unlocked(q)
             out = dict(task)
@@ -694,8 +773,9 @@ class HubState:
                 raise HubError(HTTPStatus.BAD_REQUEST, "invalid_output_artifacts", str(exc)) from exc
 
         elapsed_s = body.get("elapsed_s")
-        if elapsed_s is not None and not _is_number(elapsed_s):
-            raise HubError(HTTPStatus.BAD_REQUEST, "invalid_elapsed_s", "elapsed_s must be numeric")
+        if elapsed_s is not None:
+            if not _is_number(elapsed_s) or not math.isfinite(float(elapsed_s)) or float(elapsed_s) < 0.0:
+                raise HubError(HTTPStatus.BAD_REQUEST, "invalid_elapsed_s", "elapsed_s must be finite and non-negative")
 
         error_msg = body.get("error")
         if error_msg is not None and not isinstance(error_msg, str):
@@ -808,22 +888,12 @@ class HubState:
         }
 
 
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while True:
-            chunk = f.read(STREAM_CHUNK_BYTES)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def make_hub_handler(state: HubState, *, token: str | None = None):
     expected_token_bytes = token.encode("utf-8") if token else None
 
     class HubRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = REQUEST_TIMEOUT_S
 
         def _send_json(
             self,
@@ -869,12 +939,26 @@ def make_hub_handler(state: HubState, *, token: str | None = None):
                 return False
             return True
 
-        def _read_body_exact(self, max_bytes: int) -> bytes:
-            raw_len = self.headers.get("Content-Length")
-            if raw_len is None:
+        def _parse_content_length(self, max_bytes: int) -> int:
+            if self.headers.get("Transfer-Encoding") is not None:
+                self.close_connection = True
+                raise HubError(
+                    HTTPStatus.BAD_REQUEST,
+                    "transfer_encoding_unsupported",
+                    "Transfer-Encoding is not supported; provide exact Content-Length",
+                )
+            lengths = self.headers.get_all("Content-Length") or []
+            if not lengths:
                 raise HubError(HTTPStatus.LENGTH_REQUIRED, "length_required", "Content-Length header is required")
+            if len(lengths) > 1:
+                self.close_connection = True
+                raise HubError(
+                    HTTPStatus.BAD_REQUEST,
+                    "duplicate_content_length",
+                    "duplicate Content-Length headers are forbidden",
+                )
             try:
-                length = int(raw_len)
+                length = int(lengths[0].strip())
             except ValueError as exc:
                 raise HubError(HTTPStatus.BAD_REQUEST, "invalid_content_length", "invalid Content-Length") from exc
             if length < 0:
@@ -886,6 +970,10 @@ def make_hub_handler(state: HubState, *, token: str | None = None):
                     "payload_too_large",
                     f"body exceeds limit of {max_bytes} bytes",
                 )
+            return length
+
+        def _read_body_exact(self, max_bytes: int) -> bytes:
+            length = self._parse_content_length(max_bytes)
             remaining = length
             chunks: list[bytes] = []
             while remaining > 0:
@@ -896,11 +984,37 @@ def make_hub_handler(state: HubState, *, token: str | None = None):
                 remaining -= len(chunk)
             return b"".join(chunks)
 
+        def _stream_body_to_temp_and_hash(self, dest_dir: Path, prefix: str, max_bytes: int) -> tuple[Path, int, str]:
+            length = self._parse_content_length(max_bytes)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=prefix, dir=dest_dir)
+            tmp_path = Path(tmp_name)
+            h = hashlib.sha256()
+            remaining = length
+            try:
+                with os.fdopen(fd, "wb") as f:
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(remaining, STREAM_CHUNK_BYTES))
+                        if not chunk:
+                            raise HubError(HTTPStatus.BAD_REQUEST, "truncated_body", "unexpected EOF while reading body")
+                        h.update(chunk)
+                        f.write(chunk)
+                        remaining -= len(chunk)
+                    f.flush()
+                    os.fsync(f.fileno())
+            except Exception:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+                raise
+            return tmp_path, length, h.hexdigest()
+
         def _read_json_body(self, max_bytes: int = MAX_JSON_BODY_BYTES) -> dict[str, Any]:
             raw = self._read_body_exact(max_bytes)
             try:
-                obj = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                obj = _parse_json_strict(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
                 raise HubError(HTTPStatus.BAD_REQUEST, "invalid_json", f"malformed JSON: {exc}") from exc
             if not isinstance(obj, dict):
                 raise HubError(HTTPStatus.BAD_REQUEST, "invalid_json", "JSON body must be an object")
@@ -1031,8 +1145,7 @@ def make_hub_handler(state: HubState, *, token: str | None = None):
                 if "/" in rest or not SHA256_RE.match(rest):
                     raise HubError(HTTPStatus.BAD_REQUEST, "invalid_sha256", "artifact digest must be 64 lowercase hex chars")
 
-                body = self._read_body_exact(state.max_artifact_bytes)
-
+                # Validate headers and metadata before streaming up to `max_artifact_bytes` from the socket.
                 kind = (self.headers.get("X-Artifact-Kind") or self._q1(query, "kind") or "").strip()
                 producer = (self.headers.get("X-Artifact-Producer") or self._q1(query, "producer") or "").strip()
                 task_id = (self.headers.get("X-Artifact-Task-Id") or self._q1(query, "task_id") or "").strip()
@@ -1041,21 +1154,39 @@ def make_hub_handler(state: HubState, *, token: str | None = None):
                 meta_obj: dict[str, Any] = {}
                 if raw_meta:
                     try:
-                        parsed_meta = json.loads(raw_meta)
-                    except json.JSONDecodeError as exc:
+                        parsed_meta = _parse_json_strict(raw_meta)
+                    except (json.JSONDecodeError, ValueError) as exc:
                         raise HubError(HTTPStatus.BAD_REQUEST, "invalid_meta", f"malformed meta JSON: {exc}") from exc
                     if not isinstance(parsed_meta, dict):
                         raise HubError(HTTPStatus.BAD_REQUEST, "invalid_meta", "meta must be a JSON object")
                     meta_obj = parsed_meta
+                sha, extra_meta = state.validate_artifact_metadata(rest, kind=kind, meta=meta_obj)
 
-                stored, existed = state.put_artifact(
-                    rest,
-                    body,
+                blob_dir = state._blob_path(sha).parent
+                tmp_path, size, actual = self._stream_body_to_temp_and_hash(
+                    blob_dir, f".{sha}.", state.max_artifact_bytes
+                )
+                if actual != sha:
+                    try:
+                        tmp_path.unlink()
+                    except OSError:
+                        pass
+                    raise HubError(
+                        HTTPStatus.BAD_REQUEST,
+                        "sha256_mismatch",
+                        "uploaded content SHA-256 does not match URL digest",
+                        {"expected": sha, "actual": actual},
+                    )
+
+                stored, existed = state.commit_verified_temp_artifact(
+                    sha,
+                    tmp_path,
+                    size,
                     kind=kind,
                     producer=producer,
                     task_id=task_id,
                     verified_by=verified_by,
-                    meta=meta_obj,
+                    extra_meta=extra_meta,
                 )
                 status = HTTPStatus.OK if existed else HTTPStatus.CREATED
                 hdrs = {"X-Artifact-SHA256": stored["sha256"]}
@@ -1214,8 +1345,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.port_file:
         pf = ensure_safe_state_dir(args.port_file, "port_file")
-        pf.parent.mkdir(parents=True, exist_ok=True)
-        pf.write_text(f"{actual_port}\n", encoding="utf-8")
+        atomic_write_bytes(pf, f"{actual_port}\n".encode("utf-8"), mode=0o644)
 
     def _handle_stop(signum: int, _frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()

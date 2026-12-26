@@ -36,11 +36,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-from rsi.blackboard import ensure_safe_state_dir
+from rsi.blackboard import ensure_safe_state_dir, sha256_file
 from rsi.common import utc_now
 from rsi.hub import SAFE_ID_RE, SHA256_RE, STREAM_CHUNK_BYTES, load_hub_token
 
-SAFE_DISP_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}\.disp$")
+SAFE_DISP_NAME_RE = re.compile(r"\A(?!.*\.\.)[A-Za-z0-9._-]{1,128}\.disp\Z")
 MAX_TAIL_CHARS = 4096
 
 
@@ -58,17 +58,6 @@ def sanitize_worker_id(raw: str) -> str:
     if not cleaned or not SAFE_ID_RE.match(cleaned):
         return f"worker-{os.getpid()}"
     return cleaned
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        while True:
-            chunk = f.read(STREAM_CHUNK_BYTES)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
 
 
 class HubClient:
@@ -281,24 +270,14 @@ class LocalCASCache:
             raise ValueError("binary path escapes cache_dir")
         return p
 
-    def fetch_blob(self, client: HubClient, sha256: str) -> Path:
-        """Return path to locally mirrored artifact after verifying SHA-256 on disk."""
-        dst = self.blob_path(sha256)
+    def _download_verified(self, client: HubClient, sha256: str, dst: Path, *, mode: int, prefix: str) -> Path:
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if dst.is_file():
-            if sha256_file(dst) == sha256:
-                return dst
-            try:
-                dst.unlink()
-            except OSError:
-                pass
-
-        fd, tmp_name = tempfile.mkstemp(prefix=f".{sha256}.", dir=dst.parent)
+        fd, tmp_name = tempfile.mkstemp(prefix=prefix, dir=dst.parent)
         os.close(fd)
         tmp_path = Path(tmp_name)
         try:
             client.download_artifact_to_file(sha256, tmp_path)
-            os.chmod(tmp_path, 0o644)
+            os.chmod(tmp_path, mode)
             os.replace(tmp_path, dst)
         except Exception:
             try:
@@ -307,6 +286,18 @@ class LocalCASCache:
                 pass
             raise
         return dst
+
+    def fetch_blob(self, client: HubClient, sha256: str) -> Path:
+        """Return path to locally mirrored artifact after verifying SHA-256 on disk."""
+        dst = self.blob_path(sha256)
+        if dst.is_file():
+            if sha256_file(dst) == sha256:
+                return dst
+            try:
+                dst.unlink()
+            except OSError:
+                pass
+        return self._download_verified(client, sha256, dst, mode=0o644, prefix=f".{sha256}.")
 
     def fetch_bytes(self, client: HubClient, sha256: str) -> bytes:
         p = self.fetch_blob(client, sha256)
@@ -330,20 +321,7 @@ class LocalCASCache:
         if meta.get("kind") != "binary":
             raise ValueError(f"refusing to sync non-binary artifact {sha256} (kind={meta.get('kind')!r})")
 
-        fd, tmp_name = tempfile.mkstemp(prefix=f".bin-{sha256}.", dir=self.bins_dir)
-        os.close(fd)
-        tmp_path = Path(tmp_name)
-        try:
-            client.download_artifact_to_file(sha256, tmp_path)
-            os.chmod(tmp_path, 0o755)
-            os.replace(tmp_path, dst)
-        except Exception:
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
-            raise
-        return dst
+        return self._download_verified(client, sha256, dst, mode=0o755, prefix=f".bin-{sha256}.")
 
 
 def run_verified_subprocess(
@@ -354,11 +332,15 @@ def run_verified_subprocess(
     timeout_s: float,
     pin_core: int | None = None,
     stop_event: threading.Event | None = None,
+    stop_fn: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
-    """Run an argv-only command with exact child `ru_maxrss` via `os.wait4` and clean kill on timeout."""
+    """Run an argv-only command with exact child `ru_maxrss` via `os.wait4` and full process-group kill."""
     full_cmd = list(cmd)
     if pin_core is not None and shutil.which("taskset"):
         full_cmd = ["taskset", "-c", str(pin_core), *full_cmd]
+
+    def _should_stop() -> bool:
+        return bool((stop_event is not None and stop_event.is_set()) or (stop_fn is not None and stop_fn()))
 
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="rsi-exec-") as td:
@@ -369,6 +351,7 @@ def run_verified_subprocess(
                 full_cmd,
                 cwd=str(cwd),
                 env=env,
+                stdin=subprocess.DEVNULL,
                 stdout=out_f,
                 stderr=err_f,
                 start_new_session=True,
@@ -377,38 +360,41 @@ def run_verified_subprocess(
             cancelled = False
             status_code: int | None = None
             max_rss_kb = 0
+            reaped = False
 
-            poll_s = 0.005
-            while True:
-                pid, raw_status, rusage = os.wait4(proc.pid, os.WNOHANG)
-                if pid == proc.pid:
-                    status_code = os.waitstatus_to_exitcode(raw_status)
-                    max_rss_kb = int(rusage.ru_maxrss)
-                    break
-                if stop_event is not None and stop_event.is_set():
-                    cancelled = True
-                    break
-                if (time.monotonic() - t0) >= timeout_s:
-                    timed_out = True
-                    break
-                time.sleep(poll_s)
-                if poll_s < 0.02:
-                    poll_s = min(0.02, poll_s * 2)
-
-            if status_code is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                deadline = time.monotonic() + 1.0
-                while time.monotonic() < deadline:
+            try:
+                poll_s = 0.005
+                while True:
                     pid, raw_status, rusage = os.wait4(proc.pid, os.WNOHANG)
                     if pid == proc.pid:
                         status_code = os.waitstatus_to_exitcode(raw_status)
                         max_rss_kb = int(rusage.ru_maxrss)
+                        reaped = True
                         break
-                    time.sleep(0.02)
-                if status_code is None:
+                    if _should_stop():
+                        cancelled = True
+                        break
+                    if (time.monotonic() - t0) >= timeout_s:
+                        timed_out = True
+                        break
+                    time.sleep(poll_s)
+                    if poll_s < 0.02:
+                        poll_s = min(0.02, poll_s * 2)
+
+                if not reaped:
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    deadline = time.monotonic() + 1.0
+                    # Wait for the session leader with WNOWAIT so its PGID stays reserved while
+                    # we send a guaranteed follow-up SIGKILL to any SIGTERM-ignoring grandchildren.
+                    while time.monotonic() < deadline:
+                        if hasattr(os, "waitid") and hasattr(os, "WNOWAIT"):
+                            res_id = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                            if res_id is not None:
+                                break
+                        time.sleep(0.02)
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -416,6 +402,19 @@ def run_verified_subprocess(
                     _, raw_status, rusage = os.wait4(proc.pid, 0)
                     status_code = os.waitstatus_to_exitcode(raw_status)
                     max_rss_kb = int(rusage.ru_maxrss)
+                    reaped = True
+            finally:
+                if not reaped:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        _, raw_status, rusage = os.wait4(proc.pid, 0)
+                        status_code = os.waitstatus_to_exitcode(raw_status)
+                        max_rss_kb = int(rusage.ru_maxrss)
+                    except ChildProcessError:
+                        pass
 
             proc.returncode = status_code
 
@@ -455,6 +454,7 @@ class TaskContext:
     pin_core: int | None
     allow_synced_bins: bool
     stop_event: threading.Event
+    stop_fn: Callable[[], bool] | None = None
 
     def fetch_blob(self, sha256: str) -> Path:
         return self.cache.fetch_blob(self.client, sha256)
@@ -486,6 +486,31 @@ class TaskContext:
             meta=meta,
         )
         return str(stored["sha256"])
+
+    def maybe_post_blackboard(
+        self,
+        payload: dict[str, Any],
+        *,
+        kind: str,
+        default_track: str,
+        summary: str,
+        artifact_sha: str,
+        default_tags: list[str],
+        meta: dict[str, Any],
+    ) -> None:
+        bb_topic = str(payload.get("blackboard_topic") or "").strip()
+        if not bb_topic:
+            return
+        self.client.post_blackboard({
+            "kind": kind,
+            "author": self.worker_id,
+            "track": str(payload.get("blackboard_track") or default_track),
+            "topic": bb_topic,
+            "summary": str(payload.get("blackboard_summary") or summary),
+            "artifact_sha": artifact_sha,
+            "tags": list(payload.get("blackboard_tags") or default_tags),
+            "meta": meta,
+        })
 
 
 RunnerFn = Callable[[dict[str, Any], TaskContext], TaskOutcome]
@@ -545,18 +570,15 @@ def _runner_noop_echo(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome:
         meta={"input_count": len(inputs_summary)},
     )
 
-    bb_topic = str(payload.get("blackboard_topic") or "").strip()
-    if bb_topic:
-        ctx.client.post_blackboard({
-            "kind": "finding",
-            "author": ctx.worker_id,
-            "track": str(payload.get("blackboard_track") or ""),
-            "topic": bb_topic,
-            "summary": str(payload.get("blackboard_summary") or f"noop_echo completed {task_id}"),
-            "artifact_sha": receipt_sha,
-            "tags": list(payload.get("blackboard_tags") or ["noop_echo"]),
-            "meta": {"task_id": task_id, "input_artifacts": list(task.get("input_artifacts") or [])},
-        })
+    ctx.maybe_post_blackboard(
+        payload,
+        kind="finding",
+        default_track="",
+        summary=f"noop_echo completed {task_id}",
+        artifact_sha=receipt_sha,
+        default_tags=["noop_echo"],
+        meta={"task_id": task_id, "input_artifacts": list(task.get("input_artifacts") or [])},
+    )
 
     return TaskOutcome(
         status="done",
@@ -588,8 +610,8 @@ def _runner_disp_verify(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome:
 
     disp_bin = _resolve_pinned_binary(payload, ctx.disp_bin, ctx, "disp_verify")
     mode = str(payload.get("mode") or "test").strip()
-    if mode not in ("test", "verify", "check", "eval"):
-        raise ValueError(f"disp_verify: invalid mode {mode!r}")
+    if mode not in ("test", "verify", "lint", "eval"):
+        raise ValueError(f"disp_verify: invalid mode {mode!r}; expected one of test, verify, lint, eval")
 
     cold = bool(payload.get("cold", False))
     expect_fail = bool(payload.get("expect_fail", False))
@@ -631,8 +653,8 @@ def _runner_disp_verify(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome:
             cmd = [str(disp_bin), "test", "--verify", "--profile", str(target_path)]
         elif mode == "verify":
             cmd = [str(disp_bin), "--verify", str(target_path)]
-        elif mode == "check":
-            cmd = [str(disp_bin), "check", str(target_path)]
+        elif mode == "lint":
+            cmd = [str(disp_bin), "lint", str(target_path)]
         else:
             cmd = [str(disp_bin), str(target_path)]
 
@@ -654,12 +676,20 @@ def _runner_disp_verify(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome:
             timeout_s=timeout_s,
             pin_core=ctx.pin_core,
             stop_event=ctx.stop_event,
+            stop_fn=ctx.stop_fn,
+        )
+
+    if res["cancelled"]:
+        return TaskOutcome(
+            status="cancelled",
+            result={"elapsed_s": res["elapsed_s"], "max_rss_kb": res["max_rss_kb"]},
+            error="disp_verify cancelled",
         )
 
     checked_decls = sum(1 for ln in res["stderr"].splitlines() if ln.startswith("verify_ns "))
     test_passes = sum(1 for ln in (res["stdout"] + "\n" + res["stderr"]).splitlines() if ln.startswith("PASS "))
     ok = (res["returncode"] != 0) if expect_fail else (res["returncode"] == 0)
-    ok = ok and not res["timed_out"] and not res["cancelled"]
+    ok = ok and not res["timed_out"]
 
     receipt = {
         "runner": "disp_verify",
@@ -691,18 +721,15 @@ def _runner_disp_verify(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome:
         meta={"mode": mode, "target": target_label, "ok": ok, "returncode": res["returncode"]},
     )
 
-    bb_topic = str(payload.get("blackboard_topic") or "").strip()
-    if bb_topic:
-        ctx.client.post_blackboard({
-            "kind": "finding" if ok else "alert",
-            "author": ctx.worker_id,
-            "track": str(payload.get("blackboard_track") or ""),
-            "topic": bb_topic,
-            "summary": f"disp_verify {mode} {target_label}: {'ok' if ok else 'failed'} ({res['elapsed_s']}s, rss={res['max_rss_kb']}KiB)",
-            "artifact_sha": receipt_sha,
-            "tags": list(payload.get("blackboard_tags") or ["disp_verify", ctx.arch]),
-            "meta": {"task_id": task_id, "returncode": res["returncode"], "checked_decls": checked_decls},
-        })
+    ctx.maybe_post_blackboard(
+        payload,
+        kind="finding" if ok else "alert",
+        default_track="",
+        summary=f"disp_verify {mode} {target_label}: {'ok' if ok else 'failed'} ({res['elapsed_s']}s, rss={res['max_rss_kb']}KiB)",
+        artifact_sha=receipt_sha,
+        default_tags=["disp_verify", ctx.arch],
+        meta={"task_id": task_id, "returncode": res["returncode"], "checked_decls": checked_decls},
+    )
 
     summary = {
         "receipt_sha": receipt_sha,
@@ -764,10 +791,18 @@ def _runner_wire_discover(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome
             timeout_s=timeout_s,
             pin_core=ctx.pin_core,
             stop_event=ctx.stop_event,
+            stop_fn=ctx.stop_fn,
         )
 
-    if res["timed_out"] or res["cancelled"] or res["returncode"] != 0:
-        err = "timeout" if res["timed_out"] else ("cancelled" if res["cancelled"] else f"exit code {res['returncode']}")
+    if res["cancelled"]:
+        return TaskOutcome(
+            status="cancelled",
+            result={"elapsed_s": res["elapsed_s"], "max_rss_kb": res["max_rss_kb"]},
+            error="wire_discover cancelled",
+        )
+
+    if res["timed_out"] or res["returncode"] != 0:
+        err = "timeout" if res["timed_out"] else f"exit code {res['returncode']}"
         return TaskOutcome(
             status="failed",
             result={"returncode": res["returncode"], "elapsed_s": res["elapsed_s"], "stderr_tail": _tail(res["stderr"])},
@@ -808,18 +843,15 @@ def _runner_wire_discover(task: dict[str, Any], ctx: TaskContext) -> TaskOutcome
     )
     rule_sha = str(stored["sha256"])
 
-    bb_topic = str(payload.get("blackboard_topic") or "").strip()
-    if bb_topic:
-        ctx.client.post_blackboard({
-            "kind": "finding",
-            "author": ctx.worker_id,
-            "track": str(payload.get("blackboard_track") or "wire"),
-            "topic": bb_topic,
-            "summary": f"wire_discover published verified rule bundle ({len(rules_bytes)}B in {res['elapsed_s']}s)",
-            "artifact_sha": rule_sha,
-            "tags": list(payload.get("blackboard_tags") or ["wire_rule", ctx.arch]),
-            "meta": summary_meta,
-        })
+    ctx.maybe_post_blackboard(
+        payload,
+        kind="finding",
+        default_track="wire",
+        summary=f"wire_discover published verified rule bundle ({len(rules_bytes)}B in {res['elapsed_s']}s)",
+        artifact_sha=rule_sha,
+        default_tags=["wire_rule", ctx.arch],
+        meta=summary_meta,
+    )
 
     return TaskOutcome(
         status="done",
@@ -865,15 +897,22 @@ class Worker:
         self.disp_bin = Path(disp_bin).expanduser().resolve() if disp_bin else None
         self.wire_bin = Path(wire_bin).expanduser().resolve() if wire_bin else None
         self.repo_dir = Path(repo_dir).expanduser().resolve() if repo_dir else repo_root
+        if pin_core is not None and pin_core < 0:
+            raise ValueError(f"pin_core must be non-negative (got {pin_core})")
         self.pin_core = pin_core
         self.allow_synced_bins = bool(allow_synced_bins)
         self.poll_interval_s = max(0.05, float(poll_interval_s))
+        self._stop_requested = False
         self.stop_event = threading.Event()
         self._active_task_stop: threading.Event | None = None
         self._state_lock = threading.Lock()
 
         if capabilities is not None:
-            self.capabilities = [c for c in capabilities if c in TASK_RUNNERS]
+            cleaned_caps = [c.strip() for c in capabilities if isinstance(c, str) and c.strip()]
+            unknown = sorted({c for c in cleaned_caps if c not in TASK_RUNNERS})
+            if unknown:
+                raise ValueError(f"unknown capabilities {unknown!r}; expected subset of {sorted(TASK_RUNNERS)}")
+            self.capabilities = cleaned_caps
         else:
             caps = ["noop_echo"]
             if self.disp_bin is not None or self.allow_synced_bins:
@@ -895,7 +934,15 @@ class Worker:
             "capabilities": list(self.capabilities),
         }
 
+    def signal_stop(self) -> None:
+        """Async-signal-safe stop trigger (lock-free, safe to invoke from a signal handler)."""
+        self._stop_requested = True
+
+    def should_stop(self) -> bool:
+        return self._stop_requested or self.stop_event.is_set()
+
     def request_stop(self) -> None:
+        self._stop_requested = True
         self.stop_event.set()
         with self._state_lock:
             if self._active_task_stop is not None:
@@ -922,7 +969,7 @@ class Worker:
         hb_interval = max(0.2, min(lease_s / 3.0, 30.0))
 
         task_stop = threading.Event()
-        if self.stop_event.is_set():
+        if self.should_stop():
             task_stop.set()
         with self._state_lock:
             self._active_task_stop = task_stop
@@ -931,13 +978,15 @@ class Worker:
 
         def _heartbeat_loop() -> None:
             while not hb_done.wait(hb_interval):
-                if self.stop_event.is_set():
+                if self.should_stop():
                     task_stop.set()
                     return
                 try:
                     self.client.heartbeat(self.worker_id, task_id)
                 except HTTPError as err:
-                    if err.code == 409:
+                    code = err.code
+                    err.close()
+                    if code == 409:
                         lease_lost.set()
                         task_stop.set()
                         return
@@ -965,6 +1014,7 @@ class Worker:
                     pin_core=self.pin_core,
                     allow_synced_bins=self.allow_synced_bins,
                     stop_event=task_stop,
+                    stop_fn=lambda: task_stop.is_set() or self.should_stop(),
                 )
                 try:
                     outcome = runner(task, ctx)
@@ -979,6 +1029,8 @@ class Worker:
         elapsed_s = round(time.monotonic() - t0, 4)
         if lease_lost.is_set():
             return {"task_id": task_id, "status": "lease_lost", "elapsed_s": elapsed_s}
+        if outcome.status == "cancelled" or (self.should_stop() and outcome.status != "done"):
+            return {"task_id": task_id, "status": "cancelled", "elapsed_s": elapsed_s}
 
         return self.client.complete_task(
             self.worker_id,
@@ -990,23 +1042,31 @@ class Worker:
             error=outcome.error,
         )
 
+    def _sleep_interruptible(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while not self.should_stop():
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                return
+            self.stop_event.wait(min(rem, 0.2))
+
     def run_loop(self, *, once: bool = False, max_tasks: int | None = None) -> int:
         self.apply_core_affinity()
         done = 0
-        while not self.stop_event.is_set():
+        while not self.should_stop():
             try:
                 res = self.run_once()
             except (URLError, HTTPError, OSError) as exc:
                 if once:
                     print(f"rsi-worker[{self.worker_id}] error: {exc}", file=sys.stderr, flush=True)
                     return 1
-                self.stop_event.wait(self.poll_interval_s)
+                self._sleep_interruptible(self.poll_interval_s)
                 continue
 
             if res is None:
                 if once:
                     return 0
-                self.stop_event.wait(self.poll_interval_s)
+                self._sleep_interruptible(self.poll_interval_s)
                 continue
 
             done += 1
@@ -1019,11 +1079,11 @@ def _run_supervisor(args: argparse.Namespace) -> int:
     """Spawn `args.slots` child worker processes and forward shutdown signals cleanly."""
     base_id = sanitize_worker_id(args.worker_id or f"{args.host or socket.gethostname()}-{args.arch or detect_arch()}")
     children: list[subprocess.Popen[bytes]] = []
-    stop_flag = threading.Event()
+    stop_sig = [0]
 
     def _on_signal(signum: int, _frame: Any) -> None:
-        stop_flag.set()
-        for p in children:
+        stop_sig[0] = signum
+        for p in list(children):
             if p.poll() is None:
                 try:
                     p.send_signal(signum)
@@ -1035,6 +1095,8 @@ def _run_supervisor(args: argparse.Namespace) -> int:
 
     script_path = str(Path(__file__).resolve())
     for i in range(args.slots):
+        if stop_sig[0]:
+            break
         cmd = [
             sys.executable,
             "-B",
@@ -1079,12 +1141,18 @@ def _run_supervisor(args: argparse.Namespace) -> int:
         if args.pin_cores:
             cmd += ["--pin-core", str(args.core_offset + i)]
 
-        children.append(subprocess.Popen(cmd))
+        proc = subprocess.Popen(cmd)
+        children.append(proc)
+        if stop_sig[0] and proc.poll() is None:
+            try:
+                proc.send_signal(stop_sig[0])
+            except OSError:
+                pass
 
     exit_code = 0
     for p in children:
         rc = p.wait()
-        if rc != 0 and not stop_flag.is_set():
+        if rc != 0 and not stop_sig[0]:
             exit_code = rc
     return exit_code
 
@@ -1116,13 +1184,17 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.slots < 1:
         raise SystemExit("--slots must be >= 1")
+    if args.pin_core is not None and args.pin_core < 0:
+        raise SystemExit("--pin-core must be >= 0")
+    if args.core_offset < 0:
+        raise SystemExit("--core-offset must be >= 0")
     ensure_safe_state_dir(args.cache_dir, "cache_dir")
 
     if args.slots > 1:
         return _run_supervisor(args)
 
     token = load_hub_token(token_file=args.token_file)
-    caps = [c.strip() for c in args.capabilities.split(",") if c.strip()] if args.capabilities else None
+    caps = [c.strip() for c in args.capabilities.split(",") if c.strip()] if args.capabilities is not None else None
 
     worker = Worker(
         hub_url=args.hub_url,
@@ -1144,7 +1216,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     def _handle_stop(_signum: int, _frame: Any) -> None:
-        worker.request_stop()
+        worker.signal_stop()
 
     signal.signal(signal.SIGTERM, _handle_stop)
     signal.signal(signal.SIGINT, _handle_stop)
