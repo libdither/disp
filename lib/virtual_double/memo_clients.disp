@@ -1,0 +1,151 @@
+// Four kernel-verified clients of `MemoCell` (`lib/virtual_double/memo.disp`).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../nat.disp"
+open use "cell.disp"
+open use "memo.disp"
+
+// ---- Client 1: Batch memoization of structural `size_of` with `TreeCache` (`MemoCell.map`) ----
+
+let SizeCache := List(Pair(Tree, Nat))
+let size_inv : Unit -> SizeCache -> Type_0 :=
+	MemoSound(Tree, Nat, SizeCache, size_of, tree_cache_get(Nat))
+
+/// One memoized `size_of` lookup/compute step using `memo_pure_step`.
+size_memo_step : Tree -> SizeCache -> Pair(Nat, SizeCache) :=
+	memo_pure_step(Tree, Nat, SizeCache, size_of, tree_cache_get(Nat), tree_cache_put(Nat))
+
+/// Pure batch specification mapping `size_of` over a list of trees.
+raw rec batch_size_spec : {ks : List(Tree)} -> List(Nat) :=>
+	if (ks.is_nil) { [] } else { cons(size_of(ks.head), batch_size_spec(ks.tail)) }
+
+/// Memoized batch worker threading private `SizeCache`.
+raw rec batch_size_go : {ks : List(Tree), tbl : SizeCache} -> List(Nat) :=>
+	if (ks.is_nil) { [] }
+	else {
+		let (v, tbl1) := size_memo_step(ks.head, tbl)
+		cons(v, batch_size_go(ks.tail, tbl1))
+	}
+
+/// Memoized batch evaluation projecting away the private cache at exit.
+raw batch_size_fast : {ks : List(Tree)} -> List(Nat) :=> batch_size_go(ks, [])
+
+let size_step_cell : MemoCell(Tree, Nat, SizeCache, size_inv, size_of, size_memo_step) :=
+	MemoCell.pure_step(Tree, Nat, SizeCache, size_of,
+		tree_cache_get(Nat), tree_cache_put(Nat), tree_cache_put_law(Nat, size_of))
+
+let batch_size_cell : {ks : List(Tree), _u : Unit, tbl : SizeCache, inv : size_inv(unit, tbl)} ->
+	Eq(batch_size_spec(ks), batch_size_go(ks, tbl)) :=
+	MemoCell.map(Tree, Nat, SizeCache, size_inv, size_of, size_memo_step,
+		size_step_cell, batch_size_spec, batch_size_go,
+		qed, {_k, _ks} => qed, {_tbl} => qed, {_k, _ks, _tbl} => qed)
+
+/// 6-line marginal proof via `MemoCell.pure_step` + `MemoCell.map`.
+batch_size_correct : {ks : List(Tree)} -> Eq(batch_size_spec(ks), batch_size_fast(ks)) :=>
+	batch_size_cell(ks, unit, [], tree_cache_empty(Nat, size_of))
+
+// ---- Client 2: Slot-bucketed batch memoization (`BucketCache` + `MemoCell.map`) ----
+
+let BucketSizeCache := List(Pair(Tree, List(Pair(Tree, Nat))))
+let fork_slot : Tree -> Tree := {x} => is_fork(x)
+let bsize_inv : Unit -> BucketSizeCache -> Type_0 :=
+	MemoSound(Tree, Nat, BucketSizeCache, size_of, bucket_cache_get(Nat, fork_slot))
+
+/// Slot-bucketed memoized `size_of` step partitioning keys by top-level shape.
+bsize_memo_step : Tree -> BucketSizeCache -> Pair(Nat, BucketSizeCache) :=
+	memo_pure_step(Tree, Nat, BucketSizeCache, size_of,
+		bucket_cache_get(Nat, fork_slot), bucket_cache_put(Nat, fork_slot))
+
+/// Slot-bucketed memoized batch worker threading private `BucketSizeCache`.
+raw rec batch_bsize_go : {ks : List(Tree), tbl : BucketSizeCache} -> List(Nat) :=>
+	if (ks.is_nil) { [] }
+	else {
+		let (v, tbl1) := bsize_memo_step(ks.head, tbl)
+		cons(v, batch_bsize_go(ks.tail, tbl1))
+	}
+
+/// Slot-bucketed batch evaluation projecting away the private bucket cache at exit.
+raw batch_bsize_fast : {ks : List(Tree)} -> List(Nat) :=> batch_bsize_go(ks, [])
+
+let bsize_step_cell : MemoCell(Tree, Nat, BucketSizeCache, bsize_inv, size_of, bsize_memo_step) :=
+	MemoCell.pure_step(Tree, Nat, BucketSizeCache, size_of,
+		bucket_cache_get(Nat, fork_slot), bucket_cache_put(Nat, fork_slot),
+		bucket_cache_put_law(Nat, fork_slot, size_of))
+
+let batch_bsize_cell : {ks : List(Tree), _u : Unit, tbl : BucketSizeCache, inv : bsize_inv(unit, tbl)} ->
+	Eq(batch_size_spec(ks), batch_bsize_go(ks, tbl)) :=
+	MemoCell.map(Tree, Nat, BucketSizeCache, bsize_inv, size_of, bsize_memo_step,
+		bsize_step_cell, batch_size_spec, batch_bsize_go,
+		qed, {_k, _ks} => qed, {_tbl} => qed, {_k, _ks, _tbl} => qed)
+
+/// 6-line marginal proof via `bucket_cache_put_law` + `MemoCell.pure_step` + `MemoCell.map`.
+batch_bsize_correct : {ks : List(Tree)} -> Eq(batch_size_spec(ks), batch_bsize_fast(ks)) :=>
+	batch_bsize_cell(ks, unit, [], bucket_cache_empty(Nat, fork_slot, size_of))
+
+// ---- Client 3: Static precomputed lookup-table projection (`MemoCell.table_project`) ----
+
+let NatCache := List(Pair(Nat, Nat))
+
+/// Pure spec: `n * (n + 1)` (triangular double).
+tri2_spec : {n : Nat} -> Nat :=> Nat.mul(n, succ(n))
+
+/// Precomputed lookup table for hot small inputs `0..4`.
+let tri2_table : NatCache := [(0, 0), (1, 2), (2, 6), (3, 12), (4, 20)]
+
+/// Verified soundness of the static lookup table via `nat_cache_put_law`.
+let tri2_table_sound : MemoSound(Nat, Nat, NatCache, tri2_spec, nat_cache_get(Nat), unit, tri2_table) := {
+	let put_ok := nat_cache_put_law(Nat, tri2_spec)
+	let s4 := put_ok(4, unit, [], nat_cache_empty(Nat, tri2_spec))
+	let s3 := put_ok(3, unit, [(4, 20)], s4)
+	let s2 := put_ok(2, unit, [(3, 12), (4, 20)], s3)
+	let s1 := put_ok(1, unit, [(2, 6), (3, 12), (4, 20)], s2)
+	put_ok(0, unit, [(1, 2), (2, 6), (3, 12), (4, 20)], s1)
+}
+
+/// Fast table-backed `tri2`: O(1) hit for small inputs, fallback to `tri2_spec` otherwise.
+raw tri2_fast : {n : Nat} -> Nat :=> {
+	let hit := nat_cache_get(Nat, tri2_table, n)
+	if (hit.is_nil) { tri2_spec(n) } else { hit.head }
+}
+
+/// 2-line marginal proof via `MemoCell.table_project`.
+tri2_fast_correct : {n : Nat} -> Eq(tri2_spec(n), tri2_fast(n)) :=>
+	MemoCell.table_project(Nat, Nat, NatCache, tri2_spec, nat_cache_get(Nat), tri2_table, tri2_table_sound, n)
+
+// ---- Client 4: 2-stage cache-threading pipeline (`MemoCell.compose` + `MemoCell.observe_one`) ----
+
+let dbl_inv : Unit -> NatCache -> Type_0 :=
+	MemoSound(Nat, Nat, NatCache, Nat.dbl, nat_cache_get(Nat))
+
+/// Memoized stage-1 `Nat.dbl` step.
+dbl_memo_step : Nat -> NatCache -> Pair(Nat, NatCache) :=
+	memo_pure_step(Nat, Nat, NatCache, Nat.dbl, nat_cache_get(Nat), nat_cache_put(Nat))
+
+let dbl_step_cell : MemoCell(Nat, Nat, NatCache, dbl_inv, Nat.dbl, dbl_memo_step) :=
+	MemoCell.pure_step(Nat, Nat, NatCache, Nat.dbl, nat_cache_get(Nat), nat_cache_put(Nat),
+		nat_cache_put_law(Nat, Nat.dbl))
+
+let inc : Nat -> Nat := {n} => succ(n)
+let inc_step : Nat -> NatCache -> Pair(Nat, NatCache) := {n, tbl} => (inc(n), tbl)
+let inc_cell : MemoCell(Nat, Nat, NatCache, dbl_inv, inc, inc_step) :=
+	{_n, _u, _tbl, inv} => (qed, inv)
+
+/// Two-stage pure specification `succ(Nat.dbl(n))` (`2 * n + 1`).
+dbl_inc_spec : Nat -> Nat := memo_pipe_spec(Nat, Nat, Nat, Nat.dbl, inc)
+
+/// Two-stage memoized pipeline projecting away the private `NatCache` at exit.
+raw dbl_inc_fast : {n : Nat} -> Nat :=>
+	memo_pipe_step(Nat, Nat, Nat, NatCache, dbl_memo_step, inc_step, n, []).fst
+
+let dbl_inc_cell : MemoCell(Nat, Nat, NatCache, dbl_inv,
+	memo_pipe_spec(Nat, Nat, Nat, Nat.dbl, inc),
+	memo_pipe_step(Nat, Nat, Nat, NatCache, dbl_memo_step, inc_step)) :=
+	MemoCell.compose(Nat, Nat, Nat, NatCache, dbl_inv,
+		Nat.dbl, inc, dbl_memo_step, inc_step, dbl_step_cell, inc_cell)
+
+/// 5-line marginal proof via `MemoCell.compose` + `MemoCell.observe_one`.
+dbl_inc_correct : {n : Nat} -> Eq(dbl_inc_spec(n), dbl_inc_fast(n)) :=>
+	MemoCell.observe_one(Nat, Nat, NatCache, dbl_inv,
+		memo_pipe_spec(Nat, Nat, Nat, Nat.dbl, inc),
+		memo_pipe_step(Nat, Nat, Nat, NatCache, dbl_memo_step, inc_step),
+		dbl_inc_cell, [], nat_cache_empty(Nat, Nat.dbl), n)

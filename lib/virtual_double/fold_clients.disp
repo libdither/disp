@@ -1,0 +1,125 @@
+// Five kernel-verified clients of `FoldCell` and `MapCell` (`lib/virtual_double/fold.disp`).
+open use "../surface.disp"
+open use "../nat.disp"
+open use "cell.disp"
+open use "fold.disp"
+
+// ---- Client 1 (`FoldCell.difflist_r` + `DiffRel`): O(n^2) reverse -> O(n) DiffList ----
+
+/// Naive O(n^2) right-fold reverse specification.
+raw rec rev_spec : {xs : List(Nat)} -> List(Nat) :=>
+	if (xs.is_nil) { [] } else { append_list(rev_spec(xs.tail), [xs.head]) }
+
+/// O(n) difference-list reverse worker.
+raw rec rev_dl_go : {xs : List(Nat)} -> (List(Nat) -> List(Nat)) :=>
+	if (xs.is_nil) { {tl} => tl }
+	else { {tl} => rev_dl_go(xs.tail)(cons(xs.head, tl)) }
+
+/// O(n) difference-list reverse.
+raw rev_fast : {xs : List(Nat)} -> List(Nat) :=> rev_dl_go(xs)([])
+
+let rev_dl_rel : {xs : List(Nat)} -> DiffRel(Nat, rev_spec(xs), rev_dl_go(xs)) :=
+	FoldCell.difflist_r(Nat, Nat,
+		{x, acc} => append_list(acc, [x]),
+		{x, d, tl} => d(cons(x, tl)), rev_spec, rev_dl_go,
+		qed, {_x, _ys} => qed, {_tl} => qed, {_x, _ys, _tl} => qed,
+		{x} => DiffRel.snoc(Nat, x))
+
+/// 6-line marginal proof via `FoldCell.difflist_r` + `DiffRel.snoc` + `DiffRel.exit`.
+rev_fast_correct : {xs : List(Nat)} -> Eq(rev_spec(xs), rev_fast(xs)) :=>
+	DiffRel.exit(Nat, rev_spec(xs), rev_dl_go(xs), rev_dl_rel(xs))
+
+// ---- Client 2 (`FoldCell.difflist_l` + `DiffRel`): O(n^2) left-nested flatten -> O(n) DiffList ----
+
+let app_nat : List(Nat) -> List(Nat) -> List(Nat) := {acc, ys} => append_list(acc, ys)
+let dl_id : List(Nat) -> List(Nat) := {tl} => tl
+
+/// Difference-list step shared by `flatten_dl_go` and its `FoldCell.difflist_l` proof.
+let flatten_step : (List(Nat) -> List(Nat)) -> List(Nat) -> (List(Nat) -> List(Nat)) :=
+	{d, ys, tl} => d(append_list(ys, tl))
+
+/// Naive O(n^2) left-fold flatten worker.
+raw rec flatten_spec_go : {xss : List(List(Nat)), acc : List(Nat)} -> List(Nat) :=>
+	if (xss.is_nil) { acc }
+	else { flatten_spec_go(xss.tail, app_nat(acc, xss.head)) }
+
+/// Naive O(n^2) left-fold flatten specification.
+raw flatten_spec : {xss : List(List(Nat))} -> List(Nat) :=> flatten_spec_go(xss, [])
+
+/// O(n) left-fold difference-list flatten loop.
+raw rec flatten_dl_go : {xss : List(List(Nat)), d : List(Nat) -> List(Nat)} -> (List(Nat) -> List(Nat)) :=>
+	if (xss.is_nil) { d }
+	else { flatten_dl_go(xss.tail, flatten_step(d, xss.head)) }
+
+/// O(n) deforested list flatten.
+raw flatten_fast : {xss : List(List(Nat))} -> List(Nat) :=> flatten_dl_go(xss, dl_id)([])
+
+let flatten_step_cell : FoldCell.step_l(List(Nat), List(Nat), List(Nat) -> List(Nat),
+	DiffRel(Nat), app_nat, flatten_step) :=
+	{ys, acc, d, rel, tl} =>
+		DiffRel.concat(Nat, acc, d, rel, ys, {u} => append_list(ys, u), DiffRel.of_list(Nat, ys), tl)
+
+let flatten_eq : {xss : List(List(Nat)), b : List(Nat), d : List(Nat) -> List(Nat), rel : DiffRel(Nat, b, d)} ->
+	Eq(flatten_spec_go(xss, b), flatten_dl_go(xss, d)([])) :=
+	FoldCell.difflist_l(List(Nat), Nat, app_nat, flatten_step, flatten_spec_go, flatten_dl_go,
+		{_b} => qed, {_ys, _rest, _b} => qed,
+		{_d} => qed, {_ys, _rest, _d} => qed, flatten_step_cell)
+
+/// 7-line marginal proof via `FoldCell.difflist_l` + `DiffRel.concat`.
+flatten_fast_correct : {xss : List(List(Nat))} -> Eq(flatten_spec(xss), flatten_fast(xss)) :=>
+	flatten_eq(xss, [], dl_id, {_tl} => qed)
+
+// ---- Client 3 (`MapCell.fuse_map`): single-pass fused map-map ----
+
+let inc : Nat -> Nat := {n} => succ(n)
+let pos : Nat -> Bool := {n} => is_succ(n)
+
+/// Two-pass specification: double then increment every element.
+raw scale_inc_spec : {xs : List(Nat)} -> List(Nat) :=>
+	map_list(map_list(xs, Nat.dbl), inc)
+
+/// Fused single-pass loop eliminating the intermediate list.
+raw rec scale_inc_fast : {xs : List(Nat)} -> List(Nat) :=>
+	triage([], {_} => [], {h, tl} => cons(inc(Nat.dbl(h)), scale_inc_fast(tl)), xs)
+
+/// 1-line marginal proof via `MapCell.fuse_map`.
+scale_inc_correct : {xs : List(Nat)} -> Eq(scale_inc_spec(xs), scale_inc_fast(xs)) :=
+	MapCell.fuse_map(Nat, Nat, Nat, Nat.dbl, inc, scale_inc_fast, qed, {_x, _ys} => qed)
+
+// ---- Client 4 (`MapCell.fuse_map_filter`): single-pass fused map-filter ----
+
+/// Two-pass specification: keep nonzero entries and increment them.
+raw inc_pos_spec : {xs : List(Nat)} -> List(Nat) :=>
+	map_list(filter_list(xs, pos), inc)
+
+/// Fused single-pass map-filter loop.
+raw rec inc_pos_fast : {xs : List(Nat)} -> List(Nat) :=>
+	triage([], {_} => [], {h, tl} => if (pos(h)) { cons(inc(h), inc_pos_fast(tl)) } else { inc_pos_fast(tl) }, xs)
+
+/// 1-line marginal proof via `MapCell.fuse_map_filter`.
+inc_pos_correct : {xs : List(Nat)} -> Eq(inc_pos_spec(xs), inc_pos_fast(xs)) :=
+	MapCell.fuse_map_filter(Nat, Nat, pos, inc, inc_pos_fast, qed, {_x, _ys} => qed)
+
+// ---- Client 5 (`MapCell.fuse_fold_filter_map_eq`): 3-stage pipeline deforested into 1 pass ----
+
+/// Three-stage compositional spec: filter nonzero, double each, and sum into an accumulator.
+raw sum_pos_dbl_spec : {xs : List(Nat)} -> Nat :=>
+	foldl(map_list(filter_list(xs, pos), Nat.dbl), 0, Nat.add)
+
+/// Single-pass deforested accumulator loop (zero intermediate lists).
+raw rec sum_pos_dbl_go : {xs : List(Nat), acc : Nat} -> Nat :=>
+	if (xs.is_nil) { acc }
+	else if (pos(xs.head)) { sum_pos_dbl_go(xs.tail, Nat.add(acc, Nat.dbl(xs.head))) }
+	else { sum_pos_dbl_go(xs.tail, acc) }
+
+/// Single-pass deforested sum of doubled positive entries.
+raw sum_pos_dbl_fast : {xs : List(Nat)} -> Nat :=> sum_pos_dbl_go(xs, 0)
+
+let sum_pos_dbl_eq : {xs : List(Nat), c : Nat} ->
+	Eq(foldl(map_list(filter_list(xs, pos), Nat.dbl), c, Nat.add), sum_pos_dbl_go(xs, c)) :=
+	MapCell.fuse_fold_filter_map_eq(Nat, Nat, Nat, pos, Nat.dbl, Nat.add, sum_pos_dbl_go,
+		{_c} => qed, {x, _ys, _c} => if (pos(x)) { qed } else { qed })
+
+/// 3-line marginal proof via `MapCell.fuse_fold_filter_map_eq`.
+sum_pos_dbl_correct : {xs : List(Nat)} -> Eq(sum_pos_dbl_spec(xs), sum_pos_dbl_fast(xs)) :=>
+	sum_pos_dbl_eq(xs, 0)

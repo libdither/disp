@@ -1,0 +1,170 @@
+// Order-preserving keyed deduplication VDC cell (`DedupCell`) and unparameterized slot-bucket engine.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+let Rows := List(Tree)
+let BucketMap := List(Pair(Tree, Rows))
+let Key := Tree -> Tree
+let Loop := {S} => Rows -> S -> Rows -> Rows
+let Has := {S} => S -> Tree -> Bool
+let Add := {S} => Tree -> S -> S
+
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+raw let mem_key : Rows -> Tree -> Bool := raw_mem
+
+/// Order-preserving first-occurrence keyed deduplication against a linear seen-list.
+raw rec dedup_rows : {xs : Rows, key : Key, seen : Rows, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else {
+		let x := xs.head
+		let k := key(x)
+		if (mem_key(seen, k)) { dedup_rows(xs.tail, key, seen, acc) }
+		else { dedup_rows(xs.tail, key, cons(k, seen), cons(x, acc)) }
+	}
+
+/// Order-preserving keyed deduplication starting from an empty seen-set and accumulator.
+raw dedup_by : {key : Key, xs : Rows} -> Rows :=> dedup_rows(xs, key, [], [])
+
+/// A key-set index agrees with a linear seen-list when every membership query matches.
+SetCell : {S : Type_0, contains : Has(S), idx : S, seen : Rows} -> Type_0 :=>
+	{k : Tree} -> Eq(contains(idx, k), mem_key(seen, k))
+
+/// Base equation for an order-preserving deduplication loop.
+DedupCell.nil : {S : Type_0, run : Loop(S)} -> Type_0 :=>
+	{idx : S, acc : Rows} -> Eq(run([], idx, acc), rev_acc(acc, []))
+
+/// Step equation for an order-preserving keyed deduplication loop.
+DedupCell.cons : {key : Key, S : Type_0, run : Loop(S), contains : Has(S), put : Add(S)} -> Type_0 :=>
+	{x : Tree, xs : Rows, idx : S, acc : Rows} ->
+		Eq(run(cons(x, xs), idx, acc),
+			if (contains(idx, key(x))) { run(xs, idx, acc) }
+			else { run(xs, put(key(x), idx), cons(x, acc)) })
+
+/// Read cell: related states answer every key membership query identically.
+DedupCell.read : {S : Type_0, R : S -> Rows -> Type_0, contains : Has(S)} -> Type_0 :=>
+	{k : Tree} -> RelCell(S, Rows, Bool, Bool, R, Eq, {idx} => contains(idx, k), {seen} => mem_key(seen, k))
+
+/// Write cell: inserting a key preserves the state relation.
+DedupCell.write : {S : Type_0, R : S -> Rows -> Type_0, put : Add(S)} -> Type_0 :=>
+	{k : Tree} -> RelCell(S, Rows, S, Rows, R, R, put(k), cons(k))
+
+/// Relation cell lifting a fast keyed dedup loop to `dedup_rows`.
+DedupCell : {key : Key, S : Type_0, R : S -> Rows -> Type_0, run : Loop(S), xs : Rows} -> Type_0 :=>
+	{acc : Rows} -> RelCell(S, Rows, Rows, Rows, R, Eq,
+		{idx} => run(xs, idx, acc), {seen} => dedup_rows(xs, key, seen, acc))
+
+/// Compose read and write cells inductively along `xs` via `RelPaste`.
+rec DedupCell.induct : {xs : Rows, key : Key, S : Type_0, R : S -> Rows -> Type_0,
+	run : Loop(S), contains : Has(S), put : Add(S),
+	empty : DedupCell.nil(S, run), step : DedupCell.cons(key, S, run, contains, put),
+	read : DedupCell.read(S, R, contains), write : DedupCell.write(S, R, put)} ->
+	DedupCell(key, S, R, run, xs) :=
+	{xs} => if (xs.is_nil) {
+		{_key, _S, _R, _run, _contains, _put, empty, _step, _read, _write, acc, idx, _seen, _rel} =>
+			seq(empty(idx, acc), qed)
+	} else {
+		{key, S, R, run, contains, put, empty, step, read, write, acc, idx, seen, rel} => {
+			let x := xs.head
+			let k := key(x)
+			let tail_cell := DedupCell.induct(xs.tail, key, S, R, run, contains, put,
+				empty, step, read, write)
+			seq(read(k, idx, seen, rel), seq(step(x, xs.tail, idx, acc),
+				if (mem_key(seen, k)) { seq(tail_cell(acc, idx, seen, rel), qed) }
+				else {
+					let more := cons(x, acc)
+					let keep := RelPaste(S, Rows, S, Rows, Rows, Rows, R, R, Eq, put(k), cons(k),
+						{u} => run(xs.tail, u, more), {v} => dedup_rows(xs.tail, key, v, more),
+						write(k), tail_cell(more))
+					seq(keep(idx, seen, rel), qed)
+				}))
+		}
+	}
+
+/// Observe full ordered output equality from an initially empty set representation.
+DedupCell.observe : {xs : Rows, key : Key, S : Type_0, R : S -> Rows -> Type_0,
+	run : Loop(S), contains : Has(S), put : Add(S),
+	init : S, init_ok : R(init, []),
+	empty : DedupCell.nil(S, run), step : DedupCell.cons(key, S, run, contains, put),
+	read : DedupCell.read(S, R, contains), write : DedupCell.write(S, R, put)} ->
+	Eq(run(xs, init, []), dedup_by(key, xs)) :=> {
+	let id := {r} => r
+	let pf := ObserveCell(Unit, S, Rows, Rows, Rows, {_u, idx} => R(idx, []), Eq,
+		{_u} => dedup_rows(xs, key, [], []), {idx} => run(xs, idx, []),
+		{_u, idx, h} => seq(DedupCell.induct(xs, key, S, R, run, contains, put,
+			empty, step, read, write, [], idx, [], h), qed),
+		{_u} => init, {_u} => init_ok, id, id, {_a, _b, e} => e, unit)
+	seq(pf, qed)
+}
+
+/// Gate any verified fast dedup behind an arbitrary cutoff predicate `gate`.
+DedupCell.cutoff : {gate : Rows -> Bool, fast : Rows -> Rows, spec : Rows -> Rows,
+	ok : {xs : Rows} -> Eq(fast(xs), spec(xs)), xs : Rows} ->
+	Eq(if (gate(xs)) { fast(xs) } else { spec(xs) }, spec(xs)) :=>
+	if (gate(xs)) { seq(ok(xs), qed) } else { qed }
+
+/// Read a key bucket from a shadowed slot-association list (empty list on miss).
+raw rec key_bucket : {idx : BucketMap, b : Tree} -> Rows :=>
+	if (idx.is_nil) { [] }
+	else if (idx.head.fst == b) { idx.head.snd }
+	else { key_bucket(idx.tail, b) }
+
+/// Membership query in a slot-bucketed key index (exact key comparison inside the bucket).
+raw key_set_has : {slot : Key, idx : BucketMap, k : Tree} -> Bool :=>
+	mem_key(key_bucket(idx, slot(k)), k)
+
+/// Insert a key into its slot bucket. Newer entries shadow older buckets for the same slot.
+raw key_set_put : {slot : Key, k : Tree, idx : BucketMap} -> BucketMap :=> {
+	let b := slot(k)
+	cons((b, cons(k, key_bucket(idx, b))), idx)
+}
+
+/// Empty bucket index represents the empty seen-list for every slot function.
+key_set_empty : {slot : Key} -> SetCell(BucketMap, key_set_has(slot), [], []) :=> {_k} => qed
+
+/// Read cell for any slot-bucketed key index.
+key_set_read : {slot : Key} -> DedupCell.read(BucketMap, SetCell(BucketMap, key_set_has(slot)), key_set_has(slot)) :=>
+	{k, _idx, _seen, agree} => agree(k)
+
+/// Write cell: inserting `k` preserves `SetCell` for all query keys, even on slot collisions.
+key_set_write : {slot : Key} -> DedupCell.write(BucketMap, SetCell(BucketMap, key_set_has(slot)), key_set_put(slot)) :=>
+	{k, _idx, _seen, agree, q} =>
+		if (k == q) { qed }
+		else if (slot(k) == slot(q)) { seq(agree(q), qed) }
+		else { seq(agree(q), qed) }
+
+/// One-shot proof that any slot-bucketed dedup loop equals `dedup_by(key, xs)`.
+DedupCell.bucketed : {xs : Rows, key : Key, slot : Key, run : Loop(BucketMap),
+	empty : DedupCell.nil(BucketMap, run),
+	step : DedupCell.cons(key, BucketMap, run, key_set_has(slot), key_set_put(slot))} ->
+	Eq(run(xs, [], []), dedup_by(key, xs)) :=>
+	DedupCell.observe(xs, key, BucketMap, SetCell(BucketMap, key_set_has(slot)),
+		run, key_set_has(slot), key_set_put(slot),
+		[], key_set_empty(slot), empty, step,
+		key_set_read(slot), key_set_write(slot))
+
+/// Generic slot-bucketed order-preserving dedup loop sharing slot and bucket lookup per row.
+raw rec dedup_bucketed_go : {xs : Rows, key : Key, slot : Key, idx : BucketMap, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else {
+		let x := xs.head
+		let k := key(x)
+		let b := slot(k)
+		let keys := key_bucket(idx, b)
+		if (mem_key(keys, k)) { dedup_bucketed_go(xs.tail, key, slot, idx, acc) }
+		else { dedup_bucketed_go(xs.tail, key, slot, cons((b, cons(k, keys)), idx), cons(x, acc)) }
+	}
+
+/// Order-preserving keyed deduplication accelerated by any slot function `slot`.
+raw dedup_bucketed : {key : Key, slot : Key, xs : Rows} -> Rows :=>
+	dedup_bucketed_go(xs, key, slot, [], [])
+
+/// Generic slot-bucketed dedup matches `dedup_by` for every key extractor and slot function.
+rec dedup_bucketed_correct : {key : Key, slot : Key, xs : Rows} ->
+	Eq(dedup_bucketed(key, slot, xs), dedup_by(key, xs)) :=>
+	DedupCell.bucketed(xs, key, slot, {ys, idx, acc} => dedup_bucketed_go(ys, key, slot, idx, acc),
+		{_idx, _acc} => qed, {_x, _xs, _idx, _acc} => qed)

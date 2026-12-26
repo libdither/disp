@@ -1,0 +1,98 @@
+// Three kernel-verified clients of `DedupCell` (`lib/virtual_double/dedup.disp`).
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "dedup.disp"
+open use "../surface.disp"
+open use "dedup.disp"
+
+let Rows := List(Tree)
+let BucketMap := List(Pair(Tree, Rows))
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+raw let mem_key : Rows -> Tree -> Bool := raw_mem
+raw let find_row : Rows -> Tree -> Tree := raw_assoc_lookup
+
+// ---- Client 1: Order-preserving metadata-row dedup with 27-bucket tree-shape slots + cutoff ----
+
+/// Classify top-level tree shape as leaf (0), stem (1), or fork (2).
+raw let rec shape_tag : Tree -> Tree := {x} => triage(0, {_} => 1, {_, _} => 2, x)
+
+/// 27-bucket tree-shape slot along the first three spine nodes.
+raw let rec shape_slot : Tree -> Tree := {k} => {
+	let more := k.snd
+	let rest := more.snd
+	(shape_tag(k.fst), shape_tag(more.fst), shape_tag(rest.fst))
+}
+
+/// Stop counting as soon as `xs` exceeds `n` entries.
+raw let rec wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide(tl, nat_pred(n)) }, xs)
+
+/// Reference linear dedup for metadata rows keyed by `entry.fst`.
+raw dedup_meta_spec : Rows -> Rows := {xs} => dedup_by(pair_fst, xs)
+
+/// Cutoff-gated 27-bucket tree-shape dedup for metadata rows.
+raw dedup_meta_fast : Rows -> Rows := {xs} =>
+	if (wide(xs, 15)) { dedup_bucketed(pair_fst, shape_slot, xs) }
+	else { dedup_meta_spec(xs) }
+
+/// 2-line marginal proof via `DedupCell.cutoff` + `dedup_bucketed_correct`.
+rec dedup_meta_correct : {xs : Rows} -> Eq(dedup_meta_fast(xs), dedup_meta_spec(xs)) :=>
+	DedupCell.cutoff({ys} => wide(ys, 15), dedup_bucketed(pair_fst, shape_slot), dedup_meta_spec,
+		{ys} => dedup_bucketed_correct(pair_fst, shape_slot, ys), xs)
+
+// ---- Client 2: Fused single-triage binding dedup with last-byte suffix bucketing ----
+
+/// Index string keys by their final byte (total on arbitrary trees).
+raw let rec last_byte : Tree -> Tree := {key} =>
+	triage(t, {c} => c, {h, tl} => if (tl.is_nil) { h } else { last_byte(tl) }, key)
+
+/// Fused binding dedup loop using `last_byte` bucketing.
+raw rec dedup_bindings_loop : {xs : Rows, idx : BucketMap, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else {
+		let entry := xs.head
+		let k := entry.fst
+		let b := last_byte(k)
+		let keys := key_bucket(idx, b)
+		if (mem_key(keys, k)) { dedup_bindings_loop(xs.tail, idx, acc) }
+		else { dedup_bindings_loop(xs.tail, cons((b, cons(k, keys)), idx), cons(entry, acc)) }
+	}
+
+/// Reference linear dedup for `(name, value)` bindings.
+raw dedup_bindings_spec : Rows -> Rows := {xs} => dedup_by(pair_fst, xs)
+
+/// Fast last-byte bucketed binding dedup.
+raw dedup_bindings_fast : Rows -> Rows := {xs} => dedup_bindings_loop(xs, [], [])
+
+/// 2-line marginal proof via `DedupCell.bucketed`.
+rec dedup_bindings_correct : {xs : Rows} -> Eq(dedup_bindings_fast(xs), dedup_bindings_spec(xs)) :=>
+	DedupCell.bucketed(xs, pair_fst, last_byte, dedup_bindings_loop,
+		{_idx, _acc} => qed, {_x, _xs, _idx, _acc} => qed)
+
+// ---- Client 3: Non-bucket set representation (association-table seen-set via `DedupCell.observe`) ----
+
+raw let tbl_has : Rows -> Tree -> Bool := {tbl, k} => is_stem(find_row(tbl, k))
+raw let tbl_put : Tree -> Rows -> Rows := {k, tbl} => cons((k, unit), tbl)
+
+/// Order-preserving dedup of raw keys using an association table as the seen-set.
+raw rec dedup_tbl_loop : {xs : Rows, tbl : Rows, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else {
+		let k := xs.head
+		if (tbl_has(tbl, k)) { dedup_tbl_loop(xs.tail, tbl, acc) }
+		else { dedup_tbl_loop(xs.tail, tbl_put(k, tbl), cons(k, acc)) }
+	}
+
+raw dedup_keys_spec : Rows -> Rows := {xs} => dedup_by({x} => x, xs)
+raw dedup_keys_tbl : Rows -> Rows := {xs} => dedup_tbl_loop(xs, [], [])
+
+/// 5-line marginal proof for a custom set representation via `DedupCell.observe`.
+rec dedup_keys_tbl_correct : {xs : Rows} -> Eq(dedup_keys_tbl(xs), dedup_keys_spec(xs)) :=>
+	DedupCell.observe(xs, {x} => x, Rows, SetCell(Rows, tbl_has),
+		dedup_tbl_loop, tbl_has, tbl_put, [], {_k} => qed,
+		{_tbl, _acc} => qed, {_x, _xs, _tbl, _acc} => qed,
+		{k, _tbl, _seen, agree} => agree(k),
+		{k, _tbl, _seen, agree, q} => if (k == q) { qed } else { seq(agree(q), qed) })

@@ -1,0 +1,144 @@
+// Four kernel-verified clients of `ReprCell` (`lib/virtual_double/repr.disp`) and
+// `TreeHash` (`lib/virtual_double/hash_map.disp`), bridging `repr_transport.disp`,
+// `repr_binnat.disp`, `repr_difflist.disp`, and verified hash-trie maps.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../transport.disp"
+open use "../search/refine.disp"
+open use "../search/repr_transport.disp"
+open use "../search/repr_binnat.disp"
+open use "../search/repr_difflist.disp"
+open use "cell.disp"
+open use "fold.disp"
+open use "repr.disp"
+open use "hash_map.disp"
+
+let Rows := List(Tree)
+
+// ---- Client 1 (`repr_transport.disp` bridge): `Bool <-> Bit01` transported & fused via `ReprCell` ----
+
+/// Unary `ReprCell` lifted automatically from `Transport.coe_inv` on `Bit01` (`bit_flip`).
+cell_bit_flip : ReprCell(Bool, Bit01, Bool, Bit01, bool_bit_equiv, bool_bit_equiv,
+	Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip), bit_flip) :=
+	ReprCell.of_comm(Bool, Bit01, Bool, Bit01, bool_bit_equiv, bool_bit_equiv,
+		Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip), bit_flip,
+		ReprCell.coe_inv_comm(Bool, Bit01, bool_bit_equiv, bit_flip))
+
+/// Vertical pasting cancels intermediate `Bit01 <-> Bool` round-trip in 2 lines.
+cell_bit_double_flip : ReprCell(Bool, Bit01, Bool, Bit01, bool_bit_equiv, bool_bit_equiv,
+	{b} => Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip)(
+		Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip)(b)),
+	{n} => bit_flip(bit_flip(n))) :=
+	ReprCell.paste(Bool, Bit01, Bool, Bit01, Bool, Bit01,
+		bool_bit_equiv, bool_bit_equiv, bool_bit_equiv,
+		Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip), bit_flip,
+		Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip), bit_flip,
+		cell_bit_flip, cell_bit_flip)
+
+/// Verified `View(Bool -> Bool)` materialized from the pasted `ReprCell`.
+view_bit_double_flip : View(Bool -> Bool) :=
+	ReprCell.to_view(Bool, Bit01, Bool, Bit01, "vdc-bit01-double-flip",
+		bool_bit_equiv, bool_bit_equiv,
+		{b} => Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip)(
+			Transport.coe_inv(UnaryF, UnaryF.tr, Bool, Bit01, bool_bit_equiv, bit_flip)(b)),
+		{n} => bit_flip(bit_flip(n)), cell_bit_double_flip)
+
+/// Binary `ReprCell2` lifted directly from `Transport.coe_inv` on `bit_meet`.
+view_bit_meet_vdc : View(Bool -> Bool -> Bool) :=
+	ReprCell2.to_view(Bool, Bit01, Bool, Bit01, "vdc-bit01-meet",
+		bool_bit_equiv, bool_bit_equiv,
+		Transport.coe_inv(BinaryF, BinaryF.tr, Bool, Bit01, bool_bit_equiv, bit_meet), bit_meet,
+		ReprCell2.of_comm(Bool, Bit01, Bool, Bit01, bool_bit_equiv, bool_bit_equiv,
+			Transport.coe_inv(BinaryF, BinaryF.tr, Bool, Bit01, bool_bit_equiv, bit_meet), bit_meet,
+			ReprCell2.coe_inv_comm(Bool, Bit01, bool_bit_equiv, bit_meet)))
+
+// ---- Client 2 (`repr_binnat.disp` bridge): fused `Nat <-> BinNat` arithmetic pipeline ----
+
+/// Spec for `2n + 2` (`succ(succ(Nat.dbl(n)))`).
+dbl2_spec : Nat -> Nat := {n} => succ(succ(Nat.dbl(n)))
+
+/// `ReprCell` for O(1) `bin_dbl1` (`2n + 1`) across `bin_equiv`.
+cell_bin_dbl1 : ReprCell(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl1_spec, bin_dbl1) :=
+	ReprCell.of_comm(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl1_spec, bin_dbl1,
+		{n} => {
+			let (_, _, retr, sect) := bin_equiv
+			seq(retr(n), seq(sect(bin_dbl1(bin_of_nat(n))), qed))
+		})
+
+/// `ReprCell` for O(1) `bin_dbl2` (`2n + 2`) across `bin_equiv`.
+cell_bin_dbl2 : ReprCell(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl2_spec, bin_dbl2) :=
+	ReprCell.of_comm(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl2_spec, bin_dbl2,
+		{n} => {
+			let (_, _, retr, sect) := bin_equiv
+			seq(retr(n), seq(sect(bin_dbl2(bin_of_nat(n))), qed))
+		})
+
+/// Fused 2-stage `4n + 5` (`dbl1(dbl2(n))`) `View` via `ReprCell.paste` (zero intermediate unary round-trip!).
+view_bin_quad5 : View(Nat -> Nat) :=
+	ReprCell.to_view(Nat, BinNat, Nat, BinNat, "vdc-binnat-quad5-fused",
+		bin_equiv, bin_equiv,
+		{n} => dbl1_spec(dbl2_spec(n)), {b} => bin_dbl1(bin_dbl2(b)),
+		ReprCell.paste(Nat, BinNat, Nat, BinNat, Nat, BinNat,
+			bin_equiv, bin_equiv, bin_equiv,
+			dbl2_spec, bin_dbl2, dbl1_spec, bin_dbl1, cell_bin_dbl2, cell_bin_dbl1))
+
+// ---- Client 3 (`repr_difflist.disp` bridge): `SnocList` (`ReprCell` / `ReprCell2`)
+//      and `DiffList` (`ReprCell.observe_view`) ----
+
+/// Single-element back-append transported from O(1) `snoc_push` across `snoc_equiv`.
+let push1_snoc : List(Nat) -> List(Nat) :=
+	Transport.coe_inv(UnaryF, UnaryF.tr, List(Nat), SnocList, snoc_equiv, {s} => snoc_push(s, 1))
+
+/// Unary `ReprCell` for O(1) `snoc_push(_, 1)` via `ReprCell.coe_inv_comm`.
+cell_snoc_push1 : ReprCell(List(Nat), SnocList, List(Nat), SnocList, snoc_equiv, snoc_equiv,
+	push1_snoc, {s} => snoc_push(s, 1)) :=
+	ReprCell.of_comm(List(Nat), SnocList, List(Nat), SnocList, snoc_equiv, snoc_equiv,
+		push1_snoc, {s} => snoc_push(s, 1),
+		ReprCell.coe_inv_comm(List(Nat), SnocList, snoc_equiv, {s} => snoc_push(s, 1)))
+
+/// Verified `View(List(Nat) -> List(Nat))` for `snoc_push` via `ReprCell.to_view`.
+view_snoc_push1 : View(List(Nat) -> List(Nat)) :=
+	ReprCell.to_view(List(Nat), SnocList, List(Nat), SnocList, "vdc-snoc-push1",
+		snoc_equiv, snoc_equiv, push1_snoc, {s} => snoc_push(s, 1), cell_snoc_push1)
+
+/// Binary `ReprCell2` for `snoc_append` via `ReprCell2.coe_inv_comm` (zero client proof).
+view_snoc_append_vdc : View(List(Nat) -> List(Nat) -> List(Nat)) :=
+	ReprCell2.to_view(List(Nat), SnocList, List(Nat), SnocList, "vdc-snoc-append",
+		snoc_equiv, snoc_equiv,
+		Transport.coe_inv(BinaryF, BinaryF.tr, List(Nat), SnocList, snoc_equiv, snoc_append), snoc_append,
+		ReprCell2.of_comm(List(Nat), SnocList, List(Nat), SnocList, snoc_equiv, snoc_equiv,
+			Transport.coe_inv(BinaryF, BinaryF.tr, List(Nat), SnocList, snoc_equiv, snoc_append), snoc_append,
+			ReprCell2.coe_inv_comm(List(Nat), SnocList, snoc_equiv, snoc_append)))
+
+/// Pasted two-snoc `DiffRel` cell eliminating two O(n) list appends.
+cell_difflist_snoc12 : RelCell(List(Nat), List(Nat) -> List(Nat), List(Nat), List(Nat) -> List(Nat),
+	DiffRel(Nat), DiffRel(Nat),
+	{xs} => append_list(append_list(xs, [1]), [2]),
+	{d, tl} => d(cons(1, cons(2, tl)))) :=
+	RelPaste(List(Nat), List(Nat) -> List(Nat), List(Nat), List(Nat) -> List(Nat),
+		List(Nat), List(Nat) -> List(Nat), DiffRel(Nat), DiffRel(Nat), DiffRel(Nat),
+		{xs} => append_list(xs, [1]), {d, tl} => d(cons(1, tl)),
+		{xs} => append_list(xs, [2]), {d, tl} => d(cons(2, tl)),
+		DiffRel.snoc(Nat, 1), DiffRel.snoc(Nat, 2))
+
+/// Lossy `DiffList` representation refinement bridged into `View` via `ReprCell.observe_view`.
+view_difflist_snoc2 : View(List(Nat) -> List(Nat)) :=
+	ReprCell.observe_view(List(Nat), List(Nat) -> List(Nat), List(Nat), List(Nat) -> List(Nat), List(Nat),
+		"vdc-difflist-snoc2", DiffRel(Nat), DiffRel(Nat),
+		{xs} => append_list(append_list(xs, [1]), [2]),
+		{d, tl} => d(cons(1, cons(2, tl))),
+		cell_difflist_snoc12,
+		{xs, tl} => append_list(xs, tl), {xs} => DiffRel.of_list(Nat, xs),
+		{ys} => ys, {d} => d([]), DiffRel.exit(Nat))
+
+// ---- Client 4 (`TreeHash` map for concentrated keys): depth-`d` (`2^d`-bucket) verified hash-trie `View` ----
+
+/// Verified `View` refining linear `lookup_row(rows, k)` into depth-`d` `trie_hash_get(d, tree_hash5)`.
+view_tree_map_lookup : {d : Nat, k : Tree} -> View(Rows -> Tree) :=>
+	ReprCell.observe_view(Rows, Tree, Tree, Tree, Tree,
+		"vdc-tree-hash5-lookup", HashMapRel(trie_hash_get(d, tree_hash5)), Eq,
+		{rows} => lookup_row(rows, k), {node} => trie_hash_get(d, tree_hash5, node, k),
+		{_rows, _node, rel} => rel(k),
+		trie_hash_build(d, tree_hash5), {rows} => trie_hash_rel(d, tree_hash5, rows),
+		{v} => v, {v} => v, {_a, _b, e} => e)

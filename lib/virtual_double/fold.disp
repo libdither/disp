@@ -1,0 +1,314 @@
+// Loop, fold, map, and difference-list deforestation VDC cells (`FoldCell`, `MapCell`, `DiffRel`).
+// lint-allow-file(max-params)
+open use "../surface.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+// ---- 1. Polymorphic 1-arg-`fix` reference list operations and append monoid laws ----
+
+/// Left fold over a list, processing elements left-to-right into accumulator `acc`.
+rec foldl : ErasedForall({A} => ErasedForall({B} => List(A) -> B -> (B -> A -> B) -> B)) :=
+	{xs, acc, step} => if (xs.is_nil) { acc } else { foldl(xs.tail, step(acc, xs.head), step) }
+
+/// Right fold over a list, combining each element with the fold of the tail.
+rec foldr : ErasedForall({A} => ErasedForall({B} => List(A) -> B -> (A -> B -> B) -> B)) :=
+	{xs, z, step} => if (xs.is_nil) { z } else { step(xs.head, foldr(xs.tail, z, step)) }
+
+/// Structural list map.
+rec map_list : ErasedForall({A} => ErasedForall({B} => List(A) -> (A -> B) -> List(B))) :=
+	{xs, f} => if (xs.is_nil) { [] } else { cons(f(xs.head), map_list(xs.tail, f)) }
+
+/// Structural list filter.
+rec filter_list : ErasedForall({A} => List(A) -> (A -> Bool) -> List(A)) :=
+	{xs, p} =>
+		if (xs.is_nil) { [] }
+		else if (p(xs.head)) { cons(xs.head, filter_list(xs.tail, p)) }
+		else { filter_list(xs.tail, p) }
+
+/// Structural list append.
+rec append_list : ErasedForall({A} => List(A) -> List(A) -> List(A)) :=
+	{xs, ys} => if (xs.is_nil) { ys } else { cons(xs.head, append_list(xs.tail, ys)) }
+
+/// Right identity of `append_list`.
+append_nil : {A : Type_0, xs : List(A)} -> Eq(append_list(xs, []), xs) :=
+	{A} => {
+		let rec go : {xs : List(A)} -> Eq(append_list(xs, []), xs) :=>
+			if (xs.is_nil) { qed } else { seq(go(xs.tail), qed) }
+		go
+	}
+
+/// Associativity of `append_list`.
+append_assoc : {A : Type_0, xs : List(A), ys : List(A), zs : List(A)} ->
+	Eq(append_list(append_list(xs, ys), zs), append_list(xs, append_list(ys, zs))) :=
+	{A} => {
+		let rec go : {xs : List(A), ys : List(A), zs : List(A)} ->
+			Eq(append_list(append_list(xs, ys), zs), append_list(xs, append_list(ys, zs))) :=>
+			if (xs.is_nil) { qed } else { seq(go(xs.tail, ys, zs), qed) }
+		go
+	}
+
+// ---- 2. `FoldCell`: left-fold and difference-list right-fold VDC simulation cells ----
+
+/// Base equation for a left-fold replacement loop.
+FoldCell.nil_l : {A : Type_0, C : Type_0, run : List(A) -> C -> C} -> Type_0 :=>
+	{c : C} -> Eq(run([], c), c)
+
+/// Step equation for a left-fold replacement loop.
+FoldCell.cons_l : {A : Type_0, C : Type_0, run : List(A) -> C -> C, step_f : C -> A -> C} -> Type_0 :=>
+	{x : A, xs : List(A), c : C} -> Eq(run(cons(x, xs), c), run(xs, step_f(c, x)))
+
+/// Per-element left-fold step relation cell.
+FoldCell.step_l : {A : Type_0, B : Type_0, C : Type_0, R : B -> C -> Type_0,
+	step_s : B -> A -> B, step_f : C -> A -> C} -> Type_0 :=>
+	{x : A} -> RelCell(B, C, B, C, R, R, {b} => step_s(b, x), {c} => step_f(c, x))
+
+/// Paste left-fold step cells along `xs` via `RelPaste` down to an observed `Eq` exit.
+FoldCell.induct_l : {A : Type_0, B : Type_0, C : Type_0, O : Type_0, R : B -> C -> Type_0,
+	step_s : B -> A -> B, step_f : C -> A -> C, run : List(A) -> C -> C,
+	empty : FoldCell.nil_l(A, C, run), step_eq : FoldCell.cons_l(A, C, run, step_f),
+	step_cell : FoldCell.step_l(A, B, C, R, step_s, step_f),
+	obs : B -> O, read : C -> O, exit : {b : B, c : C} -> R(b, c) -> Eq(obs(b), read(c)),
+	xs : List(A)} ->
+	RelCell(B, C, O, O, R, Eq, {b} => obs(foldl(xs, b, step_s)), {c} => read(run(xs, c))) :=
+	{A, B, C, O, R, step_s, step_f, run, empty, step_eq, step_cell, obs, read, exit} => {
+		let rec go : {xs : List(A)} ->
+			RelCell(B, C, O, O, R, Eq, {b} => obs(foldl(xs, b, step_s)), {c} => read(run(xs, c))) :=
+			{xs} => if (xs.is_nil) {
+				{b, c, rel} => seq(empty(c), seq(exit(b, c, rel), qed))
+			} else {
+				{b, c, rel} => {
+					let x := xs.head
+					let tail_cell := go(xs.tail)
+					let pasted := RelPaste(B, C, B, C, O, O, R, R, Eq,
+						{u} => step_s(u, x), {v} => step_f(v, x),
+						{u} => obs(foldl(xs.tail, u, step_s)), {v} => read(run(xs.tail, v)),
+						step_cell(x), tail_cell)
+					seq(step_eq(x, xs.tail, c), seq(pasted(b, c, rel), qed))
+				}
+			}
+		go
+	}
+
+// ---- 3. `DiffRel`: difference-list deforestation relation and right-fold cell ----
+
+/// Difference-list relation: `d : List(E) -> List(E)` prepends `ys` to every tail `tl`.
+DiffRel : {E : Type_0} -> List(E) -> (List(E) -> List(E)) -> Type_0 :=>
+	{ys, d} => {tl : List(E)} -> Eq(d(tl), append_list(ys, tl))
+
+/// Empty list relates to the identity difference list.
+DiffRel.nil : {E : Type_0} -> DiffRel(E, [], {tl} => tl) :=> {_tl} => qed
+
+/// Prepending an element preserves `DiffRel`.
+DiffRel.cons : {E : Type_0, x : E} ->
+	RelCell(List(E), List(E) -> List(E), List(E), List(E) -> List(E),
+		DiffRel(E), DiffRel(E), cons(x), {d, tl} => cons(x, d(tl))) :=>
+	{_ys, _d, rel, tl} => seq(rel(tl), qed)
+
+/// O(1) difference-list snoc relates to O(n) list append `[x]`.
+DiffRel.snoc : {E : Type_0, x : E} ->
+	RelCell(List(E), List(E) -> List(E), List(E), List(E) -> List(E),
+		DiffRel(E), DiffRel(E), {ys} => append_list(ys, [x]), {d, tl} => d(cons(x, tl))) :=>
+	{ys, _d, rel, tl} => seq(rel(cons(x, tl)), seq(append_assoc(E, ys, [x], tl), qed))
+
+/// O(1) difference-list composition relates to list append.
+DiffRel.concat : {E : Type_0, ys1 : List(E), d1 : List(E) -> List(E), r1 : DiffRel(E, ys1, d1),
+	ys2 : List(E), d2 : List(E) -> List(E), r2 : DiffRel(E, ys2, d2)} ->
+	DiffRel(E, append_list(ys1, ys2), {tl} => d1(d2(tl))) :=>
+	{tl} => {
+		let p2 := r2(tl)
+		if (is_leaf(p2)) {
+			seq(r1(d2(tl)), seq(append_assoc(E, ys1, ys2, tl), qed))
+		} else { qed }
+	}
+
+/// A concrete list `xs` relates to `{tl} => append_list(xs, tl)`.
+DiffRel.of_list : {E : Type_0, xs : List(E)} ->
+	DiffRel(E, xs, {tl} => append_list(xs, tl)) :=> {_tl} => qed
+
+/// Exit projection: evaluating a related difference list at `[]` recovers `ys`.
+DiffRel.exit : {E : Type_0, ys : List(E), d : List(E) -> List(E), rel : DiffRel(E, ys, d)} ->
+	Eq(ys, d([])) :=> seq(rel([]), seq(append_nil(E, ys), qed))
+
+/// Inductively relate a left fold building a list to a difference-list accumulator loop `run_f`.
+FoldCell.difflist_l : {A : Type_0, E : Type_0,
+	step_s : List(E) -> A -> List(E),
+	step_f : (List(E) -> List(E)) -> A -> (List(E) -> List(E)),
+	run_s : List(A) -> List(E) -> List(E),
+	run_f : List(A) -> (List(E) -> List(E)) -> (List(E) -> List(E)),
+	s_nil : FoldCell.nil_l(A, List(E), run_s),
+	s_cons : FoldCell.cons_l(A, List(E), run_s, step_s),
+	f_nil : FoldCell.nil_l(A, List(E) -> List(E), run_f),
+	f_cons : FoldCell.cons_l(A, List(E) -> List(E), run_f, step_f),
+	step_cell : FoldCell.step_l(A, List(E), List(E) -> List(E), DiffRel(E), step_s, step_f),
+	xs : List(A), b : List(E), d : List(E) -> List(E), rel : DiffRel(E, b, d)} ->
+	Eq(run_s(xs, b), run_f(xs, d)([])) :=
+	{A, E, step_s, step_f, run_s, run_f, s_nil, s_cons, f_nil, f_cons, step_cell} => {
+		let rec go : {xs : List(A), b : List(E), d : List(E) -> List(E), rel : DiffRel(E, b, d)} ->
+			Eq(run_s(xs, b), run_f(xs, d)([])) :=
+			{xs} => if (xs.is_nil) {
+				{b, d, rel} => seq(s_nil(b), seq(f_nil(d), seq(DiffRel.exit(E, b, d, rel), qed)))
+			} else {
+				{b, d, rel} => {
+					let x := xs.head
+					let ys := xs.tail
+					let rel1 := step_cell(x, b, d, rel)
+					seq(s_cons(x, ys, b), seq(f_cons(x, ys, d), go(ys, step_s(b, x), step_f(d, x), rel1)))
+				}
+			}
+		go
+	}
+
+/// Per-element right-fold difference-list step cell.
+FoldCell.step_dl : {A : Type_0, E : Type_0,
+	step_s : A -> List(E) -> List(E),
+	step_f : A -> (List(E) -> List(E)) -> (List(E) -> List(E))} -> Type_0 :=>
+	{x : A} -> RelCell(List(E), List(E) -> List(E), List(E), List(E) -> List(E),
+		DiffRel(E), DiffRel(E), step_s(x), step_f(x))
+
+/// Inductively relate a right fold building a list to a difference-list loop `run_f`.
+FoldCell.difflist_r : {A : Type_0, E : Type_0,
+	step_s : A -> List(E) -> List(E),
+	step_f : A -> (List(E) -> List(E)) -> (List(E) -> List(E)),
+	run_s : List(A) -> List(E), run_f : List(A) -> (List(E) -> List(E)),
+	s_nil : Eq(run_s([]), []),
+	s_cons : {x : A, ys : List(A)} -> Eq(run_s(cons(x, ys)), step_s(x, run_s(ys))),
+	f_nil : {tl : List(E)} -> Eq(run_f([])(tl), tl),
+	f_cons : {x : A, ys : List(A), tl : List(E)} -> Eq(run_f(cons(x, ys))(tl), step_f(x, run_f(ys))(tl)),
+	step_cell : FoldCell.step_dl(A, E, step_s, step_f), xs : List(A)} ->
+	DiffRel(E, run_s(xs), run_f(xs)) :=
+	{A, E, step_s, step_f, run_s, run_f, s_nil, s_cons, f_nil, f_cons, step_cell} => {
+		let rec go : {xs : List(A)} -> DiffRel(E, run_s(xs), run_f(xs)) :=
+			{xs} => if (xs.is_nil) {
+				{tl} => seq(s_nil, seq(f_nil(tl), qed))
+			} else {
+				{tl} => {
+					let x := xs.head
+					let ys := xs.tail
+					let sc := step_cell(x, run_s(ys), run_f(ys), go(ys), tl)
+					seq(s_cons(x, ys), seq(f_cons(x, ys, tl), seq(sc, qed)))
+				}
+			}
+		go
+	}
+
+// ---- 4. `MapCell`: map-map, map-filter, fold-map, and fold-filter-map fusion ----
+
+/// Fuse `map(g, map(f, xs))` into any single-pass loop `run` with zero intermediate list.
+MapCell.fuse_map : {A : Type_0, B : Type_0, C : Type_0,
+	f : A -> B, g : B -> C, run : List(A) -> List(C),
+	empty : Eq(run([]), []),
+	step : {x : A, ys : List(A)} -> Eq(run(cons(x, ys)), cons(g(f(x)), run(ys))),
+	xs : List(A)} ->
+	Eq(map_list(map_list(xs, f), g), run(xs)) :=
+	{A, B, C, f, g, run, empty, step} => {
+		let rec go : {xs : List(A)} -> Eq(map_list(map_list(xs, f), g), run(xs)) :=>
+			if (xs.is_nil) { seq(empty, qed) }
+			else { seq(step(xs.head, xs.tail), seq(go(xs.tail), qed)) }
+		go
+	}
+
+/// Fuse `map(f, filter(p, xs))` into any single-pass loop `run` with zero intermediate list.
+MapCell.fuse_map_filter : {A : Type_0, B : Type_0,
+	p : A -> Bool, f : A -> B, run : List(A) -> List(B),
+	empty : Eq(run([]), []),
+	step : {x : A, ys : List(A)} ->
+		Eq(run(cons(x, ys)), if (p(x)) { cons(f(x), run(ys)) } else { run(ys) }),
+	xs : List(A)} ->
+	Eq(map_list(filter_list(xs, p), f), run(xs)) :=
+	{A, B, p, f, run, empty, step} => {
+		let rec go : {xs : List(A)} -> Eq(map_list(filter_list(xs, p), f), run(xs)) :=>
+			if (xs.is_nil) { seq(empty, qed) }
+			else {
+				let ih := go(xs.tail)
+				seq(step(xs.head, xs.tail), if (p(xs.head)) { seq(ih, qed) } else { seq(ih, qed) })
+			}
+		go
+	}
+
+/// Fuse `obs(foldl(map(f, xs), _, step_s))` into a single-pass loop refining accumulator via `R`.
+MapCell.fuse_fold_map : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, O : Type_0, R : C -> D -> Type_0,
+	f : A -> B, step_s : C -> B -> C, step_f : D -> A -> D, run : List(A) -> D -> D,
+	empty : FoldCell.nil_l(A, D, run), step_eq : FoldCell.cons_l(A, D, run, step_f),
+	step_cell : {x : A} -> RelCell(C, D, C, D, R, R, {c} => step_s(c, f(x)), {d} => step_f(d, x)),
+	obs : C -> O, read : D -> O, exit : {c : C, d : D} -> R(c, d) -> Eq(obs(c), read(d)),
+	xs : List(A)} ->
+	RelCell(C, D, O, O, R, Eq, {c} => obs(foldl(map_list(xs, f), c, step_s)), {d} => read(run(xs, d))) :=
+	{A, B, C, D, O, R, f, step_s, step_f, run, empty, step_eq, step_cell, obs, read, exit} => {
+		let rec go : {xs : List(A)} ->
+			RelCell(C, D, O, O, R, Eq, {c} => obs(foldl(map_list(xs, f), c, step_s)), {d} => read(run(xs, d))) :=
+			{xs} => if (xs.is_nil) {
+				{c, d, rel} => seq(empty(d), seq(exit(c, d, rel), qed))
+			} else {
+				{c, d, rel} => {
+					let x := xs.head
+					let tail_cell := go(xs.tail)
+					let pasted := RelPaste(C, D, C, D, O, O, R, R, Eq,
+						{u} => step_s(u, f(x)), {v} => step_f(v, x),
+						{u} => obs(foldl(map_list(xs.tail, f), u, step_s)), {v} => read(run(xs.tail, v)),
+						step_cell(x), tail_cell)
+					seq(step_eq(x, xs.tail, d), seq(pasted(c, d, rel), qed))
+				}
+			}
+		go
+	}
+
+/// Fuse `obs(foldl(map(f, filter(p, xs)), _, step_s))` into a single-pass loop refining accumulator via `R`.
+MapCell.fuse_fold_filter_map : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, O : Type_0, R : C -> D -> Type_0,
+	p : A -> Bool, f : A -> B, step_s : C -> B -> C, step_f : D -> A -> D,
+	run : List(A) -> D -> D, empty : FoldCell.nil_l(A, D, run),
+	step_eq : {x : A, ys : List(A), d : D} ->
+		Eq(run(cons(x, ys), d), if (p(x)) { run(ys, step_f(d, x)) } else { run(ys, d) }),
+	step_cell : {x : A} -> RelCell(C, D, C, D, R, R, {c} => step_s(c, f(x)), {d} => step_f(d, x)),
+	obs : C -> O, read : D -> O, exit : {c : C, d : D} -> R(c, d) -> Eq(obs(c), read(d)),
+	xs : List(A)} ->
+	RelCell(C, D, O, O, R, Eq,
+		{c} => obs(foldl(map_list(filter_list(xs, p), f), c, step_s)),
+		{d} => read(run(xs, d))) :=
+	{A, B, C, D, O, R, p, f, step_s, step_f, run, empty, step_eq, step_cell, obs, read, exit} => {
+		let rec go : {xs : List(A)} ->
+			RelCell(C, D, O, O, R, Eq,
+				{c} => obs(foldl(map_list(filter_list(xs, p), f), c, step_s)),
+				{d} => read(run(xs, d))) :=
+			{xs} => if (xs.is_nil) {
+				{c, d, rel} => seq(empty(d), seq(exit(c, d, rel), qed))
+			} else {
+				{c, d, rel} => {
+					let x := xs.head
+					let tail_cell := go(xs.tail)
+					seq(step_eq(x, xs.tail, d),
+						if (p(x)) {
+							let pasted := RelPaste(C, D, C, D, O, O, R, R, Eq,
+								{u} => step_s(u, f(x)), {v} => step_f(v, x),
+								{u} => obs(foldl(map_list(filter_list(xs.tail, p), f), u, step_s)),
+								{v} => read(run(xs.tail, v)),
+								step_cell(x), tail_cell)
+							seq(pasted(c, d, rel), qed)
+						} else { seq(tail_cell(c, d, rel), qed) })
+				}
+			}
+		go
+	}
+
+/// Streamlined `foldl(map(f, filter(p, xs)), c, step_s)` deforestation for identical accumulator types (`R = Eq`).
+MapCell.fuse_fold_filter_map_eq : {A : Type_0, B : Type_0, C : Type_0,
+	p : A -> Bool, f : A -> B, step_s : C -> B -> C,
+	run : List(A) -> C -> C, empty : FoldCell.nil_l(A, C, run),
+	step_eq : {x : A, ys : List(A), c : C} ->
+		Eq(run(cons(x, ys), c), if (p(x)) { run(ys, step_s(c, f(x))) } else { run(ys, c) }),
+	xs : List(A), c : C} ->
+	Eq(foldl(map_list(filter_list(xs, p), f), c, step_s), run(xs, c)) :=
+	{A, B, C, p, f, step_s, run, empty, step_eq} => {
+		let rec go : {xs : List(A), c : C} ->
+			Eq(foldl(map_list(filter_list(xs, p), f), c, step_s), run(xs, c)) :=
+			{xs} => if (xs.is_nil) { {c} => seq(empty(c), qed) }
+			else {
+				{c} => {
+					let x := xs.head
+					let ys := xs.tail
+					seq(step_eq(x, ys, c),
+						if (p(x)) { go(ys, step_s(c, f(x))) }
+						else { go(ys, c) })
+				}
+			}
+		go
+	}
