@@ -737,6 +737,16 @@ raw let LBL_OP_LDAG_EMPTY_CLOSE_ERR := 556
 raw let LBL_GC_HC_UPG := 557
 raw let LBL_GC_HC_UPG_TH := 558
 raw let LBL_GC_HC_UPG_DONE := 559
+raw let LBL_HC_GROW_CHK := 560
+raw let LBL_HC_GROW_SZ := 561
+raw let LBL_HC_GROW_SZ_DONE := 562
+raw let LBL_HC_GROW_TH := 563
+raw let LBL_HC_GROW_REHASH := 564
+raw let LBL_HC_GROW_LOOP := 565
+raw let LBL_HC_GROW_PROBE := 566
+raw let LBL_HC_GROW_SET := 567
+raw let LBL_HC_GROW_SKIP := 568
+raw let LBL_HC_GROW_DONE := 569
 
 // Use the same high hash bits for lookup and for rehashing moved keys.
 raw let root_offset := {key, dst} => [
@@ -911,6 +921,11 @@ raw let RT_ASM_A_POST := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
 	ElfAsm.EIns(XInstr.Lea(Reg.R11, Reg.R9, Reg.RSP, 1, 1)),
 	ElfAsm.EIns(XInstr.Store(Reg.RDI, 0, Reg.R11)),
+	// Grow HCONS_TBL (and APPLY_MEMO) once load reaches 50% so live nodes are not evicted before GC.
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R12)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_CHK),
 	ElfAsm.ELbl(LBL_HC_WRITE),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RAX, 8, 0, Reg.RCX)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64.max)),
@@ -931,6 +946,86 @@ raw let RT_ASM_A_POST := [
 	ElfAsm.ELbl(LBL_HC_REUSE),
 	ElfAsm.ECall(LBL_REUSE),
 	ElfAsm.EJmp(LBL_HC_WRITE),
+	ElfAsm.ELbl(LBL_HC_GROW_CHK),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_HCONS_MASK_FULL)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_WRITE),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RAX, 8, 0, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.RAX)), // return id
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.R11)), // new next_id
+	// Clear only the active [0..old_mask] prefix; higher pages remain demand-zero from mmap.
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R10)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.ERaw([252, 243, 72, 171]), // cld; rep stosq
+	// Grow 4x per step until load < 50% or FULL (2^22 - 1).
+	ElfAsm.ELbl(LBL_HC_GROW_SZ),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R12, 2)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R12, 3)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EIns(XInstr.CMov(Cond.A, Reg.R12, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_SZ_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R12)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_SZ),
+	ElfAsm.ELbl(LBL_HC_GROW_SZ_DONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R8)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, OFF_HCONS_MASK, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, OFF_MEMO_MASK, Reg.RAX)),
+	// If HCONS reached FULL before a GC ran, bump default SM/MED GC threshold to avoid 32 MB clears every 16K nodes.
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EJcc(Cond.B, LBL_HC_GROW_REHASH),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDI, OFF_GC_THRESHOLD)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_THRESH_SM)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_GROW_TH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_THRESH_MED)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.NE, LBL_HC_GROW_REHASH),
+	ElfAsm.ELbl(LBL_HC_GROW_TH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_DEFAULT_THRESH)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, OFF_GC_THRESHOLD, Reg.RAX)),
+	// Rehash arena[2..new_next_id) in forward order so older/permanent nodes claim primary slots.
+	ElfAsm.ELbl(LBL_HC_GROW_REHASH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_2)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_GOLDEN)),
+	ElfAsm.ELbl(LBL_HC_GROW_LOOP),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_DONE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.R8, Reg.RCX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.ELbl(LBL_HC_GROW_PROBE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RSI, Reg.R10, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_GROW_SET),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 8)),
+	ElfAsm.EJcc(Cond.B, LBL_HC_GROW_PROBE),
+	ElfAsm.EJmp(LBL_HC_GROW_SKIP),
+	ElfAsm.ELbl(LBL_HC_GROW_SET),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.R11, Reg.RCX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.R11)),
+	ElfAsm.ELbl(LBL_HC_GROW_SKIP),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_HC_GROW_LOOP),
+	ElfAsm.ELbl(LBL_HC_GROW_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
+	ElfAsm.EJmp(LBL_HC_HIT),
 	ElfAsm.ELbl(LBL_HC_OOM),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(137))),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
