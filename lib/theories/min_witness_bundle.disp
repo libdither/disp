@@ -3,9 +3,8 @@
 //   Hop 1: `Min.check_cert <-[id]     F_min_fast`  (O(1) structural header guard)
 //   Hop 2: `F_min_fast     <-[D_prod] F_prod_min`  (production-syntax Poly translator eliminating BOTH
 //                                                   PureOp.StepGoal and IndOp.MemoEval + SameClaimCheck)
-// Exported via `core/export_min_witness.py` for zero-axiom verification in Lean 4 & Rocq 9.
+// Exported via `core/export_witness.py --min` for zero-axiom verification in Lean 4 & Rocq 9.
 // lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
-// lint-allow-file(no-tree-type, max-params)
 raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/min_kernel.disp"
 raw open use raw "min_trace_cert.disp"
@@ -345,7 +344,7 @@ raw cert_mhop2 := (ROW_BASE, (nil, (mhop2_ty, (mhop2_val, mhop2_pf))))
 // Untrusted step traces for O(ops) step-by-step zero-axiom verification in Lean 4 & Rocq 9.
 raw min_witness_traces := (mtrace_cert(cert_mhop1), mtrace_cert(cert_mhop2))
 
-// Single packed bundle exported to Lean 4 and Rocq 9 via `core/export_min_witness.py`.
+// Single packed bundle exported to Lean 4 and Rocq 9 via `core/export_witness.py --min`.
 raw min_witness_bundle := (
 	(mcert_shape, make_mfast, F_min_fast, fam_mhop1, cert_mhop1),
 	(mcert_rows_go, mcert_rows_ok, msame_claim_check,
@@ -354,30 +353,3 @@ raw min_witness_bundle := (
 	 make_mchecked, F_prod_min, fam_mhop2, fam_mhop2_2, fam_mhop2_1, cert_mhop2),
 	min_witness_traces
 )
-
-// ---- Self-tests ----
-
-test check_cert(cert_mhop1) = true
-test check_cert(cert_mhop2) = true
-test F_min_fast(cert_mhop2) = true
-test F_min_fast(t) = false
-
-// Test F_prod_min accepts a certificate using BOTH StepGoal (tag 5) and MemoEval (tag 12)
-raw let sg_id_cert := (ROW_BASE, (nil, (Fn(Tree, Tree), (id_comb,
-	eff_op((5, 8), eff_op((6, 32), eff_op((5, 8), eff_op((0, 32), t))))))))
-test check_cert(sg_id_cert) = false
-test F_prod_min(sg_id_cert) = true
-
-// Test F_prod_min accepts a certificate using MemoEval (tag 12) on `f(x)`
-raw let memo_id_cert := (ROW_BASE, (nil, (Fn(Tree, Tree), (id_comb,
-	eff_op((6, 64), eff_op((12, (t(id_comb), (v_sym(0), 32))), eff_op((0, 64), t)))))))
-test check_cert(memo_id_cert) = false
-test F_prod_min(memo_id_cert) = true
-
-// Test F_prod_min rejects an invalid claim AND rejects a dep-row policy violation
-raw let bad_claim_cert := (ROW_BASE, (nil, (Fn(Tree, Unit), (id_comb,
-	eff_op((5, 8), eff_op((6, 32), eff_op((0, 32), t)))))))
-test F_prod_min(bad_claim_cert) = false
-raw let rogue_dep := (ROW_INTENSIONAL, (nil, (Unit, (t, eff_op((0, 16), t)))))
-raw let rogue_parent := (ROW_BASE, ([rogue_dep], (Unit, (t, eff_op((0, 16), t)))))
-test F_prod_min(rogue_parent) = false

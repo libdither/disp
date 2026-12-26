@@ -1,5 +1,5 @@
 // Modular virtual-double-category refinement between SixBucketStore and FlatStore.
-// lint-allow-file(no-tree-type, max-params, no-pair-chain)
+// lint-allow-file(no-tree-type, max-params)
 open use "../surface.disp"
 let elab_settings := cons(("seed_depth", 8), elab_settings)
 open use "../virtual_double/cell.disp"
@@ -13,18 +13,43 @@ let Log := List(Tree)
 let FlatEnv := Pair(Tree, Log)
 let BucketEnv := Pair(Tree, Pair(Log, Pair(Log, Pair(Log, Pair(Log, Log)))))
 
+/// Extract individual buckets from a `SixBucketStore` tuple without raw pair chains.
+bucket_subst : BucketEnv -> Log := {b} => {
+	let (_p, s, _m, _pr, _e, _f) := b
+	s
+}
+bucket_memo : BucketEnv -> Log := {b} => {
+	let (_p, _s, m, _pr, _e, _f) := b
+	m
+}
+bucket_pred : BucketEnv -> Log := {b} => {
+	let (_p, _s, _m, pr, _e, _f) := b
+	pr
+}
+bucket_eqs : BucketEnv -> Log := {b} => {
+	let (_p, _s, _m, _pr, e, _f) := b
+	e
+}
+bucket_facts : BucketEnv -> Log := {b} => {
+	let (_p, _s, _m, _pr, _e, f) := b
+	f
+}
+
 /// Map a flat store to its partitioned six-bucket representation.
 encode_env : FlatEnv -> BucketEnv := {f} =>
 	(f.fst, proj_tot(f.snd, true), filter_memo(f.snd), filter_pred(f.snd), proj_tot(f.snd, false), filter_facts(f.snd))
 
 /// Component-wise simulation relation: each SixBucketStore field matches the flat-log projection.
-let R_env := {f, b} =>
-	Pair(Eq(f.fst, b.fst),
-	Pair(Eq(proj_tot(f.snd, true), b.snd.fst),
-	Pair(Eq(filter_memo(f.snd), b.snd.snd.fst),
-	Pair(Eq(filter_pred(f.snd), b.snd.snd.snd.fst),
-	Pair(Eq(proj_tot(f.snd, false), b.snd.snd.snd.snd.fst),
-	Eq(filter_facts(f.snd), b.snd.snd.snd.snd.snd))))))
+R_env : FlatEnv -> BucketEnv -> Type_0 := {f, b} => {
+	let (fp, flog) := f
+	let (bp, bs, bm, bpr, be, bf) := b
+	Pair(Eq(fp, bp),
+	Pair(Eq(proj_tot(flog, true), bs),
+	Pair(Eq(filter_memo(flog), bm),
+	Pair(Eq(filter_pred(flog), bpr),
+	Pair(Eq(proj_tot(flog, false), be),
+	Eq(filter_facts(flog), bf))))))
+}
 
 // ---- FlatStore vs SixBucketStore concrete store primitives ----
 
@@ -34,16 +59,26 @@ let flat_push : Tree -> FlatEnv -> FlatEnv := {entry, f} => (f.fst, cons(entry, 
 
 let bucket_empty : BucketEnv := (false, nil, nil, nil, nil, nil)
 let bucket_prune : BucketEnv -> BucketEnv := {b} => (true, b.snd)
-let bucket_push_subst : Tree -> BucketEnv -> BucketEnv := {entry, b} =>
-	(b.fst, cons(entry, b.snd.fst), b.snd.snd)
-let bucket_push_memo : Tree -> BucketEnv -> BucketEnv := {entry, b} =>
-	(b.fst, b.snd.fst, cons(entry, b.snd.snd.fst), b.snd.snd.snd)
-let bucket_push_pred : Tree -> BucketEnv -> BucketEnv := {entry, b} =>
-	(b.fst, b.snd.fst, b.snd.snd.fst, cons(entry, b.snd.snd.snd.fst), b.snd.snd.snd.snd)
-let bucket_push_eqs : Tree -> BucketEnv -> BucketEnv := {entry, b} =>
-	(b.fst, b.snd.fst, b.snd.snd.fst, b.snd.snd.snd.fst, cons(entry, b.snd.snd.snd.snd.fst), b.snd.snd.snd.snd.snd)
-let bucket_push_facts : Tree -> BucketEnv -> BucketEnv := {entry, b} =>
-	(b.fst, b.snd.fst, b.snd.snd.fst, b.snd.snd.snd.fst, b.snd.snd.snd.snd.fst, cons(entry, b.snd.snd.snd.snd.snd))
+let bucket_push_subst : Tree -> BucketEnv -> BucketEnv := {entry, b} => {
+	let (p, s, m, pr, e, f) := b
+	(p, cons(entry, s), m, pr, e, f)
+}
+let bucket_push_memo : Tree -> BucketEnv -> BucketEnv := {entry, b} => {
+	let (p, s, m, pr, e, f) := b
+	(p, s, cons(entry, m), pr, e, f)
+}
+let bucket_push_pred : Tree -> BucketEnv -> BucketEnv := {entry, b} => {
+	let (p, s, m, pr, e, f) := b
+	(p, s, m, cons(entry, pr), e, f)
+}
+let bucket_push_eqs : Tree -> BucketEnv -> BucketEnv := {entry, b} => {
+	let (p, s, m, pr, e, f) := b
+	(p, s, m, pr, cons(entry, e), f)
+}
+let bucket_push_facts : Tree -> BucketEnv -> BucketEnv := {entry, b} => {
+	let (p, s, m, pr, e, f) := b
+	(p, s, m, pr, e, cons(entry, f))
+}
 
 /// Base state, encoder, and mutator RelCells.
 empty_env_rel : R_env(flat_empty, bucket_empty) := (t, t, t, t, t, t)
@@ -56,63 +91,102 @@ prune_cell : RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env, flat_
 push_subst_cell : {u : Tree, v : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(OpEnv.LSubst(u, v)), bucket_push_subst(OpEnv.LSubst(u, v))) :=
-	{_u, _v, _f, _b, r} => (r.fst, seq(r.snd.fst, t), r.snd.snd)
+	{_u, _v, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, seq(rs, t), rm, rpr, re, rf)
+	}
 
 push_memo_cell : {k : Tree, res : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(OpEnv.LMemo(k, res)), bucket_push_memo(OpEnv.LMemo(k, res))) :=
-	{_k, _res, _f, _b, r} => (r.fst, r.snd.fst, seq(r.snd.snd.fst, t), r.snd.snd.snd)
+	{_k, _res, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, seq(rm, t), rpr, re, rf)
+	}
 
 push_pred_cell : {k : Tree, P : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(OpEnv.LPred(k, P)), bucket_push_pred(OpEnv.LPred(k, P))) :=
-	{_k, _P, _f, _b, r} => (r.fst, r.snd.fst, r.snd.snd.fst, seq(r.snd.snd.snd.fst, t), r.snd.snd.snd.snd)
+	{_k, _P, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, rm, seq(rpr, t), re, rf)
+	}
 
 push_eq_cell : {a : Tree, c : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(OpEnv.LEq(a, c)), bucket_push_eqs(OpEnv.LEq(a, c))) :=
-	{_a, _c, _f, _b, r} =>
-		(r.fst, r.snd.fst, r.snd.snd.fst, r.snd.snd.snd.fst, seq(r.snd.snd.snd.snd.fst, t), r.snd.snd.snd.snd.snd)
+	{_a, _c, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, rm, rpr, seq(re, t), rf)
+	}
 
 push_neq_cell : {a : Tree, c : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(OpEnv.LNeq(a, c)), bucket_push_eqs(OpEnv.LNeq(a, c))) :=
-	{_a, _c, _f, _b, r} =>
-		(r.fst, r.snd.fst, r.snd.snd.fst, r.snd.snd.snd.fst, seq(r.snd.snd.snd.snd.fst, t), r.snd.snd.snd.snd.snd)
+	{_a, _c, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, rm, rpr, seq(re, t), rf)
+	}
 
 push_typed_cell : {k : Tree, ty : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(Layer.LTyped(k, ty)), bucket_push_facts(Layer.LTyped(k, ty))) :=
-	{_k, _ty, _f, _b, r} =>
-		(r.fst, r.snd.fst, r.snd.snd.fst, r.snd.snd.snd.fst, r.snd.snd.snd.snd.fst, seq(r.snd.snd.snd.snd.snd, t))
+	{_k, _ty, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, rm, rpr, re, seq(rf, t))
+	}
 
 push_univ_cell : {k : Tree, lvl : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(Layer.LUniv(k, lvl)), bucket_push_facts(Layer.LUniv(k, lvl))) :=
-	{_k, _lvl, _f, _b, r} =>
-		(r.fst, r.snd.fst, r.snd.snd.fst, r.snd.snd.snd.fst, r.snd.snd.snd.snd.fst, seq(r.snd.snd.snd.snd.snd, t))
+	{_k, _lvl, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, rm, rpr, re, seq(rf, t))
+	}
 
 push_pi_cell : {k : Tree, dom : Tree, fam : Tree} ->
 	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env,
 		flat_push(Layer.LPi(k, dom, fam)), bucket_push_facts(Layer.LPi(k, dom, fam))) :=
-	{_k, _dom, _fam, _f, _b, r} =>
-		(r.fst, r.snd.fst, r.snd.snd.fst, r.snd.snd.snd.fst, r.snd.snd.snd.snd.fst, seq(r.snd.snd.snd.snd.snd, t))
+	{_k, _dom, _fam, _f, _b, r} => {
+		let (rp, rs, rm, rpr, re, rf) := r
+		(rp, rs, rm, rpr, re, seq(rf, t))
+	}
 
 /// Projection RelCells extracting each bucket equality from R_env.
 subst_bucket_cell : RelCell(FlatEnv, BucketEnv, Log, Log, R_env, Eq,
-	{f} => proj_tot(f.snd, true), {b} => b.snd.fst) := {_f, _b, r} => r.snd.fst
+	{f} => proj_tot(f.snd, true), bucket_subst) :=
+	{_f, _b, r} => {
+		let (_rp, rs, _rm, _rpr, _re, _rf) := r
+		rs
+	}
 
 memo_bucket_cell : RelCell(FlatEnv, BucketEnv, Log, Log, R_env, Eq,
-	{f} => filter_memo(f.snd), {b} => b.snd.snd.fst) := {_f, _b, r} => r.snd.snd.fst
+	{f} => filter_memo(f.snd), bucket_memo) :=
+	{_f, _b, r} => {
+		let (_rp, _rs, rm, _rpr, _re, _rf) := r
+		rm
+	}
 
 pred_bucket_cell : RelCell(FlatEnv, BucketEnv, Log, Log, R_env, Eq,
-	{f} => filter_pred(f.snd), {b} => b.snd.snd.snd.fst) := {_f, _b, r} => r.snd.snd.snd.fst
+	{f} => filter_pred(f.snd), bucket_pred) :=
+	{_f, _b, r} => {
+		let (_rp, _rs, _rm, rpr, _re, _rf) := r
+		rpr
+	}
 
 eqs_bucket_cell : RelCell(FlatEnv, BucketEnv, Log, Log, R_env, Eq,
-	{f} => proj_tot(f.snd, false), {b} => b.snd.snd.snd.snd.fst) := {_f, _b, r} => r.snd.snd.snd.snd.fst
+	{f} => proj_tot(f.snd, false), bucket_eqs) :=
+	{_f, _b, r} => {
+		let (_rp, _rs, _rm, _rpr, re, _rf) := r
+		re
+	}
 
 facts_bucket_cell : RelCell(FlatEnv, BucketEnv, Log, Log, R_env, Eq,
-	{f} => filter_facts(f.snd), {b} => b.snd.snd.snd.snd.snd) := {_f, _b, r} => r.snd.snd.snd.snd.snd
+	{f} => filter_facts(f.snd), bucket_facts) :=
+	{_f, _b, r} => {
+		let (_rp, _rs, _rm, _rpr, _re, rf) := r
+		rf
+	}
 
 /// History-equality comparison (`same_subst` and `same_eqs`) via bucket projection + congruence.
 eq_cong : {a1 : Log, a2 : Log, b1 : Log, b2 : Log} -> Eq(a1, b1) -> Eq(a2, b2) -> Eq(a1 == a2, b1 == b2) :=
@@ -134,50 +208,68 @@ same_eqs_rel : {f1 : FlatEnv, e1_log : Log, f2 : FlatEnv, e2_log : Log} ->
 
 deep_resolve_cell : {v : Tree} ->
 	RelCell(FlatEnv, BucketEnv, Tree, Tree, R_env, Eq,
-		{f} => deep_resolve(f.snd, v), {b} => deep_resolve(b.snd.fst, v)) :=
-	{v, f, b, r} => FuseCells(Log, Log, Tree, Tree, {xs} => proj_tot(xs, true), {o} => o,
-		{xs} => deep_resolve(xs, v), {bs} => deep_resolve(bs, v),
-		{xs} => deep_filter(xs, v), f.snd, b.snd.fst, r.snd.fst)
+		{f} => deep_resolve(f.snd, v), {b} => deep_resolve(bucket_subst(b), v)) :=
+	{v, f, b, r} => {
+		let (_rp, rs, _rm, _rpr, _re, _rf) := r
+		FuseCells(Log, Log, Tree, Tree, {xs} => proj_tot(xs, true), {o} => o,
+			{xs} => deep_resolve(xs, v), {bs} => deep_resolve(bs, v),
+			{xs} => deep_filter(xs, v), f.snd, bucket_subst(b), rs)
+	}
 
 resolve_head_cell : {v : Tree} ->
 	RelCell(FlatEnv, BucketEnv, Tree, Tree, R_env, Eq,
-		{f} => resolve_head(f.snd, v), {b} => resolve_head(b.snd.fst, v)) :=
-	{v, f, b, r} => FuseCells(Log, Log, Tree, Tree, {xs} => proj_tot(xs, true), {o} => o,
-		{xs} => resolve_head(xs, v), {bs} => resolve_head(bs, v),
-		{xs} => resolve_filter(xs, v), f.snd, b.snd.fst, r.snd.fst)
+		{f} => resolve_head(f.snd, v), {b} => resolve_head(bucket_subst(b), v)) :=
+	{v, f, b, r} => {
+		let (_rp, rs, _rm, _rpr, _re, _rf) := r
+		FuseCells(Log, Log, Tree, Tree, {xs} => proj_tot(xs, true), {o} => o,
+			{xs} => resolve_head(xs, v), {bs} => resolve_head(bs, v),
+			{xs} => resolve_filter(xs, v), f.snd, bucket_subst(b), rs)
+	}
 
 lookup_typed_cell : {k : Tree} ->
 	RelCell(FlatEnv, BucketEnv, Tree, Tree, R_env, Eq,
 		{f} => env_lookup_tagged(f.snd, ENV_TYPED, k),
-		{b} => env_lookup_tagged(b.snd.snd.snd.snd.snd, ENV_TYPED, k)) :=
-	{k, f, b, r} => FuseCells(Log, Log, Tree, Tree, filter_facts, {o} => o,
-		{xs} => env_lookup_tagged(xs, ENV_TYPED, k), {bs} => env_lookup_tagged(bs, ENV_TYPED, k),
-		{xs} => lookup_typed_filter(xs, k), f.snd, b.snd.snd.snd.snd.snd, r.snd.snd.snd.snd.snd)
+		{b} => env_lookup_tagged(bucket_facts(b), ENV_TYPED, k)) :=
+	{k, f, b, r} => {
+		let (_rp, _rs, _rm, _rpr, _re, rf) := r
+		FuseCells(Log, Log, Tree, Tree, filter_facts, {o} => o,
+			{xs} => env_lookup_tagged(xs, ENV_TYPED, k), {bs} => env_lookup_tagged(bs, ENV_TYPED, k),
+			{xs} => lookup_typed_filter(xs, k), f.snd, bucket_facts(b), rf)
+	}
 
 has_pred_cell : {k : Tree, P : Tree} ->
 	RelCell(FlatEnv, BucketEnv, Bool, Bool, R_env, Eq,
 		{f} => env_has_pair(f.snd, ENV_PRED, k, P),
-		{b} => env_has_pair(b.snd.snd.snd.fst, ENV_PRED, k, P)) :=
-	{k, P, f, b, r} => FuseCells(Log, Log, Bool, Bool, filter_pred, {o} => o,
-		{xs} => env_has_pair(xs, ENV_PRED, k, P), {bs} => env_has_pair(bs, ENV_PRED, k, P),
-		{xs} => has_pred_filter(xs, k, P), f.snd, b.snd.snd.snd.fst, r.snd.snd.snd.fst)
+		{b} => env_has_pair(bucket_pred(b), ENV_PRED, k, P)) :=
+	{k, P, f, b, r} => {
+		let (_rp, _rs, _rm, rpr, _re, _rf) := r
+		FuseCells(Log, Log, Bool, Bool, filter_pred, {o} => o,
+			{xs} => env_has_pair(xs, ENV_PRED, k, P), {bs} => env_has_pair(bs, ENV_PRED, k, P),
+			{xs} => has_pred_filter(xs, k, P), f.snd, bucket_pred(b), rpr)
+	}
 
 has_univ_cell : {k : Tree, lvl : Tree} ->
 	RelCell(FlatEnv, BucketEnv, Bool, Bool, R_env, Eq,
 		{f} => env_has_univ_le(f.snd, k, lvl),
-		{b} => env_has_univ_le(b.snd.snd.snd.snd.snd, k, lvl)) :=
-	{k, lvl, f, b, r} => FuseCells(Log, Log, Bool, Bool, filter_facts, {o} => o,
-		{xs} => env_has_univ_le(xs, k, lvl), {bs} => env_has_univ_le(bs, k, lvl),
-		{xs} => has_univ_filter(xs, k, lvl), f.snd, b.snd.snd.snd.snd.snd, r.snd.snd.snd.snd.snd)
+		{b} => env_has_univ_le(bucket_facts(b), k, lvl)) :=
+	{k, lvl, f, b, r} => {
+		let (_rp, _rs, _rm, _rpr, _re, rf) := r
+		FuseCells(Log, Log, Bool, Bool, filter_facts, {o} => o,
+			{xs} => env_has_univ_le(xs, k, lvl), {bs} => env_has_univ_le(bs, k, lvl),
+			{xs} => has_univ_filter(xs, k, lvl), f.snd, bucket_facts(b), rf)
+	}
 
 let _ch := (compare_head : Log -> Tree -> Tree -> Tree)
 compare_head_cell : {a : Tree, c : Tree} ->
 	RelCell(FlatEnv, BucketEnv, Tree, Tree, R_env, Eq,
 		{f} => compare_head(f.snd, a, c),
-		{b} => compare_head(b.snd.snd.snd.snd.fst, a, c)) :=
-	{a, c, f, b, r} => FuseCells(Log, Log, Tree, Tree, {xs} => proj_tot(xs, false), {o} => o,
-		{xs} => compare_head(xs, a, c), {bs} => compare_head(bs, a, c),
-		{xs} => compare_head_filter(xs, a, c), f.snd, b.snd.snd.snd.snd.fst, r.snd.snd.snd.snd.fst)
+		{b} => compare_head(bucket_eqs(b), a, c)) :=
+	{a, c, f, b, r} => {
+		let (_rp, _rs, _rm, _rpr, re, _rf) := r
+		FuseCells(Log, Log, Tree, Tree, {xs} => proj_tot(xs, false), {o} => o,
+			{xs} => compare_head(xs, a, c), {bs} => compare_head(bs, a, c),
+			{xs} => compare_head_filter(xs, a, c), f.snd, bucket_eqs(b), re)
+	}
 
 lookup_memo_eq : {env : BucketEnv, fn : Tree, arg : Tree, f : FlatEnv, b_memo : Log} ->
 	Eq(filter_memo(f.snd), b_memo) ->
@@ -238,7 +330,7 @@ mixed_writes_cell : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tree, P : Tr
 /// ObserveCell: any mixed write trace followed by any lookup returns the same answer in FlatStore and SixBucketStore.
 store_pipeline_lookup_agree : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tree, P : Tree, a : Tree, c : Tree, k : Tree, ty : Tree, q : Tree, f : FlatEnv} ->
 	Eq(env_lookup_tagged(flat_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, f).snd, ENV_TYPED, q),
-		env_lookup_tagged(bucket_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, encode_env(f)).snd.snd.snd.snd.snd, ENV_TYPED, q)) :=
+		env_lookup_tagged(bucket_facts(bucket_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, encode_env(f))), ENV_TYPED, q)) :=
 	{u, v, mk, mr, pk, P, a, c, k, ty, q, f} =>
 		ObserveCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, Tree,
 			R_env, R_env,
@@ -247,7 +339,7 @@ store_pipeline_lookup_agree : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tr
 			mixed_writes_cell(u, v, mk, mr, pk, P, a, c, k, ty),
 			encode_env, encode_env_rel,
 			{e} => env_lookup_tagged(e.snd, ENV_TYPED, q),
-			{e} => env_lookup_tagged(e.snd.snd.snd.snd.snd, ENV_TYPED, q),
+			{e} => env_lookup_tagged(bucket_facts(e), ENV_TYPED, q),
 			lookup_typed_cell(q), f)
 
 /// Verified `ReprView` surfacing the SixBucketStore mixed-write pipeline via `ReprCell.observe_view`.
@@ -260,7 +352,7 @@ store_pipeline_lookup_view : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tre
 		mixed_writes_cell(u, v, mk, mr, pk, P, a, c, k, ty),
 		encode_env, encode_env_rel,
 		{e} => env_lookup_tagged(e.snd, ENV_TYPED, q),
-		{e} => env_lookup_tagged(e.snd.snd.snd.snd.snd, ENV_TYPED, q),
+		{e} => env_lookup_tagged(bucket_facts(e), ENV_TYPED, q),
 		lookup_typed_cell(q))
 
 /// Eff engine totality on structured request frames (required for checker-level composition).

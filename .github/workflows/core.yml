@@ -5,19 +5,21 @@ on:
     branches: [main]
     paths:
       - 'core/**'
+      - 'lib/theories/auto.disp'
       - 'lib/theories/*witness*'
       - 'lib/theories/*trace_cert*'
-      - 'lib/theories/bakeoff_d1_d2.disp'
-      - 'lib/theories/rule_elim_bench.disp'
+      - 'lib/theories/bakeoff_d1_d2*.disp'
+      - 'lib/theories/rule_elim_bench*.disp'
       - 'lib/theories/ref_gat.disp'
       - '.github/workflows/core.yml'
   pull_request:
     paths:
       - 'core/**'
+      - 'lib/theories/auto.disp'
       - 'lib/theories/*witness*'
       - 'lib/theories/*trace_cert*'
-      - 'lib/theories/bakeoff_d1_d2.disp'
-      - 'lib/theories/rule_elim_bench.disp'
+      - 'lib/theories/bakeoff_d1_d2*.disp'
+      - 'lib/theories/rule_elim_bench*.disp'
       - 'lib/theories/ref_gat.disp'
       - '.github/workflows/core.yml'
   workflow_dispatch:

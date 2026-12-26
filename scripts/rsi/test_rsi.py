@@ -6,6 +6,7 @@ from __future__ import annotations
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -32,6 +33,7 @@ from rsi.common import (
     write_json_atomic,
 )
 from rsi.dashboard_server import make_handler
+from rsi.gate import collect_diff_paths
 from rsi.watchdog import (
     build_history_view,
     collect_blackboard_snapshot,
@@ -76,6 +78,17 @@ class RsiPhase0Tests(unittest.TestCase):
         r1 = classify_diff_paths(["core/primitives.disp", "lib/list.opt.disp"])
         self.assertTrue(r1["blocked"])
         self.assertEqual(r1["tier1a"], ["core/primitives.disp"])
+
+        r1_min = classify_diff_paths([
+            "core/min_kernel.disp",
+            "core/min_kernel.lock.json",
+            "core/export_min.py",
+            "core/verify_min.sh",
+            "core/fast_lift.py",
+            "core/export_witness.py",
+        ])
+        self.assertTrue(r1_min["blocked"])
+        self.assertEqual(len(r1_min["tier1a"]), 6)
 
         r2 = classify_diff_paths(["lib/frontend/loader.disp"], from_worker=True)
         self.assertFalse(r2["blocked"])
@@ -124,6 +137,73 @@ class RsiPhase0Tests(unittest.TestCase):
         self.assertEqual(r_empty["tier1a"], [])
         self.assertEqual(r_empty["tier2_3"], [])
         self.assertFalse(r_empty["blocked"])
+
+        # Gate/CI-executed scripts, bare protected dir names, quoted paths, and control chars fail closed.
+        for path in (
+            "scripts/test-compiler-key.sh",
+            "scripts/compiler-inputs.awk",
+            "scripts/web-compiler.disp",
+            "scripts/test-native-cases.py",
+            "core",
+            "scripts",
+            "boot",
+            "test",
+            ".github/workflows",
+            '"core/caf\\303\\251.disp"',
+            ' "core/a.disp"',
+            "core/café.disp",
+            "lib/foo\nbar.disp",
+        ):
+            with self.subTest(hardened_path=path):
+                res = classify_diff_paths([path])
+                self.assertTrue(res["blocked"])
+                self.assertTrue(res["human_merge_required"])
+                self.assertEqual(len(res["tier1a"]), 1)
+
+    def test_collect_diff_paths_catches_renames_non_ascii_and_errors(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-diff-") as td:
+            repo = Path(td)
+            git = lambda *args: subprocess.run(
+                ["git", *args], cwd=repo, check=True, capture_output=True, text=True
+            )
+            git("init")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Test")
+            (repo / "core").mkdir()
+            (repo / "lib").mkdir()
+            (repo / "core" / "min_kernel.disp").write_text("x := t\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-m", "base")
+            base_sha = git("rev-parse", "HEAD").stdout.strip()
+
+            # 1. Pure rename out of core/ into lib/ must still report core/min_kernel.disp!
+            git("mv", "core/min_kernel.disp", "lib/moved_kernel.disp")
+            git("commit", "-m", "rename core file")
+            paths, err, _ = collect_diff_paths(repo, base_sha)
+            self.assertEqual(err, "")
+            self.assertIsNotNone(paths)
+            assert paths is not None
+            self.assertIn("core/min_kernel.disp", paths)
+            self.assertIn("lib/moved_kernel.disp", paths)
+            cls = classify_diff_paths(paths)
+            self.assertTrue(cls["blocked"])
+            self.assertEqual(cls["tier1a"], ["core/min_kernel.disp"])
+
+            # 2. Non-ASCII filename under core/ must not be quoted by git core.quotePath!
+            (repo / "core" / "café.disp").write_text("y := t\n", encoding="utf-8")
+            git("add", "core/café.disp")
+            git("commit", "-m", "non-ascii core file")
+            paths2, err2, _ = collect_diff_paths(repo, "HEAD~1")
+            self.assertEqual(err2, "")
+            self.assertEqual(paths2, ["core/café.disp"])
+            cls2 = classify_diff_paths(paths2 or [])
+            self.assertTrue(cls2["blocked"])
+            self.assertEqual(cls2["tier1a"], ["core/café.disp"])
+
+            # 3. Bad git ref fails closed instead of silently returning [].
+            bad_paths, bad_err, _ = collect_diff_paths(repo, "nonexistent-ref-xyz")
+            self.assertIsNone(bad_paths)
+            self.assertIn("git_diff_failed", bad_err)
 
     def test_external_path_rejects_repo_paths(self) -> None:
         with self.assertRaises(ValueError):

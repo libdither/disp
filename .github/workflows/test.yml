@@ -262,6 +262,7 @@ jobs:
       - if: matrix.suite == 'proofs'
         run: |
           python core/export.py --compiler bin/disp-native --check
+          python core/export_min.py --compiler bin/disp-native --check
           python core/export.py --compiler bin/disp-native --check --ext
           bin/disp-native lint --strict --docs core lib
           bin/disp-native lint --strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try core lib

@@ -114,58 +114,13 @@ cert_reader_case := {
 	if let Stem(pf) = p { Cert.new(ROW_FULL, [], reader_ty, {_, _, _, _, _} => t, pf) } else { t }
 }
 
-// ---- Candidate D1 Verification Tests (M_sym) ----
-test Min.check_cert(C2.cert_nat_add) = true
-test Min.check_cert(D_d1(C2.cert_nat_add)) = true
-test Min.check_cert(C2.cert_add_rhs) = false
-test Min.check_cert(D_d1(C2.cert_add_rhs)) = true
-test Min.check_cert(C2.cert_ack) = false
-test Min.check_cert(D_d1(C2.cert_ack)) = true
-test Min.check_cert(C2.cert_reuse_left) = false
-test Min.check_cert(D_d1(C2.cert_reuse_left)) = true
-test Min.check_cert(D_d1(C2.cert_tr_add)) = true
-test Min.check_cert(D_d1(C2.cert_tr_ack)) = true
-test Min.check_cert(D_d1(cert_reader_case)) = true
-// Certified 2-hop checker `F_prod_min` (grounded at Layer 1 `core/min_kernel.disp` via `MinWitness`)
-// accepts full `core/kernel.disp` production certificates including BOTH `StepGoal` and `MemoEval`!
-test MinW.F_prod_min(C2.cert_nat_add) = true
-test MinW.F_prod_min(C2.cert_add_rhs) = true
-test MinW.F_prod_min(C2.cert_ack) = true
-test MinW.F_prod_min(C2.cert_reuse_left) = true
-test MinW.F_prod_min(C2.cert_tr_add) = true
-test MinW.F_prod_min(C2.cert_tr_ack) = true
-test MinW.F_prod_min(cert_reader_case) = true
-// skip_case: D_d1 eliminates both StepGoal & MemoEval cleanly; SixBucketStore checks D_d1(skip_case) in <1ms
-// (FlatStore linear scans exceed 20s on skip_case's nested splits, motivating SixBucketStore in Layer 2).
-test check_cert(D_d1(C2.cert_skip_case)) = true
-
-// Anti-cheat & capability-row rejection checks on M_sym
-test Min.check_cert(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Fn(Unit, Empty), {_} => t, C2.pi_check(64, C2.p_check(64)))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Eq(0, 1), t, C2.p_check(64))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Type_0, Type_0, C2.u_check(64))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Nat, t, eff_pure(true))) = false
-test Min.check_cert(Cert.new(ROW_BASE, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
-test Min.check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
-
-// ---- Candidate D2 Verification Tests (M_gat) ----
-// 1. Unit(Leaf) = true via explicit GAT derivation (0 symbolic machine!)
-let gat_unit_res := compile_gat_eq(32, Gat.EApp(Gat.EConc(Unit), Gat.ELeaf))
+// ---- Candidate D2 GAT Derivation Certificates ----
+gat_unit_res := compile_gat_eq(32, Gat.EApp(Gat.EConc(Unit), Gat.ELeaf))
 cert_gat_unit := Cert.new(ROW_PURE, [], Unit, t, (0, gat_unit_res.snd))
-test gat_unit_res.fst = Gat.ELeaf
-test Gat.check_gat_cert(cert_gat_unit) = true
 
-// 2. Nat(0) = true and Nat(1) = true via explicit GAT derivation
-let gat_nat0_res := compile_gat_eq(64, Gat.EApp(Gat.EConc(Nat), Gat.EConc(0)))
-let gat_nat1_res := compile_gat_eq(128, Gat.EApp(Gat.EConc(Nat), Gat.EConc(1)))
+gat_nat0_res := compile_gat_eq(64, Gat.EApp(Gat.EConc(Nat), Gat.EConc(0)))
+gat_nat1_res := compile_gat_eq(128, Gat.EApp(Gat.EConc(Nat), Gat.EConc(1)))
 cert_gat_nat0 := Cert.new(ROW_PURE, [], Nat, 0, (0, gat_nat0_res.snd))
 cert_gat_nat1 := Cert.new(ROW_PURE, [], Nat, 1, (0, gat_nat1_res.snd))
-test gat_nat0_res.fst = Gat.ELeaf
-test Gat.check_gat_cert(cert_gat_nat0) = true
-test gat_nat1_res.fst = Gat.ELeaf
-test Gat.check_gat_cert(cert_gat_nat1) = true
 
-// 3. Base case of nat_add: `nat_add(0, b) = b` for symbolic variable `b = EVar(0)`!
-let gat_add0_res := compile_gat_eq(128, Gat.EApp(Gat.EApp(Gat.EConc(C2.nat_add), Gat.ELeaf), Gat.EVar(0)))
-test gat_add0_res.fst = Gat.EVar(0)
-test Gat.check_eq_deriv(1, t, gat_add0_res.snd) = t((Gat.EApp(Gat.EApp(Gat.EConc(C2.nat_add), Gat.ELeaf), Gat.EVar(0)), Gat.EVar(0)))
+gat_add0_res := compile_gat_eq(128, Gat.EApp(Gat.EApp(Gat.EConc(C2.nat_add), Gat.ELeaf), Gat.EVar(0)))

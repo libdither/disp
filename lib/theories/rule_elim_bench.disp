@@ -52,9 +52,9 @@ rec cert_has_op_go := {tag, is_node, x} =>
 	}
 cert_has_op := {tag, c} => cert_has_op_go(tag, true, c)
 
-let TAG_STEP_GOAL := eff_op_val(ProofOp.Pure_StepGoal(0)).fst
-let TAG_MEMO_EVAL := eff_op_val(ProofOp.Ind_MemoEval(v_leaf, v_leaf, 0)).fst
-let TAG_TREE_REC  := eff_op_val(ProofOp.TreeRec_Check(0)).fst
+TAG_STEP_GOAL := eff_op_val(ProofOp.Pure_StepGoal(0)).fst
+TAG_MEMO_EVAL := eff_op_val(ProofOp.Ind_MemoEval(v_leaf, v_leaf, 0)).fst
+TAG_TREE_REC  := eff_op_val(ProofOp.TreeRec_Check(0)).fst
 let TAG_BATCH_SEQ := 19
 
 // ---- Reduced checkers (one dropped op per probe) ----
@@ -427,7 +427,7 @@ cert_skip_case := {
 }
 
 // 6. tree_rec add & ack under ROW_ELIM (for C2c TreeRecOp probe)
-let tr_add := tree_rec({m} => m, t, {_l, r, _il, ir, m} => succ(ir((r, t), m)))
+tr_add := tree_rec({m} => m, t, {_l, r, _il, ir, m} => succ(ir((r, t), m)))
 let tr_ack := tree_rec(succ, t, {_l, r, _il, ir} => {
 	let prev := ir((r, t))
 	tree_rec(prev(1), t, {_h, n, _ih, recur} => prev(recur((n, t))))
@@ -443,7 +443,7 @@ cert_tr_ack := {
 
 // Under ROW_HYBRID (where Cap.Ind is allowed), translate `tr_add` (tree_rec) into a pure `IndOp` proof
 // with ZERO `TreeRecOp`!
-let pf_tr_add_ind := ind_check(256,
+pf_tr_add_ind := ind_check(256,
 	step_hyp(0, v_conc(Nat), 256,
 		pi_check(512, p_check(2048)),
 		p_check(0),
@@ -454,63 +454,3 @@ let pf_tr_add_ind := ind_check(256,
 			p_check(0),
 			p_check(0))))
 cert_tr_add_no_treerec := Cert.new(ROW_HYBRID, [], Fn(Nat, Fn(Nat, Nat)), tr_add, pf_tr_add_ind)
-
-// ---- Verification Tests ----
-
-// Baseline acceptance on fast explicit benchmark certs
-test check_cert(cert_nat_add) = true
-test check_cert(cert_add_rhs) = true
-test check_cert(cert_ack) = true
-test check_cert(cert_reuse_left) = true
-
-// C1: BatchSeq round-trip acceptance on explicit workloads
-test check_cert(D_batch(compress_cert(cert_nat_add))) = true
-test check_cert(D_batch(compress_cert(cert_add_rhs))) = true
-test check_cert(D_batch(compress_cert(cert_ack))) = true
-test check_cert(D_batch(compress_cert(cert_reuse_left))) = true
-
-// C2a: Eliminate PureOp.StepGoal — reuse_left fails without StepGoal before translation, PASSES after!
-test check_no_stepgoal(cert_reuse_left) = false
-test cert_has_op(TAG_STEP_GOAL, D_no_stepgoal(cert_reuse_left)) = false
-test check_no_stepgoal(D_no_stepgoal(cert_reuse_left)) = true
-test check_no_stepgoal(D_no_stepgoal(cert_nat_add)) = true
-test check_no_stepgoal(D_no_stepgoal(cert_add_rhs)) = true
-test check_no_stepgoal(D_no_stepgoal(cert_ack)) = true
-
-// C2b: Eliminate IndOp.MemoEval — add_rhs & ack fail without MemoEval before translation, PASS after!
-test check_no_memo(cert_add_rhs) = false
-test cert_has_op(TAG_MEMO_EVAL, D_no_memo(cert_add_rhs)) = false
-test check_no_memo(D_no_memo(cert_add_rhs)) = true
-test check_no_memo(cert_ack) = false
-test cert_has_op(TAG_MEMO_EVAL, D_no_memo(cert_ack)) = false
-test check_no_memo(D_no_memo(cert_ack)) = true
-test check_no_memo(D_no_memo(cert_nat_add)) = true
-
-// C2c: TreeRecOp policy barrier under ROW_ELIM vs translation under ROW_HYBRID
-let ok_tr_add := {
-	let c := cert_tr_add
-	check_cert(c) && not(check_no_treerec(c))
-}
-let ok_tr_ack := {
-	let c := cert_tr_ack
-	check_cert(c) && not(check_no_treerec(c))
-}
-test ok_tr_add = true
-test ok_tr_ack = true
-test cert_has_op(TAG_TREE_REC, cert_tr_add_no_treerec) = false
-test check_no_treerec(cert_tr_add_no_treerec) = true
-test check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), tr_add, pf_tr_add_ind)) = false
-
-// End-to-end skip_case check (runs auto_cert_module_row once, then tests baseline + C1 + C2a + C2b)
-let ok_skip_c2 := {
-	let c := cert_skip_case
-	let c_sg := D_no_stepgoal(c)
-	let c_me := D_no_memo(c)
-	check_cert(c) &&
-	check_cert(D_batch(compress_cert(c))) &&
-	not(cert_has_op(TAG_STEP_GOAL, c_sg)) &&
-	check_no_stepgoal(c_sg) &&
-	not(cert_has_op(TAG_MEMO_EVAL, c_me)) &&
-	check_no_memo(c_me)
-}
-test ok_skip_c2 = true

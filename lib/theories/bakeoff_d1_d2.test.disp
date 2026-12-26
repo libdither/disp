@@ -1,0 +1,49 @@
+// Runtime test suite for `lib/theories/bakeoff_d1_d2.disp` (discovered by `native-library`).
+open use "../surface.disp"
+open use "../../core/eff.disp"
+open use "../../core/kernel.disp"
+let C2 := use "rule_elim_bench.disp"
+let Min := use raw "../../core/min_kernel.disp"
+let MinW := use raw "min_witness_bundle.disp"
+let Gat := use raw "ref_gat.disp"
+open use "bakeoff_d1_d2.disp"
+
+// ---- Candidate D1 Verification Tests (M_sym) ----
+test Min.check_cert(C2.cert_nat_add) = true
+test Min.check_cert(D_d1(C2.cert_nat_add)) = true
+test Min.check_cert(C2.cert_add_rhs) = false
+test Min.check_cert(D_d1(C2.cert_add_rhs)) = true
+test Min.check_cert(C2.cert_ack) = false
+test Min.check_cert(D_d1(C2.cert_ack)) = true
+test Min.check_cert(C2.cert_reuse_left) = false
+test Min.check_cert(D_d1(C2.cert_reuse_left)) = true
+test Min.check_cert(D_d1(C2.cert_tr_add)) = true
+test Min.check_cert(D_d1(C2.cert_tr_ack)) = true
+test Min.check_cert(D_d1(cert_reader_case)) = true
+test MinW.F_prod_min(C2.cert_nat_add) = true
+test MinW.F_prod_min(C2.cert_add_rhs) = true
+test MinW.F_prod_min(C2.cert_ack) = true
+test MinW.F_prod_min(C2.cert_reuse_left) = true
+test MinW.F_prod_min(C2.cert_tr_add) = true
+test MinW.F_prod_min(C2.cert_tr_ack) = true
+test MinW.F_prod_min(cert_reader_case) = true
+test check_cert(D_d1(C2.cert_skip_case)) = true
+
+// Anti-cheat & capability-row rejection checks on M_sym
+test Min.check_cert(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Fn(Unit, Empty), {_} => t, C2.pi_check(64, C2.p_check(64)))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Eq(0, 1), t, C2.p_check(64))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Type_0, Type_0, C2.u_check(64))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Nat, t, eff_pure(true))) = false
+test Min.check_cert(Cert.new(ROW_BASE, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
+test Min.check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
+
+// ---- Candidate D2 Verification Tests (M_gat) ----
+test gat_unit_res.fst = Gat.ELeaf
+test Gat.check_gat_cert(cert_gat_unit) = true
+test gat_nat0_res.fst = Gat.ELeaf
+test Gat.check_gat_cert(cert_gat_nat0) = true
+test gat_nat1_res.fst = Gat.ELeaf
+test Gat.check_gat_cert(cert_gat_nat1) = true
+test gat_add0_res.fst = Gat.EVar(0)
+test Gat.check_eq_deriv(1, t, gat_add0_res.snd) = t((Gat.EApp(Gat.EApp(Gat.EConc(C2.nat_add), Gat.ELeaf), Gat.EVar(0)), Gat.EVar(0)))

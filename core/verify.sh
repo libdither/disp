@@ -85,7 +85,7 @@ fi
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running kernel and store tests..."
   python -B -m unittest core.test_paired
-  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp lib/theories/witness_bundle.test.disp
 fi
 
 # CI stages both companions alongside the bucket export. A local run generates
@@ -186,7 +186,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
   fi
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-lean-XXXXXX")"
-  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem Store Model Recursors Sound; do
+  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem TransferCore Store Model Recursors Sound; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   LEAN_OUT="$(export LEAN_PATH="$TMP_LEAN"
@@ -284,7 +284,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
       fi
     done
   fi
-  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem Store Model Recursors Sound; do
+  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem TransferCore Store Model Recursors Sound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Proofs.v" 2>&1 &&

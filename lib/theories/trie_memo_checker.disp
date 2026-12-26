@@ -20,11 +20,11 @@ let TrieEnv := Pair(Bool, Pair(Tree, Pair(Tree, Log)))
 let CertCache := List(Pair(Tree, List(Pair(Tree, Bool))))
 
 // Entry tags matching `core/min_kernel.disp` (`1=Subst`, `2=Eq`, `3=Pred`, `7=Univ`, `8=Typed`).
-let MIN_TAG_SUBST := 1
-let MIN_TAG_EQ := 2
-let MIN_TAG_PRED := 3
-let MIN_TAG_UNIV := 7
-let MIN_TAG_TYPED := 8
+let MIN_TAG_SUBST : Nat := 1
+let MIN_TAG_EQ : Nat := 2
+let MIN_TAG_PRED : Nat := 3
+let MIN_TAG_UNIV : Nat := 7
+let MIN_TAG_TYPED : Nat := 8
 
 // ================================================================
 // Part 1: Verified Depth-d Hash-Trie Store (`TrieEnv`) for `min_kernel`
@@ -339,7 +339,8 @@ rec all_true : List(Bool) -> Bool := {bs} =>
 memo_check_all : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} -> Bool :=>
 	all_true(memo_batch_check(M, slot, cs))
 
-let cert_inv := {M, slot} => MemoSound(Tree, Bool, CertCache, M, bucket_cache_get(Bool, slot))
+let cert_inv : (Tree -> Bool) -> (Tree -> Tree) -> Unit -> CertCache -> Type_0 :=
+	{M, slot} => MemoSound(Tree, Bool, CertCache, M, bucket_cache_get(Bool, slot))
 
 /// `MemoCell` witness for one slot-bucketed memoized check step (reuses `bucket_cache_put_law`).
 memo_check_step_cell : {M : Tree -> Bool, slot : Tree -> Tree} ->

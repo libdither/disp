@@ -16,43 +16,18 @@ from typing import Any, Iterator
 ROOT = Path(__file__).resolve().parents[2]
 
 TIER1A_EXACT = frozenset({
-    "core/kernel.disp",
-    "core/primitives.disp",
-    "core/eff.disp",
-    "core/store_buckets.disp",
-    "core/store_flat.disp",
-    "core/power_kernels.disp",
-    "core/sym_machine.disp",
-    "core/kernel.lock.json",
-    "core/power_kernels.lock.json",
-    "core/export.py",
-    "core/lift.py",
-    "core/tiers.json",
-    "core/flat.sh",
-    "core/verify.sh",
-    "core/verify_ext.sh",
     "bin/disp",
-    "scripts/perf.py",
-    "scripts/native-check.py",
-    "scripts/ci_affected.py",
-    "scripts/test-native-cli.py",
-    "scripts/repo-hygiene.py",
-    "scripts/web-compiler.py",
-    "scripts/sync-examples.py",
-    "scripts/bootstrap.sh",
-    "scripts/capped.sh",
-    "scripts/compiler-key.sh",
-    "scripts/rsi-pair-bench.py",
 })
 
 TIER1A_PREFIXES = (
-    "core/lean/",
-    "core/rocq/",
+    "core/",
     "boot/",
     "test/",
     ".github/workflows/",
-    "scripts/rsi/",
+    "scripts/",
 )
+
+TIER1A_DIRS = frozenset(pref.rstrip("/") for pref in TIER1A_PREFIXES)
 
 TIER1B_EXACT = frozenset({
     "lib/frontend/loader.disp",
@@ -276,7 +251,13 @@ def classify_diff_paths(paths: list[str], *, from_worker: bool = False) -> dict[
     other: list[str] = []
     worker_disallowed: list[str] = []
     for raw in paths:
-        p = raw.strip().replace("\\", "/")
+        s = raw.strip()
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw) or (len(s) >= 2 and s[0] == '"' and s[-1] == '"'):
+            tier1a.append(raw)
+            if from_worker:
+                worker_disallowed.append(raw)
+            continue
+        p = s.replace("\\", "/")
         while True:
             p = p.lstrip("/")
             if p.startswith("./"):
@@ -288,7 +269,13 @@ def classify_diff_paths(paths: list[str], *, from_worker: bool = False) -> dict[
         p = posixpath.normpath(p)
         if p == ".":
             continue
-        if p in TIER1A_EXACT or p.startswith(TIER1A_PREFIXES) or p == ".." or p.startswith("../"):
+        if (
+            p in TIER1A_EXACT
+            or p in TIER1A_DIRS
+            or p.startswith(TIER1A_PREFIXES)
+            or p == ".."
+            or p.startswith("../")
+        ):
             tier1a.append(p)
         elif p in TIER1B_EXACT or p.startswith(TIER1B_PREFIXES):
             tier1b.append(p)

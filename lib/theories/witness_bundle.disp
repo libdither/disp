@@ -137,10 +137,3 @@ raw witness_bundle := (
 	 make_checked, F_batch, fam_hop2, fam_hop2_2, fam_hop2_1, c2_aux, cert_hop2),
 	witness_traces
 )
-
-test check_cert(cert_hop1) = true
-test check_cert(c2_aux) = true
-test check_cert(cert_hop2) = true
-test F_fast(cert_hop2) = true
-test F_batch(Cert.new(ROW_BASE, [], Fn(Tree, Tree), id_comb,
-	eff_op((8, [eff_op_val(ProofOp.Pi_Check(64)), eff_op_val(ProofOp.Pure_Check(64))]), t))) = true
