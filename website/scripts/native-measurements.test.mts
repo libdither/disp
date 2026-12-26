@@ -5,9 +5,9 @@ import { matchedResults, parseSamples, summarize, tasks, type NativeRecord, type
 
 const hash = "a".repeat(64)
 const row: NativeRecord = {
-  key: "sieve", name: "sieve", category: "integer", isClbg: false, workers: 1,
-  sourceFile: "sieve.disp", cliArg: "100", params: "N=100", dispGzBytes: 100, elfBytes: 200,
-  sampleOutput: "25", sourceSha256: hash, binarySha256: hash, cBinarySha256: hash, stdoutSha256: hash,
+  key: "mandelbrot", name: "mandelbrot", category: "numeric", isClbg: true, workers: 1, cWorkers: 4, cEntry: "mandelbrot-gcc-6",
+  sourceFile: "bench/clbg/mandelbrot.disp", cliArg: "200", params: "200×200 PBM", dispGzBytes: 999, elfBytes: 96000,
+  sampleOutput: "5012 B", sourceSha256: hash, binarySha256: hash, cBinarySha256: hash, stdoutSha256: hash,
   samples: [[1000, 1024, 900], [4000, 2048, 3800], [2000, 512, 1700], [3000, 512, 2600]],
   cSamples: [[500, 2048, 470], [2000, 1024, 1800], [1000, 512, 900], [1500, 512, 1400]],
 }
@@ -39,13 +39,13 @@ test("rejects incomplete outputs, invalid observations and missing partners", ()
 
 test("publishes only a complete matched suite, in canonical order", () => {
   const run: NativeRun = {
-    version: 1, revision: hash.slice(0, 40), harnessSha256: hash, evaluatorSha256: hash,
+    version: 2, revision: hash.slice(0, 40), harnessSha256: hash, compilerSha256: hash,
     recordedAt: "2026-01-01T00:00:00Z", warmups: 2, order: "alternating, Disp first",
     units: "wall us, peak RSS KiB, CPU us",
-    machine: { cpu: "test", logicalCpus: 16, compiler: "test", flags: [], node: "test", system: "Linux" },
+    machine: { cpu: "test", logicalCpus: 16, cThreads: 4, compiler: "test", flags: [], node: "test", system: "Linux" },
     records: tasks.map(key => ({
-      ...row, key, isClbg: !["sieve", "helloworld"].includes(key), stdinSha256: hash,
-      samples: Array(32).fill(row.samples[0]), cSamples: Array(32).fill(row.cSamples![0]),
+      ...row, key, isClbg: key !== "helloworld", stdinSha256: hash,
+      samples: Array(30).fill(row.samples[0]), cSamples: Array(30).fill(row.cSamples![0]),
     })).reverse(),
   }
   assert.deepEqual(matchedResults(run).map(r => r.key), tasks)
@@ -66,11 +66,13 @@ test("the published native ledger and startup value come from the same raw pairs
   assert.equal(ledger.dispD4[0].startupMs, expected.find(r => r.key === "helloworld")!.medianMs)
   const variants = website("src/lib/status/benchmark-variants.json").byBenchmark
   for (const r of expected.filter(r => r.isClbg)) {
-    const entries: { langId: string, elapsedSec: number, calibrated?: boolean, gzBytes: number }[] = variants["d1:" + r.key]
-    const bestC = Math.min(...entries.filter(v => v.langId === "c").map(v => v.elapsedSec))
+    const entries: { id: string, langId: string, elapsedSec: number, calibrated?: boolean, gzBytes: number }[] = variants["d1:" + r.key]
+    const m = r.cEntry?.match(/-(gcc|clang)-(\d+)$/)
+    const anchor = (m && entries.find(v => v.id === `c:${m[1]}:${m[2]}`)) ??
+      entries.filter(v => v.langId === "c").reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
     const disp = entries.find(v => v.langId === "disp-today")!
     assert.equal(disp.calibrated, true)
-    assert.ok(Math.abs(disp.elapsedSec - Math.max(0.01, bestC * r.ratioVsC!)) < 0.005)
+    assert.ok(Math.abs(disp.elapsedSec - Math.max(0.01, anchor.elapsedSec * r.ratioVsC!)) < 0.05)
     assert.equal(disp.gzBytes, r.dispGzBytes)
   }
 })

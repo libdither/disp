@@ -1821,7 +1821,7 @@
             <li><span class="tmark" class:t4={lvl === 4}>T{lvl}</span> {TIER_EXPLAINERS[lvl].desc}</li>
           {/each}
         </ul>
-        <p><Evidence kind="Direct" /> Startup, idle RAM and source size come from local runs. T4 describes Disp’s kernel. The numeric programs use unchecked low-level operations.</p>
+        <p><Evidence kind="Direct" /> Startup, idle RAM and source size come from local runs. T4 describes Disp’s kernel. The 10 numeric tasks are pure ordinary Disp compiled in <code>raw</code> mode via certified unboxed <code>U64</code>/<code>F64</code> lowering (zero manual assembly).</p>
         <p><Evidence kind="Calibrated" /> Numeric time and RAM use local Disp-to-C ratios to estimate Benchmarks Game results.</p>
         <p><Evidence kind="Mixed" /> combines both. Memory scores include idle RAM.</p>
         <p><Evidence kind="Projected" /> shows the Disp goal as a hollow point. It never affects rankings.</p>
@@ -2156,7 +2156,7 @@
               DISP TODAY
               <InfoTip
                 title="How Disp is measured"
-                text="Direct measurements cover code size and startup. Numeric time and RAM are calibrated from local Disp-to-C ratios. Mixed scores include both kinds of data. The 10 numeric tasks use low-level x86-64 operations. Startup uses checked IO."
+                text="Direct measurements cover code size and startup. Numeric time and RAM are calibrated from alternating local runs against the exact pinned 4-core official CLBG gcc submissions. Mixed scores include both kinds of data. The 10 numeric tasks are pure ordinary Disp (raw mode, certified unboxed U64/F64 x86-64 lowering, zero manual assembly). Startup uses kernel-checked IO."
               />
             </span>
             {#if evidence && dispRibbonEntry.sortKey != null}<Evidence kind={evidence} />{/if}

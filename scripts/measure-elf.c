@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -18,8 +19,32 @@ static long long micros(struct timeval t) {
     return t.tv_sec * 1000000LL + t.tv_usec;
 }
 
-static void sample(char *path, char *arg, int input, int output, int record) {
-    char *const args[] = {path, *arg ? arg : NULL, NULL};
+static void build_argv(char *path, const char *arg, char *buf, size_t bufsz, char *out[16]) {
+    int n = 0;
+    out[n++] = path;
+    if (arg && *arg) {
+        size_t len = strlen(arg);
+        if (len >= bufsz) {
+            fprintf(stderr, "arg too long\n");
+            exit(2);
+        }
+        memcpy(buf, arg, len + 1);
+        char *p = buf;
+        while (*p && n < 15) {
+            while (*p == ' ' || *p == '\t') p++;
+            if (!*p) break;
+            out[n++] = p;
+            while (*p && *p != ' ' && *p != '\t') p++;
+            if (*p) *p++ = '\0';
+        }
+    }
+    out[n] = NULL;
+}
+
+static void sample(char *path, const char *arg, int input, int output, int record) {
+    char argbuf[512];
+    char *args[16];
+    build_argv(path, arg, argbuf, sizeof(argbuf), args);
     if (input >= 0 && lseek(input, 0, SEEK_SET) < 0) fail("rewind");
     struct timespec start, end;
     if (clock_gettime(CLOCK_MONOTONIC, &start)) fail("clock_gettime");
@@ -47,16 +72,25 @@ static void sample(char *path, char *arg, int input, int output, int record) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 6 && argc != 7) return 2;
+    // Usage: measure-elf <reps> <warmups> <stdin_path> <argA> <progA> [progB [argB]]
+    if (argc < 6 || argc > 8) return 2;
     int reps = atoi(argv[1]), warmups = atoi(argv[2]);
     int input = -1;
     if (*argv[3] && (input = open(argv[3], O_RDONLY | O_CLOEXEC)) < 0) fail("stdin");
     int output = open("/dev/null", O_WRONLY | O_CLOEXEC);
     if (output < 0) fail("stdout");
+    const char *argA = argv[4];
+    const char *argB = argc == 8 ? argv[7] : argv[4];
+    int paired = argc >= 7;
     for (int i = -warmups; i < reps; ++i) {
-        int reverse = argc == 7 && i % 2 != 0;
-        sample(argv[5 + reverse], argv[4], input, output, i >= 0);
-        if (argc == 7) sample(argv[6 - reverse], argv[4], input, output, i >= 0);
+        int reverse = paired && i % 2 != 0;
+        if (!reverse) {
+            sample(argv[5], argA, input, output, i >= 0);
+            if (paired) sample(argv[6], argB, input, output, i >= 0);
+        } else {
+            sample(argv[6], argB, input, output, i >= 0);
+            sample(argv[5], argA, input, output, i >= 0);
+        }
     }
     return 0;
 }
