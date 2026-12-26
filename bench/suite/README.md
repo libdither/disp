@@ -113,18 +113,19 @@ Use `remote.py run` to execute on a remote SSH host and pull the validated shard
 python bench/suite/harness/remote.py run <remote-host> --workload bench --compress-raw
 ```
 
-### GitHub Actions CI (`x86_64` + `aarch64`)
+### GitHub Actions CI & Orphan `bench-data` Branch Accumulation
 
 [.github/workflows/bench-suite.yml](../../.github/workflows/bench-suite.yml) runs weekly (Sunday 08:00 UTC) and on manual `workflow_dispatch` across `ubuntu-latest` (`x86_64`) and `ubuntu-24.04-arm` (`aarch64`).
 
-- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,node,disp`), `blocks` (default `3`), `rounds` (default `5`), `run_disp` (default `true`, x86_64 only).
+- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,node,disp`), `blocks` (default `3`), `rounds` (default `5`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
 - Each arch job runs `verify.py --jobs 4` and `runner.py --machine-slug github-ci-<arch> --allow-noisy --compress-raw`, uploading `bench-shard-<arch>`.
-- The `aggregate` job downloads both shards, runs `aggregate.py`, and uploads `merged.json` and `report.html`.
+- The `aggregate` job checks out (or initializes) the orphan `bench-data` branch (keeping `main` history lean without Git LFS), imports the new compressed shards via `remote.py import --compress --max-file-bytes 2097152`, regenerates `merged/merged.json` + `merged/report.html` across all accumulated historical shards, uploads the report artifact, and commits the update to `bench-data`.
+- External contributors can submit shards from their own hardware via a PR targeting `bench-data` adding only `runs/<machine_slug>/<campaign_id>/{manifest.json,raw.jsonl.gz,summary.json}`; the branch's `.github/workflows/validate-shard.yml` validates append-only paths, the 2 MiB file limit, gzip compression, SCHEMA v1 compliance, and clean aggregation using `main`'s trusted harness.
 
-Import downloaded CI artifact directories or archives into your local `bench/suite/runs/` tree with `remote.py import`:
+Import downloaded CI artifact directories, archives, or fetched `bench-data` shards into your local `bench/suite/runs/` tree with `remote.py import`:
 
 ```bash
-python bench/suite/harness/remote.py import path/to/bench-shard-x86_64.zip path/to/bench-shard-aarch64.zip
+python bench/suite/harness/remote.py import --compress path/to/bench-shard-x86_64.zip path/to/bench-shard-aarch64.zip
 ```
 
 ---

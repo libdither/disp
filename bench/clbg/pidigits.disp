@@ -279,7 +279,7 @@ raw let rec pi_loop := {b, n, i, col, line_rev, out_rev} => {
 }
 
 raw let pi_main := {n} => {
-	let s := U64.add(U_64, U64.shr_u(n, U_ONE))
+	let s := U64.add(U_64, U64.shl(n, U_ONE))
 	let total := U64.add(U_EIGHT, U64.shl(s, U_TWO))
 	WordBuf.with_zeros(total, {b} => {
 		let den := U64.add(U_EIGHT, s)

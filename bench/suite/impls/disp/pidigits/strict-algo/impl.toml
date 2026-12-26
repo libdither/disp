@@ -1,5 +1,4 @@
-entry = "main.disp"
-sources = ["main.disp"]
+source_ref = "../../../../../../bench/clbg/pidigits.disp"
 tracks = ["strict-algo"]
 badges = []
 jit_harness = false
