@@ -1094,6 +1094,53 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(proc.stdout.strip(), "11 2.5")
 
+    def test_bench_data_branch_compression_limits_and_scaffolding(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "bench_data"
+            written = remote.init_bench_data_branch(data_dir)
+            self.assertTrue(Path(written["readme"]).is_file())
+            wf_text = Path(written["workflow"]).read_text(encoding="utf-8")
+            self.assertIn("branches: [bench-data]", wf_text)
+            self.assertIn("--require-compressed", wf_text)
+            self.assertIn("ref: main", wf_text)
+
+            # Build an uncompressed plain shard.
+            cid = "helloworld:c:gcc:opt:strict-algo"
+            rows = [_make_trial(cid, "helloworld", "c", "gcc", "opt", "strict-algo", block=0, rnd=0, wall_ms=1.5)]
+            plain_shard = _write_campaign(
+                root / "incoming",
+                "baremetal-x64",
+                "camp-plain",
+                {"slug": "baremetal-x64", "arch": "x86_64", "env_class": "baremetal"},
+                rows,
+                {cid: {"gz_bytes": 100, "loc": 5, "verified": True}},
+            )
+
+            # --require-compressed rejects plain raw.jsonl.
+            with self.assertRaises(remote.ShardValidationError):
+                remote.import_shard_dir(plain_shard, runs_dir=data_dir / "runs", require_compressed=True)
+
+            # --compress transparently converts raw.jsonl -> raw.jsonl.gz and enforces file size cap.
+            res = remote.import_shard_dir(
+                plain_shard,
+                runs_dir=data_dir / "runs",
+                compress=True,
+                max_file_bytes=remote.DEFAULT_MAX_SHARD_FILE_BYTES,
+            )
+            self.assertEqual(res["status"], "imported")
+            installed = data_dir / "runs" / "baremetal-x64" / "camp-plain"
+            self.assertTrue((installed / "raw.jsonl.gz").is_file())
+            self.assertFalse((installed / "raw.jsonl").exists())
+
+            # Re-importing the plain source against the compressed destination is idempotent.
+            res_again = remote.import_shard_dir(plain_shard, runs_dir=data_dir / "runs", compress=True)
+            self.assertEqual(res_again["status"], "identical")
+
+            # Tiny max_file_bytes limit rejects oversized shards.
+            with self.assertRaises(remote.ShardValidationError):
+                remote.import_shard_dir(plain_shard, runs_dir=root / "tiny_runs", compress=True, max_file_bytes=32)
+
 
 if __name__ == "__main__":
     unittest.main()

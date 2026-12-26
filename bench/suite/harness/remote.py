@@ -13,6 +13,10 @@ Subcommands:
       Validate and import downloaded CI artifact shard(s) (directories, .zip,
       or .tar/.tar.gz archives) into `bench/suite/runs/` without overwriting
       differing existing shards. Supports both `raw.jsonl` and `raw.jsonl.gz`.
+
+  init-data-branch <dir>
+      Write/refresh the orphan `bench-data` branch README.md and PR shard
+      validation workflow inside `<dir>`.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -229,17 +234,203 @@ def _discover_shard_dirs(root: Path) -> list[Path]:
     return sorted(found)
 
 
+DEFAULT_MAX_SHARD_FILE_BYTES = 2 * 1024 * 1024  # Matches scripts/repo-hygiene.py 2 MiB tracked cap.
+
+BENCH_DATA_README = """# Disp Benchmark Data (`bench-data`)
+
+Accumulated multi-machine benchmark shards and merged reports for the Disp cross-compiler benchmark suite (`bench/suite/` on `main`). This is an orphan branch so historical measurement data accumulates without bloating `main`.
+
+## Layout
+
+- `runs/<machine_slug>/<campaign_id>/manifest.json` — machine, toolchain, config, and verified cell metadata (`SCHEMA.md` v1)
+- `runs/<machine_slug>/<campaign_id>/raw.jsonl.gz` — gzip-compressed raw trial ledger (~10–50 KB per shard)
+- `runs/<machine_slug>/<campaign_id>/summary.json` — hierarchical bootstrap CIs, PMU metrics, and ambiguity diagnostics
+- `merged/merged.json` & `merged/report.html` — cross-machine aggregation and standalone HTML report across all accumulated shards
+
+## Weekly CI Accumulation
+
+The `.github/workflows/bench-suite.yml` workflow on `main` runs on `x86_64` and `aarch64`, imports the compressed shards here via `remote.py import --compress`, regenerates `merged/`, and commits them back to `bench-data`.
+
+## Contributing a Machine Shard
+
+1. From `main`, run the suite with compression enabled:
+   ```bash
+   nix develop ./bench/suite -c python bench/suite/harness/runner.py \\
+     --workload bench --blocks 5 --rounds 5 --compress-raw \\
+     --machine-slug <your-machine-slug>
+   ```
+2. Validate your shard locally:
+   ```bash
+   python bench/suite/harness/remote.py import --dry-run --require-compressed \\
+     --max-file-bytes 2097152 bench/suite/runs/<your-machine-slug>/<campaign_id>
+   ```
+3. Open a pull request targeting the `bench-data` branch adding only `runs/<your-machine-slug>/<campaign_id>/{manifest.json,raw.jsonl.gz,summary.json}`.
+   The `Validate Shard PR` workflow checks append-only paths, 2 MiB file limits, gzip compression, SCHEMA v1 validity, and clean aggregation.
+"""
+
+BENCH_DATA_VALIDATE_WORKFLOW = """name: Validate Shard PR
+
+on:
+  pull_request:
+    branches: [bench-data]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate contributed benchmark shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout PR data branch
+        uses: actions/checkout@v7
+        with:
+          path: pr-data
+          fetch-depth: 0
+
+      - name: Checkout trusted harness from main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: main-harness
+          sparse-checkout: |
+            bench/suite/harness
+            bench/suite/tasks
+            bench/suite/langs
+
+      - name: Enforce append-only runs/ diff and file size limits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 - "$BASE_SHA" <<'PY'
+          import os, re, subprocess, sys
+          from pathlib import Path
+
+          base_sha = sys.argv[1]
+          repo = Path("pr-data")
+          out = subprocess.check_output(
+              ["git", "-C", str(repo), "diff", "--name-status", "--no-renames", f"{base_sha}...HEAD"],
+              text=True,
+          )
+          allowed_re = re.compile(
+              r"^runs/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/[A-Za-z0-9][A-Za-z0-9._-]{0,127}/"
+              r"(?:manifest\\.json|raw\\.jsonl\\.gz|summary\\.json)$"
+          )
+          max_bytes = 2 * 1024 * 1024
+          added_shards = set()
+          errors = []
+          for line in out.splitlines():
+              if not line.strip():
+                  continue
+              status, path = line.split("\\t", 1)
+              if status != "A":
+                  errors.append(f"non-append change rejected ({status}): {path}")
+                  continue
+              if not allowed_re.match(path):
+                  errors.append(f"disallowed path or uncompressed raw file: {path}")
+                  continue
+              full = repo / path
+              size = full.stat().st_size
+              if size > max_bytes:
+                  errors.append(f"file exceeds 2 MiB limit ({size} bytes): {path}")
+              added_shards.add(str(Path(path).parent))
+          if not added_shards and not errors:
+              errors.append("PR adds no benchmark shards under runs/<machine_slug>/<campaign_id>/")
+          for shard in sorted(added_shards):
+              if not (repo / shard / "manifest.json").is_file():
+                  errors.append(f"missing manifest.json in {shard}")
+              if not (repo / shard / "raw.jsonl.gz").is_file():
+                  errors.append(f"missing raw.jsonl.gz in {shard}")
+          if errors:
+              for err in errors:
+                  print(f"ERROR: {err}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Diff policy OK: {len(added_shards)} new compressed shard(s) added.")
+          PY
+
+      - name: Validate SCHEMA v1 shards and test aggregation
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          python3 main-harness/bench/suite/harness/remote.py import \\
+            --dry-run --require-compressed --max-file-bytes 2097152 \\
+            --runs-dir "$tmp_dir/runs" pr-data/runs
+          python3 main-harness/bench/suite/harness/aggregate.py \\
+            --runs-dir pr-data/runs --out-dir "$tmp_dir/merged" --bootstrap-iters 200
+"""
+
+
+def _raw_content_sha256(path: Path) -> str:
+    """Hash logical (uncompressed) JSONL bytes so raw.jsonl and raw.jsonl.gz compare cleanly."""
+    h = hashlib.sha256()
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rb") as fh:
+        while chunk := fh.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _gzip_copy(src: Path, dst: Path) -> None:
+    """Deterministically gzip src to dst (mtime=0 for reproducible bytes)."""
+    with src.open("rb") as fin, dst.open("wb") as raw_out:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, compresslevel=6, mtime=0) as gz:
+            shutil.copyfileobj(fin, gz)
+
+
+def init_bench_data_branch(root: Path) -> dict[str, str]:
+    """Ensure orphan bench-data branch scaffolding (README.md, validator workflow, dirs) exists."""
+    root = root.resolve()
+    (root / "runs").mkdir(parents=True, exist_ok=True)
+    (root / "merged").mkdir(parents=True, exist_ok=True)
+    wf_dir = root / ".github" / "workflows"
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    readme_path = root / "README.md"
+    wf_path = wf_dir / "validate-shard.yml"
+    readme_path.write_text(BENCH_DATA_README, encoding="utf-8")
+    wf_path.write_text(BENCH_DATA_VALIDATE_WORKFLOW, encoding="utf-8")
+    return {"readme": str(readme_path), "workflow": str(wf_path)}
+
+
 def import_shard_dir(
     shard_dir: Path,
     *,
     runs_dir: Path = RUNS_DIR,
     dry_run: bool = False,
     resummarize: bool = False,
+    compress: bool = False,
+    require_compressed: bool = False,
+    max_file_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Validate and safely install one shard into runs_dir/<slug>/<campaign_id>."""
     machine_slug, campaign_id, _manifest, row_count = validate_shard_dir(shard_dir)
     src_raw = find_raw_jsonl(shard_dir)
     assert src_raw is not None
+    if require_compressed and src_raw.name != "raw.jsonl.gz":
+        raise ShardValidationError(
+            f"uncompressed {src_raw.name} rejected by --require-compressed in {shard_dir} "
+            "(re-run with --compress-raw or import with --compress)"
+        )
+    if max_file_bytes is not None:
+        manifest_size = (shard_dir / "manifest.json").stat().st_size
+        if manifest_size > max_file_bytes:
+            raise ShardValidationError(
+                f"manifest.json exceeds {max_file_bytes} bytes ({manifest_size}) in {shard_dir}"
+            )
+        summary_src = shard_dir / "summary.json"
+        if summary_src.is_file() and not resummarize and summary_src.stat().st_size > max_file_bytes:
+            raise ShardValidationError(
+                f"summary.json exceeds {max_file_bytes} bytes ({summary_src.stat().st_size}) in {shard_dir}"
+            )
+        if not (compress and src_raw.name == "raw.jsonl"):
+            raw_size = src_raw.stat().st_size
+            if raw_size > max_file_bytes:
+                raise ShardValidationError(
+                    f"{src_raw.name} exceeds {max_file_bytes} bytes ({raw_size}) in {shard_dir}"
+                )
+
     dest_dir = (runs_dir / machine_slug / campaign_id).resolve()
 
     if dest_dir.exists():
@@ -248,9 +439,8 @@ def import_shard_dir(
         if (
             existing_manifest.is_file()
             and existing_raw is not None
-            and existing_raw.name == src_raw.name
             and sha256_file(existing_manifest) == sha256_file(shard_dir / "manifest.json")
-            and sha256_file(existing_raw) == sha256_file(src_raw)
+            and _raw_content_sha256(existing_raw) == _raw_content_sha256(src_raw)
         ):
             if resummarize and not dry_run:
                 _try_summarize(dest_dir)
@@ -267,6 +457,14 @@ def import_shard_dir(
         )
 
     if dry_run:
+        if compress and src_raw.name == "raw.jsonl" and max_file_bytes is not None:
+            with tempfile.NamedTemporaryFile(prefix="disp-bench-gz-", suffix=".gz") as tmp_gz:
+                _gzip_copy(src_raw, Path(tmp_gz.name))
+                gz_size = Path(tmp_gz.name).stat().st_size
+                if gz_size > max_file_bytes:
+                    raise ShardValidationError(
+                        f"compressed raw.jsonl.gz exceeds {max_file_bytes} bytes ({gz_size}) in {shard_dir}"
+                    )
         return {
             "status": "would_import",
             "machine_slug": machine_slug,
@@ -279,7 +477,15 @@ def import_shard_dir(
     stage_dir = Path(tempfile.mkdtemp(prefix=f".import-{campaign_id}-", dir=dest_dir.parent))
     try:
         shutil.copy2(shard_dir / "manifest.json", stage_dir / "manifest.json")
-        shutil.copy2(src_raw, stage_dir / src_raw.name)
+        if compress and src_raw.name == "raw.jsonl":
+            dst_raw = stage_dir / "raw.jsonl.gz"
+            _gzip_copy(src_raw, dst_raw)
+            if max_file_bytes is not None and dst_raw.stat().st_size > max_file_bytes:
+                raise ShardValidationError(
+                    f"compressed raw.jsonl.gz exceeds {max_file_bytes} bytes ({dst_raw.stat().st_size}) in {shard_dir}"
+                )
+        else:
+            shutil.copy2(src_raw, stage_dir / src_raw.name)
         if (shard_dir / "summary.json").is_file() and not resummarize:
             shutil.copy2(shard_dir / "summary.json", stage_dir / "summary.json")
         os.rename(stage_dir, dest_dir)
@@ -289,6 +495,13 @@ def import_shard_dir(
 
     if resummarize or not (dest_dir / "summary.json").is_file():
         _try_summarize(dest_dir)
+    if max_file_bytes is not None and (dest_dir / "summary.json").is_file():
+        sum_size = (dest_dir / "summary.json").stat().st_size
+        if sum_size > max_file_bytes:
+            shutil.rmtree(dest_dir, ignore_errors=True)
+            raise ShardValidationError(
+                f"generated summary.json exceeds {max_file_bytes} bytes ({sum_size}) for {dest_dir}"
+            )
 
     return {
         "status": "imported",
@@ -566,6 +779,18 @@ def cmd_import(argv: list[str]) -> int:
     ap.add_argument("--runs-dir", type=Path, default=RUNS_DIR, help="Destination runs/ directory")
     ap.add_argument("--dry-run", action="store_true", help="Validate without writing into runs/")
     ap.add_argument("--resummarize", action="store_true", help="Recompute summary.json via stats.py")
+    ap.add_argument("--compress", action="store_true", help="Compress plain raw.jsonl into raw.jsonl.gz on import")
+    ap.add_argument(
+        "--require-compressed",
+        action="store_true",
+        help="Reject shards that use uncompressed raw.jsonl instead of raw.jsonl.gz",
+    )
+    ap.add_argument(
+        "--max-file-bytes",
+        type=int,
+        default=None,
+        help="Fail if any shard file exceeds this byte limit (e.g. 2097152 for 2 MiB)",
+    )
     args = ap.parse_args(argv)
 
     results: list[dict[str, Any]] = []
@@ -618,6 +843,9 @@ def cmd_import(argv: list[str]) -> int:
                     runs_dir=args.runs_dir,
                     dry_run=args.dry_run,
                     resummarize=args.resummarize,
+                    compress=args.compress,
+                    require_compressed=args.require_compressed,
+                    max_file_bytes=args.max_file_bytes,
                 )
                 results.append(res)
             except (ShardValidationError, ShardConflictError) as exc:
@@ -628,15 +856,28 @@ def cmd_import(argv: list[str]) -> int:
     return 1 if errors else 0
 
 
+def cmd_init_data_branch(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(
+        prog="remote.py init-data-branch",
+        description="Write/refresh orphan bench-data branch README.md and PR shard validation workflow.",
+    )
+    ap.add_argument("target_dir", type=Path, help="Checked-out bench-data worktree directory")
+    args = ap.parse_args(argv)
+    written = init_bench_data_branch(args.target_dir)
+    print(json.dumps(written, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if not raw_argv or raw_argv[0] in ("-h", "--help"):
         print(
-            "usage: remote.py {run,spark,import} ...\n\n"
+            "usage: remote.py {run,spark,import,init-data-branch} ...\n\n"
             "subcommands:\n"
             "  run <host> [--transport ssh|spark-run] [runner args...]  Sync, run remotely, and pull shard via tar\n"
             "  spark <host> [runner args...]                            Alias for 'run --transport spark-run'\n"
             "  import <dir_or_zip> [...]                                Validate and import CI artifact shard(s)\n"
+            "  init-data-branch <dir>                                   Write bench-data README and PR validator workflow\n"
         )
         return 0
     sub = raw_argv[0]
@@ -647,7 +888,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_spark(rest)
     if sub == "import":
         return cmd_import(rest)
-    print(f"remote.py: unknown subcommand {sub!r} (expected 'run', 'spark', or 'import')", file=sys.stderr)
+    if sub == "init-data-branch":
+        return cmd_init_data_branch(rest)
+    print(
+        f"remote.py: unknown subcommand {sub!r} (expected 'run', 'spark', 'import', or 'init-data-branch')",
+        file=sys.stderr,
+    )
     return 2
 
 

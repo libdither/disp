@@ -38,6 +38,11 @@ on:
         required: false
         type: boolean
         default: true
+      publish_data:
+        description: 'Commit compressed shards and regenerated report to orphan bench-data branch'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -198,11 +203,16 @@ jobs:
           retention-days: 30
 
   aggregate:
-    name: Aggregate shards & build report
+    name: Aggregate shards & publish bench-data
     if: github.event_name != 'pull_request'
     needs: bench
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      WORKLOAD: ${{ inputs.workload || 'smoke' }}
+      PUBLISH_DATA: ${{ github.event_name == 'schedule' || inputs.publish_data }}
     steps:
       - uses: actions/checkout@v7
 
@@ -211,30 +221,76 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: bench-shard-x86_64
-          path: bench/suite/runs/github-ci-x86_64
+          path: _incoming/github-ci-x86_64
 
       - name: Download aarch64 shard
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: bench-shard-aarch64
-          path: bench/suite/runs/github-ci-aarch64
+          path: _incoming/github-ci-aarch64
 
-      - name: Aggregate shards and generate HTML report
+      - name: Checkout or initialize orphan bench-data worktree
         run: |
           set -euo pipefail
-          if ! find bench/suite/runs -name manifest.json | grep -q .; then
+          if git ls-remote --exit-code --heads origin bench-data >/dev/null 2>&1; then
+            git fetch --depth 1 origin bench-data:refs/remotes/origin/bench-data
+            git worktree add -B bench-data _bench_data refs/remotes/origin/bench-data
+          else
+            git worktree add --no-checkout --detach _bench_data HEAD
+            git -C _bench_data checkout --orphan bench-data
+            git -C _bench_data reset
+          fi
+
+      - name: Import compressed shards and aggregate accumulated runs
+        run: |
+          set -euo pipefail
+          if ! find _incoming -name manifest.json 2>/dev/null | grep -q .; then
             echo "ERROR: no benchmark shards downloaded" >&2
             exit 1
           fi
-          python3 bench/suite/harness/aggregate.py
+          python3 bench/suite/harness/remote.py init-data-branch _bench_data
+          python3 bench/suite/harness/remote.py import \
+            --compress --max-file-bytes 2097152 \
+            --runs-dir _bench_data/runs _incoming
+          python3 bench/suite/harness/aggregate.py \
+            --runs-dir _bench_data/runs --out-dir _bench_data/merged
 
       - name: Upload merged results and HTML report
         uses: actions/upload-artifact@v7
         with:
           name: bench-suite-report
           path: |
-            bench/suite/**/merged.json
-            bench/suite/**/report.html
+            _bench_data/merged/merged.json
+            _bench_data/merged/report.html
           if-no-files-found: error
           retention-days: 30
+
+      - name: Commit and push accumulated shards to orphan bench-data branch
+        if: env.PUBLISH_DATA == 'true'
+        run: |
+          set -euo pipefail
+          git -C _bench_data config user.name "github-actions[bot]"
+          git -C _bench_data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C _bench_data add README.md .github/workflows/validate-shard.yml runs merged
+          if git -C _bench_data diff --cached --quiet; then
+            echo "bench-data unchanged; nothing to commit"
+            exit 0
+          fi
+          git -C _bench_data commit -m "bench-data: record CI shards (${WORKLOAD}, run ${GITHUB_RUN_ID}) [skip ci]"
+          for attempt in 1 2 3; do
+            if git -C _bench_data push origin bench-data; then
+              exit 0
+            fi
+            echo "Push attempt ${attempt} collided; rebasing onto origin/bench-data and re-aggregating..."
+            git -C _bench_data fetch origin bench-data
+            git -C _bench_data rebase origin/bench-data
+            python3 bench/suite/harness/aggregate.py \
+              --runs-dir _bench_data/runs --out-dir _bench_data/merged
+            git -C _bench_data add merged
+            if ! git -C _bench_data diff --cached --quiet; then
+              git -C _bench_data commit --amend --no-edit
+            fi
+          done
+          echo "ERROR: failed to push bench-data after 3 attempts" >&2
+          exit 1
