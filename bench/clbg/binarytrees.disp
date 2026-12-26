@@ -1,14 +1,16 @@
-// Pure ordinary Disp CLBG `binary-trees` using stdlib `U64` counters (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `binary-trees` using certified `WordBuf` node pool (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero
 raw let U_ONE := U64.one
 raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
 raw let U_FOUR := U64.of_nat(4)
 raw let U_SIX := U64.of_nat(6)
 raw let U_TEN := U64.of_nat(10)
@@ -24,50 +26,80 @@ raw let rec u64_to_str_go := {v, acc} =>
 		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
 	}
 
-raw let rec make_tree := {d} =>
-	if (U64.is_zero(d)) { t }
-	else {
+// Bump-allocated flat binary tree pool in `WordBuf`:
+//   word 0: bump cursor (`next_id`) / scalar return slot (zero pair allocation, zero boxing)
+//   node `id >= 1`: words `(2*id, 2*id + 1)` hold `(left_id, right_id)`, with `0` = leaf.
+raw let rec make_tree := {b, d, id} =>
+	if (U64.is_zero(d)) {
+		let b1 := WordBuf.set(b, U64.shl(id, U_ONE), U_ZERO)
+		WordBuf.set(b1, U_ZERO, U64.inc(id))
+	} else {
 		let d1 := U64.sub(d, U_ONE)
-		(make_tree(d1), make_tree(d1))
+		let left := U64.inc(id)
+		let b1 := make_tree(b, d1, left)
+		let right := WordBuf.get(b1, U_ZERO)
+		let b2 := make_tree(b1, d1, right)
+		let off := U64.shl(id, U_ONE)
+		let b3 := WordBuf.set(b2, off, left)
+		WordBuf.set(b3, U64.bit_or(off, U_ONE), right)
 	}
 
-raw let rec check_acc := {tr, acc} =>
-	triage(U64.inc(acc), {_} => U64.inc(acc), {l, r} => check_acc(r, check_acc(l, U64.inc(acc))), tr)
+raw let rec check_tree := {b, id} => {
+	let off := U64.shl(id, U_ONE)
+	let left := WordBuf.get(b, off)
+	if (U64.is_zero(left)) { U_ONE }
+	else {
+		let right := WordBuf.get(b, U64.bit_or(off, U_ONE))
+		U64.inc(U64.add(check_tree(b, left), check_tree(b, right)))
+	}
+}
 
-raw let rec sum_trees := {iters, d, acc} =>
-	if (U64.is_zero(iters)) { acc }
-	else { sum_trees(U64.sub(iters, U_ONE), d, check_acc(make_tree(d), acc)) }
+raw let rec sum_trees := {b, iters, d, base, acc} =>
+	if (U64.is_zero(iters)) { WordBuf.set(b, U_ZERO, acc) }
+	else {
+		let b1 := make_tree(b, d, base)
+		let c := check_tree(b1, base)
+		sum_trees(b1, U64.sub(iters, U_ONE), d, base, U64.add(acc, c))
+	}
 
-raw let rec depth_lines := {d, max_d} =>
-	if (U64.lt_u(max_d, d)) { "" }
+raw let rec depth_lines := {b, d, max_d, base, acc_rev} =>
+	if (U64.lt_u(max_d, d)) { (raw_str_concat(raw_rev(acc_rev)), b) }
 	else {
 		let iters := U64.shl(U_ONE, U64.add(U64.sub(max_d, d), U_FOUR))
-		let chk := sum_trees(iters, d, U_ZERO)
+		let b1 := sum_trees(b, iters, d, base, U_ZERO)
+		let chk := WordBuf.get(b1, U_ZERO)
 		let line := raw_str_concat([
 			u64_to_str_go(iters, []), [9], " trees of depth ", u64_to_str_go(d, []),
 			[9], " check: ", u64_to_str_go(chk, []), [10]
 		])
-		raw_append(line, depth_lines(U64.add(d, U_TWO), max_d))
+		depth_lines(b1, U64.add(d, U_TWO), max_d, base, [line, ...acc_rev])
 	}
 
-raw let bt_main := {n} => {
-	let max_d := if (U64.lt_u(n, U_SIX)) { U_SIX } else { n }
+raw let bt_run := {max_d} => {
 	let stretch_d := U64.inc(max_d)
-	let stretch_chk := check_acc(make_tree(stretch_d), U_ZERO)
-	let long_lived := make_tree(max_d)
-	let body := depth_lines(U_FOUR, max_d)
-	let ll_chk := check_acc(long_lived, U_ZERO)
-	raw_str_concat([
-		"stretch tree of depth ", u64_to_str_go(stretch_d, []), [9], " check: ", u64_to_str_go(stretch_chk, []), [10],
-		body,
-		"long lived tree of depth ", u64_to_str_go(max_d, []), [9], " check: ", u64_to_str_go(ll_chk, []), [10]
-	])
+	let pool_words := U64.shl(U_ONE, U64.add(max_d, U_THREE))
+	WordBuf.with_zeros(pool_words, {b} => {
+		let b1 := make_tree(b, stretch_d, U_ONE)
+		let stretch_chk := check_tree(b1, U_ONE)
+		let b2 := make_tree(b1, max_d, U_ONE)
+		let ll_end := WordBuf.get(b2, U_ZERO)
+		let (body, b3) := depth_lines(b2, U_FOUR, max_d, ll_end, [])
+		let ll_chk := check_tree(b3, U_ONE)
+		raw_str_concat([
+			"stretch tree of depth ", u64_to_str_go(stretch_d, []), [9], " check: ", u64_to_str_go(stretch_chk, []), [10],
+			body,
+			"long lived tree of depth ", u64_to_str_go(max_d, []), [9], " check: ", u64_to_str_go(ll_chk, []), [10]
+		])
+	})
 }
+
+raw let bt_main := {n} =>
+	if (U64.lt_u(n, U_SIX)) { bt_run(U_SIX) } else { bt_run(n) }
 
 raw solve := {arg} => bt_main(parse_u64(arg, U_ZERO))
 
 raw main := {
 	args <- IO.args
 	let arg := if (args.is_nil) { "10" } else { args.head }
-	IO.write_stdout(solve(arg))
+	IO.write_bytes(solve(arg))
 }

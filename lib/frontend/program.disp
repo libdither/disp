@@ -125,7 +125,7 @@ raw let invoke := {opts, argv, tag, arg} => {
 	let (eff, op) := tag
 	if (eff == "Env" && op == "args" && is_stem(argv)) { IO.pure(argv.fst) }
 	else if (Program.flag(opts, "--allow-all-io") ||
-		(eff == "IO" && raw_mem(["print", "eprint", "write_stdout", "read_line", "read_all"], op)) ||
+		(eff == "IO" && raw_mem(["print", "eprint", "write_stdout", "write_bytes", "read_line", "read_all"], op)) ||
 		(eff == "Clock" && raw_mem(["now_ms", "monotonic_ns", "rdtsc", "sleep_ms"], op)) ||
 		(eff == "Rand" && Program.flag(opts, "--allow-rand")) ||
 		(eff == "Env" && (raw_mem(["args", "platform", "cwd"], op) ||

@@ -1,0 +1,98 @@
+// Pure flat 64-bit word & byte buffers (`WordBuf`) with certified linear-memory lowering.
+// lint-allow-file(no-tree-type, no-bare-leaf)
+// Pure Disp semantics: `(len_words : U64, trie)` where `trie` is a sparse 4-way LSB-first
+// `U64 -> U64` radix trie defaulting unset words to `U64.zero`, with little-endian byte
+// indexing matching x86-64 hardware bit-for-bit. Out-of-bounds reads return `U64.zero` and
+// out-of-bounds writes leave the buffer unchanged.
+// When used single-threadedly inside `WordBuf.with_zeros`, `core_extract.disp` + `Fo.verify_core_mod`
+// certify linearity and lower operations directly to unboxed x86-64 `U64Mem*` / `U64Byte*` ops.
+// Raw module (no kernel): open it with `open use raw "buf.disp"`.
+raw open use raw "prelude.disp"
+raw open use raw "wasm/u64.disp"
+
+raw let BUF_U2 := U64.of_nat(2)
+raw let BUF_U3 := U64.of_nat(3)
+raw let BUF_U7 := U64.of_nat(7)
+raw let BUF_U255 := U64.of_nat(255)
+raw let BUF_U1 := U64.one
+
+raw let rec buf_trie_get := {k, sh, m} =>
+	if (is_leaf(m)) { U64.zero }
+	else if (is_leaf(m.snd)) {
+		let (ek, ev) := m.fst
+		if (U64.eq(ek, k)) { ev } else { U64.zero }
+	} else {
+		let d := U64.bit_and(U64.shr_u(k, sh), BUF_U3)
+		let sh1 := U64.add(sh, BUF_U2)
+		let (l, r) := m
+		if (U64.is_zero(d)) { buf_trie_get(k, sh1, l.fst) }
+		else if (U64.eq(d, BUF_U1)) { buf_trie_get(k, sh1, l.snd) }
+		else if (U64.eq(d, BUF_U2)) { buf_trie_get(k, sh1, r.fst) }
+		else { buf_trie_get(k, sh1, r.snd) }
+	}
+
+raw let rec buf_trie_put := {k, v, sh, m} =>
+	if (is_leaf(m)) { ((k, v), t) }
+	else if (is_leaf(m.snd)) {
+		let (ek, ev) := m.fst
+		if (U64.eq(ek, k)) { ((k, v), t) }
+		else {
+			let br0 := ((t, t), (t, t))
+			let br1 := buf_trie_put(ek, ev, sh, br0)
+			buf_trie_put(k, v, sh, br1)
+		}
+	} else {
+		let d := U64.bit_and(U64.shr_u(k, sh), BUF_U3)
+		let sh1 := U64.add(sh, BUF_U2)
+		let (l, r) := m
+		let (c0, c1) := l
+		let (c2, c3) := r
+		if (U64.is_zero(d)) { ((buf_trie_put(k, v, sh1, c0), c1), r) }
+		else if (U64.eq(d, BUF_U1)) { ((c0, buf_trie_put(k, v, sh1, c1)), r) }
+		else if (U64.eq(d, BUF_U2)) { (l, (buf_trie_put(k, v, sh1, c2), c3)) }
+		else { (l, (c2, buf_trie_put(k, v, sh1, c3))) }
+	}
+
+/// Pure flat 64-bit word/byte buffer API (`WordBuf`).
+raw impl WordBuf {
+	/// Allocate a zero-initialized buffer of `n_words` 64-bit words and pass it to `f`.
+	with_zeros : Any := {n_words, f} => f((n_words, t))
+
+	/// Length of buffer `b` in 64-bit words (`U64`).
+	len : Any := {b} => triage(U64.zero, {_} => U64.zero, {n, _} => n, b)
+
+	/// Read 64-bit word at `idx` (`U64`); returns `U64.zero` if `idx >= WordBuf.len(b)`.
+	get : Any := {b, idx} =>
+		if (U64.le_u(b.fst, idx)) { U64.zero }
+		else { buf_trie_get(idx, U64.zero, b.snd) }
+
+	/// Write 64-bit word `val` at `idx` (`U64`); no-op if `idx >= WordBuf.len(b)`.
+	set : Any := {b, idx, val} =>
+		if (U64.le_u(b.fst, idx)) { b }
+		else { (b.fst, buf_trie_put(idx, val, U64.zero, b.snd)) }
+
+	/// Read little-endian unsigned byte (`0..255` as `U64`) at byte index `bidx`; returns `U64.zero` if OOB.
+	get8 : Any := {b, bidx} => {
+		let widx := U64.shr_u(bidx, BUF_U3)
+		if (U64.le_u(b.fst, widx)) { U64.zero }
+		else {
+			let w := buf_trie_get(widx, U64.zero, b.snd)
+			let shift := U64.shl(U64.bit_and(bidx, BUF_U7), BUF_U3)
+			U64.bit_and(U64.shr_u(w, shift), BUF_U255)
+		}
+	}
+
+	/// Write low 8 bits of `val` at little-endian byte index `bidx`; no-op if OOB.
+	set8 : Any := {b, bidx, val} => {
+		let widx := U64.shr_u(bidx, BUF_U3)
+		if (U64.le_u(b.fst, widx)) { b }
+		else {
+			let w := buf_trie_get(widx, U64.zero, b.snd)
+			let shift := U64.shl(U64.bit_and(bidx, BUF_U7), BUF_U3)
+			let mask := U64.shl(BUF_U255, shift)
+			let byte := U64.shl(U64.bit_and(val, BUF_U255), shift)
+			let w1 := U64.bit_or(U64.bit_and(w, U64.bit_not(mask)), byte)
+			(b.fst, buf_trie_put(widx, w1, U64.zero, b.snd))
+		}
+	}
+}

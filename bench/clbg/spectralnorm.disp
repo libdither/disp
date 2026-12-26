@@ -1,15 +1,18 @@
-// Pure ordinary Disp CLBG `spectral-norm` using stdlib `F64` / `U64` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `spectral-norm` using certified `WordBuf` & stdlib `F64`/`U64` (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
 raw open use raw "../../lib/f64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero
 raw let U_ONE := U64.one
 raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_NINE := U64.of_nat(9)
 raw let U_TEN := U64.of_nat(10)
 
 raw let rec parse_u64 := {xs, acc} =>
@@ -22,49 +25,72 @@ raw let F_ONE := F64.one
 raw let F_HALF := F64.of_hex("3fe0000000000000")
 raw let F_1E9 := F64.of_hex("41cdcd6500000000")
 
-// A(i, j) = 1 / ((i + j)*(i + j + 1)/2 + i + 1); incremental denominator d += step, step += 1.
-raw let rec row_sum_A := {vs, d, step, acc} =>
-	if (vs.is_nil) { acc }
+// WordBuf layout (3*n words):
+//   u   at [0 .. n-1]
+//   v   at [n .. 2*n-1]
+//   tmp at [2*n .. 3*n-1]
+raw let rec fill_ones := {b, i, n} =>
+	if (U64.eq(i, n)) { b }
 	else {
-		let acc1 := F64.add(acc, F64.div(vs.head, F64.from_i64(d)))
-		row_sum_A(vs.tail, U64.add(d, step), U64.inc(step), acc1)
+		let b1 := WordBuf.set(b, i, F_ONE)
+		fill_ones(b1, U64.inc(i), n)
 	}
 
-raw let rec mul_A_go := {i, n, vs, d0, step0, acc} =>
-	if (U64.eq(i, n)) { raw_rev(acc) }
+// Inner loop: 5 live unboxed registers (idx, end, d, step, acc) — zero spills, zero boxing.
+raw let rec row_sum_A := {b, idx, end, d, step, acc} =>
+	if (U64.eq(idx, end)) { acc }
 	else {
-		let s := row_sum_A(vs, d0, step0, F_ZERO)
+		let acc1 := F64.add(acc, F64.div(WordBuf.get(b, idx), F64.from_i64(d)))
+		row_sum_A(b, U64.inc(idx), end, U64.add(d, step), U64.inc(step), acc1)
+	}
+
+raw let rec mul_A_go := {b, i, n, src, dst, d0, step0} =>
+	if (U64.eq(i, n)) { b }
+	else {
+		let s := row_sum_A(b, src, U64.add(src, n), d0, step0, F_ZERO)
 		let step1 := U64.inc(step0)
-		mul_A_go(U64.inc(i), n, vs, U64.add(d0, step1), step1, [s, ...acc])
+		let b1 := WordBuf.set(b, U64.add(dst, i), s)
+		mul_A_go(b1, U64.inc(i), n, src, dst, U64.add(d0, step1), step1)
 	}
 
-raw let rec mul_At_go := {i, n, vs, d0, step0, acc} =>
-	if (U64.eq(i, n)) { raw_rev(acc) }
+raw let rec mul_At_go := {b, i, n, src, dst, d0, step0} =>
+	if (U64.eq(i, n)) { b }
 	else {
-		let s := row_sum_A(vs, d0, step0, F_ZERO)
+		let s := row_sum_A(b, src, U64.add(src, n), d0, step0, F_ZERO)
 		let step1 := U64.inc(step0)
-		mul_At_go(U64.inc(i), n, vs, U64.add(d0, U64.sub(step0, U_ONE)), step1, [s, ...acc])
+		let d1 := U64.add(d0, U64.sub(step0, U_ONE))
+		let b1 := WordBuf.set(b, U64.add(dst, i), s)
+		mul_At_go(b1, U64.inc(i), n, src, dst, d1, step1)
 	}
 
-raw let mul_AtA := {n, vs} => {
-	let tmp := mul_A_go(U_ZERO, n, vs, U_ONE, U_ONE, [])
-	mul_At_go(U_ZERO, n, tmp, U_ONE, U_TWO, [])
+raw let mul_AtA := {b, n, src, dst, tmp} => {
+	let b1 := mul_A_go(b, U_ZERO, n, src, tmp, U_ONE, U_ONE)
+	mul_At_go(b1, U_ZERO, n, tmp, dst, U_ONE, U_TWO)
 }
 
-raw let rec pow_iter := {k, n, u, v} =>
-	if (U64.is_zero(k)) { (u, v) }
+raw let rec pow_iter := {b, k, n} =>
+	if (U64.is_zero(k)) { b }
 	else {
-		let v1 := mul_AtA(n, u)
-		let u1 := mul_AtA(n, v1)
-		pow_iter(U64.sub(k, U_ONE), n, u1, v1)
+		let tmp := U64.add(n, n)
+		let b1 := mul_AtA(b, n, U_ZERO, n, tmp)
+		let b2 := mul_AtA(b1, n, n, U_ZERO, tmp)
+		pow_iter(b2, U64.sub(k, U_ONE), n)
 	}
 
-raw let rec dot_prod := {xs, ys, acc} =>
-	if (xs.is_nil) { acc }
-	else { dot_prod(xs.tail, ys.tail, F64.add(acc, F64.mul(xs.head, ys.head))) }
+raw let rec dot_vBv := {b, i, n, acc} =>
+	if (U64.eq(i, n)) { acc }
+	else {
+		let ui := WordBuf.get(b, i)
+		let vi := WordBuf.get(b, U64.add(n, i))
+		dot_vBv(b, U64.inc(i), n, F64.add(acc, F64.mul(ui, vi)))
+	}
 
-raw let rec mk_ones := {n, acc} =>
-	if (U64.is_zero(n)) { acc } else { mk_ones(U64.sub(n, U_ONE), [F_ONE, ...acc]) }
+raw let rec dot_vv := {b, i, n, acc} =>
+	if (U64.eq(i, n)) { acc }
+	else {
+		let vi := WordBuf.get(b, U64.add(n, i))
+		dot_vv(b, U64.inc(i), n, F64.add(acc, F64.mul(vi, vi)))
+	}
 
 raw let rec u64_to_str_go := {v, acc} =>
 	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
@@ -81,14 +107,17 @@ raw let rec fmt_fixed9 := {k, v, acc} =>
 	}
 
 raw let spec_main := {n} => {
-	let (u, v) := pow_iter(U_TEN, n, mk_ones(n, []), [])
-	let vBv := dot_prod(u, v, F_ZERO)
-	let vv := dot_prod(v, v, F_ZERO)
-	let val := F64.sqrt(F64.div(vBv, vv))
+	let val := WordBuf.with_zeros(U64.mul(n, U_THREE), {b} => {
+		let b1 := fill_ones(b, U_ZERO, n)
+		let b2 := pow_iter(b1, U_TEN, n)
+		let vBv := dot_vBv(b2, U_ZERO, n, F_ZERO)
+		let vv := dot_vv(b2, U_ZERO, n, F_ZERO)
+		F64.sqrt(F64.div(vBv, vv))
+	})
 	let scaled := F64.to_i64(F64.add(F64.mul(val, F_1E9), F_HALF))
 	let ip := U64.div_u(scaled, U_1E9)
 	let fp := U64.rem_u(scaled, U_1E9)
-	raw_str_concat([u64_to_str_go(ip, []), ".", fmt_fixed9(U64.of_nat(9), fp, []), [10]])
+	raw_str_concat([u64_to_str_go(ip, []), ".", fmt_fixed9(U_NINE, fp, []), [10]])
 }
 
 raw solve := {arg} => spec_main(parse_u64(arg, U_ZERO))
@@ -96,5 +125,5 @@ raw solve := {arg} => spec_main(parse_u64(arg, U_ZERO))
 raw main := {
 	args <- IO.args
 	let arg := if (args.is_nil) { "100" } else { args.head }
-	IO.write_stdout(solve(arg))
+	IO.write_bytes(solve(arg))
 }

@@ -84,3 +84,24 @@ let fo_tco7_mod := ("FoMod", ([
 ], 1))
 let tco7_emit := x86_emit_fo_mod_opt(fo_tco7_mod)
 test x86_verify_opt_emit(fo_tco7_mod, tco7_emit.fst, tco7_emit.snd) = true
+
+// Regression test: unboxed `U64MemInit` / `U64MemStore` / `U64ByteStore8` / `U64MemLoad` /
+// `U64ByteLoad8` / `U64MemLen` lowering + byte load/store decoding passes x86-opt TV.
+let fo_mem_mod := ("FoMod", ([
+	("FoFn", ((1, 2),
+		("U64MemInit", (("U64Const", U64.of_nat(8)),
+			("U64Let", (1, (("U64WordDecode", ("Var", 0)),
+				("U64MemStore", (("U64Const", U64.zero), (("U64Var", 1),
+					("U64ByteStore8", (("U64Const", U64.of_nat(9)), (("U64Var", 1),
+						("U64Let", (2, (("U64WAdd", (("U64MemLoad", ("U64Const", U64.zero)),
+							("U64WAdd", (("U64ByteLoad8", ("U64Const", U64.of_nat(9))), ("U64MemLen", true))))),
+							("U64Word", ("U64Var", 2))
+						)))
+					)))
+				)))
+			)))
+		))
+	))
+], 0))
+let mem_emit := x86_emit_fo_mod_opt(fo_mem_mod)
+test x86_verify_opt_emit(fo_mem_mod, mem_emit.fst, mem_emit.snd) = true

@@ -49,6 +49,7 @@ raw impl IO {
 	print : List(Nat) -> IO(Unit) := {msg} => io_op("IO", "print", msg)
 	eprint : List(Nat) -> IO(Unit) := {msg} => io_op("IO", "eprint", msg)
 	write_stdout : List(Nat) -> IO(Nat) := {text} => io_op("IO", "write_stdout", text)
+	write_bytes : List(Nat) -> IO(Unit) := {text} => io_op("IO", "write_bytes", text)
 	read_line : IO(List(Nat)) := io_op("IO", "read_line", IO_UNIT)
 	read_all : IO(List(Nat)) := io_op("IO", "read_all", IO_UNIT)
 
@@ -135,7 +136,7 @@ raw impl IO {
 			let eff := tag.fst
 			let op := tag.snd
 			if (eff == "IO") {
-				if (op == "print") {
+				if (op == "print" || op == "write_bytes") {
 					let st1 := (stdin_l, files, env, cons(arg, out_rev), clk)
 					IO.run_sandbox(st1, k(IO_UNIT))
 				} else if (op == "read_line") {
