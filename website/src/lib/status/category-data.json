@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-25T23:42:55.092Z",
+  "generatedAt": "2026-12-26T00:16:20.766Z",
   "stats": {
     "filesParsed": 323,
-    "totalObjects": 176,
+    "totalObjects": 181,
     "coreObjects": 24,
-    "totalMorphisms": 1044,
-    "homBundles": 323,
+    "totalMorphisms": 1071,
+    "homBundles": 331,
     "optRewrites": 17,
     "optProofs": 36,
-    "eqProofs": 463,
+    "eqProofs": 470,
     "twoCells": 11
   },
   "objects": [
@@ -18,7 +18,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Nat",
-      "degree": 285,
+      "degree": 289,
       "inCore": true
     },
     {
@@ -27,7 +27,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Bool",
-      "degree": 214,
+      "degree": 215,
       "inCore": true
     },
     {
@@ -103,6 +103,15 @@
       "inCore": true
     },
     {
+      "id": "PSh",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/presheaf.disp",
+      "equivClass": null,
+      "degree": 79,
+      "inCore": false
+    },
+    {
       "id": "Option",
       "kind": "functor",
       "stratum": 1,
@@ -121,12 +130,12 @@
       "inCore": false
     },
     {
-      "id": "PSh",
+      "id": "Hom",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/presheaf/bridge.disp",
+      "file": "lib/groupoid_s1.disp",
       "equivClass": null,
-      "degree": 56,
+      "degree": 39,
       "inCore": false
     },
     {
@@ -136,15 +145,6 @@
       "file": "lib/groupoid_s1.disp",
       "equivClass": "eq:Word",
       "degree": 36,
-      "inCore": false
-    },
-    {
-      "id": "Hom",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/groupoid_s1.disp",
-      "equivClass": null,
-      "degree": 31,
       "inCore": false
     },
     {
@@ -301,10 +301,28 @@
       "inCore": false
     },
     {
+      "id": "Obj",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/presheaf.disp",
+      "equivClass": null,
+      "degree": 8,
+      "inCore": false
+    },
+    {
       "id": "SimSquare",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/wire/bit_cong.disp",
+      "equivClass": null,
+      "degree": 8,
+      "inCore": false
+    },
+    {
+      "id": "UnivAt",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/presheaf.disp",
       "equivClass": null,
       "degree": 8,
       "inCore": false
@@ -341,15 +359,6 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/presheaf/cart_s1.disp",
-      "equivClass": null,
-      "degree": 7,
-      "inCore": false
-    },
-    {
-      "id": "UnivAt",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/presheaf/cart_ua.disp",
       "equivClass": null,
       "degree": 7,
       "inCore": false
@@ -409,6 +418,15 @@
       "inCore": false
     },
     {
+      "id": "Mem",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/array_sum.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
       "id": "NatList",
       "kind": "ground",
       "stratum": 1,
@@ -440,6 +458,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "W",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/array_sum.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -494,15 +521,6 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/stream.disp",
-      "equivClass": null,
-      "degree": 4,
-      "inCore": false
-    },
-    {
-      "id": "Obj",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/presheaf/glue_core.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -706,15 +724,6 @@
       "inCore": false
     },
     {
-      "id": "W",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/wire/sum4.disp",
-      "equivClass": null,
-      "degree": 3,
-      "inCore": false
-    },
-    {
       "id": "WExpr",
       "kind": "ground",
       "stratum": 1,
@@ -764,6 +773,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Cat",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/presheaf.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -935,6 +953,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/wire/sum4.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Output",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/array_sum.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1219,6 +1246,15 @@
       "inCore": false
     },
     {
+      "id": "Op",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/array_sum.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "Optimizer",
       "kind": "ground",
       "stratum": 1,
@@ -1438,7 +1474,7 @@
       "id": "IsLawful",
       "kind": "proof",
       "stratum": 2,
-      "file": "lib/presheaf/enriched.disp",
+      "file": "lib/presheaf.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -1495,6 +1531,15 @@
       "file": "lib/claim.disp",
       "equivClass": null,
       "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "ChunkLaw",
+      "kind": "proof",
+      "stratum": 2,
+      "file": "lib/wire/array_sum.disp",
+      "equivClass": null,
+      "degree": 1,
       "inCore": false
     },
     {
@@ -1865,8 +1910,8 @@
       "dom": "Nat",
       "cod": "Nat",
       "kind": "fn",
-      "count": 44,
-      "label": "nat_add, nat_sub (44)",
+      "count": 45,
+      "label": "nat_add, nat_sub (45)",
       "morphisms": [
         {
           "name": "nat_add",
@@ -2127,8 +2172,8 @@
       "dom": "Nat",
       "cod": "Bool",
       "kind": "fn",
-      "count": 35,
-      "label": "is_ws, is_digit (35)",
+      "count": 36,
+      "label": "is_ws, is_digit (36)",
       "morphisms": [
         {
           "name": "Char.is_ws",
@@ -2889,6 +2934,117 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:PSh:PSh:fn",
+      "dom": "PSh",
+      "cod": "PSh",
+      "kind": "fn",
+      "count": 20,
+      "label": "PSh.prod, PSh.sum (20)",
+      "morphisms": [
+        {
+          "name": "PSh.prod",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom)"
+        },
+        {
+          "name": "PSh.sum",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom)"
+        },
+        {
+          "name": "PSh.exp",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> PSh(Obj)(Hom) -> …(…)(Hom) -> …(…)(Hom)"
+        },
+        {
+          "name": "PSh.sigma",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> ….Fam(Obj)(Hom)(X) -> PSh(Obj)(Hom)"
+        },
+        {
+          "name": "PSh.pi",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> (X: PSh(Obj)(Hom)) -> …(…)(X) -> …(…)(Hom)"
+        },
+        {
+          "name": "Day.tensor",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> Obj -> Obj -> Obj -> …(…)(Hom) -> …(…) -> …(…)"
+        },
+        {
+          "name": "Day.wand",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> Hom(x)(x) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…) -> … -> … -> (ten: Obj -> … -> …) -> (a1: …) -> (a2: …) -> (b1: …) -> (b2: …) -> … -> … -> …"
+        },
+        {
+          "name": "CartCube.Fun",
+          "file": "lib/presheaf/cart_cube.disp",
+          "typeSig": "Type_0 -> CartCube.PSh -> CartCube.PSh"
+        },
+        {
+          "name": "Cube.Fun",
+          "file": "lib/presheaf/cubical.disp",
+          "typeSig": "Type_0 -> Cube.PSh -> Cube.PSh"
+        },
+        {
+          "name": "Linear.tensor",
+          "file": "lib/presheaf/linear.disp",
+          "typeSig": "Linear.PSh -> Linear.PSh -> Linear.PSh"
+        },
+        {
+          "name": "Linear.lolli",
+          "file": "lib/presheaf/linear.disp",
+          "typeSig": "Linear.PSh -> Linear.PSh -> Linear.PSh"
+        },
+        {
+          "name": "PCM.star",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "(M: Type_0) -> M -> M -> Bool -> M -> M -> M -> ….PSh(M) -> …(…) -> …(…)"
+        },
+        {
+          "name": "PCM.wand",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "(M: Type_0) -> M -> M -> Bool -> M -> M -> M -> ….PSh(M) -> …(…) -> …(…)"
+        },
+        {
+          "name": "MaskPCM.star",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh"
+        },
+        {
+          "name": "MaskPCM.wand",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh"
+        },
+        {
+          "name": "StepSep.later",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "StepSep.PSh -> StepSep.PSh"
+        },
+        {
+          "name": "StepSep.lift",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "MaskPCM.PSh -> StepSep.PSh"
+        },
+        {
+          "name": "StepSep.wand",
+          "file": "lib/presheaf/pcm.disp",
+          "typeSig": "StepSep.PSh -> StepSep.PSh -> StepSep.PSh"
+        },
+        {
+          "name": "Sierp.Prod",
+          "file": "lib/presheaf/sierpinski.disp",
+          "typeSig": "Sierp.PSh -> Sierp.PSh -> Sierp.PSh"
+        },
+        {
+          "name": "Trees.later",
+          "file": "lib/presheaf/trees.disp",
+          "typeSig": "Trees.PSh -> Trees.PSh"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:List:Bool:fn",
       "dom": "List",
       "cod": "Bool",
@@ -3076,82 +3232,6 @@
           "name": "Trees.comp",
           "file": "lib/presheaf/trees.disp",
           "typeSig": "(a: Nat) -> (b: Nat) -> (c: Nat) -> Trees.Hom(b)(c) -> ….Hom(a)(b) -> ….Hom(a)(c)"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
-      "id": "hom:PSh:PSh:fn",
-      "dom": "PSh",
-      "cod": "PSh",
-      "kind": "fn",
-      "count": 13,
-      "label": "CartCube.Fun, Fun (13)",
-      "morphisms": [
-        {
-          "name": "CartCube.Fun",
-          "file": "lib/presheaf/cart_cube.disp",
-          "typeSig": "Type_0 -> CartCube.PSh -> CartCube.PSh"
-        },
-        {
-          "name": "Cube.Fun",
-          "file": "lib/presheaf/cubical.disp",
-          "typeSig": "Type_0 -> Cube.PSh -> Cube.PSh"
-        },
-        {
-          "name": "Linear.tensor",
-          "file": "lib/presheaf/linear.disp",
-          "typeSig": "Linear.PSh -> Linear.PSh -> Linear.PSh"
-        },
-        {
-          "name": "Linear.lolli",
-          "file": "lib/presheaf/linear.disp",
-          "typeSig": "Linear.PSh -> Linear.PSh -> Linear.PSh"
-        },
-        {
-          "name": "PCM.star",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "(M: Type_0) -> M -> M -> Bool -> M -> M -> M -> ….PSh(M) -> …(…) -> …(…)"
-        },
-        {
-          "name": "PCM.wand",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "(M: Type_0) -> M -> M -> Bool -> M -> M -> M -> ….PSh(M) -> …(…) -> …(…)"
-        },
-        {
-          "name": "MaskPCM.star",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh"
-        },
-        {
-          "name": "MaskPCM.wand",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "MaskPCM.PSh -> MaskPCM.PSh -> MaskPCM.PSh"
-        },
-        {
-          "name": "StepSep.later",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "StepSep.PSh -> StepSep.PSh"
-        },
-        {
-          "name": "StepSep.lift",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "MaskPCM.PSh -> StepSep.PSh"
-        },
-        {
-          "name": "StepSep.wand",
-          "file": "lib/presheaf/pcm.disp",
-          "typeSig": "StepSep.PSh -> StepSep.PSh -> StepSep.PSh"
-        },
-        {
-          "name": "Sierp.Prod",
-          "file": "lib/presheaf/sierpinski.disp",
-          "typeSig": "Sierp.PSh -> Sierp.PSh -> Sierp.PSh"
-        },
-        {
-          "name": "Trees.later",
-          "file": "lib/presheaf/trees.disp",
-          "typeSig": "Trees.PSh -> Trees.PSh"
         }
       ],
       "twoCellIds": []
@@ -3758,6 +3838,52 @@
           "name": "opt_bind",
           "file": "lib/syntax/syn.disp",
           "typeSig": "[A] [B] Option(A) -> A -> …(…) -> Option(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:PSh:Hom:fn",
+      "dom": "PSh",
+      "cod": "Hom",
+      "kind": "fn",
+      "count": 7,
+      "label": "PSh.id_hom, PSh.comp_hom (7)",
+      "morphisms": [
+        {
+          "name": "PSh.id_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(X)(X)"
+        },
+        {
+          "name": "PSh.comp_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> (Z: PSh(Obj)(Hom)) -> …(…)(Hom)(Y)(Z) -> …(…)(X)(Y) -> …(…)(X)(Z)"
+        },
+        {
+          "name": "PSh.fst_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(…(…)(X)(Y))(X)"
+        },
+        {
+          "name": "PSh.snd_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(…(…)(X)(Y))(Y)"
+        },
+        {
+          "name": "PSh.pair_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (Z: PSh(Obj)(Hom)) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> …(…)(Hom)(Z)(X) -> …(…)(Z)(Y) -> …(…)(Z)(…(…)(Y))"
+        },
+        {
+          "name": "PSh.inl_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(X)(…(…)(Hom)(X)(Y))"
+        },
+        {
+          "name": "PSh.inr_hom",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(Y)(…(…)(Hom)(X)(Y))"
         }
       ],
       "twoCellIds": []
@@ -5057,6 +5183,32 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Obj:UnivAt:fn",
+      "dom": "Obj",
+      "cod": "UnivAt",
+      "kind": "fn",
+      "count": 3,
+      "label": "PSh.univ_lift, GlueCore.GlueU (3)",
+      "morphisms": [
+        {
+          "name": "PSh.univ_lift",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (comp_m: (x: Obj) -> (y: Obj) -> (z: Obj) -> Hom(y)(z) -> …(…)(y) -> …(…)(z)) -> (c: Obj) -> PSh(Obj)(Hom) -> …(…)(Hom)(comp_m)(c)"
+        },
+        {
+          "name": "GlueCore.GlueU",
+          "file": "lib/presheaf/glue_core.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (comp_c: (j: Obj) -> (k: Obj) -> (m: Obj) -> Hom(k)(m) -> …(…)(k) -> …(…)(m)) -> (top: Obj) -> (m: Obj) -> …(…)(top) -> Bool -> (B: PSh(Obj)(Hom)) -> (F: (m: Obj) -> …(…) -> Type_0) -> (m: Obj) -> (b: …(…)) -> …(…) -> …(…)(top)"
+        },
+        {
+          "name": "KanCore.GlueU",
+          "file": "lib/presheaf/kan_core.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (comp_c: (j: Obj) -> (k: Obj) -> (m: Obj) -> Hom(k)(m) -> …(…)(k) -> …(…)(m)) -> (top: Obj) -> (m: Obj) -> …(…)(top) -> Bool -> (B: PSh(Obj)(Hom)) -> (F: (m: Obj) -> …(…) -> Type_0) -> (m: Obj) -> (b: …(…)) -> …(…) -> …(…)(top)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Option:Result:functor",
       "dom": "Option",
       "cod": "Result",
@@ -5715,6 +5867,48 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Mem:Output:fn",
+      "dom": "Mem",
+      "cod": "Output",
+      "kind": "fn",
+      "count": 2,
+      "label": "array_scalar_loop, array_chunk_loop (2)",
+      "morphisms": [
+        {
+          "name": "array_scalar_loop",
+          "file": "lib/wire/array_sum.disp",
+          "typeSig": "Mem -> Nat -> Output"
+        },
+        {
+          "name": "array_chunk_loop",
+          "file": "lib/wire/array_sum.disp",
+          "typeSig": "Mem -> Nat -> Output"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Mem:W:fn",
+      "dom": "Mem",
+      "cod": "W",
+      "kind": "fn",
+      "count": 2,
+      "label": "sum_array_spec, sum_array_chunk4 (2)",
+      "morphisms": [
+        {
+          "name": "sum_array_spec",
+          "file": "lib/wire/array_sum.disp",
+          "typeSig": "Mem -> W"
+        },
+        {
+          "name": "sum_array_chunk4",
+          "file": "lib/wire/array_sum.disp",
+          "typeSig": "Mem -> W"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:MergeStateOf:List:fn",
       "dom": "MergeStateOf",
       "cod": "List",
@@ -6072,22 +6266,22 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Obj:UnivAt:fn",
+      "id": "hom:Obj:PSh:fn",
       "dom": "Obj",
-      "cod": "UnivAt",
+      "cod": "PSh",
       "kind": "fn",
       "count": 2,
-      "label": "GlueCore.GlueU, KanCore.GlueU (2)",
+      "label": "PSh.yoneda, unit (2)",
       "morphisms": [
         {
-          "name": "GlueCore.GlueU",
-          "file": "lib/presheaf/glue_core.disp",
-          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (comp_c: (j: Obj) -> (k: Obj) -> (m: Obj) -> Hom(k)(m) -> …(…)(k) -> …(…)(m)) -> (top: Obj) -> (m: Obj) -> …(…)(top) -> Bool -> (B: PSh(Obj)(Hom)) -> (F: (m: Obj) -> …(…) -> Type_0) -> (m: Obj) -> (b: …(…)) -> …(…) -> …(…)(top)"
+          "name": "PSh.yoneda",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> Obj -> PSh(Obj)(Hom)"
         },
         {
-          "name": "KanCore.GlueU",
-          "file": "lib/presheaf/kan_core.disp",
-          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (comp_c: (j: Obj) -> (k: Obj) -> (m: Obj) -> Hom(k)(m) -> …(…)(k) -> …(…)(m)) -> (top: Obj) -> (m: Obj) -> …(…)(top) -> Bool -> (B: PSh(Obj)(Hom)) -> (F: (m: Obj) -> …(…) -> Type_0) -> (m: Obj) -> (b: …(…)) -> …(…) -> …(…)(top)"
+          "name": "Day.unit",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> Obj -> PSh(Obj)(Hom)"
         }
       ],
       "twoCellIds": []
@@ -7170,6 +7364,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Cat:Cat:fn",
+      "dom": "Cat",
+      "cod": "Cat",
+      "kind": "fn",
+      "count": 1,
+      "label": "Cat.prod",
+      "morphisms": [
+        {
+          "name": "Cat.prod",
+          "file": "lib/presheaf.disp",
+          "typeSig": "Cat -> Cat -> Cat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Claim:Bool:fn",
       "dom": "Claim",
       "cod": "Bool",
@@ -8170,6 +8380,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Mem:Nat:fn",
+      "dom": "Mem",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "count",
+      "morphisms": [
+        {
+          "name": "count",
+          "file": "lib/wire/array_sum.disp",
+          "typeSig": "Mem -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:MergeStateOf:Bool:fn",
       "dom": "MergeStateOf",
       "cod": "Bool",
@@ -8578,6 +8804,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Obj:Hom:fn",
+      "dom": "Obj",
+      "cod": "Hom",
+      "kind": "fn",
+      "count": 1,
+      "label": "PSh.yoneda_from",
+      "morphisms": [
+        {
+          "name": "PSh.yoneda_from",
+          "file": "lib/presheaf.disp",
+          "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (id_m: (x: Obj) -> Hom(x)(x)) -> (comp_m: (x: Obj) -> (y: Obj) -> (z: Obj) -> Hom(y)(z) -> …(…)(y) -> …(…)(z)) -> (c: Obj) -> (X: PSh(Obj)(Hom)) -> …(…)(id_m)(comp_m)(X) -> X.fst(c) -> …(…)(…(…))(X)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Obj:IsLawful:fn",
       "dom": "Obj",
       "cod": "IsLawful",
@@ -8605,6 +8847,22 @@
           "name": "GlueCore.glue_u_lawful",
           "file": "lib/presheaf/glue_core.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (id_c: (m: Obj) -> Hom(m)(m)) -> (comp_c: (j: Obj) -> (k: Obj) -> (m: Obj) -> Hom(k)(m) -> …(…)(k) -> …(…)(m)) -> (top: Obj) -> (phi: (m: Obj) -> Hom(m)(top) -> Bool) -> (B: PSh(Obj)(Hom)) -> (F: (m: Obj) -> B.fst(m) -> Type_0) -> (mk: (m: Obj) -> (b: B.fst(m)) -> F(m)(b)) -> (x: Obj) -> (y: Obj) -> (f: Hom(x)(y)) -> Eq(…(…))(f) -> (w: Obj) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> (h: …(…)(z)) -> (g: …(…)(y)) -> (f: …(…)(x)) -> …(…)(…(…)) -> (m: Obj) -> (b: …(…)) -> (x: …(…)) -> …(…) -> …(…) -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Op:ChunkLaw:fn",
+      "dom": "Op",
+      "cod": "ChunkLaw",
+      "kind": "fn",
+      "count": 1,
+      "label": "chunk_assoc",
+      "morphisms": [
+        {
+          "name": "chunk_assoc",
+          "file": "lib/wire/array_sum.disp",
+          "typeSig": "(A: Type_0) -> (op: Op(A)) -> (assoc: Assoc(A)(op)) -> ChunkLaw(A)(op)"
         }
       ],
       "twoCellIds": []

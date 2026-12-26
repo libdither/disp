@@ -206,14 +206,17 @@
     <code>is_fork</code> and behaving differently for numbers vs booleans?
   </p>
   <p>
-    <strong>Opacity barriers.</strong> When the kernel checks an explicit polymorphic parameter
-    <code>&#123;A : Type&#125; -&gt; ...</code>, it installs <code>LUniv</code> / <code>LAbs</code>
-    barriers that refuse triage, application, and shape inspection on values of type <code>A</code>.
-    Polymorphic code can pass <code>x</code> along, put it in a pair, or hand it to a callback —
-    never crack it open. For convenience when callers should omit type arguments at runtime,
-    <code>[A, B] -&gt; ...</code> (sugar for <code>Implicit</code>) erases the type parameter at
-    the call site (currently instantiated to <code>Any</code>, so use explicit
-    <code>&#123;A : Type&#125;</code> when you want parametricity enforced):
+    <strong>Opacity barriers &amp; erased polymorphism.</strong> When the kernel checks an explicit
+    polymorphic parameter <code>&#123;A : Type&#125; -&gt; ...</code>, it installs
+    <code>LUniv</code> / <code>LAbs</code> barriers that refuse triage, application, and shape
+    inspection on values of type <code>A</code>. Polymorphic code can pass <code>x</code> along, put
+    it in a pair, or hand it to a callback — never crack it open. To omit type arguments at runtime
+    <em>without</em> giving up parametricity, use Curry-style erased polymorphism
+    <code>ErasedForall(&#123;A&#125; =&gt; A -&gt; A)</code> (or <code>ErasedForall_1</code> for
+    <code>Type_1</code>): the kernel still enforces opacity barriers via <code>LPi</code> while
+    instantiating <code>A</code> bidirectionally from the call spine with zero runtime type-argument
+    passing. The older <code>[A, B] -&gt; ...</code> (<code>Implicit</code>) form stays available for
+    value-indexed GADTs (instantiating to <code>Any</code>):
   </p>
   <Code
     code={samples['types-poly'].code}

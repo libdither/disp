@@ -2105,37 +2105,46 @@
 </script>
 
 <div class="canopy-wrap" data-testid="canopy-horizon">
-  <!-- Author-voice introductory context (disp / dither.link voice) -->
-  <div class="canopy-lede">
-    <p>
-      In disp, a type is any <strong>property</strong> of a program—a return shape, an equivalence
-      (<code>fast_dbl ≡ dbl</code>), a safety invariant, termination, or even a guaranteed infinite loop—and a
-      type checker is an ordinary program that verifies proofs of those properties without letting broken ones
-      slip through. Every universal safety property ("no input breaks this spec", including a checker's own
-      soundness) reduces to proving that a counterexample-searcher (<strong>bug-hunter</strong>) loops forever.
-      By Gödel, no sound checker can settle its own bug-hunter, so every checker hits a
-      <strong>property-checking horizon</strong> where tiny programs exist that it can never decide.
+  <!-- Compact 1-line intro + expandable full reading guide so the map opens above the fold -->
+  <div class="canopy-intro">
+    <p class="canopy-summary">
+      <strong>14 runnable Disp checker layers</strong> mapped against Gödel bug-hunter horizons (<code>U*</code>)
+      and Lean 4 / Rocq 9 soundness arrows (<code>⊢s</code>).
     </p>
-    <p>
-      Each ring or spine dot is one of disp's <strong>14 runnable checker layers</strong>: rungs 1–4
-      (<code>Concrete Eval</code> → <code>W-tree Kernel</code> in <code>core/kernel.disp</code>) are the live
-      everyday stack; rungs 5–8 (<code>Universe Factory</code> → <code>Impredicative (Fω)</code> in
-      <code>core/power_kernels.disp</code>) add constructive power while staying proved sound in bare Lean 4
-      and Rocq 9 with zero extra axioms; rungs 9–14 (<code>Classical ZFC</code> → <code>Vopěnka</code>) cross
-      that ceiling under explicit set-theory model assumptions. The green and red <strong>squares</strong> near
-      the origin are concrete disp programs and proofs (<code>Nat.add</code>, <code>List.reverse</code>,
-      <code>Wasm.add_checked</code>, <code>fast_dbl ≡ dbl</code>, and caught bugs like <code>buggy_dbl</code>)
-      well inside the live kernel's reach.
-    </p>
-    <p class="lede-note">
-      <strong>Empirical Horizon</strong> maps radius to program size (TM states, tree nodes, or BLC bits) past
-      the solved frontier <code>L</code>: each gradient fades with our estimated chance that a checker settles
-      every program up to that size, hitting zero at a verified bug-hunter diamond (<code>U*</code>).
-      <strong>Logical Canopy</strong> spaces all 14 tiers evenly to show the ladder and incomparable branches.
-      Teal <strong>soundness arrows</strong> (<code>⊢s</code>) trace which systems prove which others sound,
-      ending at unproved <strong>trust assumptions</strong> (<code>Lean 4</code>, <code>Rocq 9</code>,
-      <code>Vopěnka</code>) in an <strong>orange halo</strong>.
-    </p>
+    <details class="canopy-guide">
+      <summary>How to read the map &amp; 14 layers</summary>
+      <div class="canopy-lede">
+        <p>
+          In disp, a type is any <strong>property</strong> of a program—a return shape, an equivalence
+          (<code>fast_dbl ≡ dbl</code>), a safety invariant, termination, or even a guaranteed infinite loop—and a
+          type checker is an ordinary program that verifies proofs of those properties without letting broken ones
+          slip through. Every universal safety property ("no input breaks this spec", including a checker's own
+          soundness) reduces to proving that a counterexample-searcher (<strong>bug-hunter</strong>) loops forever.
+          By Gödel, no sound checker can settle its own bug-hunter, so every checker hits a
+          <strong>property-checking horizon</strong> where tiny programs exist that it can never decide.
+        </p>
+        <p>
+          Each ring or spine dot is one of disp's <strong>14 runnable checker layers</strong>: rungs 1–4
+          (<code>Concrete Eval</code> → <code>W-tree Kernel</code> in <code>core/kernel.disp</code>) are the live
+          everyday stack; rungs 5–8 (<code>Universe Factory</code> → <code>Impredicative (Fω)</code> in
+          <code>core/power_kernels.disp</code>) add constructive power while staying proved sound in bare Lean 4
+          and Rocq 9 with zero extra axioms; rungs 9–14 (<code>Classical ZFC</code> → <code>Vopěnka</code>) cross
+          that ceiling under explicit set-theory model assumptions. The green and red <strong>squares</strong> near
+          the origin are concrete disp programs and proofs (<code>Nat.add</code>, <code>List.reverse</code>,
+          <code>Wasm.add_checked</code>, <code>fast_dbl ≡ dbl</code>, and caught bugs like <code>buggy_dbl</code>)
+          well inside the live kernel's reach.
+        </p>
+        <p class="lede-note">
+          <strong>Empirical Horizon</strong> maps radius to program size (TM states, tree nodes, or BLC bits) past
+          the solved frontier <code>L</code>: each gradient fades with our estimated chance that a checker settles
+          every program up to that size, hitting zero at a verified bug-hunter diamond (<code>U*</code>).
+          <strong>Logical Canopy</strong> spaces all 14 tiers evenly to show the ladder and incomparable branches.
+          Teal <strong>soundness arrows</strong> (<code>⊢s</code>) trace which systems prove which others sound,
+          ending at unproved <strong>trust assumptions</strong> (<code>Lean 4</code>, <code>Rocq 9</code>,
+          <code>Vopěnka</code>) in an <strong>orange halo</strong>.
+        </p>
+      </div>
+    </details>
   </div>
 
   <!-- Fullscreenable Atlas Workspace: Unobstructed Canvas + Docked Info/Controls Underneath -->
@@ -2874,12 +2883,68 @@
     min-width: 0;
   }
 
-  /* Author-voice intro prose matching /compare .lede */
+  /* Compact intro bar + collapsible full reading guide */
+  .canopy-intro {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+  .canopy-summary {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.45;
+    color: var(--fg-muted);
+  }
+  .canopy-summary strong {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .canopy-summary code,
+  .canopy-lede code {
+    font-family: var(--font-mono);
+    font-size: 0.82em;
+    color: var(--fg);
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    padding: 0.05rem 0.3rem;
+    border-radius: 4px;
+  }
+  .canopy-guide summary {
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--accent);
+    user-select: none;
+    list-style: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .canopy-guide summary::-webkit-details-marker {
+    display: none;
+  }
+  .canopy-guide summary::before {
+    content: '▸';
+    font-size: 0.72em;
+    transition: transform 0.14s ease;
+  }
+  .canopy-guide[open] > summary::before {
+    transform: rotate(90deg);
+  }
+  .canopy-guide summary:hover {
+    text-decoration: underline;
+  }
   .canopy-lede {
     color: var(--fg-muted);
     max-width: 66rem;
-    font-size: 0.9rem;
-    line-height: 1.52;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    margin-top: 0.45rem;
+    padding: 0.65rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg-elev);
   }
   .canopy-lede p {
     margin: 0 0 0.5rem;
@@ -2892,16 +2957,7 @@
     font-weight: 600;
   }
   .canopy-lede .lede-note {
-    font-size: 0.85rem;
-  }
-  .canopy-lede code {
-    font-family: var(--font-mono);
-    font-size: 0.82em;
-    color: var(--fg);
-    background: var(--bg-code);
-    border: 1px solid var(--border);
-    padding: 0.05rem 0.3rem;
-    border-radius: 4px;
+    font-size: 0.82rem;
   }
 
   /* Fullscreenable Workspace Container */

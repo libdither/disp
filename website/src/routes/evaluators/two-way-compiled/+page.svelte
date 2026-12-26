@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TwoWaySeriesNav from "$lib/evaluators/TwoWaySeriesNav.svelte";
   import CompiledVis from "$lib/evaluators/twoway-compiled/CompiledVis.svelte";
 </script>
 
@@ -11,6 +12,7 @@
 </svelte:head>
 
 <div class="container page">
+  <TwoWaySeriesNav active="compiled" />
   <h1>Two-way programs, <span class="grad-text">compiled into a net</span></h1>
   <p class="lede">
     The same programs as on <a href="../two-way/">the two-way page</a>, but compiled: each part of the
