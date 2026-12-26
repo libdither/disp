@@ -110,11 +110,13 @@ fn validate_code_bytes(code: &[u8], label: &str) -> Result<(), String> {
 
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 mod posix {
-    use super::{decode_ctr_el0, X86TreeCtx};
+    #[cfg(target_os = "linux")]
+    use super::decode_ctr_el0;
+    use super::X86TreeCtx;
     use crate::tree_ctx::{TreeCtx, STUCK};
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicUsize, Ordering};
-    use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+    use std::sync::atomic::{compiler_fence, fence, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+    use std::sync::{Condvar, Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
     const PROT_READ: i32 = 0x1;
@@ -160,7 +162,7 @@ mod posix {
     #[cfg(target_os = "linux")]
     const SA_ONSTACK: i32 = 0x0800_0000;
 
-    const ALT_STACK_BYTES: usize = 64 * 1024;
+    const ALT_STACK_BYTES: usize = 128 * 1024;
     const SANDBOX_RT_BUDGET: i64 = 1_000_000;
     const SANDBOX_SIGS: [i32; 4] = [SIGALRM, SIGSEGV, SIGILL, SIGBUS];
 
@@ -546,8 +548,9 @@ mod posix {
     static SANDBOX_ARMED: AtomicU32 = AtomicU32::new(0);
     static SANDBOX_TIMED_OUT: AtomicU32 = AtomicU32::new(0);
     static SANDBOX_JMP_BUF: AtomicPtr<SigJmpBuf> = AtomicPtr::new(std::ptr::null_mut());
-    // Written strictly under `SANDBOX_LOCK` before installing handlers; read only if a
-    // non-sandbox thread synchronously faults while our handler is active.
+    static SANDBOX_CTX: AtomicPtr<TreeCtx> = AtomicPtr::new(std::ptr::null_mut());
+    // Queried and written strictly under `SANDBOX_LOCK` with a `Release` fence BEFORE installing
+    // our signal handlers, and read after an `Acquire` fence if a non-sandbox thread faults.
     static mut SANDBOX_OLD_ACTS: [SigAction; 4] = unsafe { std::mem::zeroed() };
 
     struct WatchdogState {
@@ -557,49 +560,58 @@ mod posix {
     }
 
     fn watchdog() -> Result<&'static (Mutex<WatchdogState>, Condvar), String> {
-        static WD: OnceLock<Result<&'static (Mutex<WatchdogState>, Condvar), String>> =
-            OnceLock::new();
-        WD.get_or_init(|| {
-            let state: &'static (Mutex<WatchdogState>, Condvar) = Box::leak(Box::new((
-                Mutex::new(WatchdogState {
-                    active: false,
-                    tid: 0,
-                    deadline: Instant::now(),
-                }),
-                Condvar::new(),
-            )));
-            std::thread::Builder::new()
-                .name("disp-aarch64-watchdog".into())
-                .spawn(move || {
-                    let (mu, cv) = state;
-                    let mut g = mu.lock().unwrap_or_else(|e| e.into_inner());
-                    loop {
-                        while !g.active {
-                            g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
-                        }
-                        let now = Instant::now();
-                        if now < g.deadline {
-                            let rem = g.deadline.saturating_duration_since(now);
-                            let (ng, _) =
-                                cv.wait_timeout(g, rem).unwrap_or_else(|e| e.into_inner());
-                            g = ng;
-                        } else {
-                            // Send SIGALRM while holding `mu` so cancellation synchronizes
-                            // strictly after `pthread_kill` completes.
-                            unsafe {
-                                pthread_kill(g.tid, SIGALRM);
-                            }
-                            let (ng, _) = cv
-                                .wait_timeout(g, Duration::from_millis(5))
-                                .unwrap_or_else(|e| e.into_inner());
-                            g = ng;
-                        }
+        static WD: Mutex<Option<&'static (Mutex<WatchdogState>, Condvar)>> = Mutex::new(None);
+        let mut slot = WD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(state) = *slot {
+            return Ok(state);
+        }
+        let boxed = Box::new((
+            Mutex::new(WatchdogState {
+                active: false,
+                tid: 0,
+                deadline: Instant::now(),
+            }),
+            Condvar::new(),
+        ));
+        let raw_ptr = Box::into_raw(boxed);
+        let state_ref: &'static (Mutex<WatchdogState>, Condvar) = unsafe { &*raw_ptr };
+        match std::thread::Builder::new()
+            .name("disp-aarch64-watchdog".into())
+            .spawn(move || {
+                let (mu, cv) = state_ref;
+                let mut g = mu.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    while !g.active {
+                        g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
                     }
-                })
-                .map_err(|e| format!("aarch64 sandbox: watchdog thread spawn failed: {e}"))?;
-            Ok(state)
-        })
-        .clone()
+                    let now = Instant::now();
+                    if now < g.deadline {
+                        let rem = g.deadline.saturating_duration_since(now);
+                        let (ng, _) = cv.wait_timeout(g, rem).unwrap_or_else(|e| e.into_inner());
+                        g = ng;
+                    } else {
+                        // Send SIGALRM while holding `mu` so cancellation synchronizes
+                        // strictly after `pthread_kill` completes.
+                        unsafe {
+                            pthread_kill(g.tid, SIGALRM);
+                        }
+                        let (ng, _) = cv
+                            .wait_timeout(g, Duration::from_millis(5))
+                            .unwrap_or_else(|e| e.into_inner());
+                        g = ng;
+                    }
+                }
+            }) {
+            Ok(_) => {
+                *slot = Some(state_ref);
+                Ok(state_ref)
+            }
+            Err(e) => {
+                // Reclaim allocation on transient spawn failure so subsequent calls can retry.
+                unsafe { drop(Box::from_raw(raw_ptr)) };
+                Err(format!("aarch64 sandbox: watchdog thread spawn failed: {e}"))
+            }
+        }
     }
 
     extern "C" fn sandbox_signal_handler(sig: i32) {
@@ -619,6 +631,7 @@ mod posix {
         }
         // Stray/late SIGALRM is harmless; restore prior handler and re-raise genuine faults.
         if sig != SIGALRM {
+            fence(Ordering::Acquire);
             unsafe {
                 let mut restore: SigAction = std::mem::zeroed();
                 restore.sa_handler = 0; // SIG_DFL fallback
@@ -640,8 +653,41 @@ mod posix {
 
     // ─── Sandbox-Safe `rt_*` Wrappers (Zero `siglongjmp` Across Rust Frames) ──
 
+    pub struct SandboxCtxGuard;
+
+    impl SandboxCtxGuard {
+        pub fn bind(ctx: *mut TreeCtx) -> Self {
+            SANDBOX_CTX.store(ctx, Ordering::Release);
+            SandboxCtxGuard
+        }
+    }
+
+    impl Drop for SandboxCtxGuard {
+        fn drop(&mut self) {
+            SANDBOX_CTX.store(std::ptr::null_mut(), Ordering::Release);
+        }
+    }
+
+    /// Validate that JIT passed the active `TreeCtx` pointer before disarming the sandbox.
+    /// If mismatched (e.g. buggy JIT clobbered `x0`), abort cleanly via `siglongjmp(SIGSEGV)`
+    /// from this zero-`Drop` wrapper rather than dereferencing an invalid pointer while disarmed.
+    #[inline(always)]
+    unsafe fn sandbox_enter_rt(ctx: *mut TreeCtx) {
+        let expected = SANDBOX_CTX.load(Ordering::Acquire);
+        if ctx.is_null() || ctx != expected {
+            SANDBOX_ARMED.store(0, Ordering::SeqCst);
+            let buf = SANDBOX_JMP_BUF.load(Ordering::Acquire);
+            if !buf.is_null() {
+                siglongjmp(buf, SIGSEGV);
+            }
+        }
+        SANDBOX_ARMED.store(0, Ordering::SeqCst);
+        compiler_fence(Ordering::SeqCst);
+    }
+
     #[inline(always)]
     unsafe fn sandbox_rearm_or_abort() {
+        compiler_fence(Ordering::SeqCst);
         SANDBOX_ARMED.store(1, Ordering::SeqCst);
         if SANDBOX_TIMED_OUT.load(Ordering::SeqCst) != 0
             && SANDBOX_ARMED.swap(0, Ordering::AcqRel) == 1
@@ -764,44 +810,44 @@ mod posix {
     }
 
     // Outer `extern "C"` wrappers hold ONLY `Copy` scalars/pointers so calling `siglongjmp`
-    // in `sandbox_rearm_or_abort()` after `sb_inner_*` returns never unwinds any `Drop` frame.
+    // in `sandbox_enter_rt()` / `sandbox_rearm_or_abort()` never unwinds any `Drop` frame.
     extern "C" fn sb_rt_whnf_word(ctx: *mut TreeCtx, h: u64) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_whnf_word(ctx, h) };
         unsafe { sandbox_rearm_or_abort() };
         out
     }
 
     extern "C" fn sb_rt_mk_stem(ctx: *mut TreeCtx, c: u64) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_mk_stem(ctx, c) };
         unsafe { sandbox_rearm_or_abort() };
         out
     }
 
     extern "C" fn sb_rt_mk_fork(ctx: *mut TreeCtx, l: u64, r: u64) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_mk_fork(ctx, l, r) };
         unsafe { sandbox_rearm_or_abort() };
         out
     }
 
     extern "C" fn sb_rt_equal(ctx: *mut TreeCtx, a: u64, b: u64) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_equal(ctx, a, b) };
         unsafe { sandbox_rearm_or_abort() };
         out
     }
 
     extern "C" fn sb_rt_tapply(ctx: *mut TreeCtx, f: u64, x: u64) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_tapply(ctx, f, x) };
         unsafe { sandbox_rearm_or_abort() };
         out
     }
 
     extern "C" fn sb_rt_memo_get(ctx: *mut TreeCtx, func_idx: u64, a0: u64, a1: u64, a2: u64) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_memo_get(ctx, func_idx, a0, a1, a2) };
         unsafe { sandbox_rearm_or_abort() };
         out
@@ -815,7 +861,7 @@ mod posix {
         a2: u64,
         val: u64,
     ) -> u64 {
-        SANDBOX_ARMED.store(0, Ordering::Release);
+        unsafe { sandbox_enter_rt(ctx) };
         let out = unsafe { sb_inner_memo_put(ctx, func_idx, a0, a1, a2, val) };
         unsafe { sandbox_rearm_or_abort() };
         out
@@ -897,13 +943,30 @@ mod posix {
                     return Err("aarch64 sandbox: pthread_sigmask failed".into());
                 }
 
+                // Query and publish prior handlers BEFORE installing `sandbox_signal_handler`
+                // so any concurrent non-sandbox thread faulting sees an initialized `SANDBOX_OLD_ACTS`.
+                for (i, &s) in SANDBOX_SIGS.iter().enumerate() {
+                    if sigaction(s, std::ptr::null(), &mut old_acts[i]) != 0 {
+                        pthread_sigmask(SIG_SETMASK, &prev_mask, std::ptr::null_mut());
+                        if let Some(prev) = old_altstack {
+                            let _ = sigaltstack(&prev, std::ptr::null_mut());
+                        }
+                        return Err(format!(
+                            "aarch64 sandbox: sigaction query({}) failed",
+                            signal_name(s)
+                        ));
+                    }
+                }
+                SANDBOX_OLD_ACTS = old_acts;
+                fence(Ordering::Release);
+
                 let mut act: SigAction = std::mem::zeroed();
                 act.sa_handler = sandbox_signal_handler as *const () as usize;
                 sigemptyset(&mut act.sa_mask);
                 act.sa_flags = if old_altstack.is_some() { SA_ONSTACK } else { 0 };
 
                 for (i, &s) in SANDBOX_SIGS.iter().enumerate() {
-                    if sigaction(s, &act, &mut old_acts[i]) != 0 {
+                    if sigaction(s, &act, std::ptr::null_mut()) != 0 {
                         for j in 0..i {
                             sigaction(SANDBOX_SIGS[j], &old_acts[j], std::ptr::null_mut());
                         }
@@ -917,7 +980,6 @@ mod posix {
                         ));
                     }
                 }
-                SANDBOX_OLD_ACTS = old_acts;
             }
 
             let tid = unsafe { pthread_self() };
@@ -1007,6 +1069,7 @@ mod posix {
                 }
             }
             SANDBOX_TIMED_OUT.store(0, Ordering::Release);
+            SANDBOX_CTX.store(std::ptr::null_mut(), Ordering::Release);
             SANDBOX_JMP_BUF.store(std::ptr::null_mut(), Ordering::Release);
             SANDBOX_TID.store(0, Ordering::Release);
             unsafe {
@@ -1135,6 +1198,7 @@ fn invoke_tree_guarded(
         )
     };
     posix::install_sandbox_vtable(&mut ctx);
+    let _ctx_guard = posix::SandboxCtxGuard::bind(&mut ctx.tree as *mut crate::tree_ctx::TreeCtx);
     let mut call = posix::GuardedCallArgs {
         f: entry_addr,
         a0: &mut ctx as *mut X86TreeCtx as usize as u64,
@@ -1845,7 +1909,35 @@ mod tests {
             let err_ovf = exec_aarch64_tree(&mut arena, &stack_ovf, &[], &[], &mut [], 1, false, Some(1000)).unwrap_err();
             assert!(err_ovf.contains("SIGSEGV") || err_ovf.contains("SIGBUS"), "got: {err_ovf}");
 
-            // 6. Process, signal mask, altstack, and Arena remain intact after all 5 faults!
+            // 6. Buggy JIT clobbering `x0` (null or bogus `ctx`) before `rt_mk_fork` is caught
+            //    by `SANDBOX_CTX` validation as SIGSEGV without killing the host process!
+            let bad_ctx_null = words_to_bytes(&[
+                stp_pre(29, 30, 31, -16),
+                ldr_x(9, 0, 56),
+                movz_x(0, 0), // clobber ctx = null
+                movz_x(1, LEAF_ID),
+                movz_x(2, LEAF_ID),
+                blr(9),
+                ldp_post(29, 30, 31, 16),
+                RET,
+            ]);
+            let err_bad_null = exec_aarch64_tree(&mut arena, &bad_ctx_null, &[], &[], &mut [], 1, false, Some(1000)).unwrap_err();
+            assert!(err_bad_null.contains("SIGSEGV"), "got: {err_bad_null}");
+
+            let bad_ctx_handle = words_to_bytes(&[
+                stp_pre(29, 30, 31, -16),
+                ldr_x(9, 0, 56),
+                movz_x(0, 1), // clobber ctx = LEAF_ID
+                movz_x(1, LEAF_ID),
+                movz_x(2, LEAF_ID),
+                blr(9),
+                ldp_post(29, 30, 31, 16),
+                RET,
+            ]);
+            let err_bad_handle = exec_aarch64_tree(&mut arena, &bad_ctx_handle, &[], &[], &mut [], 1, false, Some(1000)).unwrap_err();
+            assert!(err_bad_handle.contains("SIGSEGV"), "got: {err_bad_handle}");
+
+            // 7. Process, signal mask, altstack, and Arena remain intact after all 7 faults!
             let mk_fork_code = words_to_bytes(&[
                 stp_pre(29, 30, 31, -16),
                 ldr_x(9, 0, 56),
