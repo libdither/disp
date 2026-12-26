@@ -1,0 +1,117 @@
+// Tests for `ReprCell` (`repr.disp`), `TreeHash` (`hash_map.disp`), and clients (`repr_clients.disp`).
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "../search/refine.disp"
+open use "../search/repr_binnat.disp"
+open use "repr.disp"
+open use "hash_map.disp"
+open use "repr_clients.disp"
+
+// ---- 1. Client 1: `Bool <-> Bit01` `Transport` + `ReprCell` fusion ----
+let dbl_flip := View.value(view_bit_double_flip)
+test dbl_flip(true) = true
+test dbl_flip(false) = false
+test (View.proof(view_bit_double_flip))(true) = qed
+
+let bit_and_fn := View.value(view_bit_meet_vdc)
+test bit_and_fn(true, true) = true
+test bit_and_fn(true, false) = false
+test bit_and_fn(false, true) = false
+test bit_and_fn(false, false) = false
+
+// ---- 2. Client 2: `Nat <-> BinNat` fused `4n + 5` pipeline ----
+let quad5_fast := View.value(view_bin_quad5)
+test quad5_fast(0) = 5
+test quad5_fast(1) = 9
+test quad5_fast(7) = 33
+test quad5_fast(7) = dbl1_spec(dbl2_spec(7))
+test (View.proof(view_bin_quad5))(5) = qed
+
+// ---- 3. Client 3: `SnocList` (`ReprCell` / `ReprCell2`) and `DiffList` (`ReprCell.observe_view`) ----
+let snoc_push1 := View.value(view_snoc_push1)
+test snoc_push1([]) = [1]
+test snoc_push1([7, 8, 9]) = [7, 8, 9, 1]
+test (View.proof(view_snoc_push1))([3, 4]) = qed
+
+let snoc_app := View.value(view_snoc_append_vdc)
+test snoc_app([1, 2], [3, 4]) = [1, 2, 3, 4]
+test (View.proof(view_snoc_append_vdc))([1, 2], [3]) = qed
+
+let snoc2_fast := View.value(view_difflist_snoc2)
+test snoc2_fast([]) = [1, 2]
+test snoc2_fast([7, 8, 9]) = [7, 8, 9, 1, 2]
+test (View.proof(view_difflist_snoc2))([3, 4]) = qed
+
+// ---- 4. Client 4: `TreeHash` map on concentrated keys (long prefixes, shared suffixes, compound trees) ----
+let tree_map_build := trie_hash_build(5, tree_hash5)
+let tree_map_get := trie_hash_get(5, tree_hash5)
+let long_prefix_rows := [
+	("abcdefghijklmnop0", 10), ("abcdefghijklmnop1", 11),
+	("abcdefghijklmnop2", 12), ("abcdefghijklmnop3", 13),
+	("abcdefghijklmnop4", 14), ("abcdefghijklmnop5", 15),
+	("abcdefghijklmnop6", 16), ("abcdefghijklmnop7", 17),
+	("abcdefghijklmnop0", 99)
+]
+let lp_map := tree_map_build(long_prefix_rows)
+test tree_map_get(lp_map, "abcdefghijklmnop0") = t(10)
+test tree_map_get(lp_map, "abcdefghijklmnop4") = t(14)
+test tree_map_get(lp_map, "abcdefghijklmnop5") = t(15)
+test tree_map_get(lp_map, "abcdefghijklmnop7") = t(17)
+test tree_map_get(lp_map, "abcdefghijklmnop9") = t
+
+// Verify `tree_hash5` actually spreads concentrated long-prefix keys into distinct buckets.
+test (tree_hash5("abcdefghijklmnop0") == tree_hash5("abcdefghijklmnop1")) = false
+test (tree_hash5("abcdefghijklmnop1") == tree_hash5("abcdefghijklmnop2")) = false
+test (tree_hash5("abcdefghijklmnop0") == tree_hash5("abcdefghijklmnop3")) = false
+
+let shared_suffix_rows := [
+	("step0_helper", 0), ("step1_helper", 1), ("step2_helper", 2),
+	("step3_helper", 3), ("step4_helper", 4), ("step0_helper", 88)
+]
+let ss_map := tree_map_build(shared_suffix_rows)
+test tree_map_get(ss_map, "step0_helper") = t(0)
+test tree_map_get(ss_map, "step3_helper") = t(3)
+test tree_map_get(ss_map, "step9_helper") = t
+test (tree_hash5("step0_helper") == tree_hash5("step1_helper")) = false
+test (tree_hash5("step1_helper") == tree_hash5("step2_helper")) = false
+
+let compound_rows := [
+	(((t, 0), t), 100), (((t, 1), t), 101), (((t, 2), t), 102),
+	(((t, 3), t), 103), (((t, 0), t), 999), (t, 5), (t(4), 6)
+]
+let cmp_map := tree_map_build(compound_rows)
+test tree_map_get(cmp_map, ((t, 0), t)) = t(100)
+test tree_map_get(cmp_map, ((t, 3), t)) = t(103)
+test tree_map_get(cmp_map, t) = t(5)
+test tree_map_get(cmp_map, t(4)) = t(6)
+test tree_map_get(cmp_map, ((t, 9), t)) = t
+test (tree_hash5(((t, 0), t)) == tree_hash5(((t, 1), t))) = false
+
+let lookup_view := view_tree_map_lookup(5, "abcdefghijklmnop5")
+test View.value(lookup_view)(long_prefix_rows) = t(15)
+test (View.proof(lookup_view))(long_prefix_rows) = qed
+
+// Empty-map edge case: lookup on an empty tree-hash map returns `t`.
+let empty_map := tree_map_build([])
+test tree_map_get(empty_map, "missing") = t
+test tree_map_get(empty_map, t) = t
+test View.value(lookup_view)([]) = t
+
+// Hash-collision test: constant hash routes all keys into one bucket without losing exact lookup.
+let const_hash := {_k} => [false, false]
+let col_rows := [("k1", 10), ("k2", 20), ("k1", 99)]
+let col_map := trie_hash_build(2, const_hash, col_rows)
+test trie_hash_get(2, const_hash, col_map, "k1") = t(10)
+test trie_hash_get(2, const_hash, col_map, "k2") = t(20)
+test trie_hash_get(2, const_hash, col_map, "k3") = t
+test trie_hash_rel(2, const_hash, col_rows, "k2") = qed
+
+// ---- 5. Soundness: guard accepts valid lookup and rejects broken lookup ----
+let broken_lookup := {_rows, _k} => t
+let check_lookup := {f} => {
+	let g := typed_fn2_equiv_guard(List(Tree), Tree, Tree)
+	g(t(raw_assoc_lookup), { value := t({ new := f; proof := {_rows, _k} => qed }); guard := t })
+}
+test check_lookup(raw_assoc_lookup).fst = "Ok"
+test check_lookup(broken_lookup) = Err("proof rejected by core/kernel.disp")

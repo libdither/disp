@@ -1,0 +1,336 @@
+// Verified private memoization and lookup-table projection VDC combinators (`MemoCell`).
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+// ---- 1. Cache soundness relation and curried `MemoCell` VDC combinators ----
+
+/// A lookup table `tbl : M` is sound for `spec : K -> V` when every hit `[v]` satisfies `v = spec(k)`.
+MemoSound : {K : Type_0, V : Type_0, M : Type_0, spec : K -> V, get : M -> K -> List(V)} ->
+	Unit -> M -> Type_0 :=>
+	{_u, tbl} => {k : K} ->
+		if (get(tbl, k).is_nil) { Unit } else { Eq(get(tbl, k).head, spec(k)) }
+
+/// Relate a pure output `v : V` to a memoized output `(v', tbl')` carrying private cache `tbl' : M`.
+MemoOut : {V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0} -> V -> Pair(V, M) -> Type_0 :=>
+	{v, out} => Pair(Eq(v, out.fst), Inv(unit, out.snd))
+
+/// A memoized stateful step `step : K -> M -> Pair(V, M)` simulates `spec : K -> V` under `Inv`.
+MemoCell : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	spec : K -> V, step : K -> M -> Pair(V, M)} -> Type_0 :=>
+	{k : K} -> RelCell(Unit, M, V, Pair(V, M), Inv, MemoOut(V, M, Inv), {_u} => spec(k), step(k))
+
+/// Cache-insertion cell: storing `(k, spec(k))` preserves cache invariant `Inv`.
+MemoCell.put_law : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	spec : K -> V, put : M -> K -> V -> M} -> Type_0 :=>
+	{k : K} -> RelCell(Unit, M, Unit, M, Inv, Inv, {_u} => unit, {tbl} => put(tbl, k, spec(k)))
+
+/// Canonical lookup-or-miss memoization step sharing one table probe per query.
+memo_step : {K : Type_0, V : Type_0, M : Type_0,
+	get : M -> K -> List(V), put : M -> K -> V -> M,
+	miss : K -> M -> Pair(V, M), k : K, tbl : M} -> Pair(V, M) :=> {
+	let hit := get(tbl, k)
+	if (hit.is_nil) {
+		let (v, tbl1) := miss(k, tbl)
+		(v, put(tbl1, k, v))
+	} else { (hit.head, tbl) }
+}
+
+/// Canonical pure-miss memoization step sharing one table probe per query.
+memo_pure_step : {K : Type_0, V : Type_0, M : Type_0,
+	spec : K -> V, get : M -> K -> List(V), put : M -> K -> V -> M,
+	k : K, tbl : M} -> Pair(V, M) :=> {
+	let hit := get(tbl, k)
+	if (hit.is_nil) {
+		let v := spec(k)
+		(v, put(tbl, k, v))
+	} else { (hit.head, tbl) }
+}
+
+/// Build a `MemoCell` for a pure miss computation `spec` with a sound cache `put`.
+MemoCell.pure_step : {K : Type_0, V : Type_0, M : Type_0,
+	spec : K -> V, get : M -> K -> List(V), put : M -> K -> V -> M,
+	put_ok : MemoCell.put_law(K, V, M, MemoSound(K, V, M, spec, get), spec, put)} ->
+	MemoCell(K, V, M, MemoSound(K, V, M, spec, get), spec,
+		memo_pure_step(K, V, M, spec, get, put)) :=>
+	{k, _u, tbl, inv} =>
+		if (get(tbl, k).is_nil) { (qed, put_ok(k, unit, tbl, inv)) }
+		else { (seq(inv(k), qed), inv) }
+
+/// Build a `MemoCell` for a stateful/recursive miss cell threading cache `M`.
+MemoCell.stateful_step : {K : Type_0, V : Type_0, M : Type_0,
+	spec : K -> V, get : M -> K -> List(V), put : M -> K -> V -> M,
+	miss : K -> M -> Pair(V, M),
+	miss_cell : MemoCell(K, V, M, MemoSound(K, V, M, spec, get), spec, miss),
+	put_ok : MemoCell.put_law(K, V, M, MemoSound(K, V, M, spec, get), spec, put)} ->
+	MemoCell(K, V, M, MemoSound(K, V, M, spec, get), spec, memo_step(K, V, M, get, put, miss)) :=>
+	{k, _u, tbl, inv} =>
+		if (get(tbl, k).is_nil) {
+			let (eq_v, inv1) := miss_cell(k, unit, tbl, inv)
+			let tbl1 := miss(k, tbl).snd
+			if (is_leaf(eq_v)) { (qed, put_ok(k, unit, tbl1, inv1)) }
+			else { (eq_v, inv1) }
+		} else { (seq(inv(k), qed), inv) }
+
+/// Sequential composition of two pure specs `f` then `g`.
+memo_pipe_spec : {A : Type_0, B : Type_0, C : Type_0, f : A -> B, g : B -> C, a : A} -> C :=> g(f(a))
+
+/// Sequential composition of two memoized steps sharing one private cache `M`.
+memo_pipe_step : {A : Type_0, B : Type_0, C : Type_0, M : Type_0,
+	step1 : A -> M -> Pair(B, M), step2 : B -> M -> Pair(C, M), a : A, tbl : M} -> Pair(C, M) :=> {
+	let (b, tbl1) := step1(a, tbl)
+	step2(b, tbl1)
+}
+
+/// Compose two memoized stages sharing one private cache `M` via `RelPaste`.
+MemoCell.compose : {A : Type_0, B : Type_0, C : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	f : A -> B, g : B -> C, step1 : A -> M -> Pair(B, M), step2 : B -> M -> Pair(C, M),
+	c1 : MemoCell(A, B, M, Inv, f, step1), c2 : MemoCell(B, C, M, Inv, g, step2)} ->
+	MemoCell(A, C, M, Inv, memo_pipe_spec(A, B, C, f, g), memo_pipe_step(A, B, C, M, step1, step2)) :=>
+	{a} => RelPaste(Unit, M, B, Pair(B, M), C, Pair(C, M),
+		Inv, MemoOut(B, M, Inv), MemoOut(C, M, Inv),
+		{_u} => f(a), step1(a), g, {st} => step2(st.fst, st.snd),
+		c1(a), {_b, st, rel} => {
+			let eq_b := rel.fst
+			let inv1 := rel.snd
+			if (is_leaf(eq_b)) { c2(st.fst, unit, st.snd, inv1) }
+			else { c2(st.fst, unit, st.snd, inv1) }
+		})
+
+/// Monadic bind step threading private cache `M` from `st1` into continuation `k_step`.
+memo_bind_step : {V : Type_0, W : Type_0, M : Type_0,
+	st1 : M -> Pair(V, M), k_step : V -> M -> Pair(W, M), tbl : M} -> Pair(W, M) :=> {
+	let (b, tbl1) := st1(tbl)
+	k_step(b, tbl1)
+}
+
+/// Sequentially bind a memoized computation into a continuation sharing private cache `M`.
+MemoCell.bind : {V : Type_0, W : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	v : V, st1 : M -> Pair(V, M),
+	c1 : RelCell(Unit, M, V, Pair(V, M), Inv, MemoOut(V, M, Inv), {_u} => v, st1),
+	k_spec : V -> W, k_step : V -> M -> Pair(W, M),
+	c2 : MemoCell(V, W, M, Inv, k_spec, k_step)} ->
+	RelCell(Unit, M, W, Pair(W, M), Inv, MemoOut(W, M, Inv),
+		{_u} => k_spec(v), memo_bind_step(V, W, M, st1, k_step)) :=>
+	RelPaste(Unit, M, V, Pair(V, M), W, Pair(W, M),
+		Inv, MemoOut(V, M, Inv), MemoOut(W, M, Inv),
+		{_u} => v, st1, k_spec, {st} => k_step(st.fst, st.snd),
+		c1, {_b, st, rel} => {
+			let eq_b := rel.fst
+			let inv1 := rel.snd
+			if (is_leaf(eq_b)) { c2(st.fst, unit, st.snd, inv1) }
+			else { c2(st.fst, unit, st.snd, inv1) }
+		})
+
+/// Single-key lookup-or-miss memoization step sharing one table probe at `k`.
+memo_step_at : {K : Type_0, V : Type_0, M : Type_0,
+	get : M -> K -> List(V), put : M -> K -> V -> M,
+	k : K, miss : M -> Pair(V, M), tbl : M} -> Pair(V, M) :=> {
+	let hit := get(tbl, k)
+	if (hit.is_nil) {
+		let (v, tbl1) := miss(tbl)
+		(v, put(tbl1, k, v))
+	} else { (hit.head, tbl) }
+}
+
+/// Wrap a single key's miss cell with lookup-or-insert caching at `k`.
+MemoCell.cache_at : {K : Type_0, V : Type_0, M : Type_0,
+	spec : K -> V, get : M -> K -> List(V), put : M -> K -> V -> M,
+	k : K, miss : M -> Pair(V, M),
+	miss_cell : RelCell(Unit, M, V, Pair(V, M),
+		MemoSound(K, V, M, spec, get), MemoOut(V, M, MemoSound(K, V, M, spec, get)),
+		{_u} => spec(k), miss),
+	put_ok : MemoCell.put_law(K, V, M, MemoSound(K, V, M, spec, get), spec, put)} ->
+	RelCell(Unit, M, V, Pair(V, M),
+		MemoSound(K, V, M, spec, get), MemoOut(V, M, MemoSound(K, V, M, spec, get)),
+		{_u} => spec(k), memo_step_at(K, V, M, get, put, k, miss)) :=>
+	{_u, tbl, inv} =>
+		if (get(tbl, k).is_nil) {
+			RelPaste(Unit, M, V, Pair(V, M), V, Pair(V, M),
+				MemoSound(K, V, M, spec, get),
+				MemoOut(V, M, MemoSound(K, V, M, spec, get)),
+				MemoOut(V, M, MemoSound(K, V, M, spec, get)),
+				{_u} => spec(k), miss,
+				{v} => v, {st} => (st.fst, put(st.snd, k, st.fst)),
+				miss_cell,
+				{_v, st, rel} => {
+					let eq_v := rel.fst
+					let inv1 := rel.snd
+					if (is_leaf(eq_v)) { (qed, put_ok(k, unit, st.snd, inv1)) }
+					else { (eq_v, inv1) }
+				},
+				unit, tbl, inv)
+		} else { (seq(inv(k), qed), inv) }
+
+/// Project away the private cache `M` on a single memoized call via `ObserveCell`.
+MemoCell.observe_one : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	spec : K -> V, step : K -> M -> Pair(V, M),
+	cell : MemoCell(K, V, M, Inv, spec, step),
+	init : M, init_ok : Inv(unit, init), k : K} ->
+	Eq(spec(k), step(k, init).fst) :=>
+	ObserveCell(Unit, M, V, Pair(V, M), V,
+		Inv, MemoOut(V, M, Inv), {_u} => spec(k), step(k), cell(k),
+		{_u} => init, {_u} => init_ok,
+		{v} => v, pair_fst, {_v, _out, rel} => rel.fst, unit)
+
+/// Static lookup-table projection: a sound read-only table accelerates `spec` with fallback.
+MemoCell.table_project : {K : Type_0, V : Type_0, M : Type_0,
+	spec : K -> V, get : M -> K -> List(V),
+	tbl : M, sound : MemoSound(K, V, M, spec, get, unit, tbl), k : K} ->
+	Eq(spec(k), {
+		let hit := get(tbl, k)
+		if (hit.is_nil) { spec(k) } else { hit.head }
+	}) :=>
+	if (get(tbl, k).is_nil) { qed } else { seq(sound(k), qed) }
+
+// ---- 2. Batch memoization over query lists (`MemoCell.map`) ----
+
+/// Rewrite both endpoints of an `Eq`-targeted `RelCell` along pointwise equalities.
+MemoCell.rew_eq : {A : Type_0, B : Type_0, O : Type_0, R : A -> B -> Type_0,
+	f1 : A -> O, f2 : A -> O, g1 : B -> O, g2 : B -> O,
+	ef : {a : A} -> Eq(f1(a), f2(a)), eg : {b : B} -> Eq(g1(b), g2(b)),
+	cell : RelCell(A, B, O, O, R, Eq, f2, g2)} ->
+	RelCell(A, B, O, O, R, Eq, f1, g1) :=>
+	{a, b, r} => seq(ef(a), seq(eg(b), seq(cell(a, b, r), qed)))
+
+/// Paste one memoized head step above a tail batch cell via `RelPaste`.
+MemoCell.cons_cell : {V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	v0 : V, st0 : M -> Pair(V, M),
+	head_cell : RelCell(Unit, M, V, Pair(V, M), Inv, MemoOut(V, M, Inv), {_u} => v0, st0),
+	vs_s : List(V), vs_f : M -> List(V),
+	tail_cell : RelCell(Unit, M, List(V), List(V), Inv, Eq, {_u} => vs_s, vs_f)} ->
+	RelCell(Unit, M, List(V), List(V), Inv, Eq,
+		{_u} => cons(v0, vs_s),
+		{tbl} => cons(st0(tbl).fst, vs_f(st0(tbl).snd))) :=>
+	RelPaste(Unit, M, V, Pair(V, M), List(V), List(V),
+		Inv, MemoOut(V, M, Inv), Eq,
+		{_u} => v0, st0,
+		{v} => cons(v, vs_s), {st} => cons(st.fst, vs_f(st.snd)),
+		head_cell,
+		{_v, st, rel} => seq(rel.fst, seq(tail_cell(unit, st.snd, rel.snd), qed)))
+
+/// Specialize `MemoCell.cons_cell` to a keyed `MemoCell` step at element `x`.
+MemoCell.step_list : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	spec : K -> V, step : K -> M -> Pair(V, M),
+	cell : MemoCell(K, V, M, Inv, spec, step),
+	x : K, vs_s : List(V), vs_f : M -> List(V),
+	tail_cell : RelCell(Unit, M, List(V), List(V), Inv, Eq, {_u} => vs_s, vs_f)} ->
+	RelCell(Unit, M, List(V), List(V), Inv, Eq,
+		{_u} => cons(spec(x), vs_s),
+		{tbl} => cons(step(x, tbl).fst, vs_f(step(x, tbl).snd))) :=>
+	MemoCell.cons_cell(V, M, Inv, spec(x), step(x), cell(x), vs_s, vs_f, tail_cell)
+
+/// Lift any single-step `MemoCell` to a batch query loop via inductive `RelPaste`.
+MemoCell.map : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
+	spec : K -> V, step : K -> M -> Pair(V, M),
+	cell : MemoCell(K, V, M, Inv, spec, step),
+	run_spec : List(K) -> List(V), run_fast : List(K) -> M -> List(V),
+	s_nil : Eq(run_spec([]), []),
+	s_cons : {k : K, ks : List(K)} -> Eq(run_spec(cons(k, ks)), cons(spec(k), run_spec(ks))),
+	f_nil : {tbl : M} -> Eq(run_fast([], tbl), []),
+	f_cons : {k : K, ks : List(K), tbl : M} ->
+		Eq(run_fast(cons(k, ks), tbl), cons(step(k, tbl).fst, run_fast(ks, step(k, tbl).snd))),
+	ks : List(K)} ->
+	RelCell(Unit, M, List(V), List(V), Inv, Eq, {_u} => run_spec(ks), run_fast(ks)) :=
+	{K, V, M, Inv, spec, step, cell, run_spec, run_fast, s_nil, s_cons, f_nil, f_cons} => {
+		let rec go : {ks : List(K)} ->
+			RelCell(Unit, M, List(V), List(V), Inv, Eq, {_u} => run_spec(ks), run_fast(ks)) :=
+			{ks} => if (ks.is_nil) {
+				{_u, tbl, _inv} => seq(s_nil, seq(f_nil(tbl), qed))
+			} else {
+				let x := ks.head
+				let tl := ks.tail
+				MemoCell.rew_eq(Unit, M, List(V), Inv,
+					{_u} => run_spec(cons(x, tl)), {_u} => cons(spec(x), run_spec(tl)),
+					run_fast(cons(x, tl)), {tbl} => cons(step(x, tbl).fst, run_fast(tl, step(x, tbl).snd)),
+					{_u} => s_cons(x, tl), {tbl} => f_cons(x, tl, tbl),
+					MemoCell.step_list(K, V, M, Inv, spec, step, cell, x, run_spec(tl), run_fast(tl), go(tl)))
+			}
+		go
+	}
+
+// ---- 3. Reusable verified cache backends (`NatCache`, `TreeCache`, `BucketCache`) ----
+
+let rec nat_get_fn : ErasedForall({V} => List(Pair(Nat, V)) -> Nat -> List(V)) :=
+	{tbl, k} =>
+		if (tbl.is_nil) { [] }
+		else if (tbl.head.fst == k) { [tbl.head.snd] }
+		else { nat_get_fn(tbl.tail, k) }
+
+/// Association-list lookup for `Nat` keys (`[v]` on hit, `[]` on miss).
+nat_cache_get : {V : Type_0, tbl : List(Pair(Nat, V)), k : Nat} -> List(V) :=>
+	nat_get_fn(tbl, k)
+
+/// Prepend `(k, v)` to a `Nat`-keyed association cache.
+nat_cache_put : {V : Type_0, tbl : List(Pair(Nat, V)), k : Nat, v : V} -> List(Pair(Nat, V)) :=>
+	cons((k, v), tbl)
+
+/// Empty `Nat`-keyed cache is vacuously sound for every spec.
+nat_cache_empty : {V : Type_0, spec : Nat -> V} ->
+	MemoSound(Nat, V, List(Pair(Nat, V)), spec, nat_cache_get(V), unit, []) :=> {_k} => unit
+
+/// Inserting `(k, spec(k))` into a `Nat`-keyed cache preserves `MemoSound`.
+nat_cache_put_law : {V : Type_0, spec : Nat -> V} ->
+	MemoCell.put_law(Nat, V, List(Pair(Nat, V)),
+		MemoSound(Nat, V, List(Pair(Nat, V)), spec, nat_cache_get(V)),
+		spec, nat_cache_put(V)) :=>
+	{k, _u, _tbl, inv, q} => if (k == q) { qed } else { inv(q) }
+
+let rec tree_get_fn : ErasedForall({V} => List(Pair(Tree, V)) -> Tree -> List(V)) :=
+	{tbl, k} =>
+		if (tbl.is_nil) { [] }
+		else if (tbl.head.fst == k) { [tbl.head.snd] }
+		else { tree_get_fn(tbl.tail, k) }
+
+/// Association-list lookup for `Tree` keys (`[v]` on hit, `[]` on miss).
+tree_cache_get : {V : Type_0, tbl : List(Pair(Tree, V)), k : Tree} -> List(V) :=>
+	tree_get_fn(tbl, k)
+
+/// Prepend `(k, v)` to a `Tree`-keyed association cache.
+tree_cache_put : {V : Type_0, tbl : List(Pair(Tree, V)), k : Tree, v : V} -> List(Pair(Tree, V)) :=>
+	cons((k, v), tbl)
+
+/// Empty `Tree`-keyed cache is vacuously sound for every spec.
+tree_cache_empty : {V : Type_0, spec : Tree -> V} ->
+	MemoSound(Tree, V, List(Pair(Tree, V)), spec, tree_cache_get(V), unit, []) :=> {_k} => unit
+
+/// Inserting `(k, spec(k))` into a `Tree`-keyed cache preserves `MemoSound`.
+tree_cache_put_law : {V : Type_0, spec : Tree -> V} ->
+	MemoCell.put_law(Tree, V, List(Pair(Tree, V)),
+		MemoSound(Tree, V, List(Pair(Tree, V)), spec, tree_cache_get(V)),
+		spec, tree_cache_put(V)) :=>
+	{k, _u, _tbl, inv, q} => if (k == q) { qed } else { inv(q) }
+
+let rec cache_bkt_fn : ErasedForall({V} =>
+	List(Pair(Tree, List(Pair(Tree, V)))) -> Tree -> List(Pair(Tree, V))) :=
+	{tbl, b} =>
+		if (tbl.is_nil) { [] }
+		else if (tbl.head.fst == b) { tbl.head.snd }
+		else { cache_bkt_fn(tbl.tail, b) }
+
+/// Slot-bucketed cache lookup (`[v]` on hit, `[]` on miss).
+bucket_cache_get : {V : Type_0, slot : Tree -> Tree,
+	tbl : List(Pair(Tree, List(Pair(Tree, V)))), k : Tree} -> List(V) :=>
+	tree_get_fn(cache_bkt_fn(tbl, slot(k)), k)
+
+/// Insert `(k, v)` into its slot bucket. Newer entries shadow older buckets for the same slot.
+bucket_cache_put : {V : Type_0, slot : Tree -> Tree,
+	tbl : List(Pair(Tree, List(Pair(Tree, V)))), k : Tree, v : V} ->
+	List(Pair(Tree, List(Pair(Tree, V)))) :=>
+	cons((slot(k), cons((k, v), cache_bkt_fn(tbl, slot(k)))), tbl)
+
+/// Empty slot-bucketed cache is vacuously sound for every slot function and spec.
+bucket_cache_empty : {V : Type_0, slot : Tree -> Tree, spec : Tree -> V} ->
+	MemoSound(Tree, V, List(Pair(Tree, List(Pair(Tree, V)))), spec, bucket_cache_get(V, slot), unit, []) :=>
+	{_k} => unit
+
+/// Inserting `(k, spec(k))` preserves `MemoSound` for every slot function, even on collisions.
+bucket_cache_put_law : {V : Type_0, slot : Tree -> Tree, spec : Tree -> V} ->
+	MemoCell.put_law(Tree, V, List(Pair(Tree, List(Pair(Tree, V)))),
+		MemoSound(Tree, V, List(Pair(Tree, List(Pair(Tree, V)))), spec, bucket_cache_get(V, slot)),
+		spec, bucket_cache_put(V, slot)) :=>
+	{k, _u, _tbl, inv, q} =>
+		if (slot(k) == slot(q)) {
+			if (k == q) { qed } else { inv(q) }
+		} else { inv(q) }

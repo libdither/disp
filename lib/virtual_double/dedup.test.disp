@@ -1,0 +1,49 @@
+// Tests for `DedupCell` (`lib/virtual_double/dedup.disp`) and its verified clients (`dedup_clients.disp`).
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "dedup.disp"
+open use "dedup_clients.disp"
+
+// ---- 1. Client 1: Order-preserving metadata-row dedup (shape-bucketed + cutoff) ----
+let rows_small := [
+	(("a", "rec"), 1), (("b", "rec"), 2), (("a", "rec"), 9),
+	(("c", "tag"), 3), (("b", "rec"), 8), (("d", "fld"), 4)
+]
+let rows_expected := [(("a", "rec"), 1), (("b", "rec"), 2), (("c", "tag"), 3), (("d", "fld"), 4)]
+test dedup_meta_spec(rows_small) = rows_expected
+test dedup_meta_fast(rows_small) = rows_expected
+test dedup_meta_fast([]) = []
+
+let rec pad_meta := {n, acc} =>
+	if (is_zero(n)) { acc } else { pad_meta(nat_pred(n), cons((("k", n), n), acc)) }
+let rows_wide := raw_append(rows_small, raw_append(pad_meta(20, []), rows_small))
+test dedup_meta_fast(rows_wide) = dedup_meta_spec(rows_wide)
+
+// Non-string / arbitrary tree keys remain in the verified domain.
+let odd_rows := [t, t(1), (t, 2), (1, 3), (t, 9), (t(5), 6), (1, 7)]
+test dedup_meta_fast(odd_rows) = dedup_meta_spec(odd_rows)
+test dedup_meta_correct(odd_rows) = qed
+
+// ---- 2. Client 2: Last-byte bucketed binding dedup ----
+let bindings := [("ax", 1), ("by", 2), ("cx", 3), ("by", 9), ("ax", 8), ("dz", 4)]
+test dedup_bindings_fast(bindings) = [("ax", 1), ("by", 2), ("cx", 3), ("dz", 4)]
+test dedup_bindings_fast(bindings) = dedup_bindings_spec(bindings)
+test dedup_bindings_fast([]) = []
+test dedup_bindings_correct(bindings) = qed
+
+// ---- 3. Client 3: Association-table seen-set dedup ----
+let keys := ["alpha", "beta", "alpha", "gamma", "beta", "delta", t, t(1), t]
+test dedup_keys_tbl(keys) = ["alpha", "beta", "gamma", "delta", t, t(1)]
+test dedup_keys_tbl(keys) = dedup_keys_spec(keys)
+test dedup_keys_tbl([]) = []
+test dedup_keys_tbl_correct(keys) = qed
+
+// ---- 4. Soundness: guard accepts valid membership spec and rejects buggy membership ----
+let broken_mem := {keys, _k} => not(keys.is_nil)
+let check_mem := {f} => {
+	let g := typed_fn2_equiv_guard(Tree, Tree, Bool)
+	g(t(raw_mem), { value := t({ new := f; proof := {_keys, _k} => qed }); guard := t })
+}
+test check_mem(raw_mem).fst = "Ok"
+test check_mem(broken_mem) = Err("proof rejected by core/kernel.disp")

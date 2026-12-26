@@ -1,0 +1,46 @@
+// Tests for `MemoCell` (`lib/virtual_double/memo.disp`) and its verified clients (`memo_clients.disp`).
+open use "../surface.disp"
+open use raw "../guards.disp"
+open use "memo.disp"
+open use "memo_clients.disp"
+
+let t1 := t
+let t2 := (t, t(t))
+let t3 := ((t, t(1)), (2, t))
+let batch := [t1, t2, t3, t2, t1, t3, t2]
+
+// ---- 1. Client 1: `TreeCache` batch memoization of `size_of` ----
+test batch_size_fast([]) = []
+test batch_size_fast(batch) = batch_size_spec(batch)
+test batch_size_correct(batch) = qed
+
+// ---- 2. Client 2: `BucketCache` slot-bucketed batch memoization of `size_of` ----
+test batch_bsize_fast([]) = []
+test batch_bsize_fast(batch) = batch_size_spec(batch)
+test batch_bsize_correct(batch) = qed
+
+// ---- 3. Client 3: Static lookup-table projection ----
+test tri2_fast(0) = 0
+test tri2_fast(1) = 2
+test tri2_fast(4) = 20
+test tri2_fast(5) = 30
+test tri2_fast(7) = tri2_spec(7)
+test tri2_fast_correct(3) = qed
+test tri2_fast_correct(6) = qed
+
+// ---- 4. Client 4: 2-stage cache-threading pipeline (`MemoCell.compose` + `MemoCell.observe_one`) ----
+test dbl_inc_fast(0) = 1
+test dbl_inc_fast(1) = 3
+test dbl_inc_fast(3) = 7
+test dbl_inc_fast(5) = dbl_inc_spec(5)
+test dbl_inc_correct(4) = qed
+
+// ---- 5. Soundness: guard accepts valid replacement and rejects bogus cache hit ----
+let id_nat := {n} => succ(n)
+let broken_nat := {n} => if (n == 2) { 99 } else { succ(n) }
+let check_nat := {f} => {
+	let g := typed_fn_equiv_guard(Nat, Nat)
+	g(t(id_nat), { value := t({ new := f; proof := {_n} => qed }); guard := t })
+}
+test check_nat(id_nat).fst = "Ok"
+test check_nat(broken_nat) = Err("proof rejected by core/kernel.disp")

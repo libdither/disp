@@ -1,0 +1,44 @@
+// Tests for `FoldCell` & `MapCell` (`lib/virtual_double/fold.disp`) and clients (`fold_clients.disp`).
+open use "../surface.disp"
+open use raw "../guards.disp"
+open use "fold.disp"
+open use "fold_clients.disp"
+
+// ---- 1. `FoldCell.difflist_r` + `DiffRel.exit` reverse ----
+test rev_fast([]) = []
+test rev_fast([1, 2, 3, 4]) = [4, 3, 2, 1]
+test rev_fast([1, 2, 3, 4]) = rev_spec([1, 2, 3, 4])
+test rev_fast_correct([1, 2, 3]) = qed
+
+// ---- 2. `FoldCell.difflist_l` + `DiffRel` flatten ----
+test flatten_fast([]) = []
+test flatten_fast([[1, 2], [], [3], [4, 5]]) = [1, 2, 3, 4, 5]
+test flatten_fast([[1, 2], [], [3], [4, 5]]) = flatten_spec([[1, 2], [], [3], [4, 5]])
+test flatten_fast_correct([[1], [2, 3]]) = qed
+
+// ---- 3. `MapCell.fuse_map` and `MapCell.fuse_map_filter` ----
+test scale_inc_fast([]) = []
+test scale_inc_fast([0, 1, 2, 3]) = [1, 3, 5, 7]
+test scale_inc_fast([0, 1, 2, 3]) = scale_inc_spec([0, 1, 2, 3])
+test scale_inc_correct([2, 4]) = qed
+
+test inc_pos_fast([]) = []
+test inc_pos_fast([0, 1, 0, 2, 3]) = [2, 3, 4]
+test inc_pos_fast([0, 1, 0, 2, 3]) = inc_pos_spec([0, 1, 0, 2, 3])
+test inc_pos_correct([0, 5]) = qed
+
+// ---- 4. `MapCell.fuse_fold_filter_map_eq` ----
+test sum_pos_dbl_fast([]) = 0
+test sum_pos_dbl_fast([0, 1, 0, 2, 3]) = 12
+test sum_pos_dbl_fast([0, 1, 0, 2, 3]) = sum_pos_dbl_spec([0, 1, 0, 2, 3])
+test sum_pos_dbl_correct([0, 2, 3]) = qed
+
+// ---- 5. Soundness: guard accepts valid replacement and rejects buggy fold ----
+let id_list := {xs} => xs
+let broken_list := {_xs} => []
+let check_list := {f} => {
+	let g := typed_fn_equiv_guard(List(Nat), List(Nat))
+	g(t(id_list), { value := t({ new := f; proof := {_xs} => qed }); guard := t })
+}
+test check_list(id_list).fst = "Ok"
+test check_list(broken_list) = Err("proof rejected by core/kernel.disp")

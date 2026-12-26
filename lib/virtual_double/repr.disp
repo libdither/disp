@@ -1,0 +1,151 @@
+// Representation-refinement VDC cells (`ReprCell`, `ReprCell2`, `ReprCell.observe_view`).
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+open use "../transport.disp"
+open use "../search/refine.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+/// Polymorphic unary view record matching `View(A -> C)` for every discrete codomain `C`.
+ReprView : Type_0 -> Type_0 -> Type_0 := {A, C} => Record {
+	label : Tree
+	spec : A -> C
+	value : A -> C
+	code : Tree
+	proof : {a : A} -> Eq(spec(a), value(a))
+}
+
+/// Polymorphic binary view record matching `View(A -> A -> C)` for every discrete codomain `C`.
+ReprView2 : Type_0 -> Type_0 -> Type_0 := {A, C} => Record {
+	label : Tree
+	spec : A -> A -> C
+	value : A -> A -> C
+	code : Tree
+	proof : {a1 : A, a2 : A} -> Eq(spec(a1, a2), value(a1, a2))
+}
+
+// ---- 1. `ReprCell`: bijective representation refinement bridging `Equiv`, `Transport`, and `View` ----
+
+/// Graph relation of an equivalence `e : Equiv(A, B)`: `e.fst(a) = b`.
+EquivRel : {A : Type_0, B : Type_0, e : Equiv(A, B)} -> A -> B -> Type_0 :=>
+	{a, b} => Eq(e.fst(a), b)
+
+/// Unary representation-refinement cell across equivalences `eA` and `eC`.
+ReprCell : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), f : A -> C, g : B -> D} -> Type_0 :=>
+	RelCell(A, B, C, D, EquivRel(A, B, eA), EquivRel(C, D, eC), f, g)
+
+/// Lift a pointwise commutation equation into a `ReprCell`.
+ReprCell.of_comm : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), f : A -> C, g : B -> D,
+	comm : {a : A} -> Eq(eC.fst(f(a)), g(eA.fst(a)))} ->
+	ReprCell(A, B, C, D, eA, eC, f, g) :=>
+	{a, _b, eq_ab} => seq(eq_ab, comm(a))
+
+/// Vertically paste two `ReprCell`s via `RelPaste`, eliminating intermediate conversions.
+ReprCell.paste : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0, F : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), eE : Equiv(E, F),
+	f : A -> C, g : B -> D, h : C -> E, k : D -> F,
+	p : ReprCell(A, B, C, D, eA, eC, f, g), q : ReprCell(C, D, E, F, eC, eE, h, k)} ->
+	ReprCell(A, B, E, F, eA, eE, {a} => h(f(a)), {b} => k(g(b))) :=>
+	RelPaste(A, B, C, D, E, F,
+		EquivRel(A, B, eA), EquivRel(C, D, eC), EquivRel(E, F, eE),
+		f, g, h, k, p, q)
+
+/// Decode a `ReprCell` back to pointwise equality on `A -> C` via `ObserveCell` + `DecodeCell`.
+ReprCell.to_eq : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), f : A -> C, g : B -> D,
+	cell : ReprCell(A, B, C, D, eA, eC, f, g), a : A} ->
+	Eq(f(a), { let (_, fromC, _, _) := eC; fromC(g(eA.fst(a))) }) :=> {
+	let (toC, fromC, retrC, _) := eC
+	ObserveCell(A, B, C, D, C, EquivRel(A, B, eA), EquivRel(C, D, eC), f, g, cell,
+		eA.fst, {_x} => qed, {c} => c, fromC,
+		{c, d, edge} => DecodeCell(C, D, toC, fromC, retrC, c, d, edge), a)
+}
+
+/// Materialize any `ReprCell` as a kernel-verified `View(A -> C)` for `lib/search/refine.disp`.
+ReprCell.to_view : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	label : Tree, eA : Equiv(A, B), eC : Equiv(C, D), f : A -> C, g : B -> D,
+	cell : ReprCell(A, B, C, D, eA, eC, f, g)} -> ReprView(A, C) :=> {
+	let (_, fromC, _, _) := eC
+	View.new{
+		label := label
+		spec := f
+		value := {a} => fromC(g(eA.fst(a)))
+		code := t
+		proof := {a} => ReprCell.to_eq(A, B, C, D, eA, eC, f, g, cell, a)
+	}
+}
+
+/// Commutation law bridging `Transport.coe_inv` on `UnaryF` into `ReprCell.of_comm` (zero client proof).
+ReprCell.coe_inv_comm : {A : Type_0, B : Type_0, e : Equiv(A, B), g : B -> B, a : A} ->
+	Eq(e.fst(Transport.coe_inv(UnaryF, UnaryF.tr, A, B, e, g, a)), g(e.fst(a))) :=> {
+	let (_, _, _, sect) := e
+	sect(g(e.fst(a)))
+}
+
+/// Commutation law bridging `Transport.coe` on `UnaryF` into `ReprCell.of_comm` (zero client proof).
+ReprCell.coe_comm : {A : Type_0, B : Type_0, e : Equiv(A, B), f : A -> A, a : A} ->
+	Eq(e.fst(f(a)), Transport.coe(UnaryF, UnaryF.tr, A, B, e, f, e.fst(a))) :=> {
+	let (_, _, retr, _) := e
+	seq(retr(a), qed)
+}
+
+// ---- 2. `ReprCell2` (binary operations) and lossy/asymmetric `ReprCell.observe_view` ----
+
+/// Binary representation-refinement cell across `eA : Equiv(A, B)` and `eC : Equiv(C, D)`.
+ReprCell2 : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), f : A -> A -> C, g : B -> B -> D} -> Type_0 :=>
+	{a1 : A, b1 : B} -> EquivRel(A, B, eA, a1, b1) ->
+		ReprCell(A, B, C, D, eA, eC, f(a1), g(b1))
+
+/// Lift a binary commutation equation into a `ReprCell2`.
+ReprCell2.of_comm : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), f : A -> A -> C, g : B -> B -> D,
+	comm : {a1 : A, a2 : A} -> Eq(eC.fst(f(a1, a2)), g(eA.fst(a1), eA.fst(a2)))} ->
+	ReprCell2(A, B, C, D, eA, eC, f, g) :=>
+	{a1, _b1, eq1, a2, _b2, eq2} => seq(eq1, seq(eq2, comm(a1, a2)))
+
+/// Decode a `ReprCell2` back to pointwise equality on `A -> A -> C`.
+ReprCell2.to_eq : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	eA : Equiv(A, B), eC : Equiv(C, D), f : A -> A -> C, g : B -> B -> D,
+	cell : ReprCell2(A, B, C, D, eA, eC, f, g), a1 : A, a2 : A} ->
+	Eq(f(a1, a2), { let (_, fromC, _, _) := eC; fromC(g(eA.fst(a1), eA.fst(a2))) }) :=>
+	ReprCell.to_eq(A, B, C, D, eA, eC, f(a1), g(eA.fst(a1)), cell(a1, eA.fst(a1), qed), a2)
+
+/// Materialize a `ReprCell2` as a verified `View(A -> A -> C)`.
+ReprCell2.to_view : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
+	label : Tree, eA : Equiv(A, B), eC : Equiv(C, D), f : A -> A -> C, g : B -> B -> D,
+	cell : ReprCell2(A, B, C, D, eA, eC, f, g)} -> ReprView2(A, C) :=> {
+	let (_, fromC, _, _) := eC
+	View.new{
+		label := label
+		spec := f
+		value := {a1, a2} => fromC(g(eA.fst(a1), eA.fst(a2)))
+		code := t
+		proof := {a1, a2} => ReprCell2.to_eq(A, B, C, D, eA, eC, f, g, cell, a1, a2)
+	}
+}
+
+/// Commutation law bridging `Transport.coe_inv` on `BinaryF` into `ReprCell2.of_comm` (zero client proof).
+ReprCell2.coe_inv_comm : {A : Type_0, B : Type_0, e : Equiv(A, B), g : B -> B -> B, a1 : A, a2 : A} ->
+	Eq(e.fst(Transport.coe_inv(BinaryF, BinaryF.tr, A, B, e, g, a1, a2)), g(e.fst(a1), e.fst(a2))) :=> {
+	let (_, _, _, sect) := e
+	sect(g(e.fst(a1), e.fst(a2)))
+}
+
+/// Lift any lossy/asymmetric `RelCell` (e.g. `DiffList` or hash-trie index) into a verified `View`.
+ReprCell.observe_view : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, O : Type_0,
+	label : Tree, R : A -> B -> Type_0, S : C -> D -> Type_0, spec : A -> C, fast : B -> D,
+	cell : RelCell(A, B, C, D, R, S, spec, fast),
+	encode : A -> B, enter : {a : A} -> R(a, encode(a)),
+	observe : C -> O, read : D -> O,
+	exit : {c : C, d : D} -> S(c, d) -> Eq(observe(c), read(d))} ->
+	ReprView(A, O) :=>
+	View.new{
+		label := label
+		spec := {a} => observe(spec(a))
+		value := {a} => read(fast(encode(a)))
+		code := t
+		proof := {a} => ObserveCell(A, B, C, D, O, R, S, spec, fast, cell, encode, enter, observe, read, exit, a)
+	}
