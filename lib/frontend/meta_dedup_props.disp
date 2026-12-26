@@ -11,6 +11,7 @@ open use "meta_dedup.disp"
 let Rows := List(Tree)
 raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
 raw let seen_row : Rows -> Tree -> Bool := raw_mem
+raw let append_rows : Rows -> Rows -> Rows := raw_append
 
 /// Exact copy of `expr.disp:conflicting_tag` for `(key, value)` tag-conflict checking.
 raw rec conflicting_tag_spec : {rows : Rows, key : Tree, first : Tree} -> Bool :=>
@@ -117,3 +118,16 @@ rec st_dedup_meta_preserves_conflict : {xs : Rows, k : Tree} ->
 	Eq(conflicting_tag_spec(st_dedup_meta_spec(xs), k, t), conflicting_tag_spec(xs, k, t)) :=>
 	seq(dedup_go_eq_fwd(xs, [], []),
 		seq(dedup_fwd_conflict_none(xs, [], k), qed))
+
+/// Order-preserving metadata splice preserves newest-first `assoc_lookup` over `raw_append(src, dst)`.
+rec st_splice_meta_preserves_lookup : {src : Rows, dst : Rows, k : Tree} ->
+	Eq(assoc_lookup(st_splice_meta_spec(src, dst), k), assoc_lookup(append_rows(src, dst), k)) :=>
+	if (src.is_nil) { qed }
+	else { st_dedup_meta_preserves_lookup(append_rows(src, dst), k) }
+
+/// Order-preserving metadata splice preserves ambiguous-tag detection (`expr.disp:conflicting_tag`).
+rec st_splice_meta_preserves_conflict : {src : Rows, dst : Rows, k : Tree} ->
+	Eq(conflicting_tag_spec(st_splice_meta_spec(src, dst), k, t),
+		conflicting_tag_spec(append_rows(src, dst), k, t)) :=>
+	if (src.is_nil) { qed }
+	else { st_dedup_meta_preserves_conflict(append_rows(src, dst), k) }

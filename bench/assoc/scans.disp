@@ -108,7 +108,7 @@ raw let checked_shadow := {index, value, name} => {
 }
 
 raw rec st_checked_shadow_all := {index, bindings} =>
-	if (bindings.is_nil) { index }
+	if (index.is_nil || bindings.is_nil) { index }
 	else {
 		let (name, value) := bindings.head
 		st_checked_shadow_all(checked_shadow(index, value, name), bindings.tail)

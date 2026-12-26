@@ -5,12 +5,12 @@ open use raw "../guards.disp"
 open use "checked_exports.disp"
 open use "checked_exports_verified.disp"
 let checked := use "checked_exports.opt.disp"
-let raw_checked := use raw "checked_exports.opt.disp"
+let raw_impl := use raw "checked_exports_impl.disp"
 let state := use raw "state.disp"
 
-test raw_checked.st_checked_exports_fast = checked.st_checked_exports_fast
+test raw_impl.st_checked_exports_fast = checked.st_checked_exports
 test state.st_checked_exports = checked.st_checked_exports
-test state.st_checked_exports = checked.st_checked_exports_fast
+test state.st_checked_exports = raw_impl.st_checked_exports_fast
 
 let cert1 := ("Cert", 1)
 let cert2 := ("Cert", 2)
@@ -53,9 +53,9 @@ let f95 := mk_facts(95, [])
 let f96 := mk_facts(96, [])
 let e191 := mk_exps(191, [])
 let e192 := mk_exps(192, [])
-test checked.st_use_checked_exports_index(f95, e192) = false
-test checked.st_use_checked_exports_index(f96, e191) = false
-test checked.st_use_checked_exports_index(f96, e192) = true
+test raw_impl.st_use_checked_exports_index(f95, e192) = false
+test raw_impl.st_use_checked_exports_index(f96, e191) = false
+test raw_impl.st_use_checked_exports_index(f96, e192) = true
 
 let wide_facts := raw_append(facts, f96)
 let wide_exps := raw_append(exps, e192)

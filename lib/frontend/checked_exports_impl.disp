@@ -1,0 +1,59 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "checked_exports.disp"
+raw let export_index := use raw "assoc_index.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "checked_exports.disp"
+let export_index := use "assoc_index.disp"
+
+let Rows := List(Tree)
+let CheckedIndex := List(Pair(Tree, Rows))
+
+/// Retain public certified references using a suffix-stripped export bucket index.
+raw rec published_refs_idx : {refs : Rows, value : Tree, idx : Rows} -> Rows :=>
+	if (refs.is_nil) { [] }
+	else {
+		let (owner, cert) := refs.head
+		let rest := published_refs_idx(refs.tail, value, idx)
+		if (is_fork(owner)) {
+			if (is_fork(cert)) {
+				let hit := export_index.assoc_get(idx, owner)
+				if (hit == t(value)) { cons(refs.head, rest) } else { rest }
+			} else { rest }
+		} else { rest }
+	}
+
+/// Filter a checked-fact index using a prebuilt export bucket index.
+raw rec checked_exports_idx : {facts : CheckedIndex, idx : Rows} -> CheckedIndex :=>
+	if (facts.is_nil) { [] }
+	else {
+		let (value, refs) := facts.head
+		let public := published_refs_idx(refs, value, idx)
+		let rest := checked_exports_idx(facts.tail, idx)
+		if (public.is_nil) { rest } else { cons((value, public), rest) }
+	}
+
+/// Check whether `xs` has more than `n` checked-fact entries.
+raw rec wide_facts : CheckedIndex -> Nat -> Bool := {xs, n} =>
+	if (xs.is_nil) { false }
+	else if (is_zero(n)) { true }
+	else { wide_facts(xs.tail, nat_pred(n)) }
+
+/// Check whether `xs` has more than `n` export rows.
+raw rec wide_rows : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide_rows(tl, nat_pred(n)) }, xs)
+
+/// Width gate: switch to suffix-stripped bucketed lookup at 96+ checked facts and 192+ exports.
+raw rec st_use_checked_exports_index : CheckedIndex -> Rows -> Bool := {facts, exports} =>
+	if (wide_facts(facts, 95)) { wide_rows(exports, 191) } else { false }
+
+/// Verified width-gated bucket-indexed checked-export filter.
+raw st_checked_exports_fast : CheckedIndex -> Rows -> CheckedIndex := {facts, exports} =>
+	if (st_use_checked_exports_index(facts, exports)) {
+		checked_exports_idx(facts, export_index.assoc_build(exports))
+	} else {
+		st_checked_exports_spec(facts, exports)
+	}

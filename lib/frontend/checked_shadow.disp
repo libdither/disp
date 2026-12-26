@@ -46,6 +46,6 @@ raw rec checked_shadow_loop : {bindings : Rows, index : Rows} -> Rows :=>
 raw st_checked_shadow_all_spec : Rows -> Rows -> Rows := {index, bindings} =>
 	checked_shadow_loop(bindings, index)
 
-/// Guarded bulk checked-shadow operation; verified overlays replace it via `rel_guard`.
-guard(rel_guard({old, new} => {index : Rows, bindings : Rows} -> Eq(new(index, bindings), old(index, bindings))))
+/// Guarded bulk checked-shadow operation; verified overlays replace it via `typed_fn2_equiv_guard`.
+guard(typed_fn2_equiv_guard(Rows, Rows, Rows))
 st_checked_shadow_all : Rows -> Rows -> Rows := st_checked_shadow_all_spec

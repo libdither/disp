@@ -1,19 +1,30 @@
 // lint-allow-file(no-tree-type)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
-raw open use raw "../virtual_double/select.disp"
+raw open use raw "../raw_util.disp"
 raw open use raw "assoc.disp"
 open use "../surface.disp"
 open use raw "../guards.disp"
-open use "../virtual_double/select.disp"
 open use "assoc.disp"
 
 let Rows := List(Tree)
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+
+/// Extract the key from a metadata `(key, value)` row as a typed `Tree` projection.
+raw rec open_key : Tree -> Tree := {x} => x.fst
+
+/// Reference open-metadata filter loop over `src` and `bound`.
+raw rec open_meta_go : {entries : Rows, src : Rows, bound : Rows, acc : Rows} -> Rows :=>
+	if (entries.is_nil) { rev_acc(acc, []) }
+	else {
+		let nm := open_key(entries.head)
+		let keep := assoc_lookup(src, nm) == assoc_lookup(bound, nm)
+		open_meta_go(entries.tail, src, bound, if (keep) { cons(entries.head, acc) } else { acc })
+	}
 
 /// Retain imported metadata rows whose binding in `src` survived guarding unchanged in `bound`.
 raw st_open_metadata_spec : Rows -> Rows -> Rows -> Rows := {entries, src, bound} =>
-	if (src == bound) { entries }
-	else { select_rows(entries, {e} => assoc_lookup(src, e.fst) == assoc_lookup(bound, e.fst), []) }
+	if (src == bound) { entries } else { open_meta_go(entries, src, bound, []) }
 
 /// Guarded open-metadata filter; verified overlays replace it via `rel_guard`.
 guard(rel_guard({old, new} => {a : Rows, b : Rows, c : Rows} -> Eq(new(a, b, c), old(a, b, c))))

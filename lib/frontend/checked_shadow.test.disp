@@ -5,12 +5,12 @@ open use raw "../guards.disp"
 open use "checked_shadow.disp"
 open use "checked_shadow_verified.disp"
 let checked := use "checked_shadow.opt.disp"
-let raw_checked := use raw "checked_shadow.opt.disp"
+let raw_impl := use raw "checked_shadow_impl.disp"
 let state := use raw "state.disp"
 
-test raw_checked.st_checked_shadow_all_fast = checked.st_checked_shadow_all_fast
+test raw_impl.st_checked_shadow_all_fast = checked.st_checked_shadow_all
 test state.st_checked_shadow_all = checked.st_checked_shadow_all
-test state.st_checked_shadow_all = checked.st_checked_shadow_all_fast
+test state.st_checked_shadow_all = raw_impl.st_checked_shadow_all_fast
 
 // Exact reference fold over `state.disp:checked_shadow` (original `module.disp:checked_shadow_all`).
 let rec state_shadow_all := {index, bindings} =>
@@ -32,14 +32,14 @@ test state.st_checked_shadow_all([], bs_small) = []
 test state.st_checked_shadow_all(idx_small, []) = idx_small
 test state.st_checked_shadow_all(idx_small, bs_small) = st_checked_shadow_all_spec(idx_small, bs_small)
 test state.st_checked_shadow_all(idx_small, bs_small) = state_shadow_all(idx_small, bs_small)
-// Only the first entry for key `10` is shadowed (matching `raw_assoc_set`), and mismatched value `99` leaves `20` untouched.
+// Only the first entry for key `10` is shadowed (matching `raw_assoc_set`); mismatched value `99` leaves `20` intact.
 test state.st_checked_shadow_all(idx_small, bs_small) = [
 	(10, [("b", cert1)]),
 	(20, [("c", cert1)]),
 	(10, [("a", cert2)])
 ]
 
-// Cutoff at 32 index entries x 32 bindings, plus colliding-shape keys and non-string keys.
+// Cutoff at 32 index entries x 96 bindings, plus colliding-shape keys and non-string keys.
 let rec mk_idx := {n, acc} =>
 	if (is_zero(n)) { acc }
 	else {
@@ -55,30 +55,31 @@ let rec mk_bs := {n, tag, acc} =>
 	}
 let i31 := mk_idx(31, [])
 let i32 := mk_idx(32, [])
-let b31 := mk_bs(31, 1, [])
-let b32 := mk_bs(32, 1, [])
-test checked.st_use_shadow_index(i31, b32) = false
-test checked.st_use_shadow_index(i32, b31) = false
-test checked.st_use_shadow_index(i32, b32) = true
+let b95 := mk_bs(95, 1, [])
+let b96 := mk_bs(96, 1, [])
+test raw_impl.st_use_shadow_index(i31, b96) = false
+test raw_impl.st_use_shadow_index(i32, b95) = false
+test raw_impl.st_use_shadow_index(i32, b96) = true
 
 // Empty index fast path with large bindings.
-test state.st_checked_shadow_all([], b32) = []
+test state.st_checked_shadow_all([], b96) = []
 
 // Above cutoff: mixed hits, misses, colliding-shape tuples `(1, n)` vs `(2, n)`, and arbitrary tree keys.
 let odd_idx := [(t, [("z", cert1)]), (t(7), [(t("y"), cert2)])]
 let odd_bs := [("z", t), ("y", t(7)), ("nope", t(8))]
 let wide_idx := raw_append(idx_small, raw_append(i32, odd_idx))
-let wide_bs := raw_append(bs_small, raw_append(mk_bs(20, 1, []), raw_append(mk_bs(24, 2, []), odd_bs)))
-test state.st_checked_shadow_all(i31, b32) = st_checked_shadow_all_spec(i31, b32)
+let wide_bs := raw_append(bs_small, raw_append(mk_bs(48, 1, []), raw_append(mk_bs(52, 2, []), odd_bs)))
+test raw_impl.st_use_shadow_index(wide_idx, wide_bs) = true
+test state.st_checked_shadow_all(i31, b96) = st_checked_shadow_all_spec(i31, b96)
 test state.st_checked_shadow_all(wide_idx, wide_bs) = st_checked_shadow_all_spec(wide_idx, wide_bs)
 test state.st_checked_shadow_all(wide_idx, wide_bs) = state_shadow_all(wide_idx, wide_bs)
 
-// Guard rejection: ignoring `bindings` cannot pass the 2-arg `rel_guard`.
+// Guard rejection: ignoring `bindings` cannot pass `typed_fn2_equiv_guard(Rows, Rows, Rows)`.
 let base_fn := {idx, bs} => if (bs.is_nil) { idx } else { [] }
 let broken := {idx, _bs} => idx
 let propose := {f} => {
 	let Rows := List(Tree)
-	let g := rel_guard({old, new} => {index : Rows, bindings : Rows} -> Eq(new(index, bindings), old(index, bindings)))
+	let g := typed_fn2_equiv_guard(Rows, Rows, Rows)
 	g(t(base_fn), { value := t({ new := f; proof := {_a, _b} => qed }); guard := t })
 }
 test (base_fn(idx_small, bs_small) != broken(idx_small, bs_small)) = true

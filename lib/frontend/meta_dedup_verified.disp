@@ -24,3 +24,26 @@ installed_meta_dedup_preserves_lookup : {xs : List(Tree), k : Tree} ->
 installed_meta_dedup_preserves_conflict : {xs : List(Tree), k : Tree} ->
 	Eq(conflicting_tag_spec(state.st_dedup_meta(xs), k, t), conflicting_tag_spec(xs, k, t)) :=
 	{xs, k} => seq(impl.st_dedup_meta_correct(xs), seq(st_dedup_meta_preserves_conflict(xs, k), qed))
+
+/// The raw frontend installs the exact splice function tree approved by the guard.
+installed_splice_meta : Eq(state.st_splice_meta, checked.st_splice_meta) := qed
+
+/// Observe the full spliced metadata list produced by the installed function on every input.
+installed_splice_meta_correct : {src : List(Tree), dst : List(Tree)} ->
+	Eq(state.st_splice_meta(src, dst), st_splice_meta_spec(src, dst)) :=
+	impl.st_splice_meta_correct
+
+/// The installed metadata splice preserves newest-first `assoc_lookup` over `st_append(src, dst)`.
+installed_splice_meta_preserves_lookup : {src : List(Tree), dst : List(Tree), k : Tree} ->
+	Eq(assoc_lookup(state.st_splice_meta(src, dst), k), assoc_lookup(state.st_append(src, dst), k)) :=
+	{src, dst, k} =>
+		seq(impl.st_splice_meta_correct(src, dst),
+			seq(st_splice_meta_preserves_lookup(src, dst, k), qed))
+
+/// The installed metadata splice preserves ambiguous-tag detection over `st_append(src, dst)`.
+installed_splice_meta_preserves_conflict : {src : List(Tree), dst : List(Tree), k : Tree} ->
+	Eq(conflicting_tag_spec(state.st_splice_meta(src, dst), k, t),
+		conflicting_tag_spec(state.st_append(src, dst), k, t)) :=
+	{src, dst, k} =>
+		seq(impl.st_splice_meta_correct(src, dst),
+			seq(st_splice_meta_preserves_conflict(src, dst, k), qed))
