@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -57,13 +58,18 @@ class TestDepParser(unittest.TestCase):
                 '#syntax "ml"\n'
                 '-- open "ignored.disp"\n'
                 'open "lib/surface.disp"\n'
+                'open raw "lib/prelude.disp"\n'
+                'let div := a // b\n'
                 'open "helper.disp"\n'
             )
             deps_ml = ca.extract_file_deps("test/hosted.cases", ml_src, root, strict=True, is_cases=True)
-            self.assertEqual(deps_ml, {"lib/syntax/ml.disp", "lib/surface.disp", "test/fixtures/helper.disp"})
+            self.assertEqual(
+                deps_ml,
+                {"lib/syntax/ml.disp", "lib/surface.disp", "lib/prelude.disp", "test/fixtures/helper.disp"},
+            )
 
             sexp_src = (
-                '#syntax "../../lib/syntax/sexp.disp"\n'
+                '#syntax "../../lib/syntax/sexp.disp" ; trailing sexp comment\n'
                 '; (use "ignored.disp")\n'
                 '(open (use "../../lib/surface.disp"))\n'
                 '(use-raw "../../lib/prelude.disp")\n'
@@ -79,11 +85,24 @@ class TestDepParser(unittest.TestCase):
                 '/* unclosed comment',
                 "let c := 'x\n",
                 'let x := use 42\n',
+                '#syntax "ml"\nlet x = use 42\n',
+                '#syntax "sexp"\n(use 42)\n',
+                '#syntax "sexp"\n(use-raw foo)\n',
                 '#syntax "custom_dialect.disp"\nlet x := 1\n',
                 'open use "../../../escape.disp"\n',
             ):
                 with self.subTest(bad=bad), self.assertRaises(ca.ParseError):
                     ca.extract_file_deps("lib/bad.disp", bad, root, strict=True)
+
+            # Symlinked parent directory must also be rejected (not only leaf symlinks).
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "secret.disp").write_text("raw s := t\n")
+            repo = root / "repo"
+            (repo / "lib").mkdir(parents=True)
+            (repo / "lib/linkdir").symlink_to(outside)
+            with self.assertRaises(ca.ParseError):
+                ca.extract_file_deps("lib/entry.disp", 'open use "linkdir/secret.disp"\n', repo, strict=True)
 
             # Empty body with custom #syntax (e.g. test/fixtures/syntax_cycle.disp) is valid.
             deps = ca.extract_file_deps("test/fixtures/syntax_cycle.disp", '#syntax "syntax_cycle.disp"\n', root, strict=True)
@@ -184,6 +203,110 @@ class TestRealRepoGraph(unittest.TestCase):
         self.assertEqual(r_cli["tool_suites"], ["command"])
         self.assertFalse(r_cli["website"])
 
+        # Direct example / bench / tactics / boot-tested regressions
+        for ex in ("examples/hello.disp", "examples/echo.disp", "lib/theories/tactics.disp"):
+            r_ex = ca.analyze_changes([ex], event_name="pull_request", repo_root=ROOT, graph=g)
+            self.assertTrue(r_ex["code"], ex)
+            self.assertIn("command", r_ex["tool_suites"], ex)
+        r_frames = ca.analyze_changes(["bench/proposals/frames.disp"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertTrue(r_frames["code"])
+        self.assertIn("optimizer", r_frames["tool_suites"])
+        r_sha = ca.analyze_changes(["lib/crypto/sha256.test.disp"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertTrue(r_sha["boot"])
+        r_showcase = ca.analyze_changes(["examples/showcase.disp"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertTrue(r_showcase["website"])
+        r_clbg = ca.analyze_changes(["bench/clbg/nbody.disp"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertTrue(r_clbg["website"])
+
+        # Unknown non-.disp/.md asset under lib/ fails closed to full.
+        r_lib_unknown = ca.analyze_changes(["lib/unexpected.txt"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertEqual(r_lib_unknown["mode"], "full")
+
+        # Control character in changed path fails closed to full.
+        r_nl = ca.analyze_changes(["README.md\ncore/kernel.disp"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertEqual(r_nl["mode"], "full")
+        self.assertTrue(r_nl["boot"])
+        self.assertTrue(r_nl["stage0"])
+
+    def test_driver_literal_paths_trigger_expected_jobs(self) -> None:
+        """Drift guard: every literal repo .disp/.cases/.lock.json path in CI drivers & disp-boot triggers its job."""
+        g = (self.fwd, self.rev)
+        pat = re.compile(r'["\']((?:core|lib|test|examples|bench|scripts)/[A-Za-z0-9_./-]+\.(?:disp|cases|lock\.json))["\']')
+        driver_expect = [
+            ("boot/disp-boot/src/lib.rs", "boot", None),
+            ("scripts/native-check.py", "tool", "command"),
+            ("scripts/test-native-cli.py", "tool", "command"),
+            ("scripts/test-native-tools.py", "tool", "targets"),
+            ("scripts/test-native-targets.py", "tool", "targets"),
+            ("scripts/test-gpu-vulkan.py", "tool", "targets"),
+            ("scripts/test-native-generation.py", "tool", "optimizer"),
+            ("scripts/test-native-optimizer.py", "tool", "optimizer"),
+        ]
+        # Extra dynamically-formatted paths in disp-boot and test-native-optimizer.
+        extra_paths = [
+            ("boot/disp-boot/src/lib.rs", "boot", None, "lib/theories/recursor_cases.disp"),
+            ("boot/disp-boot/src/lib.rs", "boot", None, "lib/theories/refinement_cases.disp"),
+            ("scripts/test-native-optimizer.py", "tool", "optimizer", "bench/proposals/frames.disp"),
+        ]
+        # `native-check.py` lists `.cases` and core/lib `.test.disp` suites as shard weights / fixtures.
+        native_check_suite_only = {
+            "core/kernel.test.disp", "core/power_kernels.test.disp",
+            "test/algebra.cases", "test/checked.cases", "test/guards.cases",
+            "test/hosted.cases", "test/methods.cases", "test/trust.cases",
+        }
+        for driver, kind, expected_tool in driver_expect:
+            txt = (ROOT / driver).read_text(encoding="utf-8")
+            hits = sorted({m.group(1) for m in pat.finditer(txt) if (ROOT / m.group(1)).exists()})
+            for path in hits:
+                if driver == "scripts/native-check.py" and path in native_check_suite_only:
+                    continue
+                if driver == "boot/disp-boot/src/lib.rs" and path in (
+                    "lib/frontend/cli.disp", "lib/flywheel/core_extract.disp",
+                    "lib/x86/fo_x86.disp", "lib/x86/elf64.disp",
+                ):
+                    # Compiler bootstrap inputs (not unit-tested inside `cargo test`), still fail-closed full.
+                    r = ca.analyze_changes([path], event_name="pull_request", repo_root=ROOT, graph=g)
+                    self.assertEqual(r["mode"], "full", f"{driver} -> {path}")
+                    continue
+                with self.subTest(driver=driver, path=path):
+                    r = ca.analyze_changes([path], event_name="pull_request", repo_root=ROOT, graph=g)
+                    self.assertTrue(r["code"], f"{driver} -> {path} skipped code")
+                    if kind == "boot":
+                        self.assertTrue(r["boot"], f"{driver} -> {path} skipped boot cargo test")
+                    else:
+                        self.assertTrue(r["run_tools"], f"{driver} -> {path} skipped run_tools")
+                        self.assertIn(expected_tool, r["tool_suites"], f"{driver} -> {path} missed {expected_tool}")
+        for driver, kind, expected_tool, path in extra_paths:
+            with self.subTest(driver=driver, path=path):
+                r = ca.analyze_changes([path], event_name="pull_request", repo_root=ROOT, graph=g)
+                self.assertTrue(r["code"])
+                if kind == "boot":
+                    self.assertTrue(r["boot"])
+                else:
+                    self.assertIn(expected_tool, r["tool_suites"])
+
+    def test_stdlib_key_covers_full_transitive_closure(self) -> None:
+        std_deps = ca.transitive_closure(self.fwd, ["lib/std.disp"])
+        self.assertIn("lib/traits/foldable.disp", std_deps)
+        self.assertIn("lib/typeset.disp", std_deps)
+        k1 = ca.compute_stdlib_key(self.fwd, ROOT)
+        self.assertRegex(k1, r"^[0-9a-f]{24}$")
+        # Copy transitive closure into a temp dir and verify mutating foldable.disp changes stdlib_key.
+        with tempfile.TemporaryDirectory(prefix="disp-std-key-") as td:
+            tmp = Path(td)
+            for rel in std_deps:
+                dst = tmp / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel, dst)
+            k_base = ca.compute_stdlib_key(self.fwd, tmp)
+            self.assertEqual(k_base, k1)
+            (tmp / "lib/traits/foldable.disp").write_text(
+                (tmp / "lib/traits/foldable.disp").read_text(encoding="utf-8") + "\n// tweak\n",
+                encoding="utf-8",
+            )
+            k_mut = ca.compute_stdlib_key(self.fwd, tmp)
+            self.assertNotEqual(k_mut, k_base)
+
     def test_fail_closed_global_triggers_and_events(self) -> None:
         g = (self.fwd, self.rev)
         for path in (
@@ -206,8 +329,9 @@ class TestRealRepoGraph(unittest.TestCase):
                 self.assertTrue(r["code"])
                 self.assertEqual(r["shard_count"], ca.MAX_SHARDS)
                 self.assertEqual(r["tool_suites"], list(ca.ALL_TOOL_SUITES))
-                if path.startswith("boot/"):
+                if path.startswith(("boot/", "core/")):
                     self.assertTrue(r["boot"])
+                if path.startswith("boot/"):
                     self.assertTrue(r["stage0"])
 
         for ev in ("push", "workflow_dispatch"):
@@ -256,11 +380,52 @@ class TestSyntheticRepo(unittest.TestCase):
             r_del_mod = ca.analyze_changes(["lib/a.disp"], event_name="pull_request", repo_root=repo)
             self.assertEqual(r_del_mod["mode"], "full")
 
-            # Restore a.disp and inject parse error -> fails closed to full.
+            # Restore a.disp and inject parse error -> fails closed to full with boot=True.
             (repo / "lib/a.disp").write_text('let broken := "unclosed\n')
             r_bad = ca.analyze_changes(["lib/b.disp"], event_name="pull_request", repo_root=repo)
             self.assertEqual(r_bad["mode"], "full")
+            self.assertTrue(r_bad["boot"])
             self.assertIn("parse error", r_bad["reason"])
+
+    def test_git_mv_rename_never_bypasses_ci(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="disp-ci-mv-") as td:
+            repo = Path(td)
+            self._make_repo(repo)
+            (repo / "core").mkdir()
+            (repo / "research").mkdir()
+            (repo / "core/kernel.disp").write_text("raw k := t\n")
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@example.com",
+                "GIT_CONFIG_NOSYSTEM": "1",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, env=env, check=True)
+            # Rename core/kernel.disp -> research/kernel.md (would silently bypass without --no-renames!)
+            subprocess.run(["git", "mv", "core/kernel.disp", "research/kernel.md"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "mv kernel"], cwd=repo, env=env, check=True)
+
+            files = ca._git_diff_files("HEAD~1", "HEAD", repo)
+            self.assertIn("core/kernel.disp", files)
+            self.assertIn("research/kernel.md", files)
+            r_mv = ca.analyze_changes(files, event_name="pull_request", repo_root=repo)
+            self.assertEqual(r_mv["mode"], "full")
+            self.assertTrue(r_mv["code"])
+            self.assertTrue(r_mv["boot"])
+
+            # Verify --null CLI reads git diff -z output identically.
+            zfile = repo / "zfiles"
+            zfile.write_bytes(b"core/kernel.disp\0research/kernel.md\0")
+            gh_out = repo / "gh_out"
+            rc = ca.main(["--event", "pull_request", "--repo-root", str(repo), "--null",
+                          "--files-file", str(zfile), "--github-output", str(gh_out)])
+            self.assertEqual(rc, 0)
+            kv = dict(line.split("=", 1) for line in gh_out.read_text().splitlines())
+            self.assertEqual(kv["mode"], "full")
+            self.assertEqual(kv["boot"], "true")
+            self.assertRegex(kv["stdlib_key"], r"^[0-9a-f]{24}$")
 
     def test_shard_sizing_and_github_outputs(self) -> None:
         self.assertEqual(ca.compute_shard_count([], full=False), 0)

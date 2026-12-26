@@ -191,22 +191,61 @@ can_download_seed() {
   [[ "$(uname -s)" == "Linux" && "$(uname -m)" == "x86_64" ]]
 }
 
-fetch_remote_seed_key() {
+fetch_remote_manifest() {
+  local dest="$1"
   can_download_seed || return 1
-  curl -fsSL --connect-timeout 5 --max-time 15 "$SEED_URL/$SEED_ASSET.sources" 2>/dev/null | tr -d '\r\n'
+  curl -fsSL --connect-timeout 5 --max-time 15 "$SEED_URL/$SEED_ASSET.manifest" -o "$dest" 2>/dev/null || return 1
+}
+
+parse_manifest_field() {
+  local file="$1" key="$2"
+  awk -F= -v k="$key" '$1 == k { print $2; exit }' "$file" | tr -d '\r\n'
+}
+
+is_sha256_hex() {
+  [[ "$1" =~ ^[0-9a-f]{64}$ ]]
 }
 
 download_remote_seed() {
-  local dest_dir="$1"
+  local dest_dir="$1" require_manifest="${2:-0}" expected_key="${3:-}"
   can_download_seed || return 1
   mkdir -p "$dest_dir"
   echo "==> Fetching seed binary from $SEED_URL..." >&2
-  curl -fsSL --connect-timeout 5 --max-time 60 "$SEED_URL/$SEED_ASSET.sources" -o "$dest_dir/seed.sources" 2>/dev/null || return 1
-  curl -fsSL --connect-timeout 5 --max-time 60 "$SEED_URL/$SEED_ASSET.gz.sha256" -o "$dest_dir/seed.gz.sha256" 2>/dev/null || return 1
-  curl -fsSL --connect-timeout 5 --max-time 60 "$SEED_URL/$SEED_ASSET.sha256" -o "$dest_dir/seed.sha256" 2>/dev/null || return 1
+  local want_gz="" want_bin="" seed_key="" has_manifest=0
+  if fetch_remote_manifest "$dest_dir/seed.manifest"; then
+    local ver
+    ver="$(parse_manifest_field "$dest_dir/seed.manifest" version)"
+    seed_key="$(parse_manifest_field "$dest_dir/seed.manifest" sources)"
+    want_gz="$(parse_manifest_field "$dest_dir/seed.manifest" gz_sha256)"
+    want_bin="$(parse_manifest_field "$dest_dir/seed.manifest" bin_sha256)"
+    if [[ "$ver" == "1" ]] && is_sha256_hex "$seed_key" && is_sha256_hex "$want_gz" && is_sha256_hex "$want_bin"; then
+      has_manifest=1
+      printf '%s\n' "$seed_key" > "$dest_dir/seed.sources"
+    elif [[ "$require_manifest" -eq 1 ]]; then
+      echo "WARNING: remote seed manifest is malformed" >&2
+      return 1
+    fi
+  fi
+  if [[ "$require_manifest" -eq 1 && "$has_manifest" -ne 1 ]]; then
+    echo "WARNING: remote seed manifest missing; refusing unbundled exact-seed hit" >&2
+    return 1
+  fi
+  if [[ -n "$expected_key" && "$seed_key" != "$expected_key" ]]; then
+    return 1
+  fi
+  if [[ "$has_manifest" -ne 1 ]]; then
+    # Legacy fallback (for bootstrapping as a build seed against older releases without a manifest).
+    curl -fsSL --connect-timeout 5 --max-time 60 "$SEED_URL/$SEED_ASSET.gz.sha256" -o "$dest_dir/seed.gz.sha256" 2>/dev/null || return 1
+    curl -fsSL --connect-timeout 5 --max-time 60 "$SEED_URL/$SEED_ASSET.sha256" -o "$dest_dir/seed.sha256" 2>/dev/null || return 1
+    want_gz="$(awk '{print $1}' "$dest_dir/seed.gz.sha256")"
+    want_bin="$(awk '{print $1}' "$dest_dir/seed.sha256")"
+    if ! is_sha256_hex "$want_gz" || ! is_sha256_hex "$want_bin"; then
+      echo "WARNING: remote legacy seed checksum is malformed" >&2
+      return 1
+    fi
+  fi
   curl -fsSL --connect-timeout 5 --max-time 60 "$SEED_URL/$SEED_ASSET.gz" -o "$dest_dir/seed.gz" 2>/dev/null || return 1
-  local want_gz got_gz want_bin got_bin seed_key
-  want_gz="$(awk '{print $1}' "$dest_dir/seed.gz.sha256")"
+  local got_gz got_bin
   got_gz="$(file_sha256 "$dest_dir/seed.gz")"
   if [[ -z "$want_gz" || "$want_gz" != "$got_gz" ]]; then
     echo "WARNING: downloaded seed archive SHA-256 mismatch (got $got_gz, expected $want_gz)" >&2
@@ -214,7 +253,6 @@ download_remote_seed() {
   fi
   gzip -dc "$dest_dir/seed.gz" > "$dest_dir/seed" || return 1
   chmod +x "$dest_dir/seed"
-  want_bin="$(awk '{print $1}' "$dest_dir/seed.sha256")"
   got_bin="$(file_sha256 "$dest_dir/seed")"
   if [[ -z "$want_bin" || "$want_bin" != "$got_bin" ]]; then
     echo "WARNING: downloaded seed binary SHA-256 mismatch (got $got_bin, expected $want_bin)" >&2
@@ -224,8 +262,7 @@ download_remote_seed() {
     echo "WARNING: downloaded seed binary failed smoke check" >&2
     return 1
   fi
-  seed_key="$(tr -d '\r\n' < "$dest_dir/seed.sources")"
-  if [[ -n "$seed_key" ]]; then
+  if [[ "$has_manifest" -eq 1 && -n "$seed_key" ]]; then
     store_in_shared_cache "$dest_dir/seed" "$seed_key" 1
   fi
   return 0
@@ -352,7 +389,6 @@ if [[ -n "$EXPLICIT_SEED" ]]; then
 fi
 
 # 2. Exact compiler-key cache hit (local shared cache -> remote seed-latest)
-REMOTE_TRIED=0
 if [[ "$REBUILD" -eq 0 ]]; then
   if exact_hit_in_dir "$SHARED_CACHE/keyed/$INPUTS" "$VERIFY_FIXPOINT" "$INPUTS"; then
     echo "==> Cache hit in $SHARED_CACHE/keyed/$INPUTS (0s build)"
@@ -360,13 +396,10 @@ if [[ "$REBUILD" -eq 0 ]]; then
     exit 0
   fi
 
-  if remote_key="$(fetch_remote_seed_key)" && [[ "$remote_key" == "$INPUTS" ]]; then
-    REMOTE_TRIED=1
-    if download_remote_seed "$TMPD/remote" && [[ "$(tr -d '\r\n' < "$TMPD/remote/seed.sources")" == "$INPUTS" ]]; then
-      echo "==> Exact seed-latest hit for compiler key $INPUTS"
-      install_output "$TMPD/remote/seed" "$INPUTS" 1
-      exit 0
-    fi
+  if download_remote_seed "$TMPD/remote" 1 "$INPUTS"; then
+    echo "==> Exact seed-latest hit for compiler key $INPUTS"
+    install_output "$TMPD/remote/seed" "$INPUTS" 1
+    exit 0
   fi
 fi
 
@@ -384,9 +417,11 @@ for cand in "$OUT" "$SHARED_CACHE/seed-latest" "$ROOT_DIR/.disp-cache/native/dis
   fi
 done
 
-if [[ -z "$SEED_BIN" && "$REMOTE_TRIED" -eq 0 ]]; then
-  if download_remote_seed "$TMPD/remote"; then
+if [[ -z "$SEED_BIN" ]]; then
+  if [[ -x "$TMPD/remote/seed" ]]; then
     SEED_BIN="$TMPD/remote/seed"
+  elif download_remote_seed "$TMPD/remote-seed" 0; then
+    SEED_BIN="$TMPD/remote-seed/seed"
   fi
 fi
 
