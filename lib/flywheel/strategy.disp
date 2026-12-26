@@ -55,7 +55,7 @@ raw let emit_problem := {tools, tgt, ps, cand, outputs, emitters, admit} =>
 		if (bytes.is_nil || not(verified)) { Search.reject("translation") }
 		else if (not(admit(bytes, tcs))) { Search.reject("incompatible image") }
 		else {
-			r <- meta_bench_samples(bytes, tcs, MetaTarget.samples(tgt))
+			r <- meta_bench_samples_for(MetaTools.arch(tools), bytes, tcs, MetaTarget.samples(tgt))
 			if (r.fst != "Ok") { Search.reject("parity") }
 			else {
 				let (actual, cyc) := r.snd

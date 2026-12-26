@@ -793,7 +793,8 @@ raw meta_spec_to_tools := {base_handles, spec} => {
 		verify_opt,
 		spec_verify_x86,
 		spec_verify_memo,
-		cpu_model
+		cpu_model,
+		"x86_64"
 	)
 }
 

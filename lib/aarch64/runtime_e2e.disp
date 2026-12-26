@@ -108,6 +108,11 @@ raw main :: IO(Unit) := {
 			let (rev_fn, (_, (_rev_fo, (rev_bs, rev_tcs)))) := v_rev.snd
 			let (fib_fn, (_, (_fib_fo, (fib_bs, fib_tcs)))) := v_fib.snd
 			let is_a64 := arch == "aarch64"
+			argv <- IO.args
+			strict_env <- IO.get_env("DISP_STRICT_KERNEL")
+			let expect_strict :=
+				raw_mem(argv, "--expect-strict") ||
+				(is_fork(strict_env) && strict_env.fst == "Some" && not(strict_env.snd.is_nil) && strict_env.snd != "0")
 			probe_inst <- IO.install_aarch64(add_fn, add_bs, add_tcs, 2, "kernel-certified")
 			let jit_active := is_a64 && probe_inst.fst == "Ok"
 			_ <- IO.print(raw_str_concat([
@@ -118,6 +123,10 @@ raw main :: IO(Unit) := {
 			]))
 			_ <- if (not(is_a64) && probe_inst.fst == "Ok") {
 				e2e_fail("install_aarch64 unexpectedly succeeded on non-aarch64 host")
+			} else if (is_a64 && expect_strict && probe_inst.fst == "Ok") {
+				e2e_fail("install_aarch64 unexpectedly succeeded under strict-kernel")
+			} else if (is_a64 && not(expect_strict) && probe_inst.fst != "Ok") {
+				e2e_fail(raw_append("install_aarch64 unexpectedly failed on aarch64: ", probe_inst.snd))
 			} else { IO.pure(t) }
 			_ <- e2e_check_bench("nat_add", add_bs, add_tcs, [17, 25], 42, jit_active)
 			_ <- e2e_check_bench("list_rev", rev_bs, rev_tcs, [[1, 2, 3, 4, 5]], [5, 4, 3, 2, 1], jit_active)

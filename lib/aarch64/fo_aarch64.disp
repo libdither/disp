@@ -1737,17 +1737,25 @@ raw rec a64_bytes_match_prog :: {prog : List(AInstr), bs : List(Nat)} -> Bool :=
 			},
 	}
 
+raw let a64_fo_mod_valid := {fo_mod} =>
+	if (is_fork(fo_mod) && fo_mod.fst == "FoMod" && is_fork(fo_mod.snd)) {
+		let (fns, entry_idx) := fo_mod.snd
+		not(fns.is_nil) && nat_lt(entry_idx, raw_len(fns))
+	} else { false }
+
 /// Compile, validate (`a64_all_valid` + 4-byte u8 encoding), and emit `fo_mod` to `A64Emit`.
-raw a64_emit_fo_mod_checked :: {use_memo : Bool, fo_mod : Tree} -> A64Emit :=> {
-	let (prog, tconsts) := a64_compile_fo_mod_with(use_memo, fo_mod)
-	if (prog.is_nil) { A64Emit.Err("empty aarch64 program") }
-	else if (not(a64_all_valid(prog))) { A64Emit.Err("invalid aarch64 instruction") }
+raw a64_emit_fo_mod_checked :: {use_memo : Bool, fo_mod : Tree} -> A64Emit :=>
+	if (not(a64_fo_mod_valid(fo_mod))) { A64Emit.Err("invalid or empty FoMod") }
 	else {
-		let bs := a64_encode_prog(prog)
-		if (not(a64_bytes_match_prog(prog, bs))) { A64Emit.Err("aarch64 byte encoding mismatch") }
-		else { A64Emit.Ok(bs, tconsts) }
+		let (prog, tconsts) := a64_compile_fo_mod_with(use_memo, fo_mod)
+		if (prog.is_nil) { A64Emit.Err("empty aarch64 program") }
+		else if (not(a64_all_valid(prog))) { A64Emit.Err("invalid aarch64 instruction") }
+		else {
+			let bs := a64_encode_prog(prog)
+			if (not(a64_bytes_match_prog(prog, bs))) { A64Emit.Err("aarch64 byte encoding mismatch") }
+			else { A64Emit.Ok(bs, tconsts) }
+		}
 	}
-}
 
 /// Verify that `(bytes, tconsts)` matches the validated AArch64 emission of `fo_mod` (`use_memo = false`).
 raw a64_verify_emit :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=>
