@@ -1828,7 +1828,7 @@ impl Arena {
                         _ => None,
                     };
                     if let Some((fn_h, code_h, tc_h, ar_h)) = parsed {
-                        let arity = self.decode_disp_nat(ar_h) as u32;
+                        let arity = u32::try_from(self.decode_disp_nat(ar_h)).unwrap_or(0);
                         if self.register_x86_morphism_disp(fn_h, code_h, tc_h, arity, true) {
                             Ok(self.encode_disp_ok(unit))
                         } else {
@@ -1839,7 +1839,9 @@ impl Arena {
                     }
                 }
                 ("Runtime", "bench_aarch64_tree") => {
-                    if let Node::Fork(code_h, rest_h) = self.node(arg) {
+                    if self.morphisms.disabled {
+                        Ok(self.encode_disp_err("bench_aarch64_tree disabled under strict-kernel"))
+                    } else if let Node::Fork(code_h, rest_h) = self.node(arg) {
                         if let Node::Fork(tc_h, args_h) = self.node(rest_h) {
                             match (
                                 self.decode_x86_byte_list(code_h),
@@ -1883,7 +1885,7 @@ impl Arena {
                         _ => None,
                     };
                     if let Some((fn_h, code_h, tc_h, ar_h)) = parsed {
-                        let arity = self.decode_disp_nat(ar_h) as u32;
+                        let arity = u32::try_from(self.decode_disp_nat(ar_h)).unwrap_or(0);
                         if self.register_aarch64_morphism_disp(fn_h, code_h, tc_h, arity, true) {
                             Ok(self.encode_disp_ok(unit))
                         } else {

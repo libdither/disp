@@ -289,12 +289,6 @@ mod posix {
         pub fn kill(pid: i32, sig: i32) -> i32;
         pub fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
         pub fn alarm(seconds: u32) -> u32;
-        #[cfg(target_os = "linux")]
-        fn sched_getaffinity(pid: i32, cpusetsize: usize, mask: *mut u8) -> i32;
-        #[cfg(target_os = "linux")]
-        fn sched_setaffinity(pid: i32, cpusetsize: usize, mask: *const u8) -> i32;
-        #[cfg(target_os = "linux")]
-        fn sched_getcpu() -> i32;
     }
 
     pub struct MappedExec {
@@ -422,63 +416,6 @@ mod posix {
                 }
             }
             ((hi as u64) << 32) | (lo as u64)
-        }
-    }
-
-    /// Best-effort Linux CPU affinity guard that restores the prior mask on drop.
-    pub struct AffinityGuard {
-        #[cfg(target_os = "linux")]
-        prev: Option<[u8; 128]>,
-    }
-
-    impl AffinityGuard {
-        pub fn pin(core_opt: Option<i32>) -> Self {
-            #[cfg(target_os = "linux")]
-            {
-                if matches!(core_opt, Some(c) if c < 0) {
-                    return AffinityGuard { prev: None };
-                }
-                let mut prev = [0u8; 128];
-                if unsafe { sched_getaffinity(0, prev.len(), prev.as_mut_ptr()) } != 0 {
-                    return AffinityGuard { prev: None };
-                }
-                let target_core = match core_opt {
-                    Some(c) => c as usize,
-                    None => {
-                        let cur = unsafe { sched_getcpu() };
-                        if cur < 0 {
-                            return AffinityGuard { prev: None };
-                        }
-                        cur as usize
-                    }
-                };
-                if target_core >= prev.len() * 8 {
-                    return AffinityGuard { prev: None };
-                }
-                let mut mask = [0u8; 128];
-                mask[target_core / 8] |= 1u8 << (target_core % 8);
-                if unsafe { sched_setaffinity(0, mask.len(), mask.as_ptr()) } == 0 {
-                    AffinityGuard { prev: Some(prev) }
-                } else {
-                    AffinityGuard { prev: None }
-                }
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                let _ = core_opt;
-                AffinityGuard {}
-            }
-        }
-    }
-
-    impl Drop for AffinityGuard {
-        fn drop(&mut self) {
-            #[cfg(target_os = "linux")]
-            if let Some(prev) = &self.prev {
-                unsafe {
-                    let _ = sched_setaffinity(0, prev.len(), prev.as_ptr());
-                }
-            }
         }
     }
 
@@ -850,7 +787,7 @@ pub fn bench_x86_cycles(
                     posix::close(rfd);
                     posix::alarm(((timeout_ms as u64 + 999) / 1000).max(1) as u32);
                 }
-                let _pin = posix::AffinityGuard::pin(opts.pin_core);
+                let _pin = crate::tree_ctx::AffinityGuard::pin(opts.pin_core);
                 let ret_fn = ret_exec.as_fn();
 
                 let mut ov_buf = [0u64; MAX_BENCH_SAMPLES];
@@ -1057,7 +994,7 @@ pub fn bench_x86_cycles(
         }
 
         // In-process measurement path (no fork overhead).
-        let _pin = posix::AffinityGuard::pin(opts.pin_core);
+        let _pin = crate::tree_ctx::AffinityGuard::pin(opts.pin_core);
         let ret_fn = ret_exec.as_fn();
         for _ in 0..warmup {
             std::hint::black_box(ret_fn(0, 0, 0, 0, std::ptr::null_mut(), 0));
@@ -1169,7 +1106,7 @@ pub(crate) fn bench_x86_tree_cycles(
         let mut mem = vec![0u64; mem_words as usize];
         let info = cpu_info();
         let counter = posix::CounterKind::from_name(&info.counter_kind);
-        let _pin = posix::AffinityGuard::pin(None);
+        let _pin = crate::tree_ctx::AffinityGuard::pin(None);
 
         let mut last_status = 0u64;
         let mut last_handle = LEAF_ID;

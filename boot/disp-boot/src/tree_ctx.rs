@@ -45,7 +45,7 @@ impl TreeCtx {
     }
 
     #[inline]
-    unsafe fn refresh(&mut self) {
+    pub(crate) unsafe fn refresh(&mut self) {
         let (bp, na, bl) = (*self.arena).raw_tiers();
         self.base_ptr = bp;
         self.nodes_adj = na;
@@ -133,6 +133,63 @@ impl X86TreeCtx {
             mem_len,
             false_id,
         }
+    }
+
+    /// Build a locked `X86TreeCtx` directly from Rust slices plus `args_ptr` (using `dummy_arg` when empty).
+    #[inline]
+    pub(crate) unsafe fn from_slices(
+        arena: *mut Arena,
+        memo: Option<&mut CallMemo>,
+        tconsts: &[u64],
+        args: &[u64],
+        mem: &mut [u64],
+        false_id: u64,
+        dummy_arg: &u64,
+    ) -> (Self, *const u64) {
+        let args_ptr = if args.is_empty() {
+            dummy_arg as *const u64
+        } else {
+            args.as_ptr()
+        };
+        let tconsts_ptr = if tconsts.is_empty() {
+            dummy_arg as *const u64
+        } else {
+            tconsts.as_ptr()
+        };
+        let (mem_ptr, mem_len) = if mem.is_empty() {
+            (std::ptr::null_mut(), 0u64)
+        } else {
+            (mem.as_mut_ptr(), mem.len() as u64)
+        };
+        let memo_ptr = match memo {
+            Some(m) => m as *mut CallMemo,
+            None => std::ptr::null_mut(),
+        };
+        (
+            Self::new_for_call(arena, memo_ptr, tconsts_ptr, mem_ptr, mem_len, false_id),
+            args_ptr,
+        )
+    }
+
+    /// Install a custom `rt_*` vtable (e.g. sandbox-disarming wrappers for guarded JIT calls).
+    #[inline]
+    pub(crate) fn set_vtable(
+        &mut self,
+        whnf_word: usize,
+        mk_stem: usize,
+        mk_fork: usize,
+        equal: usize,
+        tapply: usize,
+        memo_get: usize,
+        memo_put: usize,
+    ) {
+        self.fn_whnf_word = whnf_word;
+        self.fn_mk_stem = mk_stem;
+        self.fn_mk_fork = mk_fork;
+        self.fn_equal = equal;
+        self.fn_tapply = tapply;
+        self.fn_memo_get = memo_get;
+        self.fn_memo_put = memo_put;
     }
 
     /// Classify a native tree return `(status_out, ret_word)` into `(status, handle)`.
@@ -237,5 +294,80 @@ pub(crate) extern "C" fn rt_memo_put(
             (*m).insert((func_idx as u32, a0, a1, a2), val);
         }
         val
+    }
+}
+
+/// Best-effort Linux CPU affinity guard shared by x86-64 and AArch64 benchmark runners.
+#[cfg(any(
+    all(target_arch = "x86_64", unix),
+    all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos"))
+))]
+pub(crate) struct AffinityGuard {
+    #[cfg(target_os = "linux")]
+    prev: Option<[u8; 128]>,
+}
+
+#[cfg(any(
+    all(target_arch = "x86_64", unix),
+    all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos"))
+))]
+impl AffinityGuard {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn pin(core_opt: Option<i32>) -> Self {
+        extern "C" {
+            fn sched_getaffinity(pid: i32, cpusetsize: usize, mask: *mut u8) -> i32;
+            fn sched_setaffinity(pid: i32, cpusetsize: usize, mask: *const u8) -> i32;
+            fn sched_getcpu() -> i32;
+        }
+        if matches!(core_opt, Some(c) if c < 0) {
+            return AffinityGuard { prev: None };
+        }
+        let mut prev = [0u8; 128];
+        if unsafe { sched_getaffinity(0, prev.len(), prev.as_mut_ptr()) } != 0 {
+            return AffinityGuard { prev: None };
+        }
+        let target_core = match core_opt {
+            Some(c) => c as usize,
+            None => {
+                let cur = unsafe { sched_getcpu() };
+                if cur < 0 {
+                    return AffinityGuard { prev: None };
+                }
+                cur as usize
+            }
+        };
+        if target_core >= prev.len() * 8 {
+            return AffinityGuard { prev: None };
+        }
+        let mut mask = [0u8; 128];
+        mask[target_core / 8] |= 1u8 << (target_core % 8);
+        if unsafe { sched_setaffinity(0, mask.len(), mask.as_ptr()) } == 0 {
+            AffinityGuard { prev: Some(prev) }
+        } else {
+            AffinityGuard { prev: None }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn pin(_core_opt: Option<i32>) -> Self {
+        AffinityGuard {}
+    }
+}
+
+#[cfg(any(
+    all(target_arch = "x86_64", unix),
+    all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos"))
+))]
+impl Drop for AffinityGuard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(prev) = &self.prev {
+            extern "C" {
+                fn sched_setaffinity(pid: i32, cpusetsize: usize, mask: *const u8) -> i32;
+            }
+            unsafe {
+                let _ = sched_setaffinity(0, prev.len(), prev.as_ptr());
+            }
+        }
     }
 }
