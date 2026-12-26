@@ -1,0 +1,47 @@
+id = "rust"
+label = "Rust"
+family = "systems"
+safety_tier = 3
+runtime_kind = "aot"
+source_extensions = [".rs"]
+nix_shell = "rust"
+stress_emitter = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = ["\\bunsafe\\b", "asm!", "std::arch", "extern\\s+\"C\"", "rayon", "std::thread"]
+idiomatic_safe_ban = ["\\bunsafe\\b", "asm!", "std::arch", "extern\\s+\"C\"", "rayon", "std::thread"]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "libgcc_s\\.so", "libpthread\\.so", "libdl\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "libgcc_s\\.so", "libpthread\\.so", "libdl\\.so", "ld-linux", "linux-vdso"]
+
+[backends.rustc]
+label = "rustc"
+binary = "rustc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["rustc", "--version"]
+cache_env = { CARGO_INCREMENTAL = "0" }
+incr_cache_env = { CARGO_INCREMENTAL = "1" }
+
+[backends.rustc.profiles.check]
+kind = "check"
+build_cmd = ["rustc", "--edition=2021", "--emit=metadata", "--out-dir", "{build_dir}", "{src}"]
+multi_build_cmd = ["rustc", "--edition=2021", "--emit=metadata", "--out-dir", "{build_dir}", "{src}"]
+
+[backends.rustc.profiles.dev]
+kind = "compile"
+build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=0", "-o", "{out}", "{src}"]
+multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=0", "-o", "{out}", "{src}"]
+incr_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=0", "-C", "incremental={build_dir}/incr", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.rustc.profiles.opt]
+kind = "compile"
+build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "{out}", "{src}"]
+multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "{out}", "{src}"]
+incr_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-C", "incremental={build_dir}/incr", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.rustc.profiles.max]
+kind = "compile"
+build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "-o", "{out}", "{src}"]
+multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]

@@ -1,0 +1,15 @@
+id = "lru"
+name = "lru-cache"
+category = "realworld"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "2000"
+
+[workloads]
+smoke = { arg = "2000", expected_sha256 = "ea9290fab0a6446f5643f9218308f0170427f6446cb6463a2949a53d8a17f493" }
+bench = { arg = "100000", expected_sha256 = "acd048c6b0e69eea23b879cc6608db0a04db3d0ba24b941fcba77e21e2aa942d" }
+heavy = { arg = "500000" }
+
+[scaling]
+args = ["200", "700", "2000"]
+min_output_distinct = 3

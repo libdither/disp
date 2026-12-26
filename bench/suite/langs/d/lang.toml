@@ -1,0 +1,218 @@
+id = "d"
+label = "D"
+family = "systems"
+safety_tier = 1
+runtime_kind = "aot"
+source_extensions = [".d"]
+nix_shell = "d"
+stress_emitter = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "asm\\s*\\{",
+    "core\\.simd",
+    "std\\.parallelism",
+    "extern\\s*\\(C\\)",
+]
+idiomatic_safe_ban = [
+    "asm\\s*\\{",
+    "core\\.simd",
+    "std\\.parallelism",
+    "extern\\s*\\(C\\)",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "librt\\.so",
+    "libdl\\.so",
+    "libgcc_s\\.so",
+    "libphobos",
+    "libdruntime",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "librt\\.so",
+    "libdl\\.so",
+    "libgcc_s\\.so",
+    "libphobos",
+    "libdruntime",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.dmd]
+label = "DMD"
+binary = "dmd"
+arches = ["x86_64"]
+version_cmd = ["dmd", "--version"]
+cache_env = {}
+
+[backends.dmd.profiles.check]
+kind = "check"
+build_cmd = ["dmd", "-o-", "{src}"]
+multi_build_cmd = ["dmd", "-o-", "-I={src_dir}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "dmd",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+
+[backends.dmd.profiles.dev]
+kind = "compile"
+build_cmd = ["dmd", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["dmd", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "dmd",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.dmd.profiles.opt]
+kind = "compile"
+build_cmd = ["dmd", "-O", "-inline", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["dmd", "-O", "-inline", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "dmd",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O -inline",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.dmd.profiles.max]
+kind = "compile"
+build_cmd = ["dmd", "-O", "-inline", "-release", "-boundscheck=safeonly", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["dmd", "-O", "-inline", "-release", "-boundscheck=safeonly", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "dmd",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O -inline -release -boundscheck=safeonly",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.dmd.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["dmd", "-O", "-inline", "-release", "-boundscheck=off", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["dmd", "-O", "-inline", "-release", "-boundscheck=off", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "dmd",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O -inline -release -boundscheck=off",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ldc2]
+label = "LDC"
+binary = "ldc2"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["ldc2", "--version"]
+cache_env = {}
+
+[backends.ldc2.profiles.check]
+kind = "check"
+build_cmd = ["ldc2", "-o-", "{src}"]
+multi_build_cmd = ["ldc2", "-o-", "-I={src_dir}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "ldc2",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+
+[backends.ldc2.profiles.dev]
+kind = "compile"
+build_cmd = ["ldc2", "-O0", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["ldc2", "-O0", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "ldc2",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ldc2.profiles.opt]
+kind = "compile"
+build_cmd = ["ldc2", "-O2", "--fp-contract=off", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["ldc2", "-O2", "--fp-contract=off", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "ldc2",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 --fp-contract=off",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ldc2.profiles.max]
+kind = "compile"
+build_cmd = ["ldc2", "-O3", "-mcpu=native", "-flto=full", "--fp-contract=off", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["ldc2", "-O3", "-mcpu=native", "-flto=full", "--fp-contract=off", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "ldc2",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -mcpu=native -flto=full --fp-contract=off",
+    "--ldflags=-O3 -mcpu=native -flto=full --fp-contract=off",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ldc2.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["ldc2", "-O3", "-mcpu=native", "--release", "--boundscheck=off", "--ffast-math", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["ldc2", "-O3", "-mcpu=native", "--release", "--boundscheck=off", "--ffast-math", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/d/incr_build.py",
+    "--dc", "ldc2",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -mcpu=native --release --boundscheck=off --ffast-math",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
