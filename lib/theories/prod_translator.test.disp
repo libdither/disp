@@ -24,7 +24,7 @@ test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(C2.cert_ack)) = false
 test same_claim_check(C2.cert_ack, D_prod(C2.cert_ack)) = true
 test same_claim_check(C2.cert_reuse_left, D_prod(C2.cert_reuse_left)) = true
 
-// Regression: MemoEval nested inside PureOp.Cut second branch (and combined with StepGoal).
+// Regression 1: MemoEval nested inside PureOp.Cut second branch (and combined with StepGoal).
 let pf_cut_memo := eff_op((4, (Unit, t)), (C2.p_check(16), eff_op((12, (t(id_comb), t(t), 16)), eff_op((5, 8), C2.p_check(16)))))
 let cert_cut_memo := Cert.new(ROW_FULL, [], Unit, t, pf_cut_memo)
 test check_cert(cert_cut_memo) = true
@@ -33,7 +33,59 @@ test C2.cert_has_op(C2.TAG_STEP_GOAL, D_prod(cert_cut_memo)) = false
 test same_claim_check(cert_cut_memo, D_prod(cert_cut_memo)) = true
 test F_prod_verified(cert_cut_memo) = true
 
-// Regression: passing multi-dependency certificate exercising `Fork(dep, rest)` in `d_no_memo_go` & `d_no_stepgoal_go`.
+// Regression 2: Duplicate MemoEval (budget 256 followed by budget 1 relying on cached result).
+let pf_dup_memo := eff_op((4, (Unit, t)), (C2.p_check(16),
+	eff_op((12, (t(C2.nat_add(2)), t(1), 256)),
+		eff_op((12, (t(C2.nat_add(2)), t(1), 1)), C2.p_check(16)))))
+let cert_dup_memo := Cert.new(ROW_FULL, [], Unit, t, pf_dup_memo)
+test check_cert(cert_dup_memo) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_dup_memo)) = false
+test F_prod_verified(cert_dup_memo) = true
+
+// Regression 3: Split(r) on an eliminated MemoEval binding (concrete leaf, stem, fork, and symbolic var).
+let pf_split_leaf := eff_op((12, (t(id_comb), t(t), 16)),
+	eff_op((17, 0), (C2.p_check(16), (C2.p_check(16), C2.p_check(16)))))
+let cert_split_leaf := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_split_leaf)
+test check_cert(cert_split_leaf) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_leaf)) = false
+test F_prod_verified(cert_split_leaf) = true
+
+let pf_split_stem := eff_op((12, (t(id_comb), t(t(t)), 16)),
+	eff_op((17, 0), (C2.p_check(16), (C2.p_check(16), C2.p_check(16)))))
+let cert_split_stem := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_split_stem)
+test check_cert(cert_split_stem) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_stem)) = false
+test F_prod_verified(cert_split_stem) = true
+
+let pf_split_sym := eff_op((6, 64),
+	eff_op((12, (t(id_comb), (2, 0), 16)),
+		eff_op((17, 1), (C2.p_check(16), (C2.p_check(16), C2.p_check(16))))))
+let cert_split_sym := Cert.new(ROW_INTENSIONAL, [], Fn(Tree, Unit), {_x} => t, pf_split_sym)
+test check_cert(cert_split_sym) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_sym)) = false
+test F_prod_verified(cert_split_sym) = true
+
+// Regression 4: MemoEval inside WRecOp.Check (tag 16) — guards against unexported `Min.v_seal`.
+let MinK := use raw "../../core/min_kernel.disp"
+let w_bool_ty := MinK.Fn(MinK.W(MinK.Bool, {_b} => MinK.Unit), MinK.Unit)
+let w_const_unit := seal(MinK.w_rec_h, {_a, _f, _ih} => t)
+let pf_wrec_memo := eff_op((16, 256),
+	eff_op((6, 256), eff_op((6, 256),
+		eff_op((12, (t(id_comb), t(t), 16)), eff_op((6, 256), C2.p_check(256))))))
+let cert_wrec_memo := Cert.new(ROW_INTENSIONAL, [], w_bool_ty, w_const_unit, pf_wrec_memo)
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_wrec_memo)) = false
+test MinK.check_cert(D_prod(cert_wrec_memo)) = true
+test F_prod_verified(cert_wrec_memo) = true
+
+// Regression 5: MemoEval inside pruned branch (CaseEq contradiction branch) is also stripped.
+let pf_pruned_memo := eff_op((18, (t(0), t(1))),
+	(eff_op((12, (t(id_comb), t(t), 16)), C2.p_check(16)), C2.p_check(16)))
+let cert_pruned_memo := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_pruned_memo)
+test check_cert(cert_pruned_memo) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_pruned_memo)) = false
+test F_prod_verified(cert_pruned_memo) = true
+
+// Regression 6: passing multi-dependency certificate exercising `Fork(dep, rest)` in `d_no_memo_go` & `d_no_stepgoal_go`.
 let dep_u1 := Cert.new(ROW_BASE, [], Unit, t, eff_op((5, 4), C2.p_check(16)))
 let dep_u2 := Cert.new(ROW_BASE, [], Nat, 0, C2.p_check(32))
 let cert_multi_dep := Cert.new(ROW_FULL, [dep_u1, dep_u2], Unit, t, pf_cut_memo)

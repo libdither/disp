@@ -699,7 +699,7 @@ def render_steps_lean(wexp: WitnessExport, defs, traces):
 
     for cname, dep_names, thm_name in t.cert_order:
         cert = defs[cname]
-        row, deps, ty, val, pf = unpair_tuple(cert, 5)
+        _row, _deps, ty, val, pf = unpair_tuple(cert, 5)
         env, tr = traces[cname]
         root_step = emit_trace(t.row_base_ref, pf, tr)
         goal = tr[1].children[1].children[0]
