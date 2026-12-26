@@ -356,7 +356,17 @@ raw let U64_BASE_LEN := U64.shl(U64.of_nat(128), U64.of_nat(20)) // 134,217,728 
 raw let U64_IO_SCRATCH_OFF := U64.shl(U64.of_nat(1024), U64.of_nat(20)) // 1024 MB offset (16 MB)
 raw let U64_HCONS_OFF := U64.shl(U64.of_nat(1040), U64.of_nat(20)) // 1040 MB: 32 MB hash-cons (2^22 x 8B)
 raw let U64_HCONS_SLOTS := U64.shl(U64_4, U64.of_nat(20)) // 2^22 = 4,194,304 qwords (32 MB)
+raw let U64_HCONS_MASK_FULL := U64.sub(U64_HCONS_SLOTS, U64_1) // 0x3FFFFF (32 MB)
+raw let U64_HCONS_MASK_MED := U64.sub(U64.shl(U64_1, U64_16), U64_1) // 0xFFFF (512 KB)
+raw let U64_HCONS_MASK_SM := U64.sub(U64.shl(U64_1, U64_14), U64_1) // 0x3FFF (128 KB)
 raw let U64_APPLY_MEMO_OFF := U64.shl(U64.of_nat(1072), U64.of_nat(20)) // 1072 MB: 32 MB apply memo
+raw let U64_MEMO_MASK_FULL := U64.sub(U64.shl(U64_2, U64.of_nat(20)), U64_1) // 0x1FFFFF (32 MB)
+raw let U64_MEMO_MASK_MED := U64.sub(U64.shl(U64_1, U64.of_nat(15)), U64_1) // 0x7FFF (512 KB)
+raw let U64_MEMO_MASK_SM := U64.sub(U64.shl(U64_1, U64.of_nat(13)), U64_1) // 0x1FFF (128 KB)
+raw let U64_K_SM := U64.shl(U64_1, U64.of_nat(12)) // 4,096 static nodes
+raw let U64_K_MED := U64.shl(U64_1, U64_14) // 16,384 static nodes
+raw let U64_GC_THRESH_SM := U64.shl(U64_1, U64_14) // 16,384 nodes
+raw let U64_GC_THRESH_MED := U64.shl(U64_1, U64_16) // 65,536 nodes
 raw let U64_CALL_MEMO_OFF := U64.shl(U64.of_nat(1104), U64.of_nat(20)) // 64B header + 65536 x 32B
 raw let U64_VIEW_CACHE_OFF := U64.shl(U64.of_nat(1107), U64.of_nat(20)) // 64 x 32B after CallMemo
 // Two adjacent 131072 x 16B weak application tables in the gap before pinned bytes.
@@ -523,6 +533,8 @@ raw let OFF_OPEN_RESOLVE := 2680
 raw let OFF_PACK_ACTIVE := 2688
 raw let OFF_FORCE_GC := 2696
 raw let OFF_RESUME_TOP := 2704
+raw let OFF_HCONS_MASK := 2712
+raw let OFF_MEMO_MASK := 2720
 raw let OFF_JIT_BLOOM := 3072 // 1024-byte L1 byte filter [3072..4096) for O(1) rt_tapply JIT miss fast path
 raw let OFF_BCTX_ARGS := 192
 raw let OFF_BCTX_TCONSTS := 320
@@ -722,6 +734,19 @@ raw let LBL_OP_LDAG_RET_PLAIN := 553
 raw let LBL_OP_LDAG_EMPTY_HASH := 554
 raw let LBL_OP_LDAG_EMPTY_PLAIN := 555
 raw let LBL_OP_LDAG_EMPTY_CLOSE_ERR := 556
+raw let LBL_GC_HC_UPG := 557
+raw let LBL_GC_HC_UPG_TH := 558
+raw let LBL_GC_HC_UPG_DONE := 559
+raw let LBL_HC_GROW_CHK := 560
+raw let LBL_HC_GROW_SZ := 561
+raw let LBL_HC_GROW_SZ_DONE := 562
+raw let LBL_HC_GROW_TH := 563
+raw let LBL_HC_GROW_REHASH := 564
+raw let LBL_HC_GROW_LOOP := 565
+raw let LBL_HC_GROW_PROBE := 566
+raw let LBL_HC_GROW_SET := 567
+raw let LBL_HC_GROW_SKIP := 568
+raw let LBL_HC_GROW_DONE := 569
 
 // Use the same high hash bits for lookup and for rehashing moved keys.
 raw let root_offset := {key, dst} => [
@@ -825,15 +850,18 @@ raw let RT_ASM_A_POST := [
 	ElfAsm.ELbl(LBL_HC_INTERN),
 	ElfAsm.EIns(XInstr.Push(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Push(Reg.RBP)),
+	ElfAsm.EIns(XInstr.Push(Reg.R12)),
 	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.RDI, CTX_BASE_PTR)),
 	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.RDI, 0)), // next_id
 	ElfAsm.EIns(XInstr.MovImm(Reg.RBP, U64_IO_SCRATCH_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.RBP, Reg.R8)),
+	ElfAsm.EIns(XInstr.Load(Reg.R12, Reg.RBP, OFF_HCONS_MASK)), // active HCONS_TBL mask
 	ElfAsm.EIns(XInstr.Load(Reg.RBP, Reg.RBP, OFF_PERM_WATERMARK)), // perm_watermark
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RCX)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64_GOLDEN)),
 	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R11)),
-	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)), // idx in 0..2^22-1
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)), // top 22 hash bits
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R12)), // idx in 0..hcons_mask
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.RAX)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_HCONS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.R10, Reg.R8)),
@@ -876,8 +904,7 @@ raw let RT_ASM_A_POST := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.RSI)),
 	ElfAsm.ELbl(LBL_HC_NEXT),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RSI, 1)),
-	ElfAsm.EIns(XInstr.ShlImm(Reg.RSI, 42)),
-	ElfAsm.EIns(XInstr.ShrImm(Reg.RSI, 42)),
+	ElfAsm.EIns(XInstr.And(Reg.RSI, Reg.R12)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 8)),
 	ElfAsm.EJcc(Cond.B, LBL_HC_PROBE),
@@ -894,6 +921,11 @@ raw let RT_ASM_A_POST := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R9)),
 	ElfAsm.EIns(XInstr.Lea(Reg.R11, Reg.R9, Reg.RSP, 1, 1)),
 	ElfAsm.EIns(XInstr.Store(Reg.RDI, 0, Reg.R11)),
+	// Grow HCONS_TBL (and APPLY_MEMO) once load reaches 50% so live nodes are not evicted before GC.
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.R11)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R12)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_CHK),
 	ElfAsm.ELbl(LBL_HC_WRITE),
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RAX, 8, 0, Reg.RCX)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R11, U64.max)),
@@ -907,12 +939,93 @@ raw let RT_ASM_A_POST := [
 	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RBX, 8, 0, Reg.R11)),
 	ElfAsm.ELbl(LBL_HC_NO_INS),
 	ElfAsm.ELbl(LBL_HC_HIT),
+	ElfAsm.EIns(XInstr.Pop(Reg.R12)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBP)),
 	ElfAsm.EIns(XInstr.Pop(Reg.RBX)),
 	ElfAsm.EIns(XInstr.Ret),
 	ElfAsm.ELbl(LBL_HC_REUSE),
 	ElfAsm.ECall(LBL_REUSE),
 	ElfAsm.EJmp(LBL_HC_WRITE),
+	ElfAsm.ELbl(LBL_HC_GROW_CHK),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_HCONS_MASK_FULL)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_WRITE),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R8, Reg.RAX, 8, 0, Reg.RCX)),
+	ElfAsm.EIns(XInstr.Push(Reg.RDI)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBP, Reg.RAX)), // return id
+	ElfAsm.EIns(XInstr.MovReg(Reg.RBX, Reg.R11)), // new next_id
+	// Clear only the active [0..old_mask] prefix; higher pages remain demand-zero from mmap.
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDI, Reg.R10)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.ERaw([252, 243, 72, 171]), // cld; rep stosq
+	// Grow 4x per step until load < 50% or FULL (2^22 - 1).
+	ElfAsm.ELbl(LBL_HC_GROW_SZ),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R12, 2)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.R12, 3)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EIns(XInstr.CMov(Cond.A, Reg.R12, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_SZ_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R12)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_SZ),
+	ElfAsm.ELbl(LBL_HC_GROW_SZ_DONE),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R8)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, OFF_HCONS_MASK, Reg.R12)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, OFF_MEMO_MASK, Reg.RAX)),
+	// If HCONS reached FULL before a GC ran, bump default SM/MED GC threshold to avoid 32 MB clears every 16K nodes.
+	ElfAsm.EIns(XInstr.Cmp(Reg.R12, Reg.RDX)),
+	ElfAsm.EJcc(Cond.B, LBL_HC_GROW_REHASH),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.RDI, OFF_GC_THRESHOLD)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_THRESH_SM)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_GROW_TH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_THRESH_MED)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.NE, LBL_HC_GROW_REHASH),
+	ElfAsm.ELbl(LBL_HC_GROW_TH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_DEFAULT_THRESH)),
+	ElfAsm.EIns(XInstr.Store(Reg.RDI, OFF_GC_THRESHOLD, Reg.RAX)),
+	// Rehash arena[2..new_next_id) in forward order so older/permanent nodes claim primary slots.
+	ElfAsm.ELbl(LBL_HC_GROW_REHASH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_2)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_GOLDEN)),
+	ElfAsm.ELbl(LBL_HC_GROW_LOOP),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RCX, Reg.RBX)),
+	ElfAsm.EJcc(Cond.AE, LBL_HC_GROW_DONE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.R11, Reg.R8, Reg.RCX, 8, 0)),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R11)),
+	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R9)),
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
+	ElfAsm.ELbl(LBL_HC_GROW_PROBE),
+	ElfAsm.EIns(XInstr.LoadIdx(Reg.RSI, Reg.R10, Reg.RAX, 8, 0)),
+	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
+	ElfAsm.EJcc(Cond.E, LBL_HC_GROW_SET),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R12)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 8)),
+	ElfAsm.EJcc(Cond.B, LBL_HC_GROW_PROBE),
+	ElfAsm.EJmp(LBL_HC_GROW_SKIP),
+	ElfAsm.ELbl(LBL_HC_GROW_SET),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.R11, 32)),
+	ElfAsm.EIns(XInstr.Or(Reg.R11, Reg.RCX)),
+	ElfAsm.EIns(XInstr.StoreIdx(Reg.R10, Reg.RAX, 8, 0, Reg.R11)),
+	ElfAsm.ELbl(LBL_HC_GROW_SKIP),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
+	ElfAsm.EJmp(LBL_HC_GROW_LOOP),
+	ElfAsm.ELbl(LBL_HC_GROW_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.RBP)),
+	ElfAsm.EIns(XInstr.Pop(Reg.RDI)),
+	ElfAsm.EJmp(LBL_HC_HIT),
 	ElfAsm.ELbl(LBL_HC_OOM),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64.of_nat(137))),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_231)),
@@ -1270,17 +1383,19 @@ raw let RT_ASM_B := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.R13, Reg.RDX)),
 	ElfAsm.EIns(XInstr.ShlImm(Reg.R13, 32)),
 	ElfAsm.EIns(XInstr.Or(Reg.R13, Reg.RSI)),     // key = (x << 32) | f
+	ElfAsm.EIns(XInstr.MovImm(Reg.R14, U64_IO_SCRATCH_OFF)),
+	ElfAsm.EIns(XInstr.Add(Reg.R14, Reg.R8)),
 	ElfAsm.EIns(XInstr.MovReg(Reg.RAX, Reg.R13)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R9, U64_GOLDEN)),
 	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R9)),
-	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 43)),      // idx in 0..2^21-1
+	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 43)),      // top 21 hash bits
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R14, OFF_MEMO_MASK)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R9)),     // idx in 0..memo_mask
 	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 4)),       // * 16
+	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.R14, OFF_GC_EPOCH)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R14, U64_APPLY_MEMO_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.R14, Reg.R8)),
 	ElfAsm.EIns(XInstr.Add(Reg.R14, Reg.RAX)),    // R14 = memo_slot_ptr
-	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_IO_SCRATCH_OFF)),
-	ElfAsm.EIns(XInstr.Add(Reg.RAX, Reg.R8)),
-	ElfAsm.EIns(XInstr.Load(Reg.R9, Reg.RAX, OFF_GC_EPOCH)),
 	ElfAsm.EIns(XInstr.Load(Reg.RAX, Reg.R14, 0)),
 	ElfAsm.EIns(XInstr.Cmp(Reg.RAX, Reg.R13)),
 	ElfAsm.EJcc(Cond.NE, LBL_TA_MEMO_MISS),
@@ -1907,7 +2022,8 @@ raw let RT_REUSE_ASM := [
 	// Before recycling an id, invalidate all weak references to it.
 	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_HCONS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.RSI, Reg.R8)),
-	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_HCONS_SLOTS)),
+	ElfAsm.EIns(XInstr.Load(Reg.RCX, Reg.R11, OFF_HCONS_MASK)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64.max)),
 	ElfAsm.ELbl(LBL_HC_PRUNE),
 	ElfAsm.EIns(XInstr.SubImm32(Reg.RCX, 1)),
@@ -3262,12 +3378,40 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.MovReg(Reg.RSI, Reg.R9)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_ROOT_WORDS)),
 	ElfAsm.ERaw([252, 243, 72, 165]), // cld; rep movsq
-	// Clear & rebuild HCONS_TBL for [2 .. copy_next_id) so hash-consing & O(1) rt_equal stay 100% exact across GC
+	// Clear active HCONS_TBL prefix, grow to full 32 MB tables once heap grows, and rebuild for [2 .. copy_next_id)
+	ElfAsm.EIns(XInstr.Load(Reg.R8, Reg.R13, OFF_HCONS_MASK)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RDI, U64_HCONS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.RDI, Reg.R14)),
 	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
-	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_HCONS_SLOTS)), // 2^22 = 4,194,304 qwords
+	ElfAsm.EIns(XInstr.MovReg(Reg.RCX, Reg.R8)),
+	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
 	ElfAsm.ERaw([252, 243, 72, 171]), // cld; rep stosq
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_HCONS_MASK_FULL)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.R8, Reg.RAX)),
+	ElfAsm.EJcc(Cond.AE, LBL_GC_HC_UPG_DONE),
+	ElfAsm.EIns(XInstr.MovReg(Reg.RDX, Reg.RBX)),
+	ElfAsm.EIns(XInstr.ShlImm(Reg.RDX, 1)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.R8)),
+	ElfAsm.EJcc(Cond.AE, LBL_GC_HC_UPG),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_GC_RUNS)),
+	ElfAsm.EIns(XInstr.Test(Reg.RDX, Reg.RDX)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_HC_UPG_DONE),
+	ElfAsm.ELbl(LBL_GC_HC_UPG),
+	ElfAsm.EIns(XInstr.MovReg(Reg.R8, Reg.RAX)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_HCONS_MASK, Reg.R8)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_MEMO_MASK_FULL)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_MEMO_MASK, Reg.RDX)),
+	ElfAsm.EIns(XInstr.Load(Reg.RDX, Reg.R13, OFF_GC_THRESHOLD)),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_THRESH_SM)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.E, LBL_GC_HC_UPG_TH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_GC_THRESH_MED)),
+	ElfAsm.EIns(XInstr.Cmp(Reg.RDX, Reg.RAX)),
+	ElfAsm.EJcc(Cond.NE, LBL_GC_HC_UPG_DONE),
+	ElfAsm.ELbl(LBL_GC_HC_UPG_TH),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RDX, U64_GC_DEFAULT_THRESH)),
+	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_GC_THRESHOLD, Reg.RDX)),
+	ElfAsm.ELbl(LBL_GC_HC_UPG_DONE),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RCX, U64_2)),
 	ElfAsm.EIns(XInstr.MovImm(Reg.R10, U64_HCONS_OFF)),
 	ElfAsm.EIns(XInstr.Add(Reg.R10, Reg.R14)),
@@ -3278,14 +3422,14 @@ raw let RT_IO_GC_ASM := [
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RCX, 8, 0)),
 	ElfAsm.EIns(XInstr.IMul(Reg.RAX, Reg.R9)),
 	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R8)),
 	ElfAsm.EIns(XInstr.Xor(Reg.RDX, Reg.RDX)),
 	ElfAsm.ELbl(LBL_GC_HC_PROBE),
 	ElfAsm.EIns(XInstr.LoadIdx(Reg.RSI, Reg.R10, Reg.RAX, 8, 0)),
 	ElfAsm.EIns(XInstr.Test(Reg.RSI, Reg.RSI)),
 	ElfAsm.EJcc(Cond.E, LBL_GC_HC_SET),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RAX, 1)),
-	ElfAsm.EIns(XInstr.ShlImm(Reg.RAX, 42)),
-	ElfAsm.EIns(XInstr.ShrImm(Reg.RAX, 42)),
+	ElfAsm.EIns(XInstr.And(Reg.RAX, Reg.R8)),
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RDX, 1)),
 	ElfAsm.EIns(XInstr.CmpImm32(Reg.RDX, 8)),
 	ElfAsm.EJcc(Cond.B, LBL_GC_HC_PROBE),
@@ -6555,6 +6699,10 @@ raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=
 		XInstr.MovReg(Reg.R15, Reg.RSP)
 	])
 	let st1 := elf64_push_asm(st0, ElfAsm.ELeaLbl(Reg.R13, LBL_DRV_RODATA))
+	let (init_hc_mask, init_memo_mask, init_gc_thresh) :=
+		if (U64.lt_u(k_u64, U64_K_SM)) { (U64_HCONS_MASK_SM, U64_MEMO_MASK_SM, U64_GC_THRESH_SM) }
+		else if (U64.lt_u(k_u64, U64_K_MED)) { (U64_HCONS_MASK_MED, U64_MEMO_MASK_MED, U64_GC_THRESH_MED) }
+		else { (U64_HCONS_MASK_FULL, U64_MEMO_MASK_FULL, U64_GC_DEFAULT_THRESH) }
 	let st2 := elf64_emit_ins(st1, [
 		XInstr.MovImm(Reg.R12, tc_bytes_u64),
 		XInstr.Add(Reg.R12, Reg.R13),
@@ -6591,14 +6739,18 @@ raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=
 		XInstr.Store(Reg.R15, CTX_TCONSTS_PTR, Reg.R13),
 		XInstr.MovImm(Reg.RAX, U64_2),
 		XInstr.Store(Reg.R15, CTX_FALSE_ID, Reg.RAX),
-		// Initialize io_scratch GC epoch = 1, GC threshold, and 256-word linmem scratch
+		// Initialize io_scratch GC epoch = 1, dynamic table masks, GC threshold, and 256-word linmem scratch
 		XInstr.MovImm(Reg.R8, U64_IO_SCRATCH_OFF),
 		XInstr.Add(Reg.R8, Reg.R14),
 		XInstr.MovImm(Reg.RAX, U64_1),
 		XInstr.Store(Reg.R8, OFF_GC_EPOCH, Reg.RAX),
 		XInstr.MovImm(Reg.RAX, U64_3),
 		XInstr.Store(Reg.R8, OFF_PROFILE_FD, Reg.RAX),
-		XInstr.MovImm(Reg.RAX, U64_GC_DEFAULT_THRESH),
+		XInstr.MovImm(Reg.RAX, init_hc_mask),
+		XInstr.Store(Reg.R8, OFF_HCONS_MASK, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, init_memo_mask),
+		XInstr.Store(Reg.R8, OFF_MEMO_MASK, Reg.RAX),
+		XInstr.MovImm(Reg.RAX, init_gc_thresh),
 		XInstr.Store(Reg.R8, OFF_GC_THRESHOLD, Reg.RAX),
 		XInstr.MovImm(Reg.RAX, U64_OFF_MEM_BUF),
 		XInstr.Add(Reg.RAX, Reg.R8),
@@ -6640,7 +6792,8 @@ raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=
 		XInstr.Store(Reg.R8, OFF_PERM_WATERMARK, Reg.R9),
 		XInstr.MovImm(Reg.R10, U64_HCONS_OFF),
 		XInstr.Add(Reg.R10, Reg.R14),
-		XInstr.MovImm(Reg.R11, U64_GOLDEN)
+		XInstr.MovImm(Reg.R11, U64_GOLDEN),
+		XInstr.MovImm(Reg.RDI, init_hc_mask)
 	])
 	let sh1 := elf64_push_asm(sh0, ElfAsm.ELbl(lbl_hc_init))
 	let sh2 := elf64_emit_ins(sh1, [XInstr.Cmp(Reg.RCX, Reg.R9)])
@@ -6649,6 +6802,7 @@ raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=
 		XInstr.LoadIdx(Reg.RAX, Reg.R14, Reg.RCX, 8, 0),
 		XInstr.IMul(Reg.RAX, Reg.R11),
 		XInstr.ShrImm(Reg.RAX, 42),
+		XInstr.And(Reg.RAX, Reg.RDI),
 		XInstr.Xor(Reg.RDX, Reg.RDX)
 	])
 	let sh5 := elf64_push_asm(sh4, ElfAsm.ELbl(lbl_hc_p))
@@ -6659,8 +6813,7 @@ raw elf64_emit_tree_packed_core :: {arg : Tree} -> Pair(List(Nat), List(Nat)) :=
 	let sh7 := elf64_push_asm(sh6, ElfAsm.EJcc(Cond.E, lbl_hc_set))
 	let sh8 := elf64_emit_ins(sh7, [
 		XInstr.AddImm32(Reg.RAX, 1),
-		XInstr.ShlImm(Reg.RAX, 42),
-		XInstr.ShrImm(Reg.RAX, 42),
+		XInstr.And(Reg.RAX, Reg.RDI),
 		XInstr.AddImm32(Reg.RDX, 1),
 		XInstr.CmpImm32(Reg.RDX, 8)
 	])
