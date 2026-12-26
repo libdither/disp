@@ -84,9 +84,12 @@ def parse_utc(ts: str) -> dt.datetime | None:
     if not ts:
         return None
     try:
-        return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        parsed = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
 
 
 def ensure_external_path(path: Path, label: str, repo_root: Path = ROOT) -> Path:

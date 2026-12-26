@@ -22,7 +22,9 @@ from rsi.common import (
     append_jsonl,
     classify_diff_paths,
     ensure_external_path,
+    parse_utc,
     permanent_lock,
+    read_json,
     read_jsonl,
     reduce_swarm_runs,
     scan_privacy,
@@ -265,7 +267,7 @@ class RsiPhase0Tests(unittest.TestCase):
                 collect_agent_utilization({"agent_telemetry": {"transcript_roots": [str(ROOT / "scripts")]}}, paths, now=now_dt)
 
             # Branch fallback must ignore `.t3/worktrees/...` path fragments.
-            path_dir = brain / "22222222-aaaa-bbbb-cccc-333333333333" / ".system_generated" / "logs"
+            path_dir = base / "branch_only" / "22222222-aaaa-bbbb-cccc-333333333333" / ".system_generated" / "logs"
             path_dir.mkdir(parents=True)
             pt = path_dir / "transcript.jsonl"
             pt.write_text(
@@ -276,10 +278,88 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertIsNotNone(parsed_pt)
             self.assertEqual(parsed_pt["label"], "Worker t3/real-branch")
 
+            # Config-hash change must invalidate cached labels/filters; dry_run must not mutate cache.
+            dry_state = state_paths(base / "state_dry")
+            res_dry = collect_agent_utilization(cfg, dry_state, now=now_dt, dry_run=True)
+            self.assertEqual(len(res_dry["agents"]), 1)
+            self.assertFalse(dry_state["agent_cache"].exists())
+
+            cfg_relabel = {
+                "agent_telemetry": {
+                    "transcript_roots": [str(brain)],
+                    "coordinator_thread_id": "coord-123",
+                    "lookback_hours": 12,
+                    "active_window_s": 300,
+                    "track_rules": [{"pattern": "sample-worker", "label": "Renamed Worker"}],
+                }
+            }
+            res_relabel = collect_agent_utilization(cfg_relabel, paths, now=now_dt)
+            self.assertEqual(res_relabel["agents"][0]["label"], "Renamed Worker")
+
+            # Stale cache pruning removes deleted/expired conversations.
+            tpath.unlink()
+            res_pruned = collect_agent_utilization(cfg_relabel, paths, now=now_dt)
+            self.assertEqual(len(res_pruned["agents"]), 0)
+            cache_after = read_json(paths["agent_cache"], {})
+            self.assertNotIn("11111111-aaaa-bbbb-cccc-222222222222", cache_after.get("entries", {}))
+
+    def test_agent_telemetry_edge_cases_naive_ts_parallel_and_missing_generic(self) -> None:
+        # parse_utc always returns UTC-aware datetimes even on naive date strings.
+        self.assertIsNotNone(parse_utc("2026-12-26").tzinfo)
+
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-edge-") as td:
+            conv_dir = Path(td) / "33333333-aaaa-bbbb-cccc-444444444444" / ".system_generated" / "logs"
+            conv_dir.mkdir(parents=True)
+            tpath = conv_dir / "transcript.jsonl"
+            steps = [
+                {"type": "USER_INPUT", "created_at": "2026-12-26T01:00:00Z", "content": 'thread "coord-123"'},
+                # Turn 1: free-form naive/non-date "Created At:" in stdout + parallel tool finishing earlier.
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-26T01:00:00Z",
+                    "output_tokens": 100,
+                    "tool_calls": [{"name": "run_command"}, {"name": "read_file"}],
+                },
+                {
+                    "type": "GENERIC",
+                    "created_at": "2026-12-26T01:00:10Z",
+                    "content": "Created At: 2026-12-26\nCompleted At: N/A\nCreated At: 2026-12-26T01:00:10Z Completed At: 2026-12-26T01:05:00Z",
+                },
+                {
+                    "type": "GENERIC",
+                    "created_at": "2026-12-26T01:00:11Z",
+                    "content": "Created At: 2026-12-26T01:00:11Z Completed At: 2026-12-26T01:00:12Z",
+                },
+                # Turn 2: tool_calls with NO following GENERIC (must not credit 40s gap to sync tools!).
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-26T01:05:00Z",
+                    "output_tokens": 50,
+                    "tool_calls": [{"name": "run_command"}],
+                },
+                {
+                    "type": "PLANNER_RESPONSE",
+                    "created_at": "2026-12-26T01:05:40Z",
+                    "output_tokens": 50,
+                    "tool_calls": [],
+                },
+            ]
+            tpath.write_text("\n".join(json.dumps(s) for s in steps) + "\n", encoding="utf-8")
+            parsed = parse_transcript_file(tpath, coordinator_thread_id="coord-123", bucket_s=0)
+            self.assertIsNotNone(parsed)
+            # Monotonic max last_ts preserved (01:05:40Z, never regressed to 01:00:11Z).
+            self.assertEqual(parsed["last_ts"], "2026-12-26T01:05:40Z")
+            # Turn 1 sync_tool_s = 01:00:10 -> 01:05:00 = 290s; Turn 2 missing GENERIC adds 0s!
+            self.assertAlmostEqual(parsed["sync_tool_s"], 290.0)
+            self.assertAlmostEqual(parsed["llm_s"], 10.0)
+
     def test_history_point_rates_and_downsampling(self) -> None:
+        self.assertEqual(build_history_view([]), {"samples": 0, "shown": 0, "worker_names": [], "points": []})
+
         ctrl = {"load_1m": 4.2, "mem_used_gb": 18.5, "mem_total_gb": 46.0, "disk_free_gb": 90.0, "gate_stage": "idle"}
         workers = [{"name": "w1", "reachable": True, "load_1m": 1.5, "mem_used_gb": 8.0, "slice_mem_gb": 2.1, "gpu_util_pct": 65, "owned_jobs": [{"unit": "rsi-1.scope"}]}]
         q = {"running": 3, "awaiting_gate": 1, "promoted": 2, "rejected": 0}
+        au_off = {"enabled": False, "workers_totals": {}, "all_totals": {}}
         au1 = {
             "enabled": True,
             "workers_totals": {"active": 2, "output_tokens": 10000, "input_tokens": 50000, "cache_read_tokens": 200000, "llm_s": 100.0, "compute_s": 300.0, "llm_pct": 25.0},
@@ -290,20 +370,40 @@ class RsiPhase0Tests(unittest.TestCase):
             "workers_totals": {"active": 2, "output_tokens": 16000, "input_tokens": 60000, "cache_read_tokens": 250000, "llm_s": 130.0, "compute_s": 330.0, "llm_pct": 28.3},
             "all_totals": {"active": 3, "output_tokens": 26000, "llm_s": 230.0, "compute_s": 530.0},
         }
+        au_reset = {
+            "enabled": True,
+            "workers_totals": {"active": 1, "output_tokens": 500, "input_tokens": 1000, "cache_read_tokens": 5000, "llm_s": 10.0, "compute_s": 20.0, "llm_pct": 33.3},
+            "all_totals": {"active": 1, "output_tokens": 500, "llm_s": 10.0, "compute_s": 20.0},
+        }
+        p0 = make_history_point("2026-12-26T03:59:00Z", ctrl, workers, q, au_off)
         p1 = make_history_point("2026-12-26T04:00:00Z", ctrl, workers, q, au1)
         p2 = make_history_point("2026-12-26T04:01:00Z", ctrl, workers, q, au2)
-        view = build_history_view([p1, p2], max_points=10)
-        self.assertEqual(view["samples"], 2)
+        p3 = make_history_point("2026-12-26T04:02:00Z", ctrl, workers, q, au_reset)
+        view = build_history_view([p0, p1, p2, p3], max_points=10)
+        self.assertEqual(view["samples"], 4)
         self.assertEqual(view["worker_names"], ["w1"])
-        self.assertAlmostEqual(view["points"][1]["out_tok_per_min"], 6000.0)
-        self.assertAlmostEqual(view["points"][1]["interval_llm_pct"], 50.0)  # +30s llm / (+30s llm + 30s comp)
-        self.assertEqual(view["points"][1]["w_gpu"]["w1"], 65)
+        # Disabled -> enabled transition must NOT spike out_tok_per_min.
+        self.assertEqual(view["points"][1]["out_tok_per_min"], 0.0)
+        self.assertIsNone(view["points"][1]["interval_llm_pct"])
+        # Enabled -> enabled computes exact rolling rates.
+        self.assertAlmostEqual(view["points"][2]["out_tok_per_min"], 6000.0)
+        self.assertAlmostEqual(view["points"][2]["interval_llm_pct"], 50.0)
+        self.assertEqual(view["points"][2]["w_gpu"]["w1"], 65)
+        # Counter reset / negative delta clamps cleanly to 0 / None.
+        self.assertEqual(view["points"][3]["out_tok_per_min"], 0.0)
+        self.assertIsNone(view["points"][3]["interval_llm_pct"])
 
-        # Downsampling stays strictly bounded by max_points.
-        many = [make_history_point(f"2026-12-26T04:{i // 60:02d}:{i % 60:02d}Z", ctrl, workers, q, au1) for i in range(400)]
-        capped = build_history_view(many, max_points=60)
-        self.assertLessEqual(len(capped["points"]), 60)
-        self.assertEqual(capped["samples"], 400)
+        # Uniform downsampling on 269 rows / max_points=180 must have NO large contiguous hole.
+        many = [
+            make_history_point(f"2026-12-26T{i // 60:02d}:{i % 60:02d}:00Z", ctrl, workers, q, au1)
+            for i in range(269)
+        ]
+        capped = build_history_view(many, max_points=180)
+        self.assertEqual(len(capped["points"]), 180)
+        self.assertEqual(capped["samples"], 269)
+        ts_list = [parse_utc(pt["ts"]) for pt in capped["points"]]
+        max_gap_s = max((b - a).total_seconds() for a, b in zip(ts_list, ts_list[1:]))
+        self.assertLessEqual(max_gap_s, 180.0)  # <= 3 min max stride, never a 90m gap!
 
 
 if __name__ == "__main__":
