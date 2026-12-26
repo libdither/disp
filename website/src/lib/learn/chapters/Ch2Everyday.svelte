@@ -24,6 +24,7 @@ impl Point { dist := ... }    // method namespace (Point.dist)
 {x, y} => body                // curried value lambda
 f(a, b)                       // call (same tree as f(a)(b))
 xs.map(succ)                  // glued .name(...) passes xs first
+val := fallible(x)?           // short-circuit Ok/Some unwrap (works in raw mode too)
 x <- effect_op                // algebraic effect bind (do-notation)
 test lhs = rhs                // compile-time equality check`}</pre>
   <p>
@@ -86,12 +87,15 @@ test lhs = rhs                // compile-time equality check`}</pre>
   />
   <ul>
     <li>
-      <strong>Records &amp; tuple patterns:</strong> <code>export Record.new("Point") &#123; x : Nat; y : Nat &#125;</code>
-      generates positional (<code>Point.new(3, 4)</code>) and named-argument
-      (<code>Point.new&#123; y := 4, x := 3 &#125;</code>) constructors that compile to the exact
-      same tree, plus accessors (<code>p.x</code>) and updaters (<code>p.with_x(9)</code>). Field
-      names disappear at compile time; at runtime a record is nested pairs, which you can also
-      destructure directly with nested tuple patterns like <code>let (x, (y, z)) := p</code>.
+      <strong>Records, anonymous schemas &amp; tuples:</strong> Both named records
+      (<code>export Record.new("Point") &#123; x : Nat; y : Nat &#125;</code>) and anonymous
+      <code>Record &#123; x : Nat; y : Nat &#125;</code> schemas support zero-overhead static
+      <code>.field</code> projection (including nested <code>r.inner.y</code> chains that desugar
+      directly to <code>.fst</code>/<code>.snd</code> at elaboration time) and anonymous record
+      literals. Named records also generate positional (<code>Point.new(3, 4)</code>),
+      named-argument (<code>Point.new&#123; y := 4, x := 3 &#125;</code>), and updater
+      (<code>p.with_x(9)</code>) helpers. Prefer tuple literals <code>(a, b, c)</code> and nested
+      tuple patterns like <code>let (x, (y, z)) := p</code> over hand-nested <code>pair</code> calls.
     </li>
     <li>
       <strong>Sum types, unions &amp; matching:</strong> <code>data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)</code>
@@ -104,11 +108,14 @@ test lhs = rhs                // compile-time equality check`}</pre>
       and <code>Enum.poly</code> / <code>Enum.indexed</code> cover polymorphic and indexed types.
     </li>
     <li>
-      <strong>Algebraic effects &amp; <code>Early</code>:</strong> Effects are declared with
+      <strong>Algebraic effects, <code>?</code> &amp; <code>Early</code>:</strong> Effects are declared with
       <code>Effect.new</code> / <code>Effect.idx</code>, composed with <code>+</code>, bound with
       <code>x &lt;- expr</code>, and handled with <code>Handler.deep</code> / <code>Handler.state</code>.
-      The standard <code>Early</code> effect (<code>lib/early.disp</code>) unifies <code>let?</code>,
-      <code>unless</code>, and scoped <code>return</code> with zero extra syntax keywords:
+      The postfix <code>?</code> operator (including <code>let (a, b) := expr?</code>) short-circuits
+      <code>Option</code>/<code>Result</code> via <code>.and_then</code> — and also works directly in
+      <code>raw</code> mode on tagged <code>("Ok", v)</code> / <code>("Err", e)</code> pairs — while the
+      <code>Early</code> effect (<code>lib/early.disp</code>) unifies <code>let?</code>, <code>unless</code>,
+      and scoped <code>return</code> with zero extra syntax keywords:
     </li>
   </ul>
   <Code

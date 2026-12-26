@@ -335,6 +335,8 @@ const describe = (t: Tok): string => {
 const punctP = (v: string): P<Tok> => tokP(t => t.t === "punct" && t.v === v, `'${v}'`)
 const kwP    = (v: string): P<Tok> => tokP(t => t.t === "kw" && t.v === v, `'${v}'`)
 const idP:     P<string>  = map(tokP(t => t.t === "id", "identifier"), t => (t as Tok & {v: string}).v)
+// Value/param identifier: also accepts contextual `open` (which is only a keyword at item start).
+const varNameP: P<string> = map(tokP(t => t.t === "id" || (t.t === "kw" && t.v === "open"), "identifier"), t => (t as Tok & {v: string}).v)
 // Match one SPECIFIC identifier (e.g. the braced `let` member's marker — an ordinary
 // identifier the member grammar recognizes structurally, not a keyword).
 const idVarP = (v: string): P<string> => map(tokP(t => t.t === "id" && (t as any).v === v, `'${v}'`), t => (t as Tok & {v: string}).v)
@@ -428,7 +430,15 @@ const withProj = (base: P<Expr>): P<Expr> => (ts, i) => {
 // all equally tight and applied left to right (makeApp adds brace calls to it).
 const postfix = (ts: Tok[], start: Expr, from: Pos): Res<Expr> => {
   let result = start, pos = from
-  while (ts[pos].t === "punct" && ((ts[pos] as any).v === "." || (ts[pos] as any).v === "idx[" || (ts[pos] as any).v === "call(" || (ts[pos] as any).v === "?")) {
+  for (;;) {
+    let nextPos = pos
+    if (ts[nextPos].t === "nl") {
+      let q = nextPos
+      while (ts[q].t === "nl") q++
+      if (ts[q].t === "punct" && (ts[q] as any).v === ".") nextPos = q
+    }
+    if (!(ts[nextPos].t === "punct" && ((ts[nextPos] as any).v === "." || (ts[nextPos] as any).v === "idx[" || (ts[nextPos] as any).v === "call(" || (ts[nextPos] as any).v === "?"))) break
+    pos = nextPos
     if ((ts[pos] as any).v === "?") {
       pos++
       result = attachSpan({ tag: "try", expr: result }, extendSpan(result, ts, pos))
@@ -567,7 +577,7 @@ const makeSimple = (bracedP: () => P<Expr>, ifAtom: () => P<Expr>, impBinderP: (
   map(leafP, (): Expr => ({ tag: "leaf" })),
   map(numP, (value): Expr => ({ tag: "num", value })),
   holeP,
-  map(idP, (name): Expr => ({ tag: "var", name })),
+  map(varNameP, (name): Expr => ({ tag: "var", name })),
 )))
 const simple: P<Expr> = makeSimple(() => braced, () => ifP, () => implicitBinderP)
 
@@ -975,7 +985,7 @@ const matchExpr: P<Expr> = makeExpr(matchApp)
 // The trailing `:= expr` is a named-argument default (see Param). `expr` stops
 // before `:=` (it isn't an operator in expr), so the type parses cleanly first.
 const binderParam: P<Param> = nl(map(
-  seq(idP,
+  seq(varNameP,
     optional(seq(nl(punctP(":")), skipNl, lazy(() => expr))),
     optional(seq(nl(punctP(":=")), skipNl, lazy(() => expr)))),
   // Omit `default` when absent so the AST shape is unchanged for plain params
@@ -1097,7 +1107,7 @@ const wrapPatDestructs = (destructs: { tmp: string; pat: TuplePat[] }[], body: E
 export type Arm = {
   pat: string
   enumType?: string
-  kind?: "lit" | "natSucc" | "listNil" | "listCons"
+  kind?: "lit" | "natSucc" | "listNil" | "listCons" | "listExact"
   litVal?: Expr
   binders: string[]
   body: Expr
@@ -1105,7 +1115,7 @@ export type Arm = {
 type ParsedPat = {
   pat: string
   enumType?: string
-  kind?: "lit" | "natSucc" | "listNil" | "listCons"
+  kind?: "lit" | "natSucc" | "listNil" | "listCons" | "listExact"
   litVal?: Expr
   binders: string[]
   destructs: { tmp: string; pat: TuplePat[] }[]
@@ -1144,16 +1154,18 @@ const patP: P<ParsedPat> = (ts, i) => {
         pos = close.pos
         break
       }
+      if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "]") { pos++; break }
       const el = tuplePatElemP(ts, pos)
       if (!el.ok) return el
       heads.push(el.v)
       pos = el.pos
       while (ts[pos]?.t === "nl") pos++
       if (ts[pos]?.t === "punct" && (ts[pos] as any).v === ",") { pos++; continue }
-      return err("list pattern expects ', ...rest]' (e.g. '[h, ...t]') or '[]'", pos)
+      if (ts[pos]?.t === "punct" && (ts[pos] as any).v === "]") { pos++; break }
+      return err("list pattern expects ',', ']', or '...rest]'", pos)
     }
-    if (heads.length === 0 || tailSlot === null) return err("list cons pattern needs at least one head element and '...tail'", i)
-    const slots: TuplePat[] = [...heads, tailSlot]
+    if (heads.length === 0) return err("list pattern needs at least one element or '[]'", i)
+    const slots: TuplePat[] = tailSlot !== null ? [...heads, tailSlot] : heads
     const binders: string[] = []
     const destructs: { tmp: string; pat: TuplePat[] }[] = []
     for (let k = 0; k < slots.length; k++) {
@@ -1165,7 +1177,7 @@ const patP: P<ParsedPat> = (ts, i) => {
         destructs.push({ tmp, pat: s })
       }
     }
-    return ok({ pat: "[...]", kind: "listCons", binders, destructs }, pos)
+    return ok({ pat: tailSlot !== null ? "[...]" : "[]", kind: tailSlot !== null ? "listCons" : "listExact", binders, destructs }, pos)
   }
   const first = idP(ts, i)
   if (!first.ok) return first
@@ -1623,11 +1635,15 @@ const makeFieldP = (valParser: P<Expr>, allowQualified = false, ownerType?: stri
     let pos = r.pos
     let proof: Expr | undefined
     const checkedType = ann && !ann.doc ? ann.ty : null
-    const byTok = ts[pos]
-    if (checkedType !== null && byTok?.t === "id" && byTok.v === "by") {
-      const afterBy = skipNl(ts, pos + 1).pos
+    let byPos = pos
+    while (ts[byPos]?.t === "nl") byPos++
+    const byTok = ts[byPos]
+    const afterByTok = ts[byPos + 1]
+    const isByDecl = afterByTok?.t === "punct" && ((afterByTok as any).v === ":" || (afterByTok as any).v === "::" || (afterByTok as any).v === ":=" || (afterByTok as any).v === ":=>" || (afterByTok as any).v === "=")
+    if (checkedType !== null && byTok?.t === "id" && byTok.v === "by" && !isByDecl) {
+      const afterBy = skipNl(ts, byPos + 1).pos
       const pfR = valParser(ts, afterBy)
-      if (!pfR.ok) return err(`line ${tokLine(ts, pos)}: expected proof expression after 'by'`, pos)
+      if (!pfR.ok) return err(`line ${tokLine(ts, byPos)}: expected proof expression after 'by'`, byPos)
       proof = pfR.v
       pos = pfR.pos
     }
@@ -2080,7 +2096,11 @@ function parseBraced(binderParser: P<Expr>): P<Expr> {
     if (shape === "binder") {
       const binderAttempt = binderParser(ts, pos)
       if (binderAttempt.ok) return binderAttempt
-      return bareRecTypeInner(ts, pos)
+      const bare = bareRecTypeInner(ts, pos)
+      if (bare.ok) return bare
+      const exprForm = seq(lazy(() => expr), skipNl, punctP("}"))(ts, pos)
+      if (exprForm.ok) return ok(exprForm.v[0], exprForm.pos)
+      return bare
     }
     // recTypeOrBinder: try binder first (needs "}" then ARROW), fall back to recType.
     const binderAttempt = binderParser(ts, pos)
@@ -2352,6 +2372,20 @@ const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, 
     atoms.push(r.v)
     pos = r.pos
   }
+  // Allow a decorator on its own line (`guard(...)\nNAME : T := v`)
+  if (atoms.length === 1 && ts[pos].t === "nl") {
+    let q = pos
+    while (ts[q].t === "nl") q++
+    if (isDeclStart(ts, q)) {
+      pos = q
+      for (;;) {
+        const r = lineAtom(ts, pos)
+        if (!r.ok) break
+        atoms.push(r.v)
+        pos = r.pos
+      }
+    }
+  }
   if (atoms.length < 2) return err(`decorated declaration`, i)
   if (atoms[0].tag === "var" && atoms[0].name === "test") return err(`line ${tokLine(ts, i)}: application is written f(x), not f x`, pos)
   // A `rec` head atom immediately before the declared name is RECURSION sugar,
@@ -2403,13 +2437,16 @@ const makeHeadFieldP = (ownerType?: string): P<RecMember | RecMember[]> => (ts, 
     bound = asn.v[0].bind
     value = bound ? bindWrap(src, asn.v[2], isRec ? declName : null) : asn.v[2]
     pos = asn.pos
-    // Optional explicit kernel proof script on a typed declaration: `x : T := v by <proof>`
-    // Contextual `by` (not a reserved keyword): matched only on the same line right after `v`.
-    const byTok = ts[pos]
-    if (type !== null && byTok?.t === "id" && byTok.v === "by") {
-      const afterBy = skipNl(ts, pos + 1).pos
+    // Optional explicit kernel proof script on a typed declaration: `x : T := v [NL] by <proof>`
+    let byPos = pos
+    while (ts[byPos]?.t === "nl") byPos++
+    const byTok = ts[byPos]
+    const afterByTok = ts[byPos + 1]
+    const isByDecl = afterByTok?.t === "punct" && ((afterByTok as any).v === ":" || (afterByTok as any).v === "::" || (afterByTok as any).v === ":=" || (afterByTok as any).v === ":=>" || (afterByTok as any).v === "=")
+    if (type !== null && byTok?.t === "id" && byTok.v === "by" && !isByDecl) {
+      const afterBy = skipNl(ts, byPos + 1).pos
       const pfR = expr(ts, afterBy)
-      if (!pfR.ok) return err(`line ${tokLine(ts, pos)}: expected proof expression after 'by'`, pos)
+      if (!pfR.ok) return err(`line ${tokLine(ts, byPos)}: expected proof expression after 'by'`, byPos)
       proof = pfR.v
       pos = pfR.pos
     }

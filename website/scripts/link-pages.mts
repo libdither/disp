@@ -22,10 +22,11 @@ const PAGES = [
   'archive/research/substrate-dynamics/thermal/index.html',
   'archive/research/substrate-dynamics/wires/index.html',
   'research/linear-effect-wiring/index.html',
-  'research/signal-fabric/block.html',
+  // signal-fabric/block.html and frame.html are local Bend dev-watcher harnesses
+  // that poll untracked out/stamp and out/view.mjs files, so only the self-contained
+  // static views are published here.
   'research/signal-fabric/explorer.html',
   'research/signal-fabric/fabric.html',
-  'research/signal-fabric/frame.html',
   'research/signal-fabric/summary.html',
   'research/signal-fabric/tree.html',
 ]

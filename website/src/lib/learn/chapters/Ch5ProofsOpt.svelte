@@ -76,9 +76,11 @@
     guard rejects <code>len_buggy</code> on the spot. In the standard library, the same mechanism
     backs verified speedups (over 4× fewer evaluation steps for <code>Nat.add</code> and
     <code>Nat.dbl</code> in <code>lib/nat.opt.disp</code>, plus single-triage loops in
-    <code>lib/list.opt.disp</code>) — and extends via <code>path_guard</code> and
+    <code>lib/list.opt.disp</code>) — extends via <code>path_guard</code> and
     <code>iso_guard</code> to swaps that change internal data representations (such as unary
-    <code>Nat</code> ↔ binary <code>BinNat</code> or difference lists).
+    <code>Nat</code> ↔ binary <code>BinNat</code> or difference lists), and via certified guards
+    (<code>BindCert</code>) lets staged trait functors like <code>lib/traits/monad.disp</code>
+    specialize optimized implementations while preserving checked proofs on every derived combinator.
   </p>
   <p>
     Want to write one yourself? Try

@@ -1021,4 +1021,32 @@ describe("export bundles, native enum, impl, match patterns, and method type pro
     ])
   })
 
+  it("parses fixed-length list patterns, multiline dot chains, multiline decorators, contextual open, braced calls, and multiline by-proofs", () => {
+    const m = parseExpr(`match xs { [] => 0; [h] => h; [a, b, c] => a; [h, ...tl] => h }`)
+    assert.equal(m.tag, "match")
+    assert.deepEqual((m as any).arms.map((a: any) => ({ kind: a.kind, binders: a.binders })), [
+      { kind: "listNil", binders: [] },
+      { kind: "listExact", binders: ["h"] },
+      { kind: "listExact", binders: ["a", "b", "c"] },
+      { kind: "listCons", binders: ["h", "tl"] },
+    ])
+
+    const chain = parseExpr(`a.foo(1)\n\t.bar(2)`)
+    assert.equal(chain.tag, "app")
+
+    const bracedCall = parseExpr(`{ Sigma(Obj, {b} => b) }`)
+    assert.equal(bracedCall.tag, "app")
+
+    const items = parseItems(`
+raw let f := {dst, open, ps} => if (ps) { not(open) } else { dst }
+guard(g)
+ap : Nat -> Nat := {x} => x
+sum_spec : Nat -> Nat := f
+\tby proof_fn(1)
+`)
+    assert.deepEqual(items.map((it: any) => it.name), ["f", "ap", "sum_spec"])
+    assert.ok((items[1] as any).head)
+    assert.ok((items[2] as any).proof)
+  })
+
 })
