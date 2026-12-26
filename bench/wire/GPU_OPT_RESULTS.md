@@ -2,9 +2,9 @@
 
 Summary of verified GPU IR rewrite passes in `lib/gpu/opt.disp`, machine-checked equivalence proofs in `lib/gpu/proofs.disp`, and paired Vulkan SPIR-V 1.3 execution benchmarks across two NVIDIA GB10 GPUs (`bench/wire/gpu.py`).
 
-## Verified GPU IR Passes (`lib/gpu/opt.disp`)
+## GPU IR Passes (`lib/gpu/opt.disp`)
 
-All passes operate on `GKernel` and are verified under untouched `core/kernel.disp` (zero axioms, zero `sorry`):
+All passes operate on `GKernel` and are backed by 14 universal machine-checked algebraic/semiring theorems plus 5 per-kernel SIMT equivalence and SPIR-V validity certificates on concrete representative kernels in `lib/gpu/proofs.disp` under untouched `core/kernel.disp` (zero axioms, zero `sorry`). `gpu_opt_kernel` and `gpu_opt_rle_kernel` preserve exact `eval.disp` semantics for all `fuel >= 0`; `gpu_opt_licm_kernel`, `gpu_opt_affine_kernel`, and `gpu_opt_pipeline_kernel` preserve exact semantics on terminating / sufficient-fuel runs (`fuel >= 1` for LICM's hoisted load, reduced loop fuel for affine):
 
 1. **Expanded Algebraic & Constant-Folding Pass (`gpu_opt_kernel`)**
    - Pure self-cancellation and idempotence (`SubU32`, `XorU32`, `AndU32`, `OrU32` on any pure `a == b`).
@@ -27,7 +27,7 @@ All passes operate on `GKernel` and are verified under untouched `core/kernel.di
      - branchless `Select` when `a == 0`,
      - `O(log2 lim)` branchless `Select` binary exponentiation for general `a, b` over `u32` ring arithmetic.
 5. **Composed Pipeline (`gpu_opt_pipeline_kernel`)**
-   - Runs `gpu_opt_kernel -> gpu_opt_rle_kernel -> gpu_opt_licm_kernel -> gpu_opt_affine_kernel -> gpu_opt_kernel` with `gpu_validate_kernel` preservation guards.
+   - Runs `opt -> RLE -> LICM -> affine -> opt` internally with single-entry/exit `gpu_validate_kernel` preservation guards.
 
 ## Machine-Checked Proofs & Verification Profile
 
@@ -44,7 +44,7 @@ Verified with `disp test --verify --profile` against untouched `core/kernel.disp
   - Cold (`DISP_MOD_CACHE=0`): **71/71 passed** in `95.2 s` wall (`proofs.test.disp` span `43.7 s`, `gpu_wire.test.disp` span `11.1 s`).
   - Warm (`DISP_MOD_CACHE=1`): **71/71 passed** in `50.3 s` wall (`proofs.test.disp` span `36.9 s`, `gpu_wire.test.disp` span `10.2 s`).
   - Slowest proof tests (warm span): `cert_gpu_opt_pipeline_spirv_valid` (`10.5 s`), `cert_gpu_spirv_valid` (`9.2 s`), `cert_gpu_opt_licm_sound` (`7.8 s`), `cert_gpu_opt_rle_sound` (`2.7 s`), `cert_gpu_opt_affine_sound` (`1.8 s`).
-- **Regression & lint checks:** `lib/gpu/gpu.test.disp` **198/198 passed**; both strict lint passes (`--strict --docs` and `--strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try`) reported `0 error(s), 0 warning(s)` across 11 files.
+- **Regression & lint checks:** `lib/gpu/gpu.test.disp` **222/222 passed** (including 24 negative/safety-guard tests for dead-`For`, impure shifts/mul-by-0, RLE/LICM aliasing & barrier guards, and affine `a == 0`/rejection); both strict lint passes (`--strict --docs` and `--strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try`) reported `0 error(s), 0 warning(s)` across 11 files.
 
 ## Validated SPIR-V 1.3 Module Sizes
 
@@ -85,6 +85,8 @@ All **18/18** emitted shaders pass `spirv-val` and achieve **100% bit-exact agre
 | `sum4_left_vs_bal` (baseline) | device | 0.172 -> 0.177 | 0.98x (8/16) | 0.590 -> 0.656 | 0.90x (7/16) |
 | `triple_adds_vs_shift` (baseline) | device | 0.180 -> 0.100 | 1.80x (14/16) | 0.086 -> 0.082 | 1.05x (9/16) |
 | `triple_mul_vs_shift` (4096 iters, baseline) | device | 0.450 -> 0.469 | 0.96x (6/16) | 0.569 -> 0.568 | 1.00x (8/16) |
+
+*Note:* Worker 1 exhibited transient DVFS/clock-boost jitter on two device-resident runs (`iter_u32_load_raw` at `6.456 ms` vs `2.791 ms` e2e and `straight_rle_raw` at `2.288 ms` vs `0.456 ms` on Worker 2); interleaved AB/BA pairing cancels this out (`2.35x` vs `2.29x` speedup across both GPUs).
 
 ### `N = 262,144` elements (1 MiB per buffer)
 

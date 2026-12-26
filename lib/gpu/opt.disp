@@ -3,10 +3,10 @@
 // `gpu_opt_kernel` preserves exact `lib/gpu/eval.disp` semantics for all fuel >= 0 (including OOB
 // behavior via expression purity checks, static LDS offset validity, and exact IEEE-754 F32
 // semantics by restricting FP folding to unconditional 0-ULP unary ops).
-// `gpu_opt_rle_kernel` eliminates redundant non-aliasing buffer loads across disjoint stores.
-// `gpu_opt_licm_kernel` hoists pure and non-aliasing read-only buffer loop invariants out of `For`.
-// `gpu_opt_affine_kernel` reduces counted affine `For` recurrences to `O(1)` / `O(log N)` loops.
-// `gpu_opt_pipeline_kernel` composes all verified bit-exact passes.
+// `gpu_opt_rle_kernel` eliminates redundant non-aliasing buffer loads across disjoint stores (exact for all fuel >= 0).
+// `gpu_opt_licm_kernel` hoists pure and non-aliasing read-only buffer loop invariants out of `For` (exact on terminating runs / fuel >= 1).
+// `gpu_opt_affine_kernel` reduces counted affine `For` recurrences to `O(1)` / `O(log N)` loops (exact on terminating runs).
+// `gpu_opt_pipeline_kernel` composes all bit-exact passes (`opt -> RLE -> LICM -> affine -> opt`, exact on terminating runs).
 // `gpu_opt_fma_kernel` explicitly contracts `MulF32 + AddF32`.
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -33,11 +33,49 @@ raw let rec expr_is_pure := {e} =>
 		_                         => true,
 	}
 
+raw let rec expr_uses_any_var := {bad, e} =>
+	match e {
+		Var(s)                    => raw_mem(bad, s),
+		Bin(_, a, b)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b),
+		Un(_, a)                  => expr_uses_any_var(bad, a),
+		Fma(a, b, c)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b) || expr_uses_any_var(bad, c),
+		Cmp(_, a, b)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b),
+		Select(_, a, b, te, fe)   =>
+			expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b)
+			|| expr_uses_any_var(bad, te) || expr_uses_any_var(bad, fe),
+		Load(_, idx)              => expr_uses_any_var(bad, idx),
+		LdsLoad(off)              => expr_uses_any_var(bad, off),
+		_                         => false,
+	}
+
 raw let as_const := {e} =>
 	match e {
 		Const(w) => (true, u32_mask(w)),
 		_        => (false, U64.zero),
 	}
+
+raw let opt_logical_shift := {op, a, b, ca, va, cb, vb} =>
+	if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
+	else if (cb) {
+		let s2 := U64.to_nat(U64.bit_and(vb, OPT_U31))
+		if (is_zero(s2)) { a }
+		else {
+			match a {
+				Bin(op1, x, c1e) =>
+					if (op1 == op) {
+						let (hc1, vc1) := as_const(c1e)
+						if (hc1) {
+							let st := raw_nat_add(U64.to_nat(U64.bit_and(vc1, OPT_U31)), s2)
+							if (nat_le(32, st)) {
+								if (expr_is_pure(x)) { GExpr.Const(U64.zero) }
+								else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
+							} else { GExpr.Bin(op, x, GExpr.Const(U64.of_nat(st))) }
+						} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
+					} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) },
+				_ => GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))),
+			}
+		}
+	} else { GExpr.Bin(op, a, b) }
 
 raw let rec count_trailing_zeros := {w, acc} =>
 	if (U64.is_zero(u32_and(w, OPT_U32_ONE))) {
@@ -253,50 +291,8 @@ raw let rec opt_bin := {op, a, b} => {
 					if (hk) { opt_bin(GBinOp.XorU32, x, GExpr.Const(u32_xor(va, c1))) }
 					else { GExpr.Bin(op, a, b) }
 				} else { GExpr.Bin(op, a, b) },
-			ShlU32 =>
-				if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
-				else if (cb) {
-					let s2 := U64.to_nat(U64.bit_and(vb, OPT_U31))
-					if (is_zero(s2)) { a }
-					else {
-						match a {
-							Bin(op1, x, c1e) =>
-								if (op1 == GBinOp.ShlU32) {
-									let (hc1, vc1) := as_const(c1e)
-									if (hc1) {
-										let st := raw_nat_add(U64.to_nat(U64.bit_and(vc1, OPT_U31)), s2)
-										if (nat_le(32, st)) {
-											if (expr_is_pure(x)) { GExpr.Const(U64.zero) }
-											else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
-										} else { GExpr.Bin(GBinOp.ShlU32, x, GExpr.Const(U64.of_nat(st))) }
-									} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
-								} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) },
-							_ => GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))),
-						}
-					}
-				} else { GExpr.Bin(op, a, b) },
-			ShrU32 =>
-				if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
-				else if (cb) {
-					let s2 := U64.to_nat(U64.bit_and(vb, OPT_U31))
-					if (is_zero(s2)) { a }
-					else {
-						match a {
-							Bin(op1, x, c1e) =>
-								if (op1 == GBinOp.ShrU32) {
-									let (hc1, vc1) := as_const(c1e)
-									if (hc1) {
-										let st := raw_nat_add(U64.to_nat(U64.bit_and(vc1, OPT_U31)), s2)
-										if (nat_le(32, st)) {
-											if (expr_is_pure(x)) { GExpr.Const(U64.zero) }
-											else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
-										} else { GExpr.Bin(GBinOp.ShrU32, x, GExpr.Const(U64.of_nat(st))) }
-									} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
-								} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) },
-							_ => GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))),
-						}
-					}
-				} else { GExpr.Bin(op, a, b) },
+			ShlU32 => opt_logical_shift(GBinOp.ShlU32, a, b, ca, va, cb, vb),
+			ShrU32 => opt_logical_shift(GBinOp.ShrU32, a, b, ca, va, cb, vb),
 			AShrI32 =>
 				if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
 				else if (ca && va == OPT_U32_ALL1 && expr_is_pure(b)) { GExpr.Const(OPT_U32_ALL1) }
@@ -441,7 +437,8 @@ raw let opt_stmt_with := {check_lds, lds_bytes, st} => {
 				let a1 := opt_e(a)
 				let lim1 := opt_e(lim)
 				let body1 := go(body)
-				let (ok, hold) := eval_static_int_cmp(GCmpOp.LtU32, a1, lim1)
+				let safe_lim := a1 == GExpr.Var(slot) || not(expr_uses_any_var([slot], lim1))
+				let (ok, hold) := if (safe_lim) { eval_static_int_cmp(GCmpOp.LtU32, a1, lim1) } else { (false, false) }
 				if (ok && not(hold)) {
 					if (a1 == GExpr.Var(slot)) { GStmt.Seq([]) } else { GStmt.Set(slot, a1) }
 				} else { GStmt.For(slot, a1, lim1, step, body1) }
@@ -462,16 +459,20 @@ raw let opt_stmt_with := {check_lds, lds_bytes, st} => {
 /// Optimize one `GStmt` (flattening `Seq`, folding constant/reflexive int `If`/`While`/`For`, preserving exact semantics).
 raw gpu_opt_stmt :: {st : GStmt} -> GStmt :=> opt_stmt_with(false, 0, st)
 
+raw let opt_kernel_pass := {k} => {
+	let lds_bytes := GKernel.lds_bytes(k)
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), GKernel.n_vars(k),
+		lds_bytes, GKernel.wg_x(k), GKernel.wg_y(k),
+		opt_stmt_with(true, lds_bytes, GKernel.body(k))
+	)
+}
+
 /// Optimize a `GKernel` with 100% bit-exact semantics preservation (`k` unchanged if invalid).
 raw gpu_opt_kernel :: {k : GKernel} -> GKernel :=>
 	if (not(gpu_validate_kernel(k))) { k }
 	else {
-		let lds_bytes := GKernel.lds_bytes(k)
-		let k1 := GKernel.new(
-			GKernel.n_bufs(k), GKernel.n_scalars(k), GKernel.n_vars(k),
-			lds_bytes, GKernel.wg_x(k), GKernel.wg_y(k),
-			opt_stmt_with(true, lds_bytes, GKernel.body(k))
-		)
+		let k1 := opt_kernel_pass(k)
 		if (gpu_validate_kernel(k1)) { k1 } else { k }
 	}
 
@@ -537,21 +538,6 @@ raw let rec expr_has_lds := {e} =>
 		Cmp(_, a, b)              => expr_has_lds(a) || expr_has_lds(b),
 		Select(_, a, b, te, fe)   => expr_has_lds(a) || expr_has_lds(b) || expr_has_lds(te) || expr_has_lds(fe),
 		Load(_, idx)              => expr_has_lds(idx),
-		_                         => false,
-	}
-
-raw let rec expr_uses_any_var := {bad, e} =>
-	match e {
-		Var(s)                    => raw_mem(bad, s),
-		Bin(_, a, b)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b),
-		Un(_, a)                  => expr_uses_any_var(bad, a),
-		Fma(a, b, c)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b) || expr_uses_any_var(bad, c),
-		Cmp(_, a, b)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b),
-		Select(_, a, b, te, fe)   =>
-			expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b)
-			|| expr_uses_any_var(bad, te) || expr_uses_any_var(bad, fe),
-		Load(_, idx)              => expr_uses_any_var(bad, idx),
-		LdsLoad(off)              => expr_uses_any_var(bad, off),
 		_                         => false,
 	}
 
@@ -824,20 +810,23 @@ raw let rec rle_stmt := {nv, st} =>
 		},
 	}
 
-/// Eliminate redundant non-aliasing storage-buffer loads (and their pure consumers) across disjoint stores.
-raw gpu_opt_rle_kernel :: {k : GKernel} -> GKernel :=> {
-	let k0 := gpu_opt_kernel(k)
-	if (not(gpu_validate_kernel(k0))) { k0 }
-	else {
-		let (nv1, body1) := rle_stmt(GKernel.n_vars(k0), GKernel.body(k0))
-		let k1 := GKernel.new(
-			GKernel.n_bufs(k0), GKernel.n_scalars(k0), nv1,
-			GKernel.lds_bytes(k0), GKernel.wg_x(k0), GKernel.wg_y(k0),
-			body1
-		)
-		if (gpu_validate_kernel(k1)) { k1 } else { k0 }
-	}
+raw let rle_kernel_pass := {k} => {
+	let (nv1, body1) := rle_stmt(GKernel.n_vars(k), GKernel.body(k))
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), nv1,
+		GKernel.lds_bytes(k), GKernel.wg_x(k), GKernel.wg_y(k),
+		body1
+	)
 }
+
+/// Eliminate redundant non-aliasing storage-buffer loads (and their pure consumers) across disjoint stores (exact for all fuel >= 0).
+raw gpu_opt_rle_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k0 := opt_kernel_pass(k)
+		let k1 := rle_kernel_pass(k0)
+		if (gpu_validate_kernel(k1)) { k1 } else if (gpu_validate_kernel(k0)) { k0 } else { k }
+	}
 
 // ---- 5. Verified Disjoint-Buffer Loop-Invariant Code Motion (`gpu_opt_licm_kernel`)
 //
@@ -1051,20 +1040,23 @@ raw let rec licm_stmt := {nv, st} =>
 		_ => (nv, st),
 	}
 
-/// Hoist pure and non-aliasing read-only buffer loop invariants out of `For` loops (guarded against 0-trip OOB).
-raw gpu_opt_licm_kernel :: {k : GKernel} -> GKernel :=> {
-	let k0 := gpu_opt_kernel(k)
-	if (not(gpu_validate_kernel(k0))) { k0 }
-	else {
-		let (nv1, body1) := licm_stmt(GKernel.n_vars(k0), GKernel.body(k0))
-		let k1 := GKernel.new(
-			GKernel.n_bufs(k0), GKernel.n_scalars(k0), nv1,
-			GKernel.lds_bytes(k0), GKernel.wg_x(k0), GKernel.wg_y(k0),
-			body1
-		)
-		if (gpu_validate_kernel(k1)) { k1 } else { k0 }
-	}
+raw let licm_kernel_pass := {k} => {
+	let (nv1, body1) := licm_stmt(GKernel.n_vars(k), GKernel.body(k))
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), nv1,
+		GKernel.lds_bytes(k), GKernel.wg_x(k), GKernel.wg_y(k),
+		body1
+	)
 }
+
+/// Hoist pure and non-aliasing read-only buffer loop invariants out of `For` loops (exact on terminating runs / fuel >= 1).
+raw gpu_opt_licm_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k0 := opt_kernel_pass(k)
+		let k1 := licm_kernel_pass(k0)
+		if (gpu_validate_kernel(k1)) { k1 } else if (gpu_validate_kernel(k0)) { k0 } else { k }
+	}
 
 // ---- 6. Verified Affine Recurrence Binary Exponentiation & Additive Reduction (`gpu_opt_affine_kernel`)
 //
@@ -1220,24 +1212,31 @@ raw let rec affine_stmt := {nv, st} =>
 		_ => (nv, st),
 	}
 
-/// Reduce counted 32-bit affine `For` recurrences `s = a*s + b` to `O(1)` (`a = 1`) or `O(log N)` binary exponentiation.
-raw gpu_opt_affine_kernel :: {k : GKernel} -> GKernel :=> {
-	let k0 := gpu_opt_kernel(k)
-	if (not(gpu_validate_kernel(k0))) { k0 }
-	else {
-		let (nv1, body1) := affine_stmt(GKernel.n_vars(k0), GKernel.body(k0))
-		let k1 := GKernel.new(
-			GKernel.n_bufs(k0), GKernel.n_scalars(k0), nv1,
-			GKernel.lds_bytes(k0), GKernel.wg_x(k0), GKernel.wg_y(k0),
-			body1
-		)
-		if (gpu_validate_kernel(k1)) { k1 } else { k0 }
-	}
+raw let affine_kernel_pass := {k} => {
+	let (nv1, body1) := affine_stmt(GKernel.n_vars(k), GKernel.body(k))
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), nv1,
+		GKernel.lds_bytes(k), GKernel.wg_x(k), GKernel.wg_y(k),
+		body1
+	)
 }
 
-/// Full verified bit-exact GPU IR optimization pipeline (`opt -> RLE -> LICM -> affine -> opt`).
+/// Reduce counted 32-bit affine `For` recurrences `s = a*s + b` to `O(1)` (`a = 1`) or `O(log N)` binary exponentiation (exact on terminating runs).
+raw gpu_opt_affine_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k0 := opt_kernel_pass(k)
+		let k1 := affine_kernel_pass(k0)
+		if (gpu_validate_kernel(k1)) { k1 } else if (gpu_validate_kernel(k0)) { k0 } else { k }
+	}
+
+/// Full bit-exact GPU IR optimization pipeline (`opt -> RLE -> LICM -> affine -> opt`, exact on terminating runs / fuel >= 1).
 raw gpu_opt_pipeline_kernel :: {k : GKernel} -> GKernel :=>
-	gpu_opt_kernel(gpu_opt_affine_kernel(gpu_opt_licm_kernel(gpu_opt_rle_kernel(gpu_opt_kernel(k)))))
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k1 := opt_kernel_pass(affine_kernel_pass(licm_kernel_pass(rle_kernel_pass(opt_kernel_pass(k)))))
+		if (gpu_validate_kernel(k1)) { k1 } else { gpu_opt_kernel(k) }
+	}
 
 // ---- 7. Explicit opt-in FP-contraction pass (`MulF32 + AddF32 -> Fma`)
 
