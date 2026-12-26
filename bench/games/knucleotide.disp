@@ -1,7 +1,0 @@
-open use "../../lib/surface_core.disp"
-open use "../../lib/stage/windows.disp"
-
-input : LetterStream := record_letters("THREE", "ACGT")
-frequencies : List(Nat) := [1, 2]
-queries := ["GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT"]
-main := window_report(input, frequencies, queries)

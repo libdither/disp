@@ -19,6 +19,7 @@ open use raw "../nat.disp"
 open use raw "../list.disp"
 open use raw "../option.disp"
 open use raw "u64.disp"
+open use raw "../f64.disp"
 open use raw "isa.disp"
 open use raw "eval.disp"
 
@@ -1663,12 +1664,52 @@ let rec core_has_lam := {args} =>
 	else if (args.head.fst == "CLam") { true }
 	else { core_has_lam(args.tail) }
 
+let FO_F64_SIGN_MASK := U64.shl(U64.one, U64.of_nat(63))
+let FO_F64_ABS_MASK := U64.sub(FO_F64_SIGN_MASK, U64.one)
+
+let fo_u64_bin_op := {h} =>
+	if (h == U64.add) { Some("U64WAdd") }
+	else if (h == U64.sub) { Some("U64WSub") }
+	else if (h == U64.mul) { Some("U64WMul") }
+	else if (h == U64.div_u) { Some("div_u") }
+	else if (h == U64.rem_u) { Some("rem_u") }
+	else if (h == U64.bit_and) { Some("bit_and") }
+	else if (h == U64.bit_or) { Some("bit_or") }
+	else if (h == U64.bit_xor) { Some("bit_xor") }
+	else if (h == U64.shl) { Some("shl") }
+	else if (h == U64.shr_u) { Some("shr_u") }
+	else if (h == F64.add) { Some("F64Add") }
+	else if (h == F64.sub) { Some("F64Sub") }
+	else if (h == F64.mul) { Some("F64Mul") }
+	else if (h == F64.div) { Some("F64Div") }
+	else { None }
+
+let fo_u64_un_op := {h} =>
+	if (h == U64.bit_not) { Some("U64BitNot") }
+	else if (h == F64.sqrt) { Some("F64Sqrt") }
+	else if (h == F64.from_i64) { Some("F64FromI64") }
+	else if (h == F64.to_i64) { Some("F64ToI64") }
+	else { None }
+
+let fo_u64_cmp_op := {h} =>
+	if (h == U64.lt_u) { Some("lt_u") }
+	else if (h == U64.le_u) { Some("le_u") }
+	else if (h == U64.eq) { Some("eq") }
+	else if (h == F64.lt) { Some("F64Lt") }
+	else if (h == F64.le) { Some("F64Le") }
+	else if (h == F64.eq) { Some("F64Eq") }
+	else { None }
+
 let core_prim_arity := {h} =>
 	if (h == t) { None }
 	else if (h == is_leaf || h == is_stem || h == is_fork || h == is_nil
 		|| h == pair_fst || h == pair_snd || h == head || h == tail
-		|| h == succ || h == nat_pred || h == not) { Some(1) }
-	else if (h == pair || h == cons || h == tree_eq || h == and || h == or) { Some(2) }
+		|| h == succ || h == nat_pred || h == not
+		|| fo_u64_un_op(h).fst == "Some"
+		|| h == U64.inc || h == U64.is_zero || h == U64.of_nat || h == U64.to_nat
+		|| h == F64.neg || h == F64.abs) { Some(1) }
+	else if (h == pair || h == cons || h == tree_eq || h == and || h == or
+		|| fo_u64_bin_op(h).fst == "Some" || fo_u64_cmp_op(h).fst == "Some") { Some(2) }
 	else { None }
 
 let rec fo_list_mem := {xs, v} =>
@@ -2044,6 +2085,59 @@ let rec fo_verify_core_go := {is_list, core_e, fo_e, env, recs, depth, fuel, ctx
 					&& th_fo.fst == "Leaf"
 					&& fo_verify_core_go(false, args.tail.head, el_fo, env, recs, nd, nf, ctx)
 			}
+			// 7b. Pinned stdlib `U64` & `F64` arithmetic/comparison primitives
+			else if (head_c.fst == "CLit" && alen == 2 && fo_u64_bin_op(head_c.snd).fst == "Some" && ftag == "U64Word") {
+				let op := fo_u64_bin_op(head_c.snd).snd
+				let (uop, uab) := farg
+				let (ua, ub) := uab
+				uop == op && ua.fst == "U64WordDecode" && ub.fst == "U64WordDecode"
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+					&& fo_verify_core_go(false, args.tail.head, ub.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 2 && fo_u64_cmp_op(head_c.snd).fst == "Some" && ftag == "U64Bool") {
+				let op := fo_u64_cmp_op(head_c.snd).snd
+				let (uop, uab) := farg
+				let (ua, ub) := uab
+				uop == op && ua.fst == "U64WordDecode" && ub.fst == "U64WordDecode"
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+					&& fo_verify_core_go(false, args.tail.head, ub.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && fo_u64_un_op(head_c.snd).fst == "Some" && ftag == "U64Word") {
+				let op := fo_u64_un_op(head_c.snd).snd
+				let (uop, ua) := farg
+				uop == op && ua.fst == "U64WordDecode"
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && head_c.snd == U64.inc && ftag == "U64Word") {
+				let (uop, uab) := farg
+				let (ua, ub) := uab
+				uop == "U64WAdd" && ua.fst == "U64WordDecode" && ub == ("U64Const", U64.one)
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && head_c.snd == U64.is_zero && ftag == "U64Bool") {
+				let (uop, uab) := farg
+				let (ua, ub) := uab
+				uop == "eq" && ua.fst == "U64WordDecode" && ub == ("U64Const", U64.zero)
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && head_c.snd == U64.of_nat && ftag == "U64Word") {
+				farg.fst == "U64Decode" && fo_verify_core_go(false, args.head, farg.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && head_c.snd == U64.to_nat && ftag == "U64Nat") {
+				farg.fst == "U64WordDecode" && fo_verify_core_go(false, args.head, farg.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && head_c.snd == F64.neg && ftag == "U64Word") {
+				let (uop, uab) := farg
+				let (ua, ub) := uab
+				uop == "bit_xor" && ua.fst == "U64WordDecode" && ub == ("U64Const", FO_F64_SIGN_MASK)
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+			}
+			else if (head_c.fst == "CLit" && alen == 1 && head_c.snd == F64.abs && ftag == "U64Word") {
+				let (uop, uab) := farg
+				let (ua, ub) := uab
+				uop == "bit_and" && ua.fst == "U64WordDecode" && ub == ("U64Const", FO_F64_ABS_MASK)
+					&& fo_verify_core_go(false, args.head, ua.snd, env, recs, nd, nf, ctx)
+			}
 			// 8. Known peer calls: (a) inline CLam specialization, (b) rec-specialized peer, (c) regular peer, or (d) Apply fallback
 			else if (head_c.fst == "CLit") {
 				let h := head_c.snd
@@ -2172,15 +2266,60 @@ let rec fo_verify_core_fns := {specs, fns_rem, idx, ctx} =>
 	}
 
 // ---- 6b. `FO_IR -> FO_IR` Optimization Pass Verifier (`Fo.verify_opt_mod`)
-// Verifies peer inlining + copy-prop + dead-pure-`Let` + reachable compaction in O(|opt_AST|).
+// Verifies peer inlining + copy-prop + dead-pure-`Let` + `U64`/`F64` unboxing + reachable compaction in O(|opt_AST|).
+let fo_is_u64_un_tag := {tag} =>
+	tag == "U64Succ" || tag == "U64Pred" || tag == "U64Dbl" || tag == "U64Halve" ||
+	tag == "U64BitNot" || tag == "F64Sqrt" || tag == "F64FromU64" || tag == "F64FromI64" ||
+	tag == "F64ToU64" || tag == "F64ToI64"
+
+let fo_is_u64_bin_tag := {tag} =>
+	tag == "U64Add" || tag == "U64Sub" || tag == "U64Mul" || tag == "U64WAdd" ||
+	tag == "U64WSub" || tag == "U64WMul" || tag == "U64Dist" ||
+	tag == "U64Min" || tag == "U64Max" || tag == "bit_and" || tag == "bit_or" ||
+	tag == "bit_xor" || tag == "shl" || tag == "shr_u" || tag == "U64Div" ||
+	tag == "div_u" || tag == "U64Rem" || tag == "rem_u" || tag == "U64IDiv" ||
+	tag == "U64IRem" || tag == "F64Add" || tag == "F64Sub" || tag == "F64Mul" ||
+	tag == "F64Div"
+
+let fo_is_u64_pure_un := {tag} =>
+	tag == "U64Pred" || tag == "U64Halve" || tag == "U64BitNot" ||
+	tag == "F64Sqrt" || tag == "F64FromU64" || tag == "F64FromI64" ||
+	tag == "F64ToU64" || tag == "F64ToI64"
+
+let fo_is_u64_pure_bin := {tag} =>
+	tag == "U64WAdd" || tag == "U64WSub" || tag == "U64WMul" ||
+	tag == "U64Sub" || tag == "U64Dist" || tag == "U64Min" || tag == "U64Max" ||
+	tag == "bit_and" || tag == "bit_or" || tag == "bit_xor" || tag == "shl" || tag == "shr_u" ||
+	tag == "F64Add" || tag == "F64Sub" || tag == "F64Mul" || tag == "F64Div"
+
+let rec fo_is_u64_tree := {w, d} =>
+	if (is_zero(d)) { w == t || w == t(t) }
+	else { is_fork(w) && fo_is_u64_tree(w.fst, nat_pred(d)) && fo_is_u64_tree(w.snd, nat_pred(d)) }
+
+let rec fo_is_small_nat := {n, lim} =>
+	if (is_leaf(n)) { true }
+	else if (is_zero(lim)) { false }
+	else { is_fork(n) && is_leaf(n.fst) && fo_is_small_nat(n.snd, nat_pred(lim)) }
+
+let rec fo_u64_is_pure := {u} => {
+	let (tag, arg) := u
+	if (tag == "U64Const" || tag == "U64Var") { true }
+	else if (fo_is_u64_pure_un(tag)) { fo_u64_is_pure(arg) }
+	else if (fo_is_u64_pure_bin(tag)) { fo_u64_is_pure(arg.fst) && fo_u64_is_pure(arg.snd) }
+	else { false }
+}
+
 let rec fo_is_pure := {e} => {
 	let (tag, arg) := e
 	if (tag == "Var" || tag == "Leaf" || tag == "Const") { true }
-	else if (tag == "Call" || tag == "Apply" || tag == "MemLoad" || tag == "MemStore") { false }
+	else if (tag == "Call" || tag == "Apply" || tag == "MemLoad" || tag == "MemStore" || tag == "U64Nat") { false }
 	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_is_pure(arg) }
 	else if (tag == "IsTag") { fo_is_pure(arg.snd) }
 	else if (tag == "Fork" || tag == "Eq") { fo_is_pure(arg.fst) && fo_is_pure(arg.snd) }
 	else if (tag == "Let") { let (_, r, b) := arg; fo_is_pure(r) && fo_is_pure(b) }
+	else if (tag == "U64Let") { let (_, r, b) := arg; fo_u64_is_pure(r) && fo_is_pure(b) }
+	else if (tag == "U64Word" || tag == "U64Arg" || tag == "U64Ret") { fo_u64_is_pure(arg) }
+	else if (tag == "U64Bool") { let (_, ab) := arg; fo_u64_is_pure(ab.fst) && fo_u64_is_pure(ab.snd) }
 	else if (tag == "If") { let (c, th, el) := arg; fo_is_pure(c) && fo_is_pure(th) && fo_is_pure(el) }
 	else if (tag == "Triage") {
 		let (sc, _, ol, os, of_) := arg
@@ -2189,68 +2328,107 @@ let rec fo_is_pure := {e} => {
 	else { false }
 }
 
-let rec fo_uses_slot_go := {is_list, e, slot} =>
-	if (is_list) {
-		if (e.is_nil) { false }
-		else if (fo_uses_slot_go(false, e.head, slot)) { true }
-		else { fo_uses_slot_go(true, e.tail, slot) }
-	}
-	else {
-		let (tag, arg) := e
-		if (tag == "Var") { arg == slot }
-		else if (tag == "Leaf" || tag == "Const") { false }
-		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_uses_slot_go(false, arg, slot) }
-		else if (tag == "IsTag") { fo_uses_slot_go(false, arg.snd, slot) }
-		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
-			fo_uses_slot_go(false, arg.fst, slot) || fo_uses_slot_go(false, arg.snd, slot)
-		}
-		else if (tag == "Let") {
-			let (s, r, b) := arg
-			fo_uses_slot_go(false, r, slot) || s != slot && fo_uses_slot_go(false, b, slot)
-		}
-		else if (tag == "If") {
-			let (c, th, el) := arg
-			fo_uses_slot_go(false, c, slot) || fo_uses_slot_go(false, th, slot) || fo_uses_slot_go(false, el, slot)
-		}
-		else if (tag == "Triage") {
-			let (sc, s, ol, os, of_) := arg
-			fo_uses_slot_go(false, sc, slot) || fo_uses_slot_go(false, ol, slot)
-				|| s != slot && fo_uses_slot_go(false, os, slot)
-				|| s != slot && succ(s) != slot && fo_uses_slot_go(false, of_, slot)
-		}
-		else if (tag == "Call") { fo_uses_slot_go(true, arg.snd, slot) }
+mutual {
+	let fo_u64_uses_slot := {u, slot} => {
+		let (tag, arg) := u
+		if (tag == "U64Const") { false }
+		else if (tag == "U64Var") { arg == slot }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { fo_uses_slot_go(false, arg, slot) }
+		else if (tag == "U64Call") { fo_uses_slot_go(true, arg.snd, slot) }
+		else if (fo_is_u64_un_tag(tag)) { fo_u64_uses_slot(arg, slot) }
+		else if (fo_is_u64_bin_tag(tag)) { fo_u64_uses_slot(arg.fst, slot) || fo_u64_uses_slot(arg.snd, slot) }
 		else { true }
 	}
 
+	let fo_uses_slot_go := {is_list, e, slot} =>
+		if (is_list) {
+			if (e.is_nil) { false }
+			else if (fo_uses_slot_go(false, e.head, slot)) { true }
+			else { fo_uses_slot_go(true, e.tail, slot) }
+		}
+		else {
+			let (tag, arg) := e
+			if (tag == "Var") { arg == slot }
+			else if (tag == "Leaf" || tag == "Const") { false }
+			else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_uses_slot_go(false, arg, slot) }
+			else if (tag == "IsTag") { fo_uses_slot_go(false, arg.snd, slot) }
+			else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+				fo_uses_slot_go(false, arg.fst, slot) || fo_uses_slot_go(false, arg.snd, slot)
+			}
+			else if (tag == "Let") {
+				let (s, r, b) := arg
+				fo_uses_slot_go(false, r, slot) || s != slot && fo_uses_slot_go(false, b, slot)
+			}
+			else if (tag == "U64Let") {
+				let (s, r, b) := arg
+				fo_u64_uses_slot(r, slot) || s != slot && fo_uses_slot_go(false, b, slot)
+			}
+			else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+				fo_u64_uses_slot(arg, slot)
+			}
+			else if (tag == "U64Bool") {
+				let (_, ab) := arg
+				fo_u64_uses_slot(ab.fst, slot) || fo_u64_uses_slot(ab.snd, slot)
+			}
+			else if (tag == "If") {
+				let (c, th, el) := arg
+				fo_uses_slot_go(false, c, slot) || fo_uses_slot_go(false, th, slot) || fo_uses_slot_go(false, el, slot)
+			}
+			else if (tag == "Triage") {
+				let (sc, s, ol, os, of_) := arg
+				fo_uses_slot_go(false, sc, slot) || fo_uses_slot_go(false, ol, slot)
+					|| s != slot && fo_uses_slot_go(false, os, slot)
+					|| s != slot && succ(s) != slot && fo_uses_slot_go(false, of_, slot)
+			}
+			else if (tag == "Call") { fo_uses_slot_go(true, arg.snd, slot) }
+			else { true }
+		}
+}
+
 let fo_uses_slot := {e, slot} => fo_uses_slot_go(false, e, slot)
 
-let rec fo_calls_fn_go := {is_list, e, target} =>
-	if (is_list) {
-		if (e.is_nil) { false }
-		else if (fo_calls_fn_go(false, e.head, target)) { true }
-		else { fo_calls_fn_go(true, e.tail, target) }
-	}
-	else {
-		let (tag, arg) := e
-		if (tag == "Var" || tag == "Leaf" || tag == "Const") { false }
-		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_calls_fn_go(false, arg, target) }
-		else if (tag == "IsTag") { fo_calls_fn_go(false, arg.snd, target) }
-		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
-			fo_calls_fn_go(false, arg.fst, target) || fo_calls_fn_go(false, arg.snd, target)
-		}
-		else if (tag == "Let") { let (_, r, b) := arg; fo_calls_fn_go(false, r, target) || fo_calls_fn_go(false, b, target) }
-		else if (tag == "If") {
-			let (c, th, el) := arg
-			fo_calls_fn_go(false, c, target) || fo_calls_fn_go(false, th, target) || fo_calls_fn_go(false, el, target)
-		}
-		else if (tag == "Triage") {
-			let (sc, _, ol, os, of_) := arg
-			fo_calls_fn_go(false, sc, target) || fo_calls_fn_go(false, ol, target)
-				|| fo_calls_fn_go(false, os, target) || fo_calls_fn_go(false, of_, target)
-		}
-		else if (tag == "Call") { arg.fst == target || fo_calls_fn_go(true, arg.snd, target) }
+mutual {
+	let fo_u64_calls_fn := {u, target} => {
+		let (tag, arg) := u
+		if (tag == "U64Call") { arg.fst == target || fo_calls_fn_go(true, arg.snd, target) }
+		else if (tag == "U64Const" || tag == "U64Var") { false }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { fo_calls_fn_go(false, arg, target) }
+		else if (fo_is_u64_un_tag(tag)) { fo_u64_calls_fn(arg, target) }
+		else if (fo_is_u64_bin_tag(tag)) { fo_u64_calls_fn(arg.fst, target) || fo_u64_calls_fn(arg.snd, target) }
 		else { false }
 	}
+
+	let fo_calls_fn_go := {is_list, e, target} =>
+		if (is_list) {
+			if (e.is_nil) { false }
+			else if (fo_calls_fn_go(false, e.head, target)) { true }
+			else { fo_calls_fn_go(true, e.tail, target) }
+		}
+		else {
+			let (tag, arg) := e
+			if (tag == "Var" || tag == "Leaf" || tag == "Const") { false }
+			else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_calls_fn_go(false, arg, target) }
+			else if (tag == "IsTag") { fo_calls_fn_go(false, arg.snd, target) }
+			else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+				fo_calls_fn_go(false, arg.fst, target) || fo_calls_fn_go(false, arg.snd, target)
+			}
+			else if (tag == "Let") { let (_, r, b) := arg; fo_calls_fn_go(false, r, target) || fo_calls_fn_go(false, b, target) }
+			else if (tag == "U64Let") { let (_, r, b) := arg; fo_u64_calls_fn(r, target) || fo_calls_fn_go(false, b, target) }
+			else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { fo_u64_calls_fn(arg, target) }
+			else if (tag == "U64Bool") { let (_, ab) := arg; fo_u64_calls_fn(ab.fst, target) || fo_u64_calls_fn(ab.snd, target) }
+			else if (tag == "If") {
+				let (c, th, el) := arg
+				fo_calls_fn_go(false, c, target) || fo_calls_fn_go(false, th, target) || fo_calls_fn_go(false, el, target)
+			}
+			else if (tag == "Triage") {
+				let (sc, _, ol, os, of_) := arg
+				fo_calls_fn_go(false, sc, target) || fo_calls_fn_go(false, ol, target)
+					|| fo_calls_fn_go(false, os, target) || fo_calls_fn_go(false, of_, target)
+			}
+			else if (tag == "Call") { arg.fst == target || fo_calls_fn_go(true, arg.snd, target) }
+			else { false }
+		}
+}
 
 let fo_calls_fn := {e, target} => fo_calls_fn_go(false, e, target)
 
@@ -2259,31 +2437,174 @@ let rec fo_remove_key := {xs, k} =>
 	else if (xs.head.fst == k) { fo_remove_key(xs.tail, k) }
 	else { cons(xs.head, fo_remove_key(xs.tail, k)) }
 
+// Infer `(pmask, ret_u64)` ABI for every function in `opt_fns` (entry MUST remain boxed).
+let rec fo_repeat_bool := {n, v} =>
+	if (is_zero(n)) { [] } else { cons(v, fo_repeat_bool(nat_pred(n), v)) }
+
+let rec fo_list_set_at := {xs, idx, v} =>
+	if (xs.is_nil) { [] }
+	else if (is_zero(idx)) { cons(v, xs.tail) }
+	else { cons(xs.head, fo_list_set_at(xs.tail, nat_pred(idx), v)) }
+
+let rec fo_init_opt_abis := {fns} =>
+	if (fns.is_nil) { [] }
+	else {
+		let ar := Fo.fn_arity(fns.head)
+		cons((fo_repeat_bool(ar, false), false), fo_init_opt_abis(fns.tail))
+	}
+
+let rec fo_body_has_u64_ret := {abis, e} => {
+	let (tag, arg) := e
+	if (tag == "U64Ret") { true }
+	else if (tag == "Call") { has_index(abis, arg.fst) && fo_nth(abis, arg.fst).snd }
+	else if (tag == "Let" || tag == "U64Let") { let (_, _, b) := arg; fo_body_has_u64_ret(abis, b) }
+	else if (tag == "If") { let (_, th, el) := arg; fo_body_has_u64_ret(abis, th) || fo_body_has_u64_ret(abis, el) }
+	else if (tag == "Triage") {
+		let (_, _, ol, os, of_) := arg
+		fo_body_has_u64_ret(abis, ol) || fo_body_has_u64_ret(abis, os) || fo_body_has_u64_ret(abis, of_)
+	}
+	else { false }
+}
+
+let rec fo_mark_u64_args := {args, pm} =>
+	if (args.is_nil || pm.is_nil) { pm }
+	else { cons(pm.head || args.head.fst == "U64Arg", fo_mark_u64_args(args.tail, pm.tail)) }
+
 mutual {
-	let fo_build_var_sub := {xs, k, acc, cbody, sub, nf, raw_fns} =>
-		if (xs.is_nil) { Some(acc) }
+	let fo_scan_u64_calls := {u, abis, entry} => {
+		let (tag, arg) := u
+		if (tag == "U64Call") {
+			let (g, args) := arg
+			let a1 := fo_scan_list_calls(args, abis, entry)
+			if (g != entry && has_index(a1, g)) {
+				let (pm, ret_u) := fo_nth(a1, g)
+				fo_list_set_at(a1, g, (fo_mark_u64_args(args, pm), ret_u))
+			} else { a1 }
+		}
+		else if (tag == "U64Const" || tag == "U64Var") { abis }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { fo_scan_expr_calls(arg, abis, entry) }
+		else if (fo_is_u64_un_tag(tag)) { fo_scan_u64_calls(arg, abis, entry) }
+		else if (fo_is_u64_bin_tag(tag)) { fo_scan_u64_calls(arg.snd, fo_scan_u64_calls(arg.fst, abis, entry), entry) }
+		else { abis }
+	}
+
+	let fo_scan_list_calls := {xs, abis, entry} =>
+		if (xs.is_nil) { abis }
+		else { fo_scan_list_calls(xs.tail, fo_scan_expr_calls(xs.head, abis, entry), entry) }
+
+	let fo_scan_expr_calls := {e, abis, entry} => {
+		let (tag, arg) := e
+		if (tag == "Call") {
+			let (g, args) := arg
+			let a1 := fo_scan_list_calls(args, abis, entry)
+			if (g != entry && has_index(a1, g)) {
+				let (pm, ret_u) := fo_nth(a1, g)
+				fo_list_set_at(a1, g, (fo_mark_u64_args(args, pm), ret_u))
+			} else { a1 }
+		}
+		else if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { abis }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { fo_scan_expr_calls(arg, abis, entry) }
+		else if (tag == "IsTag") { fo_scan_expr_calls(arg.snd, abis, entry) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			fo_scan_expr_calls(arg.snd, fo_scan_expr_calls(arg.fst, abis, entry), entry)
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			fo_scan_u64_calls(arg, abis, entry)
+		}
+		else if (tag == "U64Bool") {
+			let (_, ab) := arg
+			fo_scan_u64_calls(ab.snd, fo_scan_u64_calls(ab.fst, abis, entry), entry)
+		}
+		else if (tag == "Let") { let (_, r, b) := arg; fo_scan_expr_calls(b, fo_scan_expr_calls(r, abis, entry), entry) }
+		else if (tag == "U64Let") { let (_, r, b) := arg; fo_scan_expr_calls(b, fo_scan_u64_calls(r, abis, entry), entry) }
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			fo_scan_expr_calls(el, fo_scan_expr_calls(th, fo_scan_expr_calls(c, abis, entry), entry), entry)
+		}
+		else if (tag == "Triage") {
+			let (sc, _, ol, os, of_) := arg
+			fo_scan_expr_calls(of_, fo_scan_expr_calls(os, fo_scan_expr_calls(ol, fo_scan_expr_calls(sc, abis, entry), entry), entry), entry)
+		}
+		else { abis }
+	}
+}
+
+let rec fo_infer_abi_pass := {fns, idx, entry, abis} =>
+	if (fns.is_nil) { abis }
+	else {
+		let body := Fo.fn_body(fns.head)
+		let a1 := fo_scan_expr_calls(body, abis, entry)
+		let a2 :=
+			if (idx != entry && has_index(a1, idx)) {
+				let (pm, ret_u) := fo_nth(a1, idx)
+				if (ret_u || fo_body_has_u64_ret(a1, body)) { fo_list_set_at(a1, idx, (pm, true)) }
+				else { a1 }
+			} else { a1 }
+		fo_infer_abi_pass(fns.tail, succ(idx), entry, a2)
+	}
+
+let rec fo_infer_abi_fix := {fns, entry, abis, fuel} =>
+	if (is_zero(fuel)) { abis }
+	else {
+		let next := fo_infer_abi_pass(fns, 0, entry, abis)
+		if (next == abis) { abis } else { fo_infer_abi_fix(fns, entry, next, nat_pred(fuel)) }
+	}
+
+let fo_infer_opt_abis := {opt_fns, opt_entry} =>
+	fo_infer_abi_fix(opt_fns, opt_entry, fo_init_opt_abis(opt_fns), Nat.add(length(opt_fns), 2))
+
+let rec fo_split_param_subs := {pm, k, b_acc, u_acc} =>
+	if (pm.is_nil) { (b_acc, u_acc) }
+	else if (pm.head) { fo_split_param_subs(pm.tail, succ(k), b_acc, cons((k, k), u_acc)) }
+	else { fo_split_param_subs(pm.tail, succ(k), cons((k, k), b_acc), u_acc) }
+
+mutual {
+	let fo_build_var_sub := {xs, k, b_acc, u_acc, cbody, sub, u64_sub, nf, raw_fns} =>
+		if (xs.is_nil) { Some((b_acc, u_acc)) }
 		else {
-			let v := fo_opt_to_var(xs.head, sub, nf, raw_fns)
+			let v := fo_opt_to_var(xs.head, sub, u64_sub, nf, raw_fns)
 			if (v.fst == "Some") {
-				fo_build_var_sub(xs.tail, succ(k), cons((k, v.snd), acc), cbody, sub, nf, raw_fns)
+				let (is_u, slot) := v.snd
+				if (is_u) { fo_build_var_sub(xs.tail, succ(k), b_acc, cons((k, slot), u_acc), cbody, sub, u64_sub, nf, raw_fns) }
+				else { fo_build_var_sub(xs.tail, succ(k), cons((k, slot), b_acc), u_acc, cbody, sub, u64_sub, nf, raw_fns) }
 			}
 			else if (fo_is_pure(xs.head) && not(fo_uses_slot(cbody, k))) {
-				fo_build_var_sub(xs.tail, succ(k), acc, cbody, sub, nf, raw_fns)
+				fo_build_var_sub(xs.tail, succ(k), b_acc, u_acc, cbody, sub, u64_sub, nf, raw_fns)
 			}
 			else { None }
 		}
 
-	let fo_opt_to_var := {e, sub, fuel, raw_fns} =>
+	let fo_opt_to_var := {e, sub, u64_sub, fuel, raw_fns} =>
 		if (is_zero(fuel)) { None }
 		else {
 			let (tag, arg) := e
 			let nf := nat_pred(fuel)
-			if (tag == "Var") { fo_assoc_get(sub, arg) }
+			if (tag == "Var") {
+				let bh := fo_assoc_get(sub, arg)
+				if (bh.fst == "Some") { Some((false, bh.snd)) }
+				else {
+					let uh := fo_assoc_get(u64_sub, arg)
+					if (uh.fst == "Some") { Some((true, uh.snd)) } else { None }
+				}
+			}
+			else if (tag == "U64Word" && arg.fst == "U64WordDecode") {
+				let inner := fo_opt_to_var(arg.snd, sub, u64_sub, nf, raw_fns)
+				if (inner.fst == "Some") {
+					let (is_u, _) := inner.snd
+					if (is_u) { inner } else { None }
+				} else { None }
+			}
 			else if (tag == "Let") {
 				let (s, rhs, b) := arg
-				let rv := fo_opt_to_var(rhs, sub, nf, raw_fns)
-				if (rv.fst == "Some") { fo_opt_to_var(b, cons((s, rv.snd), sub), nf, raw_fns) }
-				else if (fo_is_pure(rhs) && not(fo_uses_slot(b, s))) { fo_opt_to_var(b, sub, nf, raw_fns) }
+				let rv := fo_opt_to_var(rhs, sub, u64_sub, nf, raw_fns)
+				if (rv.fst == "Some") {
+					let (is_u, slot) := rv.snd
+					if (is_u) { fo_opt_to_var(b, fo_remove_key(sub, s), cons((s, slot), fo_remove_key(u64_sub, s)), nf, raw_fns) }
+					else { fo_opt_to_var(b, cons((s, slot), fo_remove_key(sub, s)), fo_remove_key(u64_sub, s), nf, raw_fns) }
+				}
+				else if (fo_is_pure(rhs) && not(fo_uses_slot(b, s))) {
+					fo_opt_to_var(b, fo_remove_key(sub, s), fo_remove_key(u64_sub, s), nf, raw_fns)
+				}
 				else { None }
 			}
 			else if (tag == "Call") {
@@ -2292,8 +2613,11 @@ mutual {
 					let callee := fo_nth(raw_fns, fn_idx)
 					let cbody := Fo.fn_body(callee)
 					if (not(fo_calls_fn(cbody, fn_idx)) && length(args) == Fo.fn_arity(callee)) {
-						let csub := fo_build_var_sub(args, 0, [], cbody, sub, nf, raw_fns)
-						if (csub.fst == "Some") { fo_opt_to_var(cbody, csub.snd, nf, raw_fns) } else { None }
+						let csub := fo_build_var_sub(args, 0, [], [], cbody, sub, u64_sub, nf, raw_fns)
+						if (csub.fst == "Some") {
+							let (cb, cu) := csub.snd
+							fo_opt_to_var(cbody, cb, cu, nf, raw_fns)
+						} else { None }
 					} else { None }
 				} else { None }
 			}
@@ -2302,55 +2626,136 @@ mutual {
 }
 
 mutual {
-	let fo_verify_opt_list := {rs, os, sub, nf, raw_fns, remap} =>
-		if (rs.is_nil) { os.is_nil }
-		else if (os.is_nil) { false }
-		else if (fo_verify_opt_expr(rs.head, os.head, sub, nf, raw_fns, remap)) {
-			fo_verify_opt_list(rs.tail, os.tail, sub, nf, raw_fns, remap)
+	let fo_verify_opt_call_args := {rs, os, pm, sub, u64_sub, nf, raw_fns, remap, opt_abis} =>
+		if (rs.is_nil) { os.is_nil && pm.is_nil }
+		else if (os.is_nil || pm.is_nil) { false }
+		else {
+			let oa := os.head
+			let ok_arg :=
+				if (pm.head) {
+					oa.fst == "U64Arg"
+						&& fo_verify_opt_expr(rs.head, ("U64Ret", oa.snd), sub, u64_sub, true, nf, raw_fns, remap, opt_abis)
+				} else {
+					oa.fst != "U64Arg"
+						&& fo_verify_opt_expr(rs.head, oa, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+				}
+			if (ok_arg) { fo_verify_opt_call_args(rs.tail, os.tail, pm.tail, sub, u64_sub, nf, raw_fns, remap, opt_abis) }
+			else { false }
 		}
-		else { false }
 
-	let fo_bind_inline_args := {args, k, cbody, cur_opt, sub, csub, fuel, raw_fns, remap} =>
-		if (args.is_nil) { fo_verify_opt_expr(cbody, cur_opt, csub, nat_pred(fuel), raw_fns, remap) }
+	let fo_verify_opt_u64 := {ru, ou, sub, u64_sub, fuel, raw_fns, remap, opt_abis} =>
+		if (is_zero(fuel)) { false }
+		else {
+			let (rtag, rarg) := ru
+			let (otag, oarg) := ou
+			let nf := nat_pred(fuel)
+			if (rtag == "U64Const") { otag == "U64Const" && rarg == oarg }
+			else if (rtag == "U64Var") {
+				if (otag == "U64Var") {
+					let mv := fo_assoc_get(u64_sub, rarg)
+					mv.fst == "Some" && mv.snd == oarg
+				} else { false }
+			}
+			else if (rtag == "U64WordDecode") {
+				if (fo_verify_opt_expr(rarg, ("U64Ret", ou), sub, u64_sub, true, nf, raw_fns, remap, opt_abis)) { true }
+				else if (otag == "U64WordDecode") {
+					fo_verify_opt_expr(rarg, oarg, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+				}
+				else { false }
+			}
+			else if (rtag == "U64Decode") {
+				if (otag == "U64Decode") {
+					fo_verify_opt_expr(rarg, oarg, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+				}
+				else if (otag == "U64Const") {
+					rarg.fst == "Leaf" && oarg == U64.zero
+						|| rarg.fst == "Const" && fo_is_small_nat(rarg.snd, 65536) && oarg == U64.of_nat(rarg.snd)
+				}
+				else { false }
+			}
+			else if (fo_is_u64_un_tag(rtag)) {
+				otag == rtag && fo_verify_opt_u64(rarg, oarg, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+			}
+			else if (fo_is_u64_bin_tag(rtag)) {
+				otag == rtag
+					&& fo_verify_opt_u64(rarg.fst, oarg.fst, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+					&& fo_verify_opt_u64(rarg.snd, oarg.snd, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+			}
+			else { false }
+		}
+
+	let fo_bind_inline_args := {args, k, cbody, cur_opt, sub, u64_sub, csub, cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis} =>
+		if (args.is_nil) {
+			fo_verify_opt_expr(cbody, cur_opt, csub, cu64_sub, want_u64, nat_pred(fuel), raw_fns, remap, opt_abis)
+		}
 		else {
 			let a := args.head
 			let next_k := succ(k)
+			let nf := nat_pred(fuel)
 			if (a.fst == "Var") {
 				let mv := fo_assoc_get(sub, a.snd)
 				if (mv.fst == "Some") {
-					fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, cons((k, mv.snd), csub), fuel, raw_fns, remap)
-				} else { false }
+					fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, cons((k, mv.snd), csub), cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis)
+				} else {
+					let uv := fo_assoc_get(u64_sub, a.snd)
+					if (uv.fst == "Some") {
+						fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, csub, cons((k, uv.snd), cu64_sub), want_u64, fuel, raw_fns, remap, opt_abis)
+					} else { false }
+				}
 			}
 			else if (fo_is_pure(a) && not(fo_uses_slot(cbody, k))) {
-				fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, csub, fuel, raw_fns, remap)
+				fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, csub, cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis)
 			}
 			else if (cur_opt.fst == "Let") {
 				let (o_s, o_rhs, o_rest) := cur_opt.snd
-				if (fo_verify_opt_expr(a, o_rhs, sub, nat_pred(fuel), raw_fns, remap)) {
-					fo_bind_inline_args(args.tail, next_k, cbody, o_rest, sub, cons((k, o_s), csub), fuel, raw_fns, remap)
+				if (fo_verify_opt_expr(a, o_rhs, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)) {
+					fo_bind_inline_args(args.tail, next_k, cbody, o_rest, sub, u64_sub, cons((k, o_s), csub), cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis)
 				} else {
-					let ov := fo_opt_to_var(a, sub, nat_pred(fuel), raw_fns)
+					let ov := fo_opt_to_var(a, sub, u64_sub, nf, raw_fns)
 					if (ov.fst == "Some") {
-						fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, cons((k, ov.snd), csub), fuel, raw_fns, remap)
+						let (is_u, slot) := ov.snd
+						if (is_u) { fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, csub, cons((k, slot), cu64_sub), want_u64, fuel, raw_fns, remap, opt_abis) }
+						else { fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, cons((k, slot), csub), cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis) }
+					} else { false }
+				}
+			}
+			else if (cur_opt.fst == "U64Let") {
+				let (o_s, o_rhs, o_rest) := cur_opt.snd
+				if (fo_verify_opt_expr(a, ("U64Ret", o_rhs), sub, u64_sub, true, nf, raw_fns, remap, opt_abis)) {
+					fo_bind_inline_args(args.tail, next_k, cbody, o_rest, sub, u64_sub, csub, cons((k, o_s), cu64_sub), want_u64, fuel, raw_fns, remap, opt_abis)
+				} else {
+					let ov := fo_opt_to_var(a, sub, u64_sub, nf, raw_fns)
+					if (ov.fst == "Some") {
+						let (is_u, slot) := ov.snd
+						if (is_u) { fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, csub, cons((k, slot), cu64_sub), want_u64, fuel, raw_fns, remap, opt_abis) }
+						else { fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, cons((k, slot), csub), cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis) }
 					} else { false }
 				}
 			}
 			else {
-				let ov := fo_opt_to_var(a, sub, nat_pred(fuel), raw_fns)
+				let ov := fo_opt_to_var(a, sub, u64_sub, nf, raw_fns)
 				if (ov.fst == "Some") {
-					fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, cons((k, ov.snd), csub), fuel, raw_fns, remap)
+					let (is_u, slot) := ov.snd
+					if (is_u) { fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, csub, cons((k, slot), cu64_sub), want_u64, fuel, raw_fns, remap, opt_abis) }
+					else { fo_bind_inline_args(args.tail, next_k, cbody, cur_opt, sub, u64_sub, cons((k, slot), csub), cu64_sub, want_u64, fuel, raw_fns, remap, opt_abis) }
 				} else { false }
 			}
 		}
 
-	let fo_verify_opt_drop := {s, rhs, body, opt_e, sub, nf, raw_fns, remap} => {
-		let rv := fo_opt_to_var(rhs, sub, nf, raw_fns)
-		if (rv.fst == "Some") { fo_verify_opt_expr(body, opt_e, cons((s, rv.snd), sub), nf, raw_fns, remap) }
-		else if (fo_is_pure(rhs)) { fo_verify_opt_expr(body, opt_e, fo_remove_key(sub, s), nf, raw_fns, remap) }
+	let fo_verify_opt_drop := {s, rhs, body, opt_e, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis} => {
+		let rv := fo_opt_to_var(rhs, sub, u64_sub, nf, raw_fns)
+		if (rv.fst == "Some") {
+			let (is_u, slot) := rv.snd
+			if (is_u) { fo_verify_opt_expr(body, opt_e, fo_remove_key(sub, s), cons((s, slot), fo_remove_key(u64_sub, s)), want_u64, nf, raw_fns, remap, opt_abis) }
+			else { fo_verify_opt_expr(body, opt_e, cons((s, slot), fo_remove_key(sub, s)), fo_remove_key(u64_sub, s), want_u64, nf, raw_fns, remap, opt_abis) }
+		}
+		else if (fo_is_pure(rhs)) {
+			fo_verify_opt_expr(body, opt_e, fo_remove_key(sub, s), fo_remove_key(u64_sub, s), want_u64, nf, raw_fns, remap, opt_abis)
+		}
 		else { false }
 	}
 
-	let fo_verify_opt_expr := {raw_e, opt_e, sub, fuel, raw_fns, remap} =>
+	let fo_verify_opt_expr := {raw_e, opt_e, sub, u64_sub, want_u64, fuel, raw_fns, remap, opt_abis} =>
 		if (is_zero(fuel)) { false }
 		else {
 			let (rtag, rarg) := raw_e
@@ -2360,83 +2765,168 @@ mutual {
 				let (s, rhs, body) := rarg
 				if (otag == "Let") {
 					let (o_s, o_rhs, o_body) := oarg
-					if (fo_verify_opt_expr(rhs, o_rhs, sub, nf, raw_fns, remap)) {
-						fo_verify_opt_expr(body, o_body, cons((s, o_s), sub), nf, raw_fns, remap)
+					if (fo_verify_opt_expr(rhs, o_rhs, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)) {
+						fo_verify_opt_expr(body, o_body, cons((s, o_s), fo_remove_key(sub, s)), fo_remove_key(u64_sub, s), want_u64, nf, raw_fns, remap, opt_abis)
 					}
-					else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, nf, raw_fns, remap) }
+					else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis) }
 				}
-				else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, nf, raw_fns, remap) }
+				else if (otag == "U64Let") {
+					let (o_s, o_rhs, o_body) := oarg
+					if (fo_verify_opt_expr(rhs, ("U64Ret", o_rhs), sub, u64_sub, true, nf, raw_fns, remap, opt_abis)) {
+						fo_verify_opt_expr(body, o_body, fo_remove_key(sub, s), cons((s, o_s), fo_remove_key(u64_sub, s)), want_u64, nf, raw_fns, remap, opt_abis)
+					}
+					else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis) }
+				}
+				else { fo_verify_opt_drop(s, rhs, body, opt_e, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis) }
 			}
 			else if (rtag == "Call") {
 				let (fn_idx, args) := rarg
 				let kept_ok :=
-					if (otag == "Call") {
+					if (want_u64 && otag == "Call") {
 						let (o_idx, o_args) := oarg
 						let mp := fo_assoc_get(remap, fn_idx)
-						mp.fst == "Some" && mp.snd == o_idx && fo_verify_opt_list(args, o_args, sub, nf, raw_fns, remap)
-					} else { false }
+						if (mp.fst == "Some" && mp.snd == o_idx && has_index(opt_abis, o_idx)) {
+							let (pm, ret_u) := fo_nth(opt_abis, o_idx)
+							ret_u && fo_verify_opt_call_args(args, o_args, pm, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+						} else { false }
+					}
+					else if (want_u64 && otag == "U64Ret" && oarg.fst == "U64Call") {
+						let (o_idx, o_args) := oarg.snd
+						let mp := fo_assoc_get(remap, fn_idx)
+						if (mp.fst == "Some" && mp.snd == o_idx && has_index(opt_abis, o_idx)) {
+							let (pm, ret_u) := fo_nth(opt_abis, o_idx)
+							ret_u && fo_verify_opt_call_args(args, o_args, pm, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+						} else { false }
+					}
+					else if (not(want_u64) && otag == "Call") {
+						let (o_idx, o_args) := oarg
+						let mp := fo_assoc_get(remap, fn_idx)
+						if (mp.fst == "Some" && mp.snd == o_idx && has_index(opt_abis, o_idx)) {
+							let (pm, ret_u) := fo_nth(opt_abis, o_idx)
+							not(ret_u) && fo_verify_opt_call_args(args, o_args, pm, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+						} else { false }
+					}
+					else if (not(want_u64) && otag == "U64Word" && oarg.fst == "U64Call") {
+						let (o_idx, o_args) := oarg.snd
+						let mp := fo_assoc_get(remap, fn_idx)
+						if (mp.fst == "Some" && mp.snd == o_idx && has_index(opt_abis, o_idx)) {
+							let (pm, ret_u) := fo_nth(opt_abis, o_idx)
+							ret_u && fo_verify_opt_call_args(args, o_args, pm, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+						} else { false }
+					}
+					else { false }
 				if (kept_ok) { true }
 				else if (has_index(raw_fns, fn_idx)) {
 					let callee := fo_nth(raw_fns, fn_idx)
 					let cbody := Fo.fn_body(callee)
 					if (not(fo_calls_fn(cbody, fn_idx)) && length(args) == Fo.fn_arity(callee)) {
-						fo_bind_inline_args(args, 0, cbody, opt_e, sub, [], fuel, raw_fns, remap)
+						fo_bind_inline_args(args, 0, cbody, opt_e, sub, u64_sub, [], [], want_u64, fuel, raw_fns, remap, opt_abis)
 					} else { false }
 				} else { false }
 			}
 			else if (rtag == "Var") {
-				if (otag == "Var") {
+				if (want_u64) {
+					if (otag == "U64Ret" && oarg.fst == "U64Var") {
+						let uv := fo_assoc_get(u64_sub, rarg)
+						uv.fst == "Some" && uv.snd == oarg.snd
+					} else { false }
+				}
+				else if (otag == "Var") {
 					let mv := fo_assoc_get(sub, rarg)
 					mv.fst == "Some" && mv.snd == oarg
+				}
+				else if (otag == "U64Word" && oarg.fst == "U64Var") {
+					let uv := fo_assoc_get(u64_sub, rarg)
+					uv.fst == "Some" && uv.snd == oarg.snd
+				}
+				else { false }
+			}
+			else if (rtag == "Const") {
+				if (want_u64) {
+					otag == "U64Ret" && oarg.fst == "U64Const" && fo_is_u64_tree(rarg, 6) && rarg == oarg.snd
+				} else {
+					otag == "Const" && rarg == oarg
+				}
+			}
+			else if (rtag == "U64Word") {
+				if (want_u64) { otag == "U64Ret" && fo_verify_opt_u64(rarg, oarg, sub, u64_sub, nf, raw_fns, remap, opt_abis) }
+				else { otag == "U64Word" && fo_verify_opt_u64(rarg, oarg, sub, u64_sub, nf, raw_fns, remap, opt_abis) }
+			}
+			else if (rtag == "U64Nat") {
+				not(want_u64) && otag == "U64Nat" && fo_verify_opt_u64(rarg, oarg, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+			}
+			else if (rtag == "U64Bool") {
+				if (not(want_u64) && otag == "U64Bool") {
+					let (rop, rab) := rarg
+					let (oop, oab) := oarg
+					rop == oop
+						&& fo_verify_opt_u64(rab.fst, oab.fst, sub, u64_sub, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_u64(rab.snd, oab.snd, sub, u64_sub, nf, raw_fns, remap, opt_abis)
 				} else { false }
-			}
-			else if (rtag == "Leaf") { otag == "Leaf" }
-			else if (rtag == "Const") { otag == "Const" && rarg == oarg }
-			else if (rtag == "Stem" || rtag == "Fst" || rtag == "Snd" || rtag == "Not") {
-				rtag == otag && fo_verify_opt_expr(rarg, oarg, sub, nf, raw_fns, remap)
-			}
-			else if (rtag == "IsTag") {
-				otag == "IsTag" && rarg.fst == oarg.fst && fo_verify_opt_expr(rarg.snd, oarg.snd, sub, nf, raw_fns, remap)
-			}
-			else if (rtag == "Fork" || rtag == "Eq" || rtag == "Apply") {
-				rtag == otag
-					&& fo_verify_opt_expr(rarg.fst, oarg.fst, sub, nf, raw_fns, remap)
-					&& fo_verify_opt_expr(rarg.snd, oarg.snd, sub, nf, raw_fns, remap)
 			}
 			else if (rtag == "If") {
 				if (otag == "If") {
 					let (rc, rth, rel) := rarg
 					let (oc, oth, oel) := oarg
-					fo_verify_opt_expr(rc, oc, sub, nf, raw_fns, remap)
-						&& fo_verify_opt_expr(rth, oth, sub, nf, raw_fns, remap)
-						&& fo_verify_opt_expr(rel, oel, sub, nf, raw_fns, remap)
+					fo_verify_opt_expr(rc, oc, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(rth, oth, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(rel, oel, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis)
 				} else { false }
 			}
 			else if (rtag == "Triage") {
 				if (otag == "Triage") {
 					let (rsc, rs, rol, ros, rof) := rarg
 					let (osc, os, ool, oos, oof) := oarg
-					fo_verify_opt_expr(rsc, osc, sub, nf, raw_fns, remap)
-						&& fo_verify_opt_expr(rol, ool, sub, nf, raw_fns, remap)
-						&& fo_verify_opt_expr(ros, oos, cons((rs, os), sub), nf, raw_fns, remap)
-						&& fo_verify_opt_expr(rof, oof, cons((rs, os), cons((succ(rs), succ(os)), sub)), nf, raw_fns, remap)
+					let us_s := fo_remove_key(u64_sub, rs)
+					let us_f := fo_remove_key(us_s, succ(rs))
+					fo_verify_opt_expr(rsc, osc, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(rol, ool, sub, u64_sub, want_u64, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(ros, oos, cons((rs, os), fo_remove_key(sub, rs)), us_s, want_u64, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(rof, oof, cons((rs, os), cons((succ(rs), succ(os)), fo_remove_key(fo_remove_key(sub, rs), succ(rs)))), us_f, want_u64, nf, raw_fns, remap, opt_abis)
 				} else { false }
+			}
+			else if (want_u64) { false }
+			else if (rtag == "Leaf") { otag == "Leaf" }
+			else if (rtag == "Stem" || rtag == "Fst" || rtag == "Snd" || rtag == "Not") {
+				rtag == otag && fo_verify_opt_expr(rarg, oarg, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+			}
+			else if (rtag == "IsTag") {
+				otag == "IsTag" && rarg.fst == oarg.fst && fo_verify_opt_expr(rarg.snd, oarg.snd, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+			}
+			else if (rtag == "Eq") {
+				if (otag == "Eq") {
+					fo_verify_opt_expr(rarg.fst, oarg.fst, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(rarg.snd, oarg.snd, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+				}
+				else if (otag == "U64Bool" && oarg.fst == "eq") {
+					let (oa, ob) := oarg.snd
+					fo_verify_opt_expr(rarg.fst, ("U64Ret", oa), sub, u64_sub, true, nf, raw_fns, remap, opt_abis)
+						&& fo_verify_opt_expr(rarg.snd, ("U64Ret", ob), sub, u64_sub, true, nf, raw_fns, remap, opt_abis)
+				}
+				else { false }
+			}
+			else if (rtag == "Fork" || rtag == "Apply") {
+				rtag == otag
+					&& fo_verify_opt_expr(rarg.fst, oarg.fst, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
+					&& fo_verify_opt_expr(rarg.snd, oarg.snd, sub, u64_sub, false, nf, raw_fns, remap, opt_abis)
 			}
 			else { false }
 		}
 }
 
-let rec fo_verify_opt_pairs := {pairs, raw_fns, opt_fns, remap} =>
+let rec fo_verify_opt_pairs := {pairs, raw_fns, opt_fns, remap, opt_abis} =>
 	if (pairs.is_nil) { true }
 	else {
 		let (r_idx, o_idx) := pairs.head
-		if (has_index(raw_fns, r_idx) && has_index(opt_fns, o_idx)) {
+		if (has_index(raw_fns, r_idx) && has_index(opt_fns, o_idx) && has_index(opt_abis, o_idx)) {
 			let rf := fo_nth(raw_fns, r_idx)
 			let of_ := fo_nth(opt_fns, o_idx)
 			let arity := Fo.fn_arity(rf)
+			let (pm, ret_u) := fo_nth(opt_abis, o_idx)
+			let (sub0, u64_sub0) := fo_split_param_subs(pm, 0, [], [])
 			if (arity == Fo.fn_arity(of_)
-				&& fo_verify_opt_expr(Fo.fn_body(rf), Fo.fn_body(of_), fo_id_sub(0, arity), 500, raw_fns, remap)) {
-				fo_verify_opt_pairs(pairs.tail, raw_fns, opt_fns, remap)
+				&& fo_verify_opt_expr(Fo.fn_body(rf), Fo.fn_body(of_), sub0, u64_sub0, ret_u, 500, raw_fns, remap, opt_abis)) {
+				fo_verify_opt_pairs(pairs.tail, raw_fns, opt_fns, remap, opt_abis)
 			} else { false }
 		} else { false }
 	}
@@ -2482,11 +2972,14 @@ impl Fo {
 	}
 
 	/// Verify in O(|AST|) that `opt_fo_mod` was derived from `raw_fo_mod` strictly via the
-	/// kernel-certified inlining, copy-prop, dead-pure-`Let`, and compaction rules (`Fo.certify_passes`).
+	/// kernel-certified inlining, copy-prop, dead-pure-`Let`, `U64`/`F64` unboxing, and compaction rules (`Fo.certify_passes`).
 	verify_opt_mod : Any := {raw_fo_mod, opt_fo_mod, remap} => {
 		let entry_mp := fo_assoc_get(remap, Fo.mod_entry(raw_fo_mod))
-		if (entry_mp.fst == "Some" && entry_mp.snd == Fo.mod_entry(opt_fo_mod)) {
-			fo_verify_opt_pairs(remap, Fo.mod_fns(raw_fo_mod), Fo.mod_fns(opt_fo_mod), remap)
+		let opt_entry := Fo.mod_entry(opt_fo_mod)
+		let opt_fns := Fo.mod_fns(opt_fo_mod)
+		if (entry_mp.fst == "Some" && entry_mp.snd == opt_entry) {
+			let opt_abis := fo_infer_opt_abis(opt_fns, opt_entry)
+			fo_verify_opt_pairs(remap, Fo.mod_fns(raw_fo_mod), opt_fns, remap, opt_abis)
 		} else { false }
 	}
 }

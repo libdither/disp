@@ -1,6 +1,0 @@
-open use "../../lib/surface_core.disp"
-open use "../../lib/stage/permutations.disp"
-
-flips : PrefixWalk := steps_until_one({first} => reverse_prefix(first))
-results : Reductions := (alternating_sum, maximum(0))
-main := print_statistics("Pfannkuchen", over_rotations(flips, results))

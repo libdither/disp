@@ -16,8 +16,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-BENCH_DIR = ROOT / "bench/clbg_ordinary"
-GAMES_PATH = ROOT / "bench/games/games.json"
+BENCH_DIR = ROOT / "bench/clbg"
+GAMES_PATH = ROOT / "bench/clbg/games.json"
 MEASURE_SRC = ROOT / "scripts/measure-elf.c"
 GAMES = json.loads(GAMES_PATH.read_text())
 TASKS = list(GAMES.keys())
@@ -150,7 +150,7 @@ def main() -> int:
     names = args.only or TASKS
     need_fasta = any("stdin" in GAMES[n] for n in names)
 
-    with tempfile.TemporaryDirectory(prefix="clbg-ordinary-") as td:
+    with tempfile.TemporaryDirectory(prefix="clbg-") as td:
         tmp = Path(td)
         helper = None if args.verify_only else compile_measure_helper(tmp)
         stdin_files: dict[int, Path] = {}
@@ -237,7 +237,7 @@ def main() -> int:
 
         if args.json:
             args.json.write_text(json.dumps({"mode": args.mode, "x86_opt": not args.no_x86_opt, "tasks": rows}, indent=2) + "\n")
-    print(f"clbg-ordinary: {len(rows)}/{len(names)} verified OK (mode={args.mode}, x86_opt={not args.no_x86_opt})")
+    print(f"clbg: {len(rows)}/{len(names)} verified OK (mode={args.mode}, x86_opt={not args.no_x86_opt})")
     return 0
 
 

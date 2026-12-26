@@ -1,8 +1,0 @@
-open use "../../lib/surface_core.disp"
-open use "../../lib/stage/matrix.disp"
-
-a : Matrix := matrix({i, j} => reciprocal([
-	triangular(index_sum(i, j)), linear(i), constant(1)
-]))
-norm : PowerMethod := largest_singular_value(a, 10)
-main := print_norm(norm)
