@@ -13,6 +13,8 @@ import propose
 import laws
 import rank
 import run
+import embed_rank
+import bench_gpu
 
 
 class Suggestions(unittest.TestCase):
@@ -97,6 +99,27 @@ class Suggestions(unittest.TestCase):
         self.assertEqual(propose.choices("*BOI"), "EAL/")
         self.assertEqual(propose.choices("*BOIEAL/"), "RXM")
         self.assertEqual(propose.choices("*B/RXM"), "\n")
+
+    def test_gpu_bench_prompts_and_quality_metrics(self):
+        prompts = bench_gpu.make_policy_prompts(8)
+        self.assertEqual(len(prompts), 8)
+        for p in prompts:
+            slots, excl = propose.request(p)
+            self.assertEqual(slots, 3)
+            self.assertTrue(excl.startswith("*"))
+        all_keys = [k for k, _, _ in rank.candidates()]
+        struct_order = sorted(all_keys, key=laws.structural)
+        mixed_struct = laws.interleave(struct_order)
+        q_struct = bench_gpu.eval_ordering_quality(
+            "structural", {c: struct_order for c in bench_gpu.GROUND_TRUTH}
+        )
+        self.assertEqual(q_struct["ranks"], {"frames": 1, "reverse": 106, "duplicate": 15})
+        self.assertEqual(q_struct["hit_at_6"], 1)
+        q_mixed = bench_gpu.eval_ordering_quality(
+            "mixed_structural", {c: mixed_struct for c in bench_gpu.GROUND_TRUTH}
+        )
+        self.assertEqual(q_mixed["hit_at_6"], 3)
+        self.assertTrue(hasattr(embed_rank, "mean_pool_normalize"))
 
 
 class Receipts(unittest.TestCase):

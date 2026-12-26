@@ -1,10 +1,12 @@
+pub mod superopt;
 pub mod wire;
 
 const USAGE: &str = "usage: disp-wire <command> [--threads=N]
   wire-synth [--max-size=1..12] [--budget=N]
   wire-evolve [--gens=N] [--budget=N] [--horizon=N]
   wire-track-b --gen=1..4 [--archive-json=PATH|-]
-  wire-evolve-study";
+  wire-evolve-study
+  wire-discover [--max-k=3..255] [--unary-size=1..11] [--binary-size=1..10] [--rule-size=2..7] [--candidate-cap=N] [--bucket-cap=N] [--include-certs]";
 
 fn die(msg: &str) -> ! {
     eprintln!("disp-wire: {msg}");
@@ -106,6 +108,51 @@ fn main() {
                 }
             }
             wire::run_evolve_study(threads)
+        }
+        "wire-discover" => {
+            let mut cfg = superopt::DiscoverConfig::default();
+            for a in &args[1..] {
+                if let Some(v) = a.strip_prefix("--threads=") {
+                    threads = positive("--threads", v);
+                } else if let Some(v) = a.strip_prefix("--max-k=") {
+                    cfg.max_k = v
+                        .parse()
+                        .ok()
+                        .filter(|n| (3..=255).contains(n))
+                        .unwrap_or_else(|| die("--max-k must be in 3..=255"));
+                } else if let Some(v) = a.strip_prefix("--unary-size=") {
+                    cfg.unary_max_size = v
+                        .parse()
+                        .ok()
+                        .filter(|n| (1..=11).contains(n))
+                        .unwrap_or_else(|| die("--unary-size must be in 1..=11"));
+                } else if let Some(v) = a.strip_prefix("--binary-size=") {
+                    cfg.binary_max_size = v
+                        .parse()
+                        .ok()
+                        .filter(|n| (1..=10).contains(n))
+                        .unwrap_or_else(|| die("--binary-size must be in 1..=10"));
+                } else if let Some(v) = a.strip_prefix("--rule-size=") {
+                    cfg.rule_max_size = v
+                        .parse()
+                        .ok()
+                        .filter(|n| (2..=7).contains(n))
+                        .unwrap_or_else(|| die("--rule-size must be in 2..=7"));
+                } else if let Some(v) = a.strip_prefix("--candidate-cap=") {
+                    cfg.candidate_cap = v
+                        .parse()
+                        .ok()
+                        .filter(|&n| n > 0)
+                        .unwrap_or_else(|| die("--candidate-cap requires a positive integer"));
+                } else if let Some(v) = a.strip_prefix("--bucket-cap=") {
+                    cfg.bucket_cap = positive("--bucket-cap", v);
+                } else if a == "--include-certs" {
+                    cfg.include_certs = true;
+                } else {
+                    die(&format!("wire-discover: unknown arg {a:?}"));
+                }
+            }
+            superopt::run_discover(&cfg, threads)
         }
         other => die(&format!("unknown subcommand {other:?}")),
     };
