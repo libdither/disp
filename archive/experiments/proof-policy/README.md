@@ -30,7 +30,7 @@ Each `disp` subprocess is wrapped by [`scripts/capped.sh`](../../../scripts/capp
 
 ## Wave 1 Track 1D Results (`83e7bc047698`, x86-64 native `disp`)
 
-Full raw numbers are recorded in [results-wave1-1d.json](results-wave1-1d.json).
+Full raw numbers are recorded in [results-wave1-1d.json](results-wave1-1d.json), which aggregates the `--mode evolve` run together with the three contender `--mode ab` + `--mode warm` confirmations measured on commit `83e7bc047698` (note that `lib/gpu/proofs.disp` later expanded on `main` after `83e7bc047698`).
 
 ### 1. End-to-End Evolution (`--mode evolve`)
 
