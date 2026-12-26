@@ -1,0 +1,188 @@
+// Bit-exact IEEE-754 binary64 pure-Disp tests (`lib/f64.disp`).
+open use "surface.disp"
+open use raw "wasm/u64.disp"
+open use raw "f64.disp"
+open use "wasm/fo_compiler.disp"
+
+let f_neg0 := F64.of_hex("8000000000000000")
+let f_two := F64.of_hex("4000000000000000")
+let f_three := F64.of_hex("4008000000000000")
+let f_3_5 := F64.of_hex("400c000000000000")
+let f_2_25 := F64.of_hex("4002000000000000")
+let f_neg3_7 := F64.of_hex("c00d99999999999a")
+let f_inf := F64.of_hex("7ff0000000000000")
+let f_ninf := F64.of_hex("fff0000000000000")
+let f_nan := F64.of_hex("7ff8000000000000")
+let f_ind_nan := F64.of_hex("fff8000000000000")
+let f_min_sub := F64.of_hex("0000000000000001")
+let f_max_sub := F64.of_hex("000fffffffffffff")
+let f_min_norm := F64.of_hex("0010000000000000")
+
+// Constants & basic bit ops
+test F64.zero = F64.of_hex("0000000000000000")
+test F64.one = F64.of_hex("3ff0000000000000")
+test F64.neg(F64.one) = F64.of_hex("bff0000000000000")
+test F64.abs(F64.neg(f_3_5)) = f_3_5
+
+// Addition & subtraction (including ties-to-even, cancellation, subnormals, Inf, NaN)
+test F64.add(F64.one, f_two) = f_three
+test F64.sub(f_three, F64.one) = f_two
+test F64.add(f_3_5, F64.neg(f_3_5)) = F64.zero
+test F64.add(f_neg0, f_neg0) = f_neg0
+test F64.add(f_neg0, F64.zero) = F64.zero
+test F64.add(f_max_sub, f_min_sub) = f_min_norm
+test F64.add(f_inf, f_ninf) = f_ind_nan
+
+// Multiplication & division (including 1/3 rounding, subnormal underflow, Inf/0)
+test F64.mul(f_3_5, f_2_25) = F64.of_hex("401f800000000000")
+test F64.div(F64.one, f_three) = F64.of_hex("3fd5555555555555")
+test F64.div(f_two, f_three) = F64.of_hex("3fe5555555555555")
+test F64.mul(f_min_norm, F64.of_hex("3fe0000000000000")) = F64.of_hex("0008000000000000")
+test F64.div(F64.one, F64.zero) = f_inf
+test F64.div(F64.zero, F64.zero) = f_ind_nan
+
+// Square root (exact powers, irrational sqrt(2), sqrt(3), negative -> NaN, -0.0 -> -0.0)
+test F64.sqrt(F64.one) = F64.one
+test F64.sqrt(F64.of_hex("4010000000000000")) = f_two
+test F64.sqrt(f_two) = F64.of_hex("3ff6a09e667f3bcd")
+test F64.sqrt(f_three) = F64.of_hex("3ffbb67ae8584caa")
+test F64.sqrt(f_neg0) = f_neg0
+test F64.sqrt(F64.neg(F64.one)) = f_ind_nan
+
+// Integer conversions (signed i64 <-> F64 matching cvtsi2sd / cvttsd2si)
+test F64.from_i64(U64.zero) = F64.zero
+test F64.from_i64(U64.of_nat(42)) = F64.of_hex("4045000000000000")
+test F64.from_i64(U64.sub(U64.zero, U64.of_nat(42))) = F64.of_hex("c045000000000000")
+test F64.from_i64(F64.of_hex("8000000000000000")) = F64.of_hex("c3e0000000000000")
+test F64.to_i64(f_3_5) = U64.of_nat(3)
+test F64.to_i64(f_neg3_7) = U64.sub(U64.zero, U64.of_nat(3))
+test F64.to_i64(f_nan) = F64.of_hex("8000000000000000")
+test F64.to_i64(f_inf) = F64.of_hex("8000000000000000")
+
+// Comparisons (IEEE-754 signed zeros, negatives, NaN)
+test F64.eq(F64.zero, f_neg0) = true
+test F64.lt(f_neg0, F64.zero) = false
+test F64.le(f_neg0, F64.zero) = true
+test F64.lt(F64.neg(f_two), F64.neg(F64.one)) = true
+test F64.lt(F64.neg(F64.one), F64.neg(f_two)) = false
+test F64.eq(f_nan, f_nan) = false
+test F64.lt(f_nan, F64.one) = false
+test F64.le(F64.one, f_nan) = false
+
+// Certified FO_IR U64/F64 unboxing verification (`Fo.verify_opt_mod`)
+let fo := {k, v} => (k, v)
+let raw_u64_mod := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (fo("U64WordDecode", fo("Var", 1)), fo("U64Const", f_two)))),
+			(
+				fo("U64Word", fo("U64WordDecode", fo("Var", 0))),
+				fo("Call", (0, [
+					fo("U64Word", fo("U64WSub", (fo("U64WordDecode", fo("Var", 0)), fo("U64Const", U64.one)))),
+					fo("U64Word", fo("F64Add", (fo("U64WordDecode", fo("Var", 1)), fo("U64Const", F64.one))))
+				]))
+			)
+		))
+	)),
+	fo("FoFn", ((1, 0),
+		fo("Call", (0, [fo("U64Word", fo("U64WordDecode", fo("Var", 0))), fo("Const", F64.zero)]))
+	))
+], 1))
+let raw_u64_unproven := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (fo("U64WordDecode", fo("Var", 1)), fo("U64Const", f_two)))),
+			(
+				fo("U64Word", fo("U64WordDecode", fo("Var", 0))),
+				fo("Call", (0, [
+					fo("U64Word", fo("U64WSub", (fo("U64WordDecode", fo("Var", 0)), fo("U64Const", U64.one)))),
+					fo("U64Word", fo("F64Add", (fo("U64WordDecode", fo("Var", 1)), fo("U64Const", F64.one))))
+				]))
+			)
+		))
+	)),
+	fo("FoFn", ((1, 0),
+		fo("Call", (0, [fo("Var", 0), fo("Const", F64.zero)]))
+	))
+], 1))
+let opt_u64_ok := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (fo("U64Var", 1), fo("U64Const", f_two)))),
+			(
+				fo("U64Ret", fo("U64Var", 0)),
+				fo("U64Ret", fo("U64Call", (0, [
+					fo("U64Arg", fo("U64WSub", (fo("U64Var", 0), fo("U64Const", U64.one)))),
+					fo("U64Arg", fo("F64Add", (fo("U64Var", 1), fo("U64Const", F64.one))))
+				])))
+			)
+		))
+	)),
+	fo("FoFn", ((1, 0),
+		fo("U64Word", fo("U64Call", (0, [fo("U64Arg", fo("U64WordDecode", fo("Var", 0))), fo("U64Arg", fo("U64Const", F64.zero))])))
+	))
+], 1))
+// Negative 1: unboxing the entry function itself must be rejected.
+let opt_u64_bad_entry := fo("FoMod", ([
+	fo("FoFn", ((2, 0), fo("U64Ret", fo("U64Var", 0)))),
+	fo("FoFn", ((1, 0), fo("U64Ret", fo("U64Var", 0))))
+], 1))
+// Negative 2: changing F64Add to F64Sub in the unboxed worker must be rejected.
+let opt_u64_bad_op := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (fo("U64Var", 1), fo("U64Const", f_two)))),
+			(
+				fo("U64Ret", fo("U64Var", 0)),
+				fo("U64Ret", fo("U64Call", (0, [
+					fo("U64Arg", fo("U64WSub", (fo("U64Var", 0), fo("U64Const", U64.one)))),
+					fo("U64Arg", fo("F64Sub", (fo("U64Var", 1), fo("U64Const", F64.one))))
+				])))
+			)
+		))
+	)),
+	fo("FoFn", ((1, 0),
+		fo("U64Word", fo("U64Call", (0, [fo("U64Arg", fo("U64WordDecode", fo("Var", 0))), fo("U64Arg", fo("U64Const", F64.zero))])))
+	))
+], 1))
+// Negative 3: calling unboxed worker with boxed `Call` instead of `U64Call` must be rejected.
+let opt_u64_bad_call := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (fo("U64Var", 1), fo("U64Const", f_two)))),
+			(
+				fo("U64Ret", fo("U64Var", 0)),
+				fo("U64Ret", fo("U64Call", (0, [
+					fo("U64Arg", fo("U64WSub", (fo("U64Var", 0), fo("U64Const", U64.one)))),
+					fo("U64Arg", fo("F64Add", (fo("U64Var", 1), fo("U64Const", F64.one))))
+				])))
+			)
+		))
+	)),
+	fo("FoFn", ((1, 0),
+		fo("Call", (0, [fo("U64Word", fo("U64WordDecode", fo("Var", 0))), fo("Const", F64.zero)]))
+	))
+], 1))
+let raw_u64_unproven := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (fo("U64WordDecode", fo("Var", 1)), fo("U64Const", f_two)))),
+			(
+				fo("U64Word", fo("U64WordDecode", fo("Var", 0))),
+				fo("Call", (0, [
+					fo("U64Word", fo("U64WSub", (fo("U64WordDecode", fo("Var", 0)), fo("U64Const", U64.one)))),
+					fo("U64Word", fo("F64Add", (fo("U64WordDecode", fo("Var", 1)), fo("U64Const", F64.one))))
+				]))
+			)
+		))
+	)),
+	fo("FoFn", ((1, 0),
+		fo("Call", (0, [fo("Var", 0), fo("Const", F64.zero)]))
+	))
+], 1))
+let id_remap := [(0, 0), (1, 1)]
+test Fo.verify_opt_mod(raw_u64_mod, opt_u64_ok, id_remap) = true
+test Fo.verify_opt_mod(raw_u64_unproven, opt_u64_ok, id_remap) = false
+test Fo.verify_opt_mod(raw_u64_mod, opt_u64_bad_entry, id_remap) = false
+test Fo.verify_opt_mod(raw_u64_mod, opt_u64_bad_op, id_remap) = false
+test Fo.verify_opt_mod(raw_u64_mod, opt_u64_bad_call, id_remap) = false

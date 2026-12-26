@@ -1,0 +1,162 @@
+// Pure ordinary Disp CLBG `pidigits` (Gibbons unbounded spigot over base-10^9 `U64` limbs, zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_TEN := U64.of_nat(10)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+// Base 10^9 limbs: 10^9 * 10^9 = 10^18 < 2^64, so limb*scalar + carry never overflows U64.
+raw let BASE := parse_u64("1000000000", U_ZERO)
+
+raw let rec b_trim_msb := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (U64.is_zero(msb.head)) { b_trim_msb(msb.tail) }
+	else { msb }
+
+raw let b_canon := {xs} => raw_rev(b_trim_msb(raw_rev(xs)))
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil && b.is_nil) {
+		if (U64.is_zero(c)) { [] } else { [c] }
+	} else {
+		let ah := if (a.is_nil) { U_ZERO } else { a.head }
+		let at := if (a.is_nil) { [] } else { a.tail }
+		let bh := if (b.is_nil) { U_ZERO } else { b.head }
+		let bt := if (b.is_nil) { [] } else { b.tail }
+		let s := U64.add(U64.add(ah, bh), c)
+		if (U64.le_u(BASE, s)) { [U64.sub(s, BASE), ...b_add_c(at, bt, U_ONE)] }
+		else { [s, ...b_add_c(at, bt, U_ZERO)] }
+	}
+
+raw let b_add := {a, b} => b_add_c(a, b, U_ZERO)
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else {
+		let ah := a.head
+		let bh := if (b.is_nil) { U_ZERO } else { b.head }
+		let bt := if (b.is_nil) { [] } else { b.tail }
+		let sub_amt := U64.add(bh, bw)
+		if (U64.lt_u(ah, sub_amt)) {
+			[U64.sub(U64.add(ah, BASE), sub_amt), ...b_sub_b(a.tail, bt, U_ONE)]
+		} else {
+			[U64.sub(ah, sub_amt), ...b_sub_b(a.tail, bt, U_ZERO)]
+		}
+	}
+
+raw let b_sub := {a, b} => b_canon(b_sub_b(a, b, U_ZERO))
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (U64.eq(a.head, b.head)) { b_lt_msb(a.tail, b.tail) }
+	else { U64.lt_u(a.head, b.head) }
+
+raw let b_lt := {a, b} => {
+	let ma := b_trim_msb(raw_rev(a))
+	let mb := b_trim_msb(raw_rev(b))
+	let la := raw_len(ma)
+	let lb := raw_len(mb)
+	if (la == lb) { b_lt_msb(ma, mb) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_mul_u64_go := {a, m, carry} =>
+	if (a.is_nil) {
+		if (U64.is_zero(carry)) { [] } else { [carry] }
+	} else {
+		let prod := U64.add(U64.mul(a.head, m), carry)
+		[U64.rem_u(prod, BASE), ...b_mul_u64_go(a.tail, m, U64.div_u(prod, BASE))]
+	}
+
+raw let b_mul_u64 := {a, m} =>
+	if (a.is_nil || U64.is_zero(m)) { [] } else { b_mul_u64_go(a, m, U_ZERO) }
+
+// Unsigned division returning small digit q (0..15) since Gibbons quotient is always 0..9
+raw let rec b_div_small := {rem, den, q} =>
+	if (b_lt(rem, den)) { q }
+	else { b_div_small(b_sub(rem, den), den, U64.inc(q)) }
+
+// Signed bigint: (neg : Bool, mag : List(U64))
+raw let s_norm := {neg, mag} => {
+	let m := b_canon(mag)
+	if (m.is_nil) { (false, []) } else { (neg, m) }
+}
+
+raw let s_add := {x, y} => {
+	let (nx, mx) := x
+	let (ny, my) := y
+	if (nx == ny) { s_norm(nx, b_add(mx, my)) }
+	else if (b_lt(mx, my)) { s_norm(ny, b_sub(my, mx)) }
+	else { s_norm(nx, b_sub(mx, my)) }
+}
+
+raw let s_sub := {x, y} => s_add(x, (not(y.fst), y.snd))
+raw let s_mul_u64 := {x, m} => s_norm(x.fst, b_mul_u64(x.snd, m))
+
+raw let rec repeat_spaces := {k, acc} =>
+	if (U64.is_zero(k)) { acc } else { repeat_spaces(U64.sub(k, U_ONE), [32, ...acc]) }
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec pi_loop := {n, i, col, line_rev, state, out_rev} => {
+	let (acc, den, num, k, k2) := state
+	let k1 := U64.inc(k)
+	let k21 := U64.add(k2, U_TWO)
+	let acc1 := s_mul_u64(s_add(acc, (false, b_mul_u64(num, U_TWO))), k21)
+	let den1 := b_mul_u64(den, k21)
+	let num1 := b_mul_u64(num, k1)
+	if (acc1.fst || b_lt(acc1.snd, num1)) {
+		pi_loop(n, i, col, line_rev, (acc1, den1, num1, k1, k21), out_rev)
+	} else {
+		let d3 := b_div_small(b_add(b_mul_u64(num1, U_THREE), acc1.snd), den1, U_ZERO)
+		let d4 := b_div_small(b_add(b_mul_u64(num1, U_FOUR), acc1.snd), den1, U_ZERO)
+		if (not(U64.eq(d3, d4))) {
+			pi_loop(n, i, col, line_rev, (acc1, den1, num1, k1, k21), out_rev)
+		} else {
+			let i1 := U64.inc(i)
+			let col1 := U64.inc(col)
+			let ch := raw_nat_add(48, U64.to_nat(d3))
+			let line1 := [ch, ...line_rev]
+			let acc2 := s_mul_u64(s_sub(acc1, (false, b_mul_u64(den1, d3))), U_TEN)
+			let num2 := b_mul_u64(num1, U_TEN)
+			let st2 := (acc2, den1, num2, k1, k21)
+			if (U64.eq(i1, n)) {
+				let pad := repeat_spaces(U64.sub(U_TEN, col1), [])
+				let row := raw_str_concat([raw_rev(line1), pad, [9, 58], u64_to_str_go(i1, []), [10]])
+				raw_str_concat(raw_rev([row, ...out_rev]))
+			} else if (U64.eq(col1, U_TEN)) {
+				let row := raw_str_concat([raw_rev(line1), [9, 58], u64_to_str_go(i1, []), [10]])
+				pi_loop(n, i1, U_ZERO, [], st2, [row, ...out_rev])
+			} else {
+				pi_loop(n, i1, col1, line1, st2, out_rev)
+			}
+		}
+	}
+}
+
+raw let pi_main := {n} =>
+	pi_loop(n, U_ZERO, U_ZERO, [], ((false, []), [U_ONE], [U_ONE], U_ZERO, U_ONE), [])
+
+raw solve := {arg} => pi_main(parse_u64(arg, U_ZERO))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "30" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

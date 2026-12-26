@@ -12,6 +12,8 @@ raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../frontend/state.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../f64.disp"
 
 // ---- 1. Prelude Handle Bundle (`mk_fo_prelude`, `fo_default_prelude`)
 
@@ -113,17 +115,57 @@ raw let pre_or := {pre} => { let (_, _, _, _, _, _, _, _, v) := pre_pred(pre); v
 
 raw let pre_as_opt := {pre} => pre_extra(pre).fst
 
+raw let CE_F64_SIGN_MASK := U64.shl(U64.one, U64.of_nat(63))
+raw let CE_F64_ABS_MASK := U64.sub(CE_F64_SIGN_MASK, U64.one)
+
+raw let ce_u64_bin_op := {h} =>
+	if (h == U64.add) { ("Some", "U64WAdd") }
+	else if (h == U64.sub) { ("Some", "U64WSub") }
+	else if (h == U64.mul) { ("Some", "U64WMul") }
+	else if (h == U64.div_u) { ("Some", "div_u") }
+	else if (h == U64.rem_u) { ("Some", "rem_u") }
+	else if (h == U64.bit_and) { ("Some", "bit_and") }
+	else if (h == U64.bit_or) { ("Some", "bit_or") }
+	else if (h == U64.bit_xor) { ("Some", "bit_xor") }
+	else if (h == U64.shl) { ("Some", "shl") }
+	else if (h == U64.shr_u) { ("Some", "shr_u") }
+	else if (h == F64.add) { ("Some", "F64Add") }
+	else if (h == F64.sub) { ("Some", "F64Sub") }
+	else if (h == F64.mul) { ("Some", "F64Mul") }
+	else if (h == F64.div) { ("Some", "F64Div") }
+	else { ("None", t) }
+
+raw let ce_u64_un_op := {h} =>
+	if (h == U64.bit_not) { ("Some", "U64BitNot") }
+	else if (h == F64.sqrt) { ("Some", "F64Sqrt") }
+	else if (h == F64.from_i64) { ("Some", "F64FromI64") }
+	else if (h == F64.to_i64) { ("Some", "F64ToI64") }
+	else { ("None", t) }
+
+raw let ce_u64_cmp_op := {h} =>
+	if (h == U64.lt_u) { ("Some", "lt_u") }
+	else if (h == U64.le_u) { ("Some", "le_u") }
+	else if (h == U64.eq) { ("Some", "eq") }
+	else if (h == F64.lt) { ("Some", "F64Lt") }
+	else if (h == F64.le) { ("Some", "F64Le") }
+	else if (h == F64.eq) { ("Some", "F64Eq") }
+	else { ("None", t) }
+
 raw let pre_prim_arity := {pre, h} =>
 	if (h == t) { ("None", t) }
 	else if (h == pre_is_leaf(pre) || h == pre_is_zero(pre) || h == pre_is_nil(pre)
 		|| h == pre_is_stem(pre) || h == pre_is_fork(pre)
 		|| h == pre_fst(pre) || h == pre_head(pre) || h == pre_stem_child(pre)
 		|| h == pre_snd(pre) || h == pre_nat_pred(pre) || h == pre_tail(pre)
-		|| h == pre_succ(pre) || h == pre_not(pre)) {
+		|| h == pre_succ(pre) || h == pre_not(pre)
+		|| ce_u64_un_op(h).fst == "Some"
+		|| h == U64.inc || h == U64.is_zero || h == U64.of_nat || h == U64.to_nat
+		|| h == F64.neg || h == F64.abs) {
 		("Some", 1)
 	}
 	else if (h == pre_pair(pre) || h == pre_cons(pre) || h == pre_tree_eq(pre)
-		|| h == pre_and(pre) || h == pre_or(pre)) {
+		|| h == pre_and(pre) || h == pre_or(pre)
+		|| ce_u64_bin_op(h).fst == "Some" || ce_u64_cmp_op(h).fst == "Some") {
 		("Some", 2)
 	}
 	else { ("None", t) }
@@ -1031,6 +1073,48 @@ raw mutual {
 				let (b_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
 				("Ok", ("If", a_fo, ("Leaf", t), b_fo), raw_nat_max(s1, s2), st2)
 			}
+			// 7b. Pinned stdlib `U64` & `F64` arithmetic/comparison primitives
+			else if (hd.fst == "CLit" && alen == 2 && ce_u64_bin_op(hd.snd).fst == "Some") {
+				let (a_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let (b_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
+				let op := ce_u64_bin_op(hd.snd).snd
+				("Ok", ("U64Word", op, ("U64WordDecode", a_fo), ("U64WordDecode", b_fo)), raw_nat_max(s1, s2), st2)
+			}
+			else if (hd.fst == "CLit" && alen == 2 && ce_u64_cmp_op(hd.snd).fst == "Some") {
+				let (a_fo, s1, st1) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let (b_fo, s2, st2) := ce_lower_expr(cfg, lctx, st1, args.tail.head)?
+				let op := ce_u64_cmp_op(hd.snd).snd
+				("Ok", ("U64Bool", op, ("U64WordDecode", a_fo), ("U64WordDecode", b_fo)), raw_nat_max(s1, s2), st2)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && ce_u64_un_op(hd.snd).fst == "Some") {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				let op := ce_u64_un_op(hd.snd).snd
+				("Ok", ("U64Word", op, ("U64WordDecode", a_fo)), rest0)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && hd.snd == U64.inc) {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("U64Word", "U64WAdd", ("U64WordDecode", a_fo), ("U64Const", U64.one)), rest0)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && hd.snd == U64.is_zero) {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("U64Bool", "eq", ("U64WordDecode", a_fo), ("U64Const", U64.zero)), rest0)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && hd.snd == U64.of_nat) {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("U64Word", "U64Decode", a_fo), rest0)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && hd.snd == U64.to_nat) {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("U64Nat", "U64WordDecode", a_fo), rest0)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && hd.snd == F64.neg) {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("U64Word", "bit_xor", ("U64WordDecode", a_fo), ("U64Const", CE_F64_SIGN_MASK)), rest0)
+			}
+			else if (hd.fst == "CLit" && alen == 1 && hd.snd == F64.abs) {
+				let (a_fo, rest0) := ce_lower_expr(cfg, lctx, st, args.head)?
+				("Ok", ("U64Word", "bit_and", ("U64WordDecode", a_fo), ("U64Const", CE_F64_ABS_MASK)), rest0)
+			}
 			// 8. Known peer calls (8a..8d) or clean `Apply` fallback (8e)
 			else if (hd.fst == "CLit") {
 				let rk := ce_lower_app_known(cfg, lctx, st, hd.snd, args)
@@ -1048,14 +1132,64 @@ raw mutual {
 
 // ---- 6. Certified Pure-Disp `FO_IR -> FO_IR` Optimizer (`ce_opt_mod`, matches `Fo.verify_opt_mod`)
 
+raw let ce_is_u64_un_tag := {tag} =>
+	tag == "U64Succ" || tag == "U64Pred" || tag == "U64Dbl" || tag == "U64Halve" ||
+	tag == "U64BitNot" || tag == "F64Sqrt" || tag == "F64FromU64" || tag == "F64FromI64" ||
+	tag == "F64ToU64" || tag == "F64ToI64"
+
+raw let ce_is_u64_bin_tag := {tag} =>
+	tag == "U64Add" || tag == "U64Sub" || tag == "U64Mul" || tag == "U64WAdd" ||
+	tag == "U64WSub" || tag == "U64WMul" || tag == "U64Dist" ||
+	tag == "U64Min" || tag == "U64Max" || tag == "bit_and" || tag == "bit_or" ||
+	tag == "bit_xor" || tag == "shl" || tag == "shr_u" || tag == "U64Div" ||
+	tag == "div_u" || tag == "U64Rem" || tag == "rem_u" || tag == "U64IDiv" ||
+	tag == "U64IRem" || tag == "F64Add" || tag == "F64Sub" || tag == "F64Mul" ||
+	tag == "F64Div"
+
+raw let ce_is_u64_pure_un := {tag} =>
+	tag == "U64Pred" || tag == "U64Halve" || tag == "U64BitNot" ||
+	tag == "F64Sqrt" || tag == "F64FromU64" || tag == "F64FromI64" ||
+	tag == "F64ToU64" || tag == "F64ToI64"
+
+raw let ce_is_u64_pure_bin := {tag} =>
+	tag == "U64WAdd" || tag == "U64WSub" || tag == "U64WMul" ||
+	tag == "U64Sub" || tag == "U64Dist" || tag == "U64Min" || tag == "U64Max" ||
+	tag == "bit_and" || tag == "bit_or" || tag == "bit_xor" || tag == "shl" || tag == "shr_u" ||
+	tag == "F64Add" || tag == "F64Sub" || tag == "F64Mul" || tag == "F64Div"
+
+raw let rec ce_is_u64_tree := {w, d} =>
+	if (is_zero(d)) { w == t || w == t(t) }
+	else { is_fork(w) && ce_is_u64_tree(w.fst, nat_pred(d)) && ce_is_u64_tree(w.snd, nat_pred(d)) }
+
+raw let rec ce_is_small_nat := {n, lim} =>
+	if (is_leaf(n)) { true }
+	else if (is_zero(lim)) { false }
+	else { is_fork(n) && is_leaf(n.fst) && ce_is_small_nat(n.snd, nat_pred(lim)) }
+
+raw let rec ce_del_nat := {k, xs} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head == k) { ce_del_nat(k, xs.tail) }
+	else { cons(xs.head, ce_del_nat(k, xs.tail)) }
+
+raw let rec ce_u64_is_pure := {u} => {
+	let (tag, arg) := u
+	if (tag == "U64Const" || tag == "U64Var") { true }
+	else if (ce_is_u64_pure_un(tag)) { ce_u64_is_pure(arg) }
+	else if (ce_is_u64_pure_bin(tag)) { ce_u64_is_pure(arg.fst) && ce_u64_is_pure(arg.snd) }
+	else { false }
+}
+
 raw let rec ce_fo_is_pure := {e} => {
 	let (tag, arg) := e
 	if (tag == "Var" || tag == "Leaf" || tag == "Const") { true }
-	else if (tag == "Call" || tag == "Apply" || tag == "MemLoad" || tag == "MemStore" || tag == "Trap") { false }
+	else if (tag == "Call" || tag == "Apply" || tag == "MemLoad" || tag == "MemStore" || tag == "Trap" || tag == "U64Nat") { false }
 	else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_fo_is_pure(arg) }
 	else if (tag == "IsTag") { ce_fo_is_pure(arg.snd) }
 	else if (tag == "Fork" || tag == "Eq") { ce_fo_is_pure(arg.fst) && ce_fo_is_pure(arg.snd) }
 	else if (tag == "Let") { let (_, r, b) := arg; ce_fo_is_pure(r) && ce_fo_is_pure(b) }
+	else if (tag == "U64Let") { let (_, r, b) := arg; ce_u64_is_pure(r) && ce_fo_is_pure(b) }
+	else if (tag == "U64Word" || tag == "U64Arg" || tag == "U64Ret") { ce_u64_is_pure(arg) }
+	else if (tag == "U64Bool") { let (_, ab) := arg; ce_u64_is_pure(ab.fst) && ce_u64_is_pure(ab.snd) }
 	else if (tag == "If") { let (c, th, el) := arg; ce_fo_is_pure(c) && ce_fo_is_pure(th) && ce_fo_is_pure(el) }
 	else if (tag == "Triage") {
 		let (sc, _, ol, os, of_) := arg
@@ -1065,6 +1199,17 @@ raw let rec ce_fo_is_pure := {e} => {
 }
 
 raw mutual {
+	let ce_u64_uses_slot := {u, slot} => {
+		let (tag, arg) := u
+		if (tag == "U64Const") { false }
+		else if (tag == "U64Var") { arg == slot }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_fo_uses_slot(arg, slot) }
+		else if (tag == "U64Call") { ce_fo_uses_slot_list(arg.snd, slot) }
+		else if (ce_is_u64_un_tag(tag)) { ce_u64_uses_slot(arg, slot) }
+		else if (ce_is_u64_bin_tag(tag)) { ce_u64_uses_slot(arg.fst, slot) || ce_u64_uses_slot(arg.snd, slot) }
+		else { true }
+	}
+
 	let ce_fo_uses_slot_list := {xs, slot} =>
 		if (xs.is_nil) { false }
 		else if (ce_fo_uses_slot(xs.head, slot)) { true }
@@ -1083,6 +1228,17 @@ raw mutual {
 			let (s, r, b) := arg
 			ce_fo_uses_slot(r, slot) || s != slot && ce_fo_uses_slot(b, slot)
 		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			ce_u64_uses_slot(r, slot) || s != slot && ce_fo_uses_slot(b, slot)
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			ce_u64_uses_slot(arg, slot)
+		}
+		else if (tag == "U64Bool") {
+			let (_, ab) := arg
+			ce_u64_uses_slot(ab.fst, slot) || ce_u64_uses_slot(ab.snd, slot)
+		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
 			ce_fo_uses_slot(c, slot) || ce_fo_uses_slot(th, slot) || ce_fo_uses_slot(el, slot)
@@ -1099,6 +1255,16 @@ raw mutual {
 }
 
 raw mutual {
+	let ce_u64_has_call := {u} => {
+		let (tag, arg) := u
+		if (tag == "U64Call") { true }
+		else if (tag == "U64Const" || tag == "U64Var") { false }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_fo_has_call(arg) }
+		else if (ce_is_u64_un_tag(tag)) { ce_u64_has_call(arg) }
+		else if (ce_is_u64_bin_tag(tag)) { ce_u64_has_call(arg.fst) || ce_u64_has_call(arg.snd) }
+		else { false }
+	}
+
 	let ce_fo_has_call_list := {xs} =>
 		if (xs.is_nil) { false }
 		else if (ce_fo_has_call(xs.head)) { true }
@@ -1112,6 +1278,9 @@ raw mutual {
 		else if (tag == "IsTag") { ce_fo_has_call(arg.snd) }
 		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { ce_fo_has_call(arg.fst) || ce_fo_has_call(arg.snd) }
 		else if (tag == "Let") { let (_, r, b) := arg; ce_fo_has_call(r) || ce_fo_has_call(b) }
+		else if (tag == "U64Let") { let (_, r, b) := arg; ce_u64_has_call(r) || ce_fo_has_call(b) }
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_u64_has_call(arg) }
+		else if (tag == "U64Bool") { let (_, ab) := arg; ce_u64_has_call(ab.fst) || ce_u64_has_call(ab.snd) }
 		else if (tag == "If") { let (c, th, el) := arg; ce_fo_has_call(c) || ce_fo_has_call(th) || ce_fo_has_call(el) }
 		else if (tag == "Triage") {
 			let (sc, _, ol, os, of_) := arg
@@ -1122,6 +1291,22 @@ raw mutual {
 }
 
 raw mutual {
+	let ce_u64_size_rem := {u, rem} =>
+		if (is_zero(rem)) { 0 }
+		else {
+			let (tag, arg) := u
+			let r0 := nat_pred(rem)
+			if (tag == "U64Const" || tag == "U64Var") { r0 }
+			else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_fo_size_rem(arg, r0) }
+			else if (tag == "U64Call") { ce_fo_size_list(arg.snd, r0) }
+			else if (ce_is_u64_un_tag(tag)) { ce_u64_size_rem(arg, r0) }
+			else if (ce_is_u64_bin_tag(tag)) {
+				let r1 := ce_u64_size_rem(arg.fst, r0)
+				if (is_zero(r1)) { 0 } else { ce_u64_size_rem(arg.snd, r1) }
+			}
+			else { r0 }
+		}
+
 	let ce_fo_size_list := {xs, rem} =>
 		if (xs.is_nil || is_zero(rem)) { rem }
 		else {
@@ -1146,6 +1331,19 @@ raw mutual {
 				let r1 := ce_fo_size_rem(rhs, r0)
 				if (is_zero(r1)) { 0 } else { ce_fo_size_rem(b, r1) }
 			}
+			else if (tag == "U64Let") {
+				let (_, rhs, b) := arg
+				let r1 := ce_u64_size_rem(rhs, r0)
+				if (is_zero(r1)) { 0 } else { ce_fo_size_rem(b, r1) }
+			}
+			else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+				ce_u64_size_rem(arg, r0)
+			}
+			else if (tag == "U64Bool") {
+				let (_, ab) := arg
+				let r1 := ce_u64_size_rem(ab.fst, r0)
+				if (is_zero(r1)) { 0 } else { ce_u64_size_rem(ab.snd, r1) }
+			}
 			else if (tag == "If") {
 				let (c, th, el) := arg
 				let r1 := ce_fo_size_rem(c, r0)
@@ -1165,6 +1363,17 @@ raw mutual {
 }
 
 raw mutual {
+	let ce_u64_max_slot := {u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const") { 0 }
+		else if (tag == "U64Var") { succ(arg) }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_fo_max_slot(arg) }
+		else if (tag == "U64Call") { ce_fo_max_slot_list(arg.snd, 0) }
+		else if (ce_is_u64_un_tag(tag)) { ce_u64_max_slot(arg) }
+		else if (ce_is_u64_bin_tag(tag)) { raw_nat_max(ce_u64_max_slot(arg.fst), ce_u64_max_slot(arg.snd)) }
+		else { 0 }
+	}
+
 	let ce_fo_max_slot_list := {xs, acc} =>
 		if (xs.is_nil) { acc }
 		else { ce_fo_max_slot_list(xs.tail, raw_nat_max(acc, ce_fo_max_slot(xs.head))) }
@@ -1182,6 +1391,17 @@ raw mutual {
 			let (s, r, b) := arg
 			raw_nat_max(succ(s), raw_nat_max(ce_fo_max_slot(r), ce_fo_max_slot(b)))
 		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			raw_nat_max(succ(s), raw_nat_max(ce_u64_max_slot(r), ce_fo_max_slot(b)))
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			ce_u64_max_slot(arg)
+		}
+		else if (tag == "U64Bool") {
+			let (_, ab) := arg
+			raw_nat_max(ce_u64_max_slot(ab.fst), ce_u64_max_slot(ab.snd))
+		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
 			raw_nat_max(ce_fo_max_slot(c), raw_nat_max(ce_fo_max_slot(th), ce_fo_max_slot(el)))
@@ -1197,54 +1417,208 @@ raw mutual {
 	}
 }
 
-/// Certified copy-prop + optional dead-pure-`Let` pass (100% verified by `Fo.verify_opt_mod`).
+/// True iff every free occurrence of `slot` in `e` is consumed unboxed (`U64WordDecode(Var(slot))`
+/// or `Eq` against a `U64Word`/`Const(u64_tree)`), so binding `slot` via `U64Let` never re-boxes it.
 raw mutual {
-	let ce_simp_list := {drop_dead, sub, xs} =>
-		if (xs.is_nil) { [] }
-		else { cons(ce_simp_expr(drop_dead, sub, xs.head), ce_simp_list(drop_dead, sub, xs.tail)) }
+	let ce_u64_only_dec := {u, slot} => {
+		let (tag, arg) := u
+		if (tag == "U64Const" || tag == "U64Var") { true }
+		else if (tag == "U64WordDecode") {
+			if (arg.fst == "Var" && arg.snd == slot) { true }
+			else { ce_slot_only_dec(arg, slot) }
+		}
+		else if (tag == "U64Decode") { ce_slot_only_dec(arg, slot) }
+		else if (tag == "U64Call") { ce_slot_only_dec_list(arg.snd, slot) }
+		else if (ce_is_u64_un_tag(tag)) { ce_u64_only_dec(arg, slot) }
+		else if (ce_is_u64_bin_tag(tag)) { ce_u64_only_dec(arg.fst, slot) && ce_u64_only_dec(arg.snd, slot) }
+		else { false }
+	}
 
-	let ce_simp_expr := {drop_dead, sub, e} => {
+	let ce_slot_only_dec_list := {xs, slot} =>
+		if (xs.is_nil) { true }
+		else { ce_slot_only_dec(xs.head, slot) && ce_slot_only_dec_list(xs.tail, slot) }
+
+	let ce_slot_only_dec := {e, slot} => {
 		let (tag, arg) := e
-		if (tag == "Var") {
-			let hit := raw_assoc_lookup(sub, arg)
-			if (is_stem(hit)) { ("Var", hit.fst) } else { e }
+		if (tag == "Var") { arg != slot }
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { true }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_slot_only_dec(arg, slot) }
+		else if (tag == "IsTag") { ce_slot_only_dec(arg.snd, slot) }
+		else if (tag == "Eq") {
+			let (a, b) := arg
+			let a_is_s := a.fst == "Var" && a.snd == slot
+			let b_is_s := b.fst == "Var" && b.snd == slot
+			let a_is_u64 := a.fst == "U64Word" || a.fst == "Const" && ce_is_u64_tree(a.snd, 6)
+			let b_is_u64 := b.fst == "U64Word" || b.fst == "Const" && ce_is_u64_tree(b.snd, 6)
+			if (a_is_s && b_is_s) { true }
+			else if (a_is_s && b_is_u64) { ce_slot_only_dec(b, slot) }
+			else if (b_is_s && a_is_u64) { ce_slot_only_dec(a, slot) }
+			else { ce_slot_only_dec(a, slot) && ce_slot_only_dec(b, slot) }
 		}
-		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
-		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
-			(tag, ce_simp_expr(drop_dead, sub, arg))
+		else if (tag == "Fork" || tag == "Apply") { ce_slot_only_dec(arg.fst, slot) && ce_slot_only_dec(arg.snd, slot) }
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			ce_slot_only_dec(r, slot) && (s == slot || ce_slot_only_dec(b, slot))
 		}
-		else if (tag == "IsTag") { ("IsTag", arg.fst, ce_simp_expr(drop_dead, sub, arg.snd)) }
-		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
-			(tag, ce_simp_expr(drop_dead, sub, arg.fst), ce_simp_expr(drop_dead, sub, arg.snd))
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			ce_u64_only_dec(r, slot) && (s == slot || ce_slot_only_dec(b, slot))
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			ce_u64_only_dec(arg, slot)
+		}
+		else if (tag == "U64Bool") {
+			let (_, ab) := arg
+			ce_u64_only_dec(ab.fst, slot) && ce_u64_only_dec(ab.snd, slot)
 		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
-			("If", ce_simp_expr(drop_dead, sub, c), ce_simp_expr(drop_dead, sub, th), ce_simp_expr(drop_dead, sub, el))
+			ce_slot_only_dec(c, slot) && ce_slot_only_dec(th, slot) && ce_slot_only_dec(el, slot)
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			ce_slot_only_dec(sc, slot) && ce_slot_only_dec(ol, slot)
+				&& (s == slot || ce_slot_only_dec(os, slot))
+				&& (s == slot || succ(s) == slot || ce_slot_only_dec(of_, slot))
+		}
+		else if (tag == "Call") { ce_slot_only_dec_list(arg.snd, slot) }
+		else { false }
+	}
+}
+
+/// Certified copy-prop + dead-pure-`Let` + `U64` box/unbox cancellation & local-slot unboxing pass
+/// (100% verified by `Fo.verify_opt_mod`).
+raw mutual {
+	let ce_simp_u64 := {drop_dead, sub, u64_sub, u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const") { u }
+		else if (tag == "U64Var") {
+			let hit := raw_assoc_lookup(u64_sub, arg)
+			if (is_stem(hit)) { ("U64Var", hit.fst) } else { u }
+		}
+		else if (tag == "U64WordDecode") {
+			let e1 := ce_simp_expr(drop_dead, sub, u64_sub, arg)
+			if (e1.fst == "U64Word") { e1.snd }
+			else if (e1.fst == "Const" && ce_is_u64_tree(e1.snd, 6)) { ("U64Const", e1.snd) }
+			else { ("U64WordDecode", e1) }
+		}
+		else if (tag == "U64Decode") {
+			let e1 := ce_simp_expr(drop_dead, sub, u64_sub, arg)
+			if (e1.fst == "Leaf") { ("U64Const", U64.zero) }
+			else if (e1.fst == "Const" && ce_is_small_nat(e1.snd, 65536)) { ("U64Const", U64.of_nat(e1.snd)) }
+			else { ("U64Decode", e1) }
+		}
+		else if (tag == "U64Call") { ("U64Call", arg.fst, ce_simp_list(drop_dead, sub, u64_sub, arg.snd)) }
+		else if (ce_is_u64_un_tag(tag)) { (tag, ce_simp_u64(drop_dead, sub, u64_sub, arg)) }
+		else if (ce_is_u64_bin_tag(tag)) {
+			(tag, ce_simp_u64(drop_dead, sub, u64_sub, arg.fst), ce_simp_u64(drop_dead, sub, u64_sub, arg.snd))
+		}
+		else { u }
+	}
+
+	let ce_simp_list := {drop_dead, sub, u64_sub, xs} =>
+		if (xs.is_nil) { [] }
+		else { cons(ce_simp_expr(drop_dead, sub, u64_sub, xs.head), ce_simp_list(drop_dead, sub, u64_sub, xs.tail)) }
+
+	let ce_simp_expr := {drop_dead, sub, u64_sub, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") {
+			let uhit := raw_assoc_lookup(u64_sub, arg)
+			if (is_stem(uhit)) { ("U64Word", "U64Var", uhit.fst) }
+			else {
+				let hit := raw_assoc_lookup(sub, arg)
+				if (is_stem(hit)) { ("Var", hit.fst) } else { e }
+			}
+		}
+		else if (tag == "Leaf" || tag == "Const" || tag == "Trap") { e }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
+			(tag, ce_simp_expr(drop_dead, sub, u64_sub, arg))
+		}
+		else if (tag == "IsTag") { ("IsTag", arg.fst, ce_simp_expr(drop_dead, sub, u64_sub, arg.snd)) }
+		else if (tag == "Eq") {
+			let a := ce_simp_expr(drop_dead, sub, u64_sub, arg.fst)
+			let b := ce_simp_expr(drop_dead, sub, u64_sub, arg.snd)
+			if (a.fst == "U64Word" && b.fst == "U64Word") { ("U64Bool", "eq", a.snd, b.snd) }
+			else if (a.fst == "U64Word" && b.fst == "Const" && ce_is_u64_tree(b.snd, 6)) {
+				("U64Bool", "eq", a.snd, "U64Const", b.snd)
+			}
+			else if (b.fst == "U64Word" && a.fst == "Const" && ce_is_u64_tree(a.snd, 6)) {
+				("U64Bool", "eq", ("U64Const", a.snd), b.snd)
+			}
+			else { ("Eq", a, b) }
+		}
+		else if (tag == "Fork" || tag == "Apply") {
+			(tag, ce_simp_expr(drop_dead, sub, u64_sub, arg.fst), ce_simp_expr(drop_dead, sub, u64_sub, arg.snd))
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			(tag, ce_simp_u64(drop_dead, sub, u64_sub, arg))
+		}
+		else if (tag == "U64Bool") {
+			let (op, ab) := arg
+			("U64Bool", op, ce_simp_u64(drop_dead, sub, u64_sub, ab.fst), ce_simp_u64(drop_dead, sub, u64_sub, ab.snd))
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			("If",
+				ce_simp_expr(drop_dead, sub, u64_sub, c),
+				ce_simp_expr(drop_dead, sub, u64_sub, th),
+				ce_simp_expr(drop_dead, sub, u64_sub, el)
+			)
 		}
 		else if (tag == "Triage") {
 			let (sc, s, ol, os, of_) := arg
 			let sub_s := ce_assoc_del(sub, s)
+			let usub_s := ce_assoc_del(u64_sub, s)
 			let sub_f := ce_assoc_del(sub_s, succ(s))
+			let usub_f := ce_assoc_del(usub_s, succ(s))
 			("Triage",
-				ce_simp_expr(drop_dead, sub, sc),
+				ce_simp_expr(drop_dead, sub, u64_sub, sc),
 				s,
-					ce_simp_expr(drop_dead, sub, ol),
-					ce_simp_expr(drop_dead, sub_s, os), ce_simp_expr(drop_dead, sub_f, of_)
-
+					ce_simp_expr(drop_dead, sub, u64_sub, ol),
+					ce_simp_expr(drop_dead, sub_s, usub_s, os),
+					ce_simp_expr(drop_dead, sub_f, usub_f, of_)
 			)
 		}
 		else if (tag == "Let") {
 			let (s, rhs0, body0) := arg
-			let rhs := ce_simp_expr(drop_dead, sub, rhs0)
+			let rhs := ce_simp_expr(drop_dead, sub, u64_sub, rhs0)
+			let sub_d := ce_assoc_del(sub, s)
+			let usub_d := ce_assoc_del(u64_sub, s)
 			if (rhs.fst == "Var") {
-				ce_simp_expr(drop_dead, cons((s, rhs.snd), ce_assoc_del(sub, s)), body0)
+				ce_simp_expr(drop_dead, cons((s, rhs.snd), sub_d), usub_d, body0)
+			} else if (rhs.fst == "U64Word") {
+				let u_rhs := rhs.snd
+				if (u_rhs.fst == "U64Var") {
+					ce_simp_expr(drop_dead, sub_d, cons((s, u_rhs.snd), usub_d), body0)
+				} else if (ce_slot_only_dec(body0, s)) {
+					let body := ce_simp_expr(drop_dead, sub_d, cons((s, s), usub_d), body0)
+					if (drop_dead && ce_u64_is_pure(u_rhs) && not(ce_fo_uses_slot(body, s))) { body }
+					else { ("U64Let", s, u_rhs, body) }
+				} else {
+					let body := ce_simp_expr(drop_dead, sub_d, usub_d, body0)
+					if (drop_dead && ce_fo_is_pure(rhs) && not(ce_fo_uses_slot(body, s))) { body }
+					else { ("Let", s, rhs, body) }
+				}
 			} else {
-				let body := ce_simp_expr(drop_dead, ce_assoc_del(sub, s), body0)
+				let body := ce_simp_expr(drop_dead, sub_d, usub_d, body0)
 				if (drop_dead && ce_fo_is_pure(rhs) && not(ce_fo_uses_slot(body, s))) { body }
 				else { ("Let", s, rhs, body) }
 			}
 		}
-		else if (tag == "Call") { ("Call", arg.fst, ce_simp_list(drop_dead, sub, arg.snd)) }
+		else if (tag == "U64Let") {
+			let (s, rhs0, body0) := arg
+			let rhs := ce_simp_u64(drop_dead, sub, u64_sub, rhs0)
+			let sub_d := ce_assoc_del(sub, s)
+			let usub_d := ce_assoc_del(u64_sub, s)
+			if (rhs.fst == "U64Var") {
+				ce_simp_expr(drop_dead, sub_d, cons((s, rhs.snd), usub_d), body0)
+			} else {
+				let body := ce_simp_expr(drop_dead, sub_d, cons((s, s), usub_d), body0)
+				if (drop_dead && ce_u64_is_pure(rhs) && not(ce_fo_uses_slot(body, s))) { body }
+				else { ("U64Let", s, rhs, body) }
+			}
+		}
+		else if (tag == "Call") { ("Call", arg.fst, ce_simp_list(drop_dead, sub, u64_sub, arg.snd)) }
 		else { e }
 	}
 }
@@ -1252,7 +1626,7 @@ raw mutual {
 raw let rec ce_simp_fix := {drop_dead, e, fuel} =>
 	if (is_zero(fuel)) { e }
 	else {
-		let next := ce_simp_expr(drop_dead, [], e)
+		let next := ce_simp_expr(drop_dead, [], [], e)
 		if (next == e) { e } else { ce_simp_fix(drop_dead, next, nat_pred(fuel)) }
 	}
 
@@ -1274,6 +1648,19 @@ raw let ce_map_slot := {pmap, c_arity, lbase, s} =>
 	} else { raw_nat_add(lbase, raw_nat_sub(s, c_arity)) }
 
 raw mutual {
+	let ce_shift_u64 := {pmap, c_arity, lbase, u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const") { u }
+		else if (tag == "U64Var") { ("U64Var", ce_map_slot(pmap, c_arity, lbase, arg)) }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { (tag, ce_shift_expr(pmap, c_arity, lbase, arg)) }
+		else if (tag == "U64Call") { ("U64Call", arg.fst, ce_shift_list(pmap, c_arity, lbase, arg.snd)) }
+		else if (ce_is_u64_un_tag(tag)) { (tag, ce_shift_u64(pmap, c_arity, lbase, arg)) }
+		else if (ce_is_u64_bin_tag(tag)) {
+			(tag, ce_shift_u64(pmap, c_arity, lbase, arg.fst), ce_shift_u64(pmap, c_arity, lbase, arg.snd))
+		}
+		else { u }
+	}
+
 	let ce_shift_list := {pmap, c_arity, lbase, xs} =>
 		if (xs.is_nil) { [] }
 		else { cons(ce_shift_expr(pmap, c_arity, lbase, xs.head), ce_shift_list(pmap, c_arity, lbase, xs.tail)) }
@@ -1289,6 +1676,13 @@ raw mutual {
 		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
 			(tag, ce_shift_expr(pmap, c_arity, lbase, arg.fst), ce_shift_expr(pmap, c_arity, lbase, arg.snd))
 		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			(tag, ce_shift_u64(pmap, c_arity, lbase, arg))
+		}
+		else if (tag == "U64Bool") {
+			let (op, ab) := arg
+			("U64Bool", op, ce_shift_u64(pmap, c_arity, lbase, ab.fst), ce_shift_u64(pmap, c_arity, lbase, ab.snd))
+		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
 			("If",
@@ -1300,6 +1694,11 @@ raw mutual {
 			let (s, r, b) := arg
 			let ns := ce_map_slot(pmap, c_arity, lbase, s)
 			("Let", ns, ce_shift_expr(pmap, c_arity, lbase, r), ce_shift_expr(pmap, c_arity, lbase, b))
+		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			let ns := ce_map_slot(pmap, c_arity, lbase, s)
+			("U64Let", ns, ce_shift_u64(pmap, c_arity, lbase, r), ce_shift_expr(pmap, c_arity, lbase, b))
 		}
 		else if (tag == "Triage") {
 			let (sc, s, ol, os, of_) := arg
@@ -1338,6 +1737,29 @@ raw let rec ce_bind_inl_args := {args, k, cbody, nslot, pmap, binds_rev} =>
 	}
 
 raw mutual {
+	let ce_inline_u64 := {inls, nslot, u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const" || tag == "U64Var") { (u, nslot) }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") {
+			let (e1, ns1) := ce_inline_expr(inls, nslot, arg)
+			((tag, e1), ns1)
+		}
+		else if (tag == "U64Call") {
+			let (args1, ns1) := ce_inline_list(inls, nslot, arg.snd)
+			(("U64Call", arg.fst, args1), ns1)
+		}
+		else if (ce_is_u64_un_tag(tag)) {
+			let (u1, ns1) := ce_inline_u64(inls, nslot, arg)
+			((tag, u1), ns1)
+		}
+		else if (ce_is_u64_bin_tag(tag)) {
+			let (l1, ns1) := ce_inline_u64(inls, nslot, arg.fst)
+			let (r1, ns2) := ce_inline_u64(inls, ns1, arg.snd)
+			((tag, l1, r1), ns2)
+		}
+		else { (u, nslot) }
+	}
+
 	let ce_inline_list := {inls, nslot, xs} =>
 		if (xs.is_nil) { ([], nslot) }
 		else {
@@ -1362,11 +1784,27 @@ raw mutual {
 			let (r1, ns2) := ce_inline_expr(inls, ns1, arg.snd)
 			((tag, l1, r1), ns2)
 		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			let (u1, ns1) := ce_inline_u64(inls, nslot, arg)
+			((tag, u1), ns1)
+		}
+		else if (tag == "U64Bool") {
+			let (op, ab) := arg
+			let (l1, ns1) := ce_inline_u64(inls, nslot, ab.fst)
+			let (r1, ns2) := ce_inline_u64(inls, ns1, ab.snd)
+			(("U64Bool", op, l1, r1), ns2)
+		}
 		else if (tag == "Let") {
 			let (s, r, b) := arg
 			let (r1, ns1) := ce_inline_expr(inls, nslot, r)
 			let (b1, ns2) := ce_inline_expr(inls, ns1, b)
 			(("Let", s, r1, b1), ns2)
+		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			let (r1, ns1) := ce_inline_u64(inls, nslot, r)
+			let (b1, ns2) := ce_inline_expr(inls, ns1, b)
+			(("U64Let", s, r1, b1), ns2)
 		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
@@ -1435,6 +1873,19 @@ raw let rec ce_inline_rounds := {fns, entry, rounds} =>
 	}
 
 raw mutual {
+	let ce_callees_u64 := {u, acc} => {
+		let (tag, arg) := u
+		if (tag == "U64Call") {
+			let acc1 := if (raw_mem(acc, arg.fst)) { acc } else { cons(arg.fst, acc) }
+			ce_callees_list(arg.snd, acc1)
+		}
+		else if (tag == "U64Const" || tag == "U64Var") { acc }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_callees_expr(arg, acc) }
+		else if (ce_is_u64_un_tag(tag)) { ce_callees_u64(arg, acc) }
+		else if (ce_is_u64_bin_tag(tag)) { ce_callees_u64(arg.snd, ce_callees_u64(arg.fst, acc)) }
+		else { acc }
+	}
+
 	let ce_callees_list := {xs, acc} =>
 		if (xs.is_nil) { acc }
 		else { ce_callees_list(xs.tail, ce_callees_expr(xs.head, acc)) }
@@ -1449,7 +1900,10 @@ raw mutual {
 		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_callees_expr(arg, acc) }
 		else if (tag == "IsTag") { ce_callees_expr(arg.snd, acc) }
 		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { ce_callees_expr(arg.snd, ce_callees_expr(arg.fst, acc)) }
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_callees_u64(arg, acc) }
+		else if (tag == "U64Bool") { let (_, ab) := arg; ce_callees_u64(ab.snd, ce_callees_u64(ab.fst, acc)) }
 		else if (tag == "Let") { let (_, r, b) := arg; ce_callees_expr(b, ce_callees_expr(r, acc)) }
+		else if (tag == "U64Let") { let (_, r, b) := arg; ce_callees_expr(b, ce_callees_u64(r, acc)) }
 		else if (tag == "If") { let (c, th, el) := arg; ce_callees_expr(el, ce_callees_expr(th, ce_callees_expr(c, acc))) }
 		else if (tag == "Triage") {
 			let (sc, _, ol, os, of_) := arg
@@ -1483,6 +1937,22 @@ raw let rec ce_build_remap := {fns, idx, live, next_new} =>
 	}
 
 raw mutual {
+	let ce_remap_calls_u64 := {remap, u} => {
+		let (tag, arg) := u
+		if (tag == "U64Call") {
+			let hit := raw_assoc_lookup(remap, arg.fst)
+			let nidx := if (is_stem(hit)) { hit.fst } else { arg.fst }
+			("U64Call", nidx, ce_remap_calls_list(remap, arg.snd))
+		}
+		else if (tag == "U64Const" || tag == "U64Var") { u }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { (tag, ce_remap_calls_expr(remap, arg)) }
+		else if (ce_is_u64_un_tag(tag)) { (tag, ce_remap_calls_u64(remap, arg)) }
+		else if (ce_is_u64_bin_tag(tag)) {
+			(tag, ce_remap_calls_u64(remap, arg.fst), ce_remap_calls_u64(remap, arg.snd))
+		}
+		else { u }
+	}
+
 	let ce_remap_calls_list := {remap, xs} =>
 		if (xs.is_nil) { [] }
 		else { cons(ce_remap_calls_expr(remap, xs.head), ce_remap_calls_list(remap, xs.tail)) }
@@ -1500,9 +1970,20 @@ raw mutual {
 		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
 			(tag, ce_remap_calls_expr(remap, arg.fst), ce_remap_calls_expr(remap, arg.snd))
 		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
+			(tag, ce_remap_calls_u64(remap, arg))
+		}
+		else if (tag == "U64Bool") {
+			let (op, ab) := arg
+			("U64Bool", op, ce_remap_calls_u64(remap, ab.fst), ce_remap_calls_u64(remap, ab.snd))
+		}
 		else if (tag == "Let") {
 			let (s, r, b) := arg
 			("Let", s, ce_remap_calls_expr(remap, r), ce_remap_calls_expr(remap, b))
+		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			("U64Let", s, ce_remap_calls_u64(remap, r), ce_remap_calls_expr(remap, b))
 		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
@@ -1531,19 +2012,338 @@ raw let rec ce_compact_fns := {fns, idx, live, remap} =>
 		ce_compact_fns(fns.tail, succ(idx), live, remap)
 	}
 
-/// Certified `FO_IR -> FO_IR` optimizer (copy-prop, dead pure-`Let`, leaf peer inlining, compaction).
+// ---- 6b. Certified Internal-Worker `U64`/`F64` Parameter & Return Unboxing (`ce_unbox_mod`)
+
+raw let rec ce_repeat_bool := {n, v} =>
+	if (is_zero(n)) { [] } else { cons(v, ce_repeat_bool(nat_pred(n), v)) }
+
+raw let rec ce_mask_slots := {pmask, k} =>
+	if (pmask.is_nil) { [] }
+	else if (pmask.head) { cons(k, ce_mask_slots(pmask.tail, succ(k))) }
+	else { ce_mask_slots(pmask.tail, succ(k)) }
+
+raw let rec ce_list_set_nth := {xs, idx, v} =>
+	if (xs.is_nil) { [] }
+	else if (is_zero(idx)) { cons(v, xs.tail) }
+	else { cons(xs.head, ce_list_set_nth(xs.tail, nat_pred(idx), v)) }
+
+raw let ce_is_direct_u64 := {abis, u64_slots, e} => {
+	let (tag, arg) := e
+	if (tag == "U64Word") { true }
+	else if (tag == "Const") { ce_is_u64_tree(arg, 6) }
+	else if (tag == "Var") { raw_mem(u64_slots, arg) }
+	else if (tag == "Call") {
+		let g := arg.fst
+		nat_lt(g, raw_len(abis)) && raw_nth(abis, g).snd
+	}
+	else { false }
+}
+
+raw let ce_let_unboxes := {abis, u64_slots, s, r, b} =>
+	ce_is_direct_u64(abis, u64_slots, r) && (r.fst != "Const" || ce_slot_only_dec(b, s))
+
+/// Check return paths of a non-entry function: returns `(all_ok, has_direct_base)`.
+raw let rec ce_ret_scan := {abis, u64_slots, e} => {
+	let (tag, arg) := e
+	if (tag == "U64Word") { (true, true) }
+	else if (tag == "Const") { let ok := ce_is_u64_tree(arg, 6); (ok, ok) }
+	else if (tag == "Var") { let ok := raw_mem(u64_slots, arg); (ok, ok) }
+	else if (tag == "Call") {
+		let g := arg.fst
+		if (nat_lt(g, raw_len(abis)) && raw_nth(abis, g).snd) { (true, false) }
+		else { (false, false) }
+	}
+	else if (tag == "Let") {
+		let (s, r, b) := arg
+		let us1 := if (ce_let_unboxes(abis, u64_slots, s, r, b)) { cons(s, u64_slots) } else { ce_del_nat(s, u64_slots) }
+		ce_ret_scan(abis, us1, b)
+	}
+	else if (tag == "U64Let") {
+		let (s, _, b) := arg
+		ce_ret_scan(abis, cons(s, u64_slots), b)
+	}
+	else if (tag == "If") {
+		let (_, th, el) := arg
+		let (ok1, b1) := ce_ret_scan(abis, u64_slots, th)
+		let (ok2, b2) := ce_ret_scan(abis, u64_slots, el)
+		(ok1 && ok2, b1 || b2)
+	}
+	else if (tag == "Triage") {
+		let (_, s, ol, os, of_) := arg
+		let (ok1, b1) := ce_ret_scan(abis, u64_slots, ol)
+		let (ok2, b2) := ce_ret_scan(abis, ce_del_nat(s, u64_slots), os)
+		let (ok3, b3) := ce_ret_scan(abis, ce_del_nat(succ(s), ce_del_nat(s, u64_slots)), of_)
+		(ok1 && ok2 && ok3, b1 || b2 || b3)
+	}
+	else { (false, false) }
+}
+
+raw let rec ce_init_abis := {fns, idx, entry} =>
+	if (fns.is_nil) { [] }
+	else {
+		let (_, (ar, _), _) := fns.head
+		let is_ent := idx == entry
+		let abi := (ce_repeat_bool(ar, not(is_ent)), not(is_ent))
+		cons(abi, ce_init_abis(fns.tail, succ(idx), entry))
+	}
+
+raw let rec ce_shrink_call_args := {ref_abis, u64_slots, args, pm} =>
+	if (args.is_nil || pm.is_nil) { pm }
+	else {
+		let ok := pm.head && ce_is_direct_u64(ref_abis, u64_slots, args.head)
+		cons(ok, ce_shrink_call_args(ref_abis, u64_slots, args.tail, pm.tail))
+	}
+
+raw mutual {
+	let ce_shrink_u64 := {ref_abis, u64_slots, cur_abis, u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const" || tag == "U64Var") { cur_abis }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_shrink_expr(ref_abis, u64_slots, cur_abis, arg) }
+		else if (ce_is_u64_un_tag(tag)) { ce_shrink_u64(ref_abis, u64_slots, cur_abis, arg) }
+		else if (ce_is_u64_bin_tag(tag)) {
+			let a1 := ce_shrink_u64(ref_abis, u64_slots, cur_abis, arg.fst)
+			ce_shrink_u64(ref_abis, u64_slots, a1, arg.snd)
+		}
+		else { cur_abis }
+	}
+
+	let ce_shrink_list := {ref_abis, u64_slots, cur_abis, xs} =>
+		if (xs.is_nil) { cur_abis }
+		else { ce_shrink_list(ref_abis, u64_slots, ce_shrink_expr(ref_abis, u64_slots, cur_abis, xs.head), xs.tail) }
+
+	let ce_shrink_expr := {ref_abis, u64_slots, cur_abis, e} => {
+		let (tag, arg) := e
+		if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { cur_abis }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
+			ce_shrink_expr(ref_abis, u64_slots, cur_abis, arg)
+		}
+		else if (tag == "IsTag") { ce_shrink_expr(ref_abis, u64_slots, cur_abis, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			let a1 := ce_shrink_expr(ref_abis, u64_slots, cur_abis, arg.fst)
+			ce_shrink_expr(ref_abis, u64_slots, a1, arg.snd)
+		}
+		else if (tag == "U64Word" || tag == "U64Nat") { ce_shrink_u64(ref_abis, u64_slots, cur_abis, arg) }
+		else if (tag == "U64Bool") {
+			let (_, ab) := arg
+			let a1 := ce_shrink_u64(ref_abis, u64_slots, cur_abis, ab.fst)
+			ce_shrink_u64(ref_abis, u64_slots, a1, ab.snd)
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			let a1 := ce_shrink_expr(ref_abis, u64_slots, cur_abis, r)
+			let us1 := if (ce_let_unboxes(ref_abis, u64_slots, s, r, b)) { cons(s, u64_slots) } else { ce_del_nat(s, u64_slots) }
+			ce_shrink_expr(ref_abis, us1, a1, b)
+		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			let a1 := ce_shrink_u64(ref_abis, u64_slots, cur_abis, r)
+			ce_shrink_expr(ref_abis, cons(s, u64_slots), a1, b)
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			let a1 := ce_shrink_expr(ref_abis, u64_slots, cur_abis, c)
+			let a2 := ce_shrink_expr(ref_abis, u64_slots, a1, th)
+			ce_shrink_expr(ref_abis, u64_slots, a2, el)
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			let a1 := ce_shrink_expr(ref_abis, u64_slots, cur_abis, sc)
+			let a2 := ce_shrink_expr(ref_abis, u64_slots, a1, ol)
+			let us_s := ce_del_nat(s, u64_slots)
+			let a3 := ce_shrink_expr(ref_abis, us_s, a2, os)
+			ce_shrink_expr(ref_abis, ce_del_nat(succ(s), us_s), a3, of_)
+		}
+		else if (tag == "Call") {
+			let (g, args) := arg
+			let a1 := ce_shrink_list(ref_abis, u64_slots, cur_abis, args)
+			if (nat_lt(g, raw_len(a1))) {
+				let (pm, ret_u) := raw_nth(a1, g)
+				let pm1 := ce_shrink_call_args(ref_abis, u64_slots, args, pm)
+				ce_list_set_nth(a1, g, (pm1, ret_u))
+			} else { a1 }
+		}
+		else { cur_abis }
+	}
+}
+
+raw let rec ce_shrink_all_fns := {ref_abis, fns, idx, entry, cur_abis} =>
+	if (fns.is_nil) { cur_abis }
+	else {
+		let (_, _, body) := fns.head
+		let (pm0, ret0) := raw_nth(ref_abis, idx)
+		let us0 := ce_mask_slots(pm0, 0)
+		let a1 := ce_shrink_expr(ref_abis, us0, cur_abis, body)
+		let a2 :=
+			if (idx != entry && ret0) {
+				let (all_ok, has_base) := ce_ret_scan(ref_abis, us0, body)
+				if (all_ok && has_base) { a1 }
+				else {
+					let (pm_cur, _) := raw_nth(a1, idx)
+					ce_list_set_nth(a1, idx, (pm_cur, false))
+				}
+			} else { a1 }
+		ce_shrink_all_fns(ref_abis, fns.tail, succ(idx), entry, a2)
+	}
+
+raw let rec ce_shrink_fix := {fns, entry, abis, fuel} =>
+	if (is_zero(fuel)) { abis }
+	else {
+		let next := ce_shrink_all_fns(abis, fns, 0, entry, abis)
+		if (next == abis) { abis } else { ce_shrink_fix(fns, entry, next, nat_pred(fuel)) }
+	}
+
+raw mutual {
+	let ce_unbox_args_go := {abis, u64_slots, pm, args} =>
+		if (args.is_nil) { [] }
+		else {
+			let a := args.head
+			let is_u := not(pm.is_nil) && pm.head
+			let a1 :=
+				if (is_u) { ("U64Arg", ce_expr_to_u64(abis, u64_slots, a)) }
+				else { ce_unbox_expr(abis, u64_slots, false, a) }
+			let pm_tl := if (pm.is_nil) { [] } else { pm.tail }
+			cons(a1, ce_unbox_args_go(abis, u64_slots, pm_tl, args.tail))
+		}
+
+	let ce_expr_to_u64 := {abis, u64_slots, e} => {
+		let (tag, arg) := e
+		if (tag == "U64Word") { ce_unbox_u64(abis, u64_slots, arg) }
+		else if (tag == "Const" && ce_is_u64_tree(arg, 6)) { ("U64Const", arg) }
+		else if (tag == "Var" && raw_mem(u64_slots, arg)) { ("U64Var", arg) }
+		else if (tag == "Call" && nat_lt(arg.fst, raw_len(abis)) && raw_nth(abis, arg.fst).snd) {
+			let (g, args) := arg
+			let (pm, _) := raw_nth(abis, g)
+			("U64Call", g, ce_unbox_args_go(abis, u64_slots, pm, args))
+		}
+		else { ("U64WordDecode", ce_unbox_expr(abis, u64_slots, false, e)) }
+	}
+
+	let ce_unbox_u64 := {abis, u64_slots, u} => {
+		let (tag, arg) := u
+		if (tag == "U64Const" || tag == "U64Var") { u }
+		else if (tag == "U64WordDecode") { ce_expr_to_u64(abis, u64_slots, arg) }
+		else if (tag == "U64Decode") { ("U64Decode", ce_unbox_expr(abis, u64_slots, false, arg)) }
+		else if (ce_is_u64_un_tag(tag)) { (tag, ce_unbox_u64(abis, u64_slots, arg)) }
+		else if (ce_is_u64_bin_tag(tag)) {
+			(tag, ce_unbox_u64(abis, u64_slots, arg.fst), ce_unbox_u64(abis, u64_slots, arg.snd))
+		}
+		else { u }
+	}
+
+	let ce_unbox_expr := {abis, u64_slots, want_u64, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") {
+			if (want_u64) { ("U64Ret", "U64Var", arg) }
+			else if (raw_mem(u64_slots, arg)) { ("U64Word", "U64Var", arg) }
+			else { e }
+		}
+		else if (tag == "Const") {
+			if (want_u64) { ("U64Ret", "U64Const", arg) } else { e }
+		}
+		else if (tag == "Leaf" || tag == "Trap") { e }
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") {
+			(tag, ce_unbox_expr(abis, u64_slots, false, arg))
+		}
+		else if (tag == "IsTag") { ("IsTag", arg.fst, ce_unbox_expr(abis, u64_slots, false, arg.snd)) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			(tag, ce_unbox_expr(abis, u64_slots, false, arg.fst), ce_unbox_expr(abis, u64_slots, false, arg.snd))
+		}
+		else if (tag == "U64Word") {
+			let u1 := ce_unbox_u64(abis, u64_slots, arg)
+			if (want_u64) { ("U64Ret", u1) } else { ("U64Word", u1) }
+		}
+		else if (tag == "U64Nat") { ("U64Nat", ce_unbox_u64(abis, u64_slots, arg)) }
+		else if (tag == "U64Bool") {
+			let (op, ab) := arg
+			("U64Bool", op, ce_unbox_u64(abis, u64_slots, ab.fst), ce_unbox_u64(abis, u64_slots, ab.snd))
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			if (ce_let_unboxes(abis, u64_slots, s, r, b)) {
+				let ur := ce_expr_to_u64(abis, u64_slots, r)
+				("U64Let", s, ur, ce_unbox_expr(abis, cons(s, u64_slots), want_u64, b))
+			} else {
+				let r1 := ce_unbox_expr(abis, u64_slots, false, r)
+				("Let", s, r1, ce_unbox_expr(abis, ce_del_nat(s, u64_slots), want_u64, b))
+			}
+		}
+		else if (tag == "U64Let") {
+			let (s, r, b) := arg
+			("U64Let", s, ce_unbox_u64(abis, u64_slots, r), ce_unbox_expr(abis, cons(s, u64_slots), want_u64, b))
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			("If",
+				ce_unbox_expr(abis, u64_slots, false, c),
+				ce_unbox_expr(abis, u64_slots, want_u64, th),
+				ce_unbox_expr(abis, u64_slots, want_u64, el)
+			)
+		}
+		else if (tag == "Triage") {
+			let (sc, s, ol, os, of_) := arg
+			let us_s := ce_del_nat(s, u64_slots)
+			("Triage",
+				ce_unbox_expr(abis, u64_slots, false, sc),
+				s,
+					ce_unbox_expr(abis, u64_slots, want_u64, ol),
+					ce_unbox_expr(abis, us_s, want_u64, os),
+					ce_unbox_expr(abis, ce_del_nat(succ(s), us_s), want_u64, of_)
+			)
+		}
+		else if (tag == "Call") {
+			let (g, args) := arg
+			if (nat_lt(g, raw_len(abis))) {
+				let (pm, ret_u) := raw_nth(abis, g)
+				let args1 := ce_unbox_args_go(abis, u64_slots, pm, args)
+				if (want_u64) { ("Call", g, args1) }
+				else if (ret_u) { ("U64Word", "U64Call", g, args1) }
+				else { ("Call", g, args1) }
+			} else { e }
+		}
+		else { e }
+	}
+}
+
+raw let rec ce_rewrite_unbox_fns := {abis, fns, idx} =>
+	if (fns.is_nil) { [] }
+	else {
+		let (_, (ar, _), body) := fns.head
+		let (pm, ret_u) := raw_nth(abis, idx)
+		let b1 := ce_unbox_expr(abis, ce_mask_slots(pm, 0), ret_u, body)
+		let nl := raw_nat_sub(raw_nat_max(ar, ce_fo_max_slot(b1)), ar)
+		cons(("FoFn", (ar, nl), b1), ce_rewrite_unbox_fns(abis, fns.tail, succ(idx)))
+	}
+
+raw let rec ce_has_any_unbox_abi := {abis} =>
+	if (abis.is_nil) { false }
+	else {
+		let (pm, ret_u) := abis.head
+		ret_u || raw_mem(pm, true) || ce_has_any_unbox_abi(abis.tail)
+	}
+
+raw let ce_unbox_mod_fns := {fns, entry} => {
+	let abis0 := ce_init_abis(fns, 0, entry)
+	let abis := ce_shrink_fix(fns, entry, abis0, 12)
+	if (not(ce_has_any_unbox_abi(abis))) { fns }
+	else { ce_simp_fns(true, ce_rewrite_unbox_fns(abis, fns, 0)) }
+}
+
+/// Certified `FO_IR -> FO_IR` optimizer (copy-prop, dead pure-`Let`, `U64`/`F64` box/unbox elimination,
+/// leaf peer inlining, compaction, and internal-worker `U64`/`F64` param/return unboxing).
 /// Returns `pair(opt_fo_mod, remap)` satisfying `Fo.verify_opt_mod(raw_fo_mod, opt_fo_mod, remap) == true`.
 raw ce_opt_mod :: {raw_fo_mod : Tree} -> Tree :=> {
 	let (_, payload) := raw_fo_mod
 	let (fns0, entry0) := payload
 	let fns1 := ce_simp_fns(true, fns0)
 	let fns2 := ce_inline_rounds(fns1, entry0, 4)
-	let live := ce_reachable_bfs(fns2, [entry0], [entry0], raw_nat_add(raw_len(fns2), 4))
-	let remap := ce_build_remap(fns2, 0, live, 0)
-	let fns3 := ce_compact_fns(fns2, 0, live, remap)
+	let fns2b := ce_simp_fns(true, fns2)
+	let live := ce_reachable_bfs(fns2b, [entry0], [entry0], raw_nat_add(raw_len(fns2b), 4))
+	let remap := ce_build_remap(fns2b, 0, live, 0)
+	let fns3 := ce_compact_fns(fns2b, 0, live, remap)
 	let e_hit := raw_assoc_lookup(remap, entry0)
 	let entry1 := if (is_stem(e_hit)) { e_hit.fst } else { entry0 }
-	(("FoMod", fns3, entry1), remap)
+	let fns4 := ce_unbox_mod_fns(fns3, entry1)
+	(("FoMod", fns4, entry1), remap)
 }
 
 // ---- 7. Finalizing Ordered Tables & Public Extraction Entrypoints

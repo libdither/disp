@@ -344,14 +344,50 @@ cert_x86_tv_lower_mod_sound : Any := {go} => {
 			)
 		))))
 	], 1)))
+	// 7-arg function leaving spilled param `Var 5` (`[RSP+8]`) dead in body (prologue DSE removes dead spill),
+	// while the 6th live param `Var 6` (`[RSP+0]`) remains live (dropping live prologue spill must still reject).
+	let m_arity7_dead := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((7, 0), fo("Fork", (
+			fo("Fork", (fo("Var", 0), fo("Fork", (fo("Var", 1), fo("Var", 2))))),
+			fo("Fork", (fo("Var", 3), fo("Fork", (fo("Var", 4), fo("Var", 6)))))
+		))))
+	], 0)))
+	// Unboxed U64/F64 multi-function module exercising SSE2 (`Addsd`/`Mulsd`/`Sqrtsd`/`Ucomisd`/`Cvtsi2sd`),
+	// `DivU`/`Cqo`, `U64Let`/`U64Var`/`U64Arg`/`U64Ret`/`U64Call`, and `U64Word`/`U64WordDecode`.
+	let m_u64_f64 := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((2, 1),
+			fo("If", (
+				fo("U64Bool", ("F64Lt", (fo("U64Var", 1), fo("U64Const", U64.shl(U64.one, U64.of_nat(62)))))),
+				(
+					fo("U64Ret", fo("U64Div", (fo("U64Var", 0), fo("U64Const", U64.of_nat(3))))),
+					fo("U64Let", (2, (
+						fo("F64Add", (fo("F64Sqrt", fo("U64Var", 1)), fo("F64Mul", (fo("F64FromI64", fo("U64Var", 0)), fo("U64Var", 1))))),
+						fo("U64Ret", fo("U64Call", (0, [
+							fo("U64Arg", fo("U64WSub", (fo("U64Var", 0), fo("U64Const", U64.one)))),
+							fo("U64Arg", fo("U64Var", 2))
+						])))
+					)))
+				)
+			))
+		)),
+		fo("FoFn", ((1, 0),
+			fo("U64Word", fo("U64Call", (0, [
+				fo("U64Arg", fo("U64WordDecode", fo("Var", 0))),
+				fo("U64Arg", fo("U64Const", U64.shl(U64.one, U64.of_nat(62))))
+			])))
+		))
+	], 1)))
 	let (b_sel, tc_sel) := x86_emit_fo_mod_opt(m_sel)
 	let (b_tag, tc_tag) := x86_emit_fo_mod_opt(m_if_tag)
 	let (b_mul, tc_mul) := x86_emit_fo_mod_opt(m_multi)
 	let (b_memo, tc_memo) := x86_emit_fo_mod_memo(m_memo_dp)
 	let (b_a7, tc_a7) := x86_emit_fo_mod_opt(m_arity7)
-	// Adversarial negative check: dropping the 7th outgoing stack-arg store `[RSP+0]` before `PatchCall(0)` must reject.
+	let (b_a7d, tc_a7d) := x86_emit_fo_mod_opt(m_arity7_dead)
+	let (b_u64, tc_u64) := x86_emit_fo_mod_opt(m_u64_f64)
+	// Adversarial negative checks: dropping outgoing stack-arg `[RSP+0]` or live prologue spill `[RSP+0]` must reject.
 	let ((ot_a7, ofns_a7), _) := x86_opt_fo_mod_pseudos(m_arity7)
-	let rec drop_first_rsp0 := {xs} =>
+	let ((ot_a7d, ofns_a7d), _) := x86_opt_fo_mod_pseudos(m_arity7_dead)
+	let rec drop_first_rsp_off := {tgt_off, xs} =>
 		match xs {
 			[] => [],
 			[h, ...tl] =>
@@ -359,13 +395,15 @@ cert_x86_tv_lower_mod_sound : Any := {go} => {
 					Ins(ins) =>
 						if (ins.fst == "Store") {
 							let (b, o, _) := ins.snd
-							if (b == Reg.RSP && is_zero(o)) { tl } else { [h, ...drop_first_rsp0(tl)] }
-						} else { [h, ...drop_first_rsp0(tl)] },
-					_ => [h, ...drop_first_rsp0(tl)],
+							if (b == Reg.RSP && o == tgt_off) { tl } else { [h, ...drop_first_rsp_off(tgt_off, tl)] }
+						} else { [h, ...drop_first_rsp_off(tgt_off, tl)] },
+					_ => [h, ...drop_first_rsp_off(tgt_off, tl)],
 				},
 		}
-	let bad_a7_fns := [ofns_a7.head, drop_first_rsp0(ofns_a7.tail.head)]
+	let bad_a7_fns := [ofns_a7.head, drop_first_rsp_off(0, ofns_a7.tail.head)]
 	let bad_a7_bytes := x86_assemble_pseudos(ot_a7, bad_a7_fns)
+	let bad_a7d_fns := [drop_first_rsp_off(0, ofns_a7d.head)]
+	let bad_a7d_bytes := x86_assemble_pseudos(ot_a7d, bad_a7d_fns)
 	let rsp_sym := tv_init_reg(Reg.RSP)
 	let r15_sym := tv_init_reg(Reg.R15)
 	let ok_pcm :=
@@ -380,8 +418,13 @@ cert_x86_tv_lower_mod_sound : Any := {go} => {
 		x86_verify_opt_emit(m_multi, b_mul, tc_mul) &&
 		x86_verify_opt_emit_memo(m_memo_dp, b_memo, tc_memo) &&
 		x86_verify_opt_emit(m_arity7, b_a7, tc_a7) &&
+		x86_verify_opt_emit(m_arity7_dead, b_a7d, tc_a7d) &&
+		x86_verify_opt_emit(m_u64_f64, b_u64, tc_u64) &&
+		not(x86_verify_opt_emit(m_u64_f64, [144, ...b_u64], tc_u64)) &&
 		bad_a7_fns != ofns_a7 &&
 		not(x86_verify_lower_mod(m_arity7, ot_a7, bad_a7_fns, bad_a7_bytes, tc_a7)) &&
+		bad_a7d_fns != ofns_a7d &&
+		not(x86_verify_lower_mod(m_arity7_dead, ot_a7d, bad_a7d_fns, bad_a7d_bytes, tc_a7d)) &&
 		not(x86_verify_opt_emit(m_sel, [144, ...b_sel], tc_sel)) &&
 		not(x86_verify_opt_emit_memo(m_memo_dp, [144, ...b_memo], tc_memo))
 	if (ok_pcm && ok_emit) { YES } else { false }

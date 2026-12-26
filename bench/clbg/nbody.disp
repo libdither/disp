@@ -1,0 +1,163 @@
+// Pure ordinary Disp CLBG `n-body` using stdlib `F64` / `U64` (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/f64.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_NINE := U64.of_nat(9)
+raw let U_TEN := U64.of_nat(10)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let U_1E9 := parse_u64("1000000000", U_ZERO)
+raw let F_ZERO := F64.zero
+raw let F_HALF := F64.of_hex("3fe0000000000000")
+raw let F_1E9 := F64.of_hex("41cdcd6500000000")
+raw let DT := F64.of_hex("3f847ae147ae147b")
+
+raw let BODY0 := (
+	F_ZERO, F_ZERO, F_ZERO, F_ZERO, F_ZERO, F_ZERO,
+	F64.of_hex("4043bd3cc9be45de")
+)
+raw let BODY1 := (
+	F64.of_hex("40135da0343cd92c"), F64.of_hex("bff290abc01fdb7c"), F64.of_hex("bfba86f96c25ebf0"),
+	F64.of_hex("3fe367069b93ccbc"), F64.of_hex("40067ef2f57d949b"), F64.of_hex("bf99d2d79a5a0715"),
+	F64.of_hex("3fa34c95d9ab33d8")
+)
+raw let BODY2 := (
+	F64.of_hex("4020afcdc332ca67"), F64.of_hex("40107fcb31de01b0"), F64.of_hex("bfd9d353e1eb467c"),
+	F64.of_hex("bff02c21b8879442"), F64.of_hex("3ffd35e9bf1f8f13"), F64.of_hex("3f813c485f1123b4"),
+	F64.of_hex("3f871d490d07c637")
+)
+raw let BODY3 := (
+	F64.of_hex("4029c9eacea7d9cf"), F64.of_hex("c02e38e8d626667e"), F64.of_hex("bfcc9557be257da0"),
+	F64.of_hex("3ff1531ca9911bef"), F64.of_hex("3febcc7f3e54bbc5"), F64.of_hex("bf862f6bfaf23e7c"),
+	F64.of_hex("3f5c3dd29cf41eb3")
+)
+raw let BODY4 := (
+	F64.of_hex("402ec267a905572a"), F64.of_hex("c039eb5833c8a220"), F64.of_hex("3fc6f1f393abe540"),
+	F64.of_hex("3fef54b61659bc4a"), F64.of_hex("3fe307c631c4fba3"), F64.of_hex("bfa1cb88587665f6"),
+	F64.of_hex("3f60a8f3531799ac")
+)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec fmt_fixed9 := {k, v, acc} =>
+	if (U64.is_zero(k)) { acc }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		fmt_fixed9(U64.sub(k, U_ONE), U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let fmt_f64 := {x} => {
+	let sign := if (F64.lt(x, F_ZERO)) { "-" } else { "" }
+	let scaled := F64.to_i64(F64.add(F64.mul(F64.abs(x), F_1E9), F_HALF))
+	let ip := U64.div_u(scaled, U_1E9)
+	let fp := U64.rem_u(scaled, U_1E9)
+	raw_str_concat([sign, u64_to_str_go(ip, []), ".", fmt_fixed9(U_NINE, fp, [])])
+}
+
+raw let interact_pair := {bi, bj} => {
+	let (xi, yi, zi, vxi, vyi, vzi, mi) := bi
+	let (xj, yj, zj, vxj, vyj, vzj, mj) := bj
+	let dx := F64.sub(xi, xj)
+	let dy := F64.sub(yi, yj)
+	let dz := F64.sub(zi, zj)
+	let d2 := F64.add(F64.add(F64.mul(dx, dx), F64.mul(dy, dy)), F64.mul(dz, dz))
+	let d := F64.sqrt(d2)
+	let mag := F64.div(DT, F64.mul(d2, d))
+	let dmj := F64.mul(mj, mag)
+	let dmi := F64.mul(mi, mag)
+	let bi1 := (xi, yi, zi, F64.sub(vxi, F64.mul(dx, dmj)), F64.sub(vyi, F64.mul(dy, dmj)), F64.sub(vzi, F64.mul(dz, dmj)), mi)
+	let bj1 := (xj, yj, zj, F64.add(vxj, F64.mul(dx, dmi)), F64.add(vyj, F64.mul(dy, dmi)), F64.add(vzj, F64.mul(dz, dmi)), mj)
+	(bi1, bj1)
+}
+
+raw let drift := {b} => {
+	let (x, y, z, vx, vy, vz, m) := b
+	(F64.add(x, F64.mul(DT, vx)), F64.add(y, F64.mul(DT, vy)), F64.add(z, F64.mul(DT, vz)), vx, vy, vz, m)
+}
+
+raw let step_once := {bs} => {
+	let (b0, b1, b2, b3, b4) := bs
+	let (b0, b1) := interact_pair(b0, b1)
+	let (b0, b2) := interact_pair(b0, b2)
+	let (b0, b3) := interact_pair(b0, b3)
+	let (b0, b4) := interact_pair(b0, b4)
+	let (b1, b2) := interact_pair(b1, b2)
+	let (b1, b3) := interact_pair(b1, b3)
+	let (b1, b4) := interact_pair(b1, b4)
+	let (b2, b3) := interact_pair(b2, b3)
+	let (b2, b4) := interact_pair(b2, b4)
+	let (b3, b4) := interact_pair(b3, b4)
+	(drift(b0), drift(b1), drift(b2), drift(b3), drift(b4))
+}
+
+raw let rec step_n := {k, bs} =>
+	if (U64.is_zero(k)) { bs } else { step_n(U64.sub(k, U_ONE), step_once(bs)) }
+
+raw let ke := {b} => {
+	let (_, _, _, vx, vy, vz, m) := b
+	let v2 := F64.add(F64.add(F64.mul(vx, vx), F64.mul(vy, vy)), F64.mul(vz, vz))
+	F64.mul(F64.mul(F_HALF, m), v2)
+}
+
+raw let pe := {bi, bj} => {
+	let (xi, yi, zi, _, _, _, mi) := bi
+	let (xj, yj, zj, _, _, _, mj) := bj
+	let dx := F64.sub(xi, xj)
+	let dy := F64.sub(yi, yj)
+	let dz := F64.sub(zi, zj)
+	let d := F64.sqrt(F64.add(F64.add(F64.mul(dx, dx), F64.mul(dy, dy)), F64.mul(dz, dz)))
+	F64.div(F64.mul(mi, mj), d)
+}
+
+raw let total_energy := {bs} => {
+	let (b0, b1, b2, b3, b4) := bs
+	let k := F64.add(F64.add(F64.add(ke(b0), ke(b1)), F64.add(ke(b2), ke(b3))), ke(b4))
+	let p1 := F64.add(F64.add(pe(b0, b1), pe(b0, b2)), F64.add(pe(b0, b3), pe(b0, b4)))
+	let p2 := F64.add(F64.add(pe(b1, b2), pe(b1, b3)), F64.add(pe(b1, b4), pe(b2, b3)))
+	let p3 := F64.add(pe(b2, b4), pe(b3, b4))
+	F64.sub(k, F64.add(F64.add(p1, p2), p3))
+}
+
+raw let init_bodies := {_u} => {
+	let (_, _, _, vx1, vy1, vz1, m1) := BODY1
+	let (_, _, _, vx2, vy2, vz2, m2) := BODY2
+	let (_, _, _, vx3, vy3, vz3, m3) := BODY3
+	let (_, _, _, vx4, vy4, vz4, m4) := BODY4
+	let (x0, y0, z0, _, _, _, sm) := BODY0
+	let px := F64.add(F64.add(F64.mul(vx1, m1), F64.mul(vx2, m2)), F64.add(F64.mul(vx3, m3), F64.mul(vx4, m4)))
+	let py := F64.add(F64.add(F64.mul(vy1, m1), F64.mul(vy2, m2)), F64.add(F64.mul(vy3, m3), F64.mul(vy4, m4)))
+	let pz := F64.add(F64.add(F64.mul(vz1, m1), F64.mul(vz2, m2)), F64.add(F64.mul(vz3, m3), F64.mul(vz4, m4)))
+	let b0 := (x0, y0, z0, F64.neg(F64.div(px, sm)), F64.neg(F64.div(py, sm)), F64.neg(F64.div(pz, sm)), sm)
+	(b0, BODY1, BODY2, BODY3, BODY4)
+}
+
+raw let nbody_main := {n} => {
+	let bs0 := init_bodies(0)
+	let e0 := total_energy(bs0)
+	let bs1 := step_n(n, bs0)
+	let e1 := total_energy(bs1)
+	raw_str_concat([fmt_f64(e0), [10], fmt_f64(e1), [10]])
+}
+
+raw solve := {arg} => nbody_main(parse_u64(arg, U_ZERO))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "1000" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

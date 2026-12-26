@@ -1,0 +1,73 @@
+// Pure ordinary Disp CLBG `binary-trees` using stdlib `U64` counters (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_SIX := U64.of_nat(6)
+raw let U_TEN := U64.of_nat(10)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec make_tree := {d} =>
+	if (U64.is_zero(d)) { t }
+	else {
+		let d1 := U64.sub(d, U_ONE)
+		(make_tree(d1), make_tree(d1))
+	}
+
+raw let rec check_acc := {tr, acc} =>
+	triage(U64.inc(acc), {_} => U64.inc(acc), {l, r} => check_acc(r, check_acc(l, U64.inc(acc))), tr)
+
+raw let rec sum_trees := {iters, d, acc} =>
+	if (U64.is_zero(iters)) { acc }
+	else { sum_trees(U64.sub(iters, U_ONE), d, check_acc(make_tree(d), acc)) }
+
+raw let rec depth_lines := {d, max_d} =>
+	if (U64.lt_u(max_d, d)) { "" }
+	else {
+		let iters := U64.shl(U_ONE, U64.add(U64.sub(max_d, d), U_FOUR))
+		let chk := sum_trees(iters, d, U_ZERO)
+		let line := raw_str_concat([
+			u64_to_str_go(iters, []), [9], " trees of depth ", u64_to_str_go(d, []),
+			[9], " check: ", u64_to_str_go(chk, []), [10]
+		])
+		raw_append(line, depth_lines(U64.add(d, U_TWO), max_d))
+	}
+
+raw let bt_main := {n} => {
+	let max_d := if (U64.lt_u(n, U_SIX)) { U_SIX } else { n }
+	let stretch_d := U64.inc(max_d)
+	let stretch_chk := check_acc(make_tree(stretch_d), U_ZERO)
+	let long_lived := make_tree(max_d)
+	let body := depth_lines(U_FOUR, max_d)
+	let ll_chk := check_acc(long_lived, U_ZERO)
+	raw_str_concat([
+		"stretch tree of depth ", u64_to_str_go(stretch_d, []), [9], " check: ", u64_to_str_go(stretch_chk, []), [10],
+		body,
+		"long lived tree of depth ", u64_to_str_go(max_d, []), [9], " check: ", u64_to_str_go(ll_chk, []), [10]
+	])
+}
+
+raw solve := {arg} => bt_main(parse_u64(arg, U_ZERO))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "10" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

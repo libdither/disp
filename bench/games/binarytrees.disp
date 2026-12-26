@@ -1,6 +1,0 @@
-open use "../../lib/surface_core.disp"
-open use "../../lib/stage/trees.disp"
-
-nodes : TreeFold := sum_tree(1, 1)
-short_lived : DepthSeries := depths(4, 2, powers_of_two(4))
-main := perfect_trees(nodes, short_lived, stretch_by(1), retain_at_max)
