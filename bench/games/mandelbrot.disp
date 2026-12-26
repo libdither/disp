@@ -1,6 +1,0 @@
-open use "../../lib/surface_core.disp"
-open use "../../lib/stage/orbit.disp"
-
-plane : SquareView := square_view("-1.5", "-1", "2")
-inside : Orbit := bounded_orbit(50, "2", {z} => add_pixel(square(z)))
-main := portable_bitmap(plane, inside)

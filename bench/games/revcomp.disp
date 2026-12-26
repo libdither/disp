@@ -1,5 +1,0 @@
-open use "../../lib/surface_core.disp"
-open use "../../lib/stage/translate.disp"
-
-complement : Translation := letters("ACGTUMRWSYKVHDBN", "TGCAAKYWSRMBDHVN")
-main := map_records(60, reverse_order(complement))

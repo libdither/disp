@@ -1,0 +1,100 @@
+// Pure ordinary Disp CLBG `spectral-norm` using stdlib `F64` / `U64` (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/f64.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_TEN := U64.of_nat(10)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let U_1E9 := parse_u64("1000000000", U_ZERO)
+raw let F_ZERO := F64.zero
+raw let F_ONE := F64.one
+raw let F_HALF := F64.of_hex("3fe0000000000000")
+raw let F_1E9 := F64.of_hex("41cdcd6500000000")
+
+// A(i, j) = 1 / ((i + j)*(i + j + 1)/2 + i + 1); incremental denominator d += step, step += 1.
+raw let rec row_sum_A := {vs, d, step, acc} =>
+	if (vs.is_nil) { acc }
+	else {
+		let acc1 := F64.add(acc, F64.div(vs.head, F64.from_i64(d)))
+		row_sum_A(vs.tail, U64.add(d, step), U64.inc(step), acc1)
+	}
+
+raw let rec mul_A_go := {i, n, vs, d0, step0, acc} =>
+	if (U64.eq(i, n)) { raw_rev(acc) }
+	else {
+		let s := row_sum_A(vs, d0, step0, F_ZERO)
+		let step1 := U64.inc(step0)
+		mul_A_go(U64.inc(i), n, vs, U64.add(d0, step1), step1, [s, ...acc])
+	}
+
+raw let rec mul_At_go := {i, n, vs, d0, step0, acc} =>
+	if (U64.eq(i, n)) { raw_rev(acc) }
+	else {
+		let s := row_sum_A(vs, d0, step0, F_ZERO)
+		let step1 := U64.inc(step0)
+		mul_At_go(U64.inc(i), n, vs, U64.add(d0, U64.sub(step0, U_ONE)), step1, [s, ...acc])
+	}
+
+raw let mul_AtA := {n, vs} => {
+	let tmp := mul_A_go(U_ZERO, n, vs, U_ONE, U_ONE, [])
+	mul_At_go(U_ZERO, n, tmp, U_ONE, U_TWO, [])
+}
+
+raw let rec pow_iter := {k, n, u, v} =>
+	if (U64.is_zero(k)) { (u, v) }
+	else {
+		let v1 := mul_AtA(n, u)
+		let u1 := mul_AtA(n, v1)
+		pow_iter(U64.sub(k, U_ONE), n, u1, v1)
+	}
+
+raw let rec dot_prod := {xs, ys, acc} =>
+	if (xs.is_nil) { acc }
+	else { dot_prod(xs.tail, ys.tail, F64.add(acc, F64.mul(xs.head, ys.head))) }
+
+raw let rec mk_ones := {n, acc} =>
+	if (U64.is_zero(n)) { acc } else { mk_ones(U64.sub(n, U_ONE), [F_ONE, ...acc]) }
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec fmt_fixed9 := {k, v, acc} =>
+	if (U64.is_zero(k)) { acc }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		fmt_fixed9(U64.sub(k, U_ONE), U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let spec_main := {n} => {
+	let (u, v) := pow_iter(U_TEN, n, mk_ones(n, []), [])
+	let vBv := dot_prod(u, v, F_ZERO)
+	let vv := dot_prod(v, v, F_ZERO)
+	let val := F64.sqrt(F64.div(vBv, vv))
+	let scaled := F64.to_i64(F64.add(F64.mul(val, F_1E9), F_HALF))
+	let ip := U64.div_u(scaled, U_1E9)
+	let fp := U64.rem_u(scaled, U_1E9)
+	raw_str_concat([u64_to_str_go(ip, []), ".", fmt_fixed9(U64.of_nat(9), fp, []), [10]])
+}
+
+raw solve := {arg} => spec_main(parse_u64(arg, U_ZERO))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "100" } else { args.head }
+	IO.write_stdout(solve(arg))
+}
