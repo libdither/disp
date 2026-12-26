@@ -18,6 +18,24 @@
 
   let { summary, openTab, onSelectTab, onOpenCode }: Props = $props()
 
+  interface EvaluatorRow {
+    backend: string
+    implTag?: string
+    note: string
+    add200Ms: number
+    mul25Ms: number
+    rev40Ms: number
+    totalSteps: number
+  }
+  interface LiveEvaluatorsBlock {
+    recordedAt: string
+    revision: string
+    samples: number
+    workload: string
+    termParity?: boolean
+    stepParity?: boolean
+    runs: EvaluatorRow[]
+  }
   interface GraphBenchData {
     generatedAt?: string
     kernelHash: string
@@ -25,7 +43,8 @@
       unisonRawStdlib: { coldMs: number; hydrateMs: number; speedup: number }
       unisonCheckedNat: { dagBlobs: number; coldMs: number; hydrateMs: number; speedup: number }
       kernelHydration: { compileMs: number; hydrateBlobMs: number; speedup: number }
-      evaluators?: { backend: string; note: string; add200Ms: number; mul25Ms: number; rev40Ms: number; totalSteps: number }[]
+      liveEvaluators?: LiveEvaluatorsBlock
+      evaluators?: EvaluatorRow[]
     }
   }
 
@@ -226,6 +245,50 @@
         </div>
 
       {:else if openTab === 'runtime' && graphBench}
+        {#if graphBench.benchmarks.liveEvaluators?.runs?.length}
+          {@const live = graphBench.benchmarks.liveEvaluators}
+          <div class="sub-head">
+            <span class="run-heading">
+              <Evidence kind="Direct" />
+              <strong>Live boot/disp-boot Reducer</strong>
+              <span class="mono muted">· {live.recordedAt.slice(0, 10)} · {live.samples} cold-arena runs</span>
+            </span>
+            <span class="run-links">
+              <a class="ext-link" href={`${REPO}/boot/disp-boot/src/reduce.rs`} target="_blank" rel="noreferrer">Reducer ↗</a>
+              <a class="ext-link" href={`${REPO}/website/scripts/bench-evaluators.mts`} target="_blank" rel="noreferrer">Harness ↗</a>
+            </span>
+          </div>
+          <p class="run-note">
+            {live.workload}{#if live.stepParity}{' '}Native and Wasm execute identical interaction counts on the same compiled stdlib trees.{/if}
+          </p>
+          <div class="tbl-wrap" style="margin-bottom:0.9rem">
+            <table class="data-tbl">
+              <thead>
+                <tr>
+                  <th>Live Backend</th>
+                  <th>Role</th>
+                  <th class="r">add(200)</th>
+                  <th class="r">mul(25)</th>
+                  <th class="r">rev(40)</th>
+                  <th class="r">Steps</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each live.runs as ev (ev.backend)}
+                  <tr>
+                    <td class="mono bold ok">{ev.backend}</td>
+                    <td class="muted">{ev.note}</td>
+                    <td class="r mono">{ev.add200Ms.toFixed(3)} ms</td>
+                    <td class="r mono">{ev.mul25Ms.toFixed(3)} ms</td>
+                    <td class="r mono">{ev.rev40Ms.toFixed(3)} ms</td>
+                    <td class="r mono muted">{ev.totalSteps.toLocaleString()}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+
         <div class="sub-head">
           <span class="mono bold">HISTORICAL RUNTIME &amp; ARCHIVED EVALUATORS SNAPSHOT</span>
           <span class="mono muted">
