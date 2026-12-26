@@ -90,6 +90,41 @@ class RsiPhase0Tests(unittest.TestCase):
         self.assertFalse(r4["blocked"])
         self.assertFalse(r4["human_merge_required"])
 
+        # Dotfiles and ./ / backslash / traversal normalization must never strip the leading dot.
+        for path, expected in (
+            (".github/workflows/test.yml", ".github/workflows/test.yml"),
+            ("./.github/workflows/nightly.yml", ".github/workflows/nightly.yml"),
+            ("././.github/workflows/test.yml", ".github/workflows/test.yml"),
+            (".\\.github\\workflows\\test.yml", ".github/workflows/test.yml"),
+            ("/./.github/workflows/test.yml", ".github/workflows/test.yml"),
+            ("./core/kernel.disp", "core/kernel.disp"),
+            ("scripts/ci_affected.py", "scripts/ci_affected.py"),
+            ("lib/../core/kernel.disp", "core/kernel.disp"),
+            ("../escape.disp", "../escape.disp"),
+        ):
+            with self.subTest(path=path):
+                res = classify_diff_paths([path])
+                self.assertEqual(res["tier1a"], [expected])
+                self.assertTrue(res["blocked"])
+                self.assertTrue(res["human_merge_required"])
+
+        r_gi = classify_diff_paths([".gitignore"])
+        self.assertEqual(r_gi["tier1a"], [])
+        self.assertEqual(r_gi["tier1b"], [])
+        self.assertEqual(r_gi["tier2_3"], [".gitignore"])
+        self.assertFalse(r_gi["blocked"])
+        self.assertFalse(r_gi["human_merge_required"])
+
+        r_gi_w = classify_diff_paths(["./.gitignore"], from_worker=True)
+        self.assertEqual(r_gi_w["tier2_3"], [".gitignore"])
+        self.assertEqual(r_gi_w["worker_disallowed"], [".gitignore"])
+        self.assertTrue(r_gi_w["blocked"])
+
+        r_empty = classify_diff_paths(["", "   ", "./", ".", "/"])
+        self.assertEqual(r_empty["tier1a"], [])
+        self.assertEqual(r_empty["tier2_3"], [])
+        self.assertFalse(r_empty["blocked"])
+
     def test_external_path_rejects_repo_paths(self) -> None:
         with self.assertRaises(ValueError):
             ensure_external_path(Path("relative/path.json"), "cfg")
