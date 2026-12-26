@@ -18,7 +18,33 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: ./scripts/bootstrap.sh --verify-fixpoint
+      - run: ./scripts/bootstrap.sh --from-stage0 --verify-fixpoint
+      - name: Verify Stage-0 fixpoint matches rolling seed-latest
+        run: |
+          set -euo pipefail
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/seed-latest"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          if curl -fsSL --connect-timeout 5 --max-time 30 "$base/disp-native-linux-x86_64.sources" -o "$tmp/seed.sources" &&
+             curl -fsSL --connect-timeout 5 --max-time 30 "$base/disp-native-linux-x86_64.sha256" -o "$tmp/seed.sha256"; then
+            cur_key="$(./scripts/compiler-key.sh)"
+            seed_key="$(tr -d '\r\n' < "$tmp/seed.sources")"
+            if [[ "$seed_key" == "$cur_key" ]]; then
+              got_sha="$(sha256sum bin/disp-native | awk '{print $1}')"
+              seed_sha="$(awk '{print $1}' "$tmp/seed.sha256")"
+              echo "Stage-0 fixpoint SHA-256: $got_sha"
+              echo "seed-latest      SHA-256: $seed_sha"
+              if [[ "$got_sha" != "$seed_sha" ]]; then
+                echo "ERROR: Stage-0 fixpoint diverges from rolling seed-latest for identical compiler key!" >&2
+                exit 1
+              fi
+              echo "Stage-0 fixpoint matches seed-latest bit-for-bit."
+            else
+              echo "seed-latest key ($seed_key) differs from current HEAD ($cur_key); skipping equality check."
+            fi
+          else
+            echo "seed-latest release not yet published; skipping equality check."
+          fi
       - name: Remove the optimized compiler views
         run: |
           bin/disp-native self-build --no-x86-opt -o bin/straight 2>&1 | tee straight.log
