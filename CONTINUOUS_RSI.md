@@ -97,7 +97,7 @@ All promotion rules enforce [REVIEW_RUBRIC.md](REVIEW_RUBRIC.md) and `AGENTS.md`
 
 | Tier | Protected Paths | Rule |
 |---|---|---|
-| **Tier 1a — Immutable TCB & Gate** | `core/{kernel,primitives,eff,store_buckets,store_flat,power_kernels,sym_machine}.disp`, `core/*.lock.json`, `core/{export.py,lift.py,tiers.json,flat.sh,verify*.sh}`, `core/lean/*`, `core/rocq/*`, `boot/`, `bin/disp`, `scripts/{perf,native-check,test-native-cli,repo-hygiene,web-compiler,sync-examples}.py`, `scripts/{bootstrap,capped,compiler-key}.sh`, `test/*`, `.github/workflows/*` | Zero autonomous edits. Any diff touching Tier 1a is immediately quarantined to `needs_human`. |
+| **Tier 1a — Immutable TCB & Gate** | `core/**`, `boot/**`, `bin/disp`, `scripts/**`, `test/**`, `.github/workflows/**` | Zero autonomous edits. Any diff touching Tier 1a (including renames or non-ASCII paths) is immediately quarantined to `needs_human`. |
 | **Tier 1b — Verifier Plumbing (Human-Merge Only)** | `lib/frontend/{loader,mod_cache,module,state,cli,rows}.disp`, `lib/guards.disp`, `lib/cert.disp`, `lib/tools/*` | Swarm may open PRs (e.g. Wave 1A/1B/1C), **never** auto-merge. Gate must cross-verify every affected module with **both** the incumbent `main` compiler and the candidate compiler, assert **identical checked-declaration counts**, run the full CI rejection suite (`scripts/native-check.py`, `scripts/test-native-cli.py`, `test/{trust,guards,checked}.cases`), and for new `@x86` views validate against `self-build --no-x86-opt`. |
 
 ### 3.2 Sandboxed Serialized Gate (Rebase-Under-Lock + Three Profiles)
@@ -107,7 +107,7 @@ Only one gate runs at a time via a dedicated `rsi-gate.service` (or `flock` on a
 1. **Rebase & Scope (under lock):** Rebase candidate onto latest `main` in an isolated scratch worktree; enforce Tier 1a/1b classification, `scripts/repo-hygiene.py`, and privacy regex sweep.
 2. **Full CI Verification Parity (under lock, fresh `DISP_MOD_CACHE_DIR`):**
    - Cold (`DISP_MOD_CACHE=0`) and warm `disp test --verify` on affected suites + incumbent `main` cross-check with matching checked-declaration counts.
-   - `core/export.py --compiler <cand> --check` AND `core/export.py --compiler <cand> --check --ext`.
+   - `core/export.py --compiler <cand> --check`, `core/export_min.py --compiler <cand> --check`, AND `core/export.py --compiler <cand> --check --ext`.
    - Both strict lint passes (`--strict --docs core lib` and `--strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try core lib`), `scripts/sync-examples.py --check`, `scripts/test-compiler-key.sh`.
    - `scripts/native-check.py` (fixtures + affected/full shards), `scripts/test-native-cli.py`, and `test/{trust,guards,checked}.cases` whenever Tier 1b or runtime code changes.
 3. **Fixpoint & Snapshot Verification (under lock):** When compiler/runtime sources change, run `scripts/bootstrap.sh --verify-fixpoint` (`Stage-2 == Stage-3`). `website/static/kernel.snap` is gitignored and auto-provisioned via `scripts/web-compiler.py --ensure` (published on `seed-latest` from `main`), eliminating cross-PR binary merge conflicts while verifying local generation (`scripts/web-compiler.py --ensure --no-download --compiler <cand>`) and bit-for-bit reproduction (`scripts/web-compiler.py --check --compiler <cand>`).

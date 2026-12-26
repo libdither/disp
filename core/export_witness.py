@@ -52,7 +52,7 @@ TARGETS: dict[str, WitnessTarget] = {
         name="kernel",
         bundle_path="lib/theories/witness_bundle.disp",
         bundle_entry="witness_bundle",
-        core_prefix="",
+        core_prefix="Kernel",
         core_tree_mod="KernelTree",
         core_desc="core nodes",
         module="Witness",
@@ -270,8 +270,7 @@ class WitnessExport:
     def __init__(self, target: WitnessTarget, core_exp, defs, nodes):
         self.target = target
         self.ext = True
-        if target.core_prefix:
-            self.core_prefix = target.core_prefix
+        self.core_prefix = target.core_prefix
         self.module = target.module
         self.label = target.bundle_path
         self.core = core_exp.core
@@ -389,8 +388,8 @@ def render_steps_lean(wexp: WitnessExport, defs, traces):
     roots = []
     for cert_name, (env, tr) in traces.items():
         cert = defs[cert_name]
-        row, deps, ty, val, pf = unpair_tuple(cert, 5)
-        roots.extend([env, row, deps, ty, val, pf])
+        row, _deps, ty, val, pf = unpair_tuple(cert, 5)
+        roots.extend([env, row, ty, val, pf])
         collect_trace_trees(tr, roots)
 
         def add_parts(br, node_tr):
@@ -705,15 +704,19 @@ def render_steps_lean(wexp: WitnessExport, defs, traces):
         root_step = emit_trace(t.row_base_ref, pf, tr)
         goal = tr[1].children[1].children[0]
         if not dep_names:
+            deps_ref = "Tree.leaf"
             dep_pf = "cert_walk_dep_nil _ _"
         else:
+            if len(dep_names) != 1:
+                raise ValueError(f"{cname}: Lean witness step emitter supports <= 1 direct dep, got {dep_names}")
+            deps_ref = f"(.fork {tree_mod}.t_{dep_names[0]} .leaf)"
             dep_pf = (
                 f"by rw [cert_walk_dep_cons _ _ {ref(env)} {tree_mod}.t_{dep_names[0]} _ "
                 f"rfl {dep_names[0]}_ok rfl]; exact cert_walk_dep_nil _ _"
             )
         lines.append(f"theorem {thm_name} : check_cert_m {tree_mod}.t_{cname} = tTrue :=")
         lines.append(
-            f"  cert_walk_cert_ok {t.row_base_ref} {ref(deps)} {ref(ty)} {ref(val)} {ref(pf)} {ref(env)} {ref(goal)} "
+            f"  cert_walk_cert_ok {t.row_base_ref} {deps_ref} {ref(ty)} {ref(val)} {ref(pf)} {ref(env)} {ref(goal)} "
             f"rfl ({dep_pf}) rfl {root_step}"
         )
         lines.append("")
@@ -747,12 +750,12 @@ def export_target(compiler: Path, target_name: str, no_lift: bool = False):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, default=ROOT.parent / "bin/disp")
-    p.add_argument("--target", choices=tuple(TARGETS), default="kernel")
-    p.add_argument("--min", action="store_true", help="alias for --target min")
+    grp = p.add_mutually_exclusive_group()
+    grp.add_argument("--target", choices=tuple(TARGETS), default="kernel")
+    grp.add_argument("--min", dest="target", action="store_const", const="min", help="alias for --target min")
     p.add_argument("--no-lift", action="store_true")
     args = p.parse_args()
-    target = "min" if args.min else args.target
-    export_target(args.compiler, target, no_lift=args.no_lift)
+    export_target(args.compiler, args.target, no_lift=args.no_lift)
 
 
 if __name__ == "__main__":

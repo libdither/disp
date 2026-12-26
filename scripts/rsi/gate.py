@@ -7,8 +7,9 @@ Enforces:
 - Tier 1a hard block, Tier 1b human-merge-only flag + incumbent `main` cross-check with matching
   checked-declaration counts, and worker `lib/**/*.disp`-only restriction (`--from-worker`).
 - Networkless (`unshare -Urn` when available), scrubbed-`$HOME`, fresh-`DISP_MOD_CACHE_DIR` execution.
-- Full CI Stage 2 parity (`core/export.py --check` + `--ext`, both strict `disp lint` rulesets,
-  `repo-hygiene.py`, `sync-examples.py --check`, `test-compiler-key.sh`, `web-compiler.py --ensure --no-download`).
+- Full CI Stage 2 parity (`core/export.py --check` + `--ext`, `core/export_min.py --check`,
+  both strict `disp lint` rulesets, `repo-hygiene.py`, `sync-examples.py --check`,
+  `test-compiler-key.sh`, `web-compiler.py --ensure --no-download`).
 - Stage progress heartbeats (`gate-status.json`) for per-stage watchdog deadline enforcement.
 """
 
@@ -82,6 +83,26 @@ def run_step(
 
 def count_checked_decls(stderr_text: str) -> int:
     return sum(1 for ln in stderr_text.splitlines() if ln.startswith("verify_ns "))
+
+
+def collect_diff_paths(wt: Path, base_ref: str) -> tuple[list[str] | None, str, str]:
+    """Collect changed paths without rename elision or path quoting; fail closed on git/UTF-8 error."""
+    r = subprocess.run(
+        ["git", "-c", "core.quotePath=false", "diff", "--no-renames", "--name-only", "-z", f"{base_ref}..HEAD"],
+        cwd=wt,
+        capture_output=True,
+    )
+    if r.returncode != 0:
+        return None, f"git_diff_failed (rc={r.returncode})", r.stderr.decode("utf-8", errors="replace")
+    changed: list[str] = []
+    for raw_entry in r.stdout.split(b"\0"):
+        if not raw_entry:
+            continue
+        try:
+            changed.append(raw_entry.decode("utf-8"))
+        except UnicodeDecodeError:
+            return None, "non_utf8_diff_path", f"NON_UTF8_PATH: {raw_entry!r}"
+    return changed, "", ""
 
 
 def set_gate_status(paths: dict[str, Path], *, active: bool, run_id: str, stage: str) -> None:
@@ -192,15 +213,28 @@ def run_gate(
                     log_chunks.append(rr.stderr)
                     return finish("rejected", "rebase", "rebase_conflict")
 
-            diff_files_r = subprocess.run(["git", "diff", "--name-only", f"{base_ref}..HEAD"], cwd=wt, capture_output=True, text=True)
-            changed = [ln.strip() for ln in diff_files_r.stdout.splitlines() if ln.strip()]
+            changed, diff_err, diff_detail = collect_diff_paths(wt, base_ref)
+            if changed is None:
+                log_chunks.append(diff_detail)
+                status = "needs_human" if diff_err == "non_utf8_diff_path" else "rejected"
+                return finish(status, "scope", diff_err)
             tier = classify_diff_paths(changed, from_worker=from_worker)
             if tier["blocked"] and not dry_run_main:
                 reason = "tcb_tier1a_blocked" if tier["tier1a"] else "worker_scope_violation"
                 log_chunks.append(json.dumps(tier, indent=2))
                 return finish("needs_human", "scope", reason, tier=tier)
 
-            diff_txt = subprocess.run(["git", "diff", f"{base_ref}..HEAD"], cwd=wt, capture_output=True, text=True).stdout
+            diff_txt_r = subprocess.run(
+                ["git", "-c", "core.quotePath=false", "diff", "--no-renames", f"{base_ref}..HEAD"],
+                cwd=wt,
+                capture_output=True,
+                text=True,
+                errors="replace",
+            )
+            if diff_txt_r.returncode != 0:
+                log_chunks.append(diff_txt_r.stderr)
+                return finish("rejected", "scope", f"git_diff_text_failed (rc={diff_txt_r.returncode})")
+            diff_txt = diff_txt_r.stdout
             priv_hits = scan_privacy(diff_txt, extra_forbidden=cfg.get("privacy_forbidden", []))
             if priv_hits:
                 log_chunks.append(f"PRIVACY_HITS: {priv_hits}")

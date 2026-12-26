@@ -115,6 +115,18 @@ abbrev eqComparison := TransferCore.eqComparison kernelTransferEnv
 abbrev certRowsOk := TransferCore.certRowsOk kernelTransferEnv
 abbrev certRowsOk.depsRowsOk := TransferCore.certRowsOk.depsRowsOk kernelTransferEnv
 
+theorem CertifiedChecker.cert_sound {M row deps T v pf} (hM : CertifiedChecker M)
+    (ok : EvalsTo M (.fork row (.fork deps (.fork T (.fork v pf)))) tTrue) :
+    SemInhabits T v := TransferCore.CertifiedChecker.cert_sound hM ok
+theorem CertifiedChecker.realizes {M k row deps T v pf} (hM : CertifiedChecker M)
+    (form : Formed k T)
+    (ok : EvalsTo M (.fork row (.fork deps (.fork T (.fork v pf)))) tTrue) :
+    ExactIn T v := TransferCore.CertifiedChecker.realizes hM form ok
+theorem CertifiedChecker.elim_policy {M body dst} (hM : CertifiedChecker M)
+    (ok : EvalsTo M (.fork KernelTree.t_ROW_ELIM body) tTrue)
+    (path : ImportPath (.fork KernelTree.t_ROW_ELIM body) dst) :
+    ElimRow (pair_fst_m dst) := TransferCore.CertifiedChecker.elim_policy hM ok path
+
 theorem kernelCertified : CertifiedChecker KernelTree.t_check_cert where
   entries_sound ok packed := check_cert_entries_sound ok packed
   policy_sound ok path safe := import_policy path (evalsTo_det (check_cert_l1 _) ok) safe
@@ -177,6 +189,9 @@ theorem fnTreeTree_formed :
       (ForallSem (fun c => EvalsTo t_Tree c tTrue)
         (fun _ r => EvalsTo t_Tree r tTrue)) :=
   TransferCore.fnTreeTree_formed kernelTransferEnv
+theorem totalChecker_inhabit {M : Tree} (hM : TotalChecker M) :
+    ForallSem (fun c => EvalsTo t_Tree c tTrue) (fun _ r => EvalsTo t_Tree r tTrue) M :=
+  TransferCore.totalChecker_inhabit (E := kernelTransferEnv) hM
 theorem certified_transfer_param {M fam D sc row deps v pf : Tree} {mkF : Tree → Tree}
     (hM : CertifiedChecker M) (hM_tot : TotalChecker M) (hsc : SameClaimCheck sc)
     (hstep : ∀ M', TotalChecker M' → EvalsTo fam M' (refinesType M' (mkF M') D sc))
@@ -200,6 +215,11 @@ theorem fnTreeTree2_formed :
         (fun _ f => ForallSem (fun d => EvalsTo t_Tree d tTrue)
           (fun _ r => EvalsTo t_Tree r tTrue) f)) :=
   TransferCore.fnTreeTree2_formed kernelTransferEnv
+theorem totalBinary_inhabit {sc : Tree} (hsc : TotalBinary sc) :
+    ForallSem (fun c => EvalsTo t_Tree c tTrue)
+      (fun _ f => ForallSem (fun d => EvalsTo t_Tree d tTrue)
+        (fun _ r => EvalsTo t_Tree r tTrue) f) sc :=
+  TransferCore.totalBinary_inhabit (E := kernelTransferEnv) hsc
 theorem certified_transfer_universal
     {M fam1 D sc row deps v pf : Tree} {fam2 : Tree → Tree} {fam3 : Tree → Tree → Tree}
     {mkF : Tree → Tree → Tree → Tree}
