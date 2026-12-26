@@ -156,6 +156,12 @@ raw let rec in_term_pos := {st} =>
 		else { in_term_pos(rest) }
 	} else { false }
 
+raw let rec has_sym_arg := {subst, st} =>
+	if let Fork(fr, rest) = st {
+		if (MFrame.is_f_to(fr)) { v_is_sym(resolve_head(subst, fr.snd)) || has_sym_arg(subst, rest) }
+		else { false }
+	} else { false }
+
 raw let eval_fam := {env, fl, fam, arg} =>
 	if (v_k_shaped(fam)) { t(v_right(fam)) }
 	else { eval_mach(env, fl, Mach.MRun(fam, arg, nil)) }
@@ -205,6 +211,7 @@ raw let search_step_core := {cfg, row, env, m} =>
 						v_is_conc(f) && not(fx) && not(Ops.is_triage_val(f)) && in_term_pos(st) &&
 						is_stem(env_lookup_tagged(env.facts, ENV_PI, f))) ||
 					(run_mode && fx && not(v_is_sym(x)) && is_opaque_fix(f) &&
+						has_sym_arg(env.subst, st) &&
 						is_poly_pi(env_lookup_tagged(env.facts, ENV_PI, f))) ||
 					(((fx && v_is_sym(x)) || (non_full && fold_call(row, f, x))) &&
 						(is_stem(env_lookup_tagged(env.facts, ENV_PI, f)) || (has_er && has_erased_pi(env.facts, f)))))
