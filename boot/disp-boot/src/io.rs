@@ -1812,6 +1812,7 @@ impl Arena {
                         Ok(self.encode_disp_err("bench_x86_tree expects pair(code_bytes, pair(tconsts, args))"))
                     }
                 }
+                ("Runtime", "host_arch") => Ok(self.encode_disp_string(std::env::consts::ARCH)),
                 ("Runtime", "install_x86") => {
                     let parsed = match self.node(arg) {
                         Node::Fork(fn_h, r1) => match self.node(r1) {
@@ -1835,6 +1836,61 @@ impl Arena {
                         }
                     } else {
                         Ok(self.encode_disp_err("install_x86 bad arg"))
+                    }
+                }
+                ("Runtime", "bench_aarch64_tree") => {
+                    if let Node::Fork(code_h, rest_h) = self.node(arg) {
+                        if let Node::Fork(tc_h, args_h) = self.node(rest_h) {
+                            match (
+                                self.decode_x86_byte_list(code_h),
+                                self.decode_x86_handle_list(tc_h),
+                                self.decode_x86_handle_list(args_h),
+                            ) {
+                                (Some(code), Some(tconsts), Some(args)) => {
+                                    match crate::aarch64::bench_aarch64_tree_cycles(
+                                        self, &code, &tconsts, &args, 256, true, 4, 9, Some(2000),
+                                    ) {
+                                        Ok(r) if r.status == 0 => {
+                                            let ch = self.encode_u64_word(r.median_ticks.max(0.0) as u64, 6);
+                                            let p = self.fork(r.value_handle, ch);
+                                            Ok(self.encode_disp_ok(p))
+                                        }
+                                        Ok(_) => Ok(self.encode_disp_err("trap")),
+                                        Err(e) => Ok(self.encode_disp_err(&e)),
+                                    }
+                                }
+                                _ => Ok(self.encode_disp_err("bad bench_aarch64_tree inputs")),
+                            }
+                        } else {
+                            Ok(self.encode_disp_err("bench_aarch64_tree expects pair(tconsts, args)"))
+                        }
+                    } else {
+                        Ok(self.encode_disp_err("bench_aarch64_tree expects pair(code_bytes, pair(tconsts, args))"))
+                    }
+                }
+                ("Runtime", "install_aarch64") => {
+                    let parsed = match self.node(arg) {
+                        Node::Fork(fn_h, r1) => match self.node(r1) {
+                            Node::Fork(code_h, r2) => match self.node(r2) {
+                                Node::Fork(tc_h, r3) => match self.node(r3) {
+                                    Node::Fork(ar_h, _cert_h) => Some((fn_h, code_h, tc_h, ar_h)),
+                                    _ => None,
+                                },
+                                _ => None,
+                            },
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some((fn_h, code_h, tc_h, ar_h)) = parsed {
+                        let arity = self.decode_disp_nat(ar_h) as u32;
+                        if self.register_aarch64_morphism_disp(fn_h, code_h, tc_h, arity, true) {
+                            Ok(self.encode_disp_ok(unit))
+                        } else {
+                            Ok(self.encode_disp_err("install_aarch64 failed"))
+                        }
+                    } else {
+                        Ok(self.encode_disp_err("install_aarch64 bad arg"))
                     }
                 }
                 ("FS", "file_region") => (|| -> Result<u32, IoError> {

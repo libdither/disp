@@ -4,13 +4,15 @@
 //! Dependencies: ONLY `hashbrown` + `rustc-hash`.
 //! Provides:
 //! - Hash-consed tree-calculus `Arena` & eager/lazy reducer (`arena`, `reduce`, `memo`, `codec`, `machine`, `profile`, `snapshot`)
-//! - Native x86-64 W^X runner, tree-ABI bridge, and `RDPRU`/`RDTSCP` cycle-accurate harness (`x86`, `tree_ctx`, `morphism`)
+//! - Native x86-64 & AArch64 W^X runners, tree-ABI bridge, and hardware timing harnesses (`x86`, `aarch64`, `tree_ctx`, `morphism`)
 //! - Cross-platform capability-guarded & record/replay `Eff` IO executor (`io`)
 //! - Pure Rust FIPS 180-4 SHA-256 + canonical Merkle tree hasher (`sha256`)
 //! - Fast Stage-0 Disp compiler (`stage0`) — zero binary seeds committed to git
 //! - Compact delta-LEB128 `DISPDAGB` / `DISP_DAG_V1` DAG image codec & `DISPB001` embedder.
 #![allow(dead_code)]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod aarch64;
 pub(crate) mod arena;
 mod codec;
 #[cfg(target_arch = "wasm32")]
@@ -393,7 +395,7 @@ pub fn run_disp_io_image_bytes<H: io::IoHost>(
     let mut a = arena::Arena::new();
     let root = load_disp_dag_bytes(&mut a, image_bytes)?;
     if strict_kernel {
-        a.clear_morphisms();
+        a.disable_morphisms();
     }
     a.exec_disp_io(root, host, max_ops, step_budget).map_err(|e| e.to_string())
 }
@@ -1558,6 +1560,118 @@ mod tests {
             "expected gc_tick to reclaim temporary file nodes: before={before_exec}, after={}",
             a.node_count()
         );
+    }
+
+    #[test]
+    fn runtime_host_arch_returns_env_consts_arch() {
+        let mut a = arena::Arena::new();
+        let unit = a.fork(arena::LEAF_ID, arena::LEAF_ID);
+        let prog = make_single_op_eff(&mut a, "Runtime", "host_arch", unit);
+        let mut host = MemoryIoHost::default();
+        let res = a.exec_disp_io(prog, &mut host, 16, 1_000_000).unwrap();
+        assert_eq!(
+            a.decode_disp_string(res.exit_tree).as_deref(),
+            Some(std::env::consts::ARCH)
+        );
+    }
+
+    #[test]
+    fn runtime_install_and_bench_aarch64_tree_end_to_end() {
+        // Real AArch64 `rt_mk_fork(ctx, args[0], args[1])` machine code:
+        //   stp x29, x30, [sp, #-16]!
+        //   ldr x9, [x0, #56]
+        //   ldr x2, [x1, #8]
+        //   ldr x1, [x1, #0]
+        //   blr x9
+        //   ldp x29, x30, [sp], #16
+        //   ret
+        let insns: [u32; 7] = [
+            0xa9bf_7bfd,
+            0xf940_1c09,
+            0xf940_0422,
+            0xf940_0021,
+            0xd63f_0120,
+            0xa8c1_7bfd,
+            0xd65f_03c0,
+        ];
+        let mut code = Vec::with_capacity(insns.len() * 4);
+        for w in insns {
+            code.extend_from_slice(&w.to_le_bytes());
+        }
+
+        let mut a = arena::Arena::new();
+        let s = a.stem(arena::LEAF_ID);
+        let code_h = a.encode_disp_bytes(&code);
+        let tc_h = arena::LEAF_ID;
+        let args_h = a.encode_disp_list(&[arena::LEAF_ID, s]);
+        let bench_rest = a.fork(tc_h, args_h);
+        let bench_arg = a.fork(code_h, bench_rest);
+        let bench_prog = make_single_op_eff(&mut a, "Runtime", "bench_aarch64_tree", bench_arg);
+        let mut host = MemoryIoHost::default();
+        let bench_res = a.exec_disp_io(bench_prog, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(btag, bpay) = a.node(bench_res.exit_tree) else {
+            panic!("expected Fork result from bench_aarch64_tree");
+        };
+
+        let spec = a.fork(arena::LEAF_ID, s);
+        let arity_h = a.encode_disp_nat(2);
+        let cert_h = a.encode_disp_string("kernel-certified");
+        let p4 = a.fork(arity_h, cert_h);
+        let p3 = a.fork(tc_h, p4);
+        let p2 = a.fork(code_h, p3);
+        let inst_arg = a.fork(spec, p2);
+        let inst_prog = make_single_op_eff(&mut a, "Runtime", "install_aarch64", inst_arg);
+        let inst_res = a.exec_disp_io(inst_prog, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(itag, _) = a.node(inst_res.exit_tree) else {
+            panic!("expected Fork result from install_aarch64");
+        };
+
+        if crate::aarch64::aarch64_supported() {
+            assert_eq!(a.decode_disp_string(btag).as_deref(), Some("Ok"));
+            let arena::Node::Fork(val_h, ticks_h) = a.node(bpay) else {
+                panic!("expected pair(value_handle, median_ticks_u64)");
+            };
+            assert!(matches!(a.node(val_h), arena::Node::Fork(l, r) if l == arena::LEAF_ID && r == s));
+            let ticks = a.decode_u64_word(ticks_h, 6).expect("median_ticks u64");
+            assert!(ticks > 0, "expected positive cntvct_el0 ticks, got {ticks}");
+
+            assert_eq!(a.decode_disp_string(itag).as_deref(), Some("Ok"));
+            let mut budget = 1000i64;
+            let partial = a.reduce(spec, arena::LEAF_ID, &mut budget).ok().unwrap();
+            let hits0 = a.morphisms.hits;
+            let out = a.reduce(partial, s, &mut budget).ok().unwrap();
+            assert_eq!(a.morphisms.hits, hits0 + 1);
+            assert!(matches!(a.node(out), arena::Node::Fork(l, r) if l == arena::LEAF_ID && r == s));
+
+            // Trapping code in bench_aarch64_tree returns Err("trap")
+            let trap_insns: [u32; 4] = [0xd280_0029, 0xf900_3409, 0xd280_0020, 0xd65f_03c0];
+            let mut trap_code = Vec::with_capacity(16);
+            for w in trap_insns {
+                trap_code.extend_from_slice(&w.to_le_bytes());
+            }
+            let tcode_h = a.encode_disp_bytes(&trap_code);
+            let tre = a.fork(tc_h, args_h);
+            let targ = a.fork(tcode_h, tre);
+            let tprog = make_single_op_eff(&mut a, "Runtime", "bench_aarch64_tree", targ);
+            let tres = a.exec_disp_io(tprog, &mut host, 16, 1_000_000).unwrap();
+            let arena::Node::Fork(ttag, tmsg) = a.node(tres.exit_tree) else {
+                panic!("expected Fork from trapping bench_aarch64_tree");
+            };
+            assert_eq!(a.decode_disp_string(ttag).as_deref(), Some("Err"));
+            assert_eq!(a.decode_disp_string(tmsg).as_deref(), Some("trap"));
+
+            // Strict-kernel disabled morphisms rejects Runtime/install_aarch64
+            a.disable_morphisms();
+            let inst_prog2 = make_single_op_eff(&mut a, "Runtime", "install_aarch64", inst_arg);
+            let inst_res2 = a.exec_disp_io(inst_prog2, &mut host, 16, 1_000_000).unwrap();
+            let arena::Node::Fork(itag2, _) = a.node(inst_res2.exit_tree) else {
+                panic!("expected Fork result from disabled install_aarch64");
+            };
+            assert_eq!(a.decode_disp_string(itag2).as_deref(), Some("Err"));
+        } else {
+            assert_eq!(a.decode_disp_string(btag).as_deref(), Some("Err"));
+            assert_eq!(a.decode_disp_string(itag).as_deref(), Some("Err"));
+        }
     }
 }
 } // mod native_host

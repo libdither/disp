@@ -16,11 +16,8 @@ use std::time::Instant;
 
 use crate::arena::{Arena, Node, LEAF_ID};
 #[cfg(all(target_arch = "x86_64", unix))]
-use crate::tree_ctx::{
-    rt_equal, rt_memo_get, rt_memo_put, rt_mk_fork, rt_mk_stem, rt_tapply, rt_whnf_word,
-    CallMemo,
-};
-use crate::tree_ctx::TreeCtx;
+use crate::tree_ctx::CallMemo;
+pub use crate::tree_ctx::{NativeTreeCtx, X86TreeCtx};
 
 /// Outcome of executing emitted x86-64 bytes on hardware (word ABI).
 #[derive(Debug, Clone, PartialEq)]
@@ -109,33 +106,6 @@ pub struct X86BenchResult {
     pub counter_kind: String,
     pub cpu_id: String,
     pub samples_collected: u32,
-}
-
-/// Fixed `#[repr(C)]` context passed in `RDI` to `lib/x86/fo_x86.disp` compiled tree functions.
-///
-/// Layout MUST match `lib/x86/fo_x86.disp` byte offsets (`+0` through `+128`):
-/// - `+0..+40`: embedded `TreeCtx` (`arena`, `base_ptr`, `nodes_adj`, `base_len`, `call_memo`)
-/// - `+40..+96`: vtable pointers to `jit.rs` `rt_*` helpers
-/// - `+96`: `tconsts_ptr` (`*const u64` of arena handles)
-/// - `+104`: `status_out` (`0 = Done`, `1 = Trap/Stuck`)
-/// - `+112`: `mem_ptr`
-/// - `+120`: `mem_len`
-/// - `+128`: `false_id` (`arena.stem(LEAF_ID) as u64`)
-#[repr(C)]
-pub struct X86TreeCtx {
-    pub tree: TreeCtx,
-    pub fn_whnf_word: usize,
-    pub fn_mk_stem: usize,
-    pub fn_mk_fork: usize,
-    pub fn_equal: usize,
-    pub fn_tapply: usize,
-    pub fn_memo_get: usize,
-    pub fn_memo_put: usize,
-    pub tconsts_ptr: *const u64,
-    pub status_out: u64,
-    pub mem_ptr: *mut u64,
-    pub mem_len: u64,
-    pub false_id: u64,
 }
 
 /// True when this host can execute emitted x86-64 machine code natively.
@@ -658,14 +628,7 @@ impl MappedX86 {
         mem: &mut [u64],
         use_memo: bool,
     ) -> Result<(u64, u32), String> {
-        let live_count = arena.node_count() as u64;
-        for &h in args.iter().chain(tconsts.iter()) {
-            if h == 0 || h >= live_count {
-                return Err(format!(
-                    "x86_64 tree runner: invalid arena handle {h} (node_count={live_count})"
-                ));
-            }
-        }
+        X86TreeCtx::validate_handles(arena, tconsts, args, "x86_64 tree runner")?;
         #[cfg(all(target_arch = "x86_64", unix))]
         {
             let f = self.inner.as_tree_fn();
@@ -687,41 +650,23 @@ impl MappedX86 {
             } else {
                 (mem.as_mut_ptr(), mem.len() as u64)
             };
-            let tree = unsafe {
-                if use_memo {
-                    TreeCtx::new_with_memo(arena as *mut Arena, &mut memo_map as *mut CallMemo)
-                } else {
-                    TreeCtx::new(arena as *mut Arena)
-                }
+            let memo_ptr = if use_memo {
+                &mut memo_map as *mut CallMemo
+            } else {
+                std::ptr::null_mut()
             };
-            let mut ctx = X86TreeCtx {
-                tree,
-                fn_whnf_word: rt_whnf_word as *const () as usize,
-                fn_mk_stem: rt_mk_stem as *const () as usize,
-                fn_mk_fork: rt_mk_fork as *const () as usize,
-                fn_equal: rt_equal as *const () as usize,
-                fn_tapply: rt_tapply as *const () as usize,
-                fn_memo_get: rt_memo_get as *const () as usize,
-                fn_memo_put: rt_memo_put as *const () as usize,
-                tconsts_ptr,
-                status_out: 0,
-                mem_ptr,
-                mem_len,
-                false_id,
+            let mut ctx = unsafe {
+                X86TreeCtx::new_for_call(
+                    arena as *mut Arena,
+                    memo_ptr,
+                    tconsts_ptr,
+                    mem_ptr,
+                    mem_len,
+                    false_id,
+                )
             };
             let ret = f(&mut ctx as *mut X86TreeCtx, args_ptr);
-            let status = ctx.status_out;
-            if status == 0 {
-                let after_count = arena.node_count() as u64;
-                if ret == 0 || ret >= after_count {
-                    return Err(format!(
-                        "x86_64 tree runner: returned invalid arena handle {ret} (node_count={after_count})"
-                    ));
-                }
-                Ok((0, ret as u32))
-            } else {
-                Ok((status, LEAF_ID))
-            }
+            X86TreeCtx::check_return(arena, ctx.status_out, ret, "x86_64 tree runner")
         }
         #[cfg(not(all(target_arch = "x86_64", unix)))]
         {
