@@ -295,3 +295,14 @@ raw a64_instr_valid :: {instr : AInstr} -> Bool :=>
 		Nop                     => true,
 		_                       => false,
 	}
+
+/// True iff every instruction in `xs` obeys ARMv8-A register-31, immediate, branch, and pair rules.
+raw rec a64_all_valid :: {xs : List(AInstr)} -> Bool :=>
+	match xs {
+		[] => true,
+		[a, b, c, d, ...tl] =>
+			if (a64_instr_valid(a) && a64_instr_valid(b) && a64_instr_valid(c) && a64_instr_valid(d)) {
+				a64_all_valid(tl)
+			} else { false },
+		[h, ...tl] => if (a64_instr_valid(h)) { a64_all_valid(tl) } else { false },
+	}

@@ -40,12 +40,6 @@ let rec a64_all_bytes_u8 := {bs} =>
 		[b, ...tl] => nat_lt(b, 256) && a64_all_bytes_u8(tl),
 	}
 
-let rec a64_all_valid := {xs} =>
-	match xs {
-		[] => true,
-		[h, ...tl] => a64_instr_valid(h) && a64_all_valid(tl),
-	}
-
 // ---- 1. Encoder well-formedness & exact `4 * len(prog)` byte-length certificate
 
 /// Every `AInstr` form in the AArch64 ISA is valid, encodes to bytes in `0..255`,

@@ -1708,3 +1708,57 @@ raw a64_emit_fo_mod_memo :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
 	let (prog, tconsts) := a64_compile_fo_mod_memo(fo_mod)
 	(a64_encode_prog(prog), tconsts)
 }
+
+raw export Enum.new("A64Emit", <
+	Ok  : [List(Nat), List(Tree)],
+	Err : [String]
+>)
+
+raw let a64_word_bytes_u8 := {b0, b1, b2, b3} =>
+	nat_lt(b0, 256) && nat_lt(b1, 256) && nat_lt(b2, 256) && nat_lt(b3, 256)
+
+/// Verify `len(bs) == 4 * len(prog)` and every emitted byte is in `0..255` without unary-Nat blowup.
+raw rec a64_bytes_match_prog :: {prog : List(AInstr), bs : List(Nat)} -> Bool :=>
+	match prog {
+		[] => bs.is_nil,
+		[_, _, ...ptl] =>
+			match bs {
+				[a0, a1, a2, a3, b0, b1, b2, b3, ...btl] =>
+					if (a64_word_bytes_u8(a0, a1, a2, a3) && a64_word_bytes_u8(b0, b1, b2, b3)) {
+						a64_bytes_match_prog(ptl, btl)
+					} else { false },
+				_ => false,
+			},
+		[_, ...ptl] =>
+			match bs {
+				[b0, b1, b2, b3, ...btl] =>
+					if (a64_word_bytes_u8(b0, b1, b2, b3)) { a64_bytes_match_prog(ptl, btl) } else { false },
+				_ => false,
+			},
+	}
+
+/// Compile, validate (`a64_all_valid` + 4-byte u8 encoding), and emit `fo_mod` to `A64Emit`.
+raw a64_emit_fo_mod_checked :: {use_memo : Bool, fo_mod : Tree} -> A64Emit :=> {
+	let (prog, tconsts) := a64_compile_fo_mod_with(use_memo, fo_mod)
+	if (prog.is_nil) { A64Emit.Err("empty aarch64 program") }
+	else if (not(a64_all_valid(prog))) { A64Emit.Err("invalid aarch64 instruction") }
+	else {
+		let bs := a64_encode_prog(prog)
+		if (not(a64_bytes_match_prog(prog, bs))) { A64Emit.Err("aarch64 byte encoding mismatch") }
+		else { A64Emit.Ok(bs, tconsts) }
+	}
+}
+
+/// Verify that `(bytes, tconsts)` matches the validated AArch64 emission of `fo_mod` (`use_memo = false`).
+raw a64_verify_emit :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=>
+	match a64_emit_fo_mod_checked(false, fo_mod) {
+		Ok(bs, tcs) => bs == bytes && tcs == tconsts,
+		_ => false,
+	}
+
+/// Verify that `(bytes, tconsts)` matches the validated `CallMemo` AArch64 emission of `fo_mod`.
+raw a64_verify_emit_memo :: {fo_mod : Tree, bytes : List(Nat), tconsts : List(Tree)} -> Bool :=>
+	match a64_emit_fo_mod_checked(true, fo_mod) {
+		Ok(bs, tcs) => bs == bytes && tcs == tconsts,
+		_ => false,
+	}

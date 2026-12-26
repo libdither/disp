@@ -495,7 +495,8 @@ raw meta_standalone_inner_cli :: {argv : List(String)} -> IO(Unit) :=> {
 		if (dyn_specs.is_nil || is_zero(rounds)) {
 			ms_fail("expected a target and a positive round count")
 		} else {
-			let default_tools := meta_default_tools
+			arch <- IO.host_arch
+			let default_tools := meta_default_tools_for_arch(arch)
 			targets <- cli_load_targets_io(p_strs, p_nats, dyn_specs, [])
 			_ <- IO.print("[disp opt] start mode=inner")
 			res <- meta_run_loop(default_tools, cfg, targets, rounds)

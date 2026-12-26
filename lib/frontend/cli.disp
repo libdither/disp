@@ -15,7 +15,7 @@
 //   disp wasm-run <file.disp> [entry] [args...]
 //   disp evolve --state-dir=DIR [--strategy=auto|x86|memo]
 //   disp opt [meta_standalone flags...]
-//   disp self-build [--with-optimizer] [--no-x86-opt] [--no-view-cache] [--memoize=name] [--x86=name] -o <out>
+//   disp self-build [--with-optimizer] [--aarch64-dag] [--no-x86-opt] [--no-view-cache] [--memoize=name] [--x86=name] -o <out>
 // lint-allow-file(no-trivial-alias, no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
 raw open use raw "../../core/sym_machine.disp"
@@ -39,6 +39,9 @@ raw open use raw "../x86/emit.disp"
 raw open use raw "../x86/fo_x86.disp"
 raw open use raw "../x86/elf64.disp"
 raw open use raw "../x86/verify.disp"
+raw open use raw "../aarch64/isa.disp"
+raw open use raw "../aarch64/emit.disp"
+raw open use raw "../aarch64/fo_aarch64.disp"
 raw open use raw "../flywheel/certified_extract.disp"
 raw open use raw "../search/trial.disp"
 raw open use raw "program.disp"
@@ -897,7 +900,66 @@ raw CLI_SELF_JIT_TARGETS := [
 	"lint_source_body"
 ] ++ CompilerWork.symbolic
 
+/// Native AArch64 hot views compiled & installed on ARM64 `disp-boot` hosts.
+raw CLI_AARCH64_JIT_TARGETS := [
+	"tree_eq",
+	"a64_encode_instr",
+	"a64_encode_prog",
+	"a64_all_valid",
+	"a64_compile_fo_mod_with",
+	"a64_emit_fo_mod",
+	"core_extract_fo_mod",
+	"disp_lex",
+	"parse_disp_surface_tokens",
+	"desugar_front_items",
+	"front_step",
+	"front_supply_module",
+	"sha256_hex",
+	"merkle_hash_step",
+	"core_export_check_hashes",
+	"wasm_emit_bytes",
+	"dl_use_edges_toks",
+	"doc_lint_source_toks",
+	"lint_source_body"
+] ++ CompilerWork.symbolic
+
 raw cli_view_names := {_packed} => CLI_SELF_JIT_TARGETS
+
+raw let cli_is_known_view_name := {name} =>
+	raw_mem(cli_view_names(true), name) || raw_mem(CLI_AARCH64_JIT_TARGETS, name)
+
+raw let rec cli_install_a64_views_go := {views, installed} =>
+	if (views.is_nil) { IO.pure(installed) }
+	else {
+		let (fn_h, (arity, (tcs, code_bs))) := views.head
+		r <- IO.install_aarch64(fn_h, code_bs, tcs, arity, "kernel-certified")
+		cli_install_a64_views_go(views.tail, if (r.fst == "Ok") { succ(installed) } else { installed })
+	}
+
+raw let rec cli_install_x86_views_go := {views, installed} =>
+	if (views.is_nil) { IO.pure(installed) }
+	else {
+		let (fn_h, (arity, (tcs, code_bs))) := views.head
+		r <- IO.install_x86(fn_h, code_bs, tcs, arity, "kernel-certified")
+		cli_install_x86_views_go(views.tail, if (r.fst == "Ok") { succ(installed) } else { installed })
+	}
+
+/// Install pre-validated `(fn_handle, arity, tconsts, code_bytes)` views for `target_arch`.
+/// Queries `IO.host_arch` and cleanly falls back to the pure Disp evaluator on arch mismatch,
+/// unsupported architectures (e.g. `"wasm32"`), or `Err` (including `--strict-kernel`).
+raw cli_install_native_views := {target_arch, views} => {
+	arch <- IO.host_arch
+	if (arch == target_arch) {
+		if (arch == "aarch64") { cli_install_a64_views_go(views, 0) }
+		else if (arch == "x86_64") { cli_install_x86_views_go(views, 0) }
+		else { IO.pure(0) }
+	} else { IO.pure(0) }
+}
+
+raw let cli_wrap_a64_main := {views, entry_eff} => {
+	_ <- cli_install_native_views("aarch64", views)
+	entry_eff
+}
 
 /// Bootstrap and self-build must validate and emit the same first-order module.
 raw cli_checked_view_fo := {name, handle, extraction} => {
@@ -985,6 +1047,90 @@ raw let rec cli_build_jit_specs_go := {names, cli_art, selected, memo, vc, acc_r
 		}
 	}
 
+raw let rec cli_build_a64_specs_go := {names, cli_art, memo, install_live, acc_rev} =>
+	if (names.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		let nm := names.head
+		let hit := raw_assoc_lookup(art_all_bindings(cli_art), nm)
+		if (not(is_stem(hit))) { cli_die(1, raw_append("missing compiler function: ", nm)) }
+		else {
+			let er := core_extract_from_art(cli_art, nm)
+			_ <- IO.gc_tick
+			if (er.fst != "Ok") { cli_die(1, raw_str_concat(["extract ", nm, ": ", er.snd])) }
+			else {
+				let (_core, fo, _prov) := er.snd
+				let arity := cli_fomod_arity(fo)
+				let checked := cli_checked_view_fo(nm, hit.fst, er.snd)
+				let use_memo := raw_mem(memo, nm)
+				if (is_zero(arity) || not(nat_le(arity, 6))) { cli_die(1, raw_append("unsupported arity: ", nm)) }
+				else if (use_memo && arity != 1) { cli_die(1, raw_append("memoization requires a unary view: ", nm)) }
+				else if (checked.fst != "Ok") { cli_die(1, checked.snd) }
+				else {
+					let em := a64_emit_fo_mod_checked(use_memo, checked.snd)
+					_ <- IO.gc_tick
+					if (em.fst != "Ok") { cli_die(1, raw_str_concat(["aarch64 emit ", nm, ": ", em.snd])) }
+					else {
+						let (bytes, tcs) := em.snd
+						_ <- if (install_live) {
+							_ <- IO.install_aarch64(hit.fst, bytes, tcs, arity, "kernel-certified")
+							IO.pure(t)
+						} else { IO.pure(t) }
+						let view := (hit.fst, arity, tcs, bytes)
+						cli_build_a64_specs_go(names.tail, cli_art, memo, install_live, cons(view, acc_rev))
+					}
+				}
+			}
+		}
+	}
+
+/// Extract, validate (`a64_all_valid` + encoder invariants on `"aarch64"`), and live-install hot
+/// views from `art` for the current host architecture, falling back cleanly on error or strict-kernel.
+raw let rec cli_install_art_views_go := {arch, names, art, memo, installed} =>
+	if (names.is_nil) { IO.pure(installed) }
+	else {
+		let nm := names.head
+		let hit := raw_assoc_lookup(art_all_bindings(art), nm)
+		if (not(is_stem(hit))) { cli_install_art_views_go(arch, names.tail, art, memo, installed) }
+		else {
+			let er := core_extract_from_art(art, nm)
+			_ <- IO.gc_tick
+			if (er.fst != "Ok") { cli_install_art_views_go(arch, names.tail, art, memo, installed) }
+			else {
+				let (_core, fo, _prov) := er.snd
+				let arity := cli_fomod_arity(fo)
+				let checked := cli_checked_view_fo(nm, hit.fst, er.snd)
+				let use_memo := raw_mem(memo, nm)
+				if (is_zero(arity) || not(nat_le(arity, 6)) || checked.fst != "Ok") {
+					cli_install_art_views_go(arch, names.tail, art, memo, installed)
+				} else if (arch == "aarch64") {
+					let em := a64_emit_fo_mod_checked(use_memo, checked.snd)
+					_ <- IO.gc_tick
+					if (em.fst != "Ok") { cli_install_art_views_go(arch, names.tail, art, memo, installed) }
+					else {
+						let (bytes, tcs) := em.snd
+						r <- IO.install_aarch64(hit.fst, bytes, tcs, arity, "kernel-certified")
+						cli_install_art_views_go(arch, names.tail, art, memo, if (r.fst == "Ok") { succ(installed) } else { installed })
+					}
+				} else if (arch == "x86_64" || arch == (t, t)) {
+					let (bytes, tcs) := x86_emit_fo_mod(checked.snd)
+					_ <- IO.gc_tick
+					if (bytes.is_nil) { cli_install_art_views_go(arch, names.tail, art, memo, installed) }
+					else {
+						r <- IO.install_x86(hit.fst, bytes, tcs, arity, "kernel-certified")
+						cli_install_art_views_go(arch, names.tail, art, memo, if (r.fst == "Ok") { succ(installed) } else { installed })
+					}
+				} else { IO.pure(installed) }
+			}
+		}
+	}
+
+raw cli_install_art_views := {art, names, memo} => {
+	arch <- IO.host_arch
+	if (arch == "aarch64" || arch == "x86_64" || arch == (t, t)) {
+		cli_install_art_views_go(arch, names, art, memo, 0)
+	} else { IO.pure(0) }
+}
+
 /// Compile the same source and pack the same roots for ordinary and optimized builds.
 raw let cli_choose_entry := {pack, art, cache, pins} =>
 	if (not(pack)) { IO.pure((raw_assoc_lookup(art_exports(art), "cli_main"), cache)) }
@@ -999,7 +1145,7 @@ raw let cli_choose_entry := {pack, art, cache, pins} =>
 		}
 	}
 
-raw let cli_build_views := {out_p, pins, select, memo, pack, views, use_vc} => {
+raw let cli_build_views := {out_p, pins, select, memo, pack, views, use_vc, a64_dag} => {
 	root <- cli_get_root
 	let cli_p := cli_join_path(root, "lib/frontend/cli.disp")
 	res <- cli_compile_file_pinned(cli_p, true, [], [], false, [], pins)
@@ -1010,22 +1156,54 @@ raw let cli_build_views := {out_p, pins, select, memo, pack, views, use_vc} => {
 		let (main_hit, cache2) := entry
 		if (not(is_stem(main_hit))) { cli_die(1, "disp self-build: cli_main not found") }
 		else {
-			selected <- select(art, cache2)
-			vc <- if (views.is_nil) { IO.pure(vc_disabled) } else { vc_init_io(use_vc, cli_join_path) }
-			jit_specs <- cli_build_jit_specs_go(views, art, selected, memo, vc, [])
-			let emit := raw_assoc_lookup(art_all_bindings(art), "x86_emit_elf64_io_jit_split")
-			nbytes_s <- if (is_stem(emit)) { cli_emit_elf64_file(emit.fst, out_p, main_hit.fst, jit_specs) }
-				else { cli_die(1, "missing ELF emitter in compiled sources") }
-			IO.pure(("Ok", nbytes_s, raw_len(jit_specs)))
+			arch <- IO.host_arch
+			if (arch == "aarch64" || a64_dag) {
+				let a64_views := if (views.is_nil) { [] } else if (views == CLI_SELF_JIT_TARGETS) { CLI_AARCH64_JIT_TARGETS } else { views }
+				jit_specs <- cli_build_a64_specs_go(a64_views, art, memo, arch == "aarch64", [])
+				let wrapped := cli_wrap_a64_main(jit_specs, main_hit.fst)
+				if (a64_dag) {
+					let eq_hit := raw_assoc_lookup(art_all_bindings(art), "tree_eq")
+					let roots := if (is_stem(eq_hit)) { [wrapped, eq_hit.fst] } else { [wrapped] }
+					pr <- IO.pack_elf_dag(out_p, roots)
+					if (pr.fst != "Ok") { cli_die(1, raw_str_concat(["disp self-build: pack_elf_dag failed: ", pr.snd])) }
+					else {
+						let (k_u64, ids) := pr.snd
+						let r_eq := if (ids.tail.is_nil) { "0" } else { Cost.show(ids.tail.head) }
+						let meta := raw_str_concat(["k=", Cost.show(k_u64), ", root=", Cost.show(ids.head), ", tree_eq=", r_eq])
+						IO.pure(("Ok", ("dag", meta), raw_len(jit_specs)))
+					}
+				} else {
+					pr <- IO.pack_bin(out_p, wrapped, ["ALLOW_ALL_IO"])
+					if (pr.fst != "Ok") { cli_die(1, raw_str_concat(["disp self-build: pack_bin failed: ", pr.snd])) }
+					else { IO.pure(("Ok", ("packed", "packed"), raw_len(jit_specs))) }
+				}
+			} else {
+				selected <- select(art, cache2)
+				vc <- if (views.is_nil) { IO.pure(vc_disabled) } else { vc_init_io(use_vc, cli_join_path) }
+				jit_specs <- cli_build_jit_specs_go(views, art, selected, memo, vc, [])
+				let emit := raw_assoc_lookup(art_all_bindings(art), "x86_emit_elf64_io_jit_split")
+				nbytes_s <- if (is_stem(emit)) { cli_emit_elf64_file(emit.fst, out_p, main_hit.fst, jit_specs) }
+					else { cli_die(1, "missing ELF emitter in compiled sources") }
+				IO.pure(("Ok", ("elf64", nbytes_s), raw_len(jit_specs)))
+			}
 		}
 	}
 }
 
-raw cli_self_build_selected := {out_p, pins, selected} =>
-	cli_build_views(out_p, pins, {_, _cache} => IO.pure(selected), [], false, CLI_SELF_JIT_TARGETS, true)
+raw let cli_unwrap_build_detail := {res} => {
+	let (kind_info, nviews) := res?
+	("Ok", kind_info.snd, nviews)
+}
 
-raw cli_self_build_packed := {out_p, selected} =>
-	cli_build_views(out_p, ([], []), {_, _cache} => IO.pure(selected), [], true, cli_view_names(true), true)
+raw cli_self_build_selected := {out_p, pins, selected} => {
+	res <- cli_build_views(out_p, pins, {_, _cache} => IO.pure(selected), [], false, CLI_SELF_JIT_TARGETS, true, false)
+	IO.pure(cli_unwrap_build_detail(res))
+}
+
+raw cli_self_build_packed := {out_p, selected} => {
+	res <- cli_build_views(out_p, ([], []), {_, _cache} => IO.pure(selected), [], true, cli_view_names(true), true, false)
+	IO.pure(cli_unwrap_build_detail(res))
+}
 
 raw let cli_select_checked := {targets, out, pins, art, cache} =>
 	if (targets.is_nil) { IO.pure([]) }
@@ -1041,7 +1219,7 @@ raw let cli_select_checked := {targets, out, pins, art, cache} =>
 		}
 	}
 
-raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, native, use_vc} => {
+raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, native, use_vc, a64_dag} => {
 	let x86 := if (argv.is_nil) { t } else { cli_strip_prefix("--x86=", argv.head) }
 	let sel := if (is_stem(x86) || argv.is_nil) { x86 } else { cli_strip_prefix("--memoize=", argv.head) }
 	let out_p :=
@@ -1052,42 +1230,58 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, native, use_v
 			if (is_stem(po)) { po.fst } else if (is_stem(cli_strip_prefix("-", argv.head))) { "" } else { argv.head }
 		} else { "" }
 	if (not(argv.is_nil) && argv.head == "--with-optimizer" && not(pack)) {
-		cli_self_build_go(argv.tail, pins, memo, checked, true, native, use_vc)
+		cli_self_build_go(argv.tail, pins, memo, checked, true, native, use_vc, a64_dag)
 	}
 	else if (not(argv.is_nil) && argv.head == "--no-view-cache" && use_vc) {
-		cli_self_build_go(argv.tail, pins, memo, checked, pack, native, false)
+		cli_self_build_go(argv.tail, pins, memo, checked, pack, native, false, a64_dag)
+	}
+	else if (not(argv.is_nil) && argv.head == "--aarch64-dag" && not(a64_dag)) {
+		cli_self_build_go(argv.tail, pins, memo, checked, pack, native, use_vc, true)
 	}
 	else if (not(argv.is_nil) && argv.head == "--no-x86-opt" && native && memo.is_nil && checked.is_nil) {
-		cli_self_build_go(argv.tail, pins, memo, checked, pack, false, use_vc)
+		cli_self_build_go(argv.tail, pins, memo, checked, pack, false, use_vc, a64_dag)
 	}
 	else if (is_stem(sel)) {
 		let split := cli_split_char_go(58, sel.fst, [])
 		let (name, policy) := if (is_stem(split)) { split.fst } else { (sel.fst, Policy.show(Policy.full)) }
-		if (not(native && raw_mem(cli_view_names(true), name))) {
+		if (not(native && cli_is_known_view_name(name))) {
 			cli_die(2, raw_append("unknown compiler view: ", name))
 		}
 		else if (is_stem(x86)) {
 			if (is_stem(raw_assoc_lookup(checked, name))) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 			else if (Policy.read(policy).is_nil) { cli_die(2, "invalid compiler policy") }
-			else { cli_self_build_go(argv.tail, pins, memo, cons((name, policy), checked), pack, native, use_vc) }
+			else { cli_self_build_go(argv.tail, pins, memo, cons((name, policy), checked), pack, native, use_vc, a64_dag) }
 		} else if (raw_mem(memo, name)) { cli_die(2, raw_append("duplicate compiler view: ", name)) }
 		else if (is_stem(split)) { cli_die(2, raw_append("invalid memoized view: ", name)) }
-		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, native, use_vc) }
-	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--with-optimizer] [--no-x86-opt] [--no-view-cache] [--memoize=name] [--x86=name] -o <out>") }
+		else { cli_self_build_go(argv.tail, pins, cons(name, memo), checked, pack, native, use_vc, a64_dag) }
+	} else if (out_p.is_nil || out_p == "-o" || out_p == "--out") { cli_die(2, "usage: disp self-build [--with-optimizer] [--aarch64-dag] [--no-x86-opt] [--no-view-cache] [--memoize=name] [--x86=name] -o <out>") }
 	else if (not(pack) && any(memo ++ map(checked, pair_fst), CompilerWork.prover)) {
 		cli_die(2, "proof views need --with-optimizer")
 	} else {
 		let views := if (native) { cli_view_names(pack) } else { [] }
-		res <- cli_build_views(out_p, pins, cli_select_checked(checked, out_p, pins), memo, pack, views, use_vc)
-		let (nbytes_s, nviews) := res.snd
-		IO.print(raw_str_concat([
-			"disp self-build: BUILT standalone ELF64 ", out_p,
-			" (", nbytes_s, " bytes, ", raw_nat_to_str(nviews), " @x86 views)"
-		]))
+		res <- cli_build_views(out_p, pins, cli_select_checked(checked, out_p, pins), memo, pack, views, use_vc, a64_dag)
+		let (kind_info, nviews) := res.snd
+		let (kind, detail) := kind_info
+		if (kind == "dag") {
+			IO.print(raw_str_concat([
+				"disp self-build: BUILT aarch64 DAG ", out_p,
+				" (", detail, ", ", raw_nat_to_str(nviews), " @aarch64 views)"
+			]))
+		} else if (kind == "packed") {
+			IO.print(raw_str_concat([
+				"disp self-build: BUILT packed aarch64 ", out_p,
+				" (", raw_nat_to_str(nviews), " @aarch64 views)"
+			]))
+		} else {
+			IO.print(raw_str_concat([
+				"disp self-build: BUILT standalone ELF64 ", out_p,
+				" (", detail, " bytes, ", raw_nat_to_str(nviews), " @x86 views)"
+			]))
+		}
 	}
 }
 
-raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false, true, true)
+raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false, true, true, false)
 
 /// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/flywheel/meta_standalone.disp`).
 raw let cli_opt_cmd := {argv, pins} => {
@@ -1123,7 +1317,7 @@ raw let usage := raw_str_concat([
 	"disp test [--raw | --verify] [--stdin] [--profile] [--proof-policy=SPEC] [--shard=I/N] [PATHS...]", [10],
 	"disp lint [--strict] [--docs] [--future] [--rules=R,...] [PATHS...] | inlays FILE | core-export [--check] [--ext]", [10],
 	"disp opt [--recursive] --help | evolve --state-dir=DIR [--workload=lint|proof] [--info | --rollback]", [10],
-	"disp self-build [--with-optimizer] [--no-x86-opt | --no-view-cache | --memoize=NAME | --x86=NAME] -o OUT", [10],
+	"disp self-build [--with-optimizer] [--aarch64-dag] [--no-x86-opt | --no-view-cache | --memoize=NAME | --x86=NAME] -o OUT", [10],
 	"disp wasm-run FILE [ENTRY] [ARGS...]"
 ])
 

@@ -85,6 +85,28 @@ let bench_pay := bench_tree_io.snd
 test bench_tree_io.fst = "Op"
 test bench_pay.fst = ("Runtime", "bench_x86_tree")
 
+let host_arch_io := IO.host_arch
+let host_arch_pay := host_arch_io.snd
+test host_arch_io.fst = "Op"
+test host_arch_pay.fst = ("Runtime", "host_arch")
+
+let bench_a64_io := IO.bench_aarch64_tree([], [], [])
+let bench_a64_pay := bench_a64_io.snd
+test bench_a64_io.fst = "Op"
+test bench_a64_pay.fst = ("Runtime", "bench_aarch64_tree")
+
+let inst_a64_io := IO.install_aarch64([], [], [], 1, "kernel-certified")
+let inst_a64_pay := inst_a64_io.snd
+test inst_a64_io.fst = "Op"
+test inst_a64_pay.fst = ("Runtime", "install_aarch64")
+
+let sb_a64_prog :=
+	IO.bind(IO.host_arch, {arch} =>
+	IO.bind(IO.bench_aarch64_tree([], [], []), {ba} =>
+	IO.bind(IO.install_aarch64([], [], [], 1, "kernel-certified"), {ia} =>
+	IO.pure((arch, ba.fst, ia.fst)))))
+test IO.run_sandbox(IO.sandbox_state([], [], [], "0"), sb_a64_prog).fst = ("disp-sandbox", "Err", "Err")
+
 let sb_prog :=
 	IO.bind(IO.print("hello"), {_p} =>
 	IO.bind(IO.write_file("a.tmp", "payload"), {_w} =>
