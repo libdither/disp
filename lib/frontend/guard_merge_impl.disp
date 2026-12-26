@@ -1,0 +1,52 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "guard_merge.disp"
+raw open use raw "assoc_buckets.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "guard_merge.disp"
+open use "assoc_buckets.disp"
+
+let Rows := List(Tree)
+
+/// String-key bucket plan (bounded final-byte bucketing via `assoc_buckets.disp`).
+raw let guard_plan : Tree := [t]
+
+/// Insert each fresh `(name, guard)` in both `guards` and the string-bucketed index.
+raw let rec merge_guards : {src : Rows, dst : Rows, index : Rows} -> Rows :=>
+	if (src.is_nil) { dst }
+	else if (is_stem(bucket_get(index, src.head.fst, guard_plan))) { merge_guards(src.tail, dst, index) }
+	else { merge_guards(src.tail, cons(src.head, dst), bucket_put(index, src.head, guard_plan)) }
+
+raw let indexed_guards : Rows -> Rows -> Rows := {src, dst} =>
+	merge_guards(src, dst, bucket_build(dst, guard_plan))
+
+let rec indexed_guards_correct : {src : Rows, dst : Rows} ->
+	Eq(indexed_guards(src, dst), st_adopt_guards_spec(src, dst)) :=>
+	if (src.is_nil) { qed }
+	else {
+		let key := src.head.fst
+		seq(bucket_correct(dst, key, guard_plan),
+			if (is_stem(assoc_lookup(dst, key))) { seq(indexed_guards_correct(src.tail, dst), qed) }
+			else { seq(indexed_guards_correct(src.tail, cons(src.head, dst)), qed) })
+	}
+
+/// Small guard tables cost less to scan directly than to bucket-index.
+raw let rec wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide(tl, nat_pred(n)) }, xs)
+
+/// Width gate: switch to bucketed merge when `incoming` has 64+ entries and `guards` has 64+ entries.
+raw rec st_use_guard_index : Rows -> Rows -> Bool := {src, dst} =>
+	if (wide(src, 63)) { wide(dst, 63) } else { false }
+
+/// Verified width-gated bucketed guard adoption.
+raw st_adopt_guards_fast : Rows -> Rows -> Rows := {src, dst} =>
+	if (st_use_guard_index(src, dst)) { indexed_guards(src, dst) }
+	else { st_adopt_guards_spec(src, dst) }
+
+/// Pointwise exact-list equivalence between `st_adopt_guards_fast` and `st_adopt_guards_spec`.
+rec st_adopt_guards_correct : {src : Rows, dst : Rows} ->
+	Eq(st_adopt_guards_fast(src, dst), st_adopt_guards_spec(src, dst)) :=>
+	if (st_use_guard_index(src, dst)) { seq(indexed_guards_correct(src, dst), qed) } else { qed }

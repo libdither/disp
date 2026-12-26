@@ -1,0 +1,14 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "guard_merge.disp"
+let checked := use "guard_merge.opt.disp"
+let impl := use "guard_merge_impl.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function tree approved by the guard.
+installed_adopt_guards : Eq(state.st_adopt_guards, checked.st_adopt_guards) := qed
+
+/// Observe the full merged guard table produced by the installed function on every input.
+installed_adopt_guards_correct : {incoming : List(Tree), guards : List(Tree)} ->
+	Eq(state.st_adopt_guards(incoming, guards), st_adopt_guards_spec(incoming, guards)) :=
+	impl.st_adopt_guards_correct

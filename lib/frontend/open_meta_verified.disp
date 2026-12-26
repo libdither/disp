@@ -1,0 +1,13 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "open_meta.disp"
+let checked := use "open_meta.opt.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function tree approved by the guard.
+installed_open_metadata : Eq(state.st_open_metadata, checked.st_open_metadata) := qed
+
+/// Observe the full filtered open-metadata list produced by the installed function on every input.
+installed_open_metadata_correct : {entries : List(Tree), src : List(Tree), bound : List(Tree)} ->
+	Eq(state.st_open_metadata(entries, src, bound), st_open_metadata_spec(entries, src, bound)) :=
+	checked.st_open_metadata_correct

@@ -1,0 +1,20 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../virtual_double/select.disp"
+raw open use raw "assoc.disp"
+open use "../surface.disp"
+open use raw "../guards.disp"
+open use "../virtual_double/select.disp"
+open use "assoc.disp"
+
+let Rows := List(Tree)
+
+/// Retain imported metadata rows whose binding in `src` survived guarding unchanged in `bound`.
+raw st_open_metadata_spec : Rows -> Rows -> Rows -> Rows := {entries, src, bound} =>
+	if (src == bound) { entries }
+	else { select_rows(entries, {e} => assoc_lookup(src, e.fst) == assoc_lookup(bound, e.fst), []) }
+
+/// Guarded open-metadata filter; verified overlays replace it via `rel_guard`.
+guard(rel_guard({old, new} => {a : Rows, b : Rows, c : Rows} -> Eq(new(a, b, c), old(a, b, c))))
+st_open_metadata : Rows -> Rows -> Rows -> Rows := st_open_metadata_spec
