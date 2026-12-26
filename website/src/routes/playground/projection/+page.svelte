@@ -731,9 +731,9 @@ test apply_twice(succ, 3) = 5
       {#if engine}
         <span
           class="wb-pill ok"
-          title="Compiled from {engine.manifest.source} ({engine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({engine.manifest.bytes} bytes)"
+          title="Compiled from {engine.manifest.source} ({engine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({engine.manifest.bytes} bytes, {Object.keys(engine.manifest.exports).length} FO_IR exports)"
         >
-          lens_kernel.wasm · {(engine.manifest.bytes / 1024).toFixed(1)} KB · {Object.keys(engine.manifest.exports).length} FO_IR exports
+          lens_kernel.wasm · {(engine.manifest.bytes / 1024).toFixed(1)} KB<span class="wb-pill-extra"> · {Object.keys(engine.manifest.exports).length} exports</span>
         </span>
       {:else if wasmErr}
         <span class="wb-pill err">{wasmErr}</span>
@@ -743,9 +743,9 @@ test apply_twice(succ, 3) = 5
       {#if synEngine}
         <span
           class="wb-pill ok"
-          title="Compiled from {synEngine.manifest.source} ({synEngine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({synEngine.manifest.bytes} bytes, {synEngine.extensions.length} progressive SynExts, {synEngine.bisynDialects().length} BiSyn dialects)"
+          title="Compiled from {synEngine.manifest.source} ({synEngine.manifest.sourceSha}) via Disp Flywheel -> WebAssembly 1.0 ({synEngine.manifest.bytes} bytes, {synEngine.extensions.length} progressive SynExts, {synEngine.bisynDialects().length} BiSyn dialects, {Object.keys(synEngine.manifest.exports).length} exports)"
         >
-          syn_engine.wasm · {(synEngine.manifest.bytes / 1024).toFixed(1)} KB · {synEngine.bisynDialects().length} BiSyn · {Object.keys(synEngine.manifest.exports).length} exports
+          syn_engine.wasm · {(synEngine.manifest.bytes / 1024).toFixed(1)} KB<span class="wb-pill-extra"> · {synEngine.bisynDialects().length} BiSyn</span>
         </span>
       {/if}
     </div>
@@ -946,17 +946,17 @@ test apply_twice(succ, 3) = 5
   }
   .wb-top {
     flex: none;
-    padding: 0.65rem 1rem 0.55rem;
+    padding: 0.5rem 0.9rem 0.45rem;
     background: var(--bg-elev);
     border-bottom: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: 0.35rem;
   }
   .wb-title {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
+    gap: 0.55rem;
     flex-wrap: wrap;
   }
   .wb-back {
@@ -1123,6 +1123,59 @@ test apply_twice(succ, 3) = 5
     .wb-split {
       grid-template-columns: 1fr;
       grid-template-rows: 1fr 1fr;
+    }
+  }
+  @media (max-width: 768px) {
+    .wb-top {
+      padding: 0.4rem 0.65rem 0.38rem;
+      gap: 0.3rem;
+    }
+    .wb-title {
+      gap: 0.4rem;
+    }
+    .wb-title h1 {
+      font-size: 1rem;
+    }
+    .wb-pill {
+      display: none;
+    }
+    .wb-controls {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.28rem;
+    }
+    .wb-controls > .wb-group,
+    .wb-view-groups {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+      gap: 0.28rem;
+      padding-bottom: 1px;
+    }
+    .wb-controls > .wb-group::-webkit-scrollbar,
+    .wb-view-groups::-webkit-scrollbar {
+      display: none;
+    }
+    .wb-view-groups .wb-group {
+      flex-wrap: nowrap;
+      flex: none;
+    }
+    .wb-chip {
+      flex: none;
+      white-space: nowrap;
+      padding: 0.16rem 0.48rem;
+      font-size: 0.72rem;
+    }
+    .wb-blurb {
+      font-size: 0.72rem;
+      gap: 0.3rem;
+    }
+    .wb-pane-hd {
+      padding: 0.26rem 0.55rem;
+    }
+    .wb-pane-sub {
+      display: none;
     }
   }
   .wb-pane {

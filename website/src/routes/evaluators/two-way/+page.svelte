@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TwoWaySeriesNav from "$lib/evaluators/TwoWaySeriesNav.svelte";
   import TwoWayVis from "$lib/evaluators/twoway/TwoWayVis.svelte";
   import { LIBRARY } from "$lib/evaluators/twoway/library";
 
@@ -19,6 +20,7 @@
 </svelte:head>
 
 <div class="container page">
+  <TwoWaySeriesNav active="counter" />
   <h1>Two-way programs, <span class="grad-text">step by step</span></h1>
   <p class="lede">
     A program here is a tree, put together from five moves that rearrange a tree and a few ways to
