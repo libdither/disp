@@ -1,0 +1,199 @@
+// Pure-Disp integration tests for AArch64 JIT runtime wiring (`IO.host_arch`, `IO.install_aarch64`,
+// `IO.bench_aarch64_tree`, `a64_emit_fo_mod_checked`, `meta_driver.disp`, `cli_install_native_views`).
+// lint-allow-file(no-tree-type, no-raw-tag-pair)
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../io.disp"
+open use raw "isa.disp"
+open use raw "emit.disp"
+open use raw "fo_aarch64.disp"
+open use raw "../flywheel/meta_driver.disp"
+open use raw "../flywheel/meta_tools.disp"
+open use raw "../frontend/cli.disp"
+
+// ---- 1. `a64_all_valid`, `a64_bytes_match_prog`, `a64_emit_fo_mod_checked`, `a64_verify_emit*`
+
+let fo := {k, v} => (k, v)
+let m_nat_add := fo("FoMod", ([
+	fo("FoFn", ((2, 2),
+		fo("Triage", (fo("Var", 0), (2, (
+			fo("Var", 1),
+			(fo("Leaf", true), fo("Fork", (fo("Leaf", true), fo("Call", (0, [fo("Var", 3), fo("Var", 1)])))))
+		))))
+	))
+], 0))
+
+let m_list_rev := fo("FoMod", ([
+	fo("FoFn", ((2, 2),
+		fo("Triage", (fo("Var", 0), (2, (
+			fo("Var", 1),
+			(fo("Leaf", true), fo("Call", (0, [fo("Var", 3), fo("Fork", (fo("Var", 2), fo("Var", 1)))])))
+		))))
+	))
+], 0))
+
+test a64_all_valid([]) = true
+test a64_all_valid([AInstr.Mov(AReg.X0, AReg.X1), AInstr.Ret]) = true
+test a64_all_valid([AInstr.Mov(AReg.SP, AReg.XZR), AInstr.Ret]) = false
+
+let add_chk := a64_emit_fo_mod_checked(false, m_nat_add)
+let add_memo_chk := a64_emit_fo_mod_checked(true, m_nat_add)
+let rev_chk := a64_emit_fo_mod_checked(false, m_list_rev)
+
+test add_chk.fst = "Ok"
+test add_memo_chk.fst = "Ok"
+test rev_chk.fst = "Ok"
+
+let add_art := add_chk.snd
+let add_bs := add_art.fst
+let add_tcs := add_art.snd
+let add_memo_art := add_memo_chk.snd
+let add_memo_bs := add_memo_art.fst
+let add_memo_tcs := add_memo_art.snd
+let rev_art := rev_chk.snd
+let rev_bs := rev_art.fst
+let rev_tcs := rev_art.snd
+
+test a64_bytes_match_prog(a64_compile_fo_mod(m_nat_add).fst, add_bs) = true
+test a64_bytes_match_prog([AInstr.Ret], [192, 3, 95]) = false
+test a64_bytes_match_prog([AInstr.Ret], [256, 3, 95, 214]) = false
+
+test a64_verify_emit(m_nat_add, add_bs, add_tcs) = true
+test a64_verify_emit_memo(m_nat_add, add_memo_bs, add_memo_tcs) = true
+test a64_verify_emit(m_list_rev, rev_bs, rev_tcs) = true
+// Tampered bytes or tampered constant table must fail verification.
+test a64_verify_emit(m_nat_add, cons(0, add_bs), add_tcs) = false
+test a64_verify_emit(m_nat_add, add_bs, cons(t, add_tcs)) = false
+test a64_verify_emit_memo(m_nat_add, add_bs, add_tcs) = false
+
+// ---- 2. `meta_default_tools_for_arch` and `meta_is_x86_arch`
+
+test meta_is_x86_arch("x86_64") = true
+test meta_is_x86_arch((t, t)) = true
+test meta_is_x86_arch("aarch64") = false
+test meta_is_x86_arch("wasm32") = false
+test meta_default_tools_for_arch("aarch64") = meta_aarch64_tools
+test meta_default_tools_for_arch("x86_64") = meta_default_tools
+test meta_default_tools_for_arch("wasm32") = meta_default_tools
+
+// ---- 3. Simulated `IO.handle_trace` dispatch for `meta_install_checked` & `meta_bench_samples`
+
+let sim_runtime := {arch, allow_install, tag, _arg} =>
+	if (tag == ("Runtime", "host_arch")) { arch }
+	else if (tag == ("Runtime", "install_aarch64")) {
+		if (allow_install) { ("Ok", (t, t)) } else { ("Err", "install_aarch64 failed") }
+	} else if (tag == ("Runtime", "install_x86")) {
+		if (allow_install) { ("Ok", (t, t)) } else { ("Err", "install_x86 failed") }
+	} else if (tag == ("Runtime", "bench_aarch64_tree")) {
+		if (allow_install) { ("Ok", (42, U64.of_nat(17))) } else { ("Err", "disabled") }
+	} else if (tag == ("Runtime", "bench_x86_tree")) {
+		("Ok", (42, U64.of_nat(29)))
+	} else { ("Err", "unexpected op") }
+
+let trace_op := {ev} => {
+	let (req, _resp) := ev
+	req.fst
+}
+
+let fn_stub := t(t)
+let tgt_add := MetaTarget.new("nat_add", fn_stub, 2, m_nat_add, "", [[3, 5]], 1, true)
+let win_add_a64 := MetaWinner.new("base+a64", m_nat_add, "", add_bs, add_tcs, U64.zero, true)
+let win_add_memo := MetaWinner.new("base+a64_memo", m_nat_add, "", add_memo_bs, add_memo_tcs, U64.zero, true)
+let win_add_x86 := {
+	let xart := MetaTools.emit_raw(meta_default_tools)(m_nat_add)
+	MetaWinner.new("base+x86", m_nat_add, "", xart.fst, xart.snd, U64.zero, true)
+}
+
+// AArch64 host installs verified AArch64 code (both plain and CallMemo) via `Runtime/install_aarch64`.
+let tr_a64_ok :=
+	IO.handle_trace(sim_runtime("aarch64", true), meta_install_checked(meta_aarch64_tools, tgt_add, win_add_a64))
+let res_a64_ok := tr_a64_ok.fst
+let log_a64_ok := tr_a64_ok.snd
+test res_a64_ok.fst = "Ok"
+test raw_len(log_a64_ok) = 2
+test trace_op(log_a64_ok.head) = ("Runtime", "host_arch")
+test trace_op(log_a64_ok.tail.head) = ("Runtime", "install_aarch64")
+
+let tr_a64_memo :=
+	IO.handle_trace(sim_runtime("aarch64", true), meta_install_checked(meta_aarch64_tools, tgt_add, win_add_memo))
+let res_a64_memo := tr_a64_memo.fst
+let log_a64_memo := tr_a64_memo.snd
+test res_a64_memo.fst = "Ok"
+test trace_op(log_a64_memo.tail.head) = ("Runtime", "install_aarch64")
+
+// AArch64 host refuses x86 bytes before touching `Runtime/install_aarch64`.
+let tr_a64_rej :=
+	IO.handle_trace(sim_runtime("aarch64", true), meta_install_checked(meta_default_tools, tgt_add, win_add_x86))
+let res_a64_rej := tr_a64_rej.fst
+let log_a64_rej := tr_a64_rej.snd
+test res_a64_rej.fst = "Err"
+test raw_len(log_a64_rej) = 1
+
+// Strict-kernel decline on AArch64 returns Err cleanly without crashing.
+let tr_a64_strict :=
+	IO.handle_trace(sim_runtime("aarch64", false), meta_install_checked(meta_aarch64_tools, tgt_add, win_add_a64))
+let res_a64_strict := tr_a64_strict.fst
+test res_a64_strict.fst = "Err"
+
+// x86_64 host keeps exact `Runtime/install_x86` path and refuses AArch64 tools before calling `install_x86`.
+let tr_x86_ok :=
+	IO.handle_trace(sim_runtime("x86_64", true), meta_install_checked(meta_default_tools, tgt_add, win_add_x86))
+let res_x86_ok := tr_x86_ok.fst
+let log_x86_ok := tr_x86_ok.snd
+test res_x86_ok.fst = "Ok"
+test trace_op(log_x86_ok.tail.head) = ("Runtime", "install_x86")
+
+let tr_x86_rej :=
+	IO.handle_trace(sim_runtime("x86_64", true), meta_install_checked(meta_aarch64_tools, tgt_add, win_add_a64))
+let res_x86_rej := tr_x86_rej.fst
+let log_x86_rej := tr_x86_rej.snd
+test res_x86_rej.fst = "Err"
+test raw_len(log_x86_rej) = 1
+
+// Unsupported arch (e.g. wasm32) declines cleanly without calling install ops.
+let tr_wasm :=
+	IO.handle_trace(sim_runtime("wasm32", true), meta_install_checked(meta_aarch64_tools, tgt_add, win_add_a64))
+let res_wasm := tr_wasm.fst
+let log_wasm := tr_wasm.snd
+test res_wasm.fst = "Err"
+test raw_len(log_wasm) = 1
+
+// `meta_bench_samples` routes to `bench_aarch64_tree` on aarch64, `bench_x86_tree` on x86_64, Err on wasm32.
+let br_a64 :=
+	IO.handle_trace(sim_runtime("aarch64", true), meta_bench_samples(add_bs, add_tcs, [[1, 2], [3, 4]]))
+let br_a64_log := br_a64.snd
+test br_a64.fst = ("Ok", ([42, 42], U64.of_nat(34)))
+test trace_op(br_a64_log.tail.head) = ("Runtime", "bench_aarch64_tree")
+
+let br_x86 :=
+	IO.handle_trace(sim_runtime("x86_64", true), meta_bench_samples(add_bs, add_tcs, [[1, 2]]))
+let br_x86_log := br_x86.snd
+test br_x86.fst = ("Ok", ([42], U64.of_nat(29)))
+test trace_op(br_x86_log.tail.head) = ("Runtime", "bench_x86_tree")
+
+let br_wasm :=
+	IO.handle_trace(sim_runtime("wasm32", true), meta_bench_samples(add_bs, add_tcs, [[1, 2]]))
+let br_wasm_res := br_wasm.fst
+test br_wasm_res.fst = "Err"
+test raw_len(br_wasm.snd) = 1
+
+// ---- 4. `cli_install_native_views` startup installer & fallback semantics
+
+let views2 := [(fn_stub, 2, add_tcs, add_bs), (t(fn_stub), 2, rev_tcs, rev_bs)]
+let inst_a64 := IO.handle_trace(sim_runtime("aarch64", true), cli_install_native_views("aarch64", views2))
+test inst_a64.fst = 2
+test raw_len(inst_a64.snd) = 3
+
+let inst_strict := IO.handle_trace(sim_runtime("aarch64", false), cli_install_native_views("aarch64", views2))
+test inst_strict.fst = 0
+test raw_len(inst_strict.snd) = 3
+
+let inst_x86 := IO.handle_trace(sim_runtime("x86_64", true), cli_install_native_views("aarch64", views2))
+test inst_x86.fst = 0
+test raw_len(inst_x86.snd) = 1
+
+let inst_wasm := IO.handle_trace(sim_runtime("wasm32", true), cli_install_native_views("aarch64", views2))
+test inst_wasm.fst = 0
+test raw_len(inst_wasm.snd) = 1

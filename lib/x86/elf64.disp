@@ -747,6 +747,13 @@ raw let LBL_HC_GROW_PROBE := 566
 raw let LBL_HC_GROW_SET := 567
 raw let LBL_HC_GROW_SKIP := 568
 raw let LBL_HC_GROW_DONE := 569
+raw let LBL_OP_HOST_ARCH := 570
+raw let LBL_STR_HOST_ARCH := 571
+raw let LBL_STR_X86_64 := 572
+raw let LBL_OP_A64_UNSUP := 573
+raw let LBL_STR_BENCH_AARCH64_TREE := 574
+raw let LBL_STR_INSTALL_AARCH64 := 575
+raw let LBL_STR_A64_ERR := 576
 
 // Use the same high hash bits for lookup and for rehashing moved keys.
 raw let root_offset := {key, dst} => [
@@ -3660,9 +3667,12 @@ raw let RT_IO_DISPATCH_ASM :=
 
 	// Effect "Runtime"
 	++ [ElfAsm.ELbl(LBL_EFF_RUNTIME)]
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_HOST_ARCH, 9, LBL_OP_HOST_ARCH)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_BENCH_X86, 9, LBL_OP_BENCH_X86)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_BENCH_X86_TREE, 14, LBL_OP_BENCH_X86_TREE)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_INSTALL_X86, 11, LBL_OP_INSTALL_X86)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_BENCH_AARCH64_TREE, 18, LBL_OP_A64_UNSUP)
+	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_INSTALL_AARCH64, 15, LBL_OP_A64_UNSUP)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_PACK_ELF_DAG, 12, LBL_OP_PACK_ELF_DAG)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_LOAD_ELF_DAG, 12, LBL_OP_LOAD_ELF_DAG)
 	++ io_cmp_buf_lit(OFF_OP_BUF, LBL_STR_LOAD_ELF_DAG_SHA, 16, LBL_OP_LOAD_ELF_DAG_SHA)
@@ -5443,6 +5453,18 @@ raw let RT_IO_STAGE4_B2_ASM := [
 	ElfAsm.ECall(LBL_IO_MAKE_ERR),
 	ElfAsm.EJmp(LBL_IO_RESUME),
 
+	ElfAsm.ELbl(LBL_OP_HOST_ARCH),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_X86_64),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64_6)),
+	ElfAsm.ECall(LBL_IO_ENCODE_STR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
+	ElfAsm.ELbl(LBL_OP_A64_UNSUP),
+	ElfAsm.ELeaLbl(Reg.RDI, LBL_STR_A64_ERR),
+	ElfAsm.EIns(XInstr.MovImm(Reg.RSI, U64.of_nat(19))),
+	ElfAsm.ECall(LBL_IO_MAKE_ERR),
+	ElfAsm.EJmp(LBL_IO_RESUME),
+
 	// 18. Runtime.read_profile (returns empty list `[]` in standalone binary)
 	ElfAsm.ELbl(LBL_OP_READ_PROFILE),
 	ElfAsm.EIns(XInstr.MovImm(Reg.RAX, U64_1)),
@@ -6499,6 +6521,11 @@ raw let RT_IO_STRINGS_ASM := [
 	ElfAsm.ELbl(LBL_STR_LIST_DIR),     ElfAsm.ERaw("list_dir"),
 	ElfAsm.ELbl(LBL_STR_EXEC),         ElfAsm.ERaw("exec"),
 	ElfAsm.ELbl(LBL_STR_INSTALL_X86),  ElfAsm.ERaw("install_x86"),
+	ElfAsm.ELbl(LBL_STR_HOST_ARCH),    ElfAsm.ERaw("host_arch"),
+	ElfAsm.ELbl(LBL_STR_X86_64),       ElfAsm.ERaw("x86_64"),
+	ElfAsm.ELbl(LBL_STR_BENCH_AARCH64_TREE), ElfAsm.ERaw("bench_aarch64_tree"),
+	ElfAsm.ELbl(LBL_STR_INSTALL_AARCH64), ElfAsm.ERaw("install_aarch64"),
+	ElfAsm.ELbl(LBL_STR_A64_ERR),      ElfAsm.ERaw("aarch64 unsupported"),
 	ElfAsm.ELbl(LBL_STR_READ_PROFILE), ElfAsm.ERaw("read_profile"),
 	ElfAsm.ELbl(LBL_STR_SOME),         ElfAsm.ERaw("Some"),
 	ElfAsm.ELbl(LBL_STR_NONE),         ElfAsm.ERaw("None"),

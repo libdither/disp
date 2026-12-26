@@ -243,24 +243,40 @@ raw a64_encode_word :: {instr : AInstr} -> U64 :=> {
 	(((a64_nat_to_u8(b0), a64_nat_to_u8(b1)), (a64_nat_to_u8(b2), a64_nat_to_u8(b3))), u32_zero)
 }
 
-raw let rec a64_encode_prog_rev := {xs, acc_rev} =>
+raw let rec a64_rev_instrs4 := {xs, acc} =>
 	match xs {
-		[] => raw_rev(acc_rev),
-		[ins, ...tl] => {
-			let bs := a64_encode_instr(ins)
-			let b0 := bs.head
-			let r1 := bs.tail
-			let b1 := r1.head
-			let r2 := r1.tail
-			let b2 := r2.head
-			let b3 := r2.tail.head
-			a64_encode_prog_rev(tl, [b3, b2, b1, b0, ...acc_rev])
+		[] => acc,
+		[a, b, c, d, ...tl] => a64_rev_instrs4(tl, [d, c, b, a, ...acc]),
+		[a, ...tl] => a64_rev_instrs4(tl, [a, ...acc]),
+	}
+
+raw let a64_encode_push1 := {ins, acc} => {
+	let bs := a64_encode_instr(ins)
+	let b0 := bs.head
+	let r1 := bs.tail
+	let b1 := r1.head
+	let r2 := r1.tail
+	let b2 := r2.head
+	let b3 := r2.tail.head
+	[b0, b1, b2, b3, ...acc]
+}
+
+raw let rec a64_encode_rev_acc4 := {prog_rev, acc} =>
+	match prog_rev {
+		[] => acc,
+		[i0, i1, i2, i3, ...tl] => {
+			let a0 := a64_encode_push1(i0, acc)
+			let a1 := a64_encode_push1(i1, a0)
+			let a2 := a64_encode_push1(i2, a1)
+			let a3 := a64_encode_push1(i3, a2)
+			a64_encode_rev_acc4(tl, a3)
 		},
+		[ins, ...tl] => a64_encode_rev_acc4(tl, a64_encode_push1(ins, acc)),
 	}
 
 /// Assemble a `List(AInstr)` into little-endian ARMv8-A machine-code bytes (`4 * len(prog)` bytes).
 raw a64_encode_prog :: {prog : List(AInstr)} -> List(Nat) :=>
-	a64_encode_prog_rev(prog, [])
+	a64_encode_rev_acc4(a64_rev_instrs4(prog, []), [])
 
 // ---- 4. Minimal 64-bit immediate materializer (`a64_mov_u64`)
 
@@ -269,21 +285,22 @@ raw let U16_MAX := {
 	lo32.fst
 }
 
+raw let a64_mov_u64_step := {rd, hw, w, st} => {
+	let (started, acc_rev) := st
+	if (w == u16_zero) { st }
+	else {
+		let imm := a64_u16_to_nat(w)
+		let ins := if (started) { AInstr.MovK(rd, imm, hw) } else { AInstr.MovZ(rd, imm, hw) }
+		(true, [ins, ...acc_rev])
+	}
+}
+
 raw let a64_mov_u64_go := {rd, chunks} => {
 	let (w0, (w1, (w2, w3))) := chunks
-	let step := {hw, w, st} => {
-		let (started, acc_rev) := st
-		if (w == u16_zero) { st }
-		else {
-			let imm := a64_u16_to_nat(w)
-			let ins := if (started) { AInstr.MovK(rd, imm, hw) } else { AInstr.MovZ(rd, imm, hw) }
-			(true, [ins, ...acc_rev])
-		}
-	}
-	let st1 := step(0, w0, (false, []))
-	let st2 := step(1, w1, st1)
-	let st3 := step(2, w2, st2)
-	let (started, acc_rev) := step(3, w3, st3)
+	let st1 := a64_mov_u64_step(rd, 0, w0, (false, []))
+	let st2 := a64_mov_u64_step(rd, 1, w1, st1)
+	let st3 := a64_mov_u64_step(rd, 2, w2, st2)
+	let (started, acc_rev) := a64_mov_u64_step(rd, 3, w3, st3)
 	if (started) { raw_rev(acc_rev) } else { [AInstr.MovZ(rd, 0, 0)] }
 }
 
