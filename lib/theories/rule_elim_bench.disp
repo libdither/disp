@@ -10,9 +10,9 @@ open use raw "auto.disp"
 // ---- Shared proof builders & inspection helpers ----
 
 let nat_sig := (v_conc(Nat), v_conc(pair(t, Nat)))
-let p_check := {n} => ProofOp.Pure_Check(n).with_k(t)
-let u_check := {n} => ProofOp.Univ_Check(n).with_k(t)
-let pi_check := {n, k} => ProofOp.Pi_Check(n).with_k(k)
+p_check := {n} => ProofOp.Pure_Check(n).with_k(t)
+u_check := {n} => ProofOp.Univ_Check(n).with_k(t)
+pi_check := {n, k} => ProofOp.Pi_Check(n).with_k(k)
 let ind_check := {n, k} => ProofOp.Ind_Check(n).with_k(k)
 let ind_app := {f, x, n, p1, p2} => ProofOp.Ind_App(f, x, n).with_k((p1, p2))
 let pi_app := {f, sig, x, n, p1, p2} => ProofOp.Pi_App(f, sig, x, n).with_k((p1, p2))
@@ -348,7 +348,7 @@ D_no_memo := {c} => d_no_memo_go(true, empty_env, c)
 
 // 1. nat_add (core/kernel.test.disp:185)
 rec nat_add := {a, b} => if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
-let pf_nat_add := ind_check(64,
+pf_nat_add := ind_check(64,
 	step_hyp(0, v_conc(Nat), 128,
 		pi_check(64, p_check(128)),
 		p_check(0),

@@ -4,6 +4,7 @@ open use "../surface.disp"
 let elab_settings := cons(("seed_depth", 8), elab_settings)
 open use "../virtual_double/cell.disp"
 open use "../virtual_double/optimization.disp"
+open use "../virtual_double/repr.disp"
 open use "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
 open use "store_filters.disp"
@@ -248,6 +249,19 @@ store_pipeline_lookup_agree : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tr
 			{e} => env_lookup_tagged(e.snd, ENV_TYPED, q),
 			{e} => env_lookup_tagged(e.snd.snd.snd.snd.snd, ENV_TYPED, q),
 			lookup_typed_cell(q), f)
+
+/// Verified `ReprView` surfacing the SixBucketStore mixed-write pipeline via `ReprCell.observe_view`.
+store_pipeline_lookup_view : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tree, P : Tree, a : Tree, c : Tree, k : Tree, ty : Tree, q : Tree} ->
+	ReprView(FlatEnv, Tree) :=>
+	ReprCell.observe_view(FlatEnv, BucketEnv, FlatEnv, BucketEnv, Tree,
+		"vdc-sixbucket-typed-lookup", R_env, R_env,
+		flat_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty),
+		bucket_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty),
+		mixed_writes_cell(u, v, mk, mr, pk, P, a, c, k, ty),
+		encode_env, encode_env_rel,
+		{e} => env_lookup_tagged(e.snd, ENV_TYPED, q),
+		{e} => env_lookup_tagged(e.snd.snd.snd.snd.snd, ENV_TYPED, q),
+		lookup_typed_cell(q))
 
 /// Eff engine totality on structured request frames (required for checker-level composition).
 let ReqTy := Pair(Pair(Pair(Bool, Tree), Tree), Pair(Tree, Tree))

@@ -8,6 +8,7 @@ on:
       - 'lib/theories/*witness*'
       - 'lib/theories/*trace_cert*'
       - 'lib/theories/bakeoff_d1_d2.disp'
+      - 'lib/theories/rule_elim_bench.disp'
       - 'lib/theories/ref_gat.disp'
       - '.github/workflows/core.yml'
   pull_request:
@@ -16,6 +17,7 @@ on:
       - 'lib/theories/*witness*'
       - 'lib/theories/*trace_cert*'
       - 'lib/theories/bakeoff_d1_d2.disp'
+      - 'lib/theories/rule_elim_bench.disp'
       - 'lib/theories/ref_gat.disp'
       - '.github/workflows/core.yml'
   workflow_dispatch:

@@ -15,3 +15,6 @@ test env_lookup_tagged(b1.snd.snd.snd.snd.snd, ENV_TYPED, v_sym(1)) = env_lookup
 test resolve_head(b1.snd.fst, v_sym(2)) = resolve_head(f1.snd, v_sym(2))
 test deep_resolve(b1.snd.fst, v_stem(v_sym(2))) = deep_resolve(f1.snd, v_stem(v_sym(2)))
 test compare_head(b1.snd.snd.snd.snd.fst, v_sym(0), v_leaf) = compare_head(f1.snd, v_sym(0), v_leaf)
+let pipe_view := store_pipeline_lookup_view(2, v_leaf, 1, 2, v_leaf, v_false, v_sym(0), v_leaf, v_sym(1), v_conc(Nat), v_sym(1))
+test pipe_view.value(f0) = pipe_view.spec(f0)
+test pipe_view.value(f0) = t(v_conc(Nat))
