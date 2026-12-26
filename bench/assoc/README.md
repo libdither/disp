@@ -166,6 +166,8 @@ After deduplication, `unshadowed_meta` on `std_list` shrinks from `172,939 × 50
 
 ### Cold whole-compiler paired timings (CPU 0, `DISP_MOD_CACHE=0`, 5 pairs)
 
+Measured on the initial Wave 1B commit (`1bb4b6aefdb3`, prior to the neutral-to-faster Round 2 below-cutoff and `open_meta` fast-path tunings):
+
 | Workload | Pairs | Incumbent median | Candidate median | Delta | Wins |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `verdict_load` (`lib/verdict.disp`) | 5 | 5.666 s | 5.291 s | -6.62% (1.07×) | 3/5 |
