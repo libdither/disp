@@ -39,7 +39,7 @@ mk_mock_compiler() {
 set -euo pipefail
 if [[ "\${1:-}" == "--help" ]]; then echo "mock-disp $tag"; exit 0; fi
 if [[ "\${1:-}" == "self-build" ]]; then
-  echo "self-build:$tag:$mode" >> "$log"
+  echo "self-build:$tag:$mode:vc=\${DISP_VIEW_CACHE:-unset}" >> "$log"
   shift
   out=""
   while [[ \$# -gt 0 ]]; do
@@ -55,7 +55,7 @@ if [[ "\${1:-}" == "self-build" ]]; then
 #!/usr/bin/env bash
 if [[ "\${1:-}" == "--help" ]]; then echo "mock-disp fixed"; exit 0; fi
 if [[ "\${1:-}" == "self-build" ]]; then
-  echo "self-build:fixed:stable" >> "$log"
+  echo "self-build:fixed:stable:vc=\${DISP_VIEW_CACHE:-unset}" >> "$log"
   shift; out=""
   while [[ \$# -gt 0 ]]; do case "\$1" in -o|--out) out="\$2"; shift 2 ;; *) shift ;; esac; done
   cp -f "\$0" "\$out"; chmod +x "\$out"; exit 0
@@ -70,14 +70,14 @@ INNER
 #!/usr/bin/env bash
 if [[ "\${1:-}" == "--help" ]]; then echo "mock-disp s1"; exit 0; fi
 if [[ "\${1:-}" == "self-build" ]]; then
-  echo "self-build:s1:backend" >> "$log"
+  echo "self-build:s1:backend:vc=\${DISP_VIEW_CACHE:-unset}" >> "$log"
   shift; out=""
   while [[ \$# -gt 0 ]]; do case "\$1" in -o|--out) out="\$2"; shift 2 ;; *) shift ;; esac; done
   cat > "\$out" <<'INNER2'
 #!/usr/bin/env bash
 if [[ "\${1:-}" == "--help" ]]; then echo "mock-disp s2"; exit 0; fi
 if [[ "\${1:-}" == "self-build" ]]; then
-  echo "self-build:s2:backend" >> "$log"
+  echo "self-build:s2:backend:vc=\${DISP_VIEW_CACHE:-unset}" >> "$log"
   shift; out=""
   while [[ \$# -gt 0 ]]; do case "\$1" in -o|--out) out="\$2"; shift 2 ;; *) shift ;; esac; done
   cp -f "\$0" "\$out"; chmod +x "\$out"; exit 0
@@ -231,4 +231,16 @@ done
 n_cached="$(find "$shared/keyed" -mindepth 1 -maxdepth 1 -type d | wc -l)"
 [[ "$n_cached" -le 4 ]] || { echo "FAIL 9: expected <=4 cached keys after pruning, got $n_cached"; exit 1; }
 
-echo "test-bootstrap-seed: 9/9 passed"
+# 10. --verify-fixpoint always forces DISP_VIEW_CACHE=0; fast local builds leave it enabled
+echo "change-vc-env" >> "$repo/lib/frontend/cli.disp"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --seed "$tmp/seed-stable" --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null
+[[ "$(grep -c ':vc=0$' "$log")" -eq 2 ]] || { echo "FAIL 10a: expected DISP_VIEW_CACHE=0 on both fixpoint stages, got:"; cat "$log"; exit 1; }
+echo "change-vc-local" >> "$repo/lib/frontend/cli.disp"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --seed "$tmp/seed-stable" -o "$repo/bin/disp-native" >/dev/null
+grep -q ':vc=1$' "$log" || { echo "FAIL 10b: expected fast local build to leave DISP_VIEW_CACHE enabled, got:"; cat "$log"; exit 1; }
+
+echo "test-bootstrap-seed: 10/10 passed"

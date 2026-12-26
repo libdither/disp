@@ -1,0 +1,353 @@
+// Content-addressed persistent per-view cache for `disp self-build` (`lib/frontend/view_cache.disp`).
+// Keys every compiled `@x86` view by running executable SHA-256 (`/proc/self/exe`), view name,
+// and Merkle hash of the view's closed combinator tree. Stores machine-code bytes as a raw `.bin`
+// file and constant trees `tcs` as a packed `.dag` file, integrity-bound by hardware `AF_ALG`
+// SHA-256 digests in `.meta` with single-read zero-TOCTOU verification.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, prefer-try, max-params, max-line-length, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../io.disp"
+raw open use raw "../crypto/sha256.disp"
+raw open use raw "mod_cache.disp"
+
+raw let eff_bind := IO.bind
+
+raw let VC_HDR := "DISP_VIEW_CACHE_V1"
+raw let VC_ZERO64 := "0000000000000000000000000000000000000000000000000000000000000000"
+raw let VC_NL := [10]
+raw let VC_TAB := [9]
+raw let vc_hex_digits := "0123456789abcdef"
+
+raw let rec vc_hex_byte := {n, hi, rest} =>
+	if (nat_lt(n, 16)) { cons(raw_nth(vc_hex_digits, hi), cons(raw_nth(vc_hex_digits, n), rest)) }
+	else { vc_hex_byte(raw_nat_sub(n, 16), succ(hi), rest) }
+
+raw let rec vc_bytes_to_hex := {xs} =>
+	if (xs.is_nil) { "" } else { vc_hex_byte(xs.head, 0, vc_bytes_to_hex(xs.tail)) }
+
+raw let rec vc_u64_hex_go := {w, rem, acc} =>
+	if (is_zero(rem)) { acc }
+	else {
+		let nib := U64.low_nat(w, 4)
+		let ch := raw_nth(vc_hex_digits, nib)
+		vc_u64_hex_go(U64.shr_u(w, U64.of_nat(4)), nat_pred(rem), cons(ch, acc))
+	}
+
+raw let vc_u64_to_hex16 := {w} => vc_u64_hex_go(w, 16, "")
+
+raw let vc_hex_val := {c} =>
+	if (nat_le(48, c) && nat_le(c, 57)) { t(raw_nat_sub(c, 48)) }
+	else if (nat_le(97, c) && nat_le(c, 102)) { t(raw_nat_add(10, raw_nat_sub(c, 97))) }
+	else { t }
+
+raw let rec vc_hex16_go := {cs, rem, acc} =>
+	if (is_zero(rem)) { if (cs.is_nil) { t(acc) } else { t } }
+	else if (cs.is_nil) { t }
+	else if let Stem(nib) = vc_hex_val(cs.head) {
+		let next := U64.bit_or(U64.shl(acc, U64.of_nat(4)), U64.of_nat(nib))
+		vc_hex16_go(cs.tail, nat_pred(rem), next)
+	} else { t }
+
+raw let vc_hex16_to_u64 := {s} => vc_hex16_go(s, 16, U64.zero)
+
+raw let rec vc_split_go := {sep, cs, cur_rev, acc_rev} =>
+	if (cs.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
+	else if (cs.head == sep) { vc_split_go(sep, cs.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
+	else { vc_split_go(sep, cs.tail, cons(cs.head, cur_rev), acc_rev) }
+
+raw let vc_split := {sep, cs} => vc_split_go(sep, cs, [], [])
+
+raw let rec vc_all_empty := {xs} =>
+	if (xs.is_nil) { true }
+	else if (xs.head.is_nil) { vc_all_empty(xs.tail) }
+	else { false }
+
+raw let rec vc_name_safe := {s} =>
+	if (s.is_nil) { true }
+	else if (s.head == 9 || s.head == 10 || s.head == 13) { false }
+	else { vc_name_safe(s.tail) }
+
+raw let vc_meta_region_io := {path} => {
+	r <- IO.perform("FS", "file_region", (path, U64.zero, U64.of_nat(64)))
+	if (r.fst == "Ok" && is_fork(r.snd)) {
+		let (hdr_hex, digest) := r.snd
+		if (raw_len(hdr_hex) == 64 && raw_len(digest) == 32) {
+			IO.pure(t((hdr_hex, vc_bytes_to_hex(digest))))
+		} else { IO.pure(t) }
+	} else { IO.pure(t) }
+}
+
+/// Disabled per-view cache sentinel.
+raw vc_disabled := (false, "", "")
+
+/// Content-hash a closed tree canonically via native `IO.pack_elf_dag` + hardware `AF_ALG` SHA-256.
+raw vc_hash_tree_io := {vc, tree, join_fn} => {
+	let (enabled, _, cache_dir) := vc
+	if (not(enabled)) { IO.pure(t) }
+	else {
+		rand <- IO.random_u64
+		let tmp_p := join_fn(cache_dir, raw_str_concat([".hash.", rand, ".dag.tmp"]))
+		pr <- IO.pack_elf_dag(tmp_p, [tree])
+		if (pr.fst != "Ok") {
+			_ <- IO.remove(tmp_p)
+			IO.pure(t)
+		} else {
+			let (k_u64, rids) := pr.snd
+			if (rids.is_nil) {
+				_ <- IO.remove(tmp_p)
+				IO.pure(t)
+			} else {
+				dh <- mc_hash_file_io(tmp_p)
+				_ <- IO.remove(tmp_p)
+				if (not(is_stem(dh))) { IO.pure(t) }
+				else {
+					let sig := raw_str_concat([
+						vc_u64_to_hex16(k_u64), ":",
+						vc_u64_to_hex16(rids.head), ":",
+						dh.fst
+					])
+					IO.pure(t(sha256_hex(sig)))
+				}
+			}
+		}
+	}
+}
+
+/// Content-addressed key binding running compiler binary, view name, and closed combinator hash.
+raw vc_key := {exe_sha, nm, val_sha} =>
+	sha256_hex(raw_str_concat(["view-v1|", exe_sha, "|", nm, "|", val_sha]))
+
+/// Format the integrity-protected metadata body (lines after the leading 64-hex digest).
+raw vc_fmt_meta_body := {exe_sha, nm, val_sha, arity, bin_sha, k_u64, rid_u64, dag_sha} =>
+	raw_str_concat([
+		VC_HDR, VC_NL,
+		"E", VC_TAB, exe_sha, VC_NL,
+		"V", VC_TAB, nm, VC_TAB, val_sha, VC_TAB, vc_u64_to_hex16(U64.of_nat(arity)), VC_NL,
+		"B", VC_TAB, bin_sha, VC_NL,
+		"D", VC_TAB, vc_u64_to_hex16(k_u64), VC_TAB, vc_u64_to_hex16(rid_u64), VC_TAB, dag_sha, VC_NL
+	])
+
+/// Parse and validate a `.meta` payload against expected digest, compiler SHA, view name, and tree hash.
+raw vc_parse_meta := {txt, want_meta_sha, want_exe, want_nm, want_val_sha} => {
+	let lines := vc_split(10, txt)
+	if (lines.is_nil || lines.head != want_meta_sha || lines.tail.is_nil || lines.tail.head != VC_HDR) { t }
+	else {
+		let rest := lines.tail.tail
+		if (rest.is_nil || rest.tail.is_nil || rest.tail.tail.is_nil || rest.tail.tail.tail.is_nil) { t }
+		else if (not(vc_all_empty(rest.tail.tail.tail.tail))) { t }
+		else {
+			let e_cols := vc_split(9, rest.head)
+			let v_cols := vc_split(9, rest.tail.head)
+			let b_cols := vc_split(9, rest.tail.tail.head)
+			let d_cols := vc_split(9, rest.tail.tail.tail.head)
+			let e_ok := not(e_cols.is_nil) && e_cols.head == "E" &&
+				not(e_cols.tail.is_nil) && e_cols.tail.tail.is_nil && e_cols.tail.head == want_exe
+			let v_ok := not(v_cols.is_nil) && v_cols.head == "V" &&
+				not(v_cols.tail.is_nil) && not(v_cols.tail.tail.is_nil) &&
+				not(v_cols.tail.tail.tail.is_nil) && v_cols.tail.tail.tail.tail.is_nil &&
+				v_cols.tail.head == want_nm && v_cols.tail.tail.head == want_val_sha
+			let b_ok := not(b_cols.is_nil) && b_cols.head == "B" &&
+				not(b_cols.tail.is_nil) && b_cols.tail.tail.is_nil && raw_len(b_cols.tail.head) == 64
+			let d_ok := not(d_cols.is_nil) && d_cols.head == "D" &&
+				not(d_cols.tail.is_nil) && not(d_cols.tail.tail.is_nil) &&
+				not(d_cols.tail.tail.tail.is_nil) && d_cols.tail.tail.tail.tail.is_nil &&
+				raw_len(d_cols.tail.tail.tail.head) == 64
+			if (not(e_ok && v_ok && b_ok && d_ok)) { t }
+			else {
+				let ar_opt := vc_hex16_to_u64(v_cols.tail.tail.tail.head)
+				let k_opt := vc_hex16_to_u64(d_cols.tail.head)
+				let rid_opt := vc_hex16_to_u64(d_cols.tail.tail.head)
+				let bin_sha := b_cols.tail.head
+				let dag_sha := d_cols.tail.tail.tail.head
+				let max_k := U64.shl(U64.one, U64.of_nat(23))
+				if (not(is_stem(ar_opt)) || not(is_stem(k_opt)) || not(is_stem(rid_opt))) { t }
+				else if (U64.is_zero(ar_opt.fst) || U64.lt_u(U64.of_nat(6), ar_opt.fst)) { t }
+				else if (U64.lt_u(max_k, k_opt.fst) || rid_opt.fst == U64.zero ||
+					not(U64.lt_u(rid_opt.fst, U64.add(k_opt.fst, U64.of_nat(3))))) { t }
+				else { t((U64.to_nat(ar_opt.fst), (bin_sha, (k_opt.fst, (rid_opt.fst, dag_sha))))) }
+			}
+		}
+	}
+}
+
+/// Initialize the persistent per-view cache for `disp self-build` (respects `use_vc` and `DISP_VIEW_CACHE=0`).
+raw vc_init_io := {use_vc, join_fn} =>
+	if (not(use_vc)) { IO.pure(vc_disabled) }
+	else {
+		off <- IO.get_env("DISP_VIEW_CACHE")
+		if (off.fst == "Some" && off.snd == "0") { IO.pure(vc_disabled) }
+		else {
+			exe_h <- mc_hash_file_io("/proc/self/exe")
+			if (not(is_stem(exe_h))) { IO.pure(vc_disabled) }
+			else {
+				vdir_env <- IO.get_env("DISP_VIEW_CACHE_DIR")
+				cdir_env <- IO.get_env("DISP_CACHE_DIR")
+				xdg_env <- IO.get_env("XDG_CACHE_HOME")
+				home_env <- IO.get_env("HOME")
+				root_env <- IO.get_env("DISP_ROOT")
+				cache_dir <- if (vdir_env.fst == "Some" && not(vdir_env.snd.is_nil)) {
+					_ <- IO.mkdir(vdir_env.snd)
+					IO.pure(vdir_env.snd)
+				} else if (cdir_env.fst == "Some" && not(cdir_env.snd.is_nil)) {
+					let d := join_fn(cdir_env.snd, "views-v1")
+					_ <- IO.mkdir(cdir_env.snd)
+					_ <- IO.mkdir(d)
+					IO.pure(d)
+				} else if (xdg_env.fst == "Some" && not(xdg_env.snd.is_nil)) {
+					let p := join_fn(xdg_env.snd, "disp")
+					let d := join_fn(p, "views-v1")
+					_ <- IO.mkdir(xdg_env.snd)
+					_ <- IO.mkdir(p)
+					_ <- IO.mkdir(d)
+					IO.pure(d)
+				} else if (home_env.fst == "Some" && not(home_env.snd.is_nil)) {
+					let p0 := join_fn(home_env.snd, ".cache")
+					let p1 := join_fn(p0, "disp")
+					let d := join_fn(p1, "views-v1")
+					_ <- IO.mkdir(p0)
+					_ <- IO.mkdir(p1)
+					_ <- IO.mkdir(d)
+					IO.pure(d)
+				} else if (root_env.fst == "Some" && not(root_env.snd.is_nil)) {
+					let p := join_fn(root_env.snd, ".disp-cache")
+					let d := join_fn(p, "views-v1")
+					_ <- IO.mkdir(p)
+					_ <- IO.mkdir(d)
+					IO.pure(d)
+				} else {
+					_ <- IO.mkdir(".disp-cache")
+					_ <- IO.mkdir(".disp-cache/views-v1")
+					IO.pure(".disp-cache/views-v1")
+				}
+				IO.pure((true, exe_h.fst, cache_dir))
+			}
+		}
+	}
+
+/// Try loading a cached `(arity, (tcs, bytes))` view from disk with atomic SHA-256 verification.
+raw vc_load_io := {vc, nm, val_sha, join_fn} => {
+	let (enabled, exe_sha, cache_dir) := vc
+	if (not(enabled) || not(vc_name_safe(nm)) || raw_len(val_sha) != 64) { IO.pure(t) }
+	else {
+		let key := vc_key(exe_sha, nm, val_sha)
+		let meta_p := join_fn(cache_dir, raw_append(key, ".meta"))
+		mr <- mc_read_file_sha_io(meta_p, U64.of_nat(64))
+		if (not(is_stem(mr))) { IO.pure(t) }
+		else {
+			let (meta_txt, meta_dig) := mr.fst
+			if let Stem((arity, (bin_sha, (k_u64, (rid_u64, dag_sha))))) =
+				vc_parse_meta(meta_txt, meta_dig, exe_sha, nm, val_sha) {
+				let bin_p := join_fn(cache_dir, raw_append(bin_sha, ".bin"))
+				br <- mc_read_file_sha_io(bin_p, U64.zero)
+				if (not(is_stem(br))) { IO.pure(t) }
+				else {
+					let (bytes, bin_dig) := br.fst
+					if (bin_dig != bin_sha || bytes.is_nil) { IO.pure(t) }
+					else {
+						let dag_p := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
+						lr1 <- IO.perform("Runtime", "load_elf_dag_sha", (dag_p, (rid_u64, k_u64)))
+						lr <- if (lr1.fst == "Ok") { IO.pure(lr1) }
+							else {
+								_ <- IO.gc_tick
+								IO.perform("Runtime", "load_elf_dag_sha", (dag_p, (rid_u64, k_u64)))
+							}
+						if (lr.fst == "Ok" && is_fork(lr.snd)) {
+							let (tcs, dag_dig) := lr.snd
+							if (raw_len(dag_dig) == 32 && vc_bytes_to_hex(dag_dig) == dag_sha) {
+								IO.pure(t((arity, (tcs, bytes))))
+							} else { IO.pure(t) }
+						} else { IO.pure(t) }
+					}
+				}
+			} else { IO.pure(t) }
+		}
+	}
+}
+
+/// Atomically store a compiled `(arity, (tcs, bytes))` view into the persistent per-view cache.
+raw vc_store_io := {vc, nm, val_sha, arity, tcs, bytes, join_fn} => {
+	let (enabled, exe_sha, cache_dir) := vc
+	if (not(enabled) || not(vc_name_safe(nm)) || raw_len(val_sha) != 64 || bytes.is_nil ||
+		is_zero(arity) || not(nat_le(arity, 6))) {
+		IO.pure(t)
+	} else {
+		rand <- IO.random_u64
+		let key := vc_key(exe_sha, nm, val_sha)
+		let tmp_bin := join_fn(cache_dir, raw_str_concat([key, ".", rand, ".bin.tmp"]))
+		wb <- IO.write_file(tmp_bin, bytes)
+		if (wb.fst != "Ok") {
+			_ <- IO.remove(tmp_bin)
+			IO.pure(t)
+		} else {
+			bh <- mc_hash_file_io(tmp_bin)
+			if (not(is_stem(bh))) {
+				_ <- IO.remove(tmp_bin)
+				IO.pure(t)
+			} else {
+				let bin_sha := bh.fst
+				let final_bin := join_fn(cache_dir, raw_append(bin_sha, ".bin"))
+				rnb <- IO.rename(tmp_bin, final_bin)
+				if (rnb.fst != "Ok") {
+					_ <- IO.remove(tmp_bin)
+					IO.pure(t)
+				} else {
+					let tmp_dag := join_fn(cache_dir, raw_str_concat([key, ".", rand, ".dag.tmp"]))
+					pr <- IO.pack_elf_dag(tmp_dag, [tcs])
+					if (pr.fst != "Ok") {
+						_ <- IO.remove(tmp_dag)
+						IO.pure(t)
+					} else {
+						let (k_u64, rids) := pr.snd
+						if (rids.is_nil) {
+							_ <- IO.remove(tmp_dag)
+							IO.pure(t)
+						} else {
+							dh <- mc_hash_file_io(tmp_dag)
+							if (not(is_stem(dh))) {
+								_ <- IO.remove(tmp_dag)
+								IO.pure(t)
+							} else {
+								let dag_sha := dh.fst
+								let final_dag := join_fn(cache_dir, raw_append(dag_sha, ".dag"))
+								rnd <- IO.rename(tmp_dag, final_dag)
+								if (rnd.fst != "Ok") {
+									_ <- IO.remove(tmp_dag)
+									IO.pure(t)
+								} else {
+									let body := vc_fmt_meta_body(exe_sha, nm, val_sha, arity, bin_sha, k_u64, rids.head, dag_sha)
+									let tmp_meta := join_fn(cache_dir, raw_str_concat([key, ".", rand, ".meta.tmp"]))
+									let final_meta := join_fn(cache_dir, raw_append(key, ".meta"))
+									wr0 <- IO.write_file(tmp_meta, raw_str_concat([VC_ZERO64, VC_NL, body]))
+									if (wr0.fst != "Ok") {
+										_ <- IO.remove(tmp_meta)
+										IO.pure(t)
+									} else {
+										mr <- vc_meta_region_io(tmp_meta)
+										if (not(is_stem(mr))) {
+											_ <- IO.remove(tmp_meta)
+											IO.pure(t)
+										} else {
+											let (_, meta_dig) := mr.fst
+											wr1 <- IO.write_file(tmp_meta, raw_str_concat([meta_dig, VC_NL, body]))
+											if (wr1.fst != "Ok") {
+												_ <- IO.remove(tmp_meta)
+												IO.pure(t)
+											} else {
+												rn2 <- IO.rename(tmp_meta, final_meta)
+												_ <- if (rn2.fst != "Ok") { IO.remove(tmp_meta) } else { IO.pure(("Ok", (t, t))) }
+												IO.pure(t)
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,42 @@
+// Unit tests for `lib/frontend/view_cache.disp` metadata encoding, keying, and tamper rejection.
+open use "../surface.disp"
+open use raw "../wasm/u64.disp"
+open use raw "view_cache.disp"
+
+let exe_a := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+let exe_b := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+let val_a := "1111111111111111111111111111111111111111111111111111111111111111"
+let val_b := "2222222222222222222222222222222222222222222222222222222222222222"
+let bin_a := "3333333333333333333333333333333333333333333333333333333333333333"
+let dag_a := "4444444444444444444444444444444444444444444444444444444444444444"
+let meta_sha := "5555555555555555555555555555555555555555555555555555555555555555"
+let nl := [10]
+
+// Distinct keys across executable, view name, and closed combinator hash
+test vc_key(exe_a, "disp_lex", val_a) != vc_key(exe_b, "disp_lex", val_a) = true
+test vc_key(exe_a, "disp_lex", val_a) != vc_key(exe_a, "front_step", val_a) = true
+test vc_key(exe_a, "disp_lex", val_a) != vc_key(exe_a, "disp_lex", val_b) = true
+
+// Round-trip metadata parsing
+let body := vc_fmt_meta_body(exe_a, "disp_lex", val_a, 3, bin_a, U64.of_nat(42), U64.of_nat(7), dag_a)
+let full := meta_sha ++ nl ++ body
+let ok := vc_parse_meta(full, meta_sha, exe_a, "disp_lex", val_a)
+test ok = t((3, (bin_a, (U64.of_nat(42), (U64.of_nat(7), dag_a)))))
+
+// Tamper rejection: wrong digest, wrong exe, wrong name, wrong val_sha, bad arity, bad root_id
+test vc_parse_meta(full, dag_a, exe_a, "disp_lex", val_a) = t
+test vc_parse_meta(full, meta_sha, exe_b, "disp_lex", val_a) = t
+test vc_parse_meta(full, meta_sha, exe_a, "front_step", val_a) = t
+test vc_parse_meta(full, meta_sha, exe_a, "disp_lex", val_b) = t
+
+let bad_ar0 := meta_sha ++ nl ++ vc_fmt_meta_body(exe_a, "disp_lex", val_a, 0, bin_a, U64.of_nat(42), U64.of_nat(7), dag_a)
+test vc_parse_meta(bad_ar0, meta_sha, exe_a, "disp_lex", val_a) = t
+
+let bad_ar7 := meta_sha ++ nl ++ vc_fmt_meta_body(exe_a, "disp_lex", val_a, 7, bin_a, U64.of_nat(42), U64.of_nat(7), dag_a)
+test vc_parse_meta(bad_ar7, meta_sha, exe_a, "disp_lex", val_a) = t
+
+let bad_rid := meta_sha ++ nl ++ vc_fmt_meta_body(exe_a, "disp_lex", val_a, 3, bin_a, U64.of_nat(5), U64.of_nat(99), dag_a)
+test vc_parse_meta(bad_rid, meta_sha, exe_a, "disp_lex", val_a) = t
+
+let trailing := full ++ "extra" ++ nl
+test vc_parse_meta(trailing, meta_sha, exe_a, "disp_lex", val_a) = t
