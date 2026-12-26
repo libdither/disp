@@ -1,6 +1,5 @@
 # Disp
 
-[![Disp 28.3% (#1 in repo)](https://img.shields.io/badge/Disp-28.3%25%20%28%231%20in%20repo%29-2f9e6e)](https://github.com/search?q=repo%3Alibdither%2Fdisp+path%3A*.disp&type=code)
 [![Playground](https://img.shields.io/badge/playground-disp--lang.net-2e8f83)](https://disp-lang.net/playground/)
 [![Tests](https://github.com/libdither/disp/actions/workflows/test.yml/badge.svg)](https://github.com/libdither/disp/actions/workflows/test.yml)
 [![Verified Core](https://github.com/libdither/disp/actions/workflows/core.yml/badge.svg)](https://github.com/libdither/disp/actions/workflows/core.yml)
@@ -10,7 +9,13 @@ Disp is a self-hosted, dependently-typed programming language built on Barry Jay
 
 **[Website](https://disp-lang.net)** · **[Playground](https://disp-lang.net/playground/)** · **[Learn](https://disp-lang.net/learn/)** · **[Benchmarks & Status](https://disp-lang.net/status/)** · **[Language Comparison](https://disp-lang.net/compare/)**
 
-*Note on GitHub's Languages sidebar: GitHub Linguist does not recognize `.disp` yet, so [`.gitattributes`](.gitattributes) maps `.disp` to non-detectable Rust for syntax highlighting only. Counting `.disp` alongside GitHub's language totals, Disp is the largest language in this repository at **28.3%** (6.5 MB across 1,039 tracked files — or **38.7%** excluding `archive/`), ahead of Python (15.1%) and Rust (12.5%).*
+<a href="https://github.com/search?q=repo%3Alibdither%2Fdisp+path%3A*.disp&type=code">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/languages-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/languages-light.svg">
+    <img alt="Languages: Disp 28.4%, Python 15.0%, Rust 12.5%, TypeScript 9.9%, Svelte 7.8%, Lean 6.1%, HTML 5.8%, JavaScript 4.9%, Rocq 3.6%, Other 6.0%" src=".github/assets/languages-light.svg">
+  </picture>
+</a>
 
 ## Why Disp?
 

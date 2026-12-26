@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="98" viewBox="0 0 760 98" role="img" aria-label="Languages: Disp 28.4%, Python 15.0%, Rust 12.5%, TypeScript 9.9%, Svelte 7.8%, Lean 6.1%, HTML 5.8%, JavaScript 4.9%, Rocq 3.6%, Other 6.0%">
+  <style>
+    .title { font: 600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .lbl { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .pct { font: 400 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; fill: #59636e; }
+  </style>
+  <rect x="0.5" y="0.5" width="759" height="97" rx="6" fill="none" stroke="#d1d9e0"/>
+  <text x="16" y="22" class="title">Languages</text>
+  <defs>
+    <clipPath id="bar-clip">
+      <rect x="16" y="34" width="728" height="8" rx="4"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#bar-clip)">
+    <rect x="16.00" y="34" width="201.40" height="8" fill="#2f9e6e"/>
+    <rect x="219.40" y="34" width="106.67" height="8" fill="#3572A5"/>
+    <rect x="328.07" y="34" width="88.57" height="8" fill="#dea584"/>
+    <rect x="418.64" y="34" width="70.23" height="8" fill="#3178c6"/>
+    <rect x="490.87" y="34" width="55.21" height="8" fill="#ff3e00"/>
+    <rect x="548.08" y="34" width="43.61" height="8" fill="#3d6ac9"/>
+    <rect x="593.69" y="34" width="41.01" height="8" fill="#e34c26"/>
+    <rect x="636.70" y="34" width="34.97" height="8" fill="#f1e05a"/>
+    <rect x="673.67" y="34" width="25.36" height="8" fill="#d0b68c"/>
+    <rect x="701.03" y="34" width="42.97" height="8" fill="#afb8c1"/>
+  </g>
+  <circle cx="20" cy="58" r="4" fill="#2f9e6e"/>
+  <text x="30" y="62" class="lbl">Disp<tspan dx="5" class="pct">28.4%</tspan></text>
+  <circle cx="174" cy="58" r="4" fill="#3572A5"/>
+  <text x="184" y="62" class="lbl">Python<tspan dx="5" class="pct">15.0%</tspan></text>
+  <circle cx="328" cy="58" r="4" fill="#dea584"/>
+  <text x="338" y="62" class="lbl">Rust<tspan dx="5" class="pct">12.5%</tspan></text>
+  <circle cx="490" cy="58" r="4" fill="#3178c6"/>
+  <text x="500" y="62" class="lbl">TypeScript<tspan dx="5" class="pct">9.9%</tspan></text>
+  <circle cx="654" cy="58" r="4" fill="#ff3e00"/>
+  <text x="664" y="62" class="lbl">Svelte<tspan dx="5" class="pct">7.8%</tspan></text>
+  <circle cx="20" cy="78" r="4" fill="#3d6ac9"/>
+  <text x="30" y="82" class="lbl">Lean<tspan dx="5" class="pct">6.1%</tspan></text>
+  <circle cx="174" cy="78" r="4" fill="#e34c26"/>
+  <text x="184" y="82" class="lbl">HTML<tspan dx="5" class="pct">5.8%</tspan></text>
+  <circle cx="328" cy="78" r="4" fill="#f1e05a"/>
+  <text x="338" y="82" class="lbl">JavaScript<tspan dx="5" class="pct">4.9%</tspan></text>
+  <circle cx="490" cy="78" r="4" fill="#d0b68c"/>
+  <text x="500" y="82" class="lbl">Rocq<tspan dx="5" class="pct">3.6%</tspan></text>
+  <circle cx="654" cy="78" r="4" fill="#afb8c1"/>
+  <text x="664" y="82" class="lbl">Other<tspan dx="5" class="pct">6.0%</tspan></text>
+</svg>
