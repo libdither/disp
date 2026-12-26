@@ -85,3 +85,31 @@ test raw_assoc_lookup([("a", 1)], "b") = t
 test broken([("a", 1)], "b") = t(1)
 test propose(raw_assoc_lookup).fst = "Ok"
 test propose(broken) = Err("proof rejected by core/kernel.disp")
+
+// 4. Exact-claim guard lifting preserves minimal verified certs and rejects forged or over-privileged ones.
+let id_fn := {x} => x
+let id_ty := Tree -> Tree
+let id_rel := {x : Tree} -> Eq(id_fn(x), id_fn(x))
+let id_pf := {_x} => qed
+let c_id := Cert.new([Cap.Pi], [], id_ty, id_fn, auto_cert_row([Cap.Pi], 5, 16384, id_ty, id_fn).fst)
+let c_rw := Cert.new([Cap.Pi], [], id_rel, id_pf, auto_cert_row([Cap.Pi], 5, 16384, id_rel, id_pf).fst)
+let lift_req := {edges, row, f, pf} => {
+	value := t({ new := f; proof := pf })
+	guard := t
+	context := (edges, [])
+	settings := t([("seed_row", row)])
+}
+let g1 := typed_fn_equiv_guard(Tree, Tree)
+test check_cert(c_id) = true
+test check_cert(c_rw) = true
+test g1(t(id_fn), lift_req([c_id, c_rw], [Cap.Pi], id_fn, id_pf)) = Ok(BindCert(id_fn, [c_id], t))
+// Over-privileged certs ([Cap.Pi] under ROW_PURE) must not lift.
+test g1(t(id_fn), lift_req([c_id, c_rw], ROW_PURE, id_fn, id_pf)) = Err("proof rejected by core/kernel.disp")
+// Forged certs in context.edges must never bypass check_cert.
+let bad_fn := {_x} => t
+let forged_new := Cert.new(ROW_PURE, [], id_ty, bad_fn, t)
+let forged_rw := Cert.new(ROW_PURE, [], {x : Tree} -> Eq(bad_fn(x), id_fn(x)), id_pf, t)
+test check_cert(forged_new) = false
+test check_cert(forged_rw) = false
+test g1(t(id_fn), lift_req([c_id, forged_new, forged_rw], [Cap.Pi], bad_fn, id_pf))
+	= Err("proof rejected by core/kernel.disp")

@@ -269,6 +269,11 @@ raw let is_cert_shape := {c} =>
 		} else { false }
 	} else { false }
 
+raw let cert_ty_of := {c} => {
+	let (_, _, ty, _, _) := c
+	ty
+}
+
 raw let cert_val_of := {c} => {
 	let (_, _, _, v, _) := c
 	v
@@ -639,6 +644,13 @@ raw let rec has_pending_sig := {verifs, nm, value, ty} =>
 		(name == nm && claim == (value, ty)) || has_pending_sig(verifs.tail, nm, value, ty)
 	}
 
+raw let rec has_sealed_sig := {refs, nm, ty} =>
+	if (refs.is_nil) { false }
+	else {
+		let (owner, ref) := refs.head
+		(owner == nm && is_cert_shape(ref) && cert_ty_of(ref) == ty) || has_sealed_sig(refs.tail, nm, ty)
+	}
+
 raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source, is_priv, opt_guard_tree, deps, rest_items} => {
 	let bindings := fs_bindings(fs)
 	let guards := fs_guards(fs)
@@ -743,6 +755,7 @@ raw let commit_decl := {fs, nm, opt_ty_e, val_tree, opt_cir, opt_record, source,
 		// A second signature describes both the lexical binding and the published value.
 		let annotating := duplicate && is_stem(ty_opt) && existing_val == t(val_tree) && exported_val == t(val_tree)
 			&& not(has_pending_sig(prior_list(fs_pending_verifs(fs)), nm, val_tree, ty_opt.fst))
+			&& not(has_sealed_sig(checked_for(fs_pub_checked(fs), val_tree), nm, ty_opt.fst))
 		if (finish_commit.fst != "Ok") { step_failed(finish_commit.snd) }
 		else if (duplicate && not(annotating)) { step_failed(raw_str_concat(["duplicate exported field '", nm, "'"])) }
 		else {
