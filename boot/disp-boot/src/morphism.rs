@@ -1,9 +1,11 @@
-//! Native x86-64 morphisms: side table mapping a Disp definition's arena handle (`spec`)
-//! to certified x86-64 machine code (`MappedX86` + `tconsts`) emitted by `lib/x86/fo_x86.disp`.
+//! Native x86-64 & AArch64 morphisms: side table mapping a Disp definition's arena handle (`spec`)
+//! to certified native machine code (`MappedX86` / `MappedAarch64` + `tconsts`) emitted by
+//! `lib/x86/fo_x86.disp` or `lib/aarch64/fo_aarch64.disp`.
 //!
 //! Zero Cranelift, zero Wasm. Reflection (`triage`, `tree_eq`, `dump`) never sees
 //! this table; `--strict-kernel` clears/disables all morphisms for straight-eval audit.
 
+use crate::aarch64::{aarch64_supported, MappedAarch64};
 use crate::arena::{Arena, Node, LEAF_ID};
 use crate::x86::{x86_supported, MappedX86};
 use rustc_hash::FxHashMap;
@@ -12,8 +14,39 @@ use std::rc::Rc;
 pub const MAX_ARITY: u32 = 8;
 
 #[derive(Clone)]
-pub(crate) struct X86Morphism {
-    pub(crate) mapped: Rc<MappedX86>,
+pub(crate) enum NativeCode {
+    X86(Rc<MappedX86>),
+    Aarch64(Rc<MappedAarch64>),
+}
+
+impl NativeCode {
+    #[inline]
+    fn call_tree(
+        &self,
+        arena: &mut Arena,
+        tconsts: &[u64],
+        args: &[u64],
+        mem: &mut [u64],
+        use_memo: bool,
+    ) -> Result<(u64, u32), String> {
+        match self {
+            NativeCode::X86(m) => m.call_tree(arena, tconsts, args, mem, use_memo),
+            NativeCode::Aarch64(m) => m.call_tree(arena, tconsts, args, mem, use_memo),
+        }
+    }
+
+    #[inline]
+    fn call_word(&self, args: &[u64], mem: &mut [u64]) -> Result<u64, String> {
+        match self {
+            NativeCode::X86(m) => m.call_word(args, mem),
+            NativeCode::Aarch64(m) => m.call_word(args, mem),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct NativeMorphism {
+    pub(crate) code: NativeCode,
     pub(crate) tconsts: Rc<Vec<u64>>,
     pub(crate) use_memo: bool,
 }
@@ -23,7 +56,7 @@ pub(crate) struct MorphismEntry {
     pub(crate) arity: u8,
     pub(crate) is_tree: bool,
     pub(crate) mem_words: u32,
-    pub(crate) x86: X86Morphism,
+    pub(crate) native: NativeMorphism,
 }
 
 #[derive(Default)]
@@ -31,6 +64,7 @@ pub(crate) struct Morphisms {
     map: FxHashMap<u32, MorphismEntry>,
     pub(crate) hits: u64,
     pub(crate) fallbacks: u64,
+    pub(crate) disabled: bool,
 }
 
 impl Morphisms {
@@ -47,16 +81,21 @@ impl Morphisms {
         self.map.clear();
     }
 
+    pub(crate) fn disable(&mut self) {
+        self.disabled = true;
+        self.map.clear();
+    }
+
     pub(crate) fn retain(&mut self, live: impl Fn(u32) -> bool) {
         self.map.retain(|&spec, e| {
-            live(spec) && e.x86.tconsts.iter().all(|&h| live(h as u32))
+            live(spec) && e.native.tconsts.iter().all(|&h| live(h as u32))
         });
     }
 
     pub(crate) fn for_each_root(&self, mut f: impl FnMut(u32)) {
         for (&spec, e) in &self.map {
             f(spec);
-            for &tc in e.x86.tconsts.iter() {
+            for &tc in e.native.tconsts.iter() {
                 f(tc as u32);
             }
         }
@@ -70,13 +109,13 @@ impl Morphisms {
         for (spec, mut e) in old {
             if let Some(new_spec) = map(spec) {
                 let new_tcs: Option<Vec<u64>> = e
-                    .x86
+                    .native
                     .tconsts
                     .iter()
                     .map(|&h| map(h as u32).map(u64::from))
                     .collect();
                 if let Some(tcs) = new_tcs {
-                    e.x86.tconsts = Rc::new(tcs);
+                    e.native.tconsts = Rc::new(tcs);
                     self.map.insert(new_spec, e);
                 }
             }
@@ -85,6 +124,27 @@ impl Morphisms {
 }
 
 impl Arena {
+    fn validate_morphism_registration(
+        &self,
+        spec: u32,
+        tconsts: &[u64],
+        arity: u32,
+        is_tree: bool,
+    ) -> bool {
+        if self.morphisms.disabled
+            || spec == 0
+            || spec >= self.node_count()
+            || !(1..=MAX_ARITY).contains(&arity)
+        {
+            return false;
+        }
+        if !is_tree && arity > 4 {
+            return false;
+        }
+        let n = self.node_count() as u64;
+        !tconsts.iter().any(|&h| h == 0 || h >= n)
+    }
+
     pub(crate) fn register_x86_morphism_bytes(
         &mut self,
         spec: u32,
@@ -95,14 +155,7 @@ impl Arena {
         mem_words: u32,
         use_memo: bool,
     ) -> bool {
-        if !x86_supported() || spec == 0 || spec >= self.node_count() || !(1..=MAX_ARITY).contains(&arity) {
-            return false;
-        }
-        if !is_tree && arity > 4 {
-            return false;
-        }
-        let n = self.node_count() as u64;
-        if tconsts.iter().any(|&h| h == 0 || h >= n) {
+        if !x86_supported() || !self.validate_morphism_registration(spec, tconsts, arity, is_tree) {
             return false;
         }
         let Ok(mapped) = MappedX86::new(code) else {
@@ -112,8 +165,8 @@ impl Arena {
             arity: arity as u8,
             is_tree,
             mem_words,
-            x86: X86Morphism {
-                mapped: Rc::new(mapped),
+            native: NativeMorphism {
+                code: NativeCode::X86(Rc::new(mapped)),
                 tconsts: Rc::new(tconsts.to_vec()),
                 use_memo,
             },
@@ -139,8 +192,61 @@ impl Arena {
         self.register_x86_morphism_bytes(spec, &code, &tconsts, arity, true, 0, use_memo)
     }
 
+    pub(crate) fn register_aarch64_morphism_bytes(
+        &mut self,
+        spec: u32,
+        code: &[u8],
+        tconsts: &[u64],
+        arity: u32,
+        is_tree: bool,
+        mem_words: u32,
+        use_memo: bool,
+    ) -> bool {
+        if !aarch64_supported()
+            || !self.validate_morphism_registration(spec, tconsts, arity, is_tree)
+        {
+            return false;
+        }
+        let Ok(mapped) = MappedAarch64::new(code) else {
+            return false;
+        };
+        let e = MorphismEntry {
+            arity: arity as u8,
+            is_tree,
+            mem_words,
+            native: NativeMorphism {
+                code: NativeCode::Aarch64(Rc::new(mapped)),
+                tconsts: Rc::new(tconsts.to_vec()),
+                use_memo,
+            },
+        };
+        self.morphisms.map.insert(spec, e);
+        true
+    }
+
+    pub(crate) fn register_aarch64_morphism_disp(
+        &mut self,
+        spec: u32,
+        bytes_handle: u32,
+        tconsts_handle: u32,
+        arity: u32,
+        use_memo: bool,
+    ) -> bool {
+        let Some(code) = self.decode_x86_byte_list(bytes_handle) else {
+            return false;
+        };
+        let Some(tconsts) = self.decode_x86_handle_list(tconsts_handle) else {
+            return false;
+        };
+        self.register_aarch64_morphism_bytes(spec, &code, &tconsts, arity, true, 0, use_memo)
+    }
+
     pub(crate) fn clear_morphisms(&mut self) {
         self.morphisms.clear();
+    }
+
+    pub(crate) fn disable_morphisms(&mut self) {
+        self.morphisms.disable();
     }
 
     /// Decode a depth-`depth` bit-tree `U64` (`depth=6` for 64-bit word; bit 1 = `true = Leaf`, bit 0 = `false = Stem(Leaf)`).
@@ -171,11 +277,11 @@ impl Arena {
         self.fork(lo, hi)
     }
 
-    /// `apply(f, x)` when `f` is a registered x86 morphism: partial application (`Susp`),
+    /// `apply(f, x)` when `f` is a registered native morphism: partial application (`Susp`),
     /// saturated native execution (with apply-memo caching), or `None` (not registered / fallback).
     #[inline]
     pub(crate) fn morphism_head(&mut self, f: u32, x: u32) -> Option<u32> {
-        if self.morphisms.is_empty() {
+        if self.morphisms.disabled || self.morphisms.is_empty() {
             return None;
         }
         let e = self.morphisms.map.get(&f)?.clone();
@@ -194,9 +300,9 @@ impl Arena {
         Some(r)
     }
 
-    /// `apply(op, x)` when `op` is a suspension of a registered x86 morphism.
+    /// `apply(op, x)` when `op` is a suspension of a registered native morphism.
     pub(crate) fn morphism_susp(&mut self, op: u32, x: u32) -> Option<u32> {
-        if self.morphisms.is_empty() {
+        if self.morphisms.disabled || self.morphisms.is_empty() {
             return None;
         }
         let mut args = [0u32; MAX_ARITY as usize];
@@ -240,15 +346,19 @@ impl Arena {
         let default_w = if e.is_tree { LEAF_ID as u64 } else { 0 };
         let mut mem = vec![default_w; e.mem_words as usize];
         let res = if e.is_tree {
-            let xm = e.x86.clone();
-            let (status, h) = xm
-                .mapped
-                .call_tree(self, &xm.tconsts, &words[..args.len()], &mut mem, xm.use_memo)
-                .ok()?;
-            if status != 0 { None } else { Some(h) }
+            let nm = e.native.clone();
+            match nm
+                .code
+                .call_tree(self, &nm.tconsts, &words[..args.len()], &mut mem, nm.use_memo)
+            {
+                Ok((0, h)) => Some(h),
+                Ok(_) | Err(_) => None,
+            }
         } else {
-            let v = e.x86.mapped.call_word(&words[..args.len()], &mut mem).ok()?;
-            Some(self.encode_u64_word(v, 6))
+            match e.native.code.call_word(&words[..args.len()], &mut mem) {
+                Ok(v) => Some(self.encode_u64_word(v, 6)),
+                Err(_) => None,
+            }
         };
         if res.is_some() {
             self.morphisms.hits += 1;
