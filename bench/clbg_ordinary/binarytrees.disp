@@ -1,0 +1,103 @@
+// Pure ordinary Disp CLBG `binary-trees` using amortized-O(1) LSB-first binary counter (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+// LSB-first binary natural: [] = 0, [false, ...tl] = 2*tl, [true, ...tl] = 2*tl + 1
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head
+		let bh := b.head
+		let sum := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cry := if (ah) { bh || c } else { bh && c }
+		[sum, ...b_add_c(a.tail, b.tail, cry)]
+	}
+
+// Divide LSB-first binary number by 10 -> (quotient_lsb, rem_nat)
+raw let rec b_divmod10_msb := {msb, q_rev, r} =>
+	if (msb.is_nil) { (q_rev, r) }
+	else {
+		let r2 := raw_nat_add(r, r)
+		let r3 := if (msb.head) { succ(r2) } else { r2 }
+		if (nat_le(10, r3)) {
+			b_divmod10_msb(msb.tail, [true, ...q_rev], raw_nat_sub(r3, 10))
+		} else {
+			b_divmod10_msb(msb.tail, if (q_rev.is_nil) { [] } else { [false, ...q_rev] }, r3)
+		}
+	}
+
+raw let rec b_to_str_go := {bs, acc} =>
+	if (bs.is_nil) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q_lsb, rem) := b_divmod10_msb(raw_rev(bs), [], 0)
+		b_to_str_go(q_lsb, [raw_nat_add(48, rem), ...acc])
+	}
+
+raw let rec make_tree := {d} =>
+	if (is_zero(d)) { t }
+	else {
+		let d1 := nat_pred(d)
+		(make_tree(d1), make_tree(d1))
+	}
+
+// Amortized O(1) counter increment per tree node!
+raw let rec check_acc := {tr, acc} =>
+	triage(b_inc(acc), {_} => b_inc(acc), {l, r} => check_acc(r, check_acc(l, b_inc(acc))), tr)
+
+raw let rec pow2_nat := {k} =>
+	if (is_zero(k)) { 1 }
+	else {
+		let h := pow2_nat(nat_pred(k))
+		raw_nat_add(h, h)
+	}
+
+raw let rec sum_trees := {iters, d, acc} =>
+	if (is_zero(iters)) { acc }
+	else { sum_trees(nat_pred(iters), d, check_acc(make_tree(d), acc)) }
+
+raw let rec depth_lines := {d, max_d} =>
+	if (nat_lt(max_d, d)) { "" }
+	else {
+		let iters := pow2_nat(raw_nat_add(raw_nat_sub(max_d, d), 4))
+		let chk := sum_trees(iters, d, [])
+		let line := raw_str_concat([
+			raw_nat_to_str(iters), [9], " trees of depth ", raw_nat_to_str(d),
+			[9], " check: ", b_to_str_go(chk, []), [10]
+		])
+		raw_append(line, depth_lines(raw_nat_add(d, 2), max_d))
+	}
+
+raw let bt_main := {n} => {
+	let max_d := if (nat_lt(n, 6)) { 6 } else { n }
+	let stretch_d := succ(max_d)
+	let stretch_chk := check_acc(make_tree(stretch_d), [])
+	let long_lived := make_tree(max_d)
+	let body := depth_lines(4, max_d)
+	let ll_chk := check_acc(long_lived, [])
+	raw_str_concat([
+		"stretch tree of depth ", raw_nat_to_str(stretch_d), [9], " check: ", b_to_str_go(stretch_chk, []), [10],
+		body,
+		"long lived tree of depth ", raw_nat_to_str(max_d), [9], " check: ", b_to_str_go(ll_chk, []), [10]
+	])
+}
+
+raw let rec parse_nat_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
+
+raw solve := {arg} => bt_main(parse_nat_go(arg, 0))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "10" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

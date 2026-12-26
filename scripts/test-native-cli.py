@@ -27,6 +27,21 @@ rec greet_cat : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
     if (xs.is_nil) { ys } else { cons(xs.head, greet_cat(xs.tail, ys)) }
 greet : List(Nat) -> List(Nat) := {name} => greet_cat("Hello, ", name)
 '''
+IO_JIT = IO + '''raw open use raw "lib/list.disp"
+raw let rec rev_drop_nl := {xs, acc} =>
+    if (xs.is_nil) { acc }
+    else {
+        let c := xs.head
+        if (c == 10) { rev_drop_nl(xs.tail, acc) }
+        else { rev_drop_nl(xs.tail, cons(c, acc)) }
+    }
+raw solve := {xs} => rev_drop_nl(xs, [])
+raw main := {
+    args <- IO.args
+    data <- if (args.is_nil) { IO.read_all } else { IO.pure(args.head) }
+    IO.write_stdout(solve(data))
+}
+'''
 PARTIAL = IO + '''raw open use raw "lib/list.disp"
 raw open use raw "lib/x86/isa.disp"
 raw open use raw "lib/x86/emit.disp"
@@ -835,6 +850,12 @@ def exercise(compiler, tmp):
     hello = build(HELLO, "hello", "--certify")
     run(exe=hello, output="Hello, world!\n")
     run("native", exe=hello, output="native\n")
+    io_jit_out = run("build", "--raw", "-e", IO_JIT, "-o", "io_jit")
+    if "1 @x86 views" not in io_jit_out:
+        raise AssertionError(f"expected --mode=io to embed user @x86 view: {io_jit_out!r}")
+    io_jit = tmp / "io_jit"
+    run("ab\ncd", exe=io_jit, output="dcba")
+    run(exe=io_jit, stdin="AC\nGT\n", output="TGCA")
     greeter = build(GREET, "greet", "--entry=greet", "--mode=str", "--arg=world!\n", "--certify")
     run(exe=greeter, output="Hello, world!\n")
     if not 1000 < greeter.stat().st_size < 32768:

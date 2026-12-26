@@ -1,0 +1,167 @@
+// Pure ordinary Disp CLBG `pidigits` (Gibbons unbounded spigot over binary bigints, zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+// Unsigned LSB-first binary bigint (`List(Bool)`, canonical = no trailing `false`)
+raw let rec b_trim_msb := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (msb.head) { msb }
+	else { b_trim_msb(msb.tail) }
+
+raw let b_canon := {bs} => raw_rev(b_trim_msb(raw_rev(bs)))
+
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head; let bh := b.head
+		let s := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cr := if (ah) { bh || c } else { bh && c }
+		[s, ...b_add_c(a.tail, b.tail, cr)]
+	}
+
+raw let b_add := {a, b} => b_add_c(a, b, false)
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (a.head == b.head) { b_lt_msb(a.tail, b.tail) }
+	else { b.head }
+
+raw let b_lt := {a, b} => {
+	let ma := b_trim_msb(raw_rev(a))
+	let mb := b_trim_msb(raw_rev(b))
+	let la := raw_len(ma); let lb := raw_len(mb)
+	if (la == lb) { b_lt_msb(ma, mb) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) {
+		if (not(bw)) { a }
+		else if (a.head) { [false, ...a.tail] }
+		else { [true, ...b_sub_b(a.tail, [], true)] }
+	} else {
+		let ah := a.head; let bh := b.head
+		let d := if (ah) { if (bh) { bw } else { not(bw) } } else { if (bh) { not(bw) } else { bw } }
+		let nb := if (ah) { bh && bw } else { bh || bw }
+		[d, ...b_sub_b(a.tail, b.tail, nb)]
+	}
+
+raw let b_sub := {a, b} => b_canon(b_sub_b(a, b, false))
+
+raw let b_shl1 := {a} => if (a.is_nil) { [] } else { [false, ...a] }
+
+// Multiply a by unsigned binary b (put smaller operand first!)
+raw let rec b_mul_go := {small, big, acc} =>
+	if (small.is_nil) { acc }
+	else {
+		let acc1 := if (small.head) { b_add(acc, big) } else { acc }
+		b_mul_go(small.tail, b_shl1(big), acc1)
+	}
+
+raw let b_mul := {a, b} =>
+	if (a.is_nil || b.is_nil) { [] } else { b_mul_go(a, b, []) }
+
+raw let b_mul10 := {a} => {
+	if (a.is_nil) { [] }
+	else {
+		let a2 := [false, ...a]
+		let a8 := [false, false, false, ...a]
+		b_add(a2, a8)
+	}
+}
+
+raw let rec b_from_nat_go := {n, acc} =>
+	if (is_zero(n)) { acc } else { b_from_nat_go(nat_pred(n), b_inc(acc)) }
+
+// Unsigned division returning small digit q (0..15) since Gibbons quotient is always 0..9!
+raw let rec b_div_small := {rem, den, q} =>
+	if (b_lt(rem, den)) { q }
+	else { b_div_small(b_sub(rem, den), den, succ(q)) }
+
+// Signed bigint: (neg : Bool, mag : List(Bool)) with (false, []) for 0
+raw let s_norm := {neg, mag} => {
+	let m := b_canon(mag)
+	if (m.is_nil) { (false, []) } else { (neg, m) }
+}
+
+raw let s_add := {x, y} => {
+	let (nx, mx) := x
+	let (ny, my) := y
+	if (nx == ny) { s_norm(nx, b_add(mx, my)) }
+	else if (b_lt(mx, my)) { s_norm(ny, b_sub(my, mx)) }
+	else { s_norm(nx, b_sub(mx, my)) }
+}
+
+raw let s_sub := {x, y} => s_add(x, (not(y.fst), y.snd))
+
+raw let s_mul_pos := {x, p} => s_norm(x.fst, b_mul(p, x.snd))
+
+raw let s_mul10 := {x} => s_norm(x.fst, b_mul10(x.snd))
+
+raw let rec repeat_spaces := {k, acc} =>
+	if (is_zero(k)) { acc } else { repeat_spaces(nat_pred(k), [32, ...acc]) }
+
+// Gibbons unbounded spigot: state packed into 2 tuples so <= 5 params
+raw let rec pi_loop := {n, i, col, line_rev, state, out_rev} => {
+	let (acc, den, num, kb, k2b) := state
+	let kb1 := b_inc(kb)
+	let k2b1 := b_inc(b_inc(k2b))
+	// acc1 = (acc + 2*num) * k2
+	let acc1 := s_mul_pos(s_add(acc, (false, b_shl1(num))), k2b1)
+	let den1 := b_mul(k2b1, den)
+	let num1 := b_mul(kb1, num)
+	// guard: num1 <= acc1 (since num1 > 0, requires acc1 >= 0 and not(acc1 < num1))
+	if (acc1.fst || b_lt(acc1.snd, num1)) {
+		pi_loop(n, i, col, line_rev, (acc1, den1, num1, kb1, k2b1), out_rev)
+	} else {
+		let num3 := b_add(b_shl1(num1), num1)
+		let num4 := b_shl1(b_shl1(num1))
+		let d3 := b_div_small(b_add(num3, acc1.snd), den1, 0)
+		let d4 := b_div_small(b_add(num4, acc1.snd), den1, 0)
+		if (d3 != d4) {
+			pi_loop(n, i, col, line_rev, (acc1, den1, num1, kb1, k2b1), out_rev)
+		} else {
+			let i1 := succ(i)
+			let col1 := succ(col)
+			let ch := raw_nat_add(48, d3)
+			let line1 := [ch, ...line_rev]
+			let acc2 := s_mul10(s_sub(acc1, (false, b_mul(b_from_nat_go(d3, []), den1))))
+			let num2 := b_mul10(num1)
+			let st2 := (acc2, den1, num2, kb1, k2b1)
+			if (i1 == n) {
+				let pad := repeat_spaces(raw_nat_sub(10, col1), [])
+				let row := raw_str_concat([raw_rev(line1), pad, [9, 58], raw_nat_to_str(i1), [10]])
+				raw_str_concat(raw_rev([row, ...out_rev]))
+			} else if (col1 == 10) {
+				let row := raw_str_concat([raw_rev(line1), [9, 58], raw_nat_to_str(i1), [10]])
+				pi_loop(n, i1, 0, [], st2, [row, ...out_rev])
+			} else {
+				pi_loop(n, i1, col1, line1, st2, out_rev)
+			}
+		}
+	}
+}
+
+raw let pi_main := {n} =>
+	pi_loop(n, 0, 0, [], ((false, []), [true], [true], [], [true]), [])
+
+raw let rec parse_nat_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
+
+raw solve := {arg} => pi_main(parse_nat_go(arg, 0))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "30" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

@@ -333,10 +333,39 @@ cert_x86_tv_lower_mod_sound : Any := {go} => {
 			)))
 		))))
 	], 0)))
+	// 7-arg callee (`out_bytes = 8`, `conserv_call = true`) with caller reloading local spill across `PatchCall`
+	let m_arity7 := tv_later(go, fo("FoMod", ([
+		fo("FoFn", ((7, 0), fo("Fork", (fo("Fork", (fo("Var", 0), fo("Fork", (fo("Var", 1), fo("Var", 2))))), fo("Fork", (fo("Fork", (fo("Var", 3), fo("Var", 4))), fo("Fork", (fo("Var", 5), fo("Var", 6))))))))),
+		fo("FoFn", ((1, 1), fo("Let", (
+			1,
+			(
+				fo("Call", (0, [fo("Var", 0), fo("Leaf", true), fo("Leaf", true), fo("Leaf", true), fo("Leaf", true), fo("Leaf", true), fo("Var", 0)])),
+				fo("If", (fo("IsTag", (0, fo("Var", 0))), (fo("Var", 1), fo("Call", (1, [fo("Snd", fo("Var", 0))])))))
+			)
+		))))
+	], 1)))
 	let (b_sel, tc_sel) := x86_emit_fo_mod_opt(m_sel)
 	let (b_tag, tc_tag) := x86_emit_fo_mod_opt(m_if_tag)
 	let (b_mul, tc_mul) := x86_emit_fo_mod_opt(m_multi)
 	let (b_memo, tc_memo) := x86_emit_fo_mod_memo(m_memo_dp)
+	let (b_a7, tc_a7) := x86_emit_fo_mod_opt(m_arity7)
+	// Adversarial negative check: dropping the 7th outgoing stack-arg store `[RSP+0]` before `PatchCall(0)` must reject.
+	let ((ot_a7, ofns_a7), _) := x86_opt_fo_mod_pseudos(m_arity7)
+	let rec drop_first_rsp0 := {xs} =>
+		match xs {
+			[] => [],
+			[h, ...tl] =>
+				match h {
+					Ins(ins) =>
+						if (ins.fst == "Store") {
+							let (b, o, _) := ins.snd
+							if (b == Reg.RSP && is_zero(o)) { tl } else { [h, ...drop_first_rsp0(tl)] }
+						} else { [h, ...drop_first_rsp0(tl)] },
+					_ => [h, ...drop_first_rsp0(tl)],
+				},
+		}
+	let bad_a7_fns := [ofns_a7.head, drop_first_rsp0(ofns_a7.tail.head)]
+	let bad_a7_bytes := x86_assemble_pseudos(ot_a7, bad_a7_fns)
 	let rsp_sym := tv_init_reg(Reg.RSP)
 	let r15_sym := tv_init_reg(Reg.R15)
 	let ok_pcm :=
@@ -350,6 +379,9 @@ cert_x86_tv_lower_mod_sound : Any := {go} => {
 		x86_verify_opt_emit(m_if_tag, b_tag, tc_tag) &&
 		x86_verify_opt_emit(m_multi, b_mul, tc_mul) &&
 		x86_verify_opt_emit_memo(m_memo_dp, b_memo, tc_memo) &&
+		x86_verify_opt_emit(m_arity7, b_a7, tc_a7) &&
+		bad_a7_fns != ofns_a7 &&
+		not(x86_verify_lower_mod(m_arity7, ot_a7, bad_a7_fns, bad_a7_bytes, tc_a7)) &&
 		not(x86_verify_opt_emit(m_sel, [144, ...b_sel], tc_sel)) &&
 		not(x86_verify_opt_emit_memo(m_memo_dp, [144, ...b_memo], tc_memo))
 	if (ok_pcm && ok_emit) { YES } else { false }
@@ -2169,6 +2201,79 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		XPseudo.Ins(XInstr.Ret)
 	])
 	let ps_r9_2_bad := tv_later(go, [XPseudo.Ins(XInstr.Nop), ...ps_r9_2_orig])
+	// R10-1: Temp stack spill `[RSP+0]` surviving an intra-body WHNF diamond is overwritten on every path from
+	// `Lbl(0)`, so deleting a dead `Store(RSP, 0, ...)` before `PatchJmp(0)` must be accepted (`tv_filter_body_live`).
+	let ps_r10_1_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.R12)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.R13, 0)),
+		XPseudo.PatchJcc(Cond.NE, 10),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.R13)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 40)),
+		XPseudo.Lbl(10),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RBX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r10_1_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.R12)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.R13, 0)),
+		XPseudo.PatchJcc(Cond.NE, 10),
+		XPseudo.Ins(XInstr.MovReg(Reg.RDI, Reg.R15)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RSI, Reg.R13)),
+		XPseudo.Ins(XInstr.CallMem(Reg.R15, 40)),
+		XPseudo.Lbl(10),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R10-2: Loop-carried `[RSP+0]` read before overwrite on one path from `Lbl(0)` must reject deleting `Store(RSP, 0, ...)`.
+	let ps_r10_2_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.R12)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.R13, 0)),
+		XPseudo.PatchJcc(Cond.NE, 10),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.R12)),
+		XPseudo.Lbl(10),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.RBX)),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r10_2_bad := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.R12)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.R13, 0)),
+		XPseudo.PatchJcc(Cond.NE, 10),
+		XPseudo.Ins(XInstr.Store(Reg.RSP, 0, Reg.R12)),
+		XPseudo.Lbl(10),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.RSP, 0)),
+		XPseudo.Ins(XInstr.CmpImm32(Reg.RAX, 0)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.PatchJmp(0),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
 	let ok_r5 :=
 		not(x86_verify_pseudo_opt(ps_r5_1a_orig, ps_r5_1a_drop)) &&
 		not(x86_verify_pseudo_opt(ps_r5_1b_orig, ps_r5_1b_drop)) &&
@@ -2197,7 +2302,9 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r8_3b_orig, ps_r8_3b_bad)) &&
 		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r8_3c_orig, ps_r8_3c_bad)) &&
 		not(x86_verify_pseudo_opt(ps_r9_1_orig, ps_r9_1_bad)) &&
-		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r9_2_orig, ps_r9_2_bad))
+		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r9_2_orig, ps_r9_2_bad)) &&
+		x86_verify_pseudo_opt(ps_r10_1_orig, ps_r10_1_opt) &&
+		not(x86_verify_pseudo_opt(ps_r10_2_orig, ps_r10_2_bad))
 	if (ok_ext && ok_lea && ok_flags && ok_std && ok_ov && ok_c1 && ok_c2 && ok_c3 && ok_c4 && ok_c5 && ok_m12 && ok_r1 && ok_r2 && ok_r3 && ok_r5) {
 		YES
 	} else { false }
