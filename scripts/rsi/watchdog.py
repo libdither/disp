@@ -33,10 +33,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from rsi.agent_telemetry import collect_agent_utilization
-from rsi.blackboard import reduce_blackboard, validate_record
+from rsi.blackboard import SHA256_RE, ensure_safe_state_dir, reduce_blackboard, validate_record
 from rsi.common import (
     append_jsonl,
-    ensure_external_path,
     load_config,
     parse_utc,
     permanent_lock,
@@ -438,6 +437,8 @@ def collect_hub_snapshot(
     recent_cas: list[dict[str, Any]] = []
     malformed_cas = 0
     if cas_meta_dir.is_dir():
+        cas_meta_root = cas_meta_dir.resolve()
+        cas_blobs_root = cas_blobs_dir.resolve()
         try:
             shards = list(cas_meta_dir.iterdir())
         except OSError:
@@ -450,17 +451,24 @@ def collect_hub_snapshot(
             except OSError:
                 continue
             for mf in files:
-                obj, bad = _read_json_strict_ro(mf)
+                mp = mf.resolve()
+                if cas_meta_root not in mp.parents:
+                    malformed_cas += 1
+                    continue
+                obj, bad = _read_json_strict_ro(mp)
                 if bad or not isinstance(obj, dict) or not obj.get("sha256"):
                     malformed_cas += 1
                     continue
                 sha = str(obj.get("sha256") or "")
+                if not SHA256_RE.match(sha):
+                    malformed_cas += 1
+                    continue
                 kind = str(obj.get("kind") or "unknown")[:64]
                 sz = _safe_int(obj.get("size"), -1)
                 if sz < 0:
-                    bp = cas_blobs_dir / sha[:2] / sha if len(sha) >= 2 else None
+                    bp = (cas_blobs_root / sha[:2] / sha).resolve()
                     try:
-                        sz = bp.stat().st_size if bp is not None and bp.is_file() else 0
+                        sz = bp.stat().st_size if cas_blobs_root in bp.parents and bp.is_file() else 0
                     except OSError:
                         sz = 0
                 cas_objects += 1
@@ -559,8 +567,10 @@ def collect_blackboard_snapshot(
             "tags": list(rec.get("tags") or [])[:8],
         }
 
-    recent_notes = [_compact_note(r) for r in reversed(valid_records[-max(1, limit):])]
-    active_claims = [_compact_note(r) for r in (view.get("active_claims") or [])[:limit]]
+    lim = max(0, int(limit))
+    tail = valid_records[-lim:] if lim > 0 else []
+    recent_notes = [_compact_note(r) for r in reversed(tail)]
+    active_claims = [_compact_note(r) for r in (view.get("active_claims") or [])[:lim]]
 
     return {
         "ts": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -692,14 +702,14 @@ def collect_hub_blackboard_sync_snapshots(
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
     """Resolve optional paths and collect read-only hub, blackboard, and hub_sync snapshots."""
     raw_hub = hub_dir or cfg.get("hub_dir")
-    resolved_hub = ensure_external_path(Path(raw_hub).expanduser(), "hub_dir") if raw_hub else paths["base"]
+    resolved_hub = ensure_safe_state_dir(raw_hub, "hub_dir") if raw_hub else ensure_safe_state_dir(paths["base"], "hub_dir")
 
     raw_bb = blackboard_dir or cfg.get("blackboard_dir")
-    resolved_bb = ensure_external_path(Path(raw_bb).expanduser(), "blackboard_dir") if raw_bb else resolved_hub
+    resolved_bb = ensure_safe_state_dir(raw_bb, "blackboard_dir") if raw_bb else resolved_hub
 
     raw_sync = sync_status_path or cfg.get("sync_status_path") or cfg.get("hub_sync_status")
     resolved_sync = (
-        ensure_external_path(Path(raw_sync).expanduser(), "sync_status")
+        ensure_safe_state_dir(raw_sync, "sync_status")
         if raw_sync
         else resolved_hub / "hub_sync_status.json"
     )

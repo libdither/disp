@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,9 +24,12 @@ from rsi.blackboard import post_record, read_blackboard_view
 from rsi.common import read_json, read_jsonl
 from rsi.hub import HubState
 from rsi.hub_sync import (
+    DEFAULT_REMOTE_STATE_DIR,
+    DEFAULT_SYNC_CMD,
     RESPONSE_MARKER,
     RemoteSpec,
     SyncVerificationError,
+    build_remote_python_command,
     build_transport_cmd,
     parse_remote_response,
     scrubbed_subprocess_env,
@@ -92,13 +96,44 @@ class HubSyncTests(unittest.TestCase):
 
         cmd_ssh = build_transport_cmd("ssh", "worker-b", "python -c 'pass'")
         self.assertEqual(cmd_ssh[0], "ssh")
+        self.assertIn("-T", cmd_ssh)
+        self.assertIn("ClearAllForwardings=yes", cmd_ssh)
         self.assertIn("BatchMode=yes", cmd_ssh)
-        self.assertEqual(cmd_ssh[-2:], ["worker-b", "python -c 'pass'"])
+        self.assertEqual(cmd_ssh[-3:], ["--", "worker-b", "python -c 'pass'"])
 
-        # Port forwarding flags are strictly forbidden.
-        for bad_cmd in ("ssh -R 8080:127.0.0.1:8080", "ssh -L 5190:127.0.0.1:5190", "ssh -D 1080"):
-            with self.assertRaises(ValueError):
+        # Legitimate ssh flags taking non-forwarding path/port arguments remain allowed.
+        cmd_ssh_key = build_transport_cmd("ssh -i /tmp/id_Remote -p 2222", "worker-b", "python -c 'pass'")
+        self.assertEqual(cmd_ssh_key[:5], ["ssh", "-i", "/tmp/id_Remote", "-p", "2222"])
+        self.assertEqual(cmd_ssh_key[-3:], ["--", "worker-b", "python -c 'pass'"])
+
+        # Port forwarding flags, bundled forwarding flags, and dangerous -o/--option values are forbidden.
+        for bad_cmd in (
+            "ssh -R 8080:127.0.0.1:8080",
+            "ssh -L 5190:127.0.0.1:5190",
+            "ssh -D 1080",
+            "ssh -W host:22",
+            "ssh -NR 8080:127.0.0.1:8080",
+            "ssh -fNL 5190:127.0.0.1:5190",
+            "ssh -fW host:22",
+            "ssh -o RemoteForward=8080:127.0.0.1:8080",
+            "ssh -o LocalForward=5190:127.0.0.1:5190",
+            "ssh -o DynamicForward=1080",
+            "ssh -o ClearAllForwardings=no",
+            "ssh -o clearallforwardings=no",
+            "ssh -oGatewayPorts=yes",
+            "ssh -NoRemoteForward=8080:127.0.0.1:8080",
+            "ssh --option RemoteForward=8080:127.0.0.1:8080",
+            "ssh --option=PermitLocalCommand=yes",
+            "ssh -o ProxyCommand=evil",
+            "ssh --",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected rejection for {bad_cmd!r}"):
                 build_transport_cmd(bad_cmd, "worker-a", "python -c 'pass'")
+
+        # Compressed remote agent command stays compact (zlib-compressed).
+        py_cmd = build_remote_python_command()
+        self.assertIn("zlib.decompress", py_cmd)
+        self.assertLess(len(py_cmd), 8192)
 
         # Remote name validation blocks option injection and traversal.
         for bad_host in ("", "-oProxyCommand=evil", "../evil", "host name", "host;rm", "a/b"):
@@ -571,45 +606,645 @@ class HubSyncTests(unittest.TestCase):
             self.assertFalse(rep2["remotes"]["remote-ok"]["ok"])
             self.assertEqual(rep2["remotes"]["remote-ok"]["last_ok_ts"], first_ok_ts)
 
+    def test_remote_lease_heartbeat_renewal_prevents_expiry(self) -> None:
+        """CAP #1: leased->leased heartbeats propagate renewed lease_expires_at, updated_at, and attempts."""
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory(prefix="disp-sync-hb-") as td:
+            base = Path(td)
+            ctrl_dir = base / "ctrl"
+            rem_dir = base / "rem"
+            ctrl_hub = HubState(ctrl_dir, clock=clock)
+            rem_hub = HubState(rem_dir, clock=clock)
+
+            rem_hub.lease_task({"worker_id": "w-long", "host": "n1", "arch": "any", "capabilities": ["noop_echo"]})
+            ctrl_hub.enqueue_task({
+                "task_id": "t-long",
+                "kind": "noop_echo",
+                "arch": "any",
+                "lease_s": 60,
+                "max_attempts": 1,
+                "payload": {},
+            })
+
+            runner = make_local_transport_runner()
+            target = RemoteSpec(name="worker-hb", remote_state_dir=str(rem_dir))
+
+            # Sync 1 pushes t-long with bridge lease sync:worker-hb (attempts=0).
+            rep1 = sync_all_remotes(ctrl_dir, [target], runner=runner, clock=clock)
+            self.assertTrue(rep1["remotes"]["worker-hb"]["ok"])
+            t1 = ctrl_hub.get_task("t-long")
+            self.assertEqual(t1["status"], "leased")
+            self.assertEqual(t1["leased_by"], "sync:worker-hb")
+            self.assertEqual(t1["attempts"], 0)
+
+            # Remote worker leases t-long (expires at t0+60s). Sync 2 transitions to real worker lease.
+            rem_hub.lease_task({"worker_id": "w-long", "host": "n1", "arch": "any", "capabilities": ["noop_echo"]})
+            rep2 = sync_all_remotes(ctrl_dir, [target], runner=runner, clock=clock)
+            self.assertEqual(rep2["remotes"]["worker-hb"]["tasks"]["pulled"], 1)
+            t2 = ctrl_hub.get_task("t-long")
+            self.assertEqual(t2["status"], "leased")
+            self.assertEqual(t2["leased_by"], "w-long")
+            self.assertEqual(t2["attempts"], 1)
+            orig_exp = t2["lease_expires_at"]
+
+            # Advance +40s, worker heartbeats (extends to t0+100s). Sync 3 propagates renewed expiry.
+            clock.advance(40)
+            rem_hb = rem_hub.heartbeat_task({"worker_id": "w-long", "task_id": "t-long"})
+            self.assertGreater(rem_hb["lease_expires_at"], orig_exp)
+            rep3 = sync_all_remotes(ctrl_dir, [target], runner=runner, clock=clock)
+            self.assertEqual(rep3["remotes"]["worker-hb"]["tasks"]["pulled"], 1)
+            t3 = ctrl_hub.get_task("t-long")
+            self.assertEqual(t3["lease_expires_at"], rem_hb["lease_expires_at"])
+            self.assertEqual(t3["updated_at"], rem_hb["updated_at"])
+
+            # Re-sync without a new heartbeat is strictly idempotent.
+            rep3b = sync_all_remotes(ctrl_dir, [target], runner=runner, clock=clock)
+            self.assertEqual(rep3b["remotes"]["worker-hb"]["tasks"]["pulled"], 0)
+
+            # Advance +40s (t0+80s, PAST original t0+60s expiry): must stay leased and block local workers.
+            clock.advance(40)
+            self.assertEqual(ctrl_hub.get_task("t-long")["status"], "leased")
+            self.assertIsNone(ctrl_hub.lease_task({"worker_id": "w-ctrl-local", "arch": "any"}))
+
+            # Remote completes t-long with verified output -> Sync 4 pulls done cleanly.
+            out_b = b'{"done": true}\n'
+            out_sha = hashlib.sha256(out_b).hexdigest()
+            rem_hub.put_artifact(out_sha, out_b, kind="receipt", producer="w-long", task_id="t-long")
+            rem_hub.complete_task({
+                "worker_id": "w-long",
+                "task_id": "t-long",
+                "status": "done",
+                "result": {"ok": True},
+                "output_artifacts": [out_sha],
+                "elapsed_s": 80.0,
+            })
+            rep4 = sync_all_remotes(ctrl_dir, [target], runner=runner, clock=clock)
+            self.assertEqual(rep4["remotes"]["worker-hb"]["tasks"]["pulled"], 1)
+            self.assertEqual(ctrl_hub.get_task("t-long")["status"], "done")
+            self.assertTrue(ctrl_hub.artifact_exists(out_sha))
+
+    def test_bridge_lease_blocks_local_double_lease_and_fails_over_on_outage(self) -> None:
+        """CAP #2: bridge leases prevent local double-leasing, renew while remote owns, and auto-failover on outage."""
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory(prefix="disp-sync-bridge-") as td:
+            base = Path(td)
+            ctrl_dir = base / "ctrl"
+            rem_a_dir = base / "rem-a"
+            rem_b_dir = base / "rem-b"
+            ctrl_hub = HubState(ctrl_dir, clock=clock)
+            rem_a_hub = HubState(rem_a_dir, clock=clock)
+            rem_b_hub = HubState(rem_b_dir, clock=clock)
+
+            ctrl_hub.enqueue_task({
+                "task_id": "t-failover",
+                "kind": "noop_echo",
+                "arch": "any",
+                "lease_s": 60,
+                "max_attempts": 1,
+                "payload": {},
+            })
+            ctrl_hub.enqueue_task({
+                "task_id": "t-local-fallback",
+                "kind": "noop_echo",
+                "arch": "any",
+                "lease_s": 60,
+                "max_attempts": 1,
+                "payload": {},
+            })
+
+            runner = make_local_transport_runner()
+            spec_a = RemoteSpec(name="remote-a", remote_state_dir=str(rem_a_dir))
+            spec_b = RemoteSpec(name="remote-b", remote_state_dir=str(rem_b_dir))
+
+            # Sync 1 pushes both tasks to remote-a under bridge leases (attempts=0, no dispatched_remote field).
+            rep1 = sync_all_remotes(ctrl_dir, [spec_a], runner=runner, clock=clock)
+            self.assertEqual(rep1["remotes"]["remote-a"]["tasks"]["pushed"], 2)
+            t_fo = ctrl_hub.get_task("t-failover")
+            self.assertEqual(t_fo["status"], "leased")
+            self.assertEqual(t_fo["leased_by"], "sync:remote-a")
+            self.assertEqual(t_fo["attempts"], 0)
+            self.assertNotIn("dispatched_remote", t_fo)
+            self.assertNotIn("dispatched_at", t_fo)
+            exp1 = t_fo["lease_expires_at"]
+
+            # Local control worker MUST NOT double-lease bridge-leased tasks.
+            self.assertIsNone(ctrl_hub.lease_task({"worker_id": "w-local", "arch": "any"}))
+
+            # Advance +40s while remote-a still owns tasks as pending -> bridge lease expiry renews forward.
+            clock.advance(40)
+            rep2 = sync_all_remotes(ctrl_dir, [spec_a], runner=runner, clock=clock)
+            self.assertTrue(rep2["remotes"]["remote-a"]["ok"])
+            t_fo2 = ctrl_hub.get_task("t-failover")
+            self.assertEqual(t_fo2["leased_by"], "sync:remote-a")
+            self.assertEqual(t_fo2["attempts"], 0)
+            self.assertGreater(t_fo2["lease_expires_at"], exp1)
+
+            # Advance +40s (t0+80s, past original t0+60s but before renewed t0+100s) -> still owned by remote-a.
+            clock.advance(40)
+            self.assertIsNone(ctrl_hub.lease_task({"worker_id": "w-local", "arch": "any"}))
+
+            # Now remote-a goes offline and renewed bridge lease expires (t0+110s).
+            clock.advance(30)
+            # Local worker can immediately claim one expired task cleanly (attempts=1, not failed despite max_attempts=1!).
+            local_leased = ctrl_hub.lease_task({"worker_id": "w-local", "arch": "any"})
+            self.assertIsNotNone(local_leased)
+            self.assertEqual(local_leased["attempts"], 1)
+            local_tid = local_leased["task_id"]
+            other_tid = "t-local-fallback" if local_tid == "t-failover" else "t-failover"
+
+            # Sync with [remote-a (down), remote-b (healthy)] fails over the other task to remote-b.
+            def _a_down(remote: str, req: dict[str, Any], real_call: Callable[[], tuple[int, bytes, bytes]]) -> tuple[int, bytes, bytes]:
+                if remote == "remote-a":
+                    return 255, b"", b"ssh: host unreachable"
+                return real_call()
+
+            rep3 = sync_all_remotes(
+                ctrl_dir,
+                [spec_a, spec_b],
+                runner=make_local_transport_runner(interceptor=_a_down),
+                clock=clock,
+            )
+            self.assertFalse(rep3["remotes"]["remote-a"]["ok"])
+            self.assertTrue(rep3["remotes"]["remote-b"]["ok"])
+            self.assertEqual(rep3["remotes"]["remote-b"]["tasks"]["pushed"], 1)
+            t_other = ctrl_hub.get_task(other_tid)
+            self.assertEqual(t_other["status"], "leased")
+            self.assertEqual(t_other["leased_by"], "sync:remote-b")
+            self.assertEqual(t_other["attempts"], 0)
+
+            # Direct bridge-leased -> done transition when remote-b worker leases and finishes before next sync.
+            leased_b = rem_b_hub.lease_task({"worker_id": "w-b", "arch": "any"})
+            self.assertEqual(leased_b["task_id"], other_tid)
+            rem_b_hub.complete_task({
+                "worker_id": "w-b",
+                "task_id": other_tid,
+                "status": "done",
+                "result": {"from": "remote-b"},
+                "output_artifacts": [],
+            })
+            rep4 = sync_all_remotes(ctrl_dir, [spec_b], runner=runner, clock=clock)
+            self.assertEqual(rep4["remotes"]["remote-b"]["tasks"]["pulled"], 1)
+            self.assertEqual(ctrl_hub.get_task(other_tid)["status"], "done")
+            self.assertEqual(ctrl_hub.get_task(other_tid)["result"], {"from": "remote-b"})
+
+            # Already-done task is never overwritten even if remote-a recovers with a different result.
+            rem_a_leased = rem_a_hub.lease_task({"worker_id": "w-a", "arch": "any"})
+            if rem_a_leased and rem_a_leased["task_id"] != other_tid:
+                rem_a_leased = rem_a_hub.lease_task({"worker_id": "w-a", "arch": "any"})
+            if rem_a_leased and rem_a_leased["task_id"] == other_tid:
+                rem_a_hub.complete_task({
+                    "worker_id": "w-a",
+                    "task_id": other_tid,
+                    "status": "done",
+                    "result": {"from": "stale-remote-a"},
+                    "output_artifacts": [],
+                })
+            sync_all_remotes(ctrl_dir, [spec_a], runner=runner, clock=clock)
+            self.assertEqual(ctrl_hub.get_task(other_tid)["result"], {"from": "remote-b"})
+
+    def test_config_resolution_and_duplicate_remote_rejection(self) -> None:
+        """CAP #3 & #8: --config sync_cmd/remote_state_dir are honored and duplicate remote names rejected."""
+        import argparse
+        from rsi import hub_sync
+
+        with tempfile.TemporaryDirectory(prefix="disp-sync-cfg-") as td:
+            base = Path(td)
+            cfg_path = base / "rsi-config.json"
+            state_dir = base / "state"
+            hub_dir = base / "hub"
+            cfg_path.write_text(
+                json.dumps({
+                    "state_dir": str(state_dir),
+                    "hub_dir": str(hub_dir),
+                    "remote_state_dir": "/var/tmp/custom-remote-rsi",
+                    "sync_cmd": "ssh -p 2222",
+                    "hub_sync_remotes": ["worker-cfg-1"],
+                }),
+                encoding="utf-8",
+            )
+
+            # Without CLI overrides, config values for remote_state_dir and sync_cmd are used.
+            ns = argparse.Namespace(
+                hub_dir=None,
+                blackboard_dir=None,
+                config=cfg_path,
+                remote=[],
+                remote_state_dir=None,
+                sync_cmd=None,
+            )
+            r_hub, _r_bb, r_remotes, r_cmd = hub_sync._resolve_hub_and_remotes(ns)
+            self.assertEqual(r_hub, hub_dir.resolve())
+            self.assertEqual(r_cmd, "ssh -p 2222")
+            self.assertEqual(len(r_remotes), 1)
+            self.assertEqual(r_remotes[0].name, "worker-cfg-1")
+            self.assertEqual(r_remotes[0].remote_state_dir, "/var/tmp/custom-remote-rsi")
+
+            # Explicit CLI flags override config values.
+            ns_cli = argparse.Namespace(
+                hub_dir=None,
+                blackboard_dir=None,
+                config=cfg_path,
+                remote=[],
+                remote_state_dir="/var/tmp/cli-override",
+                sync_cmd="spark-run",
+            )
+            _, _, r_remotes_cli, r_cmd_cli = hub_sync._resolve_hub_and_remotes(ns_cli)
+            self.assertEqual(r_cmd_cli, "spark-run")
+            self.assertEqual(r_remotes_cli[0].remote_state_dir, "/var/tmp/cli-override")
+
+            # Omitting both CLI and config falls back to DEFAULT_* constants.
+            ns_def = argparse.Namespace(
+                hub_dir=hub_dir,
+                blackboard_dir=None,
+                config=None,
+                remote=["worker-def"],
+                remote_state_dir=None,
+                sync_cmd=None,
+            )
+            _, _, r_remotes_def, r_cmd_def = hub_sync._resolve_hub_and_remotes(ns_def)
+            self.assertEqual(r_cmd_def, DEFAULT_SYNC_CMD)
+            self.assertEqual(r_remotes_def[0].remote_state_dir, DEFAULT_REMOTE_STATE_DIR)
+
+            # Duplicate remote names rejected in both _resolve_hub_and_remotes and sync_all_remotes.
+            ns_dup = argparse.Namespace(
+                hub_dir=hub_dir,
+                blackboard_dir=None,
+                config=None,
+                remote=["dup-host", "dup-host"],
+                remote_state_dir=None,
+                sync_cmd=None,
+            )
+            with self.assertRaises(ValueError):
+                hub_sync._resolve_hub_and_remotes(ns_dup)
+            with self.assertRaises(ValueError):
+                sync_all_remotes(
+                    hub_dir,
+                    [RemoteSpec("dup-host", str(base / "r1")), RemoteSpec("dup-host", str(base / "r2"))],
+                    runner=make_local_transport_runner(),
+                )
+
+    def test_transport_error_aborts_remote_while_rpc_error_rejects_single_object(self) -> None:
+        """CAP #4: SyncTransportError aborts mid-get_blob/put_blob with ok=False; SyncRpcError isolates per object."""
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory(prefix="disp-sync-err-") as td:
+            base = Path(td)
+            ctrl_dir = base / "ctrl"
+            rem_a_dir = base / "rem-a"
+            rem_b_dir = base / "rem-b"
+            ctrl_hub = HubState(ctrl_dir, clock=clock)
+            rem_a = HubState(rem_a_dir, clock=clock)
+            rem_b = HubState(rem_b_dir, clock=clock)
+
+            b1 = b'{"blob": 1}\n'
+            b2 = b'{"blob": 2}\n'
+            b3 = b'{"blob": 3}\n'
+            s1, s2, s3 = (hashlib.sha256(x).hexdigest() for x in (b1, b2, b3))
+            rem_a.put_artifact(s1, b1, kind="receipt", producer="rem-a")
+            rem_a.put_artifact(s2, b2, kind="receipt", producer="rem-a")
+            rem_b.put_artifact(s3, b3, kind="receipt", producer="rem-b")
+
+            # A. Mid-get_blob transport disconnect aborts rem-a immediately (does not loop remaining blobs)
+            #    while rem-b still succeeds.
+            seen_get_blobs: list[str] = []
+
+            def _mid_get_transport_fail(
+                remote: str,
+                req: dict[str, Any],
+                real_call: Callable[[], tuple[int, bytes, bytes]],
+            ) -> tuple[int, bytes, bytes]:
+                if remote == "rem-a" and req.get("op") == "get_blob":
+                    seen_get_blobs.append(str(req.get("sha256")))
+                    return 255, b"", b"ssh: broken pipe mid-transfer"
+                return real_call()
+
+            targets = [
+                RemoteSpec(name="rem-a", remote_state_dir=str(rem_a_dir)),
+                RemoteSpec(name="rem-b", remote_state_dir=str(rem_b_dir)),
+            ]
+            rep_tr = sync_all_remotes(
+                ctrl_dir,
+                targets,
+                runner=make_local_transport_runner(interceptor=_mid_get_transport_fail),
+                clock=clock,
+            )
+            self.assertFalse(rep_tr["remotes"]["rem-a"]["ok"])
+            self.assertEqual(rep_tr["remotes"]["rem-a"]["status"], "error")
+            self.assertIn("broken pipe", rep_tr["remotes"]["rem-a"]["error"])
+            self.assertEqual(len(seen_get_blobs), 1)
+            self.assertTrue(rep_tr["remotes"]["rem-b"]["ok"])
+            self.assertTrue(ctrl_hub.artifact_exists(s3))
+
+            # B. Per-object framed SyncRpcError rejects only s1 and still pulls s2 with ok=True.
+            def _single_rpc_error(
+                remote: str,
+                req: dict[str, Any],
+                real_call: Callable[[], tuple[int, bytes, bytes]],
+            ) -> tuple[int, bytes, bytes]:
+                if remote == "rem-a" and req.get("op") == "get_blob" and req.get("sha256") == s1:
+                    framed = (RESPONSE_MARKER + json.dumps({"ok": False, "error": "remote_cas_corruption"}) + "\n").encode("utf-8")
+                    return 0, framed, b""
+                return real_call()
+
+            rep_rpc = sync_all_remotes(
+                ctrl_dir,
+                [targets[0]],
+                runner=make_local_transport_runner(interceptor=_single_rpc_error),
+                clock=clock,
+            )
+            self.assertTrue(rep_rpc["remotes"]["rem-a"]["ok"])
+            self.assertEqual(rep_rpc["remotes"]["rem-a"]["cas"]["rejected"], 1)
+            self.assertEqual(rep_rpc["remotes"]["rem-a"]["cas"]["pulled"], 1)
+            self.assertFalse(ctrl_hub.artifact_exists(s1))
+            self.assertTrue(ctrl_hub.artifact_exists(s2))
+
+            # C. Mid-put_blob transport timeout aborts rem-a with ok=False.
+            c_blob = b'{"ctrl_out": 1}\n'
+            c_sha = hashlib.sha256(c_blob).hexdigest()
+            ctrl_hub.put_artifact(c_sha, c_blob, kind="receipt", producer="ctrl")
+
+            def _mid_put_timeout(
+                remote: str,
+                req: dict[str, Any],
+                real_call: Callable[[], tuple[int, bytes, bytes]],
+            ) -> tuple[int, bytes, bytes]:
+                if remote == "rem-a" and req.get("op") == "put_blob":
+                    raise subprocess.TimeoutExpired(cmd=["spark-run", remote], timeout=5.0)
+                return real_call()
+
+            rep_put = sync_all_remotes(
+                ctrl_dir,
+                [targets[0]],
+                runner=make_local_transport_runner(interceptor=_mid_put_timeout),
+                clock=clock,
+            )
+            self.assertFalse(rep_put["remotes"]["rem-a"]["ok"])
+            self.assertIn("timed out", rep_put["remotes"]["rem-a"]["error"])
+
+    def test_blackboard_mixed_utc_formats_and_tiebreak_claim_release_order(self) -> None:
+        """CAP #6: mixed Z vs .ffffffZ timestamps normalize on both local and remote merges, preserving claim/release order."""
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory(prefix="disp-sync-bb-ts-") as td:
+            base = Path(td)
+            ctrl_dir = base / "ctrl"
+            rem_dir = base / "rem"
+            ctrl_dir.mkdir()
+            rem_dir.mkdir()
+
+            # Write raw JSONL with mixed second-precision Z, microsecond .ffffffZ, and +00:00 offsets.
+            ctrl_seed = [
+                {
+                    "id": "bb-claim-c",
+                    "ts": "2026-07-01T12:00:00Z",
+                    "kind": "claim",
+                    "author": "agent-1",
+                    "track": "t",
+                    "topic": "topic-mixed",
+                    "summary": "claim before half-second release",
+                    "artifact_sha": None,
+                    "expires_at": "2026-07-01T13:00:00Z",
+                    "tags": [],
+                    "meta": {},
+                },
+                {
+                    "id": "bb-rel-c",
+                    "ts": "2026-07-01T12:01:00.250000Z",
+                    "kind": "release",
+                    "author": "agent-2",
+                    "track": "t",
+                    "topic": "topic-rev",
+                    "summary": "release after remote Z claim",
+                    "artifact_sha": None,
+                    "expires_at": None,
+                    "tags": [],
+                    "meta": {},
+                },
+                {
+                    "id": "bb-tie-b",
+                    "ts": "2026-07-01T12:02:00+00:00",
+                    "kind": "finding",
+                    "author": "agent-1",
+                    "track": "t",
+                    "topic": "tie",
+                    "summary": "tie b",
+                    "artifact_sha": None,
+                    "expires_at": None,
+                    "tags": [],
+                    "meta": {},
+                },
+            ]
+            rem_seed = [
+                {
+                    "id": "bb-rel-r",
+                    "ts": "2026-07-01T12:00:00.500000Z",
+                    "kind": "release",
+                    "author": "agent-1",
+                    "track": "t",
+                    "topic": "topic-mixed",
+                    "summary": "release at +0.5s",
+                    "artifact_sha": None,
+                    "expires_at": None,
+                    "tags": [],
+                    "meta": {},
+                },
+                {
+                    "id": "bb-claim-r",
+                    "ts": "2026-07-01T12:01:00Z",
+                    "kind": "claim",
+                    "author": "agent-2",
+                    "track": "t",
+                    "topic": "topic-rev",
+                    "summary": "remote claim at whole second",
+                    "artifact_sha": None,
+                    "expires_at": "2026-07-01T13:00:00Z",
+                    "tags": [],
+                    "meta": {},
+                },
+                {
+                    "id": "bb-tie-a",
+                    "ts": "2026-07-01T12:02:00.000000Z",
+                    "kind": "finding",
+                    "author": "agent-2",
+                    "track": "t",
+                    "topic": "tie",
+                    "summary": "tie a",
+                    "artifact_sha": None,
+                    "expires_at": None,
+                    "tags": [],
+                    "meta": {},
+                },
+            ]
+            (ctrl_dir / "blackboard.jsonl").write_text(
+                "".join(json.dumps(r) + "\n" for r in ctrl_seed), encoding="utf-8"
+            )
+            (rem_dir / "blackboard.jsonl").write_text(
+                "".join(json.dumps(r) + "\n" for r in rem_seed), encoding="utf-8"
+            )
+
+            rep = sync_all_remotes(
+                ctrl_dir,
+                [RemoteSpec(name="worker-ts", remote_state_dir=str(rem_dir))],
+                runner=make_local_transport_runner(),
+                clock=clock,
+            )
+            self.assertTrue(rep["remotes"]["worker-ts"]["ok"])
+
+            expected_order = ["bb-claim-c", "bb-rel-r", "bb-claim-r", "bb-rel-c", "bb-tie-a", "bb-tie-b"]
+            ctrl_rows = read_jsonl(ctrl_dir / "blackboard.jsonl")
+            rem_rows = read_jsonl(rem_dir / "blackboard.jsonl")
+            self.assertEqual([r["id"] for r in ctrl_rows], expected_order)
+            self.assertEqual([r["id"] for r in rem_rows], expected_order)
+            for row in ctrl_rows + rem_rows:
+                self.assertRegex(row["ts"], r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\Z")
+
+            check_now = dt.datetime(2026, 7, 1, 12, 10, 0, tzinfo=dt.timezone.utc)
+            self.assertEqual(read_blackboard_view(ctrl_dir, now=check_now)["active_claims"], [])
+            self.assertEqual(read_blackboard_view(rem_dir, now=check_now)["active_claims"], [])
+
+    def test_malformed_remote_task_isolation_scoped_accepted_ids_and_report_ts(self) -> None:
+        """Finding #7 & #8: malformed remote tasks are isolated individually, accepted_task_ids is scoped, report ts is write-time."""
+        clock = FakeClock()
+        with tempfile.TemporaryDirectory(prefix="disp-sync-iso-") as td:
+            base = Path(td)
+            ctrl_dir = base / "ctrl"
+            rem_dir = base / "rem"
+            ctrl_hub = HubState(ctrl_dir, clock=clock)
+            HubState(rem_dir, clock=clock)
+
+            ctrl_hub.enqueue_task({"task_id": "t-good", "kind": "noop_echo", "arch": "any", "payload": {}})
+            ctrl_hub.enqueue_task({"task_id": "t-push-ok", "kind": "noop_echo", "arch": "aarch64", "payload": {}})
+            ctrl_hub.enqueue_task({"task_id": "t-unpushed", "kind": "noop_echo", "arch": "x86_64", "payload": {}})
+
+            def _malformed_interceptor(
+                remote: str,
+                req: dict[str, Any],
+                real_call: Callable[[], tuple[int, bytes, bytes]],
+            ) -> tuple[int, bytes, bytes]:
+                rc, out_b, err_b = real_call()
+                obj = parse_remote_response(out_b)
+                if req.get("op") == "snapshot":
+                    obj["host_arch"] = "aarch64"
+                    obj["tasks"].update({
+                        "t-bad-cb": {
+                            "task_id": "t-bad-cb",
+                            "kind": "noop_echo",
+                            "status": "done",
+                            "completed_by": "bad\x00worker",
+                            "output_artifacts": [],
+                        },
+                        "t-bad-att": {
+                            "task_id": "t-bad-att",
+                            "kind": "noop_echo",
+                            "status": "done",
+                            "attempts": "not-an-int",
+                            "output_artifacts": [],
+                        },
+                        "t-bad-ts": {
+                            "task_id": "t-bad-ts",
+                            "kind": "noop_echo",
+                            "status": "leased",
+                            "leased_by": "w-1",
+                            "lease_expires_at": "not-a-timestamp",
+                        },
+                        "t-bad-err": {
+                            "task_id": "t-bad-err",
+                            "kind": "noop_echo",
+                            "status": "failed",
+                            "error": "E" * 20000,
+                        },
+                        "t-bad-lb": {
+                            "task_id": "t-bad-lb",
+                            "kind": "noop_echo",
+                            "status": "leased",
+                            "leased_by": "../escape",
+                            "lease_expires_at": "2026-07-01T13:00:00Z",
+                        },
+                        "t-good": {
+                            "task_id": "t-good",
+                            "kind": "noop_echo",
+                            "status": "done",
+                            "completed_by": "w-good",
+                            "completed_at": "2026-07-01T12:00:01Z",
+                            "updated_at": "2026-07-01T12:00:01Z",
+                            "attempts": 1,
+                            "result": {"ok": True},
+                            "output_artifacts": [],
+                        },
+                    })
+                elif req.get("op") == "push_state":
+                    clock.advance(17)
+                    obj["accepted_task_ids"] = ["t-push-ok", "t-unpushed", "t-phantom"]
+                return rc, (RESPONSE_MARKER + json.dumps(obj) + "\n").encode("utf-8"), err_b
+
+            target = RemoteSpec(name="worker-iso", remote_state_dir=str(rem_dir), arch="aarch64")
+            rep = sync_all_remotes(
+                ctrl_dir,
+                [target],
+                runner=make_local_transport_runner(interceptor=_malformed_interceptor),
+                clock=clock,
+            )
+            r = rep["remotes"]["worker-iso"]
+            self.assertTrue(r["ok"])
+            self.assertGreaterEqual(r["tasks"]["rejected"], 5)
+            self.assertEqual(ctrl_hub.get_task("t-good")["status"], "done")
+            self.assertEqual(ctrl_hub.get_task("t-good")["completed_by"], "w-good")
+
+            # accepted_task_ids intersection: only actually-pushed t-push-ok is bridge-leased; t-unpushed stays pending.
+            self.assertEqual(ctrl_hub.get_task("t-push-ok")["status"], "leased")
+            self.assertEqual(ctrl_hub.get_task("t-push-ok")["leased_by"], "sync:worker-iso")
+            self.assertEqual(ctrl_hub.get_task("t-unpushed")["status"], "pending")
+
+            # report["ts"] reflects completion/write time (t0+17s), not start time (t0).
+            self.assertEqual(rep["ts"], "2026-07-01T12:00:17.000000Z")
+
     def test_cli_once_and_strict_mode(self) -> None:
         from contextlib import redirect_stdout
         import io
         from rsi import hub_sync
 
-        with tempfile.TemporaryDirectory(prefix="disp-sync-cli-") as td:
-            base = Path(td)
-            ctrl_dir = base / "ctrl"
-            rem_dir = base / "rem"
-            HubState(rem_dir)
+        prev_int = signal.getsignal(signal.SIGINT)
+        prev_term = signal.getsignal(signal.SIGTERM)
+        try:
+            with tempfile.TemporaryDirectory(prefix="disp-sync-cli-") as td:
+                base = Path(td)
+                ctrl_dir = base / "ctrl"
+                rem_dir = base / "rem"
+                HubState(rem_dir)
 
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc = hub_sync.main([
-                    "--hub-dir", str(ctrl_dir),
-                    "--remote", "worker-cli",
-                    "--remote-state-dir", str(rem_dir),
-                    "--sync-cmd", "nonexistent-sync-wrapper-cmd-xyz",
-                    "--timeout", "5",
-                    "--max-bytes", "65536",
-                    "--once",
-                ])
-            self.assertEqual(rc, 0)
-            parsed = json.loads(buf.getvalue())
-            self.assertEqual(parsed["totals"]["remotes_error"], 1)
-            self.assertTrue((ctrl_dir / "hub_sync_status.json").is_file())
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc = hub_sync.main([
+                        "--hub-dir", str(ctrl_dir),
+                        "--remote", "worker-cli",
+                        "--remote-state-dir", str(rem_dir),
+                        "--sync-cmd", "nonexistent-sync-wrapper-cmd-xyz",
+                        "--timeout", "5",
+                        "--max-bytes", "65536",
+                        "--once",
+                    ])
+                self.assertEqual(rc, 0)
+                parsed = json.loads(buf.getvalue())
+                self.assertEqual(parsed["totals"]["remotes_error"], 1)
+                self.assertTrue((ctrl_dir / "hub_sync_status.json").is_file())
+                self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+                self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
 
-            buf2 = io.StringIO()
-            with redirect_stdout(buf2):
-                rc_strict = hub_sync.main([
-                    "--hub-dir", str(ctrl_dir),
-                    "--remote", "worker-cli",
-                    "--remote-state-dir", str(rem_dir),
-                    "--sync-cmd", "nonexistent-sync-wrapper-cmd-xyz",
-                    "--timeout", "5",
-                    "--once",
-                    "--strict",
-                ])
-            self.assertEqual(rc_strict, 1)
+                buf2 = io.StringIO()
+                with redirect_stdout(buf2):
+                    rc_strict = hub_sync.main([
+                        "--hub-dir", str(ctrl_dir),
+                        "--remote", "worker-cli",
+                        "--remote-state-dir", str(rem_dir),
+                        "--sync-cmd", "nonexistent-sync-wrapper-cmd-xyz",
+                        "--timeout", "5",
+                        "--once",
+                        "--strict",
+                    ])
+                self.assertEqual(rc_strict, 1)
+                self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+                self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+        finally:
+            signal.signal(signal.SIGINT, prev_int)
+            signal.signal(signal.SIGTERM, prev_term)
 
 
 if __name__ == "__main__":
