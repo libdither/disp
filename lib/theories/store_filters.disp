@@ -1,5 +1,5 @@
 // Cached bucket-filter commutation lemmas for FlatStore <-> SixBucketStore refinement.
-// lint-allow-file(no-tree-type, max-params, no-pair-chain)
+// lint-allow-file(no-tree-type)
 open use "../surface.disp"
 let elab_settings := cons(("seed_depth", 8), elab_settings)
 open use "../../core/sym_machine.disp"
@@ -58,8 +58,9 @@ rec resolve_filter : {xs : Log, v : Tree} -> Eq(resolve_head(xs, v), resolve_hea
 		else if (v_is_sym(v)) {
 			let hd := xs.fst
 			let tl := xs.snd
+			let (_tag, (_u, rhs)) := hd
 			seq(resolve_filter(tl, v),
-				if (OpEnv.is_l_subst(hd)) { seq(resolve_filter(tl, hd.snd.snd), t) } else { t })
+				if (OpEnv.is_l_subst(hd)) { seq(resolve_filter(tl, rhs), t) } else { t })
 		} else {
 			seq(resolve_non_sym(xs, v), seq(resolve_non_sym(proj_tot(xs, true), v), t))
 		}

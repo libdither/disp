@@ -77,6 +77,17 @@ class RsiPhase0Tests(unittest.TestCase):
         self.assertTrue(r1["blocked"])
         self.assertEqual(r1["tier1a"], ["core/primitives.disp"])
 
+        r1_min = classify_diff_paths([
+            "core/min_kernel.disp",
+            "core/min_kernel.lock.json",
+            "core/export_min.py",
+            "core/verify_min.sh",
+            "core/fast_lift.py",
+            "core/export_witness.py",
+        ])
+        self.assertTrue(r1_min["blocked"])
+        self.assertEqual(len(r1_min["tier1a"]), 6)
+
         r2 = classify_diff_paths(["lib/frontend/loader.disp"], from_worker=True)
         self.assertFalse(r2["blocked"])
         self.assertTrue(r2["human_merge_required"])

@@ -68,14 +68,14 @@ Lemma cert_rows_go_eq (node : Tree) :
 Proof.
   induction node as [| xs _ | xl xr ihl ihr ihf _] using payloadInd.
   - split; intro allowed; [| reflexivity].
-    simpl cert_rows_go_m. unfold certRowsOk.
+    simpl cert_rows_go_m. unfold certRowsOk, KernelTransferEnv.row_subset_m, KernelTransferEnv.pair_fst_m.
     simpl. reflexivity.
   - split; intro allowed; [| reflexivity].
-    simpl cert_rows_go_m. unfold certRowsOk.
+    simpl cert_rows_go_m. unfold certRowsOk, KernelTransferEnv.row_subset_m, KernelTransferEnv.pair_fst_m.
     change (pair_fst_m (TStem xs)) with xs.
     destruct (row_subset_is_bool xs allowed) as [h|h]; rewrite h; reflexivity.
   - split; intro allowed.
-    + simpl cert_rows_go_m. unfold certRowsOk.
+    + simpl cert_rows_go_m. unfold certRowsOk, KernelTransferEnv.row_subset_m, KernelTransferEnv.pair_fst_m.
       change (pair_fst_m (TFork xl xr)) with xl.
       simpl selT.
       destruct (row_subset_m xl allowed); [| reflexivity | reflexivity].
