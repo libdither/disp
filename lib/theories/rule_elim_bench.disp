@@ -1,0 +1,513 @@
+// Phase C2: Derived-rule elimination translators & mandatory benchmarks
+// (`nat_add`, `add_rhs`, `ack`, `skip_case`, `reuse_left`, `ack_elim`).
+// lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
+open use raw "../../core/primitives.disp"
+open use raw "../../core/eff.disp"
+open use raw "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use raw "auto.disp"
+
+// ---- Shared proof builders & inspection helpers ----
+
+let nat_sig := (v_conc(Nat), v_conc(pair(t, Nat)))
+let p_check := {n} => ProofOp.Pure_Check(n).with_k(t)
+let u_check := {n} => ProofOp.Univ_Check(n).with_k(t)
+let pi_check := {n, k} => ProofOp.Pi_Check(n).with_k(k)
+let ind_check := {n, k} => ProofOp.Ind_Check(n).with_k(k)
+let ind_app := {f, x, n, p1, p2} => ProofOp.Ind_App(f, x, n).with_k((p1, p2))
+let pi_app := {f, sig, x, n, p1, p2} => ProofOp.Pi_App(f, sig, x, n).with_k((p1, p2))
+let step_hyp := {u, P, n, p0, p1, p2} => ProofOp.Pure_StepHyp(u, P, n).with_k((p0, (p1, p2)))
+let memo_eval := {f, x, n, k} => ProofOp.Ind_MemoEval(f, x, n).with_k(k)
+let transfer_pf := {steps, lvl, ty_pf} => ProofOp.Univ_Transfer(steps, lvl).with_k(ty_pf)
+
+rec nat_add_u := {a, b} => if (is_zero(a)) { b } else { succ(nat_add_u(nat_pred(a), b)) }
+rec nat_sub1 := {n} => if (is_zero(n)) { 0 } else { nat_pred(n) }
+rec tree_nodes := {x} =>
+	match x {
+		Leaf => 1,
+		Stem(c) => succ(tree_nodes(c)),
+		Fork(l, r) => succ(nat_add_u(tree_nodes(l), tree_nodes(r))),
+	}
+
+rec has_op_tag := {tag, pf} =>
+	match pf {
+		Fork(l, r) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				(is_fork(op) && op.fst == tag) || has_op_tag(tag, r)
+			} else { has_op_tag(tag, l) || has_op_tag(tag, r) },
+		_ => false,
+	}
+
+rec cert_has_op_go := {tag, is_node, x} =>
+	if (is_node) {
+		if (is_fork(x) && is_fork(x.snd) && is_fork(x.snd.snd) && is_fork(x.snd.snd.snd)) {
+			has_op_tag(tag, Cert.proof(x)) || cert_has_op_go(tag, false, Cert.deps(x))
+		} else { false }
+	} else {
+		match x {
+			Fork(d, rest) => cert_has_op_go(tag, true, d) || cert_has_op_go(tag, false, rest),
+			_ => false,
+		}
+	}
+cert_has_op := {tag, c} => cert_has_op_go(tag, true, c)
+
+let TAG_STEP_GOAL := eff_op_val(ProofOp.Pure_StepGoal(0)).fst
+let TAG_MEMO_EVAL := eff_op_val(ProofOp.Ind_MemoEval(v_leaf, v_leaf, 0)).fst
+let TAG_TREE_REC  := eff_op_val(ProofOp.TreeRec_Check(0)).fst
+let TAG_BATCH_SEQ := 19
+
+// ---- Reduced checkers (one dropped op per probe) ----
+
+let make_filtered_checker := {drop_tag} => {
+	let dispatch_filtered := {row, go, frame} => {
+		let op := Frame.op(frame)
+		if (is_fork(op) && op.fst == drop_tag) { false } else { dispatch_row(row, go, frame) }
+	}
+	let rec walk := {state, node} =>
+		if (is_leaf(state)) {
+			let (row, deps, ty, val, pf) := node
+			is_fork(node) && is_fork(node.snd) && is_fork(node.snd.snd) && is_fork(node.snd.snd.snd) &&
+			row_subset(row, ROW_INTENSIONAL) &&
+			if let Stem(env) = walk(t(pair(row, empty_env)), deps) {
+				let goal := goal_call(v_conc(ty), v_conc(val))
+				eff_engine(dispatch_filtered(row), pf, Req.new(Ctx.new(env, 0), goal, pf))
+			} else { false }
+		} else {
+			let (row, env) := state.fst
+			match node {
+				Leaf => t(env),
+				Fork(dep, rest) =>
+					if (row_subset(Cert.row(dep), row) && walk(t, dep)) {
+						let next := Ty.assume_verified(env, Cert.ty(dep), Cert.val(dep))
+						walk(t(pair(row, next)), rest)
+					} else { t },
+				_ => t,
+			}
+		}
+	{c} => walk(t, c)
+}
+
+check_no_stepgoal := make_filtered_checker(TAG_STEP_GOAL)
+check_no_memo     := make_filtered_checker(TAG_MEMO_EVAL)
+check_no_treerec  := make_filtered_checker(TAG_TREE_REC)
+
+// ---- C1: BatchSeq (op tag 19) compression & expansion (Poly monad morphism) ----
+
+let is_linear_op := {op} =>
+	is_fork(op) && (op.fst == 5 || op.fst == 6 || op.fst == 9 || op.fst == 10 || op.fst == 12 || op.fst == 14)
+
+rec collect_linear := {pf} =>
+	if (is_eff_op(pf)) {
+		let op := eff_op_val(pf)
+		let k := eff_op_k(pf)
+		if (is_linear_op(op)) {
+			let (ops, tail) := collect_linear(k)
+			(cons(op, ops), tail)
+		} else { (nil, pf) }
+	} else { (nil, pf) }
+
+rec compress_pf := {pf} =>
+	match pf {
+		Fork(l, r) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				if (is_linear_op(op)) {
+					let (ops, tail) := collect_linear(pf)
+					if (is_fork(ops) && is_fork(ops.snd)) {
+						eff_op(pair(TAG_BATCH_SEQ, ops), compress_pf(tail))
+					} else { eff_op(op, compress_pf(r)) }
+				} else { eff_op(op, compress_pf(r)) }
+			} else { pair(compress_pf(l), compress_pf(r)) },
+		_ => pf,
+	}
+
+rec fold_ops := {ops, k} =>
+	match ops {
+		Fork(op, rest) => eff_op(op, fold_ops(rest, k)),
+		_ => k,
+	}
+
+rec expand_pf := {pf} =>
+	match pf {
+		Fork(l, r) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				if (is_fork(op) && op.fst == TAG_BATCH_SEQ) { fold_ops(op.snd, expand_pf(r)) }
+				else { eff_op(op, expand_pf(r)) }
+			} else { pair(expand_pf(l), expand_pf(r)) },
+		_ => pf,
+	}
+
+rec map_cert_pf_go := {f_pf, is_node, x} =>
+	if (is_node) {
+		if (is_fork(x) && is_fork(x.snd) && is_fork(x.snd.snd) && is_fork(x.snd.snd.snd)) {
+			let (row, deps, ty, val, pf) := x
+			Cert.new(row, map_cert_pf_go(f_pf, false, deps), ty, val, f_pf(pf))
+		} else { x }
+	} else {
+		match x {
+			Fork(d, rest) => cons(map_cert_pf_go(f_pf, true, d), map_cert_pf_go(f_pf, false, rest)),
+			_ => x,
+		}
+	}
+map_cert_pf := {f_pf, c} => map_cert_pf_go(f_pf, true, c)
+
+compress_cert := {c} => map_cert_pf(compress_pf, c)
+D_batch       := {c} => map_cert_pf(expand_pf, c)
+
+// ---- C2a: Structural Poly monad morphism eliminating PureOp.StepGoal ----
+
+// Absorb accumulated `StepGoal(acc)` budget into the next goal-stepping op.
+rec elim_stepgoal_pf := {acc, pf} =>
+	match pf {
+		Fork(l, r) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				if (is_fork(op)) {
+					let tag := op.fst
+					let arg := op.snd
+					if (tag == TAG_STEP_GOAL) {
+						elim_stepgoal_pf(nat_add_u(acc, arg), r)
+					} else if (tag == 0) {
+						// PureOp.Check(steps)
+						eff_op((0, nat_add_u(acc, arg)), elim_stepgoal_pf(0, r))
+					} else if (tag == 1) {
+						// PureOp.AndThen(steps): first branch consumes goal, second starts fresh thunk
+						let k1 := if (is_fork(r)) { pair(elim_stepgoal_pf(0, r.fst), elim_stepgoal_pf(0, r.snd)) } else { r }
+						eff_op((1, nat_add_u(acc, arg)), k1)
+					} else if (tag == 6) {
+						// PiOp.Check(steps)
+						eff_op((6, nat_add_u(acc, arg)), elim_stepgoal_pf(0, r))
+					} else if (tag == 8) {
+						// UnivOp.Check(steps) (0 means default 32)
+						let eff_s := if (is_zero(arg)) { 32 } else { arg }
+						eff_op((8, nat_add_u(acc, eff_s)), elim_stepgoal_pf(0, r))
+					} else if (tag == 9 && is_fork(arg)) {
+						// UnivOp.Transfer(steps, lvl)
+						eff_op((9, (nat_add_u(acc, arg.fst), arg.snd)), elim_stepgoal_pf(0, r))
+					} else if (tag == 10) {
+						// IndOp.Check(steps)
+						eff_op((10, nat_add_u(acc, arg)), elim_stepgoal_pf(0, r))
+					} else if (tag == 13) {
+						// WOp.Check(steps)
+						eff_op((13, nat_add_u(acc, arg)), elim_stepgoal_pf(0, r))
+					} else if (tag == 15) {
+						// TreeRecOp.Check(steps)
+						eff_op((15, nat_add_u(acc, arg)), elim_stepgoal_pf(0, r))
+					} else if (tag == 16) {
+						// WRecOp.Check(steps)
+						eff_op((16, nat_add_u(acc, arg)), elim_stepgoal_pf(0, r))
+					} else if (tag == 4 || tag == 7 || tag == 11) {
+						// PureOp.Cut / PiOp.App / IndOp.App: k.fst is fresh premise, k.snd keeps goal!
+						let k1 := if (is_fork(r)) { pair(elim_stepgoal_pf(0, r.fst), elim_stepgoal_pf(acc, r.snd)) } else { r }
+						eff_op(op, k1)
+					} else {
+						// StepHyp / SplitValid / MemoEval / Unpack / Intensional: keep goal on all branches
+						eff_op(op, elim_stepgoal_pf(acc, r))
+					}
+				} else { eff_op(op, elim_stepgoal_pf(acc, r)) }
+			} else { pair(elim_stepgoal_pf(acc, l), elim_stepgoal_pf(acc, r)) },
+		_ => pf,
+	}
+
+D_no_stepgoal := {c} => map_cert_pf(elim_stepgoal_pf(0), c)
+
+// ---- C2b: Context-guided translator eliminating IndOp.MemoEval ----
+
+rec shift_val := {r, y, v} =>
+	match v {
+		Val.VSym(u) => if (u == r) { y } else if (nat_lt(r, u)) { Val.VSym(nat_pred(u)) } else { v },
+		Val.VStem(c) => v_stem(shift_val(r, y, c)),
+		Val.VFork(l, ri) => v_fork(shift_val(r, y, l), shift_val(r, y, ri)),
+		Val.VEq1(lhs) => Val.VEq1(shift_val(r, y, lhs)),
+		_ => v,
+	}
+
+let shift_var := {r, u} => if (nat_lt(r, u)) { nat_pred(u) } else { u }
+
+// Substitute `v_sym(r) -> y` and decrement var indices `> r` across a proof tree `pf`.
+rec subst_pf := {r, y, pf} =>
+	match pf {
+		Fork(l, ri) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				let op1 := if (is_fork(op)) {
+					let tag := op.fst
+					let arg := op.snd
+					if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) {
+						// PureOp.StepHyp(u, P, steps)
+						(2, (shift_var(r, arg.fst), (shift_val(r, y, arg.snd.fst), arg.snd.snd)))
+					} else if (tag == 7 && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd)) {
+						// PiOp.App(f0, sig, x0, steps)
+						let (f0, sig, x0, st) := arg
+						let sig1 := if (is_fork(sig)) { pair(shift_val(r, y, sig.fst), shift_val(r, y, sig.snd)) } else { sig }
+						(7, (shift_val(r, y, f0), (sig1, (shift_val(r, y, x0), st))))
+					} else if (tag == 11 && is_fork(arg) && is_fork(arg.snd)) {
+						// IndOp.App(f0, x0, steps)
+						let (f0, x0, st) := arg
+						(11, (shift_val(r, y, f0), (shift_val(r, y, x0), st)))
+					} else if (tag == 12 && is_fork(arg) && is_fork(arg.snd)) {
+						// IndOp.MemoEval(f, x, steps)
+						let (f0, x0, st) := arg
+						(12, (shift_val(r, y, f0), (shift_val(r, y, x0), st)))
+					} else if (tag == 14 && is_fork(arg)) {
+						// WOp.Unpack(u, steps)
+						(14, (shift_var(r, arg.fst), arg.snd))
+					} else if (tag == 17) {
+						(17, shift_var(r, arg))
+					} else if (tag == 18 && is_fork(arg)) {
+						(18, (shift_val(r, y, arg.fst), shift_val(r, y, arg.snd)))
+					} else { op }
+				} else { op }
+				eff_op(op1, subst_pf(r, y, ri))
+			} else { pair(subst_pf(r, y, l), subst_pf(r, y, ri)) },
+		_ => pf,
+	}
+
+// Walk proof alongside symbolic Ctx; at every `IndOp.MemoEval(f, x, steps)`, compute
+// `y = eval_mach(env, steps, MRun(f, x, nil))`, drop the op, and substitute `v_sym(next) -> y` in `k`.
+rec elim_memo_go := {ctx, goal, pf} =>
+	if (ctx.env.pruned) { pf }
+	else if (is_eff_op(pf)) {
+		let op := eff_op_val(pf)
+		let k := eff_op_k(pf)
+		if (is_fork(op)) {
+			let tag := op.fst
+			let arg := op.snd
+			if (tag == TAG_MEMO_EVAL && is_fork(arg) && is_fork(arg.snd)) {
+				let (f, x, steps) := arg
+				if let Stem(y) = eval_mach(ctx.env, steps, Mach.MRun(f, x, nil)) {
+					elim_memo_go(ctx, goal, subst_pf(ctx.next, y, k))
+				} else { pf }
+			} else if (tag == 6 || tag == 10) {
+				// PiOp.Check / IndOp.Check (intro in Goal.Eff)
+				if (not(valid_goal(goal))) {
+					if let Stem((code, A, rest, resume)) = Ops.read(ctx.env, goal, arg) {
+						if (code == v_conc(0) && v_is_fork(rest) && resume == v_conc(eff_pure)) {
+							let fam := v_left(rest)
+							let fn := v_right(rest)
+							let u := ctx.next
+							let e := Ty.assume(ctx.env, A, u)
+							let env1 := if (tag == 10) { e.push_fact(Layer.LRec(fn, Sig.new(A, fam), v_sym(u))) } else { e }
+							eff_op(op, elim_memo_go(Ctx.new(env1, succ(u)), goal_body(fam, fn, v_sym(u)), k))
+						} else { pf }
+					} else { pf }
+				} else { pf }
+			} else if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) {
+				// PureOp.StepHyp(u, P, steps)
+				let (u, P, steps) := arg
+				let env := ctx.env
+				let scan := sequence_at(steps, ctx, true, start_hyp(env, P, u))
+				if let Stem(parts) = scan {
+					eff_op(op, elim_memo_go(ctx.with_env(Ops.learn_sequence(8, ctx, steps, parts)), goal, k))
+				} else {
+					let m := scan.snd
+					let (q, w, st) := m.snd
+					if (Mach.is_m_stuck(m) && Ops.is_triage_val(q) && descendant_of(env, u, w) && is_fork(k) && is_fork(k.snd)) {
+						let n := ctx.next
+						let arm := {val, nx} => {
+							let e0 := env.push_subst(w.snd, val)
+							let e1 := Ops.invert_step(Ctx.new(e0, nx), steps, m_step_core_go(true, q, val, st))
+							Ops.refine_ctx(env, e1, nx)
+						}
+						let k0 := elim_memo_go(arm(v_leaf, n), goal, k.fst)
+						let k1 := elim_memo_go(arm(v_stem(v_sym(n)), succ(n)), goal, k.snd.fst)
+						let k2 := elim_memo_go(arm(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))), goal, k.snd.snd)
+						eff_op(op, (k0, (k1, k2)))
+					} else { pf }
+				}
+			} else if (tag == 5 && Goal.is_eff(goal)) {
+				eff_op(op, elim_memo_go(ctx, Goal.Eff(to_call(arg, ctx.env, goal.snd)), k))
+			} else { pf }
+		} else { pf }
+	} else { pf }
+
+rec d_no_memo_go := {is_node, env, x} =>
+	if (is_node) {
+		if (is_fork(x) && is_fork(x.snd) && is_fork(x.snd.snd) && is_fork(x.snd.snd.snd)) {
+			let (row, deps, ty, val, pf) := x
+			let (deps1, env1) := d_no_memo_go(false, empty_env, deps)
+			let goal := goal_call(v_conc(ty), v_conc(val))
+			Cert.new(row, deps1, ty, val, elim_memo_go(Ctx.new(env1, 0), goal, pf))
+		} else { x }
+	} else {
+		match x {
+			Fork(dep, rest) => {
+				let d1 := d_no_memo_go(true, empty_env, dep)
+				let next := Ty.assume_verified(env, Cert.ty(d1), Cert.val(d1))
+				let (r1, e1) := d_no_memo_go(false, next, rest)
+				(cons(d1, r1), e1)
+			},
+			_ => (x, env),
+		}
+	}
+D_no_memo := {c} => d_no_memo_go(true, empty_env, c)
+
+// ---- Mandatory Workloads ----
+
+// 1. nat_add (core/kernel.test.disp:185)
+rec nat_add := {a, b} => if (is_zero(a)) { b } else { succ(nat_add(nat_pred(a), b)) }
+let pf_nat_add := ind_check(64,
+	step_hyp(0, v_conc(Nat), 128,
+		pi_check(64, p_check(128)),
+		p_check(0),
+		step_hyp(0, v_conc(Nat), 128,
+			pi_check(64,
+				ind_app(v_conc(nat_add), v_sym(2), 64, p_check(32),
+					pi_app(v_sym(4), nat_sig, v_sym(3), 64, p_check(32), p_check(256)))),
+			p_check(0),
+			p_check(0))))
+cert_nat_add := Cert.new(ROW_IND, [], Fn(Nat, Fn(Nat, Nat)), nat_add, pf_nat_add)
+
+// 2. add_rhs (core/kernel.test.disp:428, uses IndOp.MemoEval)
+rec add_rhs := {a, b} => if (is_zero(b)) { a } else { succ(add_rhs(a, nat_pred(b))) }
+let pf_add_rhs := ind_check(64,
+	memo_eval(v_conc(add_rhs), v_sym(0), 64,
+		ind_check(64,
+			step_hyp(2, v_conc(Nat), 128,
+				p_check(128),
+				p_check(0),
+				step_hyp(2, v_conc(Nat), 128,
+					ind_app(v_sym(1), v_sym(4), 64, p_check(32), p_check(256)),
+					p_check(0),
+					p_check(0))))))
+cert_add_rhs := Cert.new(ROW_IND, [], Fn(Nat, Fn(Nat, Nat)), add_rhs, pf_add_rhs)
+
+// 3. ack (core/kernel.test.disp:449, nested induction + IndOp.MemoEval)
+rec ack := {m, n} =>
+	if (is_zero(m)) { succ(n) }
+	else if (is_zero(n)) { ack(nat_pred(m), 1) }
+	else { ack(nat_pred(m), ack(m, nat_pred(n))) }
+let pf_ack := ind_check(64,
+	step_hyp(0, v_conc(Nat), 128,
+		pi_check(64, p_check(128)),
+		p_check(0),
+		step_hyp(0, v_conc(Nat), 128,
+			memo_eval(v_conc(ack), v_sym(0), 64,
+				ind_check(64,
+					step_hyp(4, v_conc(Nat), 128,
+						ind_app(v_conc(ack), v_sym(2), 64, p_check(32),
+							pi_app(v_sym(5), nat_sig, v_conc(1), 64, p_check(128), p_check(256))),
+						p_check(0),
+						step_hyp(4, v_conc(Nat), 128,
+							ind_app(v_sym(3), v_sym(6), 64, p_check(32),
+								ind_app(v_conc(ack), v_sym(2), 64, p_check(32),
+									pi_app(v_sym(8), nat_sig, v_sym(7), 64, p_check(32), p_check(256)))),
+							p_check(0),
+							p_check(0))))),
+			p_check(0),
+			p_check(0))))
+cert_ack := Cert.new(ROW_IND, [], Fn(Nat, Fn(Nat, Nat)), ack, pf_ack)
+
+// 4. reuse_left (core/kernel.test.disp:178, uses PureOp.StepGoal(21))
+let endo_nat := Fn(Nat, Nat)
+let pf_succ := pi_check(32, p_check(128))
+let endo_nat_ty := ProofOp.Univ_Check(32).with_k(ProofOp.Pi_Check(32).with_k((u_check(32), u_check(32))))
+let transfer_succ := transfer_pf(32, 0, endo_nat_ty)
+let pf_reuse_left := ProofOp.Pure_AndThen(512).with_k((pf_succ, ProofOp.Pure_StepGoal(21).with_k(transfer_succ)))
+cert_reuse_left := Cert.new(ROW_BASE, [], Pair(endo_nat, endo_nat), (succ, succ), pf_reuse_left)
+
+// 5. skip_case (lib/theories/refinement_cases.disp:26)
+let skip_entries := [
+	(t, Tree -> Tree -> Tree -> Any, env_lookup_tagged),
+	(t, {xs : Tree, k : Tree, a : Tree, b : Tree} ->
+		Eq(env_lookup_tagged((OpEnv.LMemo(a, b), xs), ENV_TYPED, k), env_lookup_tagged(xs, ENV_TYPED, k)),
+		{_, _, _, _} => t)
+]
+cert_skip_case := {
+	let pfs := auto_cert_module_row(ROW_FULL, 8, 512, skip_entries)
+	if let Stem(ps) = pfs {
+		let c1 := Cert.new(ROW_FULL, [], Tree -> Tree -> Tree -> Any, env_lookup_tagged, ps.fst)
+		Cert.new(ROW_FULL, [c1],
+			{xs : Tree, k : Tree, a : Tree, b : Tree} ->
+				Eq(env_lookup_tagged((OpEnv.LMemo(a, b), xs), ENV_TYPED, k), env_lookup_tagged(xs, ENV_TYPED, k)),
+			{_, _, _, _} => t, ps.snd.fst)
+	} else { t }
+}
+
+// 6. tree_rec add & ack under ROW_ELIM (for C2c TreeRecOp probe)
+let tr_add := tree_rec({m} => m, t, {_l, r, _il, ir, m} => succ(ir((r, t), m)))
+let tr_ack := tree_rec(succ, t, {_l, r, _il, ir} => {
+	let prev := ir((r, t))
+	tree_rec(prev(1), t, {_h, n, _ih, recur} => prev(recur((n, t))))
+})
+cert_tr_add := {
+	let p := auto_cert_row(ROW_ELIM, 6, 2048, Fn(Nat, Fn(Nat, Nat)), tr_add)
+	if let Stem(pf) = p { Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), tr_add, pf) } else { t }
+}
+cert_tr_ack := {
+	let p := auto_cert_row(ROW_ELIM, 6, 2048, Fn(Nat, Fn(Nat, Nat)), tr_ack)
+	if let Stem(pf) = p { Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), tr_ack, pf) } else { t }
+}
+
+// Under ROW_HYBRID (where Cap.Ind is allowed), translate `tr_add` (tree_rec) into a pure `IndOp` proof
+// with ZERO `TreeRecOp`!
+let pf_tr_add_ind := ind_check(256,
+	step_hyp(0, v_conc(Nat), 256,
+		pi_check(512, p_check(2048)),
+		p_check(0),
+		step_hyp(0, v_conc(Nat), 256,
+			ind_app(v_conc(tr_add), v_sym(2), 256, p_check(256),
+				pi_check(512,
+					pi_app(v_sym(3), nat_sig, v_sym(4), 256, p_check(256), p_check(2048)))),
+			p_check(0),
+			p_check(0))))
+cert_tr_add_no_treerec := Cert.new(ROW_HYBRID, [], Fn(Nat, Fn(Nat, Nat)), tr_add, pf_tr_add_ind)
+
+// ---- Verification Tests ----
+
+// Baseline acceptance on fast explicit benchmark certs
+test check_cert(cert_nat_add) = true
+test check_cert(cert_add_rhs) = true
+test check_cert(cert_ack) = true
+test check_cert(cert_reuse_left) = true
+
+// C1: BatchSeq round-trip acceptance on explicit workloads
+test check_cert(D_batch(compress_cert(cert_nat_add))) = true
+test check_cert(D_batch(compress_cert(cert_add_rhs))) = true
+test check_cert(D_batch(compress_cert(cert_ack))) = true
+test check_cert(D_batch(compress_cert(cert_reuse_left))) = true
+
+// C2a: Eliminate PureOp.StepGoal — reuse_left fails without StepGoal before translation, PASSES after!
+test check_no_stepgoal(cert_reuse_left) = false
+test cert_has_op(TAG_STEP_GOAL, D_no_stepgoal(cert_reuse_left)) = false
+test check_no_stepgoal(D_no_stepgoal(cert_reuse_left)) = true
+test check_no_stepgoal(D_no_stepgoal(cert_nat_add)) = true
+test check_no_stepgoal(D_no_stepgoal(cert_add_rhs)) = true
+test check_no_stepgoal(D_no_stepgoal(cert_ack)) = true
+
+// C2b: Eliminate IndOp.MemoEval — add_rhs & ack fail without MemoEval before translation, PASS after!
+test check_no_memo(cert_add_rhs) = false
+test cert_has_op(TAG_MEMO_EVAL, D_no_memo(cert_add_rhs)) = false
+test check_no_memo(D_no_memo(cert_add_rhs)) = true
+test check_no_memo(cert_ack) = false
+test cert_has_op(TAG_MEMO_EVAL, D_no_memo(cert_ack)) = false
+test check_no_memo(D_no_memo(cert_ack)) = true
+test check_no_memo(D_no_memo(cert_nat_add)) = true
+
+// C2c: TreeRecOp policy barrier under ROW_ELIM vs translation under ROW_HYBRID
+test {
+	let c := cert_tr_add
+	check_cert(c) && not(check_no_treerec(c))
+} = true
+test {
+	let c := cert_tr_ack
+	check_cert(c) && not(check_no_treerec(c))
+} = true
+test cert_has_op(TAG_TREE_REC, cert_tr_add_no_treerec) = false
+test check_no_treerec(cert_tr_add_no_treerec) = true
+test check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), tr_add, pf_tr_add_ind)) = false
+
+// End-to-end skip_case check (runs auto_cert_module_row once, then tests baseline + C1 + C2a + C2b)
+test {
+	let c := cert_skip_case
+	let c_sg := D_no_stepgoal(c)
+	let c_me := D_no_memo(c)
+	check_cert(c) &&
+	check_cert(D_batch(compress_cert(c))) &&
+	not(cert_has_op(TAG_STEP_GOAL, c_sg)) &&
+	check_no_stepgoal(c_sg) &&
+	not(cert_has_op(TAG_MEMO_EVAL, c_me)) &&
+	check_no_memo(c_me)
+} = true

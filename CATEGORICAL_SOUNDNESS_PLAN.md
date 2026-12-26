@@ -1,217 +1,320 @@
-# Categorical Semantics, Proof Engineering & Kernel Refinement Plan
+# Minimal Trusted Kernel & Verified Refinement Plan
 
-*Revision 3 (2026-12-23). Sections 1–4 record the original baseline and goals. See [implementation results](#implementation-results) for the verification boundary and measurements.*
+*Revision 4 (2026-12-25), rebased on post-PR [#231](https://github.com/libdither/disp/pull/231) `origin/main` ([1a84d0efab03](https://github.com/libdither/disp/commit/1a84d0efab03)). Phases A–D implemented and verified (see §6); Phase E open.*
 
-## 1. Goals & Honest Trust Boundary
-
-This plan separates **four distinct workstreams**, each with its own measurable exit gate so no phase depends on speculative payoffs from a later one:
-
-1. **Formation-conditional realizability bridge (Lean 4 + Rocq 9):** Characterize `core/lean/Spec.lean` and `core/rocq/Spec.v` cleanly in terms of a reflective Partial Combinatory Algebra (PCA) $\mathcal{A}$ (untyped Tree Calculus), realized assemblies, realized sections (`Pi`), dependent sequencing (`Sigma`), realized well-founded trees (`W`), and cumulative predicate universes — making the spec easier to audit without weakening or replacing the existing `BSpec` proofs.
-2. **Targeted proof engineering in Lean 4 & Rocq 9:** Prototype Init-only proof automation on the real bulk of `Model` and `Sound` (paired `Sim`/`InvSim` stepping, operation-header decoding, `LayerSat` inversions), targeting a realistic **10–20%** net reduction with compile-time and readability gates.
-3. **Stronger proof search & setoid-enriched categorical libraries in `disp`:** Extend `lib/presheaf.disp` and `lib/per.disp` with setoid-hom categories and partial-tracker PERs; instrument and improve `lib/theories/auto.disp` and fix `lib/theories/tactics.disp` reification gaps so real meta-proofs are succinct and fast.
-4. **Store-independent replay & gated refinement bridge:** Fix physical-log dependence between `FlatStore` and `SixBucketStore`, prove store-level replay equivalence, and — *only* if an externally validated Lean/Rocq refinement bridge succeeds on a real example — evaluate extracting a smaller reference kernel.
-
-### Explicit non-goals
-
-- **No self-soundness breaking Gödel's 2nd theorem:** `disp` cannot prove absolute soundness of `H_FULL` inside `H_FULL` (`FOUNDATIONS.md` [P3], `research/LOB_AND_CURRY.md`). Lean 4 and Rocq 9 remain the external trust anchors.
-- **No frontend/runtime TCB closure here:** Lean/Rocq verify the exported Tree Calculus definitions under `EvalsTo` (`TYPE_SYSTEM.typ`). Elaboration (`lib/frontend/`), native execution/codegen (`boot/disp-boot/`, `lib/x86/`), memo caching, and `core/export.py` remain separate verification/differential-testing tracks.
-- **Zero heavyweight dependencies:** `core/lean/` and `core/rocq/` stay Init-only (no Mathlib, no external Rocq libraries).
+**Bottom-line goal:** Let `disp` arbitrarily optimize its proof checker — internal store layouts, memo tables, compressed certificate formats, derived rules, and eventually candidates produced by an automated recursive self-improvement (RSI) optimizer or agent swarm ([`GOALS.md`](GOALS.md)) — while keeping the trusted computing base (TCB) tiny and machine-checked in Lean 4, Rocq 9, and `disp` itself, so we can honestly say: *"the trusted kernel is only N lines of code long, and every faster checker is machine-checked against it."*
 
 ---
 
-## 2. Measured Baseline
+## 1. Honest Trust Boundary — The 3-Layer Stack ($S$ / $M$ / $F_i$)
 
-Handwritten proof line counts (excluding generated `KernelTree` / `KernelLift`):
+### Why a semantic spec alone cannot close the loop
 
-| Group | Lean 4 (`core/lean/`) | Rocq 9 (`core/rocq/`) | What dominates |
-|---|---:|---:|---|
-| Spec & semantics (`Spec`, `Sem`) | 630 | 616 | `ForallSem`, `WSem`, `TySemEff`, step-indexed `BLo`/`BUp` |
-| Lifting & machine (`Tree`, `Lift`, `Model`) | 2,967 | 2,789 | `Sim` vs `InvSim`, lazy S, `Den`, `and_then`, tag inversions |
-| Handler soundness & store (`Sound`, `Proofs`, `Store`, `Recursors`) | 2,959 | 2,604 | Per-rule `SoundHandler`, `StepHyp` inversion, `cert_walk`, `BSpec` |
-| **Core subtotal** | **6,556** | **6,009** | `Model` + `Sound` = 4,297 Lean / 3,816 Rocq |
-| Optional extensions (`ExtSpec`, `ExtProofs`) | 3,164 | 3,247 | 10 large-cardinal/power tiers (`H_SUPER` … `H_VOPENKA`) |
-| **Grand total** | **9,720** | **9,256** | |
+A purely declarative semantic specification $S$ — today [`core/lean/Spec.lean`](core/lean/Spec.lean) (198 LOC) + [`core/lean/Realizability.lean`](core/lean/Realizability.lean) (248 LOC) = **446 LOC** (Rocq: [`core/rocq/Spec.v`](core/rocq/Spec.v) 177 + [`core/rocq/Realizability.v`](core/rocq/Realizability.v) 265 = **442 LOC**) — defines mathematical truth for human audit. It uses `Prop`-level quantification over `Tree -> Prop` and unbounded Tree Calculus evaluation (`EvalsTo`). Because $S$ is non-computable, **it cannot execute a certificate check inside `disp`**. You cannot pass a faster checker's refinement proof to $S$ and have `disp` verify it.
 
-Important structural facts already true in the codebase:
-- **Monotonicity automation already exists:** `Sound.lean:1933–1995` (`mono_step`) and `Sound.v:1662–1709` already reduce per-handler `GoLe` monotonicity to ~40 lines (< 3% of `Model` + `Sound`).
-- **Shared handler helpers already exist:** split combinators (`Sound.lean:987–1044`), operation/continuation decoding (`Sound.lean:1219–1286`), `Ops_fn_call_sound` (`743–789`), and `Ops_intro_sound` (`1395–1451`).
-- **Strict verification gates:** `core/verify.sh --strict` audits an explicit Lean theorem list (`verify.sh:105–120`) and requires an exact count of 61 Rocq `Closed under the global context` lines (`verify.sh:179–183`). Any new Lean/Rocq module or theorem must update both compilation lists and strict audit checks.
+Therefore the minimal trusted core is necessarily a **pair** $(S, M)$: a declarative semantic truth anchor $S$ audited externally, plus a minimal executable reference checker $M$ proved sound against $S$ once.
 
----
+### The three layers
 
-## 3. Corrected Mathematical Framing
+| Layer | Artifact | Where it lives | How often it is audited | What it does |
+|---|---|---|---|---|
+| **Layer 0 — Semantic Spec $S$** | Reflective PCA + two-judgment realizability + `Pi`/`Sigma`/`W`/`Universe` | [`core/lean/Spec.lean`](core/lean/Spec.lean), [`core/lean/Realizability.lean`](core/lean/Realizability.lean) (446 LOC) and Rocq mirrors (442 LOC) | **Once** (never edited for checker optimizations) | Defines mathematical truth for human audit. Init-only (zero Mathlib, zero external Rocq libraries). |
+| **Layer 1 — Reference Kernel $M$** | One minimal executable `.disp` checker + one-time soundness & `CertifiedTransfer` proofs | Today: `core/{primitives,eff,store_buckets,sym_machine,kernel}.disp` (1,365 LOC) + Lean/Rocq core proofs. Target (Phase D): minimal $M$ | **Once** in Lean 4 & Rocq 9 (`BSpec`, `RealizabilitySpec`, `import_policy`, `CertifiedTransfer`) | Executes certificate checks in `disp` and anchors the external soundness & policy guarantee. |
+| **Layer 2 — Untrusted Fast Checkers $F_1, F_2, \dots$** | Optimized `.disp` checkers with arbitrary stores, memoization, proof encodings, or derived rules | `.disp` modules / optimizer candidates | **Per candidate inside `disp`** (zero new Lean/Rocq proof lines per $F_i$) | Runs fast in production; each $F$ carries a relative-soundness proof checked by $M$ or an already-certified $F_k$. |
 
-### 3.1 Realizability bridge (and why raw accepted trees are *not* extensional universal objects)
+### The relative-soundness obligation and transitive chaining
 
-Start from Tree Calculus as a **Reflective PCA** $\mathcal{A}$: `(Tree, EvalsTo)` with combinators (`K`, `S`), internal structural discrimination (`triage`), and decidable structural equality (`tree_eq`). Note the exact `S` law: `evals_S` gives the forward implication, while `evals_S_K` (`Tree.lean:554`) lets the right application diverge whenever the left returns a constant — so a strict two-way definedness law for that encoding would be false.
+To enter service, an untrusted checker $F$ supplies a constructive certificate translator $D : \text{Cert}_F \to \text{Cert}_M$ (with $D = \text{id}$ for representation-only changes) and a certificate accepted by $M$ — or **transitively** by an already-certified $F_k$ — proving:
 
-Over $\mathcal{A}$, distinguish explicitly:
-- **Realized subsets / unary predicates** `P : Tree -> Prop` (equivalently, assemblies whose carrier is `{v | P v}` with realization relation `R v r := (r = v)` — **not** a constant assembly).
-- **Extensional assemblies / PERs**, where distinct trees tracking the same behavior are identified.
+$$\forall c : \text{Tree}.\; \text{IsTrue}(F(c)) \to \text{IsTrue}(M(D(c))) \land \text{SameClaim}(c, D(c))$$
 
-Two critical corrections to naive categorical identifications:
-1. **`SemInhabits` is conditional on type formation:** `SemInhabits T v := ∀ k P, EffTy k T P → P v` (`Spec.lean:94–95`) holds vacuously for any uninterpreted `T`. The semantic bridge must separate two judgments:
-   - **Formation:** `∃ P, EffTy k T P` (unique up to pointwise `↔` by `tySemEff_det`, monotone in `k` by `tySemEff_cumul`; `Sem.lean:87–105`).
-   - **Membership:** `P v` in that determined interpretation.
-2. **Realizers vs. extensional universal objects:** Raw sets of accepted trees do **not** directly satisfy extensional universal properties:
-   - *Pi counterexample:* `id_comb` and `K(t)` are distinct trees realizing the same function `Unit → Unit`, and every tree realizes `Empty → B`. So `ForallSem` characterizes **realizers of sections** (tracking codes of morphisms), not an extensional exponential whose elements are bare trees.
-   - *W counterexample:* For `W(Unit, K(Empty))`, the polynomial $X \mapsto 1$ has a singleton extensional initial algebra, whereas `WSem` accepts `fork(t, f)` for every child-function tree `f`. So `WSem` characterizes **realized well-founded trees** (closure + structural induction); extensional initiality after quotienting remains a **deferred conjecture** until the category, quotient, and universal property are formally constructed.
+Here `SameClaim(c, d)` is a computable check on translated certificates proved in Lean/Rocq to enforce three invariants:
 
-The honest semantic bridge table:
+1. **Top-level claim identity:** `(Cert.ty c, Cert.val c) = (Cert.ty d, Cert.val d)`, so `PackedClaims` ([`core/lean/Spec.lean:102`](core/lean/Spec.lean)) and `check_cert_entries_sound` ([`core/lean/Proofs.lean:320`](core/lean/Proofs.lean)) transfer every exported entry's `SemInhabits` / `AllInhabit` verdict.
+2. **Dependency closure preservation:** Every dependency traversed by `cert_walk` (`ImportPath`, [`core/lean/Proofs.lean:398`](core/lean/Proofs.lean)) in $c$ corresponds to a checked dependency in $d$.
+3. **Capability-row preservation at every reachable node:** `RowPolicy` ([`core/lean/Proofs.lean:330`](core/lean/Proofs.lean)) holds at every node reachable via `ImportPath` in $c$ whenever it holds for the root of $c$. Note that `import_policy` ([`core/lean/Proofs.lean:425`](core/lean/Proofs.lean)) proves row propagation *within* a single $M$-accepted certificate; cross-checker preservation under $D$ is a separate obligation enforced by `SameClaim`.
 
-| Construct | Actual semantics in `Spec.lean` / `Model.lean` | Bridge theorem to prove |
+**Why transitive chaining avoids Gödel's 2nd theorem ([`FOUNDATIONS.md`](FOUNDATIONS.md) [P3], [`research/LOB_AND_CURRY.md`](research/LOB_AND_CURRY.md)):** No checker ever proves its own soundness. $M$ is proved sound externally in Lean 4 and Rocq 9; $F_1$ is verified by $M$ against $M$; $F_2$ is verified by $F_1$ against $F_1$; Lean/Rocq's one-time transitive transfer theorem (`certified_chain`, Phase A) collapses $M \Leftarrow F_1 \Leftarrow \dots \Leftarrow F_k$ back to $S$. Every hop requires an independently checkable `EvalsTo` acceptance witness — **never** taking the native loader's word that a bridge certificate passed.
+
+### Orthogonal axis: native / hardware execution boundary
+
+Tree Calculus checker refinement and native code generation are **independent axes** that compose cleanly at the `EvalsTo` boundary:
+
+| Axis | Plan & modules | What it certifies |
 |---|---|---|
-| `Empty`, `Unit`, `Bool` | Decidable Boolean predicates (`tEmpty`, `tUnit`, `Bool`) | Formation at level 0 + exact membership characterization |
-| `Eq(a, b)` | `pair(v, a) == pair(t, b)` (requires `a = b` and witness `v = t`) | Subterminal assembly with explicit realizer `t` (preserving witness representation) |
-| `Sigma(A, F)` | Sealed `and_then` sequencing first check and delayed dependent check | Full dependent-pair formation & membership theorem built on `EffSem_and_then` (`Model.lean:1910`) and `sigma_split` (`Recursors.lean:22`) — note membership is not generally decidable |
-| `Pi(A, F)` | `ForallSem` via `TyOp.Forall` | Formation (`tySemEff_pi`) + characterization as **realizers of dependent sections** over the assembly of `A` |
-| `W(A, B)` | `WSem` via `TyOp.InW` | Formation (`tySemEff_w`) + closure and structural induction for **realized well-founded trees** (deferring quotiented extensional initiality) |
-| `Tree`, `Any` | Both admit every finite tree semantically; only `Tree` runs `triage` | Formation at level 0; explicitly preserve the operational distinction between semantic membership (`Any`) and elimination evidence (`Tree`) |
-| `Universe(k)` | `EffTyUpto` cumulative hierarchy of interpretable effectful codes | Explicit decoding & closure laws for the represented type formers (deferring arbitrary small-map classification) |
+| **Logical / algorithmic checker refinement ($F \Rightarrow M$)** | This plan (`core/`, `lib/virtual_double/`, `lib/theories/`) | That an optimized Tree Calculus checker $F$ (stores, memoization, compressed proof formats, derived rules) implies $M$ on translated certificates under exact `EvalsTo` semantics. |
+| **Native / hardware execution ($F_{\text{native}} \Rightarrow F$)** | [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md) (`lib/wire/`, `lib/x86/`, `lib/gpu/`, `lib/flywheel/`, `boot/disp-boot/`) | That graph lowerings, x86-64/SPIR-V emission (`lib/x86/verify_laws.disp`, `lib/gpu/proofs.disp`), binary extraction (`lib/flywheel/certified_extract.disp`, `lib/flywheel/elf_audit.disp`), and runtime execution match Tree Calculus evaluation `EvalsTo`. |
 
-Note on `TyOp` and `EffSem`: `TyOp` (`Forall`, `InUniv`, `InW`) is `disp`'s chosen 3-op request interface — not a uniquely minimal set (e.g., `Sigma` can wrap undecidable predicates, and the three requests could be packed under one tag). Likewise, `TySemEff` and `EffSem.op` enforce positive-input termination, continuation validity under the head obligation, and `Goal.Valid` admissibility — real invariants beyond an ordinary free monad.
+Keeping these axes separate means an optimizer or swarm can evolve checker algorithms/proof formats and CPU/GPU backends independently without cross-contaminating proofs.
 
-### 3.2 Operational mechanisms of `ProofOp` (no premature fibration claims)
-
-Rather than claiming an unproved Grothendieck topology or fibration (note: `Pi` introduction over `Empty` extends a satisfiable context to an unsatisfiable one, so its projection is not surjective), categorize `Sound.lean`'s handler steps by the **four actual mechanisms** already verified by `GoalResult` and `SoundHandler` (`Sound.lean:59–115`):
-
-1. **Universal introduction & type formation:** `PiOp.Check`, `IndOp.Check`, `UnivOp.Check`, `WOp.Check` (formation and `sup` constructor branches), `TreeRecOp.Check`, `WRecOp.Check`.
-2. **Existential extension by a computed/unpacked witness:** `PiOp.App`, `IndOp.App`, `WOp.Unpack`, `IndOp.MemoEval`.
-3. **Exhaustive case refinement (with pruning):** `PureOp.StepHyp`, `PureOp.SplitValid`, `IntensionalOp.Split`, `IntensionalOp.SplitEq`.
-4. **Sequential composition & closure:** `PureOp.Check`, `PureOp.AndThen`, `PureOp.Cut`, `PureOp.StepGoal`, `UnivOp.Transfer`, `Ops.finish_k`, `cert_walk`.
-
-Only introduce formal fibration/covering terminology in Lean/Rocq if morphisms, composition, reindexing, and stability laws are actually proved.
-
-### 3.3 PERs vs. capability rows
-
-Removing `Cap.Intensional` does **not** give automatic PER preservation across all non-intensional rows. Concrete counterexample: `H_FULL` accepts `is_leaf` on `Nat` (`core/kernel.test.disp:984`), which distinguishes `0` and `2` even though `PER.Parity` (`lib/per.disp:93`) relates them. Therefore:
-- Unary realizability (`Asm` / realized subsets) covers all rows including `ROW_INTENSIONAL`.
-- `PER`-based extensionality applies to **explicitly respectful programs and families** (proved via `PER.fn` / `PER.Morph` or observational `Path`), never automatically from a capability row alone.
+**Scope note on power extensions:** [`core/power_kernels.disp`](core/power_kernels.disp) (221 LOC, 10 large-cardinal/impredicative tiers `H_SUPER` … `H_VOPENKA`) calls `eff_engine(H_FULL, ...)` directly in open extension contexts (lines 107 and 206), outside `check_cert`. Closed-certificate `CertifiedTransfer` does not automatically cover open extension calls; those keep their verified handler path until separately bridged.
 
 ---
 
-## 4. Phased Implementation Plan
+## 2. Completed Baseline (`1a84d0efab03`: PR #231 + PR #232)
 
-Phases 1, 2, and 3 are independent and can proceed in parallel or sequentially. Phase 4 is a concrete, low-risk refinement experiment. Phase 5 is strictly gated on Phase 4 and an external Lean/Rocq bridge proof.
+### Exact current TCB and proof sizes
 
-### Phase 1 — Formation-Conditional Realizability Bridge (Lean 4 + Rocq 9)
+Measured directly on `origin/main` ([`1a84d0efab03`](https://github.com/libdither/disp/commit/1a84d0efab03)):
 
-**Scope:** Zero edits to `core/kernel.disp`, `Model`, or `Sound`.
+| Component | Files | LOC |
+|---|---|---:|
+| Active executable core (`.disp`) | [`core/primitives.disp`](core/primitives.disp) (70) + [`core/eff.disp`](core/eff.disp) (132) + [`core/store_buckets.disp`](core/store_buckets.disp) (11) + [`core/sym_machine.disp`](core/sym_machine.disp) (386) + [`core/kernel.disp`](core/kernel.disp) (766) | **1,365** |
+| Flat store swap / optional extensions (`.disp`) | [`core/store_flat.disp`](core/store_flat.disp) (25); [`core/power_kernels.disp`](core/power_kernels.disp) (221) | 25 / 221 |
+| Handwritten Lean 4 core (`core/lean/`, excl. generated `KernelTree`/`KernelLift`/`Flat*`/`Handlers`) | Spec & Semantics (`Spec` 198, `Sem` 432, `Realizability` 248 = 878) + Lifting & Machine (`Tree` 647, `Lift` 72, `Model` 2,248 = 2,967) + Soundness & Store (`Sound` 2,049, `Proofs` 576, `Store` 133, `Recursors` 212 = 2,970) + Paired Replay & Bridge (`StoreReplay` 226, `Replay` 129, `Paired` 182, `Equivalence` 68 = 605) | **7,420** |
+| Handwritten Rocq 9 core (`core/rocq/`, excl. generated files) | Spec & Semantics (`Spec` 177, `Sem` 439, `Realizability` 265 = 881) + Lifting & Machine (`Tree` 646, `Lift` 81, `Model` 2,062 = 2,789) + Soundness & Store (`Sound` 1,754, `Proofs` 546, `Store` 107, `Recursors` 203 = 2,610) + Paired Replay & Bridge (`StoreReplay` 234, `Replay` 124, `Paired` 165, `Equivalence` 71 = 594) | **6,874** |
+| Optional power-tier proofs (`ExtSpec` + `ExtProofs`) | Lean 4: 385 + 2,779 = 3,164 (grand total **10,584**); Rocq 9: 379 + 2,868 = 3,247 (grand total **10,121**) | 3,164 / 3,247 |
+| Virtual double category library (`.disp`) | [`lib/virtual_double/cell.disp`](lib/virtual_double/cell.disp) (14) + [`optimization.disp`](lib/virtual_double/optimization.disp) (25) + [`scan.disp`](lib/virtual_double/scan.disp) (57) + [`select.disp`](lib/virtual_double/select.disp) (50) | **146** |
 
-- Add `core/lean/Realizability.lean` and `core/rocq/Realizability.v` (provisional ~200–300 lines each, Init-only):
-  - Define `ReflectivePCA` (with the forward `evals_S` law matching `evals_S_K` at `Tree.lean:554`) and instantiate it for `(Tree, EvalsTo, treeEq)`.
-  - Define realized assemblies `(Carrier, Realizes)` explicitly and reuse the existing `ExactIn`, `ExactOut`, and `exactIn_out` bridge (`Sem.lean:221`) to expose a two-judgment API (`Formed k T` + `Realizes`).
-  - Prove the missing **full dependent `Sigma` formation & membership theorem** (building on `EffSem_and_then` and `sigma_split`, plus the converse evaluation lemma, rejection of non-forks, dependent-family termination/interpretation premises, and exposing or replacing private `field_inv` in Lean).
-  - Prove the **realized-section** characterization of `Pi`/`ForallSem`, the **realized-W closure & induction** characterization of `W`/`WSem`, the explicit-realizer subterminal characterization of `Eq`, and the decoding/closure laws for `Universe(k)`.
-  - Export `RealizabilitySpec`, which **combines** these semantic/constructor lemmas with `bProofs` / `BProofs` to conclude explicitly that kernel acceptance plus type formation implies semantic membership (`ExactIn`).
-- Update `core/verify.sh` (compilation lists, Lean axiom audit list, and Rocq's exact closed-context count).
-- **Exit gate:** `./core/verify.sh --strict` passes with zero `sorry`/`Admitted` and zero extra axioms (`[propext, Quot.sound]` in Lean; exact updated closed-context count in Rocq).
+Strict verification gates ([`core/verify.sh`](core/verify.sh) `--strict`, [`core/flat.sh`](core/flat.sh), [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`) are green with zero `sorry`/`Admitted`, Lean axioms restricted to `[propext, Quot.sound]`, and 99 closed Rocq declarations on the paired audit (92 standalone).
 
-### Phase 2 — Targeted Proof Engineering Prototype (Lean 4 + Rocq 9)
+### What PR [#231](https://github.com/libdither/disp/pull/231) landed (Revision 3 Phases 1–4)
 
-**Target:** Experimental **10–20%** net line reduction across `Model` + `Sound` (counting helper definitions/macros), with zero compile-time regression and equal or better readability.
+1. **Formation-conditional realizability bridge (`Realizability.lean`/`.v`):**
+   - Instantiated `ReflectivePCA EvalsTo` (including lazy `evals_S_K` at [`core/lean/Tree.lean:554`](core/lean/Tree.lean)).
+   - Separated `Formed k T` (`∃ P, EffTy k T P`) from `Realizes k T v` (`∃ P, EffTy k T P ∧ P v`), closing the vacuity gap in `SemInhabits` (`exact_iff`).
+   - Proved full dependent `tySemEff_sigma`, `Section` characterization of `Pi`/`ForallSem`, `w_induction` for realized well-founded trees `WSem`, subterminal `equality_decode`, `universe_decode`/`universe_closed`, `tree_any_distinct`, and `tree_elimination` (exported `Ops.triage_domain` grants elimination on `Tree` and denies it on `Any`). Exported `RealizabilitySpec`.
+   - Settled the capability-row / PER boundary: dropping `Cap.Intensional` does *not* imply automatic PER preservation (`is_leaf` on `Nat` at [`core/kernel.test.disp:995`](core/kernel.test.disp) distinguishes `0` and `2`, breaking `PER.Parity`). Unary realizability covers all rows; PERs apply only to explicitly respectful programs.
+2. **Proof-engineering automation trial (discarded):**
+   - Init-only macro/tactic refactoring of `Model` + `Sound` missed the 10% net line-saving gate (4,297 → 4,287 Lean, 3,816 → 3,823 Rocq) while regressing compile times (54.9s → 95.0s Lean, 12.6s → 17.7s Rocq). Original proofs were kept. *Lesson:* shrinking external proof cost comes from shrinking $M$ (Layer 1), not fancier tactics over a 1,365-LOC checker.
+3. **Enriched presheaves, partial PERs, search budgets, and tactic reifier:**
+   - Added [`lib/presheaf/enriched.disp`](lib/presheaf/enriched.disp) (`SetoidCat`, `PSh.NaturalExp`, `PSh.NaturalPi`, `Day.Balanced`, `Day.CoendEq`) and genuinely partial `PER.fn` in [`lib/per.disp`](lib/per.disp).
+   - Separated per-path choice budgets and scoped failure caching in [`lib/theories/auto.disp`](lib/theories/auto.disp), generalized continuation layouts (`TacOp.Premises`, `Finish`, `Seq`, `Packed`) in [`lib/theories/tactics.disp`](lib/theories/tactics.disp), and added the cold native `refinement_profiles` benchmark in [`boot/disp-boot/src/lib.rs:976`](boot/disp-boot/src/lib.rs).
+4. **Store-independent replay and `certified_transfer` prototype:**
+   - Replaced physical-log sensitivity in [`core/kernel.disp:24–35`](core/kernel.disp) with logical history projections (`same_subst`, `same_eqs`).
+   - Proved `store_replay` comparing both actual exported checkers (`SixBucketStore` vs `FlatStore`) on every raw input and output via [`core/lean/StoreReplay.lean`](core/lean/StoreReplay.lean), [`Replay.lean`](core/lean/Replay.lean), [`Paired.lean`](core/lean/Paired.lean), [`core/paired.py`](core/paired.py), and [`Equivalence.lean`](core/lean/Equivalence.lean) (and Rocq mirrors).
+   - Proved `flat_transfer` (via `store_replay`) and the prototype `certified_transfer` (independent of `store_replay`, deriving `Transfer c` *if* `t_B` accepts a proof of `tPi t_Tree comparison`).
+   - Checked `reader_case` (0.41s cold replay) and `skip_case` (totality of `env_lookup_tagged` + invariance under prepended unrelated `OpEnv.LMemo` entries, 27.19s cold replay, 58.5M replay interactions, 2,293 packed proof words) in [`lib/theories/refinement_cases.disp`](lib/theories/refinement_cases.disp).
 
-Focus on the actual bulk identified by line audit rather than monotonicity (already automated):
-- **2a. Paired machine simulation (`Model.lean:1388–1653`, `Model.v`):** Factor shared redex/tag-dispatch boilerplate between `m_step_core_sim` (forward `Sim`) and `m_step_core_inv` (backward `InvSim`) while keeping their distinct contracts explicit.
-- **2b. Encoding & `LayerSat` inversion automation:** Automate repetitive `selT`/`and`/`or`/`is_fork`, operation-header decoding, and the eleven `LayerSat` / `OpEnv` inversion lemmas using lightweight Init-only Lean `macro_rules`/`simp` sets and idiomatic Rocq `Ltac`/`Ltac2`.
-- **2c. Keep statements 1:1 parallel across Lean and Rocq** (`Realizability`, `Spec`, `BSpec`, audit coverage), allowing idiomatic proof automation inside `Model` and `Sound`.
-- **Exit gate:** `./core/verify.sh --strict` and `./core/verify_ext.sh --strict` green; report exact before/after line counts (including helper definitions/macros) and enforce zero wall-clock compile-time regression for both Lean and Rocq. Proceed further only if net line savings, compile time, and readability all meet the bar.
+**Open gap left by PR #231:** `certified_transfer` in [`core/lean/Equivalence.lean:51`](core/lean/Equivalence.lean) is hardcoded to `FlatTree.t_check_cert` and `id`, and has **no** in-`disp` proof witness yet — `skip_case` only covered one reader (`env_lookup_tagged`), and doing it monolithically already cost 27.2s cold replay.
 
-### Phase 3 — Proof Search, Tactic Reifier & Setoid-Category Library in `disp`
+### What PR [#232](https://github.com/libdither/disp/pull/232) landed that directly unlocks this plan
 
-**Scope:** Make meta-proofs and categorical proofs in `disp` concise, fast, and measurable.
-
-- **3a. Setoid-enriched categorical & partial-PER library in `disp`:**
-  - Address real gaps in `lib/presheaf.disp` (currently uses raw `Eq` for morphism equality; `PSh.exp`/`PSh.pi` omit naturality laws; `Day.tensor` retains presentation witnesses without coend quotient) and `lib/per.disp` (total functions on carrier).
-  - Add a **setoid-hom category** (`SetoidCat` — homs with equivalence relations, composition respectfulness, pointwise morphism equality) and **partial-tracker PERs** (explicit domain restriction), reusing `lib/per.disp`'s `PER.Equiv` combinators.
-- **3b. Targeted improvements to `lib/theories/auto.disp`:**
-  - Build on what `auto.disp` already does (deterministic stepping until significant events, `and_then` detection, signature ordering, dependent-tail inversion, cycle detection, shared formation proofs) — **without** naively forcing `Pi_Check`, unary `StepHyp`, or `W_Unpack` to be blindly invertible (which breaks `IndOp`/`TreeRecOp`/`WRecOp`/`MemoEval` prefix selection and fuel sensitivity).
-  - Concrete priorities:
-    1. Separate symbolic-evaluation fuel, proof-depth limits, and genuine search-choice budgets.
-    2. Cache failed applications and repeated refinements **only** within a fixed configuration (capability row, sharing mode, initial depth, remaining fuel/depth, and search path — `synth_goal`, `auto.disp:1082`); exclude path-dependent / cycle-pruned failures unless the cache key accounts for them.
-    3. Add explicit lemma application and forward reasoning that emit replayable certificates.
-    4. Share checked formation and inversion lemmas across related goals.
-- **3c. Fix `lib/theories/tactics.disp` reification gaps:**
-  - Generalize `reify_eff` (`tactics.disp:56–91`) beyond its hardcoded continuation shapes, with a regression matrix covering `StepHyp` (unary/binary/3-way), `SplitValid`, `W_Check` (multi-premise), `Univ_Check` (optional validity premise), `Pi_Check` formation, recursor continuations, and nontrivial `finish_k` continuations.
-  - Add helpers that infer fresh symbol indices and default evaluation fuel, plus reusable lemma-application, inversion, and PER-chaining `peel` combinators.
-- **3d. Accurate native benchmark gate:**
-  - Measure cold native CPU/wall/RSS with `scripts/bench-kernel.py`.
-  - Extend `boot/disp-boot/src/lib.rs`'s `recursor_profiles` pattern (`lib.rs:964`) to report search work, packed proof DAG size, and separate replay cost on checked-import fixtures (including `lib/presheaf/`, `lib/per.disp`, and a real meta-proof fixture).
-- **Exit gate:** All suites green; measurable reduction in search work or proof DAG size on real meta-proofs and `lib/presheaf/` / `lib/per.disp` without replay regressions.
-
-### Phase 4 — Store-Independent Replay & First In-`disp` Refinement Proof
-
-**Scope:** Test the "verify kernel optimizations via refinement" idea on the cleanest, lowest-risk target first (`FlatStore` vs. `SixBucketStore`), keeping `core/flat.sh` as the independent fallback throughout.
-
-- **4a. Remove physical-log sensitivity in `core/kernel.disp:295–309`:**
-  - Currently `Ops.after_subst` compares `ctx.env.subst == env.subst` and `Ops.split_facts` compares `before.eqs != ctx.env.eqs`. Because `FlatStore` aliases all five logs while `SixBucketStore` separates them, memo-only or typing-only writes change physical control flow in `FlatStore` but not `SixBucketStore`.
-  - A single entry-only dirty flag is insufficient. Preserve current bucketed behavior exactly with **two distinct logical change tests**:
-    1. `after_subst`: whether a **substitution** entry was added.
-    2. `split_facts`: whether an **equality or disequality** entry was added since the original `before` — evaluated relative to `before` throughout the recursive scan (since `Ops.decompose` can learn additional facts midway through the scan).
-  - Add targeted regression tests covering unrelated writes, equality-only changes, disequality-only changes, substitutions, and equality learned midway through a scan, asserting preservation of existing bucketed verdicts.
-  - Because kernel edits affect both locked roots, run `./core/verify.sh --strict`, `./core/verify_ext.sh --strict`, `./core/flat.sh`, and root-hash / bootstrap lockfile checks (`core/kernel.lock.json`, `core/power_kernels.lock.json`, `boot/disp-boot` pinned root tests) inside Phase 4a.
-- **4b. Lift `store_observations` (`Proofs.lean:485–508`) to full replay equivalence:**
-  - Extend `SameHistory` (`Store.lean:112`, which currently only has `empty` and `push`, keeping `pruned = false`) to cover pruning (`eff_engine`, `kernel.disp:706`).
-  - Prove memo agreement using **each store's own** equality context, agreement of ordered fact scans (`valid_ancestors`, `split_facts`), and a theorem comparing **both actual exported checker trees** (`FlatStore` vs. `SixBucketStore`) on every raw certificate — including malformed certificates and identical step allowances — via a paired export or a common parameterized model proved equal to both exports.
-- **4c. First checked `disp` refinement proof:**
-  - Prove a nontrivial store/reader-refinement lemma *inside `disp`* strictly beyond the existing checked record/lookup equations in `core/store.test.disp:19` — e.g., recursive tagged lookup invariance (`env_lookup_tagged` / `env_has_pair`) under unrelated log entries — checked by `core/kernel.disp`, measuring certificate size and check time.
-- **Exit gate:** Both `FlatStore` and `SixBucketStore` proved replay-equivalent on all raw certificates; `./core/verify.sh --strict`, `./core/verify_ext.sh --strict`, and `./core/flat.sh` green; checked `disp` refinement proof passes with measured check cost.
-
-### Phase 5 (Gated / Conditional) — External Refinement Bridge & Potential Minimal Kernel Split
-
-**Do NOT start Phase 5 until Phase 4 succeeds and its cost in `disp` is measured.** Until Phase 5's external bridge is proved, keep **one verified replay kernel + untrusted certificate compiler**.
-
-- **5a. External Lean/Rocq meta-bridge (must be proved FIRST — non-circular chain):**
-  **Prerequisite:** the exact locked reference checker $M$ already has an independent Lean 4 and Rocq 9 soundness + policy theorem.
-  For actual exported trees $F$ (fast checker), $M$ (reference checker), and $D$ (constructive certificate translator, or identity for representation refinements), compose five explicit steps in Lean 4 and Rocq 9:
-  1. **Independent soundness of $M$:** Lean/Rocq verify $M$'s `BSpec` and policy theorems directly.
-  2. **Independent acceptance witness:** an `EvalsTo` acceptance witness under $M$ for the exact refinement claim and proof (through $M$'s validated dependency closure — never trusting the native loader to report success).
-  3. **Formation & semantic decoding:** prove the exported relative-soundness type has an interpretation (`EffTy`, e.g. via `tySemEff_data` at `Model.lean:1942`) and decode that interpretation into an actual `EvalsTo` implication (explicitly covering all raw trees `c` or proving fast acceptance implies well-formedness).
-  4. **Pinned implication for $F$, $M$, and $D$:** confirm the embedded $F$, $M$, and $D$ trees equal the locked implementations, yielding:
-     $$F(c) \Downarrow \text{true} \implies \exists c'.\; D(c) \Downarrow c' \land M(c') \Downarrow \text{true} \land \text{SameClaim}(c, c')$$
-     where `SameClaim` is a relation on translated dependency trees enforcing `(ty, val)`, packed claims (`PackedClaims`), dependency closures (`cert_walk`), and **row preservation at every reachable node** (note: `import_policy` at `Proofs.lean:425` proves propagation within one accepted certificate; cross-checker policy preservation is a separate obligation).
-  5. **Transfer to $F$:** apply $M$'s soundness and policy theorems to the translated certificate $c'$.
-
-  *Scope rule:* This bridge must be re-established for **each changed reference kernel $M$ or translator $D$** — an identity-translation store example alone cannot justify subsequent rule removal. Open extension contexts (`core/power_kernels.disp:191–207`) retain their existing verified implementation until separately covered.
-- **5b. Same-tree rule audit (before removing *any* rule from $M$):**
-  - **Keep in $M$:** `IndOp` (works on arbitrary function trees, not just `is_fix_val`), `WRecOp` (child-function calls are not structural subterms; see `Recursors.lean:145–173`), `SplitValid`, `StepHyp` binary `FRes` (`decode_branch_fn`), `MemoEval` (initially), and `IntensionalOp` (separately gated or explicitly excluded from the theorem).
-  - **Only consider deriving after an explicit same-tree proof:** `TreeRecOp` (must reconstruct delayed evidence-taking `LPi` facts and parent refinement without violating `ROW_ELIM` capability policy) and `StepGoal` (must preserve stack, fuel, and first-tail-call invariants).
-  - **Mandatory translation benchmark:** the existing Ackermann certificate (`core/kernel.test.disp:449`).
-- **5c. Infrastructure & total-TCB accounting:**
-  - Account for all coupled callers before splitting: `core/power_kernels.disp:191–207` (calls `eff_engine(H_FULL, ...)` in open extension contexts — not covered by a closed-cert theorem!), `core/export.py`, `lib/tools/core_trees.disp`, `core/lift.py`, `lib/frontend/loader.disp`, `lib/frontend/rows.disp`, and `boot/disp-boot/src/lib.rs:928–962`.
-  - Measure total reachable trusted definitions (including 386-line `core/sym_machine.disp`) and handwritten proof lines — only adopt a split if total audited complexity genuinely drops.
-- **Optional stratified `disp` showcase (deferred):** Only attempt after Phase 3–4, and only for an **explicitly level-bounded** (`< k`) core fragment (never unbounded `H_BASE` in `Type_1`, and never assuming `H_SUPER`'s `SuperSem` in `ExtSpec.lean:141–149` internalizes arbitrary `EffTy`).
+- **Modular virtual double category (VDC) proof library ([`lib/virtual_double/`](lib/virtual_double/cell.disp), 146 LOC):** `RelCell`, `RelPaste`, `DecodeCell`, `FuseCells`, `ObserveCell`, `ScanCell`, `LookupCell`, and `SelectCell`.
+- **Compounding proof reuse in production:** Using `ScanCell`/`SelectCell` and a shared cached bucket index ([`lib/frontend/assoc_buckets.disp`](lib/frontend/assoc_buckets.disp)), `disp` now machine-checks five real frontend index replacements (`st_finalize_exports` in [`export_index.opt.disp`](lib/frontend/export_index.opt.disp), plus `unshadowed_meta`, `matching_records`, `exported_guards` in [`binding_filter.opt.disp`](lib/frontend/binding_filter.opt.disp) and `st_merge_core_map` in [`core_index_impl.disp`](lib/frontend/core_index_impl.disp)). Marginal proof cost dropped from **21.59s** for the first standalone proof to **1.30s–3.56s** (5 lines of proof each) once relational lemmas were factored and cached.
+- **Fast incremental verification:** Session prefix reuse in [`lib/frontend/loader.disp`](lib/frontend/loader.disp) and persistent module caching cut small-edit verification to **0.14s–0.39s** and standard-library loads by **12–22%** ([`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md) §3–5).
 
 ---
 
-## 5. Design decisions and results
+## 3. Concrete Role of Category Theory (No Handwaving)
 
-### Settled by review
+Category theory enters this plan in exactly **three** places where it maps 1:1 to existing code and removes concrete engineering work — and nowhere else.
 
-1. **Realizability model:** Start with formation-conditional unary realizability + realized assemblies in Phase 1; add PERs only for explicitly respectful programs/families (not as a blanket theorem for non-intensional rows).
-2. **Wire format:** Keep `Eff` (`ProofOp`) and keep `MStuck` distinct from semantic `TyOp` requests. (A plain AST still needs arbitrary-tree validation and breaks `rows.disp`, `loader.disp`, and `auto.disp` for minimal gain.)
-3. **Minimal rule retention:** Keep both recursion profiles, `WRecOp`, `SplitValid`, binary `FRes` `StepHyp`, and capability policies unless an explicit same-tree derivation + policy-preservation theorem exists.
-4. **Refinement style:** Use identity translation + direct refinement for store/representation changes (Phase 4); use constructive translation `FastCert -> MinCert` if/when genuinely derived rules are attempted in Phase 5.
-5. **Lean/Rocq parity:** Keep `Realizability`, `Spec`, `BSpec`, and strict audit coverage 1:1 parallel; allow idiomatic automation inside `Model` and `Sound`.
-6. **Sequencing:** Run Phases 1, 2, and 3 independently of `OPTIMIZATION_PLAN.md`, prove store refinement in Phase 4, and gate Phase 5 on an externally verified refinement bridge.
+### 3.1 Realizability over a Reflective PCA (Layer 0 semantic anchor)
 
-### Implementation results
+Implemented in [`core/lean/Realizability.lean`](core/lean/Realizability.lean) and [`core/rocq/Realizability.v`](core/rocq/Realizability.v). It gives a compact, auditable characterization of what `check_cert` acceptance means (`Formed k T` + `Realizes k T v`) without conflating raw realized trees with extensional universal objects (e.g., `id_comb` and `K(t)` both realize `Unit -> Unit`; `WSem` accepts arbitrary child-function trees for `W(Unit, K(Empty))`) and without falsely tying PER respectfulness to capability rows.
 
-**Independent verification.** The two `Realizability` modules expose formation and membership separately, including closure under dependent constructors and a symbolic elimination check. In the empty context at 128 steps, the exported `Ops.triage_domain` grants elimination for `Tree` and denies it for `Any`. Both predicates accept every closed tree. The two `Equivalence` modules prove `store_replay` for every input and output of the exported checkers. `core/paired.py` generates proof terms from the independent flat export. Both provers check those terms against the exported trees. Strict verification also audits the independent `passed` helper. Rocq reports 99 closed declarations for the paired run and 92 for each standalone run. Run `./core/verify.sh --strict` for the paired audit, `./core/flat.sh` for the standalone flat audit and `./core/verify_ext.sh --strict` for the extensions.
+### 3.2 Polynomial Functors ($\mathbf{Poly}$ / dependent lenses) & Dialenses (Interaction & Translation)
 
-**Proof engineering.** The automation prototype missed the 10% minimum line saving in both provers. Combined Model and Sound lines including helpers went from 4,297 to 4,287 in Lean and 3,816 to 3,823 in Rocq. Combined compile times on a shared machine went from 54.916 to 95.028 seconds and 12.618 to 17.746 seconds respectively. The original proofs remain in place.
+- **Primary sources:** Niu & Spivak, [*Polynomial Functors: A Mathematical Theory of Interaction*](https://arxiv.org/pdf/2312.00990#page=5) (morphisms send positions forward and directions backward); Libkind & Spivak, [*Pattern Runs on Matter*](https://arxiv.org/pdf/2404.16321#page=1) (free monads $\mathfrak{m}_p$ as terminating decision trees running on cofree comonads $\mathfrak{c}_q$ as behavioral state via the module action $\Xi_{p,q} : \mathfrak{m}_p \otimes \mathfrak{c}_q \to \mathfrak{m}_{p \otimes q}$); Capucci et al., [*On a Fibrational Construction for Optics, Lenses, and Dialectica Categories*](https://arxiv.org/pdf/2403.16388#page=3) (dialenses unifying height-1 lenses and height-2 optics/Dialectica morphisms); de Paiva, [*The Dialectica Categories*](https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-213.pdf#page=1).
+- **Exact match in `disp`:**
+  1. **Proof trees running on checker environments:** In [`core/eff.disp`](core/eff.disp) and [`core/kernel.disp`](core/kernel.disp), a proof tree (`Eff` over `ProofOp`) is literally a terminating decision tree in the free monad $\mathfrak{m}_P$: each operation's **position** is a proof step (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, `IntensionalOp`), and its **directions** are the subproof branches supplied in `k` (dispatched by `eff_engine`, [`core/kernel.disp:721–730`](core/kernel.disp)). The checker environment (`Env`, `Ctx`, `Goal`, `dispatch_row`) acts as the cofree behavioral responder $\mathfrak{c}_P$ answering each step with updated branch contexts.
+  2. **Forward context refinement + backward goal decomposition:** Each rule moves **context refinement forward** (fresh symbols, substitutions, equalities, covering case splits) and pulls **goal obligations / counterexamples backward** to its premises. This links `core/kernel.disp`'s `Frame`/`Req` transitions directly to [`lib/claim.disp`](lib/claim.disp)'s Dialectica lenses (`Lens.new(fwd, back)`, `Lens.holds`, `Lens.then_lens`, `Claim.implies`; see [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) §9).
+  3. **Constructive certificate translators $D : \text{Cert}_F \to \text{Cert}_M$:** When a faster checker $F$ uses a richer or compressed proof interface $P_F$ (e.g., batched steps, `MemoEval`, `StepGoal`, macro rules) than $M$'s interface $P_M$, a morphism $\phi : P_F \to \mathfrak{m}_{P_M}$ (lifted to a monad morphism $\mathfrak{m}_{P_F} \to \mathfrak{m}_{P_M}$) maps each $F$-operation forward to a finite $M$-derivation fragment and routes $M$'s open sub-obligations backward to $F$'s continuation slots. That gives $D$ structurally by recursion over proof trees and yields one local soundness proof obligation per $F$-operation rather than a monolithic AST translation proof.
+- **Discipline check:** Keep categorizing `ProofOp` handlers by their four concrete operational mechanisms verified by `GoalResult` / `SoundHandler` ([`core/lean/Sound.lean:61–115`](core/lean/Sound.lean)) — (1) universal intro & type formation, (2) existential witness extension, (3) exhaustive case refinement with pruning, (4) sequential composition & closure — and only formalize fibrational/covering laws in Lean/Rocq when morphisms and stability laws are actually proved.
 
-**Search and replay.** The Rust `refinement_profiles` test measures cold search and cold replay with separate empty memo tables. To reproduce the comparison, keep the kernel, fixtures and profiler fixed and substitute only the pre-change `lib/theories/auto.disp` for the first run. The checked-import tests compare both the type and value of the bootstrap PER specialization to the library.
+### 3.3 Virtual Double Categories (Modular Simulation Proofs Inside `disp`)
 
-| Goal | Search interactions | Packed proof words | Replay interactions |
-|---|---:|---:|---:|
-| Presheaf identity | 2,087,626 → 2,098,329 | 2,092 → 2,087 | 915,733 → 914,361 |
-| Discrete PER | 2,284,219 → 2,299,628 | 2,098 → 2,089 | 969,979 → 967,279 |
-| Tagged lookup to a known hit | 2,635,174 → 2,643,734 | 2,085 → 2,079 | 1,111,925 → 1,111,505 |
-| Tagged lookup on an arbitrary tail | 77,339,390 → 77,609,156 | 2,499 → 2,293 | 58,587,576 → 58,506,634 |
+- **Primary source:** Cruttwell & Shulman, [*A Unified Framework for Generalized Multicategories*](https://arxiv.org/pdf/0907.2460#page=10) (Definition 2.1).
+- **Exact match in `disp`:** [`lib/virtual_double/cell.disp`](lib/virtual_double/cell.disp) and [`lib/virtual_double/optimization.disp`](lib/virtual_double/optimization.disp) already implement relational simulation squares:
+  - Vertical arrows are functions/transitions (`Env -> Env`, `Mach -> Mach`, `Cert -> Bool`).
+  - Horizontal proarrows are representation invariants `R : A -> B -> Type_0` (e.g., `SameHistory` between `SixBucketStore` and `FlatStore`, or `LookupCell` between an indexed table and a list).
+  - 2-cells are `RelCell`, composed vertically by `RelPaste` and discharged to end-to-end equality by `ObserveCell`:
 
-The arbitrary-tail certificate first establishes totality of `env_lookup_tagged` on trees. A second claim proves that prepending an unrelated memo entry preserves the lookup for every tail and key, including misses. Both claims are packed and checked under `ROW_FULL`. Cold replay took 0.41 seconds for the known hit and 27.19 seconds for the arbitrary tail. Search work increased on all four goals. The savings are in proof size and replay interactions. Wall times varied with load.
+```disp
+// From lib/virtual_double/cell.disp and lib/virtual_double/optimization.disp:
+// 1. Prove small local cells (one per store reader/writer) and paste vertically with RelPaste:
+//    step_cell : RelCell(Tree, Tree, Tree, Tree, R_env, R_env, step_ref, step_fast)
+// 2. For exact verdict equivalence (Phase B, D = id), close with ObserveCell:
+//    ObserveCell(Tree, Tree, Bool, Bool, Bool, Eq, Eq, check_cert, fast_check,
+//        checker_cell, {x} => x, {_x} => qed, {b} => b, {b} => b, {_c, _d, e} => e, c)
+//      : Eq(check_cert(c), fast_check(c))
+// 3. For one-way relative soundness with translator D (Phase C/E), use RelCell directly:
+//    RelCell(Tree, Tree, Bool, Bool,
+//        {c, d} => Pair(Eq(d, D(c)), Eq(same_claim(c, d), true)),
+//        {a, b} => Eq(a, true) -> Eq(b, true),
+//        fast_check, ref_check)
+```
 
-Choice limits apply along each search path, including erased applications, each successive formation application, universe guesses and induction prefixes. Failed signature attempts are reused within the same continuation and path. Shared closed formations remain available. General reuse of inversion proofs across goals is open. The Day construction retains presentations and compares them by balanced observations.
+- **Why this fixes PR #231's bottleneck:** `skip_case` spent 27.19s cold replay proving one reader lemma monolithically. Factoring checker refinement into small, cached `RelCell` modules — one per store primitive, pasted through `m_step_env` → `dispatch_row` → `eff_engine` → `cert_walk` — mirrors PR #232's pattern that dropped frontend scan proof costs by 6–16×.
 
-**Refinement boundary.** The pinned bucket checker is the reference. For the flat checker, `flat_transfer` uses the direct equivalence and the identity translator, preserving the complete dependency tree. `comparison_formed` interprets the pointwise comparison at level zero. Independently of `store_replay`, `certified_transfer` derives the same transfer *if* the reference checker accepts a proof of that comparison. The checked lookup lemma covers only the reader. An independent acceptance witness for the entire comparison remains open. The Ackermann tests exercise both stores under both rows. No rule has been removed, and open extension contexts remain outside this transfer theorem.
+### 3.4 What category theory does *not* eliminate
+
+1. **One-time Lean/Rocq lifting & soundness proofs for $M$:** Proving that $M$'s exported Tree Calculus code satisfies `EvalsTo` lifting ([`core/lift.py`](core/lift.py)) and `BSpec`/`RealizabilitySpec` remains concrete operational verification in Lean 4 and Rocq 9.
+2. **Backend / hardware correctness:** Tree Calculus refinement says nothing about x86-64/SPIR-V lowering, ELF packing, or `boot/disp-boot`'s Rust runtime; those stay on the [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md) track.
+3. **Gödel's 2nd theorem:** No categorical trick lets a checker prove its own consistency; external trust still terminates at $(S, M)$.
+4. **Proof-size & translation blowup:** A clean monad morphism $D : \mathfrak{m}_{P_F} \to \mathfrak{m}_{P_M}$ can still blow up certificate size super-polynomially if $F$ hides sharing (like `MemoEval` or cut-like derived rules). Costs must be measured empirically.
+
+---
+
+## 4. Phased, Independently Gated Roadmap (Phases A–E)
+
+Each phase has a hard measurement or verification gate. Do not rewrite Lean/Rocq proofs of `core/kernel.disp` until Phases B and C prove the refinement machinery scales on real code.
+
+### Phase A — Parameterized `CertifiedTransfer` & Transitive Chain (Lean 4 + Rocq 9)
+
+**Scope:** Generalize [`core/lean/Equivalence.lean`](core/lean/Equivalence.lean) and [`core/rocq/Equivalence.v`](core/rocq/Equivalence.v) against today's locked `t_check_cert` — zero edits to `core/kernel.disp`, `Model`, or `Sound`.
+
+1. **Abstract `CertifiedChecker` interface:** Package the external guarantee of a checker tree $M$:
+   - `entries_sound`: `EvalsTo M c tTrue → PackedClaims entries (Cert.ty c) (Cert.val c) → AllInhabit entries`
+   - `policy_sound`: `EvalsTo M c tTrue → ImportPath c dst → RowPolicy P (pair_fst_m c) → RowPolicy P (pair_fst_m dst)`
+   Instantiate it immediately for locked `KernelTree.t_check_cert` using `check_cert_entries_sound` and `import_policy`.
+2. **Parameterized `Refines(M, F, D)` and `SameClaim`:**
+   - Define the exported `disp` type `refinesType M F D` representing:
+     `∀ c : Tree, IsTrue(F(c)) -> IsTrue(M(D(c))) ∧ SameClaim(c, D(c))`
+     where `SameClaim` is a computable `Tree -> Tree -> Bool` predicate proved in Lean/Rocq to imply equal `(Cert.ty, Cert.val)`, root-row preservation, and an `ImportPath` correspondence preserving `RowPolicy` at every reachable dependency node (trivial when `D = id`, explicit skeleton/row check when `D ≠ id`).
+   - Prove `refines_formed : EffTy 0 (refinesType M F D) ...` (generalizing `comparison_formed` via `tySemEff_data` at [`core/lean/Model.lean:1942`](core/lean/Model.lean), `tySemEff_pi`, and `tySemEff_sigma`).
+   - Prove `certified_transfer`: given `CertifiedChecker M`, an independent `EvalsTo M cert tTrue` acceptance witness for `refinesType M F D` (never trusting the native loader!), derive `CertifiedChecker F`.
+3. **Transitive chaining (`certified_chain`):**
+   - Prove `SameClaim` is reflexive (for `id`) and transitive (under translator composition `compose D1 D2`).
+   - Given `CertifiedChecker M`, an `M`-accepted witness for `Refines(M, F1, D1)`, and an `F1`-accepted witness (`EvalsTo F1 cert2 tTrue`) for `Refines(F1, F2, D2)`, derive `CertifiedChecker F2`.
+4. Keep existing `store_replay` and `flat_transfer` untouched as regression anchors, and add all new theorems to [`core/verify.sh`](core/verify.sh)'s strict Lean axiom list and Rocq closed-context count.
+
+- **Exit gate:** `./core/verify.sh --strict` and `./core/verify_ext.sh --strict` pass in both Lean 4 and Rocq 9 with zero extra axioms, plus a unit instantiation of `certified_chain` on a 2-hop chain (`M ← F1 ← F2`).
+
+### Phase B — First Complete In-`disp` Checker Refinement Witness (`FlatStore` ↔ `SixBucketStore`)
+
+**Scope:** Close PR #231's open witness gap by proving `FlatStore` refines `SixBucketStore` *inside `disp`*, and feeding the resulting certificate into Phase A's `certified_transfer`. This is the **hard scalability gate** before Phases C and D.
+
+1. **Modular VDC decomposition (mirroring `StoreReplay`/`Replay`/`Paired`):**
+   - Define `R_env : Tree -> Tree -> Type_0` relating a `SixBucketStore` environment to a `FlatStore` environment (same `pruned` flag and matching logical projections per bucket tag).
+   - Build small, independently cached `.disp` lemma modules using `RelCell` and `RelPaste` ([`lib/virtual_double/cell.disp`](lib/virtual_double/cell.disp)):
+     - Store primitives: `empty_env`, `with_pruned`, `push_*`, `same_subst`/`same_eqs`, `resolve_head`, `deep_resolve`, `env_lookup_tagged`, `env_has_pair`, `env_has_univ_le`.
+     - Symbolic machine: `check_eq_go`, `env_lookup_memo`, `m_step_env`, `m_steps_env_go`.
+     - Proof handlers & walker: `Ops.*` / `dispatch_row`, `eff_engine`, `Ty.assume_verified`, `cert_walk`.
+   - Discharge end-to-end verdict equality `{c : Tree} -> Eq(FlatChecker.check_cert(c), check_cert(c))` via `ObserveCell` ([`lib/virtual_double/optimization.disp`](lib/virtual_double/optimization.disp)), packaging `Refines(check_cert, FlatChecker.check_cert, id)`.
+2. **Independent Lean/Rocq acceptance witness:**
+   - Export the resulting closed `Cert` tree and verify `EvalsTo KernelTree.t_check_cert cert tTrue` directly in Lean 4 and Rocq 9 (via lifted `check_cert_m` reduction or verified step trace — never trusting the native loader's boolean report).
+   - Instantiate Phase A's `certified_transfer` with that witness to prove `CertifiedChecker FlatTree.t_check_cert` **without** invoking `store_replay`.
+3. **Measure scalability:** Record cold/warm check time, search interactions, packed proof DAG size (`boot/disp-boot` `refinement_profiles`, [`scripts/bench-kernel.py`](scripts/bench-kernel.py)), and Lean/Rocq witness-checking time/memory.
+
+- **Exit gate:** Complete `FlatStore` ↔ `SixBucketStore` refinement certificate accepted by pinned `check_cert` *and* independently witnessed under `EvalsTo` in Lean 4 and Rocq 9; per-lemma cold replay beats `skip_case`'s 27.19s monolithic cost (target: a few seconds per cached lemma module), and end-to-end witness verification completes within bounded memory/time. If replay or witness checking blows up, fix proof sharing / `auto.disp` / witness lifting before starting Phase C.
+
+### Phase C — First Non-Identity Certificate Translator $D$ (Proof-Format & Derived-Rule Refinement)
+
+**Scope:** Validate non-identity $\mathbf{Poly}$/dialens translators $D : \text{Cert}_F \to \text{Cert}_M$ and `SameClaim` preservation against today's locked `check_cert` (still zero edits to Lean/Rocq proofs of `core/kernel.disp`).
+
+1. **Build $D$ as a structural morphism $\mathfrak{m}_{P_F} \to \mathfrak{m}_{P_M}$:**
+   - Map each $F$-specific proof op forward to a finite `ProofOp` derivation tree in $M$, pulling $M$'s premise slots backward to $F$'s continuations, while walking `Cert.deps` to preserve dependency DAG shape and capability rows (`SameClaim(c, D(c))`).
+2. **Prototype two concrete targets (lowest-risk first):**
+   - **C1 — Compact / batched proof format (`F_batch`):** Add a fused/compact proof op (e.g., batched `Pi_Intro` or fused step+check node) with an expansion translator `D_batch : Cert_batch -> Cert_core`. Proves the full non-identity `Refines(M, F_batch, D_batch)` pipeline end-to-end inside `disp` and connects via Phase A's `certified_transfer` (and `certified_chain` on top of Phase B's `FlatChecker`).
+   - **C2 — Derived-rule elimination probe:** Prototype dropping one candidate rule at a time (`PureOp.StepGoal`, then `IndOp.MemoEval`, then `TreeRecOp` under `ROW_ELIM`) with constructive translators `D` into the reduced checker, testing whether same-tree semantics and capability-row policies hold without blowup.
+3. **Mandatory translation benchmarks:** Measure translator time, proof-size ratio $|D(c)| / |c|$, and replay time on:
+   - `nat_add` ([`core/kernel.test.disp:185`](core/kernel.test.disp)),
+   - `add_rhs` ([`core/kernel.test.disp:428`](core/kernel.test.disp), exercises `IndOp.MemoEval`),
+   - `ack` ([`core/kernel.test.disp:449`](core/kernel.test.disp), nested induction + `MemoEval` under `ROW_IND` and `ROW_ELIM`),
+   - `skip_case` ([`lib/theories/refinement_cases.disp:26`](lib/theories/refinement_cases.disp)).
+
+- **Exit gate:** At least one real non-identity `(F, D)` proved sound in `disp` (including `SameClaim` and transitive row preservation) and certified via Phase A's `certified_transfer`/`certified_chain` with an independent `EvalsTo` witness; measured $|D(c)| / |c|$ and replay cost table across `nat_add`, `add_rhs`, `ack`, and `skip_case` establishes which rules can safely leave $M$ in Phase D.
+
+### Phase D — Minimal Executable Reference Kernel $M$ Design & Bake-Off (Gated on Phases B–C)
+
+**Do not touch Lean/Rocq soundness proofs for `core/kernel.disp` until Phases B and C succeed.**
+
+**Scope:** Shrink the audited Layer 1 TCB below today's **1,365 `.disp` LOC** (and **7,420 Lean / 6,874 Rocq core LOC**) by comparing two concrete candidates in `.disp` *before* paying the one-time Lean/Rocq verification cost:
+
+| Criterion | Candidate D1 — $M_{\text{sym}}$ (Minimal Symbolic Checker) | Candidate D2 — $M_{\text{gat}}$ (Non-Symbolic Realizer Checker) |
+|---|---|---|
+| **Core idea** | Stripped flat-store symbolic polynomial/dialens checker: drops `SixBucketStore`, bucket-dirty specialization (`same_subst`/`same_eqs`), and only those rules Phase C proved cheaply derivable (`StepGoal`, optionally `MemoEval`/`TreeRecOp`). | Concrete derivation checker inspired by `tree-semantics`'s `GatTree` (generalized algebraic theory of trees): drops [`core/sym_machine.disp`](core/sym_machine.disp) (386 LOC) and `Model.lean` (2,248 LOC) entirely, checking explicit combinatory/realizer derivations with zero symbolic machine. |
+| **Target `.disp` TCB** | ~300–450 LOC | ~150–250 LOC |
+| **Expected Lean/Rocq proof size** | Moderate shrink (simpler flat-only `Model` + fewer `Sound` handlers) | Large shrink (eliminates symbolic `Sim`/`InvSim` `Model` bulk altogether) |
+| **Rules retained / risk** | Retains load-bearing rules (`IndOp` on arbitrary function trees, `WRecOp` where child calls are not structural subterms per [`Recursors.lean:145–173`](core/lean/Recursors.lean), `SplitValid`, binary `FRes` `StepHyp`, row gating). Low translator risk ($D$ is nearly identity). | High translator risk: $D : \text{Cert}_{\text{sym}} \to \text{Cert}_{\text{gat}}$ must compile symbolic runs, `triage` splits, `MemoEval`, and nested induction into concrete derivations — strictly gated on avoiding exponential blowup on `nat_add`, `ack`, and `skip_case`. |
+
+**Coupled-caller & total-TCB accounting (before committing to either candidate):**
+- Production callers ([`lib/frontend/loader.disp:953–999`](lib/frontend/loader.disp), [`lib/frontend/rows.disp`](lib/frontend/rows.disp), [`lib/guards.disp`](lib/guards.disp), [`boot/disp-boot/src/lib.rs:933–964`](boot/disp-boot/src/lib.rs)) do **not** need to run slow $M$ at compile time — they keep running the fast certified checker $F_{\text{prod}}$ (initially today's `core/kernel.disp`), while the provenance manifest ([`core/kernel.lock.json`](core/kernel.lock.json), [`core/export.py`](core/export.py), [`lib/tools/core_trees.disp`](lib/tools/core_trees.disp)) pins $M$ plus the verified chain $M \Leftarrow F_{\text{prod}}$.
+- Account separately for [`core/power_kernels.disp:107, 191–207`](core/power_kernels.disp) (`core/power_kernels.lock.json`), which calls `eff_engine(H_FULL, ...)` directly in open extension contexts.
+- Count **total** reachable `.disp` lines (including `primitives.disp`, `eff.disp`, and any machine helper) plus total handwritten Lean 4 and Rocq 9 lines verifying $M$ and `CertifiedTransfer`.
+
+- **Exit gate (Bake-Off Decision Rule):**
+  1. Prototype both D1 and D2 in `.disp` with translators $D$ from current `core/kernel.disp` and benchmark `nat_add`, `add_rhs`, `ack`, and `skip_case`. Pick D2 *only* if its translator $D$ stays tractable in size and replay cost and `Refines(D2, kernel.disp, D)` is provable in `disp`; otherwise pick D1.
+  2. Total audited TCB must genuinely shrink (target: $\ge 40\%$ fewer audited `.disp` lines and net drop in handwritten Lean + Rocq LOC).
+  3. One-time Lean 4 + Rocq 9 verification of winning $M$ + `CertifiedTransfer` passes `./core/verify.sh --strict` and `./core/verify_ext.sh --strict`, and current production `core/kernel.disp` refines $M$ via an independently witnessed `Refines(M, kernel.disp, D)` certificate.
+
+### Phase E — RSI / Swarm-Ready Self-Optimizing Checker Loop (`GOALS.md` Interface)
+
+**Scope:** Expose the 3-layer stack as the exact interface for an automated optimizer or multi-agent swarm ([`GOALS.md`](GOALS.md)), allowing continuous checker optimization without ever expanding the external TCB $(S, M)$.
+
+1. **Candidate contract:** Relative to the active certified frontier $(F_k, \text{chain}_k)$ rooted at frozen $(S, M)$, any candidate proposal is a 4-tuple:
+   $$\text{Candidate} = \big(F_{\text{new}},\; D : \text{Cert}_{F_{\text{new}}} \to \text{Cert}_{F_k},\; \pi_{\text{ref}},\; \text{meta}\big)$$
+   where $\pi_{\text{ref}}$ is a `Cert` (typically assembled from cached [`lib/virtual_double/`](lib/virtual_double/cell.disp) `RelCell`/`ObserveCell` lemmas) establishing `Refines(F_k, F_new, D)` (including `SameClaim` and transitive capability-row preservation).
+2. **Zero-trust acceptance & scoring gate:**
+   - **Hard soundness verdict (0/1):** Run certified $F_k$ on $\pi_{\text{ref}}$ (mirroring [`lib/flywheel/kernel_cert.disp`](lib/flywheel/kernel_cert.disp): zero trust in the proposer or search policy). Reject on `false`, timeout, or OOM. At release checkpoints, compact or externally check the chain's `EvalsTo` witnesses against Lean/Rocq's `certified_chain`.
+   - **Held-out cost scoring:** Benchmark $F_{\text{new}}$ on disjoint held-out workloads via [`scripts/perf.py`](scripts/perf.py) (`--preset edits`, `--preset quick`) and [`scripts/bench-kernel.py`](scripts/bench-kernel.py) + `refinement_profiles`, tracking cold/warm replay CPU, wall time, RSS, packed proof DAG size, and amortized verification cost of $\pi_{\text{ref}}$ itself (blocking reward hacking that shrinks proofs by inflating unchecked step cost or translation blowup).
+3. **Parallel backend certification:** Lower promoted $F_{\text{new}}$ through [`lib/wire/graph.disp`](lib/wire/graph.disp) → [`lib/x86/verify_laws.disp`](lib/x86/verify_laws.disp) / [`lib/gpu/proofs.disp`](lib/gpu/proofs.disp) + [`lib/flywheel/certified_extract.disp`](lib/flywheel/certified_extract.disp) + [`lib/flywheel/elf_audit.disp`](lib/flywheel/elf_audit.disp) independently of the logical refinement chain.
+4. **Chain compaction:** Periodically rebase `Refines(M, F_new, D_total)` directly onto $M$ (or compose translators at checkpoints) so external chain audit stays $O(1)$ hops even after many optimization generations.
+
+- **Exit gate:** An automated loop proposes a new checker optimization beyond `SixBucketStore`, verifies its `Refines` certificate under the active certified checker, demonstrates net wall/CPU savings on held-out [`scripts/perf.py`](scripts/perf.py) + [`scripts/bench-kernel.py`](scripts/bench-kernel.py) workloads after charging verification cost, and leaves Layer 0 ($S$) and Layer 1 ($M$) untouched.
+
+---
+
+## 5. Settled Invariants & Key Risks
+
+### Settled design invariants
+
+1. **External trust anchor stays minimal and Init-only:** Lean 4 and Rocq 9 keep 1:1 parity on `Spec`, `Realizability`, `BSpec`, `CertifiedTransfer`, `certified_chain`, and strict axiom checks (`core/verify.sh --strict`).
+2. **No circular self-soundness:** Every certified checker chain terminates at externally verified $M$ via independent `EvalsTo` acceptance witnesses, never trusting the native loader.
+3. **Full claim & policy transfer:** `SameClaim` always enforces `(ty, val)` / `PackedClaims`, dependency closure (`cert_walk`), and `RowPolicy` at every reachable `ImportPath` node.
+4. **Realizability vs. PERs:** Unary realizability (`Formed`/`Realizes`) covers all capability rows; PER extensionality ([`lib/per.disp`](lib/per.disp)) is proved explicitly per program/family, never assumed from capability rows.
+5. **Two orthogonal axes:** Tree Calculus refinement ($F \Rightarrow M$, this plan) and native CPU/GPU execution ($F_{\text{native}} \Rightarrow F$, [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md)) stay decoupled.
+6. **Fallback preservation:** Keep [`core/flat.sh`](core/flat.sh) and `store_replay` green until the verified refinement chain strictly supersedes them.
+
+### Key engineering risks (gated empirically)
+
+- **In-`disp` proof scalability (Phase B gate):** If modular `RelCell` proofs of `FlatStore` ↔ `SixBucketStore` still hit replay or memory bottlenecks, fix proof sharing / caching before expanding scope.
+- **Lean/Rocq witness replay cost (Phase B gate):** Checking `EvalsTo M cert tTrue` for a large `disp`-generated refinement certificate inside Lean/Rocq kernel reduction can hit heartbeat limits unless run through lifted definitions (`check_cert_m`) or modular step witnesses.
+- **Translator blowup (Phase C & D gate):** Dropping `MemoEval` or the symbolic machine (`D2`) risks super-polynomial certificate expansion on `add_rhs`, `ack`, or `skip_case`; the bake-off decides on measured ratios, not speculation.
+- **Open extension contexts (Phase D gate):** [`core/power_kernels.disp`](core/power_kernels.disp) invokes `eff_engine(H_FULL, ...)` directly; any cutover of $M$ must either preserve `H_FULL` for extensions or generalize `CertifiedTransfer` to open `eff_engine` contexts.
+
+---
+
+## 6. Execution Results (Phases A–D Complete)
+
+Phases A–D are implemented and verified end-to-end across Lean 4 (Init-only, `[propext, Quot.sound]`), Rocq 9 (Init-only, `Closed under the global context`), `disp`, and `boot/disp-boot`.
+
+### 6.1 Measured TCB shrinkage (Layer 0 + Layer 1)
+
+| Layer / artifact | Legacy baseline (`1a84d0efab03`) | Legacy + `Transfer` | Minimal $M_{\text{sym}}$ (`core/min_kernel.disp`) | Delta vs baseline |
+|---|---:|---:|---:|---:|
+| **Layer 1 `.disp` checker** | 1,365 LOC (5 files, 252 defs) | 1,365 LOC | **819 LOC** ([`core/primitives.disp`](core/primitives.disp) 70 + [`core/min_kernel.disp`](core/min_kernel.disp) 749; 157 defs, 17,607 unique DAG nodes) | **−546 LOC (−40.0%)** |
+| **Layer 0+1 handwritten Lean 4** | 7,420 LOC | 8,045 LOC | **6,940 LOC** (`Tree`, `Lift`, `Semantics`, `Sem`, `MinSpec`, `MinModel`, `MinRecursors`, `MinSound`, `MinProofs`, `MinRealizability`, `MinTransfer`) | **−480 LOC (−6.5%)** *(−1,105 vs +`Transfer`)* |
+| **Layer 0+1 handwritten Rocq 9** | 6,874 LOC | 7,496 LOC | **6,467 LOC** (1:1 Rocq mirrors of the 11 Lean modules above) | **−407 LOC (−5.9%)** *(−1,029 vs +`Transfer`)* |
+
+- Layer 0 semantic definitions are factored into [`core/lean/Semantics.lean`](core/lean/Semantics.lean) (82 LOC) and [`core/rocq/Semantics.v`](core/rocq/Semantics.v) (80 LOC) with zero dependency on `KernelTree` or `MinTree`.
+- Standalone Layer 0+1 verification runs via [`core/verify_min.sh`](core/verify_min.sh) `--strict` (pinned by [`core/min_kernel.lock.json`](core/min_kernel.lock.json), `check_cert` SHA-256 `ae0f14ca7cdb1930...`) and is wired into [`.github/workflows/core.yml`](.github/workflows/core.yml) alongside [`core/verify.sh`](core/verify.sh) `--strict`, [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`, and [`core/flat.sh`](core/flat.sh).
+
+### 6.2 Phase-by-phase deliverables & benchmarks
+
+- **Phase A — Parameterized `CertifiedTransfer` & `certified_chain`:**
+  - Landed [`core/lean/Transfer.lean`](core/lean/Transfer.lean) (605 LOC) and [`core/rocq/Transfer.v`](core/rocq/Transfer.v) (607 LOC) plus minimal-kernel mirrors [`core/lean/MinTransfer.lean`](core/lean/MinTransfer.lean) (633 LOC) and [`core/rocq/MinTransfer.v`](core/rocq/MinTransfer.v) (630 LOC), proving all 22 theorems (`CertifiedChecker`, `SameClaim`, `sameClaimCheck_eq`, `certRowsOk_policy`, `certified_transfer`, `certified_chain`, `certified_transfer_param`, `certified_chain_param`, `certified_transfer_universal`, `chain_unit_demo`).
+  - Existing [`core/lean/Equivalence.lean`](core/lean/Equivalence.lean) / [`core/rocq/Equivalence.v`](core/rocq/Equivalence.v) and `store_replay` remain intact as regression anchors.
+
+- **Phase B — Modular VDC store refinement & external `EvalsTo` witnesses:**
+  - Modular `SixBucketStore` ↔ `FlatStore` store-primitive & symbolic-machine cells landed in [`lib/theories/store_filters.disp`](lib/theories/store_filters.disp), [`lib/theories/store_refinement.disp`](lib/theories/store_refinement.disp), and [`lib/theories/store_refinement.test.disp`](lib/theories/store_refinement.test.disp) (all verified under `bin/disp test --verify`).
+  - Added `vdc_store_case` in [`lib/theories/refinement_cases.disp`](lib/theories/refinement_cases.disp) and `refinement_profiles` in [`boot/disp-boot/src/lib.rs`](boot/disp-boot/src/lib.rs): **15.98s** cold replay (26.4M replay interactions, 35.7M search interactions, 3,014 DAG words) vs `skip_case`'s **49.15s** (58.5M replay / 77.7M search, 2,293 DAG words) — 2.2× fewer replay interactions while proving 4× as many store writes via pasted `RelCell`s.
+  - Built zero-trust trace witness pipeline ([`core/fast_lift.py`](core/fast_lift.py), [`core/export_witness.py`](core/export_witness.py), [`lib/theories/trace_cert.disp`](lib/theories/trace_cert.disp), [`lib/theories/witness_bundle.disp`](lib/theories/witness_bundle.disp), [`core/lean/Witness.lean`](core/lean/Witness.lean) 182 LOC, [`core/rocq/Witness.v`](core/rocq/Witness.v) 170 LOC): independently verifies a 2-hop chain (`t_check_cert ←[id] F_fast ←[D_batch] F_batch`, 189 trace steps) in both Lean 4 and Rocq 9 with zero extra axioms.
+
+- **Phase C — Non-identity $\mathbf{Poly}$ translators & derived-rule elimination benchmarks:**
+  - [`lib/theories/checker_refinement.disp`](lib/theories/checker_refinement.disp) + [`lib/theories/checker_refinement.test.disp`](lib/theories/checker_refinement.test.disp) prove `F_batch` (`BatchSeq` op tag 19 + `D_batch` expansion) and `SameClaim` inside `disp`; [`lib/theories/rule_elim_bench.disp`](lib/theories/rule_elim_bench.disp) (27/27 tests) benchmarks eliminating `PureOp.StepGoal`, `IndOp.MemoEval`, and `TreeRecOp`.
+  - Measured proof-tree size ratios (`unique DAG nodes / total AST nodes`):
+
+| Workload | Original | `D_batch` (compressed) | `D_no_stepgoal` | `D_no_memo` | Combined `D_d1` (`StepGoal` + `MemoEval`) |
+|---|---:|---:|---:|---:|---:|
+| `nat_add` | 392 / 3,067 | 392 / 3,067 (1.00×) | 392 / 3,067 (1.00×) | 392 / 3,067 (1.00×) | 392 / 3,067 (1.00× / 1.00×) |
+| `add_rhs` (`MemoEval`) | 389 / 2,617 | 390 / 2,655 (1.01×) | 389 / 2,617 (1.00×) | 394 / 2,617 (1.01× / 1.00×) | 394 / 2,617 (1.01× / 1.00×) |
+| `ack` (`MemoEval` + nested `Ind`) | 437 / 6,910 | 439 / 6,950 (1.01×) | 437 / 6,910 (1.00×) | 443 / 7,021 (1.01× / 1.02×) | 443 / 7,021 (1.01× / 1.02×) |
+| `reuse_left` (`StepGoal`) | 534 / 1,869 | 535 / 1,909 (1.02×) | 531 / 1,853 (0.99×) | 534 / 1,869 (1.00×) | 531 / 1,853 (0.99× / 0.99×) |
+| `skip_case` | 936 / 22,044 | 939 / 22,156 (1.01×) | 1,191 / 21,932 (1.27× / 0.99×) | 936 / 22,044 (1.00×) | 1,191 / 21,932 (1.27× / 0.99×) |
+
+  - **Rule-elimination verdict:** `PureOp.StepGoal` and `IndOp.MemoEval` both eliminate cleanly at ~1.00–1.02× AST cost; `TreeRecOp` is **retained** because eliminating it requires `Cap.Ind`, which violates `ROW_ELIM` capability policy (confirmed by `cert_tr_add` / `cert_tr_ack` policy-barrier tests).
+
+- **Phase D — Bake-off (D1 vs D2) & standalone minimal kernel with 2-hop witness chain:**
+  - **Bake-off ([`lib/theories/bakeoff_d1_d2.disp`](lib/theories/bakeoff_d1_d2.disp), 34/34 tests):** Candidate D2 ([`lib/theories/ref_gat.disp`](lib/theories/ref_gat.disp), 229 LOC, zero symbolic machine) blew up certificate ASTs by **118×–206×** (**8.6×–12.1×** unique DAG nodes) on trivial `Nat(0..2)` checks (`Nat(0)`: 309 DAG / 8,380 AST vs `PureOp.Check(32)` 36 / 71; `Nat(1)`: 820 / 27,833 vs 68 / 135; `Nat(2)`: 1,182 / 51,871 vs 132 / 263) and **989 DAG / 80,745 AST** on just the base case `nat_add(0, b) = b`. **Candidate D1 ([`core/min_kernel.disp`](core/min_kernel.disp))** wins decisively.
+  - **Zero-axiom 2-hop chain grounded directly at `MinTree.t_check_cert`:** [`lib/theories/min_witness_bundle.disp`](lib/theories/min_witness_bundle.disp) (10/10 tests, zero dependency on `core/kernel.disp`) + [`lib/theories/min_trace_cert.disp`](lib/theories/min_trace_cert.disp) + [`core/export_min_witness.py`](core/export_min_witness.py) (81 trace steps, 5,533 unique nodes) + [`core/lean/MinWitness.lean`](core/lean/MinWitness.lean) (172 LOC) + [`core/rocq/MinWitness.v`](core/rocq/MinWitness.v) (170 LOC) prove:
+    1. **Hop 1:** `MinTree.t_check_cert ←[id] F_min_fast` (`mhop1_accepted`, `mhop1_certified`).
+    2. **Hop 2:** `F_min_fast ←[D_prod] F_prod_min` (`mhop2_accepted`, `mhop2_chained`), where `D_prod` translates production `core/kernel.disp` syntax (eliminating both `PureOp.StepGoal` and `IndOp.MemoEval` with `msame_claim_check` enforcing `(ty, val)` and transitive `ImportPath` row preservation) and `F_prod_min` accepts real production certificates (`nat_add`, `add_rhs`, `ack`, `reuse_left`, `tr_add`, `tr_ack`, `reader_case`).
+
+### 6.3 Open follow-ups (remaining scope)
+
+1. **End-to-end `SixBucketStore` `eff_engine` + `cert_walk` VDC cell stack:** [`lib/theories/store_refinement.disp`](lib/theories/store_refinement.disp) closes the store primitives and symbolic-machine readers, while `MinWitness` certifies the production syntax translator `D_prod` onto `core/min_kernel.disp`. Extending the in-`disp` VDC cell stack across `eff_engine` and `cert_walk` will let `core/kernel.disp`'s `SixBucketStore` replace `StoreReplay`/`core/paired.py` directly on top of `MinTree.t_check_cert`.
+2. **Phase E (automated RSI / swarm loop):** Wire candidate generation, held-out [`scripts/perf.py`](scripts/perf.py) / [`scripts/bench-kernel.py`](scripts/bench-kernel.py) cost scoring, and periodic chain compaction onto `MinTransfer` / `MinWitness`.
+3. **Open `power_kernels.disp` contexts:** Either rebase [`core/power_kernels.disp`](core/power_kernels.disp) onto `core/min_kernel.disp` or generalize `CertifiedTransfer` to open `eff_engine` contexts before retiring the legacy `core/kernel.disp` Lean/Rocq proofs.

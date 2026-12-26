@@ -1,7 +1,6 @@
 /- Step-indexed bounds for callable effect types. -/
 import Tree
-import KernelTree
-import Spec
+import Semantics
 
 namespace DispCore
 

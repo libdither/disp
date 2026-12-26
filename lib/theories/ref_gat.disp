@@ -1,0 +1,229 @@
+// Minimal Non-Symbolic Realizer / GAT Checker M_gat (Phase D, Candidate D2).
+// Self-contained depending ONLY on `core/primitives.disp` (zero symbolic CEK machine!).
+// Checks explicit Tree Calculus GAT equational derivations + realizability rules.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain)
+raw open use raw "../../core/primitives.disp"
+
+// ---- 1. Open Tree Calculus AST (`Expr`) ----
+// 0=EConc(t), 1=EVar(u), 2=EApp(f, x)
+raw EConc := {x} => (0, x)
+raw EVar  := {u} => (1, u)
+raw EApp  := {f, x} => (2, (f, x))
+raw ELeaf := EConc(t)
+raw EStem := {e} => EApp(ELeaf, e)
+raw EFork := {l, r} => EApp(EStem(l), r)
+
+raw rec expr_wf := {nx, e} =>
+	if (not(is_fork(e))) { false }
+	else if (is_leaf(e.fst)) { true }
+	else if (e.fst == 1) { Nat(e.snd) && nat_lt(e.snd, nx) }
+	else if (e.fst == 2) { is_fork(e.snd) && expr_wf(nx, e.snd.fst) && expr_wf(nx, e.snd.snd) }
+	else { false }
+
+raw rec expr_subst := {u, val, e} =>
+	if (not(is_fork(e))) { e }
+	else if (e.fst == 1) { if (e.snd == u) { val } else { e } }
+	else if (e.fst == 2) { EApp(expr_subst(u, val, e.snd.fst), expr_subst(u, val, e.snd.snd)) }
+	else { e }
+
+// One-step concrete evaluation of `f(x)` in Tree Calculus (no recursion / no fuel needed!)
+raw conc_step1 := {f, x} =>
+	match f {
+		Leaf => t(t(x)),
+		Stem(c) => t((c, x)),
+		Fork(a, b) =>
+			match a {
+				Leaf => t(b),
+				Stem(_) => t,
+				Fork(l, s) =>
+					match x {
+						Leaf => t(l),
+						Stem(_) => t,
+						Fork(_, _) => t,
+					},
+			},
+	}
+
+// Concrete structural shape helpers on Expr (including folded concrete trees!)
+raw e_is_leaf := {e} => e == ELeaf
+raw e_is_stem := {e} =>
+	(is_fork(e) && is_leaf(e.fst) && is_stem(e.snd)) ||
+	(is_fork(e) && e.fst == 2 && e.snd.fst == ELeaf)
+raw e_stem_child := {e} =>
+	if (is_leaf(e.fst)) { EConc(stem_child(e.snd)) } else { e.snd.snd }
+raw e_is_fork := {e} =>
+	(is_fork(e) && is_leaf(e.fst) && is_fork(e.snd)) ||
+	(is_fork(e) && e.fst == 2 && e_is_stem(e.snd.fst))
+raw e_fork_l := {e} =>
+	if (is_leaf(e.fst)) { EConc(e.snd.fst) } else { e_stem_child(e.snd.fst) }
+raw e_fork_r := {e} =>
+	if (is_leaf(e.fst)) { EConc(e.snd.snd) } else { e.snd.snd }
+
+raw rec expr_subterm := {a, b} =>
+	a == b ||
+	(if (e_is_stem(b)) { expr_subterm(a, e_stem_child(b)) }
+	 else if (e_is_fork(b)) { expr_subterm(a, e_fork_l(b)) || expr_subterm(a, e_fork_r(b)) }
+	 else { false })
+raw expr_strict_sub := {a, b} =>
+	if (e_is_stem(b)) { expr_subterm(a, e_stem_child(b)) }
+	else if (e_is_fork(b)) { expr_subterm(a, e_fork_l(b)) || expr_subterm(a, e_fork_r(b)) }
+	else { false }
+
+// ---- 2. Explicit Tree Calculus GAT Equational Checker ----
+// EqDeriv tags:
+//   0=Refl(e)
+//   1=Sym(d)
+//   2=Trans(d1, d2)
+//   3=Cong(df, dx)
+//   4=BetaK(a, b)           : EApp(EFork(ELeaf, a), b) = a
+//   5=BetaS(c, b, x)        : EApp(EFork(EStem(c), b), x) = EApp(EApp(c, x), EApp(b, x))
+//   6=BetaLeaf(l, s, f)     : EApp(EFork(EFork(l, s), f), ELeaf) = l
+//   7=BetaStem(l, s, f, c)  : EApp(EFork(EFork(l, s), f), EStem(c)) = EApp(s, c)
+//   8=BetaFork(l, s, f, u,v): EApp(EFork(EFork(l, s), f), EFork(u, v)) = EApp(EApp(f, u), v)
+//   9=UnfoldStem(c)         : EConc(Stem(c)) = EStem(EConc(c))
+//  10=UnfoldFork(l, r)      : EConc(Fork(l, r)) = EFork(EConc(l), EConc(r))
+//  11=EqHyp(idx)            : ctx.eqs[idx]
+raw rec list_nth := {xs, n} =>
+	if let Fork(hd, tl) = xs { if (is_zero(n)) { t(hd) } else { list_nth(tl, nat_pred(n)) } }
+	else { t }
+
+raw rec check_eq_deriv := {nx, eqs, d} =>
+	if (not(is_fork(d))) { t }
+	else {
+		let tag := d.fst
+		let arg := d.snd
+		if (is_leaf(tag)) { if (expr_wf(nx, arg)) { t((arg, arg)) } else { t } }
+		else if (tag == 1) {
+			if let Stem((a, b)) = check_eq_deriv(nx, eqs, arg) { t((b, a)) } else { t }
+		} else if (tag == 2 && is_fork(arg)) {
+			if let Stem((a, b)) = check_eq_deriv(nx, eqs, arg.fst) {
+				if let Stem((b2, c)) = check_eq_deriv(nx, eqs, arg.snd) {
+					if (b == b2) { t((a, c)) } else { t }
+				} else { t }
+			} else { t }
+		} else if (tag == 3 && is_fork(arg)) {
+			if let Stem((f1, f2)) = check_eq_deriv(nx, eqs, arg.fst) {
+				if let Stem((x1, x2)) = check_eq_deriv(nx, eqs, arg.snd) {
+					t((EApp(f1, x1), EApp(f2, x2)))
+				} else { t }
+			} else { t }
+		} else if (tag == 4 && is_fork(arg)) {
+			let (a, b) := arg
+			if (expr_wf(nx, a) && expr_wf(nx, b)) { t((EApp(EFork(ELeaf, a), b), a)) } else { t }
+		} else if (tag == 5 && is_fork(arg) && is_fork(arg.snd)) {
+			let (c, b, x) := arg
+			if (expr_wf(nx, c) && expr_wf(nx, b) && expr_wf(nx, x)) {
+				t((EApp(EFork(EStem(c), b), x), EApp(EApp(c, x), EApp(b, x))))
+			} else { t }
+		} else if (tag == 6 && is_fork(arg) && is_fork(arg.snd)) {
+			let (l, s, f) := arg
+			if (expr_wf(nx, l) && expr_wf(nx, s) && expr_wf(nx, f)) {
+				t((EApp(EFork(EFork(l, s), f), ELeaf), l))
+			} else { t }
+		} else if (tag == 7 && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd)) {
+			let (l, s, f, c) := arg
+			if (expr_wf(nx, l) && expr_wf(nx, s) && expr_wf(nx, f) && expr_wf(nx, c)) {
+				t((EApp(EFork(EFork(l, s), f), EStem(c)), EApp(s, c)))
+			} else { t }
+		} else if (tag == 8 && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd) && is_fork(arg.snd.snd.snd)) {
+			let (l, s, f, u, v) := arg
+			if (expr_wf(nx, l) && expr_wf(nx, s) && expr_wf(nx, f) && expr_wf(nx, u) && expr_wf(nx, v)) {
+				t((EApp(EFork(EFork(l, s), f), EFork(u, v)), EApp(EApp(f, u), v)))
+			} else { t }
+		} else if (tag == 9) { t((EConc(t(arg)), EStem(EConc(arg)))) }
+		else if (tag == 10 && is_fork(arg)) { t((EConc((arg.fst, arg.snd)), EFork(EConc(arg.fst), EConc(arg.snd)))) }
+		else if (tag == 11) { list_nth(eqs, arg) }
+		else { t }
+	}
+
+// ---- 3. Explicit Realizability Checker (NO symbolic machine!) ----
+// GatCtx = (nx, eqs, hyps, recs)
+//   eqs  : List((e1, e2))
+//   hyps : List((T_e, v_e))
+//   recs : List((fn_e, A_e, fam_e, orig_e))
+// GatDeriv tags:
+//   0=EvalTrue(eq_d)                      : proves EApp(T, v) = ELeaf
+//   1=HypUse(idx)                         : hyps[idx] == (T, v)
+//   2=Cast(eq_T, eq_v, body)              : transport along T=T', v=v'
+//   3=PiIntro(A, fam, eq_T, body)         : T = Pi(A, fam), check body under x:A
+//   4=IndIntro(A, fam, eq_T, body)        : T = Pi(A, fam), check body under x:A + rec(v, A, fam, x)
+//   5=IndApp(rec_idx, arg_e, d_arg, body) : invoke rec on strict subterm arg_e, bind y:fam(arg_e) + EApp(fn,arg)=y
+//   6=SplitVar(u, dL, dS, dF)             : 3-way structural split on var u
+//   7=AbsurdShape(eq_d)                   : proves lhs = rhs with conflicting outer constructors
+raw rec subst_pairs := {u, val, xs} =>
+	match xs { Fork(p, tl) => cons((expr_subst(u, val, p.fst), expr_subst(u, val, p.snd)), subst_pairs(u, val, tl)), _ => t }
+raw rec subst_recs := {u, val, xs} =>
+	match xs {
+		Fork(r, tl) => {
+			let (fn, A, fam, orig) := r
+			cons((expr_subst(u, val, fn), expr_subst(u, val, A), expr_subst(u, val, fam), expr_subst(u, val, orig)), subst_recs(u, val, tl))
+		},
+		_ => t,
+	}
+
+raw e_shape := {e} =>
+	if (e_is_leaf(e)) { t(0) } else if (e_is_stem(e)) { t(1) } else if (e_is_fork(e)) { t(2) } else { t }
+
+raw rec check_gat := {ctx, T, v, d} =>
+	if (not(is_fork(d))) { false }
+	else {
+		let (nx, eqs, hyps, recs) := ctx
+		let tag := d.fst
+		let arg := d.snd
+		if (is_leaf(tag)) {
+			if let Stem((lhs, rhs)) = check_eq_deriv(nx, eqs, arg) {
+				lhs == EApp(T, v) && rhs == ELeaf
+			} else { false }
+		} else if (tag == 1) {
+			list_nth(hyps, arg) == t((T, v))
+		} else if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) {
+			let (dT, dv, body) := arg
+			if let Stem((T1, T2)) = check_eq_deriv(nx, eqs, dT) {
+				if let Stem((v1, v2)) = check_eq_deriv(nx, eqs, dv) {
+					T1 == T && v1 == v && check_gat(ctx, T2, v2, body)
+				} else { false }
+			} else { false }
+		} else if ((tag == 3 || tag == 4) && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd)) {
+			let (A, fam, eq_T, body) := arg
+			// Check T = eff_op((0, (A, fam, v)), eff_pure) via eq_T on EApp(T, v)
+			if let Stem((lhs, rhs)) = check_eq_deriv(nx, eqs, eq_T) {
+				let req_e := EFork(EFork(ELeaf, EFork(ELeaf, EFork(A, EFork(fam, v)))), EConc(((false, t), {_} => t)))
+				let x := EVar(nx)
+				let hyps1 := cons((A, x), hyps)
+				let recs1 := if (tag == 4) { cons((v, A, fam, x), recs) } else { recs }
+				lhs == EApp(T, v) && rhs == req_e &&
+				check_gat((succ(nx), eqs, hyps1, recs1), EApp(fam, x), EApp(v, x), body)
+			} else { false }
+		} else if (tag == 5 && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd)) {
+			let (ridx, arg_e, d_arg, body) := arg
+			if let Stem((fn, A, fam, orig)) = list_nth(recs, ridx) {
+				expr_wf(nx, arg_e) && expr_strict_sub(arg_e, orig) &&
+				check_gat(ctx, A, arg_e, d_arg) && {
+					let y := EVar(nx)
+					let eqs1 := cons((EApp(fn, arg_e), y), eqs)
+					let hyps1 := cons((EApp(fam, arg_e), y), hyps)
+					check_gat((succ(nx), eqs1, hyps1, recs), T, v, body)
+				}
+			} else { false }
+		} else if (tag == 6 && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd)) {
+			let (u, dL, dS, dF) := arg
+			Nat(u) && nat_lt(u, nx) && {
+				let arm := {nx1, val, body} =>
+					check_gat((nx1, subst_pairs(u, val, eqs), subst_pairs(u, val, hyps), subst_recs(u, val, recs)),
+						expr_subst(u, val, T), expr_subst(u, val, v), body)
+				arm(nx, ELeaf, dL) &&
+				arm(succ(nx), EStem(EVar(nx)), dS) &&
+				arm(succ(succ(nx)), EFork(EVar(nx), EVar(succ(nx))), dF)
+			}
+		} else if (tag == 7) {
+			if let Stem((a, b)) = check_eq_deriv(nx, eqs, arg) {
+				is_stem(e_shape(a)) && is_stem(e_shape(b)) && e_shape(a) != e_shape(b)
+			} else { false }
+		} else { false }
+	}
+
+raw check_gat_cert := {c} =>
+	if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {
+		let (_row, _deps, ty, val, deriv) := c
+		check_gat((0, t, t, t), EConc(ty), EConc(val), deriv)
+	} else { false }

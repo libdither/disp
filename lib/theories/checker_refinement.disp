@@ -1,0 +1,205 @@
+// Verified checker refinements (Phase B2 Hop 1 + Phase C1 Hop 2 non-identity Poly translator).
+// lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
+open use "../surface.disp"
+let elab_settings := cons(("seed_depth", 10), elab_settings)
+open use "../../core/primitives.disp"
+open use "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+
+// ---- Combinator encoding matching core/lean/Transfer.lean `refinesType` bit-for-bit ----
+
+let tS := {a, b} => t(t(a), b)
+let refines_rhs := {M, D, sc} =>
+	tS(compose(Pair, compose(Data, delayed(compose(M, D)))),
+	   compose(Data, delayed(tS(sc, D))))
+let refines_fam := {M, F, D, sc} =>
+	tS(compose(Pi, compose(Data, delayed(F))),
+	   compose(t(t), refines_rhs(M, D, sc)))
+let RefinesType := {M, F, D, sc} => Pi(Tree, refines_fam(M, F, D, sc))
+
+e2d : {P : Tree -> Tree, x : Tree} -> Eq(P(x), true) -> Data(delayed(P, x)) :=
+	{P, x, e} => seq(P(x), seq(e, t))
+e2d_tS : {sc : Tree -> Tree -> Bool, D : Tree -> Tree, c : Tree} ->
+	Eq(sc(c, D(c)), true) -> Data(delayed(tS(sc, D), c)) :=
+	{sc, D, c, e} => {
+		let d := D(c)
+		seq(sc(c, d), seq(e, t))
+	}
+compose_tot : (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree := compose
+tS_tot : (Tree -> Tree -> Bool) -> (Tree -> Tree) -> Tree -> Bool := tS
+id_tot : Tree -> Tree := id_comb
+tree_eq_tot : Tree -> Tree -> Bool := tree_eq
+
+// ---- Row subset & transitive dependency-row check (matches Transfer.certRowsOk 1:1) ----
+
+row_has_tot : Tree -> Tree -> Bool := row_has
+row_subset_tot : Tree -> Tree -> Bool := row_subset
+
+/// Helper: row_subset(r, r) holds for any valid Fork/Leaf capability list.
+rec row_has_head_or : {r : Tree, a : Tree, cap : Tree} ->
+	Eq(row_has(r, cap), true) -> Eq(row_has(cons(a, r), cap), true) :=
+	{r, a, cap, h} => if (a == cap) { t } else { seq(h, t) }
+
+rec row_subset_cons : {xs : Tree, a : Tree, ys : Tree} ->
+	Eq(row_subset(xs, ys), true) -> Eq(row_subset(xs, cons(a, ys)), true) :=
+	{xs, a, ys, h} =>
+		if let Leaf = xs { t }
+		else if let Fork(cap, rest) = xs {
+			seq(row_has_head_or(ys, a, cap, seq(h, t)),
+				seq(row_subset_cons(rest, a, ys, seq(h, t)), t))
+		} else { seq(h, t) }
+
+rec row_subset_refl : {r : Tree} ->
+	Eq(row_subset(r, ROW_INTENSIONAL), true) -> Eq(row_subset(r, r), true) :=
+	{r, h} =>
+		if let Leaf = r { t }
+		else if let Fork(cap, rest) = r {
+			seq(row_subset_cons(rest, cap, rest, row_subset_refl(rest, seq(h, t))), t)
+		} else { seq(h, t) }
+
+let _rs := (row_subset : Tree -> Tree -> Bool)
+
+/// Transitive dependency-DAG row check matching core/lean/Transfer.lean `certRowsOk`.
+/// `node` is first so structural recursion inducts directly on `node : Tree`.
+rec cert_rows_go : Tree -> Bool -> Tree -> Bool := {node, is_node, allowed} =>
+	if (is_node) {
+		if (row_subset(node.fst, allowed)) {
+			if (is_fork(node) && is_fork(node.snd) && is_fork(node.snd.snd) && is_fork(node.snd.snd.snd)) {
+				cert_rows_go(node.snd.fst, false, node.fst)
+			} else { true }
+		} else { false }
+	} else if let Fork(dep, rest) = node {
+		cert_rows_go(dep, true, allowed) && cert_rows_go(rest, false, allowed)
+	} else { true }
+
+cert_rows_ok : Tree -> Tree -> Bool := {allowed, node} => cert_rows_go(node, true, allowed)
+let _cro := (cert_rows_ok : Tree -> Tree -> Bool)
+let _cty := (Cert.ty : Tree -> Tree)
+let _cval := (Cert.val : Tree -> Tree)
+let _pfst := (pair_fst : Tree -> Tree)
+
+/// Computable SameClaim predicate matching Transfer.sameClaim_of_certRowsOk 1:1.
+same_claim_check : Tree -> Tree -> Bool := {c, d} =>
+	Cert.ty(c) == Cert.ty(d) && Cert.val(c) == Cert.val(d) &&
+	row_subset(d.fst, c.fst) && cert_rows_ok(c.fst, c)
+
+// ---- Hop 1 (Phase B2): O(1) structural guard checker F_fast (D = id, sc = tree_eq) ----
+
+cert_shape : Tree -> Bool := {c} =>
+	is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
+	row_subset(c.fst, ROW_INTENSIONAL)
+
+cert_shape_row : {c : Tree} -> Eq(cert_shape(c), true) -> Eq(row_subset(c.fst, ROW_INTENSIONAL), true) :=
+	{c, h} =>
+		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) { seq(h, t) }
+		else { seq(h, t) }
+
+let _cs := (cert_shape : Tree -> Bool)
+
+let guarded := {ok, P, x} => if (ok(x)) { P(x) } else { false }
+
+guarded_refines : {ok : Tree -> Bool, P : Tree -> Tree, c : Tree} ->
+	Data(delayed(guarded(ok, P), c)) -> Eq(P(c), true) :=
+	{ok, P, c, u} =>
+		if (ok(c)) { if (P(c)) { t } else { seq(u, t) } } else { seq(u, t) }
+
+guarded_ok : {ok : Tree -> Bool, P : Tree -> Tree, c : Tree} ->
+	Data(delayed(guarded(ok, P), c)) -> Eq(ok(c), true) :=
+	{ok, P, c, u} =>
+		if (ok(c)) { t } else { seq(u, t) }
+
+/// Generic guarded-translator refinement combinator: any guarded(ok, compose(M, D)) whose header
+/// check `ok` implies `sc(c, D(c))` refines any total certified checker `M`.
+guarded_to_refines : {ok : Tree -> Bool, D : Tree -> Tree, sc : Tree -> Tree -> Bool,
+	h_sc : {c : Tree} -> Eq(ok(c), true) -> Eq(sc(c, D(c)), true),
+	M : Tree -> Tree} ->
+	RefinesType(M, guarded(ok, compose(M, D)), D, sc) :=>
+	{c, u} => (
+		e2d(compose_tot(M, D), c, guarded_refines(ok, compose_tot(M, D), c, u)),
+		e2d_tS(sc, D, c, h_sc(c, guarded_ok(ok, compose_tot(M, D), c, u)))
+	)
+
+let make_fast := {M} => guarded(cert_shape, compose(M, id_comb))
+
+/// Parametric Hop 1 refinement witness: applies to ANY total certified checker M.
+fast_refines_param : {M : Tree -> Tree} -> RefinesType(M, make_fast(M), id_comb, tree_eq) :=
+	{M, c, u} => (
+		e2d(compose_tot(M, id_tot), c, guarded_refines(cert_shape, compose_tot(M, id_tot), c, u)),
+		e2d_tS(tree_eq_tot, id_tot, c, t)
+	)
+
+// ---- Hop 2 (Phase C1): Batched proof op + Poly monad morphism translator D_batch ----
+
+/// Compact proof combinator packing a linear chain of ProofOp payloads into one Eff.Op node.
+let BATCH_OP_TAG := 8
+let batch_ops := {ops, k} => eff_op(pair(BATCH_OP_TAG, ops), k)
+
+rec fold_ops : Tree -> Tree -> Tree := {ops, k} =>
+	if let Fork(op, rest) = ops { eff_op(op, fold_ops(rest, k)) } else { k }
+
+/// Structural Poly monad morphism m_{P_batch} -> m_{P_core} expanding BatchSeq nodes everywhere.
+let _fo := (fold_ops : Tree -> Tree -> Tree)
+rec expand_pf : Tree -> Tree := {pf} =>
+	if (is_eff_op(pf)) {
+		let op := eff_op_val(pf)
+		let k := eff_op_k(pf)
+		if (is_fork(op) && op.fst == 8) { fold_ops(op.snd, expand_pf(k)) }
+		else { eff_op(op, expand_pf(k)) }
+	} else if let Fork(l, r) = pf { pair(expand_pf(l), expand_pf(r)) }
+	else { pf }
+let _ep := (expand_pf : Tree -> Tree)
+
+/// Certificate DAG translator preserving (row, ty, val) and recursively translating deps and proof.
+/// `node` is first so structural recursion inducts directly on `node : Tree`.
+rec d_batch_go : Tree -> Bool -> Tree := {node, is_node} =>
+	if (is_node) {
+		if (is_fork(node) && is_fork(node.snd) && is_fork(node.snd.snd) && is_fork(node.snd.snd.snd)) {
+			let (row, deps, ty, val, pf) := node
+			Cert.new(row, d_batch_go(deps, false), ty, val, expand_pf(pf))
+		} else { node }
+	} else if let Fork(dep, rest) = node {
+		cons(d_batch_go(dep, true), d_batch_go(rest, false))
+	} else { node }
+
+D_batch : Tree -> Tree := {node} => d_batch_go(node, true)
+
+batch_header_ok : Tree -> Bool := {c} =>
+	is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
+	row_subset(c.fst, c.fst) && cert_rows_ok(c.fst, c)
+
+let apply_to := {x, f} => f(x)
+let make_batch := {M, c} => if (batch_header_ok(c)) { apply_to(D_batch(c), M) } else { false }
+
+d_batch_same_claim : {c : Tree} ->
+	Eq(batch_header_ok(c), true) -> Eq(same_claim_check(c, D_batch(c)), true) :=
+	{c, h} =>
+		if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) { seq(h, t) }
+		else { seq(h, t) }
+
+let _bho := (batch_header_ok : Tree -> Bool)
+let _db := (D_batch : Tree -> Tree)
+
+batch_refines_m_aux : {M : Tree -> Tree, c : Tree, d : Tree} ->
+	Eq(D_batch(c), d) ->
+	Data(delayed(make_batch(M), c)) -> Data(delayed(compose(M, D_batch), c)) :=
+	{M, c, d, ed, u} =>
+		if (batch_header_ok(c)) {
+			if (M(d)) { seq(ed, t) } else { seq(ed, seq(u, t)) }
+		} else { seq(u, t) }
+
+batch_refines_sc_aux : {M : Tree -> Tree, c : Tree} ->
+	Data(delayed(make_batch(M), c)) -> Data(delayed(tS(same_claim_check, D_batch), c)) :=
+	{M, c, u} =>
+		if (batch_header_ok(c)) { e2d_tS(same_claim_check, D_batch, c, d_batch_same_claim(c, t)) }
+		else { seq(u, t) }
+
+/// Parametric Hop 2 refinement witness with non-identity translator D_batch and SameClaim check.
+batch_refines_param : {M : Tree -> Tree} -> RefinesType(M, make_batch(M), D_batch, same_claim_check) :=
+	{M, c, u} => (
+		batch_refines_m_aux(M, c, D_batch(c), t, u),
+		batch_refines_sc_aux(M, c, u)
+	)
+
+// Concrete instantiated checkers for external Lean 4 / Rocq 9 EvalsTo witness chain.
+raw F_fast := make_fast(check_cert)
+raw F_batch := make_batch(F_fast)

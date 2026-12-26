@@ -1,0 +1,749 @@
+// Minimal Executable Reference Kernel M_sym (Layer 1 TCB, Candidate D1).
+// Self-contained flat-store symbolic checker depending ONLY on `core/primitives.disp`.
+// Drops `core/eff.disp` handler/macro library, `SixBucketStore`, `same_subst`/`same_eqs`,
+// `PureOp.StepGoal`, `IndOp.MemoEval`, and `Effect.idx`/`Prism.proj` plumbing.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
+raw open use raw "primitives.disp"
+
+// ---- 1. Core effect combinators & recursive Tree predicate ----
+raw eff_pure := {r} => ((false, r), {_e} => t)
+raw eff_op := {op, k} => ((true, op), k)
+raw is_eff_op := {e} => is_fork(e) && is_fork(e.fst) && is_leaf(e.fst.fst)
+raw compose := {f, g} => t(t(t(t, f)), g)
+raw and_next := {self, m, thunk} =>
+	if (is_eff_op(m)) {
+		let resume := compose(seal(self, thunk), pair_snd(m))
+		(t, eff_op(m.fst.snd, resume))
+	} else if (is_leaf(m) || m == eff_pure(true)) { thunk }
+	else { (t, false) }
+raw and_then := fix({self, m} => seal(and_next(self, m), t))
+raw and_call := {A, thunk, v} => and_then(A(v), thunk)
+raw delayed := {f, x} => compose(f, (t, x))
+raw rec Tree := {v} => triage(true, Tree, {l, r} => and_call(Tree, delayed(Tree, r), l), v)
+
+// ---- 2. Symbolic values, flat environment & open CEK machine ----
+// Val: Stem(x)=conc, (0,c)=VStem, (1,(l,r))=VFork, (2,u)=VSym, (3,lhs)=VEq1
+// Flat Env = (pruned : Bool, log : List(Entry)), tags:
+//   1=Subst, 2=Eq, 3=Pred, 4=Valid, 5=Pi, 6=Rec, 7=Univ, 8=Typed, 9=Memo, 10=Neq, 11=W
+raw v_conc := {x} => t(x)
+raw v_is_sym := {v} => is_fork(v) && v.fst == 2
+raw v_is_eq1 := {v} => is_fork(v) && v.fst == 3
+raw v_stem := {c} => if (is_stem(c)) { t(t(c.fst)) } else { (0, c) }
+raw v_fork := {l, r} => if (is_stem(l) && is_stem(r)) { t((l.fst, r.fst)) } else { (1, (l, r)) }
+raw v_sym := {u} => (2, u)
+raw let v_seal := {fn, p} => v_fork(v_stem(t(fn)), v_fork(t(t), p))
+raw v_is_leaf := {v} => is_stem(v) && is_leaf(stem_child(v))
+raw v_is_stem := {v} => (is_fork(v) && is_leaf(v.fst)) || (is_stem(v) && is_stem(stem_child(v)))
+raw v_is_fork := {v} => (is_fork(v) && v.fst == 1) || (is_stem(v) && is_fork(stem_child(v)))
+raw v_child := {v} => if let Stem(x) = v { t(stem_child(x)) } else { v.snd }
+raw v_left := {v} => if let Stem(x) = v { t(x.fst) } else { v.snd.fst }
+raw v_right := {v} => if let Stem(x) = v { t(x.snd) } else { v.snd.snd }
+raw v_k_shaped := {v} => v_is_fork(v) && v_is_leaf(v_left(v))
+raw v_not_k := {v} => v_is_leaf(v) || v_is_stem(v) || (v_is_fork(v) && (v_is_stem(v_left(v)) || v_is_fork(v_left(v))))
+raw ordinary := {v} => v_is_leaf(v) || v_is_stem(v) || (v_is_fork(v) && v_not_k(v_left(v)))
+raw is_fix_val := {v} => v_is_fork(v) && v_left(v) == t(fix_sig)
+raw is_wait_of := {hd, tv} => v_is_fork(tv) && v_is_stem(v_left(tv)) && v_child(v_left(tv)) == t(hd) && v_k_shaped(v_right(tv))
+raw decode_branch_fn := {f} =>
+	if (v_is_fork(f) && v_is_fork(v_left(f))) {
+		let s := v_right(v_left(f))
+		let fk := v_right(f)
+		if (v_k_shaped(s) && v_k_shaped(fk) && v_right(fk) == s) { t((v_left(v_left(f)), v_right(s))) } else { t }
+	} else { t }
+
+raw empty_env := (false, t)
+raw rec env_lookup_tagged := {xs, tag, key} =>
+	if (is_nil(xs)) { t }
+	else if (xs.fst.fst == tag && xs.fst.snd.fst == key) { t(xs.fst.snd.snd) }
+	else { env_lookup_tagged(xs.snd, tag, key) }
+
+raw rec env_has_pair := {xs, tag, k1, k2} =>
+	if (is_nil(xs)) { false }
+	else if (xs.fst.fst == tag && xs.fst.snd.fst == k1 && xs.fst.snd.snd == k2) { true }
+	else { env_has_pair(xs.snd, tag, k1, k2) }
+
+raw rec resolve_head := {xs, v} =>
+	if (is_fork(xs) && v_is_sym(v)) {
+		let w := resolve_head(xs.snd, v)
+		if (xs.fst.fst == 1 && w == v_sym(xs.fst.snd.fst)) { resolve_head(xs.snd, xs.fst.snd.snd) } else { w }
+	} else { v }
+
+raw rec subst_val := {v, u, rhs} =>
+	if (not(is_fork(v))) { v }
+	else if (v.fst == 2) { if (v.snd == u) { rhs } else { v } }
+	else if (is_leaf(v.fst)) { v_stem(subst_val(v.snd, u, rhs)) }
+	else if (v.fst == 1) { v_fork(subst_val(v.snd.fst, u, rhs), subst_val(v.snd.snd, u, rhs)) }
+	else if (v.fst == 3) { (3, subst_val(v.snd, u, rhs)) }
+	else { v }
+
+raw rec deep_resolve := {xs, v} =>
+	if (is_stem(v)) { v }
+	else if let Fork(hd, tl) = xs {
+		let w := deep_resolve(tl, v)
+		if (hd.fst == 1) { subst_val(w, hd.snd.fst, hd.snd.snd) } else { w }
+	} else { v }
+
+raw rec subterm := {b, boxed, a} =>
+	if (boxed) { a == t(b) || match b {
+		Leaf => false, Stem(c) => subterm(c, true, a), Fork(l, r) => subterm(l, true, a) || subterm(r, true, a),
+	} } else if let Stem(tree) = b { subterm(tree, true, a) }
+	else { a == b || (is_fork(b) && (
+		if (is_leaf(b.fst)) { subterm(b.snd, false, a) }
+		else if (b.fst == 1) { subterm(b.snd.fst, false, a) || subterm(b.snd.snd, false, a) }
+		else { false })) }
+
+raw v_strict_subterm := {a, b} =>
+	if (v_is_stem(b)) { subterm(v_child(b), false, a) }
+	else if (v_is_fork(b)) { subterm(v_left(b), false, a) || subterm(v_right(b), false, a) }
+	else { false }
+
+raw v_shape := {v} => if (v_is_leaf(v)) { t(0) } else if (v_is_stem(v)) { t(1) } else if (v_is_fork(v)) { t(2) } else { t }
+raw compare_head := {xs, a, b} =>
+	if (a == b) { 0 }
+	else if (is_stem(a) && is_stem(b)) { 1 }
+	else if (env_has_pair(xs, 2, a, b) || env_has_pair(xs, 2, b, a)) { 0 }
+	else if (env_has_pair(xs, 10, a, b) || env_has_pair(xs, 10, b, a)) { 1 }
+	else if (is_stem(v_shape(a)) && is_stem(v_shape(b)) && v_shape(a) != v_shape(b)) { 1 }
+	else { 2 }
+
+raw rec compare_val := {a, boxed, log, b} => {
+	let v := if (boxed) { t(a) } else { a }
+	let verdict := compare_head(log, v, b)
+	if (verdict != 2) { verdict }
+	else if let Stem(c) = a {
+		if (not(boxed)) { compare_val(c, true, log, b) }
+		else if (v_is_stem(b)) { compare_val(c, true, log, v_child(b)) }
+		else { 2 }
+	} else if let Fork(l, r) = a {
+		if (v_is_stem(v) && v_is_stem(b)) { compare_val(r, false, log, v_child(b)) }
+		else if (v_is_fork(v) && v_is_fork(b)) {
+			let left := if (boxed) { compare_val(l, true, log, v_left(b)) } else { compare_val(r.fst, false, log, v_left(b)) }
+			if (left == 1) { 1 }
+			else {
+				let right := if (boxed) { compare_val(r, true, log, v_right(b)) } else { compare_val(r.snd, false, log, v_right(b)) }
+				if (right == 1) { 1 } else if (is_leaf(left) && is_leaf(right)) { 0 } else { 2 }
+			}
+		} else { 2 }
+	} else { 2 }
+}
+raw check_eq_go := {env, a, b} => if (a == b) { 0 } else { compare_val(deep_resolve(env.snd, a), false, env.snd, deep_resolve(env.snd, b)) }
+
+raw rec env_lookup_memo := {cur, env, f, x} =>
+	if let Fork(entry, rest) = cur {
+		let (key, r) := entry.snd
+		if (entry.fst == 9 && is_leaf(check_eq_go(env, key.fst, f)) && is_leaf(check_eq_go(env, key.snd, x))) { t(r) }
+		else { env_lookup_memo(rest, env, f, x) }
+	} else { t }
+
+// MFrame: 0=FTo(a), 1=FRes(f), 2=FS(b,x), 3=FFam(fam,x). Mach: 0=Done(v), 1=Run(f,x,st), 2=Stuck(f,x,st).
+raw rec m_deliver_go := {st, inv, v} =>
+	if (is_nil(st)) { (0, v) }
+	else {
+		let fr := st.fst
+		let tl := st.snd
+		if (is_leaf(fr.fst)) { (1, (v, fr.snd, tl)) }
+		else if (fr.fst == 1) { (1, (fr.snd, v, tl)) }
+		else if (fr.fst == 3) { (1, (fr.snd.fst, fr.snd.snd, cons((0, v), tl))) }
+		else {
+			let (b, x) := fr.snd
+			if (v_k_shaped(v)) { m_deliver_go(tl, inv, v_right(v)) }
+			else if (v_k_shaped(b) && not(v_not_k(v))) { (1, (v, v_right(b), tl)) }
+			else if (b == t(id_comb) && not(v_not_k(v))) { (1, (v, x, tl)) }
+			else if (inv && not(v_is_eq1(v)) && not(v_not_k(v))) { (2, (t(t), t(t), [(0, t(t))])) }
+			else { (1, (b, x, cons((1, v), tl))) }
+		}
+	}
+
+raw m_step_core_go := {inv, f, x, st} =>
+	if (v_is_leaf(f)) { m_deliver_go(st, inv, v_stem(x)) }
+	else if (v_is_stem(f)) { m_deliver_go(st, inv, v_fork(v_child(f), x)) }
+	else if (v_is_fork(f)) {
+		let a := v_left(f)
+		let b := v_right(f)
+		if (v_is_leaf(a)) { m_deliver_go(st, inv, b) }
+		else if (v_is_stem(a)) {
+			let c := v_child(a)
+			let next := cons((2, (b, x)), st)
+			if (v_k_shaped(c)) { m_deliver_go(next, inv, v_right(c)) } else { (1, (c, x, next)) }
+		} else if (v_is_fork(a)) {
+			if (v_is_leaf(x)) { m_deliver_go(st, inv, v_left(a)) }
+			else if (v_is_stem(x)) { (1, (v_right(a), v_child(x), st)) }
+			else if (v_is_fork(x)) { (1, (b, v_left(x), cons((0, v_right(x)), st))) }
+			else { (2, (f, x, st)) }
+		} else { (2, (f, x, st)) }
+	} else { (2, (f, x, st)) }
+
+raw m_step_env := {env, inv, m} =>
+	if (is_fork(m) && m.fst == 1) {
+		let (fn, arg, st) := m.snd
+		let f := resolve_head(env.snd, fn)
+		let x := resolve_head(env.snd, arg)
+		if let Stem(u) = env_lookup_memo(env.snd, env, f, x) { m_deliver_go(st, inv, v_sym(u)) }
+		else if (env_has_pair(env.snd, 3, x, f)) { m_deliver_go(st, inv, t(t)) }
+		else if (f == t(id_comb)) { m_deliver_go(st, inv, x) }
+		else if (f == t(Tree) && is_stem(x)) { m_deliver_go(st, inv, t(t)) }
+		else if (f == t(tree_eq)) { m_deliver_go(st, inv, (3, x)) }
+		else if (v_is_eq1(f) || f == t(tree_eq(true))) {
+			let lhs := if (v_is_eq1(f)) { f.snd } else { t(t) }
+			let eq := check_eq_go(env, lhs, x)
+			if (is_leaf(eq)) { m_deliver_go(st, inv, t(t)) }
+			else if (eq == 1) { m_deliver_go(st, inv, t(false)) }
+			else { (2, ((3, lhs), x, st)) }
+		} else if (inv && is_fix_val(f) && v_is_sym(x)) { (2, (f, x, st)) }
+		else { m_step_core_go(inv, f, x, st) }
+	} else { m }
+
+raw rec m_steps_env_go := {n, env, inv, m} =>
+	if (is_zero(n)) { m }
+	else if (is_fork(m) && m.fst == 1) { m_steps_env_go(nat_pred(n), env, inv, m_step_env(env, inv, m)) }
+	else { m }
+raw eval_mach := {env, steps, m} => {
+	let r := m_steps_env_go(steps, env, false, if (is_fork(m) && m.fst == 2) { (1, m.snd) } else { m })
+	if (is_fork(r) && is_leaf(r.fst)) { t(resolve_head(env.snd, r.snd)) } else { t }
+}
+
+// Goal: 0=Eff(m), 1=Valid(lvl, root, m). Ctx=(env, next), Req=(ctx, goal, pf).
+raw goal_call := {T, v} => (0, (1, (T, v, nil)))
+raw goal_body := {fam, fn, x} => (0, (1, (fn, x, [(3, (fam, x))])))
+raw valid_goal := {g} => is_fork(g) && g.fst == 1
+
+raw rec v_wf := {nx, v} =>
+	if (is_stem(v)) { true }
+	else if (not(is_fork(v))) { false }
+	else if (is_leaf(v.fst) || v.fst == 3) { v_wf(nx, v.snd) }
+	else if (v.fst == 1) { is_fork(v.snd) && v_wf(nx, v.snd.fst) && v_wf(nx, v.snd.snd) }
+	else if (v.fst == 2) { Nat(v.snd) && nat_lt(v.snd, nx) }
+	else { false }
+
+raw rec to_call := {steps, env, m} =>
+	if (not(is_zero(steps)) && is_fork(m) && m.fst == 1 && not(is_nil(m.snd.snd.snd))) {
+		to_call(nat_pred(steps), env, m_step_env(env, false, m))
+	} else if (is_fork(m) && m.fst == 2) { (1, m.snd) } else { m }
+
+raw seq_thunk := {ctx, st, steps} => {
+	let r := v_sym(ctx.snd)
+	if (is_fork(st) && st.fst == (1, t(and_then)) && is_fork(st.snd) &&
+		(is_nil(st.snd.snd) || eval_mach(ctx.fst, steps, m_deliver_go(st.snd.snd, false, r)) == t(r))) {
+		let h := st.snd.fst
+		if (is_leaf(h.fst)) { t(h.snd) }
+		else if (h.fst == 2) { eval_mach(ctx.fst, steps, (1, (h.snd.fst, h.snd.snd, nil))) }
+		else { t }
+	} else { t }
+}
+
+raw rec sequence_at := {steps, ctx, inv, m} =>
+	if (is_fork(m) && m.fst == 1) {
+		let (f, x, st) := m.snd
+		if let Stem(thunk) = seq_thunk(ctx, st, steps) { t((resolve_head(ctx.fst.snd, f), resolve_head(ctx.fst.snd, x), thunk)) }
+		else if (is_zero(steps)) { (t, m) }
+		else { sequence_at(nat_pred(steps), ctx, inv, m_step_env(ctx.fst, inv, m)) }
+	} else { (t, m) }
+
+raw sigma_body := {v, fields} => if (is_fork(v)) { and_call(fields.fst, seal(delayed(fields.snd, v.fst), v.snd), v.fst) } else { false }
+raw descendant_of := {env, root, w} => v_is_sym(w) && (w.snd == root || subterm(deep_resolve(env.snd, v_sym(root)), false, w))
+raw rec only_descendants := {v, env, root} =>
+	if (not(is_fork(v))) { true }
+	else if (v_is_sym(v)) { descendant_of(env, root, v) }
+	else if (v_is_fork(v)) { only_descendants(v.snd.fst, env, root) && only_descendants(v.snd.snd, env, root) }
+	else { only_descendants(v.snd, env, root) }
+
+raw assume_eq := {env, a0, b0} => {
+	let a := deep_resolve(env.snd, a0)
+	let b := deep_resolve(env.snd, b0)
+	if (check_eq_go(env, a, b) == 1) { (true, env.snd) }
+	else if (a == b) { env }
+	else {
+		let e1 := (env.fst, cons((2, (a, b)), env.snd))
+		let (k, val) := if (v_is_sym(a)) { (a, b) } else { (b, a) }
+		if (v_is_sym(k) && not(subterm(val, false, k))) { (e1.fst, cons((1, (k.snd, val)), e1.snd)) } else { e1 }
+	}
+}
+raw assume_eq_pair := {env, a, b} =>
+	if (v_is_fork(a) && v_is_fork(b)) { assume_eq(assume_eq(env, v_left(a), v_left(b)), v_right(a), v_right(b)) }
+	else { assume_eq(env, a, b) }
+
+// ---- 3. Type constructors, recursors & capability rows ----
+raw rec row_has := {row, cap} => if let Fork(c, rest) = row { c == cap || row_has(rest, cap) } else { false }
+raw rec env_has_univ_le := {xs, key, lvl} =>
+	if (is_nil(xs)) { false }
+	else if (xs.fst.fst == 7 && xs.fst.snd.fst == key && not(nat_lt(lvl, xs.fst.snd.snd))) { true }
+	else { env_has_univ_le(xs.snd, key, lvl) }
+raw rec valid_ancestors := {facts, env, x, u} =>
+	if let Fork(entry, tail) = facts {
+		let rest := valid_ancestors(tail, env, x, u)
+		if (entry.fst == 4 && v_strict_subterm(deep_resolve(env.snd, x), deep_resolve(env.snd, entry.snd.snd))) {
+			(rest.fst, cons((4, (entry.snd.fst, v_sym(u))), rest.snd))
+		} else { rest }
+	} else { env }
+
+raw Eq := {a, b, v} => pair(v, a) == pair(t, b)
+raw Sigma := {A, fam} => seal(sigma_body, pair(A, fam))
+raw Pi := {A, fam, f} => eff_op((0, (A, fam, f)), eff_pure)
+raw Universe := {k, X} => eff_op((1, (k, X)), eff_pure)
+raw W := {A, B, v} => eff_op((2, (A, B, v)), eff_pure)
+raw Pair := {A, B} => Sigma(A, pair(t, B))
+raw Fn := {A, B} => Pi(A, pair(t, B))
+raw Any := {_v} => true
+raw Unit := is_leaf
+raw Bool := {v} => triage(true, is_leaf, {_l, _r} => false, v)
+
+raw rec returns_bool := {st, f} =>
+	if (is_nil(st)) { v_is_eq1(f) || f == t(tree_eq(true)) }
+	else if (is_fork(st.fst) && st.fst.fst == 1) { returns_bool(st.snd, st.fst.snd) }
+	else { returns_bool(st.snd, t(t)) }
+raw construct_ty := {ctor, A, F} => eval_mach(empty_env, 512, (1, (t(ctor), A, [(0, F)]))).fst
+raw decides := {ctx, ty, steps} =>
+	ty == t(Nat) || ty == t(Bool) || ty == t(Unit) || ty == t(Any) || ty == t(Tree) || {
+		let m := m_steps_env_go(steps, ctx.fst, true, (1, (ty, v_sym(ctx.snd), nil)))
+		if (is_fork(m) && is_leaf(m.fst)) { m.snd == t(t) || m.snd == t(false) }
+		else if (is_fork(m)) { returns_bool(m.snd.snd.snd, m.snd.fst) }
+		else { false }
+	}
+
+raw rec tree_rec_h := {x, args} => {
+	let (leaf, stem, fork) := args
+	let self := seal(tree_rec_h, args)
+	triage(leaf, {c} => stem(c, delayed(self, c)), {l, r} => fork(l, r, delayed(self, l), delayed(self, r)), x)
+}
+raw rec w_rec_h := {w, step} => step(w.fst, w.snd, compose(seal(w_rec_h, step), w.snd))
+raw eq_with := {y, x} => Eq(y, x)
+raw w_at_children := {f, data} => { let (pos, fam, a) := data; Pi(Pi(pos, compose(fam, f)), delayed(fam, pair(a, f))) }
+raw w_at_pos := {pos, data} => { let (a, W_ty, fam) := data; Pi(Fn(pos, W_ty), seal(w_at_children, (pos, fam, a))) }
+raw w_at_shape := {a, data} => seal(w_at_pos, pair(a, data))
+raw ROW_INTENSIONAL := [(6, t), (0, t), (1, t), (2, t), (3, t), (4, t), (5, t)]
+
+// ---- 4. Inversion, assumptions & modular proof-rule handlers (NO StepGoal, NO MemoEval!) ----
+raw request := {r} =>
+	if (v_is_fork(r) && v_is_fork(v_left(r)) && v_is_leaf(v_left(v_left(r)))) {
+		let op := v_right(v_left(r))
+		if (v_is_fork(op) && v_is_fork(v_right(op))) { t((v_left(op), v_left(v_right(op)), v_right(v_right(op)), v_right(r))) } else { t }
+	} else { t }
+raw inspect_ty := {ctx, tv} => {
+	let x := v_sym(ctx.snd)
+	if let Stem(r) = eval_mach(ctx.fst, 128, (1, (tv, x, nil))) {
+		if let Stem((tag, a, rest, k)) = request(r) {
+			if (k == t(eff_pure) && v_wf(ctx.snd, tag) && v_wf(ctx.snd, a)) {
+				if ((tag == t(1) || v_is_stem(tag)) && rest == x) { t((tag, a)) }
+				else if (v_is_fork(rest) && v_right(rest) == x && v_wf(ctx.snd, v_left(rest))) { t((tag, (a, v_left(rest)))) }
+				else { t }
+			} else { t }
+		} else { t }
+	} else { t }
+}
+raw product_parts := {T} => { let (_, _, A, family) := T; if (T == Pair(A, family.snd)) { t((A, family.snd)) } else { t } }
+
+raw ty_fact := {env, tag, A, rest} =>
+	if (tag == t(1) && is_stem(A) && Nat(stem_child(A))) { (env.fst, cons((7, (rest, stem_child(A))), env.snd)) }
+	else if (v_is_fork(rest)) {
+		let (F, x) := (v_left(rest), v_right(rest))
+		if (tag == t(0)) { (env.fst, cons((5, (x, (A, F))), env.snd)) }
+		else if (tag == t(2)) { (env.fst, cons((11, (x, (A, F))), env.snd)) }
+		else { env }
+	} else { env }
+raw ty_result := {env, r} =>
+	if let Stem((tag, A, rest, k)) = request(r) {
+		let next := ty_fact(env, tag, A, rest)
+		if (k == t(eff_pure)) { next } else { (next.fst, cons((8, (t(t), k)), next.snd)) }
+	} else if (is_stem(r) && ordinary(r) && r != t(t) && r != t(eff_pure(true))) { (true, env.snd) }
+	else { env }
+raw ty_assume_base := {ctx, tv0, vv} => {
+	let tv := resolve_head(ctx.fst.snd, tv0)
+	let env := (ctx.fst.fst, cons((8, (vv, tv)), ctx.fst.snd))
+	if (v_is_sym(tv)) { env }
+	else {
+		let m := m_steps_env_go(64, ctx.fst, true, (1, (tv, vv, nil)))
+		if (is_fork(m) && is_leaf(m.fst)) { ty_result(env, resolve_head(ctx.fst.snd, m.snd)) }
+		else if (is_fork(m) && m.fst == 2 && is_nil(m.snd.snd.snd) && v_is_eq1(m.snd.fst)) { assume_eq_pair(env, m.snd.fst.snd, m.snd.snd.fst) }
+		else if (decides(ctx, tv, 64)) { (env.fst, cons((3, (vv, tv)), env.snd)) }
+		else { env }
+	}
+}
+
+raw rec invert_base := {steps, ctx, m, tail} =>
+	if (is_fork(m) && m.fst == 1) {
+		let (f, x, st) := m.snd
+		let learn := tail && is_nil(st) && v_is_sym(x)
+		let env := if (learn) { ty_assume_base(ctx, f, x) } else { ctx.fst }
+		if (is_zero(steps)) { env }
+		else { invert_base(nat_pred(steps), (env, ctx.snd), m_step_env(env, true, m), tail && not(learn)) }
+	} else if (is_fork(m) && is_leaf(m.fst)) { ty_result(ctx.fst, resolve_head(ctx.fst.snd, m.snd)) }
+	else if (is_fork(m) && m.fst == 2) {
+		let (q, w, st) := m.snd
+		if (is_nil(st)) { if (v_is_eq1(q)) { assume_eq_pair(ctx.fst, q.snd, w) } else { ty_assume_base(ctx, q, w) } }
+		else if (v_is_eq1(q) && is_nil(st.snd) && is_fork(st.fst) && st.fst.fst == 1) {
+			if let Stem((yes, no)) = decode_branch_fn(st.fst.snd) {
+				if (yes == t(false) && no == t(t)) {
+					if (is_leaf(check_eq_go(ctx.fst, q.snd, w))) { (true, ctx.fst.snd) } else { (ctx.fst.fst, cons((10, (q.snd, w)), ctx.fst.snd)) }
+				} else if (yes == t(t) && no == t(false)) { assume_eq_pair(ctx.fst, q.snd, w) }
+				else { ctx.fst }
+			} else { ctx.fst }
+		} else { ctx.fst }
+	} else { ctx.fst }
+
+raw decompose := {go, ctx, steps, P, v} => {
+	let m := m_step_core_go(true, resolve_head(ctx.fst.snd, P), resolve_head(ctx.fst.snd, v), nil)
+	if let Stem(parts) = sequence_at(steps, ctx, true, m) { go(parts) }
+	else if (decides(ctx, P, 64)) { ctx.fst }
+	else { invert_base(steps, ctx, m, true) }
+}
+raw rec learn_sequence_base := {fuel, ctx, steps, parts} => {
+	let (A, v, thunk) := parts
+	let head := (ty_assume_base(ctx, A, v), ctx.snd)
+	let next := (if (not(is_zero(fuel)) && not(is_stem(v)) && (v_is_stem(v) || v_is_fork(v))) {
+		decompose(learn_sequence_base(nat_pred(fuel), head, steps), head, steps, A, v)
+	} else { head.fst }, head.snd)
+	let m := (1, (thunk, t(t), nil))
+	let scan := sequence_at(steps, next, true, m)
+	if (not(is_zero(fuel)) && is_stem(scan)) { learn_sequence_base(nat_pred(fuel), next, steps, scan.fst) }
+	else { invert_base(steps, next, m, true) }
+}
+raw rec has_change_since := {cur, old, subst} =>
+	if (cur == old) { false }
+	else if let Fork(hd, tl) = cur {
+		(if (subst) { hd.fst == 1 } else { hd.fst == 2 || hd.fst == 10 }) || has_change_since(tl, old, subst)
+	} else { false }
+raw rec split_facts := {facts, ctx, before} =>
+	if let Fork(entry, rest) = facts {
+		let (x, P) := entry.snd
+		let comp := {v} => not(is_stem(v)) && (v_is_stem(v) || v_is_fork(v))
+		let next := if (entry.fst == 8 && not(ctx.fst.fst) && (v_is_sym(x) || comp(x)) &&
+			(deep_resolve(before.snd, x) != deep_resolve(ctx.fst.snd, x) ||
+				(has_change_since(ctx.fst.snd, before.snd, false) && comp(resolve_head(ctx.fst.snd, x)))) &&
+			not(env_has_pair(rest, 8, x, P))) {
+			decompose(learn_sequence_base(8, ctx, 512), ctx, 512, P, x)
+		} else { ctx.fst }
+		split_facts(rest, (next, ctx.snd), before)
+	} else { ctx.fst }
+raw after_subst := {ctx, env} => if (has_change_since(env.snd, ctx.fst.snd, true)) { split_facts(ctx.fst.snd, (env, ctx.snd), ctx.fst) } else { env }
+raw ty_assume := {env, tv, u} => after_subst((env, succ(u)), ty_assume_base((env, succ(u)), tv, v_sym(u)))
+raw rec ty_import_product := {v, env, T} =>
+	if let Fork(x, rest) = v {
+		if let Stem((A, B)) = product_parts(T) { ty_import_product(rest, ty_assume_base((env, 0), t(A), t(x)), B) }
+		else { ty_assume_base((env, 0), t(T), t(v)) }
+	} else { ty_assume_base((env, 0), t(T), t(v)) }
+
+raw form_ty := {go, ctx, lvl, A, fam, k} => {
+	let U := t(Universe(lvl))
+	let u := ctx.snd
+	is_fork(k) && go((ctx, goal_call(U, A), k.fst)) && go(((ty_assume(ctx.fst, A, u), succ(u)), (0, (1, (fam, v_sym(u), [(1, U)]))), k.snd))
+}
+raw read_op := {env, goal, steps} => {
+	let eff := if (valid_goal(goal)) { m_steps_env_go(steps, env, true, goal.snd.snd.snd) }
+		else { m_steps_env_go(steps, env, false, to_call(steps, env, goal.snd)) }
+	if (is_fork(eff) && is_leaf(eff.fst)) { request(resolve_head(env.snd, eff.snd)) } else { t }
+}
+raw finish_k := {go, ctx, goal, tag, A, rest, resume, k} =>
+	resume == t(eff_pure) || go(((ty_fact(ctx.fst, tag, A, rest), ctx.snd),
+		if (valid_goal(goal)) { (1, (goal.snd.fst, goal.snd.snd.fst, (1, (resume, t(t), nil)))) }
+		else { (0, (1, (resume, t(t), nil))) }, k.snd))
+raw let on_op := {go, ctx, goal, steps, k, code, check} =>
+	if let Stem((tag, A, rest, resume)) = read_op(ctx.fst, goal, steps) {
+		let pf := if (resume == t(eff_pure)) { k } else { k.fst }
+		tag == t(code) && check(A, rest, pf) && finish_k(go, ctx, goal, tag, A, rest, resume, k)
+	} else { false }
+raw fn_call := {go, ctx, goal, f, A, fam, x, steps, pf_x, k} =>
+	v_wf(ctx.snd, x) && go((ctx, goal_call(A, x), pf_x)) &&
+	if let Stem(rty) = eval_mach(ctx.fst, steps, (1, (fam, x, nil))) {
+		let u := ctx.snd
+		let next := (ctx.fst, succ(u))
+		let env0 := if (v_k_shaped(f)) { ty_assume_base(next, rty, v_right(f)) } else { ctx.fst }
+		let env1 := ty_assume_base((env0, succ(u)), rty, v_sym(u))
+		let e2 := after_subst(next, env1)
+		go((((e2.fst, cons((9, ((f, x), u)), e2.snd)), succ(u)), goal, k))
+	} else { false }
+raw split3 := {go, env, u, n, goal, k} => {
+	let br := {val, nx, p} => go(((split_facts(env.snd, ((env.fst, cons((1, (u, val)), env.snd)), nx), env), nx), goal, p))
+	is_fork(k) && is_fork(k.snd) && br(t(t), n, k.fst) && br(v_stem(v_sym(n)), succ(n), k.snd.fst) && br(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n)), k.snd.snd)
+}
+raw inv_step := {steps, c, m} => {
+	let sc := sequence_at(steps, c, true, m)
+	if let Stem(ps) = sc { learn_sequence_base(8, c, steps, ps) } else { invert_base(steps, c, sc.snd, false) }
+}
+raw step_hyp := {go, ctx, goal, u, P, steps, k} => {
+	let x := v_sym(u)
+	let env := ctx.fst
+	(env_has_pair(env.snd, 8, x, P) || env_has_pair(env.snd, 8, resolve_head(env.snd, x), P) || env_has_pair(env.snd, 3, x, P)) && {
+		let scan := sequence_at(steps, ctx, true, m_step_core_go(true, resolve_head(env.snd, P), resolve_head(env.snd, x), nil))
+		if let Stem(parts) = scan { go(((after_subst(ctx, learn_sequence_base(8, ctx, steps, parts)), ctx.snd), goal, k)) }
+		else {
+			let m := scan.snd
+			let (q, w, st) := m.snd
+			if (is_fork(m) && m.fst == 2 && v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q)) && descendant_of(env, u, w)) {
+				let n := ctx.snd
+				let arm := {val, nx} => {
+					let e1 := inv_step(steps, ((env.fst, cons((1, (w.snd, val)), env.snd)), nx), m_step_core_go(true, q, val, st))
+					(split_facts(env.snd, (e1, nx), env), nx)
+				}
+				is_fork(k) && is_fork(k.snd) && go((arm(t(t), n), goal, k.fst)) &&
+				go((arm(v_stem(v_sym(n)), succ(n)), goal, k.snd.fst)) && go((arm(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))), goal, k.snd.snd))
+			} else if (not(is_fork(m) && m.fst == 2) || is_nil(st)) { go(((after_subst(ctx, invert_base(0, ctx, m, false)), ctx.snd), goal, k)) }
+			else if (is_fork(st.fst) && st.fst.fst == 1) {
+				only_descendants(deep_resolve(env.snd, q), env, u) && only_descendants(deep_resolve(env.snd, w), env, u) &&
+				if let Stem((yes, no)) = decode_branch_fn(st.fst.snd) {
+					let br := {e, v} => after_subst(ctx, inv_step(steps, (e, ctx.snd), m_deliver_go(st.snd, true, v)))
+					let e_pos := if (v_is_eq1(q)) { assume_eq_pair(env, q.snd, w) } else if (v_is_sym(w)) { (env.fst, cons((3, (w, q)), env.snd)) } else { env }
+					let e_neg := if (v_is_eq1(q)) { (env.fst, cons((10, (q.snd, w)), env.snd)) } else { env }
+					is_fork(k) && go(((br(e_pos, yes), ctx.snd), goal, k.fst)) && go(((br(e_neg, no), ctx.snd), goal, k.snd))
+				} else { false }
+			} else { false }
+		}
+	}
+}
+raw split_valid := {go, ctx, goal, steps, k} =>
+	if (valid_goal(goal)) {
+		let (_, root, m) := goal.snd
+		let cur := m_steps_env_go(steps, ctx.fst, true, m)
+		if (is_fork(cur) && cur.fst == 2) {
+			let (q, w, _) := cur.snd
+			if (v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q)) && descendant_of(ctx.fst, root, w)) { split3(go, ctx.fst, w.snd, ctx.snd, goal, k) }
+			else if (v_is_eq1(q) && only_descendants(deep_resolve(ctx.fst.snd, q.snd), ctx.fst, root) &&
+				only_descendants(deep_resolve(ctx.fst.snd, w), ctx.fst, root)) {
+				let (a, b) := (resolve_head(ctx.fst.snd, q.snd), resolve_head(ctx.fst.snd, w))
+				is_fork(k) && go(((split_facts(ctx.fst.snd, (assume_eq_pair(ctx.fst, a, b), ctx.snd), ctx.fst), ctx.snd), goal, k.fst)) &&
+				go(((split_facts(ctx.fst.snd, ((ctx.fst.fst, cons((10, (a, b)), ctx.fst.snd)), ctx.snd), ctx.fst), ctx.snd), goal, k.snd))
+			} else { false }
+		} else if (is_fork(cur) && is_leaf(cur.fst)) {
+			let w := resolve_head(ctx.fst.snd, cur.snd)
+			descendant_of(ctx.fst, root, w) && split3(go, ctx.fst, w.snd, ctx.snd, goal, k)
+		} else { false }
+	} else { false }
+
+raw close_goal := {ctx, goal, steps} => {
+	let m := if (valid_goal(goal)) { m_steps_env_go(steps, ctx.fst, true, goal.snd.snd.snd) }
+		else { m_steps_env_go(steps, ctx.fst, false, to_call(steps, ctx.fst, goal.snd)) }
+	if (is_fork(m) && is_leaf(m.fst)) {
+		let v := resolve_head(ctx.fst.snd, m.snd)
+		if (valid_goal(goal)) { ordinary(v) } else { v == t(t) || v == t(eff_pure(true)) }
+	} else if (valid_goal(goal)) {
+		let (f, x, st) := m.snd
+		let lvl := goal.snd.fst
+		returns_bool(st, f) || (is_nil(st) && (decides(ctx, f, 64) || env_has_univ_le(ctx.fst.snd, f, lvl) ||
+			if let Stem(orig) = env_lookup_tagged(ctx.fst.snd, 4, (f, lvl)) { v_strict_subterm(deep_resolve(ctx.fst.snd, x), deep_resolve(ctx.fst.snd, orig)) }
+			else { false }))
+	} else { false }
+}
+raw rec transfer_scan := {steps, env, m} =>
+	if (is_fork(m) && m.fst == 1) {
+		let (T, v) := (resolve_head(env.snd, m.snd.fst), resolve_head(env.snd, m.snd.snd.fst))
+		if (is_nil(m.snd.snd.snd) && env_has_pair(env.snd, 8, v, T)) { t((T, v)) }
+		else if (is_zero(steps)) { t }
+		else { transfer_scan(nat_pred(steps), env, m_step_env(env, false, m)) }
+	} else { t }
+raw intro_fn := {go, ctx, goal, steps, k, ind} =>
+	on_op(go, ctx, goal, steps, k, 0, {A, rest, pf} => v_is_fork(rest) && {
+		let (fam, fn) := (v_left(rest), v_right(rest))
+		if (valid_goal(goal)) { not(ind) && form_ty(go, ctx, goal.snd.fst, A, fam, pf) }
+		else {
+			let u := ctx.snd
+			let e := ty_assume(ctx.fst, A, u)
+			let env := if (ind) { (e.fst, cons((6, (fn, ((A, fam), v_sym(u)))), e.snd)) } else { e }
+			go(((env, succ(u)), goal_body(fam, fn, v_sym(u)), pf))
+		}
+	})
+raw ind_valid := {go, ctx, lvl, m, steps, k} => {
+	let s := m_steps_env_go(steps, ctx.fst, true, m)
+	let r := if (is_fork(s) && s.fst == 2) { (1, s.snd) } else { s }
+	if (is_fork(r) && r.fst == 1 && is_nil(r.snd.snd.snd)) {
+		let u := ctx.snd
+		let va := valid_ancestors(ctx.fst.snd, ctx.fst, r.snd.snd.fst, u)
+		let e := (va.fst, cons((4, ((r.snd.fst, lvl), v_sym(u))), va.snd))
+		go(((ty_assume(e, t(Tree), u), succ(u)), (1, (lvl, u, m_step_core_go(true, r.snd.fst, v_sym(u), nil))), k))
+	} else { false }
+}
+raw tree_ih := {env, A, fam, fn, x} =>
+	if let Stem(dom) = eval_mach(empty_env, 512, (1, (t(Sigma), A, [(0, v_seal(eq_with, x))]))) {
+		let thunk := {f} => v_fork(v_stem(v_fork(t(t), f)), v_fork(t(t), x))
+		(env.fst, cons((5, (thunk(fn), (dom, thunk(fam)))), env.snd))
+	} else { env }
+raw tree_cases := {ctx, A, fam, fn} => {
+	let u := ctx.snd
+	let env := ty_assume(ctx.fst, A, u)
+	let n := succ(u)
+	let (l, r) := (v_sym(n), v_sym(succ(n)))
+	let left := tree_ih(env, A, fam, fn, l)
+	let both := tree_ih(left, A, fam, fn, r)
+	let br := {e, fresh, x} => ((split_facts([(8, (v_sym(u), A))], ((e.fst, cons((1, (u, x)), e.snd)), fresh), e), fresh), goal_body(fam, fn, x))
+	(br(env, n, t(t)), br(left, succ(n), v_stem(l)), br(both, succ(succ(n)), v_fork(l, r)))
+}
+raw pure_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	let (tag, arg) := op
+	if (is_leaf(tag)) {
+		close_goal(ctx, goal, arg) || (is_fork(goal) && is_leaf(goal.fst) && {
+			let r := to_call(arg, ctx.fst, goal.snd)
+			is_fork(r) && r.fst == 1 && is_nil(r.snd.snd.snd) && {
+				let (T, v) := (resolve_head(ctx.fst.snd, r.snd.fst), resolve_head(ctx.fst.snd, r.snd.snd.fst))
+				env_has_pair(ctx.fst.snd, 8, v, T) && decides(ctx, T, arg)
+			}
+		})
+	} else if (tag == 1) {
+		let gm := if (valid_goal(goal)) { goal.snd.snd.snd } else { goal.snd }
+		let wm := {m} => if (valid_goal(goal)) { (1, (goal.snd.fst, goal.snd.snd.fst, m)) } else { (0, m) }
+		is_fork(k) && if let Stem((A, v, thunk)) = sequence_at(arg, ctx, valid_goal(goal), gm) {
+			go((ctx, wm((1, (A, v, nil))), k.fst)) &&
+			go(((after_subst(ctx, ty_assume_base(ctx, A, v)), ctx.snd), wm((1, (thunk, t(t), nil))), k.snd))
+		} else { false }
+	} else if (tag == 2) { is_fork(arg) && is_fork(arg.snd) && step_hyp(go, ctx, goal, arg.fst, arg.snd.fst, arg.snd.snd, k) }
+	else if (tag == 3) { split_valid(go, ctx, goal, arg, k) }
+	else if (tag == 4) {
+		is_fork(arg) && is_fork(k) && go((ctx, goal_call(t(arg.fst), t(arg.snd)), k.fst)) &&
+		go(((after_subst(ctx, ty_assume_base(ctx, t(arg.fst), t(arg.snd))), ctx.snd), goal, k.snd))
+	} else { false }
+}
+raw pi_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	if (op.fst == 6) { intro_fn(go, ctx, goal, op.snd, k, false) }
+	else if (op.fst == 7 && is_fork(op.snd) && is_fork(op.snd.snd) && is_fork(op.snd.snd.snd) && is_fork(k)) {
+		let (f0, sig, x0, steps) := op.snd
+		let f := resolve_head(ctx.fst.snd, f0)
+		is_fork(sig) && env_has_pair(ctx.fst.snd, 5, f, sig) &&
+		fn_call(go, ctx, goal, f, sig.fst, sig.snd, resolve_head(ctx.fst.snd, x0), steps, k.fst, k.snd)
+	} else { false }
+}
+raw univ_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	if (op.fst == 8) {
+		let fuel := if (is_zero(op.snd)) { 32 } else { op.snd }
+		on_op(go, ctx, goal, fuel, k, 1, {j, X, pf} =>
+			is_stem(j) && Nat(stem_child(j)) && {
+				let lvl := stem_child(j)
+				if (valid_goal(goal)) { nat_lt(lvl, goal.snd.fst) }
+				else { env_has_univ_le(ctx.fst.snd, X, lvl) || decides(ctx, X, fuel) || {
+					let u := ctx.snd
+					go(((ty_assume(ctx.fst, t(Tree), u), succ(u)), (1, (lvl, u, (1, (X, v_sym(u), nil)))), pf))
+				} }
+			})
+	} else if (op.fst == 9 && is_fork(op.snd) && is_fork(goal) && is_leaf(goal.fst)) {
+		if let Stem((tv, _vv)) = transfer_scan(op.snd.fst, ctx.fst, goal.snd) {
+			Nat(op.snd.snd) && (env_has_univ_le(ctx.fst.snd, tv, op.snd.snd) || go((ctx, goal_call(t(Universe(op.snd.snd)), tv), k)))
+		} else { false }
+	} else { false }
+}
+raw ind_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	if (op.fst == 10) {
+		if (valid_goal(goal)) { ind_valid(go, ctx, goal.snd.fst, goal.snd.snd.snd, op.snd, k) }
+		else { intro_fn(go, ctx, goal, op.snd, k, true) }
+	} else if (op.fst == 11 && is_fork(op.snd) && is_fork(op.snd.snd) && is_fork(k)) {
+		let (f0, x0, steps) := op.snd
+		let (f, x) := (resolve_head(ctx.fst.snd, f0), resolve_head(ctx.fst.snd, x0))
+		if let Stem(((A, fam), orig)) = env_lookup_tagged(ctx.fst.snd, 6, f) {
+			v_strict_subterm(deep_resolve(ctx.fst.snd, x), deep_resolve(ctx.fst.snd, orig)) &&
+			fn_call(go, ctx, goal, f, A, fam, x, steps, k.fst, k.snd)
+		} else { false }
+	} else { false }
+}
+raw w_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	if (op.fst == 13) {
+		on_op(go, ctx, goal, op.snd, k, 2, {A, rest, pf} => v_is_fork(rest) && {
+			let (B, w) := (v_left(rest), v_right(rest))
+			if (valid_goal(goal)) { form_ty(go, ctx, goal.snd.fst, A, B, pf) }
+			else {
+				v_is_fork(w) && is_fork(pf) && go((ctx, goal_call(A, v_left(w)), pf.fst)) &&
+				if let Stem(pos) = eval_mach(ctx.fst, op.snd, (1, (B, v_left(w), nil))) {
+					go((ctx, goal_call(construct_ty(Fn, pos, construct_ty(W, A, B)), v_right(w)), pf.snd))
+				} else { false }
+			}
+		})
+	} else if (op.fst == 14 && is_fork(op.snd)) {
+		if let Stem((A, B)) = env_lookup_tagged(ctx.fst.snd, 11, v_sym(op.snd.fst)) {
+			let n := ctx.snd
+			let e := ty_assume(ctx.fst, A, n)
+			let (a, f) := (v_sym(n), v_sym(succ(n)))
+			let next := split_facts(ctx.fst.snd, ((e.fst, cons((1, (op.snd.fst, v_fork(a, f))), e.snd)), succ(succ(n))), ctx.fst)
+			let env := if let Stem(pos) = eval_mach(e, op.snd.snd, (1, (B, a, nil))) {
+				ty_assume_base((next, succ(succ(n))), construct_ty(Fn, pos, construct_ty(W, A, B)), f)
+			} else { next }
+			go(((env, succ(succ(n))), goal, k))
+		} else { false }
+	} else { false }
+}
+raw tree_rec_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	if (op.fst == 15) {
+		if (valid_goal(goal)) { ind_valid(go, ctx, goal.snd.fst, goal.snd.snd.snd, op.snd, k) }
+		else {
+			on_op(go, ctx, goal, op.snd, k, 0, {A, rest, pf} => v_is_fork(rest) && {
+				let (fam, fn) := (v_left(rest), v_right(rest))
+				let m := m_steps_env_go(op.snd, ctx.fst, true, m_step_core_go(true, resolve_head(ctx.fst.snd, A), resolve_head(ctx.fst.snd, v_sym(ctx.snd)), nil))
+				is_wait_of(tree_rec_h, fn) && is_fork(pf) && is_fork(pf.snd) &&
+				is_fork(m) && m.fst == 2 && v_is_fork(m.snd.fst) && v_is_fork(v_left(m.snd.fst)) && not(is_fix_val(m.snd.fst)) && m.snd.snd.fst == v_sym(ctx.snd) && {
+					let (leaf, stem, fork) := tree_cases(ctx, A, fam, fn)
+					go((leaf.fst, leaf.snd, pf.fst)) && go((stem.fst, stem.snd, pf.snd.fst)) && go((fork.fst, fork.snd, pf.snd.snd))
+				}
+			})
+		}
+	} else { false }
+}
+raw w_rec_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	not(valid_goal(goal)) && op.fst == 16 &&
+	on_op(go, ctx, goal, op.snd, k, 0, {dom, rest, pf} => v_is_fork(rest) && {
+		let (fam, fn) := (v_left(rest), v_right(rest))
+		if let Stem((code, data)) = inspect_ty(ctx, dom) {
+			if (code == t(2) && is_fork(data)) {
+				let (A, B) := data
+				let step := resolve_head(ctx.fst.snd, v_right(v_right(fn)))
+				let wg := goal_call(construct_ty(Pi, A, v_fork(v_stem(v_seal(w_at_shape, v_fork(construct_ty(W, A, B), fam))), B)), step)
+				is_wait_of(w_rec_h, fn) && dom == construct_ty(W, A, B) && go((ctx, wg, pf))
+			} else { false }
+		} else { false }
+	})
+}
+raw intensional_step := {go, frame} => {
+	let (ctx, goal, op, k) := frame
+	if (op.fst == 17) { Nat(op.snd) && nat_lt(op.snd, ctx.snd) && split3(go, ctx.fst, op.snd, ctx.snd, goal, k) }
+	else if (op.fst == 18 && is_fork(op.snd) && is_fork(k)) {
+		let (a, b) := (resolve_head(ctx.fst.snd, op.snd.fst), resolve_head(ctx.fst.snd, op.snd.snd))
+		v_wf(ctx.snd, a) && v_wf(ctx.snd, b) &&
+		go(((split_facts(ctx.fst.snd, (assume_eq_pair(ctx.fst, a, b), ctx.snd), ctx.fst), ctx.snd), goal, k.fst)) &&
+		go(((split_facts(ctx.fst.snd, ((ctx.fst.fst, cons((10, (a, b)), ctx.fst.snd)), ctx.snd), ctx.fst), ctx.snd), goal, k.snd))
+	} else { false }
+}
+raw dispatch_row := {row, go, frame} => {
+	let op := frame.snd.snd.fst
+	if (not(is_fork(op))) { false }
+	else if (nat_lt(op.fst, 5)) { pure_step(go, frame) }
+	else if (op.fst == 6 || op.fst == 7) { row_has(row, (0, t)) && pi_step(go, frame) }
+	else if (op.fst == 8 || op.fst == 9) { row_has(row, (1, t)) && univ_step(go, frame) }
+	else if (op.fst == 10 || op.fst == 11) { row_has(row, (2, t)) && ind_step(go, frame) }
+	else if (op.fst == 13 || op.fst == 14) { row_has(row, (3, t)) && w_step(go, frame) }
+	else if (op.fst == 15) { row_has(row, (4, t)) && tree_rec_step(go, frame) }
+	else if (op.fst == 16) { row_has(row, (5, t)) && w_rec_step(go, frame) }
+	else if (op.fst == 17 || op.fst == 18) { row_has(row, (6, t)) && intensional_step(go, frame) }
+	else { false }
+}
+
+// ---- 5. Proof-tree engine & closed certificate walker ----
+raw rec eff_engine := {h, branch, req} => {
+	let (ctx, goal, pf) := req
+	if (ctx.fst.fst) { true }
+	else if let Fork(l, r) = branch {
+		if (branch == pf) { is_eff_op(pf) && h(eff_engine(h, r), (ctx, goal, pf.fst.snd, r)) }
+		else if (pf == l) { eff_engine(h, l, req) }
+		else { eff_engine(h, r, req) }
+	} else { false }
+}
+raw check_eff := {h, T, v, pf} => eff_engine(h, pf, ((empty_env, 0), goal_call(t(T), t(v)), pf))
+raw rec row_subset := {row, allowed} =>
+	match row { Leaf => true, Fork(cap, rest) => row_has(allowed, cap) && row_subset(rest, allowed), _ => false }
+raw rec cert_walk := {state, node} =>
+	if (is_leaf(state)) {
+		let (row, deps, ty, val, pf) := node
+		is_fork(node) && is_fork(node.snd) && is_fork(node.snd.snd) && is_fork(node.snd.snd.snd) &&
+		row_subset(row, ROW_INTENSIONAL) &&
+		if let Stem(env) = cert_walk(t((row, empty_env)), deps) {
+			eff_engine(dispatch_row(row), pf, ((env, 0), goal_call(t(ty), t(val)), pf))
+		} else { false }
+	} else {
+		let (row, env) := state.fst
+		match node {
+			Leaf => t(env),
+			Fork(dep, rest) =>
+				if (row_subset(dep.fst, row) && cert_walk(t, dep)) {
+					cert_walk(t((row, ty_import_product(dep.snd.snd.snd.fst, env, dep.snd.snd.fst))), rest)
+				} else { t },
+			_ => t,
+		}
+	}
+raw check_cert := {c} => cert_walk(t, c)
