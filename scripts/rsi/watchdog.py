@@ -33,8 +33,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from rsi.agent_telemetry import collect_agent_utilization
+from rsi.blackboard import reduce_blackboard, validate_record
 from rsi.common import (
     append_jsonl,
+    ensure_external_path,
     load_config,
     parse_utc,
     permanent_lock,
@@ -327,12 +329,397 @@ def build_series(records: list[dict[str, Any]], max_points: int = 80) -> dict[st
     return {w: pts[-max_points:] for w, pts in sorted(by_w.items())}
 
 
+def _read_json_strict_ro(path: Path) -> tuple[Any, bool]:
+    """Read JSON read-only, returning `(data, malformed)` without ever raising."""
+    if not path.is_file():
+        return None, False
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), False
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None, True
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    if isinstance(val, int) and not isinstance(val, bool):
+        return val
+    return default
+
+
+def _age_seconds_utc(ts_str: str | None, now_dt: dt.datetime) -> int | None:
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    parsed = parse_utc(ts_str)
+    if parsed is None:
+        return None
+    return max(0, int((now_dt - parsed.astimezone(dt.timezone.utc)).total_seconds()))
+
+
+def collect_hub_snapshot(
+    hub_dir: Path,
+    *,
+    now: dt.datetime | None = None,
+    stale_after_s: float = 300.0,
+) -> dict[str, Any] | None:
+    """Read-only compact summary of local CAS, work queue, and worker pool (None if uninitialized)."""
+    now_dt = now.astimezone(dt.timezone.utc) if now is not None else dt.datetime.now(dt.timezone.utc)
+    queue_path = hub_dir / "hub-queue.json"
+    workers_path = hub_dir / "hub-workers.json"
+    cas_meta_dir = hub_dir / "cas" / "meta"
+    cas_blobs_dir = hub_dir / "cas" / "blobs"
+
+    if not (queue_path.is_file() or workers_path.is_file() or cas_meta_dir.is_dir() or cas_blobs_dir.is_dir()):
+        return None
+
+    malformed_files: list[str] = []
+
+    # Queue counts
+    task_counts = {"queued": 0, "pending": 0, "running": 0, "leased": 0, "done": 0, "failed": 0, "total": 0}
+    q_data, q_bad = _read_json_strict_ro(queue_path)
+    if q_bad or (q_data is not None and (not isinstance(q_data, dict) or not isinstance(q_data.get("tasks"), dict))):
+        malformed_files.append("hub-queue.json")
+    elif isinstance(q_data, dict):
+        tasks_map = q_data.get("tasks") or {}
+        for t in tasks_map.values():
+            if not isinstance(t, dict):
+                continue
+            task_counts["total"] += 1
+            st = str(t.get("status") or "pending")
+            if st == "pending":
+                task_counts["pending"] += 1
+                task_counts["queued"] += 1
+            elif st == "leased":
+                task_counts["leased"] += 1
+                task_counts["running"] += 1
+            elif st == "done":
+                task_counts["done"] += 1
+            elif st == "failed":
+                task_counts["failed"] += 1
+
+    # Workers summary
+    workers_list: list[dict[str, Any]] = []
+    workers_online = 0
+    workers_stale = 0
+    w_data, w_bad = _read_json_strict_ro(workers_path)
+    if w_bad or (w_data is not None and (not isinstance(w_data, dict) or not isinstance(w_data.get("workers"), dict))):
+        malformed_files.append("hub-workers.json")
+    elif isinstance(w_data, dict):
+        for wid, wrec in (w_data.get("workers") or {}).items():
+            if not isinstance(wrec, dict):
+                continue
+            last_seen = str(wrec.get("last_seen") or "")
+            age_s = _age_seconds_utc(last_seen, now_dt)
+            online = age_s is not None and age_s <= stale_after_s
+            if online:
+                workers_online += 1
+            else:
+                workers_stale += 1
+            caps = wrec.get("capabilities")
+            workers_list.append({
+                "worker_id": str(wrec.get("worker_id") or wid)[:128],
+                "host": str(wrec.get("host") or "")[:128],
+                "remote": str(wrec.get("remote") or "")[:128] or None,
+                "arch": str(wrec.get("arch") or "any")[:32],
+                "cores": max(1, _safe_int(wrec.get("cores"), 1)),
+                "gpu": bool(wrec.get("gpu", False)),
+                "capabilities": [str(c)[:64] for c in caps[:16]] if isinstance(caps, list) else [],
+                "last_seen": last_seen or None,
+                "age_s": age_s,
+                "online": online,
+                "active_task_id": str(wrec["active_task_id"])[:128] if wrec.get("active_task_id") else None,
+                "tasks_done": max(0, _safe_int(wrec.get("tasks_done"), 0)),
+                "artifacts_published": max(0, _safe_int(wrec.get("artifacts_published"), 0)),
+            })
+        workers_list.sort(key=lambda w: (0 if w["online"] else 1, w["age_s"] if w["age_s"] is not None else 10**9, w["worker_id"]))
+
+    # CAS inventory summary
+    cas_objects = 0
+    cas_bytes = 0
+    cas_by_kind: dict[str, int] = {}
+    recent_cas: list[dict[str, Any]] = []
+    malformed_cas = 0
+    if cas_meta_dir.is_dir():
+        try:
+            shards = list(cas_meta_dir.iterdir())
+        except OSError:
+            shards = []
+        for shard in shards:
+            if not shard.is_dir():
+                continue
+            try:
+                files = list(shard.glob("*.json"))
+            except OSError:
+                continue
+            for mf in files:
+                obj, bad = _read_json_strict_ro(mf)
+                if bad or not isinstance(obj, dict) or not obj.get("sha256"):
+                    malformed_cas += 1
+                    continue
+                sha = str(obj.get("sha256") or "")
+                kind = str(obj.get("kind") or "unknown")[:64]
+                sz = _safe_int(obj.get("size"), -1)
+                if sz < 0:
+                    bp = cas_blobs_dir / sha[:2] / sha if len(sha) >= 2 else None
+                    try:
+                        sz = bp.stat().st_size if bp is not None and bp.is_file() else 0
+                    except OSError:
+                        sz = 0
+                cas_objects += 1
+                cas_bytes += sz
+                cas_by_kind[kind] = cas_by_kind.get(kind, 0) + 1
+                recent_cas.append({
+                    "sha256": sha[:12],
+                    "kind": kind,
+                    "size": sz,
+                    "producer": str(obj.get("producer") or "")[:64],
+                    "created_at": str(obj.get("created_at") or ""),
+                })
+    if malformed_cas > 0:
+        malformed_files.append(f"cas/meta ({malformed_cas})")
+    recent_cas.sort(key=lambda a: (a["created_at"], a["sha256"]), reverse=True)
+
+    return {
+        "ts": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "workers_total": len(workers_list),
+        "workers_online": workers_online,
+        "workers_stale": workers_stale,
+        "workers": workers_list[:50],
+        "tasks": task_counts,
+        "cas": {
+            "objects": cas_objects,
+            "total_bytes": cas_bytes,
+            "by_kind": dict(sorted(cas_by_kind.items())),
+            "recent": recent_cas[:10],
+        },
+        "malformed_files": malformed_files,
+    }
+
+
+def collect_blackboard_snapshot(
+    bb_dir: Path,
+    *,
+    now: dt.datetime | None = None,
+    limit: int = 20,
+) -> dict[str, Any] | None:
+    """Read-only compact summary of `blackboard.jsonl` (None if uninitialized)."""
+    log_path = bb_dir / "blackboard.jsonl"
+    if not log_path.is_file():
+        return None
+    now_dt = now.astimezone(dt.timezone.utc) if now is not None else dt.datetime.now(dt.timezone.utc)
+
+    valid_records: list[dict[str, Any]] = []
+    malformed_lines = 0
+    try:
+        raw_text = log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        raw_text = ""
+        malformed_lines = 1
+
+    for line in raw_text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        try:
+            obj = json.loads(s)
+        except json.JSONDecodeError:
+            malformed_lines += 1
+            continue
+        if not isinstance(obj, dict):
+            malformed_lines += 1
+            continue
+        try:
+            norm = validate_record(obj)
+        except ValueError:
+            malformed_lines += 1
+            continue
+        valid_records.append(norm)
+
+    try:
+        view = reduce_blackboard(valid_records, now=now_dt)
+    except ValueError:
+        view = {"active_claims": [], "entries": [], "total_records": len(valid_records)}
+
+    counts_by_kind: dict[str, int] = {}
+    for rec in valid_records:
+        k = rec["kind"]
+        counts_by_kind[k] = counts_by_kind.get(k, 0) + 1
+
+    def _compact_note(rec: dict[str, Any]) -> dict[str, Any]:
+        summary_txt = str(rec.get("summary") or "").strip()
+        if len(summary_txt) > 240:
+            summary_txt = summary_txt[:237] + "..."
+        return {
+            "id": rec["id"],
+            "ts": rec["ts"],
+            "kind": rec["kind"],
+            "author": rec["author"][:64],
+            "track": rec["track"][:64],
+            "topic": rec["topic"][:96],
+            "summary": summary_txt,
+            "artifact_sha": rec["artifact_sha"][:12] if rec.get("artifact_sha") else None,
+            "tags": list(rec.get("tags") or [])[:8],
+        }
+
+    recent_notes = [_compact_note(r) for r in reversed(valid_records[-max(1, limit):])]
+    active_claims = [_compact_note(r) for r in (view.get("active_claims") or [])[:limit]]
+
+    return {
+        "ts": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "total_notes": len(valid_records),
+        "active_claims_count": len(view.get("active_claims") or []),
+        "counts_by_kind": dict(sorted(counts_by_kind.items())),
+        "active_claims": active_claims,
+        "recent_notes": recent_notes,
+        "malformed_lines": malformed_lines,
+    }
+
+
+def collect_hub_sync_snapshot(
+    sync_status_path: Path,
+    *,
+    now: dt.datetime | None = None,
+    stale_after_s: float = 300.0,
+) -> dict[str, Any] | None:
+    """Read-only compact summary of `hub_sync_status.json` (None if uninitialized)."""
+    if not sync_status_path.is_file():
+        return None
+    now_dt = now.astimezone(dt.timezone.utc) if now is not None else dt.datetime.now(dt.timezone.utc)
+    data, bad = _read_json_strict_ro(sync_status_path)
+    if bad or not isinstance(data, dict):
+        return {
+            "ts": None,
+            "age_s": None,
+            "stale": True,
+            "ok": False,
+            "remotes_total": 0,
+            "remotes_ok": 0,
+            "remotes_error": 0,
+            "totals": {},
+            "remotes": [],
+            "malformed": True,
+        }
+
+    ts_str = str(data.get("ts") or "") or None
+    age_s = _age_seconds_utc(ts_str, now_dt)
+    stale = age_s is None or age_s > stale_after_s
+
+    raw_remotes = data.get("remotes")
+    remote_items: list[tuple[str, dict[str, Any]]] = []
+    if isinstance(raw_remotes, dict):
+        for k, v in raw_remotes.items():
+            if isinstance(v, dict):
+                remote_items.append((str(v.get("remote") or k), v))
+    elif isinstance(raw_remotes, list):
+        for item in raw_remotes:
+            if isinstance(item, dict) and item.get("remote"):
+                remote_items.append((str(item["remote"]), item))
+
+    remotes_ok = 0
+    remotes_error = 0
+    compact_remotes: list[dict[str, Any]] = []
+    for name, r in sorted(remote_items, key=lambda kv: kv[0]):
+        ok = bool(r.get("ok"))
+        if ok:
+            remotes_ok += 1
+        else:
+            remotes_error += 1
+        last_sync_ts = str(r.get("last_sync_ts") or "") or None
+        last_ok_ts = str(r.get("last_ok_ts") or "") or None
+        cas_r = r.get("cas") if isinstance(r.get("cas"), dict) else {}
+        tasks_r = r.get("tasks") if isinstance(r.get("tasks"), dict) else {}
+        workers_r = r.get("workers") if isinstance(r.get("workers"), dict) else {}
+        bb_r = r.get("blackboard") if isinstance(r.get("blackboard"), dict) else {}
+        rejs = r.get("rejections") if isinstance(r.get("rejections"), list) else []
+        compact_remotes.append({
+            "remote": name[:128],
+            "ok": ok,
+            "status": str(r.get("status") or ("ok" if ok else "error"))[:32],
+            "last_sync_ts": last_sync_ts,
+            "last_ok_ts": last_ok_ts,
+            "age_s": _age_seconds_utc(last_sync_ts, now_dt),
+            "duration_s": r.get("duration_s"),
+            "error": str(r.get("error"))[:200] if r.get("error") else None,
+            "cas": {
+                "pushed": _safe_int(cas_r.get("pushed"), 0),
+                "pulled": _safe_int(cas_r.get("pulled"), 0),
+                "rejected": _safe_int(cas_r.get("rejected"), 0),
+            },
+            "tasks": {
+                "pushed": _safe_int(tasks_r.get("pushed"), 0),
+                "pulled": _safe_int(tasks_r.get("pulled"), 0),
+                "rejected": _safe_int(tasks_r.get("rejected"), 0),
+            },
+            "workers_synced": _safe_int(workers_r.get("synced"), 0),
+            "blackboard": {
+                "pushed": _safe_int(bb_r.get("pushed"), 0),
+                "pulled": _safe_int(bb_r.get("pulled"), 0),
+                "rejected": _safe_int(bb_r.get("rejected"), 0),
+            },
+            "rejections_count": len(rejs),
+        })
+
+    remotes_total = len(compact_remotes)
+    raw_totals = data.get("totals") if isinstance(data.get("totals"), dict) else {}
+    return {
+        "ts": ts_str,
+        "age_s": age_s,
+        "stale": stale,
+        "ok": remotes_error == 0 and not stale,
+        "remotes_total": remotes_total,
+        "remotes_ok": remotes_ok,
+        "remotes_error": remotes_error,
+        "totals": {
+            "cas_pushed": _safe_int(raw_totals.get("cas_pushed"), 0),
+            "cas_pulled": _safe_int(raw_totals.get("cas_pulled"), 0),
+            "cas_rejected": _safe_int(raw_totals.get("cas_rejected"), 0),
+            "tasks_pushed": _safe_int(raw_totals.get("tasks_pushed"), 0),
+            "tasks_pulled": _safe_int(raw_totals.get("tasks_pulled"), 0),
+            "blackboard_pushed": _safe_int(raw_totals.get("blackboard_pushed"), 0),
+            "blackboard_pulled": _safe_int(raw_totals.get("blackboard_pulled"), 0),
+        },
+        "remotes": compact_remotes[:32],
+        "malformed": False,
+    }
+
+
+def collect_hub_blackboard_sync_snapshots(
+    cfg: dict[str, Any],
+    paths: dict[str, Path],
+    *,
+    hub_dir: Path | None = None,
+    blackboard_dir: Path | None = None,
+    sync_status_path: Path | None = None,
+    now: dt.datetime | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Resolve optional paths and collect read-only hub, blackboard, and hub_sync snapshots."""
+    raw_hub = hub_dir or cfg.get("hub_dir")
+    resolved_hub = ensure_external_path(Path(raw_hub).expanduser(), "hub_dir") if raw_hub else paths["base"]
+
+    raw_bb = blackboard_dir or cfg.get("blackboard_dir")
+    resolved_bb = ensure_external_path(Path(raw_bb).expanduser(), "blackboard_dir") if raw_bb else resolved_hub
+
+    raw_sync = sync_status_path or cfg.get("sync_status_path") or cfg.get("hub_sync_status")
+    resolved_sync = (
+        ensure_external_path(Path(raw_sync).expanduser(), "sync_status")
+        if raw_sync
+        else resolved_hub / "hub_sync_status.json"
+    )
+
+    hub_snap = collect_hub_snapshot(resolved_hub, now=now)
+    bb_snap = collect_blackboard_snapshot(resolved_bb, now=now)
+    sync_snap = collect_hub_sync_snapshot(resolved_sync, now=now)
+    return hub_snap, bb_snap, sync_snap
+
+
 def make_history_point(
     ts: str,
     control: dict[str, Any],
     workers: list[dict[str, Any]],
     queue_counts: dict[str, int],
     agent_util: dict[str, Any],
+    *,
+    hub: dict[str, Any] | None = None,
+    blackboard: dict[str, Any] | None = None,
+    hub_sync: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build one compact 60-second snapshot row for `telemetry-history.jsonl`."""
     w_map: dict[str, dict[str, Any]] = {}
@@ -352,7 +739,7 @@ def make_history_point(
 
     wt = agent_util.get("workers_totals") or {}
     at = agent_util.get("all_totals") or {}
-    return {
+    row: dict[str, Any] = {
         "ts": ts,
         "ctrl": {
             "load1": control.get("load_1m"),
@@ -383,6 +770,26 @@ def make_history_point(
             "all_comp_s": float(at.get("compute_s", 0.0)),
         },
     }
+
+    hub_hist: dict[str, Any] = {}
+    if isinstance(hub, dict):
+        tasks = hub.get("tasks") or {}
+        cas = hub.get("cas") or {}
+        hub_hist["workers_online"] = _safe_int(hub.get("workers_online"), 0)
+        hub_hist["tasks_queued"] = _safe_int(tasks.get("queued", tasks.get("pending")), 0)
+        hub_hist["tasks_running"] = _safe_int(tasks.get("running", tasks.get("leased")), 0)
+        hub_hist["tasks_done"] = _safe_int(tasks.get("done"), 0)
+        hub_hist["tasks_failed"] = _safe_int(tasks.get("failed"), 0)
+        hub_hist["cas_objects"] = _safe_int(cas.get("objects"), 0)
+        hub_hist["cas_bytes"] = _safe_int(cas.get("total_bytes"), 0)
+    if isinstance(blackboard, dict):
+        hub_hist["bb_notes"] = _safe_int(blackboard.get("total_notes"), 0)
+    if isinstance(hub_sync, dict):
+        hub_hist["remotes_ok"] = _safe_int(hub_sync.get("remotes_ok"), 0)
+        hub_hist["remotes_error"] = _safe_int(hub_sync.get("remotes_error"), 0)
+    if hub_hist:
+        row["hub"] = hub_hist
+    return row
 
 
 def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dict[str, Any]:
@@ -439,6 +846,7 @@ def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dic
             w_gpu[wn] = wd.get("gpu_pct") if wd.get("ok") else None
             w_slice[wn] = wd.get("slice_gb") if wd.get("ok") else None
 
+        h = r.get("hub") if isinstance(r.get("hub"), dict) else {}
         points.append({
             "ts": ts_str,
             "ctrl_load1": ctrl.get("load1"),
@@ -453,6 +861,14 @@ def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dic
             "interval_llm_pct": interval_llm_pct,
             "cum_llm_pct": ag.get("worker_llm_pct"),
             "worker_out_tok": int(ag.get("worker_out_tok", 0)),
+            "hub_workers_online": h.get("workers_online"),
+            "hub_tasks_queued": h.get("tasks_queued"),
+            "hub_tasks_running": h.get("tasks_running"),
+            "hub_tasks_done": h.get("tasks_done"),
+            "hub_cas_objects": h.get("cas_objects"),
+            "hub_bb_notes": h.get("bb_notes"),
+            "hub_remotes_ok": h.get("remotes_ok"),
+            "hub_remotes_error": h.get("remotes_error"),
         })
         prev_ts = cur_ts
         prev_ag = ag
@@ -465,7 +881,14 @@ def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dic
     }
 
 
-def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
+def run_once(
+    cfg: dict[str, Any],
+    *,
+    dry_run: bool = False,
+    hub_dir: Path | None = None,
+    blackboard_dir: Path | None = None,
+    sync_status_path: Path | None = None,
+) -> dict[str, Any]:
     paths = state_paths(cfg["state_dir"])
     with permanent_lock(paths["locks"] / "watchdog.lock", blocking=False) as got:
         if not got:
@@ -490,7 +913,17 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
         if cfg.get("prune_mod_cache", True) and not dry_run:
             pruned = prune_mod_cache(ROOT / ".disp-cache")
 
-        now_ts = utc_now()
+        now_dt = dt.datetime.now(dt.timezone.utc)
+        now_ts = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        hub_snap, bb_snap, sync_snap = collect_hub_blackboard_sync_snapshots(
+            cfg,
+            paths,
+            hub_dir=hub_dir,
+            blackboard_dir=blackboard_dir,
+            sync_status_path=sync_status_path,
+            now=now_dt,
+        )
+
         last_coord_ts = queue.get("updated_at") or (runs[-1].get("ts") if runs else None)
         last_monitor_ts = monitor_entries[-1].get("ts") if monitor_entries else None
         producers = {
@@ -498,6 +931,7 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
             "coordinator": last_coord_ts,
             "gate": (read_json(paths["gate_status"], {}) or {}).get("updated_at"),
             "monitor": last_monitor_ts,
+            "hub_sync": sync_snap.get("ts") if sync_snap else None,
         }
 
         heartbeat = {
@@ -529,7 +963,16 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
         promotions = [r for r in runs if r.get("status") in ("promoted", "pr_opened")]
         queue_counts = {k: len(queue.get(k, [])) for k in ("queued", "running", "awaiting_gate", "promoted", "rejected", "needs_human")}
         agent_util = collect_agent_utilization(cfg, paths, dry_run=dry_run)
-        hist_pt = make_history_point(now_ts, control, workers, queue_counts, agent_util)
+        hist_pt = make_history_point(
+            now_ts,
+            control,
+            workers,
+            queue_counts,
+            agent_util,
+            hub=hub_snap,
+            blackboard=bb_snap,
+            hub_sync=sync_snap,
+        )
         if not dry_run:
             append_jsonl(paths["history"], [hist_pt], paths["locks"] / "history.lock")
         history_rows = read_jsonl(paths["history"])
@@ -539,6 +982,9 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
             "schema": 1,
             "ts": now_ts,
             "heartbeat": heartbeat,
+            "hub": hub_snap,
+            "blackboard": bb_snap,
+            "hub_sync": sync_snap,
             "last_run": runs[-1] if runs else None,
             "active_runs": [r for r in runs if r.get("status") == "running"][-20:],
             "recent_runs": list(reversed(runs[-100:])),
@@ -568,10 +1014,19 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", type=Path, help="Path to external RSI config JSON (or set RSI_CONFIG_FILE)")
+    ap.add_argument("--hub-dir", type=Path, default=None, help="Optional hub state directory override (read-only)")
+    ap.add_argument("--blackboard-dir", type=Path, default=None, help="Optional blackboard directory override (read-only)")
+    ap.add_argument("--sync-status", type=Path, default=None, help="Optional hub_sync_status.json path override (read-only)")
     ap.add_argument("--dry-run", action="store_true", help="Report actions without stopping units or pruning caches")
     args = ap.parse_args()
     cfg = load_config(args.config)
-    res = run_once(cfg, dry_run=args.dry_run)
+    res = run_once(
+        cfg,
+        dry_run=args.dry_run,
+        hub_dir=args.hub_dir,
+        blackboard_dir=args.blackboard_dir,
+        sync_status_path=args.sync_status,
+    )
     print(json.dumps(res, indent=2))
     return 0
 
