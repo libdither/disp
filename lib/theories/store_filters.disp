@@ -1,0 +1,125 @@
+// Cached bucket-filter commutation lemmas for FlatStore <-> SixBucketStore refinement.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain)
+open use "../surface.disp"
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+open use "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+
+let Log := List(Tree)
+let FlatEnv := Pair(Tree, Log)
+let BucketEnv := Pair(Tree, Pair(Log, Pair(Log, Pair(Log, Pair(Log, Log)))))
+
+/// Logical bucket filters on a flat newest-first log.
+rec filter_memo : Log -> Log := {xs} =>
+	if (xs.is_nil) { nil }
+	else if (OpEnv.is_l_memo(xs.fst)) { cons(xs.fst, filter_memo(xs.snd)) }
+	else { filter_memo(xs.snd) }
+
+rec filter_pred : Log -> Log := {xs} =>
+	if (xs.is_nil) { nil }
+	else if (OpEnv.is_l_pred(xs.fst)) { cons(xs.fst, filter_pred(xs.snd)) }
+	else { filter_pred(xs.snd) }
+
+rec filter_facts : Log -> Log := {xs} =>
+	if (xs.is_nil) { nil }
+	else if (OpEnv.is_l_subst(xs.fst) || OpEnv.is_l_eq(xs.fst) || OpEnv.is_l_neq(xs.fst) ||
+		OpEnv.is_l_memo(xs.fst) || OpEnv.is_l_pred(xs.fst)) { filter_facts(xs.snd) }
+	else { cons(xs.fst, filter_facts(xs.snd)) }
+
+proj_tot : Log -> Bool -> Log := project_changes
+
+// Base unfolding lemmas BEFORE totality wrappers so non-recursive branches reduce cleanly.
+deep_conc_log : {env : Log, c : Tree} -> Eq(deep_resolve(env, t(c)), t(c)) := {_, _} => t
+
+resolve_non_sym : {env : Log, v : Tree} -> Eq(if (v_is_sym(v)) { v } else { resolve_head(env, v) }, v) :=
+	{env, v} => if (env.is_nil) { t } else if (v_is_sym(v)) { t } else { t }
+
+subst_tot : Tree -> Tree -> Tree -> Tree := subst_val
+deep_tot : Log -> Tree -> Tree := deep_resolve
+resolve_tot : Log -> Tree -> Tree := resolve_head
+lookup_tot : Log -> Tree -> Tree -> Tree := env_lookup_tagged
+has_pair_tot : Log -> Tree -> Tree -> Tree -> Bool := env_has_pair
+nat_le_tot : Tree -> Tree -> Bool := nat_le
+univ_tot : Log -> Tree -> Tree -> Bool := env_has_univ_le
+
+/// Substitution resolution commutes with filtering to LSubst entries.
+let b_conc : {xs : Log, c : Tree} -> Eq(deep_resolve(xs, t(c)), deep_resolve(proj_tot(xs, true), t(c))) :=
+	{xs, c} => seq(deep_conc_log(xs, c), seq(deep_conc_log(proj_tot(xs, true), c), t))
+
+rec deep_filter : {xs : Log, v : Tree} -> Eq(deep_resolve(xs, v), deep_resolve(proj_tot(xs, true), v)) :=
+	{xs, v} =>
+		if (xs.is_nil) { t }
+		else if let Stem(c) = v { b_conc(xs, c) }
+		else { seq(deep_filter(xs.snd, v), t) }
+
+rec resolve_filter : {xs : Log, v : Tree} -> Eq(resolve_head(xs, v), resolve_head(proj_tot(xs, true), v)) :=
+	{xs, v} =>
+		if (xs.is_nil) { t }
+		else if (v_is_sym(v)) {
+			let hd := xs.fst
+			let tl := xs.snd
+			seq(resolve_filter(tl, v),
+				if (OpEnv.is_l_subst(hd)) { seq(resolve_filter(tl, hd.snd.snd), t) } else { t })
+		} else {
+			seq(resolve_non_sym(xs, v), seq(resolve_non_sym(proj_tot(xs, true), v), t))
+		}
+
+/// Fact-bucket readers commute with filtering out OpEnv entries.
+rec lookup_typed_filter : {xs : Log, k : Tree} ->
+	Eq(env_lookup_tagged(xs, ENV_TYPED, k), env_lookup_tagged(filter_facts(xs), ENV_TYPED, k)) :=
+	{xs, k} => if (xs.is_nil) { t } else { seq(lookup_typed_filter(xs.snd, k), t) }
+
+rec has_typed_filter : {xs : Log, k : Tree, ty : Tree} ->
+	Eq(env_has_pair(xs, ENV_TYPED, k, ty), env_has_pair(filter_facts(xs), ENV_TYPED, k, ty)) :=
+	{xs, k, ty} => if (xs.is_nil) { t } else { seq(has_typed_filter(xs.snd, k, ty), t) }
+
+rec has_univ_filter : {xs : Log, k : Tree, lvl : Tree} ->
+	Eq(env_has_univ_le(xs, k, lvl), env_has_univ_le(filter_facts(xs), k, lvl)) :=
+	{xs, k, lvl} => if (xs.is_nil) { t } else { seq(has_univ_filter(xs.snd, k, lvl), t) }
+
+/// Predicate and equality-bucket readers commute with their respective filters.
+rec has_pred_filter : {xs : Log, k : Tree, P : Tree} ->
+	Eq(env_has_pair(xs, ENV_PRED, k, P), env_has_pair(filter_pred(xs), ENV_PRED, k, P)) :=
+	{xs, k, P} => if (xs.is_nil) { t } else { seq(has_pred_filter(xs.snd, k, P), t) }
+
+rec has_eq_filter : {xs : Log, a : Tree, b : Tree} ->
+	Eq(env_has_pair(xs, ENV_EQ, a, b), env_has_pair(proj_tot(xs, false), ENV_EQ, a, b)) :=
+	{xs, a, b} => if (xs.is_nil) { t } else { seq(has_eq_filter(xs.snd, a, b), t) }
+
+rec has_neq_filter : {xs : Log, a : Tree, b : Tree} ->
+	Eq(env_has_pair(xs, ENV_NEQ, a, b), env_has_pair(proj_tot(xs, false), ENV_NEQ, a, b)) :=
+	{xs, a, b} => if (xs.is_nil) { t } else { seq(has_neq_filter(xs.snd, a, b), t) }
+
+sym_eq_filter : {xs : Log, a : Tree, b : Tree} ->
+	Eq(env_has_sym(xs, ENV_EQ, a, b), env_has_sym(proj_tot(xs, false), ENV_EQ, a, b)) :=
+	{xs, a, b} => seq(has_eq_filter(xs, a, b), seq(has_eq_filter(xs, b, a), t))
+
+sym_neq_filter : {xs : Log, a : Tree, b : Tree} ->
+	Eq(env_has_sym(xs, ENV_NEQ, a, b), env_has_sym(proj_tot(xs, false), ENV_NEQ, a, b)) :=
+	{xs, a, b} => seq(has_neq_filter(xs, a, b), seq(has_neq_filter(xs, b, a), t))
+
+// Opaque CutHint barriers keep compare_head_filter (~1.5s) and compare_val_tot (~7s) fast.
+let _vs := (v_shape : Tree -> Tree)
+let _ic := (v_is_conc : Tree -> Bool)
+let _sym := (env_has_sym : Log -> Tree -> Tree -> Tree -> Bool)
+
+compare_head_filter : {xs : Log, a : Tree, b : Tree} ->
+	Eq(compare_head(xs, a, b), compare_head(proj_tot(xs, false), a, b)) :=
+	{xs, a, b} => seq(sym_eq_filter(xs, a, b), seq(sym_neq_filter(xs, a, b), t))
+
+let _vist := (v_is_stem : Tree -> Bool)
+let _vifk := (v_is_fork : Tree -> Bool)
+let _vch := (v_child : Tree -> Tree)
+let _vlf := (v_left : Tree -> Tree)
+let _vrt := (v_right : Tree -> Tree)
+let _cboth := (compare_both : Tree -> Tree -> Tree)
+compare_head_tot : Log -> Tree -> Tree -> Tree := compare_head
+compare_val_tot : Tree -> Bool -> Log -> Tree -> Tree := compare_val
+check_eq_tot : BucketEnv -> Tree -> Tree -> Tree := check_eq_go
+let _ce := (check_eq_go : BucketEnv -> Tree -> Tree -> Tree)
+lookup_memo_tot : Log -> BucketEnv -> Tree -> Tree -> Tree := env_lookup_memo
+
+/// Memo-bucket reader commutes with filtering to LMemo entries.
+rec lookup_memo_filter : {xs : Log, env : BucketEnv, f : Tree, x : Tree} ->
+	Eq(env_lookup_memo(xs, env, f, x), env_lookup_memo(filter_memo(xs), env, f, x)) :=
+	{xs, env, f, x} => if (xs.is_nil) { t } else { seq(lookup_memo_filter(xs.snd, env, f, x), t) }

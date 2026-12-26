@@ -1,5 +1,5 @@
 From Corelib Require Import Init.Prelude.
-From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store Model Proofs StoreReplay Replay FlatTree FlatLift Paired Handlers.
+From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store Model Proofs StoreReplay Replay Realizability Transfer FlatTree FlatLift Paired Handlers.
 Import KernelTree KernelLift Sequencing.
 
 Theorem paired_imports : ImportsAgree exportedReplay flat.
@@ -55,12 +55,17 @@ Theorem certified_transfer {row deps v pf c}
     (accepted : EvalsTo t_B (TFork row (TFork deps (TFork (tPi t_Tree comparison) (TFork v pf)))) tTrue)
     (ok : EvalsTo FlatTree.t_check_cert c tTrue) : Transfer c.
 Proof.
-  destruct (BProofs.check_cert_sound _ _ _ _ _ accepted 0 _ comparison_formed c (tree_total c))
-    as [y [_ h]].
-  pose proof (proj2 (tEq_eval_true_inv h)) as eq.
-  pose proof (evalsTo_det _ _ _ _ (FlatLift.check_cert_l1 c) ok) as yes.
-  apply transfer. rewrite <- yes, eq. exact (check_cert_l1 c).
+  destruct (Transfer.certified_transfer_eq kernelCertified FlatLift.check_cert_l1 check_cert_l1 accepted) as [hr _].
+  destruct (hr c ok) as [d [hd [hM _]]].
+  rewrite (evalsTo_det _ _ _ _ hd (evals_I c)) in hM.
+  exact (transfer hM).
 Qed.
+
+Theorem flat_certified_of_refines {row deps v pf}
+    (accepted : EvalsTo t_B
+      (TFork row (TFork deps (TFork (refinesType t_check_cert FlatTree.t_check_cert t_id_comb t_tree_eq) (TFork v pf)))) tTrue) :
+    CertifiedChecker FlatTree.t_check_cert.
+Proof. exact (proj2 (Transfer.certified_transfer kernelCertified sameClaimCheck_eq accepted)). Qed.
 
 Print Assumptions r_passed_m.
 Print Assumptions paired_imports.
@@ -69,3 +74,4 @@ Print Assumptions store_replay.
 Print Assumptions flat_transfer.
 Print Assumptions comparison_formed.
 Print Assumptions certified_transfer.
+Print Assumptions flat_certified_of_refines.

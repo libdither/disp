@@ -30,6 +30,40 @@ raw skip_case := (ROW_FULL, 8, 512, [
 		{_, _, _, _} => t)
 ])
 
+/// Modular VDC store refinement (`RelCell` + `RelPaste` + `ObserveCell`) for `SixBucketStore` facts projection.
+raw let vdc_seq := {a, b} => triage(b, {_} => b, {_, _} => b, a)
+raw rec vdc_filter_facts := {xs} =>
+	if let Fork(hd, tl) = xs {
+		if (is_fork(hd) && (hd.fst == ENV_TYPED || hd.fst == ENV_PI || hd.fst == ENV_UNIV ||
+			hd.fst == ENV_REC || hd.fst == ENV_W || hd.fst == ENV_VALID)) {
+			(hd, vdc_filter_facts(tl))
+		} else { vdc_filter_facts(tl) }
+	} else { t }
+raw let vdc_R_facts := {xs, bs} => Eq(vdc_filter_facts(xs), bs)
+raw let VdcCell := {f, g} => {xs : Tree, bs : Tree} -> vdc_R_facts(xs, bs) -> vdc_R_facts(f(xs), g(bs))
+raw let vdc_push_memo := {_a, _b, _xs, _bs, r} => vdc_seq(r, t)
+raw let vdc_push_pred := {_k, _P, _xs, _bs, r} => vdc_seq(r, t)
+raw let vdc_push_eq := {_e1, _e2, _xs, _bs, r} => vdc_seq(r, t)
+raw let vdc_push_subst := {_u, _v, _xs, _bs, r} => vdc_seq(r, t)
+raw vdc_store_case := (ROW_FULL, 8, 2048, [
+	(t, Tree -> Tree, vdc_filter_facts),
+	(t, {a : Tree, b : Tree} -> VdcCell({xs} => (OpEnv.LMemo(a, b), xs), {bs} => bs), vdc_push_memo),
+	(t, {k : Tree, P : Tree} -> VdcCell({xs} => (OpEnv.LPred(k, P), xs), {bs} => bs), vdc_push_pred),
+	(t, {e1 : Tree, e2 : Tree} -> VdcCell({xs} => (OpEnv.LEq(e1, e2), xs), {bs} => bs), vdc_push_eq),
+	(t, {u : Tree, v : Tree} -> VdcCell({xs} => (OpEnv.LSubst(u, v), xs), {bs} => bs), vdc_push_subst),
+	(t, {a : Tree, b : Tree, xs : Tree} ->
+		Eq(vdc_filter_facts((OpEnv.LMemo(a, b), (OpEnv.LPred(a, b), (OpEnv.LEq(a, b), (OpEnv.LSubst(a, b), xs))))),
+			vdc_filter_facts(xs)),
+		{a, b, xs} => {
+			let s1 := (OpEnv.LSubst(a, b), xs)
+			let s2 := (OpEnv.LEq(a, b), s1)
+			let s3 := (OpEnv.LPred(a, b), s2)
+			let b0 := vdc_filter_facts(xs)
+			vdc_push_memo(a, b, s3, b0, vdc_push_pred(a, b, s2, b0,
+				vdc_push_eq(a, b, s1, b0, vdc_push_subst(a, b, xs, b0, t))))
+		})
+])
+
 raw search_case := {example} => {
 	let (row, depth, fuel, entries) := example
 	auto_cert_module_row(row, depth, fuel, entries)

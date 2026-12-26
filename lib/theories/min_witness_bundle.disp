@@ -1,0 +1,383 @@
+// Self-contained 2-hop checker refinement witnesses grounded directly at Layer 1 `core/min_kernel.disp`.
+// ZERO dependency on `core/kernel.disp`!
+//   Hop 1: `Min.check_cert <-[id]     F_min_fast`  (O(1) structural header guard)
+//   Hop 2: `F_min_fast     <-[D_prod] F_prod_min`  (production-syntax Poly translator eliminating BOTH
+//                                                   PureOp.StepGoal and IndOp.MemoEval + SameClaimCheck)
+// Exported via `core/export_min_witness.py` for zero-axiom verification in Lean 4 & Rocq 9.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/min_kernel.disp"
+raw open use raw "min_trace_cert.disp"
+
+raw let seq := {a, b} => triage(b, {_} => b, {_, _} => b, a)
+raw let tS := {a, b} => t(t(a), b)
+raw let apply_to := {x, f} => f(x)
+raw let MinData := t(t((t, tree_eq(true))))
+raw let ROW_BASE := [(0, t), (1, t)]
+
+raw let refines_rhs := {M, D, sc} =>
+	tS(compose(Pair, compose(MinData, delayed(compose(M, D)))),
+	   compose(MinData, delayed(tS(sc, D))))
+raw let refines_fam := {M, F, D, sc} =>
+	tS(compose(Pi, compose(MinData, delayed(F))),
+	   compose(t(t), refines_rhs(M, D, sc)))
+raw let RefinesType := {M, F, D, sc} => Pi(Tree, refines_fam(M, F, D, sc))
+
+// ---- Hop 1: O(1) structural header guard F_min_fast (D = id_comb, sc = tree_eq) ----
+
+raw mcert_shape := {c} => is_fork(c)
+raw make_mfast := {M, c} => if (is_fork(c)) { M(c) } else { false }
+raw F_min_fast := make_mfast(check_cert)
+raw fam_mhop1 := {M} => RefinesType(M, make_mfast(M), id_comb, tree_eq)
+
+// ---- Hop 2: Computable SameClaimCheck + production translator D_prod (StepGoal + MemoEval) ----
+
+raw rec mcert_rows_go := {node, is_node, allowed} =>
+	match node {
+		Fork(xl, xr) =>
+			if (is_node) {
+				if (row_subset(xl, allowed)) {
+					if (is_fork(xr) && is_fork(xr.snd) && is_fork(xr.snd.snd)) {
+						mcert_rows_go(xr.fst, false, xl)
+					} else { true }
+				} else { false }
+			} else {
+				mcert_rows_go(xl, true, allowed) && mcert_rows_go(xr, false, allowed)
+			},
+		Stem(xs) => if (is_node) { row_subset(xs, allowed) } else { true },
+		_ => if (is_node) { row_subset(t, allowed) } else { true },
+	}
+
+raw mcert_rows_ok := {allowed, node} => mcert_rows_go(node, true, allowed)
+
+raw msame_claim_check := {c, d} =>
+	c.snd.snd.fst == d.snd.snd.fst &&
+	c.snd.snd.snd.fst == d.snd.snd.snd.fst &&
+	row_subset(d.fst, c.fst) && mcert_rows_ok(c.fst, c)
+
+// (a) Structural Poly monad morphism eliminating PureOp.StepGoal (tag 5)
+raw rec mnat_add := {a, b} =>
+	match a {
+		Fork(_, rest) => succ(mnat_add(rest, b)),
+		_ => b,
+	}
+
+raw rec melim_stepgoal_pf := {pf, acc} =>
+	match pf {
+		Fork(l, r) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				if (is_fork(op)) {
+					let tag := op.fst
+					let arg := op.snd
+					if (tag == 5) { melim_stepgoal_pf(r, mnat_add(acc, arg)) }
+					else if (is_leaf(tag)) { eff_op((0, mnat_add(acc, arg)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 1) {
+						let k1 := if (is_fork(r)) { pair(melim_stepgoal_pf(r.fst, 0), melim_stepgoal_pf(r.snd, 0)) } else { r }
+						eff_op((1, mnat_add(acc, arg)), k1)
+					} else if (tag == 6) { eff_op((6, mnat_add(acc, arg)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 8) {
+						let eff_s := if (is_zero(arg)) { 32 } else { arg }
+						eff_op((8, mnat_add(acc, eff_s)), melim_stepgoal_pf(r, 0))
+					} else if (tag == 9 && is_fork(arg)) { eff_op((9, (mnat_add(acc, arg.fst), arg.snd)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 10) { eff_op((10, mnat_add(acc, arg)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 13) { eff_op((13, mnat_add(acc, arg)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 15) { eff_op((15, mnat_add(acc, arg)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 16) { eff_op((16, mnat_add(acc, arg)), melim_stepgoal_pf(r, 0)) }
+					else if (tag == 4 || tag == 7 || tag == 11) {
+						let k1 := if (is_fork(r)) { pair(melim_stepgoal_pf(r.fst, 0), melim_stepgoal_pf(r.snd, acc)) } else { r }
+						eff_op(op, k1)
+					} else { eff_op(op, melim_stepgoal_pf(r, acc)) }
+				} else { eff_op(op, melim_stepgoal_pf(r, acc)) }
+			} else { pair(melim_stepgoal_pf(l, acc), melim_stepgoal_pf(r, acc)) },
+		_ => pf,
+	}
+
+raw rec md_no_stepgoal_go := {node, is_node} =>
+	match node {
+		Fork(xl, xr) =>
+			if (is_node) {
+				if (is_fork(xr) && is_fork(xr.snd) && is_fork(xr.snd.snd)) {
+					(xl, (md_no_stepgoal_go(xr.fst, false), (xr.snd.fst, (xr.snd.snd.fst, melim_stepgoal_pf(xr.snd.snd.snd, 0)))))
+				} else { node }
+			} else {
+				cons(md_no_stepgoal_go(xl, true), md_no_stepgoal_go(xr, false))
+			},
+		_ => node,
+	}
+
+// (b) Context-tracking Poly translator eliminating IndOp.MemoEval (tag 12) over flat-store `core/min_kernel.disp`
+raw rec mshift_val := {v, r, y} =>
+	match v {
+		Fork(tag, arg) =>
+			if (is_leaf(tag)) { v_stem(mshift_val(arg, r, y)) }
+			else if (tag == 1 && is_fork(arg)) { v_fork(mshift_val(arg.fst, r, y), mshift_val(arg.snd, r, y)) }
+			else if (tag == 2) { if (arg == r) { y } else if (nat_lt(r, arg)) { v_sym(nat_pred(arg)) } else { v } }
+			else if (tag == 3) { (3, mshift_val(arg, r, y)) }
+			else { v },
+		_ => v,
+	}
+
+raw let mshift_var := {r, u} => if (nat_lt(r, u)) { nat_pred(u) } else { u }
+
+raw rec msubst_pf := {pf, r, y} =>
+	match pf {
+		Fork(l, ri) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				let op1 := if (is_fork(op)) {
+					let tag := op.fst
+					let arg := op.snd
+					if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) { (2, (mshift_var(r, arg.fst), (mshift_val(arg.snd.fst, r, y), arg.snd.snd))) }
+					else if (tag == 7 && is_fork(arg) && is_fork(arg.snd) && is_fork(arg.snd.snd)) {
+						let (f0, sig, x0, st) := arg
+						let sig1 := if (is_fork(sig)) { pair(mshift_val(sig.fst, r, y), mshift_val(sig.snd, r, y)) } else { sig }
+						(7, (mshift_val(f0, r, y), (sig1, (mshift_val(x0, r, y), st))))
+					} else if (tag == 11 && is_fork(arg) && is_fork(arg.snd)) {
+						(11, (mshift_val(arg.fst, r, y), (mshift_val(arg.snd.fst, r, y), arg.snd.snd)))
+					} else if (tag == 12 && is_fork(arg) && is_fork(arg.snd)) {
+						(12, (mshift_val(arg.fst, r, y), (mshift_val(arg.snd.fst, r, y), arg.snd.snd)))
+					} else if (tag == 14 && is_fork(arg)) { (14, (mshift_var(r, arg.fst), arg.snd)) }
+					else if (tag == 17) { (17, mshift_var(r, arg)) }
+					else if (tag == 18 && is_fork(arg)) { (18, (mshift_val(arg.fst, r, y), mshift_val(arg.snd, r, y))) }
+					else { op }
+				} else { op }
+				eff_op(op1, msubst_pf(ri, r, y))
+			} else { pair(msubst_pf(l, r, y), msubst_pf(ri, r, y)) },
+		_ => pf,
+	}
+
+// Modular helpers for `melim_memo_go` (keeps lifted proof terms compact in Lean 4 & Rocq 9)
+raw mm_intro := {tag, ctx, goal, arg} =>
+	if (not(valid_goal(goal))) {
+		if let Stem((code, A, rest, resume)) = read_op(ctx.fst, goal, arg) {
+			if (code == t(0) && v_is_fork(rest) && resume == t(eff_pure)) {
+				let (fam, fn) := (v_left(rest), v_right(rest))
+				let u := ctx.snd
+				let e := ty_assume(ctx.fst, A, u)
+				let env1 := if (tag == 10) { (e.fst, cons((6, (fn, ((A, fam), v_sym(u)))), e.snd)) } else { e }
+				t(((env1, succ(u)), goal_body(fam, fn, v_sym(u))))
+			} else { t }
+		} else { t }
+	} else { t }
+
+raw mm_arm := {env, steps, w, q, st, val, nx} => {
+	let e1 := inv_step(steps, ((env.fst, cons((1, (w.snd, val)), env.snd)), nx), m_step_core_go(true, q, val, st))
+	(split_facts(env.snd, (e1, nx), env), nx)
+}
+
+raw mm_step_hyp := {ctx, u, P, steps} => {
+	let env := ctx.fst
+	let scan := sequence_at(steps, ctx, true, m_step_core_go(true, resolve_head(env.snd, P), resolve_head(env.snd, v_sym(u)), nil))
+	if let Stem(parts) = scan {
+		(0, (after_subst(ctx, learn_sequence_base(8, ctx, steps, parts)), ctx.snd))
+	} else {
+		let m := scan.snd
+		let (q, w, st) := m.snd
+		if (is_fork(m) && m.fst == 2 && v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q)) && descendant_of(env, u, w)) {
+			let n := ctx.snd
+			(1, (mm_arm(env, steps, w, q, st, t(t), n),
+				(mm_arm(env, steps, w, q, st, v_stem(v_sym(n)), succ(n)),
+				 mm_arm(env, steps, w, q, st, v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))))))
+		} else { t }
+	}
+}
+
+// 1-level structural recursion on `fuel` (= original proof spine): mode 0=proof, 1=(k0,(k1,k2)), 2=(k1,k2)
+raw rec melim_memo_go := {fuel, mode, ctx, goal, pf} =>
+	match fuel {
+		Fork(fl, fr) =>
+			if (is_leaf(mode)) {
+				if (ctx.fst.fst) { pf }
+				else if (is_eff_op(pf)) {
+					let op := pf.fst.snd
+					let k := pf.snd
+					if (is_fork(op)) {
+						let tag := op.fst
+						let arg := op.snd
+						if (tag == 12 && is_fork(arg) && is_fork(arg.snd)) {
+							let (f, x, steps) := arg
+							if let Stem(y) = eval_mach(ctx.fst, steps, pair_snd(goal_call(f, x))) {
+								melim_memo_go(fr, 0, ctx, goal, msubst_pf(k, ctx.snd, y))
+							} else { pf }
+						} else if (tag == 6 || tag == 10) {
+							if let Stem((ctx1, goal1)) = mm_intro(tag, ctx, goal, arg) {
+								eff_op(op, melim_memo_go(fr, 0, ctx1, goal1, k))
+							} else { pf }
+						} else if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) {
+							let res := mm_step_hyp(ctx, arg.fst, arg.snd.fst, arg.snd.snd)
+							if (is_fork(res)) {
+								if (is_leaf(res.fst)) { eff_op(op, melim_memo_go(fr, 0, res.snd, goal, k)) }
+								else if (is_fork(k) && is_fork(k.snd)) { eff_op(op, melim_memo_go(fr, 1, res.snd, goal, k)) }
+								else { pf }
+							} else { pf }
+						} else if (tag == 5 && not(valid_goal(goal))) {
+							eff_op(op, melim_memo_go(fr, 0, ctx, (0, to_call(arg, ctx.fst, goal.snd)), k))
+						} else { pf }
+					} else { pf }
+				} else { pf }
+			} else if (mode == 1) {
+				if (is_fork(pf)) {
+					pair(melim_memo_go(fl, 0, ctx.fst, goal, pf.fst), melim_memo_go(fr, 2, ctx.snd, goal, pf.snd))
+				} else { pf }
+			} else {
+				if (is_fork(pf)) {
+					pair(melim_memo_go(fl, 0, ctx.fst, goal, pf.fst), melim_memo_go(fr, 0, ctx.snd, goal, pf.snd))
+				} else { pf }
+			},
+		_ => pf,
+	}
+
+raw rec md_no_memo_go := {node, is_node, env} =>
+	match node {
+		Fork(xl, xr) =>
+			if (is_node) {
+				if (is_fork(xr) && is_fork(xr.snd) && is_fork(xr.snd.snd)) {
+					let (deps1, env1) := md_no_memo_go(xr.fst, false, empty_env)
+					let ty := xr.snd.fst
+					let val := xr.snd.snd.fst
+					let pf := xr.snd.snd.snd
+					let pf1 := melim_memo_go(pf, 0, (env1, 0), goal_call(t(ty), t(val)), pf)
+					((xl, (deps1, (ty, (val, pf1)))), env)
+				} else { (node, env) }
+			} else {
+				let (d1, _) := md_no_memo_go(xl, true, empty_env)
+				let next := ty_import_product(d1.snd.snd.snd.fst, env, d1.snd.snd.fst)
+				let (r1, e1) := md_no_memo_go(xr, false, next)
+				(cons(d1, r1), e1)
+			},
+		_ => (node, env),
+	}
+
+raw D_prod := {node} => md_no_stepgoal_go(md_no_memo_go(node, true, empty_env).fst, true)
+
+/// Universal checked-translator combinator: runs `D`, enforces `sc(c, D(c))`, then delegates to `M`.
+raw make_mchecked := {D, sc, M, c} =>
+	if (apply_to(sc(c), {s} => apply_to(D(c), s))) { apply_to(D(c), M) } else { false }
+raw F_prod_min := make_mchecked(D_prod, msame_claim_check, F_min_fast)
+
+raw fam_mhop2 := {D, sc, M} => RefinesType(M, make_mchecked(D, sc, M), D, sc)
+raw fam_mhop2_2 := {D, sc} => Pi(Fn(Tree, Tree), fam_mhop2(D, sc))
+raw fam_mhop2_1 := {D} => Pi(Fn(Tree, Fn(Tree, Tree)), fam_mhop2_2(D))
+
+// ---- Tiny build-time proof builder for Min.check_cert (ROW_BASE) ----
+
+raw let m_check := {n} => eff_op((0, n), t)
+raw let m_and_then := {n, p1, p2} => eff_op((1, n), (p1, p2))
+raw let m_step_hyp := {u, P, n, k} => eff_op((2, (u, (P, n))), k)
+raw let m_pi_check := {n, k} => eff_op((6, n), k)
+raw let m_pi_app := {f, sig, x, n, p1, p2} => eff_op((7, (f, (sig, (x, n)))), (p1, p2))
+raw let m_univ_check := {n, k} => eff_op((8, n), k)
+raw let m_transfer := {n, lvl, k} => eff_op((9, (n, lvl)), k)
+
+raw let m_intro_pi := {ctx, goal, steps, body} =>
+	if let Stem((_, A, rest, _)) = read_op(ctx.fst, goal, steps) {
+		let (fam, fn) := (v_left(rest), v_right(rest))
+		let u := ctx.snd
+		let ctx1 := (ty_assume(ctx.fst, A, u), succ(u))
+		let goal1 := goal_body(fam, fn, v_sym(u))
+		m_pi_check(steps, body(ctx1, goal1))
+	} else { t }
+
+raw let m_lookup_pi := {env, f} => env_lookup_tagged(env.snd, 5, f).fst
+raw let m_pf_tree := m_transfer(64, 0, m_univ_check(64, t))
+
+// ---- Minimal 1-cert Hop 1 witness (ROW_BASE, zero deps) ----
+
+raw let mhop1_ty := Pi(Fn(Tree, Tree), fam_mhop1)
+raw let mhop1_val := {M, c, u} =>
+	if (is_fork(c)) {
+		if (M(c)) { (t, t) } else { (seq(u, t), t) }
+	} else { (seq(u, t), t) }
+
+raw let mhop1_pf :=
+	m_intro_pi((empty_env, 0), goal_call(t(mhop1_ty), t(mhop1_val)), 128, {c1, g1} =>
+	m_intro_pi(c1, g1, 128, {c2, _} => {
+		// v0 = M : Fn(Tree, Tree), v1 = c : Tree
+		let sig_M := m_lookup_pi(c2.fst, v_sym(0))
+		let pruned := m_pi_check(256, m_check(256))
+		let done := m_pi_check(256, m_and_then(256, m_check(256), m_check(256)))
+		// Split c (v1) into Leaf, Stem(v2), Fork(v2, v3)
+		// On Fork: Pi_App M((v2, v3)) -> v4, then split v4 into Leaf (true -> done), Stem, Fork (pruned)
+		m_step_hyp(1, t(Tree), 128, (
+			pruned,
+			(pruned,
+			 m_pi_app(v_sym(0), sig_M, v_fork(v_sym(2), v_sym(3)), 128, m_and_then(128, m_check(128), m_check(128)),
+				m_step_hyp(4, t(Tree), 128, (done, (pruned, pruned)))))
+		))
+	}))
+
+raw cert_mhop1 := (ROW_BASE, (nil, (mhop1_ty, (mhop1_val, mhop1_pf))))
+
+// ---- Minimal 1-cert universal Hop 2 witness (ROW_BASE, zero deps), verified by F_min_fast ----
+
+raw let mhop2_ty := Pi(Fn(Tree, Tree), fam_mhop2_1)
+raw let mhop2_val := {D, sc, M, c, u} =>
+	if (apply_to(sc(c), {s} => apply_to(D(c), s))) {
+		if (apply_to(D(c), M)) { (t, t) } else { (seq(u, t), t) }
+	} else { (seq(u, t), t) }
+
+raw let mhop2_pf :=
+	m_intro_pi((empty_env, 0), goal_call(t(mhop2_ty), t(mhop2_val)), 128, {c1, g1} =>
+	m_intro_pi(c1, g1, 128, {c2, g2} =>
+	m_intro_pi(c2, g2, 128, {c3, g3} =>
+	m_intro_pi(c3, g3, 128, {c4, _} => {
+		// v0=D, v1=sc, v2=M, v3=c
+		let sig_D := m_lookup_pi(c4.fst, v_sym(0))
+		let sig_sc := m_lookup_pi(c4.fst, v_sym(1))
+		let sig_M := m_lookup_pi(c4.fst, v_sym(2))
+		let sig_s := sig_D // Fn(Tree, Tree) == same signature as D
+		let pruned := m_pi_check(256, m_check(256))
+		let done := m_pi_check(256, m_and_then(256, m_check(256), m_check(256)))
+		// v4 = D(c), v5 = sc(c), v6 = sc(c)(D(c)); split v6 -> on Leaf: v7 = M(D(c)); split v7 -> done
+		m_pi_app(v_sym(0), sig_D, v_sym(3), 128, m_check(128),
+		m_pi_app(v_sym(1), sig_sc, v_sym(3), 128, m_check(128),
+		m_pi_app(v_sym(5), sig_s, v_sym(4), 128, m_check(128),
+			m_step_hyp(6, t(Tree), 128, (
+				m_pi_app(v_sym(2), sig_M, v_sym(4), 128, m_check(128),
+					m_step_hyp(7, t(Tree), 128, (done, (pruned, pruned)))),
+				(pruned, pruned))))))
+	}))))
+
+raw cert_mhop2 := (ROW_BASE, (nil, (mhop2_ty, (mhop2_val, mhop2_pf))))
+
+// Untrusted step traces for O(ops) step-by-step zero-axiom verification in Lean 4 & Rocq 9.
+raw min_witness_traces := (mtrace_cert(cert_mhop1), mtrace_cert(cert_mhop2))
+
+// Single packed bundle exported to Lean 4 and Rocq 9 via `core/export_min_witness.py`.
+raw min_witness_bundle := (
+	(mcert_shape, make_mfast, F_min_fast, fam_mhop1, cert_mhop1),
+	(mcert_rows_go, mcert_rows_ok, msame_claim_check,
+	 mnat_add, melim_stepgoal_pf, md_no_stepgoal_go,
+	 mshift_val, msubst_pf, mm_intro, mm_arm, mm_step_hyp, melim_memo_go, md_no_memo_go, D_prod,
+	 make_mchecked, F_prod_min, fam_mhop2, fam_mhop2_2, fam_mhop2_1, cert_mhop2),
+	min_witness_traces
+)
+
+// ---- Self-tests ----
+
+test check_cert(cert_mhop1) = true
+test check_cert(cert_mhop2) = true
+test F_min_fast(cert_mhop2) = true
+test F_min_fast(t) = false
+
+// Test F_prod_min accepts a certificate using BOTH StepGoal (tag 5) and MemoEval (tag 12)
+raw let sg_id_cert := (ROW_BASE, (nil, (Fn(Tree, Tree), (id_comb,
+	eff_op((5, 8), eff_op((6, 32), eff_op((5, 8), eff_op((0, 32), t))))))))
+test check_cert(sg_id_cert) = false
+test F_prod_min(sg_id_cert) = true
+
+// Test F_prod_min accepts a certificate using MemoEval (tag 12) on `f(x)`
+raw let memo_id_cert := (ROW_BASE, (nil, (Fn(Tree, Tree), (id_comb,
+	eff_op((6, 64), eff_op((12, (t(id_comb), (v_sym(0), 32))), eff_op((0, 64), t)))))))
+test check_cert(memo_id_cert) = false
+test F_prod_min(memo_id_cert) = true
+
+// Test F_prod_min rejects an invalid claim AND rejects a dep-row policy violation
+raw let bad_claim_cert := (ROW_BASE, (nil, (Fn(Tree, Unit), (id_comb,
+	eff_op((5, 8), eff_op((6, 32), eff_op((0, 32), t)))))))
+test F_prod_min(bad_claim_cert) = false
+raw let rogue_dep := (ROW_INTENSIONAL, (nil, (Unit, (t, eff_op((0, 16), t)))))
+raw let rogue_parent := (ROW_BASE, ([rogue_dep], (Unit, (t, eff_op((0, 16), t)))))
+test F_prod_min(rogue_parent) = false

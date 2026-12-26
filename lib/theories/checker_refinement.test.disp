@@ -1,0 +1,34 @@
+open use "../surface.disp"
+open use "../../core/primitives.disp"
+open use "../../core/kernel.disp"
+open use "checker_refinement.disp"
+
+// Hop 1 smoke tests: malformed cert rejected fast, valid cert accepted.
+test F_fast(t) = false
+test F_fast((t, t)) = false
+let trivial_pf := ProofOp.Pure_Check(1).with_k(t)
+let trivial_cert := Cert.new(ROW_PURE, [], Any, t, trivial_pf)
+test check_cert(trivial_cert) = true
+test F_fast(trivial_cert) = true
+
+// Hop 2 smoke tests: compact BatchSeq certificate expanded via D_batch and accepted by F_batch!
+let id_pf_expanded := ProofOp.Pi_Check(64).with_k(ProofOp.Pure_Check(64).with_k(t))
+let id_pf_batched := eff_op((8, [eff_op_val(ProofOp.Pi_Check(64)), eff_op_val(ProofOp.Pure_Check(64))]), t)
+test expand_pf(id_pf_batched) = id_pf_expanded
+
+let id_cert_batched := Cert.new(ROW_BASE, [], Fn(Tree, Tree), id_comb, id_pf_batched)
+test check_cert(id_cert_batched) = false
+test check_cert(D_batch(id_cert_batched)) = true
+test F_fast(D_batch(id_cert_batched)) = true
+test F_batch(id_cert_batched) = true
+test same_claim_check(id_cert_batched, D_batch(id_cert_batched)) = true
+
+// Dependency-DAG translation test: a cert importing a batched dependency!
+let dep_cert := id_cert_batched
+let top_pf_batched := eff_op((8, [eff_op_val(ProofOp.Pure_Check(1))]), t)
+let top_cert_batched := Cert.new(ROW_BASE, [dep_cert], Any, t, top_pf_batched)
+test F_batch(top_cert_batched) = true
+test same_claim_check(top_cert_batched, D_batch(top_cert_batched)) = true
+// Capability-row policy rejection: ROW_PURE root importing a ROW_BASE dependency is rejected!
+let bad_row_cert := Cert.new(ROW_PURE, [dep_cert], Any, t, top_pf_batched)
+test F_batch(bad_row_cert) = false

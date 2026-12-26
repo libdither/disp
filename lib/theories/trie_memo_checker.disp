@@ -1,0 +1,400 @@
+// Verified Layer 2 Hash-Trie Store (`TrieEnv`) and Slot-Bucketed Memoized Checker (`MemoCell`)
+// built directly over Layer 1 `core/min_kernel.disp` using `lib/virtual_double/` combinators.
+// Zero new Lean 4 or Rocq 9 proof lines needed.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/optimization.disp"
+open use "../virtual_double/repr.disp"
+open use "../virtual_double/hash_map.disp"
+open use "../virtual_double/memo.disp"
+
+let Min := use raw "../../core/min_kernel.disp"
+
+let Log := List(Tree)
+let FlatEnv := Pair(Bool, Log)
+let TrieEnv := Pair(Bool, Pair(Tree, Pair(Tree, Log)))
+let CertCache := List(Pair(Tree, List(Pair(Tree, Bool))))
+
+// Entry tags matching `core/min_kernel.disp` (`1=Subst`, `2=Eq`, `3=Pred`, `7=Univ`, `8=Typed`).
+let MIN_TAG_SUBST := 1
+let MIN_TAG_EQ := 2
+let MIN_TAG_PRED := 3
+let MIN_TAG_UNIV := 7
+let MIN_TAG_TYPED := 8
+
+// ================================================================
+// Part 1: Verified Depth-d Hash-Trie Store (`TrieEnv`) for `min_kernel`
+// ================================================================
+
+/// Layer 1 `core/min_kernel.disp` tagged linear lookup, typed for verified refinement.
+min_lookup_tagged : Log -> Tree -> Tree -> Tree := Min.env_lookup_tagged
+
+/// Extract newest-first `(key, val)` association rows for a single entry tag from a flat log.
+rec extract_tagged : Log -> Tree -> Log := {xs, tag} =>
+	if (xs.is_nil) { [] }
+	else {
+		let (hd_tag, hd_pay) := xs.head
+		if (hd_tag == tag) { cons(hd_pay, extract_tagged(xs.tail, tag)) }
+		else { extract_tagged(xs.tail, tag) }
+	}
+
+/// Bridge Layer 1 `Min.env_lookup_tagged` to `HashMap`'s `lookup_row` on `extract_tagged`.
+rec min_lookup_eq_assoc : {xs : Log, tag : Tree, k : Tree} ->
+	Eq(min_lookup_tagged(xs, tag, k), lookup_row(extract_tagged(xs, tag), k)) :=
+	{xs, tag, k} =>
+		if (xs.is_nil) { qed }
+		else {
+			let (hd_tag, hd_pay) := xs.head
+			if (hd_tag == tag) {
+				if (hd_pay.fst == k) { qed }
+				else { seq(min_lookup_eq_assoc(xs.tail, tag, k), qed) }
+			} else { seq(min_lookup_eq_assoc(xs.tail, tag, k), qed) }
+		}
+
+/// Layer 1 flat-store primitives (matching `core/min_kernel.disp`).
+min_flat_empty : FlatEnv := (false, [])
+
+/// Mark a flat `min_kernel` environment as pruned.
+min_flat_prune : FlatEnv -> FlatEnv := {f} => (true, f.snd)
+
+/// Prepend a tagged entry `(tag, payload)` onto a flat `min_kernel` environment.
+min_flat_push : Tree -> FlatEnv -> FlatEnv := {entry, f} => (f.fst, cons(entry, f.snd))
+
+/// Layer 2 indexed hash-trie store primitives (`Subst` and `Typed` indexed in depth-`d` `TrieMap`s).
+trie_env_empty : Nat -> TrieEnv := {d} => (false, trie_empty(d), trie_empty(d), [])
+
+/// Build a depth-`d` hash-trie store from any flat `min_kernel` environment.
+trie_env_encode : {d : Nat, hash : Tree -> List(Bool)} -> FlatEnv -> TrieEnv :=>
+	{f} => (
+		f.fst,
+		trie_hash_build(d, hash, extract_tagged(f.snd, MIN_TAG_SUBST)),
+		trie_hash_build(d, hash, extract_tagged(f.snd, MIN_TAG_TYPED)),
+		f.snd
+	)
+
+/// Mark a hash-trie store as pruned.
+trie_env_prune : TrieEnv -> TrieEnv := {te} => {
+	let (_p, st, ty, log) := te
+	(true, st, ty, log)
+}
+
+/// Insert a substitution `(u, v)` into the `Subst` hash-trie and flat log.
+trie_env_push_subst : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieEnv -> TrieEnv :=>
+	{u, v, te} => {
+		let (p, st, ty, log) := te
+		(p, trie_hash_put(d, hash, st, (u, v)), ty, cons((MIN_TAG_SUBST, (u, v)), log))
+	}
+
+/// Insert a typing binding `(k, T)` into the `Typed` hash-trie and flat log.
+trie_env_push_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieEnv -> TrieEnv :=>
+	{k, T, te} => {
+		let (p, st, ty, log) := te
+		(p, st, trie_hash_put(d, hash, ty, (k, T)), cons((MIN_TAG_TYPED, (k, T)), log))
+	}
+
+/// Insert any non-indexed entry (`Eq`, `Pred`, `Univ`, etc.) into the log without touching tries.
+trie_env_push_other : Tree -> Tree -> TrieEnv -> TrieEnv := {tag, pay, te} => {
+	let (p, st, ty, log) := te
+	(p, st, ty, cons((tag, pay), log))
+}
+
+/// Query the `Typed` hash-trie (`t(T)` on hit, `t` on miss).
+trie_env_lookup_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> TrieEnv -> Tree :=>
+	{k, te} => {
+		let (_p, _st, ty, _log) := te
+		trie_hash_get(d, hash, ty, k)
+	}
+
+/// Query the `Subst` hash-trie (`t(v)` on hit, `t` on miss).
+trie_env_lookup_subst : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> TrieEnv -> Tree :=>
+	{u, te} => {
+		let (_p, st, _ty, _log) := te
+		trie_hash_get(d, hash, st, u)
+	}
+
+/// Asymmetric VDC simulation invariant relating Layer 1 `FlatEnv` to Layer 2 `TrieEnv`.
+R_trie_env : {d : Nat, hash : Tree -> List(Bool)} -> FlatEnv -> TrieEnv -> Type_0 :=>
+	{f, te} => {
+		let (fp, flog) := f
+		let (tp, tst, tty, tlog) := te
+		Pair(Eq(fp, tp),
+		Pair(HashMapRel(trie_hash_get(d, hash), extract_tagged(flog, MIN_TAG_SUBST), tst),
+		Pair(HashMapRel(trie_hash_get(d, hash), extract_tagged(flog, MIN_TAG_TYPED), tty),
+			Eq(flog, tlog))))
+	}
+
+/// Empty store invariant witness via `trie_hash_empty_ok`.
+trie_env_empty_rel : {d : Nat, hash : Tree -> List(Bool)} ->
+	R_trie_env(d, hash, min_flat_empty, trie_env_empty(d)) :=>
+	(qed, {k} => seq(trie_hash_empty_ok(d, hash, k), qed),
+		{k} => seq(trie_hash_empty_ok(d, hash, k), qed), qed)
+
+/// Encoder invariant witness via `trie_hash_rel`.
+trie_env_encode_rel : {d : Nat, hash : Tree -> List(Bool), f : FlatEnv} ->
+	R_trie_env(d, hash, f, trie_env_encode(d, hash, f)) :=>
+	(qed,
+		trie_hash_rel(d, hash, extract_tagged(f.snd, MIN_TAG_SUBST)),
+		trie_hash_rel(d, hash, extract_tagged(f.snd, MIN_TAG_TYPED)),
+		qed)
+
+/// Prune mutator `RelCell`.
+trie_prune_cell : {d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv,
+		R_trie_env(d, hash), R_trie_env(d, hash), min_flat_prune, trie_env_prune) :=>
+	{_f, _te, rel} => (qed, rel.snd)
+
+/// Substitution push `RelCell` reusing `HashMap.put_cell` + `trie_hash_law`.
+trie_push_subst_cell : {d : Nat, hash : Tree -> List(Bool), u : Tree, v : Tree} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv,
+		R_trie_env(d, hash), R_trie_env(d, hash),
+		min_flat_push((MIN_TAG_SUBST, (u, v))), trie_env_push_subst(d, hash, u, v)) :=>
+	{f, te, rel} => {
+		let (r_p, r_st, r_ty, r_log) := rel
+		let (_tp, tst, _tty, _tlog) := te
+		(r_p,
+			HashMap.put_cell(trie_hash_get(d, hash), trie_hash_put(d, hash),
+				trie_hash_law(d, hash), (u, v),
+				extract_tagged(f.snd, MIN_TAG_SUBST), tst, r_st),
+			r_ty, seq(r_log, qed))
+	}
+
+/// Typing binding push `RelCell` reusing `HashMap.put_cell` + `trie_hash_law`.
+trie_push_typed_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, T : Tree} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv,
+		R_trie_env(d, hash), R_trie_env(d, hash),
+		min_flat_push((MIN_TAG_TYPED, (k, T))), trie_env_push_typed(d, hash, k, T)) :=>
+	{f, te, rel} => {
+		let (r_p, r_st, r_ty, r_log) := rel
+		let (_tp, _tst, tty, _tlog) := te
+		(r_p, r_st,
+			HashMap.put_cell(trie_hash_get(d, hash), trie_hash_put(d, hash),
+				trie_hash_law(d, hash), (k, T),
+				extract_tagged(f.snd, MIN_TAG_TYPED), tty, r_ty),
+			seq(r_log, qed))
+	}
+
+/// Equality push `RelCell` (tag `2`: skips both tries).
+trie_push_eq_cell : {d : Nat, hash : Tree -> List(Bool), a : Tree, b : Tree} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv,
+		R_trie_env(d, hash), R_trie_env(d, hash),
+		min_flat_push((MIN_TAG_EQ, (a, b))), trie_env_push_other(MIN_TAG_EQ, (a, b))) :=>
+	{_f, _te, rel} => {
+		let (r_p, r_st, r_ty, r_log) := rel
+		(r_p, r_st, r_ty, seq(r_log, qed))
+	}
+
+/// Predicate push `RelCell` (tag `3`: skips both tries).
+trie_push_pred_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, P : Tree} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv,
+		R_trie_env(d, hash), R_trie_env(d, hash),
+		min_flat_push((MIN_TAG_PRED, (k, P))), trie_env_push_other(MIN_TAG_PRED, (k, P))) :=>
+	{_f, _te, rel} => {
+		let (r_p, r_st, r_ty, r_log) := rel
+		(r_p, r_st, r_ty, seq(r_log, qed))
+	}
+
+/// Universe push `RelCell` (tag `7`: skips both tries).
+trie_push_univ_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, lvl : Tree} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv,
+		R_trie_env(d, hash), R_trie_env(d, hash),
+		min_flat_push((MIN_TAG_UNIV, (k, lvl))), trie_env_push_other(MIN_TAG_UNIV, (k, lvl))) :=>
+	{_f, _te, rel} => {
+		let (r_p, r_st, r_ty, r_log) := rel
+		(r_p, r_st, r_ty, seq(r_log, qed))
+	}
+
+/// Observation `RelCell`: `Typed` hash-trie lookup agrees with Layer 1 `Min.env_lookup_tagged`.
+trie_lookup_typed_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree} ->
+	RelCell(FlatEnv, TrieEnv, Tree, Tree, R_trie_env(d, hash), Eq,
+		{f} => min_lookup_tagged(f.snd, MIN_TAG_TYPED, k),
+		trie_env_lookup_typed(d, hash, k)) :=>
+	{f, _te, rel} => {
+		let (_r_p, _r_st, r_ty, _r_log) := rel
+		seq(min_lookup_eq_assoc(f.snd, MIN_TAG_TYPED, k), seq(r_ty(k), qed))
+	}
+
+/// Observation `RelCell`: `Subst` hash-trie lookup agrees with Layer 1 `Min.env_lookup_tagged`.
+trie_lookup_subst_cell : {d : Nat, hash : Tree -> List(Bool), u : Tree} ->
+	RelCell(FlatEnv, TrieEnv, Tree, Tree, R_trie_env(d, hash), Eq,
+		{f} => min_lookup_tagged(f.snd, MIN_TAG_SUBST, u),
+		trie_env_lookup_subst(d, hash, u)) :=>
+	{f, _te, rel} => {
+		let (_r_p, r_st, _r_ty, _r_log) := rel
+		seq(min_lookup_eq_assoc(f.snd, MIN_TAG_SUBST, u), seq(r_st(u), qed))
+	}
+
+/// Verified `ReprView` replacing linear `Min.env_lookup_tagged(_, 8, k)` with depth-`d` `TrieMap` lookup.
+trie_lookup_typed_view : {d : Nat, hash : Tree -> List(Bool), k : Tree} ->
+	ReprView(FlatEnv, Tree) :=>
+	ReprCell.observe_view(FlatEnv, TrieEnv, Tree, Tree, Tree,
+		"vdc-min-kernel-trie-typed-lookup", R_trie_env(d, hash), Eq,
+		{f} => min_lookup_tagged(f.snd, MIN_TAG_TYPED, k),
+		trie_env_lookup_typed(d, hash, k),
+		trie_lookup_typed_cell(d, hash, k),
+		trie_env_encode(d, hash), {f} => trie_env_encode_rel(d, hash, f),
+		{v} => v, {v} => v, {_a, _b, e} => e)
+
+/// Mixed multi-entry write pipeline composed via `RelPaste` across `Subst`, `Typed`, `Eq`, `Pred`, `Univ`.
+let flat_min_writes : {u : Tree, v : Tree, k : Tree, T : Tree, a : Tree, b : Tree, pk : Tree, P : Tree, uk : Tree, lvl : Tree} ->
+	FlatEnv -> FlatEnv := {u, v, k, T, a, b, pk, P, uk, lvl, f} =>
+	min_flat_push((MIN_TAG_UNIV, (uk, lvl)),
+	min_flat_push((MIN_TAG_PRED, (pk, P)),
+	min_flat_push((MIN_TAG_EQ, (a, b)),
+	min_flat_push((MIN_TAG_TYPED, (k, T)),
+	min_flat_push((MIN_TAG_SUBST, (u, v)), f)))))
+
+let trie_min_writes : {d : Nat, hash : Tree -> List(Bool), u : Tree, v : Tree, k : Tree, T : Tree, a : Tree, b : Tree, pk : Tree, P : Tree, uk : Tree, lvl : Tree} ->
+	TrieEnv -> TrieEnv := {d, hash, u, v, k, T, a, b, pk, P, uk, lvl, te} =>
+	trie_env_push_other(MIN_TAG_UNIV, (uk, lvl),
+	trie_env_push_other(MIN_TAG_PRED, (pk, P),
+	trie_env_push_other(MIN_TAG_EQ, (a, b),
+	trie_env_push_typed(d, hash, k, T,
+	trie_env_push_subst(d, hash, u, v, te)))))
+
+/// Pasted `RelCell` for the mixed 5-write Layer 1 -> Layer 2 hash-trie store sequence.
+trie_mixed_writes_cell : {d : Nat, hash : Tree -> List(Bool),
+	u : Tree, v : Tree, k : Tree, T : Tree, a : Tree, b : Tree, pk : Tree, P : Tree, uk : Tree, lvl : Tree} ->
+	RelCell(FlatEnv, TrieEnv, FlatEnv, TrieEnv, R_trie_env(d, hash), R_trie_env(d, hash),
+		flat_min_writes(u, v, k, T, a, b, pk, P, uk, lvl),
+		trie_min_writes(d, hash, u, v, k, T, a, b, pk, P, uk, lvl)) :=
+	{d, hash, u, v, k, T, a, b, pk, P, uk, lvl} => {
+		let R := R_trie_env(d, hash)
+		let c1 := RelPaste(FlatEnv, TrieEnv, FlatEnv, TrieEnv, FlatEnv, TrieEnv, R, R, R,
+			min_flat_push((MIN_TAG_SUBST, (u, v))), trie_env_push_subst(d, hash, u, v),
+			min_flat_push((MIN_TAG_TYPED, (k, T))), trie_env_push_typed(d, hash, k, T),
+			trie_push_subst_cell(d, hash, u, v), trie_push_typed_cell(d, hash, k, T))
+		let c2 := RelPaste(FlatEnv, TrieEnv, FlatEnv, TrieEnv, FlatEnv, TrieEnv, R, R, R,
+			{f} => min_flat_push((MIN_TAG_TYPED, (k, T)), min_flat_push((MIN_TAG_SUBST, (u, v)), f)),
+			{te} => trie_env_push_typed(d, hash, k, T, trie_env_push_subst(d, hash, u, v, te)),
+			min_flat_push((MIN_TAG_EQ, (a, b))), trie_env_push_other(MIN_TAG_EQ, (a, b)),
+			c1, trie_push_eq_cell(d, hash, a, b))
+		let c3 := RelPaste(FlatEnv, TrieEnv, FlatEnv, TrieEnv, FlatEnv, TrieEnv, R, R, R,
+			{f} => min_flat_push((MIN_TAG_EQ, (a, b)), min_flat_push((MIN_TAG_TYPED, (k, T)), min_flat_push((MIN_TAG_SUBST, (u, v)), f))),
+			{te} => trie_env_push_other(MIN_TAG_EQ, (a, b), trie_env_push_typed(d, hash, k, T, trie_env_push_subst(d, hash, u, v, te))),
+			min_flat_push((MIN_TAG_PRED, (pk, P))), trie_env_push_other(MIN_TAG_PRED, (pk, P)),
+			c2, trie_push_pred_cell(d, hash, pk, P))
+		RelPaste(FlatEnv, TrieEnv, FlatEnv, TrieEnv, FlatEnv, TrieEnv, R, R, R,
+			{f} => min_flat_push((MIN_TAG_PRED, (pk, P)), min_flat_push((MIN_TAG_EQ, (a, b)), min_flat_push((MIN_TAG_TYPED, (k, T)), min_flat_push((MIN_TAG_SUBST, (u, v)), f)))),
+			{te} => trie_env_push_other(MIN_TAG_PRED, (pk, P), trie_env_push_other(MIN_TAG_EQ, (a, b), trie_env_push_typed(d, hash, k, T, trie_env_push_subst(d, hash, u, v, te)))),
+			min_flat_push((MIN_TAG_UNIV, (uk, lvl))), trie_env_push_other(MIN_TAG_UNIV, (uk, lvl)),
+			c3, trie_push_univ_cell(d, hash, uk, lvl))
+	}
+
+/// Verified `ReprView` for the full 5-write + `TrieMap` lookup pipeline via `ReprCell.observe_view`.
+trie_mixed_pipeline_view : {d : Nat, hash : Tree -> List(Bool),
+	u : Tree, v : Tree, k : Tree, T : Tree, a : Tree, b : Tree, pk : Tree, P : Tree, uk : Tree, lvl : Tree, q : Tree} ->
+	ReprView(FlatEnv, Tree) :=>
+	ReprCell.observe_view(FlatEnv, TrieEnv, FlatEnv, TrieEnv, Tree,
+		"vdc-min-kernel-trie-pipeline", R_trie_env(d, hash), R_trie_env(d, hash),
+		flat_min_writes(u, v, k, T, a, b, pk, P, uk, lvl),
+		trie_min_writes(d, hash, u, v, k, T, a, b, pk, P, uk, lvl),
+		trie_mixed_writes_cell(d, hash, u, v, k, T, a, b, pk, P, uk, lvl),
+		trie_env_encode(d, hash), {f} => trie_env_encode_rel(d, hash, f),
+		{f} => min_lookup_tagged(f.snd, MIN_TAG_TYPED, q),
+		trie_env_lookup_typed(d, hash, q),
+		trie_lookup_typed_cell(d, hash, q))
+
+// ================================================================
+// Part 2: Verified Slot-Bucketed Memoized Checker (`MemoCell` + `BucketCache`)
+// ================================================================
+
+/// Structural slot hash partitioning certificates by `(Cert.row, Cert.ty)` (sound under arbitrary collisions).
+cert_slot : Tree -> Tree := {c} =>
+	if let Fork(row, r1) = c {
+		if let Fork(_deps, r2) = r1 {
+			if let Fork(ty, _r3) = r2 { (row, ty) } else { row }
+		} else { row }
+	} else { c }
+
+/// Pure reference batch checker mapping any certified checker `M` over a list of certificates.
+rec batch_check_spec : List(Tree) -> (Tree -> Bool) -> List(Bool) := {cs, M} =>
+	if (cs.is_nil) { [] } else { cons(M(cs.head), batch_check_spec(cs.tail, M)) }
+
+/// One slot-bucketed memoized check step for any total checker `M : Tree -> Bool`.
+memo_check_step : {M : Tree -> Bool, slot : Tree -> Tree} -> Tree -> CertCache -> Pair(Bool, CertCache) :=>
+	memo_pure_step(Tree, Bool, CertCache, M, bucket_cache_get(Bool, slot), bucket_cache_put(Bool, slot))
+
+/// Memoized batch worker threading a private `BucketCache` across repeated certificates/diamonds.
+rec memo_batch_check_go : List(Tree) -> (Tree -> Bool) -> (Tree -> Tree) -> CertCache -> List(Bool) :=
+	{cs, M, slot, tbl} =>
+		if (cs.is_nil) { [] }
+		else {
+			let (ok, tbl1) := memo_check_step(M, slot, cs.head, tbl)
+			cons(ok, memo_batch_check_go(cs.tail, M, slot, tbl1))
+		}
+
+/// Memoized batch checker projecting away the private cache at exit.
+memo_batch_check : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} -> List(Bool) :=>
+	memo_batch_check_go(cs, M, slot, [])
+
+/// Conjunction over a list of check verdicts.
+rec all_true : List(Bool) -> Bool := {bs} =>
+	if (bs.is_nil) { true } else { bs.head && all_true(bs.tail) }
+
+/// Memoized batch conjunction returning `true` iff every certificate passes `M`.
+memo_check_all : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} -> Bool :=>
+	all_true(memo_batch_check(M, slot, cs))
+
+let cert_inv := {M, slot} => MemoSound(Tree, Bool, CertCache, M, bucket_cache_get(Bool, slot))
+
+/// `MemoCell` witness for one slot-bucketed memoized check step (reuses `bucket_cache_put_law`).
+memo_check_step_cell : {M : Tree -> Bool, slot : Tree -> Tree} ->
+	MemoCell(Tree, Bool, CertCache, cert_inv(M, slot), M, memo_check_step(M, slot)) :=>
+	MemoCell.pure_step(Tree, Bool, CertCache, M,
+		bucket_cache_get(Bool, slot), bucket_cache_put(Bool, slot),
+		bucket_cache_put_law(Bool, slot, M))
+
+/// Inductive batch cell composing `MemoCell.step_list` across every certificate in `cs`.
+rec memo_batch_check_cell : {cs : List(Tree), M : Tree -> Bool, slot : Tree -> Tree,
+	u : Unit, tbl : CertCache, inv : cert_inv(M, slot, u, tbl)} ->
+	Eq(batch_check_spec(cs, M), memo_batch_check_go(cs, M, slot, tbl)) :=
+	{cs} => if (cs.is_nil) {
+		{_M, _slot, _u, _tbl, _inv} => qed
+	} else {
+		{M, slot, u, tbl, inv} =>
+			MemoCell.step_list(Tree, Bool, CertCache, cert_inv(M, slot),
+				M, memo_check_step(M, slot), memo_check_step_cell(M, slot),
+				cs.head, batch_check_spec(cs.tail, M),
+				{t0} => memo_batch_check_go(cs.tail, M, slot, t0),
+				{u1, t1, inv1} => memo_batch_check_cell(cs.tail, M, slot, u1, t1, inv1),
+				u, tbl, inv)
+	}
+
+/// Exact batch equivalence: slot-bucketed memoization agrees with uncached `batch_check_spec` on every list.
+memo_batch_check_correct : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} ->
+	Eq(batch_check_spec(cs, M), memo_batch_check(M, slot, cs)) :=>
+	memo_batch_check_cell(cs, M, slot, unit, [], bucket_cache_empty(Bool, slot, M))
+
+/// Exact batch conjunction equivalence via `memo_batch_check_correct`.
+memo_check_all_correct : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} ->
+	Eq(all_true(batch_check_spec(cs, M)), memo_check_all(M, slot, cs)) :=>
+	seq(memo_batch_check_correct(M, slot, cs), qed)
+
+/// Single-certificate equivalence via `MemoCell.observe_one`.
+memo_single_check_eq : {M : Tree -> Bool, slot : Tree -> Tree, c : Tree} ->
+	Eq(M(c), memo_check_step(M, slot, c, []).fst) :=>
+	MemoCell.observe_one(Tree, Bool, CertCache, cert_inv(M, slot),
+		M, memo_check_step(M, slot), memo_check_step_cell(M, slot),
+		[], bucket_cache_empty(Bool, slot, M), c)
+
+/// Soundness transfer: if `memo_check_all` accepts `cons(c, cs)`, then the underlying checker `M` accepts `c`.
+memo_check_all_sound_head : {M : Tree -> Bool, slot : Tree -> Tree, c : Tree, cs : List(Tree)} ->
+	Eq(memo_check_all(M, slot, cons(c, cs)), true) -> Eq(M(c), true) :=>
+	{h} => {
+		let eq_all := memo_check_all_correct(M, slot, cons(c, cs))
+		if (M(c)) { qed } else { seq(eq_all, seq(h, qed)) }
+	}
+
+/// Verified `ReprView` exposing slot-bucketed memoized batch checking for any certified checker `M`.
+memo_batch_check_view : {M : Tree -> Bool, slot : Tree -> Tree} ->
+	ReprView(List(Tree), List(Bool)) :=>
+	ReprCell.observe_view(List(Tree), List(Tree), List(Bool), List(Bool), List(Bool),
+		"vdc-memo-bucket-batch-check", Eq, Eq,
+		{cs} => batch_check_spec(cs, M), memo_batch_check(M, slot),
+		{cs, _ds, e} => seq(e, memo_batch_check_correct(M, slot, cs)),
+		{cs} => cs, {_cs} => qed,
+		{bs} => bs, {bs} => bs, {_a, _b, e} => e)

@@ -1,0 +1,171 @@
+// Phase D Bake-Off: Candidate D1 (M_sym = core/min_kernel.disp) vs Candidate D2 (M_gat = ref_gat.disp)
+// Benchmarks both candidates with constructive translators on `nat_add`, `add_rhs`, `ack`, `reuse_left`, `skip_case`.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
+open use raw "../../core/primitives.disp"
+open use raw "../../core/eff.disp"
+open use raw "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use raw "auto.disp"
+
+let C2 := use "rule_elim_bench.disp"
+let Min := use raw "../../core/min_kernel.disp"
+let MinW := use raw "min_witness_bundle.disp"
+let Gat := use raw "ref_gat.disp"
+
+// Combined D1 translator from `core/kernel.disp` -> `core/min_kernel.disp` reusing Phase C2 translators.
+D_d1 := {c} => C2.D_no_stepgoal(C2.D_no_memo(c))
+
+// ---- Candidate D2 Constructive GAT Equational Trace Compiler ----
+// Emits explicit BetaK / BetaS / BetaLeaf / BetaStem / BetaFork / UnfoldStem / UnfoldFork / Cong / Trans!
+let g_refl  := {e} => (0, e)
+let g_trans := {d1, d2} => (2, (d1, d2))
+let g_cong  := {df, dx} => (3, (df, dx))
+let g_betaK := {a, b} => (4, (a, b))
+let g_betaS := {c, b, x} => (5, (c, (b, x)))
+let g_betaL := {l, s, f} => (6, (l, (s, f)))
+let g_betaSt := {l, s, f, c} => (7, (l, (s, (f, c))))
+let g_betaF := {l, s, f, u, v} => (8, (l, (s, (f, (u, v)))))
+let g_unfS  := {c} => (9, c)
+let g_unfF  := {l, r} => (10, (l, r))
+
+// Unfold any expression recognized by `e_is_stem` into `EStem(c)` with proof `e = EStem(c)`.
+let unfold_stem := {e} =>
+	if (is_fork(e) && is_leaf(e.fst)) {
+		match e.snd { Stem(c) => (Gat.EStem(Gat.EConc(c)), g_unfS(c)), _ => (e, g_refl(e)) }
+	} else { (e, g_refl(e)) }
+
+// Unfold any expression recognized by `e_is_fork` into `EFork(a, b)` with proof `e = EFork(a, b)`.
+let unfold_fork := {e} =>
+	if (is_fork(e) && is_leaf(e.fst)) {
+		match e.snd { Fork(l, r) => (Gat.EFork(Gat.EConc(l), Gat.EConc(r)), g_unfF(l, r)), _ => (e, g_refl(e)) }
+	} else if (is_fork(e) && e.fst == 2) {
+		let (s1, ds1) := unfold_stem(e.snd.fst)
+		(Gat.EApp(s1, e.snd.snd), g_cong(ds1, g_refl(e.snd.snd)))
+	} else { (e, g_refl(e)) }
+
+// Single leftmost-outermost open Tree Calculus reduction step emitting a verified GAT EqDeriv!
+rec gat_step1 := {e} =>
+	if (is_fork(e) && e.fst == 2) {
+		let (f0, x0) := e.snd
+		// First try reducing function head if it is an EApp that isn't a constructor form
+		if (is_fork(f0) && f0.fst == 2 && not(f0.snd.fst == Gat.ELeaf) && not(Gat.e_is_stem(f0.snd.fst))) {
+			if let Stem((f1, df)) = gat_step1(f0) { t((Gat.EApp(f1, x0), g_cong(df, g_refl(x0)))) }
+			else { t }
+		} else if (Gat.e_is_fork(f0)) {
+			// Ensure f0 is syntactically EFork(a0, b)
+			let (f1, df1) := unfold_fork(f0)
+			let a0 := f1.snd.fst.snd.snd
+			let b := f1.snd.snd
+			if (a0 == Gat.ELeaf) {
+				t((b, g_trans(g_cong(df1, g_refl(x0)), g_betaK(b, x0))))
+			} else if (Gat.e_is_stem(a0)) {
+				let (a1, da1) := unfold_stem(a0)
+				let c := a1.snd.snd
+				let df_full := g_trans(df1, g_cong(g_cong(g_refl(Gat.ELeaf), da1), g_refl(b)))
+				t((Gat.EApp(Gat.EApp(c, x0), Gat.EApp(b, x0)), g_trans(g_cong(df_full, g_refl(x0)), g_betaS(c, b, x0))))
+			} else if (Gat.e_is_fork(a0)) {
+				let (a1, da1) := unfold_fork(a0)
+				let l := a1.snd.fst.snd.snd
+				let s := a1.snd.snd
+				let df_full := g_trans(df1, g_cong(g_cong(g_refl(Gat.ELeaf), da1), g_refl(b)))
+				if (x0 == Gat.ELeaf) {
+					t((l, g_trans(g_cong(df_full, g_refl(x0)), g_betaL(l, s, b))))
+				} else if (Gat.e_is_stem(x0)) {
+					let (x1, dx1) := unfold_stem(x0)
+					let c := x1.snd.snd
+					t((Gat.EApp(s, c), g_trans(g_cong(df_full, dx1), g_betaSt(l, s, b, c))))
+				} else if (Gat.e_is_fork(x0)) {
+					let (x1, dx1) := unfold_fork(x0)
+					let u := x1.snd.fst.snd.snd
+					let v := x1.snd.snd
+					t((Gat.EApp(Gat.EApp(b, u), v), g_trans(g_cong(df_full, dx1), g_betaF(l, s, b, u, v))))
+				} else if let Stem((x1, dx1)) = gat_step1(x0) {
+					t((Gat.EApp(f0, x1), g_cong(g_refl(f0), dx1)))
+				} else { t }
+			} else if let Stem((a2, da2)) = gat_step1(a0) {
+				let df2 := g_trans(df1, g_cong(g_cong(g_refl(Gat.ELeaf), da2), g_refl(b)))
+				t((Gat.EApp(Gat.EFork(a2, b), x0), g_cong(df2, g_refl(x0))))
+			} else { t }
+		} else if (f0 == Gat.ELeaf) {
+			if let Stem((x1, dx1)) = gat_step1(x0) { t((Gat.EApp(f0, x1), g_cong(g_refl(f0), dx1))) } else { t }
+		} else if (Gat.e_is_stem(f0)) {
+			let (f1, df1) := unfold_stem(f0)
+			let l := f1.snd.snd
+			if let Stem((l1, dl1)) = gat_step1(l) {
+				t((Gat.EFork(l1, x0), g_cong(g_trans(df1, g_cong(g_refl(Gat.ELeaf), dl1)), g_refl(x0))))
+			} else if let Stem((x1, dx1)) = gat_step1(x0) {
+				t((Gat.EApp(f0, x1), g_cong(g_refl(f0), dx1)))
+			} else { t }
+		} else { t }
+	} else { t }
+
+rec compile_gat_eq := {fuel, e} =>
+	if (is_zero(fuel)) { (e, g_refl(e)) }
+	else if let Stem((e1, d1)) = gat_step1(e) {
+		let (ef, df) := compile_gat_eq(nat_pred(fuel), e1)
+		(ef, g_trans(d1, df))
+	} else { (e, g_refl(e)) }
+
+// ---- Extra workload (reader_case, refinement_cases.disp:20) ----
+let reader_ty := {xs : Tree, k : Tree, v : Tree, a : Tree, b : Tree} ->
+	Eq(env_lookup_tagged((OpEnv.LMemo(a, b), OpEnv.LPred(b, a), Layer.LTyped(k, v), xs), ENV_TYPED, k), t(v))
+cert_reader_case := {
+	let p := auto_cert_row(ROW_FULL, 12, 2048, reader_ty, {_, _, _, _, _} => t)
+	if let Stem(pf) = p { Cert.new(ROW_FULL, [], reader_ty, {_, _, _, _, _} => t, pf) } else { t }
+}
+
+// ---- Candidate D1 Verification Tests (M_sym) ----
+test Min.check_cert(C2.cert_nat_add) = true
+test Min.check_cert(D_d1(C2.cert_nat_add)) = true
+test Min.check_cert(C2.cert_add_rhs) = false
+test Min.check_cert(D_d1(C2.cert_add_rhs)) = true
+test Min.check_cert(C2.cert_ack) = false
+test Min.check_cert(D_d1(C2.cert_ack)) = true
+test Min.check_cert(C2.cert_reuse_left) = false
+test Min.check_cert(D_d1(C2.cert_reuse_left)) = true
+test Min.check_cert(D_d1(C2.cert_tr_add)) = true
+test Min.check_cert(D_d1(C2.cert_tr_ack)) = true
+test Min.check_cert(D_d1(cert_reader_case)) = true
+// Certified 2-hop checker `F_prod_min` (grounded at Layer 1 `core/min_kernel.disp` via `MinWitness`)
+// accepts full `core/kernel.disp` production certificates including BOTH `StepGoal` and `MemoEval`!
+test MinW.F_prod_min(C2.cert_nat_add) = true
+test MinW.F_prod_min(C2.cert_add_rhs) = true
+test MinW.F_prod_min(C2.cert_ack) = true
+test MinW.F_prod_min(C2.cert_reuse_left) = true
+test MinW.F_prod_min(C2.cert_tr_add) = true
+test MinW.F_prod_min(C2.cert_tr_ack) = true
+test MinW.F_prod_min(cert_reader_case) = true
+// skip_case: D_d1 eliminates both StepGoal & MemoEval cleanly; SixBucketStore checks D_d1(skip_case) in <1ms
+// (FlatStore linear scans exceed 20s on skip_case's nested splits, motivating SixBucketStore in Layer 2).
+test check_cert(D_d1(C2.cert_skip_case)) = true
+
+// Anti-cheat & capability-row rejection checks on M_sym
+test Min.check_cert(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Fn(Unit, Empty), {_} => t, C2.pi_check(64, C2.p_check(64)))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Eq(0, 1), t, C2.p_check(64))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Type_0, Type_0, C2.u_check(64))) = false
+test Min.check_cert(Cert.new(ROW_FULL, [], Nat, t, eff_pure(true))) = false
+test Min.check_cert(Cert.new(ROW_BASE, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
+test Min.check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
+
+// ---- Candidate D2 Verification Tests (M_gat) ----
+// 1. Unit(Leaf) = true via explicit GAT derivation (0 symbolic machine!)
+let gat_unit_res := compile_gat_eq(32, Gat.EApp(Gat.EConc(Unit), Gat.ELeaf))
+cert_gat_unit := Cert.new(ROW_PURE, [], Unit, t, (0, gat_unit_res.snd))
+test gat_unit_res.fst = Gat.ELeaf
+test Gat.check_gat_cert(cert_gat_unit) = true
+
+// 2. Nat(0) = true and Nat(1) = true via explicit GAT derivation
+let gat_nat0_res := compile_gat_eq(64, Gat.EApp(Gat.EConc(Nat), Gat.EConc(0)))
+let gat_nat1_res := compile_gat_eq(128, Gat.EApp(Gat.EConc(Nat), Gat.EConc(1)))
+cert_gat_nat0 := Cert.new(ROW_PURE, [], Nat, 0, (0, gat_nat0_res.snd))
+cert_gat_nat1 := Cert.new(ROW_PURE, [], Nat, 1, (0, gat_nat1_res.snd))
+test gat_nat0_res.fst = Gat.ELeaf
+test Gat.check_gat_cert(cert_gat_nat0) = true
+test gat_nat1_res.fst = Gat.ELeaf
+test Gat.check_gat_cert(cert_gat_nat1) = true
+
+// 3. Base case of nat_add: `nat_add(0, b) = b` for symbolic variable `b = EVar(0)`!
+let gat_add0_res := compile_gat_eq(128, Gat.EApp(Gat.EApp(Gat.EConc(C2.nat_add), Gat.ELeaf), Gat.EVar(0)))
+test gat_add0_res.fst = Gat.EVar(0)
+test Gat.check_eq_deriv(1, t, gat_add0_res.snd) = t((Gat.EApp(Gat.EApp(Gat.EConc(C2.nat_add), Gat.ELeaf), Gat.EVar(0)), Gat.EVar(0)))
