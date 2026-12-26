@@ -1216,6 +1216,349 @@ mod tests {
         assert!(json.contains("\"samples\":1"));
         assert!(json.contains("\"totalSteps\":"));
     }
+
+    /// Build a one-shot `Op((eff, op), (arg, K_Pure))` Eff tree returning the op's response in `exit_tree`.
+    fn make_single_op_eff(a: &mut arena::Arena, eff: &str, op: &str, arg: u32) -> u32 {
+        let str_op = a.encode_disp_string("Op");
+        let str_pure = a.encode_disp_string("Pure");
+        let eff_h = a.encode_disp_string(eff);
+        let op_h = a.encode_disp_string(op);
+        let op_pair = a.fork(eff_h, op_h);
+        // `k = stem(str_pure)` so `apply(k, resp) = fork(str_pure, resp) = Pure(resp)`!
+        let k_pure = a.stem(str_pure);
+        let rest = a.fork(arg, k_pure);
+        let payload = a.fork(op_pair, rest);
+        a.fork(str_op, payload)
+    }
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "disp-boot-{tag}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn fs_file_region_and_read_file_sha_contracts() {
+        let dir = temp_test_dir("cache-io");
+        let bin_path = dir.join("blob.bin");
+        let mut raw = Vec::with_capacity(256);
+        for b in 0u8..=255 {
+            raw.push(b);
+        }
+        std::fs::write(&bin_path, &raw).unwrap();
+        let bin_s = bin_path.to_string_lossy().into_owned();
+
+        let meta_path = dir.join("entry.meta");
+        let body = "\nDISP_MOD_CACHE_V2\nE\tabc\nEND\t0\t0\n";
+        let hdr_prefix = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        assert_eq!(hdr_prefix.len(), 64);
+        let meta_bytes = format!("{hdr_prefix}{body}").into_bytes();
+        std::fs::write(&meta_path, &meta_bytes).unwrap();
+        let meta_s = meta_path.to_string_lossy().into_owned();
+
+        let mut host = crate::io::OsIoHost::new(Some(dir.clone()), true, None);
+        let mut a = arena::Arena::new();
+
+        // 1. FS/file_region(blob, 0, 0) -> Ok(("", sha256(raw)))
+        let p_h = a.encode_disp_string(&bin_s);
+        let z = a.encode_u64_word(0, 6);
+        let r0 = a.fork(z, z);
+        let arg0 = a.fork(p_h, r0);
+        let prog0 = make_single_op_eff(&mut a, "FS", "file_region", arg0);
+        let res0 = a.exec_disp_io(prog0, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(tag0, pay0) = a.node(res0.exit_tree) else { panic!("expected Fork") };
+        assert_eq!(a.decode_disp_string(tag0).as_deref(), Some("Ok"));
+        let arena::Node::Fork(slice0, dig0) = a.node(pay0) else { panic!("expected Pair") };
+        assert_eq!(slice0, arena::LEAF_ID);
+        assert_eq!(a.decode_disp_bytes(dig0).unwrap(), sha256::sha256_bytes(&raw));
+
+        // 2. FS/file_region(blob, 10, 32) -> Ok((raw[10..42], sha256(raw with 10..42 zeroed)))
+        let s10 = a.encode_u64_word(10, 6);
+        let c32 = a.encode_u64_word(32, 6);
+        let r1 = a.fork(s10, c32);
+        let arg1 = a.fork(p_h, r1);
+        let prog1 = make_single_op_eff(&mut a, "FS", "file_region", arg1);
+        let res1 = a.exec_disp_io(prog1, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(tag1, pay1) = a.node(res1.exit_tree) else { panic!("expected Fork") };
+        assert_eq!(a.decode_disp_string(tag1).as_deref(), Some("Ok"));
+        let arena::Node::Fork(slice1, dig1) = a.node(pay1) else { panic!("expected Pair") };
+        assert_eq!(a.decode_disp_bytes(slice1).unwrap(), &raw[10..42]);
+        let mut expected_zeroed = raw.clone();
+        expected_zeroed[10..42].fill(0);
+        assert_eq!(a.decode_disp_bytes(dig1).unwrap(), sha256::sha256_bytes(&expected_zeroed));
+
+        // 3. FS/file_region at exact EOF (len, 0) succeeds; out-of-bounds & overflow return Err
+        let s256 = a.encode_u64_word(256, 6);
+        let r_eof = a.fork(s256, z);
+        let arg_eof = a.fork(p_h, r_eof);
+        let prog_eof = make_single_op_eff(&mut a, "FS", "file_region", arg_eof);
+        let res_eof = a.exec_disp_io(prog_eof, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(tag_eof, _) = a.node(res_eof.exit_tree) else { panic!("expected Fork") };
+        assert_eq!(a.decode_disp_string(tag_eof).as_deref(), Some("Ok"));
+
+        for (st, cnt) in [(257u64, 0u64), (200, 57), (10, u64::MAX)] {
+            let sh = a.encode_u64_word(st, 6);
+            let ch = a.encode_u64_word(cnt, 6);
+            let rh = a.fork(sh, ch);
+            let ah = a.fork(p_h, rh);
+            let pr = make_single_op_eff(&mut a, "FS", "file_region", ah);
+            let rr = a.exec_disp_io(pr, &mut host, 16, 1_000_000).unwrap();
+            let arena::Node::Fork(tg, _) = a.node(rr.exit_tree) else { panic!("expected Fork") };
+            assert_eq!(a.decode_disp_string(tg).as_deref(), Some("Err"));
+        }
+
+        // 4. FS/read_file_sha(meta, 64) -> Ok((full unmodified meta, sha256(0..64 zeroed)))
+        let mp_h = a.encode_disp_string(&meta_s);
+        let z64 = a.encode_u64_word(64, 6);
+        let arg_m = a.fork(mp_h, z64);
+        let prog_m = make_single_op_eff(&mut a, "FS", "read_file_sha", arg_m);
+        let res_m = a.exec_disp_io(prog_m, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(tag_m, pay_m) = a.node(res_m.exit_tree) else { panic!("expected Fork") };
+        assert_eq!(a.decode_disp_string(tag_m).as_deref(), Some("Ok"));
+        let arena::Node::Fork(txt_m, dig_m) = a.node(pay_m) else { panic!("expected Pair") };
+        assert_eq!(a.decode_disp_bytes(txt_m).unwrap(), meta_bytes);
+        let mut meta_zeroed = meta_bytes.clone();
+        meta_zeroed[..64].fill(0);
+        assert_eq!(a.decode_disp_bytes(dig_m).unwrap(), sha256::sha256_bytes(&meta_zeroed));
+
+        // 5. FS/read_file_sha with zero_pfx > file_len returns Err
+        let z999 = a.encode_u64_word(999, 6);
+        let arg_big = a.fork(mp_h, z999);
+        let prog_big = make_single_op_eff(&mut a, "FS", "read_file_sha", arg_big);
+        let res_big = a.exec_disp_io(prog_big, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(tag_big, _) = a.node(res_big.exit_tree) else { panic!("expected Fork") };
+        assert_eq!(a.decode_disp_string(tag_big).as_deref(), Some("Err"));
+
+        // 6. Capability denial propagates as IoError::CapabilityDenied
+        let caps = IoCapabilities::default_stdio();
+        let mut guarded = CapabilityGuardedHost::new(host, caps, dir.to_string_lossy().into_owned());
+        let prog_deny = make_single_op_eff(&mut a, "FS", "read_file_sha", arg_m);
+        assert!(matches!(
+            a.exec_disp_io(prog_deny, &mut guarded, 16, 1_000_000),
+            Err(IoError::CapabilityDenied { .. })
+        ));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn runtime_load_elf_dag_sha_valid_empty_and_malformed() {
+        let dir = temp_test_dir("dag-sha");
+        let mut host = crate::io::OsIoHost::new(Some(dir.clone()), true, None);
+        let mut a = arena::Arena::new();
+
+        // Build a non-trivial shared DAG and pack it.
+        let s1 = a.stem(arena::LEAF_ID);
+        let f1 = a.fork(s1, arena::LEAF_ID);
+        let s2 = a.stem(f1);
+        let root_tree = a.fork(s2, f1);
+        let (dag_bytes, root_ids, k_words) = pack_trees_dag_fast(&mut a, &[root_tree]);
+        let dag_path = dir.join("good.dag");
+        std::fs::write(&dag_path, &dag_bytes).unwrap();
+        let dag_s = dag_path.to_string_lossy().into_owned();
+
+        // 1. Valid load_elf_dag_sha into a fresh Arena
+        let mut b = arena::Arena::new();
+        let p_h = b.encode_disp_string(&dag_s);
+        let rid_h = b.encode_u64_word(root_ids[0], 6);
+        let k_h = b.encode_u64_word(k_words, 6);
+        let meta = b.fork(rid_h, k_h);
+        let arg = b.fork(p_h, meta);
+        let prog = make_single_op_eff(&mut b, "Runtime", "load_elf_dag_sha", arg);
+        let res = b.exec_disp_io(prog, &mut host, 16, 1_000_000).unwrap();
+        let arena::Node::Fork(tag, pay) = b.node(res.exit_tree) else { panic!("expected Fork") };
+        assert_eq!(b.decode_disp_string(tag).as_deref(), Some("Ok"));
+        let arena::Node::Fork(loaded_tree, dig_h) = b.node(pay) else { panic!("expected Pair") };
+        assert_eq!(b.decode_disp_bytes(dig_h).unwrap(), sha256::sha256_bytes(&dag_bytes));
+        // Rebuild the expected tree in `b` and confirm exact hash-cons equality!
+        let bs1 = b.stem(arena::LEAF_ID);
+        let bf1 = b.fork(bs1, arena::LEAF_ID);
+        let bs2 = b.stem(bf1);
+        let expected_tree = b.fork(bs2, bf1);
+        assert_eq!(loaded_tree, expected_tree);
+
+        // 2. Valid 0-word DAG (root_id = 1 Leaf, root_id = 2 Stem(Leaf))
+        let empty_path = dir.join("empty.dag");
+        std::fs::write(&empty_path, &[]).unwrap();
+        let empty_s = empty_path.to_string_lossy().into_owned();
+        for (rid, exp_node) in [(1u64, arena::LEAF_ID), (2u64, bs1)] {
+            let ep_h = b.encode_disp_string(&empty_s);
+            let er_h = b.encode_u64_word(rid, 6);
+            let ek_h = b.encode_u64_word(0, 6);
+            let em = b.fork(er_h, ek_h);
+            let ea = b.fork(ep_h, em);
+            let eprog = make_single_op_eff(&mut b, "Runtime", "load_elf_dag_sha", ea);
+            let eres = b.exec_disp_io(eprog, &mut host, 16, 1_000_000).unwrap();
+            let arena::Node::Fork(et, ep) = b.node(eres.exit_tree) else { panic!("expected Fork") };
+            assert_eq!(b.decode_disp_string(et).as_deref(), Some("Ok"));
+            let arena::Node::Fork(etree, edig) = b.node(ep) else { panic!("expected Pair") };
+            assert_eq!(etree, exp_node);
+            assert_eq!(b.decode_disp_bytes(edig).unwrap(), sha256::sha256_bytes(&[]));
+        }
+
+        // 3. Malformed / truncated / bad-bounds cases must all return Err
+        let bad_cases: Vec<(&str, Vec<u8>, u64, u64)> = vec![
+            ("truncated", dag_bytes[..dag_bytes.len() - 3].to_vec(), root_ids[0], k_words),
+            ("wrong_k", dag_bytes.clone(), root_ids[0], k_words + 1),
+            ("zero_root", dag_bytes.clone(), 0, k_words),
+            ("oob_root", dag_bytes.clone(), 3 + k_words, k_words),
+            ("bad_tag_0", 0u64.to_le_bytes().to_vec(), 3, 1),
+            ("bad_tag_3", ((1u64 << 2) | 3).to_le_bytes().to_vec(), 3, 1),
+            ("stem_zero_child", 1u64.to_le_bytes().to_vec(), 3, 1),
+            ("stem_self_cycle", ((3u64 << 2) | 1).to_le_bytes().to_vec(), 3, 1),
+            ("stem_dirty_hi", ((1u64 << 33) | (1u64 << 2) | 1).to_le_bytes().to_vec(), 3, 1),
+            ("fork_zero_left", ((1u64 << 33) | 2).to_le_bytes().to_vec(), 3, 1),
+            ("fork_oob_right", ((3u64 << 33) | (1u64 << 2) | 2).to_le_bytes().to_vec(), 3, 1),
+            ("want_k_too_large", Vec::new(), 1, (8 << 20) + 1),
+        ];
+        for (name, bytes, rid, wk) in bad_cases {
+            let p = dir.join(format!("{name}.dag"));
+            std::fs::write(&p, &bytes).unwrap();
+            let ph = b.encode_disp_string(&p.to_string_lossy());
+            let rh = b.encode_u64_word(rid, 6);
+            let kh = b.encode_u64_word(wk, 6);
+            let m = b.fork(rh, kh);
+            let a_h = b.fork(ph, m);
+            let pr = make_single_op_eff(&mut b, "Runtime", "load_elf_dag_sha", a_h);
+            let rr = b.exec_disp_io(pr, &mut host, 16, 1_000_000).unwrap();
+            let arena::Node::Fork(tg, _) = b.node(rr.exit_tree) else { panic!("{name}: expected Fork") };
+            assert_eq!(b.decode_disp_string(tg).as_deref(), Some("Err"), "case {name} must fail");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gc_compact_preserves_live_roots_hashcons_and_memo() {
+        let mut a = arena::Arena::new();
+        let l = arena::LEAF_ID;
+        let k_comb = a.stem(l);
+        let ll = a.fork(l, l);
+        let i_comb = a.fork(ll, l);
+        let wm = a.node_count();
+
+        // Allocate unreachable junk above watermark.
+        let mut junk = l;
+        for _ in 0..2000 {
+            junk = a.fork(junk, k_comb);
+        }
+        let junk_id = junk;
+
+        // Allocate live DAG above watermark, plus a memoized reduction over it.
+        let live_leaf_pair = a.fork(i_comb, k_comb);
+        let live_tree = a.stem(live_leaf_pair);
+        // Expensive root memo entry for `(live_fn, live_tree) -> live_res` and dead entry for junk.
+        let mut budget = 100_000;
+        let live_res = a.reduce(i_comb, live_tree, &mut budget).unwrap();
+        assert_eq!(live_res, live_tree);
+        a.memo.insert(i_comb, live_tree, live_res, 100_000, 0, 0);
+        a.memo.insert(i_comb, junk_id, junk_id, 100_000, 0, 0);
+
+        let before = a.node_count();
+        assert!(before > wm + 2000);
+        let mut roots = [live_tree];
+        let reclaimed = a.gc_compact(wm, &mut roots);
+        let live_after = roots[0];
+        assert!(reclaimed >= 2000);
+        assert!(a.node_count() < wm + 10);
+
+        // Live structure & hash-consing uniqueness preserved after compaction.
+        let rebuilt_pair = a.fork(i_comb, k_comb);
+        let rebuilt_tree = a.stem(rebuilt_pair);
+        assert_eq!(rebuilt_tree, live_after);
+
+        // Surviving memo entry was remapped and hits with zero new interactions; dead entry dropped.
+        assert_eq!(a.memo.get(i_comb, live_after), Some(live_after));
+        assert_eq!(a.memo.get(i_comb, junk_id), None);
+        let steps_before = a.interactions;
+        assert_eq!(a.reduce(i_comb, live_after, &mut budget).unwrap(), live_after);
+        assert_eq!(a.interactions, steps_before);
+    }
+
+    #[test]
+    fn runtime_gc_tick_reclaims_garbage_and_preserves_continuation_roots() {
+        let mut a = arena::Arena::new();
+        let l = arena::LEAF_ID;
+        let str_op = a.encode_disp_string("Op");
+        let str_pure = a.encode_disp_string("Pure");
+        let str_rt = a.encode_disp_string("Runtime");
+        let str_gc = a.encode_disp_string("gc_tick");
+        let gc_label = a.fork(str_rt, str_gc);
+        let str_fs = a.encode_disp_string("FS");
+        let str_rf = a.encode_disp_string("read_file");
+        let rf_label = a.fork(str_fs, str_rf);
+        let unit = a.fork(l, l);
+        let junk_path = a.encode_disp_string("/junk.txt");
+        let keep_path = a.encode_disp_string("/keep.txt");
+
+        // Combinator composition: `comp(f, g) x = S (K f) g x = f (g x)`.
+        let comp = |a: &mut arena::Arena, f: u32, g: u32| -> u32 {
+            let kf = a.fork(l, f);
+            let skf = a.stem(kf);
+            a.fork(skf, g)
+        };
+
+        // Build continuation `k_keep(keep_resp)`:
+        //   read("/junk.txt") >> gc_tick >> Pure(keep_resp)
+        // Here `keep_resp` is allocated ABOVE `perm_watermark` (during IO step 1),
+        // then 4000+ garbage nodes are allocated (IO step 2), and `gc_tick` (IO step 3)
+        // must move & preserve `keep_resp` inside `k` while reclaiming the 4000+ junk nodes!
+        let wrap_pure = a.stem(str_pure);
+        let wrap_k = a.stem(l);
+        let wrap_gc_rest = a.stem(unit);
+        let wrap_gc_pay = a.stem(gc_label);
+        let wrap_op = a.stem(str_op);
+        let wrap_rf_rest = a.stem(junk_path);
+        let wrap_rf_pay = a.stem(rf_label);
+
+        // Chain 5x (read_junk >> gc_tick) after capturing `keep_resp`!
+        let mut k_chain = wrap_pure;
+        for _ in 0..5 {
+            k_chain = comp(&mut a, wrap_k, k_chain);
+            k_chain = comp(&mut a, wrap_gc_rest, k_chain);
+            k_chain = comp(&mut a, wrap_gc_pay, k_chain);
+            k_chain = comp(&mut a, wrap_op, k_chain);
+            k_chain = comp(&mut a, wrap_k, k_chain);
+            k_chain = comp(&mut a, wrap_rf_rest, k_chain);
+            k_chain = comp(&mut a, wrap_rf_pay, k_chain);
+            k_chain = comp(&mut a, wrap_op, k_chain);
+        }
+
+        // Start with `FS/read_file("/keep.txt", k_chain)` (allocating `keep_resp` above `perm_watermark`).
+        let first_rest = a.fork(keep_path, k_chain);
+        let first_pay = a.fork(rf_label, first_rest);
+        let prog = a.fork(str_op, first_pay);
+
+        let mut host = MemoryIoHost::default();
+        host.write_file("/keep.txt", "live-moved-above-watermark").unwrap();
+        host.write_file("/junk.txt", &"x".repeat(4000)).unwrap();
+
+        let before_exec = a.node_count();
+        let res = a.exec_disp_io_with_gc(prog, &mut host, 100, 50_000_000, 0).unwrap();
+        assert_eq!(res.performed, 11); // 1 keep read + 5*(junk read + gc_tick)
+        let arena::Node::Fork(tag, body) = a.node(res.exit_tree) else {
+            panic!("expected Ok(keep_text)");
+        };
+        assert_eq!(a.decode_disp_string(tag).as_deref(), Some("Ok"));
+        assert_eq!(
+            a.decode_disp_string(body).as_deref(),
+            Some("live-moved-above-watermark")
+        );
+        // Without GC, 5 reads of 4000 bytes would leave >4000 nodes above `before_exec`.
+        // With `gc_tick` compaction, the final `gc_tick` reclaims all junk nodes while keeping `keep_resp`.
+        assert!(
+            a.node_count() <= before_exec + 300,
+            "expected gc_tick to reclaim temporary file nodes: before={before_exec}, after={}",
+            a.node_count()
+        );
+    }
 }
 } // mod native_host
 

@@ -248,6 +248,62 @@ impl Memo {
             }
         }
     }
+
+    /// Remap surviving entries through `map` after compacting GC, dropping any entry
+    /// whose `f`, `x`, or `r` was reclaimed. Preserves both `slots` and `roots`.
+    pub(crate) fn remap(&mut self, map: impl Fn(u32) -> Option<u32>) {
+        match &mut self.entries {
+            Entries::Lean(c) => {
+                let mut new_roots = Box::new([[0u32; 3]; 1 << ROOT_BITS]);
+                for &[f, x, r] in c.roots.iter() {
+                    if f != 0 {
+                        if let (Some(nf), Some(nx), Some(nr)) = (map(f), map(x), map(r)) {
+                            new_roots[Cache::slot_at(nf, nx, 64 - ROOT_BITS)] = [nf, nx, nr];
+                        }
+                    }
+                }
+                c.roots = new_roots;
+
+                let mut kept: Vec<[u32; 3]> = Vec::new();
+                for s in c.slots.iter_mut() {
+                    let [f, x, r] = *s;
+                    if f != 0 {
+                        *s = [0; 3];
+                        if let (Some(nf), Some(nx), Some(nr)) = (map(f), map(x), map(r)) {
+                            kept.push([nf, nx, nr]);
+                        }
+                    }
+                }
+                c.len = 0;
+                c.evictions = 0;
+                let shift = c.shift();
+                for [nf, nx, nr] in kept {
+                    let i = Cache::slot_at(nf, nx, shift);
+                    if c.slots[i][0] == 0 {
+                        c.len += 1;
+                    }
+                    c.slots[i] = [nf, nx, nr];
+                }
+            }
+            Entries::Costed(m) => {
+                let old = std::mem::take(m);
+                for ((f, x), (r, cost, pf, px)) in old {
+                    if let (Some(nf), Some(nx), Some(nr)) = (map(f), map(x), map(r)) {
+                        let (npf, npx) = if pf != 0 {
+                            match (map(pf), map(px)) {
+                                (Some(a), Some(b)) => (a, b),
+                                _ => (0, 0),
+                            }
+                        } else {
+                            (0, 0)
+                        };
+                        m.insert((nf, nx), (nr, cost, npf, npx));
+                    }
+                }
+                m.shrink_to_fit();
+            }
+        }
+    }
 }
 
 #[test]

@@ -1232,6 +1232,9 @@ impl Arena {
 
     /// Encode a UTF-8 string as a Disp list of codepoint Nats.
     pub(crate) fn encode_disp_string(&mut self, s: &str) -> u32 {
+        if s.is_ascii() {
+            return self.encode_disp_bytes(s.as_bytes());
+        }
         let codes: Vec<u32> = s.chars().map(|c| c as u32).collect();
         let mut cur = LEAF_ID;
         for &cp in codes.iter().rev() {
@@ -1239,6 +1242,88 @@ impl Arena {
             cur = self.fork(nat, cur);
         }
         cur
+    }
+
+    /// Encode raw bytes (`0..=255`) as a Disp `List(Nat)` (matching `elf64.disp:LBL_IO_ENCODE_STR`).
+    pub(crate) fn encode_disp_bytes(&mut self, bytes: &[u8]) -> u32 {
+        if bytes.is_empty() {
+            return LEAF_ID;
+        }
+        let mut nats = [LEAF_ID; 256];
+        let mut n = LEAF_ID;
+        for slot in &mut nats[1..] {
+            n = self.fork(LEAF_ID, n);
+            *slot = n;
+        }
+        let mut cur = LEAF_ID;
+        for &b in bytes.iter().rev() {
+            cur = self.fork(nats[b as usize], cur);
+        }
+        cur
+    }
+
+    /// Two-pass validated ELF DAG loader shared by `Runtime/load_elf_dag` and `Runtime/load_elf_dag_sha`.
+    fn load_validated_elf_dag(
+        &mut self,
+        bytes: &[u8],
+        root_id: u64,
+        want_k: Option<u64>,
+    ) -> Result<u32, &'static str> {
+        const PACK_MAX_WORDS: u64 = 8 << 20;
+        if root_id == 0 || bytes.len() % 8 != 0 {
+            return Err("bad dag size or root_id");
+        }
+        let k_words = (bytes.len() / 8) as u64;
+        if k_words > PACK_MAX_WORDS {
+            return Err("dag exceeds max words");
+        }
+        if let Some(wk) = want_k {
+            if wk > PACK_MAX_WORDS || k_words != wk {
+                return Err("dag word count mismatch");
+            }
+        }
+        if root_id >= 3 + k_words {
+            return Err("dag root_id out of bounds");
+        }
+        let k_usize = k_words as usize;
+        let mut words = Vec::with_capacity(k_usize);
+        for (i, chunk) in bytes.chunks_exact(8).enumerate() {
+            let w = u64::from_le_bytes(chunk.try_into().unwrap());
+            let tag = w & 3;
+            let lim = (3 + i) as u64;
+            match tag {
+                1 => {
+                    let c = w >> 2;
+                    if c == 0 || c >= lim {
+                        return Err("dag stem child out of bounds");
+                    }
+                }
+                2 => {
+                    let l = (w >> 2) & ((1u64 << 31) - 1);
+                    let r = w >> 33;
+                    if l == 0 || l >= lim || r == 0 || r >= lim {
+                        return Err("dag fork child out of bounds");
+                    }
+                }
+                _ => return Err("dag invalid node tag"),
+            }
+            words.push(w);
+        }
+        let mut map = vec![0u32; 3 + k_usize];
+        map[1] = LEAF_ID;
+        map[2] = self.stem(LEAF_ID);
+        for (i, w) in words.into_iter().enumerate() {
+            let h = if (w & 3) == 1 {
+                let c = map[(w >> 2) as usize];
+                self.stem(c)
+            } else {
+                let l = map[((w >> 2) & ((1u64 << 31) - 1)) as usize];
+                let r = map[(w >> 33) as usize];
+                self.fork(l, r)
+            };
+            map[3 + i] = h;
+        }
+        Ok(map[root_id as usize])
     }
 
     /// Decode a Disp string tree (cons-list of codepoint Nats) back into a Rust `String`.
@@ -1348,19 +1433,78 @@ impl Arena {
         max_ops: u64,
         step_budget: i64,
     ) -> Result<DispIoExecResult, IoError> {
-        let str_pure = self.encode_disp_string("Pure");
-        let str_op = self.encode_disp_string("Op");
-        let unit = self.fork(LEAF_ID, LEAF_ID);
-        let acc_label = {
+        const DEFAULT_GC_HEADROOM: u32 = 2_000_000;
+        let headroom = std::env::var("DISP_ELF_GC_THRESHOLD")
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|&n| n >= 1024)
+            .unwrap_or(DEFAULT_GC_HEADROOM);
+        self.exec_disp_io_with_gc(root, host, max_ops, step_budget, headroom)
+    }
+
+    pub(crate) fn exec_disp_io_with_gc<H: IoHost>(
+        &mut self,
+        root: u32,
+        host: &mut H,
+        max_ops: u64,
+        step_budget: i64,
+        min_gc_headroom: u32,
+    ) -> Result<DispIoExecResult, IoError> {
+        let saved_free = if self.has_open_scopes() {
+            Vec::new()
+        } else {
+            self.take_free_list()
+        };
+        let res = self.exec_disp_io_inner(root, host, max_ops, step_budget, min_gc_headroom);
+        self.restore_free_list(saved_free);
+        res
+    }
+
+    fn exec_disp_io_inner<H: IoHost>(
+        &mut self,
+        root: u32,
+        host: &mut H,
+        max_ops: u64,
+        step_budget: i64,
+        min_gc_headroom: u32,
+    ) -> Result<DispIoExecResult, IoError> {
+        const MAX_GC_HEADROOM: u32 = 8_000_000;
+        const PACK_MAX_WORDS: u64 = 8 << 20;
+        const MAX_REGION_FILE_BYTES: usize = 128 << 20;
+        const MAX_READ_SHA_BYTES: usize = 64 << 20;
+
+        let mut str_pure = self.encode_disp_string("Pure");
+        let mut str_op = self.encode_disp_string("Op");
+        let mut unit = self.fork(LEAF_ID, LEAF_ID);
+        let mut acc_label = {
             let lbl = self.encode_disp_string("label");
             self.fork(lbl, LEAF_ID)
         };
+        let perm_watermark = self.node_count();
+        let max_headroom = MAX_GC_HEADROOM.max(min_gc_headroom);
+        let mut gc_threshold = perm_watermark.saturating_add(min_gc_headroom);
 
         let mut cur = root;
         let mut performed = 0u64;
         let mut budget = step_budget;
 
         loop {
+            if min_gc_headroom > 0 && self.node_count() >= gc_threshold {
+                let mut roots = [cur, str_pure, str_op, unit, acc_label];
+                self.gc_compact(perm_watermark, &mut roots);
+                cur = roots[0];
+                str_pure = roots[1];
+                str_op = roots[2];
+                unit = roots[3];
+                acc_label = roots[4];
+                let live = self.node_count();
+                let next_headroom = live
+                    .saturating_sub(perm_watermark)
+                    .max(min_gc_headroom)
+                    .min(max_headroom);
+                gc_threshold = live.saturating_add(next_headroom);
+            }
+
             let Node::Fork(tag, payload) = self.node(cur) else {
                 return Err(IoError::Other("io-executor: program node is not Pure/Op".into()));
             };
@@ -1377,7 +1521,7 @@ impl Arena {
             let Node::Fork(op_node, rest) = self.node(payload) else {
                 return Err(IoError::Other("io-executor: malformed Op node".into()));
             };
-            let Node::Fork(arg, k) = self.node(rest) else {
+            let Node::Fork(arg, mut k) = self.node(rest) else {
                 return Err(IoError::Other("io-executor: malformed Op arg/continuation".into()));
             };
 
@@ -1693,69 +1837,118 @@ impl Arena {
                         Ok(self.encode_disp_err("install_x86 bad arg"))
                     }
                 }
-                ("FS", "file_region") | ("FS", "read_file_sha") => {
-                    Ok(self.encode_disp_err("file_region unsupported in disp-boot"))
-                }
-                ("Runtime", "load_elf_dag_sha") => {
-                    Ok(self.encode_disp_err("load_elf_dag_sha unsupported in disp-boot"))
-                }
+                ("FS", "file_region") => (|| -> Result<u32, IoError> {
+                    let Node::Fork(path_h, range_h) = self.node(arg) else {
+                        return Ok(self.encode_disp_err("file_region expects pair(path, pair(start, count))"));
+                    };
+                    let Node::Fork(start_h, count_h) = self.node(range_h) else {
+                        return Ok(self.encode_disp_err("file_region expects pair(start, count)"));
+                    };
+                    let Some(path) = self.decode_disp_string(path_h).filter(|s| !s.is_empty()) else {
+                        return Ok(self.encode_disp_err("file_region bad path"));
+                    };
+                    let Some(start) = self.decode_u64_word(start_h, 6) else {
+                        return Ok(self.encode_disp_err("file_region bad start"));
+                    };
+                    let Some(count) = self.decode_u64_word(count_h, 6) else {
+                        return Ok(self.encode_disp_err("file_region bad count"));
+                    };
+                    match host.read_bytes_bounded(&path, MAX_REGION_FILE_BYTES) {
+                        Ok(mut bytes) => {
+                            let len = bytes.len() as u64;
+                            if start > len || count > len - start {
+                                return Ok(self.encode_disp_err("file_region out of bounds"));
+                            }
+                            let s = start as usize;
+                            let c = count as usize;
+                            let region_h = self.encode_disp_bytes(&bytes[s..s + c]);
+                            bytes[s..s + c].fill(0);
+                            let digest = crate::sha256::sha256_bytes(&bytes);
+                            let digest_h = self.encode_disp_bytes(&digest);
+                            let pair = self.fork(region_h, digest_h);
+                            Ok(self.encode_disp_ok(pair))
+                        }
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                })(),
+                ("FS", "read_file_sha") => (|| -> Result<u32, IoError> {
+                    let Node::Fork(path_h, zero_pfx_h) = self.node(arg) else {
+                        return Ok(self.encode_disp_err("read_file_sha expects pair(path, zero_prefix)"));
+                    };
+                    let Some(path) = self.decode_disp_string(path_h).filter(|s| !s.is_empty()) else {
+                        return Ok(self.encode_disp_err("read_file_sha bad path"));
+                    };
+                    let Some(zero_pfx) = self.decode_u64_word(zero_pfx_h, 6) else {
+                        return Ok(self.encode_disp_err("read_file_sha bad zero_prefix"));
+                    };
+                    match host.read_bytes_bounded(&path, MAX_READ_SHA_BYTES) {
+                        Ok(mut bytes) => {
+                            if zero_pfx > bytes.len() as u64 {
+                                return Ok(self.encode_disp_err("read_file_sha prefix out of bounds"));
+                            }
+                            let content_h = self.encode_disp_bytes(&bytes);
+                            bytes[..zero_pfx as usize].fill(0);
+                            let digest = crate::sha256::sha256_bytes(&bytes);
+                            let digest_h = self.encode_disp_bytes(&digest);
+                            let pair = self.fork(content_h, digest_h);
+                            Ok(self.encode_disp_ok(pair))
+                        }
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(e) => Ok(self.encode_disp_err(&e.to_string())),
+                    }
+                })(),
+                ("Runtime", "load_elf_dag_sha") => (|| -> Result<u32, IoError> {
+                    let Node::Fork(path_h, meta_h) = self.node(arg) else {
+                        return Ok(self.encode_disp_err(
+                            "load_elf_dag_sha expects pair(dag_path, pair(root_id, want_k))",
+                        ));
+                    };
+                    let Node::Fork(root_h, want_k_h) = self.node(meta_h) else {
+                        return Ok(self.encode_disp_err("load_elf_dag_sha expects pair(root_id, want_k)"));
+                    };
+                    let Some(dag_path) = self.decode_disp_string(path_h).filter(|s| !s.is_empty()) else {
+                        return Ok(self.encode_disp_err("load_elf_dag_sha failed"));
+                    };
+                    let Some(root_id) = self.decode_u64_word(root_h, 6) else {
+                        return Ok(self.encode_disp_err("load_elf_dag_sha failed"));
+                    };
+                    let Some(want_k) = self.decode_u64_word(want_k_h, 6) else {
+                        return Ok(self.encode_disp_err("load_elf_dag_sha failed"));
+                    };
+                    if root_id == 0 || want_k > PACK_MAX_WORDS || root_id >= 3 + want_k {
+                        return Ok(self.encode_disp_err("load_elf_dag_sha failed"));
+                    }
+                    match host.read_bytes_bounded(&dag_path, (PACK_MAX_WORDS as usize) * 8) {
+                        Ok(bytes) => {
+                            let Ok(tree_h) = self.load_validated_elf_dag(&bytes, root_id, Some(want_k)) else {
+                                return Ok(self.encode_disp_err("load_elf_dag_sha failed"));
+                            };
+                            let digest = crate::sha256::sha256_bytes(&bytes);
+                            let digest_h = self.encode_disp_bytes(&digest);
+                            let pair = self.fork(tree_h, digest_h);
+                            Ok(self.encode_disp_ok(pair))
+                        }
+                        Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
+                        Err(_) => Ok(self.encode_disp_err("load_elf_dag_sha failed")),
+                    }
+                })(),
                 ("Runtime", "load_elf_dag") => (|| -> Result<u32, IoError> {
                     if let Node::Fork(path_h, root_h) = self.node(arg) {
-                        let dag_path = self.decode_disp_string(path_h).unwrap_or_default();
+                        let Some(dag_path) = self.decode_disp_string(path_h).filter(|s| !s.is_empty()) else {
+                            return Ok(self.encode_disp_err("load_elf_dag failed"));
+                        };
                         let Some(root_id) = self.decode_u64_word(root_h, 6) else {
                             return Ok(self.encode_disp_err("load_elf_dag bad root_id"));
                         };
                         if root_id == 0 {
                             return Ok(self.encode_disp_err("load_elf_dag failed"));
                         }
-                        match host.read_bytes_bounded(&dag_path, (8 << 20) * 8) {
-                            Ok(bytes) => {
-                                if bytes.len() % 8 != 0 {
-                                    return Ok(self.encode_disp_err("load_elf_dag failed"));
-                                }
-                                let k_words = bytes.len() / 8;
-                                if k_words > (8 << 20) || root_id >= (3 + k_words) as u64 {
-                                    return Ok(self.encode_disp_err("load_elf_dag failed"));
-                                }
-                                let mut words = Vec::with_capacity(k_words);
-                                for (i, chunk) in bytes.chunks_exact(8).enumerate() {
-                                    let w = u64::from_le_bytes(chunk.try_into().unwrap());
-                                    let tag = w & 3;
-                                    let lim = (3 + i) as u64;
-                                    match tag {
-                                        1 => {
-                                            let c = w >> 2;
-                                            if c == 0 || c >= lim {
-                                                return Ok(self.encode_disp_err("load_elf_dag failed"));
-                                            }
-                                        }
-                                        2 => {
-                                            let l = (w >> 2) & ((1u64 << 31) - 1);
-                                            let r = w >> 33;
-                                            if l == 0 || l >= lim || r == 0 || r >= lim {
-                                                return Ok(self.encode_disp_err("load_elf_dag failed"));
-                                            }
-                                        }
-                                        _ => return Ok(self.encode_disp_err("load_elf_dag failed")),
-                                    }
-                                    words.push(w);
-                                }
-                                let mut map = vec![0u32; 3 + k_words];
-                                map[1] = LEAF_ID;
-                                map[2] = self.stem(LEAF_ID);
-                                for (i, w) in words.into_iter().enumerate() {
-                                    let h = if (w & 3) == 1 {
-                                        let c = map[(w >> 2) as usize];
-                                        self.stem(c)
-                                    } else {
-                                        let l = map[((w >> 2) & ((1u64 << 31) - 1)) as usize];
-                                        let r = map[(w >> 33) as usize];
-                                        self.fork(l, r)
-                                    };
-                                    map[3 + i] = h;
-                                }
-                                Ok(self.encode_disp_ok(map[root_id as usize]))
-                            }
+                        match host.read_bytes_bounded(&dag_path, (PACK_MAX_WORDS as usize) * 8) {
+                            Ok(bytes) => match self.load_validated_elf_dag(&bytes, root_id, None) {
+                                Ok(tree_h) => Ok(self.encode_disp_ok(tree_h)),
+                                Err(_) => Ok(self.encode_disp_err("load_elf_dag failed")),
+                            },
                             Err(e @ IoError::CapabilityDenied { .. }) | Err(e @ IoError::Divergence(_)) => Err(e),
                             Err(_) => Ok(self.encode_disp_err("load_elf_dag failed")),
                         }
@@ -1845,7 +2038,27 @@ impl Arena {
                         Ok(self.encode_disp_err("write_elf64 bad arg"))
                     }
                 }
-                ("Runtime", "gc_tick") => Ok(unit),
+                ("Runtime", "gc_tick") => {
+                    if min_gc_headroom == 0 || self.node_count() >= gc_threshold {
+                        let mut roots = [k, str_pure, str_op, unit, acc_label];
+                        self.gc_compact(perm_watermark, &mut roots);
+                        k = roots[0];
+                        str_pure = roots[1];
+                        str_op = roots[2];
+                        unit = roots[3];
+                        acc_label = roots[4];
+                        let live = self.node_count();
+                        let next_headroom = if min_gc_headroom == 0 {
+                            0
+                        } else {
+                            live.saturating_sub(perm_watermark)
+                                .max(min_gc_headroom)
+                                .min(max_headroom)
+                        };
+                        gc_threshold = live.saturating_add(next_headroom);
+                    }
+                    Ok(unit)
+                }
                 ("Runtime", "read_profile") => Ok(LEAF_ID),
 
                 _ => Err(IoError::Other(format!("io-executor: no handler for {eff}/{op}"))),
