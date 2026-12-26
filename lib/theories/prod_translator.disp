@@ -160,7 +160,7 @@ raw let min_v_seal := {fn, p} => Min.v_fork(Min.v_stem(t(fn)), Min.v_fork(t(t), 
 raw let prod_shift_var := {r, u} => if (nat_lt(r, u)) { nat_pred(u) } else { u }
 
 /// Strip any `IndOp.MemoEval` (tag 12) nodes inside pruned/unreachable proof branches.
-raw rec strip_memo_pf := {pf} =>
+raw let rec strip_memo_pf := {pf} =>
 	if let Fork(l, r) = pf {
 		if (is_fork(l) && is_leaf(l.fst)) {
 			let op := l.snd
@@ -169,8 +169,9 @@ raw rec strip_memo_pf := {pf} =>
 		} else { (strip_memo_pf(l), strip_memo_pf(r)) }
 	} else { pf }
 
-/// Substitute `v_sym(r) -> y` and decrement var indices `> r`, including `Split(r)` folding/forwarding.
-raw rec prod_subst_pf := {pf, r, y} =>
+/// Substitute `v_sym(r) -> y` and decrement var indices `> r`, handling all 5 `Val` shapes in `Split(r)`
+/// and `StepHyp(r)` (forwarding symbolic vars and sentinel-tagging non-symbolic `Split`/`StepHyp` targets).
+raw let rec prod_subst_pf := {pf, r, y} =>
 	if let Fork(l, ri) = pf {
 		if (is_fork(l) && is_leaf(l.fst)) {
 			let op := l.snd
@@ -179,7 +180,7 @@ raw rec prod_subst_pf := {pf, r, y} =>
 				if (tag == 17) {
 					if (arg == r) {
 						if (Min.v_is_sym(y)) { eff_op((17, prod_shift_var(r, y.snd)), prod_subst_pf(ri, r, y)) }
-						else if (Min.v_is_leaf(y) && is_fork(ri)) { prod_subst_pf(ri.fst, r, y) }
+						else if ((Min.v_is_leaf(y) || Min.v_is_eq1(y)) && is_fork(ri)) { prod_subst_pf(ri.fst, r, y) }
 						else if ((Min.v_is_stem(y) || Min.v_is_fork(y)) && is_fork(ri) && is_fork(ri.snd)) {
 							eff_op((17, t(y)), prod_subst_pf(ri, r, y))
 						} else { eff_op((17, prod_shift_var(r, arg)), prod_subst_pf(ri, r, y)) }
@@ -189,8 +190,13 @@ raw rec prod_subst_pf := {pf, r, y} =>
 				} else {
 					let op1 := if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) {
 						let (u, P, st) := arg
-						let u1 := if (u == r && Min.v_is_sym(y)) { prod_shift_var(r, y.snd) } else { prod_shift_var(r, u) }
-						(2, (u1, (MinW.mshift_val(P, r, y), st)))
+						let P1 := MinW.mshift_val(P, r, y)
+						let u1 := if (u == r) {
+							if (Min.v_is_sym(y)) { prod_shift_var(r, y.snd) } else { t(y) }
+						} else if (is_stem(u)) {
+							t(MinW.mshift_val(stem_child(u), r, y))
+						} else { prod_shift_var(r, u) }
+						(2, (u1, (P1, st)))
 					} else if (tag == 7 && is_fork(arg)) {
 						let (f0, r1) := arg
 						if (is_fork(r1) && is_fork(r1.snd)) {
@@ -274,18 +280,38 @@ raw let memo_ind_valid := {go, mid, ctx, lvl, m, steps, k} => {
 	} else { k }
 }
 
-/// Lookup a previously eliminated `MemoEval(f, x)` result under `Min.check_eq_go` without mutating `env`.
-raw rec prod_memo_lookup := {memos, env, f, x} =>
+/// Lookup a previously eliminated `MemoEval(f, x)` result under `Min.check_eq_go` without mutating `ctx.env`.
+raw let rec prod_memo_lookup := {memos, env, f, x} =>
 	if let Fork(entry, rest) = memos {
 		let (key, y) := entry
-		if (is_leaf(Min.check_eq_go(env, key.fst, f)) && is_leaf(Min.check_eq_go(env, key.snd, x))) { t(y) }
-		else { prod_memo_lookup(rest, env, f, x) }
+		if (is_leaf(Min.check_eq_go(env, key.fst, f)) && is_leaf(Min.check_eq_go(env, key.snd, x))) {
+			t(Min.resolve_head(env.snd, y))
+		} else { prod_memo_lookup(rest, env, f, x) }
 	} else { t }
 
-/// Full 19-op `core/min_kernel.disp` proof-tree walker eliminating `IndOp.MemoEval` (tag 12) anywhere in a proof.
-/// Threads an external `memos` cache (`((f, x), y)`) without mutating `ctx.env`, so downstream low-fuel
-/// `MemoEval` ops on equivalent `(f, x)` still resolve while keeping `ctx.env` faithful to `core/min_kernel.disp`.
-raw rec min_memo_elim_m := {memos, ctx, goal, pf} => {
+/// Build a temporary eval-only env enriched with non-colliding Stem-keyed memo entries (`t(mid)`).
+/// Used strictly inside `tag == 12` `Min.eval_mach` calls so nested sub-calls get memo hits without mutating `ctx.env`.
+raw let rec env_with_memos := {memos, mid, env} =>
+	if let Fork(entry, rest) = memos {
+		let (key, y) := entry
+		let sk := t(mid)
+		let (p, log) := env_with_memos(rest, succ(mid), env)
+		(p, cons((1, (sk, y)), cons((9, (key, sk)), log)))
+	} else { env }
+
+/// Replace any Stem-keyed memo sentinels `v_sym(t(mid))` returned by `env_with_memos`, leaving real Nat vars untouched.
+raw let rec resolve_sentinels := {memos, mid, v} =>
+	if let Fork(entry, rest) = memos {
+		let (_key, y) := entry
+		let v1 := Min.subst_val(v, t(mid), y)
+		resolve_sentinels(rest, succ(mid), v1)
+	} else { v }
+
+/// Full 19-op `core/min_kernel.disp` proof-tree walker eliminating `IndOp.MemoEval` (tag 12).
+/// Supports direct & nested cached `MemoEval`, `Split(r)` on all 5 `Val` shapes (`VSym`/`VLeaf`/`VStem`/`VFork`/`VEq1`),
+/// non-branching `StepHyp(r)` on concrete values, and pruned-branch stripping. Any unsupported adversarial form
+/// (e.g. `Unpack(r)` on a non-symbolic value) is left untranslated and safely rejected by `F_prod_verified`.
+raw let rec min_memo_elim_m := {memos, ctx, goal, pf} => {
 	let (env, next_n) := ctx
 	let (pruned, log) := env
 	if (pruned) { strip_memo_pf(pf) }
@@ -297,7 +323,10 @@ raw rec min_memo_elim_m := {memos, ctx, goal, pf} => {
 			if (tag == 12 && is_fork(arg) && is_fork(arg.snd)) {
 				let (f, x, steps) := arg
 				let hit := if (is_zero(steps)) { t } else { prod_memo_lookup(memos, env, f, x) }
-				let res := if (is_stem(hit)) { hit } else { Min.eval_mach(env, steps, (1, (f, x, nil))) }
+				let res := if (is_stem(hit)) { hit }
+					else if let Stem(y0) = Min.eval_mach(env_with_memos(memos, 0, env), steps, (1, (f, x, nil))) {
+						t(resolve_sentinels(memos, 0, y0))
+					} else { t }
 				if let Stem(y) = res {
 					min_memo_elim_m(cons(((f, x), y), memos), ctx, goal, prod_subst_pf(k, next_n, y))
 				} else { pf }
@@ -312,35 +341,54 @@ raw rec min_memo_elim_m := {memos, ctx, goal, pf} => {
 				} else { pf }
 			} else if (tag == 2 && is_fork(arg) && is_fork(arg.snd)) {
 				let (u, P, steps) := arg
-				let scan := Min.sequence_at(steps, ctx, true,
-					Min.m_step_core_go(true, Min.resolve_head(log, P), Min.resolve_head(log, Min.v_sym(u)), nil))
-				if let Stem(parts) = scan {
-					eff_op(op, min_memo_elim_m(memos, (Min.after_subst(ctx, Min.learn_sequence_base(8, ctx, steps, parts)), next_n), goal, k))
+				if (is_stem(u)) {
+					let sv := Min.resolve_head(log, stem_child(u))
+					if (Min.v_is_sym(sv)) {
+						min_memo_elim_m(memos, ctx, goal, eff_op((2, (sv.snd, (P, steps))), k))
+					} else {
+						let scan := Min.sequence_at(steps, ctx, true,
+							Min.m_step_core_go(true, Min.resolve_head(log, P), sv, nil))
+						if let Stem(parts) = scan {
+							min_memo_elim_m(memos, (Min.after_subst(ctx, Min.learn_sequence_base(8, ctx, steps, parts)), next_n), goal, k)
+						} else {
+							let m := scan.snd
+							let (_q, _w, st) := m.snd
+							if (not(is_fork(m) && m.fst == 2) || is_nil(st)) {
+								min_memo_elim_m(memos, (Min.after_subst(ctx, Min.invert_base(0, ctx, m, false)), next_n), goal, k)
+							} else { pf }
+						}
+					}
 				} else {
-					let m := scan.snd
-					let (q, w, st) := m.snd
-					if (is_fork(m) && m.fst == 2 && Min.v_is_fork(q) && Min.v_is_fork(Min.v_left(q)) &&
-						not(Min.is_fix_val(q)) && Min.descendant_of(env, u, w) && is_fork(k) && is_fork(k.snd)) {
-						let (k0, k1, k2) := k
-						let arm := {val, nx} => MinW.mm_arm(env, steps, w, q, st, val, nx)
-						eff_op(op, (min_memo_elim_m(memos, arm(t(t), next_n), goal, k0),
-							(min_memo_elim_m(memos, arm(Min.v_stem(Min.v_sym(next_n)), succ(next_n)), goal, k1),
-							 min_memo_elim_m(memos, arm(Min.v_fork(Min.v_sym(next_n), Min.v_sym(succ(next_n))), succ(succ(next_n))), goal, k2))))
-					} else if (not(is_fork(m) && m.fst == 2) || is_nil(st)) {
-						eff_op(op, min_memo_elim_m(memos, (Min.after_subst(ctx, Min.invert_base(0, ctx, m, false)), next_n), goal, k))
-					} else if (is_fork(st)) {
-						let (st_hd, st_tl) := st
-						if (is_fork(st_hd) && st_hd.fst == 1 && is_fork(k)) {
-							if let Stem((yes, no)) = Min.decode_branch_fn(st_hd.snd) {
-								let br := {e, v} =>
-									(Min.after_subst(ctx, Min.inv_step(steps, (e, next_n), Min.m_deliver_go(st_tl, true, v))), next_n)
-								let e_pos := if (Min.v_is_eq1(q)) { Min.assume_eq_pair(env, q.snd, w) }
-									else if (Min.v_is_sym(w)) { (pruned, cons((3, (w, q)), log)) } else { env }
-								let e_neg := if (Min.v_is_eq1(q)) { (pruned, cons((10, (q.snd, w)), log)) } else { env }
-								eff_op(op, (min_memo_elim_m(memos, br(e_pos, yes), goal, k.fst), min_memo_elim_m(memos, br(e_neg, no), goal, k.snd)))
+					let scan := Min.sequence_at(steps, ctx, true,
+						Min.m_step_core_go(true, Min.resolve_head(log, P), Min.resolve_head(log, Min.v_sym(u)), nil))
+					if let Stem(parts) = scan {
+						eff_op(op, min_memo_elim_m(memos, (Min.after_subst(ctx, Min.learn_sequence_base(8, ctx, steps, parts)), next_n), goal, k))
+					} else {
+						let m := scan.snd
+						let (q, w, st) := m.snd
+						if (is_fork(m) && m.fst == 2 && Min.v_is_fork(q) && Min.v_is_fork(Min.v_left(q)) &&
+							not(Min.is_fix_val(q)) && Min.descendant_of(env, u, w) && is_fork(k) && is_fork(k.snd)) {
+							let (k0, k1, k2) := k
+							let arm := {val, nx} => MinW.mm_arm(env, steps, w, q, st, val, nx)
+							eff_op(op, (min_memo_elim_m(memos, arm(t(t), next_n), goal, k0),
+								(min_memo_elim_m(memos, arm(Min.v_stem(Min.v_sym(next_n)), succ(next_n)), goal, k1),
+								 min_memo_elim_m(memos, arm(Min.v_fork(Min.v_sym(next_n), Min.v_sym(succ(next_n))), succ(succ(next_n))), goal, k2))))
+						} else if (not(is_fork(m) && m.fst == 2) || is_nil(st)) {
+							eff_op(op, min_memo_elim_m(memos, (Min.after_subst(ctx, Min.invert_base(0, ctx, m, false)), next_n), goal, k))
+						} else if (is_fork(st)) {
+							let (st_hd, st_tl) := st
+							if (is_fork(st_hd) && st_hd.fst == 1 && is_fork(k)) {
+								if let Stem((yes, no)) = Min.decode_branch_fn(st_hd.snd) {
+									let br := {e, v} =>
+										(Min.after_subst(ctx, Min.inv_step(steps, (e, next_n), Min.m_deliver_go(st_tl, true, v))), next_n)
+									let e_pos := if (Min.v_is_eq1(q)) { Min.assume_eq_pair(env, q.snd, w) }
+										else if (Min.v_is_sym(w)) { (pruned, cons((3, (w, q)), log)) } else { env }
+									let e_neg := if (Min.v_is_eq1(q)) { (pruned, cons((10, (q.snd, w)), log)) } else { env }
+									eff_op(op, (min_memo_elim_m(memos, br(e_pos, yes), goal, k.fst), min_memo_elim_m(memos, br(e_neg, no), goal, k.snd)))
+								} else { pf }
 							} else { pf }
 						} else { pf }
-					} else { pf }
+					}
 				}
 			} else if (tag == 3 && Min.valid_goal(goal)) {
 				let (_lvl, root, m) := goal.snd
@@ -486,7 +534,7 @@ raw rec min_memo_elim_m := {memos, ctx, goal, pf} => {
 					let sv := Min.resolve_head(log, stem_child(arg))
 					if (Min.v_is_sym(sv)) {
 						eff_op((17, sv.snd), memo_split3(min_memo_elim_m, memos, env, sv.snd, next_n, goal, k))
-					} else if (Min.v_is_leaf(sv) && is_fork(k)) {
+					} else if ((Min.v_is_leaf(sv) || Min.v_is_eq1(sv)) && is_fork(k)) {
 						min_memo_elim_m(memos, ctx, goal, k.fst)
 					} else if (Min.v_is_stem(sv) && is_fork(k) && is_fork(k.snd)) {
 						let (_k0, k1, _k2) := k
