@@ -225,6 +225,13 @@
     verifyTypes={samples['types-poly'].verifyTypes}
     breakIt={samples['types-poly'].breakIt}
   />
+  <Code
+    code={samples['erased-poly'].code}
+    runnable
+    context={samples['erased-poly'].context}
+    verifyTypes={samples['erased-poly'].verifyTypes}
+    breakIt={samples['erased-poly'].breakIt}
+  />
   <Aside title="Universe levels without paradoxes.">
     <p>
       <code>Type</code> is an alias for <code>Type_0</code>, which inhabits <code>Type_1</code>,

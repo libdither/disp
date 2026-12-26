@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Component } from 'svelte'
   import { onMount } from 'svelte'
-  import { pushState } from '$app/navigation'
+  import { afterNavigate, pushState } from '$app/navigation'
   import { afterViewTransition, isInViewTransition } from '$lib/afterTransition'
   import CapabilitiesView from '$lib/status/CapabilitiesView.svelte'
   import statusCounts from '$lib/status/status-counts.json'
@@ -38,6 +38,22 @@
     const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`
     if (next !== cur) pushState(next, {})
   }
+
+  // Kick off lazy tab chunk fetch immediately on client boot so ?view=checkers / ?view=codebase
+  // download in parallel with initial hydration instead of waiting for CapabilitiesView to mount.
+  if (typeof window !== 'undefined') {
+    const initial = readViewFromSearch(window.location.search)
+    if (initial !== 'capabilities') void ensureView(initial)
+  }
+
+  afterNavigate(({ to }) => {
+    if (!to) return
+    const next = readViewFromSearch(to.url.search)
+    if (next !== activeView) {
+      activeView = next
+      void ensureView(next)
+    }
+  })
 
   // Defer below-the-fold matrix & breakdown during in-app View Transitions (SSR/direct loads render immediately).
   let belowFoldReady = $state(!isInViewTransition())
