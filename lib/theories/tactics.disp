@@ -39,7 +39,7 @@ raw transfer    := ProofOp.Univ_Transfer
 
 /// Leaf requests the premise. A stem carries the result in the extended context.
 raw with_premise := {op, pf, rest} =>
-	op.with_k({response} => if (is_leaf(response)) { pf } else { rest(stem_child(response)) })
+	Eff.with_k(op, {response} => if (is_leaf(response)) { pf } else { rest(stem_child(response)) })
 
 /// Tactic tags are strings. Kernel operation tags are numbers.
 raw export Effect.new("TacOp", <
