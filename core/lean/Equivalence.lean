@@ -1,4 +1,5 @@
 import Handlers
+import Transfer
 
 namespace DispCore.Paired
 open KernelTree KernelLift
@@ -51,12 +52,18 @@ theorem comparison_formed : EffTy 0 (tPi t_Tree comparison)
 theorem certified_transfer {row deps v pf c}
     (accepted : EvalsTo t_B (.fork row (.fork deps (.fork (tPi t_Tree comparison) (.fork v pf)))) tTrue)
     (ok : EvalsTo FlatTree.t_check_cert c tTrue) : Transfer c := by
-  obtain ⟨y, _, h⟩ := bProofs.check_cert_sound _ _ _ _ _ accepted 0 _ comparison_formed c (tree_total c)
-  have eq := (tEq_eval_true_inv h).2
-  have yes := evalsTo_det (FlatLift.check_cert_l1 c) ok
-  exact transfer (show EvalsTo t_check_cert c tTrue by
-    rw [← yes, eq]
-    exact check_cert_l1 c)
+  have ⟨hr, _⟩ := DispCore.certified_transfer_eq kernelCertified FlatLift.check_cert_l1 check_cert_l1 accepted
+  obtain ⟨d, hd, hM, _⟩ := hr c ok
+  rw [evalsTo_det hd (evals_I c)] at hM
+  exact transfer hM
+
+/-- General parameterized route: any `refinesType` witness accepted by `t_check_cert`
+    certifies `FlatTree.t_check_cert` as a `CertifiedChecker` without `store_replay`. -/
+theorem flat_certified_of_refines {row deps v pf}
+    (accepted : EvalsTo t_B
+      (.fork row (.fork deps (.fork (refinesType t_check_cert FlatTree.t_check_cert t_id_comb t_tree_eq) (.fork v pf)))) tTrue) :
+    CertifiedChecker FlatTree.t_check_cert :=
+  (DispCore.certified_transfer kernelCertified sameClaimCheck_eq accepted).2
 
 #print axioms r_passed_m
 #print axioms paired_imports
@@ -65,4 +72,5 @@ theorem certified_transfer {row deps v pf c}
 #print axioms flat_transfer
 #print axioms comparison_formed
 #print axioms certified_transfer
+#print axioms flat_certified_of_refines
 end DispCore.Paired

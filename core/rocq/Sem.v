@@ -4,7 +4,7 @@
   100% constructive mirror of `core/lean/Sem.lean` (zero axioms).
 *)
 From Corelib Require Import Init.Prelude Init.Nat Init.Peano.
-From DispCore Require Import Tree KernelTree Spec.
+From DispCore Require Import Tree Semantics.
 
 (* ================================================================ *)
 (* Basic arithmetic helpers (no Stdlib needed)                      *)

@@ -1,0 +1,67 @@
+// Verified runtime, collision-safety, and real-certificate tests for `trie_memo_checker.disp`.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../virtual_double/hash_map.disp"
+open use "trie_memo_checker.disp"
+
+let Min := use raw "../../core/min_kernel.disp"
+let MinW := use raw "min_witness_bundle.disp"
+let C2 := use "rule_elim_bench.disp"
+
+// ---- 1. Verified depth-5 `TrieMap` store (32 buckets) vs Layer 1 `Min.env_lookup_tagged` ----
+
+let f0 := min_flat_empty
+let te0 := trie_env_encode(5, tree_hash5, f0)
+test trie_env_lookup_typed(5, tree_hash5, 0, te0) = min_lookup_tagged(f0.snd, 8, 0)
+
+let f1 := min_flat_push((8, (1, 101)), min_flat_push((1, (1, 201)), min_flat_push((2, (1, 2)),
+	min_flat_push((8, (1, 99)), min_flat_push((8, (2, 102)), min_flat_push((7, (3, 0)), f0))))))
+let te1 := trie_env_encode(5, tree_hash5, f1)
+
+// Shadowing (`key 1`: newest `101` shadows older `99`), hits, misses, and non-indexed tags all agree.
+test trie_env_lookup_typed(5, tree_hash5, 1, te1) = t(101)
+test trie_env_lookup_typed(5, tree_hash5, 1, te1) = min_lookup_tagged(f1.snd, 8, 1)
+test trie_env_lookup_typed(5, tree_hash5, 2, te1) = min_lookup_tagged(f1.snd, 8, 2)
+test trie_env_lookup_typed(5, tree_hash5, 9, te1) = t
+test trie_env_lookup_subst(5, tree_hash5, 1, te1) = t(201)
+test trie_env_lookup_subst(5, tree_hash5, 1, te1) = min_lookup_tagged(f1.snd, 1, 1)
+
+// Explicit constant-hash collision test: all keys collide into bucket 0, shadowing still exact.
+let const_hash5 := {_x} => [false, false, false, false, false]
+let te_col := trie_env_encode(5, const_hash5, f1)
+test trie_env_lookup_typed(5, const_hash5, 1, te_col) = min_lookup_tagged(f1.snd, 8, 1)
+test trie_env_lookup_typed(5, const_hash5, 2, te_col) = min_lookup_tagged(f1.snd, 8, 2)
+test trie_env_lookup_typed(5, const_hash5, 9, te_col) = min_lookup_tagged(f1.snd, 8, 9)
+
+// ReprView pipelines (`trie_lookup_typed_view` & `trie_mixed_pipeline_view`) match spec exactly.
+let v_lookup := trie_lookup_typed_view(5, tree_hash5, 1)
+test v_lookup.value(f1) = v_lookup.spec(f1)
+test v_lookup.value(f1) = t(101)
+
+let v_pipe := trie_mixed_pipeline_view(5, tree_hash5, 10, 20, 42, 777, 1, 2, 3, 4, 5, 0, 42)
+test v_pipe.value(f1) = v_pipe.spec(f1)
+test v_pipe.value(f1) = t(777)
+
+// ---- 2. Verified `MemoCell` + `BucketCache` batch checker on real Layer 1 & Layer 2 checkers ----
+
+// Layer 1 `Min.check_cert` on repeated `cert_nat_add` + rejected `cert_add_rhs` (uses `MemoEval`).
+let min_batch := [C2.cert_nat_add, C2.cert_nat_add, C2.cert_add_rhs, C2.cert_nat_add, C2.cert_add_rhs]
+test memo_batch_check(Min.check_cert, cert_slot, min_batch) = [true, true, false, true, false]
+test memo_batch_check(Min.check_cert, cert_slot, min_batch) = batch_check_spec(min_batch, Min.check_cert)
+test memo_check_all(Min.check_cert, cert_slot, [C2.cert_nat_add, C2.cert_nat_add, C2.cert_nat_add]) = true
+test memo_check_all(Min.check_cert, cert_slot, min_batch) = false
+
+// Certified Layer 2 `MinW.F_prod_min` (grounded at `MinTree.t_check_cert` via `MinWitness`)
+// on repeated production certs (`nat_add`, `add_rhs`, `ack`, `reuse_left`)!
+let prod_batch := [C2.cert_nat_add, C2.cert_add_rhs, C2.cert_ack, C2.cert_reuse_left, C2.cert_ack, C2.cert_add_rhs, C2.cert_nat_add]
+test memo_check_all(MinW.F_prod_min, cert_slot, prod_batch) = true
+test memo_batch_check(MinW.F_prod_min, cert_slot, prod_batch) = batch_check_spec(prod_batch, MinW.F_prod_min)
+
+// Constant-slot collision test: all certs share slot `t`, exact verdicts still preserved!
+let const_slot := {_c} => t
+test memo_batch_check(Min.check_cert, const_slot, min_batch) = [true, true, false, true, false]
+test memo_check_all(MinW.F_prod_min, const_slot, prod_batch) = true
+
+// ReprView batch checker matches spec on real certs.
+let v_memo := memo_batch_check_view(MinW.F_prod_min, cert_slot)
+test v_memo.value(prod_batch) = v_memo.spec(prod_batch)

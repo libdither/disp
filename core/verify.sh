@@ -29,17 +29,26 @@ EQUIV=()
 LEAN_EQUIV=()
 SEMANTICS=(treePCA exact_iff formed_cumul realizes_iff sigma_join tySemEff_sigma sections
            constructors w_induction universe_decode universe_closed tree_any_distinct tree_elimination equality_decode base_decode)
+TRANSFER=(kernelCertified sameClaim_refl sameClaim_trans refines_refl refines_trans transfer_of_refines
+          sameClaimCheck_eq certRowsOk_policy sameClaim_of_certRowsOk sameClaim_of_same_header
+          refines_formed certified_transfer certified_chain eqComparison_formed certified_transfer_eq
+          kernelTotal fnTreeTree_formed certified_transfer_param certified_chain_param
+          fnTreeTree2_formed certified_transfer_universal chain_unit_demo)
+WITNESS=()
+LEAN_WITNESS=()
 ROCQ_SEMANTICS=("${SEMANTICS[@]}" RealizabilitySpec.accepted RealizabilitySpec.certified)
 RUN_EXPORT=0
 RUN_TEST=0
 RUN_LEAN=0
 RUN_ROCQ=0
+RUN_WITNESS=0
 SELECTED=0
 
 for arg in "$@"; do
   case "$arg" in
     --strict) STRICT=1 ;;
     --paired) PAIRED=1 ;;
+    --witness) RUN_WITNESS=1 ;;
     --export) RUN_EXPORT=1; SELECTED=1 ;;
     --test)   RUN_TEST=1;   SELECTED=1 ;;
     --lean)   RUN_LEAN=1;   SELECTED=1 ;;
@@ -50,7 +59,7 @@ done
 
 if [ "$SELECTED" -eq 0 ]; then
   RUN_EXPORT=1; RUN_TEST=1; RUN_LEAN=1; RUN_ROCQ=1
-  if grep -Fq 'store_buckets.disp' core/kernel.disp; then PAIRED=1; fi
+  if grep -Fq 'store_buckets.disp' core/kernel.disp; then PAIRED=1; RUN_WITNESS=1; fi
 fi
 
 find_tool() {
@@ -67,6 +76,10 @@ find_tool() {
 if [ "$RUN_EXPORT" -eq 1 ]; then
   echo "==> [1/4] Checking kernel.lock.json and generating Lean/Rocq trees for core/kernel.disp..."
   ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  if [ "$RUN_WITNESS" -eq 1 ]; then
+    ./scripts/capped.sh python core/fast_lift.py --compiler "${DISP_NATIVE:-bin/disp}"
+    ./scripts/capped.sh python core/export_witness.py --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
 fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
@@ -87,7 +100,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [[ "$PAIRED" == 1 ]]; then
-  EQUIV=(r_passed_m paired_imports paired_handlers store_replay flat_transfer comparison_formed certified_transfer)
+  EQUIV=(r_passed_m paired_imports paired_handlers store_replay flat_transfer comparison_formed certified_transfer flat_certified_of_refines)
   LEAN_EQUIV=("${EQUIV[@]/#/Paired.}")
   if [[ -z "${PAIRED_EXPORTS:-}" ]]; then
     PAIR_TMP="$(mktemp -d "${TMPDIR:-/tmp}/disp-pair-XXXXXX")"
@@ -97,6 +110,28 @@ if [[ "$PAIRED" == 1 ]]; then
   grep -Fq 'def t_empty_env : Tree := (Tree.fork t_false t_true)' "$PAIRED_EXPORTS/lean/FlatTree.lean"
   grep -Fq 'Definition t_empty_env : Tree := (TFork t_false t_true).' "$PAIRED_EXPORTS/rocq/FlatTree.v"
 fi
+if [[ "$RUN_WITNESS" == 1 ]]; then
+  WITNESS=(hop1_accepted hop1_certified F_fast_total sameClaimCheck_witness hop2_accepted hop2_chained)
+  LEAN_WITNESS=("${WITNESS[@]/#/Witness.}")
+fi
+
+lean_witness() {
+  local m
+  if [[ "$RUN_WITNESS" == 1 ]]; then
+    for m in FastLift WitnessTree WitnessLift WitnessSteps Witness; do
+      "$LEAN_EXE" -R core/lean -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean" || return 1
+    done
+  fi
+}
+
+rocq_witness() {
+  local m
+  if [[ "$RUN_WITNESS" == 1 ]]; then
+    for m in FastLift WitnessTree WitnessLift Witness; do
+      "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v" || return 1
+    done
+  fi
+}
 
 lean_pair() {
   local m dir
@@ -126,6 +161,11 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     echo "==> Generating missing Lean proof exports for core/kernel.disp..."
     ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
   fi
+  if [ "$RUN_WITNESS" -eq 1 ] && { [ ! -f core/lean/FastLift.lean ] || [ ! -f core/lean/WitnessSteps.lean ]; }; then
+    echo "==> Generating missing Lean witness exports..."
+    ./scripts/capped.sh python core/fast_lift.py --lean-only --compiler "${DISP_NATIVE:-bin/disp}"
+    ./scripts/capped.sh python core/export_witness.py --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
   echo "==> [3/4] Compiling Lean 4 proofs for core/kernel.disp..."
   LEAN_EXE="$(find_tool lean LEAN_BIN '/nix/store/*-lean4-*/bin/lean')" || {
     echo "ERROR: lean binary not found" >&2; exit 1
@@ -141,20 +181,22 @@ if [ "$RUN_LEAN" -eq 1 ]; then
       if (line ~ /(^|[^[:alnum:]_])(sorry|admit|axiom)([^[:alnum:]_]|$)/) found = 1
     }
     END { exit(found ? 0 : 1) }
-  ' core/lean/Spec.lean; then
-    echo "ERROR: core/lean/Spec.lean must contain only theorem statements" >&2; exit 1
+  ' core/lean/Semantics.lean core/lean/Spec.lean; then
+    echo "ERROR: core/lean/{Semantics,Spec}.lean must contain only definitions and theorem statements" >&2; exit 1
   fi
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-lean-XXXXXX")"
-  for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound; do
+  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem Store Model Recursors Sound; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   LEAN_OUT="$(export LEAN_PATH="$TMP_LEAN"
     "$LEAN_EXE" -o "$TMP_LEAN/Proofs.olean" core/lean/Proofs.lean 2>&1 &&
     "$LEAN_EXE" -o "$TMP_LEAN/StoreReplay.olean" core/lean/StoreReplay.lean 2>&1 &&
     "$LEAN_EXE" -o "$TMP_LEAN/Replay.olean" core/lean/Replay.lean 2>&1 &&
+    "$LEAN_EXE" -o "$TMP_LEAN/Realizability.olean" core/lean/Realizability.lean 2>&1 &&
+    "$LEAN_EXE" -o "$TMP_LEAN/Transfer.olean" core/lean/Transfer.lean 2>&1 &&
     lean_pair 2>&1 &&
-    "$LEAN_EXE" core/lean/Realizability.lean 2>&1)" || {
+    lean_witness 2>&1)" || {
     printf '%s\n' "$LEAN_OUT" >&2; exit 1
   }
   printf '%s\n' "$LEAN_OUT"
@@ -177,7 +219,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
       Effects.EffSem_and_then Effects.EffUpK_and_then_iff \
       Effects.tySemEff_valid Effects.tySemEff_pi Effects.tySemEff_w Effects.w_rec_sound \
       Effects.tySemEff_univ Effects.tySemEff_request_lt Effects.tySemEff_no_curry \
-      "${CERT_AUDIT[@]}" "${REPLAY[@]}" "${LEAN_EQUIV[@]}" "${SEMANTICS[@]}" realizability \
+      "${CERT_AUDIT[@]}" "${REPLAY[@]}" "${LEAN_EQUIV[@]}" "${SEMANTICS[@]}" realizability "${TRANSFER[@]}" "${LEAN_WITNESS[@]}" \
       bProofs elim_rejects_recursion elim_rejects_w_fix elim_import store_partition SoundStore.SameHistory.project store_observations; do
       name="DispCore.$theorem"
       if grep -Fq "'$name' does not depend on any axioms" <<<"$LEAN_OUT"; then continue; fi
@@ -201,6 +243,11 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
     echo "==> Generating missing Rocq proof exports for core/kernel.disp..."
     ./scripts/capped.sh python core/export.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
   fi
+  if [ "$RUN_WITNESS" -eq 1 ] && { [ ! -f core/rocq/FastLift.v ] || [ ! -f core/rocq/WitnessLift.v ]; }; then
+    echo "==> Generating missing Rocq witness exports..."
+    ./scripts/capped.sh python core/fast_lift.py --rocq-only --compiler "${DISP_NATIVE:-bin/disp}"
+    ./scripts/capped.sh python core/export_witness.py --compiler "${DISP_NATIVE:-bin/disp}"
+  fi
   echo "==> [4/4] Compiling Rocq 9 proofs for core/kernel.disp..."
   ROCQ_EXE="$(find_tool rocq ROCQ_BIN '/nix/store/*-rocq-*/bin/rocq')" || {
     echo "ERROR: rocq binary not found" >&2; exit 1
@@ -215,33 +262,38 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
       if (line ~ /(^|[^[:alnum:]_])(Admitted|Axiom)([^[:alnum:]_]|$)/) found = 1
     }
     END { exit(found ? 0 : 1) }
-  ' core/rocq/Spec.v; then
-    echo "ERROR: core/rocq/Spec.v must contain only theorem statements" >&2; exit 1
+  ' core/rocq/Semantics.v core/rocq/Spec.v; then
+    echo "ERROR: core/rocq/{Semantics,Spec}.v must contain only definitions and theorem statements" >&2; exit 1
   fi
 
   TMP_ROCQ="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-rocq-XXXXXX")"
   cp core/rocq/*.v "$TMP_ROCQ/"
   if [ "$STRICT" = "1" ]; then
     # Rocq prints identical closed-context lines without naming the theorem.
-    ROCQ_AUDIT_FILES=("$TMP_ROCQ/Proofs.v" "$TMP_ROCQ/StoreReplay.v" "$TMP_ROCQ/Replay.v" "$TMP_ROCQ/Realizability.v")
+    ROCQ_AUDIT_FILES=("$TMP_ROCQ/Proofs.v" "$TMP_ROCQ/StoreReplay.v" "$TMP_ROCQ/Replay.v" "$TMP_ROCQ/Realizability.v" "$TMP_ROCQ/Transfer.v")
     if [ "$PAIRED" -eq 1 ]; then
       ROCQ_AUDIT_FILES+=("$TMP_ROCQ/Equivalence.v")
     fi
-    for theorem in "${CERT_AUDIT[@]}" "${REPLAY[@]}" "${EQUIV[@]}" "${ROCQ_SEMANTICS[@]}"; do
+    if [ "$RUN_WITNESS" -eq 1 ]; then
+      ROCQ_AUDIT_FILES+=("$TMP_ROCQ/Witness.v")
+    fi
+    for theorem in "${CERT_AUDIT[@]}" "${REPLAY[@]}" "${EQUIV[@]}" "${ROCQ_SEMANTICS[@]}" "${TRANSFER[@]}" "${WITNESS[@]}"; do
       if ! grep -Fxq "Print Assumptions $theorem." "${ROCQ_AUDIT_FILES[@]}"; then
         echo "ERROR: --strict failed — missing Rocq audit for $theorem" >&2
         exit 1
       fi
     done
   fi
-  for m in Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound; do
+  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem Store Model Recursors Sound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Proofs.v" 2>&1 &&
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/StoreReplay.v" 2>&1 &&
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Replay.v" 2>&1 &&
+    "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Realizability.v" 2>&1 &&
+    "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Transfer.v" 2>&1 &&
     rocq_pair 2>&1 &&
-    "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Realizability.v" 2>&1)" || {
+    rocq_witness 2>&1)" || {
     printf '%s\n' "$ROCQ_OUT" >&2; exit 1
   }
   printf '%s\n' "$ROCQ_OUT"
@@ -249,7 +301,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    expected=$((61 + ${#REPLAY[@]} + ${#EQUIV[@]} + ${#ROCQ_SEMANTICS[@]}))
+    expected=$((61 + ${#REPLAY[@]} + ${#EQUIV[@]} + ${#ROCQ_SEMANTICS[@]} + ${#TRANSFER[@]} + ${#WITNESS[@]}))
     if [ "$CLOSED_COUNT" -ne "$expected" ]; then
       echo "ERROR: --strict failed — expected $expected 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1

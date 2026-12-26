@@ -1,0 +1,159 @@
+// Untrusted proof-step trace recorder for zero-axiom external witness verification in Lean 4 & Rocq 9.
+// Records the exact normalized child `Req`s at every `ProofOp` step; Lean 4 & Rocq 9 independently
+// re-verify every single step against `dispatch_row_m` via `rfl` / `reflexivity.` and `eff_step_trace`.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain)
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/eff.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+
+// Trace node tags:
+//   0 : Pruned(req)
+//   1 : Left(req, sub_trace)
+//   2 : Right(req, sub_trace)
+//   3 : Step(req, child_reqs, child_traces)
+
+raw let trace_on_op := {ctx, goal, steps, k, code, f} =>
+	if let Stem((tag, A, rest, resume)) = Ops.read(ctx.env, goal, steps) {
+		let pf := if (resume == v_conc(eff_pure)) { k } else { k.fst }
+		let head := f(A, rest, pf)
+		if (resume == v_conc(eff_pure)) { head }
+		else {
+			let next := ctx.with_env(Ty.fact(ctx.env, tag, A, rest))
+			let tail := Req.new(next, with_mach(goal, Mach.MRun(resume, v_leaf, nil)), k.snd)
+			// Append tail to head (head has 0, 1, or 2 items)
+			if (is_nil(head)) { [tail] }
+			else if (is_nil(head.snd)) { [head.fst, tail] }
+			else { [head.fst, head.snd.fst, tail] }
+		}
+	} else { nil }
+
+raw let trace_form := {ctx, lvl, A, fam, k} => {
+	let U := v_conc(Universe(lvl))
+	let u := ctx.next
+	[Req.new(ctx, goal_call(U, A), k.fst),
+	 Req.new(Ctx.new(Ty.assume(ctx.env, A, u), succ(u)), goal_result(U, fam, v_sym(u)), k.snd)]
+}
+
+raw let trace_step_hyp := {ctx, goal, u, P, steps, k} => {
+	let env := ctx.env
+	let scan := sequence_at(steps, ctx, true, start_hyp(env, P, u))
+	if let Stem(parts) = scan {
+		[Req.new(ctx.with_env(Ops.learn_sequence(8, ctx, steps, parts)), goal, k)]
+	} else {
+		let m := scan.snd
+		let (q, w, st) := m.snd
+		if (Mach.is_m_stuck(m) && Ops.is_triage_val(q) && descendant_of(env, u, w)) {
+			let n := ctx.next
+			let arm := {val, nx} => {
+				let e0 := env.push_subst(w.snd, val)
+				let e1 := Ops.invert_step(Ctx.new(e0, nx), steps, m_step_core_go(true, q, val, st))
+				Ops.refine_ctx(env, e1, nx)
+			}
+			[Req.new(arm(v_leaf, n), goal, k.fst),
+			 Req.new(arm(v_stem(v_sym(n)), succ(n)), goal, k.snd.fst),
+			 Req.new(arm(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))), goal, k.snd.snd)]
+		} else if (not(Mach.is_m_stuck(m)) || is_nil(st)) {
+			[Req.new(ctx.with_env(Ops.invert(0, ctx, m, false)), goal, k)]
+		} else if let MFrame.FRes(sf) = st.fst {
+			if let Stem((yes, no)) = decode_branch_fn(sf) {
+				let branch := {e, v} => Ops.after_subst(ctx,
+					Ops.invert_step(ctx.with_env(e), steps, m_deliver_go(st.snd, true, v)))
+				[Req.new(ctx.with_env(branch(learn_stuck(env, q, w), yes)), goal, k.fst),
+				 Req.new(ctx.with_env(branch(learn_negative(env, q, w), no)), goal, k.snd)]
+			} else { nil }
+		} else { nil }
+	}
+}
+
+raw let trace_fn_call := {ctx, goal, f, A, fam, x, steps, pf_x, k} =>
+	if let Stem(rty) = eval_mach(ctx.env, steps, Mach.MRun(fam, x, nil)) {
+		let env1 := Ops.call_env(ctx, f, x, rty)
+		[Req.new(ctx, goal_call(A, x), pf_x), Req.new(Ctx.new(env1, succ(ctx.next)), goal, k)]
+	} else { nil }
+
+raw let trace_op_children := {ctx, goal, op, k} =>
+	if let Stem(p) = proj_pure(op) {
+		match p {
+			PureOp.Check(_) => nil,
+			PureOp.AndThen(steps) =>
+				if let Stem((A, v, thunk)) = sequence_at(steps, ctx, valid_goal(goal), goal_mach(goal)) {
+					let next := ctx.with_env(Ty.assume_val(ctx, A, v))
+					[Req.new(ctx, with_mach(goal, Mach.MRun(A, v, nil)), k.fst),
+					 Req.new(next, with_mach(goal, Mach.MRun(thunk, v_leaf, nil)), k.snd)]
+				} else { nil },
+			PureOp.Cut(T_cut, v_cut) =>
+				[Req.new(ctx, goal_call(v_conc(T_cut), v_conc(v_cut)), k.fst),
+				 Req.new(ctx.with_env(Ty.assume_val(ctx, v_conc(T_cut), v_conc(v_cut))), goal, k.snd)],
+			PureOp.StepHyp(u, P, steps) => trace_step_hyp(ctx, goal, u, P, steps, k),
+			PureOp.StepGoal(n) => [Req.new(ctx, Goal.Eff(to_call(n, ctx.env, goal.snd)), k)],
+			_ => nil,
+		}
+	} else if let Stem(p) = proj_pi(op) {
+		match p {
+			PiOp.Check(steps) => trace_on_op(ctx, goal, steps, k, 0, {A, rest, pf} => {
+				let fam := v_left(rest)
+				let fn := v_right(rest)
+				if let Goal.Valid(lvl, _, _) = goal { trace_form(ctx, lvl, A, fam, pf) }
+				else {
+					let u := ctx.next
+					let e := Ty.assume(ctx.env, A, u)
+					[Req.new(Ctx.new(e, succ(u)), goal_body(fam, fn, v_sym(u)), pf)]
+				}
+			}),
+			PiOp.App(f0, sig, x0, steps) =>
+				trace_fn_call(ctx, goal, Env.resolve(ctx.env, f0), sig.fst, sig.snd, Env.resolve(ctx.env, x0), steps, k.fst, k.snd),
+			_ => nil,
+		}
+	} else if let Stem(p) = proj_univ(op) {
+		match p {
+			UnivOp.Check(steps) => {
+				let fuel := if (is_zero(steps)) { 32 } else { steps }
+				trace_on_op(ctx, goal, fuel, k, 1, {j, X, pf} => {
+					let lvl := v_conc_val(j)
+					if let Goal.Valid(_, _, _) = goal { nil }
+					else if (env_has_univ_le(ctx.env.facts, X, lvl) || decides(ctx, X, fuel)) { nil }
+					else {
+						let u := ctx.next
+						let valid := Goal.Valid(lvl, u, Mach.MRun(X, v_sym(u), nil))
+						[Req.new(Ctx.new(Ty.assume(ctx.env, v_conc(Tree), u), succ(u)), valid, pf)]
+					}
+				})
+			},
+			UnivOp.Transfer(steps, lvl) =>
+				if let Stem((tv, _)) = Ops.transfer(steps, ctx.env, goal.snd) {
+					if (env_has_univ_le(ctx.env.facts, tv, lvl)) { nil }
+					else { [Req.new(ctx, goal_call(v_conc(Universe(lvl)), tv), k)] }
+				} else { nil },
+			_ => nil,
+		}
+	} else { nil }
+
+raw rec trace_list := {go, reqs} =>
+	if let Fork(r, rest) = reqs {
+		cons(go(r), trace_list(go, rest))
+	} else { nil }
+
+raw rec trace_engine := {branch, req} => {
+	let (ctx, goal, pf) := req
+	if (ctx.env.pruned) { (0, req, nil) }
+	else if let Fork(l, r) = branch {
+		if (branch == pf) {
+			let children := trace_op_children(ctx, goal, eff_op_val(pf), r)
+			(3, req, (children, trace_list(trace_engine(r), children)))
+		} else if (pf == l) { (1, req, trace_engine(l, req)) }
+		else { (2, req, trace_engine(r, req)) }
+	} else { (0, req, nil) }
+}
+
+raw rec assume_deps_env := {deps, env} =>
+	if let Fork(dep, rest) = deps {
+		assume_deps_env(rest, Ty.assume_verified(env, Cert.ty(dep), Cert.val(dep)))
+	} else { env }
+
+raw trace_cert := {c} => {
+	let (row, deps, ty, val, pf) := c
+	let env := assume_deps_env(deps, empty_env)
+	let req := Req.new(Ctx.new(env, 0), goal_call(v_conc(ty), v_conc(val)), pf)
+	(env, trace_engine(pf, req))
+}

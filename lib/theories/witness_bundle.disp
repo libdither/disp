@@ -1,0 +1,146 @@
+// Minimal closed self-contained Cert witnesses for Phase B2 (Hop 1: F_fast) and Phase C1 (Hop 2: F_batch).
+// Exported via `core/export_witness.py` for independent zero-axiom verification in Lean 4 and Rocq 9.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/eff.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+raw open use raw "auto.disp"
+raw open use raw "trace_cert.disp"
+
+raw let seq := {a, b} => triage(b, {_} => b, {_, _} => b, a)
+raw let tS := {a, b} => t(t(a), b)
+raw let apply_to := {x, f} => f(x)
+raw let refines_rhs := {M, D, sc} =>
+	tS(compose(Pair, compose(Data, delayed(compose(M, D)))),
+	   compose(Data, delayed(tS(sc, D))))
+raw let refines_fam := {M, F, D, sc} =>
+	tS(compose(Pi, compose(Data, delayed(F))),
+	   compose(t(t), refines_rhs(M, D, sc)))
+raw let RefinesType := {M, F, D, sc} => Pi(Tree, refines_fam(M, F, D, sc))
+
+// ---- Hop 1 (Phase B2): O(1) structural header guard F_fast (D = id_comb, sc = tree_eq) ----
+
+raw cert_shape := {c} => is_fork(c)
+raw make_fast := {M, c} => if (is_fork(c)) { M(c) } else { false }
+raw F_fast := make_fast(check_cert)
+raw fam_hop1 := {M} => RefinesType(M, make_fast(M), id_comb, tree_eq)
+
+// ---- Hop 2 (Phase C1): Non-identity Poly monad morphism D_batch + SameClaim check ----
+
+raw rec cert_rows_go := {node, is_node, allowed} =>
+	match node {
+		Fork(xl, xr) =>
+			if (is_node) {
+				if (row_subset(xl, allowed)) {
+					if (is_fork(xr) && is_fork(xr.snd) && is_fork(xr.snd.snd)) {
+						cert_rows_go(xr.fst, false, xl)
+					} else { true }
+				} else { false }
+			} else {
+				cert_rows_go(xl, true, allowed) && cert_rows_go(xr, false, allowed)
+			},
+		Stem(xs) => if (is_node) { row_subset(xs, allowed) } else { true },
+		_ => if (is_node) { row_subset(t, allowed) } else { true },
+	}
+
+raw cert_rows_ok := {allowed, node} => cert_rows_go(node, true, allowed)
+
+raw same_claim_check := {c, d} =>
+	Cert.ty(c) == Cert.ty(d) && Cert.val(c) == Cert.val(d) &&
+	row_subset(d.fst, c.fst) && cert_rows_ok(c.fst, c)
+
+raw rec fold_ops := {ops, k} =>
+	match ops {
+		Fork(op, rest) => eff_op(op, fold_ops(rest, k)),
+		_ => k,
+	}
+
+raw rec expand_pf := {pf} =>
+	match pf {
+		Fork(l, r) =>
+			if (is_fork(l) && is_leaf(l.fst)) {
+				let op := l.snd
+				if (is_fork(op) && op.fst == 8) { fold_ops(op.snd, expand_pf(r)) }
+				else { eff_op(op, expand_pf(r)) }
+			} else { pair(expand_pf(l), expand_pf(r)) },
+		_ => pf,
+	}
+
+raw rec d_batch_go := {node, is_node} =>
+	match node {
+		Fork(xl, xr) =>
+			if (is_node) {
+				if (is_fork(xr) && is_fork(xr.snd) && is_fork(xr.snd.snd)) {
+					Cert.new(xl, d_batch_go(xr.fst, false), xr.snd.fst, xr.snd.snd.fst, expand_pf(xr.snd.snd.snd))
+				} else { node }
+			} else {
+				cons(d_batch_go(xl, true), d_batch_go(xr, false))
+			},
+		_ => node,
+	}
+
+raw D_batch := {node} => d_batch_go(node, true)
+
+/// Universal checked-translator combinator: runs `D`, enforces `sc(c, D(c))`, then delegates to `M`.
+raw make_checked := {D, sc, M, c} =>
+	if (apply_to(sc(c), {s} => apply_to(D(c), s))) { apply_to(D(c), M) } else { false }
+raw F_batch := make_checked(D_batch, same_claim_check, F_fast)
+
+raw fam_hop2 := {D, sc, M} => RefinesType(M, make_checked(D, sc, M), D, sc)
+raw fam_hop2_2 := {D, sc} => Pi(Fn(Tree, Tree), fam_hop2(D, sc))
+raw fam_hop2_1 := {D} => Pi(Fn(Tree, Fn(Tree, Tree)), fam_hop2_2(D))
+
+// ---- Minimal 1-cert Hop 1 witness (ROW_BASE, zero deps) ----
+
+raw let hop1_ty := Pi(Fn(Tree, Tree), fam_hop1)
+raw let hop1_val := {M, c, u} =>
+	if (is_fork(c)) {
+		if (M(c)) { (t, t) } else { (seq(u, t), t) }
+	} else { (seq(u, t), t) }
+raw cert_hop1 := {
+	let pfs := auto_cert_module_row(ROW_BASE, 8, 256, [(t, hop1_ty, hop1_val)])
+	if let Stem(ps) = pfs { Cert.new(ROW_BASE, [], hop1_ty, hop1_val, ps.fst) } else { t }
+}
+
+// ---- Minimal 2-cert universal Hop 2 witness (ROW_BASE: c2_aux -> cert_hop2), verified by F_fast ----
+
+raw let h2_aux_ty := Pi(Fn(Tree, Tree), {M} => Pi(Fn(Tree, Tree), {D} => Pi(Fn(Tree, Fn(Tree, Tree)), {sc} =>
+	Pi(Tree, {c} => Pi(Tree, {d} => Pi(Fn(Tree, Tree), {s} =>
+		Fn(Eq(D(c), d), Fn(Eq(sc(c), s),
+			Fn(Data(delayed(make_checked(D, sc, M), c)),
+				Pair(Data(delayed(compose(M, D), c)), Data(delayed(tS(sc, D), c))))))))))))
+raw let h2_aux_val := {M, D, sc, c, d, s, ed, es, u} =>
+	if (s(d)) {
+		if (M(d)) { (seq(ed, seq(es, t)), seq(ed, seq(es, t))) }
+		else { (seq(ed, seq(es, seq(u, t))), seq(ed, seq(es, t))) }
+	} else { (seq(ed, seq(es, seq(u, t))), seq(ed, seq(es, seq(u, t)))) }
+raw c2_aux := {
+	let pfs := auto_cert_module_row(ROW_BASE, 8, 320, [(t, h2_aux_ty, h2_aux_val)])
+	if let Stem(ps) = pfs { Cert.new(ROW_BASE, [], h2_aux_ty, h2_aux_val, ps.fst) } else { t }
+}
+
+raw let hop2_ty := Pi(Fn(Tree, Tree), fam_hop2_1)
+raw let hop2_val := {D, sc, M, c, u} => h2_aux_val(M, D, sc, c, D(c), sc(c), t, t, u)
+raw cert_hop2 := {
+	let pfs := auto_cert_module_imports(ROW_BASE, 8, 384, [c2_aux], [], [(t, hop2_ty, hop2_val)])
+	if let Stem(ps) = pfs { Cert.new(ROW_BASE, [c2_aux], hop2_ty, hop2_val, ps.fst) } else { t }
+}
+
+// Untrusted step traces for O(ops) step-by-step zero-axiom verification in Lean 4 & Rocq 9.
+raw witness_traces := (trace_cert(cert_hop1), trace_cert(c2_aux), trace_cert(cert_hop2))
+
+// Single packed bundle exported to Lean 4 and Rocq 9 via `core/export_witness.py`.
+raw witness_bundle := (
+	(cert_shape, make_fast, F_fast, fam_hop1, cert_hop1),
+	(cert_rows_go, cert_rows_ok, same_claim_check, fold_ops, expand_pf, d_batch_go, D_batch,
+	 make_checked, F_batch, fam_hop2, fam_hop2_2, fam_hop2_1, c2_aux, cert_hop2),
+	witness_traces
+)
+
+test check_cert(cert_hop1) = true
+test check_cert(c2_aux) = true
+test check_cert(cert_hop2) = true
+test F_fast(cert_hop2) = true
+test F_batch(Cert.new(ROW_BASE, [], Fn(Tree, Tree), id_comb,
+	eff_op((8, [eff_op_val(ProofOp.Pi_Check(64)), eff_op_val(ProofOp.Pure_Check(64))]), t))) = true
