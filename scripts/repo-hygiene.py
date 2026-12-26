@@ -4,7 +4,8 @@
 Fails if:
 1. Any tracked file matches `.gitignore` (`git ls-files -c -i --exclude-standard`).
 2. Any committed `.pdf` has a tracked sibling `.typ` source.
-3. Any local link or `#anchor` in active guides or plans is broken.
+3. Any tracked file exceeds `MAX_TRACKED_BYTES` (2 MiB) unless allowlisted.
+4. Any local link or `#anchor` in active guides or plans is broken.
 """
 
 from pathlib import Path
@@ -13,6 +14,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
+MAX_TRACKED_BYTES = 2 * 1024 * 1024
+LARGE_FILE_ALLOWLIST: set[str] = set()
 
 ACTIVE_DOCS = [
     "README.md",
@@ -79,6 +82,14 @@ def main() -> int:
     for path in sorted(tracked):
         if path.endswith(".pdf") and (path[:-4] + ".typ") in tracked:
             errors.append(f"committed PDF duplicates tracked .typ source: {path}")
+        if path not in LARGE_FILE_ALLOWLIST:
+            fp = ROOT / path
+            if fp.is_file() and not fp.is_symlink():
+                size = fp.stat().st_size
+                if size > MAX_TRACKED_BYTES:
+                    mb = size / (1024 * 1024)
+                    limit_mb = MAX_TRACKED_BYTES / (1024 * 1024)
+                    errors.append(f"tracked file exceeds {limit_mb:.0f} MiB limit ({mb:.2f} MiB): {path}")
 
     slug_cache: dict[Path, set[str]] = {}
     for rel in ACTIVE_DOCS:
