@@ -11,7 +11,6 @@ import ipaddress
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
@@ -20,7 +19,7 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts") not in sys.path:
@@ -951,7 +950,8 @@ class EndToEndWorkerPropagationTests(unittest.TestCase):
             ready_lost = base / "lost.ready"
             stub_disp = (
                 "#!/bin/sh\n"
-                "if [ \"$1\" = \"lint\" ]; then printf 'LINT OK %s\\n' \"$2\"; exit 0; fi\n"
+                "if [ \"$1\" = \"lint\" ] && [ \"$2\" = \"--strict\" ]; then printf 'LINT OK %s\\n' \"$3\"; exit 0; fi\n"
+                "if [ \"$1\" = \"lint\" ]; then printf 'MISSING --strict\\n' >&2; exit 2; fi\n"
                 f"printf 'ok' > \"{ready_graceful}.tmp\" && mv \"{ready_graceful}.tmp\" \"{ready_graceful}\"\n"
                 "exec sleep 30\n"
             ).encode("utf-8")
@@ -1020,12 +1020,12 @@ class EndToEndWorkerPropagationTests(unittest.TestCase):
                 self.assertEqual(task_state["status"], "leased")
 
                 # Heartbeat keeps a short-lease task alive past its initial lease_s, and 409 lease_lost cancels cleanly.
-                stub_short = b"#!/bin/sh\nsleep 0.85\nprintf 'PASS ok\\n'\n"
+                stub_short = b"#!/bin/sh\nsleep 1.25\nprintf 'PASS ok\\n'\n"
                 short_sha = client.upload_artifact(stub_short, kind="binary", producer="b")["sha256"]
                 client.enqueue_task({
                     "task_id": "t-hb-extend",
                     "kind": "disp_verify",
-                    "lease_s": 0.6,
+                    "lease_s": 1.0,
                     "payload": {"binary_sha": short_sha, "source_artifact_sha": src_sha, "mode": "test"},
                 })
                 w_hb = Worker(hub_url=hub.base_url, cache_dir=cache_dir, worker_id="w-hb", host="h")
