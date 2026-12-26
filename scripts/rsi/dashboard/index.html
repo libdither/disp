@@ -231,7 +231,11 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
   let maxV = (opts && opts.maxV !== undefined) ? opts.maxV : Math.max(...allVals) * 1.12;
   if (maxV <= minV) maxV = minV + 1;
   const nPts = Math.max(...validSeries.map(s => s.points.length));
-  const xOf = i => nPts <= 1 ? (padL + W - padR) / 2 : padL + (i / (nPts - 1)) * (W - padL - padR);
+  const isStacked = Boolean(opts && opts.stackedBars && validSeries.length === 2);
+  const barW = isStacked ? Math.max(4, Math.min(20, (W - padL - padR) / Math.max(nPts, 1) - 2)) : 0;
+  const xMin = padL + (isStacked ? barW / 2 : 0);
+  const xMax = W - padR - (isStacked ? barW / 2 : 0);
+  const xOf = i => nPts <= 1 ? (xMin + xMax) / 2 : xMin + (i / (nPts - 1)) * Math.max(xMax - xMin, 0);
   const yOf = v => H - padB - ((v - minV) / Math.max(maxV - minV, 1e-6)) * (H - padT - padB);
 
   for (let k = 0; k <= 3; k++) {
@@ -261,8 +265,7 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
     svg.appendChild(lbl);
   });
 
-  if (opts && opts.stackedBars && validSeries.length === 2) {
-    const barW = Math.max(4, Math.min(20, (W - padL - padR) / Math.max(nPts, 1) - 2));
+  if (isStacked) {
     for (let i = 0; i < nPts; i++) {
       const v0 = Number((validSeries[0].points[i] || {}).v || 0);
       const v1 = Number((validSeries[1].points[i] || {}).v || 0);
@@ -322,7 +325,8 @@ function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, op
   const parts = validSeries.map(s => {
     const nonNull = s.points.filter(p => p.v !== null && p.v !== undefined);
     const last = nonNull[nonNull.length - 1];
-    return last ? `${s.name}: ${unit === "tok/m" ? fmtTok(last.v) : last.v}${unit}` : s.name;
+    if (!last) return s.name;
+    return unit === "tok/m" ? `${s.name}: ${fmtTok(last.v)} tok/m` : `${s.name}: ${last.v}${unit}`;
   });
   cap.textContent = `${nPts} sample(s) · latest ${parts.join(" · ")}`;
 }
@@ -346,7 +350,7 @@ function renderAgentAndHistory(data) {
   } else {
     const wt = au.workers_totals || {};
     const at = au.all_totals || {};
-    const latestHist = hPts.length ? hPts[hPts.length - 1] : null;
+    const latestHist = hPts.length >= 2 ? hPts[hPts.length - 1] : null;
     const burnRate = latestHist ? latestHist.out_tok_per_min : ((au.timeline || []).length ? au.timeline[au.timeline.length - 1].out_tok_per_min : 0);
     kpis.appendChild(pill(`Workers: ${wt.llm_pct ?? 0}% LLM / ${wt.compute_pct ?? 0}% Compute`, "blue"));
     kpis.appendChild(pill(`Active agents: ${at.active ?? 0} / ${at.agents ?? 0}`, (at.active || 0) > 0 ? "green" : "muted"));

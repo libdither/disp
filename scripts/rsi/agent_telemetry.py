@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 import datetime as dt
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -20,11 +21,12 @@ from typing import Any
 
 from rsi.common import ensure_external_path, parse_utc, read_json, write_json_atomic
 
-RE_CREATED = re.compile(r"Created At:\s*(\S+)")
-RE_COMPLETED = re.compile(r"Completed At:\s*(\S+)")
+_ISO_TS = r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"
+RE_CREATED = re.compile(rf"Created At:\s*({_ISO_TS})")
+RE_COMPLETED = re.compile(rf"Completed At:\s*({_ISO_TS})")
 RE_BRANCH = re.compile(r"(?<![./\\A-Za-z0-9_-])(t3/[A-Za-z0-9._-]+|feat/[A-Za-z0-9._-]+|wave[0-9]+/[A-Za-z0-9._-]+)\b")
 LOCK_HINTS = ("flock", "worker-heavy.lock", "build.lock", "bench.lock", "acceptance.lock")
-CACHE_SCHEMA = 1
+CACHE_SCHEMA = 2
 
 
 def _bucket_iso(ts: dt.datetime, bucket_s: int = 600) -> str:
@@ -150,6 +152,7 @@ def parse_transcript_file(
         arr[3] += it
         arr[4] += ct
 
+    bucket_s = max(1, int(bucket_s))
     i = 0
     n = len(steps)
     while i < n:
@@ -157,9 +160,10 @@ def parse_transcript_file(
         stype = st.get("type")
         ts = parse_utc(str(st.get("created_at") or ""))
         if ts is not None:
-            if first_ts is None:
+            if first_ts is None or ts < first_ts:
                 first_ts = ts
-            last_ts = ts
+            if last_ts is None or ts > last_ts:
+                last_ts = ts
 
         if stype == "PLANNER_RESPONSE":
             turns += 1
@@ -189,20 +193,26 @@ def parse_transcript_file(
             j = i + 1
             first_tool_ts: dt.datetime | None = None
             last_tool_end: dt.datetime | None = None
+            has_bg_task = False
             while j < n and steps[j].get("type") == "GENERIC":
                 g = steps[j]
                 gc = str(g.get("content") or "")
+                if "Tool is running as a background task" in gc:
+                    has_bg_task = True
                 mc = RE_CREATED.search(gc)
                 md = RE_COMPLETED.search(gc)
-                gts = parse_utc(mc.group(1)) if mc else parse_utc(str(g.get("created_at") or ""))
-                gend = parse_utc(md.group(1)) if md else gts
+                gts = (parse_utc(mc.group(1)) if mc else None) or parse_utc(str(g.get("created_at") or ""))
+                gend = (parse_utc(md.group(1)) if md else None) or gts
                 if gts is not None:
-                    if first_tool_ts is None:
+                    if first_tool_ts is None or gts < first_tool_ts:
                         first_tool_ts = gts
-                    last_ts = gts
-                if gend is not None and (last_tool_end is None or gend > last_tool_end):
-                    last_tool_end = gend
-                    last_ts = gend
+                    if last_ts is None or gts > last_ts:
+                        last_ts = gts
+                if gend is not None:
+                    if last_tool_end is None or gend > last_tool_end:
+                        last_tool_end = gend
+                    if last_ts is None or gend > last_ts:
+                        last_ts = gend
                 j += 1
 
             if ts is not None and first_tool_ts is not None:
@@ -234,7 +244,7 @@ def parse_transcript_file(
                             if turn_has_lock:
                                 lock_wait_s += gap
                             add_bucket(ref_ts, dc=gap)
-                        elif ntype == "PLANNER_RESPONSE" and last_tool_end == first_tool_ts and tool_names:
+                        elif ntype == "PLANNER_RESPONSE" and first_tool_ts is not None and last_tool_end == first_tool_ts and tool_names:
                             if is_cmd_batch:
                                 sync_cmd_s += gap
                                 if turn_has_lock:
@@ -242,7 +252,7 @@ def parse_transcript_file(
                             else:
                                 sync_io_s += gap
                             add_bucket(ref_ts, dc=gap)
-                        elif ntype == "USER_INPUT" and tool_names:
+                        elif ntype == "USER_INPUT" and has_bg_task:
                             bg_compute_s += gap
                             if turn_has_lock:
                                 lock_wait_s += gap
@@ -329,21 +339,30 @@ def collect_agent_utilization(
     lookback_s = float(acfg.get("lookback_hours", 24.0)) * 3600.0
     active_window_s = float(acfg.get("active_window_s", 300.0))
     max_agents = int(acfg.get("max_agents", 32))
-    bucket_s = int(acfg.get("bucket_seconds", 600))
+    bucket_s = max(1, int(acfg.get("bucket_seconds", 600)))
     coord_conv = str(acfg.get("coordinator_conv_id") or "")
     coord_thread = str(acfg.get("coordinator_thread_id") or "")
     track_rules = acfg.get("track_rules") or []
 
+    cfg_fingerprint = hashlib.sha256(
+        json.dumps([coord_conv, coord_thread, track_rules, bucket_s], sort_keys=True).encode("utf-8")
+    ).hexdigest()[:16]
+
     cache_path = paths["agent_cache"]
-    cache_doc = read_json(cache_path, {"schema": CACHE_SCHEMA, "entries": {}}) or {}
-    if cache_doc.get("schema") != CACHE_SCHEMA or not isinstance(cache_doc.get("entries"), dict):
+    cache_doc = read_json(cache_path, {"schema": CACHE_SCHEMA, "config_hash": cfg_fingerprint, "entries": {}}) or {}
+    if (
+        cache_doc.get("schema") != CACHE_SCHEMA
+        or cache_doc.get("config_hash") != cfg_fingerprint
+        or not isinstance(cache_doc.get("entries"), dict)
+    ):
         cache_entries: dict[str, Any] = {}
+        cache_dirty = True
     else:
         cache_entries = dict(cache_doc["entries"])
+        cache_dirty = False
 
     parsed_agents: list[dict[str, Any]] = []
     seen_convs: set[str] = set()
-    cache_dirty = False
 
     for raw_root in acfg.get("transcript_roots", []):
         root_path = ensure_external_path(Path(str(raw_root)).expanduser(), "agent_telemetry.transcript_roots")
@@ -370,14 +389,17 @@ def collect_agent_utilization(
                 rec = cached.get("record")
             else:
                 full_p = tpath.with_name("transcript_full.jsonl")
-                rec = parse_transcript_file(
-                    tpath,
-                    full_path=full_p if full_p.is_file() else None,
-                    coordinator_conv_id=coord_conv,
-                    coordinator_thread_id=coord_thread,
-                    track_rules=track_rules,
-                    bucket_s=bucket_s,
-                )
+                try:
+                    rec = parse_transcript_file(
+                        tpath,
+                        full_path=full_p if full_p.is_file() else None,
+                        coordinator_conv_id=coord_conv,
+                        coordinator_thread_id=coord_thread,
+                        track_rules=track_rules,
+                        bucket_s=bucket_s,
+                    )
+                except Exception:
+                    rec = None
                 cache_entries[conv_id] = {
                     "mtime_ns": st.st_mtime_ns,
                     "size": st.st_size,
@@ -398,7 +420,7 @@ def collect_agent_utilization(
     if cache_dirty and not dry_run:
         write_json_atomic(
             cache_path,
-            {"schema": CACHE_SCHEMA, "entries": cache_entries},
+            {"schema": CACHE_SCHEMA, "config_hash": cfg_fingerprint, "entries": cache_entries},
             paths["locks"] / "agent_cache.lock",
         )
 
@@ -429,7 +451,7 @@ def collect_agent_utilization(
     public_agents.sort(key=lambda x: (1 if x.get("active") else 0, x.get("last_ts", ""), x.get("output_tokens", 0)), reverse=True)
     workers_only = [a for a in public_agents if a.get("role") != "coordinator"]
 
-    bucket_min = max(bucket_s / 60.0, 1.0)
+    bucket_min = bucket_s / 60.0
     timeline: list[dict[str, Any]] = []
     for bk in sorted(timeline_acc.keys())[-72:]:
         ls, cs, ot, it, ct, cnt = timeline_acc[bk]

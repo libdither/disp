@@ -388,15 +388,15 @@ def make_history_point(
 def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dict[str, Any]:
     """Compact history JSONL into bounded time-series points with rolling token/time rates."""
     if not rows:
-        return {"samples": 0, "worker_names": [], "points": []}
+        return {"samples": 0, "shown": 0, "worker_names": [], "points": []}
+    max_points = max(2, int(max_points))
     if len(rows) > max_points:
-        # Keep the newest half at 1m resolution and uniformly thin older points.
+        # Keep the newest half at 1m resolution and uniformly sample older points without gaps.
         recent_n = max_points // 2
         older = rows[:-recent_n]
         recent = rows[-recent_n:]
         keep_old = max_points - recent_n
-        step = max(1, len(older) // max(keep_old, 1))
-        sampled = older[::step][:keep_old] + recent
+        sampled = [older[(i * len(older)) // keep_old] for i in range(keep_old)] + recent
     else:
         sampled = list(rows)
 
@@ -414,7 +414,13 @@ def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dic
 
         out_tok_per_min = 0.0
         interval_llm_pct: float | None = None
-        if prev_ts is not None and cur_ts is not None and prev_ag is not None:
+        if (
+            prev_ts is not None
+            and cur_ts is not None
+            and prev_ag is not None
+            and prev_ag.get("enabled")
+            and ag.get("enabled")
+        ):
             dt_s = (cur_ts - prev_ts).total_seconds()
             if dt_s >= 5.0:
                 d_out = max(0, int(ag.get("worker_out_tok", 0)) - int(prev_ag.get("worker_out_tok", 0)))
@@ -465,8 +471,9 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
         if not got:
             return {"skipped": True, "reason": "watchdog already running"}
 
-        for k in ("perf_train", "perf_heldout", "swarm_runs", "monitor_log", "history"):
-            rotate_jsonl_if_needed(paths[k], paths["archives"], paths["locks"] / f"{k}.lock")
+        if not dry_run:
+            for k in ("perf_train", "perf_heldout", "swarm_runs", "monitor_log", "history"):
+                rotate_jsonl_if_needed(paths[k], paths["archives"], paths["locks"] / f"{k}.lock")
 
         control = probe_control_host(paths)
         workers = [probe_worker(w) for w in cfg.get("workers", [])]
