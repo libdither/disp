@@ -26,7 +26,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | Project | G1 | G2 | G3 | G4 | G5 | Closest to disp on |
 |---|:--:|:--:|:--:|:--:|:--:|---|
 | *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 90% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
-| *disp today* | ✅ 100% | ✅ 90% | ◐ 70% | ◐ 65% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `46a1b2bd3e30` |
+| *disp today* | ✅ 100% | ✅ 90% | ◐ 70% | ◐ 50% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `aa6874fe850e` |
 | [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ✗ 18% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
 | [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 55% | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
@@ -75,7 +75,7 @@ assembly that beats compilers, and a search scored by that checker and measured 
 straight-line code only. Nobody's search writes its own score functions yet, and nobody has aimed an optimizer at its own full codebase end-to-end.
 
 disp's theoretical row is not comparable to the others: it is what the design's arguments say
-disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 751-line algebraic-effect core kernel (`core/kernel.disp`, plus 10 verified extension power tiers in `core/power_kernels.disp`) mechanically proved sound in Lean 4 & Rocq 9, a zero-TS self-hosted native ELF64 compiler (`disp-native`, running all 10 CLBG benchmarks from the staged x86-64 DSL at `0.65×–2.89×` `gcc -O3`), certified pure-Disp x86-64 translation validation (`lib/x86/verify.disp`), a SPIR-V 1.3 Vulkan GPU backend, and a pure-Disp flywheel (`lib/flywheel/`) that profiles and self-optimizes the compiler itself.
+disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 751-line algebraic-effect core kernel (`core/kernel.disp`, plus 10 verified extension power tiers in `core/power_kernels.disp`) mechanically proved sound in Lean 4 & Rocq 9, a zero-TS self-hosted native ELF64 compiler (`disp-native`, with 10 CLBG binaries from the hand-written `raw` x86-64 DSL running at `0.65×–2.89×` matched `gcc -O3` at reduced inputs, while general Disp compiles first-order boxed trees only), certified pure-Disp x86-64 translation validation (`lib/x86/verify.disp`), a SPIR-V 1.3 Vulkan GPU backend, and a pure-Disp flywheel (`lib/flywheel/`) that profiles and self-optimizes the compiler itself.
 
 disp's bet is about the route: a substrate with no quotation layer, so the optimizer reads the same
 thing that runs, with nothing trusted to connect the two. Lean and Rocq meet the goal's substrate
@@ -108,11 +108,13 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
   the machine's resources, where the others model what its instructions do.
   [Rattle](rattle.md) carries contracts from its intermediate representation to an x86-64 Linux
   process model, even when a verified assembly routine replaces a loop. On cost-returning execution,
-  disp's `IO.bench_x86`, `Cost.native`, `image_profile`, deterministic x86-64 OOO simulator (`lib/x86/sim.disp`),
-  and `lib/wasm/eval.disp` return hardware cycles/timings and deterministic cost directly as disp values, and
-  [Blood](blood.md)'s `std.perf` returns monotonic time, heap allocs/bytes, buffer copies, RSS, and
-  hardware PMU counters directly as Blood values, while CryptOpt's measuring lives in its external
-  tool and HVM4, Vine and Telomare only print cost beside the run.
+  [Blood](blood.md)'s `std.perf` leads by returning monotonic time, heap allocs/bytes, buffer copies,
+  RSS, and hardware PMU counters directly in-process as Blood values; disp's `IO.bench_x86` /
+  `IO.bench_x86_tree` return hardware `rdtscp` cycles as values without memory cost (`image_profile`
+  reads arena bump-allocations/GC counters via an external `disp profile` file dump on compiler views,
+  `lib/x86/sim.disp` models pipeline cycles only, and `lib/wasm/eval.disp` is an uncalibrated
+  interpreter cache proxy), while CryptOpt's measuring lives in its external tool and HVM4, Vine and
+  Telomare only print cost beside the run.
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
   lead externally; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
   a commercial LLM outside the language. disp's pure-Disp flywheel (`lib/flywheel/`, zero TypeScript, built via
