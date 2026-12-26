@@ -6,6 +6,8 @@ open use raw "../wasm/u64.disp"
 open use raw "../gpu/f32.disp"
 open use raw "../gpu/ir.disp"
 open use raw "../gpu/eval.disp"
+open use raw "../gpu/opt.disp"
+open use raw "../gpu/spirv.disp"
 open use raw "../gpu/surface.disp"
 open use "graph.disp"
 open use raw "eval.disp"
@@ -81,3 +83,49 @@ test gpu_validate_kernel(gpu_kernel_triple_mul_loop) = true
 test gpu_validate_kernel(gpu_kernel_triple_shift_loop) = true
 test g_eval(gpu_kernel_triple_mul_loop, 1, 1, [xs, z4], [u(4), u(3)], 200) =
 	g_eval(gpu_kernel_triple_shift_loop, 1, 1, [xs, z4], [u(4), u(3)], 200)
+
+// Verified `O(log N)` affine binary exponentiation matches both `triple_mul_loop` and `triple_shift_loop`.
+test gpu_validate_kernel(gpu_kernel_triple_affine_opt) = true
+test gpu_opt_affine_kernel(gpu_kernel_triple_shift_loop) = gpu_kernel_triple_affine_opt
+test gpu_kernel_triple_affine_opt != gpu_kernel_triple_mul_loop = true
+test g_eval(gpu_kernel_triple_mul_loop, 1, 1, [xs, z4], [u(4), u(0)], 200) =
+	g_eval(gpu_kernel_triple_affine_opt, 1, 1, [xs, z4], [u(4), u(0)], 200)
+test g_eval(gpu_kernel_triple_mul_loop, 1, 1, [xs, z4], [u(4), u(5)], 200) =
+	g_eval(gpu_kernel_triple_affine_opt, 1, 1, [xs, z4], [u(4), u(5)], 200)
+
+// Verified disjoint-buffer LICM (`iter_sqrt`, `iter_u32_load`), RLE (`straight_rle`, `dual_rcp`),
+// and full 0-ULP const-fold + `O(1)` additive loop reduction (`const_add_loop`) validate and match bit-for-bit.
+test gpu_validate_kernel(gpu_kernel_iter_sqrt_opt) = true
+test gpu_kernel_iter_sqrt_opt != gpu_kernel_iter_sqrt_raw = true
+test g_eval(gpu_kernel_iter_sqrt_raw, 1, 1, [xs, z4], [u(4), u(0)], 200) =
+	g_eval(gpu_kernel_iter_sqrt_opt, 1, 1, [xs, z4], [u(4), u(0)], 200)
+test g_eval(gpu_kernel_iter_sqrt_raw, 1, 1, [xs, z4], [u(4), u(2)], 200) =
+	g_eval(gpu_kernel_iter_sqrt_opt, 1, 1, [xs, z4], [u(4), u(2)], 200)
+
+test gpu_validate_kernel(gpu_kernel_iter_u32_load_opt) = true
+test gpu_kernel_iter_u32_load_opt != gpu_kernel_iter_u32_load_raw = true
+test g_eval(gpu_kernel_iter_u32_load_raw, 1, 1, [xs, z4], [u(4), u(3)], 200) =
+	g_eval(gpu_kernel_iter_u32_load_opt, 1, 1, [xs, z4], [u(4), u(3)], 200)
+
+test gpu_validate_kernel(gpu_kernel_dual_rcp_opt) = true
+test gpu_kernel_dual_rcp_opt != gpu_kernel_dual_rcp_raw = true
+test g_eval(gpu_kernel_dual_rcp_raw, 1, 1, [xs, z4, z4], [u(4), u(2)], 200) =
+	g_eval(gpu_kernel_dual_rcp_opt, 1, 1, [xs, z4, z4], [u(4), u(2)], 200)
+
+test gpu_validate_kernel(gpu_kernel_straight_rle_opt) = true
+test gpu_kernel_straight_rle_opt != gpu_kernel_straight_rle_raw = true
+test g_eval(gpu_kernel_straight_rle_raw, 1, 1, [xs, z4, z4], [u(4)], 200) =
+	g_eval(gpu_kernel_straight_rle_opt, 1, 1, [xs, z4, z4], [u(4)], 200)
+
+test gpu_validate_kernel(gpu_kernel_const_add_loop_opt) = true
+test gpu_kernel_const_add_loop_opt != gpu_kernel_const_add_loop_raw = true
+test g_eval(gpu_kernel_const_add_loop_raw, 1, 1, [xs, z4], [u(4), u(5)], 200) =
+	g_eval(gpu_kernel_const_add_loop_opt, 1, 1, [xs, z4], [u(4), u(5)], 200)
+
+// Verified SPIR-V 1.3 modules pass validator and 0-ULP constant fold shrinks `const_add_loop`.
+test spirv_validate_words(gpu_emit_spirv_words(gpu_kernel_triple_affine_opt)) = true
+test spirv_validate_words(gpu_emit_spirv_words(gpu_kernel_iter_sqrt_opt)) = true
+test spirv_validate_words(gpu_emit_spirv_words(gpu_kernel_dual_rcp_opt)) = true
+test spirv_validate_words(gpu_emit_spirv_words(gpu_kernel_straight_rle_opt)) = true
+test spirv_validate_words(gpu_emit_spirv_words(gpu_kernel_const_add_loop_opt)) = true
+test nat_lt(length(gpu_emit_spirv_words(gpu_kernel_const_add_loop_opt)), length(gpu_emit_spirv_words(gpu_kernel_const_add_loop_raw))) = true
