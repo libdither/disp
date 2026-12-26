@@ -48,7 +48,7 @@ let done2 := front_run_local(resumed2.snd)
 test done2.fst = "Done"
 test art_exports(done2.snd).head.snd = t(t(t))
 
-// 3. Guard protocol: `guard(freeze) x := t` installs `freeze`; rebinding `x := t(t)` is rejected, idempotent `x := t` accepted!
+// 3. Guard protocol: `guard(freeze) x := t` rejects `x := t(t)` and accepts idempotent `x := t`.
 let freeze_src := "freeze := {old, req} => t(t(t))
 guard(freeze) x := t
 x := t
@@ -116,10 +116,28 @@ test done5r.fst = "Done"
 
 // A fresh open must respect the incumbent guard, including the same-tree case.
 let guarded_dep := front_run_local(front_start_source(base_cfg, "x := t(t)").snd)
-let guarded_open := front_run_local(front_start_source(base_cfg, s_cat(freeze_src, s_cat("open use ", s_cat(q, s_cat("dep.disp", q))))).snd)
+let open_dep := s_cat("open use ", s_cat(q, s_cat("dep.disp", q)))
+let guarded_open := front_run_local(front_start_source(base_cfg, s_cat(freeze_src, open_dep)).snd)
 test guarded_open.fst = "NeedFile"
 let waiting_guard := guarded_open.snd
 test front_supply_module(waiting_guard.snd, "dep.disp", guarded_dep.snd).fst = "Err"
 let same_dep := front_run_local(front_start_source(base_cfg, "x := t").snd)
 let dup := front_supply_module(waiting_guard.snd, "dep.disp", same_dep.snd)
 test dup.fst = "Ok"
+
+// 6. Diamond open preserves newest-first metadata order (`st_splice_meta` does not reverse `art_rec_meta`).
+let diam_tag := ("__tagval__", "K")
+let diam_right := mk_mod_art([("x", 1)], [(diam_tag, "v1")], [], [])
+let diam_left := mk_mod_art([("x", 2)], [(diam_tag, "v2"), (diam_tag, "v1")], [], [])
+let diam_open_r := s_cat("open use ", s_cat(q, s_cat("right.disp", s_cat(q, [10]))))
+let diam_open_l := s_cat("open use ", s_cat(q, s_cat("left.disp", s_cat(q, [10]))))
+let diam_src := s_cat(diam_open_r, s_cat(diam_open_l, "top := t"))
+let diam_s1 := front_run_local(front_start_source(base_cfg, diam_src).snd)
+test diam_s1.fst = "NeedFile"
+let diam_pay1 := diam_s1.snd
+let diam_s2 := front_run_local(front_supply_module(diam_pay1.snd, "right.disp", diam_right).snd)
+test diam_s2.fst = "NeedFile"
+let diam_pay2 := diam_s2.snd
+let diam_done := front_run_local(front_supply_module(diam_pay2.snd, "left.disp", diam_left).snd)
+test diam_done.fst = "Done"
+test art_rec_meta(diam_done.snd) = [(diam_tag, "v2"), (diam_tag, "v1")]

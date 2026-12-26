@@ -2,6 +2,7 @@
 open use "../surface.disp"
 open use "exported_meta.disp"
 let checked := use "exported_meta.opt.disp"
+let impl := use "exported_meta_impl.disp"
 let state := use raw "state.disp"
 
 /// The raw frontend installs the exact function tree approved by the guard.
@@ -10,4 +11,4 @@ installed_exported_meta : Eq(state.st_exported_meta, checked.st_exported_meta) :
 /// Observe the full exported metadata list produced by the installed function on every input.
 installed_exported_meta_correct : {entries : List(Tree), exports : List(Tree), bindings : List(Tree)} ->
 	Eq(state.st_exported_meta(entries, exports, bindings), st_exported_meta_spec(entries, exports, bindings)) :=
-	checked.st_exported_meta_correct
+	impl.st_exported_meta_correct

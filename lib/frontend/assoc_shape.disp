@@ -8,27 +8,32 @@ open use "assoc.disp"
 let Rows := List(Tree)
 
 /// A string starts with a byte. A tagged pair can start with a whole string.
-raw let rec compound : Tree -> Bool := {key} => {
+raw rec is_compound : Tree -> Bool := {key} => {
 	let tag := key.fst
 	is_fork(tag.fst)
 }
 
 raw let rec plain : Rows -> Bool := {rows} =>
 	if (rows.is_nil) { true }
-	else if (compound(rows.head.fst)) { false }
+	else if (is_compound(rows.head.fst)) { false }
 	else { plain(rows.tail) }
 
+/// Tag `rows` with whether every key is a plain (non-compound) key.
 raw plan : Rows -> Rows -> Rows := {xs, rows} =>
 	cons(if (xs.is_nil) { false } else { plain(rows) }, rows)
-raw rec read_binding : Rows -> Tree -> Tree := {index, k} =>
-	if (index.head && compound(k)) { t } else { assoc_lookup(index.tail, k) }
 
-let rec plain_correct : {rows : Rows, k : Tree} -> Eq(read_binding(cons(plain(rows), rows), k), assoc_lookup(rows, k)) :=>
-	if (rows.is_nil) { if (compound(k)) { qed } else { qed } }
-	else if (rows.head.fst == k) { if (compound(k)) { qed } else { qed } }
-	else if (compound(rows.head.fst)) { qed }
+/// Short-circuit compound-key lookups when the table contains only plain keys.
+raw rec read_binding : Rows -> Tree -> Tree := {index, k} =>
+	if (index.head && is_compound(k)) { t } else { assoc_lookup(index.tail, k) }
+
+let rec plain_correct : {rows : Rows, k : Tree} ->
+	Eq(read_binding(cons(plain(rows), rows), k), assoc_lookup(rows, k)) :=>
+	if (rows.is_nil) { if (is_compound(k)) { qed } else { qed } }
+	else if (rows.head.fst == k) { if (is_compound(k)) { qed } else { qed } }
+	else if (is_compound(rows.head.fst)) { qed }
 	else { seq(plain_correct(rows.tail, k), qed) }
 
+/// Pointwise lookup equivalence between `read_binding(plan(xs, rows), k)` and `assoc_lookup(rows, k)`.
 rec plan_correct : {xs : Rows, rows : Rows, k : Tree} ->
 	Eq(read_binding(plan(xs, rows), k), assoc_lookup(rows, k)) :=>
 	if (xs.is_nil) { qed } else { plain_correct(rows, k) }

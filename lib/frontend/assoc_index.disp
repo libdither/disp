@@ -18,11 +18,14 @@ raw let rec shared : Tree -> Tree -> Nat -> Tree := {a, b, budget} =>
 
 raw let nth : Rows -> Nat -> Tree := raw_nth
 raw let rec plan : Rows -> Tree := {rows} => [shared(nth(rows, 0).fst, nth(rows, 1).fst, 15)]
+/// Build a suffix-stripped bucket index over association list `rows`.
 raw assoc_build : Rows -> Rows := {rows} =>
 	cons(plan(rows), bucket_build(rows, plan(rows)))
 
-raw assoc_get : Rows -> Tree -> Tree := {index, k} =>
+/// Look up key `k` in a suffix-stripped bucket index built by `assoc_build`.
+raw rec assoc_get : Rows -> Tree -> Tree := {index, k} =>
 	bucket_get(index.tail, k, index.head)
 
+/// Pointwise lookup equivalence between `assoc_get(assoc_build(rows), k)` and `assoc_lookup(rows, k)`.
 rec assoc_correct : {rows : Rows, k : Tree} -> Eq(assoc_get(assoc_build(rows), k), assoc_lookup(rows, k)) :=>
 	bucket_correct(rows, k, plan(rows))

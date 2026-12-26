@@ -1,0 +1,53 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "assoc.disp"
+raw open use raw "assoc_buckets.disp"
+raw open use raw "checked_shadow.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use "assoc_buckets.disp"
+open use "checked_shadow.disp"
+
+let Rows := List(Tree)
+
+/// Look up key `k` in a shape-bucketed key index (empty index misses immediately).
+raw rec sget : Rows -> Tree -> Tree := {kidx, k} =>
+	if (kidx.is_nil) { t } else { bucket_get(kidx, k, []) }
+
+/// Skip bindings whose value is absent from `index` using a read-only shape-bucketed key index.
+raw rec shadow_bucket_loop : {bs : Rows, index : Rows, kidx : Rows} -> Rows :=>
+	if (bs.is_nil) { index }
+	else {
+		let b := bs.head
+		if (is_stem(sget(kidx, row_val(b)))) {
+			shadow_bucket_loop(bs.tail, checked_shadow_one(index, row_val(b), row_nm(b)), kidx)
+		} else {
+			shadow_bucket_loop(bs.tail, index, kidx)
+		}
+	}
+
+/// Run bulk checked-shadow using a prebuilt shape-bucketed index over `index`.
+raw indexed_shadow : Rows -> Rows -> Rows := {index, bindings} =>
+	shadow_bucket_loop(bindings, index, bucket_build(index, []))
+
+/// Check whether `xs` has more than `n` rows.
+raw rec wide_rows : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide_rows(tl, nat_pred(n)) }, xs)
+
+/// Width gate: build a shape-bucketed key index at 32+ checked entries and 96+ bindings.
+raw rec st_use_shadow_index : Rows -> Rows -> Bool := {index, bindings} =>
+	if (wide_rows(index, 31)) { wide_rows(bindings, 95) } else { false }
+
+/// Below-cutoff checked-shadow path with an empty-index short-circuit.
+raw shadow_small : Rows -> Rows -> Rows := {index, bindings} =>
+	if (index.is_nil) { [] } else { checked_shadow_loop(bindings, index) }
+
+/// Verified key-indexed bulk checked-shadow operation.
+raw st_checked_shadow_all_fast : Rows -> Rows -> Rows := {index, bindings} =>
+	if (st_use_shadow_index(index, bindings)) {
+		indexed_shadow(index, bindings)
+	} else {
+		shadow_small(index, bindings)
+	}

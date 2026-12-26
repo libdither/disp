@@ -14,6 +14,9 @@ let state := use raw "state.disp"
 test raw_impl.st_dedup_meta_fast = impl.st_dedup_meta_fast
 test state.st_dedup_meta = checked.st_dedup_meta
 test state.st_dedup_meta = impl.st_dedup_meta_fast
+test raw_impl.st_splice_meta_fast = impl.st_splice_meta_fast
+test state.st_splice_meta = checked.st_splice_meta
+test state.st_splice_meta = impl.st_splice_meta_fast
 
 let k_tag := ("__tagval__", "Some")
 let k_meth := ("__method__", "map")
@@ -66,9 +69,29 @@ test raw_len(state.st_dedup_meta(dup_wide)) = 29
 test conflicting_tag_spec(state.st_dedup_meta(dup_wide), k_tag, t) = true
 test state.st_dedup_meta(raw_append(at, odd)) = st_dedup_meta_spec(raw_append(at, odd))
 
-// `st_splice_meta` deduplicates spliced rows while keeping latest-first order.
+// `st_splice_meta` preserves newest-first order (`st_append(src, dst)`) and deduplicates across diamond opens.
 test state.st_splice_meta([], small) = small
-test state.st_splice_meta(small, small) = state.st_dedup_meta(state.st_splice_bindings(small, small))
+test state.st_splice_meta(small, small) = state.st_dedup_meta(state.st_append(small, small))
+test state.st_splice_meta(small, small) = st_splice_meta_spec(small, small)
+
+// Diamond-open regression: `src` is already newest-first (`v2` overrides `v1` from shared base `dst`).
+let d_src := [(k_tag, "v2"), (k_tag, "v1")]
+let d_dst := [(k_tag, "v1")]
+let d_spliced := state.st_splice_meta(d_src, d_dst)
+test d_spliced = [(k_tag, "v2"), (k_tag, "v1")]
+test assoc_lookup(d_spliced, k_tag) = assoc_lookup(state.st_append(d_src, d_dst), k_tag)
+test assoc_lookup(d_spliced, k_tag) = t("v2")
+test conflicting_tag_spec(d_spliced, k_tag, t) = true
+
+// Diamond-open regression on 3-row duplicate pattern `[(k, v1), (k, v2), (k, v1)]` and wide (>= 24) bucket path.
+let d3 := [(k_tag, "v1"), (k_tag, "v2"), (k_tag, "v1")]
+test state.st_splice_meta(d3, d_dst) = [(k_tag, "v1"), (k_tag, "v2")]
+test assoc_lookup(state.st_splice_meta(d3, d_dst), k_tag) = t("v1")
+let d_wide_src := raw_append(d_src, at)
+let d_wide_dst := raw_append(d_dst, at)
+test state.st_splice_meta(d_wide_src, d_wide_dst) = st_splice_meta_spec(d_wide_src, d_wide_dst)
+test assoc_lookup(state.st_splice_meta(d_wide_src, d_wide_dst), k_tag) = t("v2")
+test conflicting_tag_spec(state.st_splice_meta(d_wide_src, d_wide_dst), k_tag, t) = true
 
 // Guard rejection: dropping later rows cannot pass `typed_fn_equiv_guard(List(Tree), List(Tree))`.
 let id_rows := {xs} => xs

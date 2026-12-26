@@ -11,6 +11,7 @@ open use "assoc_set.disp"
 let Rows := List(Tree)
 let BucketSet := List(Pair(Tree, List(Pair(Tree, Rows))))
 raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+raw let append_rows : Rows -> Rows -> Rows := raw_append
 
 raw let rec dedup_indexed : {xs : Rows, index : BucketSet, acc : Rows} -> Rows :=>
 	if (xs.is_nil) { rev_acc(acc, []) }
@@ -49,3 +50,12 @@ rec st_dedup_meta_correct : {xs : Rows} -> Eq(st_dedup_meta_fast(xs), st_dedup_m
 	if (st_use_meta_dedup_index(xs)) {
 		seq(dedup_indexed_correct(xs, [], [], [], set_empty), qed)
 	} else { qed }
+
+/// Verified order-preserving metadata splice using bucket-indexed deduplication.
+raw rec st_splice_meta_fast : Rows -> Rows -> Rows := {src, dst} =>
+	if (src.is_nil) { dst } else { st_dedup_meta_fast(append_rows(src, dst)) }
+
+/// Pointwise exact-list equivalence between `st_splice_meta_fast` and `st_splice_meta_spec`.
+rec st_splice_meta_correct : {src : Rows, dst : Rows} ->
+	Eq(st_splice_meta_fast(src, dst), st_splice_meta_spec(src, dst)) :=>
+	if (src.is_nil) { qed } else { st_dedup_meta_correct(append_rows(src, dst)) }

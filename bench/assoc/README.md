@@ -57,12 +57,26 @@ bin/disp run --raw --allow-all-io bench/assoc/measure.disp -- st_checked_shadow_
 | Replacement 2 (`matching_records`) | `matching_records_correct` (5 lines) | 2.05 s | 0.61 s / 1.43 s |
 | Replacement 3 (`exported_guards`) | `exported_guards_correct` (5 lines) | 1.30 s | 0.94 s / 0.36 s |
 | Replacement 4 (`st_merge_core_map`) | `indexed_correct` + `st_merge_core_map_correct` | 3.56 s | 1.92 s / 1.64 s |
+| Shared 2-level bucket set | [assoc_set.disp](../../lib/frontend/assoc_set.disp) (`SetCell`, `set_put_correct`) | 5.46 s | 4.24 s / 1.22 s |
+| Metadata semantic props | [meta_dedup_props.disp](../../lib/frontend/meta_dedup_props.disp) (`assoc_lookup` + `conflicting_tag` for dedup & splice) | 22.52 s | 17.22 s / 5.30 s |
+| Replacement 5 (`st_dedup_meta`, `st_splice_meta`) | [meta_dedup_impl.disp](../../lib/frontend/meta_dedup_impl.disp) (`dedup_indexed_correct`, `st_dedup_meta_correct`, `st_splice_meta_correct`) | 3.74 s | 2.72 s / 1.02 s |
+| Replacement 6 (`st_adopt_guards`) | [guard_merge_impl.disp](../../lib/frontend/guard_merge_impl.disp) (`indexed_guards_correct`, `st_adopt_guards_correct`) | 3.17 s | 2.45 s / 0.71 s |
+| Replacement 7 (`st_checked_exports`) | [checked_exports.opt.disp](../../lib/frontend/checked_exports.opt.disp) (`published_refs_correct`, `checked_exports_idx_correct`, `st_checked_exports_correct`) | 5.38 s | 3.92 s / 1.45 s |
+| Replacement 8 (`st_open_metadata`) | [open_meta.opt.disp](../../lib/frontend/open_meta.opt.disp) (`open_shape_sim`, `open_plan_sim`, `st_open_metadata_correct`) | 7.39 s | 5.88 s / 1.51 s |
+| Replacement 9 (`st_exported_meta`) | [exported_meta_impl.disp](../../lib/frontend/exported_meta_impl.disp) (`exported_sim`, `st_exported_meta_correct`) | 4.83 s | 3.50 s / 1.33 s |
+| Replacement 10 (`st_checked_shadow_all`) | [checked_shadow.opt.disp](../../lib/frontend/checked_shadow.opt.disp) (`shadow_bucket_correct`, `st_checked_shadow_all_correct`) | 6.45 s | 4.92 s / 1.53 s |
 
 Overlay guard checking remains separate: `core_index.opt.disp` took 5.3 s for its guard, and
 keeping the three binding-filter proofs inline in [binding_filter.opt.disp](../../lib/frontend/binding_filter.opt.disp)
 keeps 100% cold verification of `binding_filter.opt.disp` at ~101 s (and the full cold
 [binding_filter.test.disp](../../lib/frontend/binding_filter.test.disp) suite including installation
 theorems at 177.5 s, vs >10 min when split across a separate un-deduplicated implementation module).
+Similarly, keeping the private proof lemmas inline in `checked_exports.opt.disp`, `open_meta.opt.disp`,
+and `checked_shadow.opt.disp` (with raw implementations in `*_impl.disp`) keeps 100% cold (`DISP_MOD_CACHE=0`)
+end-to-end test+verify wall times at 34.0 s (`checked_exports.test.disp`), 43.5 s (`open_meta.test.disp`,
+down from 122 s after replacing higher-order `SelectCell.induct` with direct recursion), and 30.5 s
+(`checked_shadow.test.disp`), alongside 56.5 s (`meta_dedup.test.disp`), 30.4 s (`guard_merge.test.disp`),
+and 37.3 s (`exported_meta.test.disp`).
 
 ## Microbenchmark medians (cycles, 5 alternating pairs on CPU 0)
 
@@ -130,23 +144,25 @@ After deduplication, `unshadowed_meta` on `std_list` shrinks from `172,939 × 50
 | `st_dedup_meta` | `dedup_std` (`4,232`, `4× (std + verdict)`) | 131,234,482 | 32,458,308 | 4.04× | 5/5 |
 | `st_dedup_meta` | `dedup_collide` (`1,024`, same first/last byte) | 8,569,912 | 9,816,160 | 0.87× | 0/5 |
 | `st_adopt_guards` | `small` (`16 × 16`, below cutoff `64 × 64`) | 9,690 | 11,552 | 0.84× | 0/5 |
+| `st_adopt_guards` | `guard_std` (`0 × 45`, real `verdict × std`, below cutoff) | 114 | 228 | 0.50× | 2/5 |
 | `st_adopt_guards` | `guard_wide` (`256 × 256`) | 3,980,348 | 1,095,350 | 3.63× | 5/5 |
 | `st_adopt_guards` | `guard_collide` (`256 × 256`, same final byte) | 3,920,232 | 5,462,386 | 0.72× | 0/5 |
-| `st_checked_exports` | `small` (`16 × 16`, below cutoff `96 × 192`) | 20,824 | 20,368 | 1.02× | 2/5 |
-| `st_checked_exports` | `ce_std` (`183 × 514`, real `lib/std.disp`) | 3,473,048 | 1,481,962 | 2.34× | 5/5 |
-| `st_checked_exports` | `ce_collide` (`256 × 256`, shared suffix) | 3,982,590 | 1,260,042 | 3.16× | 5/5 |
-| `st_open_metadata` | `small` (`16 × 16 × 17`) | 39,292 | 47,500 | 0.83× | 0/5 |
-| `st_open_metadata` | `om_std` (`586 × 514 × 515`, real `lib/std.disp`) | 32,424,146 | 138,206 | 234.6× | 5/5 |
-| `st_open_metadata` | `om_plain` (`512 × 512 × 513`, plain keys) | 22,717,464 | 4,295,710 | 5.29× | 5/5 |
-| `st_open_metadata` | `om_collide` (`256 × 256 × 257`, shared suffix) | 5,184,948 | 3,597,916 | 1.44× | 4/5 |
-| `st_exported_meta` | `small` (`16 × 16 × 16`, below cutoff 96) | 24,510 | 26,144 | 0.94× | 0/5 |
-| `st_exported_meta` | `em_std` (`586 × 514 × 535`, real `lib/std.disp`) | 496,356 | 556,358 | 0.89× | 2/5 |
-| `st_exported_meta` | `em_plain` (`512 × 512 × 512`, plain keys) | 34,670,440 | 7,389,366 | 4.69× | 5/5 |
-| `st_exported_meta` | `em_collide` (`256 × 256 × 256`, shared suffix) | 10,192,018 | 2,793,456 | 3.65× | 5/5 |
-| `st_checked_shadow_all` | `small` (`16 × 16`, below cutoff `32 × 32`) | 21,964 | 13,946 | 1.57× | 4/5 |
-| `st_checked_shadow_all` | `cs_std` (`183 × 514`, real `lib/std.disp`) | 23,341,728 | 17,105,510 | 1.36× | 5/5 |
-| `st_checked_shadow_all` | `cs_disjoint` (`183 × 50`, real `std × list`) | 3,409,246 | 4,102,024 | 0.83× | 1/5 |
-| `st_checked_shadow_all` | `cs_collide` (`256 × 256`, colliding shapes) | 2,533,194 | 2,603,000 | 0.97× | 2/5 |
+| `st_checked_exports` | `small` (`16 × 16`, below cutoff `96 × 192`) | 9,766 | 9,842 | 0.99× | 1/5 |
+| `st_checked_exports` | `ce_std` (`183 × 514`, real `lib/std.disp`) | 7,622,154 | 3,573,520 | 2.13× | 5/5 |
+| `st_checked_exports` | `ce_verdict` (`14 × 16`, real `lib/verdict.disp`, below cutoff) | 14,402 | 14,440 | 1.00× | 2/5 |
+| `st_checked_exports` | `ce_collide` (`256 × 256`, shared suffix) | 2,881,730 | 1,157,062 | 2.49× | 5/5 |
+| `st_open_metadata` | `small` (`16 × 16 × 17`) | 34,048 | 37,962 | 0.90× | 0/5 |
+| `st_open_metadata` | `om_std` (`586 × 514 × 515`, real `lib/std.disp`) | 53,735,610 | 243,770 | 220.4× | 5/5 |
+| `st_open_metadata` | `om_plain` (`512 × 512 × 513`, plain keys) | 36,267,390 | 6,089,576 | 5.96× | 5/5 |
+| `st_open_metadata` | `om_collide` (`256 × 256 × 257`, shared suffix) | 6,280,830 | 6,394,640 | 0.98× | 4/5 |
+| `st_exported_meta` | `small` (`16 × 16 × 16`, below cutoff 96) | 22,876 | 23,028 | 0.99× | 2/5 |
+| `st_exported_meta` | `em_std` (`586 × 514 × 535`, real `lib/std.disp`, below cutoff) | 341,088 | 286,938 | 1.19× | 3/5 |
+| `st_exported_meta` | `em_plain` (`512 × 512 × 512`, plain keys) | 20,700,652 | 7,534,260 | 2.75× | 5/5 |
+| `st_exported_meta` | `em_collide` (`256 × 256 × 256`, shared suffix) | 5,038,572 | 2,019,548 | 2.49× | 5/5 |
+| `st_checked_shadow_all` | `small` (`16 × 16`, below cutoff `32 × 96`) | 17,594 | 11,210 | 1.57× | 5/5 |
+| `st_checked_shadow_all` | `cs_std` (`183 × 514`, real `lib/std.disp`) | 17,458,530 | 13,401,080 | 1.30× | 4/5 |
+| `st_checked_shadow_all` | `cs_disjoint` (`183 × 50`, real `std × list`, below cutoff `32 × 96`) | 5,887,644 | 4,684,108 | 1.26× | 4/5 |
+| `st_checked_shadow_all` | `cs_collide` (`256 × 256`, colliding shapes) | 3,135,532 | 3,535,520 | 0.89× | 1/5 |
 
 ### Cold whole-compiler paired timings (CPU 0, `DISP_MOD_CACHE=0`, 5 pairs)
 

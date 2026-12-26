@@ -5,3 +5,4 @@ open use "meta_dedup.disp"
 let impl := use "meta_dedup_impl.disp"
 
 st_dedup_meta := { new := impl.st_dedup_meta_fast; proof := impl.st_dedup_meta_correct }
+st_splice_meta := { new := impl.st_splice_meta_fast; proof := impl.st_splice_meta_correct }
