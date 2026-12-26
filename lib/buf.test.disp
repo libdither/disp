@@ -1,0 +1,236 @@
+// Pure reference semantics, linearity verification, and x86 TV tests for `WordBuf` (`lib/buf.disp`).
+// lint-allow-file(no-tree-type, no-raw-tag-pair)
+open use "surface.disp"
+open use "raw_util.disp"
+open use raw "wasm/u64.disp"
+open use raw "buf.disp"
+open use "wasm/fo_compiler.disp"
+open use raw "flywheel/core_extract.disp"
+open use raw "x86/fo_x86.disp"
+open use raw "x86/verify.disp"
+
+let u0 := U64.zero
+let u1 := U64.one
+let u2 := U64.of_nat(2)
+let u3 := U64.of_nat(3)
+let u4 := U64.of_nat(4)
+let u8 := U64.of_nat(8)
+let u15 := U64.of_nat(15)
+let u100 := U64.of_nat(100)
+
+// 1. Pure reference `WordBuf` semantics (word + little-endian byte + total OOB)
+test WordBuf.with_zeros(u4, {b} => WordBuf.len(b)) = u4
+test WordBuf.with_zeros(u4, {b} => WordBuf.get(b, u0)) = u0
+test WordBuf.with_zeros(u4, {b} => WordBuf.get(b, u3)) = u0
+test WordBuf.with_zeros(u4, {b} => WordBuf.get(b, u4)) = u0
+
+test WordBuf.with_zeros(u4, {b} => {
+	let b1 := WordBuf.set(b, u1, U64.of_nat(42))
+	let b2 := WordBuf.set(b1, u3, U64.of_nat(99))
+	let b3 := WordBuf.set(b2, u1, U64.of_nat(77))
+	U64.add(WordBuf.get(b3, u1), WordBuf.get(b3, u3))
+}) = U64.of_nat(176)
+
+// Sparse multi-level trie indexing (index 100 exercises 4 levels of 4-way radix branching)
+test WordBuf.with_zeros(U64.of_nat(128), {b} => {
+	let b1 := WordBuf.set(b, u0, U64.of_nat(11))
+	let b2 := WordBuf.set(b1, u100, U64.of_nat(22))
+	let b3 := WordBuf.set(b2, U64.of_nat(101), U64.of_nat(33))
+	U64.add(WordBuf.get(b3, u0), U64.add(WordBuf.get(b3, u100), WordBuf.get(b3, U64.of_nat(101))))
+}) = U64.of_nat(66)
+
+// Little-endian byte <-> word aliasing and low-8-bit masking
+let u_le_expect := U64.bit_or(
+	U64.bit_or(U64.of_nat(120), U64.shl(U64.of_nat(86), u8)),
+	U64.bit_or(U64.shl(U64.of_nat(52), U64.of_nat(16)), U64.shl(U64.of_nat(18), U64.of_nat(24)))
+)
+test WordBuf.with_zeros(u4, {b} => {
+	let b1 := WordBuf.set8(b, u0, U64.of_nat(120))
+	let b2 := WordBuf.set8(b1, u1, U64.of_nat(86))
+	let b3 := WordBuf.set8(b2, u2, U64.of_nat(52))
+	let b4 := WordBuf.set8(b3, u3, U64.of_nat(18))
+	WordBuf.get(b4, u0)
+}) = u_le_expect
+
+let u_word_val := U64.bit_or(
+	U64.bit_or(U64.of_nat(4), U64.shl(U64.of_nat(3), u8)),
+	U64.bit_or(U64.shl(U64.of_nat(2), U64.of_nat(16)), U64.shl(U64.of_nat(1), U64.of_nat(24)))
+)
+test WordBuf.with_zeros(u4, {b} => {
+	let b1 := WordBuf.set(b, u1, u_word_val)
+	U64.add(
+		U64.mul(WordBuf.get8(b1, u8), U64.of_nat(1000)),
+		WordBuf.get8(b1, U64.of_nat(11))
+	)
+}) = U64.of_nat(4001)
+
+test WordBuf.with_zeros(u4, {b} => {
+	let b1 := WordBuf.set8(b, u15, U64.of_nat(427))
+	WordBuf.get8(b1, u15)
+}) = U64.of_nat(171)
+
+// OOB writes are no-ops and OOB reads return 0
+test WordBuf.with_zeros(u2, {b} => {
+	let b1 := WordBuf.set(b, u0, U64.of_nat(55))
+	let b2 := WordBuf.set(b1, u2, U64.of_nat(99))
+	let b3 := WordBuf.set8(b2, U64.of_nat(16), U64.of_nat(77))
+	U64.add(
+		WordBuf.get(b3, u0),
+		U64.add(WordBuf.get(b3, u2), WordBuf.get8(b3, U64.of_nat(16)))
+	)
+}) = U64.of_nat(55)
+
+// Pure non-linear persistence (old `b` remains intact in the pure reference model)
+test WordBuf.with_zeros(u2, {b} => {
+	let b1 := WordBuf.set(b, u0, U64.of_nat(55))
+	U64.add(WordBuf.get(b, u0), WordBuf.get(b1, u0))
+}) = U64.of_nat(55)
+
+// 2. Direct `Fo.verify_core_mod` positive & negative linearity checks
+let none := ("None", t)
+let cl := Core.lit
+let cv := Core.var
+let ca := Core.app
+let clam := Core.lam
+let ca2 := {f, a, b} => ca(ca(f, a), b)
+let ca3 := {f, a, b, c} => ca(ca(ca(f, a), b), c)
+let clet := {v, rhs, body} => ca(clam(v, body), rhs)
+
+let check_single := {core_src, fo_body} => {
+	let code := ("FoMod", [Fo.fn(1, 0, fo_body)], 0)
+	Fo.verify_core_mod([], [], [], none, [("Top", core_src, none)], code)
+}
+
+let c_good_rw := clam("x", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b",
+	clet("b1", ca3(cl(WordBuf.set), cv("b"), cl(u0), cv("x")),
+		ca2(cl(WordBuf.get), cv("b1"), cl(u0))
+	)
+)))
+let fo_good_rw := ("U64MemInit", ("U64WordDecode", ("Const", u4)),
+	("U64MemStore", ("U64WordDecode", ("Const", u0)), ("U64WordDecode", ("Var", 0)),
+		("U64Word", ("U64MemLoad", ("U64WordDecode", ("Const", u0))))
+	)
+)
+test check_single(c_good_rw, fo_good_rw) = true
+
+// Byte load/store + len
+let c_good_b8 := clam("x", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b",
+	clet("b1", ca3(cl(WordBuf.set8), cv("b"), cl(u1), cv("x")),
+		ca2(cl(U64.add), ca2(cl(WordBuf.get8), cv("b1"), cl(u1)), ca(cl(WordBuf.len), cv("b1")))
+	)
+)))
+let fo_good_b8 := ("U64MemInit", ("U64WordDecode", ("Const", u4)),
+	("U64ByteStore8", ("U64WordDecode", ("Const", u1)), ("U64WordDecode", ("Var", 0)),
+		("U64Word", ("U64WAdd", (
+			("U64WordDecode", ("U64Word", ("U64ByteLoad8", ("U64WordDecode", ("Const", u1))))),
+			("U64WordDecode", ("U64Word", ("U64MemLen", t)))
+		)))
+	)
+)
+test check_single(c_good_b8, fo_good_b8) = true
+
+// Conditional update: `let b1 := if (c) { set(b, 0, 1) } else { b }; get(b1, 0)`
+let c_good_cond := clam("c", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b",
+	clet("b1", ca3(cl(cond), cv("c"), ca3(cl(WordBuf.set), cv("b"), cl(u0), cl(u1)), cv("b")),
+		ca2(cl(WordBuf.get), cv("b1"), cl(u0))
+	)
+)))
+let fo_good_cond := ("U64MemInit", ("U64WordDecode", ("Const", u4)),
+	("Let", 1,
+		("If", ("Var", 0),
+			("U64MemStore", ("U64WordDecode", ("Const", u0)), ("U64WordDecode", ("Const", u1)), ("Leaf", t)),
+			("Leaf", t)
+		),
+		("U64Word", ("U64MemLoad", ("U64WordDecode", ("Const", u0))))
+	)
+)
+test check_single(c_good_cond, fo_good_cond) = true
+
+// Negative 1: use-after-mutate (`get(b, 0)` after `let b1 := set(b, 0, x)`) MUST be rejected
+let c_bad_uam := clam("x", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b",
+	clet("b1", ca3(cl(WordBuf.set), cv("b"), cl(u0), cv("x")),
+		ca2(cl(WordBuf.get), cv("b"), cl(u0))
+	)
+)))
+test check_single(c_bad_uam, fo_good_rw) = false
+
+// Negative 2: escaping buffer (`with_zeros(4, {b} => b)`) MUST be rejected
+let c_bad_escape := clam("x", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b", cv("b"))))
+let fo_bad_escape := ("U64MemInit", ("U64WordDecode", ("Const", u4)), ("Leaf", t))
+test check_single(c_bad_escape, fo_bad_escape) = false
+
+// Negative 3: nested `with_zeros` MUST be rejected
+let c_bad_nested := clam("x", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b1",
+	ca2(cl(WordBuf.with_zeros), cl(u4), clam("b2", ca2(cl(WordBuf.get), cv("b2"), cl(u0))))
+)))
+let fo_bad_nested := ("U64MemInit", ("U64WordDecode", ("Const", u4)),
+	("U64MemInit", ("U64WordDecode", ("Const", u4)),
+		("U64Word", ("U64MemLoad", ("U64WordDecode", ("Const", u0))))
+	)
+)
+test check_single(c_bad_nested, fo_bad_nested) = false
+
+// Negative 4: mutation inside sub-expression (`add(get(b, 0), get(set(b, 0, x), 0))`) MUST be rejected
+let c_bad_submut := clam("x", ca2(cl(WordBuf.with_zeros), cl(u4), clam("b",
+	ca2(cl(U64.add),
+		ca2(cl(WordBuf.get), cv("b"), cl(u0)),
+		ca2(cl(WordBuf.get), ca3(cl(WordBuf.set), cv("b"), cl(u0), cv("x")), cl(u0))
+	)
+)))
+let fo_bad_submut := ("U64MemInit", ("U64WordDecode", ("Const", u4)),
+	("U64Word", ("U64WAdd", (
+		("U64WordDecode", ("U64Word", ("U64MemLoad", ("U64WordDecode", ("Const", u0))))),
+		("U64WordDecode", ("U64Word", ("U64MemLoad", ("U64WordDecode", ("Const", u0)))))
+	)))
+)
+test check_single(c_bad_submut, fo_bad_submut) = false
+
+// Negative 5: top-level entry taking a `WordBuf` param MUST be rejected
+let c_bad_entry := clam("b", ca2(cl(WordBuf.get), cv("b"), cl(u0)))
+let fo_bad_entry := ("U64Word", ("U64MemLoad", ("U64WordDecode", ("Const", u0))))
+test check_single(c_bad_entry, fo_bad_entry) = false
+
+// 3. End-to-end `core_extract_fo_mod` + `Fo.verify_core_mod` + `Fo.verify_opt_mod` + `x86_verify_opt_emit`
+let rec fo_count_mem_init := {e} => {
+	let (tag, arg) := e
+	if (tag == "U64MemInit") { succ(fo_count_mem_init(arg.snd)) }
+	else if (tag == "Let") { let (_, r, b) := arg; raw_nat_add(fo_count_mem_init(r), fo_count_mem_init(b)) }
+	else if (tag == "U64Let" || tag == "U64MemStore" || tag == "U64ByteStore8") {
+		let (_, _, b) := arg
+		fo_count_mem_init(b)
+	}
+	else if (tag == "If") {
+		let (c, th, el) := arg
+		raw_nat_add(fo_count_mem_init(c), raw_nat_add(fo_count_mem_init(th), fo_count_mem_init(el)))
+	}
+	else { 0 }
+}
+
+let wb_core_map := [
+	(WordBuf.with_zeros, clam("n", clam("f", ca(cv("f"), ca2(cl(pair), cv("n"), cl(t))))))
+]
+
+let check_e2e := {core_src, expect_inits, run_tv} => {
+	let ext := core_extract_fo_mod(fo_default_prelude, wb_core_map, t, core_src, none)
+	if (ext.fst != "Ok") { ("Err", ext.snd) }
+	else {
+		let (raw_m, opt_m, prov) := ext.snd
+		let (known, peers, specs, cut, fns, remap) := prov
+		let v_core := Fo.verify_core_mod(known, peers, specs, cut, fns, raw_m)
+		let v_opt := Fo.verify_opt_mod(raw_m, opt_m, remap)
+		let n_inits := fo_count_mem_init(Fo.fn_body(Fo.mod_fns(opt_m).head))
+		let v_tv :=
+			if (run_tv) {
+				let em := x86_emit_fo_mod_opt(opt_m)
+				x86_verify_opt_emit(opt_m, em.fst, em.snd)
+			} else { true }
+		(v_core, v_opt, n_inits == expect_inits, v_tv)
+	}
+}
+
+test check_e2e(c_good_b8, 1, true) = (true, true, true, true)
+test check_e2e(c_good_cond, 1, true) = (true, true, true, true)
+test check_e2e(c_bad_uam, 0, false) = (true, true, true, true)
+test check_e2e(c_bad_escape, 0, false) = (true, true, true, true)
+// Outer `with_zeros` falls back to pure radix trie; inner `with_zeros` safely lowers to a single `U64MemInit`
+test check_e2e(c_bad_nested, 1, true) = (true, true, true, true)

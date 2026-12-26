@@ -1,58 +1,140 @@
-// Pure ordinary Disp CLBG `reverse-complement` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `reverse-complement` using certified `WordBuf` (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
+raw open use raw "../../lib/wasm/u64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
-raw let comp_byte := {c} =>
-	if (c == 65 || c == 97) { 84 }       // A/a -> T
-	else if (c == 84 || c == 116 || c == 85 || c == 117) { 65 } // T/t/U/u -> A
-	else if (c == 67 || c == 99) { 71 }  // C/c -> G
-	else if (c == 71 || c == 103) { 67 } // G/g -> C
-	else if (c == 77 || c == 109) { 75 } // M/m -> K
-	else if (c == 75 || c == 107) { 77 } // K/k -> M
-	else if (c == 82 || c == 114) { 89 } // R/r -> Y
-	else if (c == 89 || c == 121) { 82 } // Y/y -> R
-	else if (c == 86 || c == 118) { 66 } // V/v -> B
-	else if (c == 66 || c == 98) { 86 }  // B/b -> V
-	else if (c == 72 || c == 104) { 68 } // H/h -> D
-	else if (c == 68 || c == 100) { 72 } // D/d -> H
-	else if (c == 87 || c == 119) { 87 } // W/w -> W
-	else if (c == 83 || c == 115) { 83 } // S/s -> S
-	else if (c == 78 || c == 110) { 78 } // N/n -> N
-	else { c }
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_16 := U64.of_nat(16)
+raw let U_60 := U64.of_nat(60)
+raw let U_NL := U64.of_nat(10)
+raw let U_A := U64.of_nat(65)
+raw let U_B := U64.of_nat(66)
+raw let U_C := U64.of_nat(67)
+raw let U_D := U64.of_nat(68)
+raw let U_G := U64.of_nat(71)
+raw let U_H := U64.of_nat(72)
+raw let U_K := U64.of_nat(75)
+raw let U_M := U64.of_nat(77)
+raw let U_N := U64.of_nat(78)
+raw let U_R := U64.of_nat(82)
+raw let U_S := U64.of_nat(83)
+raw let U_T := U64.of_nat(84)
+raw let U_V := U64.of_nat(86)
+raw let U_W := U64.of_nat(87)
+raw let U_Y := U64.of_nat(89)
 
-// Emit reversed seq (already reversed as list of complemented bytes) wrapped at 60 cols onto out_rev
-raw let rec emit_wrap := {xs, col, out_rev} =>
+// WordBuf layout (4M words = 32 MB demand-zero):
+//   word 0:           unboxed output byte cursor `out_pos`
+//   bytes 16 .. 16M-1: output buffer
+//   bytes 16M .. 32M-1: scratch section buffer
+raw let BUF_WORDS := U64.shl(U_ONE, U64.of_nat(22))
+raw let OUT_BASE := U_16
+raw let SEQ_BASE := U64.shl(U_ONE, U64.of_nat(24))
+
+raw let comp_to_u8 := {c} =>
+	if (c == 97 || c == 65) { U_T }
+	else if (c == 116 || c == 84 || c == 117 || c == 85) { U_A }
+	else if (c == 99 || c == 67) { U_G }
+	else if (c == 103 || c == 71) { U_C }
+	else if (c == 109 || c == 77) { U_K }
+	else if (c == 107 || c == 75) { U_M }
+	else if (c == 114 || c == 82) { U_Y }
+	else if (c == 121 || c == 89) { U_R }
+	else if (c == 118 || c == 86) { U_B }
+	else if (c == 98 || c == 66) { U_V }
+	else if (c == 104 || c == 72) { U_D }
+	else if (c == 100 || c == 68) { U_H }
+	else if (c == 119 || c == 87) { U_W }
+	else if (c == 115 || c == 83) { U_S }
+	else if (c == 110 || c == 78) { U_N }
+	else { U64.of_nat(c) }
+
+raw let rc_u8_to_nat := {c} =>
+	if (U64.eq(c, U_T)) { 84 }
+	else if (U64.eq(c, U_A)) { 65 }
+	else if (U64.eq(c, U_G)) { 71 }
+	else if (U64.eq(c, U_C)) { 67 }
+	else if (U64.eq(c, U_NL)) { 10 }
+	else if (U64.eq(c, U_K)) { 75 }
+	else if (U64.eq(c, U_M)) { 77 }
+	else if (U64.eq(c, U_Y)) { 89 }
+	else if (U64.eq(c, U_R)) { 82 }
+	else if (U64.eq(c, U_B)) { 66 }
+	else if (U64.eq(c, U_V)) { 86 }
+	else if (U64.eq(c, U_D)) { 68 }
+	else if (U64.eq(c, U_H)) { 72 }
+	else if (U64.eq(c, U_W)) { 87 }
+	else if (U64.eq(c, U_S)) { 83 }
+	else if (U64.eq(c, U_N)) { 78 }
+	else { U64.to_nat(c) }
+
+raw let rec flush_seq := {b, sidx, out_pos, col} =>
+	if (U64.eq(sidx, SEQ_BASE)) {
+		if (U64.is_zero(col)) { WordBuf.set(b, U_ZERO, out_pos) }
+		else {
+			let b1 := WordBuf.set8(b, out_pos, U_NL)
+			WordBuf.set(b1, U_ZERO, U64.inc(out_pos))
+		}
+	} else {
+		let s1 := U64.sub(sidx, U_ONE)
+		let ch := WordBuf.get8(b, s1)
+		let b1 := WordBuf.set8(b, out_pos, ch)
+		let p1 := U64.inc(out_pos)
+		let c1 := U64.inc(col)
+		if (U64.eq(c1, U_60)) {
+			let b2 := WordBuf.set8(b1, p1, U_NL)
+			flush_seq(b2, s1, U64.inc(p1), U_ZERO)
+		} else {
+			flush_seq(b1, s1, p1, c1)
+		}
+	}
+
+raw let rec copy_hdr := {b, xs, out_pos} =>
 	if (xs.is_nil) {
-		if (is_zero(col)) { out_rev } else { [10, ...out_rev] }
-	} else if (col == 60) {
-		emit_wrap(xs.tail, 1, [xs.head, 10, ...out_rev])
+		let b1 := WordBuf.set(b, U_ZERO, out_pos)
+		([], b1)
+	}
+	else if (xs.head == 10) {
+		let b1 := WordBuf.set8(b, out_pos, U_NL)
+		let b2 := WordBuf.set(b1, U_ZERO, U64.inc(out_pos))
+		(xs.tail, b2)
 	} else {
-		emit_wrap(xs.tail, succ(col), [xs.head, ...out_rev])
+		let b1 := WordBuf.set8(b, out_pos, U64.of_nat(xs.head))
+		copy_hdr(b1, xs.tail, U64.inc(out_pos))
 	}
 
-raw let rec copy_hdr := {xs, out_rev} =>
-	if (xs.is_nil) { ([], out_rev) }
-	else if (xs.head == 10) { (xs.tail, [10, ...out_rev]) }
-	else { copy_hdr(xs.tail, [xs.head, ...out_rev]) }
-
-raw let rec rc_go := {xs, seq_rev, out_rev} =>
-	if (xs.is_nil) { raw_rev(emit_wrap(seq_rev, 0, out_rev)) }
-	else if (xs.head == 62) { // '>'
-		let out1 := emit_wrap(seq_rev, 0, out_rev)
-		let (rest, out2) := copy_hdr(xs, out1)
-		rc_go(rest, [], out2)
+raw let rec rc_go := {b, xs, seq_pos, out_pos} =>
+	if (xs.is_nil) { flush_seq(b, seq_pos, out_pos, U_ZERO) }
+	else if (xs.head == 62) {
+		let b1 := flush_seq(b, seq_pos, out_pos, U_ZERO)
+		let (rest, b2) := copy_hdr(b1, xs, WordBuf.get(b1, U_ZERO))
+		rc_go(b2, rest, SEQ_BASE, WordBuf.get(b2, U_ZERO))
 	} else if (xs.head == 10) {
-		rc_go(xs.tail, seq_rev, out_rev)
+		rc_go(b, xs.tail, seq_pos, out_pos)
 	} else {
-		rc_go(xs.tail, [comp_byte(xs.head), ...seq_rev], out_rev)
+		let b1 := WordBuf.set8(b, seq_pos, comp_to_u8(xs.head))
+		rc_go(b1, xs.tail, U64.inc(seq_pos), out_pos)
 	}
 
-raw solve := {input} => rc_go(input, [], [])
+raw let rec emit_rev := {b, idx, acc} =>
+	if (U64.eq(idx, OUT_BASE)) { acc }
+	else {
+		let i1 := U64.sub(idx, U_ONE)
+		emit_rev(b, i1, [rc_u8_to_nat(WordBuf.get8(b, i1)), ...acc])
+	}
+
+raw solve := {input} =>
+	WordBuf.with_zeros(BUF_WORDS, {b} => {
+		let b1 := rc_go(b, input, SEQ_BASE, OUT_BASE)
+		emit_rev(b1, WordBuf.get(b1, U_ZERO), [])
+	})
 
 raw main := {
 	input <- IO.read_all
-	IO.write_stdout(solve(input))
+	IO.write_bytes(solve(input))
 }

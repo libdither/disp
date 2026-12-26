@@ -1,16 +1,27 @@
-// Pure ordinary Disp CLBG `n-body` using stdlib `F64` / `U64` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `n-body` using certified `WordBuf` & stdlib `F64`/`U64` (zero x86/stage DSL)
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
 raw open use raw "../../lib/f64.disp"
+raw open use raw "../../lib/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero
 raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_SEVEN := U64.of_nat(7)
 raw let U_NINE := U64.of_nat(9)
 raw let U_TEN := U64.of_nat(10)
+raw let U_14 := U64.of_nat(14)
+raw let U_21 := U64.of_nat(21)
+raw let U_28 := U64.of_nat(28)
+raw let U_35 := U64.of_nat(35)
 
 raw let rec parse_u64 := {xs, acc} =>
 	if (xs.is_nil) { acc }
@@ -22,30 +33,39 @@ raw let F_HALF := F64.of_hex("3fe0000000000000")
 raw let F_1E9 := F64.of_hex("41cdcd6500000000")
 raw let DT := F64.of_hex("3f847ae147ae147b")
 
-raw let BODY0 := (
-	F_ZERO, F_ZERO, F_ZERO, F_ZERO, F_ZERO, F_ZERO,
-	F64.of_hex("4043bd3cc9be45de")
-)
-raw let BODY1 := (
-	F64.of_hex("40135da0343cd92c"), F64.of_hex("bff290abc01fdb7c"), F64.of_hex("bfba86f96c25ebf0"),
-	F64.of_hex("3fe367069b93ccbc"), F64.of_hex("40067ef2f57d949b"), F64.of_hex("bf99d2d79a5a0715"),
-	F64.of_hex("3fa34c95d9ab33d8")
-)
-raw let BODY2 := (
-	F64.of_hex("4020afcdc332ca67"), F64.of_hex("40107fcb31de01b0"), F64.of_hex("bfd9d353e1eb467c"),
-	F64.of_hex("bff02c21b8879442"), F64.of_hex("3ffd35e9bf1f8f13"), F64.of_hex("3f813c485f1123b4"),
-	F64.of_hex("3f871d490d07c637")
-)
-raw let BODY3 := (
-	F64.of_hex("4029c9eacea7d9cf"), F64.of_hex("c02e38e8d626667e"), F64.of_hex("bfcc9557be257da0"),
-	F64.of_hex("3ff1531ca9911bef"), F64.of_hex("3febcc7f3e54bbc5"), F64.of_hex("bf862f6bfaf23e7c"),
-	F64.of_hex("3f5c3dd29cf41eb3")
-)
-raw let BODY4 := (
-	F64.of_hex("402ec267a905572a"), F64.of_hex("c039eb5833c8a220"), F64.of_hex("3fc6f1f393abe540"),
-	F64.of_hex("3fef54b61659bc4a"), F64.of_hex("3fe307c631c4fba3"), F64.of_hex("bfa1cb88587665f6"),
-	F64.of_hex("3f60a8f3531799ac")
-)
+raw let M0 := F64.of_hex("4043bd3cc9be45de")
+
+raw let X1 := F64.of_hex("40135da0343cd92c")
+raw let Y1 := F64.of_hex("bff290abc01fdb7c")
+raw let Z1 := F64.of_hex("bfba86f96c25ebf0")
+raw let VX1 := F64.of_hex("3fe367069b93ccbc")
+raw let VY1 := F64.of_hex("40067ef2f57d949b")
+raw let VZ1 := F64.of_hex("bf99d2d79a5a0715")
+raw let M1 := F64.of_hex("3fa34c95d9ab33d8")
+
+raw let X2 := F64.of_hex("4020afcdc332ca67")
+raw let Y2 := F64.of_hex("40107fcb31de01b0")
+raw let Z2 := F64.of_hex("bfd9d353e1eb467c")
+raw let VX2 := F64.of_hex("bff02c21b8879442")
+raw let VY2 := F64.of_hex("3ffd35e9bf1f8f13")
+raw let VZ2 := F64.of_hex("3f813c485f1123b4")
+raw let M2 := F64.of_hex("3f871d490d07c637")
+
+raw let X3 := F64.of_hex("4029c9eacea7d9cf")
+raw let Y3 := F64.of_hex("c02e38e8d626667e")
+raw let Z3 := F64.of_hex("bfcc9557be257da0")
+raw let VX3 := F64.of_hex("3ff1531ca9911bef")
+raw let VY3 := F64.of_hex("3febcc7f3e54bbc5")
+raw let VZ3 := F64.of_hex("bf862f6bfaf23e7c")
+raw let M3 := F64.of_hex("3f5c3dd29cf41eb3")
+
+raw let X4 := F64.of_hex("402ec267a905572a")
+raw let Y4 := F64.of_hex("c039eb5833c8a220")
+raw let Z4 := F64.of_hex("3fc6f1f393abe540")
+raw let VX4 := F64.of_hex("3fef54b61659bc4a")
+raw let VY4 := F64.of_hex("3fe307c631c4fba3")
+raw let VZ4 := F64.of_hex("bfa1cb88587665f6")
+raw let M4 := F64.of_hex("3f60a8f3531799ac")
 
 raw let rec u64_to_str_go := {v, acc} =>
 	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
@@ -69,88 +89,128 @@ raw let fmt_f64 := {x} => {
 	raw_str_concat([sign, u64_to_str_go(ip, []), ".", fmt_fixed9(U_NINE, fp, [])])
 }
 
-raw let interact_pair := {bi, bj} => {
-	let (xi, yi, zi, vxi, vyi, vzi, mi) := bi
-	let (xj, yj, zj, vxj, vyj, vzj, mj) := bj
-	let dx := F64.sub(xi, xj)
-	let dy := F64.sub(yi, yj)
-	let dz := F64.sub(zi, zj)
+// WordBuf layout (35 words): body i at base = i*7 + {0:x, 1:y, 2:z, 3:vx, 4:vy, 5:vz, 6:m}.
+raw let set_body := {b, base, x, y, z, vx, vy, vz, m} => {
+	let b1 := WordBuf.set(b, base, x)
+	let b2 := WordBuf.set(b1, U64.add(base, U_ONE), y)
+	let b3 := WordBuf.set(b2, U64.add(base, U_TWO), z)
+	let b4 := WordBuf.set(b3, U64.add(base, U_THREE), vx)
+	let b5 := WordBuf.set(b4, U64.add(base, U_FOUR), vy)
+	let b6 := WordBuf.set(b5, U64.add(base, U_FIVE), vz)
+	WordBuf.set(b6, U64.add(base, U_SIX), m)
+}
+
+raw let rec mom_sum := {b, i7, off, acc} =>
+	if (U64.eq(i7, U_35)) { acc }
+	else {
+		let v := WordBuf.get(b, U64.add(i7, off))
+		let m := WordBuf.get(b, U64.add(i7, U_SIX))
+		mom_sum(b, U64.add(i7, U_SEVEN), off, F64.add(acc, F64.mul(v, m)))
+	}
+
+raw let init_buf := {b} => {
+	let b1 := set_body(b, U_SEVEN, X1, Y1, Z1, VX1, VY1, VZ1, M1)
+	let b2 := set_body(b1, U_14, X2, Y2, Z2, VX2, VY2, VZ2, M2)
+	let b3 := set_body(b2, U_21, X3, Y3, Z3, VX3, VY3, VZ3, M3)
+	let b4 := set_body(b3, U_28, X4, Y4, Z4, VX4, VY4, VZ4, M4)
+	let px := mom_sum(b4, U_SEVEN, U_THREE, F_ZERO)
+	let py := mom_sum(b4, U_SEVEN, U_FOUR, F_ZERO)
+	let pz := mom_sum(b4, U_SEVEN, U_FIVE, F_ZERO)
+	set_body(b4, U_ZERO, F_ZERO, F_ZERO, F_ZERO,
+		F64.neg(F64.div(px, M0)), F64.neg(F64.div(py, M0)), F64.neg(F64.div(pz, M0)), M0)
+}
+
+raw let interact_ij := {b, i7, j7} => {
+	let dx := F64.sub(WordBuf.get(b, i7), WordBuf.get(b, j7))
+	let dy := F64.sub(WordBuf.get(b, U64.add(i7, U_ONE)), WordBuf.get(b, U64.add(j7, U_ONE)))
+	let dz := F64.sub(WordBuf.get(b, U64.add(i7, U_TWO)), WordBuf.get(b, U64.add(j7, U_TWO)))
 	let d2 := F64.add(F64.add(F64.mul(dx, dx), F64.mul(dy, dy)), F64.mul(dz, dz))
-	let d := F64.sqrt(d2)
-	let mag := F64.div(DT, F64.mul(d2, d))
-	let dmj := F64.mul(mj, mag)
-	let dmi := F64.mul(mi, mag)
-	let bi1 := (xi, yi, zi, F64.sub(vxi, F64.mul(dx, dmj)), F64.sub(vyi, F64.mul(dy, dmj)), F64.sub(vzi, F64.mul(dz, dmj)), mi)
-	let bj1 := (xj, yj, zj, F64.add(vxj, F64.mul(dx, dmi)), F64.add(vyj, F64.mul(dy, dmi)), F64.add(vzj, F64.mul(dz, dmi)), mj)
-	(bi1, bj1)
+	let mag := F64.div(DT, F64.mul(d2, F64.sqrt(d2)))
+	let dmj := F64.mul(WordBuf.get(b, U64.add(j7, U_SIX)), mag)
+	let dmi := F64.mul(WordBuf.get(b, U64.add(i7, U_SIX)), mag)
+	let i3 := U64.add(i7, U_THREE)
+	let i4 := U64.add(i7, U_FOUR)
+	let i5 := U64.add(i7, U_FIVE)
+	let j3 := U64.add(j7, U_THREE)
+	let j4 := U64.add(j7, U_FOUR)
+	let j5 := U64.add(j7, U_FIVE)
+	let b1 := WordBuf.set(b, i3, F64.sub(WordBuf.get(b, i3), F64.mul(dx, dmj)))
+	let b2 := WordBuf.set(b1, i4, F64.sub(WordBuf.get(b1, i4), F64.mul(dy, dmj)))
+	let b3 := WordBuf.set(b2, i5, F64.sub(WordBuf.get(b2, i5), F64.mul(dz, dmj)))
+	let b4 := WordBuf.set(b3, j3, F64.add(WordBuf.get(b3, j3), F64.mul(dx, dmi)))
+	let b5 := WordBuf.set(b4, j4, F64.add(WordBuf.get(b4, j4), F64.mul(dy, dmi)))
+	WordBuf.set(b5, j5, F64.add(WordBuf.get(b5, j5), F64.mul(dz, dmi)))
 }
 
-raw let drift := {b} => {
-	let (x, y, z, vx, vy, vz, m) := b
-	(F64.add(x, F64.mul(DT, vx)), F64.add(y, F64.mul(DT, vy)), F64.add(z, F64.mul(DT, vz)), vx, vy, vz, m)
-}
+raw let rec step_j := {b, i7, j7} =>
+	if (U64.eq(j7, U_35)) { b }
+	else {
+		let b1 := interact_ij(b, i7, j7)
+		step_j(b1, i7, U64.add(j7, U_SEVEN))
+	}
 
-raw let step_once := {bs} => {
-	let (b0, b1, b2, b3, b4) := bs
-	let (b0, b1) := interact_pair(b0, b1)
-	let (b0, b2) := interact_pair(b0, b2)
-	let (b0, b3) := interact_pair(b0, b3)
-	let (b0, b4) := interact_pair(b0, b4)
-	let (b1, b2) := interact_pair(b1, b2)
-	let (b1, b3) := interact_pair(b1, b3)
-	let (b1, b4) := interact_pair(b1, b4)
-	let (b2, b3) := interact_pair(b2, b3)
-	let (b2, b4) := interact_pair(b2, b4)
-	let (b3, b4) := interact_pair(b3, b4)
-	(drift(b0), drift(b1), drift(b2), drift(b3), drift(b4))
-}
+raw let rec step_i := {b, i7} =>
+	if (U64.eq(i7, U_28)) { b }
+	else {
+		let j0 := U64.add(i7, U_SEVEN)
+		let b1 := step_j(b, i7, j0)
+		step_i(b1, j0)
+	}
 
-raw let rec step_n := {k, bs} =>
-	if (U64.is_zero(k)) { bs } else { step_n(U64.sub(k, U_ONE), step_once(bs)) }
+raw let rec drift_all := {b, i7} =>
+	if (U64.eq(i7, U_35)) { b }
+	else {
+		let i1 := U64.add(i7, U_ONE)
+		let i2 := U64.add(i7, U_TWO)
+		let x1 := F64.add(WordBuf.get(b, i7), F64.mul(DT, WordBuf.get(b, U64.add(i7, U_THREE))))
+		let y1 := F64.add(WordBuf.get(b, i1), F64.mul(DT, WordBuf.get(b, U64.add(i7, U_FOUR))))
+		let z1 := F64.add(WordBuf.get(b, i2), F64.mul(DT, WordBuf.get(b, U64.add(i7, U_FIVE))))
+		let b1 := WordBuf.set(b, i7, x1)
+		let b2 := WordBuf.set(b1, i1, y1)
+		let b3 := WordBuf.set(b2, i2, z1)
+		drift_all(b3, U64.add(i7, U_SEVEN))
+	}
 
-raw let ke := {b} => {
-	let (_, _, _, vx, vy, vz, m) := b
-	let v2 := F64.add(F64.add(F64.mul(vx, vx), F64.mul(vy, vy)), F64.mul(vz, vz))
-	F64.mul(F64.mul(F_HALF, m), v2)
-}
+raw let rec step_n := {b, k} =>
+	if (U64.is_zero(k)) { b }
+	else {
+		let b1 := step_i(b, U_ZERO)
+		let b2 := drift_all(b1, U_ZERO)
+		step_n(b2, U64.sub(k, U_ONE))
+	}
 
-raw let pe := {bi, bj} => {
-	let (xi, yi, zi, _, _, _, mi) := bi
-	let (xj, yj, zj, _, _, _, mj) := bj
-	let dx := F64.sub(xi, xj)
-	let dy := F64.sub(yi, yj)
-	let dz := F64.sub(zi, zj)
-	let d := F64.sqrt(F64.add(F64.add(F64.mul(dx, dx), F64.mul(dy, dy)), F64.mul(dz, dz)))
-	F64.div(F64.mul(mi, mj), d)
-}
+raw let rec pe_j := {b, i7, j7, acc} =>
+	if (U64.eq(j7, U_35)) { acc }
+	else {
+		let dx := F64.sub(WordBuf.get(b, i7), WordBuf.get(b, j7))
+		let dy := F64.sub(WordBuf.get(b, U64.add(i7, U_ONE)), WordBuf.get(b, U64.add(j7, U_ONE)))
+		let dz := F64.sub(WordBuf.get(b, U64.add(i7, U_TWO)), WordBuf.get(b, U64.add(j7, U_TWO)))
+		let d := F64.sqrt(F64.add(F64.add(F64.mul(dx, dx), F64.mul(dy, dy)), F64.mul(dz, dz)))
+		let mm := F64.mul(WordBuf.get(b, U64.add(i7, U_SIX)), WordBuf.get(b, U64.add(j7, U_SIX)))
+		pe_j(b, i7, U64.add(j7, U_SEVEN), F64.sub(acc, F64.div(mm, d)))
+	}
 
-raw let total_energy := {bs} => {
-	let (b0, b1, b2, b3, b4) := bs
-	let k := F64.add(F64.add(F64.add(ke(b0), ke(b1)), F64.add(ke(b2), ke(b3))), ke(b4))
-	let p1 := F64.add(F64.add(pe(b0, b1), pe(b0, b2)), F64.add(pe(b0, b3), pe(b0, b4)))
-	let p2 := F64.add(F64.add(pe(b1, b2), pe(b1, b3)), F64.add(pe(b1, b4), pe(b2, b3)))
-	let p3 := F64.add(pe(b2, b4), pe(b3, b4))
-	F64.sub(k, F64.add(F64.add(p1, p2), p3))
-}
-
-raw let init_bodies := {_u} => {
-	let (_, _, _, vx1, vy1, vz1, m1) := BODY1
-	let (_, _, _, vx2, vy2, vz2, m2) := BODY2
-	let (_, _, _, vx3, vy3, vz3, m3) := BODY3
-	let (_, _, _, vx4, vy4, vz4, m4) := BODY4
-	let (x0, y0, z0, _, _, _, sm) := BODY0
-	let px := F64.add(F64.add(F64.mul(vx1, m1), F64.mul(vx2, m2)), F64.add(F64.mul(vx3, m3), F64.mul(vx4, m4)))
-	let py := F64.add(F64.add(F64.mul(vy1, m1), F64.mul(vy2, m2)), F64.add(F64.mul(vy3, m3), F64.mul(vy4, m4)))
-	let pz := F64.add(F64.add(F64.mul(vz1, m1), F64.mul(vz2, m2)), F64.add(F64.mul(vz3, m3), F64.mul(vz4, m4)))
-	let b0 := (x0, y0, z0, F64.neg(F64.div(px, sm)), F64.neg(F64.div(py, sm)), F64.neg(F64.div(pz, sm)), sm)
-	(b0, BODY1, BODY2, BODY3, BODY4)
-}
+raw let rec total_energy_go := {b, i7, acc} =>
+	if (U64.eq(i7, U_35)) { acc }
+	else {
+		let vx := WordBuf.get(b, U64.add(i7, U_THREE))
+		let vy := WordBuf.get(b, U64.add(i7, U_FOUR))
+		let vz := WordBuf.get(b, U64.add(i7, U_FIVE))
+		let m := WordBuf.get(b, U64.add(i7, U_SIX))
+		let v2 := F64.add(F64.add(F64.mul(vx, vx), F64.mul(vy, vy)), F64.mul(vz, vz))
+		let acc1 := F64.add(acc, F64.mul(F64.mul(F_HALF, m), v2))
+		let acc2 := pe_j(b, i7, U64.add(i7, U_SEVEN), acc1)
+		total_energy_go(b, U64.add(i7, U_SEVEN), acc2)
+	}
 
 raw let nbody_main := {n} => {
-	let bs0 := init_bodies(0)
-	let e0 := total_energy(bs0)
-	let bs1 := step_n(n, bs0)
-	let e1 := total_energy(bs1)
+	let (e0, e1) := WordBuf.with_zeros(U_35, {b} => {
+		let b0 := init_buf(b)
+		let e0 := total_energy_go(b0, U_ZERO, F_ZERO)
+		let b1 := step_n(b0, n)
+		let e1 := total_energy_go(b1, U_ZERO, F_ZERO)
+		(e0, e1)
+	})
 	raw_str_concat([fmt_f64(e0), [10], fmt_f64(e1), [10]])
 }
 
@@ -159,5 +219,5 @@ raw solve := {arg} => nbody_main(parse_u64(arg, U_ZERO))
 raw main := {
 	args <- IO.args
 	let arg := if (args.is_nil) { "1000" } else { args.head }
-	IO.write_stdout(solve(arg))
+	IO.write_bytes(solve(arg))
 }

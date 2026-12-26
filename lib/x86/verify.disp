@@ -2261,6 +2261,7 @@ raw let TV_U64_4 := U64.of_nat(4)
 raw let TV_U64_5 := U64.of_nat(5)
 raw let TV_U64_6 := U64.of_nat(6)
 raw let TV_U64_7 := U64.of_nat(7)
+raw let TV_U64_9 := U64.of_nat(9)
 raw let TV_U64_10 := U64.of_nat(10)
 
 raw let tv_len_u64 := {n} =>
@@ -2272,6 +2273,7 @@ raw let tv_len_u64 := {n} =>
 	else if (n == 6) { TV_U64_6 }
 	else if (n == 7) { TV_U64_7 }
 	else if (n == 8) { TV_U64_8 }
+	else if (n == 9) { TV_U64_9 }
 	else if (n == 10) { TV_U64_10 }
 	else { U64.of_nat(n) }
 
@@ -2344,6 +2346,38 @@ raw let tv_decode_rex_nonw := {r_ext, x_ext, b_ext, op, t1} =>
 		("Some", (("Abs", XInstr.Pop(tv_reg_of_code(8 + raw_nat_sub(op, 88)))), 2), t1)
 	} else if (op == 255 && not(r_ext) && not(x_ext)) {
 		tv_decode_call_ff(b_ext, t1)
+	} else if (op == 136) {
+		let r2 := tv_take_byte(t1)
+		if (r2.fst != "Some") { ("None", t) }
+		else {
+			let (mrm, t2) := r2.snd
+			let (md, rg, rm) := tv_split_modrm(mrm)
+			if (md != 2) { ("None", t) }
+			else if (rm == 4) {
+				let sd := tv_decode_sib_disp(r_ext, x_ext, b_ext, rg, t2)
+				if (sd.fst != "Some") { ("None", t) }
+				else {
+					let (info, rest2) := sd.snd
+					let (is_plain, reg_r, base_r, idx_r, sc, disp) := info
+					let ins :=
+						if (is_plain) { XInstr.Store8(base_r, disp, reg_r) }
+						else { XInstr.Store8Idx(base_r, idx_r, sc, disp, reg_r) }
+					("Some", (("Abs", ins), 8), rest2)
+				}
+			} else if (not(x_ext)) {
+				let rq := tv_take4(t2)
+				if (rq.fst != "Some") { ("None", t) }
+				else {
+					let (q, t3) := rq.snd
+					let dn := tv_le4_to_nat(q)
+					if (dn.fst != "Some") { ("None", t) }
+					else {
+						let ins := XInstr.Store8(tv_reg_ext(b_ext, rm), dn.snd, tv_reg_ext(r_ext, rg))
+						("Some", (("Abs", ins), 7), t3)
+					}
+				}
+			} else { ("None", t) }
+		}
 	} else { ("None", t) }
 
 raw let tv_decode_rex_movimm := {b_ext, op, t1} => {
@@ -2365,7 +2399,7 @@ raw let tv_decode_rex_movimm := {b_ext, op, t1} => {
 	}
 }
 
-raw let tv_decode_rex_0f := {r_ext, b_ext, t1} => {
+raw let tv_decode_rex_0f := {r_ext, x_ext, b_ext, t1} => {
 	let r2 := tv_take_byte(t1)
 	if (r2.fst != "Some") { ("None", t) }
 	else {
@@ -2375,7 +2409,32 @@ raw let tv_decode_rex_0f := {r_ext, b_ext, t1} => {
 		else {
 			let (mrm, t3) := r3.snd
 			let (md, rg, rm) := tv_split_modrm(mrm)
-			if (md != 3) { ("None", t) }
+			if (op2 == 182 && md == 2) {
+				if (rm == 4) {
+					let sd := tv_decode_sib_disp(r_ext, x_ext, b_ext, rg, t3)
+					if (sd.fst != "Some") { ("None", t) }
+					else {
+						let (info, rest2) := sd.snd
+						let (is_plain, reg_r, base_r, idx_r, sc, disp) := info
+						let ins :=
+							if (is_plain) { XInstr.Load8U(reg_r, base_r, disp) }
+							else { XInstr.Load8UIdx(reg_r, base_r, idx_r, sc, disp) }
+						("Some", (("Abs", ins), 9), rest2)
+					}
+				} else if (not(x_ext)) {
+					let rq := tv_take4(t3)
+					if (rq.fst != "Some") { ("None", t) }
+					else {
+						let (q, t4) := rq.snd
+						let dn := tv_le4_to_nat(q)
+						if (dn.fst != "Some") { ("None", t) }
+						else {
+							let ins := XInstr.Load8U(tv_reg_ext(r_ext, rg), tv_reg_ext(b_ext, rm), dn.snd)
+							("Some", (("Abs", ins), 8), t4)
+						}
+					}
+				} else { ("None", t) }
+			} else if (md != 3 || x_ext) { ("None", t) }
 			else {
 				let dst := tv_reg_ext(r_ext, rg)
 				let src := tv_reg_ext(b_ext, rm)
@@ -2482,8 +2541,8 @@ raw let tv_decode_rex := {rex, t0} => {
 			("Some", (("Abs", XInstr.Cqo), 2), t1)
 		} else if (nat_le(184, op) && nat_lt(op, 192) && not(r_ext) && not(x_ext)) {
 			tv_decode_rex_movimm(b_ext, op, t1)
-		} else if (op == 15 && not(x_ext)) {
-			tv_decode_rex_0f(r_ext, b_ext, t1)
+		} else if (op == 15) {
+			tv_decode_rex_0f(r_ext, x_ext, b_ext, t1)
 		} else {
 			let r2 := tv_take_byte(t1)
 			if (r2.fst != "Some") { ("None", t) }
@@ -2793,8 +2852,9 @@ raw let tv_is_u64_bin_tag := {tag} =>
 raw mutual {
 	let tv_chk_u64_col := {smap, live_out, u} => {
 		let (tag, arg) := u
-		if (tag == "U64Const") { (true, live_out) }
+		if (tag == "U64Const" || tag == "U64MemLen") { (true, live_out) }
 		else if (tag == "U64Var") { (true, tv_set_add_nat(arg, live_out)) }
+		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") { tv_chk_u64_col(smap, live_out, arg) }
 		else if (tag == "U64Decode" || tag == "U64WordDecode") { tv_chk_expr_col(smap, live_out, arg) }
 		else if (tag == "U64Call") { tv_chk_list_col_rev(smap, live_out, raw_rev(arg.snd)) }
 		else if (tv_is_u64_un_tag(tag)) { tv_chk_u64_col(smap, live_out, arg) }
@@ -2863,6 +2923,18 @@ raw mutual {
 					else { tv_chk_expr_col(smap, lb, ix) }
 				if (not(oki)) { (false, []) } else { tv_chk_expr_col(smap, li, v) }
 			}
+		} else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
+			let (ix, v, b) := arg
+			let (okb, lb) := tv_chk_expr_col(smap, live_out, b)
+			if (not(okb)) { (false, []) }
+			else {
+				let (okv, lv) := tv_chk_u64_col(smap, lb, v)
+				if (not(okv)) { (false, []) } else { tv_chk_u64_col(smap, lv, ix) }
+			}
+		} else if (tag == "U64MemInit") {
+			let (n_u, b) := arg
+			let (okb, lb) := tv_chk_expr_col(smap, live_out, b)
+			if (not(okb)) { (false, []) } else { tv_chk_u64_col(smap, lb, n_u) }
 		} else if (tag == "U64Nat" || tag == "U64Word" || tag == "U64Arg" || tag == "U64Ret") {
 			tv_chk_u64_col(smap, live_out, arg)
 		} else if (tag == "U64Let") {
@@ -2901,8 +2973,9 @@ raw tv_verify_slot_coloring :: {arity : Nat, memo_on : Bool, body : Tree, slot_m
 raw mutual {
 	let tv_u64_max_slot := {u} => {
 		let (tag, arg) := u
-		if (tag == "U64Const") { 0 }
+		if (tag == "U64Const" || tag == "U64MemLen") { 0 }
 		else if (tag == "U64Var") { succ(arg) }
+		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") { tv_u64_max_slot(arg) }
 		else if (tag == "U64Decode" || tag == "U64WordDecode") { tv_fn_max_slot(arg) }
 		else if (tag == "U64Call") { tv_fn_max_slot_list(0, arg.snd) }
 		else if (tv_is_u64_un_tag(tag)) { tv_u64_max_slot(arg) }
@@ -2931,6 +3004,12 @@ raw mutual {
 			let (ix, v, b) := arg
 			let mi := if (is_leaf(ix) || is_fork(ix) && is_leaf(ix.fst)) { 0 } else { tv_fn_max_slot(ix) }
 			raw_nat_max(mi, raw_nat_max(tv_fn_max_slot(v), tv_fn_max_slot(b)))
+		} else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
+			let (ix, v, b) := arg
+			raw_nat_max(tv_u64_max_slot(ix), raw_nat_max(tv_u64_max_slot(v), tv_fn_max_slot(b)))
+		} else if (tag == "U64MemInit") {
+			let (n_u, b) := arg
+			raw_nat_max(tv_u64_max_slot(n_u), tv_fn_max_slot(b))
 		} else if (tag == "U64Nat" || tag == "U64Word" || tag == "U64Arg" || tag == "U64Ret") { tv_u64_max_slot(arg) }
 		else if (tag == "U64Let") { let (s, r, b) := arg; raw_nat_max(succ(s), raw_nat_max(tv_u64_max_slot(r), tv_fn_max_slot(b))) }
 		else if (tag == "U64Bool") { let (_op, ab) := arg; raw_nat_max(tv_u64_max_slot(ab.fst), tv_u64_max_slot(ab.snd)) }
