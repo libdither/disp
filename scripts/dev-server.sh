@@ -62,7 +62,7 @@ case "${1:-}" in
     mkdir -p "$units"
     unit disp-files "disp repo files (tailnet)" 256M "$root" "" "$(command -v python) $root/scripts/serve.py $host 5180 $root"
     unit disp-site "disp website dev server (tailnet)" 2G "$root/website" \
-      "/bin/sh -c 'if [ -L .svelte-kit ]; then rm .svelte-kit; fi && $(command -v npm) run pages && ./node_modules/.bin/svelte-kit sync'" \
+      "/bin/sh -c 'if [ -L .svelte-kit ]; then rm .svelte-kit; fi && rm -rf node_modules/.vite && $(command -v npm) run pages && ./node_modules/.bin/svelte-kit sync'" \
       "$root/website/node_modules/.bin/vite dev --host $host --port 5174 --strictPort" \
       "DISP_DEV_HOSTS=$(hostname),$name,disp.tn.zyancraft.net,localhost,127.0.0.1"
     local_proxy disp-files 5180 "$host"
