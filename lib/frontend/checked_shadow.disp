@@ -1,0 +1,51 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+open use "../surface.disp"
+open use raw "../guards.disp"
+
+let Rows := List(Tree)
+
+/// Extract the binding name from a `(name, value)` row.
+raw rec row_nm : Tree -> Tree := {b} => b.fst
+
+/// Extract the binding value from a `(name, value)` row.
+raw rec row_val : Tree -> Tree := {b} => b.snd
+
+/// Unwrap private `t(name)` or public `name` owner spelling to the lexical name.
+raw rec owner_name : Tree -> Tree := {owner} =>
+	if (is_stem(owner)) { owner.fst } else { owner }
+
+/// Drop references owned by `nm` (either public `nm` or private `t(nm)`).
+raw rec unshadow_one : {refs : Tree, nm : Tree} -> Tree :=>
+	triage([], {_} => [], {h, tl} => {
+		let rest := unshadow_one(tl, nm)
+		if (owner_name(h.fst) == nm) { rest } else { cons(h, rest) }
+	}, refs)
+
+/// Shadow a single `(name, value)` binding in a checked-fact index (first matching entry).
+raw rec checked_shadow_one : {index : Rows, value : Tree, nm : Tree} -> Rows :=>
+	if (index.is_nil) { [] }
+	else if (index.head.fst == value) {
+		let refs := index.head.snd
+		let keep := unshadow_one(refs, nm)
+		if (keep == refs) { index } else { cons((index.head.fst, keep), index.tail) }
+	} else {
+		cons(index.head, checked_shadow_one(index.tail, value, nm))
+	}
+
+/// Shadow every `(name, value)` binding in `bindings` across `index`.
+raw rec checked_shadow_loop : {bindings : Rows, index : Rows} -> Rows :=>
+	if (bindings.is_nil) { index }
+	else {
+		let b := bindings.head
+		checked_shadow_loop(bindings.tail, checked_shadow_one(index, row_val(b), row_nm(b)))
+	}
+
+/// Reference bulk checked-shadow operation matching `module.disp:checked_shadow_all`.
+raw st_checked_shadow_all_spec : Rows -> Rows -> Rows := {index, bindings} =>
+	checked_shadow_loop(bindings, index)
+
+/// Guarded bulk checked-shadow operation; verified overlays replace it via `rel_guard`.
+guard(rel_guard({old, new} => {index : Rows, bindings : Rows} -> Eq(new(index, bindings), old(index, bindings))))
+st_checked_shadow_all : Rows -> Rows -> Rows := st_checked_shadow_all_spec

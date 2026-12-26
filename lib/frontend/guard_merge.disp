@@ -1,0 +1,18 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "assoc.disp"
+open use "../surface.disp"
+open use "assoc.disp"
+open use raw "../guards.disp"
+
+let Rows := List(Tree)
+
+/// Adopt incoming `(name, guard)` entries whose name does not already have a guard in `guards`.
+raw rec st_adopt_guards_spec : {incoming : Rows, guards : Rows} -> Rows :=>
+	if (incoming.is_nil) { guards }
+	else if (is_stem(assoc_lookup(guards, incoming.head.fst))) { st_adopt_guards_spec(incoming.tail, guards) }
+	else { st_adopt_guards_spec(incoming.tail, cons(incoming.head, guards)) }
+
+/// Guarded guard-table merge; verified overlays replace it via `typed_fn2_equiv_guard`.
+guard(typed_fn2_equiv_guard(Rows, Rows, Rows)) st_adopt_guards : Rows -> Rows -> Rows := st_adopt_guards_spec

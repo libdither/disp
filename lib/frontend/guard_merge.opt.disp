@@ -1,0 +1,7 @@
+// Raw consumers get just the implementation. Checked imports verify the replacement.
+raw open use raw "guard_merge_impl.disp"
+open use "../surface.disp"
+open use "guard_merge.disp"
+let impl := use "guard_merge_impl.disp"
+
+st_adopt_guards := { new := impl.st_adopt_guards_fast; proof := impl.st_adopt_guards_correct }

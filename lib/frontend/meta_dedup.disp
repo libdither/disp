@@ -1,0 +1,22 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use raw "../guards.disp"
+
+let Rows := List(Tree)
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+raw let seen_row : Rows -> Tree -> Bool := raw_mem
+
+/// Keep the first occurrence of each exact `(key, value)` metadata row, preserving order.
+raw rec st_dedup_meta_go : {xs : Rows, seen : Rows, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else if (seen_row(seen, xs.head)) { st_dedup_meta_go(xs.tail, seen, acc) }
+	else { st_dedup_meta_go(xs.tail, cons(xs.head, seen), cons(xs.head, acc)) }
+
+/// Reference metadata deduplication: exact row deduplication in input order.
+raw st_dedup_meta_spec : Rows -> Rows := {xs} => st_dedup_meta_go(xs, [], [])
+
+/// Guarded metadata deduplicator; verified overlays replace it via `typed_fn_equiv_guard`.
+guard(typed_fn_equiv_guard(Rows, Rows)) st_dedup_meta : Rows -> Rows := st_dedup_meta_spec

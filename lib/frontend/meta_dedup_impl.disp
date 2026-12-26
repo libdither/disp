@@ -1,0 +1,51 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "meta_dedup.disp"
+raw open use raw "assoc_set.disp"
+open use "../surface.disp"
+open use "meta_dedup.disp"
+open use "assoc_set.disp"
+
+let Rows := List(Tree)
+let BucketSet := List(Pair(Tree, List(Pair(Tree, Rows))))
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+
+raw let rec dedup_indexed : {xs : Rows, index : BucketSet, acc : Rows} -> Rows :=>
+	if (xs.is_nil) { rev_acc(acc, []) }
+	else if (set_has(index, xs.head)) { dedup_indexed(xs.tail, index, acc) }
+	else { dedup_indexed(xs.tail, set_put(index, xs.head), cons(xs.head, acc)) }
+
+let rec dedup_indexed_correct : {xs : Rows, seen : Rows, index : BucketSet, acc : Rows,
+	ok : SetCell(seen, index)} ->
+	Eq(dedup_indexed(xs, index, acc), st_dedup_meta_go(xs, seen, acc)) :=>
+	if (xs.is_nil) { qed }
+	else {
+		let x := xs.head
+		seq(ok(x),
+			if (row_mem(seen, x)) { dedup_indexed_correct(xs.tail, seen, index, acc, ok) }
+			else {
+				dedup_indexed_correct(xs.tail, cons(x, seen), set_put(index, x), cons(x, acc),
+					{y} => set_put_correct(seen, index, ok, x, y))
+			})
+	}
+
+/// Small metadata lists cost less to scan directly than to bucket-index.
+raw let rec wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {_, tl} =>
+		if (is_zero(n)) { true } else { wide(tl, nat_pred(n)) }, xs)
+
+/// Width gate: switch to 2-level bucket set at 24+ rows.
+raw rec st_use_meta_dedup_index : Rows -> Bool := {xs} => wide(xs, 23)
+
+/// Verified 2-level bucket-indexed metadata deduplication.
+raw st_dedup_meta_fast : Rows -> Rows := {xs} =>
+	if (st_use_meta_dedup_index(xs)) { dedup_indexed(xs, [], []) }
+	else { st_dedup_meta_spec(xs) }
+
+/// Pointwise exact-list equivalence between `st_dedup_meta_fast` and `st_dedup_meta_spec`.
+rec st_dedup_meta_correct : {xs : Rows} -> Eq(st_dedup_meta_fast(xs), st_dedup_meta_spec(xs)) :=>
+	if (st_use_meta_dedup_index(xs)) {
+		seq(dedup_indexed_correct(xs, [], [], [], set_empty), qed)
+	} else { qed }

@@ -1,0 +1,141 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+
+let Rows := List(Tree)
+
+/// Inner bucket table mapping second slot coordinate to a row list.
+let BucketTable := List(Pair(Tree, Rows))
+
+/// Two-level bucket set mapping `(slot1, slot2)` to a row list.
+let BucketSet := List(Pair(Tree, BucketTable))
+
+/// Linear row membership predicate.
+raw row_mem : Rows -> Tree -> Bool := raw_mem
+
+/// Look up a row bucket in a 1-level bucket table (empty when absent).
+raw rec tbl_get : {m : BucketTable, k : Tree} -> Rows :=>
+	if (m.is_nil) { [] }
+	else if (m.head.fst == k) { m.head.snd }
+	else { tbl_get(m.tail, k) }
+
+/// In-place update of a 1-level bucket table (first matching slot replaced, else appended).
+raw rec tbl_set : {m : BucketTable, k : Tree, v : Rows} -> BucketTable :=>
+	if (m.is_nil) { [(k, v)] }
+	else if (m.head.fst == k) { cons((k, v), m.tail) }
+	else { cons(m.head, tbl_set(m.tail, k, v)) }
+
+/// Updating a 1-level bucket table sets that slot and leaves every other slot unchanged.
+rec tbl_set_get : {m : BucketTable, k : Tree, v : Rows, q : Tree} ->
+	Eq(tbl_get(tbl_set(m, k, v), q), if (k == q) { v } else { tbl_get(m, q) }) :=>
+	if (m.is_nil) { if (k == q) { qed } else { qed } }
+	else if (m.head.fst == k) { if (k == q) { qed } else { qed } }
+	else if (m.head.fst == q) { if (k == q) { qed } else { qed } }
+	else { seq(tbl_set_get(m.tail, k, v, q), qed) }
+
+/// Look up a 1-level bucket table in a 2-level bucket set (empty when absent).
+raw rec outer_get : {m : BucketSet, k : Tree} -> BucketTable :=>
+	if (m.is_nil) { [] }
+	else if (m.head.fst == k) { m.head.snd }
+	else { outer_get(m.tail, k) }
+
+/// In-place update of the outer level of a 2-level bucket set.
+raw rec outer_set : {m : BucketSet, k : Tree, v : BucketTable} -> BucketSet :=>
+	if (m.is_nil) { [(k, v)] }
+	else if (m.head.fst == k) { cons((k, v), m.tail) }
+	else { cons(m.head, outer_set(m.tail, k, v)) }
+
+/// Updating the outer table sets that slot and leaves every other outer slot unchanged.
+rec outer_set_get : {m : BucketSet, k : Tree, v : BucketTable, q : Tree} ->
+	Eq(outer_get(outer_set(m, k, v), q), if (k == q) { v } else { outer_get(m, q) }) :=>
+	if (m.is_nil) { if (k == q) { qed } else { qed } }
+	else if (m.head.fst == k) { if (k == q) { qed } else { qed } }
+	else if (m.head.fst == q) { if (k == q) { qed } else { qed } }
+	else { seq(outer_set_get(m.tail, k, v, q), qed) }
+
+/// Bounded final-byte hash of a string or arbitrary tree.
+raw let rec last_byte : Tree -> Nat -> Tree := {s, budget} =>
+	triage(t, {c} => c, {h, tl} =>
+		if (tl.is_nil || is_fork(h.fst) || is_zero(budget)) { h }
+		else { last_byte(tl, nat_pred(budget)) }, s)
+
+/// Unwrap compound metadata keys `(tag, name)` to their inner name string.
+raw let rec row_name : Tree -> Tree := {row} => {
+	let k := row.fst
+	let tag := k.fst
+	if (is_fork(tag.fst)) { k.snd } else { k }
+}
+
+/// First bucket coordinate: leading byte of the row's binding or metadata name.
+raw rec set_slot1 : Tree -> Tree := {row} => row_name(row).fst
+
+/// Second bucket coordinate: bounded trailing byte of the row's binding or metadata name.
+raw rec set_slot2 : Tree -> Tree := {row} => last_byte(row_name(row), 31)
+
+/// Direct 2-level bucket lookup given precomputed slot coordinates.
+raw let bucket_at : BucketSet -> Tree -> Tree -> Rows := {index, b1, b2} =>
+	tbl_get(outer_get(index, b1), b2)
+
+/// Direct 2-level bucket insertion given precomputed slot coordinates.
+raw let bucket_insert : BucketSet -> Tree -> Tree -> Tree -> BucketSet := {index, b1, b2, x} => {
+	let sub := outer_get(index, b1)
+	outer_set(index, b1, tbl_set(sub, b2, cons(x, tbl_get(sub, b2))))
+}
+
+/// Membership query in a 2-level in-place-updated bucket set.
+raw set_has : BucketSet -> Tree -> Bool := {index, x} =>
+	row_mem(bucket_at(index, set_slot1(x), set_slot2(x)), x)
+
+/// Insert a row into a 2-level in-place-updated bucket set.
+raw set_put : BucketSet -> Tree -> BucketSet := {index, x} =>
+	bucket_insert(index, set_slot1(x), set_slot2(x), x)
+
+/// Pure algebraic lookup after insertion at `(b1, b2)`.
+let bucket_insert_at : {index : BucketSet, b1 : Tree, b2 : Tree, x : Tree, q1 : Tree, q2 : Tree} ->
+	Eq(bucket_at(bucket_insert(index, b1, b2, x), q1, q2),
+		if (b1 == q1) {
+			if (b2 == q2) { cons(x, bucket_at(index, q1, q2)) } else { bucket_at(index, q1, q2) }
+		} else { bucket_at(index, q1, q2) }) :=
+	{index, b1, b2, x, q1, q2} => {
+		let sub := outer_get(index, b1)
+		let new_sub := tbl_set(sub, b2, cons(x, tbl_get(sub, b2)))
+		if (b1 == q1) {
+			seq(outer_set_get(index, b1, new_sub, q1),
+				if (b2 == q2) {
+					seq(tbl_set_get(sub, b2, cons(x, tbl_get(sub, b2)), q2), qed)
+				} else {
+					seq(tbl_set_get(sub, b2, cons(x, tbl_get(sub, b2)), q2), qed)
+				})
+		} else {
+			seq(outer_set_get(index, b1, new_sub, q1), qed)
+		}
+	}
+
+/// A 2-level bucket set agrees with a flat seen-list on membership of every row.
+SetCell : Rows -> BucketSet -> Type_0 := {seen, index} =>
+	{y : Tree} -> Eq(set_has(index, y), row_mem(seen, y))
+
+/// Empty list and empty bucket set agree on every query.
+set_empty : SetCell([], []) := {_y} => qed
+
+/// Inserting a row into both the flat list and the 2-level bucket set preserves agreement.
+rec set_put_correct : {seen : Rows, index : BucketSet, ok : SetCell(seen, index), x : Tree, y : Tree} ->
+	Eq(set_has(set_put(index, x), y), row_mem(cons(x, seen), y)) :=> {
+	let b1 := set_slot1(x)
+	let b2 := set_slot2(x)
+	let q1 := set_slot1(y)
+	let q2 := set_slot2(y)
+	if (x == y) {
+		seq(bucket_insert_at(index, b1, b2, x, q1, q2), qed)
+	} else if (b1 == q1) {
+		if (b2 == q2) {
+			seq(bucket_insert_at(index, b1, b2, x, q1, q2), seq(ok(y), qed))
+		} else {
+			seq(bucket_insert_at(index, b1, b2, x, q1, q2), seq(ok(y), qed))
+		}
+	} else {
+		seq(bucket_insert_at(index, b1, b2, x, q1, q2), seq(ok(y), qed))
+	}
+}

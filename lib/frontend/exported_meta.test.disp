@@ -1,0 +1,77 @@
+// Tests for installed `exported_meta` (`st_exported_meta`) optimization and guard rejection.
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "exported_meta.disp"
+open use "exported_meta_verified.disp"
+let checked := use "exported_meta.opt.disp"
+let raw_checked := use raw "exported_meta.opt.disp"
+let state := use raw "state.disp"
+
+test raw_checked.st_exported_meta_fast = checked.st_exported_meta_fast
+test state.st_exported_meta = checked.st_exported_meta
+test state.st_exported_meta = checked.st_exported_meta_fast
+
+let exports := [("PubRec", 1), ("ShadowedRec", 2)]
+let bindings := [("PubRec", 1), ("ShadowedRec", 99), ("PrivRec", 3)]
+let entries := [
+	(("__method__", "map"), 10),
+	(("__tagval__", "Some"), "Opt"),
+	(("__params__", "Box"), ["T"]),
+	(("__rec_fields__", "PubRec"), ["x"]),
+	(("__rec_fields__", "ShadowedRec"), ["y"]),
+	(("__rec_fields__", "PrivRec"), ["z"]),
+	("PubRec", 1),
+	("ShadowedRec", 2),
+	("PrivRec", 3)
+]
+test state.st_exported_meta([], exports, bindings) = []
+test state.st_exported_meta(entries, exports, bindings) = st_exported_meta_spec(entries, exports, bindings)
+test state.st_exported_meta(entries, exports, bindings) = [
+	(("__method__", "map"), 10),
+	(("__tagval__", "Some"), "Opt"),
+	(("__params__", "Box"), ["T"]),
+	(("__rec_fields__", "PubRec"), ["x"]),
+	(("__rec_fields__", "ShadowedRec"), ["y"]),
+	("PubRec", 1)
+]
+
+// Cutoff at 96 non-tagged rows (passthrough tags do not trigger bucket indexing).
+let rec mk_pass := {n, acc} =>
+	if (is_zero(n)) { acc }
+	else {
+		let nm := raw_str_concat(["p_", raw_nat_to_str(n)])
+		mk_pass(nat_pred(n), cons((("__tagval__", nm), n), acc))
+	}
+let rec mk_plain := {n, sfx, acc} =>
+	if (is_zero(n)) { acc }
+	else {
+		let nm := raw_str_concat(["rec_", raw_nat_to_str(n), sfx])
+		mk_plain(nat_pred(n), sfx, cons((nm, n), acc))
+	}
+let p95 := mk_plain(95, "_t", [])
+let p96 := mk_plain(96, "_t", [])
+let pass140 := mk_pass(140, [])
+test checked.st_use_exported_meta_index(raw_append(pass140, p95)) = false
+test checked.st_use_exported_meta_index(p96) = true
+
+// Exercise both below-cutoff and indexed paths with shared suffixes and non-string keys.
+let odd := [(t, 1), (t(2), 2), ((3, 4), 5)]
+let exps_w := raw_append(exports, raw_append(p96, odd))
+let binds_w := raw_append(bindings, raw_append(mk_plain(60, "_t", []), [(t(2), 99), ((3, 4), 5)]))
+let ent_small := raw_append(pass140, raw_append(entries, odd))
+let ent_wide := raw_append(entries, raw_append(p96, odd))
+test state.st_exported_meta(ent_small, exps_w, binds_w) = st_exported_meta_spec(ent_small, exps_w, binds_w)
+test state.st_exported_meta(ent_wide, exps_w, binds_w) = st_exported_meta_spec(ent_wide, exps_w, binds_w)
+
+// Guard rejection: returning all entries cannot pass the 3-arg `rel_guard`.
+let base_fn := {es, ex, _bs} => if (ex.is_nil) { [] } else { es }
+let broken := {es, _ex, _bs} => es
+let propose := {f} => {
+	let Rows := List(Tree)
+	let g := rel_guard({old, new} => {a : Rows, b : Rows, c : Rows} -> Eq(new(a, b, c), old(a, b, c)))
+	g(t(base_fn), { value := t({ new := f; proof := {_a, _b, _c} => qed }); guard := t })
+}
+test (base_fn(entries, [], bindings) != broken(entries, [], bindings)) = true
+test propose(base_fn).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")

@@ -1,0 +1,99 @@
+// lint-allow-file(no-tree-type)
+// Raw consumers get only the fast implementation. Checked imports verify both proof and guard.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "open_meta.disp"
+raw let shape_index := use raw "assoc_shape.disp"
+raw let plan_index := use raw "assoc_plan.disp"
+open use "../surface.disp"
+open use "../virtual_double/select.disp"
+open use "assoc.disp"
+open use "open_meta.disp"
+let shape_index := use "assoc_shape.disp"
+let plan_index := use "assoc_plan.disp"
+
+let Rows := List(Tree)
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+
+raw let rec is_compound : Tree -> Bool := {key} => {
+	let tag := key.fst
+	is_fork(tag.fst)
+}
+
+raw let rec plain_wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {h, tl} =>
+		if (is_compound(h.fst)) { plain_wide(tl, n) }
+		else if (is_zero(n)) { true }
+		else { plain_wide(tl, nat_pred(n)) }, xs)
+
+raw let rec filter_shape : {entries : Rows, idx_s : Rows, idx_b : Rows, acc : Rows} -> Rows :=>
+	if (entries.is_nil) { rev_acc(acc, []) }
+	else {
+		let nm := entries.head.fst
+		let next := if (shape_index.read_binding(idx_s, nm) == shape_index.read_binding(idx_b, nm)) { cons(entries.head, acc) } else { acc }
+		filter_shape(entries.tail, idx_s, idx_b, next)
+	}
+
+raw let rec filter_plan : {entries : Rows, idx_s : Rows, idx_b : Rows, acc : Rows} -> Rows :=>
+	if (entries.is_nil) { rev_acc(acc, []) }
+	else {
+		let nm := entries.head.fst
+		let next := if (plan_index.read_binding(idx_s, nm) == plan_index.read_binding(idx_b, nm)) { cons(entries.head, acc) } else { acc }
+		filter_plan(entries.tail, idx_s, idx_b, next)
+	}
+
+/// Width gate: switch from shape-filtering to suffix-stripped bucket indexing when 96+ plain keys appear.
+raw rec st_use_open_meta_buckets : Rows -> Bool := {entries} => plain_wide(entries, 95)
+
+raw let open_by_plan : Rows -> Rows -> Rows -> Rows := {entries, src, bound} =>
+	filter_plan(entries, plan_index.plan(entries, src), plan_index.plan(entries, bound), [])
+
+raw let open_by_shape : Rows -> Rows -> Rows -> Rows := {entries, src, bound} =>
+	filter_shape(entries, shape_index.plan(entries, src), shape_index.plan(entries, bound), [])
+
+/// Verified shape-guarded and bucket-indexed open-metadata filter (tail-recursive, first-order).
+raw st_open_metadata_fast : Rows -> Rows -> Rows -> Rows := {entries, src, bound} =>
+	if (src == bound) { entries }
+	else if (st_use_open_meta_buckets(entries)) { open_by_plan(entries, src, bound) }
+	else { open_by_shape(entries, src, bound) }
+
+let rec open_shape_sim : {xs : Rows, src : Rows, bound : Rows,
+	idx_s : Rows, ok_s : LookupCell(shape_index.read_binding, assoc_lookup, idx_s, src),
+	idx_b : Rows, ok_b : LookupCell(shape_index.read_binding, assoc_lookup, idx_b, bound)} ->
+	Eq(filter_shape(xs, idx_s, idx_b, []),
+		select_rows(xs, {e} => assoc_lookup(src, e.fst) == assoc_lookup(bound, e.fst), [])) :=>
+	SelectCell.induct(xs, {ys, ib, acc} => filter_shape(ys, idx_s, ib, acc),
+		{b, e} => assoc_lookup(src, e.fst) == assoc_lookup(b, e.fst),
+		LookupCell(shape_index.read_binding, assoc_lookup),
+		{_ib, _acc} => qed,
+		{_ib, _b, agree_b, e, _rest, _acc} => seq(ok_s(e.fst), seq(agree_b(e.fst), qed)),
+		[], idx_b, bound, ok_b)
+
+let rec open_plan_sim : {xs : Rows, src : Rows, bound : Rows,
+	idx_s : Rows, ok_s : LookupCell(plan_index.read_binding, assoc_lookup, idx_s, src),
+	idx_b : Rows, ok_b : LookupCell(plan_index.read_binding, assoc_lookup, idx_b, bound)} ->
+	Eq(filter_plan(xs, idx_s, idx_b, []),
+		select_rows(xs, {e} => assoc_lookup(src, e.fst) == assoc_lookup(bound, e.fst), [])) :=>
+	SelectCell.induct(xs, {ys, ib, acc} => filter_plan(ys, idx_s, ib, acc),
+		{b, e} => assoc_lookup(src, e.fst) == assoc_lookup(b, e.fst),
+		LookupCell(plan_index.read_binding, assoc_lookup),
+		{_ib, _acc} => qed,
+		{_ib, _b, agree_b, e, _rest, _acc} => seq(ok_s(e.fst), seq(agree_b(e.fst), qed)),
+		[], idx_b, bound, ok_b)
+
+/// Pointwise exact-list equivalence between `st_open_metadata_fast` and `st_open_metadata_spec`.
+rec st_open_metadata_correct : {entries : Rows, src : Rows, bound : Rows} ->
+	Eq(st_open_metadata_fast(entries, src, bound), st_open_metadata_spec(entries, src, bound)) :=>
+	if (src == bound) { qed }
+	else if (st_use_open_meta_buckets(entries)) {
+		open_plan_sim(entries, src, bound,
+			plan_index.plan(entries, src), plan_index.plan_correct(entries, src),
+			plan_index.plan(entries, bound), plan_index.plan_correct(entries, bound))
+	} else {
+		open_shape_sim(entries, src, bound,
+			shape_index.plan(entries, src), shape_index.plan_correct(entries, src),
+			shape_index.plan(entries, bound), shape_index.plan_correct(entries, bound))
+	}
+
+st_open_metadata := { new := st_open_metadata_fast; proof := st_open_metadata_correct }

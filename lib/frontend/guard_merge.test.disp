@@ -1,0 +1,56 @@
+// Tests for installed `guard_merge` (`st_adopt_guards`) optimization and guard rejection.
+open use "../surface.disp"
+open use raw "../raw_util.disp"
+open use raw "../guards.disp"
+open use "guard_merge.disp"
+open use "guard_merge_verified.disp"
+let checked := use "guard_merge.opt.disp"
+let impl := use "guard_merge_impl.disp"
+let raw_impl := use raw "guard_merge_impl.disp"
+let state := use raw "state.disp"
+
+test raw_impl.st_adopt_guards_fast = impl.st_adopt_guards_fast
+test state.st_adopt_guards = checked.st_adopt_guards
+test state.st_adopt_guards = impl.st_adopt_guards_fast
+
+let inc := [("ax", 2), ("bx", 4), ("ax", 9), ("cy", t), ("cz", 5), ("cz", 7)]
+let cur := [("bx", 8), ("bx", 3)]
+test state.st_adopt_guards([], cur) = cur
+test state.st_adopt_guards(inc, []) = st_adopt_guards_spec(inc, [])
+test state.st_adopt_guards(inc, cur) = [("cz", 5), ("cy", t), ("ax", 2), ("bx", 8), ("bx", 3)]
+test state.st_adopt_guards(inc, cur) = st_adopt_guards_spec(inc, cur)
+
+// Non-string keys (leaf, stem, nested forks).
+let odd := [t, t(2), (2, 9), (t, t(3)), (t(4), 7), (2, 1), ((t, t), t)]
+test state.st_adopt_guards(odd, []) = st_adopt_guards_spec(odd, [])
+test state.st_adopt_guards(odd, odd) = odd
+
+// Cutoff at 64 incoming x 64 existing, with colliding final-byte strings.
+let rec pad := {n, pfx, sfx, rows} =>
+	if (is_zero(n)) { rows }
+	else {
+		let nm := raw_str_concat([pfx, raw_nat_to_str(n), sfx])
+		pad(nat_pred(n), pfx, sfx, cons((nm, n), rows))
+	}
+let n63 := pad(63, "a", "_x", [])
+let n64 := pad(64, "a", "_x", [])
+let dst64 := pad(64, "b", "_x", cur)
+test impl.st_use_guard_index(n63, dst64) = false
+test impl.st_use_guard_index(n64, n63) = false
+test impl.st_use_guard_index(n64, dst64) = true
+
+let wide_inc := raw_append(inc, raw_append(n64, pad(16, "b", "_x", [])))
+test state.st_adopt_guards(n63, dst64) = st_adopt_guards_spec(n63, dst64)
+test state.st_adopt_guards(wide_inc, dst64) = st_adopt_guards_spec(wide_inc, dst64)
+test state.st_adopt_guards(raw_append(n64, odd), raw_append(dst64, odd)) = st_adopt_guards_spec(raw_append(n64, odd), raw_append(dst64, odd))
+
+// Guard rejection: returning `src` instead of `dst` cannot pass `typed_fn2_equiv_guard(Rows, Rows, Rows)`.
+let keep_dst := {_src, dst} => dst
+let broken := {src, _dst} => src
+let propose := {f} => {
+	let g := typed_fn2_equiv_guard(List(Tree), List(Tree), List(Tree))
+	g(t(keep_dst), { value := t({ new := f; proof := {_a, _b} => qed }); guard := t })
+}
+test (keep_dst(inc, cur) != broken(inc, cur)) = true
+test propose(keep_dst).fst = "Ok"
+test propose(broken) = Err("proof rejected by core/kernel.disp")

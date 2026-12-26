@@ -46,6 +46,29 @@ raw let rec fan_pref := {n, prefix, suffix, acc} =>
 
 raw let fan := {n, suffix, acc} => fan_pref(n, "step", suffix, acc)
 
+raw let rec repeat_list := {n, xs, acc} =>
+	if (is_zero(n)) { acc } else { repeat_list(nat_pred(n), xs, raw_append(xs, acc)) }
+
+raw let rec checked_facts := {n, pfx, sfx, acc} =>
+	if (is_zero(n)) { acc } else {
+		let nm := raw_str_concat([pfx, raw_nat_to_str(n), sfx])
+		let refs := [(nm, ("Cert", n)), (t(nm), ("Cert", 0))]
+		checked_facts(nat_pred(n), pfx, sfx, cons((n, refs), acc))
+	}
+
+raw let rec tuple_idx := {n, acc} =>
+	if (is_zero(n)) { acc } else {
+		let nm := raw_str_concat(["k_", raw_nat_to_str(n)])
+		let key := (1, n)
+		tuple_idx(nat_pred(n), cons((key, [(nm, ("Cert", n)), ("keep", ("Cert", 0))]), acc))
+	}
+
+raw let rec tuple_bs := {n, tag, acc} =>
+	if (is_zero(n)) { acc } else {
+		let nm := raw_str_concat(["k_", raw_nat_to_str(n)])
+		tuple_bs(nat_pred(n), tag, cons((nm, (tag, n)), acc))
+	}
+
 raw let probes := {name, env} =>
 	if (name == "matching_records") { map(env, {e} => (e, 1)) }
 	else if (name == "unshadowed_meta") { map(env, {e} => (("__method__", e.fst), e.snd)) }
@@ -61,7 +84,86 @@ raw let core_pair := {src_path, src_raw, dst_path, dst_raw} => {
 }
 
 raw fixture := {name, sample} =>
-	if (sample == "loader") { before_open([("core/kernel.disp", false), ("lib/surface.disp", false)], []) }
+	if (name == "st_dedup_meta") {
+		if (sample == "small") {
+			let base := fan(8, "", [])
+			IO.pure(raw_append(base, base))
+		} else if (sample == "dedup_std") {
+			a <- artifact("lib/std.disp", false)
+			b <- artifact("lib/verdict.disp", false)
+			IO.pure(repeat_list(4, raw_append(art_rec_meta(a), art_rec_meta(b)), []))
+		} else if (sample == "dedup_collide") {
+			let base := fan_pref(256, "a_", "_z", [])
+			IO.pure(repeat_list(4, base, []))
+		} else { fail(raw_append("unknown fixture ", sample)) }
+	} else if (name == "st_adopt_guards") {
+		if (sample == "small") { IO.pure((fan(16, "", []), fan(16, "", []))) }
+		else if (sample == "guard_std") {
+			a <- artifact("lib/std.disp", false)
+			b <- artifact("lib/verdict.disp", false)
+			IO.pure((art_export_guards(b), art_export_guards(a)))
+		} else if (sample == "guard_wide") {
+			IO.pure((fan_pref(256, "g", "", []), fan_pref(256, "h", "", [])))
+		} else if (sample == "guard_collide") {
+			IO.pure((fan_pref(256, "a", "_x", []), fan_pref(256, "b", "_x", [])))
+		} else { fail(raw_append("unknown fixture ", sample)) }
+	} else if (name == "st_checked_exports") {
+		if (sample == "small") { IO.pure((checked_facts(16, "f", "", []), fan_pref(16, "f", "", []))) }
+		else if (sample == "ce_std") {
+			a <- artifact("lib/std.disp", false)
+			IO.pure((art_checked(a), art_exports(a)))
+		} else if (sample == "ce_verdict") {
+			a <- artifact("lib/verdict.disp", false)
+			IO.pure((art_checked(a), art_exports(a)))
+		} else if (sample == "ce_collide") {
+			IO.pure((checked_facts(256, "fn_", "_suffix", []), fan_pref(256, "fn_", "_suffix", [])))
+		} else { fail(raw_append("unknown fixture ", sample)) }
+	} else if (name == "st_open_metadata") {
+		if (sample == "small") {
+			let src := fan(16, "", [])
+			let bound := cons(("extra", 0), src)
+			IO.pure((src, src, bound))
+		} else if (sample == "om_std") {
+			a <- artifact("lib/std.disp", false)
+			let src := art_exports(a)
+			let bound := cons(("__guarded__", 0), src)
+			IO.pure((art_rec_meta(a), src, bound))
+		} else if (sample == "om_plain") {
+			let src := fan(512, "", [])
+			let bound := cons(("__guarded__", 0), src)
+			IO.pure((src, src, bound))
+		} else if (sample == "om_collide") {
+			let src := fan_pref(256, "r_", "_suffix", [])
+			let bound := cons(("__guarded__", 0), src)
+			IO.pure((src, src, bound))
+		} else { fail(raw_append("unknown fixture ", sample)) }
+	} else if (name == "st_exported_meta") {
+		if (sample == "small") {
+			let env := fan(16, "", [])
+			IO.pure((env, env, env))
+		} else if (sample == "em_std") {
+			a <- artifact("lib/std.disp", false)
+			IO.pure((art_rec_meta(a), art_exports(a), art_all_bindings(a)))
+		} else if (sample == "em_plain") {
+			let env := fan(512, "", [])
+			IO.pure((env, env, env))
+		} else if (sample == "em_collide") {
+			let env := fan_pref(256, "rec_", "_suffix", [])
+			IO.pure((env, env, env))
+		} else { fail(raw_append("unknown fixture ", sample)) }
+	} else if (name == "st_checked_shadow_all") {
+		if (sample == "small") { IO.pure((tuple_idx(16, []), tuple_bs(16, 1, []))) }
+		else if (sample == "cs_std") {
+			a <- artifact("lib/std.disp", false)
+			IO.pure((art_checked(a), art_exports(a)))
+		} else if (sample == "cs_disjoint") {
+			a <- artifact("lib/std.disp", false)
+			b <- artifact("lib/list.disp", false)
+			IO.pure((art_checked(a), art_exports(b)))
+		} else if (sample == "cs_collide") {
+			IO.pure((tuple_idx(256, []), raw_append(tuple_bs(64, 1, []), tuple_bs(192, 2, []))))
+		} else { fail(raw_append("unknown fixture ", sample)) }
+	} else if (sample == "loader") { before_open([("core/kernel.disp", false), ("lib/surface.disp", false)], []) }
 	else if (sample == "synth") { before_open([("lib/surface.disp", true), ("lib/surface.disp", false)], []) }
 	else if (sample == "eq") { before_open([("lib/surface.disp", false), ("lib/base.disp", false), ("lib/eq.disp", false)], []) }
 	else if (sample == "std_list") {

@@ -1,0 +1,26 @@
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "assoc.disp"
+open use "meta_dedup.disp"
+open use "meta_dedup_props.disp"
+let checked := use "meta_dedup.opt.disp"
+let impl := use "meta_dedup_impl.disp"
+let state := use raw "state.disp"
+
+/// The raw frontend installs the exact function tree approved by the guard.
+installed_meta_dedup : Eq(state.st_dedup_meta, checked.st_dedup_meta) := qed
+
+/// Observe the full deduplicated metadata list produced by the installed function on every input.
+installed_meta_dedup_correct : {xs : List(Tree)} ->
+	Eq(state.st_dedup_meta(xs), st_dedup_meta_spec(xs)) :=
+	impl.st_dedup_meta_correct
+
+/// The installed deduplicator preserves first-hit `assoc_lookup` on every metadata key.
+installed_meta_dedup_preserves_lookup : {xs : List(Tree), k : Tree} ->
+	Eq(assoc_lookup(state.st_dedup_meta(xs), k), assoc_lookup(xs, k)) :=
+	{xs, k} => seq(impl.st_dedup_meta_correct(xs), seq(st_dedup_meta_preserves_lookup(xs, k), qed))
+
+/// The installed deduplicator preserves ambiguous-tag detection (`expr.disp:conflicting_tag`).
+installed_meta_dedup_preserves_conflict : {xs : List(Tree), k : Tree} ->
+	Eq(conflicting_tag_spec(state.st_dedup_meta(xs), k, t), conflicting_tag_spec(xs, k, t)) :=
+	{xs, k} => seq(impl.st_dedup_meta_correct(xs), seq(st_dedup_meta_preserves_conflict(xs, k), qed))

@@ -29,3 +29,87 @@ raw rec st_merge_core_map := {src, dst} =>
 	if (src.is_nil) { dst }
 	else if (is_stem(raw_assoc_lookup(dst, src.head.fst))) { st_merge_core_map(src.tail, dst) }
 	else { st_merge_core_map(src.tail, cons(src.head, dst)) }
+
+raw let rec dedup_go := {xs, seen, acc} =>
+	if (xs.is_nil) { raw_rev_acc(acc, []) }
+	else if (raw_mem(seen, xs.head)) { dedup_go(xs.tail, seen, acc) }
+	else { dedup_go(xs.tail, cons(xs.head, seen), cons(xs.head, acc)) }
+
+raw st_dedup_meta := {xs} => dedup_go(xs, [], [])
+
+raw rec st_adopt_guards := {incoming, guards} =>
+	if (incoming.is_nil) { guards }
+	else if (is_stem(raw_assoc_lookup(guards, incoming.head.fst))) { st_adopt_guards(incoming.tail, guards) }
+	else { st_adopt_guards(incoming.tail, cons(incoming.head, guards)) }
+
+raw let rec published_refs := {refs, value, exports} =>
+	if (refs.is_nil) { [] }
+	else {
+		let (owner, cert) := refs.head
+		let rest := published_refs(refs.tail, value, exports)
+		if (is_fork(owner) && is_fork(cert) && raw_assoc_lookup(exports, owner) == t(value)) {
+			cons(refs.head, rest)
+		} else { rest }
+	}
+
+raw rec st_checked_exports := {facts, exports} =>
+	if (facts.is_nil) { [] }
+	else {
+		let (value, refs) := facts.head
+		let public := published_refs(refs, value, exports)
+		let rest := st_checked_exports(facts.tail, exports)
+		if (public.is_nil) { rest } else { cons((value, public), rest) }
+	}
+
+raw let rec open_meta_go := {entries, src, bound, acc} =>
+	if (entries.is_nil) { raw_rev(acc) }
+	else {
+		let nm := entries.head.fst
+		let next := if (raw_assoc_lookup(src, nm) == raw_assoc_lookup(bound, nm)) { cons(entries.head, acc) } else { acc }
+		open_meta_go(entries.tail, src, bound, next)
+	}
+
+raw st_open_metadata := {entries, src, bound} =>
+	if (src == bound) { entries } else { open_meta_go(entries, src, bound, []) }
+
+raw let rec exported_meta_go := {entries, exports, bindings, acc} =>
+	if (entries.is_nil) { raw_rev(acc) }
+	else {
+		let name := entries.head.fst
+		let tag := name.fst
+		let keep := if (tag == "__method__" || tag == "__tagval__" || tag == "__params__") { true }
+			else if (tag == "__rec_fields__") { is_stem(raw_assoc_lookup(exports, name.snd)) }
+			else {
+				let hit := raw_assoc_lookup(exports, name)
+				is_stem(hit) && raw_assoc_lookup(bindings, name) == t(hit.fst)
+			}
+		exported_meta_go(entries.tail, exports, bindings, if (keep) { cons(entries.head, acc) } else { acc })
+	}
+
+raw st_exported_meta := {entries, exports, bindings} =>
+	exported_meta_go(entries, exports, bindings, [])
+
+raw let checked_for := {index, value} =>
+	if let Stem(refs) = raw_assoc_lookup(index, value) { refs } else { [] }
+
+raw let rec unshadowed := {refs, incoming} =>
+	if (refs.is_nil) { [] }
+	else {
+		let owner := refs.head.fst
+		let name := if (is_stem(owner)) { owner.fst } else { owner }
+		let rest := unshadowed(refs.tail, incoming)
+		if (is_stem(raw_assoc_lookup(incoming, name))) { rest } else { cons(refs.head, rest) }
+	}
+
+raw let checked_shadow := {index, value, name} => {
+	let refs := checked_for(index, value)
+	let keep := unshadowed(refs, [(name, t)])
+	if (keep == refs) { index } else { raw_assoc_set(index, value, keep) }
+}
+
+raw rec st_checked_shadow_all := {index, bindings} =>
+	if (bindings.is_nil) { index }
+	else {
+		let (name, value) := bindings.head
+		st_checked_shadow_all(checked_shadow(index, value, name), bindings.tail)
+	}
