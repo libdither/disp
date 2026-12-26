@@ -33,6 +33,7 @@ TIER1A_EXACT = frozenset({
     "bin/disp",
     "scripts/perf.py",
     "scripts/native-check.py",
+    "scripts/ci_affected.py",
     "scripts/test-native-cli.py",
     "scripts/repo-hygiene.py",
     "scripts/web-compiler.py",

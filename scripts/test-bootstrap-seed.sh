@@ -141,11 +141,19 @@ EOF
 chmod +x "$mock_boot"
 
 publish_remote_seed() {
-  local bin="$1" key="$2"
+  local bin="$1" key="$2" gz_sha bin_sha
   gzip -9 -n -c "$bin" > "$remote/disp-native-linux-x86_64.gz"
-  sha256sum "$remote/disp-native-linux-x86_64.gz" | awk '{print $1}' > "$remote/disp-native-linux-x86_64.gz.sha256"
-  sha256sum "$bin" | awk '{print $1}' > "$remote/disp-native-linux-x86_64.sha256"
+  gz_sha="$(sha256sum "$remote/disp-native-linux-x86_64.gz" | awk '{print $1}')"
+  bin_sha="$(sha256sum "$bin" | awk '{print $1}')"
+  printf '%s\n' "$gz_sha" > "$remote/disp-native-linux-x86_64.gz.sha256"
+  printf '%s\n' "$bin_sha" > "$remote/disp-native-linux-x86_64.sha256"
   printf '%s\n' "$key" > "$remote/disp-native-linux-x86_64.sources"
+  cat > "$remote/disp-native-linux-x86_64.manifest" <<EOF
+version=1
+sources=$key
+gz_sha256=$gz_sha
+bin_sha256=$bin_sha
+EOF
 }
 
 key0="$("$repo/scripts/compiler-key.sh")"
@@ -173,6 +181,7 @@ out2="$(DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_bo
 echo "change-corrupt" >> "$repo/lib/frontend/cli.disp"
 key_corrupt="$("$repo/scripts/compiler-key.sh")"
 publish_remote_seed "$tmp/seed-v0" "$key_corrupt"
+sed -i 's/^gz_sha256=.*/gz_sha256=0000000000000000000000000000000000000000000000000000000000000000/' "$remote/disp-native-linux-x86_64.manifest"
 echo "0000000000000000000000000000000000000000000000000000000000000000" > "$remote/disp-native-linux-x86_64.gz.sha256"
 rm -rf "$shared" "$repo/bin/disp-native"* "$repo/.disp-cache"
 mkdir -p "$shared"
@@ -243,4 +252,103 @@ DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_boot" \
   "$repo/scripts/bootstrap.sh" --seed "$tmp/seed-stable" -o "$repo/bin/disp-native" >/dev/null
 grep -q ':vc=1$' "$log" || { echo "FAIL 10b: expected fast local build to leave DISP_VIEW_CACHE enabled, got:"; cat "$log"; exit 1; }
 
-echo "test-bootstrap-seed: 10/10 passed"
+# 11. --stage1-view-cache enables DISP_VIEW_CACHE=1 on Stage 1 only, keeping Stage 2/3 at vc=0
+echo "change-stage1-vc" >> "$repo/lib/frontend/cli.disp"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --seed "$tmp/seed-stable" --verify-fixpoint --stage1-view-cache -o "$repo/bin/disp-native" >/dev/null
+[[ "$(sed -n '1p' "$log")" == *":vc=1" && "$(sed -n '2p' "$log")" == *":vc=0" ]] || {
+  echo "FAIL 11: expected Stage-1 vc=1 and Stage-2 vc=0, got:"; cat "$log"; exit 1
+}
+
+# 12. --exact-seed-only succeeds on exact verified seed hit and fails closed on mismatch or corrupt hash
+echo "change-exact-only" >> "$repo/lib/frontend/cli.disp"
+key_exact="$("$repo/scripts/compiler-key.sh")"
+publish_remote_seed "$tmp/seed-v0" "$key_exact"
+rm -rf "$shared" "$repo/bin/disp-native"*
+mkdir -p "$shared"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null
+[[ ! -s "$log" && -x "$repo/bin/disp-native" && -r "$repo/bin/disp-native.fixpoint" ]] || {
+  echo "FAIL 12a: --exact-seed-only should install verified seed with 0 builds"; exit 1
+}
+# Corrupt decompressed binary sha256 in manifest -> must fail closed (exit nonzero, 0 builds)
+rm -rf "$shared" "$repo/bin/disp-native"*
+mkdir -p "$shared"
+sed -i 's/^bin_sha256=.*/bin_sha256=0000000000000000000000000000000000000000000000000000000000000000/' "$remote/disp-native-linux-x86_64.manifest"
+echo "0000000000000000000000000000000000000000000000000000000000000000" > "$remote/disp-native-linux-x86_64.sha256"
+if DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null 2>&1; then
+  echo "FAIL 12b: --exact-seed-only must reject corrupted binary sha256" >&2
+  exit 1
+fi
+[[ ! -s "$log" && ! -e "$repo/bin/disp-native" ]] || {
+  echo "FAIL 12b: --exact-seed-only must not build or install on checksum failure"; exit 1
+}
+# Mismatched compiler key -> must fail closed (exit nonzero, 0 builds)
+publish_remote_seed "$tmp/seed-v0" "1111111111111111111111111111111111111111111111111111111111111111"
+if DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null 2>&1; then
+  echo "FAIL 12c: --exact-seed-only must fail on key mismatch" >&2
+  exit 1
+fi
+[[ ! -s "$log" ]] || { echo "FAIL 12c: --exact-seed-only must not build on key mismatch"; exit 1; }
+
+# 13. --rebuild bypasses exact cache and seed-latest hits and runs full fixpoint verification
+publish_remote_seed "$tmp/seed-v0" "$key_exact"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --from-seed --verify-fixpoint --rebuild -o "$repo/bin/disp-native" >/dev/null
+[[ "$(wc -l < "$log")" -eq 2 ]] || {
+  echo "FAIL 13: --rebuild must run 2-stage fixpoint even when seed-latest matches key, got:"; cat "$log"; exit 1
+}
+
+# 14. Atomic manifest closes TOCTOU window and rejects unbundled legacy seed for --exact-seed-only
+mk_mock_compiler "$tmp/seed-v2" "v2-different" "stable"
+publish_remote_seed "$tmp/seed-v0" "$key_exact"
+# Simulate concurrent publish-seed overwriting .gz + legacy .sha256 with V2 before manifest updates
+gzip -9 -n -c "$tmp/seed-v2" > "$remote/disp-native-linux-x86_64.gz"
+sha256sum "$remote/disp-native-linux-x86_64.gz" | awk '{print $1}' > "$remote/disp-native-linux-x86_64.gz.sha256"
+sha256sum "$tmp/seed-v2" | awk '{print $1}' > "$remote/disp-native-linux-x86_64.sha256"
+rm -rf "$shared" "$repo/bin/disp-native"*
+mkdir -p "$shared"
+: > "$log"
+if DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null 2>&1; then
+  echo "FAIL 14a: --exact-seed-only must reject V2 binary under V1 manifest (TOCTOU)" >&2
+  exit 1
+fi
+[[ ! -s "$log" && ! -e "$repo/bin/disp-native" ]] || {
+  echo "FAIL 14a: must not build or install mismatched TOCTOU binary"; exit 1
+}
+# Legacy release without .manifest: --exact-seed-only fails closed, while normal --from-seed still builds using it as seed
+publish_remote_seed "$tmp/seed-v0" "$key_exact"
+rm -f "$remote/disp-native-linux-x86_64.manifest"
+if DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null 2>&1; then
+  echo "FAIL 14b: --exact-seed-only must reject legacy release without .manifest" >&2
+  exit 1
+fi
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --from-seed --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null
+[[ "$(wc -l < "$log")" -eq 2 ]] || {
+  echo "FAIL 14c: normal --from-seed should still use legacy seed binary as build input, got:"; cat "$log"; exit 1
+}
+
+# 15. Normal bootstrap.sh (no --exact-seed-only) must never execute a bin_sha256-mismatched seed
+echo "change-bin-corrupt" >> "$repo/lib/frontend/cli.disp"
+key_bincorrupt="$("$repo/scripts/compiler-key.sh")"
+publish_remote_seed "$tmp/seed-v0" "$key_bincorrupt"
+sed -i 's/^bin_sha256=.*/bin_sha256=0000000000000000000000000000000000000000000000000000000000000000/' "$remote/disp-native-linux-x86_64.manifest"
+echo "0000000000000000000000000000000000000000000000000000000000000000" > "$remote/disp-native-linux-x86_64.sha256"
+rm -rf "$shared" "$repo/bin/disp-native"* "$repo/.disp-cache"
+mkdir -p "$shared"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" -o "$repo/bin/disp-native" >/dev/null 2>&1
+grep -q '^stage0:' "$log" || { echo "FAIL 15: expected Stage-0 fallback after bin_sha256 mismatch, got:"; cat "$log"; exit 1; }
+! grep -q '^self-build:v0:' "$log" || { echo "FAIL 15: rejected bin_sha256 seed must never be executed, got:"; cat "$log"; exit 1; }
+
+echo "test-bootstrap-seed: 15/15 passed"

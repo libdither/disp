@@ -60,6 +60,7 @@ case "${1:-}" in
   install)
     host=$(tailscale ip -4 | head -1)
     mkdir -p "$units"
+    python "$root/scripts/web-compiler.py" --ensure
     unit disp-files "disp repo files (tailnet)" 256M "$root" "" "$(command -v python) $root/scripts/serve.py $host 5180 $root"
     unit disp-site "disp website dev server (tailnet)" 2G "$root/website" \
       "/bin/sh -c 'if [ -L .svelte-kit ]; then rm .svelte-kit; fi && rm -rf node_modules/.vite && $(command -v npm) run pages && ./node_modules/.bin/svelte-kit sync'" \
@@ -72,7 +73,11 @@ case "${1:-}" in
     systemctl --user restart disp-files disp-site
     systemctl --user start disp-files-local.socket disp-site-local.socket
     exec "$0" ;;
-  restart) systemctl --user restart ${2:-disp-files disp-site} ;;
+  restart)
+    if [[ "${2:-disp-site}" == "disp-site" ]]; then
+      python "$root/scripts/web-compiler.py" --ensure
+    fi
+    systemctl --user restart ${2:-disp-files disp-site} ;;
   logs) journalctl --user -u "${2:-disp-site}" -n 50 --no-pager ;;
   "")
     for s in disp-files:5180 disp-site:5174; do
