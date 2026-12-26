@@ -1,0 +1,343 @@
+// Kernel-checked proofs for `lib/aarch64/` (encoding well-formedness & byte length,
+// operational simulator algebraic/preservation laws, and `FO_IR -> AArch64` equivalence certificates).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "emit.disp"
+open use raw "sim.disp"
+open use raw "fo_aarch64.disp"
+
+let A64_PROOF_FUEL := 32768
+let later := {go, x} => (go, x).snd
+
+rec a64_succs : {n : Nat} -> (Tree -> Tree) :=>
+	if (is_zero(n)) { {e} => e }
+	else { let more := a64_succs(nat_pred(n)); {e} => succ(more(e)) }
+
+let mk_sym_alu := {add_fn, sub_fn, mul_fn, xor_fn} =>
+	A64Alu.new(
+		add_fn, sub_fn, mul_fn, a64_udiv_u64, a64_sdiv_u64,
+		U64.bit_and, U64.bit_or, xor_fn,
+		U64.shl, U64.shr_u, a64_asr_u64,
+		a64_flags_add, a64_flags_sub, a64_flags_logic
+	)
+
+let mk_cmp_alu := {n, z, c, v} =>
+	A64Alu.new(
+		U64.add, U64.sub, U64.mul, a64_udiv_u64, a64_sdiv_u64,
+		U64.bit_and, U64.bit_or, U64.bit_xor,
+		U64.shl, U64.shr_u, a64_asr_u64,
+		a64_flags_add, {_a, _b} => A64Flags.new(n, z, c, v), a64_flags_logic
+	)
+
+let rec a64_all_bytes_u8 := {bs} =>
+	match bs {
+		[] => true,
+		[b, ...tl] => nat_lt(b, 256) && a64_all_bytes_u8(tl),
+	}
+
+let rec a64_all_valid := {xs} =>
+	match xs {
+		[] => true,
+		[h, ...tl] => a64_instr_valid(h) && a64_all_valid(tl),
+	}
+
+// ---- 1. Encoder well-formedness & exact `4 * len(prog)` byte-length certificate
+
+/// Every `AInstr` form in the AArch64 ISA is valid, encodes to bytes in `0..255`,
+/// and `len(a64_encode_prog(prog)) == 4 * len(prog)`.
+cert_a64_encode_len_exact : Any := {go} => {
+	let prog := later(go, [
+		AInstr.Mov(AReg.X0, AReg.X1),
+		AInstr.Mov(AReg.X29, AReg.SP),
+		AInstr.MovZ(AReg.X0, 42, 0),
+		AInstr.MovK(AReg.X0, 7, 1),
+		AInstr.MovN(AReg.X10, 0, 0),
+		AInstr.Add(AReg.X0, AReg.X1, AReg.X2),
+		AInstr.Adds(AReg.X0, AReg.X1, AReg.X2),
+		AInstr.Sub(AReg.X3, AReg.X4, AReg.X5),
+		AInstr.Subs(AReg.X3, AReg.X4, AReg.X5),
+		AInstr.Mul(AReg.X0, AReg.X10, AReg.X11),
+		AInstr.MSub(AReg.X0, AReg.X11, AReg.X2, AReg.X10),
+		AInstr.UDiv(AReg.X0, AReg.X10, AReg.X1),
+		AInstr.SDiv(AReg.X0, AReg.X10, AReg.X1),
+		AInstr.And(AReg.X0, AReg.X10, AReg.X11),
+		AInstr.Orr(AReg.X0, AReg.X10, AReg.X11),
+		AInstr.Eor(AReg.X0, AReg.X10, AReg.X11),
+		AInstr.LslV(AReg.X0, AReg.X10, AReg.X1),
+		AInstr.LsrV(AReg.X0, AReg.X10, AReg.X1),
+		AInstr.AsrV(AReg.X0, AReg.X10, AReg.X1),
+		AInstr.AddImm(AReg.SP, AReg.SP, 16),
+		AInstr.AddsImm(AReg.X0, AReg.X0, 1),
+		AInstr.SubImm(AReg.SP, AReg.SP, 16),
+		AInstr.SubsImm(AReg.X10, AReg.X0, 1),
+		AInstr.LslImm(AReg.X10, AReg.X10, 3),
+		AInstr.LsrImm(AReg.X0, AReg.X11, 33),
+		AInstr.AsrImm(AReg.X0, AReg.X1, 4),
+		AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31),
+		AInstr.AndMask(AReg.X10, AReg.X11, 2),
+		AInstr.TstMask(AReg.X11, 2),
+		AInstr.Tst(AReg.X10, AReg.X11),
+		AInstr.Cmp(AReg.X0, AReg.X12),
+		AInstr.CmpImm(AReg.X10, 3),
+		AInstr.Cset(AReg.X0, ACond.Eq),
+		AInstr.Csel(AReg.X10, AReg.X10, AReg.X11, ACond.Lo),
+		AInstr.Ldr(AReg.X10, AReg.X19, 1),
+		AInstr.Str(AReg.XZR, AReg.X19, 13),
+		AInstr.LdrReg(AReg.X11, AReg.X10, AReg.X0),
+		AInstr.StrReg(AReg.X0, AReg.X10, AReg.X12),
+		AInstr.Ldrb(AReg.X0, AReg.X10, 7),
+		AInstr.Strb(AReg.X0, AReg.X10, 7),
+		AInstr.LdrbReg(AReg.X0, AReg.X10, AReg.X12),
+		AInstr.StrbReg(AReg.X0, AReg.X10, AReg.X12),
+		AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(2)),
+		AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(2)),
+		AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_pos(2)),
+		AInstr.Ldp(AReg.X20, AReg.X21, AReg.SP, a64_pos(2)),
+		AInstr.B(a64_pos(1)),
+		AInstr.BCond(ACond.Ne, a64_neg(1)),
+		AInstr.Cbz(AReg.X10, a64_pos(2)),
+		AInstr.Cbnz(AReg.X10, a64_neg(2)),
+		AInstr.Bl(a64_pos(1)),
+		AInstr.Blr(AReg.X16),
+		AInstr.Nop,
+		AInstr.Ret
+	])
+	let bs := a64_encode_prog(prog)
+	let ok := a64_all_valid(prog) && a64_all_bytes_u8(bs)
+	let n_emit := raw_len(bs)
+	let n_exp := raw_nat_mul(4, raw_len(prog))
+	accepts_at(CHECK_DEPTH, A64_PROOF_FUEL, Eq((ok, n_emit), (true, n_exp)), qed)
+}
+
+// ---- 2. Simulator symbolic ALU, register preservation, Csel, memory, and Bl/Ret proofs
+
+/// For ALL symbolic `add_fn, sub_fn, mul_fn, xor_fn`, ALL inputs `a, b`, and ANY extra fuel:
+/// `Add`, `Sub`, `Mul`, and `Eor` evaluate to their exact algebraic operations in `sim.disp`.
+cert_a64_sim_alu_laws : Any := {go} => {
+	let r_add := a64_load(later(go, [AInstr.Add(AReg.X0, AReg.X0, AReg.X1), AInstr.Ret]))
+	let r_sub := a64_load(later(go, [AInstr.Sub(AReg.X0, AReg.X0, AReg.X1), AInstr.Ret]))
+	let r_mul := a64_load(later(go, [AInstr.Mul(AReg.X0, AReg.X0, AReg.X1), AInstr.Ret]))
+	let r_eor := a64_load(later(go, [AInstr.Eor(AReg.X0, AReg.X0, AReg.X1), AInstr.Ret]))
+	let fuel_n := a64_succs(3)
+	accepts_at(CHECK_DEPTH, A64_PROOF_FUEL,
+		{add_fn : Tree -> Tree -> Tree} -> {sub_fn : Tree -> Tree -> Tree} ->
+		{mul_fn : Tree -> Tree -> Tree} -> {xor_fn : Tree -> Tree -> Tree} ->
+		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				(
+					(
+						r_add(mk_sym_alu(add_fn, sub_fn, mul_fn, xor_fn), [a, b], [], fuel_n(extra)),
+						r_sub(mk_sym_alu(add_fn, sub_fn, mul_fn, xor_fn), [a, b], [], fuel_n(extra))
+					),
+					(
+						r_mul(mk_sym_alu(add_fn, sub_fn, mul_fn, xor_fn), [a, b], [], fuel_n(extra)),
+						r_eor(mk_sym_alu(add_fn, sub_fn, mul_fn, xor_fn), [a, b], [], fuel_n(extra))
+					)
+				),
+				(
+					(A64Status.Done(add_fn(a, b), []), A64Status.Done(sub_fn(a, b), [])),
+					(A64Status.Done(mul_fn(a, b), []), A64Status.Done(xor_fn(a, b), []))
+				)
+			),
+		{_add_fn, _sub_fn, _mul_fn, _xor_fn, _a, _b, _extra} => qed)
+}
+
+/// For ALL symbolic `add_fn`, ALL inputs `a, b`, and ANY extra fuel:
+/// writing to `XZR` is a no-op (`XZR` stays zero) and `X19` is preserved across ALU ops on `X0..X1`.
+cert_a64_sim_reg_preserv : Any := {go} => {
+	let run := a64_load(later(go, [
+		AInstr.Mov(AReg.X19, AReg.X0),
+		AInstr.Add(AReg.XZR, AReg.X0, AReg.X1),
+		AInstr.Add(AReg.X0, AReg.X0, AReg.X1),
+		AInstr.Add(AReg.X0, AReg.X19, AReg.XZR),
+		AInstr.Ret
+	]))
+	let fuel_n := a64_succs(6)
+	accepts_at(CHECK_DEPTH, A64_PROOF_FUEL,
+		{add_fn : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				run(mk_sym_alu(add_fn, U64.sub, U64.mul, U64.bit_xor), [a, b], [], fuel_n(extra)),
+				A64Status.Done(add_fn(a, U64.zero), [])
+			),
+		{_add_fn, _a, _b, _extra} => qed)
+}
+
+/// For ALL symbolic flags `(n, z, v)`, ALL `a, b`, and ANY extra fuel:
+/// `Cmp(X0, X1); Csel(X0, X0, X1, Lo); Ret` selects `a` when `C = false` (`a <_u b`)
+/// and `b` when `C = true` (`a >=_u b`).
+cert_a64_sim_csel_branchless : Any := {go} => {
+	let run := a64_load(later(go, [
+		AInstr.Cmp(AReg.X0, AReg.X1),
+		AInstr.Csel(AReg.X0, AReg.X0, AReg.X1, ACond.Lo),
+		AInstr.Ret
+	]))
+	let fuel_n := a64_succs(4)
+	accepts_at(CHECK_DEPTH, A64_PROOF_FUEL,
+		{n : Tree} -> {z : Tree} -> {v : Tree} ->
+		{a : Tree} -> {b : Tree} -> {extra : Tree} ->
+			Eq(
+				(
+					run(mk_cmp_alu(n, z, false, v), [a, b], [], fuel_n(extra)),
+					run(mk_cmp_alu(n, z, true, v), [a, b], [], fuel_n(extra))
+				),
+				(A64Status.Done(a, []), A64Status.Done(b, []))
+			),
+		{_n, _z, _v, _a, _b, _extra} => qed)
+}
+
+/// For ALL symbolic `v, w0, w1` and ANY extra fuel:
+/// `Str(X0, X1, 0); Ldr(X2, X1, 0); Mov(X0, X2); Ret` stores & reloads `v` at word 0, preserving `w1`.
+cert_a64_sim_mem_rw : Any := {go} => {
+	let run := a64_load(later(go, [
+		AInstr.Str(AReg.X0, AReg.X1, 0),
+		AInstr.Ldr(AReg.X2, AReg.X1, 0),
+		AInstr.Mov(AReg.X0, AReg.X2),
+		AInstr.Ret
+	]))
+	let fuel_n := a64_succs(5)
+	accepts_at(CHECK_DEPTH, A64_PROOF_FUEL,
+		{v : Tree} -> {w0 : Tree} -> {w1 : Tree} -> {extra : Tree} ->
+			Eq(run(A64Alu.u64, [v, U64.zero], [w0, w1], fuel_n(extra)), A64Status.Done(v, [v, w1])),
+		{_v, _w0, _w1, _extra} => qed)
+}
+
+/// For ALL symbolic `mul_fn`, ALL `a, b`, ALL stack slots `s0, s1`, and ANY extra fuel:
+/// a real AAPCS64 frame (`StpPre(X29, X30, SP, -2); Bl; LdpPost(X29, X30, SP, +2); Ret`)
+/// calls a helper computing `mul_fn(a, b)` via link-register `X30` and returns cleanly to `A64_HALT_LR`.
+cert_a64_sim_bl_ret_frame : Any := {go} => {
+	let run := a64_load(later(go, [
+		AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(2)),
+		AInstr.Bl(a64_pos(3)),
+		AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(2)),
+		AInstr.Ret,
+		AInstr.Mul(AReg.X0, AReg.X0, AReg.X1),
+		AInstr.Ret
+	]))
+	let fuel_n := a64_succs(7)
+	accepts_at(CHECK_DEPTH, 131072,
+		{mul_fn : Tree -> Tree -> Tree} -> {a : Tree} -> {b : Tree} ->
+		{s0 : Tree} -> {s1 : Tree} -> {extra : Tree} ->
+			Eq(
+				run(mk_sym_alu(U64.add, U64.sub, mul_fn, U64.bit_xor), [a, b], [s0, s1], fuel_n(extra)),
+				A64Status.Done(mul_fn(a, b), [U64.zero, U64.max])
+			),
+		{_mul_fn, _a, _b, _s0, _s1, _extra} => qed)
+}
+
+// ---- 3. `FO_IR -> AArch64` straight-line equivalence certificate
+
+let rec fo_eval_core := {env, e} => {
+	let (tag, arg) := e
+	match tag {
+		"Var"   => raw_nth(env, arg),
+		"Leaf"  => true,
+		"Not"   => not(fo_eval_core(env, arg)),
+		"IsTag" => {
+			let (k, x) := arg
+			let v := fo_eval_core(env, x)
+			if (is_zero(k)) { is_leaf(v) }
+			else if (is_zero(nat_pred(k))) { is_stem(v) }
+			else { is_fork(v) }
+		},
+		"Fst" => fo_eval_core(env, arg).fst,
+		"Snd" => fo_eval_core(env, arg).snd,
+		"If" => {
+			let (c, (th, el)) := arg
+			if (is_leaf(fo_eval_core(env, c))) { fo_eval_core(env, th) } else { fo_eval_core(env, el) }
+		},
+		"Let" => {
+			let (slot, (rhs, body)) := arg
+			fo_eval_core(raw_list_set_at(env, slot, fo_eval_core(env, rhs)), body)
+		},
+		_ => false,
+	}
+}
+
+let rec a64_pad_leaves := {n} =>
+	if (is_zero(n)) { [] } else { [true, ...a64_pad_leaves(nat_pred(n))] }
+
+let fo_eval_entry := {m, args} => {
+	let (_, (fns, entry)) := m
+	let (_, ((_, num_locals), body)) := raw_nth(fns, entry)
+	fo_eval_core(raw_append(args, a64_pad_leaves(num_locals)), body)
+}
+
+let rec a64_take_n := {n, xs} =>
+	if (is_zero(n)) { [] }
+	else { match xs { [] => [], [h, ...tl] => [h, ...a64_take_n(nat_pred(n), tl)] } }
+
+let rec a64_drop_n := {n, xs} =>
+	if (is_zero(n)) { xs }
+	else { match xs { [] => [], [_, ...tl] => a64_drop_n(nat_pred(n), tl) } }
+
+let a64_fn0_peeled := {prog, arity} => {
+	// Trampoline for arity <= 8 has `18 + arity` instructions; internal fn0 has 7-instr prologue,
+	// `core`, 7-instr epilogue, and 4-instr trap handler. Peel prologue/epilogue to certify core symbolically.
+	let body_full := a64_drop_n(18 + arity, prog)
+	let core_len := raw_nat_sub(raw_len(body_full), 18)
+	let pro := a64_take_n(7, body_full)
+	let core := a64_take_n(core_len, a64_drop_n(7, body_full))
+	let epi := a64_take_n(7, a64_drop_n(7 + core_len, body_full))
+	let pro_ok := pro == [
+		AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(12)),
+		AInstr.Mov(AReg.X29, AReg.SP),
+		AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_pos(2)),
+		AInstr.Stp(AReg.X22, AReg.X23, AReg.SP, a64_pos(4)),
+		AInstr.Stp(AReg.X24, AReg.X25, AReg.SP, a64_pos(6)),
+		AInstr.Stp(AReg.X26, AReg.X27, AReg.SP, a64_pos(8)),
+		AInstr.Str(AReg.X28, AReg.SP, 10)
+	]
+	let epi_ok := epi == [
+		AInstr.Ldp(AReg.X20, AReg.X21, AReg.SP, a64_pos(2)),
+		AInstr.Ldp(AReg.X22, AReg.X23, AReg.SP, a64_pos(4)),
+		AInstr.Ldp(AReg.X24, AReg.X25, AReg.SP, a64_pos(6)),
+		AInstr.Ldp(AReg.X26, AReg.X27, AReg.SP, a64_pos(8)),
+		AInstr.Ldr(AReg.X28, AReg.SP, 10),
+		AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(12)),
+		AInstr.Ret
+	]
+	(pro_ok && epi_ok, raw_append(core, [AInstr.Ret]))
+}
+
+/// Universally quantified `FO_IR -> AArch64` equivalence certificate on real compiled straight-line
+/// cores (`Leaf` and `Let(1, Var(0), Var(1))`): for ALL symbolic `alu`, ALL symbolic payloads `x`,
+/// and ANY extra fuel, compiled AArch64 machine code agrees identically with `FO_IR` semantics,
+/// and `a64_emit_fo_mod` bytes equal `a64_encode_prog(a64_compile_fo_mod)`.
+cert_a64_fo_lower_equiv : Any := {go} => {
+	let fo := {k, v} => (k, v)
+	let m_let := later(go, fo("FoMod", ([
+		fo("FoFn", ((1, 1), fo("Let", (1, (fo("Var", 0), fo("Var", 1))))))
+	], 0)))
+	let m_leaf := later(go, fo("FoMod", ([fo("FoFn", ((1, 0), fo("Leaf", true)))], 0)))
+	let p_let := a64_compile_fo_mod(m_let).fst
+	let p_leaf := a64_compile_fo_mod(m_leaf).fst
+	let (ok_let, core_let) := a64_fn0_peeled(p_let, 1)
+	let (ok_leaf, core_leaf) := a64_fn0_peeled(p_leaf, 1)
+	let ok_bytes :=
+		a64_emit_fo_mod(m_let).fst == a64_encode_prog(p_let) &&
+		a64_emit_fo_mod(m_leaf).fst == a64_encode_prog(p_leaf) &&
+		a64_all_valid(p_let) && a64_all_valid(p_leaf)
+	let run_let := a64_load(core_let)
+	let run_leaf := a64_load(core_leaf)
+	let fuel_n := a64_succs(6)
+	if (ok_let && ok_leaf && ok_bytes) {
+		accepts_at(CHECK_DEPTH, A64_PROOF_FUEL,
+			{alu : Tree} -> {x : Tree} -> {extra : Tree} ->
+				Eq(
+					(
+						(fo_eval_entry(m_let, [x]), fo_eval_entry(m_leaf, [x])),
+						(run_let(alu, [x], [], fuel_n(extra)), run_leaf(alu, [x], [], fuel_n(extra)))
+					),
+					(
+						(x, true),
+						(A64Status.Done(x, []), A64Status.Done(U64.one, []))
+					)
+				),
+			{_alu, _x, _extra} => qed)
+	} else { false }
+}

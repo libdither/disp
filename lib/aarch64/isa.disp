@@ -1,0 +1,297 @@
+// Deterministic AArch64 (ARMv8-A 64-bit) ISA subset as idiomatic Disp data types.
+//
+// Explicit `AReg` separates `SP` from `XZR` (both hardware encoding 31) so register-31
+// ambiguities are impossible by construction. All branch offsets (`rel_insns`) and pair
+// offsets (`imm7_words`) are signed two's-complement `U64` values; every instruction encodes
+// to exactly one 32-bit little-endian word.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+
+// ---- 1. General-purpose 64-bit registers (`AReg`)
+
+raw export Enum.new("AReg", <
+	X0,  X1,  X2,  X3,  X4,  X5,  X6,  X7,
+	X8,  X9,  X10, X11, X12, X13, X14, X15,
+	X16, X17, X18, X19, X20, X21, X22, X23,
+	X24, X25, X26, X27, X28, X29, X30,
+	SP,  XZR
+>)
+
+raw impl AReg {
+	/// ARMv8-A 5-bit register encoding (`0..30` for `X0..X30`; `31` for `SP` and `XZR`).
+	code :: {r : AReg} -> Nat :=>
+		match r {
+			X0  => 0,  X1  => 1,  X2  => 2,  X3  => 3,
+			X4  => 4,  X5  => 5,  X6  => 6,  X7  => 7,
+			X8  => 8,  X9  => 9,  X10 => 10, X11 => 11,
+			X12 => 12, X13 => 13, X14 => 14, X15 => 15,
+			X16 => 16, X17 => 17, X18 => 18, X19 => 19,
+			X20 => 20, X21 => 21, X22 => 22, X23 => 23,
+			X24 => 24, X25 => 25, X26 => 26, X27 => 27,
+			X28 => 28, X29 => 29, X30 => 30,
+			SP  => 31, XZR => 31,
+			_   => 31,
+		}
+
+	/// True iff `r` is valid where encoding 31 denotes `XZR` (`X0..X30` or `XZR`).
+	is_gpr :: {r : AReg} -> Bool :=> not(AReg.is_sp(r))
+
+	/// True iff `r` is valid where encoding 31 denotes `SP` (`X0..X30` or `SP`).
+	is_sp_or_gp :: {r : AReg} -> Bool :=> not(AReg.is_xzr(r))
+}
+
+// ---- 2. Branch & select condition codes (`ACond`)
+
+raw export Enum.new("ACond", < Eq, Ne, Hs, Lo, Hi, Ls, Ge, Lt, Gt, Le >)
+
+raw impl ACond {
+	/// Exact ARMv8-A 4-bit condition code (`ARM DDI 0487 C1.2.4`).
+	code :: {cc : ACond} -> Nat :=>
+		match cc {
+			Eq => 0,  // Z == 1
+			Ne => 1,  // Z == 0
+			Hs => 2,  // C == 1 (unsigned >= / CS)
+			Lo => 3,  // C == 0 (unsigned <  / CC)
+			Hi => 8,  // C == 1 && Z == 0 (unsigned >)
+			Ls => 9,  // C == 0 || Z == 1 (unsigned <=)
+			Ge => 10, // N == V (signed >=)
+			Lt => 11, // N != V (signed <)
+			Gt => 12, // Z == 0 && N == V (signed >)
+			Le => 13, // Z == 1 || N != V (signed <=)
+			_  => 0,
+		}
+
+	/// Logical negation of `cc` (flips bit 0 of the 4-bit hardware code).
+	invert :: {cc : ACond} -> ACond :=>
+		match cc {
+			Eq => ACond.Ne, Ne => ACond.Eq,
+			Hs => ACond.Lo, Lo => ACond.Hs,
+			Hi => ACond.Ls, Ls => ACond.Hi,
+			Ge => ACond.Lt, Lt => ACond.Ge,
+			Gt => ACond.Le, Le => ACond.Gt,
+			_  => ACond.Ne,
+		}
+}
+
+// ---- 3. Signed offset helpers (`a64_pos`, `a64_neg`)
+
+/// Positive signed offset as two's-complement `U64`.
+raw a64_pos :: {n : Nat} -> U64 :=> U64.of_nat(n)
+
+/// Negative signed offset `-n` as two's-complement `U64`.
+raw a64_neg :: {n : Nat} -> U64 :=> U64.sub(U64.zero, U64.of_nat(n))
+
+// ---- 4. Fixed-width 32-bit AArch64 instructions (`AInstr`)
+// - `rel_insns : U64` is a signed PC-relative instruction offset (`target_pc - cur_pc`).
+// - `imm7_words : U64` is a signed 7-bit 8-byte-word offset (`-64..+63`, bytes `-512..+504`).
+// - `imm_words : Nat` is an unsigned 12-bit 8-byte-word offset (`0..4095`, bytes `0..32760`).
+// - `imm12 : Nat` is an unsigned 12-bit byte/scalar immediate (`0..4095`).
+// - `imm16 : Nat` (`0..65535`) and `hw : Nat` (`0..3`) shift by `hw * 16`.
+
+raw export Enum.new("AInstr", <
+	// Move & wide immediates
+	Mov     : [AReg, AReg],
+	MovZ    : [AReg, Nat, Nat],
+	MovK    : [AReg, Nat, Nat],
+	MovN    : [AReg, Nat, Nat],
+	// ALU register-register (64-bit, reg 31 = XZR)
+	Add     : [AReg, AReg, AReg],
+	Adds    : [AReg, AReg, AReg],
+	Sub     : [AReg, AReg, AReg],
+	Subs    : [AReg, AReg, AReg],
+	Mul     : [AReg, AReg, AReg],
+	MSub    : [AReg, AReg, AReg, AReg],
+	UDiv    : [AReg, AReg, AReg],
+	SDiv    : [AReg, AReg, AReg],
+	And     : [AReg, AReg, AReg],
+	Orr     : [AReg, AReg, AReg],
+	Eor     : [AReg, AReg, AReg],
+	LslV    : [AReg, AReg, AReg],
+	LsrV    : [AReg, AReg, AReg],
+	AsrV    : [AReg, AReg, AReg],
+	// ALU immediate & bitfield
+	AddImm  : [AReg, AReg, Nat],
+	AddsImm : [AReg, AReg, Nat],
+	SubImm  : [AReg, AReg, Nat],
+	SubsImm : [AReg, AReg, Nat],
+	LslImm  : [AReg, AReg, Nat],
+	LsrImm  : [AReg, AReg, Nat],
+	AsrImm  : [AReg, AReg, Nat],
+	Ubfx    : [AReg, AReg, Nat, Nat],
+	AndMask : [AReg, AReg, Nat],
+	TstMask : [AReg, Nat],
+	Tst     : [AReg, AReg],
+	// Compare & conditional select
+	Cmp     : [AReg, AReg],
+	CmpImm  : [AReg, Nat],
+	Cset    : [AReg, ACond],
+	Csel    : [AReg, AReg, AReg, ACond],
+	// Memory (64-bit word, indexed, byte, and pair)
+	Ldr     : [AReg, AReg, Nat],
+	Str     : [AReg, AReg, Nat],
+	LdrReg  : [AReg, AReg, AReg],
+	StrReg  : [AReg, AReg, AReg],
+	Ldrb    : [AReg, AReg, Nat],
+	Strb    : [AReg, AReg, Nat],
+	LdrbReg : [AReg, AReg, AReg],
+	StrbReg : [AReg, AReg, AReg],
+	StpPre  : [AReg, AReg, AReg, U64],
+	LdpPost : [AReg, AReg, AReg, U64],
+	Stp     : [AReg, AReg, AReg, U64],
+	Ldp     : [AReg, AReg, AReg, U64],
+	// Branches, calls & misc
+	B       : [U64],
+	BCond   : [ACond, U64],
+	Cbz     : [AReg, U64],
+	Cbnz    : [AReg, U64],
+	Bl      : [U64],
+	Blr     : [AReg],
+	Ret,
+	Nop
+>)
+
+// ---- 5. Architectural state (`A64Flags`, `A64State`, `A64Status`, `A64Step`)
+
+raw export Record.new("A64Flags", { n : Bool, z : Bool, c : Bool, v : Bool })
+
+raw impl A64Flags {
+	/// Cleared `NZCV` condition flags.
+	zero :: A64Flags := A64Flags.new(false, false, false, false)
+}
+
+raw export Record.new("A64State", {
+	regs   : List(U64),
+	sp     : U64,
+	flags  : A64Flags,
+	mem    : List(U64),
+	pc     : Nat,
+	halted : Bool
+})
+
+raw export Enum.new("A64Status", <
+	Done  : [U64, List(U64)],
+	Fuel,
+	OOB,
+	BadPc
+>)
+
+raw export Enum.new("A64Step", <
+	Ok  : [A64State],
+	Err : [A64Status]
+>)
+
+// ---- 6. Register-file helpers & operand validation
+
+raw let rec a64_zero_regs_go := {n, acc} =>
+	if (is_zero(n)) { acc } else { a64_zero_regs_go(nat_pred(n), [U64.zero, ...acc]) }
+
+/// 31 zeroed 64-bit architectural registers (`X0..X30`).
+raw a64_zero_regs :: List(U64) := a64_zero_regs_go(31, [])
+
+/// Read `r` from `(regs, sp)`: `XZR` returns 0, `SP` returns `sp`, `X0..X30` index `regs`.
+raw a64_reg_get :: {regs : List(U64), sp : U64, r : AReg} -> U64 :=>
+	match r {
+		SP  => sp,
+		XZR => U64.zero,
+		_   => raw_nth(regs, AReg.code(r)),
+	}
+
+/// Write `v` to `r` in `(regs, sp)`: `XZR` is a no-op, `SP` updates `sp`, `X0..X30` update `regs`.
+raw a64_reg_set :: {regs : List(U64), sp : U64, r : AReg, v : U64} -> Pair(List(U64), U64) :=>
+	match r {
+		SP  => (regs, v),
+		XZR => (regs, sp),
+		_   => (raw_list_set_at(regs, AReg.code(r), v), sp),
+	}
+
+raw let a64_valid_mem_pair := {rt1, rt2, rn} =>
+	AReg.is_gpr(rt1) && AReg.is_gpr(rt2) && AReg.is_sp_or_gp(rn)
+
+raw let rec a64_nat_lt_step := {n, chunks, step} =>
+	if (is_zero(chunks)) { false }
+	else if (nat_lt(n, step)) { true }
+	else { a64_nat_lt_step(raw_nat_sub(n, step), nat_pred(chunks), step) }
+
+raw let a64_in_u12 := {n} => a64_nat_lt_step(n, 16, 256)
+raw let a64_in_u16 := {n} => a64_nat_lt_step(n, 256, 256)
+
+raw let A64_S7_BIAS  := U64.shl(U64.one, U64.of_nat(6))
+raw let A64_S7_SPAN  := U64.shl(U64.one, U64.of_nat(7))
+raw let A64_S19_BIAS := U64.shl(U64.one, U64.of_nat(18))
+raw let A64_S19_SPAN := U64.shl(U64.one, U64.of_nat(19))
+raw let A64_S26_BIAS := U64.shl(U64.one, U64.of_nat(25))
+raw let A64_S26_SPAN := U64.shl(U64.one, U64.of_nat(26))
+
+raw let a64_in_signed := {w, bias, span} => U64.lt_u(U64.add(w, bias), span)
+raw let a64_in_s7  := {w} => a64_in_signed(w, A64_S7_BIAS, A64_S7_SPAN)
+raw let a64_in_s19 := {w} => a64_in_signed(w, A64_S19_BIAS, A64_S19_SPAN)
+raw let a64_in_s26 := {w} => a64_in_signed(w, A64_S26_BIAS, A64_S26_SPAN)
+
+/// Verify that register-31 encodings, immediate widths, branch offsets, and pair aliasing obey ARMv8-A.
+raw a64_instr_valid :: {instr : AInstr} -> Bool :=>
+	match instr {
+		Mov(rd, rm) =>
+			if (AReg.is_sp(rd) || AReg.is_sp(rm)) { AReg.is_sp_or_gp(rd) && AReg.is_sp_or_gp(rm) }
+			else { true },
+		MovZ(rd, imm16, hw)     => AReg.is_gpr(rd) && a64_in_u16(imm16) && nat_lt(hw, 4),
+		MovK(rd, imm16, hw)     => AReg.is_gpr(rd) && a64_in_u16(imm16) && nat_lt(hw, 4),
+		MovN(rd, imm16, hw)     => AReg.is_gpr(rd) && a64_in_u16(imm16) && nat_lt(hw, 4),
+		Add(rd, rn, rm)         => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Adds(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Sub(rd, rn, rm)         => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Subs(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Mul(rd, rn, rm)         => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		MSub(rd, rn, rm, ra)    => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm) && AReg.is_gpr(ra),
+		UDiv(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		SDiv(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		And(rd, rn, rm)         => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Orr(rd, rn, rm)         => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Eor(rd, rn, rm)         => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		LslV(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		LsrV(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		AsrV(rd, rn, rm)        => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		AddImm(rd, rn, imm12)   => AReg.is_sp_or_gp(rd) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm12),
+		AddsImm(rd, rn, imm12)  => AReg.is_gpr(rd) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm12),
+		SubImm(rd, rn, imm12)   => AReg.is_sp_or_gp(rd) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm12),
+		SubsImm(rd, rn, imm12)  => AReg.is_gpr(rd) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm12),
+		LslImm(rd, rn, sh)      => AReg.is_gpr(rd) && AReg.is_gpr(rn) && nat_lt(sh, 64),
+		LsrImm(rd, rn, sh)      => AReg.is_gpr(rd) && AReg.is_gpr(rn) && nat_lt(sh, 64),
+		AsrImm(rd, rn, sh)      => AReg.is_gpr(rd) && AReg.is_gpr(rn) && nat_lt(sh, 64),
+		Ubfx(rd, rn, lsb, w)    => AReg.is_gpr(rd) && AReg.is_gpr(rn) && not(is_zero(w)) && nat_le(lsb + w, 64),
+		AndMask(rd, rn, w)      => AReg.is_sp_or_gp(rd) && AReg.is_gpr(rn) && not(is_zero(w)) && nat_lt(w, 64),
+		TstMask(rn, w)          => AReg.is_gpr(rn) && not(is_zero(w)) && nat_lt(w, 64),
+		Tst(rn, rm)             => AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Cmp(rn, rm)             => AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		CmpImm(rn, imm12)       => AReg.is_sp_or_gp(rn) && a64_in_u12(imm12),
+		Cset(rd, _)             => AReg.is_gpr(rd),
+		Csel(rd, rn, rm, _)     => AReg.is_gpr(rd) && AReg.is_gpr(rn) && AReg.is_gpr(rm),
+		Ldr(rt, rn, imm_w)      => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm_w),
+		Str(rt, rn, imm_w)      => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm_w),
+		LdrReg(rt, rn, rm)      => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && AReg.is_gpr(rm),
+		StrReg(rt, rn, rm)      => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && AReg.is_gpr(rm),
+		Ldrb(rt, rn, imm_b)     => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm_b),
+		Strb(rt, rn, imm_b)     => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && a64_in_u12(imm_b),
+		LdrbReg(rt, rn, rm)     => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && AReg.is_gpr(rm),
+		StrbReg(rt, rn, rm)     => AReg.is_gpr(rt) && AReg.is_sp_or_gp(rn) && AReg.is_gpr(rm),
+		StpPre(rt1, rt2, rn, d) =>
+			a64_valid_mem_pair(rt1, rt2, rn) && rn != rt1 && rn != rt2 && a64_in_s7(d),
+		LdpPost(rt1, rt2, rn, d) =>
+			a64_valid_mem_pair(rt1, rt2, rn) && rt1 != rt2 && rn != rt1 && rn != rt2 && a64_in_s7(d),
+		Stp(rt1, rt2, rn, d) =>
+			a64_valid_mem_pair(rt1, rt2, rn) && a64_in_s7(d),
+		Ldp(rt1, rt2, rn, d) =>
+			a64_valid_mem_pair(rt1, rt2, rn) && rt1 != rt2 && a64_in_s7(d),
+		B(rel)                  => a64_in_s26(rel),
+		BCond(_, rel)           => a64_in_s19(rel),
+		Cbz(rt, rel)            => AReg.is_gpr(rt) && a64_in_s19(rel),
+		Cbnz(rt, rel)           => AReg.is_gpr(rt) && a64_in_s19(rel),
+		Bl(rel)                 => a64_in_s26(rel),
+		Blr(rn)                 => AReg.is_gpr(rn),
+		Ret                     => true,
+		Nop                     => true,
+		_                       => false,
+	}

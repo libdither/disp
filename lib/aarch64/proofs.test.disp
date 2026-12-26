@@ -1,0 +1,11 @@
+// Kernel-checked proofs for `lib/aarch64/` (ISA encoding, simulator laws, and `FO_IR -> AArch64` equivalence).
+open use "../surface.disp"
+open use "proofs.disp"
+
+test cert_a64_encode_len_exact(t) = YES
+test cert_a64_sim_alu_laws(t) = YES
+test cert_a64_sim_reg_preserv(t) = YES
+test cert_a64_sim_csel_branchless(t) = YES
+test cert_a64_sim_mem_rw(t) = YES
+test cert_a64_sim_bl_ret_frame(t) = YES
+test cert_a64_fo_lower_equiv(t) = YES

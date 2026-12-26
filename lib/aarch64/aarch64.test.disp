@@ -1,0 +1,475 @@
+// Unit tests for `lib/aarch64/` (ISA, 32-bit encoder, operational simulator, and `fo_aarch64` compiler).
+// Kernel-checked proofs live in `lib/aarch64/proofs.test.disp`.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "isa.disp"
+open use raw "emit.disp"
+open use raw "sim.disp"
+open use raw "fo_aarch64.disp"
+
+let u := {n} => U64.of_nat(n)
+let u_neg1 := U64.max
+let u_neg5 := U64.sub(U64.zero, u(5))
+let u_min_i64 := U64.shl(U64.one, u(63))
+
+// ---- 1. Register encoding, explicit SP vs XZR, and ACond codes
+
+test AReg.code(AReg.X0) = 0
+test AReg.code(AReg.X19) = 19
+test AReg.code(AReg.X29) = 29
+test AReg.code(AReg.X30) = 30
+test AReg.code(AReg.SP) = 31
+test AReg.code(AReg.XZR) = 31
+test AReg.is_sp(AReg.SP) = true
+test AReg.is_sp(AReg.XZR) = false
+test AReg.is_xzr(AReg.XZR) = true
+test AReg.is_xzr(AReg.SP) = false
+test AReg.is_gpr(AReg.XZR) = true
+test AReg.is_gpr(AReg.SP) = false
+test AReg.is_sp_or_gp(AReg.SP) = true
+test AReg.is_sp_or_gp(AReg.XZR) = false
+
+// Operand validation prevents SP/XZR encoding confusion
+test a64_instr_valid(AInstr.Mov(AReg.X29, AReg.SP)) = true
+test a64_instr_valid(AInstr.Mov(AReg.SP, AReg.XZR)) = false
+test a64_instr_valid(AInstr.Add(AReg.X0, AReg.X1, AReg.XZR)) = true
+test a64_instr_valid(AInstr.Add(AReg.SP, AReg.X1, AReg.X2)) = false
+test a64_instr_valid(AInstr.AddImm(AReg.SP, AReg.SP, 16)) = true
+test a64_instr_valid(AInstr.AddImm(AReg.XZR, AReg.X0, 16)) = false
+test a64_instr_valid(AInstr.Ldr(AReg.X0, AReg.SP, 0)) = true
+test a64_instr_valid(AInstr.Ldr(AReg.X0, AReg.XZR, 0)) = false
+test a64_instr_valid(AInstr.Ldr(AReg.SP, AReg.X0, 0)) = false
+
+test ACond.code(ACond.Eq) = 0
+test ACond.code(ACond.Ne) = 1
+test ACond.code(ACond.Hs) = 2
+test ACond.code(ACond.Lo) = 3
+test ACond.code(ACond.Hi) = 8
+test ACond.code(ACond.Ls) = 9
+test ACond.code(ACond.Ge) = 10
+test ACond.code(ACond.Lt) = 11
+test ACond.code(ACond.Gt) = 12
+test ACond.code(ACond.Le) = 13
+test ACond.invert(ACond.Lo) = ACond.Hs
+test ACond.invert(ACond.Lt) = ACond.Ge
+
+// ---- 2. Exact ARMv8-A 32-bit little-endian encodings (cross-checked against GNU as/objdump)
+
+// `mov x0, x1` -> 0xAA0103E0 -> [224, 3, 1, 170]
+test a64_encode_instr(AInstr.Mov(AReg.X0, AReg.X1)) = [224, 3, 1, 170]
+// `mov x29, sp` -> 0x910003FD -> [253, 3, 0, 145]
+test a64_encode_instr(AInstr.Mov(AReg.X29, AReg.SP)) = [253, 3, 0, 145]
+// `movz x0, #1` -> 0xD2800020 -> [32, 0, 128, 210]
+test a64_encode_instr(AInstr.MovZ(AReg.X0, 1, 0)) = [32, 0, 128, 210]
+// `movk x0, #0x1234, lsl #16` -> 0xF2A24680 -> [128, 70, 162, 242]
+test a64_encode_instr(AInstr.MovK(AReg.X0, 4660, 1)) = [128, 70, 162, 242]
+// `movn x0, #0` (loads u64::MAX = -1) -> 0x92800000 -> [0, 0, 128, 146]
+test a64_encode_instr(AInstr.MovN(AReg.X0, 0, 0)) = [0, 0, 128, 146]
+// `add x0, x1, x2` -> 0x8B020020 -> [32, 0, 2, 139]
+test a64_encode_instr(AInstr.Add(AReg.X0, AReg.X1, AReg.X2)) = [32, 0, 2, 139]
+// `sub x3, x4, x5` -> 0xCB050083 -> [131, 0, 5, 203]
+test a64_encode_instr(AInstr.Sub(AReg.X3, AReg.X4, AReg.X5)) = [131, 0, 5, 203]
+// `mul x0, x10, x11` -> 0x9B0B7D40 -> [64, 125, 11, 155]
+test a64_encode_instr(AInstr.Mul(AReg.X0, AReg.X10, AReg.X11)) = [64, 125, 11, 155]
+// `udiv x0, x10, x1` -> 0x9AC10940 -> [64, 9, 193, 154]
+test a64_encode_instr(AInstr.UDiv(AReg.X0, AReg.X10, AReg.X1)) = [64, 9, 193, 154]
+// `ubfx x0, x11, #2, #31` -> 0xD3428160 -> [96, 129, 66, 211]
+test a64_encode_instr(AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31)) = [96, 129, 66, 211]
+// `lsr x0, x11, #33` -> 0xD361FD60 -> [96, 253, 97, 211]
+test a64_encode_instr(AInstr.LsrImm(AReg.X0, AReg.X11, 33)) = [96, 253, 97, 211]
+// `lsl x10, x10, #20` -> 0xD36CAD4A -> [74, 173, 108, 211]
+test a64_encode_instr(AInstr.LslImm(AReg.X10, AReg.X10, 20)) = [74, 173, 108, 211]
+// `and x10, x11, #3` -> 0x9240056A -> [106, 5, 64, 146]
+test a64_encode_instr(AInstr.AndMask(AReg.X10, AReg.X11, 2)) = [106, 5, 64, 146]
+// `tst x11, #3` -> 0xF240057F -> [127, 5, 64, 242]
+test a64_encode_instr(AInstr.TstMask(AReg.X11, 2)) = [127, 5, 64, 242]
+// `cset x0, eq` -> 0x9A9F17E0 -> [224, 23, 159, 154]
+test a64_encode_instr(AInstr.Cset(AReg.X0, ACond.Eq)) = [224, 23, 159, 154]
+// `csel x10, x10, x11, lo` -> 0x9A8B314A -> [74, 49, 139, 154]
+test a64_encode_instr(AInstr.Csel(AReg.X10, AReg.X10, AReg.X11, ACond.Lo)) = [74, 49, 139, 154]
+// `ldr x11, [x10, x0, lsl #3]` -> 0xF860794B -> [75, 121, 96, 248]
+test a64_encode_instr(AInstr.LdrReg(AReg.X11, AReg.X10, AReg.X0)) = [75, 121, 96, 248]
+// `stp x29, x30, [sp, #-16]!` -> 0xA9BF7BFD -> [253, 123, 191, 169]
+test a64_encode_instr(AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(2))) = [253, 123, 191, 169]
+// `ldp x29, x30, [sp], #16` -> 0xA8C17BFD -> [253, 123, 193, 168]
+test a64_encode_instr(AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(2))) = [253, 123, 193, 168]
+// `b . - 4` -> 0x17FFFFFF -> [255, 255, 255, 23]
+test a64_encode_instr(AInstr.B(a64_neg(1))) = [255, 255, 255, 23]
+// `b.eq . - 4` -> 0x54FFFFE0 -> [224, 255, 255, 84]
+test a64_encode_instr(AInstr.BCond(ACond.Eq, a64_neg(1))) = [224, 255, 255, 84]
+// `cbnz x10, . + 12` -> 0xB500006A -> [106, 0, 0, 181]
+test a64_encode_instr(AInstr.Cbnz(AReg.X10, a64_pos(3))) = [106, 0, 0, 181]
+// `bl . + 8` -> 0x94000002 -> [2, 0, 0, 148]
+test a64_encode_instr(AInstr.Bl(a64_pos(2))) = [2, 0, 0, 148]
+// `blr x16` -> 0xD63F0200 -> [0, 2, 63, 214]
+test a64_encode_instr(AInstr.Blr(AReg.X16)) = [0, 2, 63, 214]
+// `ret` -> 0xD65F03C0 -> [192, 3, 95, 214]
+test a64_encode_instr(AInstr.Ret) = [192, 3, 95, 214]
+// `nop` -> 0xD503201F -> [31, 32, 3, 213]
+test a64_encode_instr(AInstr.Nop) = [31, 32, 3, 213]
+
+// Minimal `a64_mov_u64` sequences
+test a64_mov_u64(AReg.X0, U64.zero) = [AInstr.MovZ(AReg.X0, 0, 0)]
+test a64_mov_u64(AReg.X0, U64.one) = [AInstr.MovZ(AReg.X0, 1, 0)]
+test a64_mov_u64(AReg.X0, U64.max) = [AInstr.MovN(AReg.X0, 0, 0)]
+test a64_mov_u64(AReg.X0, u_neg5) = [AInstr.MovN(AReg.X0, 4, 0)]
+let big_u64 := U64.bit_or(U64.shl(u(7), u(32)), u(42))
+test a64_mov_u64(AReg.X1, big_u64) = [AInstr.MovZ(AReg.X1, 42, 0), AInstr.MovK(AReg.X1, 7, 2)]
+
+// ---- 3. ARM64 NZCV flags & simulator (`sim.disp`)
+
+let fl_neg1_vs_1 := a64_flags_sub(u_neg1, u(1))
+test a64_cond_holds(ACond.Lt, fl_neg1_vs_1) = true   // signed: -1 < 1
+test a64_cond_holds(ACond.Hi, fl_neg1_vs_1) = true   // unsigned: 2^64-1 > 1
+test a64_cond_holds(ACond.Hs, fl_neg1_vs_1) = true   // unsigned: >=
+test a64_cond_holds(ACond.Lo, fl_neg1_vs_1) = false
+test a64_cond_holds(ACond.Ge, fl_neg1_vs_1) = false
+
+let fl_wrap := a64_flags_add(u_neg1, u(1))
+test A64Flags.z(fl_wrap) = true
+test A64Flags.c(fl_wrap) = true
+test A64Flags.v(fl_wrap) = false
+
+// Arithmetic, bitfields, shifts, and XZR write-ignore
+let prog_arith := [
+	AInstr.Add(AReg.X2, AReg.X0, AReg.X1),      // 10 + 3 = 13
+	AInstr.Mul(AReg.X2, AReg.X2, AReg.X1),      // 13 * 3 = 39
+	AInstr.UDiv(AReg.X3, AReg.X2, AReg.X0),     // 39 / 10 = 3
+	AInstr.MSub(AReg.X4, AReg.X3, AReg.X0, AReg.X2), // 39 - 3*10 = 9
+	AInstr.Add(AReg.XZR, AReg.X2, AReg.X4),     // ignored
+	AInstr.Add(AReg.X0, AReg.X4, AReg.XZR),     // 9 + 0 = 9
+	AInstr.Ret
+]
+test a64_run(prog_arith, [u(10), u(3)], [], 20) = A64Status.Done(u(9), [])
+
+// Arithmetic right shift preserves sign bit; Ubfx extracts packed child0
+let packed_fork := U64.bit_or(u(2), U64.bit_or(U64.shl(u(77), u(2)), U64.shl(u(99), u(33))))
+let prog_bf := [
+	AInstr.Ubfx(AReg.X1, AReg.X0, 2, 31),
+	AInstr.LsrImm(AReg.X2, AReg.X0, 33),
+	AInstr.Add(AReg.X0, AReg.X1, AReg.X2),
+	AInstr.Ret
+]
+test a64_run(prog_bf, [packed_fork], [], 10) = A64Status.Done(u(176), [])
+
+test a64_run([AInstr.AsrImm(AReg.X0, AReg.X0, 60), AInstr.Ret], [u_min_i64], [], 10) =
+	A64Status.Done(U64.sub(U64.zero, u(8)), [])
+
+// Loop via Cbz + B: sum_to_n(10) = 55
+let prog_sum := [
+	AInstr.MovZ(AReg.X1, 0, 0),
+	AInstr.Cbz(AReg.X0, a64_pos(4)),
+	AInstr.Add(AReg.X1, AReg.X1, AReg.X0),
+	AInstr.SubImm(AReg.X0, AReg.X0, 1),
+	AInstr.B(a64_neg(3)),
+	AInstr.Mov(AReg.X0, AReg.X1),
+	AInstr.Ret
+]
+test a64_run(prog_sum, [u(10)], [], 100) = A64Status.Done(u(55), [])
+
+// Stack frame (`StpPre`/`LdpPost`), `LdrReg`, and nested `Bl`/`Ret`
+let prog_call_stack := [
+	AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(2)),
+	AInstr.LdrReg(AReg.X0, AReg.X0, AReg.X1),
+	AInstr.Bl(a64_pos(3)),
+	AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(2)),
+	AInstr.Ret,
+	// helper: return x0 * 3
+	AInstr.Add(AReg.X2, AReg.X0, AReg.X0),
+	AInstr.Add(AReg.X0, AReg.X2, AReg.X0),
+	AInstr.Ret
+]
+// mem = [11, 22, 33, 0, 0, 0] (6 words = 48B; SP starts at 48, frame uses words 4..5)
+let st_call := a64_run(prog_call_stack, [u(0), u(2)], [u(11), u(22), u(33), u(0), u(0), u(0)], 30)
+test match st_call { Done(v, _) => v, _ => u(0) } = u(99)
+
+// Bounds, alignment, and fuel checks
+test a64_run([AInstr.Ldr(AReg.X0, AReg.X0, 2), AInstr.Ret], [u(0)], [u(10)], 10) = A64Status.OOB
+test a64_run([AInstr.Ldr(AReg.X0, AReg.X0, 0), AInstr.Ret], [u(4)], [u(10), u(20)], 10) = A64Status.OOB
+test a64_run([AInstr.B(a64_pos(0))], [], [], 5) = A64Status.Fuel
+
+// ---- 4. `fo_aarch64.disp` compiler tests (encoding validity + simulator execution)
+
+let rec all_valid := {xs} =>
+	match xs {
+		[] => true,
+		[h, ...tl] => a64_instr_valid(h) && all_valid(tl),
+	}
+
+let fo := {k, v} => (k, v)
+let w_leaf := u(0)
+let w_stem_1 := U64.bit_or(u(1), U64.shl(u(1), u(2)))
+let w_fork_2_1 := U64.bit_or(u(2), U64.bit_or(U64.shl(u(2), u(2)), U64.shl(u(1), u(33))))
+let w_fork_1_1 := U64.bit_or(u(2), U64.bit_or(U64.shl(u(1), u(2)), U64.shl(u(1), u(33))))
+let w_fork_1_4 := U64.bit_or(u(2), U64.bit_or(U64.shl(u(1), u(2)), U64.shl(u(4), u(33))))
+let w_fork_1_5 := U64.bit_or(u(2), U64.bit_or(U64.shl(u(1), u(2)), U64.shl(u(5), u(33))))
+
+// Build a 64-word flat memory image for running compiled `FO_IR` functions in `sim.disp`:
+//   words  0..16: `TreeCtx` (`base_ptr = 17*8 = 136`, `nodes_adj = 136`, `base_len = 8`,
+//                            `tconsts_ptr = 25*8 = 200`, `mem_ptr = 28*8 = 224`, `mem_len = 4`, `false_id = 2`)
+//   words 17..24: arena nodes [0:unused, 1:Leaf, 2:Stem(1)=false, 3:Fork(2,1),
+//                              4:Fork(1,1)=Nat 1, 5:Fork(1,4)=Nat 2, 6:Fork(1,5)=Nat 3, 7:0]
+//   words 25..27: tconsts [99, 77, 0]
+//   words 28..31: linear mem [0, 0, 0, 0]
+//   words 32..35: args array (`args_ptr = 32*8 = 256`)
+//   words 36..83: stack (48 words = 384B, `SP` starts at 672)
+let rec zeros_n := {n} => if (is_zero(n)) { [] } else { [u(0), ...zeros_n(nat_pred(n))] }
+
+let mk_sim_mem := {a0, a1} =>
+	[
+		// 0..16: TreeCtx
+		u(0), u(136), u(136), u(8),
+		u(0), u(0), u(0), u(0),
+		u(0), u(0), u(0), u(0),
+		u(200), u(0), u(224), u(4), u(2),
+		// 17..24: arena nodes (ids 0..7)
+		u(0), w_leaf, w_stem_1, w_fork_2_1, w_fork_1_1, w_fork_1_4, w_fork_1_5, u(0),
+		// 25..27: tconsts
+		u(99), u(77), u(0),
+		// 28..31: linear mem
+		u(0), u(0), u(0), u(0),
+		// 32..35: args array
+		a0, a1, u(0), u(0),
+		...zeros_n(48)
+	]
+
+let sim_fo_run := {fo_mod, a0, a1, fuel} => {
+	let (prog, _) := a64_compile_fo_mod(fo_mod)
+	match a64_run(prog, [u(0), u(256)], mk_sim_mem(a0, a1), fuel) {
+		Done(v, mem_out) => (v, raw_nth(mem_out, 13)),
+		_ => (u(0), u(99)),
+	}
+}
+
+// 4a. Triage dispatching on Leaf(1), Stem(2 -> child 1), Fork(3 -> children 2, 1)
+let m_triage := fo("FoMod", ([
+	fo("FoFn", ((2, 2),
+		fo("Triage", (fo("Var", 0), (2, (fo("Var", 1), (fo("Var", 2), fo("Var", 3))))))
+	))
+], 0))
+let res_triage := a64_compile_fo_mod(m_triage)
+test all_valid(res_triage.fst) = true
+test raw_len(a64_emit_fo_mod(m_triage).fst) = raw_nat_mul(4, raw_len(res_triage.fst))
+test res_triage.snd = []
+test sim_fo_run(m_triage, u(1), u(42), 200) = (u(42), u(0))
+test sim_fo_run(m_triage, u(2), u(42), 200) = (u(1), u(0))
+test sim_fo_run(m_triage, u(3), u(42), 200) = (u(1), u(0))
+
+// 4b. Self-tail-call countdown on unary Nat (id 6 = Nat 3 -> id 5 -> id 4 -> id 1 = Leaf)
+let m_countdown := fo("FoMod", ([
+	fo("FoFn", ((2, 2),
+		fo("Triage", (fo("Var", 0), (2, (
+			fo("Var", 1),
+			(fo("Leaf", true), fo("Call", (0, [fo("Var", 3), fo("Var", 0)])))
+		))))
+	))
+], 0))
+test all_valid(a64_compile_fo_mod(m_countdown).fst) = true
+test sim_fo_run(m_countdown, u(6), u(1), 500) = (u(4), u(0))
+
+// 4c. Non-tail recursive call + Const (tconsts dedup)
+let m_const_call := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("If", (fo("IsTag", (0, fo("Var", 0))), (fo("Const", (true, false)), fo("Call", (1, [fo("Var", 0)])))))
+	)),
+	fo("FoFn", ((1, 0), fo("Const", (false, true))))
+], 0))
+let res_cc := a64_compile_fo_mod(m_const_call)
+test all_valid(res_cc.fst) = true
+test raw_len(res_cc.snd) = 2
+test sim_fo_run(m_const_call, u(1), u(0), 200) = (u(99), u(0))
+test sim_fo_run(m_const_call, u(2), u(0), 200) = (u(77), u(0))
+
+// 4d. MemStore + MemLoad (constant index + OOB trap unwinding!)
+let m_mem_ok := fo("FoMod", ([
+	fo("FoFn", ((2, 0),
+		fo("MemStore", (2, (fo("Var", 0), fo("MemLoad", 2))))
+	))
+], 0))
+test sim_fo_run(m_mem_ok, u(55), u(0), 200) = (u(55), u(0))
+
+let m_mem_oob := fo("FoMod", ([
+	fo("FoFn", ((1, 0), fo("MemLoad", 9)))
+], 0))
+test sim_fo_run(m_mem_oob, u(1), u(0), 200) = (U64.max, u(1))
+
+// 4e. U64Bool with U64Decode + arithmetic (`(Nat 3 + 2) * 4 == 20` -> true = id 1; `20 < 15` -> false = id 2)
+let m_u64_bool := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("U64Bool", ("U64Eq", (
+			("U64Mul", (("U64Add", (("U64Decode", fo("Var", 0)), ("U64Const", u(2)))), ("U64Const", u(4)))),
+			("U64Const", u(20))
+		)))
+	))
+], 0))
+test all_valid(a64_compile_fo_mod(m_u64_bool).fst) = true
+test sim_fo_run(m_u64_bool, u(6), u(0), 400) = (u(1), u(0))
+test sim_fo_run(m_u64_bool, u(5), u(0), 400) = (u(2), u(0))
+
+// 4f. Local spilling (> 9 locals: slots 0..11)
+let m_spill12 := fo("FoMod", ([
+	fo("FoFn", ((2, 10),
+		fo("Let", (9, (fo("Var", 0),
+			fo("Let", (10, (fo("Var", 1),
+				fo("Let", (11, (fo("Var", 9),
+					fo("If", (fo("IsTag", (0, fo("Var", 11))), (fo("Var", 10), fo("Var", 11))))
+				)))
+			)))
+		)))
+	))
+], 0))
+test all_valid(a64_compile_fo_mod(m_spill12).fst) = true
+test sim_fo_run(m_spill12, u(1), u(77), 300) = (u(77), u(0))
+test sim_fo_run(m_spill12, u(2), u(77), 300) = (u(2), u(0))
+
+// 4g. CallMemo compilation validity on recursive `Nat.add`
+let m_nat_add := fo("FoMod", ([
+	fo("FoFn", ((2, 2),
+		fo("Triage", (fo("Var", 0), (2, (
+			fo("Var", 1),
+			(fo("Leaf", true), fo("Fork", (fo("Leaf", true), fo("Call", (0, [fo("Var", 3), fo("Var", 1)])))))
+		))))
+	))
+], 0))
+let res_add_memo := a64_compile_fo_mod_memo(m_nat_add)
+test all_valid(res_add_memo.fst) = true
+test raw_len(a64_emit_fo_mod_memo(m_nat_add).fst) = raw_nat_mul(4, raw_len(res_add_memo.fst))
+
+// ---- 5. Immediate, branch-offset, and pair-aliasing validation boundaries
+
+let n4096 := raw_nat_mul(16, 256)
+let n4095 := nat_pred(n4096)
+let n65536 := raw_nat_mul(256, 256)
+let n65535 := nat_pred(n65536)
+let u2_18 := U64.shl(u(1), u(18))
+let u2_25 := U64.shl(u(1), u(25))
+
+test a64_instr_valid(AInstr.MovZ(AReg.X0, n65535, 0)) = true
+test a64_instr_valid(AInstr.MovZ(AReg.X0, n65536, 0)) = false
+test a64_instr_valid(AInstr.MovK(AReg.X0, n65536, 1)) = false
+test a64_instr_valid(AInstr.MovN(AReg.X0, n65536, 2)) = false
+test a64_instr_valid(AInstr.AddImm(AReg.X0, AReg.SP, n4095)) = true
+test a64_instr_valid(AInstr.AddImm(AReg.X0, AReg.SP, n4096)) = false
+test a64_instr_valid(AInstr.AddsImm(AReg.X0, AReg.X1, n4096)) = false
+test a64_instr_valid(AInstr.SubImm(AReg.SP, AReg.SP, n4096)) = false
+test a64_instr_valid(AInstr.SubsImm(AReg.X0, AReg.X1, n4096)) = false
+test a64_instr_valid(AInstr.CmpImm(AReg.X0, n4096)) = false
+test a64_instr_valid(AInstr.Ldr(AReg.X0, AReg.SP, n4095)) = true
+test a64_instr_valid(AInstr.Ldr(AReg.X0, AReg.SP, n4096)) = false
+test a64_instr_valid(AInstr.Str(AReg.X0, AReg.SP, n4096)) = false
+test a64_instr_valid(AInstr.Ldrb(AReg.X0, AReg.X1, n4096)) = false
+test a64_instr_valid(AInstr.Strb(AReg.X0, AReg.X1, n4096)) = false
+
+test a64_instr_valid(AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_pos(63))) = true
+test a64_instr_valid(AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_pos(64))) = false
+test a64_instr_valid(AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_neg(64))) = true
+test a64_instr_valid(AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_neg(65))) = false
+test a64_instr_valid(AInstr.Stp(AReg.X20, AReg.X20, AReg.SP, a64_pos(0))) = true
+test a64_instr_valid(AInstr.Ldp(AReg.X20, AReg.X20, AReg.SP, a64_pos(0))) = false
+test a64_instr_valid(AInstr.StpPre(AReg.X0, AReg.X1, AReg.X0, a64_neg(2))) = false
+test a64_instr_valid(AInstr.LdpPost(AReg.X0, AReg.X1, AReg.X1, a64_pos(2))) = false
+test a64_instr_valid(AInstr.LdpPost(AReg.X0, AReg.X0, AReg.SP, a64_pos(2))) = false
+
+test a64_instr_valid(AInstr.BCond(ACond.Eq, U64.sub(u2_18, u(1)))) = true
+test a64_instr_valid(AInstr.BCond(ACond.Eq, u2_18)) = false
+test a64_instr_valid(AInstr.Cbz(AReg.X0, U64.sub(u(0), u2_18))) = true
+test a64_instr_valid(AInstr.Cbnz(AReg.X0, U64.sub(U64.sub(u(0), u2_18), u(1)))) = false
+test a64_instr_valid(AInstr.B(U64.sub(u2_25, u(1)))) = true
+test a64_instr_valid(AInstr.B(u2_25)) = false
+test a64_instr_valid(AInstr.Bl(U64.sub(u(0), u2_25))) = true
+test a64_instr_valid(AInstr.Bl(U64.sub(U64.sub(u(0), u2_25), u(1)))) = false
+
+// ---- 6. Trap-safety, >8-arg ABI, and parallel tail-call swap checks
+
+// Unsupported `U64Bool` ops (e.g. `F64Lt`) must trap in both value and `If` condition positions.
+let m_f64_bool_val := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("U64Bool", ("F64Lt", (("U64Const", u(1)), ("U64Const", u(2)))))
+	))
+], 0))
+test all_valid(a64_compile_fo_mod(m_f64_bool_val).fst) = true
+test sim_fo_run(m_f64_bool_val, u(1), u(0), 200) = (U64.max, u(1))
+
+let m_f64_bool_if := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("If", (
+			fo("U64Bool", ("F64Lt", (("U64Const", u(1)), ("U64Const", u(1))))),
+			(fo("Leaf", true), fo("Var", 0))
+		))
+	))
+], 0))
+test all_valid(a64_compile_fo_mod(m_f64_bool_if).fst) = true
+test sim_fo_run(m_f64_bool_if, u(1), u(0), 200) = (U64.max, u(1))
+
+// Arithmetic overflow, div-by-0, and `i64::MIN / -1` all trap cleanly.
+let m_u64_ovf := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("U64Bool", ("U64Eq", (("U64Add", (("U64Const", U64.max), ("U64Const", u(1)))), ("U64Const", u(0)))))
+	))
+], 0))
+test sim_fo_run(m_u64_ovf, u(1), u(0), 200) = (U64.max, u(1))
+
+let m_u64_div0 := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("U64Bool", ("U64Eq", (("U64Div", (("U64Const", u(5)), ("U64Const", u(0)))), ("U64Const", u(0)))))
+	))
+], 0))
+test sim_fo_run(m_u64_div0, u(1), u(0), 200) = (U64.max, u(1))
+
+let i64_min := U64.shl(u(1), u(63))
+let m_u64_sdiv_ovf := fo("FoMod", ([
+	fo("FoFn", ((1, 0),
+		fo("U64Bool", ("U64Eq", (("U64IDiv", (("U64Const", i64_min), ("U64Const", U64.max))), ("U64Const", u(0)))))
+	))
+], 0))
+test sim_fo_run(m_u64_sdiv_ovf, u(1), u(0), 200) = (U64.max, u(1))
+
+// 2-deep nested call trap unwinding restores caller frames and reports `(U64.max, status=1)`.
+let m_nested_trap := fo("FoMod", ([
+	fo("FoFn", ((1, 0), fo("Call", (1, [fo("Var", 0)])))),
+	fo("FoFn", ((1, 0), fo("Call", (2, [fo("Var", 0)])))),
+	fo("FoFn", ((1, 0), fo("MemLoad", 9)))
+], 0))
+test all_valid(a64_compile_fo_mod(m_nested_trap).fst) = true
+test sim_fo_run(m_nested_trap, u(1), u(0), 300) = (U64.max, u(1))
+
+// 10-argument stack call (`> 8` args) and 10-arg self-tail-call swapping spilled slots 8 & 9.
+let sim_fo_run_args := {fo_mod, args, fuel} => {
+	let (prog, _) := a64_compile_fo_mod(fo_mod)
+	let mem0 := [
+		u(0), u(136), u(136), u(8),
+		u(0), u(0), u(0), u(0),
+		u(0), u(0), u(0), u(0),
+		u(200), u(0), u(224), u(4), u(2),
+		u(0), w_leaf, w_stem_1, w_fork_2_1, w_fork_1_1, w_fork_1_4, w_fork_1_5, u(0),
+		u(99), u(77), u(0),
+		u(0), u(0), u(0), u(0),
+		...raw_append(args, zeros_n(64))
+	]
+	match a64_run(prog, [u(0), u(256)], mem0, fuel) {
+		Done(v, mem_out) => (v, raw_nth(mem_out, 13)),
+		_ => (u(0), u(99)),
+	}
+}
+
+let m_tail_swap10 := fo("FoMod", ([
+	fo("FoFn", ((10, 0),
+		fo("If", (
+			fo("IsTag", (0, fo("Var", 0))),
+			(
+				fo("Var", 8),
+				fo("Call", (0, [
+					fo("Leaf", true), fo("Var", 1), fo("Var", 2), fo("Var", 3), fo("Var", 4),
+					fo("Var", 5), fo("Var", 6), fo("Var", 7), fo("Var", 9), fo("Var", 8)
+				]))
+			)
+		))
+	))
+], 0))
+test all_valid(a64_compile_fo_mod(m_tail_swap10).fst) = true
+test sim_fo_run_args(m_tail_swap10, [u(2), u(10), u(20), u(30), u(40), u(50), u(60), u(70), u(80), u(90)], 600)
+	= (u(90), u(0))
+test sim_fo_run_args(m_tail_swap10, [u(1), u(10), u(20), u(30), u(40), u(50), u(60), u(70), u(80), u(90)], 600)
+	= (u(80), u(0))
