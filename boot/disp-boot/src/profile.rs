@@ -114,6 +114,19 @@ impl Profile {
         self.labels.retain(|&h, _| live(h));
     }
 
+    /// Remap surviving labelled handles after compacting GC.
+    pub(crate) fn remap(&mut self, map: impl Fn(u32) -> Option<u32>) {
+        if self.labels.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut self.labels);
+        for (h, info) in old {
+            if let Some(nh) = map(h) {
+                self.labels.insert(nh, info);
+            }
+        }
+    }
+
     /// Flattened `[inclusive, self, hits, misses]` per centre, as of step `now`.
     pub(crate) fn report(&mut self, now: u64) -> Vec<f64> {
         self.unwind(now);

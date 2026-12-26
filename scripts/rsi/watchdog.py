@@ -32,7 +32,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from rsi.agent_telemetry import collect_agent_utilization
 from rsi.common import (
+    append_jsonl,
     load_config,
     parse_utc,
     permanent_lock,
@@ -325,14 +327,153 @@ def build_series(records: list[dict[str, Any]], max_points: int = 80) -> dict[st
     return {w: pts[-max_points:] for w, pts in sorted(by_w.items())}
 
 
+def make_history_point(
+    ts: str,
+    control: dict[str, Any],
+    workers: list[dict[str, Any]],
+    queue_counts: dict[str, int],
+    agent_util: dict[str, Any],
+) -> dict[str, Any]:
+    """Build one compact 60-second snapshot row for `telemetry-history.jsonl`."""
+    w_map: dict[str, dict[str, Any]] = {}
+    for w in workers:
+        name = str(w.get("name") or "worker")
+        if w.get("reachable"):
+            w_map[name] = {
+                "ok": True,
+                "load1": w.get("load_1m"),
+                "mem_used_gb": w.get("mem_used_gb"),
+                "slice_gb": w.get("slice_mem_gb"),
+                "gpu_pct": w.get("gpu_util_pct"),
+                "jobs": len(w.get("owned_jobs") or []),
+            }
+        else:
+            w_map[name] = {"ok": False}
+
+    wt = agent_util.get("workers_totals") or {}
+    at = agent_util.get("all_totals") or {}
+    return {
+        "ts": ts,
+        "ctrl": {
+            "load1": control.get("load_1m"),
+            "mem_used_gb": control.get("mem_used_gb"),
+            "mem_total_gb": control.get("mem_total_gb"),
+            "disk_free_gb": control.get("disk_free_gb"),
+            "gate": control.get("gate_stage", "idle"),
+        },
+        "workers": w_map,
+        "queue": {
+            "running": int(queue_counts.get("running", 0)),
+            "awaiting_gate": int(queue_counts.get("awaiting_gate", 0)),
+            "promoted": int(queue_counts.get("promoted", 0)),
+            "rejected": int(queue_counts.get("rejected", 0)),
+        },
+        "agents": {
+            "enabled": bool(agent_util.get("enabled")),
+            "active": int(at.get("active", 0)),
+            "worker_active": int(wt.get("active", 0)),
+            "worker_out_tok": int(wt.get("output_tokens", 0)),
+            "worker_in_tok": int(wt.get("input_tokens", 0)),
+            "worker_cache_tok": int(wt.get("cache_read_tokens", 0)),
+            "worker_llm_s": float(wt.get("llm_s", 0.0)),
+            "worker_comp_s": float(wt.get("compute_s", 0.0)),
+            "worker_llm_pct": float(wt.get("llm_pct", 0.0)),
+            "all_out_tok": int(at.get("output_tokens", 0)),
+            "all_llm_s": float(at.get("llm_s", 0.0)),
+            "all_comp_s": float(at.get("compute_s", 0.0)),
+        },
+    }
+
+
+def build_history_view(rows: list[dict[str, Any]], max_points: int = 180) -> dict[str, Any]:
+    """Compact history JSONL into bounded time-series points with rolling token/time rates."""
+    if not rows:
+        return {"samples": 0, "shown": 0, "worker_names": [], "points": []}
+    max_points = max(2, int(max_points))
+    if len(rows) > max_points:
+        # Keep the newest half at 1m resolution and uniformly sample older points without gaps.
+        recent_n = max_points // 2
+        older = rows[:-recent_n]
+        recent = rows[-recent_n:]
+        keep_old = max_points - recent_n
+        sampled = [older[(i * len(older)) // keep_old] for i in range(keep_old)] + recent
+    else:
+        sampled = list(rows)
+
+    worker_names = sorted({wn for r in sampled for wn in (r.get("workers") or {}).keys()})
+    points: list[dict[str, Any]] = []
+    prev_ts: dt.datetime | None = None
+    prev_ag: dict[str, Any] | None = None
+
+    for r in sampled:
+        ts_str = str(r.get("ts") or "")
+        cur_ts = parse_utc(ts_str)
+        ctrl = r.get("ctrl") or {}
+        ag = r.get("agents") or {}
+        q = r.get("queue") or {}
+
+        out_tok_per_min = 0.0
+        interval_llm_pct: float | None = None
+        if (
+            prev_ts is not None
+            and cur_ts is not None
+            and prev_ag is not None
+            and prev_ag.get("enabled")
+            and ag.get("enabled")
+        ):
+            dt_s = (cur_ts - prev_ts).total_seconds()
+            if dt_s >= 5.0:
+                d_out = max(0, int(ag.get("worker_out_tok", 0)) - int(prev_ag.get("worker_out_tok", 0)))
+                out_tok_per_min = round(d_out / (dt_s / 60.0), 1)
+                d_llm = max(0.0, float(ag.get("worker_llm_s", 0.0)) - float(prev_ag.get("worker_llm_s", 0.0)))
+                d_comp = max(0.0, float(ag.get("worker_comp_s", 0.0)) - float(prev_ag.get("worker_comp_s", 0.0)))
+                if (d_llm + d_comp) >= 1.0:
+                    interval_llm_pct = round(100.0 * d_llm / (d_llm + d_comp), 1)
+
+        w_load: dict[str, float | None] = {}
+        w_gpu: dict[str, float | None] = {}
+        w_slice: dict[str, float | None] = {}
+        for wn in worker_names:
+            wd = (r.get("workers") or {}).get(wn) or {}
+            w_load[wn] = wd.get("load1") if wd.get("ok") else None
+            w_gpu[wn] = wd.get("gpu_pct") if wd.get("ok") else None
+            w_slice[wn] = wd.get("slice_gb") if wd.get("ok") else None
+
+        points.append({
+            "ts": ts_str,
+            "ctrl_load1": ctrl.get("load1"),
+            "ctrl_mem_gb": ctrl.get("mem_used_gb"),
+            "w_load": w_load,
+            "w_gpu": w_gpu,
+            "w_slice": w_slice,
+            "q_running": int(q.get("running", 0)),
+            "q_promoted": int(q.get("promoted", 0)),
+            "active_agents": int(ag.get("active", 0)),
+            "out_tok_per_min": out_tok_per_min,
+            "interval_llm_pct": interval_llm_pct,
+            "cum_llm_pct": ag.get("worker_llm_pct"),
+            "worker_out_tok": int(ag.get("worker_out_tok", 0)),
+        })
+        prev_ts = cur_ts
+        prev_ag = ag
+
+    return {
+        "samples": len(rows),
+        "shown": len(points),
+        "worker_names": worker_names,
+        "points": points,
+    }
+
+
 def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
     paths = state_paths(cfg["state_dir"])
     with permanent_lock(paths["locks"] / "watchdog.lock", blocking=False) as got:
         if not got:
             return {"skipped": True, "reason": "watchdog already running"}
 
-        for k in ("perf_train", "perf_heldout", "swarm_runs", "monitor_log"):
-            rotate_jsonl_if_needed(paths[k], paths["archives"], paths["locks"] / f"{k}.lock")
+        if not dry_run:
+            for k in ("perf_train", "perf_heldout", "swarm_runs", "monitor_log", "history"):
+                rotate_jsonl_if_needed(paths[k], paths["archives"], paths["locks"] / f"{k}.lock")
 
         control = probe_control_host(paths)
         workers = [probe_worker(w) for w in cfg.get("workers", [])]
@@ -386,6 +527,14 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
             if r.get("status") in ("rejected", "needs_human", "aborted")
         )
         promotions = [r for r in runs if r.get("status") in ("promoted", "pr_opened")]
+        queue_counts = {k: len(queue.get(k, [])) for k in ("queued", "running", "awaiting_gate", "promoted", "rejected", "needs_human")}
+        agent_util = collect_agent_utilization(cfg, paths, dry_run=dry_run)
+        hist_pt = make_history_point(now_ts, control, workers, queue_counts, agent_util)
+        if not dry_run:
+            append_jsonl(paths["history"], [hist_pt], paths["locks"] / "history.lock")
+        history_rows = read_jsonl(paths["history"])
+        if dry_run:
+            history_rows.append(hist_pt)
         summary = {
             "schema": 1,
             "ts": now_ts,
@@ -396,7 +545,9 @@ def run_once(cfg: dict[str, Any], *, dry_run: bool = False) -> dict[str, Any]:
             "run_counts": dict(Counter(r.get("status", "unknown") for r in runs)),
             "failure_taxonomy": dict(failures.most_common(12)),
             "promotions": promotions[-40:],
-            "queue_counts": {k: len(queue.get(k, [])) for k in ("queued", "running", "awaiting_gate", "promoted", "rejected", "needs_human")},
+            "queue_counts": queue_counts,
+            "agent_utilization": agent_util,
+            "history": build_history_view(history_rows),
             "series": build_series(perf_records),
             "perf_report": {
                 "records_read": report_json.get("records_read", 0),

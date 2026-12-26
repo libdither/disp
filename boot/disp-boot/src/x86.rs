@@ -10,13 +10,17 @@
 //! 2. Tree-arena runner (`exec_x86_tree_fn`, matching `lib/x86/fo_x86.disp`):
 //!    `extern "C" fn(rdi_ctx: *mut X86TreeCtx, rsi_args: *const u64) -> u64`
 
-use std::time::{Duration, Instant};
+#[cfg(all(target_arch = "x86_64", unix))]
+use std::time::Duration;
+use std::time::Instant;
 
 use crate::arena::{Arena, Node, LEAF_ID};
+#[cfg(all(target_arch = "x86_64", unix))]
 use crate::tree_ctx::{
     rt_equal, rt_memo_get, rt_memo_put, rt_mk_fork, rt_mk_stem, rt_tapply, rt_whnf_word,
-    CallMemo, TreeCtx,
+    CallMemo,
 };
+use crate::tree_ctx::TreeCtx;
 
 /// Outcome of executing emitted x86-64 bytes on hardware (word ABI).
 #[derive(Debug, Clone, PartialEq)]
@@ -1214,10 +1218,10 @@ pub(crate) fn bench_x86_tree_cycles(
 ) -> Result<X86TreeBenchResult, String> {
     let mapped = MappedX86::new(code)?;
     let n_samples = (samples.max(1) as usize).min(MAX_BENCH_SAMPLES);
-    let mut mem = vec![0u64; mem_words as usize];
 
     #[cfg(all(target_arch = "x86_64", unix))]
     {
+        let mut mem = vec![0u64; mem_words as usize];
         let info = cpu_info();
         let counter = posix::CounterKind::from_name(&info.counter_kind);
         let _pin = posix::AffinityGuard::pin(None);
@@ -1297,7 +1301,7 @@ pub(crate) fn bench_x86_tree_cycles(
 
     #[cfg(not(all(target_arch = "x86_64", unix)))]
     {
-        let _ = (arena, tconsts, args, mem, use_memo, warmup, n_samples, mapped);
+        let _ = (arena, tconsts, args, mem_words, use_memo, warmup, n_samples, mapped);
         Err("x86_64 tree bench: native execution requires an x86_64 Unix host".into())
     }
 }

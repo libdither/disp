@@ -1,8 +1,13 @@
 // Semantics-preserving GPU IR optimizer and opt-in FP-contraction pass (`lib/gpu/opt.disp`).
 //
-// `gpu_opt_kernel` preserves exact `lib/gpu/eval.disp` semantics (including OOB behavior via
-// expression purity checks and IEEE-754 F32 exactness by restricting algebraic/constant folding
-// to 32-bit integer operations). `gpu_opt_fma_kernel` explicitly contracts `MulF32 + AddF32`.
+// `gpu_opt_kernel` preserves exact `lib/gpu/eval.disp` semantics for all fuel >= 0 (including OOB
+// behavior via expression purity checks, static LDS offset validity, and exact IEEE-754 F32
+// semantics by restricting FP folding to unconditional 0-ULP unary ops).
+// `gpu_opt_rle_kernel` eliminates redundant non-aliasing buffer loads across disjoint stores (exact for all fuel >= 0).
+// `gpu_opt_licm_kernel` hoists pure and non-aliasing read-only buffer loop invariants out of `For` (exact on terminating runs / fuel >= 1).
+// `gpu_opt_affine_kernel` reduces counted affine `For` recurrences to `O(1)` / `O(log N)` loops (exact on terminating runs).
+// `gpu_opt_pipeline_kernel` composes all bit-exact passes (`opt -> RLE -> LICM -> affine -> opt`, exact on terminating runs).
+// `gpu_opt_fma_kernel` explicitly contracts `MulF32 + AddF32`.
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
@@ -10,7 +15,7 @@ raw open use raw "../wasm/u64.disp"
 raw open use raw "f32.disp"
 raw open use raw "ir.disp"
 
-// ---- 1. Purity check & U32 constant/algebraic simplification
+// ---- 1. Purity check & U32/0-ULP constant/algebraic simplification
 
 raw let OPT_U32_ONE  := U64.one
 raw let OPT_U31      := U64.of_nat(31)
@@ -18,14 +23,29 @@ raw let OPT_U32_ALL1 := u32_word(65535, 65535)
 
 raw let rec expr_is_pure := {e} =>
 	match e {
-		Bin(_, a, b)          => expr_is_pure(a) && expr_is_pure(b),
-		Un(_, a)              => expr_is_pure(a),
-		Fma(a, b, c)          => expr_is_pure(a) && expr_is_pure(b) && expr_is_pure(c),
-		Cmp(_, a, b)          => expr_is_pure(a) && expr_is_pure(b),
+		Bin(_, a, b)              => expr_is_pure(a) && expr_is_pure(b),
+		Un(_, a)                  => expr_is_pure(a),
+		Fma(a, b, c)              => expr_is_pure(a) && expr_is_pure(b) && expr_is_pure(c),
+		Cmp(_, a, b)              => expr_is_pure(a) && expr_is_pure(b),
 		Select(_, a, b, t_e, f_e) => expr_is_pure(a) && expr_is_pure(b) && expr_is_pure(t_e) && expr_is_pure(f_e),
-		Load(_, _)            => false,
-		LdsLoad(_)            => false,
-		_                     => true,
+		Load(_, _)                => false,
+		LdsLoad(_)                => false,
+		_                         => true,
+	}
+
+raw let rec expr_uses_any_var := {bad, e} =>
+	match e {
+		Var(s)                    => raw_mem(bad, s),
+		Bin(_, a, b)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b),
+		Un(_, a)                  => expr_uses_any_var(bad, a),
+		Fma(a, b, c)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b) || expr_uses_any_var(bad, c),
+		Cmp(_, a, b)              => expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b),
+		Select(_, a, b, te, fe)   =>
+			expr_uses_any_var(bad, a) || expr_uses_any_var(bad, b)
+			|| expr_uses_any_var(bad, te) || expr_uses_any_var(bad, fe),
+		Load(_, idx)              => expr_uses_any_var(bad, idx),
+		LdsLoad(off)              => expr_uses_any_var(bad, off),
+		_                         => false,
 	}
 
 raw let as_const := {e} =>
@@ -34,15 +54,39 @@ raw let as_const := {e} =>
 		_        => (false, U64.zero),
 	}
 
-raw let same_var := {a, b} =>
-	match a {
-		Var(sa) =>
-			match b {
-				Var(sb) => sa == sb,
-				_       => false,
-			},
-		_ => false,
-	}
+raw let opt_logical_shift := {op, a, b, ca, va, cb, vb} =>
+	if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
+	else if (cb) {
+		let s2 := U64.to_nat(U64.bit_and(vb, OPT_U31))
+		if (is_zero(s2)) { a }
+		else {
+			match a {
+				Bin(op1, x, c1e) =>
+					if (op1 == op) {
+						let (hc1, vc1) := as_const(c1e)
+						if (hc1) {
+							let st := raw_nat_add(U64.to_nat(U64.bit_and(vc1, OPT_U31)), s2)
+							if (nat_le(32, st)) {
+								if (expr_is_pure(x)) { GExpr.Const(U64.zero) }
+								else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
+							} else { GExpr.Bin(op, x, GExpr.Const(U64.of_nat(st))) }
+						} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
+					} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) },
+				_ => GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))),
+			}
+		}
+	} else { GExpr.Bin(op, a, b) }
+
+raw let rec count_trailing_zeros := {w, acc} =>
+	if (U64.is_zero(u32_and(w, OPT_U32_ONE))) {
+		count_trailing_zeros(u32_shr_u(w, OPT_U32_ONE), succ(acc))
+	} else { acc }
+
+raw let pow2_exp := {w} =>
+	if (U64.is_zero(w) || w == OPT_U32_ONE) { (false, U64.zero) }
+	else if (U64.is_zero(u32_and(w, u32_sub(w, OPT_U32_ONE)))) {
+		(true, U64.of_nat(count_trailing_zeros(w, 0)))
+	} else { (false, U64.zero) }
 
 raw let fold_u32_bin := {op, a, b} =>
 	match op {
@@ -56,6 +100,15 @@ raw let fold_u32_bin := {op, a, b} =>
 		ShrU32  => (true, u32_shr_u(a, b)),
 		AShrI32 => (true, u32_ashr_i32(a, b)),
 		_       => (false, U64.zero),
+	}
+
+raw let fold_exact_un := {op, a} =>
+	match op {
+		RcpF32    => (true, f32_rcp(a)),
+		SqrtF32   => (true, f32_sqrt(a)),
+		CvtF32I32 => (true, f32_from_i32(a)),
+		CvtF32U32 => (true, f32_from_u32(a)),
+		_         => (false, U64.zero),
 	}
 
 raw let fold_int_cmp := {op, a, b} =>
@@ -73,7 +126,67 @@ raw let fold_int_cmp := {op, a, b} =>
 		_     => (false, false),
 	}
 
-raw let opt_bin := {op, a, b} => {
+raw let fold_refl_int_cmp := {op} =>
+	match op {
+		EqU32 => (true, true),
+		LeU32 => (true, true),
+		GeU32 => (true, true),
+		LeI32 => (true, true),
+		GeI32 => (true, true),
+		NeU32 => (true, false),
+		LtU32 => (true, false),
+		GtU32 => (true, false),
+		LtI32 => (true, false),
+		GtI32 => (true, false),
+		_     => (false, false),
+	}
+
+raw let eval_static_int_cmp := {op, a, b} => {
+	let (ca, va) := as_const(a)
+	let (cb, vb) := as_const(b)
+	if (ca && cb) { fold_int_cmp(op, va, vb) }
+	else if (a == b && expr_is_pure(a)) { fold_refl_int_cmp(op) }
+	else if (cb && U64.is_zero(vb) && expr_is_pure(a)) {
+		match op {
+			LtU32 => (true, false),
+			GeU32 => (true, true),
+			_     => (false, false),
+		}
+	} else if (ca && U64.is_zero(va) && expr_is_pure(b)) {
+		match op {
+			GtU32 => (true, false),
+			LeU32 => (true, true),
+			_     => (false, false),
+		}
+	} else { (false, false) }
+}
+
+raw let split_bin_const := {target_op, e} =>
+	match e {
+		Bin(op, x, y) =>
+			if (op == target_op) {
+				let (cy, vy) := as_const(y)
+				if (cy) { (true, x, vy) }
+				else {
+					let (cx, vx) := as_const(x)
+					if (cx) { (true, y, vx) }
+					else { (false, e, U64.zero) }
+				}
+			} else { (false, e, U64.zero) },
+		_ => (false, e, U64.zero),
+	}
+
+raw let split_sub_const_r := {e} =>
+	match e {
+		Bin(op, x, y) =>
+			if (op == GBinOp.SubU32) {
+				let (cy, vy) := as_const(y)
+				if (cy) { (true, x, vy) } else { (false, e, U64.zero) }
+			} else { (false, e, U64.zero) },
+		_ => (false, e, U64.zero),
+	}
+
+raw let rec opt_bin := {op, a, b} => {
 	let (ca, va) := as_const(a)
 	let (cb, vb) := as_const(b)
 	if (ca && cb) {
@@ -84,41 +197,123 @@ raw let opt_bin := {op, a, b} => {
 			AddU32 =>
 				if (cb && U64.is_zero(vb)) { a }
 				else if (ca && U64.is_zero(va)) { b }
-				else { GExpr.Bin(op, a, b) },
+				else if (cb) {
+					let (ha, x, c1) := split_bin_const(GBinOp.AddU32, a)
+					if (ha) { opt_bin(GBinOp.AddU32, x, GExpr.Const(u32_add(c1, vb))) }
+					else {
+						let (hs, xs, cs) := split_sub_const_r(a)
+						if (hs) { opt_bin(GBinOp.AddU32, xs, GExpr.Const(u32_sub(vb, cs))) }
+						else { GExpr.Bin(op, a, b) }
+					}
+				} else if (ca) {
+					let (hb, x, c1) := split_bin_const(GBinOp.AddU32, b)
+					if (hb) { opt_bin(GBinOp.AddU32, x, GExpr.Const(u32_add(va, c1))) }
+					else {
+						let (hs, xs, cs) := split_sub_const_r(b)
+						if (hs) { opt_bin(GBinOp.AddU32, xs, GExpr.Const(u32_sub(va, cs))) }
+						else { GExpr.Bin(op, a, b) }
+					}
+				} else { GExpr.Bin(op, a, b) },
 			SubU32 =>
 				if (cb && U64.is_zero(vb)) { a }
-				else if (same_var(a, b)) { GExpr.Const(U64.zero) }
-				else { GExpr.Bin(op, a, b) },
+				else if (a == b && expr_is_pure(a)) { GExpr.Const(U64.zero) }
+				else if (cb) {
+					let (hs, xs, cs) := split_sub_const_r(a)
+					if (hs) { opt_bin(GBinOp.SubU32, xs, GExpr.Const(u32_add(cs, vb))) }
+					else {
+						let (ha, xa, ca1) := split_bin_const(GBinOp.AddU32, a)
+						if (ha) { opt_bin(GBinOp.AddU32, xa, GExpr.Const(u32_sub(ca1, vb))) }
+						else { GExpr.Bin(op, a, b) }
+					}
+				} else { GExpr.Bin(op, a, b) },
 			MulU32 =>
 				if (cb && vb == OPT_U32_ONE) { a }
 				else if (ca && va == OPT_U32_ONE) { b }
 				else if (cb && U64.is_zero(vb) && expr_is_pure(a)) { GExpr.Const(U64.zero) }
 				else if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
-				else { GExpr.Bin(op, a, b) },
+				else if (cb && not(U64.is_zero(vb))) {
+					let (hm, x, c1) := split_bin_const(GBinOp.MulU32, a)
+					if (hm) { opt_bin(GBinOp.MulU32, x, GExpr.Const(u32_mul(c1, vb))) }
+					else {
+						let (is_p2, sh) := pow2_exp(vb)
+						if (is_p2) { opt_bin(GBinOp.ShlU32, a, GExpr.Const(sh)) }
+						else { GExpr.Bin(op, a, b) }
+					}
+				} else if (ca && not(U64.is_zero(va))) {
+					let (hm, x, c1) := split_bin_const(GBinOp.MulU32, b)
+					if (hm) { opt_bin(GBinOp.MulU32, x, GExpr.Const(u32_mul(va, c1))) }
+					else {
+						let (is_p2, sh) := pow2_exp(va)
+						if (is_p2) { opt_bin(GBinOp.ShlU32, b, GExpr.Const(sh)) }
+						else { GExpr.Bin(op, a, b) }
+					}
+				} else { GExpr.Bin(op, a, b) },
 			AndU32 =>
 				if (cb && U64.is_zero(vb) && expr_is_pure(a)) { GExpr.Const(U64.zero) }
 				else if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
 				else if (cb && vb == OPT_U32_ALL1) { a }
 				else if (ca && va == OPT_U32_ALL1) { b }
-				else { GExpr.Bin(op, a, b) },
+				else if (a == b && expr_is_pure(a)) { a }
+				else if (cb) {
+					let (hk, x, c1) := split_bin_const(GBinOp.AndU32, a)
+					if (hk) { opt_bin(GBinOp.AndU32, x, GExpr.Const(u32_and(c1, vb))) }
+					else { GExpr.Bin(op, a, b) }
+				} else if (ca) {
+					let (hk, x, c1) := split_bin_const(GBinOp.AndU32, b)
+					if (hk) { opt_bin(GBinOp.AndU32, x, GExpr.Const(u32_and(va, c1))) }
+					else { GExpr.Bin(op, a, b) }
+				} else { GExpr.Bin(op, a, b) },
 			OrU32 =>
 				if (cb && U64.is_zero(vb)) { a }
 				else if (ca && U64.is_zero(va)) { b }
-				else { GExpr.Bin(op, a, b) },
+				else if (cb && vb == OPT_U32_ALL1 && expr_is_pure(a)) { GExpr.Const(OPT_U32_ALL1) }
+				else if (ca && va == OPT_U32_ALL1 && expr_is_pure(b)) { GExpr.Const(OPT_U32_ALL1) }
+				else if (a == b && expr_is_pure(a)) { a }
+				else if (cb) {
+					let (hk, x, c1) := split_bin_const(GBinOp.OrU32, a)
+					if (hk) { opt_bin(GBinOp.OrU32, x, GExpr.Const(u32_or(c1, vb))) }
+					else { GExpr.Bin(op, a, b) }
+				} else if (ca) {
+					let (hk, x, c1) := split_bin_const(GBinOp.OrU32, b)
+					if (hk) { opt_bin(GBinOp.OrU32, x, GExpr.Const(u32_or(va, c1))) }
+					else { GExpr.Bin(op, a, b) }
+				} else { GExpr.Bin(op, a, b) },
 			XorU32 =>
 				if (cb && U64.is_zero(vb)) { a }
 				else if (ca && U64.is_zero(va)) { b }
-				else if (same_var(a, b)) { GExpr.Const(U64.zero) }
-				else { GExpr.Bin(op, a, b) },
-			ShlU32 =>
-				if (cb && U64.is_zero(U64.bit_and(vb, OPT_U31))) { a }
-				else { GExpr.Bin(op, a, b) },
-			ShrU32 =>
-				if (cb && U64.is_zero(U64.bit_and(vb, OPT_U31))) { a }
-				else { GExpr.Bin(op, a, b) },
+				else if (a == b && expr_is_pure(a)) { GExpr.Const(U64.zero) }
+				else if (cb) {
+					let (hk, x, c1) := split_bin_const(GBinOp.XorU32, a)
+					if (hk) { opt_bin(GBinOp.XorU32, x, GExpr.Const(u32_xor(c1, vb))) }
+					else { GExpr.Bin(op, a, b) }
+				} else if (ca) {
+					let (hk, x, c1) := split_bin_const(GBinOp.XorU32, b)
+					if (hk) { opt_bin(GBinOp.XorU32, x, GExpr.Const(u32_xor(va, c1))) }
+					else { GExpr.Bin(op, a, b) }
+				} else { GExpr.Bin(op, a, b) },
+			ShlU32 => opt_logical_shift(GBinOp.ShlU32, a, b, ca, va, cb, vb),
+			ShrU32 => opt_logical_shift(GBinOp.ShrU32, a, b, ca, va, cb, vb),
 			AShrI32 =>
-				if (cb && U64.is_zero(U64.bit_and(vb, OPT_U31))) { a }
-				else { GExpr.Bin(op, a, b) },
+				if (ca && U64.is_zero(va) && expr_is_pure(b)) { GExpr.Const(U64.zero) }
+				else if (ca && va == OPT_U32_ALL1 && expr_is_pure(b)) { GExpr.Const(OPT_U32_ALL1) }
+				else if (cb) {
+					let s2 := U64.to_nat(U64.bit_and(vb, OPT_U31))
+					if (is_zero(s2)) { a }
+					else {
+						match a {
+							Bin(op1, x, c1e) =>
+								if (op1 == GBinOp.AShrI32) {
+									let (hc1, vc1) := as_const(c1e)
+									if (hc1) {
+										let st := raw_nat_add(U64.to_nat(U64.bit_and(vc1, OPT_U31)), s2)
+										let sc := if (nat_le(31, st)) { 31 } else { st }
+										GExpr.Bin(GBinOp.AShrI32, x, GExpr.Const(U64.of_nat(sc)))
+									} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) }
+								} else { GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))) },
+							_ => GExpr.Bin(op, a, GExpr.Const(U64.of_nat(s2))),
+						}
+					}
+				} else { GExpr.Bin(op, a, b) },
 			_ => GExpr.Bin(op, a, b),
 		}
 	}
@@ -138,33 +333,32 @@ raw let opt_expr_with := {check_lds, lds_bytes, e} => {
 		match x {
 			Const(w)              => GExpr.Const(u32_mask(w)),
 			Bin(op, a, b)         => opt_bin(op, go(a), go(b)),
-			Un(op, a)             => GExpr.Un(op, go(a)),
+			Un(op, a)             => {
+				let a1 := go(a)
+				let (ca, va) := as_const(a1)
+				if (ca) {
+					let (ok, res) := fold_exact_un(op, va)
+					if (ok) { GExpr.Const(res) } else { GExpr.Un(op, a1) }
+				} else { GExpr.Un(op, a1) }
+			},
 			Fma(a, b, c)          => GExpr.Fma(go(a), go(b), go(c)),
 			Cmp(op, a, b)         => {
 				let a1 := go(a)
 				let b1 := go(b)
-				let (ca, va) := as_const(a1)
-				let (cb, vb) := as_const(b1)
-				if (ca && cb) {
-					let (ok, res) := fold_int_cmp(op, va, vb)
-					if (ok) { GExpr.Const(if (res) { OPT_U32_ONE } else { U64.zero }) }
-					else { GExpr.Cmp(op, a1, b1) }
-				} else { GExpr.Cmp(op, a1, b1) }
+				let (ok, res) := eval_static_int_cmp(op, a1, b1)
+				if (ok) { GExpr.Const(if (res) { OPT_U32_ONE } else { U64.zero }) }
+				else { GExpr.Cmp(op, a1, b1) }
 			},
 			Select(op, a, b, te, fe) => {
 				let a1 := go(a)
 				let b1 := go(b)
 				let t1 := go(te)
 				let f1 := go(fe)
-				let (ca, va) := as_const(a1)
-				let (cb, vb) := as_const(b1)
-				if (ca && cb) {
-					let (ok, hold) := fold_int_cmp(op, va, vb)
-					if (ok) {
-						if (hold && expr_is_pure(f1)) { t1 }
-						else if (not(hold) && expr_is_pure(t1)) { f1 }
-						else { GExpr.Select(op, a1, b1, t1, f1) }
-					} else { GExpr.Select(op, a1, b1, t1, f1) }
+				let (ok, hold) := eval_static_int_cmp(op, a1, b1)
+				if (ok) {
+					if (hold && expr_is_pure(f1)) { t1 }
+					else if (not(hold) && expr_is_pure(t1)) { f1 }
+					else { GExpr.Select(op, a1, b1, t1, f1) }
 				} else if (t1 == f1 && expr_is_pure(a1) && expr_is_pure(b1) && expr_is_pure(t1)) {
 					t1
 				} else { GExpr.Select(op, a1, b1, t1, f1) }
@@ -216,7 +410,11 @@ raw let opt_stmt_with := {check_lds, lds_bytes, st} => {
 	let opt_e := {e} => opt_expr_with(check_lds, lds_bytes, e)
 	let rec go := {s} =>
 		match s {
-			Set(slot, rhs)           => GStmt.Set(slot, opt_e(rhs)),
+			Set(slot, rhs)           => {
+				let r1 := opt_e(rhs)
+				if (r1 == GExpr.Var(slot)) { GStmt.Seq([]) }
+				else { GStmt.Set(slot, r1) }
+			},
 			Store(bi, idx, val)      => GStmt.Store(bi, opt_e(idx), opt_e(val)),
 			AtomicAdd(bi, idx, val)  => GStmt.AtomicAdd(bi, opt_e(idx), opt_e(val)),
 			LdsStore(off, val)       =>
@@ -227,44 +425,820 @@ raw let opt_stmt_with := {check_lds, lds_bytes, st} => {
 				let b1 := opt_e(b)
 				let ts1 := go(ts)
 				let es1 := go(es)
-				let (ca, va) := as_const(a1)
-				let (cb, vb) := as_const(b1)
-				if (ca && cb) {
-					let (ok, hold) := fold_int_cmp(op, va, vb)
-					if (ok) { if (hold) { ts1 } else { es1 } }
-					else { GStmt.If(op, a1, b1, ts1, es1) }
-				} else if (is_empty_seq(ts1) && is_empty_seq(es1) && expr_is_pure(a1) && expr_is_pure(b1)) {
+				let (ok, hold) := eval_static_int_cmp(op, a1, b1)
+				if (ok) { if (hold) { ts1 } else { es1 } }
+				else if (is_empty_seq(ts1) && is_empty_seq(es1) && expr_is_pure(a1) && expr_is_pure(b1)) {
 					GStmt.Seq([])
 				} else {
 					GStmt.If(op, a1, b1, ts1, es1)
 				}
 			},
-			For(slot, a, lim, step, body) =>
-				GStmt.For(slot, opt_e(a), opt_e(lim), step, go(body)),
-			While(op, a, b, body)    =>
-				GStmt.While(op, opt_e(a), opt_e(b), go(body)),
+			For(slot, a, lim, step, body) => {
+				let a1 := opt_e(a)
+				let lim1 := opt_e(lim)
+				let body1 := go(body)
+				let safe_lim := a1 == GExpr.Var(slot) || not(expr_uses_any_var([slot], lim1))
+				let (ok, hold) := if (safe_lim) { eval_static_int_cmp(GCmpOp.LtU32, a1, lim1) } else { (false, false) }
+				if (ok && not(hold)) {
+					if (a1 == GExpr.Var(slot)) { GStmt.Seq([]) } else { GStmt.Set(slot, a1) }
+				} else { GStmt.For(slot, a1, lim1, step, body1) }
+			},
+			While(op, a, b, body)    => {
+				let a1 := opt_e(a)
+				let b1 := opt_e(b)
+				let body1 := go(body)
+				let (ok, hold) := eval_static_int_cmp(op, a1, b1)
+				if (ok && not(hold)) { GStmt.Seq([]) }
+				else { GStmt.While(op, a1, b1, body1) }
+			},
 			_                        => s,
 		}
 	go(st)
 }
 
-/// Optimize one `GStmt` (flattening `Seq`, folding constant integer `If`, preserving exact semantics).
+/// Optimize one `GStmt` (flattening `Seq`, folding constant/reflexive int `If`/`While`/`For`, preserving exact semantics).
 raw gpu_opt_stmt :: {st : GStmt} -> GStmt :=> opt_stmt_with(false, 0, st)
+
+raw let opt_kernel_pass := {k} => {
+	let lds_bytes := GKernel.lds_bytes(k)
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), GKernel.n_vars(k),
+		lds_bytes, GKernel.wg_x(k), GKernel.wg_y(k),
+		opt_stmt_with(true, lds_bytes, GKernel.body(k))
+	)
+}
 
 /// Optimize a `GKernel` with 100% bit-exact semantics preservation (`k` unchanged if invalid).
 raw gpu_opt_kernel :: {k : GKernel} -> GKernel :=>
 	if (not(gpu_validate_kernel(k))) { k }
 	else {
-		let lds_bytes := GKernel.lds_bytes(k)
-		let k1 := GKernel.new(
-			GKernel.n_bufs(k), GKernel.n_scalars(k), GKernel.n_vars(k),
-			lds_bytes, GKernel.wg_x(k), GKernel.wg_y(k),
-			opt_stmt_with(true, lds_bytes, GKernel.body(k))
-		)
+		let k1 := opt_kernel_pass(k)
 		if (gpu_validate_kernel(k1)) { k1 } else { k }
 	}
 
-// ---- 3. Explicit opt-in FP-contraction pass (`MulF32 + AddF32 -> Fma`)
+// ---- 3. Shared analysis helpers for RLE, LICM, and affine loop reduction
+
+raw let add_uniq := {xs, v} => if (raw_mem(xs, v)) { xs } else { [v, ...xs] }
+
+raw let rec union_uniq := {xs, ys} =>
+	match xs {
+		[]         => ys,
+		[h, ...tl] => union_uniq(tl, add_uniq(ys, h)),
+	}
+
+raw let rec any_in := {xs, ys} =>
+	match xs {
+		[]         => false,
+		[h, ...tl] => raw_mem(ys, h) || any_in(tl, ys),
+	}
+
+raw let rec expr_vars := {e, acc} =>
+	match e {
+		Var(s)                    => add_uniq(acc, s),
+		Bin(_, a, b)              => expr_vars(b, expr_vars(a, acc)),
+		Un(_, a)                  => expr_vars(a, acc),
+		Fma(a, b, c)              => expr_vars(c, expr_vars(b, expr_vars(a, acc))),
+		Cmp(_, a, b)              => expr_vars(b, expr_vars(a, acc)),
+		Select(_, a, b, te, fe)   => expr_vars(fe, expr_vars(te, expr_vars(b, expr_vars(a, acc)))),
+		Load(_, idx)              => expr_vars(idx, acc),
+		LdsLoad(off)              => expr_vars(off, acc),
+		_                         => acc,
+	}
+
+raw let rec expr_load_bufs := {e, acc} =>
+	match e {
+		Load(bi, idx)             => expr_load_bufs(idx, add_uniq(acc, bi)),
+		Bin(_, a, b)              => expr_load_bufs(b, expr_load_bufs(a, acc)),
+		Un(_, a)                  => expr_load_bufs(a, acc),
+		Fma(a, b, c)              => expr_load_bufs(c, expr_load_bufs(b, expr_load_bufs(a, acc))),
+		Cmp(_, a, b)              => expr_load_bufs(b, expr_load_bufs(a, acc)),
+		Select(_, a, b, te, fe)   => expr_load_bufs(fe, expr_load_bufs(te, expr_load_bufs(b, expr_load_bufs(a, acc)))),
+		LdsLoad(off)              => expr_load_bufs(off, acc),
+		_                         => acc,
+	}
+
+raw let rec expr_has_load := {e} =>
+	match e {
+		Load(_, _)                => true,
+		Bin(_, a, b)              => expr_has_load(a) || expr_has_load(b),
+		Un(_, a)                  => expr_has_load(a),
+		Fma(a, b, c)              => expr_has_load(a) || expr_has_load(b) || expr_has_load(c),
+		Cmp(_, a, b)              => expr_has_load(a) || expr_has_load(b),
+		Select(_, a, b, te, fe)   => expr_has_load(a) || expr_has_load(b) || expr_has_load(te) || expr_has_load(fe),
+		LdsLoad(off)              => expr_has_load(off),
+		_                         => false,
+	}
+
+raw let rec expr_has_lds := {e} =>
+	match e {
+		LdsLoad(_)                => true,
+		Bin(_, a, b)              => expr_has_lds(a) || expr_has_lds(b),
+		Un(_, a)                  => expr_has_lds(a),
+		Fma(a, b, c)              => expr_has_lds(a) || expr_has_lds(b) || expr_has_lds(c),
+		Cmp(_, a, b)              => expr_has_lds(a) || expr_has_lds(b),
+		Select(_, a, b, te, fe)   => expr_has_lds(a) || expr_has_lds(b) || expr_has_lds(te) || expr_has_lds(fe),
+		Load(_, idx)              => expr_has_lds(idx),
+		_                         => false,
+	}
+
+raw let rec stmt_list_writes := {fn, xs, vs, bs, bar} =>
+	match xs {
+		[]         => (vs, bs, bar),
+		[h, ...tl] => {
+			let (v1, b1, bar1) := fn(h, vs, bs, bar)
+			stmt_list_writes(fn, tl, v1, b1, bar1)
+		},
+	}
+
+raw let rec stmt_writes := {st, vs, bs, bar} =>
+	match st {
+		Set(s, _)            => (add_uniq(vs, s), bs, bar),
+		Store(bi, _, _)      => (vs, add_uniq(bs, bi), bar),
+		AtomicAdd(bi, _, _)  => (vs, add_uniq(bs, bi), bar),
+		Barrier              => (vs, bs, true),
+		Seq(xs)              => stmt_list_writes(stmt_writes, xs, vs, bs, bar),
+		If(_, _, _, ts, es)  => {
+			let (v1, b1, bar1) := stmt_writes(ts, vs, bs, bar)
+			stmt_writes(es, v1, b1, bar1)
+		},
+		For(s, _, _, _, b)   => stmt_writes(b, add_uniq(vs, s), bs, bar),
+		While(_, _, _, b)    => stmt_writes(b, vs, bs, bar),
+		_                    => (vs, bs, bar),
+	}
+
+raw let rec subst_expr := {target, repl, e} =>
+	if (e == target) { repl }
+	else {
+		match e {
+			Bin(op, a, b)            => GExpr.Bin(op, subst_expr(target, repl, a), subst_expr(target, repl, b)),
+			Un(op, a)                => GExpr.Un(op, subst_expr(target, repl, a)),
+			Fma(a, b, c)             => GExpr.Fma(subst_expr(target, repl, a), subst_expr(target, repl, b), subst_expr(target, repl, c)),
+			Cmp(op, a, b)            => GExpr.Cmp(op, subst_expr(target, repl, a), subst_expr(target, repl, b)),
+			Select(op, a, b, te, fe) =>
+				GExpr.Select(
+					op,
+					subst_expr(target, repl, a), subst_expr(target, repl, b),
+					subst_expr(target, repl, te), subst_expr(target, repl, fe)
+				),
+			Load(bi, idx)            => GExpr.Load(bi, subst_expr(target, repl, idx)),
+			LdsLoad(off)             => GExpr.LdsLoad(subst_expr(target, repl, off)),
+			_                        => e,
+		}
+	}
+
+raw let rec subst_stmt := {target, repl, st} =>
+	match st {
+		Set(slot, rhs)           => GStmt.Set(slot, subst_expr(target, repl, rhs)),
+		Store(bi, idx, val)      => GStmt.Store(bi, subst_expr(target, repl, idx), subst_expr(target, repl, val)),
+		AtomicAdd(bi, idx, val)  => GStmt.AtomicAdd(bi, subst_expr(target, repl, idx), subst_expr(target, repl, val)),
+		LdsStore(off, val)       => GStmt.LdsStore(subst_expr(target, repl, off), subst_expr(target, repl, val)),
+		Seq(xs)                  => GStmt.Seq(map_list({s} => subst_stmt(target, repl, s), xs)),
+		If(op, a, b, ts, es)     =>
+			GStmt.If(op, subst_expr(target, repl, a), subst_expr(target, repl, b), subst_stmt(target, repl, ts), subst_stmt(target, repl, es)),
+		For(slot, a, lim, step, body) =>
+			GStmt.For(slot, subst_expr(target, repl, a), subst_expr(target, repl, lim), step, subst_stmt(target, repl, body)),
+		While(op, a, b, body)    =>
+			GStmt.While(op, subst_expr(target, repl, a), subst_expr(target, repl, b), subst_stmt(target, repl, body)),
+		_                        => st,
+	}
+
+raw let rec expr_count := {target, e} =>
+	if (e == target) { 1 }
+	else {
+		match e {
+			Bin(_, a, b)            => raw_nat_add(expr_count(target, a), expr_count(target, b)),
+			Un(_, a)                => expr_count(target, a),
+			Fma(a, b, c)            => raw_nat_add(expr_count(target, a), raw_nat_add(expr_count(target, b), expr_count(target, c))),
+			Cmp(_, a, b)            => raw_nat_add(expr_count(target, a), expr_count(target, b)),
+			Select(_, a, b, te, fe) =>
+				raw_nat_add(
+					raw_nat_add(expr_count(target, a), expr_count(target, b)),
+					raw_nat_add(expr_count(target, te), expr_count(target, fe))
+				),
+			Load(_, idx)            => expr_count(target, idx),
+			LdsLoad(off)            => expr_count(target, off),
+			_                       => 0,
+		}
+	}
+
+raw let rec stmt_list_count := {fn, target, xs} =>
+	match xs {
+		[]         => 0,
+		[h, ...tl] => raw_nat_add(fn(target, h), stmt_list_count(fn, target, tl)),
+	}
+
+raw let rec stmt_count := {target, st} =>
+	match st {
+		Set(_, rhs)          => expr_count(target, rhs),
+		Store(_, idx, val)   => raw_nat_add(expr_count(target, idx), expr_count(target, val)),
+		AtomicAdd(_, idx, v) => raw_nat_add(expr_count(target, idx), expr_count(target, v)),
+		LdsStore(off, val)   => raw_nat_add(expr_count(target, off), expr_count(target, val)),
+		Seq(xs)              => stmt_list_count(stmt_count, target, xs),
+		If(_, a, b, ts, es)  =>
+			raw_nat_add(
+				raw_nat_add(expr_count(target, a), expr_count(target, b)),
+				raw_nat_add(stmt_count(target, ts), stmt_count(target, es))
+			),
+		For(_, a, lim, _, b) => raw_nat_add(raw_nat_add(expr_count(target, a), expr_count(target, lim)), stmt_count(target, b)),
+		While(_, a, b, body) => raw_nat_add(raw_nat_add(expr_count(target, a), expr_count(target, b)), stmt_count(target, body)),
+		_                    => 0,
+	}
+
+// ---- 4. Verified Disjoint-Buffer Cross-Store Load Elimination (`gpu_opt_rle_kernel`)
+//
+// In `lib/gpu/eval.disp`, distinct buffer indices `bi != bj` never alias, whereas undecorated
+// SPIR-V 1.3 storage buffers force GPU drivers to reload `Load(bi, idx)` after any `Store(bj, ...)`.
+// Hoisting an already-unconditionally-evaluated `Load(bi, pure_idx)` (and pure ops over it) into a
+// fresh local slot preserves exact OOB, active-mask, and fuel-0 semantics.
+
+raw let rec expr_load_indices_pure := {e} =>
+	match e {
+		Load(_, idx)            => expr_is_pure(idx),
+		LdsLoad(_)              => false,
+		Bin(_, a, b)            => expr_load_indices_pure(a) && expr_load_indices_pure(b),
+		Un(_, a)                => expr_load_indices_pure(a),
+		Fma(a, b, c)            => expr_load_indices_pure(a) && expr_load_indices_pure(b) && expr_load_indices_pure(c),
+		Cmp(_, a, b)            => expr_load_indices_pure(a) && expr_load_indices_pure(b),
+		Select(_, a, b, te, fe) =>
+			expr_load_indices_pure(a) && expr_load_indices_pure(b)
+			&& expr_load_indices_pure(te) && expr_load_indices_pure(fe),
+		_                       => true,
+	}
+
+raw let rec collect_load_cands := {e, acc} =>
+	if (expr_has_load(e) && not(expr_has_lds(e)) && expr_load_indices_pure(e)) {
+		match e {
+			Load(_, _) => add_uniq(acc, e),
+			Un(_, a)   => collect_load_cands(a, add_uniq(acc, e)),
+			Bin(_, a, b) => collect_load_cands(b, collect_load_cands(a, add_uniq(acc, e))),
+			Fma(a, b, c) => collect_load_cands(c, collect_load_cands(b, collect_load_cands(a, add_uniq(acc, e)))),
+			Cmp(_, a, b) => collect_load_cands(b, collect_load_cands(a, acc)),
+			Select(_, a, b, te, fe) => collect_load_cands(fe, collect_load_cands(te, collect_load_cands(b, collect_load_cands(a, acc)))),
+			_ => acc,
+		}
+	} else { acc }
+
+raw let rec filter_no_buf := {bi, xs} =>
+	match xs {
+		[]         => [],
+		[h, ...tl] =>
+			if (raw_mem(expr_load_bufs(h, []), bi)) { filter_no_buf(bi, tl) }
+			else { [h, ...filter_no_buf(bi, tl)] },
+	}
+
+raw let stmt_uncond_load_cands := {st} =>
+	match st {
+		Set(_, rhs)          => raw_rev(collect_load_cands(rhs, [])),
+		Store(bj, idx, val)  => if (expr_is_pure(idx)) { filter_no_buf(bj, raw_rev(collect_load_cands(val, []))) } else { [] },
+		AtomicAdd(bj, idx, v) => if (expr_is_pure(idx)) { filter_no_buf(bj, raw_rev(collect_load_cands(v, []))) } else { [] },
+		_                    => [],
+	}
+
+raw let stmt_clobbers := {st, cvars, cbufs} => {
+	let (vs, bs, bar) := stmt_writes(st, [], [], false)
+	bar || any_in(cvars, vs) || any_in(cbufs, bs)
+}
+
+raw let rec count_in_valid_prefix := {cand, cvars, cbufs, xs} =>
+	match xs {
+		[]         => 0,
+		[h, ...tl] =>
+			if (stmt_clobbers(h, cvars, cbufs)) {
+				// Only a local `Set` can safely read `cand` before overwriting its own var slot;
+				// a `Store`/`AtomicAdd` to a buffer in `cbufs` interacts across SIMT lanes.
+				match h {
+					Set(_, rhs) => expr_count(cand, rhs),
+					_           => 0,
+				}
+			} else {
+				raw_nat_add(stmt_count(cand, h), count_in_valid_prefix(cand, cvars, cbufs, tl))
+			},
+	}
+
+raw let rec subst_in_valid_prefix := {cand, repl, cvars, cbufs, xs} =>
+	match xs {
+		[]         => [],
+		[h, ...tl] =>
+			if (stmt_clobbers(h, cvars, cbufs)) {
+				let h1 :=
+					match h {
+						Set(s, rhs) => GStmt.Set(s, subst_expr(cand, repl, rhs)),
+						_           => h,
+					}
+				[h1, ...tl]
+			} else {
+				[subst_stmt(cand, repl, h), ...subst_in_valid_prefix(cand, repl, cvars, cbufs, tl)]
+			},
+	}
+
+raw let rec pick_reused_cand := {cands, s, tl} =>
+	match cands {
+		[]         => (false, GExpr.Const(U64.zero)),
+		[c, ...cs] => {
+			let cvars := expr_vars(c, [])
+			let cbufs := expr_load_bufs(c, [])
+			let in_s := stmt_count(c, s)
+			let in_tl := if (stmt_clobbers(s, cvars, cbufs)) { 0 } else { count_in_valid_prefix(c, cvars, cbufs, tl) }
+			if (nat_le(2, raw_nat_add(in_s, in_tl))) { (true, c) }
+			else { pick_reused_cand(cs, s, tl) }
+		},
+	}
+
+raw let is_atomic_rle_stmt := {st} =>
+	match st {
+		Set(_, _)          => true,
+		Store(_, _, _)     => true,
+		AtomicAdd(_, _, _) => true,
+		_                  => false,
+	}
+
+raw let rec rle_seq := {fn, nv, xs} =>
+	match xs {
+		[]         => (nv, []),
+		[s, ...tl] =>
+			if (is_atomic_rle_stmt(s)) {
+				let cands := stmt_uncond_load_cands(s)
+				let (found, cand) := pick_reused_cand(cands, s, tl)
+				if (found) {
+					let tmp := nv
+					let repl := GExpr.Var(tmp)
+					let cvars := expr_vars(cand, [])
+					let cbufs := expr_load_bufs(cand, [])
+					let s1 := subst_stmt(cand, repl, s)
+					let tl1 :=
+						if (stmt_clobbers(s, cvars, cbufs)) { tl }
+						else { subst_in_valid_prefix(cand, repl, cvars, cbufs, tl) }
+					let (nv2, rest) := rle_seq(fn, succ(tmp), [s1, ...tl1])
+					(nv2, [GStmt.Set(tmp, cand), ...rest])
+				} else {
+					let (nv2, rest) := rle_seq(fn, nv, tl)
+					(nv2, [s, ...rest])
+				}
+			} else {
+				let (nv0, s0) := fn(nv, s)
+				let (nv2, rest) := rle_seq(fn, nv0, tl)
+				(nv2, [s0, ...rest])
+			},
+	}
+
+raw let rec rle_stmt := {nv, st} =>
+	match st {
+		Seq(xs) => {
+			let (nv1, xs1) := rle_seq(rle_stmt, nv, xs)
+			(nv1, make_seq(xs1))
+		},
+		If(op, a, b, ts, es) => {
+			let (nv1, ts1) := rle_stmt(nv, ts)
+			let (nv2, es1) := rle_stmt(nv1, es)
+			(nv2, GStmt.If(op, a, b, ts1, es1))
+		},
+		For(slot, a, lim, step, body) => {
+			let (nv1, body1) := rle_stmt(nv, body)
+			(nv1, GStmt.For(slot, a, lim, step, body1))
+		},
+		While(op, a, b, body) => {
+			let (nv1, body1) := rle_stmt(nv, body)
+			(nv1, GStmt.While(op, a, b, body1))
+		},
+		_ => {
+			let cands := stmt_uncond_load_cands(st)
+			let (found, cand) := pick_reused_cand(cands, st, [])
+			if (found) {
+				let repl := GExpr.Var(nv)
+				(succ(nv), make_seq([GStmt.Set(nv, cand), subst_stmt(cand, repl, st)]))
+			} else { (nv, st) }
+		},
+	}
+
+raw let rle_kernel_pass := {k} => {
+	let (nv1, body1) := rle_stmt(GKernel.n_vars(k), GKernel.body(k))
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), nv1,
+		GKernel.lds_bytes(k), GKernel.wg_x(k), GKernel.wg_y(k),
+		body1
+	)
+}
+
+/// Eliminate redundant non-aliasing storage-buffer loads (and their pure consumers) across disjoint stores (exact for all fuel >= 0).
+raw gpu_opt_rle_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k0 := opt_kernel_pass(k)
+		let k1 := rle_kernel_pass(k0)
+		if (gpu_validate_kernel(k1)) { k1 } else if (gpu_validate_kernel(k0)) { k0 } else { k }
+	}
+
+// ---- 5. Verified Disjoint-Buffer Loop-Invariant Code Motion (`gpu_opt_licm_kernel`)
+//
+// Hoists maximal loop-invariant pure expressions out of `For` loops unconditionally, and hoists
+// maximal loop-invariant non-aliasing read-only buffer `Load(bi, pure_idx)` expressions (plus
+// pure ops over them) out of barrier-free `For` loops guarded by `If(Var(slot) < lim, ...)` so
+// zero-trip loops and inactive SIMT lanes never execute the hoisted load.
+
+raw let is_compound_expr := {e} =>
+	match e {
+		Bin(_, _, _)            => true,
+		Un(_, _)                => true,
+		Fma(_, _, _)            => true,
+		Cmp(_, _, _)            => true,
+		Select(_, _, _, _, _)   => true,
+		Load(_, _)              => true,
+		_                       => false,
+	}
+
+raw let rec expr_is_loop_inv := {mod_vars, mod_bufs, allow_ro_load, e} =>
+	match e {
+		Var(s)                    => not(raw_mem(mod_vars, s)),
+		Load(bi, idx)             =>
+			allow_ro_load && not(raw_mem(mod_bufs, bi))
+			&& expr_is_pure(idx) && not(expr_uses_any_var(mod_vars, idx)),
+		LdsLoad(_)                => false,
+		Bin(_, a, b)              =>
+			expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, a)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, b),
+		Un(_, a)                  => expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, a),
+		Fma(a, b, c)              =>
+			expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, a)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, b)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, c),
+		Cmp(_, a, b)              =>
+			expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, a)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, b),
+		Select(_, a, b, te, fe)   =>
+			expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, a)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, b)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, te)
+			&& expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, fe),
+		_                         => true,
+	}
+
+raw let rec collect_max_inv_expr := {mod_vars, mod_bufs, allow_ro_load, e, acc} =>
+	if (is_compound_expr(e) && expr_is_loop_inv(mod_vars, mod_bufs, allow_ro_load, e)) {
+		add_uniq(acc, e)
+	} else {
+		match e {
+			Bin(_, a, b)            =>
+				collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, b,
+					collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, a, acc)),
+			Un(_, a)                => collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, a, acc),
+			Fma(a, b, c)            =>
+				collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, c,
+					collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, b,
+						collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, a, acc))),
+			Cmp(_, a, b)            =>
+				collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, b,
+					collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, a, acc)),
+			Select(_, a, b, te, fe) =>
+				collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, fe,
+					collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, te,
+						collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, b,
+							collect_max_inv_expr(mod_vars, mod_bufs, allow_ro_load, a, acc)))),
+			Load(_, idx)            => collect_max_inv_expr(mod_vars, mod_bufs, false, idx, acc),
+			LdsLoad(off)            => collect_max_inv_expr(mod_vars, mod_bufs, false, off, acc),
+			_                       => acc,
+		}
+	}
+
+raw let rec collect_pure_inv_list := {fn, mod_vars, xs, acc} =>
+	match xs {
+		[]         => acc,
+		[h, ...tl] => collect_pure_inv_list(fn, mod_vars, tl, fn(mod_vars, h, acc)),
+	}
+
+raw let rec collect_pure_inv_stmt := {mod_vars, st, acc} =>
+	match st {
+		Set(_, rhs)          => collect_max_inv_expr(mod_vars, [], false, rhs, acc),
+		Store(_, idx, val)   =>
+			collect_max_inv_expr(mod_vars, [], false, val,
+				collect_max_inv_expr(mod_vars, [], false, idx, acc)),
+		AtomicAdd(_, idx, v) =>
+			collect_max_inv_expr(mod_vars, [], false, v,
+				collect_max_inv_expr(mod_vars, [], false, idx, acc)),
+		LdsStore(off, val)   =>
+			collect_max_inv_expr(mod_vars, [], false, val,
+				collect_max_inv_expr(mod_vars, [], false, off, acc)),
+		Seq(xs)              => collect_pure_inv_list(collect_pure_inv_stmt, mod_vars, xs, acc),
+		If(_, a, b, ts, es)  => {
+			let a1 := collect_max_inv_expr(mod_vars, [], false, a, acc)
+			let a2 := collect_max_inv_expr(mod_vars, [], false, b, a1)
+			collect_pure_inv_stmt(mod_vars, es, collect_pure_inv_stmt(mod_vars, ts, a2))
+		},
+		For(_, a, lim, _, b) => {
+			let a1 := collect_max_inv_expr(mod_vars, [], false, a, acc)
+			let a2 := collect_max_inv_expr(mod_vars, [], false, lim, a1)
+			collect_pure_inv_stmt(mod_vars, b, a2)
+		},
+		While(_, a, b, body) => {
+			let a1 := collect_max_inv_expr(mod_vars, [], false, a, acc)
+			let a2 := collect_max_inv_expr(mod_vars, [], false, b, a1)
+			collect_pure_inv_stmt(mod_vars, body, a2)
+		},
+		_                    => acc,
+	}
+
+// Collect read-only Load-bearing invariants from the first unconditionally evaluated statement
+// before any other potentially-OOB or side-effecting statement.
+raw let rec collect_head_ro_list := {mod_vars, mod_bufs, xs, acc} =>
+	match xs {
+		[]         => acc,
+		[h, ...tl] =>
+			match h {
+				Set(_, rhs) => {
+					let acc1 := collect_max_inv_expr(mod_vars, mod_bufs, true, rhs, acc)
+					if (expr_is_pure(rhs)) { collect_head_ro_list(mod_vars, mod_bufs, tl, acc1) }
+					else { acc1 }
+				},
+				Store(_, idx, val) =>
+					if (expr_is_pure(idx)) { collect_max_inv_expr(mod_vars, mod_bufs, true, val, acc) }
+					else { acc },
+				AtomicAdd(_, idx, val) =>
+					if (expr_is_pure(idx)) { collect_max_inv_expr(mod_vars, mod_bufs, true, val, acc) }
+					else { acc },
+				Seq(inner) => collect_head_ro_list(mod_vars, mod_bufs, raw_append(inner, tl), acc),
+				_ => acc,
+			},
+	}
+
+raw let collect_head_ro_inv := {mod_vars, mod_bufs, st, acc} =>
+	match st {
+		Seq(xs) => collect_head_ro_list(mod_vars, mod_bufs, xs, acc),
+		Set(_, rhs) => collect_max_inv_expr(mod_vars, mod_bufs, true, rhs, acc),
+		Store(_, idx, val) =>
+			if (expr_is_pure(idx)) { collect_max_inv_expr(mod_vars, mod_bufs, true, val, acc) }
+			else { acc },
+		AtomicAdd(_, idx, val) =>
+			if (expr_is_pure(idx)) { collect_max_inv_expr(mod_vars, mod_bufs, true, val, acc) }
+			else { acc },
+		_ => acc,
+	}
+
+raw let rec any_has_load := {es} =>
+	match es {
+		[]         => false,
+		[e, ...tl] => expr_has_load(e) || any_has_load(tl),
+	}
+
+raw let rec hoist_exprs := {nv, es, body, sets_rev} =>
+	match es {
+		[]         => (nv, raw_rev(sets_rev), body),
+		[e, ...tl] =>
+			if (is_zero(stmt_count(e, body))) { hoist_exprs(nv, tl, body, sets_rev) }
+			else {
+				let tmp := nv
+				let body1 := subst_stmt(e, GExpr.Var(tmp), body)
+				hoist_exprs(succ(tmp), tl, body1, [GStmt.Set(tmp, e), ...sets_rev])
+			},
+	}
+
+raw let rec licm_list := {fn, nv, xs, acc_rev} =>
+	match xs {
+		[]         => (nv, raw_rev(acc_rev)),
+		[h, ...tl] => {
+			let (nv1, h1) := fn(nv, h)
+			licm_list(fn, nv1, tl, [h1, ...acc_rev])
+		},
+	}
+
+raw let rec licm_stmt := {nv, st} =>
+	match st {
+		Seq(xs) => {
+			let (nv1, xs1) := licm_list(licm_stmt, nv, xs, [])
+			(nv1, make_seq(xs1))
+		},
+		If(op, a, b, ts, es) => {
+			let (nv1, ts1) := licm_stmt(nv, ts)
+			let (nv2, es1) := licm_stmt(nv1, es)
+			(nv2, GStmt.If(op, a, b, ts1, es1))
+		},
+		While(op, a, b, body) => {
+			let (nv1, body1) := licm_stmt(nv, body)
+			(nv1, GStmt.While(op, a, b, body1))
+		},
+		For(slot, start, lim, step, body) => {
+			let (nv0, body0) := licm_stmt(nv, body)
+			let (b_vars, b_bufs, b_bar) := stmt_writes(body0, [], [], false)
+			let mod_vars := add_uniq(b_vars, slot)
+			let can_ro := not(b_bar) && expr_is_pure(lim) && not(expr_uses_any_var(mod_vars, lim))
+			let inv_rev :=
+				if (can_ro) { collect_head_ro_inv(mod_vars, b_bufs, body0, []) }
+				else { [] }
+			let inv_all := raw_rev(collect_pure_inv_stmt(mod_vars, body0, inv_rev))
+			if (inv_all == []) { (nv0, GStmt.For(slot, start, lim, step, body0)) }
+			else {
+				let (nv1, hoist_sets, body1) := hoist_exprs(nv0, inv_all, body0, [])
+				if (any_has_load(inv_all)) {
+					let step_stmt := GStmt.Set(slot, GExpr.Bin(GBinOp.AddU32, GExpr.Var(slot), GExpr.Const(U64.of_nat(step))))
+					let loop_w := GStmt.While(GCmpOp.LtU32, GExpr.Var(slot), lim, make_seq([body1, step_stmt]))
+					let guarded := GStmt.If(GCmpOp.LtU32, GExpr.Var(slot), lim, make_seq(raw_append(hoist_sets, [loop_w])), GStmt.Seq([]))
+					(nv1, make_seq([GStmt.Set(slot, start), guarded]))
+				} else {
+					let loop_f := GStmt.For(slot, start, lim, step, body1)
+					(nv1, make_seq(raw_append(hoist_sets, [loop_f])))
+				}
+			}
+		},
+		_ => (nv, st),
+	}
+
+raw let licm_kernel_pass := {k} => {
+	let (nv1, body1) := licm_stmt(GKernel.n_vars(k), GKernel.body(k))
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), nv1,
+		GKernel.lds_bytes(k), GKernel.wg_x(k), GKernel.wg_y(k),
+		body1
+	)
+}
+
+/// Hoist pure and non-aliasing read-only buffer loop invariants out of `For` loops (exact on terminating runs / fuel >= 1).
+raw gpu_opt_licm_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k0 := opt_kernel_pass(k)
+		let k1 := licm_kernel_pass(k0)
+		if (gpu_validate_kernel(k1)) { k1 } else if (gpu_validate_kernel(k0)) { k0 } else { k }
+	}
+
+// ---- 6. Verified Affine Recurrence Binary Exponentiation & Additive Reduction (`gpu_opt_affine_kernel`)
+//
+// In ring `Z / 2^32 Z`, every affine step `f(x) = a * x + b` composes via
+// `(a1, b1) o (a2, b2) = (a1 * a2, a1 * b2 + b1)`. A counted loop
+// `For(i, 0, lim, 1, Set(s, a * Var(s) + b))` reduces to `O(1)` (`s + b * lim`) when `a == 1`
+// and to an `O(log2 lim)` branchless squaring loop for general loop-invariant `a, b`.
+
+raw let pure_not_in := {bad, e} => expr_is_pure(e) && not(expr_uses_any_var(bad, e))
+
+raw let rec match_linear := {s, bad, e} =>
+	match e {
+		Var(v) => if (v == s) { (true, GExpr.Const(OPT_U32_ONE)) } else { (false, GExpr.Const(U64.zero)) },
+		Bin(op, l, r) =>
+			match op {
+				MulU32 =>
+					if (l == GExpr.Var(s) && pure_not_in(bad, r)) { (true, r) }
+					else if (r == GExpr.Var(s) && pure_not_in(bad, l)) { (true, l) }
+					else { (false, GExpr.Const(U64.zero)) },
+				ShlU32 =>
+					if (l == GExpr.Var(s)) {
+						let (cr, vr) := as_const(r)
+						if (cr) { (true, GExpr.Const(u32_shl(OPT_U32_ONE, U64.bit_and(vr, OPT_U31)))) }
+						else { (false, GExpr.Const(U64.zero)) }
+					} else { (false, GExpr.Const(U64.zero)) },
+				AddU32 => {
+					let (okl, al) := match_linear(s, bad, l)
+					if (okl) {
+						let (okr, ar) := match_linear(s, bad, r)
+						if (okr) { (true, opt_bin(GBinOp.AddU32, al, ar)) }
+						else { (false, GExpr.Const(U64.zero)) }
+					} else { (false, GExpr.Const(U64.zero)) }
+				},
+				SubU32 => {
+					let (okl, al) := match_linear(s, bad, l)
+					if (okl) {
+						let (okr, ar) := match_linear(s, bad, r)
+						if (okr) { (true, opt_bin(GBinOp.SubU32, al, ar)) }
+						else { (false, GExpr.Const(U64.zero)) }
+					} else { (false, GExpr.Const(U64.zero)) }
+				},
+				_ => (false, GExpr.Const(U64.zero)),
+			},
+		_ => (false, GExpr.Const(U64.zero)),
+	}
+
+raw let rec match_affine := {s, bad, e} => {
+	let (ok_lin, a_lin) := match_linear(s, bad, e)
+	if (ok_lin) { (true, a_lin, GExpr.Const(U64.zero)) }
+	else {
+		match e {
+			Bin(op, l, r) =>
+				match op {
+					AddU32 => {
+						let (okl, al, bl) := match_affine(s, bad, l)
+						if (okl && pure_not_in(bad, r)) { (true, al, opt_bin(GBinOp.AddU32, bl, r)) }
+						else {
+							let (okr, ar, br) := match_affine(s, bad, r)
+							if (okr && pure_not_in(bad, l)) { (true, ar, opt_bin(GBinOp.AddU32, l, br)) }
+							else { (false, GExpr.Const(U64.zero), GExpr.Const(U64.zero)) }
+						}
+					},
+					SubU32 => {
+						let (okl, al, bl) := match_affine(s, bad, l)
+						if (okl && pure_not_in(bad, r)) { (true, al, opt_bin(GBinOp.SubU32, bl, r)) }
+						else { (false, GExpr.Const(U64.zero), GExpr.Const(U64.zero)) }
+					},
+					_ => (false, GExpr.Const(U64.zero), GExpr.Const(U64.zero)),
+				},
+			_ =>
+				if (pure_not_in(bad, e)) { (true, GExpr.Const(U64.zero), e) }
+				else { (false, GExpr.Const(U64.zero), GExpr.Const(U64.zero)) },
+		}
+	}
+}
+
+raw let unwrap_single_set := {st} =>
+	match st {
+		Set(s, rhs) => (true, s, rhs),
+		Seq(xs)     =>
+			match xs {
+				[single] =>
+					match single {
+						Set(s, rhs) => (true, s, rhs),
+						_           => (false, 0, GExpr.Const(U64.zero)),
+					},
+				_ => (false, 0, GExpr.Const(U64.zero)),
+			},
+		_ => (false, 0, GExpr.Const(U64.zero)),
+	}
+
+raw let rec affine_list := {fn, nv, xs, acc_rev} =>
+	match xs {
+		[]         => (nv, raw_rev(acc_rev)),
+		[h, ...tl] => {
+			let (nv1, h1) := fn(nv, h)
+			affine_list(fn, nv1, tl, [h1, ...acc_rev])
+		},
+	}
+
+raw let rec affine_stmt := {nv, st} =>
+	match st {
+		Seq(xs) => {
+			let (nv1, xs1) := affine_list(affine_stmt, nv, xs, [])
+			(nv1, make_seq(xs1))
+		},
+		If(op, a, b, ts, es) => {
+			let (nv1, ts1) := affine_stmt(nv, ts)
+			let (nv2, es1) := affine_stmt(nv1, es)
+			(nv2, GStmt.If(op, a, b, ts1, es1))
+		},
+		While(op, a, b, body) => {
+			let (nv1, body1) := affine_stmt(nv, body)
+			(nv1, GStmt.While(op, a, b, body1))
+		},
+		For(slot, start, lim, step, body) => {
+			let (nv0, body0) := affine_stmt(nv, body)
+			let (is_set, s, rhs) := unwrap_single_set(body0)
+			if (start == GExpr.Const(U64.zero) && step == 1 && is_set && s != slot) {
+				let bad := [slot, s]
+				if (pure_not_in(bad, lim)) {
+					let (ok, a_c, b_c) := match_affine(s, bad, rhs)
+					if (ok) {
+						let (ca, va) := as_const(a_c)
+						if (ca && U64.is_zero(va)) {
+							let upd := GStmt.Set(s, GExpr.Select(GCmpOp.GtU32, lim, GExpr.Const(U64.zero), b_c, GExpr.Var(s)))
+							(nv0, make_seq([upd, GStmt.Set(slot, lim)]))
+						} else if (ca && va == OPT_U32_ONE) {
+							let upd := GStmt.Set(s, opt_bin(GBinOp.AddU32, GExpr.Var(s), opt_bin(GBinOp.MulU32, b_c, lim)))
+							(nv0, make_seq([upd, GStmt.Set(slot, lim)]))
+						} else {
+							let ba := nv0
+							let bb := succ(nv0)
+							let rem := raw_nat_add(nv0, 2)
+							let next_s := GExpr.Bin(GBinOp.AddU32, GExpr.Bin(GBinOp.MulU32, GExpr.Var(s), GExpr.Var(ba)), GExpr.Var(bb))
+							let apply_s := GStmt.Set(s, GExpr.Select(
+								GCmpOp.NeU32,
+								GExpr.Bin(GBinOp.AndU32, GExpr.Var(rem), GExpr.Const(OPT_U32_ONE)),
+								GExpr.Const(U64.zero),
+								next_s,
+								GExpr.Var(s)
+							))
+							let sq_bb := GStmt.Set(bb, GExpr.Bin(GBinOp.AddU32, GExpr.Bin(GBinOp.MulU32, GExpr.Var(ba), GExpr.Var(bb)), GExpr.Var(bb)))
+							let sq_ba := GStmt.Set(ba, GExpr.Bin(GBinOp.MulU32, GExpr.Var(ba), GExpr.Var(ba)))
+							let shr_rem := GStmt.Set(rem, GExpr.Bin(GBinOp.ShrU32, GExpr.Var(rem), GExpr.Const(OPT_U32_ONE)))
+							let loop_w := GStmt.While(GCmpOp.GtU32, GExpr.Var(rem), GExpr.Const(U64.zero), GStmt.Seq([apply_s, sq_bb, sq_ba, shr_rem]))
+							(raw_nat_add(nv0, 3), make_seq([GStmt.Set(ba, a_c), GStmt.Set(bb, b_c), GStmt.Set(rem, lim), loop_w, GStmt.Set(slot, lim)]))
+						}
+					} else { (nv0, GStmt.For(slot, start, lim, step, body0)) }
+				} else { (nv0, GStmt.For(slot, start, lim, step, body0)) }
+			} else { (nv0, GStmt.For(slot, start, lim, step, body0)) }
+		},
+		_ => (nv, st),
+	}
+
+raw let affine_kernel_pass := {k} => {
+	let (nv1, body1) := affine_stmt(GKernel.n_vars(k), GKernel.body(k))
+	GKernel.new(
+		GKernel.n_bufs(k), GKernel.n_scalars(k), nv1,
+		GKernel.lds_bytes(k), GKernel.wg_x(k), GKernel.wg_y(k),
+		body1
+	)
+}
+
+/// Reduce counted 32-bit affine `For` recurrences `s = a*s + b` to `O(1)` (`a = 1`) or `O(log N)` binary exponentiation (exact on terminating runs).
+raw gpu_opt_affine_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k0 := opt_kernel_pass(k)
+		let k1 := affine_kernel_pass(k0)
+		if (gpu_validate_kernel(k1)) { k1 } else if (gpu_validate_kernel(k0)) { k0 } else { k }
+	}
+
+/// Full bit-exact GPU IR optimization pipeline (`opt -> RLE -> LICM -> affine -> opt`, exact on terminating runs / fuel >= 1).
+raw gpu_opt_pipeline_kernel :: {k : GKernel} -> GKernel :=>
+	if (not(gpu_validate_kernel(k))) { k }
+	else {
+		let k1 := opt_kernel_pass(affine_kernel_pass(licm_kernel_pass(rle_kernel_pass(opt_kernel_pass(k)))))
+		if (gpu_validate_kernel(k1)) { k1 } else { gpu_opt_kernel(k) }
+	}
+
+// ---- 7. Explicit opt-in FP-contraction pass (`MulF32 + AddF32 -> Fma`)
 
 raw let try_right_fma := {op, a1, b1} =>
 	match b1 {

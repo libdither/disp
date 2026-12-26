@@ -381,3 +381,631 @@ cert_gpu_spirv_valid : Any := {go} => {
 		),
 		qed)
 }
+
+// ---- Universal word-level bitwise, shift, and affine binary-exponentiation theorems
+
+/// Balanced depth-`d` binary tree of `Bool` bits (`d = 5` is 32-bit GPU words).
+rec GWord : Nat -> Type_0 := {d} =>
+	if (is_zero(d)) { Bool } else { Pair(GWord(nat_pred(d)), GWord(nat_pred(d))) }
+
+/// All-zero depth-`d` word.
+rec gzeros : {d : Nat} -> GWord(d) := {d} =>
+	if (is_zero(d)) { false } else { let z := gzeros(nat_pred(d)); (z, z) }
+
+/// All-one depth-`d` word.
+rec gones : {d : Nat} -> GWord(d) := {d} =>
+	if (is_zero(d)) { true } else { let o := gones(nat_pred(d)); (o, o) }
+
+let gxor_bit : Bool -> Bool -> Bool := {a, b} => if (a) { not(b) } else { b }
+
+/// Bitwise AND on depth-`d` words.
+rec gband : {d : Nat} -> (GWord(d) -> GWord(d) -> GWord(d)) := {d} =>
+	if (is_zero(d)) { {a, b} => a && b }
+	else { {a, b} => { let k := nat_pred(d); (gband(k, a.fst, b.fst), gband(k, a.snd, b.snd)) } }
+
+/// Bitwise OR on depth-`d` words.
+rec gbor : {d : Nat} -> (GWord(d) -> GWord(d) -> GWord(d)) := {d} =>
+	if (is_zero(d)) { {a, b} => a || b }
+	else { {a, b} => { let k := nat_pred(d); (gbor(k, a.fst, b.fst), gbor(k, a.snd, b.snd)) } }
+
+/// Bitwise XOR on depth-`d` words.
+rec gbxor : {d : Nat} -> (GWord(d) -> GWord(d) -> GWord(d)) := {d} =>
+	if (is_zero(d)) { gxor_bit }
+	else { {a, b} => { let k := nat_pred(d); (gbxor(k, a.fst, b.fst), gbxor(k, a.snd, b.snd)) } }
+
+/// Shift left by 1 bit with carry-in `c`, returning `(shifted, carry_out)`.
+rec gshl1_c : {d : Nat} -> (GWord(d) -> Bool -> Pair(GWord(d), Bool)) := {d} =>
+	if (is_zero(d)) { {a, c} => (c, a) }
+	else { {a, c} => {
+		let k := nat_pred(d)
+		let (l, m) := gshl1_c(k, a.fst, c)
+		let (h, o) := gshl1_c(k, a.snd, m)
+		((l, h), o)
+	} }
+
+/// Shift right by 1 bit with MSB fill `top`, returning `(shifted, lsb_out)`.
+rec gshr1_c : {d : Nat} -> (GWord(d) -> Bool -> Pair(GWord(d), Bool)) := {d} =>
+	if (is_zero(d)) { {a, top} => (top, a) }
+	else { {a, top} => {
+		let k := nat_pred(d)
+		let (h, m) := gshr1_c(k, a.snd, top)
+		let (l, o) := gshr1_c(k, a.fst, m)
+		((l, h), o)
+	} }
+
+/// Idempotence of bitwise AND (`a & a = a`) at every word depth `d`.
+rec thm_gpu_band_self : {d : Nat} -> ({a : GWord(d)} -> Eq(gband(d, a, a), a)) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => { let k := nat_pred(d); seq(thm_gpu_band_self(k, a.fst), seq(thm_gpu_band_self(k, a.snd), qed)) } }
+
+/// Idempotence of bitwise OR (`a | a = a`) at every word depth `d`.
+rec thm_gpu_bor_self : {d : Nat} -> ({a : GWord(d)} -> Eq(gbor(d, a, a), a)) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => { let k := nat_pred(d); seq(thm_gpu_bor_self(k, a.fst), seq(thm_gpu_bor_self(k, a.snd), qed)) } }
+
+/// Self-cancellation of bitwise XOR (`a ^ a = 0`) at every word depth `d`.
+rec thm_gpu_bxor_self : {d : Nat} -> ({a : GWord(d)} -> Eq(gbxor(d, a, a), gzeros(d))) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => { let k := nat_pred(d); seq(thm_gpu_bxor_self(k, a.fst), seq(thm_gpu_bxor_self(k, a.snd), qed)) } }
+
+/// Absorbing all-ones law for bitwise OR (`a | ~0 = ~0`) at every word depth `d`.
+rec thm_gpu_bor_ones : {d : Nat} -> ({a : GWord(d)} -> Eq(gbor(d, a, gones(d)), gones(d))) := {d} =>
+	if (is_zero(d)) { {a} => if (a) { qed } else { qed } }
+	else { {a} => { let k := nat_pred(d); seq(thm_gpu_bor_ones(k, a.fst), seq(thm_gpu_bor_ones(k, a.snd), qed)) } }
+
+/// Associativity of bitwise AND (`(a & b) & c = a & (b & c)`) at every word depth `d`.
+rec thm_gpu_band_assoc : {d : Nat} -> ({a : GWord(d), b : GWord(d), c : GWord(d)} ->
+	Eq(gband(d, gband(d, a, b), c), gband(d, a, gband(d, b, c)))) := {d} =>
+	if (is_zero(d)) { {a, _b, _c} => if (a) { qed } else { qed } }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		seq(thm_gpu_band_assoc(k, a.fst, b.fst, c.fst), seq(thm_gpu_band_assoc(k, a.snd, b.snd, c.snd), qed))
+	} }
+
+/// Associativity of bitwise OR (`(a | b) | c = a | (b | c)`) at every word depth `d`.
+rec thm_gpu_bor_assoc : {d : Nat} -> ({a : GWord(d), b : GWord(d), c : GWord(d)} ->
+	Eq(gbor(d, gbor(d, a, b), c), gbor(d, a, gbor(d, b, c)))) := {d} =>
+	if (is_zero(d)) { {a, _b, _c} => if (a) { qed } else { qed } }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		seq(thm_gpu_bor_assoc(k, a.fst, b.fst, c.fst), seq(thm_gpu_bor_assoc(k, a.snd, b.snd, c.snd), qed))
+	} }
+
+/// Associativity of bitwise XOR (`(a ^ b) ^ c = a ^ (b ^ c)`) at every word depth `d`.
+rec thm_gpu_bxor_assoc : {d : Nat} -> ({a : GWord(d), b : GWord(d), c : GWord(d)} ->
+	Eq(gbxor(d, gbxor(d, a, b), c), gbxor(d, a, gbxor(d, b, c)))) := {d} =>
+	if (is_zero(d)) { {a, b, _c} => if (a) { if (b) { qed } else { qed } } else { if (b) { qed } else { qed } } }
+	else { {a, b, c} => {
+		let k := nat_pred(d)
+		seq(thm_gpu_bxor_assoc(k, a.fst, b.fst, c.fst), seq(thm_gpu_bxor_assoc(k, a.snd, b.snd, c.snd), qed))
+	} }
+
+/// Shifting all-zeros left by 1 preserves zero and zero carry at every word depth `d`.
+rec thm_gpu_shl_zero : {d : Nat} -> Eq(gshl1_c(d, gzeros(d), false), (gzeros(d), false)) := {d} =>
+	if (is_zero(d)) { qed }
+	else { let k := nat_pred(d); seq(thm_gpu_shl_zero(k), qed) }
+
+/// Shifting all-zeros right by 1 preserves zero and zero LSB at every word depth `d`.
+rec thm_gpu_shr_zero : {d : Nat} -> Eq(gshr1_c(d, gzeros(d), false), (gzeros(d), false)) := {d} =>
+	if (is_zero(d)) { qed }
+	else { let k := nat_pred(d); seq(thm_gpu_shr_zero(k), qed) }
+
+/// Arithmetic shift right of all-ones (`-1s`) preserves all-ones at every word depth `d`.
+rec thm_gpu_ashr_ones : {d : Nat} -> Eq(gshr1_c(d, gones(d), true), (gones(d), true)) := {d} =>
+	if (is_zero(d)) { qed }
+	else { let k := nat_pred(d); seq(thm_gpu_ashr_ones(k), qed) }
+
+/// Single affine step `f(x) = a * x + b` in an arbitrary carrier `T`.
+affine_apply : {T : Type_0} -> (T -> T -> T) -> (T -> T -> T) -> T -> T -> T -> T :=
+	{_T, add, mul, a, b, x} => add(mul(a, x), b)
+
+/// `n`-fold iteration of the affine step `x |-> a * x + b`.
+rec affine_iter : {n : Nat} -> ({T : Type_0} -> (T -> T -> T) -> (T -> T -> T) -> T -> T -> T -> T) :=
+	{n} =>
+		if (is_zero(n)) { {_T, _add, _mul, _a, _b, x} => x }
+		else {
+			let k := nat_pred(n)
+			{T, add, mul, a, b, x} => affine_apply(T, add, mul, a, b, affine_iter(k, T, add, mul, a, b, x))
+		}
+
+/// Double a `Nat` (`2 * n`), used to index binary bit-strings.
+rec g_twice : Nat -> Nat := {n} =>
+	if (is_zero(n)) { 0 } else { succ(succ(g_twice(nat_pred(n)))) }
+
+/// Decode a little-endian bit list into its unary `Nat` trip count.
+rec g_bits_nat : List(Bool) -> Nat := {bs} =>
+	if (bs.is_nil) { 0 }
+	else if (bs.head) { succ(g_twice(g_bits_nat(bs.tail))) }
+	else { g_twice(g_bits_nat(bs.tail)) }
+
+/// Logarithmic binary exponentiation of the affine recurrence `x |-> a * x + b` over bit list `bs`.
+rec affine_binexp : {bs : List(Bool)} -> ({T : Type_0} -> (T -> T -> T) -> (T -> T -> T) -> T -> T -> T -> T) :=
+	{bs} =>
+		if (bs.is_nil) { {_T, _add, _mul, _a, _b, x} => x }
+		else {
+			let bit := bs.head
+			let tl := bs.tail
+			{T, add, mul, a, b, x} => {
+				let x1 := if (bit) { affine_apply(T, add, mul, a, b, x) } else { x }
+				affine_binexp(tl, T, add, mul, mul(a, a), add(mul(a, b), b), x1)
+			}
+		}
+
+/// Universal affine composition law in any associative, left-distributive semiring (`Z / 2^32 Z`).
+thm_gpu_affine_compose :
+	{T : Type_0, add : T -> T -> T, mul : T -> T -> T,
+	 add_assoc : {x : T, y : T, z : T} -> Eq(add(add(x, y), z), add(x, add(y, z))),
+	 mul_assoc : {x : T, y : T, z : T} -> Eq(mul(mul(x, y), z), mul(x, mul(y, z))),
+	 mul_dist_l : {x : T, y : T, z : T} -> Eq(mul(x, add(y, z)), add(mul(x, y), mul(x, z))),
+	 a1 : T, b1 : T, a2 : T, b2 : T, x : T} ->
+	Eq(
+		affine_apply(T, add, mul, a1, b1, affine_apply(T, add, mul, a2, b2, x)),
+		affine_apply(T, add, mul, mul(a1, a2), add(mul(a1, b2), b1), x)
+	) :=>
+	seq(mul_dist_l(a1, mul(a2, x), b2),
+		seq(mul_assoc(a1, a2, x),
+			seq(add_assoc(mul(mul(a1, a2), x), mul(a1, b2), b1), qed)))
+
+/// Shifting one affine application across `m` iterations: `f(f^m(x)) = f^m(f(x))`.
+rec thm_gpu_affine_iter_shift : {m : Nat} ->
+	({T : Type_0, add : T -> T -> T, mul : T -> T -> T, a : T, b : T, x : T} ->
+		Eq(
+			affine_iter(succ(m), T, add, mul, a, b, x),
+			affine_iter(m, T, add, mul, a, b, affine_apply(T, add, mul, a, b, x))
+		)) := {m} =>
+	if (is_zero(m)) { {_T, _add, _mul, _a, _b, _x} => qed }
+	else {
+		let k := nat_pred(m)
+		{T, add, mul, a, b, x} => seq(thm_gpu_affine_iter_shift(k, T, add, mul, a, b, x), qed)
+	}
+
+/// Even-step squaring law: `f^(2*n)(x) = (f o f)^n(x)` for all `n : Nat`.
+rec thm_gpu_affine_iter_even : {n : Nat} ->
+	({T : Type_0, add : T -> T -> T, mul : T -> T -> T,
+	  add_assoc : {x : T, y : T, z : T} -> Eq(add(add(x, y), z), add(x, add(y, z))),
+	  mul_assoc : {x : T, y : T, z : T} -> Eq(mul(mul(x, y), z), mul(x, mul(y, z))),
+	  mul_dist_l : {x : T, y : T, z : T} -> Eq(mul(x, add(y, z)), add(mul(x, y), mul(x, z))),
+	  a : T, b : T, x : T} ->
+		Eq(
+			affine_iter(g_twice(n), T, add, mul, a, b, x),
+			affine_iter(n, T, add, mul, mul(a, a), add(mul(a, b), b), x)
+		)) := {n} =>
+	if (is_zero(n)) { {_T, _add, _mul, _add_assoc, _mul_assoc, _mul_dist_l, _a, _b, _x} => qed }
+	else {
+		let k := nat_pred(n)
+		{T, add, mul, add_assoc, mul_assoc, mul_dist_l, a, b, x} => {
+			let inner := affine_iter(g_twice(k), T, add, mul, a, b, x)
+			seq(
+				thm_gpu_affine_compose(T, add, mul, add_assoc, mul_assoc, mul_dist_l, a, b, a, b, inner),
+				seq(thm_gpu_affine_iter_even(k, T, add, mul, add_assoc, mul_assoc, mul_dist_l, a, b, x), qed)
+			)
+		}
+	}
+
+/// Universal soundness of logarithmic affine binary exponentiation for ALL bit-strings `bs : List(Bool)`.
+rec thm_gpu_affine_binexp_sound : {bs : List(Bool)} ->
+	({T : Type_0, add : T -> T -> T, mul : T -> T -> T,
+	  add_assoc : {x : T, y : T, z : T} -> Eq(add(add(x, y), z), add(x, add(y, z))),
+	  mul_assoc : {x : T, y : T, z : T} -> Eq(mul(mul(x, y), z), mul(x, mul(y, z))),
+	  mul_dist_l : {x : T, y : T, z : T} -> Eq(mul(x, add(y, z)), add(mul(x, y), mul(x, z))),
+	  a : T, b : T, x : T} ->
+		Eq(
+			affine_binexp(bs, T, add, mul, a, b, x),
+			affine_iter(g_bits_nat(bs), T, add, mul, a, b, x)
+		)) := {bs} =>
+	if (bs.is_nil) { {_T, _add, _mul, _add_assoc, _mul_assoc, _mul_dist_l, _a, _b, _x} => qed }
+	else {
+		let bit := bs.head
+		let tl := bs.tail
+		{T, add, mul, add_assoc, mul_assoc, mul_dist_l, a, b, x} => {
+			let a2 := mul(a, a)
+			let b2 := add(mul(a, b), b)
+			let m := g_bits_nat(tl)
+			if (bit) {
+				let x1 := affine_apply(T, add, mul, a, b, x)
+				seq(
+					thm_gpu_affine_binexp_sound(tl, T, add, mul, add_assoc, mul_assoc, mul_dist_l, a2, b2, x1),
+					seq(
+						thm_gpu_affine_iter_even(m, T, add, mul, add_assoc, mul_assoc, mul_dist_l, a, b, x1),
+						seq(thm_gpu_affine_iter_shift(g_twice(m), T, add, mul, a, b, x), qed)
+					)
+				)
+			} else {
+				seq(
+					thm_gpu_affine_binexp_sound(tl, T, add, mul, add_assoc, mul_assoc, mul_dist_l, a2, b2, x),
+					seq(thm_gpu_affine_iter_even(m, T, add, mul, add_assoc, mul_assoc, mul_dist_l, a, b, x), qed)
+				)
+			}
+		}
+	}
+
+// ---- Kernel-checked SIMT equivalence certificates for all new GPU optimization passes
+
+let cmp_full_u32 := {op, a, b} =>
+	match op {
+		LtU32 => u32_lt_u(a, b),
+		EqU32 => u32_eq(a, b),
+		LeU32 => u32_le_u(a, b),
+		GtU32 => u32_gt_u(a, b),
+		NeU32 => u32_ne(a, b),
+		GeU32 => u32_ge_u(a, b),
+		_     => false,
+	}
+
+let mk_alu_sym := {add_fn, mul_fn, xor_fn, un_fn} =>
+	GAlu.new(add_fn, u32_sub, mul_fn, u32_and, u32_or, xor_fn, u32_shl, u32_shr_u, u32_ashr_i32, 0, 0, 0, 0, 0, 0, un_fn, cmp_full_u32)
+
+/// Algebraic, bitwise, shift-combine, power-of-two strength-reduction, 0-ULP unary constant folding,
+/// self-assignment, and dead-loop elimination in `gpu_opt_kernel` preserve exact SIMT semantics.
+cert_gpu_opt_algebra_sound : Any := {go} => {
+	let u := U64.of_nat
+	let f2 := f32_parse("2.0")
+	let f4 := f32_parse("4.0")
+	let half_f := f32_rcp(f2)
+	let two_f := f32_sqrt(f4)
+	let orig_cf := later(go, GKernel.new(
+		2, 0, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Var(0)),
+			GStmt.While(GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Const(U64.zero), GStmt.Store(1, GExpr.Const(U64.zero), GExpr.Const(u(99)))),
+			GStmt.For(1, GExpr.Const(u(5)), GExpr.Const(u(5)), 1, GStmt.Store(1, GExpr.Const(U64.zero), GExpr.Const(u(77)))),
+			GStmt.If(
+				GCmpOp.EqU32, GExpr.LocalIdX, GExpr.LocalIdX,
+				GStmt.Store(1, GExpr.LocalIdX, GExpr.Load(0, GExpr.LocalIdX)),
+				GStmt.Store(1, GExpr.LocalIdX, GExpr.Const(U64.zero))
+			)
+		])
+	))
+	let opt_cf := gpu_opt_kernel(orig_cf)
+	let expected_cf := GKernel.new(
+		2, 0, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(1, GExpr.Const(u(5))),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Load(0, GExpr.LocalIdX))
+		])
+	)
+	let orig_int := later(go, GKernel.new(
+		2, 0, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Bin(
+				GBinOp.AddU32,
+				GExpr.Bin(GBinOp.AddU32, GExpr.Bin(GBinOp.MulU32, GExpr.Load(0, GExpr.LocalIdX), GExpr.Const(u(8))), GExpr.Const(u(17))),
+				GExpr.Const(u(25))
+			)),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Bin(
+				GBinOp.XorU32,
+				GExpr.Bin(GBinOp.OrU32, GExpr.Var(0), GExpr.Var(0)),
+				GExpr.Bin(
+					GBinOp.AddU32,
+					GExpr.Bin(GBinOp.ShrU32, GExpr.Bin(GBinOp.ShrU32, GExpr.Var(0), GExpr.Const(u(3))), GExpr.Const(u(4))),
+					GExpr.Bin(GBinOp.SubU32, GExpr.LocalIdX, GExpr.LocalIdX)
+				)
+			))
+		])
+	))
+	let opt_int := gpu_opt_kernel(orig_int)
+	let expected_int := GKernel.new(
+		2, 0, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Bin(GBinOp.ShlU32, GExpr.Load(0, GExpr.LocalIdX), GExpr.Const(u(3))), GExpr.Const(u(42)))),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Bin(
+				GBinOp.XorU32,
+				GExpr.Var(0),
+				GExpr.Bin(GBinOp.ShrU32, GExpr.Var(0), GExpr.Const(u(7)))
+			))
+		])
+	)
+	let orig_un := later(go, GKernel.new(
+		2, 0, 0, 0, 1, 1,
+		GStmt.Seq([
+			GStmt.Store(0, GExpr.Const(U64.zero), GExpr.Un(GUnOp.RcpF32, GExpr.Const(f2))),
+			GStmt.Store(1, GExpr.Const(U64.zero), GExpr.Un(GUnOp.SqrtF32, GExpr.Const(f4)))
+		])
+	))
+	let opt_un := gpu_opt_kernel(orig_un)
+	let expected_un := GKernel.new(
+		2, 0, 0, 0, 1, 1,
+		GStmt.Seq([
+			GStmt.Store(0, GExpr.Const(U64.zero), GExpr.Const(half_f)),
+			GStmt.Store(1, GExpr.Const(U64.zero), GExpr.Const(two_f))
+		])
+	)
+	let run_cf := gpu_load_raw(orig_cf)
+	let run_cf_opt := gpu_load_raw(opt_cf)
+	let max32 := u32_word(65535, 65535)
+	let hi32 := u32_word(32768, 0)
+	if (opt_cf == expected_cf && opt_cf != orig_cf && opt_int == expected_int && opt_int != orig_int && opt_un == expected_un && opt_un != orig_un) {
+		let p_sym := why_at(CHECK_DEPTH, GPU_FUEL_LG,
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_cf(mk_alu_sym(u32_add, u32_mul, u32_xor, 0), 1, 1, [[a0, a1], [o0, o1]], [], extra),
+					run_cf_opt(mk_alu_sym(u32_add, u32_mul, u32_xor, 0), 1, 1, [[a0, a1], [o0, o1]], [], extra)
+				),
+			{_a0, _a1, _o0, _o1, _extra} => qed)
+		let p_conc := why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+			Eq(
+				(
+					gpu_eval_kernel(orig_int, 1, 1, [[u(7), max32], [U64.zero, U64.zero]], [], 1),
+					gpu_eval_kernel(orig_int, 1, 1, [[U64.zero, hi32], [U64.zero, U64.zero]], [], 1),
+					gpu_eval_kernel(orig_un, 1, 1, [[U64.zero], [U64.zero]], [], 1)
+				),
+				(
+					gpu_eval_kernel(opt_int, 1, 1, [[u(7), max32], [U64.zero, U64.zero]], [], 1),
+					gpu_eval_kernel(opt_int, 1, 1, [[U64.zero, hi32], [U64.zero, U64.zero]], [], 1),
+					gpu_eval_kernel(opt_un, 1, 1, [[U64.zero], [U64.zero]], [], 1)
+				)
+			),
+			qed)
+		if (p_sym == YES && p_conc == YES) { YES } else { false }
+	} else { false }
+}
+
+/// Disjoint-buffer cross-store load elimination (`gpu_opt_rle_kernel`) preserves exact SIMT semantics
+/// (including `fuel = 0`, all symbolic ALU functions, all symbolic words, and OOB trapping).
+cert_gpu_opt_rle_sound : Any := {go} => {
+	let orig := later(go, GKernel.new(
+		3, 2, 0, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Un(GUnOp.RcpF32, GExpr.Load(0, GExpr.LocalIdX)), GExpr.ScalarArg(0))),
+			GStmt.Store(2, GExpr.LocalIdX, GExpr.Bin(GBinOp.XorU32, GExpr.Un(GUnOp.RcpF32, GExpr.Load(0, GExpr.LocalIdX)), GExpr.ScalarArg(1)))
+		])
+	))
+	let opt := gpu_opt_rle_kernel(orig)
+	let run_orig := gpu_load_raw(orig)
+	let run_opt := gpu_load_raw(opt)
+	if (opt != orig && GKernel.n_vars(opt) == 1) {
+		let p_ok := why_at(CHECK_DEPTH, GPU_FUEL_LG,
+			{add_fn : Tree -> Tree -> Tree} -> {xor_fn : Tree -> Tree -> Tree} -> {un_fn : Tree -> Tree -> Tree} ->
+			{a0 : Tree} -> {a1 : Tree} -> {b0 : Tree} -> {b1 : Tree} -> {c0 : Tree} -> {c1 : Tree} ->
+			{s0 : Tree} -> {s1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_orig(mk_alu_sym(add_fn, u32_mul, xor_fn, un_fn), 1, 1, [[a0, a1], [b0, b1], [c0, c1]], [s0, s1], extra),
+					run_opt(mk_alu_sym(add_fn, u32_mul, xor_fn, un_fn), 1, 1, [[a0, a1], [b0, b1], [c0, c1]], [s0, s1], extra)
+				),
+			{_add_fn, _xor_fn, _un_fn, _a0, _a1, _b0, _b1, _c0, _c1, _s0, _s1, _extra} => qed)
+		let p_oob0 := why_at(CHECK_DEPTH, GPU_FUEL_MD,
+			{add_fn : Tree -> Tree -> Tree} -> {xor_fn : Tree -> Tree -> Tree} -> {un_fn : Tree -> Tree -> Tree} ->
+			{a0 : Tree} -> {b0 : Tree} -> {b1 : Tree} -> {c0 : Tree} -> {c1 : Tree} ->
+			{s0 : Tree} -> {s1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_orig(mk_alu_sym(add_fn, u32_mul, xor_fn, un_fn), 1, 1, [[a0], [b0, b1], [c0, c1]], [s0, s1], extra),
+					run_opt(mk_alu_sym(add_fn, u32_mul, xor_fn, un_fn), 1, 1, [[a0], [b0, b1], [c0, c1]], [s0, s1], extra)
+				),
+			{_add_fn, _xor_fn, _un_fn, _a0, _b0, _b1, _c0, _c1, _s0, _s1, _extra} => qed)
+		let p_oob1 := why_at(CHECK_DEPTH, GPU_FUEL_MD,
+			{add_fn : Tree -> Tree -> Tree} -> {xor_fn : Tree -> Tree -> Tree} -> {un_fn : Tree -> Tree -> Tree} ->
+			{a0 : Tree} -> {a1 : Tree} -> {b0 : Tree} -> {c0 : Tree} -> {c1 : Tree} ->
+			{s0 : Tree} -> {s1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_orig(mk_alu_sym(add_fn, u32_mul, xor_fn, un_fn), 1, 1, [[a0, a1], [b0], [c0, c1]], [s0, s1], extra),
+					run_opt(mk_alu_sym(add_fn, u32_mul, xor_fn, un_fn), 1, 1, [[a0, a1], [b0], [c0, c1]], [s0, s1], extra)
+				),
+			{_add_fn, _xor_fn, _un_fn, _a0, _a1, _b0, _c0, _c1, _s0, _s1, _extra} => qed)
+		if (p_ok == YES && p_oob0 == YES && p_oob1 == YES) { YES } else { false }
+	} else { false }
+}
+
+/// Disjoint-buffer loop-invariant code motion (`gpu_opt_licm_kernel`) hoists `SqrtF32(Load(0, lid_x))`
+/// across `Store(1, lid_x, ...)` while preserving exact SIMT semantics for 0 trips (even on empty `buf0`),
+/// multi-iteration loops, and divergent inactive-lane OOB isolation across all symbolic inputs and ALU ops.
+cert_gpu_opt_licm_sound : Any := {go} => {
+	let orig := later(go, GKernel.new(
+		2, 1, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Const(U64.one)),
+			GStmt.For(
+				1, GExpr.Const(U64.zero), GExpr.ScalarArg(0), 1,
+				GStmt.Seq([
+					GStmt.Set(0, GExpr.Bin(GBinOp.XorU32, GExpr.Var(0), GExpr.Un(GUnOp.SqrtF32, GExpr.Load(0, GExpr.LocalIdX)))),
+					GStmt.Store(1, GExpr.LocalIdX, GExpr.Var(0))
+				])
+			)
+		])
+	))
+	let opt := gpu_opt_licm_kernel(orig)
+	let orig_div := later(go, GKernel.new(
+		2, 1, 2, 0, 2, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.LocalIdX, GExpr.Const(U64.one),
+			GStmt.For(
+				1, GExpr.Const(U64.zero), GExpr.ScalarArg(0), 1,
+				GStmt.Seq([
+					GStmt.Set(0, GExpr.Bin(GBinOp.XorU32, GExpr.Var(0), GExpr.Un(GUnOp.SqrtF32, GExpr.Load(0, GExpr.LocalIdX)))),
+					GStmt.Store(1, GExpr.LocalIdX, GExpr.Var(0))
+				])
+			),
+			GStmt.Seq([])
+		)
+	))
+	let opt_div := gpu_opt_licm_kernel(orig_div)
+	let run_orig := gpu_load_raw(orig)
+	let run_opt := gpu_load_raw(opt)
+	let run_odiv := gpu_load_raw(orig_div)
+	let run_pdiv := gpu_load_raw(opt_div)
+	let n0 := U64.zero
+	let n2 := U64.of_nat(2)
+	if (opt != orig && GKernel.n_vars(opt) == 3 && opt_div != orig_div && GKernel.n_vars(opt_div) == 3) {
+		let p0 := why_at(CHECK_DEPTH, GPU_FUEL_MD,
+			{xor_fn : Tree -> Tree -> Tree} -> {un_fn : Tree -> Tree -> Tree} ->
+			{o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_orig(mk_alu_sym(u32_add, u32_mul, xor_fn, un_fn), 1, 1, [[], [o0, o1]], [n0], extra),
+					run_opt(mk_alu_sym(u32_add, u32_mul, xor_fn, un_fn), 1, 1, [[], [o0, o1]], [n0], extra)
+				),
+			{_xor_fn, _un_fn, _o0, _o1, _extra} => qed)
+		let p2 := why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+			{xor_fn : Tree -> Tree -> Tree} -> {un_fn : Tree -> Tree -> Tree} ->
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_orig(mk_alu_sym(u32_add, u32_mul, xor_fn, un_fn), 1, 1, [[a0, a1], [o0, o1]], [n2], succ(succ(extra))),
+					run_opt(mk_alu_sym(u32_add, u32_mul, xor_fn, un_fn), 1, 1, [[a0, a1], [o0, o1]], [n2], succ(succ(extra)))
+				),
+			{_xor_fn, _un_fn, _a0, _a1, _o0, _o1, _extra} => qed)
+		let pdiv := why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+			{xor_fn : Tree -> Tree -> Tree} -> {un_fn : Tree -> Tree -> Tree} ->
+			{a0 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_odiv(mk_alu_sym(u32_add, u32_mul, xor_fn, un_fn), 1, 1, [[a0], [o0, o1]], [n2], succ(succ(extra))),
+					run_pdiv(mk_alu_sym(u32_add, u32_mul, xor_fn, un_fn), 1, 1, [[a0], [o0, o1]], [n2], succ(succ(extra)))
+				),
+			{_xor_fn, _un_fn, _a0, _o0, _o1, _extra} => qed)
+		if (p0 == YES && p2 == YES && pdiv == YES) { YES } else { false }
+	} else { false }
+}
+
+/// Affine recurrence optimization (`gpu_opt_affine_kernel`) reduces both `x = 3*x + 1` and
+/// `x = (x + (x << 1)) + 1` to the identical `O(log N)` binary-exponentiation kernel and reduces
+/// additive loops `x = x + b` to `O(1)`, matching `eval.disp` bit-for-bit across symbolic and edge inputs.
+cert_gpu_opt_affine_sound : Any := {go} => {
+	let u := U64.of_nat
+	let k_mul := later(go, GKernel.new(
+		2, 1, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Load(0, GExpr.LocalIdX)),
+			GStmt.For(
+				1, GExpr.Const(U64.zero), GExpr.ScalarArg(0), 1,
+				GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Bin(GBinOp.MulU32, GExpr.Var(0), GExpr.Const(u(3))), GExpr.Const(U64.one)))
+			),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Var(0))
+		])
+	))
+	let k_shl := later(go, GKernel.new(
+		2, 1, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Load(0, GExpr.LocalIdX)),
+			GStmt.For(
+				1, GExpr.Const(U64.zero), GExpr.ScalarArg(0), 1,
+				GStmt.Set(
+					0,
+					GExpr.Bin(
+						GBinOp.AddU32,
+						GExpr.Bin(GBinOp.AddU32, GExpr.Var(0), GExpr.Bin(GBinOp.ShlU32, GExpr.Var(0), GExpr.Const(U64.one))),
+						GExpr.Const(U64.one)
+					)
+				)
+			),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Var(0))
+		])
+	))
+	let k_add := later(go, GKernel.new(
+		2, 2, 2, 0, 2, 1,
+		GStmt.Seq([
+			GStmt.Set(0, GExpr.Load(0, GExpr.LocalIdX)),
+			GStmt.For(
+				1, GExpr.Const(U64.zero), GExpr.ScalarArg(0), 1,
+				GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Var(0), GExpr.ScalarArg(1)))
+			),
+			GStmt.Store(1, GExpr.LocalIdX, GExpr.Var(0))
+		])
+	))
+	let opt_mul := gpu_opt_affine_kernel(k_mul)
+	let opt_shl := gpu_opt_affine_kernel(k_shl)
+	let opt_add := gpu_opt_affine_kernel(k_add)
+	let run_mul := gpu_load_raw(k_mul)
+	let run_opt_mul := gpu_load_raw(opt_mul)
+	let max32 := u32_word(65535, 65535)
+	let hi32 := u32_word(32768, 0)
+	let z2 := [U64.zero, U64.zero]
+	if (opt_mul == opt_shl && opt_mul != k_mul && GKernel.n_vars(opt_mul) == 5 && opt_add != k_add) {
+		let p0 := why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+			{add_fn : Tree -> Tree -> Tree} -> {mul_fn : Tree -> Tree -> Tree} ->
+			{a0 : Tree} -> {a1 : Tree} -> {o0 : Tree} -> {o1 : Tree} -> {extra : Tree} ->
+				Eq(
+					run_mul(mk_alu_sym(add_fn, mul_fn, u32_xor, 0), 1, 1, [[a0, a1], [o0, o1]], [U64.zero], extra),
+					run_opt_mul(mk_alu_sym(add_fn, mul_fn, u32_xor, 0), 1, 1, [[a0, a1], [o0, o1]], [U64.zero], extra)
+				),
+			{_add_fn, _mul_fn, _a0, _a1, _o0, _o1, _extra} => qed)
+		let p_conc := why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+			Eq(
+				(
+					gpu_eval_kernel(k_mul, 1, 1, [[u(7), max32], z2], [U64.one], 16),
+					gpu_eval_kernel(k_mul, 1, 1, [[u(7), max32], z2], [u(5)], 16),
+					gpu_eval_kernel(k_mul, 1, 1, [[U64.zero, hi32], z2], [u(8)], 16),
+					gpu_eval_kernel(k_shl, 1, 1, [[u(7), max32], z2], [u(5)], 16),
+					gpu_eval_kernel(k_add, 1, 1, [[hi32, max32], z2], [U64.zero, u(42)], 16),
+					gpu_eval_kernel(k_add, 1, 1, [[hi32, max32], z2], [u(5), u(42)], 16)
+				),
+				(
+					gpu_eval_kernel(opt_mul, 1, 1, [[u(7), max32], z2], [U64.one], 16),
+					gpu_eval_kernel(opt_mul, 1, 1, [[u(7), max32], z2], [u(5)], 16),
+					gpu_eval_kernel(opt_mul, 1, 1, [[U64.zero, hi32], z2], [u(8)], 16),
+					gpu_eval_kernel(opt_shl, 1, 1, [[u(7), max32], z2], [u(5)], 16),
+					gpu_eval_kernel(opt_add, 1, 1, [[hi32, max32], z2], [U64.zero, u(42)], 16),
+					gpu_eval_kernel(opt_add, 1, 1, [[hi32, max32], z2], [u(5), u(42)], 16)
+				)
+			),
+			qed)
+		if (p0 == YES && p_conc == YES) { YES } else { false }
+	} else { false }
+}
+
+/// Every new verified optimization pass (`gpu_opt_kernel`, `gpu_opt_rle_kernel`, `gpu_opt_licm_kernel`,
+/// `gpu_opt_affine_kernel`, `gpu_opt_pipeline_kernel`) emits valid SPIR-V 1.3 modules, and 0-ULP
+/// constant folding of `RcpF32(Const)` eliminates the software helper function (strictly fewer words).
+cert_gpu_opt_pipeline_spirv_valid : Any := {go} => {
+	let u := U64.of_nat
+	let k_rle := later(go, GKernel.new(
+		3, 1, 0, 0, 64, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Seq([
+				GStmt.Store(1, GExpr.GlobalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Un(GUnOp.RcpF32, GExpr.Load(0, GExpr.GlobalIdX)), GExpr.Const(U64.one))),
+				GStmt.Store(2, GExpr.GlobalIdX, GExpr.Bin(GBinOp.XorU32, GExpr.Un(GUnOp.RcpF32, GExpr.Load(0, GExpr.GlobalIdX)), GExpr.Const(u(2))))
+			]),
+			GStmt.Seq([])
+		)
+	))
+	let k_licm := later(go, GKernel.new(
+		2, 2, 2, 0, 64, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Seq([
+				GStmt.Set(0, GExpr.Const(U64.one)),
+				GStmt.For(
+					1, GExpr.Const(U64.zero), GExpr.ScalarArg(1), 1,
+					GStmt.Seq([
+						GStmt.Set(0, GExpr.Bin(GBinOp.XorU32, GExpr.Bin(GBinOp.AddU32, GExpr.Var(0), GExpr.Un(GUnOp.SqrtF32, GExpr.Load(0, GExpr.GlobalIdX))), GExpr.Bin(GBinOp.ShrU32, GExpr.Var(0), GExpr.Const(u(7))))),
+						GStmt.Store(1, GExpr.GlobalIdX, GExpr.Var(0))
+					])
+				)
+			]),
+			GStmt.Seq([])
+		)
+	))
+	let k_aff := later(go, GKernel.new(
+		2, 2, 2, 0, 64, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Seq([
+				GStmt.Set(0, GExpr.Load(0, GExpr.GlobalIdX)),
+				GStmt.For(1, GExpr.Const(U64.zero), GExpr.ScalarArg(1), 1, GStmt.Set(0, GExpr.Bin(GBinOp.AddU32, GExpr.Bin(GBinOp.MulU32, GExpr.Var(0), GExpr.Const(u(3))), GExpr.Const(U64.one)))),
+				GStmt.Store(1, GExpr.GlobalIdX, GExpr.Var(0))
+			]),
+			GStmt.Seq([])
+		)
+	))
+	let k_crcp := later(go, GKernel.new(
+		2, 1, 0, 0, 64, 1,
+		GStmt.If(
+			GCmpOp.LtU32, GExpr.GlobalIdX, GExpr.ScalarArg(0),
+			GStmt.Store(1, GExpr.GlobalIdX, GExpr.Bin(GBinOp.AddU32, GExpr.Load(0, GExpr.GlobalIdX), GExpr.Un(GUnOp.RcpF32, GExpr.Const(f32_parse("3.0"))))),
+			GStmt.Seq([])
+		)
+	))
+	let w_raw := gpu_emit_spirv_words(k_crcp)
+	let w_opt := gpu_emit_spirv_words(gpu_opt_kernel(k_crcp))
+	why_at(CHECK_DEPTH, GPU_FUEL_SPV,
+		Eq(
+			(
+				spirv_validate_words(gpu_emit_spirv_words(gpu_opt_rle_kernel(k_rle))),
+				spirv_validate_words(gpu_emit_spirv_words(gpu_opt_licm_kernel(k_licm))),
+				spirv_validate_words(gpu_emit_spirv_words(gpu_opt_affine_kernel(k_aff))),
+				spirv_validate_words(gpu_emit_spirv_words(gpu_opt_pipeline_kernel(k_licm))),
+				spirv_validate_words(gpu_emit_spirv_words(gpu_opt_pipeline_kernel(k_aff))),
+				spirv_validate_words(w_opt),
+				nat_lt(raw_len(w_opt), raw_len(w_raw))
+			),
+			(true, true, true, true, true, true, true)
+		),
+		qed)
+}

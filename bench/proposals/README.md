@@ -39,11 +39,13 @@ weights. Ranking can run on a different machine. Copy its JSON back before runni
 
 ```sh
 for case in frames reverse duplicate; do
-    python -B bench/proposals/rank.py --model "$MODEL" --case "$case" --batch 8 > "$work/$case.json"
+    python -B bench/proposals/rank.py --model "$MODEL" --case "$case" --batch 54 > "$work/$case.json"
     python -B bench/proposals/laws.py --disp "$opt" --ranking "$work/$case.json" \
         --mixed --fuel 6 --store "$work/$case" > "$work/$case.jsonl"
 done
 ```
+
+Both [rank.py](rank.py) and [propose.py](propose.py) reuse shared-prefix KV caches by default (`--no-kv-cache` restores full-prefix recomputation). [embed_rank.py](embed_rank.py) benchmarks batched bi-encoder retrieval, and [bench_gpu.py](bench_gpu.py) measures throughput, GPU utilization, unified memory headroom, and hit-rate against deterministic orders; see [GB10 CUDA results](RESULTS_GB10.md).
 
 ### Reusable equations
 
