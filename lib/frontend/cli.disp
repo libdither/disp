@@ -703,6 +703,62 @@ raw let write_product := {path, bytes} => {
 	else { IO.pure(t) }
 }
 
+raw let cli_fomod_arity := {fo_mod} => {
+	let (fns, idx) := fo_mod.snd
+	let (_nm, fn_body) := raw_nth(fns, idx)
+	let (sig, _code) := fn_body
+	sig.fst
+}
+
+raw let cli_emit_checked_fo := {raw_code, fo} =>
+	if (raw_code) {
+		let (code, tcs) := x86_emit_fo_mod(fo)
+		if (code.is_nil) { ("Err", "rejected x86 emission") } else { ("Ok", (code, tcs)) }
+	} else {
+		let ((opt_tramp, opt_fns), tcs) := x86_opt_fo_mod_pseudos_core((fo, false))
+		let code := x86_assemble_pseudos_core((opt_tramp, opt_fns))
+		if (code.is_nil || x86_verify_lower_mod_core((fo, opt_tramp, opt_fns, code, tcs, false)) != true) {
+			("Err", "rejected x86 emission")
+		} else { ("Ok", (code, tcs)) }
+	}
+
+raw let rec cli_user_jit_specs_go := {raw_code, art, skip_name, exps, seen_hs, acc_rev} =>
+	if (exps.is_nil) { IO.pure(raw_rev(acc_rev)) }
+	else {
+		let (nm, fn_h) := exps.head
+		if (nm == skip_name || is_leaf(fn_h) || fn_h.fst == "Pure" || fn_h.fst == "Op" || raw_mem(seen_hs, fn_h)) {
+			cli_user_jit_specs_go(raw_code, art, skip_name, exps.tail, seen_hs, acc_rev)
+		} else {
+			let er := core_extract_from_art(art, nm)
+			_ <- IO.gc_tick
+			if (er.fst != "Ok") {
+				cli_user_jit_specs_go(raw_code, art, skip_name, exps.tail, seen_hs, acc_rev)
+			} else {
+				let (_core, fo0, _prov) := er.snd
+				let arity := cli_fomod_arity(fo0)
+				if (is_zero(arity) || nat_lt(6, arity)) {
+					cli_user_jit_specs_go(raw_code, art, skip_name, exps.tail, seen_hs, acc_rev)
+				} else {
+					let cert := certify_extraction(fn_h, er.snd)
+					_ <- IO.gc_tick
+					if (cert.fst != "Ok") {
+						cli_user_jit_specs_go(raw_code, art, skip_name, exps.tail, seen_hs, acc_rev)
+					} else {
+						let emitted := cli_emit_checked_fo(raw_code, cert.snd)
+						_ <- IO.gc_tick
+						if (emitted.fst != "Ok") {
+							cli_user_jit_specs_go(raw_code, art, skip_name, exps.tail, seen_hs, acc_rev)
+						} else {
+							let (code, tcs) := emitted.snd
+							let view := (fn_h, arity, tcs, code)
+							cli_user_jit_specs_go(raw_code, art, skip_name, exps.tail, cons(fn_h, seen_hs), cons(view, acc_rev))
+						}
+					}
+				}
+			}
+		}
+	}
+
 raw let emit_function := {file, opts, art, name, f, mode, args} => {
 	extracted <- IO.pure(core_extract_from_art(art, name))
 	if (extracted.fst != "Ok") { cli_die(1, raw_append("disp: ", extracted.snd)) }
@@ -718,16 +774,18 @@ raw let emit_function := {file, opts, art, name, f, mode, args} => {
 			if (is_zero(a) || nat_lt(6, a) || a != raw_len(inputs)) { cli_die(2, "disp: wrong entry arity") }
 			else if (mode == "io") {
 				let main := Program.run(opts, t, apply_inputs(f, inputs))
-				cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, main, [])
+				jit_specs <- cli_user_jit_specs_go(Program.flag(opts, "--no-x86-opt"), art, name, art_exports(art), [], [])
+				_ <- cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, main, jit_specs)
+				IO.pure(raw_len(jit_specs))
 			} else {
-				let raw_code := Program.flag(opts, "--no-x86-opt")
-				let (code, tcs) := if (raw_code) { x86_emit_fo_mod(fo) } else { x86_emit_fo_mod_opt(fo) }
-				if (code.is_nil || (not(raw_code) && x86_verify_opt_emit(fo, code, tcs) != true)) {
-					cli_die(1, "disp: rejected x86 emission")
+				let emitted := cli_emit_checked_fo(Program.flag(opts, "--no-x86-opt"), fo)
+				if (emitted.fst != "Ok") {
+					cli_die(1, raw_append("disp: ", emitted.snd))
 				} else {
+					let (code, tcs) := emitted.snd
 					let emit := if (mode == "nat") { x86_emit_elf64_tree_nat } else { x86_emit_elf64_tree_str }
 					_ <- write_product(file, emit(code, tcs, inputs))
-					IO.pure(t)
+					IO.pure(0)
 				}
 			}
 		}
@@ -742,29 +800,35 @@ raw cli_build_cmd := {argv, pins} => {
 	let target := if (Program.flag(opts, "--emit-dag")) { "dag" } else { Program.option(opts, "--target", "x86-elf") }
 	args <- supplied(opts, [])
 	let executable := target == "bin" || target == "x86-elf"
-	_ <- if (not(executable) && (not(args.is_nil) || Program.flag(opts, "--mode") || Program.flag(opts, "--certify"))) {
+	nviews <- if (not(executable) && (not(args.is_nil) || Program.flag(opts, "--mode") || Program.flag(opts, "--certify"))) {
 		cli_die(2, "disp: this target does not support entry arguments, modes or certification")
 	} else if (mode == "staged") {
 		let image := x86_stage_image(f)
-		if (image.fst) { write_product(file, image.snd) }
+		if (image.fst) { _ <- write_product(file, image.snd); IO.pure(0) }
 		else { cli_die(1, raw_append("disp: ", image.snd)) }
-	} else if (target == "wasm") { write_product(file, wasm_emit_bytes(f)) }
+	} else if (target == "wasm") { _ <- write_product(file, wasm_emit_bytes(f)); IO.pure(0) }
 	else if (target == "dag") {
 		pr <- IO.pack_elf_dag(file, [f])
 		if (pr.fst != "Ok") { cli_die(1, "disp: cannot pack program") }
 		else {
 			let (_, roots) := pr.snd
-			IO.print(raw_append("root ", Cost.show(roots.head)))
+			_ <- IO.print(raw_append("root ", Cost.show(roots.head)))
+			IO.pure(0)
 		}
 	} else if (mode == "io" && (f.fst == "Pure" || f.fst == "Op")) {
 		if (not(args.is_nil)) { cli_die(2, "disp: unexpected arguments to IO value") }
-		else { cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, Program.run(opts, t, f), []) }
+		else {
+			jit_specs <- cli_user_jit_specs_go(Program.flag(opts, "--no-x86-opt"), art, entry, art_exports(art), [], [])
+			_ <- cli_emit_elf64_file(x86_emit_elf64_io_jit_split, file, Program.run(opts, t, f), jit_specs)
+			IO.pure(raw_len(jit_specs))
+		}
 	} else { emit_function(file, opts, art, entry, f, mode, args) }
 	_ <- if (executable) {
 		x <- IO.chmod_exec(file)
 		if (x.fst != "Ok") { cli_die(1, "disp: cannot make binary executable") } else { IO.pure(t) }
 	} else { IO.pure(t) }
-	IO.print(raw_str_concat(["disp: BUILT ", file, " (entry=", entry, ", target=", target, ")"]))
+	let view_tag := if (is_zero(nviews)) { "" } else { raw_str_concat([", ", raw_nat_to_str(nviews), " @x86 views"]) }
+	IO.print(raw_str_concat(["disp: BUILT ", file, " (entry=", entry, ", target=", target, view_tag, ")"]))
 }
 
 /// Feed the emitted module directly to wasmtime, with no shared temporary file.
@@ -814,6 +878,9 @@ raw CLI_SELF_JIT_TARGETS := [
 	"tree_eq",
 	"x86_emit_instr",
 	"x86_emit_fo_mod",
+	"x86_opt_fo_mod_pseudos_core",
+	"x86_assemble_pseudos_core",
+	"x86_verify_lower_mod_core",
 	"core_extract_fo_mod",
 	"disp_lex",
 	"parse_disp_surface_tokens",
@@ -830,13 +897,6 @@ raw CLI_SELF_JIT_TARGETS := [
 ] ++ CompilerWork.symbolic
 
 raw cli_view_names := {_packed} => CLI_SELF_JIT_TARGETS
-
-raw let cli_fomod_arity := {fo_mod} => {
-	let (fns, idx) := fo_mod.snd
-	let (_nm, fn_body) := raw_nth(fns, idx)
-	let (sig, _code) := fn_body
-	sig.fst
-}
 
 /// Bootstrap and self-build must validate and emit the same first-order module.
 raw cli_checked_view_fo := {name, handle, extraction} => {

@@ -1,0 +1,189 @@
+// Pure ordinary Disp CLBG `fasta` (zero x86/stage DSL)
+raw open use raw "../../lib/prelude.disp"
+raw open use raw "../../lib/list.disp"
+raw open use raw "../../lib/raw_util.disp"
+raw open use raw "../../lib/io.disp"
+raw let eff_bind := IO.bind
+
+// LSB-first binary unsigned integers (normalized: no trailing false)
+raw let rec b_norm_msb := {msb} =>
+	if (msb.is_nil) { [] }
+	else if (msb.head) { msb }
+	else { b_norm_msb(msb.tail) }
+
+raw let b_norm := {lsb} => raw_rev(b_norm_msb(raw_rev(lsb)))
+
+raw let rec b_inc := {bs} =>
+	if (bs.is_nil) { [true] }
+	else if (bs.head) { [false, ...b_inc(bs.tail)] }
+	else { [true, ...bs.tail] }
+
+raw let rec b_add_c := {a, b, c} =>
+	if (a.is_nil) { if (c) { b_inc(b) } else { b } }
+	else if (b.is_nil) { if (c) { b_inc(a) } else { a } }
+	else {
+		let ah := a.head
+		let bh := b.head
+		let s := if (ah) { if (bh) { c } else { not(c) } } else { if (bh) { not(c) } else { c } }
+		let cr := if (ah) { bh || c } else { bh && c }
+		[s, ...b_add_c(a.tail, b.tail, cr)]
+	}
+
+raw let b_add := {a, b} => b_add_c(a, b, false)
+
+raw let rec b_sub_b := {a, b, bw} =>
+	if (a.is_nil) { [] }
+	else if (b.is_nil) {
+		if (not(bw)) { a }
+		else if (a.head) { [false, ...a.tail] }
+		else { [true, ...b_sub_b(a.tail, [], true)] }
+	} else {
+		let ah := a.head
+		let bh := b.head
+		let d := if (ah) { if (bh) { bw } else { not(bw) } } else { if (bh) { not(bw) } else { bw } }
+		let nb := if (ah) { bh && bw } else { bh || bw }
+		[d, ...b_sub_b(a.tail, b.tail, nb)]
+	}
+
+raw let rec b_lt_msb := {a, b} =>
+	if (a.is_nil) { false }
+	else if (a.head == b.head) { b_lt_msb(a.tail, b.tail) }
+	else { b.head }
+
+raw let b_le := {a, b} => {
+	let ma := b_norm_msb(raw_rev(a))
+	let mb := b_norm_msb(raw_rev(b))
+	let la := raw_len(ma)
+	let lb := raw_len(mb)
+	if (la == lb) { not(b_lt_msb(mb, ma)) } else { nat_lt(la, lb) }
+}
+
+raw let rec b_shl := {k, bs} =>
+	if (bs.is_nil || is_zero(k)) { bs } else { b_shl(nat_pred(k), [false, ...bs]) }
+
+// Multiply by 3877 = 2048 + 1024 + 512 + 256 + 32 + 4 + 1
+raw let b_mul_3877 := {x} => {
+	let x2 := b_shl(2, x)
+	let x5 := b_shl(5, x)
+	let x8 := b_shl(8, x)
+	let x9 := b_shl(9, x)
+	let x10 := b_shl(10, x)
+	let x11 := b_shl(11, x)
+	b_add(b_add(b_add(x, x2), b_add(x5, x8)), b_add(x9, b_add(x10, x11)))
+}
+
+// 29573 in LSB-first binary: 29573 = 0b111001110000101
+raw let B_29573 := [true, false, true, false, false, false, false, true, true, true, false, false, true, true, true]
+// 139968 in LSB-first binary: 139968 = 0b100010001011000000
+raw let B_139968 := [false, false, false, false, false, false, true, true, false, true, false, false, false, true, false, false, false, true]
+
+raw let rec b_mod_msb := {msb, d, r} =>
+	if (msb.is_nil) { r }
+	else {
+		let r1 := if (r.is_nil) { if (msb.head) { [true] } else { [] } } else { [msb.head, ...r] }
+		if (b_le(d, r1)) { b_mod_msb(msb.tail, d, b_norm(b_sub_b(r1, d, false))) }
+		else { b_mod_msb(msb.tail, d, r1) }
+	}
+
+raw let lcg_next := {seed} => {
+	let x := b_add(b_mul_3877(seed), B_29573)
+	b_mod_msb(b_norm_msb(raw_rev(x)), B_139968, [])
+}
+
+// Encode small constants (18-bit) for exact IUB/HS cutoffs
+raw let rec nat_to_bin_go := {n, acc} =>
+	if (is_zero(n)) { acc }
+	else {
+		let half := {
+			let rec h := {k, q} => if (nat_le(2, k)) { h(raw_nat_sub(k, 2), succ(q)) } else { (q, k == 1) }
+			h(n, 0)
+		}
+		[half.snd, ...nat_to_bin_go(half.fst, acc)]
+	}
+
+raw let b_of_hi_lo := {hi, lo} => b_add(b_shl(8, nat_to_bin_go(hi, [])), nat_to_bin_go(lo, []))
+
+// IUB cutoffs (exact floor(cum_p * 139968)):
+// a:37791 c:54587 g:71383 t:109175 B:111974 D:114773 H:117573 K:120372
+// M:123171 N:125971 R:128770 S:131569 V:134369 W:137168 Y:139967
+raw let IUB_TBL := [
+	(b_of_hi_lo(147, 159), 97),
+	(b_of_hi_lo(213, 59),  99),
+	(b_of_hi_lo(278, 215), 103),
+	(b_of_hi_lo(426, 119), 116),
+	(b_of_hi_lo(437, 102), 66),
+	(b_of_hi_lo(448, 85),  68),
+	(b_of_hi_lo(459, 69),  72),
+	(b_of_hi_lo(470, 52),  75),
+	(b_of_hi_lo(481, 35),  77),
+	(b_of_hi_lo(492, 19),  78),
+	(b_of_hi_lo(503, 2),   82),
+	(b_of_hi_lo(513, 241), 83),
+	(b_of_hi_lo(524, 225), 86),
+	(b_of_hi_lo(535, 208), 87),
+	(B_139968,             89)
+]
+
+// HS cutoffs: a:42403 c:70116 g:97766 t:139967
+raw let HS_TBL := [
+	(b_of_hi_lo(165, 163), 97),
+	(b_of_hi_lo(273, 228), 99),
+	(b_of_hi_lo(381, 230), 103),
+	(B_139968,             116)
+]
+
+raw let rec pick_char := {seed, tbl} =>
+	if (tbl.tail.is_nil) { tbl.head.snd }
+	else if (b_le(seed, tbl.head.fst)) { tbl.head.snd }
+	else { pick_char(seed, tbl.tail) }
+
+raw let rec push_str := {s, out_rev} =>
+	if (s.is_nil) { out_rev } else { push_str(s.tail, [s.head, ...out_rev]) }
+
+raw let ALU := "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+
+raw let rec emit_alu := {rem, cur, col, out_rev} =>
+	if (is_zero(rem)) { if (is_zero(col)) { out_rev } else { [10, ...out_rev] } }
+	else {
+		let cur1 := if (cur.is_nil) { ALU } else { cur }
+		let out1 := [cur1.head, ...out_rev]
+		let col1 := succ(col)
+		if (col1 == 60) { emit_alu(nat_pred(rem), cur1.tail, 0, [10, ...out1]) }
+		else { emit_alu(nat_pred(rem), cur1.tail, col1, out1) }
+	}
+
+raw let rec emit_rand := {rem, seed, tbl, col, out_rev} =>
+	if (is_zero(rem)) { (seed, if (is_zero(col)) { out_rev } else { [10, ...out_rev] }) }
+	else {
+		let s1 := lcg_next(seed)
+		let ch := pick_char(s1, tbl)
+		let out1 := [ch, ...out_rev]
+		let col1 := succ(col)
+		if (col1 == 60) { emit_rand(nat_pred(rem), s1, tbl, 0, [10, ...out1]) }
+		else { emit_rand(nat_pred(rem), s1, tbl, col1, out1) }
+	}
+
+// 42 = 0b101010
+raw let B_42 := [false, true, false, true, false, true]
+
+raw let fasta_main := {n} => {
+	let o0 := push_str(">ONE Homo sapiens alu", [])
+	let o1 := emit_alu(raw_nat_add(n, n), ALU, 0, [10, ...o0])
+	let o2 := [10, ...push_str(">TWO IUB ambiguity codes", o1)]
+	let (s1, o3) := emit_rand(raw_nat_mul(n, 3), B_42, IUB_TBL, 0, o2)
+	let o4 := [10, ...push_str(">THREE Homo sapiens frequency", o3)]
+	let (_s2, o5) := emit_rand(raw_nat_mul(n, 5), s1, HS_TBL, 0, o4)
+	raw_rev(o5)
+}
+
+raw let rec parse_nat_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, raw_nat_add(raw_nat_mul(acc, 10), raw_nat_sub(xs.head, 48))) }
+
+raw solve := {arg} => fasta_main(parse_nat_go(arg, 0))
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "1000" } else { args.head }
+	IO.write_stdout(solve(arg))
+}

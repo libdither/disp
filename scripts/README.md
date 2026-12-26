@@ -29,4 +29,5 @@ including Python drivers, in `scripts/capped.sh` on a development machine.
 - [Checker workloads](../bench/antt/README.md) cover dependency changes, arithmetic, lists and Church conversion.
 - [Proposal experiments](../bench/proposals/README.md) compare bounded local search, a structural ordering and external rankings on fresh programs.
 - [Hardware benchmarks](../bench/wire/) hold the [sum](../bench/wire/sum4.py), [x86 loops](../bench/wire/x86.py) and [Vulkan](../bench/wire/gpu.py) studies.
+- `bench-clbg-ordinary.py COMPILER` builds, SHA-256 verifies against `bench/games/games.json`, and measures the 10 ordinary-Disp CLBG benchmarks in [bench/clbg_ordinary/](../bench/clbg_ordinary/README.md) (compiled via `--mode=io` with native `@x86` views or `--mode=str`, zero staged/x86 DSL).
 - The [wire search](../archive/experiments/wire/README.md) and [proof policy](../archive/experiments/proof-policy/evolve.py) experiments run separately from the compiler build.
