@@ -103,32 +103,122 @@ raw let app_head := {row, env, f, x} =>
 	v_is_sym(f) || is_fix_val(f) || (row != ROW_FULL && fold_call(row, f, x)) ||
 	is_stem(cut_hint(env, f))
 
+raw let rec nat_sub := {a, b} => if (is_zero(b)) { a } else { nat_sub(nat_pred(a), nat_pred(b)) }
+
 raw let erased_head := {f} =>
 	if (v_is_conc(f)) { v_conc((t, v_conc_val(f))) } else { v_fork(v_leaf, f) }
 
-raw let rec any_erased_pi := {facts} =>
-	if let Fork(hd, rest) = facts {
-		let (tag, pay) := hd
-		(tag == ENV_PI && v_k_shaped(pay.fst)) || any_erased_pi(rest)
+/// Scan fact entries in one native pass to cache optional pause triggers.
+raw let rec scan_facts_go := {facts, er, rec_f, cut, rpred} =>
+	if ((er && rec_f && cut && rpred) || not(is_fork(facts))) { (er, rec_f, cut, rpred) }
+	else {
+		let (tag, pay) := facts.fst
+		let er1 := er || (tag == ENV_PI && v_k_shaped(pay.fst))
+		let rec1 := rec_f || tag == ENV_REC
+		let cut1 := cut || tag == "CutHint"
+		let rpred1 := rpred || tag == "RecursivePredicate"
+		scan_facts_go(facts.snd, er1, rec1, cut1, rpred1)
+	}
+
+raw let scan_facts := {facts} => scan_facts_go(facts, false, false, false, false)
+
+raw let rec any_sym_univ := {facts} =>
+	if let Fork((tag, pay), rest) = facts {
+		(tag == ENV_UNIV && v_is_sym(pay.fst)) || any_sym_univ(rest)
+	} else { false }
+
+raw let rec has_conc_pi := {facts} =>
+	if let Fork((tag, pay), rest) = facts {
+		(tag == ENV_PI && v_is_conc(pay.fst) && not(is_fix_val(pay.fst)) && not(Ops.is_triage_val(pay.fst))) ||
+		has_conc_pi(rest)
 	} else { false }
 
 raw let has_erased_pi := {facts, f} =>
 	is_stem(env_lookup_tagged(facts, ENV_PI, erased_head(f)))
 
-/// Pause at symbolic application, structural recursion, case splits and closed cut hints.
-raw let search_step_core := {has_er, row, env, m} =>
+raw let rec pure_abstract_ty := {ctx, fuel, ty0} => {
+	let ty := Env.resolve(ctx.env, ty0)
+	if (v_is_sym(ty) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, ty))) { true }
+	else if (is_zero(fuel) || v_is_conc(ty) || is_stem(sigma_parts(ty))) { false }
+	else if let Stem((_, fam)) = inspect_family(ctx, 0, ty) {
+		v_k_shaped(fam) && pure_abstract_ty(ctx, nat_pred(fuel), v_right(fam))
+	} else { false }
+}
+
+raw let rec bottom_frame := {st} =>
+	if let Fork(fr, rest) = st {
+		if (is_nil(rest)) { t(fr) } else { bottom_frame(rest) }
+	} else { t }
+
+raw let rec in_term_pos := {st} =>
+	if let Fork(fr, rest) = st {
+		if (is_nil(rest)) { MFrame.is_f_res(fr) || MFrame.is_f_fam(fr) }
+		else { in_term_pos(rest) }
+	} else { false }
+
+raw let rec has_sym_arg := {subst, st} =>
+	if let Fork(fr, rest) = st {
+		if (MFrame.is_f_to(fr)) { v_is_sym(resolve_head(subst, fr.snd)) || has_sym_arg(subst, rest) }
+		else { false }
+	} else { false }
+
+raw let eval_fam := {env, fl, fam, arg} =>
+	if (v_k_shaped(fam)) { t(v_right(fam)) }
+	else { eval_mach(env, fl, Mach.MRun(fam, arg, nil)) }
+
+raw let is_abstract_goal := {ctx, st} =>
+	if (not(has_conc_pi(ctx.env.facts) && any_sym_univ(ctx.env.facts))) { false }
+	else if let Stem(fr) = bottom_frame(st) {
+		if (MFrame.is_f_res(fr)) { pure_abstract_ty(ctx, 4, fr.snd) }
+		else if (MFrame.is_f_fam(fr)) {
+			let (fam, arg) := fr.snd
+			if (v_k_shaped(fam) || (v_is_sym(arg) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, arg)))) {
+				if let Stem(ty) = eval_fam(ctx.env, 1024, fam, arg) { pure_abstract_ty(ctx, 4, ty) }
+				else { false }
+			} else { false }
+		} else { false }
+	} else { false }
+
+raw let is_poly_pi := {pi_hit} =>
+	if let Stem(sig) = pi_hit {
+		is_fork(sig) && (sig.fst == v_conc(Type_0) || sig.fst == v_conc(Type_1))
+	} else { false }
+
+/// Pause at symbolic application, structural recursion, case splits, polymorphic opaque lemmas,
+/// polymorphic abstract-goal calls and closed cut hints.
+raw let search_step_core := {cfg, row, env, m} =>
 	match m {
 		Mach.MRun(f0, x0, st) => {
 			let f := resolve_head(env.subst, f0)
-			let x := resolve_head(env.subst, x0)
-			let pause := f != v_conc(tree_eq) && (
-				(is_fix_val(f) && row_has(row, Cap.Ind) && is_stem(env_lookup_tagged(env.facts, ENV_REC, f))) ||
-				(v_is_sym(x) && is_stem(cut_hint(env, f))) ||
-				(((v_is_sym(x) && is_fix_val(f)) || (row != ROW_FULL && fold_call(row, f, x))) &&
-					(is_stem(env_lookup_tagged(env.facts, ENV_PI, f)) || (has_er && has_erased_pi(env.facts, f)))))
-			if (pause && not(Env.has_pred(env, x, f)) && not(is_stem(env_lookup_memo(env.memo, env, f, x)))) {
-				Mach.MStuck(f, x, st)
-			} else { m_step_env(env, false, m) }
+			let fx := is_fix_val(f)
+			let (any_nf, flags_cfg) := cfg
+			if (not(fx || any_nf)) { m_step_env(env, false, m) }
+			else {
+				let (has_er, can_ind, has_cut, has_rpred, non_full, abs_goal, run_mode) := flags_cfg
+				let x := resolve_head(env.subst, x0)
+				let pause := f != v_conc(tree_eq) && (
+					(can_ind && fx && is_stem(env_lookup_tagged(env.facts, ENV_REC, f))) ||
+					(v_is_sym(x) && (
+						(has_cut && is_stem(env_lookup_tagged(env.facts, "CutHint", f))) ||
+						(fx && (
+							if (indexed_family(f)) { not(env_has_pair(env.facts, "Unfold", f, t)) }
+							else if (has_rpred && v_is_conc(f) && f != v_conc(and_then) && not(is_opaque_fix(f))) {
+								is_stem(env_lookup_tagged(env.facts, "RecursivePredicate", t))
+							} else { false }
+						))
+					)) ||
+					(abs_goal && v_is_sym(x) && is_stem(env_lookup_tagged(env.facts, ENV_UNIV, x)) &&
+						v_is_conc(f) && not(fx) && not(Ops.is_triage_val(f)) && in_term_pos(st) &&
+						is_stem(env_lookup_tagged(env.facts, ENV_PI, f))) ||
+					(run_mode && fx && not(v_is_sym(x)) && is_opaque_fix(f) &&
+						has_sym_arg(env.subst, st) &&
+						is_poly_pi(env_lookup_tagged(env.facts, ENV_PI, f))) ||
+					(((fx && v_is_sym(x)) || (non_full && fold_call(row, f, x))) &&
+						(is_stem(env_lookup_tagged(env.facts, ENV_PI, f)) || (has_er && has_erased_pi(env.facts, f)))))
+				if (pause && not(Env.has_pred(env, x, f)) && not(is_stem(env_lookup_memo(env.memo, env, f, x)))) {
+					Mach.MStuck(f, x, st)
+				} else { m_step_env(env, false, m) }
+			}
 		},
 		_ => m,
 	}
@@ -136,7 +226,9 @@ raw let search_step_core := {has_er, row, env, m} =>
 /// Operand search pauses at StepGoal. During an effect check, also stop at and_then
 /// before the head can be unfolded or an application hint can hide the sequence.
 raw let scan_effect := "Effect"
-raw let rec auto_search_run_go := {has_er, row, mode, ctx, budget, used, m} =>
+raw let mode_run_abs := "RunAbs"
+
+raw let rec auto_search_run_go := {cfg, row, mode, ctx, budget, used, m} =>
 	if (not(Mach.is_m_run(m))) { (used, m) }
 	else {
 		let (f, x, st) := m.snd
@@ -147,15 +239,23 @@ raw let rec auto_search_run_go := {has_er, row, mode, ctx, budget, used, m} =>
 			if let Stem(thunk) = seq { (used, t((Env.resolve(env, f), Env.resolve(env, x), thunk))) }
 			else if (is_zero(budget)) { (used, m) }
 			else {
-				let next := search_step_core(has_er, row, env, m)
+				let next := search_step_core(cfg, row, env, m)
 				if (Mach.is_m_stuck(next)) { (used, next) }
-				else { auto_search_run_go(has_er, row, mode, ctx, nat_pred(budget), succ(used), next) }
+				else { auto_search_run_go(cfg, row, mode, ctx, nat_pred(budget), succ(used), next) }
 			}
 		}
 	}
 
-raw auto_search_run := {row, mode, ctx, budget, used, m} =>
-	auto_search_run_go(any_erased_pi(ctx.env.facts), row, mode, ctx, budget, used, m)
+raw auto_search_run := {row, mode, ctx, budget, used, m} => {
+	let abs_goal := mode == mode_run_abs
+	let run_mode := abs_goal || mode == true
+	let inner_mode := if (abs_goal) { true } else { mode }
+	let (has_er, has_rec, has_cut, has_rpred) := scan_facts(ctx.env.facts)
+	let non_full := row != ROW_FULL
+	let cfg := (has_cut || non_full || abs_goal,
+		(has_er, has_rec && row_has(row, Cap.Ind), has_cut, has_rpred, non_full, abs_goal, run_mode))
+	auto_search_run_go(cfg, row, inner_mode, ctx, budget, used, m)
+}
 
 raw let with_step_goal := {steps, proof} =>
 	if (is_zero(steps) || not(is_stem(proof))) { proof }
@@ -176,14 +276,16 @@ raw let rec remaining_signatures := {fn, attempt, facts, failed} =>
 
 raw let try_signatures := {fn, attempt, facts} => remaining_signatures(fn, attempt, facts, [])
 
-raw let try_pi := {row, env, f, x, attempt} =>
-	if (app_head(row, env, f, x)) {
+raw let try_pi_with := {allow_conc, row, env, f, x, attempt} =>
+	if (allow_conc || app_head(row, env, f, x)) {
 		// A specialization for nested lists can otherwise force an exhaustive search on a flat list.
 		let try_group := {known} => try_signatures(f, {fn, sig} =>
 			if (Env.has_type(env, x, sig.fst) == known) { attempt(fn, sig) } else { t }, env.facts)
 		let direct := try_group(true)
 		if (is_stem(direct)) { direct } else { try_group(false) }
 	} else { t }
+
+raw let try_pi := try_pi_with(false)
 
 raw let emit_app := {go_arg, cont, depth, fl, ctx, fn, sig, x, rty} =>
 	if let Stem(px) = go_arg(depth, ctx, goal_call(sig.fst, x)) {
@@ -197,9 +299,7 @@ raw let emit_app := {go_arg, cont, depth, fl, ctx, fn, sig, x, rty} =>
 /// Prove the result type of an indexed recursive field before replaying StepHyp.
 raw let refine_app := {row, go, go_cut, depth, fl, ctx, f, x, cont} => {
 	let apply := {c} => try_pi(row, c.env, f, x, {fn, sig} =>
-		if let Stem(rt) = eval_mach(c.env, fl, Mach.MRun(sig.snd, x, nil)) {
-			emit_app(go, cont, depth, fl, c, fn, sig, x, rt)
-		} else { t })
+		if let Stem(rt) = eval_fam(c.env, fl, sig.snd, x) { emit_app(go, cont, depth, fl, c, fn, sig, x, rt) } else { t })
 	if let Stem(cut) = pending_cut(ctx.env, f, x) { emit_cut(go_cut, ctx, cut, apply) }
 	else { apply(ctx) }
 }
@@ -614,8 +714,7 @@ raw let frame_exp_ty := {env, fl, fr} =>
 	if (MFrame.is_f_res(fr)) { t(fr.snd) }
 	else if (MFrame.is_f_fam(fr)) {
 		let (fam, arg) := fr.snd
-		if (v_k_shaped(fam)) { t(v_right(fam)) }
-		else { eval_mach(env, fl, Mach.MRun(fam, arg, nil)) }
+		eval_fam(env, fl, fam, arg)
 	} else { t }
 
 raw let rec extract_spine := {env, fl, st, args_rev} =>
@@ -663,9 +762,7 @@ raw let rec match_spine_args := {ctx, fl, pvars, ty0, args, exp_ty, binds} => {
 			let b1 := if let Stem(at) = arg_ty {
 				if let Stem(bm) = match_ty(ctx, fl, pvars, dom, at, binds, 8) { bm } else { binds }
 			} else { binds }
-			let next_ty := if (v_k_shaped(fam)) { t(v_right(fam)) }
-				else { eval_mach(ctx.env, fl, Mach.MRun(fam, arg, nil)) }
-			if let Stem(nt) = next_ty { match_spine_args(ctx, fl, pvars, nt, rest_args, exp_ty, b1) }
+			if let Stem(nt) = eval_fam(ctx.env, fl, fam, arg) { match_spine_args(ctx, fl, pvars, nt, rest_args, exp_ty, b1) }
 			else { b1 }
 		} else { binds }
 	} else if let Stem(ret_ty) = exp_ty {
@@ -722,7 +819,8 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 		let (sig, orig) := stem_child(env_lookup_tagged(ctx.env.facts, ENV_REC, f))
 		let (A, fam) := sig
 		if (v_strict_subterm(deep_resolve(ctx.env.subst, x), deep_resolve(ctx.env.subst, orig))) {
-			let (_sf, mfam) := auto_search_run(row, false, ctx, fl, 0, Mach.MRun(fam, x, nil))
+			let mfam := if (v_k_shaped(fam)) { Mach.MDone(v_right(fam)) }
+				else { auto_search_run(row, false, ctx, fl, 0, Mach.MRun(fam, x, nil)).snd }
 			match mfam {
 				Mach.MStuck(ff, xf, stf) =>
 					if (not(is_zero(fl)) && not(ff == f && xf == x)) {
@@ -759,9 +857,14 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 	}
 	// 6. Assumed `LPi(f, A, fam)` -> `ProofOp.Pi_App` (falls through to erased Pi / triage if needed)
 	else {
+		let allow_conc := v_is_conc(f) && not(is_fix_val(f)) && not(Ops.is_triage_val(f)) &&
+			v_is_sym(x) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, x)) &&
+			in_term_pos(st) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_PI, f)) &&
+			is_abstract_goal(ctx, st)
 		let r_pi := if (row_has(row, Cap.Pi)) {
-			try_pi(row, ctx.env, f, x, {fn, sig} => {
-				let (_sf, mfam) := auto_search_run(row, false, ctx, fl, 0, Mach.MRun(sig.snd, x, nil))
+			try_pi_with(allow_conc, row, ctx.env, f, x, {fn, sig} => {
+				let mfam := if (v_k_shaped(sig.snd)) { Mach.MDone(v_right(sig.snd)) }
+					else { auto_search_run(row, false, ctx, fl, 0, Mach.MRun(sig.snd, x, nil)).snd }
 				match mfam {
 					Mach.MStuck(ff, xf, stf) =>
 						if (not(is_zero(fl)) && not(ff == f && xf == x)) {
@@ -824,6 +927,11 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 					t(ProofOp.W_Unpack(u, fl).with_k(pf))
 				} else { t }
 			} else { split_symbol(row, go, go_cut, depth, fl, ctx, goal, x) }
+		}
+		else if (not(v_is_sym(f)) && not(Ops.is_triage_val(f)) && not(is_nil(st)) &&
+			goal == Goal.Eff(Mach.MRun(f, x, st)) &&
+			((is_fix_val(f) && not(v_is_sym(x)) && is_opaque_fix(f)) || allow_conc)) {
+			with_step_goal(1, go(depth, ctx, Goal.Eff(m_step_env(ctx.env, false, Mach.MRun(f, x, st)))))
 		}
 		else { t }
 	}
@@ -1043,7 +1151,7 @@ raw let rec formation_app := {go, depth, fl, ctx, goal, m} =>
 		} else {
 			let top := st.fst
 			try_signatures(fn, {_, sig} =>
-				if let Stem(T) = eval_mach(ctx.env, fl, Mach.MRun(sig.snd, arg, nil)) {
+				if let Stem(T) = eval_fam(ctx.env, fl, sig.snd, arg) {
 					if ((final && is_stem(inspect_family(ctx, 1, top.snd)) && is_stem(inspect_family(ctx, 1, T))) ||
 						(more && is_stem(inspect_family(ctx, 0, T)))) {
 						emit_app(go, {next} => go(depth, next, goal), depth, fl, ctx, fn, sig, arg, T)
@@ -1111,11 +1219,14 @@ raw let check_value := {share, row, go, choice, descend, choices, stuck, init_d,
 	}
 }
 
+raw let share_burst := 1024
 raw let memo_window := 2048
+/// Must stay `< memo_window` so speculative witness calls cannot reenter burst recovery.
+raw let witness_fuel := 1536
 
 /// Only memoize repeated symbolic operands expensive enough to offset extra lookups during replay.
 raw let rec shared_call := {ctx, left, fl, m, seen, tried} =>
-	if (is_zero(left)) { t }
+	if (is_zero(left) || is_zero(fl)) { t }
 	else if let Mach.MRun(f, x, _) = m {
 		let key := (f, x)
 		let next := {xs, ys} => shared_call(ctx, nat_pred(left), nat_pred(fl),
@@ -1123,13 +1234,14 @@ raw let rec shared_call := {ctx, left, fl, m, seen, tried} =>
 		if (not(v_is_sym(x) && v_is_fork(f) && v_is_stem(v_left(f))) || row_has(tried, key)) { next(seen, tried) }
 		else if (not(row_has(seen, key))) { next(cons(key, seen), tried) }
 		else {
-			let call := Mach.MRun(f, x, nil)
-			let hit := if (Mach.is_m_run(m_steps_env_go(512, ctx.env, false, call))) { eval_mach(ctx.env, memo_window, call) }
-				else { t }
-			if (is_stem(hit) && v_wf(ctx.next, f) && v_wf(ctx.next, x)) {
-				let u := ctx.next
-				let env := ctx.env.push_memo(key, u).push_eq(v_sym(u), hit.fst).push_subst(u, hit.fst)
-				t((fl, Ctx.new(env, succ(u)), ProofOp.Ind_MemoEval(f, x, memo_window)))
+			let m1 := m_steps_env_go(512, ctx.env, false, Mach.MRun(f, x, nil))
+			let hit := if (Mach.is_m_run(m1)) { eval_mach(ctx.env, 1536, m1) } else { t }
+			if let Stem(val) = hit {
+				if (v_wf(ctx.next, f) && v_wf(ctx.next, x)) {
+					let u := ctx.next
+					let env := ctx.env.push_memo(key, u).push_eq(v_sym(u), val).push_subst(u, val)
+					t((fl, Ctx.new(env, succ(u)), ProofOp.Ind_MemoEval(f, x, memo_window)))
+				} else { next(seen, cons(key, tried)) }
 			} else { next(seen, cons(key, tried)) }
 		}
 	} else { t }
@@ -1145,38 +1257,64 @@ raw let rec one_signature := {facts, f, sig} =>
 		else { one_signature(rest, f, sig) }
 	} else { sig }
 
+/// True when newly prepended facts down to `stop` leave `(f, A)` signature and universe facts intact.
+raw let rec delta_keeps_sig := {facts, stop, f, ef, A} =>
+	if (facts == stop || not(is_fork(facts))) { true }
+	else {
+		let (tag, p) := facts.fst
+		let bad := (p.fst == f && (tag == ENV_PI || tag == ENV_REC || tag == "CutHint")) ||
+			(tag == ENV_PI && p.fst == ef) || (tag == ENV_UNIV && p.fst == A)
+		not(bad) && delta_keeps_sig(facts.snd, stop, f, ef, A)
+	}
+
 /// A known argument at an assumed universe needs only the usual Transfer proof.
-raw let known_call := {row, fl, ctx, cur} =>
+raw let known_call := {cache, row, fl, ctx, cur} =>
 	if let Mach.MStuck(f, x, _) = cur {
 		let env := ctx.env
 		if (not(v_is_sym(f) && row_has(row, Cap.Pi) && row_has(row, Cap.Univ))) { t }
-		else if let Stem(sig) = one_signature(env.facts, f, t) {
-			let A := Env.resolve(env, sig.fst)
-			let lvl := env_lookup_tagged(env.facts, ENV_UNIV, A)
-			if (is_stem(lvl) && Env.has_type(env, x, A)) {
-				let (_, m) := auto_search_run(row, false, ctx, fl, 0, Mach.MRun(sig.snd, x, nil))
-				if let Mach.MDone(ty) = m {
-					let next := Ops.call_env(ctx, f, x, Env.resolve(env, ty))
-					let px := ProofOp.Univ_Transfer(fl, lvl.fst)
-					t((Ctx.new(next, succ(ctx.next)), ProofOp.Pi_App(f, sig, x, fl), px))
+		else {
+			let hit := if let Stem((cf, csig, cA, clvl)) = cache {
+				if (cf == f) { t((csig, cA, clvl)) } else { t }
+			} else { t }
+			let resolved := if (is_stem(hit)) { hit }
+				else if let Stem(sig) = one_signature(env.facts, f, t) {
+					let A := Env.resolve(env, sig.fst)
+					if let Stem(lvl) = env_lookup_tagged(env.facts, ENV_UNIV, A) { t((sig, A, lvl)) } else { t }
+				} else { t }
+			if let Stem((sig, A, lvl)) = resolved {
+				if (Env.has_type(env, x, A)) {
+					let ty_o := if (v_k_shaped(sig.snd)) { t(v_right(sig.snd)) }
+						else if let Mach.MDone(ty) = auto_search_run(row, false, ctx, fl, 0,
+							Mach.MRun(sig.snd, x, nil)).snd { t(ty) }
+						else { t }
+					if let Stem(ty) = ty_o {
+						let next := Ops.call_env(ctx, f, x, Env.resolve(env, ty))
+						let next_cache := if (next.subst == env.subst &&
+							delta_keeps_sig(next.facts, env.facts, f, erased_head(f), A)) {
+							t((f, sig, A, lvl))
+						} else { t }
+						let px := ProofOp.Univ_Transfer(fl, lvl)
+						t((Ctx.new(next, succ(ctx.next)), ProofOp.Pi_App(f, sig, x, fl), px, next_cache))
+					} else { t }
 				} else { t }
 			} else { t }
-		} else { t }
+		}
 	} else { t }
 
 /// Save proof frames explicitly so a long application spine doesn't consume the evaluator stack.
-raw let rec peel_calls := {row, fl, levels, ctx, steps, cur, rev} =>
-	if (is_zero(levels)) { (levels, ctx, rev) }
-	else if let Stem((next, op, px)) = known_call(row, fl, ctx, cur) {
+raw let rec peel_calls := {cache, can_ind, run_mode, row, fl, levels, ctx, steps, cur, rev} =>
+	if (is_zero(levels)) { (levels, ctx, rev, steps, cur) }
+	else if let Stem((next, op, px, next_cache)) = known_call(cache, row, fl, ctx, cur) {
 		let start := m_resume(cur)
 		let calls := cons((steps, op, px, start), rev)
 		let next_levels := nat_pred(levels)
-		if (next.env.pruned) { (next_levels, next, calls) }
+		if (next.env.pruned) { (next_levels, next, calls, 0, start) }
 		else {
-			let (n, stop) := auto_search_run(row, true, next, fl, 0, start)
-			peel_calls(row, fl, next_levels, next, n, stop, calls)
+			let burst := if (can_ind && nat_le(memo_window, fl)) { share_burst } else { fl }
+			let (n, stop) := auto_search_run(row, run_mode, next, burst, 0, start)
+			peel_calls(next_cache, can_ind, run_mode, row, fl, next_levels, next, n, stop, calls)
 		}
-	} else { (levels, ctx, rev) }
+	} else { (levels, ctx, rev, steps, cur) }
 
 raw let rec wrap_calls := {calls, proof} =>
 	if let Fork((n, op, px, _), tl) = calls {
@@ -1184,17 +1322,155 @@ raw let rec wrap_calls := {calls, proof} =>
 		else { t }
 	} else { proof }
 
+raw let continue_to := {run_mode, row, target, ctx, steps, cur} =>
+	auto_search_run(row, run_mode, ctx, nat_sub(target, steps), steps, cur)
+
+raw let run_initial_burst := {can_ind, run_mode, row, fl, ctx, m} => {
+	let burst := if (can_ind && nat_le(memo_window, fl)) { share_burst } else { fl }
+	auto_search_run(row, run_mode, ctx, burst, 0, m)
+}
+
+raw let is_burst_hit_at := {can_ind, lim, fl, steps, cur} =>
+	if let Mach.MRun(_, _, st) = cur {
+		not(is_nil(st)) && steps == lim && can_ind && nat_lt(lim, fl)
+	} else { false }
+
+raw let lazy_val_eq := {f, a, v, u} => if (is_leaf(u)) { Eq(f(a), v) } else { Unit }
+
+raw let rec collect_conc_typed := {facts, cap, acc} =>
+	if (is_zero(cap)) { acc }
+	else if let Fork((tag, pay), rest) = facts {
+		if (tag == ENV_TYPED && v_is_conc(pay.fst) && not(row_has(acc, pay))) {
+			collect_conc_typed(rest, nat_pred(cap), cons(pay, acc))
+		} else { collect_conc_typed(rest, cap, acc) }
+	} else { acc }
+
+raw let rec has_dom_arg := {args, dom} =>
+	if let Fork((_, ty), rest) = args { ty == dom || has_dom_arg(rest, dom) } else { false }
+
+raw let rec scan_witness_targets := {env, left, m, acc} =>
+	if (is_zero(left)) { acc }
+	else if let Mach.MRun(f0, x0, _) = m {
+		let f := resolve_head(env.subst, f0)
+		let x := resolve_head(env.subst, x0)
+		let next := m_step_env(env, false, m)
+		if (v_is_conc(f) && not(is_fix_val(f)) && not(v_k_shaped(f)) && not(Ops.is_triage_val(f)) &&
+			v_is_sym(x) && is_stem(env_lookup_tagged(env.facts, ENV_UNIV, x)) &&
+			not(is_stem(env_lookup_memo(env.memo, env, f, x))) &&
+			not(is_stem(env_lookup_tagged(env.facts, ENV_PI, f)))) {
+			scan_witness_targets(env, nat_pred(left), next, cons((f, x), acc))
+		} else { scan_witness_targets(env, nat_pred(left), next, acc) }
+	} else { acc }
+
+raw let rec match_arg_for_pi := {ctx, targets, fn, sig, B, args, eval_cap} =>
+	if (is_zero(eval_cap)) { (0, t) }
+	else if let Fork((arg, A_ty), rest) = args {
+		if (A_ty == sig.fst && not(is_stem(env_lookup_memo(ctx.env.memo, ctx.env, fn, arg)))) {
+			let hit := if let Stem(val) = eval_mach(ctx.env, 1024, Mach.MRun(fn, arg, nil)) {
+				if let Stem(x) = val_lookup(targets, val) { t((fn, sig, arg, B, val, x)) } else { t }
+			} else { t }
+			if (is_stem(hit)) { (nat_pred(eval_cap), hit) }
+			else { match_arg_for_pi(ctx, targets, fn, sig, B, rest, nat_pred(eval_cap)) }
+		} else { match_arg_for_pi(ctx, targets, fn, sig, B, rest, eval_cap) }
+	} else { (eval_cap, t) }
+
+raw let rec find_closed_witness := {ctx, targets, conc_args, pi_facts, pi_cap, eval_cap} =>
+	if (is_zero(pi_cap) || is_zero(eval_cap)) { t }
+	else if let Fork((tag, pay), rest) = pi_facts {
+		if (tag == ENV_PI) {
+			let (fn, sig) := pay
+			let next_pi := nat_pred(pi_cap)
+			if (v_is_conc(fn) && is_fork(sig) && v_k_shaped(sig.snd) && has_dom_arg(conc_args, sig.fst)) {
+				let B := v_right(sig.snd)
+				if (is_stem(inspect_family(ctx, 0, B))) {
+					let (ec1, hit) := match_arg_for_pi(ctx, targets, fn, sig, B, conc_args, eval_cap)
+					if (is_stem(hit)) { hit }
+					else { find_closed_witness(ctx, targets, conc_args, rest, next_pi, ec1) }
+				} else { find_closed_witness(ctx, targets, conc_args, rest, next_pi, eval_cap) }
+			} else { find_closed_witness(ctx, targets, conc_args, rest, next_pi, eval_cap) }
+		} else { find_closed_witness(ctx, targets, conc_args, rest, pi_cap, eval_cap) }
+	} else { t }
+
+/// Transfer a verified `Pi` type onto an evaluated closed value `V = fn(arg)` via `Pure_Cut` + `Pi_App`,
+/// avoiding exponential symbolic unfolding of `V` when congruence suffices.
+raw let try_witness_closed_value := {synth, share, row, fl, init_d, depth, choices, ctx, m, levels} =>
+	if (not(row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) || is_zero(levels) || not(nat_le(memo_window, fl))) { t }
+	else {
+		let conc_args := rev_vals(collect_conc_typed(ctx.env.facts, 32, []), [])
+		if (is_nil(conc_args)) { t }
+		else {
+			let targets := rev_vals(scan_witness_targets(ctx.env, 1024, m, []), [])
+			if (is_nil(targets)) { t }
+			else if let Stem(hit) = find_closed_witness(ctx, targets, conc_args, ctx.env.facts, 64, 8) {
+				let (fn, sig, arg, B, V, x) := hit
+				let cut_fam := lazy_val_eq(v_conc_val(fn), v_conc_val(arg), v_conc_val(V))
+				let cut_T := Pi(Unit, cut_fam)
+				let cut_v := {_u} => t
+				let pf_cut := ProofOp.Pi_Check(512).with_k(ProofOp.Pure_Check(2048))
+				let c1 := ctx.with_env(Ty.assume_val(ctx, v_conc(cut_T), v_conc(cut_v)))
+				let lv_spec := if (nat_lt(16, levels)) { 16 } else { nat_pred(levels) }
+				let ch_spec := if (nat_lt(4, choices)) { 4 } else { choices }
+				let run_spec := {c, g} => synth(share, row, witness_fuel, init_d, depth, c, g, [], lv_spec, ch_spec, t)
+				if let Stem(pf_arg) = run_spec(c1, goal_call(sig.fst, arg)) {
+					let c2 := Ctx.new(Ops.call_env(c1, fn, arg, B), succ(c1.next))
+					let sig_eq := (v_conc(Unit), v_conc(cut_fam))
+					if let Stem(rt_eq) = eval_mach(c2.env, 1024, Mach.MRun(v_conc(cut_fam), v_leaf, nil)) {
+						let c3 := Ctx.new(Ops.call_env(c2, v_conc(cut_v), v_leaf, rt_eq), succ(c2.next))
+						if let Stem(r_sig) = env_lookup_tagged(c3.env.facts, ENV_PI, V) {
+							if let Stem(rty_x) = eval_fam(c3.env, 1024, r_sig.snd, x) {
+								if let Stem(pf_x) = run_spec(c3, goal_call(r_sig.fst, x)) {
+									let c4 := Ctx.new(Ops.call_env(c3, V, x, rty_x), succ(c3.next))
+									if let Stem(pf_rest) = run_spec(c4, Goal.Eff(m)) {
+										let p4 := ProofOp.Pi_App(V, r_sig, x, 1024).with_k((pf_x, pf_rest))
+										let p3 := ProofOp.Pi_App(v_conc(cut_v), sig_eq, v_leaf, 1024)
+											.with_k((ProofOp.Pure_Check(64), p4))
+										let p2 := ProofOp.Pi_App(fn, sig, arg, 1024).with_k((pf_arg, p3))
+										t(ProofOp.Pure_Cut(cut_T, cut_v).with_k((pf_cut, p2)))
+									} else { t }
+								} else { t }
+							} else { t }
+						} else { t }
+					} else { t }
+				} else { t }
+			} else { t }
+		}
+	}
+
+raw let try_share_goal := {synth, share, row, fl, init_d, depth, choices, ctx, m, levels} =>
+	if (nat_le(memo_window, fl)) {
+		if let Stem((left, c2, op)) = shared_call(ctx, memo_window, fl, m, [], []) {
+			let c3 := c2.with_env(c2.env.push_fact(("MemoShared", t, t)))
+			if let Stem(pf) = synth(share, row, left, init_d, depth, c3, Goal.Eff(m), [],
+				nat_pred(levels), choices, t) {
+				t(op.with_k(pf))
+			} else { t }
+		} else { t }
+	} else { t }
+
+raw let advance_burst := {
+	synth, share, row, fl, init_d, depth, choices, can_ind, run_mode, ctx, m, levels, steps0, cur0
+} =>
+	if (not(nat_le(memo_window, fl) && is_burst_hit_at(can_ind, share_burst, fl, steps0, cur0))) { (t, (steps0, cur0)) }
+	else {
+		let w0 := if (any_sym_univ(ctx.env.facts) && not(env_has_pair(ctx.env.facts, "MemoShared", t, t))) {
+			try_witness_closed_value(synth, share, row, fl, init_d, depth, choices, ctx, m, levels)
+		} else { t }
+		if (is_stem(w0)) { (w0, (steps0, cur0)) }
+		else { (t, continue_to(run_mode, row, fl, ctx, steps0, cur0)) }
+	}
+
 // A failed argument proof can request the same application again. Backtrack
 // when the goal and all its premises already occur on this search path.
-raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, levels, choices} =>
+// `pre` carries `Some((run_mode, steps, cur))` from `peel_calls` to avoid re-running the tail.
+raw let rec synth_goal_go := {share, row, fl, init_d, depth, ctx, goal, path, levels, choices, pre} =>
 	if (is_zero(levels) || is_zero(fl) || row_has(path, (ctx, goal))) { t }
 	else if (ctx.env.pruned) { t(ProofOp.Pure_Check(0)) }
 	else {
 		let ancestors := cons((ctx, goal), path)
 		// A fresh symbol rules out cycles with every earlier context.
 		let descend := {left, d, c, g} =>
-			synth_goal(share, row, fl, init_d, d, c, g,
-				if (ctx.next == c.next) { ancestors } else { [] }, nat_pred(levels), left)
+			synth_goal_go(share, row, fl, init_d, d, c, g,
+				if (ctx.next == c.next) { ancestors } else { [] }, nat_pred(levels), left, t)
 		let go := descend(choices)
 		let choice := if (is_zero(choices)) { t } else { t(descend(nat_pred(choices))) }
 		let stuck := {g, f, x, st} =>
@@ -1202,42 +1478,57 @@ raw let rec synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, level
 			else { t }
 		if let Goal.Eff(m) = goal {
 			let pending := if let Mach.MRun(_, _, st) = m { not(is_nil(st)) } else { false }
-			let app := if (pending && row_has(row, Cap.Pi) && row_has(row, Cap.Univ) && is_stem(choice)) {
+			let app := if (not(is_stem(pre)) && pending && row_has(row, Cap.Pi) &&
+				row_has(row, Cap.Univ) && is_stem(choice)) {
 				formation_app(stem_child(choice), depth, fl, ctx, goal, m)
 			} else { t }
 			if (is_stem(app)) { app }
 			else {
-				let (steps, cur) := if (pending) { auto_search_run(row, true, ctx, fl, 0, m) } else { (0, m) }
-				let next := Goal.Eff(m_resume(cur))
-				match cur {
-					Mach.MStuck(f, x, st) => {
-						let (rem_levels, c, calls) := peel_calls(row, fl, levels, ctx, steps, cur, [])
-						if let Fork((_, _, _, start), _) = calls {
-							let end := synth_goal(share, row, fl, init_d, depth, c, Goal.Eff(start), [], rem_levels, choices)
-							wrap_calls(calls, end)
-						} else { with_step_goal(steps, stuck(next, f, x, st)) }
-					},
-					Mach.MRun(f, x, st) => if (is_nil(st)) {
-						let T := Env.resolve(ctx.env, f)
-						let v := Env.resolve(ctx.env, x)
-						// Try a single Check for closed leaf witnesses and pairs before searching for a formation proof.
-						let proof := if (v_is_conc(T) && v_is_conc(v) && (v == v_leaf || is_stem(sigma_parts(T))) &&
-							Ops.close(ctx, next, fl)) { t(ProofOp.Pure_Check(fl)) }
-						else { check_value(share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next, T, v) }
-						with_step_goal(steps, proof)
-					} else if (row_has(row, Cap.Ind) && nat_le(memo_window, fl)) {
-						// Retry the original operand with a checked memo. Charge the prefix scan to the remaining fuel.
-						if let Stem((left, c, op)) = shared_call(ctx, memo_window, fl, m, [], []) {
-							if let Stem(pf) = synth_goal(share, row, left, init_d, depth, c, goal, [], nat_pred(levels), choices) {
-								t(op.with_k(pf))
-							} else { t }
-						} else { t }
-					} else { t },
-					_ => t,
+				let can_ind := row_has(row, Cap.Ind)
+				let (rmode0, steps0, cur0) := if let Stem(saved) = pre { saved }
+					else if (pending) {
+						let rm := if let Mach.MRun(_, _, st) = m {
+							if (is_abstract_goal(ctx, st)) { mode_run_abs } else { true }
+						} else { true }
+						let (s0, c0) := run_initial_burst(can_ind, rm, row, fl, ctx, m)
+						(rm, s0, c0)
+					} else { (true, 0, m) }
+				let (shared0, after0) := advance_burst(synth_goal_go, share, row, fl, init_d, depth, choices,
+					can_ind, rmode0, ctx, m, levels, steps0, cur0)
+				if (is_stem(shared0)) { shared0 }
+				else {
+					let (steps, cur) := after0
+					let next := Goal.Eff(m_resume(cur))
+					match cur {
+						Mach.MStuck(f, x, st) => {
+							let (rem_levels, c, calls, t_steps, t_cur) :=
+								peel_calls(t, can_ind, rmode0, row, fl, levels, ctx, steps, cur, [])
+							if let Fork((_, _, _, start), _) = calls {
+								let end := synth_goal_go(share, row, fl, init_d, depth, c, Goal.Eff(start), [],
+									rem_levels, choices, t((rmode0, t_steps, t_cur)))
+								wrap_calls(calls, end)
+							} else { with_step_goal(steps, stuck(next, f, x, st)) }
+						},
+						Mach.MRun(f, x, st) => if (is_nil(st)) {
+							let T := Env.resolve(ctx.env, f)
+							let v := Env.resolve(ctx.env, x)
+							// Try a single Check for closed leaf witnesses and pairs before searching for a formation proof.
+							let proof := if (v_is_conc(T) && v_is_conc(v) && (v == v_leaf || is_stem(sigma_parts(T))) &&
+								Ops.close(ctx, next, fl)) { t(ProofOp.Pure_Check(fl)) }
+							else { check_value(share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next, T, v) }
+							with_step_goal(steps, proof)
+						} else if (can_ind && nat_le(memo_window, fl)) {
+							try_share_goal(synth_goal_go, share, row, fl, init_d, depth, choices, ctx, m, levels)
+						} else { t },
+						_ => t,
+					}
 				}
 			}
 		} else { synth_effect(row, go, choice, stuck, init_d, depth, fl, ctx, goal, goal) }
 	}
+
+raw let synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, levels, choices} =>
+	synth_goal_go(share, row, fl, init_d, depth, ctx, goal, path, levels, choices, t)
 
 /// Fuel bounds each evaluation. Levels count proof descent. Choices bound
 /// speculative searches along a path (stuck goals, applications, induction
@@ -1250,7 +1541,7 @@ raw apply_lemma := {row, depth, fuel, ctx, f, sig, x, cont} => {
 	let fn := Env.resolve(ctx.env, f)
 	let arg := Env.resolve(ctx.env, x)
 	if (row_has(row, Cap.Pi) && is_fork(sig) && env_has_pair(ctx.env.facts, ENV_PI, fn, sig) && v_wf(ctx.next, arg)) {
-		if let Stem(ty) = eval_mach(ctx.env, fuel, Mach.MRun(sig.snd, arg, nil)) {
+		if let Stem(ty) = eval_fam(ctx.env, fuel, sig.snd, arg) {
 			emit_app({d, c, g} => auto_cert_limits(row, d, fuel, fuel, fuel, c, g), cont, depth, fuel, ctx, fn, sig, arg, ty)
 		} else { t }
 	} else { t }
