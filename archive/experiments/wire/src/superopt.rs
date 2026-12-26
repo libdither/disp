@@ -949,12 +949,15 @@ pub fn parallel_bit_discover(
                                 } => {
                                     let lb = &buckets_ref[lsz];
                                     let rb = &buckets_ref[rsz];
+                                    let mut next_check = 0u64;
                                     for li in l_start..l_end {
-                                        if local_tested & 0x3FFF == 0
-                                            && global_tested.load(Ordering::Relaxed) + local_tested
+                                        if local_tested >= next_check {
+                                            if global_tested.load(Ordering::Relaxed) + local_tested
                                                 >= candidate_cap
-                                        {
-                                            break;
+                                            {
+                                                break;
+                                            }
+                                            next_check = local_tested + 16_384;
                                         }
                                         let aid = lb[li];
                                         let asig = &arena_ref[aid as usize].sig;
@@ -1013,10 +1016,11 @@ pub fn parallel_bit_discover(
                 }
             }
             for (sig, node) in chunk.novel {
-                if buckets[sz].len() >= bucket_cap {
-                    break;
-                }
                 if let std::collections::hash_map::Entry::Vacant(v) = seen.entry(sig) {
+                    if buckets[sz].len() >= bucket_cap {
+                        hit_cap = true;
+                        break;
+                    }
                     let id = arena.len() as u32;
                     arena.push(ArenaEntry {
                         node,
@@ -1212,6 +1216,7 @@ pub fn run_discover(cfg: &DiscoverConfig, threads: usize) -> Result<String, Stri
         160,
         threads,
     )?;
+    // Binary rule mining is capped at size 5 to keep rewrite search bounded.
     let binary = parallel_bit_discover(
         2,
         &extended_binary_targets(),
@@ -1343,5 +1348,22 @@ mod tests {
             assert!(p.solved, "expected {name} to be solved at size <= 5");
         }
         assert!(!b4.rules.is_empty());
+    }
+
+    #[test]
+    fn bucket_cap_and_candidate_cap_report_truncation() {
+        let exhaustive =
+            parallel_bit_discover(1, &extended_unary_targets(), 3, 3, 10_000_000, 10_000, 16, 2)
+                .unwrap();
+        assert!(!exhaustive.capped);
+
+        let bucket_capped =
+            parallel_bit_discover(1, &extended_unary_targets(), 4, 3, 10_000_000, 4, 16, 2)
+                .unwrap();
+        assert!(bucket_capped.capped, "dropping vacant signatures at bucket_cap must set capped");
+
+        let cand_capped =
+            parallel_bit_discover(1, &extended_unary_targets(), 6, 4, 200, 10_000, 16, 2).unwrap();
+        assert!(cand_capped.capped, "hitting candidate_cap must set capped");
     }
 }

@@ -25,7 +25,7 @@ The arena-based parallel superoptimizer ([superopt.rs](src/superopt.rs)) elimina
 | 4 | 401.1 | 26.5 | 137.0 | 205.5 | 60.4M cands/s | 2.92x (`3.82x` certs) | — |
 | 10 | 298.6 | 11.6 | 110.6 | 143.9 | **81.3M cands/s** (`89.1M/s` binary) | **3.92x** (`8.74x` certs) | **352 MiB** |
 
-At `--unary-size=10 --binary-size=9` (`4.65M` candidates, exhaustive with zero capping), 10 threads complete the full run in `96.8 ms` (`64.0M cands/s`, `94 MiB` RSS) with identical outputs across 1T, 4T, and 10T.
+At `--unary-size=10 --binary-size=9` (`4.65M` candidates, exhaustive with `capped: false`), 10 threads complete the full run in `96.8 ms` (`64.0M cands/s`, `94 MiB` RSS) with identical outputs across 1T, 4T, and 10T. At `--unary-size=11 --binary-size=10 --bucket-cap=250000`, `bucket_cap` truncates novel buckets and reports `capped: true`; binary rule mining is capped at size `5`.
 
 ## Certified `BitCert` / `ShiftStep` Discoveries Beyond the 22-Task Archive
 
@@ -33,8 +33,8 @@ All `145 / 145` synthesized shift-add, shift-sub, and multi-atom congruence spec
 
 - **145 / 145 verified** (`131` new specs: `107` new constant multipliers in `3..=129` + `24` new Gen-5+ multi-atom `Add`/`Sub`/`Xor`/`And`/scaled-atom compositions).
 - **Certificate breakdown:** `85` `BShift`, `38` `BSubCancel`, `10` `BAddCong`, `5` `BXorCong`, `4` `BSubCong`, `3` `BAndCong`.
-- **`LinearProofBuilder` coverage:** `100%` (`needs_bit_cert_fallback: false`, `528` shared linear-weight lemmas across all 145 specs, max `ShiftStep` trace length `309`).
-- **Spine-balancing `SComm` improvement in [wire.rs](src/wire.rs) (`normalize_shift`):** commuting shorter right-spines before `SAssocR` rotation cut `BSubCancel` traces from `O(k^2)` to `O(k)` path symbols (e.g., `mul_127x` dropped from `253` steps / `~135 KiB` to `128` steps / `< 36 KiB`, staying comfortably inside `wire_evolve.py`'s parser limit).
+- **`LinearProofBuilder` coverage:** `100%` (`needs_bit_cert_fallback: false`, `528` shared linear-weight lemmas across all 145 specs, max `ShiftStep` trace length `309`, max serialized `BitCert` `118,710 B` < `wire_evolve.py`'s `131,072 B` parser limit).
+- **Spine-balancing `SComm` improvement in [wire.rs](src/wire.rs) (`normalize_shift`):** commuting shorter right-spines before `SAssocR` rotation collapses the forward `SAdd(times_x(k), x)` side of `BSubCancel` traces from `O(k^2)` to `O(1)` (`126` steps / `~138 KiB` down to `1` step / `43 B` for `mul_127x`). The reverse `Shl1^m(x0)` side has equal left/right spine lengths at every level and remains `Theta(k^2)` (`2,667` `ShiftDir`s = `49,732 B` / `48.6 KiB` for the steps list, `54,638 B` / `53.4 KiB` for the full `BitCert`, down from `~188 KiB` steps / `~193 KiB` cert). `--max-k` is capped at `129` so every generated trace stays inside `wire_evolve.py`'s `131 KiB` step-list and `8 KiB` expression limits (`Shl1^8(x0)` exceeds `131 KiB` above `129`).
 
 ### Top `BSubCancel` Strict Wins Over Optimal Pure Shift-Add (`31` total)
 

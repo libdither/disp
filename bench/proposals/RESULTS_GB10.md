@@ -37,7 +37,7 @@ Cold model setup took `6,151.1 ms` (amortized to `0 ms` in persistent-worker mod
 | **KV-Cache (`kv=True`)** | **108** | **295.7** | **730.5** | **10.10x** | 4,838 MiB | 89.1% / 92.0% | 53.6 W / 71 °C |
 
 - **Sustained 24-case run (`kv=True, batch=108`):** `5,184` proposals in `7.292 s` = **`710.9 proposals/sec`** (`92.0%` mean / `94.0%` peak GPU util, `53.6 W`, `71 °C`), **`3.61x`** faster than the best uncached batch size (`1,067.2 ms`) and **`4.92x`** faster than the archived pilot (`~1,455 ms`).
-- **Fidelity vs uncached baseline:** exact same ground-truth ranks (`frames: 3`, `reverse: 61`, `duplicate: 32`), `6/6` exact top-6 match on `frames` and `duplicate`, `5/6` overlap on `reverse` (ranks 1–5 identical; bf16 `max |Δlogp| <= 0.55`).
+- **Fidelity vs uncached baseline (`kv=False, b=16`):** exact same ground-truth ranks (`frames: 3`, `reverse: 61`, `duplicate: 32`), `6/6` exact top-6 match on `frames` and `duplicate`, `5/6` overlap on `reverse` (ranks 1–5 identical). `kv=True` at `b=16` (same batch), `b=54` (default), and `b=108` produce identical `max |Δlogp|` to 5 decimal places (`0.47830` frames, `0.54842` reverse, `0.41705` duplicate), isolating the `bfloat16` drift to `B=1` prefix prefill vs batched uncached forward rather than suffix batch size.
 
 ## 2. `propose.py` (`Qwen3-0.6B`) — Incremental KV-Cache & Multi-Prompt Constrained Beam Search
 
@@ -60,7 +60,7 @@ Cold model setup took `6,151.1 ms` (amortized to `0 ms` in persistent-worker mod
 | 16 | 192 | 574.7 | 35.9 | 27.8 | 83.5 | 3,590 MiB | 89.4% / 94.0% |
 | **32** | **384** | **1,090.0** | **34.1** | **29.4** | **88.1** | **6,012 MiB** | **93.7% / 95.0%** |
 
-Multi-prompt batching delivers **`7.0x`** higher policy throughput per prompt (`238.1 ms -> 34.1 ms`) than uncached single-prompt beam search while reaching `93.7%` mean GPU utilization.
+Multi-prompt batching delivers **`7.0x`** higher policy throughput per prompt (`238.1 ms -> 34.1 ms`) than uncached single-prompt beam search while reaching `93.7%` mean GPU utilization. Across all 8 distinct prompt templates (token lengths `96–99`, exercising left-padding), single-prompt KV matches uncached `8/8` (`100%`) exactly; multi-prompt batched KV matches uncached `100%` on top-1 policy and `5/8` (`24/32` at `N=32`) on exact ordered top-3 (`bfloat16` batched-GEMM ULP tie-breaks at rank 2–3; `max |Δlogit| = 0.09–0.38` with `0.3125` on the unpadded `pad=0` row, while exact `float32` equivalence is verified offline in [test.py](test.py)).
 
 ## 3. `embed_rank.py` (`all-MiniLM-L6-v2`) — Batched CUDA Embedding Retrieval
 

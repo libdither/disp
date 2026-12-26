@@ -6,7 +6,7 @@ const USAGE: &str = "usage: disp-wire <command> [--threads=N]
   wire-evolve [--gens=N] [--budget=N] [--horizon=N]
   wire-track-b --gen=1..4 [--archive-json=PATH|-]
   wire-evolve-study
-  wire-discover [--max-k=3..255] [--unary-size=1..11] [--binary-size=1..10] [--rule-size=2..7] [--candidate-cap=N] [--bucket-cap=N] [--include-certs]";
+  wire-discover [--max-k=3..129] [--unary-size=1..11] [--binary-size=1..10] [--rule-size=2..7 (binary capped at 5)] [--candidate-cap=N] [--bucket-cap=N] [--include-certs]";
 
 fn die(msg: &str) -> ! {
     eprintln!("disp-wire: {msg}");
@@ -118,8 +118,8 @@ fn main() {
                     cfg.max_k = v
                         .parse()
                         .ok()
-                        .filter(|n| (3..=255).contains(n))
-                        .unwrap_or_else(|| die("--max-k must be in 3..=255"));
+                        .filter(|n| (3..=129).contains(n))
+                        .unwrap_or_else(|| die("--max-k must be in 3..=129 (wire_evolve.py 131 KiB trace limit)"));
                 } else if let Some(v) = a.strip_prefix("--unary-size=") {
                     cfg.unary_max_size = v
                         .parse()

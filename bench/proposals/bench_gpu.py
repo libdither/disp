@@ -14,7 +14,7 @@ import subprocess
 import threading
 from pathlib import Path
 from statistics import median
-from time import perf_counter_ns, sleep
+from time import perf_counter_ns
 
 import embed_rank
 import laws
@@ -184,7 +184,7 @@ def bench_qwen_rank(tokenizer, model, device: str, repeats: int) -> dict:
         (True, 108),
     ]
     baseline_rankings: dict[str, list] = {}
-    kv_rankings: dict[str, list] = {}
+    kv_rankings_by_batch: dict[int, dict[str, list]] = {16: {}, 54: {}, 108: {}}
 
     for kv_cache, batch in configs:
         if device.startswith("cuda"):
@@ -199,8 +199,8 @@ def bench_qwen_rank(tokenizer, model, device: str, repeats: int) -> dict:
                     case_times_ms.append(inf_ns / 1e6)
                     if rep == 0 and not kv_cache and batch == 16:
                         baseline_rankings[case] = ranking
-                    if rep == 0 and kv_cache and batch == 108:
-                        kv_rankings[case] = ranking
+                    if rep == 0 and kv_cache and batch in kv_rankings_by_batch:
+                        kv_rankings_by_batch[batch][case] = ranking
         med_ms = median(case_times_ms)
         mean_ms = sum(case_times_ms) / len(case_times_ms)
         props_per_sec = 216.0 / (med_ms / 1000.0)
@@ -239,29 +239,38 @@ def bench_qwen_rank(tokenizer, model, device: str, repeats: int) -> dict:
         telemetry=tel.summary(),
     )
 
-    # Numerical fidelity check between baseline (kv=False, b=16) and kv-cached (kv=True, b=108).
-    fidelity = {}
-    for case in cases:
-        base_map = {k: sc for sc, (k, _, _) in baseline_rankings[case]}
-        kv_map = {k: sc for sc, (k, _, _) in kv_rankings[case]}
-        max_diff = max(abs(base_map[k] - kv_map[k]) for k in base_map)
-        base_keys = [k for _, (k, _, _) in baseline_rankings[case]]
-        kv_keys = [k for _, (k, _, _) in kv_rankings[case]]
-        truth = GROUND_TRUTH[case][0]
-        fidelity[case] = dict(
-            max_abs_logp_diff=round(max_diff, 5),
-            top6_base=base_keys[:6],
-            top6_kv=kv_keys[:6],
-            top6_exact_match=base_keys[:6] == kv_keys[:6],
-            top6_overlap=len(set(base_keys[:6]) & set(kv_keys[:6])),
-            truth_rank_base=rank_of(base_keys, truth),
-            truth_rank_kv=rank_of(kv_keys, truth),
-        )
+    # Numerical fidelity checks separating KV-cache error (same b=16) from batch-size drift (b=54, b=108).
+    def compare_rankings(target_rankings: dict[str, list]) -> dict:
+        out = {}
+        for case in cases:
+            base_map = {k: sc for sc, (k, _, _) in baseline_rankings[case]}
+            kv_map = {k: sc for sc, (k, _, _) in target_rankings[case]}
+            max_diff = max(abs(base_map[k] - kv_map[k]) for k in base_map)
+            base_keys = [k for _, (k, _, _) in baseline_rankings[case]]
+            kv_keys = [k for _, (k, _, _) in target_rankings[case]]
+            truth = GROUND_TRUTH[case][0]
+            out[case] = dict(
+                max_abs_logp_diff=round(max_diff, 5),
+                top6_base=base_keys[:6],
+                top6_kv=kv_keys[:6],
+                top6_exact_match=base_keys[:6] == kv_keys[:6],
+                top6_overlap=len(set(base_keys[:6]) & set(kv_keys[:6])),
+                truth_rank_base=rank_of(base_keys, truth),
+                truth_rank_kv=rank_of(kv_keys, truth),
+            )
+        return out
+
+    fidelity_by_batch = {
+        f"b{b}": compare_rankings(kv_rankings_by_batch[b])
+        for b in (16, 54, 108)
+    }
+    kv_rankings = kv_rankings_by_batch[108]
 
     return dict(
         sweeps=sweeps,
         sustained_kv_b108=sustained,
-        fidelity=fidelity,
+        fidelity=fidelity_by_batch["b108"],
+        fidelity_by_batch=fidelity_by_batch,
         rankings_kv={c: [k for _, (k, _, _) in kv_rankings[c]] for c in cases},
         rankings_base={c: [k for _, (k, _, _) in baseline_rankings[c]] for c in cases},
     )
@@ -276,6 +285,8 @@ def bench_qwen_propose(tokenizer, model, device: str, repeats: int) -> dict:
 
     single_sweeps = []
     for beam in (8, 12, 16, 32):
+        if device.startswith("cuda"):
+            torch.cuda.reset_peak_memory_stats(device)
         # Baseline (no KV cache)
         base_times = []
         base_pol = None
@@ -308,7 +319,21 @@ def bench_qwen_propose(tokenizer, model, device: str, repeats: int) -> dict:
             exact_policy_match=base_pol == kv_pol,
             baseline_policies=base_pol,
             kv_policies=kv_pol,
+            cuda_peak_alloc_mib=round(torch.cuda.max_memory_allocated(device) / (1024 * 1024), 1)
+            if device.startswith("cuda") else 0.0,
         ))
+
+    # Reference policies for all 8 distinct prompt templates (unequal lengths exercise left-padding).
+    distinct_prompts = make_policy_prompts(8)
+    distinct_lengths = [len(propose.encode_prompt(tokenizer, p)) for p in distinct_prompts]
+    ref_uncached = [
+        propose.generate(p, propose.ranker_loaded(tokenizer, model, device, p), 12)
+        for p in distinct_prompts
+    ]
+    ref_single_kv = [
+        propose.generate_batch_cached([p], tokenizer, model, device, width=12)[0]
+        for p in distinct_prompts
+    ]
 
     # Multi-prompt batched KV-cache beam search sweep at beam=12.
     batch_sweeps = []
@@ -317,6 +342,7 @@ def bench_qwen_propose(tokenizer, model, device: str, repeats: int) -> dict:
         if device.startswith("cuda"):
             torch.cuda.reset_peak_memory_stats(device)
         times_ms = []
+        out = []
         with GpuTelemetrySampler(0.05) as tel:
             for _ in range(max(repeats, 3)):
                 propose._sync(torch, device)
@@ -325,6 +351,9 @@ def bench_qwen_propose(tokenizer, model, device: str, repeats: int) -> dict:
                 propose._sync(torch, device)
                 times_ms.append((perf_counter_ns() - t0) / 1e6)
                 assert len(out) == num_prompts and all(len(p) == 3 for p in out)
+        matched_uncached = sum(1 for i, pols in enumerate(out) if pols == ref_uncached[i % len(ref_uncached)])
+        matched_single_kv = sum(1 for i, pols in enumerate(out) if pols == ref_single_kv[i % len(ref_single_kv)])
+        top1_uncached = sum(1 for i, pols in enumerate(out) if pols[0] == ref_uncached[i % len(ref_uncached)][0])
         med_ms = median(times_ms)
         req_per_sec = num_prompts / (med_ms / 1000.0)
         pol_per_sec = (3 * num_prompts) / (med_ms / 1000.0)
@@ -336,12 +365,23 @@ def bench_qwen_propose(tokenizer, model, device: str, repeats: int) -> dict:
             ms_per_prompt=round(med_ms / num_prompts, 2),
             requests_per_sec=round(req_per_sec, 1),
             proposals_per_sec=round(pol_per_sec, 1),
+            top1_matched_vs_uncached=f"{top1_uncached}/{num_prompts}",
+            matched_vs_uncached=f"{matched_uncached}/{num_prompts}",
+            exact_match_vs_uncached=matched_uncached == num_prompts,
+            matched_vs_single_kv=f"{matched_single_kv}/{num_prompts}",
+            exact_match_vs_single_kv=matched_single_kv == num_prompts,
             cuda_peak_alloc_mib=round(torch.cuda.max_memory_allocated(device) / (1024 * 1024), 1)
             if device.startswith("cuda") else 0.0,
             telemetry=tel.summary(),
         ))
 
-    return dict(single_prompt_sweeps=single_sweeps, multi_prompt_batch_sweeps=batch_sweeps)
+    single_kv_matches = sum(1 for u, s in zip(ref_uncached, ref_single_kv, strict=True) if u == s)
+    return dict(
+        distinct_prompt_token_lengths=distinct_lengths,
+        single_kv_vs_uncached=f"{single_kv_matches}/{len(distinct_prompts)}",
+        single_prompt_sweeps=single_sweeps,
+        multi_prompt_batch_sweeps=batch_sweeps,
+    )
 
 
 def bench_minilm(model_path: Path, device: str, repeats: int) -> dict:
@@ -438,10 +478,13 @@ def main():
 
     qwen_rank = bench_qwen_rank(q_tok, q_model, args.device, args.repeats)
     qwen_propose = bench_qwen_propose(q_tok, q_model, args.device, args.repeats)
-    qwen_mem_peak_mib = (
-        round(torch.cuda.max_memory_allocated(args.device) / (1024 * 1024), 1)
-        if args.device.startswith("cuda") else 0.0
-    )
+    qwen_peaks = [
+        *[s["cuda_peak_alloc_mib"] for s in qwen_rank["sweeps"]],
+        qwen_rank["sustained_kv_b108"]["cuda_peak_alloc_mib"],
+        *[s["cuda_peak_alloc_mib"] for s in qwen_propose["single_prompt_sweeps"]],
+        *[s["cuda_peak_alloc_mib"] for s in qwen_propose["multi_prompt_batch_sweeps"]],
+    ]
+    qwen_mem_peak_mib = round(max(qwen_peaks, default=0.0), 1)
 
     # Free Qwen before loading MiniLM so memory accounting is clean.
     del q_model, q_tok
@@ -497,6 +540,7 @@ def main():
             sweeps=qwen_rank["sweeps"],
             sustained_kv_b108=qwen_rank["sustained_kv_b108"],
             fidelity=qwen_rank["fidelity"],
+            fidelity_by_batch=qwen_rank["fidelity_by_batch"],
         ),
         qwen_propose=qwen_propose,
         minilm_embed=dict(

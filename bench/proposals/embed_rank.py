@@ -21,8 +21,9 @@ def mean_pool_normalize(hidden_states, attention_mask):
     import torch
     import torch.nn.functional as F
 
-    mask = attention_mask.unsqueeze(-1).to(hidden_states.dtype)
-    summed = (hidden_states * mask).sum(dim=1)
+    hs = hidden_states.float()
+    mask = attention_mask.unsqueeze(-1).to(hs.dtype)
+    summed = (hs * mask).sum(dim=1)
     denom = mask.sum(dim=1).clamp(min=1e-9)
     return F.normalize(summed / denom, p=2, dim=-1)
 

@@ -146,7 +146,7 @@ def generate_batch_cached(
     attn_mask = torch.tensor(attn_rows, device=device, dtype=torch.long)
     pos_ids = (attn_mask.cumsum(dim=1) - 1).clamp_min(0)
 
-    # Active beams per prompt: list of (score, prefix, global_cache_row, next_tok_id).
+    # Active beams per prompt: list of (score, prefix).
     per_prompt_active: list[list[tuple[float, str]]] = [[(0.0, "*")] for _ in range(num_prompts)]
     per_prompt_complete: list[list[tuple[float, str]]] = [[] for _ in range(num_prompts)]
 
