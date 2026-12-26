@@ -1,0 +1,304 @@
+#!/usr/bin/env python
+"""Sandboxed, serialized x86-64 Acceptance Gate for Continuous RSI.
+
+Enforces:
+- Single concurrent execution via permanent flock (`$RSI_STATE_DIR/locks/acceptance.lock`, never unlinked).
+- Rebase onto latest `origin/main` in an isolated scratch worktree.
+- Tier 1a hard block, Tier 1b human-merge-only flag + incumbent `main` cross-check with matching
+  checked-declaration counts, and worker `lib/**/*.disp`-only restriction (`--from-worker`).
+- Networkless (`unshare -Urn` when available), scrubbed-`$HOME`, fresh-`DISP_MOD_CACHE_DIR` execution.
+- Full CI Stage 2 parity (`core/export.py --check` + `--ext`, both strict `disp lint` rulesets,
+  `repo-hygiene.py`, `sync-examples.py --check`, `test-compiler-key.sh`, `web-compiler.py --check`).
+- Stage progress heartbeats (`gate-status.json`) for per-stage watchdog deadline enforcement.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from rsi.common import (
+    append_jsonl,
+    classify_diff_paths,
+    load_config,
+    permanent_lock,
+    scan_privacy,
+    state_paths,
+    utc_now,
+    write_json_atomic,
+)
+
+
+def sandbox_prefix(use_sandbox: bool) -> list[str]:
+    if not use_sandbox:
+        return []
+    r = subprocess.run(["unshare", "-Urn", "true"], capture_output=True)
+    if r.returncode == 0:
+        return ["unshare", "-Urn", "--"]
+    return []
+
+
+def scrubbed_env(worktree: Path, cache_dir: Path, fake_home: Path) -> dict[str, str]:
+    safe_keys = ("PATH", "LANG", "LC_ALL", "TERM", "TZ", "TMPDIR", "LD_LIBRARY_PATH")
+    env = {k: os.environ[k] for k in safe_keys if k in os.environ}
+    env["HOME"] = str(fake_home)
+    env["XDG_CONFIG_HOME"] = str(fake_home / ".config")
+    env["XDG_CACHE_HOME"] = str(fake_home / ".cache")
+    env["DISP_ROOT"] = str(worktree)
+    env["DISP_MOD_CACHE_DIR"] = str(cache_dir)
+    env["DISP_NO_CAP"] = "0"
+    env["DISP_MEM_MAX"] = "5G"
+    env["DISP_SWAP_MAX"] = "0"
+    env["PYTHONUNBUFFERED"] = "1"
+    return env
+
+
+def run_step(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    timeout_s: int,
+    prefix: list[str],
+) -> tuple[int, str, str]:
+    full = [*prefix, *cmd]
+    try:
+        r = subprocess.run(full, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout_s)
+        return r.returncode, r.stdout, r.stderr
+    except subprocess.TimeoutExpired as exc:
+        return 124, str(exc.stdout or ""), f"timeout after {timeout_s}s"
+
+
+def count_checked_decls(stderr_text: str) -> int:
+    return sum(1 for ln in stderr_text.splitlines() if ln.startswith("verify_ns "))
+
+
+def set_gate_status(paths: dict[str, Path], *, active: bool, run_id: str, stage: str) -> None:
+    now = utc_now()
+    write_json_atomic(
+        paths["gate_status"],
+        {
+            "active": active,
+            "run_id": run_id,
+            "stage": stage,
+            "stage_started_at": now if active else None,
+            "updated_at": now,
+            "pid": os.getpid() if active else None,
+        },
+        paths["locks"] / "gate_status.lock",
+    )
+
+
+def run_gate(
+    cfg: dict[str, Any],
+    *,
+    run_id: str,
+    branch: str,
+    profile: str,
+    from_worker: bool,
+    verify_targets: list[str],
+    dry_run_main: bool,
+    use_sandbox: bool,
+    base_ref: str,
+) -> dict[str, Any]:
+    paths = state_paths(cfg["state_dir"])
+    runs_lock = paths["locks"] / "swarm_runs.lock"
+    start_ts = utc_now()
+    t0 = time.monotonic()
+
+    def record_event(status: str, stage: str, **extra: Any) -> None:
+        ev = {
+            "run_id": run_id,
+            "ts": utc_now(),
+            "started_at": start_ts,
+            "branch": branch,
+            "profile": profile,
+            "stage": stage,
+            "status": status,
+            "elapsed_s": round(time.monotonic() - t0, 2),
+            **extra,
+        }
+        append_jsonl(paths["swarm_runs"], [ev], runs_lock)
+
+    with permanent_lock(paths["locks"] / "acceptance.lock", blocking=True):
+        set_gate_status(paths, active=True, run_id=run_id, stage="rebase")
+        record_event("running", "rebase", worker="control", quota_bucket="gate")
+        tmp_root = Path(tempfile.mkdtemp(prefix="disp-rsi-gate-"))
+        wt = tmp_root / "wt"
+        fake_home = tmp_root / "home"
+        cache_dir = tmp_root / "mod-cache"
+        fake_home.mkdir()
+        cache_dir.mkdir()
+        log_file = paths["logs"] / f"{run_id}.log"
+        log_chunks: list[str] = []
+
+        def finish(status: str, stage: str, reason: str = "", **extra: Any) -> dict[str, Any]:
+            log_file.write_text("\n".join(log_chunks), encoding="utf-8")
+            set_gate_status(paths, active=False, run_id="", stage="idle")
+            res = {
+                "run_id": run_id,
+                "status": status,
+                "stage": stage,
+                "reject_reason": reason,
+                "ended_at": utc_now(),
+                "log_relpath": log_file.name,
+                **extra,
+            }
+            record_event(status, stage, reject_reason=reason, ended_at=res["ended_at"], log_relpath=log_file.name, **extra)
+            if dry_run_main:
+                prev = {}
+                mh_path = paths["base"] / "main-health.json"
+                if mh_path.is_file():
+                    try:
+                        prev = json.loads(mh_path.read_text(encoding="utf-8"))
+                    except json.JSONDecodeError:
+                        prev = {}
+                fails = 0 if status == "promoted" else int(prev.get("consecutive_failures", 0)) + 1
+                write_json_atomic(
+                    mh_path,
+                    {
+                        "ts": utc_now(),
+                        "ok": status == "promoted",
+                        "consecutive_failures": fails,
+                        "last_error": reason,
+                        "run_id": run_id,
+                    },
+                    paths["locks"] / "main_health.lock",
+                )
+            return res
+
+        try:
+            ref = base_ref if dry_run_main else branch
+            r = subprocess.run(["git", "worktree", "add", "--detach", str(wt), ref], cwd=ROOT, capture_output=True, text=True)
+            if r.returncode != 0:
+                log_chunks.append(r.stderr)
+                return finish("rejected", "rebase", f"worktree_add_failed: {r.stderr.strip()[:120]}")
+
+            if not dry_run_main:
+                rr = subprocess.run(["git", "rebase", base_ref], cwd=wt, capture_output=True, text=True)
+                if rr.returncode != 0:
+                    subprocess.run(["git", "rebase", "--abort"], cwd=wt, capture_output=True)
+                    log_chunks.append(rr.stderr)
+                    return finish("rejected", "rebase", "rebase_conflict")
+
+            diff_files_r = subprocess.run(["git", "diff", "--name-only", f"{base_ref}..HEAD"], cwd=wt, capture_output=True, text=True)
+            changed = [ln.strip() for ln in diff_files_r.stdout.splitlines() if ln.strip()]
+            tier = classify_diff_paths(changed, from_worker=from_worker)
+            if tier["blocked"] and not dry_run_main:
+                reason = "tcb_tier1a_blocked" if tier["tier1a"] else "worker_scope_violation"
+                log_chunks.append(json.dumps(tier, indent=2))
+                return finish("needs_human", "scope", reason, tier=tier)
+
+            diff_txt = subprocess.run(["git", "diff", f"{base_ref}..HEAD"], cwd=wt, capture_output=True, text=True).stdout
+            priv_hits = scan_privacy(diff_txt, extra_forbidden=cfg.get("privacy_forbidden", []))
+            if priv_hits:
+                log_chunks.append(f"PRIVACY_HITS: {priv_hits}")
+                return finish("rejected", "scope", f"privacy_violation ({len(priv_hits)} hits)")
+
+            set_gate_status(paths, active=True, run_id=run_id, stage="verify")
+            prefix = sandbox_prefix(use_sandbox)
+            env = scrubbed_env(wt, cache_dir, fake_home)
+            incumbent = Path(cfg.get("incumbent_disp") or (ROOT / ".disp-cache/native/disp")).resolve()
+            if not incumbent.is_file():
+                return finish("aborted", "verify", f"missing_incumbent_disp: {incumbent}")
+
+            # Stage 2: repo hygiene, exports, examples, compiler key, strict lint, web snapshot check.
+            stage2_cmds = [
+                ("repo_hygiene", [sys.executable, "scripts/repo-hygiene.py"], 120),
+                ("sync_examples", [sys.executable, "scripts/sync-examples.py", "--check"], 120),
+                ("compiler_key", ["./scripts/test-compiler-key.sh"], 120),
+                ("export_core", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check"], 180),
+                ("export_ext", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check", "--ext"], 180),
+                ("web_snap", [sys.executable, "scripts/web-compiler.py", "--check"], 120),
+                ("lint_docs", [str(incumbent), "lint", "--strict", "--docs", "core", "lib"], 240),
+                ("lint_style", [str(incumbent), "lint", "--strict", "--rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try", "core", "lib"], 240),
+            ]
+            for label, cmd, timeout_s in stage2_cmds:
+                rc, out, err = run_step(cmd, cwd=wt, env=env, timeout_s=timeout_s, prefix=prefix)
+                log_chunks.append(f"=== {label} (rc={rc}) ===\n{out[-2000:]}\n{err[-2000:]}")
+                if rc != 0:
+                    return finish("rejected", "verify", f"{label}_failed (rc={rc})")
+
+            # Cross-verify explicit targets cold (DISP_MOD_CACHE=0) and warm, asserting matching checked-decl counts.
+            cold_s_total = 0.0
+            warm_s_total = 0.0
+            for tgt in verify_targets:
+                cold_env = dict(env, DISP_MOD_CACHE="0")
+                tc0 = time.monotonic()
+                rc_c, out_c, err_c = run_step([str(incumbent), "test", "--verify", "--profile", tgt], cwd=wt, env=cold_env, timeout_s=600, prefix=prefix)
+                cold_s_total += time.monotonic() - tc0
+                log_chunks.append(f"=== verify_cold:{tgt} (rc={rc_c}) ===\n{out_c[-1500:]}\n{err_c[-1500:]}")
+                if rc_c != 0:
+                    return finish("rejected", "verify", f"cold_verify_failed:{tgt}")
+                cold_decls = count_checked_decls(err_c)
+
+                warm_env = dict(env, DISP_MOD_CACHE="1")
+                tw0 = time.monotonic()
+                rc_w, out_w, err_w = run_step([str(incumbent), "test", "--verify", "--profile", tgt], cwd=wt, env=warm_env, timeout_s=600, prefix=prefix)
+                warm_s_total += time.monotonic() - tw0
+                log_chunks.append(f"=== verify_warm:{tgt} (rc={rc_w}) ===\n{out_w[-1500:]}\n{err_w[-1500:]}")
+                if rc_w != 0:
+                    return finish("rejected", "verify", f"warm_verify_failed:{tgt}")
+                warm_decls = count_checked_decls(err_w)
+                if cold_decls != warm_decls:
+                    return finish("rejected", "verify", f"decl_count_mismatch:{tgt} ({cold_decls}!={warm_decls})")
+
+            status = "promoted" if dry_run_main else ("needs_human" if tier["human_merge_required"] else "pr_opened")
+            return finish(
+                status,
+                "complete",
+                "",
+                cold_verify_s=round(cold_s_total, 3),
+                warm_verify_s=round(warm_s_total, 3),
+                tier=tier,
+                sandboxed=bool(prefix),
+            )
+        finally:
+            subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=ROOT, capture_output=True)
+            shutil.rmtree(tmp_root, ignore_errors=True)
+            set_gate_status(paths, active=False, run_id="", stage="idle")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--config", type=Path, help="External RSI config JSON (or RSI_CONFIG_FILE)")
+    ap.add_argument("--run-id", default="", help="Unique run identifier")
+    ap.add_argument("--branch", default="HEAD", help="Candidate branch/commit to evaluate")
+    ap.add_argument("--base-ref", default="origin/main", help="Base ref to rebase against")
+    ap.add_argument("--profile", choices=("runtime", "proof_cost", "library"), default="runtime")
+    ap.add_argument("--from-worker", action="store_true", help="Enforce strict lib/**/*.disp-only worker diff scope")
+    ap.add_argument("--verify", action="append", default=[], help="Disp test file to verify cold+warm (repeatable)")
+    ap.add_argument("--dry-run-main", action="store_true", help="Health-check base_ref directly and update main-health.json")
+    ap.add_argument("--no-sandbox", action="store_true", help="Disable unshare network namespace (for debugging only)")
+    args = ap.parse_args()
+
+    cfg = load_config(args.config)
+    run_id = args.run_id or f"gate-{int(time.time())}"
+    res = run_gate(
+        cfg,
+        run_id=run_id,
+        branch=args.branch,
+        profile=args.profile,
+        from_worker=args.from_worker,
+        verify_targets=args.verify,
+        dry_run_main=args.dry_run_main,
+        use_sandbox=not args.no_sandbox,
+        base_ref=args.base_ref,
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res["status"] in ("promoted", "pr_opened", "needs_human") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

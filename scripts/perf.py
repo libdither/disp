@@ -22,6 +22,7 @@ import json
 import math
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import struct
@@ -414,15 +415,29 @@ def run_measured(
         return proc.returncode, out_lines, err_lines, metrics
 
 
-def make_base_record(disp: Path, label: str | None, preset: str | None) -> dict:
+def make_base_record(
+    disp: Path,
+    label: str | None,
+    preset: str | None,
+    *,
+    run_id: str | None = None,
+    generation: int | None = None,
+) -> dict:
     g = git_info()
     try:
         load1 = round(os.getloadavg()[0], 2)
     except OSError:
         load1 = None
+    env_gen = os.environ.get("DISP_GENERATION", "")
+    gen_val = generation if generation is not None else (int(env_gen) if env_gen.isdigit() else None)
     return {
         "schema": 1,
         "ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "arch": platform.machine(),
+        "host_role": os.environ.get("DISP_HOST_ROLE", ""),
+        "run_id": run_id if run_id is not None else os.environ.get("DISP_RUN_ID", ""),
+        "generation": gen_val,
+        "proof_policy": os.environ.get("DISP_PROOF_POLICY", ""),
         "commit": g["commit"],
         "dirty": g["dirty"],
         "branch": g["branch"],
@@ -539,8 +554,10 @@ def run_workload(
     timeout_override: int | None,
     cache_dir: Path | None,
     view_names: list[str],
+    run_id: str | None = None,
+    generation: int | None = None,
 ) -> dict:
-    rec = make_base_record(disp, label, preset)
+    rec = make_base_record(disp, label, preset, run_id=run_id, generation=generation)
     rec["workload"] = name
     rec["mod_cache"] = bool(spec.get("mod_cache", True))
     timeout_s = timeout_override if timeout_override is not None else int(spec.get("timeout_s", 300))
@@ -632,16 +649,17 @@ def cmd_run(args: argparse.Namespace) -> int:
                 mem_max=args.mem_max, swap_max=args.swap_max,
                 timeout_override=args.timeout_s, cache_dir=cache_dir,
                 view_names=view_names,
+                run_id=args.run_id, generation=args.generation,
             )
             records.append(rec)
+            if not args.no_log:
+                append_log(args.log, [rec])
             if not rec["ok"]:
                 any_fail = True
             if not args.json:
                 print(format_one_line(rec), flush=True)
-        if not args.no_log:
-            append_log(args.log, records)
-            if not args.json:
-                print(f"[perf] appended {len(records)} record(s) -> {rel_path(str(args.log))}", flush=True)
+        if not args.no_log and not args.json:
+            print(f"[perf] appended {len(records)} record(s) -> {rel_path(str(args.log))}", flush=True)
         if args.json:
             print(json.dumps(records, indent=2))
         return 1 if any_fail else 0
@@ -714,7 +732,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
                 redacted_cmd.append("<redacted>")
         else:
             redacted_cmd.append(a)
-    rec = make_base_record(disp_path, args.label, "wrap")
+    rec = make_base_record(disp_path, args.label, "wrap", run_id=args.run_id, generation=args.generation)
     rec["workload"] = name
     rec["cmd"] = redacted_cmd
     rec["mod_cache"] = os.environ.get("DISP_MOD_CACHE", "1") != "0"
@@ -766,9 +784,26 @@ def comparison_seconds(rec: dict) -> float:
     return rec["wall_s"]
 
 
-def comparable(a: dict, b: dict) -> bool:
-    return all(a.get(k, {}).get("policy") == b.get(k, {}).get("policy")
-               for k in ("proof_edit", "proof_warm")) and a.get("mod_cache") == b.get("mod_cache")
+def comparable(a: dict, b: dict, *, strict: bool = False, max_load: float = 4.0) -> bool:
+    if a.get("arch") and b.get("arch") and a.get("arch") != b.get("arch"):
+        return False
+    if a.get("proof_policy", "") != b.get("proof_policy", ""):
+        return False
+    if not all(a.get(k, {}).get("policy") == b.get(k, {}).get("policy")
+               for k in ("proof_edit", "proof_warm")):
+        return False
+    if a.get("mod_cache") != b.get("mod_cache"):
+        return False
+    if strict:
+        if not a.get("arch") or a.get("arch") != b.get("arch"):
+            return False
+        if a.get("dirty") or b.get("dirty"):
+            return False
+        for r in (a, b):
+            load1 = r.get("host_load1")
+            if load1 is not None and float(load1) > max_load:
+                return False
+    return True
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -957,8 +992,8 @@ def cmd_diff(args: argparse.Namespace) -> int:
             print(f"{w:<20s} comparison unavailable (failed run)")
             failed = True
             continue
-        if not comparable(b, h):
-            print(f"{w:<20s} comparison unavailable (policy or cache setting changed)")
+        if not comparable(b, h, strict=args.strict, max_load=args.max_load):
+            print(f"{w:<20s} comparison unavailable (arch, policy, cache, dirty or load mismatch)")
             failed = True
             continue
         before, after = comparison_seconds(b), comparison_seconds(h)
@@ -985,6 +1020,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--disp", type=Path, default=DEFAULT_DISP, help="Path to native disp binary")
     p_run.add_argument("--log", type=Path, default=DEFAULT_LOG, help="JSONL log path")
     p_run.add_argument("--label", help="Milestone label stored with each record")
+    p_run.add_argument("--run-id", help="Optional swarm/gate run identifier")
+    p_run.add_argument("--generation", type=int, help="Optional RSI generation index")
     p_run.add_argument("--cache-dir", type=Path, help="Override DISP_MOD_CACHE_DIR")
     p_run.add_argument("--isolated-cache", action="store_true", help="Use a fresh temp cache dir")
     p_run.add_argument("--mem-max", default="5G")
@@ -997,6 +1034,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_wrap = sub.add_parser("wrap", help="Wrap any command, stream live output, and log telemetry")
     p_wrap.add_argument("--name", help="Workload name in perf log (default: inferred)")
     p_wrap.add_argument("--label", help="Milestone label")
+    p_wrap.add_argument("--run-id", help="Optional swarm/gate run identifier")
+    p_wrap.add_argument("--generation", type=int, help="Optional RSI generation index")
     p_wrap.add_argument("--log", type=Path, default=DEFAULT_LOG, help="JSONL log path")
     p_wrap.add_argument("--elf-profile", choices=("auto", "on", "off"), default="auto")
     p_wrap.add_argument("--mem-max", default="5G")
@@ -1018,6 +1057,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("base", help="Baseline label / commit / compiler SHA prefix")
     p_diff.add_argument("head", help="New label / commit / compiler SHA prefix")
     p_diff.add_argument("--log", type=Path, default=DEFAULT_LOG)
+    p_diff.add_argument("--strict", action="store_true", help="Require matching arch, clean git state, and bounded host load")
+    p_diff.add_argument("--max-load", type=float, default=4.0, help="Max host_load1 allowed under --strict")
     p_diff.set_defaults(func=cmd_diff)
 
     return ap

@@ -521,14 +521,17 @@ def emit_spv_modules(out_dir: Path) -> dict[str, int]:
         '  ("triple_shift_loop", g_compile_spirv(gpu_kernel_triple_shift_loop)),\n'
         '])\n'
     )
+    capped_env = dict(
+        os.environ,
+        DISP_ROOT=str(ROOT),
+        DISP_MEM_MAX=os.environ.get("DISP_MEM_MAX", "3G"),
+        DISP_SWAP_MAX=os.environ.get("DISP_SWAP_MAX", "0"),
+        DISP_TIMEOUT=os.environ.get("DISP_TIMEOUT", "120"),
+    )
     r = subprocess.run(
-        [
-            "systemd-run", "--user", "--scope", "-q",
-            "-p", "MemoryMax=3G", "-p", "MemorySwapMax=256M",
-            "timeout", "120s", str(DISP), "run", "-e", extract,
-        ],
+        [str(ROOT / "scripts/capped.sh"), str(DISP), "run", "-e", extract],
         cwd=ROOT,
-        env=dict(os.environ, DISP_ROOT=str(ROOT)),
+        env=capped_env,
         text=True,
         capture_output=True,
     )
@@ -552,6 +555,7 @@ def emit_spv_modules(out_dir: Path) -> dict[str, int]:
 
 def run_remote_host(
     remote_cmd: list[str],
+    remote_host_args: list[str],
     host: str,
     spv_dir: Path,
     bench_n: int,
@@ -559,26 +563,37 @@ def run_remote_host(
     loop_iters: int,
     cpu_icd: str,
     gpu_icd: str,
+    remote_dir: str = "",
+    skip_cpu: bool = False,
 ) -> dict:
     payload = {p.name: p.read_bytes().hex() for p in sorted(spv_dir.glob("*.spv"))}
     b64_json = json.dumps(payload)
     cpu_env = f"VK_ICD_FILENAMES={shlex.quote(cpu_icd)} " if cpu_icd else ""
     gpu_env = f"VK_ICD_FILENAMES={shlex.quote(gpu_icd)} " if gpu_icd else ""
+    cd_part = f"cd {shlex.quote(remote_dir)} && " if remote_dir else ""
+    cpu_part = (
+        ""
+        if skip_cpu
+        else f'{cpu_env}"$py" bench/wire/gpu.py --worker "$tmp" --kind cpu --bench-n 0 --loop-iters {loop_iters} && '
+    )
     cmd = (
-        'tmp=$(mktemp -d /tmp/disp-gpu-XXXXXX) && trap \'rm -rf "$tmp"\' EXIT && '
+        f'{cd_part}tmp=$(mktemp -d /tmp/disp-gpu-XXXXXX) && trap \'rm -rf "$tmp"\' EXIT && '
         'py=$(command -v python || command -v python3) && '
         '"$py" -c \'import json, pathlib, sys; d=pathlib.Path(sys.argv[1]); '
         '[d.joinpath(k).write_bytes(bytes.fromhex(v)) for k,v in json.loads(sys.argv[2]).items()]\' '
         f'"$tmp" {shlex.quote(b64_json)} && '
-        f'{cpu_env}"$py" bench/wire/gpu.py --worker "$tmp" --kind cpu --bench-n 0 --loop-iters {loop_iters} && '
+        f'{cpu_part}'
         f'{gpu_env}"$py" bench/wire/gpu.py --worker "$tmp" --kind gpu --bench-n {bench_n} --pairs {pairs} --loop-iters {loop_iters}'
     )
-    r = subprocess.run([*remote_cmd, host, cmd], cwd=ROOT, text=True, capture_output=True, timeout=240)
+    r = subprocess.run([*remote_cmd, host, *remote_host_args, cmd], cwd=ROOT, text=True, capture_output=True, timeout=240)
     if r.returncode != 0:
         raise RuntimeError(f"remote GPU worker failed ({r.returncode}):\n{r.stdout}\n{r.stderr}")
     objs = [json.loads(line) for line in r.stdout.splitlines() if line.strip().startswith("{")]
-    if len(objs) < 2:
-        raise RuntimeError(f"expected CPU + GPU JSON reports from remote worker, got {len(objs)}")
+    expected = 1 if skip_cpu else 2
+    if len(objs) < expected:
+        raise RuntimeError(f"expected {expected} JSON report(s) from remote worker, got {len(objs)}")
+    if skip_cpu:
+        return {"gpu_vulkan": objs[0]}
     return {"cpu_vulkan": objs[0], "gpu_vulkan": objs[1]}
 
 
@@ -588,6 +603,9 @@ def main() -> None:
     ap.add_argument("--kind", choices=("cpu", "gpu"), default="gpu")
     ap.add_argument("--hosts", default="", help="Comma-separated remote hosts (omit to run locally)")
     ap.add_argument("--remote-cmd", default="ssh", help="Remote runner command prefix (e.g. 'ssh' or site wrapper)")
+    ap.add_argument("--remote-host-args", default="", help="Extra arguments passed after <host> (e.g. '--no-sync --')")
+    ap.add_argument("--remote-dir", default="", help="Remote repo checkout directory to cd into before running")
+    ap.add_argument("--skip-cpu", action="store_true", help="Run only the GPU Vulkan pass on remote hosts")
     ap.add_argument("--cpu-icd", default="/usr/share/vulkan/icd.d/lvp_icd.json", help="Vulkan ICD JSON for CPU worker")
     ap.add_argument("--gpu-icd", default="", help="Vulkan ICD JSON for GPU worker (optional)")
     ap.add_argument("--bench-n", type=int, default=65536)
@@ -612,12 +630,13 @@ def main() -> None:
             print(json.dumps({"spirv_validated_bytes": spv_sizes, "local": local_res}, indent=2))
             return
         remote_cmd = shlex.split(args.remote_cmd)
+        remote_host_args = shlex.split(args.remote_host_args) if args.remote_host_args else []
         results = {}
         with ThreadPoolExecutor(max_workers=len(hosts)) as pool:
             futs = {
                 f"worker_{idx + 1}": pool.submit(
-                    run_remote_host, remote_cmd, host, spv_dir, args.bench_n, args.pairs,
-                    args.loop_iters, args.cpu_icd, args.gpu_icd,
+                    run_remote_host, remote_cmd, remote_host_args, host, spv_dir, args.bench_n, args.pairs,
+                    args.loop_iters, args.cpu_icd, args.gpu_icd, args.remote_dir, args.skip_cpu,
                 )
                 for idx, host in enumerate(hosts)
             }

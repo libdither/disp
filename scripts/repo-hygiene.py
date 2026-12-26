@@ -20,6 +20,7 @@ ACTIVE_DOCS = [
     "TYPE_SYSTEM_GOALS.md",
     "SUBSTRATE_GOALS.md",
     "OPTIMIZATION_PLAN.md",
+    "CONTINUOUS_RSI.md",
     "FOUNDATIONS.md",
     "scripts/README.md",
     "bench/antt/README.md",
