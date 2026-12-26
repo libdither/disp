@@ -1,0 +1,15 @@
+id = "spectralnorm"
+name = "spectral-norm"
+category = "numeric"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "100"
+
+[workloads]
+smoke = { arg = "100", expected_sha256 = "a95e11fa07f7b196ef488e73f67afbbbc16cf6a2c6de5f8d54ea49821fe604e6" }
+bench = { arg = "500", expected_sha256 = "8fdf61c16abc8435add5a81e7f774b75b689673474c916e8859ebe8f8a528277" }
+heavy = { arg = "2000" }
+
+[scaling]
+args = ["20", "50", "100"]
+min_output_distinct = 3

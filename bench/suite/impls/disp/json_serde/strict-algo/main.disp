@@ -1,0 +1,565 @@
+// Pure ordinary Disp D3 `json_serde` (hand-written recursive-descent JSON parser, AST walk & canonical roundtrip over `WordBuf`)
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_SEVEN := U64.of_nat(7)
+raw let U_EIGHT := U64.of_nat(8)
+raw let U_NINE := U64.of_nat(9)
+raw let U_TEN := U64.of_nat(10)
+raw let U_11 := U64.of_nat(11)
+raw let U_14 := U64.of_nat(14)
+raw let U_15 := U64.of_nat(15)
+raw let U_16 := U64.of_nat(16)
+raw let U_17 := U64.of_nat(17)
+raw let U_18 := U64.of_nat(18)
+raw let U_20 := U64.of_nat(20)
+raw let U_36 := U64.of_nat(36)
+raw let U_37 := U64.of_nat(37)
+raw let U_64 := U64.of_nat(64)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let FNV_OFFSET := u64_hex("cbf29ce484222325")
+raw let FNV_PRIME := parse_u64("1099511628211", U_ZERO)
+raw let U_1000 := parse_u64("1000", U_ZERO)
+raw let U_10000 := parse_u64("10000", U_ZERO)
+
+// ASCII constants
+raw let CH_SPACE := U64.of_nat(32)
+raw let CH_QUOTE := U64.of_nat(34)
+raw let CH_COMMA := U64.of_nat(44)
+raw let CH_0 := U64.of_nat(48)
+raw let CH_9 := U64.of_nat(57)
+raw let CH_COLON := U64.of_nat(58)
+raw let CH_LBRACK := U64.of_nat(91)
+raw let CH_BSLASH := U64.of_nat(92)
+raw let CH_RBRACK := U64.of_nat(93)
+raw let CH_f := U64.of_nat(102)
+raw let CH_n := U64.of_nat(110)
+raw let CH_t := U64.of_nat(116)
+raw let CH_LBRACE := U64.of_nat(123)
+raw let CH_RBRACE := U64.of_nat(125)
+
+// WordBuf layout:
+//   words  0..10: header registers
+//   bytes 128..159: decimal scratch (32 bytes)
+//   bytes 160..287: static JSON template bytes (100 bytes)
+//   words 36 .. 36+slice_words-1:                Slice A (generated JSON S)
+//   words 36+slice_words .. 36+2*slice_words-1:  Slice B (re-serialized JSON S2)
+//   words 36+2*slice_words .. :                  AST node pool (8 words/node, 1-based)
+raw let W_NODES_BASE := U_ZERO
+raw let W_OUT_POS := U_ONE
+raw let W_POS := U_TWO
+raw let W_END := U_THREE
+raw let W_NEXT_ID := U_FOUR
+raw let W_RET_ID := U_FIVE
+raw let W_ERR := U_SIX
+raw let W_CNT := U_SEVEN
+raw let W_SUM := U_EIGHT
+raw let W_STR_OFF := U_NINE
+raw let W_STR_LEN := U_TEN
+
+raw let DIG_BASE := U64.of_nat(128)
+raw let TPL_BASE := U64.of_nat(160)
+raw let SLICE_A_BYTE := U64.shl(U_36, U_THREE)
+
+raw let Q := [34]
+raw let TPL_STR := raw_str_concat([
+	"{", Q, "items", Q, ":[",
+	"{", Q, "id", Q, ":",
+	",", Q, "active", Q, ":",
+	",", Q, "name", Q, ":", Q, "item_",
+	Q, ",", Q, "tags", Q, ":[",
+	"],", Q, "meta", Q, ":{", Q, "score", Q, ":",
+	",", Q, "opt", Q, ":",
+	"}}",
+	"],", Q, "count", Q, ":",
+	"true",
+	"false",
+	"null"
+])
+
+raw let TPL_ITEMS := TPL_BASE
+raw let TPL_ID := U64.add(TPL_BASE, U_TEN)
+raw let TPL_ACTIVE := U64.add(TPL_BASE, U_16)
+raw let TPL_NAME := U64.add(TPL_BASE, U64.of_nat(26))
+raw let TPL_TAGS := U64.add(TPL_BASE, U64.of_nat(40))
+raw let TPL_META := U64.add(TPL_BASE, U64.of_nat(50))
+raw let TPL_OPT := U64.add(TPL_BASE, U64.of_nat(68))
+raw let TPL_CLOSE2 := U64.add(TPL_BASE, U64.of_nat(75))
+raw let TPL_COUNT := U64.add(TPL_BASE, U64.of_nat(77))
+raw let TPL_TRUE := U64.add(TPL_BASE, U64.of_nat(87))
+raw let TPL_FALSE := U64.add(TPL_BASE, U64.of_nat(91))
+raw let TPL_NULL := U64.add(TPL_BASE, U64.of_nat(96))
+
+raw let TAG_NULL := U_ZERO
+raw let TAG_BOOL := U_ONE
+raw let TAG_INT := U_TWO
+raw let TAG_STR := U_THREE
+raw let TAG_ARR := U_FOUR
+raw let TAG_OBJ := U_FIVE
+
+raw let node_off := {b, id} => U64.add(WordBuf.get(b, W_NODES_BASE), U64.shl(id, U_THREE))
+
+raw let rec init_tpl := {b, pos, xs} =>
+	if (xs.is_nil) { b }
+	else {
+		let b1 := WordBuf.set8(b, pos, U64.of_nat(xs.head))
+		init_tpl(b1, U64.inc(pos), xs.tail)
+	}
+
+raw let emit_byte := {b, ch} => {
+	let pos := WordBuf.get(b, W_OUT_POS)
+	let b1 := WordBuf.set8(b, pos, ch)
+	WordBuf.set(b1, W_OUT_POS, U64.inc(pos))
+}
+
+raw let rec copy_bytes_go := {b, src, dst, rem} =>
+	if (U64.is_zero(rem)) { WordBuf.set(b, W_OUT_POS, dst) }
+	else {
+		let ch := WordBuf.get8(b, src)
+		let b1 := WordBuf.set8(b, dst, ch)
+		copy_bytes_go(b1, U64.inc(src), U64.inc(dst), U64.sub(rem, U_ONE))
+	}
+
+raw let emit_span := {b, src, len} => {
+	let dst := WordBuf.get(b, W_OUT_POS)
+	copy_bytes_go(b, src, dst, len)
+}
+
+raw let rec emit_u64_flush := {b, dpos, out_pos} =>
+	if (U64.eq(dpos, DIG_BASE)) { WordBuf.set(b, W_OUT_POS, out_pos) }
+	else {
+		let d1 := U64.sub(dpos, U_ONE)
+		let ch := WordBuf.get8(b, d1)
+		let b1 := WordBuf.set8(b, out_pos, ch)
+		emit_u64_flush(b1, d1, U64.inc(out_pos))
+	}
+
+raw let rec emit_u64_digits := {b, v, dpos} =>
+	if (U64.is_zero(v)) {
+		let out_pos := WordBuf.get(b, W_OUT_POS)
+		emit_u64_flush(b, dpos, out_pos)
+	} else {
+		let d := U64.add(CH_0, U64.rem_u(v, U_TEN))
+		let b1 := WordBuf.set8(b, dpos, d)
+		emit_u64_digits(b1, U64.div_u(v, U_TEN), U64.inc(dpos))
+	}
+
+raw let emit_u64_dec := {b, v} =>
+	if (U64.is_zero(v)) { emit_byte(b, CH_0) }
+	else { emit_u64_digits(b, v, DIG_BASE) }
+
+raw let emit_span_u64 := {b, src, len, v} => {
+	let b1 := emit_span(b, src, len)
+	emit_u64_dec(b1, v)
+}
+
+raw let emit_comma_u64 := {b, v} => {
+	let b1 := emit_byte(b, CH_COMMA)
+	emit_u64_dec(b1, v)
+}
+
+// Step 1: Generate compact JSON byte string S into Slice A.
+raw let rec gen_items := {b, i, n} =>
+	if (U64.eq(i, n)) { b }
+	else {
+		let b0 := if (U64.is_zero(i)) { b } else { emit_byte(b, CH_COMMA) }
+		let b1 := emit_span_u64(b0, TPL_ID, U_SIX, i)
+		let b2 := emit_span(b1, TPL_ACTIVE, U_TEN)
+		let b3 :=
+			if (U64.is_zero(U64.bit_and(i, U_ONE))) { emit_span(b2, TPL_TRUE, U_FOUR) }
+			else { emit_span(b2, TPL_FALSE, U_FIVE) }
+		let b4 := emit_span_u64(b3, TPL_NAME, U_14, i)
+		let b5 := emit_span_u64(b4, TPL_TAGS, U_TEN, U64.rem_u(i, U_SEVEN))
+		let b6 := emit_comma_u64(b5, U64.rem_u(U64.inc(i), U_SEVEN))
+		let b7 := emit_comma_u64(b6, U64.rem_u(U64.add(i, U_TWO), U_SEVEN))
+		let score := U64.rem_u(U64.add(U64.mul(i, U_37), U_11), U_10000)
+		let b8 := emit_span_u64(b7, TPL_META, U_18, score)
+		let b9 := emit_span(b8, TPL_OPT, U_SEVEN)
+		let b10 :=
+			if (U64.is_zero(U64.rem_u(i, U_FIVE))) { emit_span(b9, TPL_NULL, U_FOUR) }
+			else { emit_u64_dec(b9, U64.rem_u(U64.add(U64.mul(i, U_17), U_THREE), U_1000)) }
+		let b11 := emit_span(b10, TPL_CLOSE2, U_TWO)
+		gen_items(b11, U64.inc(i), n)
+	}
+
+// Step 2: Hand-written recursive-descent JSON parser.
+raw let rec skip_ws_go := {b, pos, end} =>
+	if (U64.le_u(end, pos)) { WordBuf.set(b, W_POS, pos) }
+	else {
+		let ch := WordBuf.get8(b, pos)
+		if (U64.le_u(ch, CH_SPACE)) { skip_ws_go(b, U64.inc(pos), end) }
+		else { WordBuf.set(b, W_POS, pos) }
+	}
+
+raw let skip_ws := {b} => {
+	let pos := WordBuf.get(b, W_POS)
+	let end := WordBuf.get(b, W_END)
+	skip_ws_go(b, pos, end)
+}
+
+raw let fail_parse := {b} => {
+	let b1 := WordBuf.set(b, W_ERR, U_ONE)
+	WordBuf.set(b1, W_RET_ID, U_ZERO)
+}
+
+raw let alloc_node := {b, tag, val, aux} => {
+	let id := WordBuf.get(b, W_NEXT_ID)
+	let off := node_off(b, id)
+	let b1 := WordBuf.set(b, W_NEXT_ID, U64.inc(id))
+	let b2 := WordBuf.set(b1, off, tag)
+	let b3 := WordBuf.set(b2, U64.inc(off), val)
+	let b4 := WordBuf.set(b3, U64.add(off, U_TWO), aux)
+	WordBuf.set(b4, W_RET_ID, id)
+}
+
+raw let rec scan_str_go := {b, start, pos, end} =>
+	if (U64.le_u(end, pos)) { fail_parse(b) }
+	else {
+		let ch := WordBuf.get8(b, pos)
+		if (U64.eq(ch, CH_QUOTE)) {
+			let b1 := WordBuf.set(b, W_STR_OFF, start)
+			let b2 := WordBuf.set(b1, W_STR_LEN, U64.sub(pos, start))
+			WordBuf.set(b2, W_POS, U64.inc(pos))
+		} else if (U64.eq(ch, CH_BSLASH)) {
+			scan_str_go(b, start, U64.add(pos, U_TWO), end)
+		} else {
+			scan_str_go(b, start, U64.inc(pos), end)
+		}
+	}
+
+raw let parse_str_span := {b} => {
+	let pos := WordBuf.get(b, W_POS)
+	let end := WordBuf.get(b, W_END)
+	if (U64.lt_u(pos, end)) {
+		let ch := WordBuf.get8(b, pos)
+		if (U64.eq(ch, CH_QUOTE)) {
+			let start := U64.inc(pos)
+			scan_str_go(b, start, start, end)
+		} else { fail_parse(b) }
+	} else { fail_parse(b) }
+}
+
+raw let rec scan_int_go := {b, pos, end, acc, cnt} =>
+	if (U64.lt_u(pos, end)) {
+		let ch := WordBuf.get8(b, pos)
+		if (U64.le_u(CH_0, ch) && U64.le_u(ch, CH_9)) {
+			let d := U64.sub(ch, CH_0)
+			scan_int_go(b, U64.inc(pos), end, U64.add(U64.mul(acc, U_TEN), d), U64.inc(cnt))
+		} else if (U64.is_zero(cnt)) {
+			fail_parse(b)
+		} else {
+			let b1 := WordBuf.set(b, W_POS, pos)
+			alloc_node(b1, TAG_INT, acc, U_ZERO)
+		}
+	} else if (U64.is_zero(cnt)) {
+		fail_parse(b)
+	} else {
+		let b1 := WordBuf.set(b, W_POS, pos)
+		alloc_node(b1, TAG_INT, acc, U_ZERO)
+	}
+
+raw let rec match_tpl_go := {b, pos, tpl, rem} =>
+	if (U64.is_zero(rem)) { U_ONE }
+	else {
+		let c1 := WordBuf.get8(b, pos)
+		let c2 := WordBuf.get8(b, tpl)
+		if (U64.eq(c1, c2)) { match_tpl_go(b, U64.inc(pos), U64.inc(tpl), U64.sub(rem, U_ONE)) }
+		else { U_ZERO }
+	}
+
+raw let parse_kw := {b, pos, end, tpl, len, tag, val} =>
+	if (U64.le_u(U64.add(pos, len), end)) {
+		let ok := match_tpl_go(b, pos, tpl, len)
+		if (U64.is_zero(ok)) { fail_parse(b) }
+		else {
+			let b1 := WordBuf.set(b, W_POS, U64.add(pos, len))
+			alloc_node(b1, tag, val, U_ZERO)
+		}
+	} else { fail_parse(b) }
+
+raw let parse_atom := {b, ch} => {
+	let pos := WordBuf.get(b, W_POS)
+	let end := WordBuf.get(b, W_END)
+	if (U64.eq(ch, CH_QUOTE)) {
+		let b1 := parse_str_span(b)
+		let err := WordBuf.get(b1, W_ERR)
+		if (U64.is_zero(err)) {
+			let soff := WordBuf.get(b1, W_STR_OFF)
+			let slen := WordBuf.get(b1, W_STR_LEN)
+			alloc_node(b1, TAG_STR, soff, slen)
+		} else { b1 }
+	} else if (U64.eq(ch, CH_t)) { parse_kw(b, pos, end, TPL_TRUE, U_FOUR, TAG_BOOL, U_ONE) }
+	else if (U64.eq(ch, CH_f)) { parse_kw(b, pos, end, TPL_FALSE, U_FIVE, TAG_BOOL, U_ZERO) }
+	else if (U64.eq(ch, CH_n)) { parse_kw(b, pos, end, TPL_NULL, U_FOUR, TAG_NULL, U_ZERO) }
+	else { scan_int_go(b, pos, end, U_ZERO, U_ZERO) }
+}
+
+raw let peek_char := {b} => {
+	let p := WordBuf.get(b, W_POS)
+	let e := WordBuf.get(b, W_END)
+	if (U64.lt_u(p, e)) { WordBuf.get8(b, p) } else { U_ZERO }
+}
+
+raw let adv_pos := {b} => {
+	let p := WordBuf.get(b, W_POS)
+	WordBuf.set(b, W_POS, U64.inc(p))
+}
+
+raw let maybe_parse_key := {b, mode} =>
+	if (U64.eq(mode, CH_RBRACE)) {
+		let b0 := skip_ws(b)
+		let b1 := parse_str_span(b0)
+		let err := WordBuf.get(b1, W_ERR)
+		if (U64.is_zero(err)) {
+			let b2 := skip_ws(b1)
+			let ch := peek_char(b2)
+			if (U64.eq(ch, CH_COLON)) { adv_pos(b2) } else { fail_parse(b2) }
+		} else { b1 }
+	} else { b }
+
+raw let attach_item := {b, mode, last_id, cid, koff, klen} => {
+	let b1 :=
+		if (U64.eq(mode, CH_RBRACE)) {
+			let coff := node_off(b, cid)
+			let ba := WordBuf.set(b, U64.add(coff, U_FOUR), koff)
+			WordBuf.set(ba, U64.add(coff, U_FIVE), klen)
+		} else { b }
+	let b2 :=
+		if (U64.is_zero(last_id)) { b1 }
+		else {
+			let loff := node_off(b1, last_id)
+			WordBuf.set(b1, U64.add(loff, U_THREE), cid)
+		}
+	skip_ws(b2)
+}
+
+raw let rec parse_rd := {b, mode, first_id, last_id} =>
+	if (U64.is_zero(mode)) {
+		let b0 := skip_ws(b)
+		let ch := peek_char(b0)
+		if (U64.eq(ch, CH_LBRACE) || U64.eq(ch, CH_LBRACK)) {
+			let tag := if (U64.eq(ch, CH_LBRACE)) { TAG_OBJ } else { TAG_ARR }
+			let close_ch := if (U64.eq(ch, CH_LBRACE)) { CH_RBRACE } else { CH_RBRACK }
+			let b1 := adv_pos(b0)
+			let b2 := skip_ws(b1)
+			let b3 := alloc_node(b2, tag, U_ZERO, U_ZERO)
+			let pid := WordBuf.get(b3, W_RET_ID)
+			let ch2 := peek_char(b3)
+			if (U64.eq(ch2, close_ch)) {
+				let b4 := adv_pos(b3)
+				WordBuf.set(b4, W_RET_ID, pid)
+			} else {
+				let b4 := parse_rd(b3, close_ch, U_ZERO, U_ZERO)
+				let first_c := WordBuf.get(b4, W_RET_ID)
+				let poff := node_off(b4, pid)
+				let b5 := WordBuf.set(b4, U64.inc(poff), first_c)
+				WordBuf.set(b5, W_RET_ID, pid)
+			}
+		} else { parse_atom(b0, ch) }
+	} else {
+		let b1 := maybe_parse_key(b, mode)
+		let err1 := WordBuf.get(b1, W_ERR)
+		if (U64.is_zero(err1)) {
+			let koff := WordBuf.get(b1, W_STR_OFF)
+			let klen := WordBuf.get(b1, W_STR_LEN)
+			let b2 := parse_rd(b1, U_ZERO, U_ZERO, U_ZERO)
+			let err2 := WordBuf.get(b2, W_ERR)
+			if (U64.is_zero(err2)) {
+				let cid := WordBuf.get(b2, W_RET_ID)
+				let first1 := if (U64.is_zero(first_id)) { cid } else { first_id }
+				let b3 := attach_item(b2, mode, last_id, cid, koff, klen)
+				let ch := peek_char(b3)
+				if (U64.eq(ch, CH_COMMA)) {
+					let b4 := adv_pos(b3)
+					parse_rd(b4, mode, first1, cid)
+				} else if (U64.eq(ch, mode)) {
+					let b4 := adv_pos(b3)
+					WordBuf.set(b4, W_RET_ID, first1)
+				} else { fail_parse(b3) }
+			} else { b2 }
+		} else { b1 }
+	}
+
+// Step 3: Walk AST recursively (tail-recursive over siblings, O(depth) stack).
+raw let rec walk_ast := {b, cur} =>
+	if (U64.is_zero(cur)) { b }
+	else {
+		let off := node_off(b, cur)
+		let tag := WordBuf.get(b, off)
+		let val := WordBuf.get(b, U64.inc(off))
+		let nxt := WordBuf.get(b, U64.add(off, U_THREE))
+		let cnt := WordBuf.get(b, W_CNT)
+		let b1 := WordBuf.set(b, W_CNT, U64.inc(cnt))
+		let b2 :=
+			if (U64.eq(tag, TAG_INT)) {
+				let s := WordBuf.get(b1, W_SUM)
+				WordBuf.set(b1, W_SUM, U64.add(s, val))
+			} else if (U64.le_u(TAG_ARR, tag)) { walk_ast(b1, val) }
+			else { b1 }
+		walk_ast(b2, nxt)
+	}
+
+// Step 4: Serialize AST back to canonical compact JSON bytes into Slice B.
+raw let ser_prefix := {b, off, is_obj, is_first} => {
+	let b0 := if (U64.is_zero(is_first)) { emit_byte(b, CH_COMMA) } else { b }
+	if (U64.is_zero(is_obj)) { b0 }
+	else {
+		let koff := WordBuf.get(b0, U64.add(off, U_FOUR))
+		let klen := WordBuf.get(b0, U64.add(off, U_FIVE))
+		let b1 := emit_byte(b0, CH_QUOTE)
+		let b2 := emit_span(b1, koff, klen)
+		let b3 := emit_byte(b2, CH_QUOTE)
+		emit_byte(b3, CH_COLON)
+	}
+}
+
+raw let ser_leaf := {b, tag, val, aux} =>
+	if (U64.eq(tag, TAG_NULL)) { emit_span(b, TPL_NULL, U_FOUR) }
+	else if (U64.eq(tag, TAG_BOOL)) {
+		if (U64.is_zero(val)) { emit_span(b, TPL_FALSE, U_FIVE) }
+		else { emit_span(b, TPL_TRUE, U_FOUR) }
+	} else if (U64.eq(tag, TAG_INT)) { emit_u64_dec(b, val) }
+	else {
+		let b1 := emit_byte(b, CH_QUOTE)
+		let b2 := emit_span(b1, val, aux)
+		emit_byte(b2, CH_QUOTE)
+	}
+
+raw let rec ser_ast := {b, cur, is_obj, is_first} =>
+	if (U64.is_zero(cur)) { b }
+	else {
+		let off := node_off(b, cur)
+		let tag := WordBuf.get(b, off)
+		let val := WordBuf.get(b, U64.inc(off))
+		let aux := WordBuf.get(b, U64.add(off, U_TWO))
+		let nxt := WordBuf.get(b, U64.add(off, U_THREE))
+		let b1 := ser_prefix(b, off, is_obj, is_first)
+		let b2 :=
+			if (U64.le_u(TAG_ARR, tag)) {
+				let c_obj := U64.sub(tag, TAG_ARR)
+				let op_ch := if (U64.is_zero(c_obj)) { CH_LBRACK } else { CH_LBRACE }
+				let cl_ch := if (U64.is_zero(c_obj)) { CH_RBRACK } else { CH_RBRACE }
+				let ba := emit_byte(b1, op_ch)
+				let bb := ser_ast(ba, val, c_obj, U_ONE)
+				emit_byte(bb, cl_ch)
+			} else { ser_leaf(b1, tag, val, aux) }
+		ser_ast(b2, nxt, is_obj, U_ZERO)
+	}
+
+// Step 5 & 6: Byte-for-byte slice comparison & 64-bit FNV-1a over Slice B.
+raw let rec eq_slices_go := {b, a, c, rem} =>
+	if (U64.is_zero(rem)) { U_ONE }
+	else {
+		let ba := WordBuf.get8(b, a)
+		let bc := WordBuf.get8(b, c)
+		if (U64.eq(ba, bc)) { eq_slices_go(b, U64.inc(a), U64.inc(c), U64.sub(rem, U_ONE)) }
+		else { U_ZERO }
+	}
+
+raw let rec fnv1a_go := {b, pos, end, h} =>
+	if (U64.eq(pos, end)) { h }
+	else {
+		let ch := WordBuf.get8(b, pos)
+		fnv1a_go(b, U64.inc(pos), end, U64.mul(U64.bit_xor(h, ch), FNV_PRIME))
+	}
+
+raw run_json := {n} => {
+	let slice_words := U64.add(U64.mul(n, U_20), U_64)
+	let slice_b_word := U64.add(U_36, slice_words)
+	let slice_b_byte := U64.shl(slice_b_word, U_THREE)
+	let nodes_base := U64.add(slice_b_word, slice_words)
+	let node_cap := U64.add(U64.shl(n, U_FOUR), U_64)
+	let total_words := U64.add(nodes_base, U64.shl(node_cap, U_THREE))
+	WordBuf.with_zeros(total_words, {b} => {
+		let b0a := WordBuf.set(b, W_NODES_BASE, nodes_base)
+		let b0 := WordBuf.set(b0a, W_NEXT_ID, U_ONE)
+		let b1 := init_tpl(b0, TPL_BASE, TPL_STR)
+		let b2 := WordBuf.set(b1, W_OUT_POS, SLICE_A_BYTE)
+		let b3 := emit_span(b2, TPL_ITEMS, U_TEN)
+		let b4 := gen_items(b3, U_ZERO, n)
+		let b5a := emit_span_u64(b4, TPL_COUNT, U_TEN, n)
+		let b5 := emit_byte(b5a, CH_RBRACE)
+		let end_a := WordBuf.get(b5, W_OUT_POS)
+		let len_a := U64.sub(end_a, SLICE_A_BYTE)
+		let b6a := WordBuf.set(b5, W_POS, SLICE_A_BYTE)
+		let b6 := WordBuf.set(b6a, W_END, end_a)
+		let b7 := parse_rd(b6, U_ZERO, U_ZERO, U_ZERO)
+		let root_id := WordBuf.get(b7, W_RET_ID)
+		let b8 := skip_ws(b7)
+		let err := WordBuf.get(b8, W_ERR)
+		let final_pos := WordBuf.get(b8, W_POS)
+		if (U64.is_zero(err) && U64.eq(final_pos, end_a)) {
+			let b9 := walk_ast(b8, root_id)
+			let node_cnt := WordBuf.get(b9, W_CNT)
+			let int_sum := WordBuf.get(b9, W_SUM)
+			let b10a := WordBuf.set(b9, W_OUT_POS, slice_b_byte)
+			let b10 := ser_ast(b10a, root_id, U_ZERO, U_ONE)
+			let end_b := WordBuf.get(b10, W_OUT_POS)
+			let len_b := U64.sub(end_b, slice_b_byte)
+			let eq_ok :=
+				if (U64.eq(len_a, len_b)) { eq_slices_go(b10, SLICE_A_BYTE, slice_b_byte, len_a) }
+				else { U_ZERO }
+			if (U64.is_zero(eq_ok)) { (U_ZERO, (U_ZERO, (U_ZERO, (U_ZERO, U_ZERO)))) }
+			else {
+				let h := fnv1a_go(b10, slice_b_byte, end_b, FNV_OFFSET)
+				(U_ONE, (len_b, (node_cnt, (int_sum, h))))
+			}
+		} else { (U_ZERO, (U_ZERO, (U_ZERO, (U_ZERO, U_ZERO)))) }
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "50" } else { args.head }
+	let (ok, (len_b, (node_cnt, (int_sum, h)))) := run_json(parse_u64(arg, U_ZERO))
+	if (U64.is_zero(ok)) { IO.exit(1) }
+	else {
+		IO.write_bytes(raw_str_concat([
+			u64_to_str_go(len_b, []), " ",
+			u64_to_str_go(node_cnt, []), " ",
+			u64_to_str_go(int_sum, []), " ",
+			hex16_go(16, h, []), [10]
+		]))
+	}
+}

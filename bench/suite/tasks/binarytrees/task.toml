@@ -1,0 +1,15 @@
+id = "binarytrees"
+name = "binary-trees"
+category = "allocation"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "10"
+
+[workloads]
+smoke = { arg = "10", expected_sha256 = "b7f92c56b5d8aeb0a4d698842d1d87a57b4909865c3c84e5e10313e16663c3cb" }
+bench = { arg = "12", expected_sha256 = "ce89644f86ddae760ef63b4e854cfc0308cd88ce0d501e6ddf91cd1311852497" }
+heavy = { arg = "15" }
+
+[scaling]
+args = ["6", "8", "10"]
+min_output_distinct = 3

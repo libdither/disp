@@ -1,0 +1,5 @@
+entry = "main.d"
+sources = ["main.d"]
+tracks = ["strict-algo"]
+badges = []
+jit_harness = false

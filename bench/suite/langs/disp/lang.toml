@@ -1,0 +1,47 @@
+id = "disp"
+label = "Disp"
+family = "disp"
+safety_tier = 4
+runtime_kind = "aot"
+source_extensions = [".disp"]
+nix_shell = "harness"
+stress_emitter = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = ["x86_emit", "stage_x86", "asm_raw"]
+idiomatic_safe_ban = ["x86_emit", "stage_x86", "asm_raw"]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.disp]
+label = "Disp Native"
+binary = "{disp_bin}"
+arches = ["x86_64"]
+# Disp CLI has no --version flag (`--version` tries to open a file named "--version").
+version_cmd = ["{disp_bin}", "--help"]
+cache_env = { DISP_ROOT = "{repo_root}", DISP_MOD_CACHE = "0", DISP_VIEW_CACHE = "0" }
+incr_cache_env = { DISP_ROOT = "{repo_root}", DISP_MOD_CACHE = "1", DISP_MOD_CACHE_DIR = "{build_dir}/mod-cache", DISP_VIEW_CACHE = "1", DISP_VIEW_CACHE_DIR = "{build_dir}/view-cache" }
+
+[backends.disp.profiles.check]
+kind = "check"
+build_cmd = ["{disp_bin}", "test", "--raw", "{src}"]
+multi_build_cmd = ["{disp_bin}", "test", "--raw", "{src}"]
+
+[backends.disp.profiles.dev]
+kind = "compile"
+build_cmd = ["{disp_bin}", "build", "--raw", "--mode=io", "--no-x86-opt", "-o", "{out}", "{src}"]
+multi_build_cmd = ["{disp_bin}", "build", "--raw", "--mode=io", "--no-x86-opt", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.disp.profiles.opt]
+kind = "compile"
+build_cmd = ["{disp_bin}", "build", "--raw", "--mode=io", "-o", "{out}", "{src}"]
+multi_build_cmd = ["{disp_bin}", "build", "--raw", "--mode=io", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.disp.profiles.verified]
+kind = "compile"
+build_cmd = ["{disp_bin}", "build", "--mode=io", "-o", "{out}", "{src}"]
+multi_build_cmd = ["{disp_bin}", "build", "--mode=io", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+requires_verified_source = true

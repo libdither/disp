@@ -1,0 +1,4 @@
+entry = "main.mjs"
+tracks = ["idiomatic-safe"]
+badges = []
+jit_harness = true

@@ -1,0 +1,5 @@
+entry = "main.zig"
+sources = ["main.zig"]
+tracks = ["strict-algo"]
+badges = []
+jit_harness = false

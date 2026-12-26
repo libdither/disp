@@ -1,0 +1,15 @@
+id = "merkletrees"
+name = "merkle-trees"
+category = "realworld"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "10"
+
+[workloads]
+smoke = { arg = "10", expected_sha256 = "dbf1f8ad426cbeeaa8feb9900efe49f6a195d3a7b678eecb02ddd83066fb2311" }
+bench = { arg = "16", expected_sha256 = "18acbbd605fa12ceef9d8823dbb98ce1863bb64ba1e5ca1ca8813fdb76de253e" }
+heavy = { arg = "19" }
+
+[scaling]
+args = ["4", "8", "10"]
+min_output_distinct = 3

@@ -1,0 +1,7 @@
+entry = "main.disp"
+sources = ["main.disp"]
+tracks = ["strict-algo"]
+badges = []
+jit_harness = false
+is_verified_source = false
+raw_disp_mode = true
