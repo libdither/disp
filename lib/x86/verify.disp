@@ -90,18 +90,71 @@ raw let tv_uncons := {xs} =>
 	if (xs.is_nil) { (false, XPseudo.Ins(XInstr.Nop), []) }
 	else { (true, xs.head, xs.tail) }
 
-raw let rec tv_lbl_used_once_go := {target, seen_one, xs} =>
-	if (xs.is_nil) { seen_one }
+raw let TV_U64_2 := U64.of_nat(2)
+
+raw let rec tv_u64_map_put := {m, k, v} => {
+	let (hv, cs) := if (m.is_nil) { (("None", t), (([], []), ([], []))) } else { m }
+	let ((c0, c1), (c2, c3)) := cs
+	if (U64.is_zero(k)) { (("Some", v), cs) }
 	else {
-		let (tag, arg) := xs.head
-		if (tag == "PatchJmp" && arg == target) {
-			if (seen_one) { false } else { tv_lbl_used_once_go(target, true, xs.tail) }
-		} else if (tag == "PatchJcc" && arg.snd == target) {
-			if (seen_one) { false } else { tv_lbl_used_once_go(target, true, xs.tail) }
+		let b0 := U64.is_zero(U64.bit_and(k, U64.one))
+		let b1 := U64.is_zero(U64.bit_and(k, TV_U64_2))
+		let k1 := U64.shr_u(k, TV_U64_2)
+		if (b1) {
+			if (b0) { (hv, ((tv_u64_map_put(c0, k1, v), c1), (c2, c3))) }
+			else { (hv, ((c0, tv_u64_map_put(c1, k1, v)), (c2, c3))) }
 		} else {
-			tv_lbl_used_once_go(target, seen_one, xs.tail)
+			if (b0) { (hv, ((c0, c1), (tv_u64_map_put(c2, k1, v), c3))) }
+			else { (hv, ((c0, c1), (c2, tv_u64_map_put(c3, k1, v)))) }
 		}
 	}
+}
+
+raw let rec tv_u64_map_get := {m, k} =>
+	if (m.is_nil) { ("None", t) }
+	else {
+		let (hv, cs) := m
+		let ((c0, c1), (c2, c3)) := cs
+		if (U64.is_zero(k)) { hv }
+		else {
+			let b0 := U64.is_zero(U64.bit_and(k, U64.one))
+			let b1 := U64.is_zero(U64.bit_and(k, TV_U64_2))
+			let k1 := U64.shr_u(k, TV_U64_2)
+			if (b1) {
+				if (b0) { tv_u64_map_get(c0, k1) } else { tv_u64_map_get(c1, k1) }
+			} else {
+				if (b0) { tv_u64_map_get(c2, k1) } else { tv_u64_map_get(c3, k1) }
+			}
+		}
+	}
+
+raw let tv_u64_set_has := {m, lid} =>
+	tv_u64_map_get(m, U64.of_nat(lid)).fst == "Some"
+
+raw let tv_u64_set_add := {m, lid} =>
+	tv_u64_map_put(m, U64.of_nat(lid), true)
+
+raw let tv_lbl_uses_bump := {m, lid} => {
+	let k := U64.of_nat(lid)
+	let hit := tv_u64_map_get(m, k)
+	if (hit.fst != "Some") { tv_u64_map_put(m, k, U64.one) }
+	else if (U64.lt_u(hit.snd, TV_U64_2)) { tv_u64_map_put(m, k, TV_U64_2) }
+	else { m }
+}
+
+raw let rec tv_collect_lbl_uses := {m, xs} =>
+	if (xs.is_nil) { m }
+	else {
+		let (tag, arg) := xs.head
+		if (tag == "PatchJmp") { tv_collect_lbl_uses(tv_lbl_uses_bump(m, arg), xs.tail) }
+		else if (tag == "PatchJcc") { tv_collect_lbl_uses(tv_lbl_uses_bump(m, arg.snd), xs.tail) }
+		else { tv_collect_lbl_uses(m, xs.tail) }
+	}
+
+raw let tv_lbl_used_once := {lbl_uses, lid} => {
+	let hit := tv_u64_map_get(lbl_uses, U64.of_nat(lid))
+	hit.fst == "Some" && U64.lt_u(hit.snd, TV_U64_2)
+}
 
 raw let tv_one_ins_uses_reg_ext := {itag, iarg, r} =>
 	if (itag == "Load8U") {
@@ -1009,11 +1062,12 @@ raw let rec tv_reg_del := {r, acc_rev, xs} =>
 	else if (xs.head == r) { tv_reg_del(r, acc_rev, xs.tail) }
 	else { tv_reg_del(r, cons(xs.head, acc_rev), xs.tail) }
 
-raw let rec tv_ps_has_lbl := {lid, ps} =>
-	if (ps.is_nil) { false }
+raw let rec tv_collect_lbl_set := {acc, ps} =>
+	if (ps.is_nil) { acc }
 	else {
 		let (tag, arg) := ps.head
-		if (tag == "Lbl" && arg == lid) { true } else { tv_ps_has_lbl(lid, ps.tail) }
+		if (tag == "Lbl") { tv_collect_lbl_set(tv_u64_set_add(acc, arg), ps.tail) }
+		else { tv_collect_lbl_set(acc, ps.tail) }
 	}
 
 raw let rec tv_no_dup_lbls := {seen, ps} =>
@@ -1021,36 +1075,37 @@ raw let rec tv_no_dup_lbls := {seen, ps} =>
 	else {
 		let (tag, arg) := ps.head
 		if (tag == "Lbl") {
-			if (raw_mem(seen, arg)) { false }
-			else { tv_no_dup_lbls(cons(arg, seen), ps.tail) }
+			let k := U64.of_nat(arg)
+			if (tv_u64_map_get(seen, k).fst == "Some") { false }
+			else { tv_no_dup_lbls(tv_u64_map_put(seen, k, true), ps.tail) }
 		} else { tv_no_dup_lbls(seen, ps.tail) }
 	}
 
-/// Check that every `PatchJmp`/`PatchJcc` in `ps` targets either a `Lbl` in `pro_clean` or `TV_LBL_EPILOGUE`
+/// Check that every `PatchJmp`/`PatchJcc` in `ps` targets either a `Lbl` in `pro_lbls` or `TV_LBL_EPILOGUE`
 /// (ensuring no prologue branch can jump into `body` bypassing trailing hoisted loads).
-raw let rec tv_pro_branches_ok := {pro_clean, ps} =>
+raw let rec tv_pro_branches_ok := {pro_lbls, ps} =>
 	if (ps.is_nil) { true }
 	else {
 		let (tag, arg) := ps.head
 		let ok :=
-			if (tag == "PatchJmp") { arg == TV_LBL_EPILOGUE || tv_ps_has_lbl(arg, pro_clean) }
+			if (tag == "PatchJmp") { arg == TV_LBL_EPILOGUE || tv_u64_set_has(pro_lbls, arg) }
 			else if (tag == "PatchJcc") {
 				let (_cc, tgt) := arg
-				tgt == TV_LBL_EPILOGUE || tv_ps_has_lbl(tgt, pro_clean)
+				tgt == TV_LBL_EPILOGUE || tv_u64_set_has(pro_lbls, tgt)
 			} else { true }
-		if (ok) { tv_pro_branches_ok(pro_clean, ps.tail) } else { false }
+		if (ok) { tv_pro_branches_ok(pro_lbls, ps.tail) } else { false }
 	}
 
-/// Check that no `PatchJmp`/`PatchJcc` in `ps` jumps back into any label defined in `pro`.
-raw let rec tv_no_branch_into := {pro, ps} =>
+/// Check that no `PatchJmp`/`PatchJcc` in `ps` jumps back into any label in `pro_lbls`.
+raw let rec tv_no_branch_into := {pro_lbls, ps} =>
 	if (ps.is_nil) { true }
 	else {
 		let (tag, arg) := ps.head
 		let bad :=
-			if (tag == "PatchJmp") { tv_ps_has_lbl(arg, pro) }
-			else if (tag == "PatchJcc") { tv_ps_has_lbl(arg.snd, pro) }
+			if (tag == "PatchJmp") { tv_u64_set_has(pro_lbls, arg) }
+			else if (tag == "PatchJcc") { tv_u64_set_has(pro_lbls, arg.snd) }
 			else { false }
-		if (bad) { false } else { tv_no_branch_into(pro, ps.tail) }
+		if (bad) { false } else { tv_no_branch_into(pro_lbls, ps.tail) }
 	}
 
 /// Check that after `Ret` in `opt_epi` (e.g., trap block), every post-`Ret` block never uses `dst`,
@@ -1198,14 +1253,14 @@ raw let rec tv_build_lbl_tbl := {acc, ps} =>
 	if (ps.is_nil) { acc }
 	else {
 		let (tag, arg) := ps.head
-		if (tag == "Lbl") { tv_build_lbl_tbl(cons((arg, ps.tail), acc), ps.tail) }
+		if (tag == "Lbl") { tv_build_lbl_tbl(tv_u64_map_put(acc, U64.of_nat(arg), ps.tail), ps.tail) }
 		else { tv_build_lbl_tbl(acc, ps.tail) }
 	}
 
-raw let rec tv_find_lbl_tbl := {tgt, tbl} =>
-	if (tbl.is_nil) { (false, []) }
-	else if (tbl.head.fst == tgt) { (true, tbl.head.snd) }
-	else { tv_find_lbl_tbl(tgt, tbl.tail) }
+raw let tv_find_lbl_tbl := {tgt, tbl} => {
+	let hit := tv_u64_map_get(tbl, U64.of_nat(tgt))
+	if (hit.fst == "Some") { (true, hit.snd) } else { (false, []) }
+}
 
 /// Linear-time exact reachable-path check that register `r` is dead from `ps` onward (never read,
 /// passed as an argument to `CallMem(R15, ctx_fn)` or `PatchCall`, hitting an untrusted call or
@@ -1224,25 +1279,25 @@ raw let rec tv_reg_dead_from := {fn_arities, r, lbl_tbl, seen, ps} =>
 				(false, seen)
 			} else { tv_reg_dead_from(fn_arities, r, lbl_tbl, seen, ps.tail) }
 		} else if (tag == "Lbl") {
-			if (raw_mem(seen, arg)) { (true, seen) }
-			else { tv_reg_dead_from(fn_arities, r, lbl_tbl, cons(arg, seen), ps.tail) }
+			if (tv_u64_set_has(seen, arg)) { (true, seen) }
+			else { tv_reg_dead_from(fn_arities, r, lbl_tbl, tv_u64_set_add(seen, arg), ps.tail) }
 		} else if (tag == "PatchCall") {
 			if (not(tv_fo_call_reads_reg(fn_arities, arg, r))) { tv_reg_dead_from(fn_arities, r, lbl_tbl, seen, ps.tail) }
 			else { (false, seen) }
 		} else if (tag == "PatchJmp") {
-			if (raw_mem(seen, arg)) { (true, seen) }
+			if (tv_u64_set_has(seen, arg)) { (true, seen) }
 			else {
 				let (found, tgt_ps) := tv_find_lbl_tbl(arg, lbl_tbl)
-				if (found) { tv_reg_dead_from(fn_arities, r, lbl_tbl, cons(arg, seen), tgt_ps) }
+				if (found) { tv_reg_dead_from(fn_arities, r, lbl_tbl, tv_u64_set_add(seen, arg), tgt_ps) }
 				else { (false, seen) }
 			}
 		} else if (tag == "PatchJcc") {
 			let (_cc, tgt) := arg
 			let (br_ok, seen1) :=
-				if (raw_mem(seen, tgt)) { (true, seen) }
+				if (tv_u64_set_has(seen, tgt)) { (true, seen) }
 				else {
 					let (found, tgt_ps) := tv_find_lbl_tbl(tgt, lbl_tbl)
-					if (found) { tv_reg_dead_from(fn_arities, r, lbl_tbl, cons(tgt, seen), tgt_ps) }
+					if (found) { tv_reg_dead_from(fn_arities, r, lbl_tbl, tv_u64_set_add(seen, tgt), tgt_ps) }
 					else { (false, seen) }
 				}
 			if (br_ok) { tv_reg_dead_from(fn_arities, r, lbl_tbl, seen1, ps.tail) }
@@ -1487,7 +1542,8 @@ raw let rec tv_scan_frame := {stage, fb_st, ok_flags, blk_written, body_live, xs
 			let (itag, iarg) := arg
 			if (is_zero(stage)) {
 				if (itag == "SubImm32" && iarg.fst == Reg.RSP) {
-					tv_scan_frame(1, (iarg.snd, fb_add), (not(has_sub), has_add, rsp_ok, st5_open), [], body_live, xs.tail)
+					if (not(nat_le(iarg.snd, 512))) { (0, []) }
+					else { tv_scan_frame(1, (iarg.snd, fb_add), (not(has_sub), has_add, rsp_ok, st5_open), [], body_live, xs.tail) }
 				} else {
 					let st0_ok := not(tv_one_ins_uses_reg(arg, Reg.RSP)) && itag != "Pop" && itag != "Ret" && itag != "CallReg" && itag != "CallMem"
 					tv_scan_frame(0, fb_st, (has_sub, has_add, rsp_ok && st0_ok, st5_open), [], body_live, xs.tail)
@@ -1629,29 +1685,29 @@ raw let rec tv_rsp_off_dead_from := {off, fb, trap_dead, conserv_call, fn_aritie
 				(false, seen)
 			} else { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, seen, ps.tail) }
 		} else if (tag == "Lbl") {
-			if (arg == TV_LBL_EPILOGUE || trap_dead && arg == TV_LBL_TRAP || raw_mem(seen, arg)) {
+			if (arg == TV_LBL_EPILOGUE || trap_dead && arg == TV_LBL_TRAP || tv_u64_set_has(seen, arg)) {
 				(true, seen)
-			} else { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, cons(arg, seen), ps.tail) }
+			} else { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, tv_u64_set_add(seen, arg), ps.tail) }
 		} else if (tag == "PatchCall") {
 			if (not(conserv_call) || not(tv_fo_call_reads_off(fn_arities, arg, off))) {
 				tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, seen, ps.tail)
 			} else { (false, seen) }
 		} else if (tag == "PatchJmp") {
-			if (arg == TV_LBL_EPILOGUE || trap_dead && arg == TV_LBL_TRAP || raw_mem(seen, arg)) {
+			if (arg == TV_LBL_EPILOGUE || trap_dead && arg == TV_LBL_TRAP || tv_u64_set_has(seen, arg)) {
 				(true, seen)
 			} else {
 				let (found, tgt_ps) := tv_find_lbl_tbl(arg, lbl_tbl)
-				if (found) { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, cons(arg, seen), tgt_ps) }
+				if (found) { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, tv_u64_set_add(seen, arg), tgt_ps) }
 				else { (false, seen) }
 			}
 		} else if (tag == "PatchJcc") {
 			let (_cc, tgt) := arg
 			let (br_ok, seen1) :=
-				if (tgt == TV_LBL_EPILOGUE || trap_dead && tgt == TV_LBL_TRAP || raw_mem(seen, tgt)) {
+				if (tgt == TV_LBL_EPILOGUE || trap_dead && tgt == TV_LBL_TRAP || tv_u64_set_has(seen, tgt)) {
 					(true, seen)
 				} else {
 					let (found, tgt_ps) := tv_find_lbl_tbl(tgt, lbl_tbl)
-					if (found) { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, cons(tgt, seen), tgt_ps) }
+					if (found) { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, tv_u64_set_add(seen, tgt), tgt_ps) }
 					else { (false, seen) }
 				}
 			if (br_ok) { tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, seen1, ps.tail) }
@@ -1664,7 +1720,8 @@ raw let rec tv_filter_body_live := {fb, trap_dead, conserv_call, fn_arities, lbl
 	else {
 		let off := offs.head
 		let rest := tv_filter_body_live(fb, trap_dead, conserv_call, fn_arities, lbl_tbl, body_after, offs.tail)
-		if (tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, [TV_LBL_BODY], body_after).fst) { rest }
+		let init_seen := tv_u64_set_add([], TV_LBL_BODY)
+		if (tv_rsp_off_dead_from(off, fb, trap_dead, conserv_call, fn_arities, lbl_tbl, init_seen, body_after).fst) { rest }
 		else { cons(off, rest) }
 	}
 
@@ -1881,7 +1938,7 @@ raw let rec tv_consume_block := {use_ctx, fb, tc_reordered, tconsts, st, ps, liv
 
 /// Match a diamond `[PatchJcc(cc, l1), Ins(i1), PatchJmp(l2), Lbl(l1), Ins(i2), Lbl(l2)]` in `orig`
 /// and apply its exact conditional symbolic effect to `st`, returning `Some(pair(st', pair(rest_orig, rest_live)))`.
-raw let tv_try_orig_diamond := {all_orig, st, orig_rest, live_rest} => {
+raw let tv_try_orig_diamond := {lbl_uses, st, orig_rest, live_rest} => {
 	let (ok0, (p0, r0)) := tv_uncons(orig_rest)
 	let (ok1, (p1, r1)) := tv_uncons(r0)
 	let (ok2, (p2, r2)) := tv_uncons(r1)
@@ -1895,7 +1952,7 @@ raw let tv_try_orig_diamond := {all_orig, st, orig_rest, live_rest} => {
 	} else {
 		let (cc, l1) := p0.snd
 		let l2 := p2.snd
-		if (p3.snd != l1 || p5.snd != l2 || not(tv_lbl_used_once_go(l1, false, all_orig))) {
+		if (p3.snd != l1 || p5.snd != l2 || not(tv_lbl_used_once(lbl_uses, l1))) {
 			("None", t)
 		} else {
 			let (i1_tag, i1_arg) := p1.snd
@@ -1923,7 +1980,7 @@ raw let tv_try_orig_diamond := {all_orig, st, orig_rest, live_rest} => {
 
 /// Match a short conditional move `[PatchJcc(cc, l1), Ins(MovReg(d, s)), Lbl(l1)]` in `orig`
 /// and apply its exact conditional symbolic effect `Select(!cc, val(s), val(d))` to `st`.
-raw let tv_try_orig_short_cmov := {all_orig, st, orig_rest, live_rest} => {
+raw let tv_try_orig_short_cmov := {lbl_uses, st, orig_rest, live_rest} => {
 	let (ok0, (p0, r0)) := tv_uncons(orig_rest)
 	let (ok1, (p1, r1)) := tv_uncons(r0)
 	let (ok2, (p2, r2)) := tv_uncons(r1)
@@ -1932,7 +1989,7 @@ raw let tv_try_orig_short_cmov := {all_orig, st, orig_rest, live_rest} => {
 	else {
 		let (cc, l1) := p0.snd
 		let (i1_tag, i1_arg) := p1.snd
-		if (p2.snd != l1 || i1_tag != "MovReg" || not(tv_lbl_used_once_go(l1, false, all_orig))) {
+		if (p2.snd != l1 || i1_tag != "MovReg" || not(tv_lbl_used_once(lbl_uses, l1))) {
 			("None", t)
 		} else {
 			let (dst, src) := i1_arg
@@ -1993,7 +2050,7 @@ raw let tv_step_patch_call := {use_ctx, conserv_call, fo_callees, tc_reordered, 
 }
 
 /// Walk `orig_ps` and `opt_ps` simultaneously block-by-block, verifying symbolic equivalence.
-raw let rec tv_verify_blocks_go := {use_ctx, trap_dead, need_fl_end, end_live, all_orig, tc_cfg, conserv_call, hoists, fb, st_orig, st_opt, opt_ps, live_ps, orig_ps} => {
+raw let rec tv_verify_blocks_go := {use_ctx, trap_dead, need_fl_end, end_live, lbl_uses, tc_cfg, conserv_call, hoists, fb, st_orig, st_opt, opt_ps, live_ps, orig_ps} => {
 	let (tc_info, (fo_callees, (orig_tc, opt_tc))) := tc_cfg
 	let tc_reordered := tc_info.fst
 	let has_frame := not(is_zero(fb))
@@ -2036,23 +2093,23 @@ raw let rec tv_verify_blocks_go := {use_ctx, trap_dead, need_fl_end, end_live, a
 				if (bnd.fst == "PatchCall") { tv_step_patch_call(use_ctx, conserv_call, fo_callees, tc_reordered, fb, st2) }
 				else if (bnd.fst == "PatchJcc") { st2 }
 				else { tv_sym_init(hoists_next) }
-			tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, all_orig, tc_cfg, conserv_call, hoists_next, fb, next_st1, next_st2, opt_r.tail, l_next, o_next)
+			tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, lbl_uses, tc_cfg, conserv_call, hoists_next, fb, next_st1, next_st2, opt_r.tail, l_next, o_next)
 		}
 	} else if (not(orig_r.is_nil)) {
 		let ft := tv_skip_orig_fallthrough(orig_r, live_r)
 		if (ft.fst == "Some") {
 			let (o_next, l_next) := ft.snd
-			tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, all_orig, tc_cfg, conserv_call, hoists, fb, st1, st2, opt_r, l_next, o_next)
+			tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, lbl_uses, tc_cfg, conserv_call, hoists, fb, st1, st2, opt_r, l_next, o_next)
 		} else {
-			let dia := tv_try_orig_diamond(all_orig, st1, orig_r, live_r)
+			let dia := tv_try_orig_diamond(lbl_uses, st1, orig_r, live_r)
 			if (dia.fst == "Some") {
 				let (st1_d, o_next, l_next) := dia.snd
-				tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, all_orig, tc_cfg, conserv_call, hoists, fb, st1_d, st2, opt_r, l_next, o_next)
+				tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, lbl_uses, tc_cfg, conserv_call, hoists, fb, st1_d, st2, opt_r, l_next, o_next)
 			} else {
-				let sc := tv_try_orig_short_cmov(all_orig, st1, orig_r, live_r)
+				let sc := tv_try_orig_short_cmov(lbl_uses, st1, orig_r, live_r)
 				if (sc.fst == "Some") {
 					let (st1_s, o_next, l_next) := sc.snd
-					tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, all_orig, tc_cfg, conserv_call, hoists, fb, st1_s, st2, opt_r, l_next, o_next)
+					tv_verify_blocks_go(use_ctx, trap_dead, need_fl_end, end_live, lbl_uses, tc_cfg, conserv_call, hoists, fb, st1_s, st2, opt_r, l_next, o_next)
 				} else { false }
 			}
 		}
@@ -2556,50 +2613,65 @@ raw let tv_decode_one := {off_u64, bytes} => {
 	}
 }
 
-raw let rec tv_decode_pass1 := {pc, off_u64, off_tbl, items_rev, bytes} =>
-	if (bytes.is_nil) { ("Some", cons((off_u64, pc), off_tbl), raw_rev(items_rev)) }
+raw let rec tv_decode_pass1 := {pc, cnt_u64, off_u64, off_tbl, items_rev, bytes} =>
+	if (bytes.is_nil) { ("Some", U64.inc(cnt_u64), cons((off_u64, pc), off_tbl), raw_rev(items_rev)) }
 	else {
 		let d := tv_decode_one(off_u64, bytes)
 		if (d.fst != "Some") { ("None", t) }
 		else {
 			let ((item, blen), rest) := d.snd
 			let next_off := U64.add(off_u64, tv_len_u64(blen))
-			tv_decode_pass1(succ(pc), next_off, cons((off_u64, pc), off_tbl), cons(item, items_rev), rest)
+			tv_decode_pass1(succ(pc), U64.inc(cnt_u64), next_off, cons((off_u64, pc), off_tbl), cons(item, items_rev), rest)
 		}
 	}
 
-raw let rec tv_lookup_u64_pc := {tbl, key} =>
-	if (tbl.is_nil) { ("None", t) }
-	else if (tbl.head.fst == key) { ("Some", tbl.head.snd) }
-	else { tv_lookup_u64_pc(tbl.tail, key) }
+raw let rec tv_u64_bst_build := {n, xs} =>
+	if (U64.is_zero(n)) { ([], xs) }
+	else {
+		let half := U64.shr_u(n, U64.one)
+		let (left, mid_xs) := tv_u64_bst_build(half, xs)
+		let mid := mid_xs.head
+		let (right, rem) := tv_u64_bst_build(U64.sub(U64.sub(n, U64.one), half), mid_xs.tail)
+		((mid, (left, right)), rem)
+	}
 
-raw let rec tv_decode_pass2 := {off_tbl, acc_rev, items} =>
+raw let rec tv_u64_bst_get := {tr, key} =>
+	if (tr.is_nil) { ("None", t) }
+	else {
+		let ((mk, mv), (l, r)) := tr
+		if (U64.lt_u(key, mk)) { tv_u64_bst_get(l, key) }
+		else if (U64.lt_u(mk, key)) { tv_u64_bst_get(r, key) }
+		else { ("Some", mv) }
+	}
+
+raw let rec tv_decode_pass2 := {off_bst, acc_rev, items} =>
 	if (items.is_nil) { ("Some", raw_rev(acc_rev)) }
 	else {
 		let (kind, pay) := items.head
 		if (kind == "Abs") {
-			tv_decode_pass2(off_tbl, cons(pay, acc_rev), items.tail)
+			tv_decode_pass2(off_bst, cons(pay, acc_rev), items.tail)
 		} else {
 			let (rtag, cc_or_t, tgt_off) := pay
-			let pc_hit := tv_lookup_u64_pc(off_tbl, tgt_off)
+			let pc_hit := tv_u64_bst_get(off_bst, tgt_off)
 			if (pc_hit.fst != "Some") { ("None", t) }
 			else {
 				let ins :=
 					if (rtag == "Jmp") { XInstr.Jmp(pc_hit.snd) }
 					else if (rtag == "Call") { XInstr.Call(pc_hit.snd) }
 					else { XInstr.Jcc(cc_or_t, pc_hit.snd) }
-				tv_decode_pass2(off_tbl, cons(ins, acc_rev), items.tail)
+				tv_decode_pass2(off_bst, cons(ins, acc_rev), items.tail)
 			}
 		}
 	}
 
 /// Independently decode x86-64 machine-code bytes back into `Option(List(XInstr))` without calling `x86_emit`.
 raw x86_decode_bytes :: {bytes : List(Nat)} -> Tree :=> {
-	let p1 := tv_decode_pass1(0, U64.zero, [], [], bytes)
+	let p1 := tv_decode_pass1(0, U64.zero, U64.zero, [], [], bytes)
 	if (p1.fst != "Some") { ("None", t) }
 	else {
-		let (off_tbl, items) := p1.snd
-		tv_decode_pass2(off_tbl, [], items)
+		let (cnt_u64, off_tbl, items) := p1.snd
+		let (off_bst, _) := tv_u64_bst_build(cnt_u64, raw_rev(off_tbl))
+		tv_decode_pass2(off_bst, [], items)
 	}
 }
 
@@ -2607,14 +2679,12 @@ raw let rec tv_collect_ps_lbls := {pc, lbls, xs} =>
 	if (xs.is_nil) { (pc, lbls) }
 	else {
 		let (tag, arg) := xs.head
-		if (tag == "Lbl") { tv_collect_ps_lbls(pc, cons((arg, pc), lbls), xs.tail) }
+		if (tag == "Lbl") { tv_collect_ps_lbls(pc, tv_u64_map_put(lbls, U64.of_nat(arg), pc), xs.tail) }
 		else { tv_collect_ps_lbls(succ(pc), lbls, xs.tail) }
 	}
 
-raw let rec tv_lookup_nat_opt := {k, tbl} =>
-	if (tbl.is_nil) { ("None", t) }
-	else if (tbl.head.fst == k) { ("Some", tbl.head.snd) }
-	else { tv_lookup_nat_opt(k, tbl.tail) }
+raw let tv_lookup_nat_opt := {k, tbl} =>
+	tv_u64_map_get(tbl, U64.of_nat(k))
 
 raw let rec tv_patch_local_ps := {lbls, acc_rev, xs} =>
 	if (xs.is_nil) { ("Some", acc_rev) }
@@ -2636,14 +2706,14 @@ raw let rec tv_patch_local_ps := {lbls, acc_rev, xs} =>
 		} else { ("None", t) }
 	}
 
-raw let rec tv_resolve_fns_ps := {idx, pc, fn_pcs, acc_rev, fns_ps} =>
+raw let rec tv_resolve_fns_ps := {idx_u64, pc, fn_pcs, acc_rev, fns_ps} =>
 	if (fns_ps.is_nil) { ("Some", fn_pcs, acc_rev) }
 	else {
-		let fn_pcs1 := cons((idx, pc), fn_pcs)
+		let fn_pcs1 := tv_u64_map_put(fn_pcs, idx_u64, pc)
 		let (end_pc, lbls) := tv_collect_ps_lbls(pc, [], fns_ps.head)
 		let r1 := tv_patch_local_ps(lbls, acc_rev, fns_ps.head)
 		if (r1.fst != "Some") { ("None", t) }
-		else { tv_resolve_fns_ps(succ(idx), end_pc, fn_pcs1, r1.snd, fns_ps.tail) }
+		else { tv_resolve_fns_ps(U64.inc(idx_u64), end_pc, fn_pcs1, r1.snd, fns_ps.tail) }
 	}
 
 raw let rec tv_finish_resolve_rev := {fn_pcs, acc, rev_items} =>
@@ -2665,7 +2735,7 @@ raw tv_resolve_mod_pseudos := {tramp_ps, fns_ps} => {
 	let r0 := tv_patch_local_ps(t_lbls, [], tramp_ps)
 	if (r0.fst != "Some") { ("None", t) }
 	else {
-		let r1 := tv_resolve_fns_ps(0, t_pc, [], r0.snd, fns_ps)
+		let r1 := tv_resolve_fns_ps(U64.zero, t_pc, [], r0.snd, fns_ps)
 		if (r1.fst != "Some") { ("None", t) }
 		else {
 			let (fn_pcs, rev_items) := r1.snd
@@ -2955,13 +3025,14 @@ raw let tv_verify_pseudo_opt_impl := {use_ctx, fn_arities, conserv_call, orig_tc
 	else {
 		let fo_callees := not(fn_arities.is_nil)
 		let use_ctx_eff := use_ctx && tv_r15_unmodified(fn_arities, orig_ps) && tv_r15_unmodified(fn_arities, opt_ps)
+		let lbl_uses := tv_collect_lbl_uses([], orig_ps)
 		if (not(use_ctx_eff)) {
 			if (orig_tc != opt_tc) { false }
 			else {
 				let tc_cfg := ((false, false, false), false, orig_tc, opt_tc)
 				let init_st := tv_sym_init([])
 				let live_list := tv_liveness_back_go(false, conserv_call, fn_arities, false, true, 0, [], (true, []), [], raw_rev(orig_ps))
-				tv_verify_blocks_go(false, false, true, (true, []), orig_ps, tc_cfg, conserv_call, [], 0, init_st, init_st, opt_ps, live_list, orig_ps)
+				tv_verify_blocks_go(false, false, true, (true, []), lbl_uses, tc_cfg, conserv_call, [], 0, init_st, init_st, opt_ps, live_list, orig_ps)
 			}
 		} else {
 			let tc_reordered := orig_tc != opt_tc
@@ -2980,17 +3051,17 @@ raw let tv_verify_pseudo_opt_impl := {use_ctx, fn_arities, conserv_call, orig_tc
 				else { tv_extract_hoists_go(orig_body, opt_body, opt_epi, false, [], [], [], opt_pro) }
 			let orig_be0 := raw_append(orig_body, orig_epi)
 			let opt_be0 := raw_append(opt_body, opt_epi)
+			let orig_pro_lbls := tv_collect_lbl_set([], orig_pro)
+			let opt_pro_lbls := tv_collect_lbl_set([], opt_pro_clean)
+			let no_pro_reentry := tv_no_branch_into(orig_pro_lbls, orig_be0) && tv_no_branch_into(opt_pro_lbls, opt_be0)
 			let ok_hoist :=
 				ok_hoist0 &&
 				(hoists.is_nil ||
-					tv_pro_branches_ok(opt_pro_clean, opt_pro_clean) &&
-					tv_no_branch_into(orig_pro, orig_be0) &&
-					tv_no_branch_into(opt_pro_clean, opt_be0))
+					tv_pro_branches_ok(opt_pro_lbls, opt_pro_clean) && no_pro_reentry)
 			if (not(ok_hoist)) { false }
 			else {
 				let trap_dead := tv_trap_is_rsp_dead_go(false, orig_ps) && tv_trap_is_rsp_dead_go(false, opt_ps)
 				let (fb0, body_live0) := tv_scan_frame(0, (0, 0), (false, false, true, false), [], [], orig_ps)
-				let no_pro_reentry := tv_no_branch_into(orig_pro, orig_be0) && tv_no_branch_into(opt_pro_clean, opt_be0)
 				let rsp_may_escape_call := tv_body_has_conserv_call(true, conserv_call && not(fo_callees), orig_ps)
 				let fb := if (is_zero(fb0) || not(nat_le(fb0, 512)) || not(no_pro_reentry) || rsp_may_escape_call) { 0 } else { fb0 }
 				let strip_frame :=
@@ -3002,7 +3073,7 @@ raw let tv_verify_pseudo_opt_impl := {use_ctx, fn_arities, conserv_call, orig_tc
 				let init_opt := tv_sym_init(hoists)
 				if (hoists.is_nil && is_zero(fb)) {
 					let live_list := tv_liveness_back_go(true, conserv_call, fn_arities, trap_dead, true, 0, [], (true, []), [], raw_rev(orig_ps))
-					tv_verify_blocks_go(true, trap_dead, true, (true, []), orig_ps, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_ps, live_list, orig_ps)
+					tv_verify_blocks_go(true, trap_dead, true, (true, []), lbl_uses, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_ps, live_list, orig_ps)
 				} else {
 					let orig_pro_norm := if (strip_frame) { tv_strip_rsp_adj(fb, [], orig_pro) } else { orig_pro }
 					let orig_be_norm := if (strip_frame) { tv_strip_rsp_adj(fb, [], orig_be0) } else { orig_be0 }
@@ -3020,22 +3091,22 @@ raw let tv_verify_pseudo_opt_impl := {use_ctx, fn_arities, conserv_call, orig_tc
 							let (ok_o, orig_pre, orig_post) := tv_split_pro_sub(fb, [], orig_pro_norm)
 							let (ok_p, opt_pre, opt_post) := tv_split_pro_sub(fb, [], opt_pro_clean)
 							if (ok_o && ok_p) {
-								let pre_ok := tv_verify_blocks_go(true, false, true, (true, []), orig_ps, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_pre, [], orig_pre)
+								let pre_ok := tv_verify_blocks_go(true, false, true, (true, []), lbl_uses, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_pre, [], orig_pre)
 								if (not(pre_ok)) { false }
 								else {
 									let live_post := tv_liveness_back_go(true, conserv_call, fn_arities, trap_dead, false, fb, body_live, (false, body_live), [], raw_rev(orig_post))
-									tv_verify_blocks_go(true, trap_dead, pro_need_fl, (false, body_live), orig_ps, tc_cfg, conserv_call, [], fb, init_orig, init_orig, opt_post, live_post, orig_post)
+									tv_verify_blocks_go(true, trap_dead, pro_need_fl, (false, body_live), lbl_uses, tc_cfg, conserv_call, [], fb, init_orig, init_orig, opt_post, live_post, orig_post)
 								}
 							} else {
-								tv_verify_blocks_go(true, false, pro_need_fl, (true, []), orig_ps, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_pro_clean, [], orig_pro_norm)
+								tv_verify_blocks_go(true, false, pro_need_fl, (true, []), lbl_uses, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_pro_clean, [], orig_pro_norm)
 							}
 						} else {
-							tv_verify_blocks_go(true, false, pro_need_fl, (true, []), orig_ps, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_pro_clean, [], orig_pro_norm)
+							tv_verify_blocks_go(true, false, pro_need_fl, (true, []), lbl_uses, tc_cfg, conserv_call, [], 0, init_orig, init_orig, opt_pro_clean, [], orig_pro_norm)
 						}
 					if (not(pro_ok)) { false }
 					else {
 						let live_be := tv_liveness_back_go(true, conserv_call, fn_arities, trap_dead, body_all_live, fb, body_live, (true, []), [], raw_rev(orig_be_norm))
-						tv_verify_blocks_go(true, trap_dead, true, (true, []), orig_ps, tc_cfg, conserv_call, hoists, fb, init_orig, init_opt, opt_be0, live_be, orig_be_norm)
+						tv_verify_blocks_go(true, trap_dead, true, (true, []), lbl_uses, tc_cfg, conserv_call, hoists, fb, init_orig, init_opt, opt_be0, live_be, orig_be_norm)
 					}
 				}
 			}
