@@ -25,18 +25,21 @@ raw meta_default_tools := meta_tools(
 	X86CpuModel.zen3_prior
 )
 
+raw let meta_a64_sim_x4 := {_cpu, _mod, _opt} => 0
+
 /// Pure-Disp AArch64 `MetaTools` bundle (`a64_emit_fo_mod`, `a64_emit_fo_mod_memo`,
 /// `fw_propose_fo_candidates`, `Fo.verify_opt_mod`, `a64_verify_emit`, `a64_verify_emit_memo`).
-raw meta_aarch64_tools := meta_tools(
+raw meta_aarch64_tools := meta_tools_for(
 	a64_emit_fo_mod,
 	a64_emit_fo_mod,
 	a64_emit_fo_mod_memo,
 	fw_propose_fo_candidates,
-	x86_sim_fo_mod_x4,
+	meta_a64_sim_x4,
 	Fo.verify_opt_mod,
 	a64_verify_emit,
 	a64_verify_emit_memo,
-	X86CpuModel.zen3_prior
+	X86CpuModel.zen3_prior,
+	"aarch64"
 )
 
 /// Select the default native `MetaTools` bundle for `arch` (`"aarch64"` vs `"x86_64"`).

@@ -529,6 +529,10 @@ raw meta_standalone_outer_cli :: {argv : List(String)} -> IO(Unit) :=> {
 		if (ho_specs.is_nil || is_zero(rounds)) {
 			ms_fail("expected a held-out target and a positive round count")
 		} else {
+			arch <- IO.host_arch
+			if (not(meta_is_x86_arch(arch))) {
+				ms_fail("disp opt --outer currently requires x86_64")
+			} else {
 			let base_handles := meta_default_base_handles
 			train_tgts <- if (tr_specs.is_nil) { IO.pure([]) } else { cli_load_targets_io(p_strs, p_nats, tr_specs, []) }
 			heldout_tgts <- cli_load_targets_io(p_strs, p_nats, ho_specs, [])
@@ -566,6 +570,7 @@ raw meta_standalone_outer_cli :: {argv : List(String)} -> IO(Unit) :=> {
 					ms_fail(raw_append("self-rebuild FAILED: ", rbr.snd))
 				}
 			} else { IO.pure(t) }
+			}
 		}
 	}
 }
@@ -580,9 +585,13 @@ raw let rebuild_selected := {path, views} => {
 	}
 }
 
-raw meta_recursive_cli := {argv, started} =>
-	if (raw_mem(argv, "--derive")) { derive_cli(argv, started) }
+raw meta_recursive_cli := {argv, started} => {
+	arch <- IO.host_arch
+	if (not(meta_is_x86_arch(arch))) {
+		ms_fail("disp opt --recursive currently requires x86_64")
+	} else if (raw_mem(argv, "--derive")) { derive_cli(argv, started) }
 	else { recursive_cli(argv, started, {specs} => cli_load_targets_io([], [], specs, []), meta_default_tools, rebuild_selected) }
+}
 
 /// The same compiler with the search procedures linked as ordinary Disp values.
 raw meta_optimizer_main := {
