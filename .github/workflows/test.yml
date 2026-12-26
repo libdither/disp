@@ -19,6 +19,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
       website: ${{ steps.diff.outputs.website }}
+      stage0: ${{ steps.diff.outputs.stage0 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,6 +29,7 @@ jobs:
           set -euo pipefail
           code=true
           website=true
+          stage0=false
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/files"
             if ! grep -Eq '^(boot/|bin/|website/static/kernel\.snap$|core/|lib/|test/|examples/|scripts/|.*\.disp$|\.github/workflows/(test|nightly)\.yml$)' "$RUNNER_TEMP/files"; then
@@ -36,12 +38,21 @@ jobs:
             if ! grep -Eq '^(website/|research/awesome-langs/|lib/.*\.disp$|core/.*\.disp$|core/[^/]*\.lock\.json$|IDEAS\.disp$|archive/live-kernel/.*\.disp$|scripts/web-compiler\.|scripts/web-kernels\.disp$|.*\.typ$|\.github/workflows/(test|website-check)\.yml$)' "$RUNNER_TEMP/files"; then
               website=false
             fi
+            if grep -Eq '^(boot/|scripts/(bootstrap|compiler-key|capped)\.sh$|scripts/compiler-inputs\.awk$|\.github/workflows/(test|nightly)\.yml$)' "$RUNNER_TEMP/files"; then
+              stage0=true
+            fi
+          elif git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            if git diff --name-only HEAD^1 HEAD | grep -Eq '^(boot/|scripts/(bootstrap|compiler-key|capped)\.sh$|scripts/compiler-inputs\.awk$|\.github/workflows/(test|nightly)\.yml$)'; then
+              stage0=true
+            fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "website=$website" >> "$GITHUB_OUTPUT"
+          echo "stage0=$stage0" >> "$GITHUB_OUTPUT"
       - name: Check compiler inputs and benchmark drivers without a bootstrap
         run: |
           scripts/test-compiler-key.sh
+          scripts/test-bootstrap-seed.sh
           python -B scripts/test-proof-bench.py
           python -B bench/antt/test.py Corpus Profiles
           python -B bench/antt/test_edits.py
@@ -55,7 +66,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo test --locked --release --manifest-path boot/disp-boot/Cargo.toml
-      - run: ./scripts/bootstrap.sh --verify-fixpoint
+      - name: Bootstrap and verify fixpoint
+        run: |
+          if [[ "${{ needs.changes.outputs.stage0 }}" == "true" ]]; then
+            ./scripts/bootstrap.sh --from-stage0 --verify-fixpoint
+          else
+            ./scripts/bootstrap.sh --from-seed --verify-fixpoint
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: disp-native
@@ -145,3 +162,42 @@ jobs:
               [.["native-bootstrap"], .["native-library"], .["native-tools"]] | all(.[]; .result == $code)) and
             (.website.result == (if .changes.outputs.website == "false" then "skipped" else "success" end))
           ' <<<"$NEEDS"
+
+  publish-seed:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
+    needs: [changes, check]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: disp-native
+          path: bin
+      - name: Package and publish rolling seed-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          chmod +x bin/disp-native
+          out="$RUNNER_TEMP/seed-assets"
+          mkdir -p "$out"
+          asset="$out/disp-native-linux-x86_64"
+          gzip -9 -n -c bin/disp-native > "$asset.gz"
+          sha256sum "$asset.gz" | awk '{print $1}' > "$asset.gz.sha256"
+          sha256sum bin/disp-native | awk '{print $1}' > "$asset.sha256"
+          ./scripts/compiler-key.sh > "$asset.sources"
+          notes="Rolling fixpoint-verified Linux x86-64 seed compiler built from main ($GITHUB_SHA). Compiler key: $(<"$asset.sources"). Verified nightly from Stage 0 (disp-boot)."
+          if gh release view seed-latest >/dev/null 2>&1; then
+            gh release upload seed-latest --clobber \
+              "$asset.gz" "$asset.gz.sha256" "$asset.sha256" "$asset.sources"
+            gh release edit seed-latest --notes "$notes"
+          else
+            gh release create seed-latest \
+              --target "$GITHUB_SHA" \
+              --title "Rolling Seed Compiler (seed-latest)" \
+              --notes "$notes" \
+              "$asset.gz" "$asset.gz.sha256" "$asset.sha256" "$asset.sources"
+          fi

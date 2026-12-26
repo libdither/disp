@@ -18,8 +18,10 @@ if [[ -n "${DISP_NATIVE:-}" ]]; then
   exec "$ROOT/scripts/capped.sh" "$DISP_NATIVE" "$@"
 fi
 
-# Keep one cached executable per configuration. A fresh checkout only needs Cargo once.
+# Share keyed executables across worktrees while keeping .disp-cache/native populated
+# for scripts that reference it directly (perf.py, proof_bench.py, rsi/gate.py).
 cache="$ROOT/.disp-cache/native"
+shared="${DISP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/disp/native}"
 mkdir -p "$cache"
 key="$("$ROOT/scripts/compiler-key.sh")"
 current() {
@@ -33,11 +35,45 @@ check_inputs() {
     exit 1
   fi
 }
+sync_from_shared() {
+  local name="$1" dst="$2"
+  local src="$shared/keyed/$key/$name"
+  current "$src" || return 1
+  local tmp
+  tmp="$(mktemp "$cache/.${name}.XXXXXX")"
+  cp -f "$src" "$tmp"
+  chmod 755 "$tmp"
+  rm -f -- "$dst.sources"
+  mv -f "$tmp" "$dst"
+  printf '%s\n' "$key" > "$dst.sources"
+}
+store_shared_artifact() {
+  local name="$1" src="$2"
+  mkdir -p "$shared/keyed/$key" 2>/dev/null || return 0
+  (
+    exec 9>"$shared/cache.lock"
+    flock 9
+    local dest="$shared/keyed/$key"
+    mkdir -p "$dest"
+    local tmp
+    tmp="$(mktemp "$dest/.${name}.XXXXXX")"
+    cp -f "$src" "$tmp"
+    chmod 755 "$tmp"
+    mv -f "$tmp" "$dest/$name"
+    printf '%s\n' "$key" > "$dest/$name.sources"
+    touch "$dest"
+  ) 2>/dev/null || true
+}
 build() (
   exec 9>"$cache/build.lock"
   flock 9
   check_inputs
   current "$1" && exit 0
+  local name
+  name="$(basename "$1")"
+  if [[ "${DISP_BOOTSTRAP_FROM_STAGE0:-0}" != "1" ]] && sync_from_shared "$name" "$1"; then
+    exit 0
+  fi
   local tmp
   tmp="$(mktemp -d "$cache/build.XXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
@@ -48,11 +84,14 @@ build() (
     "$ROOT/scripts/bootstrap.sh" -o "$tmp/disp" >&2
   fi
   check_inputs
-  chmod +x "$tmp/disp"
+  chmod 755 "$tmp/disp"
   printf '%s\n' "$key" > "$tmp/disp.sources"
   rm -f -- "$1.sources"
   mv -f "$tmp/disp" "$1"
   mv -f "$tmp/disp.sources" "$1.sources"
+  if [[ -n "${2:-}" ]]; then
+    store_shared_artifact "$name" "$1"
+  fi
 )
 native="$ROOT/bin/disp-native"
 if ! current "$native"; then
