@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -34,6 +35,7 @@ import sys
 import threading
 import time
 from typing import Any, Callable
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts") not in sys.path:
@@ -41,6 +43,7 @@ if str(ROOT / "scripts") not in sys.path:
 
 from rsi.blackboard import (
     MAX_RECORD_BYTES,
+    _parse_utc_strict,
     atomic_write_bytes,
     blackboard_paths,
     ensure_safe_state_dir,
@@ -59,6 +62,7 @@ from rsi.common import (
 from rsi.hub import (
     ARTIFACT_KINDS,
     MAX_ARTIFACT_BYTES_DEFAULT,
+    MAX_LEASE_S,
     MAX_META_JSON_BYTES,
     SAFE_ID_RE,
     SAFE_KIND_RE,
@@ -69,7 +73,8 @@ from rsi.hub import (
 )
 
 RESPONSE_MARKER = "HUB_SYNC_V1:"
-SAFE_REMOTE_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+BRIDGE_OWNER_PREFIX = "sync:"
+SAFE_REMOTE_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,122}\Z")
 SAFE_BB_ID_RE = re.compile(r"\A(?!.*\.\.)[A-Za-z0-9._:-]{1,128}\Z")
 REMOTE_PATH_FORBIDDEN_RE = re.compile(r"[\x00-\x1f\x7f;|&$`'\"()<>*?\\]")
 DEFAULT_REMOTE_STATE_DIR = "~/.local/state/disp-rsi"
@@ -78,6 +83,7 @@ DEFAULT_INTERVAL_S = 30.0
 DEFAULT_TIMEOUT_S = 60.0
 MAX_REJECTIONS_RECORDED = 50
 MAX_TASK_PAYLOAD_BYTES = 512 * 1024
+MAX_TASK_ERROR_BYTES = 16 * 1024
 
 TEXT_ARTIFACT_KINDS = frozenset({"wire_rule", "bit_cert", "proof_policy", "receipt"})
 BINARY_MAGICS = (
@@ -104,16 +110,6 @@ SECRET_PATTERNS = (
     re.compile(r"(?i)\b(?:bearer|authorization)\s*[:=]\s*[A-Za-z0-9._-]{20,}"),
 )
 
-SENSITIVE_ENV_SUBSTRINGS = (
-    "TOKEN",
-    "SECRET",
-    "KEY",
-    "PASSWORD",
-    "PASSWD",
-    "CREDENTIAL",
-    "AUTH",
-    "COOKIE",
-)
 SAFE_ENV_PASSTHROUGH = frozenset({
     "PATH",
     "HOME",
@@ -131,12 +127,29 @@ SAFE_ENV_PASSTHROUGH = frozenset({
     "SSH_AUTH_SOCK",
     "TAILSCALE_SOCKET",
 })
+FORBIDDEN_SSH_SHORT_FLAGS = frozenset({"R", "L", "D", "W"})
+SSH_ARG_SHORT_FLAGS = frozenset({"B", "b", "c", "E", "e", "F", "I", "i", "J", "l", "m", "O", "p", "Q", "S", "w"})
+FORBIDDEN_SSH_OPTION_SUBSTRINGS = (
+    "forward",
+    "gatewayports",
+    "permitlocalcommand",
+    "localcommand",
+    "proxycommand",
+)
 
 CommandRunner = Callable[[list[str], bytes, float], tuple[int, bytes, bytes]]
 
 
 class SyncError(RuntimeError):
-    """Raised when a remote sync RPC or transport step fails."""
+    """Base error raised when a remote sync RPC or transport step fails."""
+
+
+class SyncTransportError(SyncError):
+    """Raised on transport failure (timeout, disconnect, OSError, non-zero unframed exit)."""
+
+
+class SyncRpcError(SyncError):
+    """Raised when the remote agent returns a framed JSON error response for an RPC."""
 
 
 class SyncVerificationError(ValueError):
@@ -319,16 +332,26 @@ def verify_artifact_object(
     }
 
 
+def _record_rejection(rejections: list[str] | None, msg: str) -> None:
+    if rejections is not None and len(rejections) < MAX_REJECTIONS_RECORDED:
+        rejections.append(msg)
+
+
+def _bridge_lease_owner(remote_name: str) -> str:
+    return f"{BRIDGE_OWNER_PREFIX}{remote_name}"
+
+
+def _canonical_utc_str(raw: Any) -> str:
+    if isinstance(raw, str):
+        parsed = parse_utc(raw.strip())
+        if parsed is not None:
+            return format_utc(parsed)
+    return str(raw or "")
+
+
 def scrubbed_subprocess_env() -> dict[str, str]:
-    """Return a minimal subprocess environment stripped of tokens, API keys, and secrets."""
-    out: dict[str, str] = {}
-    for k, v in os.environ.items():
-        if k in SAFE_ENV_PASSTHROUGH:
-            out[k] = v
-            continue
-        upper = k.upper()
-        if any(tok in upper for tok in SENSITIVE_ENV_SUBSTRINGS):
-            continue
+    """Return a minimal allowlisted subprocess environment stripped of tokens, API keys, and secrets."""
+    out = {k: v for k, v in os.environ.items() if k in SAFE_ENV_PASSTHROUGH}
     out.setdefault("PATH", os.environ.get("PATH", "/usr/bin:/bin"))
     out.setdefault("LANG", "C.UTF-8")
     return out
@@ -359,6 +382,24 @@ def now_dt():
 
 def fmt_utc(d):
     return d.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+def parse_utc(ts):
+    if not isinstance(ts, str) or not ts.strip():
+        return None
+    s = ts.strip()
+    if s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    try:
+        d = dt.datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        return None
+    return d.astimezone(dt.timezone.utc)
+
+def canon_ts(ts):
+    d = parse_utc(ts)
+    return fmt_utc(d) if d is not None else str(ts or "")
 
 def detect_arch():
     m = platform.machine().lower()
@@ -478,10 +519,11 @@ def handle(req):
                     sha = mf.stem
                     if not SHA256_RE.match(sha) or sha[:2] != shard.name:
                         continue
+                    mp = mf.resolve()
                     bp = (blobs_dir / sha[:2] / sha).resolve()
-                    if blobs_dir not in bp.parents or not bp.is_file():
+                    if meta_dir not in mp.parents or blobs_dir not in bp.parents or not mp.is_file() or not bp.is_file():
                         continue
-                    m = read_json(mf)
+                    m = read_json(mp)
                     if not isinstance(m, dict) or m.get("sha256") != sha:
                         continue
                     if m.get("kind") not in ARTIFACT_KINDS:
@@ -663,7 +705,7 @@ def handle(req):
                         "max_attempts": max(1, int(t.get("max_attempts", 3))),
                         "lease_s": float(t.get("lease_s", 300)),
                         "status": "pending",
-                        "attempts": 0,
+                        "attempts": max(0, int(t.get("attempts", 0))),
                         "created_at": str(t.get("created_at") or cur_iso),
                         "updated_at": cur_iso,
                         "leased_by": None,
@@ -684,8 +726,21 @@ def handle(req):
         bb_skipped = 0
         if incoming_bb:
             with perm_lock(locks / "blackboard.lock"):
-                existing = read_jsonl(bb_path)
-                seen = {str(r.get("id") or "") for r in existing if isinstance(r, dict)}
+                existing = []
+                seen = set()
+                for rec in read_jsonl(bb_path):
+                    rid = str(rec.get("id") or "").strip()
+                    if not rid or rid in seen:
+                        continue
+                    seen.add(rid)
+                    norm_ex = dict(rec)
+                    d_ex = parse_utc(norm_ex.get("ts"))
+                    if d_ex is not None:
+                        norm_ex["ts"] = fmt_utc(d_ex)
+                    d_exp = parse_utc(norm_ex.get("expires_at"))
+                    if d_exp is not None:
+                        norm_ex["expires_at"] = fmt_utc(d_exp)
+                    existing.append(norm_ex)
                 merged = list(existing)
                 changed = False
                 for rec in incoming_bb:
@@ -701,15 +756,30 @@ def handle(req):
                     if rid in seen:
                         bb_skipped += 1
                         continue
-                    raw = json.dumps(rec, sort_keys=False).encode("utf-8")
+                    norm_in = dict(rec)
+                    raw_ts = norm_in.get("ts")
+                    if raw_ts is None or raw_ts == "":
+                        norm_in["ts"] = fmt_utc(now_dt())
+                    else:
+                        d_in = parse_utc(raw_ts)
+                        if d_in is None:
+                            continue
+                        norm_in["ts"] = fmt_utc(d_in)
+                    raw_exp = norm_in.get("expires_at")
+                    if raw_exp is not None and raw_exp != "":
+                        d_exp = parse_utc(raw_exp)
+                        if d_exp is None:
+                            continue
+                        norm_in["expires_at"] = fmt_utc(d_exp)
+                    raw = json.dumps(norm_in, sort_keys=False).encode("utf-8")
                     if len(raw) > MAX_BB_BYTES:
                         continue
                     seen.add(rid)
-                    merged.append(rec)
+                    merged.append(norm_in)
                     bb_added += 1
                     changed = True
                 if changed:
-                    merged.sort(key=lambda r: str(r.get("ts") or ""))
+                    merged.sort(key=lambda r: (canon_ts(r.get("ts")), str(r.get("id") or "")))
                     body = "".join(json.dumps(r, sort_keys=False) + "\n" for r in merged).encode("utf-8")
                     atomic_write(bb_path, body)
 
@@ -734,12 +804,61 @@ except Exception as exc:
 
 
 def build_remote_python_command() -> str:
-    b64 = base64.b64encode(REMOTE_AGENT_PY.encode("utf-8")).decode("ascii")
-    return f'python -c \'import base64; exec(base64.b64decode("{b64}").decode("utf-8"))\''
+    compressed = zlib.compress(REMOTE_AGENT_PY.encode("utf-8"), level=9)
+    b64 = base64.b64encode(compressed).decode("ascii")
+    return f'python -c \'import base64,zlib; exec(zlib.decompress(base64.b64decode("{b64}")).decode("utf-8"))\''
+
+
+def _validate_ssh_option_value(opt_val: str) -> None:
+    lowered = opt_val.strip().lower()
+    if any(bad in lowered for bad in FORBIDDEN_SSH_OPTION_SUBSTRINGS):
+        raise ValueError(f"forbidden SSH option in sync_cmd: {opt_val!r}")
+
+
+def _validate_sync_cmd_args(args: list[str]) -> None:
+    i = 0
+    n = len(args)
+    while i < n:
+        tok = args[i]
+        if tok == "--":
+            raise ValueError("option terminator '--' is forbidden in sync_cmd")
+        if tok == "--option":
+            if i + 1 >= n:
+                raise ValueError("missing value for '--option' in sync_cmd")
+            _validate_ssh_option_value(args[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--option="):
+            _validate_ssh_option_value(tok[len("--option="):])
+            i += 1
+            continue
+        if tok.startswith("-") and not tok.startswith("--") and len(tok) > 1:
+            flags = tok[1:]
+            consumed_next = False
+            for idx, ch in enumerate(flags):
+                if ch in FORBIDDEN_SSH_SHORT_FLAGS:
+                    raise ValueError(f"SSH forwarding flag is forbidden in sync_cmd: {tok!r}")
+                if ch == "o":
+                    rest = flags[idx + 1:]
+                    if rest:
+                        _validate_ssh_option_value(rest)
+                    else:
+                        if i + 1 >= n:
+                            raise ValueError("missing value for '-o' in sync_cmd")
+                        _validate_ssh_option_value(args[i + 1])
+                        consumed_next = True
+                    break
+                if ch in SSH_ARG_SHORT_FLAGS:
+                    if idx + 1 >= len(flags):
+                        consumed_next = True
+                    break
+            i += 2 if consumed_next else 1
+            continue
+        i += 1
 
 
 def build_transport_cmd(sync_cmd: str | list[str], remote: str, remote_py_cmd: str) -> list[str]:
-    """Construct outbound-only transport argv (no `-R`/`-L` port forwarding ever allowed)."""
+    """Construct outbound-only transport argv (no `-R`/`-L`/`-D`/`-W` or forwarding options ever allowed)."""
     host = validate_remote_name(remote)
     if isinstance(sync_cmd, str):
         parts = shlex.split(sync_cmd)
@@ -747,20 +866,22 @@ def build_transport_cmd(sync_cmd: str | list[str], remote: str, remote_py_cmd: s
         parts = [str(p) for p in sync_cmd if str(p)]
     if not parts:
         raise ValueError("sync_cmd must not be empty")
-    for tok in parts[1:]:
-        if tok in ("-R", "-L", "-D") or tok.startswith(("-R", "-L", "-D")):
-            raise ValueError(f"SSH port forwarding flag is forbidden in sync_cmd: {tok!r}")
+    _validate_sync_cmd_args(parts[1:])
 
     exe_name = Path(parts[0]).name
     if exe_name == "ssh":
         return [
             *parts,
+            "-T",
+            "-o",
+            "ClearAllForwardings=yes",
             "-o",
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=10",
             "-o",
             "StrictHostKeyChecking=accept-new",
+            "--",
             host,
             remote_py_cmd,
         ]
@@ -791,11 +912,11 @@ def parse_remote_response(stdout_bytes: bytes) -> dict[str, Any]:
             try:
                 obj = json.loads(payload_str, parse_constant=_reject_nonfinite)
             except (json.JSONDecodeError, ValueError) as exc:
-                raise SyncError(f"malformed JSON in remote sync response: {exc}") from exc
+                raise SyncTransportError(f"malformed JSON in remote sync response: {exc}") from exc
             if not isinstance(obj, dict):
-                raise SyncError("remote sync response must be a JSON object")
+                raise SyncTransportError("remote sync response must be a JSON object")
             return obj
-    raise SyncError("remote sync command produced no framed HUB_SYNC_V1 response")
+    raise SyncTransportError("remote sync command produced no framed HUB_SYNC_V1 response")
 
 
 def invoke_remote_rpc(
@@ -818,22 +939,24 @@ def invoke_remote_rpc(
     try:
         rc, out_b, err_b = runner(argv, stdin_bytes, float(timeout_s))
     except subprocess.TimeoutExpired as exc:
-        raise SyncError(f"remote '{host}' timed out after {timeout_s}s") from exc
+        raise SyncTransportError(f"remote '{host}' timed out after {timeout_s}s") from exc
     except OSError as exc:
-        raise SyncError(f"remote '{host}' transport failed: {exc}") from exc
+        raise SyncTransportError(f"remote '{host}' transport failed: {exc}") from exc
 
-    parsed: dict[str, Any] | None = None
     try:
         parsed = parse_remote_response(out_b)
-    except SyncError:
+    except SyncTransportError:
         if rc != 0:
             err_msg = (err_b or out_b).decode("utf-8", errors="replace").strip()[:240]
-            raise SyncError(f"remote '{host}' exited {rc}: {err_msg}")
+            raise SyncTransportError(f"remote '{host}' exited {rc}: {err_msg}")
         raise
 
     if not parsed.get("ok"):
         err_detail = str(parsed.get("error") or f"exit code {rc}")[:240]
-        raise SyncError(f"remote '{host}' RPC {req.get('op')!r} failed: {err_detail}")
+        raise SyncRpcError(f"remote '{host}' RPC {req.get('op')!r} failed: {err_detail}")
+    if rc != 0:
+        err_msg = (err_b or out_b).decode("utf-8", errors="replace").strip()[:240]
+        raise SyncTransportError(f"remote '{host}' transport exited {rc}: {err_msg}")
     return parsed
 
 
@@ -841,6 +964,8 @@ def _list_local_cas_inventory(hub: HubState) -> dict[str, dict[str, Any]]:
     inv: dict[str, dict[str, Any]] = {}
     if not hub.cas_meta_dir.is_dir():
         return inv
+    meta_root = hub.cas_meta_dir.resolve()
+    blobs_root = hub.cas_blobs_dir.resolve()
     for shard in sorted(hub.cas_meta_dir.iterdir()):
         if not shard.is_dir() or len(shard.name) != 2:
             continue
@@ -848,10 +973,11 @@ def _list_local_cas_inventory(hub: HubState) -> dict[str, dict[str, Any]]:
             sha = mf.stem
             if not SHA256_RE.match(sha) or sha[:2] != shard.name:
                 continue
-            bp = hub.cas_blobs_dir / sha[:2] / sha
-            if not bp.is_file():
+            mp = mf.resolve()
+            bp = (blobs_root / sha[:2] / sha).resolve()
+            if meta_root not in mp.parents or blobs_root not in bp.parents or not bp.is_file():
                 continue
-            m = read_json(mf)
+            m = read_json(mp)
             if not isinstance(m, dict) or m.get("sha256") != sha or m.get("kind") not in ARTIFACT_KINDS:
                 continue
             inv[sha] = m
@@ -960,8 +1086,7 @@ def _merge_remote_workers_into_hub(
             try:
                 clean = _sanitize_remote_worker(str(raw_wid), raw_rec, remote_name, fallback_iso)
             except SyncVerificationError as exc:
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"worker {raw_wid!r}: {exc}")
+                _record_rejection(rejections, f"worker {raw_wid!r}: {exc}")
                 continue
             wid = clean["worker_id"]
             existing = workers.get(wid)
@@ -996,19 +1121,222 @@ def _merge_remote_workers_into_hub(
     return synced
 
 
+def _parse_optional_utc(raw: Any, label: str) -> tuple[dt.datetime | None, str | None]:
+    if raw is None or raw == "":
+        return None, None
+    if not isinstance(raw, str):
+        raise SyncVerificationError(f"invalid {label}: must be an ISO-8601 UTC string")
+    try:
+        parsed = _parse_utc_strict(raw, label)
+    except ValueError as exc:
+        raise SyncVerificationError(str(exc)) from exc
+    return parsed, format_utc(parsed)
+
+
+def _parse_optional_worker_id(raw: Any, label: str) -> str | None:
+    if raw is None or raw == "":
+        return None
+    if not isinstance(raw, str):
+        raise SyncVerificationError(f"invalid {label}: must be a string")
+    cleaned = _sanitize_short_str(raw)
+    if not cleaned or not SAFE_ID_RE.match(cleaned):
+        raise SyncVerificationError(f"invalid {label}: {raw!r}")
+    return cleaned
+
+
+def _parse_sha_list(raw: Any, field: str, item_label: str) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise SyncVerificationError(f"{field} must be a list")
+    return [validate_sha256(s, item_label) for s in raw]
+
+
+def _validate_json_field(val: Any, label: str, max_bytes: int = MAX_TASK_PAYLOAD_BYTES) -> None:
+    encoded = json.dumps(val, sort_keys=False, allow_nan=False)
+    if len(encoded.encode("utf-8")) > max_bytes:
+        raise SyncVerificationError(f"{label} exceeds size limit")
+    if contains_secret(encoded):
+        raise SyncVerificationError(f"{label} matched forbidden secret pattern")
+
+
+def _parse_remote_task(raw_tid: Any, rt: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalize all untrusted remote task fields before queue admission."""
+    tid = validate_task_id(raw_tid)
+    if rt.get("task_id") is not None and str(rt.get("task_id")) != tid:
+        raise SyncVerificationError("task_id key mismatch")
+
+    kind = rt.get("kind")
+    if not isinstance(kind, str) or not SAFE_KIND_RE.match(kind):
+        raise SyncVerificationError(f"invalid task kind: {kind!r}")
+
+    status = rt.get("status")
+    if not isinstance(status, str) or status not in ("pending", "leased", "done", "failed"):
+        raise SyncVerificationError(f"invalid task status: {status!r}")
+
+    out_arts = _parse_sha_list(rt.get("output_artifacts"), "output_artifacts", "output_artifact")
+    in_arts = _parse_sha_list(rt.get("input_artifacts"), "input_artifacts", "input_artifact")
+    _validate_json_field(rt.get("result"), "task result")
+
+    raw_err = rt.get("error")
+    if raw_err is None:
+        err_text: str | None = None
+    elif not isinstance(raw_err, str):
+        raise SyncVerificationError("task error must be a string")
+    elif len(raw_err.encode("utf-8")) > MAX_TASK_ERROR_BYTES:
+        raise SyncVerificationError(f"task error exceeds {MAX_TASK_ERROR_BYTES} bytes")
+    elif contains_secret(raw_err):
+        raise SyncVerificationError("task error matched forbidden secret pattern")
+    else:
+        err_text = raw_err
+
+    completed_by = _parse_optional_worker_id(rt.get("completed_by"), "completed_by")
+    leased_by = _parse_optional_worker_id(rt.get("leased_by"), "leased_by")
+
+    raw_attempts = rt.get("attempts")
+    if raw_attempts is None:
+        attempts: int | None = None
+    elif _is_int(raw_attempts) and raw_attempts >= 0:
+        attempts = int(raw_attempts)
+    else:
+        raise SyncVerificationError(f"invalid attempts: {raw_attempts!r}")
+
+    raw_elapsed = rt.get("elapsed_s")
+    if raw_elapsed is None:
+        elapsed_val: float | None = None
+    elif isinstance(raw_elapsed, (int, float)) and not isinstance(raw_elapsed, bool) and math.isfinite(float(raw_elapsed)) and float(raw_elapsed) >= 0.0:
+        elapsed_val = float(raw_elapsed)
+    else:
+        raise SyncVerificationError(f"invalid elapsed_s: {raw_elapsed!r}")
+
+    lease_exp_dt, lease_exp_iso = _parse_optional_utc(rt.get("lease_expires_at"), "lease_expires_at")
+    updated_dt, updated_iso = _parse_optional_utc(rt.get("updated_at"), "updated_at")
+    _, completed_iso = _parse_optional_utc(rt.get("completed_at"), "completed_at")
+    _, created_iso = _parse_optional_utc(rt.get("created_at"), "created_at")
+    if status == "leased" and lease_exp_dt is None:
+        raise SyncVerificationError("leased task requires valid lease_expires_at")
+
+    raw_payload = rt.get("payload")
+    if raw_payload is None:
+        payload: dict[str, Any] = {}
+    elif isinstance(raw_payload, dict):
+        _validate_json_field(raw_payload, "task payload")
+        payload = raw_payload
+    else:
+        raise SyncVerificationError("task payload must be a JSON object")
+
+    arch = str(rt.get("arch") or "any")
+    arch = arch if arch in VALID_ARCHES else "any"
+    raw_prio = rt.get("priority", 0)
+    raw_max_att = rt.get("max_attempts", 3)
+    raw_lease = rt.get("lease_s", 300)
+    lease_val = (
+        min(MAX_LEASE_S, float(raw_lease))
+        if isinstance(raw_lease, (int, float)) and not isinstance(raw_lease, bool) and math.isfinite(float(raw_lease)) and float(raw_lease) > 0
+        else 300.0
+    )
+
+    return {
+        "task_id": tid,
+        "kind": kind,
+        "status": status,
+        "arch": arch,
+        "requires_gpu": bool(rt.get("requires_gpu", False)),
+        "priority": int(raw_prio) if _is_int(raw_prio) else 0,
+        "payload": payload,
+        "input_artifacts": in_arts,
+        "output_artifacts": out_arts,
+        "max_attempts": max(1, int(raw_max_att)) if _is_int(raw_max_att) else 3,
+        "lease_s": lease_val,
+        "attempts": attempts,
+        "result": rt.get("result"),
+        "elapsed_s": elapsed_val,
+        "error": err_text,
+        "leased_by": leased_by,
+        "lease_expires_dt": lease_exp_dt,
+        "lease_expires_at": lease_exp_iso,
+        "completed_by": completed_by,
+        "completed_at": completed_iso,
+        "created_at": created_iso,
+        "updated_dt": updated_dt,
+        "updated_at": updated_iso,
+    }
+
+
+def _apply_terminal_task_state(
+    existing: dict[str, Any],
+    status: str,
+    parsed: dict[str, Any],
+    cur_attempts: int,
+    now_iso: str,
+) -> None:
+    existing["status"] = status
+    existing["result"] = parsed["result"]
+    existing["output_artifacts"] = parsed["output_artifacts"]
+    existing["elapsed_s"] = parsed["elapsed_s"]
+    existing["error"] = parsed["error"]
+    existing["leased_by"] = None
+    existing["lease_expires_at"] = None
+    existing["completed_by"] = parsed["completed_by"]
+    existing["completed_at"] = parsed["completed_at"] or now_iso
+    existing["attempts"] = max(cur_attempts, parsed["attempts"] or 0)
+    existing["updated_at"] = parsed["updated_at"] or now_iso
+
+
+def _bridge_lease_duration(task: dict[str, Any], bridge_lease_s: float | None) -> float:
+    if bridge_lease_s is not None:
+        return min(MAX_LEASE_S, max(0.001, float(bridge_lease_s)))
+    raw = task.get("lease_s", 300)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(float(raw)) and float(raw) > 0:
+        return min(MAX_LEASE_S, max(0.001, float(raw)))
+    return 300.0
+
+
 def _merge_remote_tasks_into_hub(
     hub: HubState,
     remote_tasks: dict[str, Any],
+    remote_workers: dict[str, Any],
     remote_name: str,
     rejected_shas: set[str],
     rejections: list[str],
+    *,
+    bridge_lease_s: float | None = None,
 ) -> tuple[int, int]:
-    """Pull remote task progress & terminal results into control hub idempotently."""
+    """Pull remote task progress, lease heartbeats, and terminal results into control hub idempotently."""
     if not isinstance(remote_tasks, dict) or not remote_tasks:
         return 0, 0
     pulled = 0
     rejected = 0
-    now_iso = hub.now_iso()
+    now_dt = hub.now()
+    now_iso = format_utc(now_dt)
+    bridge_owner = _bridge_lease_owner(remote_name)
+
+    with hub._mu_workers, permanent_lock(hub.workers_tx_lock, blocking=True):
+        hub_workers = dict(hub._load_workers_unlocked()["workers"])
+    remote_worker_ids = {
+        wid for wid, w in hub_workers.items()
+        if isinstance(w, dict) and w.get("remote") == remote_name
+    }
+    for raw_wid in (remote_workers or {}):
+        if isinstance(raw_wid, str) and SAFE_ID_RE.match(raw_wid):
+            remote_worker_ids.add(raw_wid)
+    other_worker_ids = {
+        wid for wid, w in hub_workers.items()
+        if isinstance(w, dict) and w.get("remote") != remote_name
+    }
+
+    def _is_owned_by_remote(cur_leased_by: Any, rt_leased_by: str | None, rt_completed_by: str | None) -> bool:
+        if not isinstance(cur_leased_by, str) or not cur_leased_by:
+            return False
+        if cur_leased_by == bridge_owner:
+            return True
+        if cur_leased_by.startswith(BRIDGE_OWNER_PREFIX):
+            return False
+        if cur_leased_by in remote_worker_ids:
+            return True
+        if cur_leased_by in other_worker_ids:
+            return False
+        return cur_leased_by in (rt_leased_by, rt_completed_by)
 
     with hub._mu_queue, permanent_lock(hub.queue_tx_lock, blocking=True):
         q = hub._load_queue_unlocked()
@@ -1017,130 +1345,141 @@ def _merge_remote_tasks_into_hub(
 
         for raw_tid, rt in remote_tasks.items():
             if not isinstance(rt, dict):
+                rejected += 1
+                _record_rejection(rejections, f"task {raw_tid!r}: record must be a JSON object")
                 continue
             try:
-                tid = validate_task_id(raw_tid)
-                if rt.get("task_id") is not None and str(rt.get("task_id")) != tid:
-                    raise SyncVerificationError("task_id key mismatch")
-                kind = str(rt.get("kind") or "")
-                if not SAFE_KIND_RE.match(kind):
-                    raise SyncVerificationError(f"invalid task kind: {kind!r}")
-                status = str(rt.get("status") or "")
-                if status not in ("pending", "leased", "done", "failed"):
-                    raise SyncVerificationError(f"invalid task status: {status!r}")
-                out_arts_raw = rt.get("output_artifacts") or []
-                if not isinstance(out_arts_raw, list):
-                    raise SyncVerificationError("output_artifacts must be a list")
-                out_arts = [validate_sha256(s, "output_artifact") for s in out_arts_raw]
-                in_arts_raw = rt.get("input_artifacts") or []
-                if not isinstance(in_arts_raw, list):
-                    raise SyncVerificationError("input_artifacts must be a list")
-                in_arts = [validate_sha256(s, "input_artifact") for s in in_arts_raw]
-                result_json = json.dumps(rt.get("result"), sort_keys=False)
-                if len(result_json.encode("utf-8")) > MAX_TASK_PAYLOAD_BYTES:
-                    raise SyncVerificationError("task result exceeds size limit")
-                if contains_secret(result_json):
-                    raise SyncVerificationError("task result matched forbidden secret pattern")
-                err_text = str(rt.get("error")) if rt.get("error") is not None else None
-                if err_text and contains_secret(err_text):
-                    raise SyncVerificationError("task error matched forbidden secret pattern")
-            except SyncVerificationError as exc:
+                parsed = _parse_remote_task(raw_tid, rt)
+            except (SyncVerificationError, ValueError, TypeError) as exc:
                 rejected += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"task {raw_tid!r}: {exc}")
+                _record_rejection(rejections, f"task {raw_tid!r}: {exc}")
                 continue
+
+            tid = parsed["task_id"]
+            status = parsed["status"]
+            out_arts = parsed["output_artifacts"]
 
             if status == "done":
                 bad_outputs = [s for s in out_arts if s in rejected_shas or not hub.artifact_exists(s)]
                 if bad_outputs:
                     rejected += 1
-                    if len(rejections) < MAX_REJECTIONS_RECORDED:
-                        rejections.append(
-                            f"task {tid}: refused done state due to missing/unverified output_artifacts {bad_outputs[:3]}"
-                        )
+                    _record_rejection(
+                        rejections,
+                        f"task {tid}: refused done state due to missing/unverified output_artifacts {bad_outputs[:3]}",
+                    )
                     continue
-
-            raw_elapsed = rt.get("elapsed_s")
-            elapsed_val: float | None = None
-            if isinstance(raw_elapsed, (int, float)) and not isinstance(raw_elapsed, bool):
-                f_val = float(raw_elapsed)
-                if f_val >= 0.0:
-                    elapsed_val = f_val
 
             existing = tasks.get(tid)
             if existing is not None:
                 cur_status = str(existing.get("status") or "pending")
-                if cur_status in ("done", "failed"):
-                    continue
-                if status in ("done", "failed"):
-                    existing["status"] = status
-                    existing["result"] = rt.get("result")
-                    existing["output_artifacts"] = out_arts
-                    existing["elapsed_s"] = elapsed_val
-                    existing["error"] = err_text
-                    existing["leased_by"] = None
-                    existing["lease_expires_at"] = None
-                    existing["completed_by"] = _sanitize_short_str(rt.get("completed_by") or "") or None
-                    existing["completed_at"] = str(rt.get("completed_at") or now_iso)
-                    existing["attempts"] = max(int(existing.get("attempts", 0)), int(rt.get("attempts", 0) or 0))
-                    existing["updated_at"] = str(rt.get("updated_at") or now_iso)
-                    existing["dispatched_remote"] = remote_name
+                cur_attempts = int(existing.get("attempts", 0)) if _is_int(existing.get("attempts", 0)) else 0
+                cur_leased_by = existing.get("leased_by")
+                rt_attempts = parsed["attempts"] or 0
+                owned = (cur_status == "leased") and _is_owned_by_remote(
+                    cur_leased_by, parsed["leased_by"], parsed["completed_by"]
+                )
+
+                if status == "done":
+                    if cur_status == "done":
+                        continue
+                    can_accept_done = (
+                        cur_status == "pending"
+                        or owned
+                        or (cur_status == "failed" and existing.get("error") == "lease_expired_max_attempts")
+                    )
+                    if not can_accept_done:
+                        continue
+                    _apply_terminal_task_state(existing, "done", parsed, cur_attempts, now_iso)
                     changed = True
                     pulled += 1
-                elif status == "leased" and cur_status == "pending":
-                    if existing.get("dispatched_remote") in (None, "", remote_name):
-                        leased_by = rt.get("leased_by")
-                        if leased_by is None or SAFE_ID_RE.match(str(leased_by)):
+                elif status == "failed":
+                    if cur_status in ("done", "failed") or (cur_status == "leased" and not owned):
+                        continue
+                    _apply_terminal_task_state(existing, "failed", parsed, cur_attempts, now_iso)
+                    changed = True
+                    pulled += 1
+                elif status == "leased":
+                    if cur_status in ("done", "failed"):
+                        continue
+                    rt_exp_dt = parsed["lease_expires_dt"]
+                    rt_exp_iso = parsed["lease_expires_at"]
+                    rt_upd_dt = parsed["updated_dt"]
+                    rt_upd_iso = parsed["updated_at"] or now_iso
+                    if cur_status == "pending":
+                        if rt_exp_dt is not None and rt_exp_dt > now_dt:
                             existing["status"] = "leased"
-                            existing["leased_by"] = str(leased_by) if leased_by else None
-                            existing["lease_expires_at"] = rt.get("lease_expires_at")
-                            existing["attempts"] = max(int(existing.get("attempts", 0)), int(rt.get("attempts", 0) or 0))
-                            existing["updated_at"] = str(rt.get("updated_at") or now_iso)
-                            existing["dispatched_remote"] = remote_name
+                            existing["leased_by"] = parsed["leased_by"] or bridge_owner
+                            existing["lease_expires_at"] = rt_exp_iso
+                            existing["attempts"] = max(cur_attempts, rt_attempts)
+                            existing["updated_at"] = rt_upd_iso
                             changed = True
                             pulled += 1
-                elif status == "pending" and cur_status == "leased" and existing.get("dispatched_remote") == remote_name:
-                    exp_dt = parse_utc(str(existing.get("lease_expires_at") or ""))
-                    if exp_dt is not None and exp_dt <= hub.now():
-                        existing["status"] = "pending"
-                        existing["leased_by"] = None
-                        existing["lease_expires_at"] = None
+                    elif owned:
+                        cur_exp_dt = parse_utc(str(existing.get("lease_expires_at") or ""))
+                        cur_upd_dt = parse_utc(str(existing.get("updated_at") or ""))
+                        new_leased_by = parsed["leased_by"] or cur_leased_by
+                        new_attempts = max(cur_attempts, rt_attempts)
+                        if rt_exp_dt is not None and (cur_exp_dt is None or rt_exp_dt > cur_exp_dt):
+                            new_exp_iso = rt_exp_iso
+                        else:
+                            new_exp_iso = existing.get("lease_expires_at")
+                        if rt_upd_dt is not None and (cur_upd_dt is None or rt_upd_dt > cur_upd_dt):
+                            new_upd_iso = rt_upd_iso
+                        else:
+                            new_upd_iso = existing.get("updated_at") or now_iso
+                        if (
+                            new_leased_by != cur_leased_by
+                            or new_exp_iso != existing.get("lease_expires_at")
+                            or new_attempts != cur_attempts
+                            or new_upd_iso != existing.get("updated_at")
+                        ):
+                            existing["leased_by"] = new_leased_by
+                            existing["lease_expires_at"] = new_exp_iso
+                            existing["attempts"] = new_attempts
+                            existing["updated_at"] = new_upd_iso
+                            changed = True
+                            pulled += 1
+                elif status == "pending" and owned:
+                    # Remote still owns the task as pending; renew the bridge lease expiry monotonically.
+                    cur_exp_dt = parse_utc(str(existing.get("lease_expires_at") or ""))
+                    dur = _bridge_lease_duration(existing, bridge_lease_s)
+                    renewed_exp_dt = now_dt + dt.timedelta(seconds=dur)
+                    new_attempts = max(cur_attempts, rt_attempts)
+                    if (
+                        cur_leased_by != bridge_owner
+                        or new_attempts != cur_attempts
+                        or cur_exp_dt is None
+                        or renewed_exp_dt > cur_exp_dt
+                    ):
+                        existing["leased_by"] = bridge_owner
+                        if cur_exp_dt is None or renewed_exp_dt > cur_exp_dt:
+                            existing["lease_expires_at"] = format_utc(renewed_exp_dt)
+                        existing["attempts"] = new_attempts
                         existing["updated_at"] = now_iso
                         changed = True
-                        pulled += 1
             elif status in ("done", "failed"):
-                arch = str(rt.get("arch") or "any")
-                if arch not in VALID_ARCHES:
-                    arch = "any"
-                payload = rt.get("payload") if isinstance(rt.get("payload"), dict) else {}
-                payload_json = json.dumps(payload, sort_keys=False)
-                if len(payload_json.encode("utf-8")) > MAX_TASK_PAYLOAD_BYTES or contains_secret(payload_json):
-                    rejected += 1
-                    continue
-                raw_lease = rt.get("lease_s", 300)
-                lease_val = float(raw_lease) if isinstance(raw_lease, (int, float)) and not isinstance(raw_lease, bool) and float(raw_lease) > 0 else 300.0
                 tasks[tid] = {
                     "task_id": tid,
-                    "kind": kind,
-                    "arch": arch,
-                    "requires_gpu": bool(rt.get("requires_gpu", False)),
-                    "priority": int(rt.get("priority", 0)) if _is_int(rt.get("priority", 0)) else 0,
-                    "payload": payload,
-                    "input_artifacts": in_arts,
-                    "max_attempts": max(1, int(rt.get("max_attempts", 3))) if _is_int(rt.get("max_attempts", 3)) else 3,
-                    "lease_s": lease_val,
+                    "kind": parsed["kind"],
+                    "arch": parsed["arch"],
+                    "requires_gpu": parsed["requires_gpu"],
+                    "priority": parsed["priority"],
+                    "payload": parsed["payload"],
+                    "input_artifacts": parsed["input_artifacts"],
+                    "max_attempts": parsed["max_attempts"],
+                    "lease_s": parsed["lease_s"],
                     "status": status,
-                    "attempts": max(0, int(rt.get("attempts", 1))) if _is_int(rt.get("attempts", 1)) else 1,
-                    "created_at": str(rt.get("created_at") or now_iso),
-                    "updated_at": str(rt.get("updated_at") or now_iso),
+                    "attempts": parsed["attempts"] if parsed["attempts"] is not None else 1,
+                    "created_at": parsed["created_at"] or now_iso,
+                    "updated_at": parsed["updated_at"] or now_iso,
                     "leased_by": None,
                     "lease_expires_at": None,
-                    "result": rt.get("result"),
+                    "result": parsed["result"],
                     "output_artifacts": out_arts,
-                    "elapsed_s": elapsed_val,
-                    "error": err_text,
-                    "completed_by": _sanitize_short_str(rt.get("completed_by") or "") or None,
-                    "completed_at": str(rt.get("completed_at") or now_iso),
+                    "elapsed_s": parsed["elapsed_s"],
+                    "error": parsed["error"],
+                    "completed_by": parsed["completed_by"],
+                    "completed_at": parsed["completed_at"] or now_iso,
                     "source_remote": remote_name,
                 }
                 changed = True
@@ -1178,9 +1517,6 @@ def _select_tasks_to_push(
         tid = str(task.get("task_id") or "")
         if not SAFE_ID_RE.match(tid) or tid in remote_tasks:
             continue
-        dispatched = task.get("dispatched_remote")
-        if dispatched and dispatched != target.name:
-            continue
         if not _task_matches_remote(task, target, remote_workers, remote_host_arch):
             skipped_incompat += 1
             continue
@@ -1192,8 +1528,7 @@ def _select_tasks_to_push(
         payload_json = json.dumps(payload, sort_keys=False)
         if len(payload_json.encode("utf-8")) > MAX_TASK_PAYLOAD_BYTES or contains_secret(payload_json):
             rejected += 1
-            if len(rejections) < MAX_REJECTIONS_RECORDED:
-                rejections.append(f"outbound task {tid}: blocked by payload size/secret guard")
+            _record_rejection(rejections, f"outbound task {tid}: blocked by payload size/secret guard")
             continue
         to_push.append({
             "task_id": tid,
@@ -1204,24 +1539,37 @@ def _select_tasks_to_push(
             "payload": payload,
             "input_artifacts": in_arts,
             "max_attempts": int(task.get("max_attempts", 3)),
+            "attempts": int(task.get("attempts", 0)),
             "lease_s": task.get("lease_s", 300),
             "created_at": str(task.get("created_at") or hub.now_iso()),
         })
     return to_push, skipped_incompat, rejected
 
 
-def _mark_tasks_dispatched(hub: HubState, task_ids: list[str], remote_name: str) -> None:
+def _acquire_bridge_leases(
+    hub: HubState,
+    task_ids: list[str],
+    remote_name: str,
+    *,
+    bridge_lease_s: float | None = None,
+) -> None:
+    """Transition accepted pushed pending tasks to hub-compatible bridge leases (`sync:<host>`)."""
     if not task_ids:
         return
-    now_iso = hub.now_iso()
+    now_dt = hub.now()
+    now_iso = format_utc(now_dt)
+    owner = _bridge_lease_owner(remote_name)
     with hub._mu_queue, permanent_lock(hub.queue_tx_lock, blocking=True):
         q = hub._load_queue_unlocked()
         changed = False
         for tid in task_ids:
             t = q["tasks"].get(tid)
-            if t is not None and t.get("status") == "pending" and not t.get("dispatched_remote"):
-                t["dispatched_remote"] = remote_name
-                t["dispatched_at"] = now_iso
+            if t is not None and t.get("status") == "pending":
+                dur = _bridge_lease_duration(t, bridge_lease_s)
+                t["status"] = "leased"
+                t["leased_by"] = owner
+                t["lease_expires_at"] = format_utc(now_dt + dt.timedelta(seconds=dur))
+                t["updated_at"] = now_iso
                 changed = True
         if changed:
             hub._save_queue_unlocked(q)
@@ -1256,8 +1604,7 @@ def merge_blackboard_records_local(
                 raise SyncVerificationError("blackboard record matched forbidden secret pattern")
         except (ValueError, SyncVerificationError) as exc:
             rejected += 1
-            if rejections is not None and len(rejections) < MAX_REJECTIONS_RECORDED:
-                rejections.append(f"blackboard {raw.get('id')!r}: {exc}")
+            _record_rejection(rejections, f"blackboard {raw.get('id')!r}: {exc}")
             continue
         valid_incoming.append(norm)
 
@@ -1274,7 +1621,14 @@ def merge_blackboard_records_local(
             if not rid or rid in seen_ids:
                 continue
             seen_ids.add(rid)
-            existing.append(rec)
+            norm_ex = dict(rec)
+            ts_dt = parse_utc(str(norm_ex.get("ts") or "").strip())
+            if ts_dt is not None:
+                norm_ex["ts"] = format_utc(ts_dt)
+            exp_dt = parse_utc(str(norm_ex.get("expires_at") or "").strip())
+            if exp_dt is not None:
+                norm_ex["expires_at"] = format_utc(exp_dt)
+            existing.append(norm_ex)
 
         merged = list(existing)
         for rec in valid_incoming:
@@ -1285,7 +1639,7 @@ def merge_blackboard_records_local(
             added += 1
 
         if added > 0:
-            merged.sort(key=lambda r: str(r.get("ts") or ""))
+            merged.sort(key=lambda r: (_canonical_utc_str(r.get("ts")), str(r.get("id") or "")))
             body = "".join(json.dumps(r, sort_keys=False) + "\n" for r in merged).encode("utf-8")
             atomic_write_bytes(paths["log"], body, mode=0o644)
 
@@ -1322,6 +1676,7 @@ def sync_remote(
     sync_cmd: str | list[str] = DEFAULT_SYNC_CMD,
     max_bytes: int = MAX_ARTIFACT_BYTES_DEFAULT,
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    bridge_lease_s: float | None = None,
     runner: CommandRunner = default_command_runner,
     prev_status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -1348,18 +1703,38 @@ def sync_remote(
     worker_stats = {"synced": 0}
     bb_stats = {"pushed": 0, "pulled": 0, "rejected": 0}
 
-    try:
-        host = validate_remote_name(target.name)
-        validate_remote_state_dir(target.remote_state_dir)
-
-        snap = invoke_remote_rpc(
+    def _rpc(payload: dict[str, Any]) -> dict[str, Any]:
+        return invoke_remote_rpc(
             target,
-            {"op": "snapshot"},
+            payload,
             sync_cmd=sync_cmd,
             timeout_s=timeout_s,
             max_bytes=max_bytes,
             runner=runner,
         )
+
+    def _result(ok: bool, remote_label: str, error: str | None) -> dict[str, Any]:
+        ts = hub.now_iso()
+        return {
+            "remote": remote_label,
+            "ok": ok,
+            "status": "ok" if ok else "error",
+            "last_sync_ts": ts,
+            "last_ok_ts": ts if ok else prev_ok_ts,
+            "duration_s": round(time.monotonic() - t0, 3),
+            "error": error,
+            "cas": cas_stats,
+            "tasks": task_stats,
+            "workers": worker_stats,
+            "blackboard": bb_stats,
+            "rejections": rejections[:MAX_REJECTIONS_RECORDED],
+        }
+
+    try:
+        host = validate_remote_name(target.name)
+        validate_remote_state_dir(target.remote_state_dir)
+
+        snap = _rpc({"op": "snapshot"})
 
         raw_remote_cas = snap.get("cas") if isinstance(snap.get("cas"), dict) else {}
         remote_tasks = snap.get("tasks") if isinstance(snap.get("tasks"), dict) else {}
@@ -1374,8 +1749,7 @@ def sync_remote(
                 sha = validate_sha256(raw_sha)
             except SyncVerificationError as exc:
                 cas_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"remote cas inventory key {raw_sha!r}: {exc}")
+                _record_rejection(rejections, f"remote cas inventory key {raw_sha!r}: {exc}")
                 continue
             if not isinstance(meta_val, dict):
                 cas_stats["rejected"] += 1
@@ -1394,8 +1768,7 @@ def sync_remote(
                 blob_path, blob_size = hub.get_verified_blob_path(sha)
             except HubError as exc:
                 cas_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"local cas {sha[:12]}: {exc.message}")
+                _record_rejection(rejections, f"local cas {sha[:12]}: {exc.message}")
                 continue
             if blob_size > max_bytes:
                 cas_stats["skipped_too_large"] += 1
@@ -1405,23 +1778,20 @@ def sync_remote(
                 clean_meta = verify_artifact_object(sha, data, meta, max_bytes=max_bytes)
             except SyncVerificationError as exc:
                 cas_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"outbound cas {sha[:12]}: {exc}")
+                _record_rejection(rejections, f"outbound cas {sha[:12]}: {exc}")
                 continue
             clean_meta["created_at"] = str(meta.get("created_at") or now_iso)
-            res = invoke_remote_rpc(
-                target,
-                {
+            try:
+                res = _rpc({
                     "op": "put_blob",
                     "sha256": sha,
                     "meta": clean_meta,
                     "data_b64": base64.b64encode(data).decode("ascii"),
-                },
-                sync_cmd=sync_cmd,
-                timeout_s=timeout_s,
-                max_bytes=max_bytes,
-                runner=runner,
-            )
+                })
+            except SyncRpcError as exc:
+                cas_stats["rejected"] += 1
+                _record_rejection(rejections, f"push cas {sha[:12]}: {exc}")
+                continue
             remote_cas_shas.add(sha)
             if not res.get("existed"):
                 cas_stats["pushed"] += 1
@@ -1438,19 +1808,11 @@ def sync_remote(
                 cas_stats["skipped_too_large"] += 1
                 continue
             try:
-                resp = invoke_remote_rpc(
-                    target,
-                    {"op": "get_blob", "sha256": sha},
-                    sync_cmd=sync_cmd,
-                    timeout_s=timeout_s,
-                    max_bytes=max_bytes,
-                    runner=runner,
-                )
-            except SyncError as exc:
+                resp = _rpc({"op": "get_blob", "sha256": sha})
+            except SyncRpcError as exc:
                 rejected_shas.add(sha)
                 cas_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"pull cas {sha[:12]}: {exc}")
+                _record_rejection(rejections, f"pull cas {sha[:12]}: {exc}")
                 continue
 
             raw_b64 = resp.get("data_b64")
@@ -1480,12 +1842,19 @@ def sync_remote(
             except (SyncVerificationError, HubError) as exc:
                 rejected_shas.add(sha)
                 cas_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"verify cas {sha[:12]}: {exc}")
+                _record_rejection(rejections, f"verify cas {sha[:12]}: {exc}")
 
-        # 2. Pull remote workers and task completions/updates idempotently.
+        # 2. Pull remote workers and task completions/lease renewals idempotently.
         worker_stats["synced"] = _merge_remote_workers_into_hub(hub, remote_workers, host, rejections)
-        t_pulled, t_rej = _merge_remote_tasks_into_hub(hub, remote_tasks, host, rejected_shas, rejections)
+        t_pulled, t_rej = _merge_remote_tasks_into_hub(
+            hub,
+            remote_tasks,
+            remote_workers,
+            host,
+            rejected_shas,
+            rejections,
+            bridge_lease_s=bridge_lease_s,
+        )
         task_stats["pulled"] = t_pulled
         task_stats["rejected"] += t_rej
 
@@ -1510,8 +1879,7 @@ def sync_remote(
                 rid = validate_bb_id(raw_id)
             except SyncVerificationError as exc:
                 bb_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"remote bb id {raw_id!r}: {exc}")
+                _record_rejection(rejections, f"remote bb id {raw_id!r}: {exc}")
                 continue
             if rid not in remote_bb_id_set:
                 remote_bb_id_set.add(rid)
@@ -1522,14 +1890,7 @@ def sync_remote(
 
         want_from_remote = [rid for rid in remote_bb_ids if rid not in local_bb_id_set]
         if want_from_remote:
-            bb_resp = invoke_remote_rpc(
-                target,
-                {"op": "pull_blackboard", "want_ids": want_from_remote},
-                sync_cmd=sync_cmd,
-                timeout_s=timeout_s,
-                max_bytes=max_bytes,
-                runner=runner,
-            )
+            bb_resp = _rpc({"op": "pull_blackboard", "want_ids": want_from_remote})
             incoming_bb = bb_resp.get("records") if isinstance(bb_resp.get("records"), list) else []
             bb_pulled, bb_rej = merge_blackboard_records_local(
                 bb_dir,
@@ -1546,61 +1907,29 @@ def sync_remote(
                 continue
             if contains_secret(json.dumps(rec, sort_keys=False)):
                 bb_stats["rejected"] += 1
-                if len(rejections) < MAX_REJECTIONS_RECORDED:
-                    rejections.append(f"outbound bb {rec['id']}: blocked by secret guard")
+                _record_rejection(rejections, f"outbound bb {rec['id']}: blocked by secret guard")
                 continue
             bb_to_push.append(rec)
 
         if tasks_to_push or bb_to_push:
-            push_resp = invoke_remote_rpc(
-                target,
-                {
-                    "op": "push_state",
-                    "tasks": tasks_to_push,
-                    "blackboard_records": bb_to_push,
-                },
-                sync_cmd=sync_cmd,
-                timeout_s=timeout_s,
-                max_bytes=max_bytes,
-                runner=runner,
-            )
+            push_resp = _rpc({
+                "op": "push_state",
+                "tasks": tasks_to_push,
+                "blackboard_records": bb_to_push,
+            })
             task_stats["pushed"] = int(push_resp.get("tasks_added", 0))
             bb_stats["pushed"] = int(push_resp.get("bb_added", 0))
+            pushed_id_set = {t["task_id"] for t in tasks_to_push}
             accepted_ids = push_resp.get("accepted_task_ids")
             if isinstance(accepted_ids, list):
-                _mark_tasks_dispatched(hub, [str(tid) for tid in accepted_ids], host)
+                confirmed_ids = [tid for tid in accepted_ids if isinstance(tid, str) and tid in pushed_id_set]
             else:
-                _mark_tasks_dispatched(hub, [t["task_id"] for t in tasks_to_push], host)
+                confirmed_ids = [t["task_id"] for t in tasks_to_push]
+            _acquire_bridge_leases(hub, confirmed_ids, host, bridge_lease_s=bridge_lease_s)
 
-        return {
-            "remote": host,
-            "ok": True,
-            "status": "ok",
-            "last_sync_ts": now_iso,
-            "last_ok_ts": now_iso,
-            "duration_s": round(time.monotonic() - t0, 3),
-            "error": None,
-            "cas": cas_stats,
-            "tasks": task_stats,
-            "workers": worker_stats,
-            "blackboard": bb_stats,
-            "rejections": rejections[:MAX_REJECTIONS_RECORDED],
-        }
+        return _result(True, host, None)
     except Exception as exc:
-        return {
-            "remote": str(target.name),
-            "ok": False,
-            "status": "error",
-            "last_sync_ts": now_iso,
-            "last_ok_ts": prev_ok_ts,
-            "duration_s": round(time.monotonic() - t0, 3),
-            "error": str(exc)[:300],
-            "cas": cas_stats,
-            "tasks": task_stats,
-            "workers": worker_stats,
-            "blackboard": bb_stats,
-            "rejections": rejections[:MAX_REJECTIONS_RECORDED],
-        }
+        return _result(False, str(target.name), str(exc)[:300])
 
 
 def sync_all_remotes(
@@ -1612,11 +1941,19 @@ def sync_all_remotes(
     sync_cmd: str | list[str] = DEFAULT_SYNC_CMD,
     max_bytes: int = MAX_ARTIFACT_BYTES_DEFAULT,
     timeout_s: float = DEFAULT_TIMEOUT_S,
+    bridge_lease_s: float | None = None,
     runner: CommandRunner = default_command_runner,
     clock: Callable[[], dt.datetime] | None = None,
     repo_root: Path = ROOT,
 ) -> dict[str, Any]:
     """Sync all configured remotes with per-remote fault isolation and atomic status reporting."""
+    seen_names: set[str] = set()
+    for target in remotes:
+        key = str(target.name).strip()
+        if key in seen_names:
+            raise ValueError(f"duplicate remote name: {key!r}")
+        seen_names.add(key)
+
     safe_hub = ensure_safe_state_dir(hub_dir, "hub_dir", repo_root=repo_root)
     safe_bb = ensure_safe_state_dir(blackboard_dir, "blackboard_dir", repo_root=repo_root) if blackboard_dir else safe_hub
     paths = state_paths(safe_hub)
@@ -1627,11 +1964,10 @@ def sync_all_remotes(
     )
 
     hub = HubState(safe_hub, max_artifact_bytes=max_bytes, clock=clock, repo_root=repo_root)
-    now_iso = hub.now_iso()
 
     with permanent_lock(paths["locks"] / "hub_sync.lock", blocking=False) as got:
         if not got:
-            return {"skipped": True, "reason": "hub_sync already running", "ts": now_iso}
+            return {"skipped": True, "reason": "hub_sync already running", "ts": hub.now_iso()}
 
         prev = read_json(status_file, {})
         prev_remotes = prev.get("remotes") if isinstance(prev, dict) and isinstance(prev.get("remotes"), dict) else {}
@@ -1659,6 +1995,7 @@ def sync_all_remotes(
                 sync_cmd=sync_cmd,
                 max_bytes=max_bytes,
                 timeout_s=timeout_s,
+                bridge_lease_s=bridge_lease_s,
                 runner=runner,
                 prev_status=prev_remotes.get(target.name) if isinstance(prev_remotes.get(target.name), dict) else None,
             )
@@ -1678,7 +2015,7 @@ def sync_all_remotes(
 
         report: dict[str, Any] = {
             "schema": 1,
-            "ts": now_iso,
+            "ts": hub.now_iso(),
             "totals": totals,
             "remotes": results,
         }
@@ -1686,7 +2023,7 @@ def sync_all_remotes(
         return report
 
 
-def _resolve_hub_and_remotes(args: argparse.Namespace) -> tuple[Path, Path, list[RemoteSpec], str]:
+def _resolve_hub_and_remotes(args: argparse.Namespace) -> tuple[Path, Path, list[RemoteSpec], str | list[str]]:
     cfg: dict[str, Any] = {}
     if args.config or (not args.hub_dir and os.environ.get("RSI_CONFIG_FILE")):
         cfg = load_config(args.config)
@@ -1699,21 +2036,44 @@ def _resolve_hub_and_remotes(args: argparse.Namespace) -> tuple[Path, Path, list
     raw_bb = args.blackboard_dir or cfg.get("blackboard_dir") or hub_dir
     bb_dir = ensure_safe_state_dir(raw_bb, "blackboard_dir")
 
-    remote_state_dir = validate_remote_state_dir(args.remote_state_dir or cfg.get("remote_state_dir") or DEFAULT_REMOTE_STATE_DIR)
-    sync_cmd = args.sync_cmd or cfg.get("sync_cmd") or DEFAULT_SYNC_CMD
+    raw_remote_dir = (
+        args.remote_state_dir
+        if args.remote_state_dir is not None
+        else (cfg.get("remote_state_dir") if cfg.get("remote_state_dir") is not None else DEFAULT_REMOTE_STATE_DIR)
+    )
+    remote_state_dir = validate_remote_state_dir(raw_remote_dir)
+
+    raw_sync_cmd = (
+        args.sync_cmd
+        if args.sync_cmd is not None
+        else (cfg.get("sync_cmd") if cfg.get("sync_cmd") is not None else DEFAULT_SYNC_CMD)
+    )
+    sync_cmd: str | list[str]
+    if isinstance(raw_sync_cmd, list):
+        sync_cmd = [str(p) for p in raw_sync_cmd if str(p)]
+    else:
+        sync_cmd = str(raw_sync_cmd)
 
     remotes: list[RemoteSpec] = []
+    seen_names: set[str] = set()
+
+    def _add_remote(spec: RemoteSpec) -> None:
+        if spec.name in seen_names:
+            raise ValueError(f"duplicate remote name: {spec.name!r}")
+        seen_names.add(spec.name)
+        remotes.append(spec)
+
     if args.remote:
         for r in args.remote:
-            remotes.append(RemoteSpec(name=validate_remote_name(r), remote_state_dir=remote_state_dir))
+            _add_remote(RemoteSpec(name=validate_remote_name(r), remote_state_dir=remote_state_dir))
     elif isinstance(cfg.get("hub_sync_remotes"), list):
         for item in cfg["hub_sync_remotes"]:
             if isinstance(item, str):
-                remotes.append(RemoteSpec(name=validate_remote_name(item), remote_state_dir=remote_state_dir))
+                _add_remote(RemoteSpec(name=validate_remote_name(item), remote_state_dir=remote_state_dir))
             elif isinstance(item, dict) and item.get("name"):
                 caps_raw = item.get("capabilities")
                 caps = tuple(str(c) for c in caps_raw) if isinstance(caps_raw, list) else None
-                remotes.append(RemoteSpec(
+                _add_remote(RemoteSpec(
                     name=validate_remote_name(str(item["name"])),
                     remote_state_dir=validate_remote_state_dir(str(item.get("remote_state_dir") or remote_state_dir)),
                     arch=str(item["arch"]) if item.get("arch") else None,
@@ -1723,12 +2083,12 @@ def _resolve_hub_and_remotes(args: argparse.Namespace) -> tuple[Path, Path, list
     elif isinstance(cfg.get("workers"), list):
         for w in cfg["workers"]:
             if isinstance(w, dict) and (w.get("ssh_target") or w.get("name")):
-                remotes.append(RemoteSpec(
+                _add_remote(RemoteSpec(
                     name=validate_remote_name(str(w.get("ssh_target") or w.get("name"))),
                     remote_state_dir=remote_state_dir,
                 ))
 
-    return hub_dir, bb_dir, remotes, str(sync_cmd)
+    return hub_dir, bb_dir, remotes, sync_cmd
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1737,8 +2097,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--blackboard-dir", type=Path, default=None, help="Control blackboard directory (default: --hub-dir)")
     ap.add_argument("--config", type=Path, default=None, help="External RSI config JSON (fallback: $RSI_CONFIG_FILE)")
     ap.add_argument("--remote", action="append", default=[], help="Remote host target (repeatable)")
-    ap.add_argument("--remote-state-dir", default=DEFAULT_REMOTE_STATE_DIR, help="Remote local hub state directory")
-    ap.add_argument("--sync-cmd", default=DEFAULT_SYNC_CMD, help="Outbound command wrapper (default: spark-run)")
+    ap.add_argument("--remote-state-dir", default=None, help=f"Remote local hub state directory (default: {DEFAULT_REMOTE_STATE_DIR})")
+    ap.add_argument("--sync-cmd", default=None, help=f"Outbound command wrapper (default: {DEFAULT_SYNC_CMD})")
     ap.add_argument("--interval", type=float, default=DEFAULT_INTERVAL_S, help="Sync loop interval in seconds")
     ap.add_argument("--once", action="store_true", help="Run a single sync pass and exit")
     ap.add_argument("--max-bytes", type=int, default=MAX_ARTIFACT_BYTES_DEFAULT, help="Max CAS object bytes to transfer")
@@ -1761,26 +2121,32 @@ def main(argv: list[str] | None = None) -> int:
     def _on_signal(_signum: int, _frame: Any) -> None:
         stop_event.set()
 
+    prev_term = signal.getsignal(signal.SIGTERM)
+    prev_int = signal.getsignal(signal.SIGINT)
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
 
-    while True:
-        report = sync_all_remotes(
-            hub_dir,
-            remotes,
-            blackboard_dir=bb_dir,
-            status_path=args.status_file,
-            sync_cmd=sync_cmd,
-            max_bytes=args.max_bytes,
-            timeout_s=args.timeout,
-        )
-        print(json.dumps(report, indent=2), flush=True)
-        if args.once:
-            if args.strict and not report.get("skipped") and int((report.get("totals") or {}).get("remotes_error", 0)) > 0:
-                return 1
-            return 0
-        if stop_event.wait(args.interval):
-            return 0
+    try:
+        while True:
+            report = sync_all_remotes(
+                hub_dir,
+                remotes,
+                blackboard_dir=bb_dir,
+                status_path=args.status_file,
+                sync_cmd=sync_cmd,
+                max_bytes=args.max_bytes,
+                timeout_s=args.timeout,
+            )
+            print(json.dumps(report, indent=2), flush=True)
+            if args.once:
+                if args.strict and not report.get("skipped") and int((report.get("totals") or {}).get("remotes_error", 0)) > 0:
+                    return 1
+                return 0
+            if stop_event.wait(args.interval):
+                return 0
+    finally:
+        signal.signal(signal.SIGTERM, prev_term)
+        signal.signal(signal.SIGINT, prev_int)
 
 
 if __name__ == "__main__":

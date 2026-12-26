@@ -35,6 +35,7 @@ from rsi.dashboard_server import make_handler
 from rsi.watchdog import (
     build_history_view,
     collect_blackboard_snapshot,
+    collect_hub_blackboard_sync_snapshots,
     collect_hub_snapshot,
     collect_hub_sync_snapshot,
     evaluate_circuit_breakers,
@@ -584,6 +585,89 @@ class RsiPhase0Tests(unittest.TestCase):
             cfg = {"state_dir": str(state), "workers": [], "prune_mod_cache": False}
             res_corrupt = run_once(cfg, dry_run=True)
             self.assertFalse(res_corrupt["skipped"])
+
+    def test_mixed_legacy_and_hub_history_and_watchdog_edge_guards(self) -> None:
+        import datetime as dt
+        from rsi.blackboard import post_record
+
+        now_dt = dt.datetime(2026, 7, 1, 12, 0, 0, tzinfo=dt.timezone.utc)
+        ctrl = {"load_1m": 1.2, "mem_used_gb": 8.0, "mem_total_gb": 32.0, "disk_free_gb": 100.0, "gate_stage": "idle"}
+        q = {"running": 1, "awaiting_gate": 0, "promoted": 0, "rejected": 0}
+        au = {"enabled": False, "workers_totals": {}, "all_totals": {}}
+
+        # 65 legacy rows (no "hub" key) followed by 1 hub-populated row.
+        legacy_rows = [
+            make_history_point(f"2026-07-01T{10 + i // 60:02d}:{i % 60:02d}:00Z", ctrl, [], q, au)
+            for i in range(65)
+        ]
+        for row in legacy_rows:
+            self.assertNotIn("hub", row)
+        hub_row = make_history_point(
+            "2026-07-01T12:00:00Z",
+            ctrl,
+            [],
+            q,
+            au,
+            hub={
+                "workers_online": 2,
+                "tasks": {"queued": 3, "running": 1, "done": 7, "failed": 0},
+                "cas": {"objects": 9, "total_bytes": 4096},
+            },
+            blackboard={"total_notes": 4},
+            hub_sync={"remotes_ok": 2, "remotes_error": 0},
+        )
+        hv = build_history_view(legacy_rows + [hub_row], max_points=180)
+        self.assertEqual(hv["samples"], 66)
+        self.assertEqual(hv["shown"], 66)
+        for pt in hv["points"][:-1]:
+            self.assertIsNone(pt["hub_workers_online"])
+            self.assertIsNone(pt["hub_cas_objects"])
+            self.assertIsNone(pt["hub_bb_notes"])
+            self.assertIsNone(pt["hub_remotes_ok"])
+        last = hv["points"][-1]
+        self.assertEqual(last["hub_workers_online"], 2)
+        self.assertEqual(last["hub_tasks_queued"], 3)
+        self.assertEqual(last["hub_tasks_running"], 1)
+        self.assertEqual(last["hub_tasks_done"], 7)
+        self.assertEqual(last["hub_cas_objects"], 9)
+        self.assertEqual(last["hub_bb_notes"], 4)
+        self.assertEqual(last["hub_remotes_ok"], 2)
+        self.assertEqual(last["hub_remotes_error"], 0)
+
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-wd-edges-") as td:
+            state = Path(td) / "state"
+            # limit=0 returns empty recent_notes and active_claims lists.
+            post_record(state, kind="claim", author="a1", topic="t1", summary="c1", ttl_s=600, ts=now_dt)
+            post_record(state, kind="finding", author="a2", topic="t2", summary="f1", ts=now_dt)
+            bb0 = collect_blackboard_snapshot(state, now=now_dt, limit=0)
+            self.assertIsNotNone(bb0)
+            self.assertEqual(bb0["total_notes"], 2)
+            self.assertEqual(bb0["active_claims_count"], 1)
+            self.assertEqual(bb0["recent_notes"], [])
+            self.assertEqual(bb0["active_claims"], [])
+
+            # CAS meta with traversal sha256 and missing size must be rejected without stat() escaping cas/blobs.
+            meta_dir = state / "cas" / "meta" / "aa"
+            meta_dir.mkdir(parents=True)
+            (meta_dir / ("a" * 64 + ".json")).write_text(
+                json.dumps({"sha256": "../../etc/passwd", "kind": "receipt"}),
+                encoding="utf-8",
+            )
+            hub_snap = collect_hub_snapshot(state, now=now_dt)
+            self.assertIsNotNone(hub_snap)
+            self.assertEqual(hub_snap["cas"]["objects"], 0)
+            self.assertEqual(hub_snap["cas"]["total_bytes"], 0)
+            self.assertIn("cas/meta (1)", hub_snap["malformed_files"])
+
+            # ensure_safe_state_dir blocks ~/.t3/userdata paths in watchdog overrides.
+            t3_bad = Path.home() / ".t3" / "userdata" / "rsi-bad"
+            with self.assertRaises(ValueError):
+                collect_hub_blackboard_sync_snapshots(
+                    {"state_dir": str(state)},
+                    state_paths(state),
+                    hub_dir=t3_bad,
+                    now=now_dt,
+                )
 
 
 if __name__ == "__main__":
