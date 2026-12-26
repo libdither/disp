@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
 import os
@@ -13,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -655,6 +657,225 @@ class TestWebCompilerEnsure(unittest.TestCase):
                  "--out", str(out), "--compiler", str(fake_bin)],
                 cwd=ROOT, check=True, capture_output=True, text=True,
             )
+
+
+def _extract_workflow_run_blocks(workflow_text: str) -> list[tuple[str, str]]:
+    """Extract `(step_name, script)` for every multiline `run: |` block in a workflow YAML."""
+    lines = workflow_text.splitlines()
+    blocks: list[tuple[str, str]] = []
+    step_name = ""
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m_name = re.match(r"^\s*-\s+name:\s*(.+?)\s*$", line)
+        if m_name:
+            step_name = m_name.group(1)
+            i += 1
+            continue
+        m_run = re.match(r"^(\s*)(?:-\s+)?run:\s*\|\s*$", line)
+        if m_run:
+            if line.lstrip().startswith("- "):
+                step_name = ""
+            base_indent = len(m_run.group(1))
+            i += 1
+            raw_body: list[str] = []
+            while i < len(lines):
+                nxt = lines[i]
+                if not nxt.strip():
+                    raw_body.append("")
+                    i += 1
+                    continue
+                cur_indent = len(nxt) - len(nxt.lstrip(" "))
+                if cur_indent <= base_indent:
+                    break
+                raw_body.append(nxt)
+                i += 1
+            indents = [len(ln) - len(ln.lstrip(" ")) for ln in raw_body if ln.strip()]
+            trim = min(indents) if indents else 0
+            script = "\n".join(ln[trim:] if ln.strip() else "" for ln in raw_body).rstrip("\n") + "\n"
+            blocks.append((step_name, script))
+            step_name = ""
+            continue
+        if re.match(r"^\s*-\s+", line):
+            step_name = ""
+        i += 1
+    return blocks
+
+
+class TestNightlySeedAudit(unittest.TestCase):
+    """Test the exact Stage-0 vs seed-latest manifest audit block from `.github/workflows/nightly.yml`."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        workflow = (ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8")
+        cls.run_blocks = _extract_workflow_run_blocks(workflow)
+        cls.audit_script = next(
+            (script for name, script in cls.run_blocks if name == "Verify Stage-0 fixpoint matches rolling seed-latest"),
+            "",
+        )
+
+    def test_nightly_run_blocks_bash_syntax(self) -> None:
+        self.assertGreaterEqual(len(self.run_blocks), 2)
+        self.assertTrue(self.audit_script, "missing seed-latest audit block in nightly.yml")
+        self.assertIn("disp-native-linux-x86_64.manifest", self.audit_script)
+        self.assertNotIn("disp-native-linux-x86_64.sources", self.audit_script)
+        self.assertNotIn("disp-native-linux-x86_64.sha256", self.audit_script)
+        for name, script in self.run_blocks:
+            with self.subTest(step=name):
+                proc = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 0, f"bash -n failed for {name!r}: {proc.stderr}")
+
+    def test_nightly_manifest_audit_accept_skip_and_reject(self) -> None:
+        cur_key = "a" * 64
+        other_key = "b" * 64
+        gz_sha = "c" * 64
+        fake_bin_bytes = b"\x7fELFfake-stage0-fixpoint-binary\n"
+        bin_sha = hashlib.sha256(fake_bin_bytes).hexdigest()
+        bad_bin_sha = "d" * 64
+
+        state: dict[str, object] = {"status": 200, "body": b"", "redirect": False}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+            def do_GET(self) -> None:
+                if self.path == "/disp-native-linux-x86_64.manifest" and state["redirect"]:
+                    self.send_response(302)
+                    self.send_header("Location", "/cdn/disp-native-linux-x86_64.manifest")
+                    self.end_headers()
+                    return
+                if self.path in ("/disp-native-linux-x86_64.manifest", "/cdn/disp-native-linux-x86_64.manifest"):
+                    code = int(state["status"])
+                    body = bytes(state["body"])
+                    self.send_response(code)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(404)
+                self.end_headers()
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="disp-nightly-audit-") as td:
+                repo = Path(td)
+                (repo / "bin").mkdir()
+                (repo / "scripts").mkdir()
+                (repo / "bin/disp-native").write_bytes(fake_bin_bytes)
+                key_sh = repo / "scripts/compiler-key.sh"
+                key_sh.write_text(f"#!/usr/bin/env bash\necho '{cur_key}'\n", encoding="utf-8")
+                key_sh.chmod(0o755)
+
+                env = {
+                    k: v for k, v in os.environ.items()
+                    if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")
+                }
+                env["NO_PROXY"] = "127.0.0.1"
+                env["no_proxy"] = "127.0.0.1"
+                env["DISP_SEED_URL"] = f"http://127.0.0.1:{port}"
+                env.pop("GITHUB_REPOSITORY", None)
+
+                def run_audit(status: int, body: str, *, redirect: bool = False) -> subprocess.CompletedProcess[str]:
+                    state["status"] = status
+                    state["body"] = body.encode("utf-8")
+                    state["redirect"] = redirect
+                    return subprocess.run(
+                        ["bash", "-s"],
+                        input=self.audit_script,
+                        cwd=repo,
+                        env=env,
+                        text=True,
+                        capture_output=True,
+                    )
+
+                valid_manifest = (
+                    f"version=1\n"
+                    f"sources={cur_key}\n"
+                    f"gz_sha256={gz_sha}\n"
+                    f"bin_sha256={bin_sha}\n"
+                )
+
+                # 1. Valid matching manifest -> pass.
+                r_ok = run_audit(200, valid_manifest)
+                self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+                self.assertIn("matches seed-latest bit-for-bit", r_ok.stdout)
+
+                # 2. Valid matching manifest behind 302 redirect (GitHub Releases CDN) -> pass.
+                r_redir = run_audit(200, valid_manifest, redirect=True)
+                self.assertEqual(r_redir.returncode, 0, r_redir.stderr)
+                self.assertIn("matches seed-latest bit-for-bit", r_redir.stdout)
+
+                # 3. Valid manifest with CRLF, no trailing newline, and forward-compatible metadata -> pass.
+                crlf_manifest = (
+                    f"version=1\r\n"
+                    f"sources={cur_key}\r\n"
+                    f"gz_sha256={gz_sha}\r\n"
+                    f"bin_sha256={bin_sha}\r\n"
+                    f"commit=deadbeef"
+                )
+                r_crlf = run_audit(200, crlf_manifest)
+                self.assertEqual(r_crlf.returncode, 0, r_crlf.stderr)
+                self.assertIn("matches seed-latest bit-for-bit", r_crlf.stdout)
+
+                # 4. Valid manifest with different compiler key -> clean skip.
+                diff_key_manifest = (
+                    f"version=1\n"
+                    f"sources={other_key}\n"
+                    f"gz_sha256={gz_sha}\n"
+                    f"bin_sha256={bad_bin_sha}\n"
+                )
+                r_diff = run_audit(200, diff_key_manifest)
+                self.assertEqual(r_diff.returncode, 0, r_diff.stderr)
+                self.assertIn("differs from current HEAD", r_diff.stdout)
+
+                # 5. Absent manifest (HTTP 404) -> clean skip.
+                r_404 = run_audit(404, "Not Found\n")
+                self.assertEqual(r_404.returncode, 0, r_404.stderr)
+                self.assertIn("skipping equality check", r_404.stdout)
+
+                # 6. Server error (HTTP 500) -> fail loudly.
+                r_500 = run_audit(500, "Internal Server Error\n")
+                self.assertNotEqual(r_500.returncode, 0)
+                self.assertIn("ERROR:", r_500.stderr)
+
+                # 7. Valid manifest with matching sources but mismatched bin_sha256 -> fail loudly.
+                mismatch_manifest = (
+                    f"version=1\n"
+                    f"sources={cur_key}\n"
+                    f"gz_sha256={gz_sha}\n"
+                    f"bin_sha256={bad_bin_sha}\n"
+                )
+                r_div = run_audit(200, mismatch_manifest)
+                self.assertNotEqual(r_div.returncode, 0)
+                self.assertIn("diverges from rolling seed-latest", r_div.stderr)
+
+                # 8. Malformed manifests -> fail loudly.
+                malformed_cases = [
+                    ("wrong version", f"version=2\nsources={cur_key}\ngz_sha256={gz_sha}\nbin_sha256={bin_sha}\n"),
+                    ("version extra equals", f"version=1=extra\nsources={cur_key}\ngz_sha256={gz_sha}\nbin_sha256={bin_sha}\n"),
+                    ("missing version", f"sources={cur_key}\ngz_sha256={gz_sha}\nbin_sha256={bin_sha}\n"),
+                    ("missing gz_sha256", f"version=1\nsources={cur_key}\nbin_sha256={bin_sha}\n"),
+                    ("missing bin_sha256", f"version=1\nsources={cur_key}\ngz_sha256={gz_sha}\n"),
+                    ("short sources", f"version=1\nsources=deadbeef\ngz_sha256={gz_sha}\nbin_sha256={bin_sha}\n"),
+                    ("uppercase bin_sha256", f"version=1\nsources={cur_key}\ngz_sha256={gz_sha}\nbin_sha256={bin_sha.upper()}\n"),
+                    ("duplicate bin_sha256", valid_manifest + f"bin_sha256={bad_bin_sha}\n"),
+                    ("duplicate empty version", f"version=\n" + valid_manifest),
+                    ("empty body", ""),
+                    ("html page", "<html><body>error</body></html>\n"),
+                    ("trailing garbage line", valid_manifest + "not_a_key_value_line\n"),
+                ]
+                for label, body in malformed_cases:
+                    with self.subTest(malformed=label):
+                        r_bad = run_audit(200, body)
+                        self.assertNotEqual(r_bad.returncode, 0, f"expected failure for {label}: stdout={r_bad.stdout!r}")
+                        self.assertIn("ERROR:", r_bad.stderr)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":
