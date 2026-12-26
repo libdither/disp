@@ -84,9 +84,12 @@ def parse_utc(ts: str) -> dt.datetime | None:
     if not ts:
         return None
     try:
-        return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        parsed = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
 
 
 def ensure_external_path(path: Path, label: str, repo_root: Path = ROOT) -> Path:
@@ -133,6 +136,8 @@ def state_paths(state_dir: str | Path) -> dict[str, Path]:
         "monitor_actions": base / "monitor-actions.jsonl",
         "gate_status": base / "gate-status.json",
         "scheduler_config": base / "scheduler-config.json",
+        "history": base / "telemetry-history.jsonl",
+        "agent_cache": base / "agent-telemetry-cache.json",
     }
 
 

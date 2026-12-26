@@ -35,6 +35,15 @@
   .bar > div { height: 100%; background: var(--blue); }
   .bar.warn > div { background: var(--amber); }
   .bar.crit > div { background: var(--red); }
+  .sbar { display: flex; height: 10px; background: #21262d; border-radius: 5px; overflow: hidden; min-width: 110px; }
+  .sbar.tall { height: 14px; border-radius: 6px; margin: 8px 0 10px; }
+  .sbar .seg-llm { background: var(--purple); }
+  .sbar .seg-sync { background: var(--cyan); }
+  .sbar .seg-bg { background: var(--amber); }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted); margin: 6px 0 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .kpi-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; }
@@ -60,6 +69,42 @@
 
 <main>
   <section class="grid-3" id="cluster-cards"></section>
+
+  <section class="card">
+    <h2>Agent Token Spend vs. Tool / Compute Wait</h2>
+    <div class="kpi-row" id="agent-kpis"></div>
+    <div id="agent-agg-bar"></div>
+    <div class="legend">
+      <span><i class="swatch" style="background:var(--purple);"></i>LLM Token Generation</span>
+      <span><i class="swatch" style="background:var(--cyan);"></i>Sync Tools (commands / file I/O)</span>
+      <span><i class="swatch" style="background:var(--amber);"></i>Background Compute &amp; Lock Wait</span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr><th>Track / Agent</th><th>State</th><th>Turns</th><th>Output Tok</th><th>Cache Read</th><th>LLM (m)</th><th>Sync / BG (m)</th><th>Split (LLM / Comp)</th></tr>
+        </thead>
+        <tbody id="agent-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Cluster &amp; Hardware History</h2>
+      <div class="tabs" id="hw-hist-tabs"></div>
+      <div class="legend" id="hw-hist-legend"></div>
+      <svg class="chart" id="hw-hist-chart" viewBox="0 0 600 220"></svg>
+      <div class="meta" id="hw-hist-caption" style="margin-top:6px;"></div>
+    </div>
+    <div class="card">
+      <h2>Agent Spend &amp; Compute History</h2>
+      <div class="tabs" id="ag-hist-tabs"></div>
+      <div class="legend" id="ag-hist-legend"></div>
+      <svg class="chart" id="ag-hist-chart" viewBox="0 0 600 220"></svg>
+      <div class="meta" id="ag-hist-caption" style="margin-top:6px;"></div>
+    </div>
+  </section>
 
   <section class="grid-2">
     <div class="card">
@@ -119,8 +164,298 @@
 <script>
 const TARGET_WORKLOADS = ["loader_test", "std_load", "domain_test_load", "verdict_load", "warm_file_edit", "self_build"];
 const DISC_WORKLOADS = ["word_laws_warm", "word_laws_cold", "synth_cert_warm", "synth_cert_cold", "bit_cert_warm", "warm_single_proof", "binding_filter_opt_cold", "antt_treeconv_15", "antt_fan_1024"];
+const SERIES_COLORS = ["#58a6ff", "#3fb950", "#d29922", "#bc8cff", "#39c5cf", "#f85149"];
 let selectedTarget = null;
 let selectedDisc = null;
+let selectedHwHist = "load";
+let selectedAgHist = "timeline_split";
+let lastData = null;
+
+function fmtTok(n) {
+  const v = Number(n || 0);
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "k";
+  return String(Math.round(v));
+}
+
+function fmtMin(sec) { return (Number(sec || 0) / 60).toFixed(1); }
+
+function fmtShortTime(iso) {
+  if (!iso || iso.length < 16) return iso || "";
+  return iso.slice(11, 16) + "Z";
+}
+
+function renderSplitBar(llmS, syncS, bgS, tall) {
+  const tot = Math.max(llmS + syncS + bgS, 1e-6);
+  const wrap = el("div", { class: "sbar" + (tall ? " tall" : "") });
+  const mk = (cls, val, label) => {
+    const pct = (100 * Math.max(0, val)) / tot;
+    const d = el("div", { class: cls, title: `${label}: ${fmtMin(val)}m (${pct.toFixed(1)}%)` });
+    d.style.width = pct.toFixed(2) + "%";
+    return d;
+  };
+  wrap.appendChild(mk("seg-llm", llmS, "LLM"));
+  wrap.appendChild(mk("seg-sync", syncS, "Sync tools"));
+  wrap.appendChild(mk("seg-bg", bgS, "BG compute/lock"));
+  return wrap;
+}
+
+function renderMultiSeriesChart(svgId, legendId, captionId, seriesList, unit, opts) {
+  const svg = document.getElementById(svgId);
+  const leg = document.getElementById(legendId);
+  const cap = document.getElementById(captionId);
+  clear(svg);
+  clear(leg);
+  const validSeries = (seriesList || []).filter(s => s.points && s.points.some(p => p.v !== null && p.v !== undefined));
+  if (!validSeries.length) {
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    t.setAttribute("x", "300"); t.setAttribute("y", "115"); t.setAttribute("text-anchor", "middle");
+    t.setAttribute("fill", "#8b949e"); t.setAttribute("font-size", "13");
+    t.textContent = (opts && opts.emptyText) || "Collecting history samples (1 sample / 60s)...";
+    svg.appendChild(t);
+    cap.textContent = "";
+    return;
+  }
+  validSeries.forEach(s => {
+    const item = el("span");
+    const sw = el("i", { class: "swatch" });
+    sw.style.background = s.color;
+    item.appendChild(sw);
+    item.appendChild(document.createTextNode(s.name));
+    leg.appendChild(item);
+  });
+
+  const padL = 52, padR = 18, padT = 18, padB = 28, W = 600, H = 220;
+  const allVals = validSeries.flatMap(s => s.points.map(p => p.v).filter(v => v !== null && v !== undefined));
+  const minV = (opts && opts.minV !== undefined) ? opts.minV : Math.min(0, ...allVals);
+  let maxV = (opts && opts.maxV !== undefined) ? opts.maxV : Math.max(...allVals) * 1.12;
+  if (maxV <= minV) maxV = minV + 1;
+  const nPts = Math.max(...validSeries.map(s => s.points.length));
+  const isStacked = Boolean(opts && opts.stackedBars && validSeries.length === 2);
+  const barW = isStacked ? Math.max(4, Math.min(20, (W - padL - padR) / Math.max(nPts, 1) - 2)) : 0;
+  const xMin = padL + (isStacked ? barW / 2 : 0);
+  const xMax = W - padR - (isStacked ? barW / 2 : 0);
+  const xOf = i => nPts <= 1 ? (xMin + xMax) / 2 : xMin + (i / (nPts - 1)) * Math.max(xMax - xMin, 0);
+  const yOf = v => H - padB - ((v - minV) / Math.max(maxV - minV, 1e-6)) * (H - padT - padB);
+
+  for (let k = 0; k <= 3; k++) {
+    const v = minV + (k / 3) * (maxV - minV);
+    const y = yOf(v);
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", padL); line.setAttribute("x2", W - padR);
+    line.setAttribute("y1", y); line.setAttribute("y2", y);
+    line.setAttribute("stroke", "#21262d");
+    svg.appendChild(line);
+    const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    lbl.setAttribute("x", padL - 6); lbl.setAttribute("y", y + 4); lbl.setAttribute("text-anchor", "end");
+    lbl.setAttribute("fill", "#8b949e"); lbl.setAttribute("font-size", "11");
+    lbl.textContent = (unit === "tok/m" ? fmtTok(v) : (v >= 100 ? v.toFixed(0) : v.toFixed(1))) + (unit && unit !== "tok/m" ? unit : "");
+    svg.appendChild(lbl);
+  }
+
+  const refPts = validSeries[0].points;
+  const tickIdxs = nPts <= 1 ? [0] : [0, Math.floor((nPts - 1) / 2), nPts - 1];
+  tickIdxs.forEach(idx => {
+    const pt = refPts[idx];
+    if (!pt || !pt.ts) return;
+    const lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    lbl.setAttribute("x", xOf(idx).toFixed(1)); lbl.setAttribute("y", H - 8); lbl.setAttribute("text-anchor", "middle");
+    lbl.setAttribute("fill", "#8b949e"); lbl.setAttribute("font-size", "10.5");
+    lbl.textContent = fmtShortTime(pt.ts);
+    svg.appendChild(lbl);
+  });
+
+  if (isStacked) {
+    for (let i = 0; i < nPts; i++) {
+      const v0 = Number((validSeries[0].points[i] || {}).v || 0);
+      const v1 = Number((validSeries[1].points[i] || {}).v || 0);
+      const ts = (validSeries[0].points[i] || {}).ts || "";
+      const x = xOf(i) - barW / 2;
+      const yBase = yOf(0);
+      const y0 = yOf(v0);
+      const y1 = yOf(v0 + v1);
+      const r0 = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      r0.setAttribute("x", x.toFixed(1)); r0.setAttribute("y", y0.toFixed(1));
+      r0.setAttribute("width", barW.toFixed(1)); r0.setAttribute("height", Math.max(0, yBase - y0).toFixed(1));
+      r0.setAttribute("fill", validSeries[0].color);
+      const t0 = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      t0.textContent = `${ts} · ${validSeries[0].name}: ${v0.toFixed(1)}${unit} | ${validSeries[1].name}: ${v1.toFixed(1)}${unit}`;
+      r0.appendChild(t0);
+      svg.appendChild(r0);
+
+      const r1 = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      r1.setAttribute("x", x.toFixed(1)); r1.setAttribute("y", y1.toFixed(1));
+      r1.setAttribute("width", barW.toFixed(1)); r1.setAttribute("height", Math.max(0, y0 - y1).toFixed(1));
+      r1.setAttribute("fill", validSeries[1].color);
+      const t1 = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      t1.textContent = t0.textContent;
+      r1.appendChild(t1);
+      svg.appendChild(r1);
+    }
+  } else {
+    validSeries.forEach(s => {
+      let d = "";
+      let open = false;
+      s.points.forEach((p, i) => {
+        if (p.v === null || p.v === undefined) { open = false; return; }
+        d += (open ? " L" : " M") + xOf(i).toFixed(1) + "," + yOf(p.v).toFixed(1);
+        open = true;
+      });
+      if (d) {
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", d.trim()); path.setAttribute("fill", "none");
+        path.setAttribute("stroke", s.color); path.setAttribute("stroke-width", "2");
+        svg.appendChild(path);
+      }
+      if (nPts <= 60) {
+        s.points.forEach((p, i) => {
+          if (p.v === null || p.v === undefined) return;
+          const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          c.setAttribute("cx", xOf(i).toFixed(1)); c.setAttribute("cy", yOf(p.v).toFixed(1));
+          c.setAttribute("r", "2.8"); c.setAttribute("fill", s.color);
+          const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+          title.textContent = `${s.name} @ ${p.ts}: ${p.v}${unit}`;
+          c.appendChild(title);
+          svg.appendChild(c);
+        });
+      }
+    });
+  }
+
+  const parts = validSeries.map(s => {
+    const nonNull = s.points.filter(p => p.v !== null && p.v !== undefined);
+    const last = nonNull[nonNull.length - 1];
+    if (!last) return s.name;
+    return unit === "tok/m" ? `${s.name}: ${fmtTok(last.v)} tok/m` : `${s.name}: ${last.v}${unit}`;
+  });
+  cap.textContent = `${nPts} sample(s) · latest ${parts.join(" · ")}`;
+}
+
+function renderAgentAndHistory(data) {
+  const au = data.agent_utilization || {};
+  const hist = data.history || {};
+  const hPts = hist.points || [];
+  const wNames = hist.worker_names || [];
+
+  // 1. Agent Token Spend vs Compute Wait panel
+  const kpis = document.getElementById("agent-kpis"); clear(kpis);
+  const agg = document.getElementById("agent-agg-bar"); clear(agg);
+  const atb = document.getElementById("agent-tbody"); clear(atb);
+
+  if (!au.enabled) {
+    kpis.appendChild(pill("Telemetry disabled", "muted"));
+    const tr = el("tr");
+    const td = el("td", { colspan: "8", class: "meta" }, "Configure external agent_telemetry.transcript_roots in RSI config to enable read-only token/compute tracking.");
+    tr.appendChild(td); atb.appendChild(tr);
+  } else {
+    const wt = au.workers_totals || {};
+    const at = au.all_totals || {};
+    const latestHist = hPts.length >= 2 ? hPts[hPts.length - 1] : null;
+    const burnRate = latestHist ? latestHist.out_tok_per_min : ((au.timeline || []).length ? au.timeline[au.timeline.length - 1].out_tok_per_min : 0);
+    kpis.appendChild(pill(`Workers: ${wt.llm_pct ?? 0}% LLM / ${wt.compute_pct ?? 0}% Compute`, "blue"));
+    kpis.appendChild(pill(`Active agents: ${at.active ?? 0} / ${at.agents ?? 0}`, (at.active || 0) > 0 ? "green" : "muted"));
+    kpis.appendChild(pill(`Workers out: ${fmtTok(wt.output_tokens)} tok`, "muted"));
+    kpis.appendChild(pill(`Workers cache: ${fmtTok(wt.cache_read_tokens)} tok`, "muted"));
+    kpis.appendChild(pill(`Recent burn: ${fmtTok(burnRate)} out/min`, "amber"));
+    if ((wt.lock_wait_s || 0) > 0) {
+      kpis.appendChild(pill(`Lock wait: ${fmtMin(wt.lock_wait_s)}m`, "red"));
+    }
+    agg.appendChild(renderSplitBar(wt.llm_s || 0, wt.sync_tool_s || 0, wt.bg_compute_s || 0, true));
+
+    (au.agents || []).forEach(a => {
+      const tr = el("tr");
+      const lblTd = el("td");
+      lblTd.appendChild(el("strong", null, a.label || a.id));
+      lblTd.appendChild(el("div", { class: "meta" }, `${a.role || "worker"} · ${a.id || ""} · ${fmtShortTime(a.last_ts)}`));
+      tr.appendChild(lblTd);
+      const stTd = el("td");
+      stTd.appendChild(pill(a.active ? "ACTIVE" : "idle", a.active ? "green" : "muted"));
+      tr.appendChild(stTd);
+      tr.appendChild(el("td", null, `${a.turns ?? 0} (${a.cmd_calls ?? 0} cmd)`));
+      tr.appendChild(el("td", null, fmtTok(a.output_tokens)));
+      tr.appendChild(el("td", null, fmtTok(a.cache_read_tokens)));
+      tr.appendChild(el("td", null, fmtMin(a.llm_s)));
+      tr.appendChild(el("td", null, `${fmtMin(a.sync_tool_s)} / ${fmtMin(a.bg_compute_s)}`));
+      const spTd = el("td");
+      spTd.appendChild(renderSplitBar(a.llm_s || 0, a.sync_tool_s || 0, a.bg_compute_s || 0, false));
+      spTd.appendChild(el("div", { class: "meta" }, `${a.llm_pct ?? 0}% LLM · ${a.compute_pct ?? 0}% Comp`));
+      tr.appendChild(spTd);
+      atb.appendChild(tr);
+    });
+  }
+
+  // 2. Cluster & Hardware History tabs + chart
+  const hwTabs = document.getElementById("hw-hist-tabs"); clear(hwTabs);
+  [
+    ["load", "CPU Load (Nodes)"],
+    ["gpu", "Spark GPU Util (%)"],
+    ["mem_queue", "RAM & Queue"],
+  ].forEach(([k, lbl]) => {
+    const b = el("button", { class: "tab" + (k === selectedHwHist ? " active" : "") }, lbl);
+    b.addEventListener("click", () => { selectedHwHist = k; if (lastData) renderAgentAndHistory(lastData); });
+    hwTabs.appendChild(b);
+  });
+
+  if (selectedHwHist === "load") {
+    const series = [
+      { name: "control", color: SERIES_COLORS[0], points: hPts.map(p => ({ ts: p.ts, v: p.ctrl_load1 })) },
+      ...wNames.map((wn, idx) => ({
+        name: wn,
+        color: SERIES_COLORS[(idx + 1) % SERIES_COLORS.length],
+        points: hPts.map(p => ({ ts: p.ts, v: (p.w_load || {})[wn] })),
+      })),
+    ];
+    renderMultiSeriesChart("hw-hist-chart", "hw-hist-legend", "hw-hist-caption", series, "", { minV: 0 });
+  } else if (selectedHwHist === "gpu") {
+    const series = wNames.map((wn, idx) => ({
+      name: `${wn} GPU`,
+      color: SERIES_COLORS[(idx + 1) % SERIES_COLORS.length],
+      points: hPts.map(p => ({ ts: p.ts, v: (p.w_gpu || {})[wn] })),
+    }));
+    renderMultiSeriesChart("hw-hist-chart", "hw-hist-legend", "hw-hist-caption", series, "%", { minV: 0, maxV: 100 });
+  } else {
+    const series = [
+      { name: "Control RAM (GiB)", color: SERIES_COLORS[0], points: hPts.map(p => ({ ts: p.ts, v: p.ctrl_mem_gb })) },
+      { name: "Active Agents", color: SERIES_COLORS[1], points: hPts.map(p => ({ ts: p.ts, v: p.active_agents })) },
+      { name: "Running Queue", color: SERIES_COLORS[2], points: hPts.map(p => ({ ts: p.ts, v: p.q_running })) },
+      { name: "Promoted", color: SERIES_COLORS[3], points: hPts.map(p => ({ ts: p.ts, v: p.q_promoted })) },
+    ];
+    renderMultiSeriesChart("hw-hist-chart", "hw-hist-legend", "hw-hist-caption", series, "", { minV: 0 });
+  }
+
+  // 3. Agent Spend & Compute History tabs + chart
+  const agTabs = document.getElementById("ag-hist-tabs"); clear(agTabs);
+  [
+    ["timeline_split", "Session LLM vs Compute (10m)"],
+    ["timeline_burn", "Token Burn (out tok/min)"],
+    ["live_llm_pct", "Live 60s LLM %"],
+  ].forEach(([k, lbl]) => {
+    const b = el("button", { class: "tab" + (k === selectedAgHist ? " active" : "") }, lbl);
+    b.addEventListener("click", () => { selectedAgHist = k; if (lastData) renderAgentAndHistory(lastData); });
+    agTabs.appendChild(b);
+  });
+
+  const tl = au.timeline || [];
+  if (selectedAgHist === "timeline_split") {
+    const maxTot = Math.max(1, ...tl.map(b => (b.llm_s + b.comp_s) / 60));
+    const series = [
+      { name: "LLM min", color: "#bc8cff", points: tl.map(b => ({ ts: b.ts, v: Number((b.llm_s / 60).toFixed(2)) })) },
+      { name: "Compute/Wait min", color: "#d29922", points: tl.map(b => ({ ts: b.ts, v: Number((b.comp_s / 60).toFixed(2)) })) },
+    ];
+    renderMultiSeriesChart("ag-hist-chart", "ag-hist-legend", "ag-hist-caption", series, "m", { minV: 0, maxV: maxTot * 1.12, stackedBars: true });
+  } else if (selectedAgHist === "timeline_burn") {
+    const series = [
+      { name: "Session 10m Burn", color: "#bc8cff", points: tl.map(b => ({ ts: b.ts, v: b.out_tok_per_min })) },
+    ];
+    renderMultiSeriesChart("ag-hist-chart", "ag-hist-legend", "ag-hist-caption", series, "tok/m", { minV: 0 });
+  } else {
+    const series = [
+      { name: "Rolling 60s LLM %", color: "#bc8cff", points: hPts.map(p => ({ ts: p.ts, v: p.interval_llm_pct })) },
+      { name: "Cumulative LLM %", color: "#39c5cf", points: hPts.map(p => ({ ts: p.ts, v: p.cum_llm_pct })) },
+    ];
+    renderMultiSeriesChart("ag-hist-chart", "ag-hist-legend", "ag-hist-caption", series, "%", { minV: 0, maxV: 100, emptyText: "Waiting for >= 2 watchdog ticks (60s each)..." });
+  }
+}
 
 function el(tag, attrs, text) {
   const node = document.createElement(tag);
@@ -236,6 +571,7 @@ async function refresh() {
     const serverNowMs = serverDateHdr ? Date.parse(serverDateHdr) : Date.now();
     if (!resp.ok) throw new Error("HTTP " + resp.status);
     const data = await resp.json();
+    lastData = data;
     const hb = data.heartbeat || {};
     const ctrl = hb.control || {};
     const workers = hb.workers || [];
@@ -314,6 +650,9 @@ async function refresh() {
       }
       cards.appendChild(wc);
     });
+
+    // Agent Token Spend vs Compute Wait + History Charts
+    renderAgentAndHistory(data);
 
     // Last run & queue
     const lr = document.getElementById("last-run-box");
