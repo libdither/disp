@@ -133,6 +133,8 @@ def state_paths(state_dir: str | Path) -> dict[str, Path]:
         "monitor_actions": base / "monitor-actions.jsonl",
         "gate_status": base / "gate-status.json",
         "scheduler_config": base / "scheduler-config.json",
+        "history": base / "telemetry-history.jsonl",
+        "agent_cache": base / "agent-telemetry-cache.json",
     }
 
 
