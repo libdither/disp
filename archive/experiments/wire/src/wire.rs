@@ -788,7 +788,7 @@ pub struct ShiftStep {
     pub rule: ShiftRule,
 }
 
-fn shift_atoms() -> &'static [BitExpr; 4] {
+pub(crate) fn shift_atoms() -> &'static [BitExpr; 4] {
     use BitExpr::*;
     static ATOMS: std::sync::OnceLock<[BitExpr; 4]> = std::sync::OnceLock::new();
     ATOMS.get_or_init(|| {
@@ -839,18 +839,18 @@ fn cert_class(e: &BitExpr) -> (u8, bool) {
 }
 
 impl ShiftExpr {
-    fn add(l: Self, r: Self) -> Self {
+    pub(crate) fn add(l: Self, r: Self) -> Self {
         Self::SAdd(Box::new(l), Box::new(r))
     }
 
-    fn times_x(k: usize) -> Self {
+    pub(crate) fn times_x(k: usize) -> Self {
         (0..k)
             .map(|_| Self::SAtom(0))
             .reduce(|sum, x| Self::add(x, sum))
             .unwrap_or(Self::SZero)
     }
 
-    fn expand(&self) -> BitExpr {
+    pub(crate) fn expand(&self) -> BitExpr {
         match self {
             Self::SAtom(i) => shift_atoms()[*i].clone(),
             Self::SZero => BitExpr::Const(0),
@@ -861,7 +861,7 @@ impl ShiftExpr {
         }
     }
 
-    fn project(e: &BitExpr) -> Option<Self> {
+    pub(crate) fn project(e: &BitExpr) -> Option<Self> {
         match e {
             BitExpr::Const(0) => Some(Self::SZero),
             BitExpr::Bin(BitBinaryOp::Add, a, b) => {
@@ -875,7 +875,7 @@ impl ShiftExpr {
         }
     }
 
-    fn to_disp(&self) -> String {
+    pub(crate) fn to_disp(&self) -> String {
         match self {
             Self::SAtom(i) => format!("ShiftExpr.SAtom({i})"),
             Self::SZero => "ShiftExpr.SZero".into(),
@@ -986,6 +986,14 @@ pub fn normalize_shift(e: &ShiftExpr) -> (ShiftExpr, Vec<ShiftStep>) {
             }
             _ => return,
         }
+        fn spine_len(mut e: &ShiftExpr) -> usize {
+            let mut n = 1;
+            while let SAdd(_, r) = e {
+                n += 1;
+                e = r;
+            }
+            n
+        }
         let start = path.len();
         let mut tail = e;
         while let SAdd(l, r) = tail {
@@ -999,6 +1007,13 @@ pub fn normalize_shift(e: &ShiftExpr) -> (ShiftExpr, Vec<ShiftStep>) {
             }
             if !matches!(**l, SAdd(..)) {
                 break;
+            }
+            if spine_len(l) > spine_len(r) {
+                emit(tail, path, SComm, trace);
+                let SAdd(nl, _) = tail else { unreachable!() };
+                if !matches!(**nl, SAdd(..)) {
+                    break;
+                }
             }
             emit(tail, path, SAssocR, trace);
             let SAdd(_, r) = tail else { unreachable!() };
@@ -1274,10 +1289,10 @@ pub struct SynthResult {
     pub cert: Option<BitCert>,
 }
 
-struct SplitMix64(u64);
+pub(crate) struct SplitMix64(pub(crate) u64);
 
 impl SplitMix64 {
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -1291,7 +1306,7 @@ impl SplitMix64 {
 }
 
 /// Finite examples for counterexample search, independent of kernel certification.
-fn synth_verification_inputs(arity: usize) -> Vec<Vec<u32>> {
+pub(crate) fn synth_verification_inputs(arity: usize) -> Vec<Vec<u32>> {
     let vals: [u32; 12] = [
         0,
         1,
@@ -1606,7 +1621,7 @@ pub fn standard_synth_specs() -> Vec<SynthSpec> {
 
 /// A thread CPU clock excludes time spent waiting on other workers.
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
-fn thread_cpu_ns() -> Option<u64> {
+pub(crate) fn thread_cpu_ns() -> Option<u64> {
     #[repr(C)]
     struct Timespec {
         sec: i64,
@@ -1627,17 +1642,17 @@ fn thread_cpu_ns() -> Option<u64> {
 }
 
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64")))]
-fn thread_cpu_ns() -> Option<u64> {
+pub(crate) fn thread_cpu_ns() -> Option<u64> {
     None
 }
 
-struct Batch<T> {
-    results: Vec<T>,
-    wall_ns: u128,
-    worker_cpu_ns: Option<u64>,
+pub(crate) struct Batch<T> {
+    pub(crate) results: Vec<T>,
+    pub(crate) wall_ns: u128,
+    pub(crate) worker_cpu_ns: Option<u64>,
 }
 
-fn run_parallel_indexed<T: Send>(
+pub(crate) fn run_parallel_indexed<T: Send>(
     count: usize,
     threads: usize,
     job: impl Fn(usize) -> T + Sync,
@@ -1681,7 +1696,7 @@ fn run_parallel_indexed<T: Send>(
     }
 }
 
-fn json_number<T: ToString>(n: Option<T>) -> String {
+pub(crate) fn json_number<T: ToString>(n: Option<T>) -> String {
     n.map_or_else(|| "null".into(), |v| v.to_string())
 }
 
