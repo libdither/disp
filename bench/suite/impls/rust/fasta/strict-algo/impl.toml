@@ -1,0 +1,5 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["strict-algo"]
+badges = []
+jit_harness = false

@@ -1,0 +1,15 @@
+id = "mandelbrot"
+name = "mandelbrot"
+category = "numeric"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "200"
+
+[workloads]
+smoke = { arg = "200", expected_sha256 = "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5" }
+bench = { arg = "400", expected_sha256 = "786ce1a14b23267b18a0d0d64bc298d53d0ac12c5e4dba70a4eb23f9c926ed07" }
+heavy = { arg = "1600" }
+
+[scaling]
+args = ["16", "40", "100"]
+min_output_distinct = 3

@@ -1,0 +1,240 @@
+name: Benchmark Suite
+
+on:
+  pull_request:
+    paths:
+      - 'bench/suite/**'
+      - '.github/workflows/bench-suite.yml'
+  schedule:
+    - cron: '0 8 * * 0'
+  workflow_dispatch:
+    inputs:
+      workload:
+        description: 'Workload profile (smoke, bench, heavy)'
+        required: false
+        type: choice
+        options:
+          - smoke
+          - bench
+          - heavy
+        default: smoke
+      langs:
+        description: 'Comma-separated list of languages to benchmark'
+        required: false
+        type: string
+        default: 'c,rust,zig,d,node,disp'
+      blocks:
+        description: 'Number of randomized measurement blocks'
+        required: false
+        type: string
+        default: '3'
+      rounds:
+        description: 'Rounds per block'
+        required: false
+        type: string
+        default: '5'
+      run_disp:
+        description: 'Bootstrap and benchmark Disp native compiler on x86_64'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-suite-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unit-tests:
+    name: Harness Unit Tests & Hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run harness unit tests and compile measure.c
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest bench/suite/harness/test_suite.py -v
+          python3 -B scripts/repo-hygiene.py
+          gcc -O2 -Wall -Wextra -Werror -o /tmp/measure_ci bench/suite/harness/measure.c
+          /tmp/measure_ci -- /bin/true
+          rm -f /tmp/measure_ci
+
+  bench:
+    name: Bench (${{ matrix.arch }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    env:
+      WORKLOAD: ${{ inputs.workload || 'smoke' }}
+      RAW_LANGS: ${{ inputs.langs || 'c,rust,zig,d,node,disp' }}
+      BLOCKS: ${{ inputs.blocks || '3' }}
+      ROUNDS: ${{ inputs.rounds || '5' }}
+      RUN_DISP: ${{ github.event_name != 'workflow_dispatch' || inputs.run_disp }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: target
+        name: Resolve target languages for ${{ matrix.arch }}
+        run: |
+          python3 - "${{ matrix.arch }}" "$RAW_LANGS" "$RUN_DISP" >> "$GITHUB_OUTPUT" <<'PY'
+          import sys
+          arch, raw_langs, run_disp = sys.argv[1], sys.argv[2], sys.argv[3].lower() == "true"
+          langs = [s.strip() for s in raw_langs.split(",") if s.strip()]
+          if arch != "x86_64" or not run_disp:
+              langs = [s for s in langs if s != "disp"]
+          print(f"langs={','.join(langs)}")
+          print(f"has_disp={'true' if 'disp' in langs else 'false'}")
+          PY
+
+      - name: Install benchmark toolchains
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binutils \
+            ca-certificates \
+            clang \
+            curl \
+            gcc \
+            ldc \
+            nodejs \
+            python-is-python3 \
+            python3 \
+            strace \
+            tcc \
+            util-linux \
+            xz-utils
+
+          if ! command -v rustc >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+              | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+          fi
+          if [ -d "$HOME/.cargo/bin" ]; then
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+
+          arch="$(uname -m)"
+          meta="$(python - "${arch}-linux" <<'PY'
+          import json, sys, urllib.request
+          target = sys.argv[1]
+          with urllib.request.urlopen("https://ziglang.org/download/index.json", timeout=30) as resp:
+              idx = json.load(resp)
+          ver = next(k for k in idx if k != "master")
+          entry = idx[ver][target]
+          print(entry["tarball"])
+          print(entry.get("shasum", ""))
+          PY
+          )"
+          zig_url="$(printf '%s\n' "$meta" | sed -n '1p')"
+          zig_sha="$(printf '%s\n' "$meta" | sed -n '2p')"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          curl --proto '=https' --tlsv1.2 -sSfL "$zig_url" -o "$tmp/zig.tar.xz"
+          if [ -n "$zig_sha" ]; then
+            echo "$zig_sha  $tmp/zig.tar.xz" | sha256sum -c -
+          fi
+          sudo mkdir -p /usr/local/zig
+          sudo tar -xJf "$tmp/zig.tar.xz" --strip-components=1 -C /usr/local/zig
+          echo "/usr/local/zig" >> "$GITHUB_PATH"
+          export PATH="/usr/local/zig:$PATH"
+
+          echo "=== Detected Toolchains ==="
+          python --version
+          gcc --version | head -n 1
+          clang --version | head -n 1
+          tcc -v
+          rustc --version
+          zig version
+          ldc2 --version | head -n 1
+          node --version
+
+      - name: Bootstrap Disp native compiler (x86_64)
+        if: matrix.arch == 'x86_64' && steps.target.outputs.has_disp == 'true'
+        env:
+          DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
+        run: |
+          set -euo pipefail
+          ./scripts/bootstrap.sh --from-seed -o bin/disp-native
+          echo "DISP_NATIVE=$PWD/bin/disp-native" >> "$GITHUB_ENV"
+
+      - name: Verify implementations
+        if: steps.target.outputs.langs != ''
+        run: |
+          set -euo pipefail
+          python bench/suite/harness/verify.py --jobs 4 --langs "${{ steps.target.outputs.langs }}"
+
+      - name: Run benchmark shard (${{ matrix.arch }})
+        if: steps.target.outputs.langs != ''
+        run: |
+          set -euo pipefail
+          python bench/suite/harness/runner.py \
+            --machine-slug "github-ci-${{ matrix.arch }}" \
+            --allow-noisy \
+            --compress-raw \
+            --workload "$WORKLOAD" \
+            --langs "${{ steps.target.outputs.langs }}" \
+            --blocks "$BLOCKS" \
+            --rounds "$ROUNDS"
+
+      - name: Upload benchmark shard (${{ matrix.arch }})
+        if: steps.target.outputs.langs != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-shard-${{ matrix.arch }}
+          path: bench/suite/runs/github-ci-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate:
+    name: Aggregate shards & build report
+    if: github.event_name != 'pull_request'
+    needs: bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download x86_64 shard
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: bench-shard-x86_64
+          path: bench/suite/runs/github-ci-x86_64
+
+      - name: Download aarch64 shard
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: bench-shard-aarch64
+          path: bench/suite/runs/github-ci-aarch64
+
+      - name: Aggregate shards and generate HTML report
+        run: |
+          set -euo pipefail
+          if ! find bench/suite/runs -name manifest.json | grep -q .; then
+            echo "ERROR: no benchmark shards downloaded" >&2
+            exit 1
+          fi
+          python3 bench/suite/harness/aggregate.py
+
+      - name: Upload merged results and HTML report
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-suite-report
+          path: |
+            bench/suite/**/merged.json
+            bench/suite/**/report.html
+          if-no-files-found: error
+          retention-days: 30

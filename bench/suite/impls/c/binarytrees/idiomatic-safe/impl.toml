@@ -1,0 +1,3 @@
+entry = "main.c"
+tracks = ["idiomatic-safe"]
+badges = []

@@ -1,0 +1,4 @@
+entry = "main.mjs"
+tracks = ["strict-algo"]
+badges = []
+jit_harness = true

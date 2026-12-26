@@ -1,0 +1,261 @@
+id = "c"
+label = "C"
+family = "systems"
+safety_tier = 0
+runtime_kind = "aot"
+source_extensions = [".c", ".h"]
+nix_shell = "c"
+stress_emitter = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "__asm__",
+    "\\basm\\s*\\(",
+    "immintrin",
+    "x86intrin",
+    "arm_neon",
+    "omp\\.h",
+    "pthread",
+]
+idiomatic_safe_ban = [
+    "__asm__",
+    "\\basm\\s*\\(",
+    "immintrin",
+    "gmp\\.h",
+    "pcre2",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libmvec\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libmvec\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.gcc]
+label = "GCC"
+binary = "gcc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["gcc", "--version"]
+cache_env = { CCACHE_DISABLE = "1" }
+
+[backends.gcc.profiles.check]
+kind = "check"
+build_cmd = ["gcc", "-fsyntax-only", "-std=gnu17", "{src}"]
+multi_build_cmd = ["gcc", "-fsyntax-only", "-std=gnu17", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "gcc",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--flags=-std=gnu17",
+    "--", "{srcs}",
+]
+
+[backends.gcc.profiles.dev]
+kind = "compile"
+build_cmd = ["gcc", "-O0", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["gcc", "-O0", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "gcc",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -std=gnu17",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gcc.profiles.opt]
+kind = "compile"
+build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "gcc",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -ffp-contract=off -std=gnu17",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gcc.profiles.max]
+kind = "compile"
+build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "gcc",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -march=native -flto -ffp-contract=off -std=gnu17",
+    "--ldflags=-O3 -march=native -flto -ffp-contract=off -lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gcc.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["gcc", "-Ofast", "-march=native", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["gcc", "-Ofast", "-march=native", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "gcc",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-Ofast -march=native -std=gnu17",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clang]
+label = "Clang"
+binary = "clang"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["clang", "--version"]
+cache_env = { CCACHE_DISABLE = "1" }
+
+[backends.clang.profiles.check]
+kind = "check"
+build_cmd = ["clang", "-fsyntax-only", "-std=gnu17", "{src}"]
+multi_build_cmd = ["clang", "-fsyntax-only", "-std=gnu17", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "clang",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--flags=-std=gnu17",
+    "--", "{srcs}",
+]
+
+[backends.clang.profiles.dev]
+kind = "compile"
+build_cmd = ["clang", "-O0", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang", "-O0", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "clang",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -std=gnu17",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clang.profiles.opt]
+kind = "compile"
+build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "clang",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -ffp-contract=off -std=gnu17",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clang.profiles.max]
+kind = "compile"
+build_cmd = ["clang", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "clang",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -march=native -flto -ffp-contract=off -std=gnu17",
+    "--ldflags=-O3 -march=native -flto -ffp-contract=off -lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clang.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["clang", "-O3", "-ffast-math", "-march=native", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang", "-O3", "-ffast-math", "-march=native", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "clang",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -ffast-math -march=native -std=gnu17",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.tcc]
+label = "TCC"
+binary = "tcc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["tcc", "-v"]
+cache_env = { CCACHE_DISABLE = "1" }
+
+[backends.tcc.profiles.dev]
+kind = "compile"
+build_cmd = ["tcc", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["tcc", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "tcc",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.tcc.profiles.opt]
+kind = "compile"
+build_cmd = ["tcc", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["tcc", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/c/incr_build.py",
+    "--cc", "tcc",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]

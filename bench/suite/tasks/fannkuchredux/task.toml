@@ -1,0 +1,15 @@
+id = "fannkuchredux"
+name = "fannkuch-redux"
+category = "numeric"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "7"
+
+[workloads]
+smoke = { arg = "7", expected_sha256 = "2dc0a3cd4a547ba69389f97f3b447bd4d487fe6216c3cacd2f9bf8c908dc127f" }
+bench = { arg = "9", expected_sha256 = "8240a83dc671a1906b1f4ce51a46866362bec862c62128f4429ec1f3e7bf1bb8" }
+heavy = { arg = "10" }
+
+[scaling]
+args = ["4", "6", "8"]
+min_output_distinct = 3

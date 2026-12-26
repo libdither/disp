@@ -1,0 +1,16 @@
+id = "revcomp"
+name = "reverse-complement"
+category = "text-io"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = ""
+stdin_generator = "fasta"
+
+[workloads]
+smoke = { arg = "", stdin_generator = "fasta", stdin_arg = "1000", stdin_sha256 = "62d1e8d0df7938d2aefda9a37887e0389231ea72c099c29a51afb6edca1bdc73", expected_sha256 = "549dcdcc7df2685145e6cbdfd682469bd9c12ff1beec93c270f8ba447acd4855" }
+bench = { arg = "", stdin_generator = "fasta", stdin_arg = "100000", stdin_sha256 = "2907f3fb66fea247549c0f26b5b5d5cd1940a055574b72dad344283e1eb0fd10", expected_sha256 = "b424e32cea5b1fb0b0cfb51391ff2cb3e6ae71045bf1b5d3757f1dad36f3f90c" }
+heavy = { arg = "", stdin_generator = "fasta", stdin_arg = "1000000" }
+
+[scaling]
+args = ["100", "300", "1000"]
+min_output_distinct = 3

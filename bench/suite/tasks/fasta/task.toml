@@ -1,0 +1,15 @@
+id = "fasta"
+name = "fasta"
+category = "text-io"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "1000"
+
+[workloads]
+smoke = { arg = "1000", expected_sha256 = "62d1e8d0df7938d2aefda9a37887e0389231ea72c099c29a51afb6edca1bdc73" }
+bench = { arg = "100000", expected_sha256 = "2907f3fb66fea247549c0f26b5b5d5cd1940a055574b72dad344283e1eb0fd10" }
+heavy = { arg = "1000000" }
+
+[scaling]
+args = ["100", "250", "1000"]
+min_output_distinct = 3

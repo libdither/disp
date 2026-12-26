@@ -1,0 +1,16 @@
+id = "regexredux"
+name = "regex-redux"
+category = "text-io"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = ""
+stdin_generator = "fasta"
+
+[workloads]
+smoke = { arg = "", stdin_generator = "fasta", stdin_arg = "1000", stdin_sha256 = "62d1e8d0df7938d2aefda9a37887e0389231ea72c099c29a51afb6edca1bdc73", expected_sha256 = "9f417691b946e86f2a86df4340c17f8b5c7bd5f977df525072c66c89b8a656f1" }
+bench = { arg = "", stdin_generator = "fasta", stdin_arg = "50000", stdin_sha256 = "6b40f34703840e073cef7fd62cc95a65f280ba1cf3891aa189a820fe0e081f06", expected_sha256 = "24ade570ad697631733bca6ecb310817cd6caed181d8471a68b74005bd75f970" }
+heavy = { arg = "", stdin_generator = "fasta", stdin_arg = "500000" }
+
+[scaling]
+args = ["100", "300", "1000"]
+min_output_distinct = 3
