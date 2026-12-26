@@ -61,9 +61,8 @@ raw st_matching_records :: List(Tree) -> List(Tree) -> List(Tree) := matching_re
 /// Deduplicate exact `(key, value)` metadata rows, preserving order and tag-conflict semantics.
 raw st_dedup_meta :: List(Tree) -> List(Tree) := st_dedup_meta_fast
 
-/// Splice incoming metadata rows onto `dst` and drop exact `(key, value)` duplicates.
-raw st_splice_meta :: {src : List(Tree), dst : List(Tree)} -> List(Tree) :=>
-	if (src.is_nil) { dst } else { st_dedup_meta(st_splice_bindings(src, dst)) }
+/// Splice incoming metadata rows onto `dst` in newest-first order and drop exact `(key, value)` duplicates.
+raw st_splice_meta :: List(Tree) -> List(Tree) -> List(Tree) := st_splice_meta_fast
 
 /// Adopt incoming `(name, guard)` entries whose name does not already have a guard in `guards`.
 raw st_adopt_guards :: List(Tree) -> List(Tree) -> List(Tree) := st_adopt_guards_fast

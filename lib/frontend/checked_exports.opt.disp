@@ -1,65 +1,24 @@
 // lint-allow-file(no-tree-type)
 // Raw consumers get only the fast implementation. Checked imports verify both proof and guard.
-raw open use raw "../prelude.disp"
-raw open use raw "../list.disp"
-raw open use raw "checked_exports.disp"
-raw let export_index := use raw "assoc_index.disp"
-raw let export_plan := use raw "assoc_plan.disp"
+raw open use raw "checked_exports_impl.disp"
 open use "../surface.disp"
 open use "assoc.disp"
 open use "checked_exports.disp"
 let export_index := use "assoc_index.disp"
-let export_plan := use "assoc_plan.disp"
 
 let Rows := List(Tree)
 let CheckedIndex := List(Pair(Tree, Rows))
 
-raw let rec published_refs_idx : {refs : Rows, value : Tree, idx : Rows} -> Rows :=>
-	if (refs.is_nil) { [] }
-	else {
-		let (owner, cert) := refs.head
-		let rest := published_refs_idx(refs.tail, value, idx)
-		if (is_fork(owner)) {
-			if (is_fork(cert)) {
-				let hit := export_plan.read_binding(idx, owner)
-				if (hit == t(value)) { cons(refs.head, rest) } else { rest }
-			} else { rest }
-		} else { rest }
-	}
-
-raw let rec checked_exports_idx : {facts : CheckedIndex, idx : Rows} -> CheckedIndex :=>
-	if (facts.is_nil) { [] }
-	else {
-		let (value, refs) := facts.head
-		let public := published_refs_idx(refs, value, idx)
-		let rest := checked_exports_idx(facts.tail, idx)
-		if (public.is_nil) { rest } else { cons((value, public), rest) }
-	}
-
-raw let rec wide_facts : CheckedIndex -> Nat -> Bool := {xs, n} =>
-	if (xs.is_nil) { false }
-	else if (is_zero(n)) { true }
-	else { wide_facts(xs.tail, nat_pred(n)) }
-
-raw let rec wide_rows : Rows -> Nat -> Bool := {xs, n} =>
-	triage(false, {_} => false, {_, tl} =>
-		if (is_zero(n)) { true } else { wide_rows(tl, nat_pred(n)) }, xs)
-
-/// Width gate: switch to suffix-stripped bucketed lookup at 96+ checked facts and 192+ exports.
-raw rec st_use_checked_exports_index : CheckedIndex -> Rows -> Bool := {facts, exports} =>
-	if (wide_facts(facts, 95)) { wide_rows(exports, 191) } else { false }
-
-/// Verified width-gated bucket-indexed checked-export filter.
-raw st_checked_exports_fast : CheckedIndex -> Rows -> CheckedIndex := {facts, exports} =>
-	if (st_use_checked_exports_index(facts, exports)) {
-		checked_exports_idx(facts, cons(true, export_index.assoc_build(exports)))
-	} else {
-		st_checked_exports_spec(facts, exports)
-	}
+let wf : CheckedIndex -> Nat -> Bool := wide_facts
+let wr : Rows -> Nat -> Bool := wide_rows
+let p_refs : {refs : Rows, value : Tree, idx : Rows} -> Rows := published_refs_idx
+let c_idx : {facts : CheckedIndex, idx : Rows} -> CheckedIndex := checked_exports_idx
+let use_idx : CheckedIndex -> Rows -> Bool := st_use_checked_exports_index
+let fast_fn : CheckedIndex -> Rows -> CheckedIndex := st_checked_exports_fast
 
 let rec published_refs_correct : {refs : Rows, value : Tree, exports : Rows, idx : Rows,
-	ok : {k : Tree} -> Eq(export_plan.read_binding(idx, k), assoc_lookup(exports, k))} ->
-	Eq(published_refs_idx(refs, value, idx), published_refs_spec(refs, value, exports)) :=>
+	ok : {k : Tree} -> Eq(export_index.assoc_get(idx, k), assoc_lookup(exports, k))} ->
+	Eq(p_refs(refs, value, idx), published_refs_spec(refs, value, exports)) :=>
 	if (refs.is_nil) { qed }
 	else {
 		seq(ok(refs.head.fst),
@@ -67,20 +26,19 @@ let rec published_refs_correct : {refs : Rows, value : Tree, exports : Rows, idx
 	}
 
 let rec checked_exports_idx_correct : {facts : CheckedIndex, exports : Rows, idx : Rows,
-	ok : {k : Tree} -> Eq(export_plan.read_binding(idx, k), assoc_lookup(exports, k))} ->
-	Eq(checked_exports_idx(facts, idx), st_checked_exports_spec(facts, exports)) :=>
+	ok : {k : Tree} -> Eq(export_index.assoc_get(idx, k), assoc_lookup(exports, k))} ->
+	Eq(c_idx(facts, idx), st_checked_exports_spec(facts, exports)) :=>
 	if (facts.is_nil) { qed }
 	else {
 		seq(published_refs_correct(facts.head.snd, facts.head.fst, exports, idx, ok),
 			seq(checked_exports_idx_correct(facts.tail, exports, idx, ok), qed))
 	}
 
-/// Pointwise exact-list equivalence between `st_checked_exports_fast` and `st_checked_exports_spec`.
-rec st_checked_exports_correct : {facts : CheckedIndex, exports : Rows} ->
-	Eq(st_checked_exports_fast(facts, exports), st_checked_exports_spec(facts, exports)) :=>
-	if (st_use_checked_exports_index(facts, exports)) {
-		seq(checked_exports_idx_correct(facts, exports, cons(true, export_index.assoc_build(exports)),
+let rec st_checked_exports_correct : {facts : CheckedIndex, exports : Rows} ->
+	Eq(fast_fn(facts, exports), st_checked_exports_spec(facts, exports)) :=>
+	if (use_idx(facts, exports)) {
+		seq(checked_exports_idx_correct(facts, exports, export_index.assoc_build(exports),
 			export_index.assoc_correct(exports)), qed)
 	} else { qed }
 
-st_checked_exports := { new := st_checked_exports_fast; proof := st_checked_exports_correct }
+st_checked_exports := { new := fast_fn; proof := st_checked_exports_correct }

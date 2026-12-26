@@ -1,0 +1,92 @@
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "exported_meta.disp"
+raw let meta_index := use raw "assoc_plan.disp"
+open use "../surface.disp"
+open use "../virtual_double/select.disp"
+open use "assoc.disp"
+open use "exported_meta.disp"
+let meta_index := use "assoc_plan.disp"
+
+let Rows := List(Tree)
+raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
+
+/// Count only metadata rows that will actually probe `exports` or `bindings`.
+raw let rec non_tagged_wide : Rows -> Nat -> Bool := {xs, n} =>
+	triage(false, {_} => false, {h, tl} => {
+		let name := meta_fst(h)
+		if (is_passthrough_meta_tag(meta_fst(name))) { non_tagged_wide(tl, n) }
+		else if (is_zero(n)) { true }
+		else { non_tagged_wide(tl, nat_pred(n)) }
+	}, xs)
+
+raw let rec filter_exported_idx : {entries : Rows, idx_e : Rows, idx_b : Rows, acc : Rows} -> Rows :=>
+	if (entries.is_nil) { rev_acc(acc, []) }
+	else {
+		let name := meta_fst(entries.head)
+		let tag := meta_fst(name)
+		let keep := if (is_passthrough_meta_tag(tag)) { true }
+			else if (tag == "__rec_fields__") { is_stem(meta_index.read_binding(idx_e, meta_snd(name))) }
+			else {
+				let hit := meta_index.read_binding(idx_e, name)
+				if (is_stem(hit)) { meta_index.read_binding(idx_b, name) == t(hit.fst) } else { false }
+			}
+		filter_exported_idx(entries.tail, idx_e, idx_b, if (keep) { cons(entries.head, acc) } else { acc })
+	}
+
+/// Width gate: build bucket indices only when 96+ non-tagged rows probe `exports` / `bindings`.
+raw rec st_use_exported_meta_index : Rows -> Bool := {entries} => non_tagged_wide(entries, 95)
+
+/// Verified non-tagged-gated bucket-indexed exported-metadata filter (first-order).
+raw st_exported_meta_fast : Rows -> Rows -> Rows -> Rows := {entries, exports, bindings} =>
+	if (st_use_exported_meta_index(entries)) {
+		filter_exported_idx(entries, meta_index.plan(entries, exports), meta_index.plan(entries, bindings), [])
+	} else {
+		st_exported_meta_spec(entries, exports, bindings)
+	}
+
+let rec exported_sim : {xs : Rows, exports : Rows, bindings : Rows,
+	idx_e : Rows, ok_e : LookupCell(meta_index.read_binding, assoc_lookup, idx_e, exports),
+	idx_b : Rows, ok_b : LookupCell(meta_index.read_binding, assoc_lookup, idx_b, bindings),
+	acc : Rows} ->
+	Eq(filter_exported_idx(xs, idx_e, idx_b, acc),
+		exported_meta_go(xs, exports, bindings, acc)) :=>
+	if (xs.is_nil) { qed }
+	else {
+		let name := meta_fst(xs.head)
+		let tag := meta_fst(name)
+		if (is_passthrough_meta_tag(tag)) {
+			seq(exported_sim(xs.tail, exports, bindings, idx_e, ok_e, idx_b, ok_b, cons(xs.head, acc)), qed)
+		} else if (tag == "__rec_fields__") {
+			seq(ok_e(meta_snd(name)),
+				if (is_stem(assoc_lookup(exports, meta_snd(name)))) {
+					seq(exported_sim(xs.tail, exports, bindings, idx_e, ok_e, idx_b, ok_b, cons(xs.head, acc)), qed)
+				} else {
+					seq(exported_sim(xs.tail, exports, bindings, idx_e, ok_e, idx_b, ok_b, acc), qed)
+				})
+		} else {
+			let hit := assoc_lookup(exports, name)
+			seq(ok_e(name),
+				if (is_stem(hit)) {
+					seq(ok_b(name),
+						if (assoc_lookup(bindings, name) == t(hit.fst)) {
+							seq(exported_sim(xs.tail, exports, bindings, idx_e, ok_e, idx_b, ok_b, cons(xs.head, acc)), qed)
+						} else {
+							seq(exported_sim(xs.tail, exports, bindings, idx_e, ok_e, idx_b, ok_b, acc), qed)
+						})
+				} else {
+					seq(exported_sim(xs.tail, exports, bindings, idx_e, ok_e, idx_b, ok_b, acc), qed)
+				})
+		}
+	}
+
+/// Pointwise exact-list equivalence between `st_exported_meta_fast` and `st_exported_meta_spec`.
+rec st_exported_meta_correct : {entries : Rows, exports : Rows, bindings : Rows} ->
+	Eq(st_exported_meta_fast(entries, exports, bindings), st_exported_meta_spec(entries, exports, bindings)) :=>
+	if (st_use_exported_meta_index(entries)) {
+		exported_sim(entries, exports, bindings,
+			meta_index.plan(entries, exports), meta_index.plan_correct(entries, exports),
+			meta_index.plan(entries, bindings), meta_index.plan_correct(entries, bindings), [])
+	} else { qed }

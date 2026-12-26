@@ -4,13 +4,5 @@ open use "checked_exports.disp"
 let checked := use "checked_exports.opt.disp"
 let state := use raw "state.disp"
 
-let Rows := List(Tree)
-let CheckedIndex := List(Pair(Tree, Rows))
-
-/// The raw frontend installs the exact function tree approved by the guard.
+/// The raw frontend installs the exact function tree approved by `checked_exports.opt.disp`'s equivalence guard.
 installed_checked_exports : Eq(state.st_checked_exports, checked.st_checked_exports) := qed
-
-/// Observe the full filtered checked-fact index produced by the installed function on every input.
-installed_checked_exports_correct : {facts : CheckedIndex, exports : Rows} ->
-	Eq(state.st_checked_exports(facts, exports), st_checked_exports_spec(facts, exports)) :=
-	checked.st_checked_exports_correct

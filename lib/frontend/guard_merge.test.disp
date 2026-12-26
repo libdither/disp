@@ -42,7 +42,8 @@ test impl.st_use_guard_index(n64, dst64) = true
 let wide_inc := raw_append(inc, raw_append(n64, pad(16, "b", "_x", [])))
 test state.st_adopt_guards(n63, dst64) = st_adopt_guards_spec(n63, dst64)
 test state.st_adopt_guards(wide_inc, dst64) = st_adopt_guards_spec(wide_inc, dst64)
-test state.st_adopt_guards(raw_append(n64, odd), raw_append(dst64, odd)) = st_adopt_guards_spec(raw_append(n64, odd), raw_append(dst64, odd))
+test state.st_adopt_guards(raw_append(n64, odd), raw_append(dst64, odd)) =
+	st_adopt_guards_spec(raw_append(n64, odd), raw_append(dst64, odd))
 
 // Guard rejection: returning `src` instead of `dst` cannot pass `typed_fn2_equiv_guard(Rows, Rows, Rows)`.
 let keep_dst := {_src, dst} => dst

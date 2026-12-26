@@ -5,12 +5,14 @@ open use raw "../guards.disp"
 open use "exported_meta.disp"
 open use "exported_meta_verified.disp"
 let checked := use "exported_meta.opt.disp"
-let raw_checked := use raw "exported_meta.opt.disp"
+let impl := use "exported_meta_impl.disp"
+let raw_impl := use raw "exported_meta_impl.disp"
+let meta_index := use "assoc_plan.disp"
 let state := use raw "state.disp"
 
-test raw_checked.st_exported_meta_fast = checked.st_exported_meta_fast
+test raw_impl.st_exported_meta_fast = impl.st_exported_meta_fast
 test state.st_exported_meta = checked.st_exported_meta
-test state.st_exported_meta = checked.st_exported_meta_fast
+test state.st_exported_meta = impl.st_exported_meta_fast
 
 let exports := [("PubRec", 1), ("ShadowedRec", 2)]
 let bindings := [("PubRec", 1), ("ShadowedRec", 99), ("PrivRec", 3)]
@@ -51,16 +53,22 @@ let rec mk_plain := {n, sfx, acc} =>
 	}
 let p95 := mk_plain(95, "_t", [])
 let p96 := mk_plain(96, "_t", [])
+let p192 := mk_plain(192, "_t", [])
 let pass140 := mk_pass(140, [])
-test checked.st_use_exported_meta_index(raw_append(pass140, p95)) = false
-test checked.st_use_exported_meta_index(p96) = true
+test impl.st_use_exported_meta_index(raw_append(pass140, p95)) = false
+test impl.st_use_exported_meta_index(p96) = true
 
-// Exercise both below-cutoff and indexed paths with shared suffixes and non-string keys.
+// Exercise both below-cutoff and >= 192-row bucket-indexed paths with shared suffixes and non-string keys.
 let odd := [(t, 1), (t(2), 2), ((3, 4), 5)]
-let exps_w := raw_append(exports, raw_append(p96, odd))
-let binds_w := raw_append(bindings, raw_append(mk_plain(60, "_t", []), [(t(2), 99), ((3, 4), 5)]))
+let exps_w := raw_append(exports, raw_append(p192, odd))
+let binds_pad := raw_append(mk_plain(60, "_t", []), mk_plain(140, "_other", []))
+let binds_w := raw_append(bindings, raw_append(binds_pad, [(t(2), 99), ((3, 4), 5)]))
 let ent_small := raw_append(pass140, raw_append(entries, odd))
 let ent_wide := raw_append(entries, raw_append(p96, odd))
+test impl.st_use_exported_meta_index(ent_small) = false
+test impl.st_use_exported_meta_index(ent_wide) = true
+test meta_index.use_index(ent_wide, exps_w) = true
+test meta_index.use_index(ent_wide, binds_w) = true
 test state.st_exported_meta(ent_small, exps_w, binds_w) = st_exported_meta_spec(ent_small, exps_w, binds_w)
 test state.st_exported_meta(ent_wide, exps_w, binds_w) = st_exported_meta_spec(ent_wide, exps_w, binds_w)
 

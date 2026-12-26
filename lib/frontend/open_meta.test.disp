@@ -5,12 +5,13 @@ open use raw "../guards.disp"
 open use "open_meta.disp"
 open use "open_meta_verified.disp"
 let checked := use "open_meta.opt.disp"
-let raw_checked := use raw "open_meta.opt.disp"
+let raw_impl := use raw "open_meta_impl.disp"
+let plan_index := use "assoc_plan.disp"
 let state := use raw "state.disp"
 
-test raw_checked.st_open_metadata_fast = checked.st_open_metadata_fast
+test raw_impl.st_open_metadata_fast = checked.st_open_metadata
 test state.st_open_metadata = checked.st_open_metadata
-test state.st_open_metadata = checked.st_open_metadata_fast
+test state.st_open_metadata = raw_impl.st_open_metadata_fast
 
 let src := [("keep_rec", 1), ("guarded_rec", 2), ("only_src", 3)]
 let bound := [("keep_rec", 1), ("guarded_rec", 99), ("only_bound", 4)]
@@ -50,16 +51,22 @@ let rec mk_plain := {n, sfx, acc} =>
 	}
 let p95 := mk_plain(95, "_rec", [])
 let p96 := mk_plain(96, "_rec", [])
+let p192 := mk_plain(192, "_rec", [])
 let comp120 := mk_compound(120, [])
-test checked.st_use_open_meta_buckets(raw_append(comp120, p95)) = false
-test checked.st_use_open_meta_buckets(p96) = true
+test raw_impl.st_use_open_meta_buckets(raw_append(comp120, p95)) = false
+test raw_impl.st_use_open_meta_buckets(p96) = true
 
-// Shape path (below 96 plain keys) and bucket-plan path (96+ plain keys) with shared suffixes & non-string keys.
+// Shape path (below 96 plain keys) and >= 192-row bucket-plan path with shared suffixes & non-string keys.
 let odd := [(t, 1), (t(2), 2), ((3, 4), 5)]
-let src_w := raw_append(src, raw_append(p96, odd))
-let bound_w := raw_append(bound, raw_append(mk_plain(48, "_rec", []), [(t(2), 99)]))
+let src_w := raw_append(src, raw_append(p192, odd))
+let bound_pad := raw_append(mk_plain(48, "_rec", []), mk_plain(150, "_other", []))
+let bound_w := raw_append(bound, raw_append(bound_pad, [(t(2), 99)]))
 let ent_shape := raw_append(comp120, raw_append(entries, odd))
 let ent_plan := raw_append(entries, raw_append(p96, odd))
+test raw_impl.st_use_open_meta_buckets(ent_shape) = false
+test raw_impl.st_use_open_meta_buckets(ent_plan) = true
+test plan_index.use_index(ent_plan, src_w) = true
+test plan_index.use_index(ent_plan, bound_w) = true
 test state.st_open_metadata(ent_shape, src_w, bound_w) = st_open_metadata_spec(ent_shape, src_w, bound_w)
 test state.st_open_metadata(ent_plan, src_w, bound_w) = st_open_metadata_spec(ent_plan, src_w, bound_w)
 

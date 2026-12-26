@@ -8,6 +8,7 @@ open use raw "../guards.disp"
 let Rows := List(Tree)
 raw let rev_acc : Rows -> Rows -> Rows := raw_rev_acc
 raw let seen_row : Rows -> Tree -> Bool := raw_mem
+raw let append_rows : Rows -> Rows -> Rows := raw_append
 
 /// Keep the first occurrence of each exact `(key, value)` metadata row, preserving order.
 raw rec st_dedup_meta_go : {xs : Rows, seen : Rows, acc : Rows} -> Rows :=>
@@ -20,3 +21,11 @@ raw st_dedup_meta_spec : Rows -> Rows := {xs} => st_dedup_meta_go(xs, [], [])
 
 /// Guarded metadata deduplicator; verified overlays replace it via `typed_fn_equiv_guard`.
 guard(typed_fn_equiv_guard(Rows, Rows)) st_dedup_meta : Rows -> Rows := st_dedup_meta_spec
+
+/// Reference order-preserving metadata splice: prepend `src` onto `dst` newest-first and deduplicate.
+raw rec st_splice_meta_spec : Rows -> Rows -> Rows := {src, dst} =>
+	if (src.is_nil) { dst } else { st_dedup_meta_spec(append_rows(src, dst)) }
+
+/// Guarded metadata splice; verified overlays replace it via `rel_guard`.
+guard(rel_guard({old, new} => {src : Rows, dst : Rows} -> Eq(new(src, dst), old(src, dst))))
+st_splice_meta : Rows -> Rows -> Rows := st_splice_meta_spec
