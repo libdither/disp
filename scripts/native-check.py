@@ -168,16 +168,17 @@ WEIGHTS = {
 }
 
 
-def partitions(files, n):
-    def cost(path):
-        return WEIGHTS.get(path.removeprefix("lib/").removesuffix(".test.disp"), 23)
+def suite_cost(path):
+    return WEIGHTS.get(path.removeprefix("lib/").removesuffix(".test.disp"), 23)
 
+
+def partitions(files, n):
     bins = [[] for _ in range(n)]
     load = [0] * n
-    for path in sorted(files, key=lambda x: (-cost(x), x)):
+    for path in sorted(files, key=lambda x: (-suite_cost(x), x)):
         i = min(range(n), key=load.__getitem__)
         bins[i].append(path)
-        load[i] += cost(path)
+        load[i] += suite_cost(path)
     return bins
 
 
@@ -189,13 +190,35 @@ def suites():
     return files
 
 
+def load_selected_suites(files_file: Path) -> list[str]:
+    known = set(suites())
+    selected = []
+    seen = set()
+    for raw in files_file.read_text(encoding="utf-8").splitlines():
+        path = raw.strip()
+        if not path:
+            continue
+        if path not in known:
+            raise ValueError(f"unknown suite in {files_file}: {path!r}")
+        if path not in seen:
+            seen.add(path)
+            selected.append(path)
+    if not selected:
+        raise ValueError(f"empty suite list in {files_file}")
+    return selected
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
     parser.add_argument("--shard", help="zero-based i/n over the library and checked source cases")
+    parser.add_argument("--files-file", type=Path,
+                        help="newline-delimited subset of known suites to partition and run with --shard")
     args = parser.parse_args()
     exe = args.compiler.resolve()
     if args.shard is None:
+        if args.files_file is not None:
+            parser.error("--files-file requires --shard")
         fixtures(exe)
         files = suites()
         for n in (1, 12, 14, len(files)):
@@ -205,7 +228,7 @@ def main():
                 raise RuntimeError("incomplete, duplicated or unstable test shards")
     else:
         i, n = map(int, args.shard.split("/"))
-        files = suites()
+        files = load_selected_suites(args.files_file) if args.files_file is not None else suites()
         if not 0 <= i < n <= len(files):
             parser.error("invalid or empty shard")
         for path in partitions(files, n)[i]:

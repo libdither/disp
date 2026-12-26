@@ -243,4 +243,55 @@ DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_boot" \
   "$repo/scripts/bootstrap.sh" --seed "$tmp/seed-stable" -o "$repo/bin/disp-native" >/dev/null
 grep -q ':vc=1$' "$log" || { echo "FAIL 10b: expected fast local build to leave DISP_VIEW_CACHE enabled, got:"; cat "$log"; exit 1; }
 
-echo "test-bootstrap-seed: 10/10 passed"
+# 11. --stage1-view-cache enables DISP_VIEW_CACHE=1 on Stage 1 only, keeping Stage 2/3 at vc=0
+echo "change-stage1-vc" >> "$repo/lib/frontend/cli.disp"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_NO_SEED_DOWNLOAD=1 DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --seed "$tmp/seed-stable" --verify-fixpoint --stage1-view-cache -o "$repo/bin/disp-native" >/dev/null
+[[ "$(sed -n '1p' "$log")" == *":vc=1" && "$(sed -n '2p' "$log")" == *":vc=0" ]] || {
+  echo "FAIL 11: expected Stage-1 vc=1 and Stage-2 vc=0, got:"; cat "$log"; exit 1
+}
+
+# 12. --exact-seed-only succeeds on exact verified seed hit and fails closed on mismatch or corrupt hash
+echo "change-exact-only" >> "$repo/lib/frontend/cli.disp"
+key_exact="$("$repo/scripts/compiler-key.sh")"
+publish_remote_seed "$tmp/seed-v0" "$key_exact"
+rm -rf "$shared" "$repo/bin/disp-native"*
+mkdir -p "$shared"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null
+[[ ! -s "$log" && -x "$repo/bin/disp-native" && -r "$repo/bin/disp-native.fixpoint" ]] || {
+  echo "FAIL 12a: --exact-seed-only should install verified seed with 0 builds"; exit 1
+}
+# Corrupt decompressed binary sha256 -> must fail closed (exit nonzero, 0 builds)
+rm -rf "$shared" "$repo/bin/disp-native"*
+mkdir -p "$shared"
+echo "0000000000000000000000000000000000000000000000000000000000000000" > "$remote/disp-native-linux-x86_64.sha256"
+if DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null 2>&1; then
+  echo "FAIL 12b: --exact-seed-only must reject corrupted binary sha256" >&2
+  exit 1
+fi
+[[ ! -s "$log" && ! -e "$repo/bin/disp-native" ]] || {
+  echo "FAIL 12b: --exact-seed-only must not build or install on checksum failure"; exit 1
+}
+# Mismatched compiler key -> must fail closed (exit nonzero, 0 builds)
+publish_remote_seed "$tmp/seed-v0" "1111111111111111111111111111111111111111111111111111111111111111"
+if DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --exact-seed-only --verify-fixpoint -o "$repo/bin/disp-native" >/dev/null 2>&1; then
+  echo "FAIL 12c: --exact-seed-only must fail on key mismatch" >&2
+  exit 1
+fi
+[[ ! -s "$log" ]] || { echo "FAIL 12c: --exact-seed-only must not build on key mismatch"; exit 1; }
+
+# 13. --rebuild bypasses exact cache and seed-latest hits and runs full fixpoint verification
+publish_remote_seed "$tmp/seed-v0" "$key_exact"
+: > "$log"
+DISP_CACHE_DIR="$shared" DISP_SEED_URL="file://$remote" DISP_BOOT_BIN="$mock_boot" \
+  "$repo/scripts/bootstrap.sh" --from-seed --verify-fixpoint --rebuild -o "$repo/bin/disp-native" >/dev/null
+[[ "$(wc -l < "$log")" -eq 2 ]] || {
+  echo "FAIL 13: --rebuild must run 2-stage fixpoint even when seed-latest matches key, got:"; cat "$log"; exit 1
+}
+
+echo "test-bootstrap-seed: 13/13 passed"

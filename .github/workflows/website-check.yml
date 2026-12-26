@@ -2,6 +2,12 @@ name: Website checks
 
 on:
   workflow_call:
+    inputs:
+      snapshot-artifact:
+        description: Optional artifact name containing prebuilt website/static/kernel.snap
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -22,6 +28,17 @@ jobs:
       - name: Install
         working-directory: website
         run: npm ci
+      - name: Download playground compiler snapshot artifact
+        if: ${{ inputs.snapshot-artifact != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.snapshot-artifact }}
+          path: website/static
+      - name: Ensure playground compiler snapshot
+        if: ${{ !inputs.snapshot-artifact }}
+        env:
+          DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
+        run: python scripts/web-compiler.py --ensure
       - name: Typecheck
         working-directory: website
         run: npx svelte-kit sync && npm run check
