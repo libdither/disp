@@ -1,0 +1,17 @@
+// lint-allow-file(no-pair-chain)
+open use "../surface.disp"
+open use "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use "store_refinement.disp"
+
+// Smoke tests verifying runtime behavior matches the proved VDC cells.
+let f0 := (false, nil)
+let b0 := encode_env(f0)
+test b0 = (false, nil, nil, nil, nil, nil)
+let f1 := (false, [OpEnv.LMemo(1, 2), OpEnv.LPred(v_leaf, v_false), OpEnv.LEq(v_sym(0), v_leaf),
+	Layer.LTyped(v_sym(1), v_conc(Nat)), OpEnv.LSubst(2, v_leaf)])
+let b1 := encode_env(f1)
+test env_lookup_tagged(b1.snd.snd.snd.snd.snd, ENV_TYPED, v_sym(1)) = env_lookup_tagged(f1.snd, ENV_TYPED, v_sym(1))
+test resolve_head(b1.snd.fst, v_sym(2)) = resolve_head(f1.snd, v_sym(2))
+test deep_resolve(b1.snd.fst, v_stem(v_sym(2))) = deep_resolve(f1.snd, v_stem(v_sym(2)))
+test compare_head(b1.snd.snd.snd.snd.fst, v_sym(0), v_leaf) = compare_head(f1.snd, v_sym(0), v_leaf)

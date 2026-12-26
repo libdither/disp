@@ -1,0 +1,173 @@
+// Untrusted proof-step trace recorder for `core/min_kernel.disp` (Layer 1 minimal kernel).
+// Records the exact normalized child `Req`s at every `ProofOp` step; Lean 4 & Rocq 9 independently
+// re-verify every single step against `MinLift.dispatch_row_m` with zero axioms.
+// lint-allow-file(no-tree-type, max-params, no-pair-chain)
+raw open use raw "../../core/primitives.disp"
+raw open use raw "../../core/min_kernel.disp"
+
+// Trace node tags:
+//   0 : Pruned(req)
+//   1 : Left(req, sub_trace)
+//   2 : Right(req, sub_trace)
+//   3 : Step(req, child_reqs, child_traces)
+
+raw let mtrace_on_op := {ctx, goal, steps, k, f} =>
+	if let Stem((tag, A, rest, resume)) = read_op(ctx.fst, goal, steps) {
+		let pf := if (resume == t(eff_pure)) { k } else { k.fst }
+		let head := f(A, rest, pf)
+		if (resume == t(eff_pure)) { head }
+		else {
+			let next := (ty_fact(ctx.fst, tag, A, rest), ctx.snd)
+			let g2 := if (valid_goal(goal)) { (1, (goal.snd.fst, goal.snd.snd.fst, (1, (resume, t(t), nil)))) }
+				else { (0, (1, (resume, t(t), nil))) }
+			let tail := (next, g2, k.snd)
+			if (is_nil(head)) { [tail] }
+			else if (is_nil(head.snd)) { [head.fst, tail] }
+			else { [head.fst, head.snd.fst, tail] }
+		}
+	} else { nil }
+
+raw let mtrace_form := {ctx, lvl, A, fam, k} => {
+	let U := t(Universe(lvl))
+	let u := ctx.snd
+	[(ctx, goal_call(U, A), k.fst),
+	 ((ty_assume(ctx.fst, A, u), succ(u)), (0, (1, (fam, v_sym(u), [(1, U)]))), k.snd)]
+}
+
+raw let mtrace_split3 := {env, u, n, goal, k} => {
+	let br := {val, nx, p} => ((split_facts(env.snd, ((env.fst, cons((1, (u, val)), env.snd)), nx), env), nx), goal, p)
+	[br(t(t), n, k.fst), br(v_stem(v_sym(n)), succ(n), k.snd.fst), br(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n)), k.snd.snd)]
+}
+
+raw let mtrace_step_hyp := {ctx, goal, u, P, steps, k} => {
+	let env := ctx.fst
+	let x := v_sym(u)
+	let scan := sequence_at(steps, ctx, true, m_step_core_go(true, resolve_head(env.snd, P), resolve_head(env.snd, x), nil))
+	if let Stem(parts) = scan {
+		[((after_subst(ctx, learn_sequence_base(8, ctx, steps, parts)), ctx.snd), goal, k)]
+	} else {
+		let m := scan.snd
+		let (q, w, st) := m.snd
+		if (is_fork(m) && m.fst == 2 && v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q)) && descendant_of(env, u, w)) {
+			let n := ctx.snd
+			let arm := {val, nx} => {
+				let e1 := inv_step(steps, ((env.fst, cons((1, (w.snd, val)), env.snd)), nx), m_step_core_go(true, q, val, st))
+				(split_facts(env.snd, (e1, nx), env), nx)
+			}
+			[(arm(t(t), n), goal, k.fst),
+			 (arm(v_stem(v_sym(n)), succ(n)), goal, k.snd.fst),
+			 (arm(v_fork(v_sym(n), v_sym(succ(n))), succ(succ(n))), goal, k.snd.snd)]
+		} else if (not(is_fork(m) && m.fst == 2) || is_nil(st)) {
+			[((after_subst(ctx, invert_base(0, ctx, m, false)), ctx.snd), goal, k)]
+		} else if (is_fork(st.fst) && st.fst.fst == 1) {
+			if let Stem((yes, no)) = decode_branch_fn(st.fst.snd) {
+				let br := {e, v} => after_subst(ctx, inv_step(steps, (e, ctx.snd), m_deliver_go(st.snd, true, v)))
+				let e_pos := if (v_is_eq1(q)) { assume_eq_pair(env, q.snd, w) } else if (v_is_sym(w)) { (env.fst, cons((3, (w, q)), env.snd)) } else { env }
+				let e_neg := if (v_is_eq1(q)) { (env.fst, cons((10, (q.snd, w)), env.snd)) } else { env }
+				[((br(e_pos, yes), ctx.snd), goal, k.fst), ((br(e_neg, no), ctx.snd), goal, k.snd)]
+			} else { nil }
+		} else { nil }
+	}
+}
+
+raw let mtrace_fn_call := {ctx, goal, f, A, fam, x, steps, pf_x, k} =>
+	if let Stem(rty) = eval_mach(ctx.fst, steps, (1, (fam, x, nil))) {
+		let u := ctx.snd
+		let next := (ctx.fst, succ(u))
+		let env0 := if (v_k_shaped(f)) { ty_assume_base(next, rty, v_right(f)) } else { ctx.fst }
+		let env1 := ty_assume_base((env0, succ(u)), rty, v_sym(u))
+		let e2 := after_subst(next, env1)
+		[(ctx, goal_call(A, x), pf_x), ((((e2.fst, cons((9, ((f, x), u)), e2.snd)), succ(u))), goal, k)]
+	} else { nil }
+
+raw let mtrace_op_children := {ctx, goal, op, k} => {
+	let tag := op.fst
+	let arg := op.snd
+	if (is_leaf(tag)) { nil }
+	else if (tag == 1) {
+		let vg := valid_goal(goal)
+		let gm := if (vg) { goal.snd.snd.snd } else { goal.snd }
+		if let Stem((A, v, thunk)) = sequence_at(arg, ctx, vg, gm) {
+			let g1 := if (vg) { (1, (goal.snd.fst, goal.snd.snd.fst, (1, (A, v, nil)))) } else { (0, (1, (A, v, nil))) }
+			let g2 := if (vg) { (1, (goal.snd.fst, goal.snd.snd.fst, (1, (thunk, t(t), nil)))) } else { (0, (1, (thunk, t(t), nil))) }
+			[(ctx, g1, k.fst), ((after_subst(ctx, ty_assume_base(ctx, A, v)), ctx.snd), g2, k.snd)]
+		} else { nil }
+	} else if (tag == 2) {
+		mtrace_step_hyp(ctx, goal, arg.fst, arg.snd.fst, arg.snd.snd, k)
+	} else if (tag == 3) {
+		[(ctx, goal_call(t(arg.fst), t(arg.snd)), k.fst),
+		 ((after_subst(ctx, ty_assume_base(ctx, t(arg.fst), t(arg.snd))), ctx.snd), goal, k.snd)]
+	} else if (tag == 4) {
+		let (_, root, m) := goal.snd
+		let cur := m_steps_env_go(arg, ctx.fst, true, m)
+		if (is_fork(cur) && cur.fst == 2) {
+			let (q, w, _) := cur.snd
+			if (v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q)) && descendant_of(ctx.fst, root, w)) {
+				mtrace_split3(ctx.fst, w.snd, ctx.snd, goal, k)
+			} else {
+				let (a, b) := (resolve_head(ctx.fst.snd, q.snd), resolve_head(ctx.fst.snd, w))
+				[((split_facts(ctx.fst.snd, (assume_eq_pair(ctx.fst, a, b), ctx.snd), ctx.fst), ctx.snd), goal, k.fst),
+				 ((split_facts(ctx.fst.snd, ((ctx.fst.fst, cons((10, (a, b)), ctx.fst.snd)), ctx.snd), ctx.fst), ctx.snd), goal, k.snd)]
+			}
+		} else {
+			let w := resolve_head(ctx.fst.snd, cur.snd)
+			mtrace_split3(ctx.fst, w.snd, ctx.snd, goal, k)
+		}
+	} else if (tag == 6) {
+		mtrace_on_op(ctx, goal, arg, k, {A, rest, pf} => {
+			let (fam, fn) := (v_left(rest), v_right(rest))
+			if (valid_goal(goal)) { mtrace_form(ctx, goal.snd.fst, A, fam, pf) }
+			else {
+				let u := ctx.snd
+				let e := ty_assume(ctx.fst, A, u)
+				[((e, succ(u)), goal_body(fam, fn, v_sym(u)), pf)]
+			}
+		})
+	} else if (tag == 7) {
+		let (f0, sig, x0, steps) := arg
+		mtrace_fn_call(ctx, goal, resolve_head(ctx.fst.snd, f0), sig.fst, sig.snd, resolve_head(ctx.fst.snd, x0), steps, k.fst, k.snd)
+	} else if (tag == 8) {
+		let fuel := if (is_zero(arg)) { 32 } else { arg }
+		mtrace_on_op(ctx, goal, fuel, k, {j, X, pf} => {
+			let lvl := stem_child(j)
+			if (valid_goal(goal)) { nil }
+			else if (env_has_univ_le(ctx.fst.snd, X, lvl) || decides(ctx, X, fuel)) { nil }
+			else {
+				let u := ctx.snd
+				[((ty_assume(ctx.fst, t(Tree), u), succ(u)), (1, (lvl, u, (1, (X, v_sym(u), nil)))), pf)]
+			}
+		})
+	} else if (tag == 9) {
+		let (steps, lvl) := arg
+		if let Stem((T, _)) = transfer_scan(steps, ctx.fst, to_call(steps, ctx.fst, goal.snd)) {
+			[(ctx, goal_call(t(Universe(lvl)), T), k)]
+		} else { nil }
+	} else { nil }
+}
+
+raw rec mtrace_engine := {branch, req} => {
+	let (ctx, goal, pf) := req
+	if (ctx.fst.fst) { (0, req, t) }
+	else if let Fork(l, r) = branch {
+		if (branch == pf) {
+			let op := pf.fst.snd
+			let ch_reqs := mtrace_op_children(ctx, goal, op, r)
+			let rec map_ch := {rs} => match rs { Fork(cr, rest) => cons(mtrace_engine(r, cr), map_ch(rest)), _ => nil }
+			(3, req, (ch_reqs, map_ch(ch_reqs)))
+		} else if (pf == l) { (1, req, mtrace_engine(l, req)) }
+		else { (2, req, mtrace_engine(r, req)) }
+	} else { (0, req, t) }
+}
+
+raw rec mtrace_deps := {env, deps} =>
+	match deps {
+		Fork(dep, rest) => mtrace_deps(ty_import_product(dep.snd.snd.snd.fst, env, dep.snd.snd.fst), rest),
+		_ => env,
+	}
+
+raw mtrace_cert := {c} => {
+	let (_, deps, ty, val, pf) := c
+	let env := mtrace_deps(empty_env, deps)
+	let req := ((env, 0), goal_call(t(ty), t(val)), pf)
+	(env, mtrace_engine(pf, req))
+}

@@ -5,10 +5,18 @@ on:
     branches: [main]
     paths:
       - 'core/**'
+      - 'lib/theories/*witness*'
+      - 'lib/theories/*trace_cert*'
+      - 'lib/theories/bakeoff_d1_d2.disp'
+      - 'lib/theories/ref_gat.disp'
       - '.github/workflows/core.yml'
   pull_request:
     paths:
       - 'core/**'
+      - 'lib/theories/*witness*'
+      - 'lib/theories/*trace_cert*'
+      - 'lib/theories/bakeoff_d1_d2.disp'
+      - 'lib/theories/ref_gat.disp'
       - '.github/workflows/core.yml'
   workflow_dispatch:
 
@@ -23,22 +31,31 @@ jobs:
   core-export-test:
     name: Core Export & Disp Tests
     runs-on: ubuntu-26.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Bootstrap the native Disp frontend
         run: ./scripts/bootstrap.sh
       - run: echo "DISP_NATIVE=bin/disp-native" >> "$GITHUB_ENV"
-      - name: Verify kernel.lock.json and generate Lean/Rocq core proofs
-        run: ./core/verify.sh --export
+      - name: Verify kernel.lock.json and generate Lean/Rocq core + witness proofs
+        run: ./core/verify.sh --export --witness
+      - name: Verify min_kernel.lock.json and generate Lean/Rocq minimal-kernel + witness proofs
+        run: ./core/verify_min.sh --export
       - name: Verify power_kernels.lock.json and generate Lean/Rocq extension proofs
         run: ./core/verify_ext.sh --export
       - name: Stage default (buckets) proof exports for both proof checkers
         run: |
           mkdir buckets
-          cp --parents core/lean/{Kernel,Ext}{Tree,Lift}.lean core/rocq/{Kernel,Ext}{Tree,Lift}.v "$PWD/buckets/"
+          cp --parents \
+            core/lean/{Kernel,Ext,Min,Witness,MinWitness}{Tree,Lift}.lean \
+            core/lean/{FastLift,MinFastLift,WitnessSteps,MinWitnessSteps}.lean \
+            core/rocq/{Kernel,Ext,Min,Witness,MinWitness}{Tree,Lift}.v \
+            core/rocq/{FastLift,MinFastLift}.v \
+            "$PWD/buckets/"
       - name: Run core runtime and soundness tests
         run: ./core/verify.sh --test
+      - name: Run minimal-kernel witness & bake-off tests
+        run: ./core/verify_min.sh --test
       - name: Export the flat specialization for both proof checkers
         run: |
           mkdir flat
@@ -62,7 +79,7 @@ jobs:
       matrix:
         store: [buckets, flat]
     runs-on: ubuntu-26.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -87,13 +104,38 @@ jobs:
       - name: Compile Lean 4 core proofs, zero sorry and zero custom axioms
         run: |
           if [[ "${{ matrix.store }}" == buckets ]]; then
-            PAIRED_EXPORTS=core/paired ./core/verify.sh --lean --strict --paired
+            PAIRED_EXPORTS=core/paired ./core/verify.sh --lean --strict --paired --witness
           else
             ./core/verify.sh --lean --strict
           fi
       - name: Compile Lean 4 extension proofs, zero sorry and zero custom axioms
         if: matrix.store == 'buckets'
         run: ./core/verify_ext.sh --lean --strict
+
+  core-min-lean:
+    name: Core Minimal-Kernel Lean 4 Verification
+    needs: core-export-test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: buckets
+          path: core
+      - uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-lean4-v4.30.0-${{ runner.os }}-${{ runner.arch }}
+      - name: Install Lean 4.30.0 (via elan)
+        run: |
+          if [ ! -x "$HOME/.elan/bin/lean" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain leanprover/lean4:v4.30.0
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Compile Lean 4 minimal-kernel + 2-hop witness proofs, zero sorry and zero custom axioms
+        run: ./core/verify_min.sh --lean --strict
 
   core-rocq:
     name: Core Rocq 9 Verification
@@ -102,7 +144,7 @@ jobs:
       matrix:
         store: [buckets, flat]
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -119,15 +161,33 @@ jobs:
             bash -lec '
               eval "$(opam env)"
               if [ "$STORE" = buckets ]; then
-                PAIRED_EXPORTS=core/paired ./core/verify.sh --rocq --strict --paired
+                PAIRED_EXPORTS=core/paired ./core/verify.sh --rocq --strict --paired --witness
                 ./core/verify_ext.sh --rocq --strict
               else
                 ./core/verify.sh --rocq --strict
               fi'
 
+  core-min-rocq:
+    name: Core Minimal-Kernel Rocq 9 Verification
+    needs: core-export-test
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: buckets
+          path: core
+      - name: Compile Rocq 9 minimal-kernel + 2-hop witness proofs, zero Admitted and zero axioms
+        run: |
+          docker run --rm -v "$PWD:/work:ro" -w /work rocq/rocq-prover:9.1 \
+            bash -lec '
+              eval "$(opam env)"
+              ./core/verify_min.sh --rocq --strict'
+
   core-check:
     name: Core Verification Summary
-    needs: [core-export-test, core-lean, core-rocq]
+    needs: [core-export-test, core-lean, core-rocq, core-min-lean, core-min-rocq]
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
