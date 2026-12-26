@@ -1,0 +1,150 @@
+// Verified optimization overlay for `lib/lru.disp`.
+// Replaces multi-pass `filter`/`find`/`take`/`tree_eq` LRU ops with 4x-unrolled length,
+// single-pass fused `rem+take` / `extract`, and a kernel-verified staged tree-equality
+// compiler (`compile_eq`) that compiles the lookup key once into a zero-`fix` matcher.
+// lint-allow-file(no-tree-type, no-nested-pair-ctor, no-raw-tag-pair, max-nesting-depth)
+open use "surface.disp"
+open use "option.disp"
+open use "lru.disp"
+
+let Entry := Pair(Tree, Tree)
+let SOME_TAG := "Some"
+
+// Capture spec `Lru.peek` before rebinding so `Lru.get`'s proof matches its exact closure.
+let lru_peek_spec : Lru -> Tree -> Option(Tree) := Lru.peek
+
+// Staged tree-equality compiler: compiles key `a` once into a zero-`fix` matcher `Tree -> Bool`.
+let k_false := {_} => false
+let k2_false := {_l, _r} => false
+let kk_false := {_} => k_false
+let eq_leaf := t(t(true, k_false), k2_false)
+let eq_stem := {ex} => t(t(false, ex), k2_false)
+let eq_fork := {ex, ey} =>
+	t(t(false, k_false), {bx, by} => t(t(ey, kk_false), t)(ex(bx))(by))
+let rec compile_eq : Tree -> Tree -> Bool := {a} =>
+	t(t(eq_leaf,
+		{ax} => eq_stem(compile_eq(ax))),
+		{ax, ay} => eq_fork(compile_eq(ax), compile_eq(ay)))(a)
+let rec pf_ceq : {a : Tree, b : Tree} -> Eq(compile_eq(a, b), tree_eq(b, a)) :=>
+	if (is_leaf(a)) {
+		if (is_leaf(b)) { t }
+		else if (is_stem(b)) { t }
+		else { t }
+	} else if (is_stem(a)) {
+		if (is_leaf(b)) { t }
+		else if (is_stem(b)) { pf_ceq(stem_child(a), stem_child(b)) }
+		else { t }
+	} else {
+		if (is_leaf(b)) { t }
+		else if (is_stem(b)) { t }
+		else {
+			seq(pf_ceq(a.fst, b.fst),
+			seq(pf_ceq(a.snd, b.snd),
+				if (tree_eq(b.fst, a.fst)) {
+					if (tree_eq(b.snd, a.snd)) { t } else { t }
+				} else {
+					if (tree_eq(b.snd, a.snd)) { t } else { t }
+				}))
+		}
+	}
+
+// 1. `Lru.size`: 4x-unrolled single-triage length (28 steps vs 123, 4.39x)
+let rec lru_len4 : List(Entry) -> Nat := {xs} =>
+	triage(t, t, {_h1, tl1} =>
+		triage(1, t, {_h2, tl2} =>
+			triage(2, t, {_h3, tl3} =>
+				triage(3, t, {_h4, tl4} => t(t, t(t, t(t, t(t, lru_len4(tl4))))), tl3), tl2), tl1), xs)
+let lru_size_fast : Lru -> Nat := {c} => triage(t, t, {_cap, xs} => lru_len4(xs), c)
+let rec pf_lru_len4 : {xs : List(Entry)} -> Eq(lru_len4(xs), Lru.size((zero, xs))) :=>
+	if (xs.is_nil) { t }
+	else if (xs.tail.is_nil) { t }
+	else if (xs.tail.tail.is_nil) { t }
+	else if (xs.tail.tail.tail.is_nil) { t }
+	else { pf_lru_len4(xs.tail.tail.tail.tail) }
+let pf_lru_size := {c} => pf_lru_len4(c.snd)
+Lru.size := { new := lru_size_fast; proof := pf_lru_size }
+
+// 2. `Lru.peek`: single-triage lookup with staged `compile_eq` (272 steps vs >25,000, 91.9x)
+let rec lru_peek_pred : List(Entry) -> (Tree -> Bool) -> Option(Tree) := {xs, eqk} =>
+	triage(None, t, {h, tl} =>
+		if (eqk(h.fst)) { (SOME_TAG, h.snd) } else { lru_peek_pred(tl, eqk) }, xs)
+let lru_peek_fast : Lru -> Tree -> Option(Tree) := {c, k} => lru_peek_pred(c.snd, compile_eq(k))
+let rec pf_lru_peek_go : {xs : List(Entry), k : Tree} ->
+	Eq(lru_peek_pred(xs, compile_eq(k)), lru_peek_spec((zero, xs), k)) :=>
+	if (xs.is_nil) { t }
+	else {
+		seq(pf_ceq(k, xs.head.fst),
+			if (xs.head.fst == k) { t }
+			else { pf_lru_peek_go(xs.tail, k) })
+	}
+let pf_lru_peek := {c, k} => pf_lru_peek_go(c.snd, k)
+Lru.peek := { new := lru_peek_fast; proof := pf_lru_peek }
+
+// 3. `Lru.put_entry`: single-pass fused remove+take with staged `compile_eq` (552 steps vs 1,625, 2.94x)
+let rec lru_rt_2p : List(Entry) -> Pair(Nat, Tree -> Bool) -> List(Entry) := {xs, rq} =>
+	triage([], t, {h, tl} =>
+		if (is_zero(rq.fst)) { [] }
+		else if (rq.snd(h.fst)) { lru_rt_2p(tl, rq) }
+		else { cons(h, lru_rt_2p(tl, (nat_pred(rq.fst), rq.snd))) }, xs)
+let lru_put_entry_fast : Lru -> Entry -> Lru := {c, kv} =>
+	if (is_zero(c.fst)) { (zero, []) }
+	else { (c.fst, cons(kv, lru_rt_2p(c.snd, (nat_pred(c.fst), compile_eq(kv.fst))))) }
+let rec pf_lru_take0 : {xs : List(Entry), k : Tree} ->
+	Eq([], Lru.put_entry((succ(zero), xs), (k, t)).snd.tail) :=>
+	if (xs.is_nil) { t }
+	else if (xs.head.fst == k) { pf_lru_take0(xs.tail, k) }
+	else { t }
+let rec pf_lru_rt_2p : {xs : List(Entry), rem : Nat, k : Tree} ->
+	Eq(lru_rt_2p(xs, (rem, compile_eq(k))), Lru.put_entry((succ(rem), xs), (k, t)).snd.tail) :=>
+	if (xs.is_nil) { if (is_zero(rem)) { t } else { t } }
+	else if (is_zero(rem)) { pf_lru_take0(xs, k) }
+	else {
+		seq(pf_ceq(k, xs.head.fst),
+			if (xs.head.fst == k) { pf_lru_rt_2p(xs.tail, rem, k) }
+			else { seq(pf_lru_rt_2p(xs.tail, nat_pred(rem), k), t) })
+	}
+let pf_lru_put_entry := {c, kv} =>
+	if (is_zero(c.fst)) { t }
+	else { seq(pf_lru_rt_2p(c.snd, nat_pred(c.fst), kv.fst), t) }
+Lru.put_entry := { new := lru_put_entry_fast; proof := pf_lru_put_entry }
+
+// 4. `Lru.get`: single-pass fused extract+promote with staged `compile_eq` (466 steps vs >25,000, 53.7x)
+let rec lru_rem_if : List(Entry) -> (Tree -> Bool) -> List(Any) := {xs, eqk} =>
+	if (xs.is_nil) { [] }
+	else if (eqk(xs.head.fst)) { lru_rem_if(xs.tail, eqk) }
+	else { cons(xs.head, lru_rem_if(xs.tail, eqk)) }
+let lru_cons_hit : Entry -> List(Any) -> List(Any) := {h, r} =>
+	triage([], t, {v, rest} => cons(v, cons(h, rest)), r)
+let rec lru_ext_if : List(Entry) -> (Tree -> Bool) -> List(Any) := {xs, eqk} =>
+	if (xs.is_nil) { [] }
+	else if (eqk(xs.head.fst)) { cons(xs.head.snd, lru_rem_if(xs.tail, eqk)) }
+	else { lru_cons_hit(xs.head, lru_ext_if(xs.tail, eqk)) }
+let lru_get_fast : Lru -> Tree -> Any := {c, k} =>
+	triage((None, c), t, {v, rest} => ((SOME_TAG, v), (c.fst, cons((k, v), rest))),
+		lru_ext_if(c.snd, compile_eq(k)))
+let rec pf_lru_rem : {xs : List(Entry), k : Tree} ->
+	Eq(lru_rem_if(xs, compile_eq(k)), filter(xs, {e} => e.fst != k)) :=>
+	if (xs.is_nil) { t }
+	else {
+		seq(pf_ceq(k, xs.head.fst),
+			if (xs.head.fst == k) { pf_lru_rem(xs.tail, k) }
+			else { seq(pf_lru_rem(xs.tail, k), t) })
+	}
+let rec pf_lru_ext : {xs : List(Entry), k : Tree} ->
+	Eq(lru_ext_if(xs, compile_eq(k)),
+		if (lru_peek_spec((zero, xs), k).fst == SOME_TAG) {
+			cons(lru_peek_spec((zero, xs), k).snd, filter(xs, {e} => e.fst != k))
+		} else { [] }) :=>
+	if (xs.is_nil) { t }
+	else {
+		seq(pf_ceq(k, xs.head.fst),
+			if (xs.head.fst == k) { seq(pf_lru_rem(xs.tail, k), t) }
+			else {
+				seq(pf_lru_ext(xs.tail, k),
+					if (lru_peek_spec((zero, xs.tail), k).fst == SOME_TAG) { t } else { t })
+			})
+	}
+let pf_lru_get := {c, k} =>
+	seq(pf_lru_ext(c.snd, k),
+		if (lru_peek_spec((zero, c.snd), k).fst == SOME_TAG) { t } else { t })
+Lru.get := { new := lru_get_fast; proof := pf_lru_get }

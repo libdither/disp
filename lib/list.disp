@@ -151,6 +151,6 @@ let rec bump_idx : Implicit({A} => List(Pair(Nat, A)) -> List(Pair(Nat, A))) := 
 
 let rec list_enum_spec : Implicit({A} => List(A) -> List(Pair(Nat, A))) := {xs} =>
 	if (xs.is_nil) { [] } else { cons((zero, xs.head), bump_idx(list_enum_spec(xs.tail))) }
-guard(fn_equiv_guard(LT)) List.enumerate : Implicit({A} => List(A) -> List(Pair(Nat, A))) := list_enum_spec
+guard(typed_fn_equiv_guard(LT, List(Pair(Nat, Any)))) List.enumerate : Implicit({A} => List(A) -> List(Pair(Nat, A))) := list_enum_spec
 
 List.dedup : List(Tree) -> List(Tree) := dedup
