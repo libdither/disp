@@ -1577,16 +1577,23 @@ mod tests {
 
     #[test]
     fn runtime_install_and_bench_aarch64_tree_end_to_end() {
-        // Real AArch64 `rt_mk_fork(ctx, args[0], args[1])` machine code:
+        // Real AArch64 `rt_mk_fork(ctx, args[0], args[1])` with a short 2,000-iteration spin
+        // so `cntvct_el0` ticks are strictly positive even on 10-24 MHz ARM64 timers:
         //   stp x29, x30, [sp, #-16]!
+        //   movz x10, #2000
+        // 1: subs x10, x10, #1
+        //   b.ne 1b
         //   ldr x9, [x0, #56]
         //   ldr x2, [x1, #8]
         //   ldr x1, [x1, #0]
         //   blr x9
         //   ldp x29, x30, [sp], #16
         //   ret
-        let insns: [u32; 7] = [
+        let insns: [u32; 10] = [
             0xa9bf_7bfd,
+            0xd280_fa0a, // movz x10, #2000
+            0xf100_054a, // subs x10, x10, #1
+            0x54ff_ffe1, // b.ne -4
             0xf940_1c09,
             0xf940_0422,
             0xf940_0021,
@@ -1660,7 +1667,7 @@ mod tests {
             assert_eq!(a.decode_disp_string(ttag).as_deref(), Some("Err"));
             assert_eq!(a.decode_disp_string(tmsg).as_deref(), Some("trap"));
 
-            // Strict-kernel disabled morphisms rejects Runtime/install_aarch64
+            // Strict-kernel disabled morphisms rejects both install_aarch64 and bench_aarch64_tree
             a.disable_morphisms();
             let inst_prog2 = make_single_op_eff(&mut a, "Runtime", "install_aarch64", inst_arg);
             let inst_res2 = a.exec_disp_io(inst_prog2, &mut host, 16, 1_000_000).unwrap();
@@ -1668,6 +1675,13 @@ mod tests {
                 panic!("expected Fork result from disabled install_aarch64");
             };
             assert_eq!(a.decode_disp_string(itag2).as_deref(), Some("Err"));
+
+            let bench_prog2 = make_single_op_eff(&mut a, "Runtime", "bench_aarch64_tree", bench_arg);
+            let bench_res2 = a.exec_disp_io(bench_prog2, &mut host, 16, 1_000_000).unwrap();
+            let arena::Node::Fork(btag2, _) = a.node(bench_res2.exit_tree) else {
+                panic!("expected Fork result from disabled bench_aarch64_tree");
+            };
+            assert_eq!(a.decode_disp_string(btag2).as_deref(), Some("Err"));
         } else {
             assert_eq!(a.decode_disp_string(btag).as_deref(), Some("Err"));
             assert_eq!(a.decode_disp_string(itag).as_deref(), Some("Err"));
