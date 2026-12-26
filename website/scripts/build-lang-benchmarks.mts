@@ -420,7 +420,7 @@ const LANG_META: LangMeta[] = [
   { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel" },
-  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 CLBG compiled from .disp (raw x86-64 surface DSL) to zero-libc ELF64, calibrated onto CLBG via same-workload / same-thread gcc -O3 -fopenmp C`, isDisp: true, isIdeal: false },
+  { id: "disp-today", label: "Disp (today)", family: "disp", tier: 4, tierNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot + checked-IO ELF64 Startup + 10/10 pure ordinary Disp CLBG compiled via certified unboxed U64/F64 x86-64 lowering (zero manual assembly / zero staged DSL), calibrated onto CLBG via paired 4-core official CLBG gcc baselines`, isDisp: true, isIdeal: false },
   { id: "disp-ideal", label: "Disp (goal)", family: "disp", tier: 4, tierNote: `Unmeasured north-star goal: ${KERNEL_TCB_LOC}-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust`, isDisp: true, isIdeal: true },
 ]
 
@@ -436,7 +436,7 @@ const dispD4: DispD4Run[] = [{
   key: startup.key, mode: "x86-64 ELF64 (kernel-checked IO)",
   startupMs: startup.medianMs, minRamMb: startup.maxRssMb, elfBytes: startup.elfBytes,
   dispGzBytes: startup.dispGzBytes, sourceFile: startup.sourceFile,
-  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by bin/disp.`,
+  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by bin/disp-native.`,
 }]
 
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
@@ -584,8 +584,9 @@ async function loadD1Clbg() {
   }))
 
   // Disp (today) in D1 CLBG: calibrated from real standalone zero-libc x86-64 ELF64 binaries
-  // compiled from `.disp` (`raw` x86-64 surface DSL) using same-CPU same-workload /
-  // same-thread `gcc -O3 -march=native -fopenmp` C baselines (`scripts/bench-x86-elf.ts --compare-c`).
+  // compiled from pure ordinary Disp (`bench/clbg/*.disp`, certified unboxed U64/F64 lowering,
+  // zero manual x86 assembly / zero staged DSL) paired head-to-head against the exact pinned
+  // 4-core official CLBG `gcc` submissions (`scripts/bench-clbg.py --status-artifact`).
   // Code size is the direct uncalibrated gzipped `.disp` source size.
   const nativeByKey = new Map(nativeRows.filter(r => r.isClbg).map(r => [r.key, r]))
   const cByTask = subsByLangTask.get("c")
@@ -593,10 +594,14 @@ async function loadD1Clbg() {
     const nr = nativeByKey.get(t.key)
     const cSubs = cByTask?.get(t.key)
     if (!nr || nr.ratioVsC == null || !cSubs || cSubs.length === 0) continue
-    const cFast = cSubs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
-    const estSec = Math.max(0.01, cFast.elapsedSec * nr.ratioVsC)
+    // Anchor directly to the exact CLBG gcc submission that was paired locally (e.g. "mandelbrot-gcc-6" -> gcc #6).
+    const entryMatch = nr.cEntry?.match(/-(gcc|clang)-(\d+)$/)
+    const cAnchor =
+      (entryMatch && cSubs.find(s => s.clbgLang === entryMatch[1] && s.progId === entryMatch[2])) ||
+      cSubs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
+    const estSec = Math.max(0.01, cAnchor.elapsedSec * nr.ratioVsC)
     const rssRatio = nr.maxRssMb / Math.max(0.5, nr.cMaxRssMb ?? nr.maxRssMb)
-    const estMemMb = Math.max(nr.maxRssMb, cFast.memMb * rssRatio)
+    const estMemMb = Math.max(nr.maxRssMb, cAnchor.memMb * rssRatio)
     dispTodayMap.set(t.key, [
       {
         task: t.key,
@@ -695,7 +700,7 @@ async function loadD1Clbg() {
           memMb: +fastest.memMb.toFixed(1),
           gzBytes: fastest.gzBytes,
           calibrated: true,
-          variant: `Native ELF64 (${nr.ratioVsC!.toFixed(2)}× vs matched C -O3 -fopenmp)`,
+          variant: `Pure Disp ELF64 (${nr.ratioVsC! < 10 ? nr.ratioVsC!.toFixed(2) : nr.ratioVsC!.toFixed(1)}× vs ${nr.cEntry ?? "CLBG gcc"})`,
           provenance: {
             kind: "local",
             label: "Native timings",
@@ -861,7 +866,7 @@ async function loadD1Clbg() {
           tier: meta.tier,
           ...(meta.isDisp ? { isDisp: true } : {}),
           ...(s === bestSub ? { isBestForLang: true } : {}),
-          variant: isNative ? `Native ELF64 (${s.nativeRun!.ratioVsC!.toFixed(2)}× vs C)` : `${s.clbgLang} #${s.progId}`,
+          variant: isNative ? `Pure Disp ELF64 (${s.nativeRun!.ratioVsC! < 10 ? s.nativeRun!.ratioVsC!.toFixed(2) : s.nativeRun!.ratioVsC!.toFixed(1)}× vs ${s.nativeRun!.cEntry ?? "CLBG gcc"})` : `${s.clbgLang} #${s.progId}`,
           ...(isNative ? { calibrated: true } : {}),
           elapsedSec: +s.elapsedSec.toFixed(3),
           memMb: +s.memMb.toFixed(1),
@@ -2369,7 +2374,7 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      "Disp (today) on /status Numeric (CLBG 10/10) is compiled directly from .disp (raw x86-64 surface DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via same-CPU same-workload / same-thread gcc -O3 -march=native -fopenmp C ratios (code size is direct uncalibrated gzipped .disp bytes). Startup is direct fresh-process vfork+execv+wait4 timing of kernel-checked helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
+      "Disp (today) on /status Numeric (CLBG 10/10) is compiled from pure ordinary Disp (bench/clbg/*.disp) through certified unboxed U64/F64 x86-64 lowering (zero manual x86 assembly / zero staged DSL) to standalone zero-libc ELF64 binaries and calibrated onto CLBG hardware via alternating paired runs against the exact pinned 4-core official CLBG gcc submissions (code size is direct uncalibrated gzipped .disp bytes). Startup is direct fresh-process vfork+execv+wait4 timing of kernel-checked lib/bench/helloworld.disp. The archived Wasm-AST tables below are NOT compiled from .disp and stay excluded from /status rankings.",
     bounds,
     dispClbg: d1Pack.dispClbgDetail,
     dispD3: d34Pack.dispD3Detail,

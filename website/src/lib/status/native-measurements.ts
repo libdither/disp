@@ -3,12 +3,14 @@ export type Sample = [wallUs: number, peakRssKiB: number, cpuUs: number]
 export interface Workload {
   key: string
   name: string
-  category: "startup" | "integer" | "avx2-par" | "text-io"
+  category: "startup" | "numeric" | "allocation" | "text-io"
   isClbg: boolean
   sourceFile: string
   params: string
   cliArg: string
   workers: number
+  cWorkers?: number
+  cEntry?: string
 }
 
 export interface NativeRecord extends Workload {
@@ -25,14 +27,15 @@ export interface NativeRecord extends Workload {
 }
 
 export interface NativeRun {
-  version: 1
+  version: 2
   recordedAt: string
   revision: string
   harnessSha256: string
-  evaluatorSha256: string
+  compilerSha256: string
   machine: {
     cpu: string
     logicalCpus: number
+    cThreads?: number
     system: string
     compiler: string
     flags: string[]
@@ -45,7 +48,7 @@ export interface NativeRun {
 }
 
 export const tasks = [
-  "helloworld", "sieve", "fannkuchredux", "pidigits", "mandelbrot", "spectralnorm",
+  "helloworld", "fannkuchredux", "pidigits", "mandelbrot", "spectralnorm",
   "nbody", "fasta", "binarytrees", "revcomp", "knucleotide", "regexredux",
 ]
 
@@ -115,11 +118,11 @@ export function summarize(record: NativeRecord) {
 }
 
 export function matchedResults(run: NativeRun) {
-  if (run.version !== 1 || run.records.length !== tasks.length || !run.recordedAt || !run.machine?.compiler ||
-      !/^[a-f0-9]{40}$/.test(run.revision) || ![run.harnessSha256, run.evaluatorSha256].every(h => /^[a-f0-9]{64}$/.test(h))) throw new Error("Incomplete native run")
+  if (run.version !== 2 || run.records.length !== tasks.length || !run.recordedAt || !run.machine?.compiler ||
+      !/^[a-f0-9]{40}$/.test(run.revision) || ![run.harnessSha256, run.compilerSha256].every(h => /^[a-f0-9]{64}$/.test(h))) throw new Error("Incomplete native run")
   return tasks.map(key => {
     const record = run.records.find(r => r.key === key)
-    if (!record?.cSamples || record.samples.length < 30 || record.isClbg !== (key !== "helloworld" && key !== "sieve")) {
+    if (!record?.cSamples || record.samples.length < 30 || record.isClbg !== (key !== "helloworld")) {
       throw new Error(`Missing matched native measurements for ${key}`)
     }
     return summarize(record)

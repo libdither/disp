@@ -440,7 +440,7 @@ function main() {
       dom: 'U64',
       cod: 'Machine',
       trust: 'PROVED',
-      speedup: 'Zero-libc ELF64 · matched C on 10 CLBG tasks',
+      speedup: 'Zero-libc ELF64 · certified U64/F64 across 10 pure-Disp CLBG tasks',
       witness: 'lib/x86/verify.disp & lib/x86/proofs_tv.disp',
       file: 'lib/x86/elf64.disp',
       square: {

@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-26T00:16:20.766Z",
+  "generatedAt": "2026-12-26T06:38:16.111Z",
   "stats": {
-    "filesParsed": 323,
-    "totalObjects": 181,
+    "filesParsed": 324,
+    "totalObjects": 182,
     "coreObjects": 24,
-    "totalMorphisms": 1071,
-    "homBundles": 331,
+    "totalMorphisms": 1081,
+    "homBundles": 332,
     "optRewrites": 17,
     "optProofs": 36,
-    "eqProofs": 470,
+    "eqProofs": 484,
     "twoCells": 11
   },
   "objects": [
@@ -18,7 +18,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Nat",
-      "degree": 289,
+      "degree": 299,
       "inCore": true
     },
     {
@@ -27,7 +27,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Bool",
-      "degree": 215,
+      "degree": 217,
       "inCore": true
     },
     {
@@ -99,7 +99,7 @@
       "stratum": 1,
       "file": "lib/bench/verify_pilot.disp",
       "equivClass": "eq:List",
-      "degree": 284,
+      "degree": 285,
       "inCore": true
     },
     {
@@ -175,6 +175,15 @@
       "inCore": false
     },
     {
+      "id": "Pair",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 24,
+      "inCore": true
+    },
+    {
       "id": "ShiftExpr",
       "kind": "ground",
       "stratum": 1,
@@ -182,15 +191,6 @@
       "equivClass": null,
       "degree": 24,
       "inCore": false
-    },
-    {
-      "id": "Pair",
-      "kind": "functor",
-      "stratum": 1,
-      "file": "lib/cubical.disp",
-      "equivClass": null,
-      "degree": 22,
-      "inCore": true
     },
     {
       "id": "Result",
@@ -404,6 +404,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/groupoid.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "GWord",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/gpu/proofs.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -1910,8 +1919,8 @@
       "dom": "Nat",
       "cod": "Nat",
       "kind": "fn",
-      "count": 45,
-      "label": "nat_add, nat_sub (45)",
+      "count": 46,
+      "label": "nat_add, nat_sub (46)",
       "morphisms": [
         {
           "name": "nat_add",
@@ -1937,6 +1946,11 @@
           "name": "list_head_or",
           "file": "lib/data.disp",
           "typeSig": "Nat -> NatList -> Nat"
+        },
+        {
+          "name": "g_twice",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "Nat -> Nat"
         },
         {
           "name": "newton_at_go",
@@ -2025,11 +2039,6 @@
         },
         {
           "name": "succ",
-          "file": "lib/prelude.disp",
-          "typeSig": "Nat -> Nat"
-        },
-        {
-          "name": "nat_pred",
           "file": "lib/prelude.disp",
           "typeSig": "Nat -> Nat"
         }
@@ -3241,12 +3250,17 @@
       "dom": "Bool",
       "cod": "Bool",
       "kind": "fn",
-      "count": 12,
-      "label": "eq, and (12)",
+      "count": 13,
+      "label": "eq, gxor_bit (13)",
       "morphisms": [
         {
           "name": "Bool.eq",
           "file": "lib/eq.disp",
+          "typeSig": "Bool -> Bool -> Bool"
+        },
+        {
+          "name": "gxor_bit",
+          "file": "lib/gpu/proofs.disp",
           "typeSig": "Bool -> Bool -> Bool"
         },
         {
@@ -3312,8 +3326,8 @@
       "dom": "List",
       "cod": "Nat",
       "kind": "fn",
-      "count": 12,
-      "label": "nat_len, tree_len (12)",
+      "count": 13,
+      "label": "nat_len, tree_len (13)",
       "morphisms": [
         {
           "name": "nat_len",
@@ -3324,6 +3338,11 @@
           "name": "tree_len",
           "file": "lib/bench/verify_pilot.disp",
           "typeSig": "List(Tree) -> Nat"
+        },
+        {
+          "name": "g_bits_nat",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "List(Bool) -> Nat"
         },
         {
           "name": "degree",
@@ -3374,6 +3393,67 @@
           "name": "fold_prim",
           "file": "lib/wire/higher_order.disp",
           "typeSig": "List(Nat) -> Binary -> Nat -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:Pair:fn",
+      "dom": "Nat",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 10,
+      "label": "gshl1_c, gshr1_c (10)",
+      "morphisms": [
+        {
+          "name": "gshl1_c",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d) -> Bool -> Pair(…(…))(Bool)"
+        },
+        {
+          "name": "gshr1_c",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d) -> Bool -> Pair(…(…))(Bool)"
+        },
+        {
+          "name": "shl1_c",
+          "file": "lib/wire/bit_laws.disp",
+          "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
+        },
+        {
+          "name": "shr1_c",
+          "file": "lib/wire/bit_laws.disp",
+          "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
+        },
+        {
+          "name": "rev_embed",
+          "file": "lib/wire/rev.disp",
+          "typeSig": "(d: Nat) -> Word(d) -> Word(d) -> Pair(…(…))(Word(d)) -> Pair(…(…))(Word(d))"
+        },
+        {
+          "name": "rev_prim_eval",
+          "file": "lib/wire/rev.disp",
+          "typeSig": "(d: Nat) -> RevPrim -> Pair(…(…))(Word(d)) -> Pair(…(…))(Word(d))"
+        },
+        {
+          "name": "shift_up2",
+          "file": "lib/wire/rt_fork.disp",
+          "typeSig": "(k: Nat) -> Word(num) -> Word(succ(k)) -> Pair(…(…))(Word(num))"
+        },
+        {
+          "name": "adc",
+          "file": "lib/wire/word_laws.disp",
+          "typeSig": "(d: Nat) -> Word(d) -> Word(d) -> Bool -> …(…)(Bool)"
+        },
+        {
+          "name": "ref3",
+          "file": "lib/wire/word_laws.disp",
+          "typeSig": "(d: Nat) -> Word(d) -> Word(d) -> Word(d) -> Carry -> …(…)"
+        },
+        {
+          "name": "lea_shl1_c",
+          "file": "lib/wire/x86_loop_proof.disp",
+          "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
         }
       ],
       "twoCellIds": []
@@ -3593,57 +3673,6 @@
           "name": "replay",
           "file": "lib/wire/search.disp",
           "typeSig": "List(WStep) -> WExpr -> Option(WExpr)"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
-      "id": "hom:Nat:Pair:fn",
-      "dom": "Nat",
-      "cod": "Pair",
-      "kind": "fn",
-      "count": 8,
-      "label": "shl1_c, shr1_c (8)",
-      "morphisms": [
-        {
-          "name": "shl1_c",
-          "file": "lib/wire/bit_laws.disp",
-          "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
-        },
-        {
-          "name": "shr1_c",
-          "file": "lib/wire/bit_laws.disp",
-          "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
-        },
-        {
-          "name": "rev_embed",
-          "file": "lib/wire/rev.disp",
-          "typeSig": "(d: Nat) -> Word(d) -> Word(d) -> Pair(…(…))(Word(d)) -> Pair(…(…))(Word(d))"
-        },
-        {
-          "name": "rev_prim_eval",
-          "file": "lib/wire/rev.disp",
-          "typeSig": "(d: Nat) -> RevPrim -> Pair(…(…))(Word(d)) -> Pair(…(…))(Word(d))"
-        },
-        {
-          "name": "shift_up2",
-          "file": "lib/wire/rt_fork.disp",
-          "typeSig": "(k: Nat) -> Word(num) -> Word(succ(k)) -> Pair(…(…))(Word(num))"
-        },
-        {
-          "name": "adc",
-          "file": "lib/wire/word_laws.disp",
-          "typeSig": "(d: Nat) -> Word(d) -> Word(d) -> Bool -> …(…)(Bool)"
-        },
-        {
-          "name": "ref3",
-          "file": "lib/wire/word_laws.disp",
-          "typeSig": "(d: Nat) -> Word(d) -> Word(d) -> Word(d) -> Carry -> …(…)"
-        },
-        {
-          "name": "lea_shl1_c",
-          "file": "lib/wire/x86_loop_proof.disp",
-          "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
         }
       ],
       "twoCellIds": []
@@ -4356,6 +4385,42 @@
           "name": "x86_pcm_disjoint_slots",
           "file": "lib/x86/proofs.disp",
           "typeSig": "(i: Nat) -> (j: Nat) -> (m: Mask) -> …(…)(…(…)).fst(m) -> Eq(i)(j) -> Empty"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:GWord:fn",
+      "dom": "Nat",
+      "cod": "GWord",
+      "kind": "fn",
+      "count": 5,
+      "label": "gzeros, gones (5)",
+      "morphisms": [
+        {
+          "name": "gzeros",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d)"
+        },
+        {
+          "name": "gones",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d)"
+        },
+        {
+          "name": "gband",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d) -> GWord(d) -> GWord(d)"
+        },
+        {
+          "name": "gbor",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d) -> GWord(d) -> GWord(d)"
+        },
+        {
+          "name": "gbxor",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "(d: Nat) -> GWord(d) -> GWord(d) -> GWord(d)"
         }
       ],
       "twoCellIds": []
@@ -10115,7 +10180,7 @@
       "dom": "U64",
       "cod": "Machine",
       "trust": "PROVED",
-      "speedup": "Zero-libc ELF64 · matched C on 10 CLBG tasks",
+      "speedup": "Zero-libc ELF64 · certified U64/F64 across 10 pure-Disp CLBG tasks",
       "witness": "lib/x86/verify.disp & lib/x86/proofs_tv.disp",
       "file": "lib/x86/elf64.disp",
       "square": {

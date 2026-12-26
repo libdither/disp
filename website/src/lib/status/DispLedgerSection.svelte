@@ -87,7 +87,7 @@
       langLabel: 'Disp (today)',
       tier: 4,
       variant: `${r.params} · ${r.elfBytes.toLocaleString()} B ELF64`,
-      metrics: `${r.medianMs.toFixed(2)} ms${r.ratioVsC != null ? ` (${r.ratioVsC.toFixed(2)}× vs matched C)` : ''} · ${r.maxRssMb.toFixed(2)} MB · ${r.dispGzBytes} B gz`,
+      metrics: `${r.medianMs.toFixed(2)} ms${r.ratioVsC != null ? ` (${r.ratioVsC < 10 ? r.ratioVsC.toFixed(2) : r.ratioVsC.toFixed(1)}× vs ${r.cEntry ?? 'CLBG gcc'})` : ''} · ${r.maxRssMb.toFixed(2)} MB · ${r.dispGzBytes} B gz`,
       sourceFile: r.sourceFile,
       codeUrl: `${nativeRepo}/${r.sourceFile}`,
     })
@@ -104,7 +104,7 @@
     </div>
     <div class="ledger-tabs mono" role="tablist" aria-label="Disp raw measurement ledgers">
       <button type="button" role="tab" aria-selected={openTab === 'elf'} class="mini-btn" class:active={openTab === 'elf'} onclick={() => toggleTab('elf')}>
-        Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? 12}) {openTab === 'elf' ? '▴' : '▾'}
+        Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? 11}) {openTab === 'elf' ? '▴' : '▾'}
       </button>
       <button type="button" role="tab" aria-selected={openTab === 'proofs'} class="mini-btn" class:active={openTab === 'proofs'} onclick={() => toggleTab('proofs')}>
         Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) {openTab === 'proofs' ? '▴' : '▾'}
@@ -124,9 +124,9 @@
         <div class="loading-box mono muted">Loading self-run measurement ledger…</div>
       {:else if openTab === 'elf' && native}
         <div class="sub-head">
-          <span class="run-heading"><Evidence kind="Direct" /> <strong>Native Disp vs C</strong> · {native.recordedAt.slice(0, 10)}</span>
+          <span class="run-heading"><Evidence kind="Direct" /> <strong>Pure Disp vs Official 4-Core CLBG C</strong> · {native.recordedAt.slice(0, 10)}</span>
           <span class="run-links">
-            <a class="ext-link" href={`${nativeRepo}/scripts/bench-x86-elf.ts`} target="_blank" rel="noreferrer">Harness ↗</a>
+            <a class="ext-link" href={`${nativeRepo}/scripts/bench-clbg.py`} target="_blank" rel="noreferrer">Harness ↗</a>
             <a class="ext-link" href={`${base}/benchmarks/native.json`} download>Raw samples ↓</a>
           </span>
         </div>
@@ -154,16 +154,16 @@
                   class="click-row"
                   role="button"
                   tabindex="0"
-                  title={`${r.params} · ${r.workers} workers · ${r.reps} pairs · ${r.sourceFile}`}
+                  title={`${r.params} · Disp ${r.workers}t vs ${r.cEntry ?? 'C'} ${r.cWorkers ?? 1}t · ${r.reps} pairs · ${r.sourceFile}`}
                   onclick={() => openDispElfCode(r)}
                   onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDispElfCode(r) } }}
                 >
-                  <td class="name-link bold">{r.name}<small class="extra">{r.params} · {r.workers} {r.workers === 1 ? 'thread' : 'threads'} · {r.reps} pairs</small></td>
+                  <td class="name-link bold">{r.name}<small class="extra">{r.params} · Disp {r.workers}t vs {r.cEntry ?? 'C'} ({r.cWorkers ?? 1}t) · {r.reps} pairs</small></td>
                   <td class="r mono">{r.medianMs.toFixed(2)}</td>
                   <td class="r mono">{r.cMedianMs?.toFixed(2)}</td>
                   <td class="r mono bold" class:ok={r.ratio95 && r.ratio95[1] < 1}>
-                    {r.ratioVsC?.toFixed(2)}×
-                    {#if r.ratio95}<small>{r.ratio95[0].toFixed(2)}–{r.ratio95[1].toFixed(2)}</small>{/if}
+                    {r.ratioVsC != null ? `${r.ratioVsC < 10 ? r.ratioVsC.toFixed(2) : r.ratioVsC.toFixed(1)}×` : '—'}
+                    {#if r.ratio95}<small>{r.ratio95[0] < 10 ? r.ratio95[0].toFixed(2) : r.ratio95[0].toFixed(1)}–{r.ratio95[1] < 10 ? r.ratio95[1].toFixed(2) : r.ratio95[1].toFixed(1)}</small>{/if}
                   </td>
                   <td class="r mono extra">{r.p90Ms.toFixed(2)}</td>
                   <td class="r mono extra">{r.maxRssMb.toFixed(2)}</td>
@@ -175,22 +175,22 @@
             <tfoot>
               <tr class="summary-row">
                 <td colspan="3">10-task geometric mean</td>
-                <td class="r mono bold">{native.clbgGeoRatioVsC?.toFixed(2)}×</td>
-                <td class="extra muted" colspan="4">Excludes helloworld and sieve</td>
+                <td class="r mono bold">{native.clbgGeoRatioVsC != null ? `${native.clbgGeoRatioVsC < 10 ? native.clbgGeoRatioVsC.toFixed(2) : native.clbgGeoRatioVsC.toFixed(1)}×` : '—'}</td>
+                <td class="extra muted" colspan="4">Excludes helloworld</td>
               </tr>
             </tfoot>
           </table>
         </div>
         <details class="run-notes">
           <summary>Machine, uncertainty and calibration</summary>
-          <p>{native.machine.cpu} · {native.machine.logicalCpus} logical CPUs · {native.machine.system} · {native.machine.compiler} · <code>{native.machine.flags.join(' ')}</code></p>
+          <p>{native.machine.cpu} · {native.machine.logicalCpus} logical CPUs (pinned to {native.machine.cThreads ?? 4} physical cores to match CLBG) · {native.machine.system} · {native.machine.compiler} · <code>{native.machine.flags.join(' ')}</code></p>
           <p>Each workload uses {native.rows.find(r => r.isClbg)?.reps} pairs ({native.rows.find(r => r.category === 'startup')?.reps} for startup)
-            after {native.warmups} warm-up pairs. Disp and C take turns running first in fresh processes with the same input and thread count.
+            after {native.warmups} warm-up pairs. Pure single-threaded Disp and the pinned official CLBG <code>gcc</code> submission take turns running first in fresh processes on the exact same input and verified identical stdout.
             The 95% confidence interval uses 2,000 paired bootstrap resamples of the ratio of medians.
             It describes variation within this run. P90 is the time that 90% of samples finished within.</p>
-          <p>The numeric tasks use hand-written low-level Disp. Only helloworld uses the checked IO path.
-            The comparison charts multiply the fastest C time in the Benchmarks Game by the local ratio.
-            RAM uses the corresponding RSS ratio with local Disp peak RSS as a lower bound. Source size uses gzip level 9. The mean covers the 10 numeric tasks, excluding startup and sieve.</p>
+          <p>All 10 CLBG tasks are pure ordinary Disp (<code>bench/clbg/*.disp</code>, zero manual x86 assembly or staged DSL) compiled via certified unboxed <code>U64</code>/<code>F64</code> lowering with translation-validated <code>@x86</code> views; <code>helloworld</code> uses the kernel-checked IO path.
+            The comparison charts multiply that exact CLBG <code>gcc</code> submission’s Benchmarks Game time by the local Disp/C ratio (when C finishes in a few milliseconds at reduced <code>N</code>, the local ratio is a lower bound on full-<code>N</code> slowdown).
+            RAM uses the corresponding RSS ratio with local Disp peak RSS as a lower bound. Source size uses gzip level 9. The mean covers the 10 CLBG tasks, excluding startup.</p>
         </details>
 
       {:else if openTab === 'proofs' && numbersData}

@@ -13,4 +13,5 @@ Run and verify all 10 tasks against [`games.json`](games.json) (all 10 complete 
 python scripts/bench-clbg.py bin/disp-native --profile=small --reps 5
 python scripts/bench-clbg.py bin/disp-native --only mandelbrot nbody spectralnorm --reps 5
 python scripts/bench-clbg.py bin/disp-native --mode=str --profile=small --verify-only
+python scripts/bench-clbg.py bin/disp-native --status-artifact=website/static/benchmarks/native.json
 ```
