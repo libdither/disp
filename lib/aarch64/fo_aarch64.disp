@@ -1,0 +1,1710 @@
+// Pure-Disp first-order multi-function compiler from `FO_IR` (`FoMod`) to AArch64 (`List(AInstr)`).
+// lint-allow-file(no-tree-type)
+//
+// Locked `X86TreeCtx` C-ABI layout (`X19` holds `ctx` across all internal & Rust `rt_*` calls):
+//   +0: arena, +8: base_ptr, +16: nodes_adj, +24: base_len, +32: call_memo,
+//   +40: fn_whnf_word, +48: fn_mk_stem, +56: fn_mk_fork, +64: fn_equal, +72: fn_tapply,
+//   +80: fn_memo_get, +88: fn_memo_put, +96: tconsts_ptr, +104: status_out,
+//   +112: mem_ptr, +120: mem_len, +128: false_id.
+//
+// AAPCS64 entry trampoline at PC 0 (`extern "C" fn(ctx: X0, args_ptr: X1) -> X0`) saves
+// `X29, X30, X19..X28` and preserves 16-byte `SP` alignment across every `Bl` and `Blr`.
+// Internal functions keep local slots `0..8` in callee-saved `X20..X28` (9 register locals),
+// spill slots `>= 9` and expression temporaries in a 16-byte-aligned stack frame, and lower
+// self-tail-calls to direct `B` jumps with zero stack growth.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../record.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+
+// ---- 1. Locked `TreeCtx` word offsets, pseudo-instructions, and compiler state
+
+raw let CTX_W_BASE_PTR := 1
+raw let CTX_W_NODES_ADJ := 2
+raw let CTX_W_BASE_LEN := 3
+raw let CTX_W_CALL_MEMO := 4
+raw let CTX_W_FN_WHNF := 5
+raw let CTX_W_FN_MK_STEM := 6
+raw let CTX_W_FN_MK_FORK := 7
+raw let CTX_W_FN_EQUAL := 8
+raw let CTX_W_FN_TAPPLY := 9
+raw let CTX_W_FN_MEMO_GET := 10
+raw let CTX_W_FN_MEMO_PUT := 11
+raw let CTX_W_TCONSTS_PTR := 12
+raw let CTX_W_STATUS_OUT := 13
+raw let CTX_W_MEM_PTR := 14
+raw let CTX_W_MEM_LEN := 15
+raw let CTX_W_FALSE_ID := 16
+
+raw let LBL_BODY := 0
+raw let LBL_EPILOGUE := 1
+raw let LBL_TRAP := 2
+raw let LBL_FIRST_LOCAL := 3
+
+raw let A64_SAVE_WORDS := 12
+
+raw export Enum.new("APseudo", <
+	Ins        : [AInstr],
+	Lbl        : [Nat],
+	PatchB     : [Nat],
+	PatchBCond : [ACond, Nat],
+	PatchCbz   : [AReg, Nat],
+	PatchCbnz  : [AReg, Nat],
+	PatchBl    : [Nat]
+>)
+
+raw export Record.new("AFnStats", {
+	max_slot : Nat,
+	max_temp : Nat,
+	max_out  : Nat
+})
+
+raw export Record.new("AFnFrame", {
+	self_idx    : Nat,
+	self_arity  : Nat,
+	body_lbl    : Nat,
+	trap_lbl    : Nat,
+	out_slots   : Nat,
+	temp_base_w : Nat
+})
+
+raw export Record.new("AEmitSt", {
+	code_rev    : List(APseudo),
+	next_lbl    : Nat,
+	tconsts_rev : List(Tree),
+	tconsts_len : Nat
+})
+
+raw let FA_STATS_ZERO := AFnStats.new(0, 0, 0)
+
+// ---- 2. Register maps, frame addressing, and emission-state helpers
+
+raw let rec fa_is_odd := {n} =>
+	if (is_zero(n)) { false } else { not(fa_is_odd(nat_pred(n))) }
+
+raw let fa_local_reg := {slot} =>
+	match slot {
+		0 => AReg.X20,
+		1 => AReg.X21,
+		2 => AReg.X22,
+		3 => AReg.X23,
+		4 => AReg.X24,
+		5 => AReg.X25,
+		6 => AReg.X26,
+		7 => AReg.X27,
+		_ => AReg.X28,
+	}
+
+raw let fa_arg_reg := {idx} =>
+	match idx {
+		0 => AReg.X0,
+		1 => AReg.X1,
+		2 => AReg.X2,
+		3 => AReg.X3,
+		4 => AReg.X4,
+		5 => AReg.X5,
+		6 => AReg.X6,
+		_ => AReg.X7,
+	}
+
+raw let fa_local_word := {fr, slot} =>
+	AFnFrame.out_slots(fr) + raw_nat_sub(slot, 9)
+
+raw let fa_temp_word := {fr, depth} =>
+	AFnFrame.temp_base_w(fr) + depth
+
+raw let fa_push := {st, p} =>
+	AEmitSt.with_code_rev(st, [p, ...AEmitSt.code_rev(st)])
+
+raw let fa_emit1 := {st, ins} => fa_push(st, APseudo.Ins(ins))
+
+raw let rec fa_emit_all_go := {rev, xs} =>
+	match xs {
+		[] => rev,
+		[h, ...tl] => fa_emit_all_go([APseudo.Ins(h), ...rev], tl),
+	}
+
+raw let fa_emit_all := {st, xs} =>
+	AEmitSt.with_code_rev(st, fa_emit_all_go(AEmitSt.code_rev(st), xs))
+
+raw let fa_alloc_lbl := {st} => {
+	let id := AEmitSt.next_lbl(st)
+	(id, AEmitSt.with_next_lbl(st, succ(id)))
+}
+
+raw let fa_emit_mov_u64 := {st, rd, val} =>
+	fa_emit_all(st, a64_mov_u64(rd, val))
+
+raw let fa_ldr_w := {st, rt, rn, w} =>
+	if (nat_lt(w, 4096)) { fa_emit1(st, AInstr.Ldr(rt, rn, w)) }
+	else {
+		let st1 := fa_emit_mov_u64(st, AReg.X17, U64.of_nat(w))
+		fa_emit1(st1, AInstr.LdrReg(rt, rn, AReg.X17))
+	}
+
+raw let fa_str_w := {st, rt, rn, w} =>
+	if (nat_lt(w, 4096)) { fa_emit1(st, AInstr.Str(rt, rn, w)) }
+	else {
+		let st1 := fa_emit_mov_u64(st, AReg.X17, U64.of_nat(w))
+		fa_emit1(st1, AInstr.StrReg(rt, rn, AReg.X17))
+	}
+
+raw let rec fa_sub_sp := {st, bytes} =>
+	if (is_zero(bytes)) { st }
+	else if (nat_lt(bytes, 4096)) { fa_emit1(st, AInstr.SubImm(AReg.SP, AReg.SP, bytes)) }
+	else { fa_sub_sp(fa_emit1(st, AInstr.SubImm(AReg.SP, AReg.SP, 4080)), raw_nat_sub(bytes, 4080)) }
+
+raw let rec fa_add_sp := {st, bytes} =>
+	if (is_zero(bytes)) { st }
+	else if (nat_lt(bytes, 4096)) { fa_emit1(st, AInstr.AddImm(AReg.SP, AReg.SP, bytes)) }
+	else { fa_add_sp(fa_emit1(st, AInstr.AddImm(AReg.SP, AReg.SP, 4080)), raw_nat_sub(bytes, 4080)) }
+
+raw let fa_store_slot := {st, fr, slot, src_reg} =>
+	if (nat_le(9, slot)) { fa_str_w(st, src_reg, AReg.SP, fa_local_word(fr, slot)) }
+	else { fa_emit1(st, AInstr.Mov(fa_local_reg(slot), src_reg)) }
+
+raw let fa_load_slot := {st, fr, dst_reg, slot} =>
+	if (nat_le(9, slot)) { fa_ldr_w(st, dst_reg, AReg.SP, fa_local_word(fr, slot)) }
+	else { fa_emit1(st, AInstr.Mov(dst_reg, fa_local_reg(slot))) }
+
+raw let fa_is_leaf_expr := {e} => {
+	let (tag, arg) := e
+	tag == "Leaf" || tag == "Const" && is_leaf(arg)
+}
+
+raw let fa_is_nat_arg := {x} => is_leaf(x) || is_fork(x) && is_leaf(x.fst)
+
+raw let rec fa_find_const_rev := {v, rem, xs} =>
+	match xs {
+		[] => (false, 0),
+		[h, ...tl] => {
+			let idx := nat_pred(rem)
+			if (h == v) { (true, idx) } else { fa_find_const_rev(v, idx, tl) }
+		},
+	}
+
+// ---- 3. Static per-function frame analysis & memo eligibility
+
+raw let fa_stats_merge := {a, b} =>
+	AFnStats.new(
+		raw_nat_max(AFnStats.max_slot(a), AFnStats.max_slot(b)),
+		raw_nat_max(AFnStats.max_temp(a), AFnStats.max_temp(b)),
+		raw_nat_max(AFnStats.max_out(a), AFnStats.max_out(b))
+	)
+
+raw let fa_stats_bin := {a, b} =>
+	AFnStats.new(
+		raw_nat_max(AFnStats.max_slot(a), AFnStats.max_slot(b)),
+		raw_nat_max(AFnStats.max_temp(a), succ(AFnStats.max_temp(b))),
+		raw_nat_max(AFnStats.max_out(a), AFnStats.max_out(b))
+	)
+
+raw let fa_is_u64_bin_tag := {tag} =>
+	match tag {
+		"U64Add"  => true,
+		"U64Sub"  => true,
+		"U64Mul"  => true,
+		"U64Dist" => true,
+		"U64Min"  => true,
+		"U64Max"  => true,
+		"bit_and" => true,
+		"bit_or"  => true,
+		"bit_xor" => true,
+		"shl"     => true,
+		"shr_u"   => true,
+		"asr"     => true,
+		"U64Div"  => true,
+		"div_u"   => true,
+		"U64Rem"  => true,
+		"rem_u"   => true,
+		"U64IDiv" => true,
+		"U64IRem" => true,
+		_         => false,
+	}
+
+raw let fa_u64_cmp_cond := {op} =>
+	match op {
+		"U64Eq" => t(ACond.Eq),
+		"eq"    => t(ACond.Eq),
+		"U64Lt" => t(ACond.Lo),
+		"lt"    => t(ACond.Lo),
+		"lt_u"  => t(ACond.Lo),
+		"U64Le" => t(ACond.Ls),
+		"le"    => t(ACond.Ls),
+		"le_u"  => t(ACond.Ls),
+		"U64Gt" => t(ACond.Hi),
+		"gt_u"  => t(ACond.Hi),
+		"U64Ge" => t(ACond.Hs),
+		"ge_u"  => t(ACond.Hs),
+		_       => t,
+	}
+
+raw mutual {
+	let fa_analyze_args := {idx, xs} =>
+		match xs {
+			[] => AFnStats.new(0, idx, 0),
+			[h, ...tl] => {
+				let sh := fa_analyze_expr(h)
+				let st := fa_analyze_args(succ(idx), tl)
+				AFnStats.new(
+					raw_nat_max(AFnStats.max_slot(sh), AFnStats.max_slot(st)),
+					raw_nat_max(idx + AFnStats.max_temp(sh), AFnStats.max_temp(st)),
+					raw_nat_max(AFnStats.max_out(sh), AFnStats.max_out(st))
+				)
+			},
+		}
+
+	let fa_u64_stats := {u} => {
+		let (tag, arg) := u
+		match tag {
+			"U64Const" => FA_STATS_ZERO,
+			"U64Decode" => {
+				let st := fa_analyze_expr(arg)
+				AFnStats.with_max_temp(st, raw_nat_max(AFnStats.max_temp(st), 2))
+			},
+			"U64Succ"  => fa_u64_stats(arg),
+			"U64Pred"  => fa_u64_stats(arg),
+			"U64Dbl"   => fa_u64_stats(arg),
+			"U64Halve" => fa_u64_stats(arg),
+			"U64Log2"  => fa_u64_stats(arg),
+			_ =>
+				if (fa_is_u64_bin_tag(tag) && is_fork(arg)) {
+					fa_stats_bin(fa_u64_stats(arg.fst), fa_u64_stats(arg.snd))
+				} else { FA_STATS_ZERO },
+		}
+	}
+
+	let fa_analyze_expr := {e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var"   => AFnStats.new(succ(arg), 0, 0),
+			"Leaf"  => FA_STATS_ZERO,
+			"Const" => FA_STATS_ZERO,
+			"Trap"  => FA_STATS_ZERO,
+			"Stem"  => fa_analyze_expr(arg),
+			"Fst"   => fa_analyze_expr(arg),
+			"Snd"   => fa_analyze_expr(arg),
+			"Not"   => fa_analyze_expr(arg),
+			"IsTag" => { let (_, x) := arg; fa_analyze_expr(x) },
+			"Fork"  => { let (l, r) := arg; fa_stats_bin(fa_analyze_expr(l), fa_analyze_expr(r)) },
+			"Eq"    => { let (a, b) := arg; fa_stats_bin(fa_analyze_expr(a), fa_analyze_expr(b)) },
+			"Apply" => { let (f, x) := arg; fa_stats_bin(fa_analyze_expr(f), fa_analyze_expr(x)) },
+			"Let" => {
+				let (slot, rest) := arg
+				let (rhs, body) := rest
+				let s := fa_stats_merge(fa_analyze_expr(rhs), fa_analyze_expr(body))
+				AFnStats.with_max_slot(s, raw_nat_max(succ(slot), AFnStats.max_slot(s)))
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fa_stats_merge(fa_analyze_expr(c), fa_stats_merge(fa_analyze_expr(th), fa_analyze_expr(el)))
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (slot, rest2) := rest1
+				let (on_l, rest3) := rest2
+				let (on_s, on_f) := rest3
+				let s0 := fa_stats_merge(fa_analyze_expr(sc), fa_analyze_expr(on_l))
+				let s1 := fa_stats_merge(fa_analyze_expr(on_s), fa_analyze_expr(on_f))
+				let s := fa_stats_merge(s0, s1)
+				AFnStats.with_max_slot(s, raw_nat_max(slot + 2, AFnStats.max_slot(s)))
+			},
+			"Call" => {
+				let (_, xs) := arg
+				let sa := fa_analyze_args(0, xs)
+				let k := raw_len(xs)
+				let out := if (nat_le(9, k)) { raw_nat_sub(k, 8) } else { 0 }
+				AFnStats.with_max_out(sa, raw_nat_max(out, AFnStats.max_out(sa)))
+			},
+			"MemLoad" =>
+				if (fa_is_nat_arg(arg)) { FA_STATS_ZERO }
+				else {
+					let si := fa_analyze_expr(arg)
+					AFnStats.with_max_temp(si, raw_nat_max(AFnStats.max_temp(si), 2))
+				},
+			"MemStore" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let sv := fa_analyze_expr(val_e)
+				let sb := fa_analyze_expr(body_e)
+				if (fa_is_nat_arg(idx_x)) { fa_stats_merge(sv, sb) }
+				else {
+					let si := fa_analyze_expr(idx_x)
+					let need_i := succ(raw_nat_max(AFnStats.max_temp(si), 2))
+					let sm := fa_stats_merge(sv, fa_stats_merge(si, sb))
+					AFnStats.with_max_temp(sm, raw_nat_max(need_i, AFnStats.max_temp(sm)))
+				}
+			},
+			"ByteLoad8U" =>
+				if (fa_is_nat_arg(arg)) { AFnStats.new(0, 2, 0) }
+				else {
+					let si := fa_analyze_expr(arg)
+					AFnStats.with_max_temp(si, raw_nat_max(AFnStats.max_temp(si), 2))
+				},
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let sv := fa_analyze_expr(val_e)
+				let sb := fa_analyze_expr(body_e)
+				if (fa_is_nat_arg(idx_x)) {
+					let sm := fa_stats_merge(sv, sb)
+					AFnStats.with_max_temp(sm, raw_nat_max(AFnStats.max_temp(sm), 2))
+				} else {
+					let si := fa_analyze_expr(idx_x)
+					let need_i := succ(raw_nat_max(AFnStats.max_temp(si), 2))
+					let sm := fa_stats_merge(sv, fa_stats_merge(si, sb))
+					AFnStats.with_max_temp(sm, raw_nat_max(need_i, AFnStats.max_temp(sm)))
+				}
+			},
+			"U64Nat" => {
+				let su := fa_u64_stats(arg)
+				AFnStats.with_max_temp(su, raw_nat_max(AFnStats.max_temp(su), 2))
+			},
+			"U64Bool" => {
+				let (_, ab) := arg
+				fa_stats_bin(fa_u64_stats(ab.fst), fa_u64_stats(ab.snd))
+			},
+			_ => FA_STATS_ZERO,
+		}
+	}
+}
+
+raw let fa_memo_merge := {a, b} => {
+	let (c1, (t1, (w1, m1))) := a
+	let (c2, (t2, (w2, m2))) := b
+	(c1 || c2, (t1 || t2, (w1 || w2, m1 || m2)))
+}
+
+raw let FA_MEMO_EMPTY := (false, (false, (false, false)))
+
+raw mutual {
+	let fa_memo_list := {self_idx, arity, xs} =>
+		match xs {
+			[] => FA_MEMO_EMPTY,
+			[h, ...tl] =>
+				fa_memo_merge(fa_memo_scan(self_idx, arity, false, h), fa_memo_list(self_idx, arity, tl)),
+		}
+
+	let fa_u64_memo := {self_idx, arity, u} => {
+		let (tag, arg) := u
+		match tag {
+			"U64Const"  => FA_MEMO_EMPTY,
+			"U64Decode" => fa_memo_scan(self_idx, arity, false, arg),
+			"U64Succ"   => fa_u64_memo(self_idx, arity, arg),
+			"U64Pred"   => fa_u64_memo(self_idx, arity, arg),
+			"U64Dbl"    => fa_u64_memo(self_idx, arity, arg),
+			"U64Halve"  => fa_u64_memo(self_idx, arity, arg),
+			"U64Log2"   => fa_u64_memo(self_idx, arity, arg),
+			_ =>
+				if (fa_is_u64_bin_tag(tag) && is_fork(arg)) {
+					fa_memo_merge(fa_u64_memo(self_idx, arity, arg.fst), fa_u64_memo(self_idx, arity, arg.snd))
+				} else { FA_MEMO_EMPTY },
+		}
+	}
+
+	let fa_memo_scan := {self_idx, arity, is_tail, e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var"   => FA_MEMO_EMPTY,
+			"Leaf"  => FA_MEMO_EMPTY,
+			"Const" => FA_MEMO_EMPTY,
+			"Trap"  => FA_MEMO_EMPTY,
+			"Stem"  => fa_memo_scan(self_idx, arity, false, arg),
+			"Fst"   => fa_memo_scan(self_idx, arity, false, arg),
+			"Snd"   => fa_memo_scan(self_idx, arity, false, arg),
+			"Not"   => fa_memo_scan(self_idx, arity, false, arg),
+			"IsTag" => fa_memo_scan(self_idx, arity, false, arg.snd),
+			"Fork" => fa_memo_merge(
+				fa_memo_scan(self_idx, arity, false, arg.fst),
+				fa_memo_scan(self_idx, arity, false, arg.snd)
+			),
+			"Eq" => fa_memo_merge(
+				fa_memo_scan(self_idx, arity, false, arg.fst),
+				fa_memo_scan(self_idx, arity, false, arg.snd)
+			),
+			"Apply" => (false, (false, (false, true))),
+			"Let" => {
+				let (s, rest) := arg
+				let (rhs, body) := rest
+				let w := (false, (false, (nat_lt(s, arity), false)))
+				let m0 := fa_memo_merge(
+					fa_memo_scan(self_idx, arity, false, rhs),
+					fa_memo_scan(self_idx, arity, is_tail, body)
+				)
+				fa_memo_merge(w, m0)
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fa_memo_merge(
+					fa_memo_scan(self_idx, arity, false, c),
+					fa_memo_merge(fa_memo_scan(self_idx, arity, is_tail, th), fa_memo_scan(self_idx, arity, is_tail, el))
+				)
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (s, rest2) := rest1
+				let (ol, rest3) := rest2
+				let (os, of_) := rest3
+				let w := (false, (false, (nat_lt(s, arity), false)))
+				let m0 := fa_memo_merge(fa_memo_scan(self_idx, arity, false, sc), fa_memo_scan(self_idx, arity, is_tail, ol))
+				let m1 := fa_memo_merge(fa_memo_scan(self_idx, arity, is_tail, os), fa_memo_scan(self_idx, arity, is_tail, of_))
+				fa_memo_merge(w, fa_memo_merge(m0, m1))
+			},
+			"Call" => {
+				let (fn_idx, xs) := arg
+				let sa := fa_memo_list(self_idx, arity, xs)
+				if (is_tail && fn_idx == self_idx && raw_len(xs) == arity) {
+					fa_memo_merge((false, (true, (false, false))), sa)
+				} else {
+					fa_memo_merge((true, (false, (false, false))), sa)
+				}
+			},
+			"MemLoad"    => (false, (false, (false, true))),
+			"MemStore"   => (false, (false, (false, true))),
+			"ByteLoad8U" => (false, (false, (false, true))),
+			"ByteStore8" => (false, (false, (false, true))),
+			"U64Nat"     => fa_u64_memo(self_idx, arity, arg),
+			"U64Bool" => {
+				let (_, ab) := arg
+				fa_memo_merge(fa_u64_memo(self_idx, arity, ab.fst), fa_u64_memo(self_idx, arity, ab.snd))
+			},
+			_ => FA_MEMO_EMPTY,
+		}
+	}
+}
+
+/// True when function `idx` is eligible for `CallMemo` instrumentation (`1 <= arity <= 3`, pure non-tail recursive).
+raw a64_fn_memo_on :: {use_memo : Bool, idx : Nat, arity : Nat, body : Tree} -> Bool :=>
+	if (use_memo && not(is_zero(arity)) && nat_lt(arity, 4)) {
+		let (has_call, (has_tail, (writes_arg, has_mem))) := fa_memo_scan(idx, arity, true, body)
+		has_call && not(has_tail) && not(writes_arg) && not(has_mem)
+	} else { false }
+
+raw mutual {
+	let fa_u64_writes_slot := {slot, u} => {
+		let (tag, arg) := u
+		match tag {
+			"U64Const"  => false,
+			"U64Decode" => fa_expr_writes_slot(slot, arg),
+			"U64Succ"   => fa_u64_writes_slot(slot, arg),
+			"U64Pred"   => fa_u64_writes_slot(slot, arg),
+			"U64Dbl"    => fa_u64_writes_slot(slot, arg),
+			"U64Halve"  => fa_u64_writes_slot(slot, arg),
+			"U64Log2"   => fa_u64_writes_slot(slot, arg),
+			_ =>
+				if (fa_is_u64_bin_tag(tag) && is_fork(arg)) {
+					fa_u64_writes_slot(slot, arg.fst) || fa_u64_writes_slot(slot, arg.snd)
+				} else { false },
+		}
+	}
+
+	let fa_list_writes_slot := {slot, xs} =>
+		match xs {
+			[] => false,
+			[h, ...tl] => fa_expr_writes_slot(slot, h) || fa_list_writes_slot(slot, tl),
+		}
+
+	let fa_expr_writes_slot := {slot, e} => {
+		let (tag, arg) := e
+		match tag {
+			"Var"   => false,
+			"Leaf"  => false,
+			"Const" => false,
+			"Trap"  => false,
+			"Stem"  => fa_expr_writes_slot(slot, arg),
+			"Fst"   => fa_expr_writes_slot(slot, arg),
+			"Snd"   => fa_expr_writes_slot(slot, arg),
+			"Not"   => fa_expr_writes_slot(slot, arg),
+			"IsTag" => fa_expr_writes_slot(slot, arg.snd),
+			"Fork"  => fa_expr_writes_slot(slot, arg.fst) || fa_expr_writes_slot(slot, arg.snd),
+			"Eq"    => fa_expr_writes_slot(slot, arg.fst) || fa_expr_writes_slot(slot, arg.snd),
+			"Apply" => fa_expr_writes_slot(slot, arg.fst) || fa_expr_writes_slot(slot, arg.snd),
+			"Let" => {
+				let (s, rest) := arg
+				let (rhs, body) := rest
+				s == slot || fa_expr_writes_slot(slot, rhs) || fa_expr_writes_slot(slot, body)
+			},
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				fa_expr_writes_slot(slot, c) || fa_expr_writes_slot(slot, th) || fa_expr_writes_slot(slot, el)
+			},
+			"Triage" => {
+				let (sc, rest1) := arg
+				let (s, rest2) := rest1
+				let (ol, rest3) := rest2
+				let (os, of_) := rest3
+				s == slot || succ(s) == slot ||
+				fa_expr_writes_slot(slot, sc) || fa_expr_writes_slot(slot, ol) ||
+				fa_expr_writes_slot(slot, os) || fa_expr_writes_slot(slot, of_)
+			},
+			"Call" => fa_list_writes_slot(slot, arg.snd),
+			"MemLoad" => if (fa_is_nat_arg(arg)) { false } else { fa_expr_writes_slot(slot, arg) },
+			"MemStore" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let wi := if (fa_is_nat_arg(idx_x)) { false } else { fa_expr_writes_slot(slot, idx_x) }
+				wi || fa_expr_writes_slot(slot, val_e) || fa_expr_writes_slot(slot, body_e)
+			},
+			"ByteLoad8U" => if (fa_is_nat_arg(arg)) { false } else { fa_expr_writes_slot(slot, arg) },
+			"ByteStore8" => {
+				let (idx_x, rest) := arg
+				let (val_e, body_e) := rest
+				let wi := if (fa_is_nat_arg(idx_x)) { false } else { fa_expr_writes_slot(slot, idx_x) }
+				wi || fa_expr_writes_slot(slot, val_e) || fa_expr_writes_slot(slot, body_e)
+			},
+			"U64Nat" => fa_u64_writes_slot(slot, arg),
+			"U64Bool" => {
+				let (_, ab) := arg
+				fa_u64_writes_slot(slot, ab.fst) || fa_u64_writes_slot(slot, ab.snd)
+			},
+			_ => true,
+		}
+	}
+}
+
+raw let fa_safe_trivial_after := {first_e, triv_e} => {
+	let (tag, arg) := triv_e
+	match tag {
+		"Leaf"  => true,
+		"Const" => is_leaf(arg),
+		"Var"   => nat_lt(arg, 9) && not(fa_expr_writes_slot(arg, first_e)),
+		_       => false,
+	}
+}
+
+raw let fa_emit_load_trivial := {dst_reg, st, e} => {
+	let (tag, arg) := e
+	if (tag == "Var") { fa_emit1(st, AInstr.Mov(dst_reg, fa_local_reg(arg))) }
+	else { fa_emit1(st, AInstr.MovZ(dst_reg, 1, 0)) }
+}
+
+// ---- 4. Inline arena WHNF unpack & unary-Nat decode/encode
+
+/// Force handle in `X0` to packed WHNF word in `X11` and 2-bit tag in `X10` (branches to `trap_lbl` on `STUCK`).
+raw let fa_emit_force_word := {trap_lbl, st} => {
+	let (done_lbl, st1) := fa_alloc_lbl(st)
+	let st2 := fa_emit_all(st1, [
+		AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_BASE_PTR),
+		AInstr.Ldr(AReg.X11, AReg.X19, CTX_W_NODES_ADJ),
+		AInstr.Ldr(AReg.X12, AReg.X19, CTX_W_BASE_LEN),
+		AInstr.Cmp(AReg.X0, AReg.X12),
+		AInstr.Csel(AReg.X10, AReg.X10, AReg.X11, ACond.Lo),
+		AInstr.LdrReg(AReg.X11, AReg.X10, AReg.X0),
+		AInstr.Ubfx(AReg.X10, AReg.X11, 0, 2),
+		AInstr.CmpImm(AReg.X10, 3)
+	])
+	let st3 := fa_push(st2, APseudo.PatchBCond(ACond.Ne, done_lbl))
+	let st4 := fa_emit_all(st3, [
+		AInstr.Mov(AReg.X1, AReg.X0),
+		AInstr.Mov(AReg.X0, AReg.X19),
+		AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_WHNF),
+		AInstr.Blr(AReg.X16),
+		AInstr.Mov(AReg.X11, AReg.X0),
+		AInstr.Ubfx(AReg.X10, AReg.X11, 0, 2),
+		AInstr.CmpImm(AReg.X10, 3)
+	])
+	let st5 := fa_push(st4, APseudo.PatchBCond(ACond.Eq, trap_lbl))
+	fa_push(st5, APseudo.Lbl(done_lbl))
+}
+
+/// Decode unary `Nat` handle in `X0` to bounded word index in `X12` (`< ctx.mem_len`), using temps `depth, depth+1`.
+raw let fa_emit_decode_nat := {fr, depth, st} => {
+	let trap_lbl := AFnFrame.trap_lbl(fr)
+	let (loop_lbl, st0) := fa_alloc_lbl(st)
+	let (c0_ok_lbl, st1) := fa_alloc_lbl(st0)
+	let (done_lbl, st2) := fa_alloc_lbl(st1)
+	let w_w := fa_temp_word(fr, depth)
+	let tl_w := fa_temp_word(fr, succ(depth))
+	let st3 := fa_str_w(st2, AReg.XZR, AReg.SP, w_w)
+	let st4 := fa_push(st3, APseudo.Lbl(loop_lbl))
+	let st5 := fa_emit_force_word(trap_lbl, st4)
+	let st6 := fa_push(st5, APseudo.PatchCbz(AReg.X10, done_lbl))
+	let st7 := fa_emit1(st6, AInstr.CmpImm(AReg.X10, 2))
+	let st8 := fa_push(st7, APseudo.PatchBCond(ACond.Ne, trap_lbl))
+	let st9 := fa_emit_all(st8, [
+		AInstr.LsrImm(AReg.X12, AReg.X11, 33),
+		AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31),
+		AInstr.CmpImm(AReg.X0, 1)
+	])
+	let st10 := fa_push(st9, APseudo.PatchBCond(ACond.Eq, c0_ok_lbl))
+	let st11 := fa_str_w(st10, AReg.X12, AReg.SP, tl_w)
+	let st12 := fa_emit_force_word(trap_lbl, st11)
+	let st13 := fa_push(st12, APseudo.PatchCbnz(AReg.X10, trap_lbl))
+	let st14 := fa_ldr_w(st13, AReg.X12, AReg.SP, tl_w)
+	let st15 := fa_push(st14, APseudo.Lbl(c0_ok_lbl))
+	let st16 := fa_emit1(st15, AInstr.Mov(AReg.X0, AReg.X12))
+	let st17 := fa_ldr_w(st16, AReg.X12, AReg.SP, w_w)
+	let st18 := fa_emit_all(st17, [
+		AInstr.AddImm(AReg.X12, AReg.X12, 1),
+		AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN),
+		AInstr.Cmp(AReg.X12, AReg.X10)
+	])
+	let st19 := fa_push(st18, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+	let st20 := fa_str_w(st19, AReg.X12, AReg.SP, w_w)
+	let st21 := fa_push(st20, APseudo.PatchB(loop_lbl))
+	let st22 := fa_push(st21, APseudo.Lbl(done_lbl))
+	let st23 := fa_ldr_w(st22, AReg.X12, AReg.SP, w_w)
+	let st24 := fa_emit_all(st23, [
+		AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN),
+		AInstr.Cmp(AReg.X12, AReg.X10)
+	])
+	fa_push(st24, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+}
+
+/// Decode unary `Nat` handle in `X0` to unboxed `u64` in `X0` (traps on non-Nat or `u64` overflow).
+raw let fa_emit_decode_u64_nat := {fr, depth, st} => {
+	let trap_lbl := AFnFrame.trap_lbl(fr)
+	let (loop_lbl, st0) := fa_alloc_lbl(st)
+	let (c0_ok_lbl, st1) := fa_alloc_lbl(st0)
+	let (done_lbl, st2) := fa_alloc_lbl(st1)
+	let w_w := fa_temp_word(fr, depth)
+	let tl_w := fa_temp_word(fr, succ(depth))
+	let st3 := fa_str_w(st2, AReg.XZR, AReg.SP, w_w)
+	let st4 := fa_push(st3, APseudo.Lbl(loop_lbl))
+	let st5 := fa_emit_force_word(trap_lbl, st4)
+	let st6 := fa_push(st5, APseudo.PatchCbz(AReg.X10, done_lbl))
+	let st7 := fa_emit1(st6, AInstr.CmpImm(AReg.X10, 2))
+	let st8 := fa_push(st7, APseudo.PatchBCond(ACond.Ne, trap_lbl))
+	let st9 := fa_emit_all(st8, [
+		AInstr.LsrImm(AReg.X12, AReg.X11, 33),
+		AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31),
+		AInstr.CmpImm(AReg.X0, 1)
+	])
+	let st10 := fa_push(st9, APseudo.PatchBCond(ACond.Eq, c0_ok_lbl))
+	let st11 := fa_str_w(st10, AReg.X12, AReg.SP, tl_w)
+	let st12 := fa_emit_force_word(trap_lbl, st11)
+	let st13 := fa_push(st12, APseudo.PatchCbnz(AReg.X10, trap_lbl))
+	let st14 := fa_ldr_w(st13, AReg.X12, AReg.SP, tl_w)
+	let st15 := fa_push(st14, APseudo.Lbl(c0_ok_lbl))
+	let st16 := fa_emit1(st15, AInstr.Mov(AReg.X0, AReg.X12))
+	let st17 := fa_ldr_w(st16, AReg.X12, AReg.SP, w_w)
+	let st18 := fa_emit1(st17, AInstr.AddsImm(AReg.X12, AReg.X12, 1))
+	let st19 := fa_push(st18, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+	let st20 := fa_str_w(st19, AReg.X12, AReg.SP, w_w)
+	let st21 := fa_push(st20, APseudo.PatchB(loop_lbl))
+	let st22 := fa_push(st21, APseudo.Lbl(done_lbl))
+	fa_ldr_w(st22, AReg.X0, AReg.SP, w_w)
+}
+
+/// Encode unboxed `u64` in `X0` back into a unary `Nat` tree handle in `X0` (traps if `>= 2^20`).
+raw let fa_emit_encode_nat := {fr, depth, st} => {
+	let trap_lbl := AFnFrame.trap_lbl(fr)
+	let (loop_lbl, st0) := fa_alloc_lbl(st)
+	let (done_lbl, st1) := fa_alloc_lbl(st0)
+	let w_w := fa_temp_word(fr, depth)
+	let cur_w := fa_temp_word(fr, succ(depth))
+	let st2 := fa_emit_all(st1, [
+		AInstr.MovZ(AReg.X10, 1, 0),
+		AInstr.LslImm(AReg.X10, AReg.X10, 20),
+		AInstr.Cmp(AReg.X0, AReg.X10)
+	])
+	let st3 := fa_push(st2, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+	let st4 := fa_str_w(st3, AReg.X0, AReg.SP, w_w)
+	let st5 := fa_emit1(st4, AInstr.MovZ(AReg.X10, 1, 0))
+	let st6 := fa_str_w(st5, AReg.X10, AReg.SP, cur_w)
+	let st7 := fa_push(st6, APseudo.Lbl(loop_lbl))
+	let st8 := fa_ldr_w(st7, AReg.X0, AReg.SP, w_w)
+	let st9 := fa_push(st8, APseudo.PatchCbz(AReg.X0, done_lbl))
+	let st10 := fa_emit1(st9, AInstr.SubImm(AReg.X0, AReg.X0, 1))
+	let st11 := fa_str_w(st10, AReg.X0, AReg.SP, w_w)
+	let st12 := fa_ldr_w(st11, AReg.X2, AReg.SP, cur_w)
+	let st13 := fa_emit_all(st12, [
+		AInstr.Mov(AReg.X0, AReg.X19),
+		AInstr.MovZ(AReg.X1, 1, 0),
+		AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_MK_FORK),
+		AInstr.Blr(AReg.X16)
+	])
+	let st14 := fa_str_w(st13, AReg.X0, AReg.SP, cur_w)
+	let st15 := fa_push(st14, APseudo.PatchB(loop_lbl))
+	let st16 := fa_push(st15, APseudo.Lbl(done_lbl))
+	fa_ldr_w(st16, AReg.X0, AReg.SP, cur_w)
+}
+
+raw let rec fa_emit_tail_copy := {fr, depth, st, idx, rem} =>
+	if (is_zero(rem)) { st }
+	else {
+		let tw := fa_temp_word(fr, depth + idx)
+		let st1 :=
+			if (nat_le(9, idx)) {
+				let s0 := fa_ldr_w(st, AReg.X9, AReg.SP, tw)
+				fa_str_w(s0, AReg.X9, AReg.SP, fa_local_word(fr, idx))
+			} else {
+				fa_ldr_w(st, fa_local_reg(idx), AReg.SP, tw)
+			}
+		fa_emit_tail_copy(fr, depth, st1, succ(idx), nat_pred(rem))
+	}
+
+raw let rec fa_emit_call_load_args := {fr, depth, st, idx, rem} =>
+	if (is_zero(rem)) { st }
+	else {
+		let tw := fa_temp_word(fr, depth + idx)
+		let st1 :=
+			if (nat_le(8, idx)) {
+				let s0 := fa_ldr_w(st, AReg.X9, AReg.SP, tw)
+				fa_str_w(s0, AReg.X9, AReg.SP, raw_nat_sub(idx, 8))
+			} else {
+				fa_ldr_w(st, fa_arg_reg(idx), AReg.SP, tw)
+			}
+		fa_emit_call_load_args(fr, depth, st1, succ(idx), nat_pred(rem))
+	}
+
+// ---- 5. `FO_IR` expression lowering (`fa_emit_expr`, `fa_emit_cond_false`, `fa_emit_u64_expr`)
+
+raw mutual {
+	let fa_emit_call_args_init := {fr, depth, st, xs} =>
+		match xs {
+			[] => (st, ("Leaf", true)),
+			[h, ...tl] =>
+				match tl {
+					[] => (st, h),
+					_ => {
+						let st1 := fa_emit_expr(fr, depth, false, st, h)
+						let st2 := fa_str_w(st1, AReg.X0, AReg.SP, fa_temp_word(fr, depth))
+						fa_emit_call_args_init(fr, succ(depth), st2, tl)
+					},
+				},
+		}
+
+	let fa_emit_bin_x1_x2 := {fr, depth, st, a, b} =>
+		if (fa_safe_trivial_after(a, b)) {
+			let st1 := fa_emit_expr(fr, depth, false, st, a)
+			let st2 := fa_emit1(st1, AInstr.Mov(AReg.X1, AReg.X0))
+			fa_emit_load_trivial(AReg.X2, st2, b)
+		} else if (fa_safe_trivial_after(b, a)) {
+			let st1 := fa_emit_expr(fr, depth, false, st, b)
+			let st2 := fa_emit1(st1, AInstr.Mov(AReg.X2, AReg.X0))
+			fa_emit_load_trivial(AReg.X1, st2, a)
+		} else {
+			let tw := fa_temp_word(fr, depth)
+			let st1 := fa_emit_expr(fr, depth, false, st, a)
+			let st2 := fa_str_w(st1, AReg.X0, AReg.SP, tw)
+			let st3 := fa_emit_expr(fr, succ(depth), false, st2, b)
+			let st4 := fa_emit1(st3, AInstr.Mov(AReg.X2, AReg.X0))
+			fa_ldr_w(st4, AReg.X1, AReg.SP, tw)
+		}
+
+	let fa_emit_cond_false := {fr, depth, el_lbl, st, c} => {
+		let (tag, arg) := c
+		match tag {
+			"IsTag" => {
+				let (k, x) := arg
+				let st1 := fa_emit_expr(fr, depth, false, st, x)
+				let st2 := fa_emit_force_word(AFnFrame.trap_lbl(fr), st1)
+				let st3 := fa_emit1(st2, AInstr.CmpImm(AReg.X10, k))
+				fa_push(st3, APseudo.PatchBCond(ACond.Ne, el_lbl))
+			},
+			"Not" => {
+				let st1 := fa_emit_expr(fr, depth, false, st, arg)
+				let st2 := fa_emit_force_word(AFnFrame.trap_lbl(fr), st1)
+				fa_push(st2, APseudo.PatchCbz(AReg.X10, el_lbl))
+			},
+			"Eq" => {
+				let (a, b) := arg
+				if (fa_is_leaf_expr(b) || fa_is_leaf_expr(a)) {
+					let x := if (fa_is_leaf_expr(b)) { a } else { b }
+					let st1 := fa_emit_expr(fr, depth, false, st, x)
+					let st2 := fa_emit_force_word(AFnFrame.trap_lbl(fr), st1)
+					fa_push(st2, APseudo.PatchCbnz(AReg.X10, el_lbl))
+				} else {
+					let (th_lbl, st0) := fa_alloc_lbl(st)
+					let st1 := fa_emit_bin_x1_x2(fr, depth, st0, a, b)
+					let st2 := fa_emit1(st1, AInstr.Cmp(AReg.X1, AReg.X2))
+					let st3 := fa_push(st2, APseudo.PatchBCond(ACond.Eq, th_lbl))
+					let st4 := fa_emit_all(st3, [
+						AInstr.Mov(AReg.X0, AReg.X19),
+						AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_EQUAL),
+						AInstr.Blr(AReg.X16),
+						AInstr.CmpImm(AReg.X0, 2)
+					])
+					let st5 := fa_push(st4, APseudo.PatchBCond(ACond.Eq, AFnFrame.trap_lbl(fr)))
+					let st6 := fa_emit1(st5, AInstr.CmpImm(AReg.X0, 1))
+					let st7 := fa_push(st6, APseudo.PatchBCond(ACond.Ne, el_lbl))
+					fa_push(st7, APseudo.Lbl(th_lbl))
+				}
+			},
+			"U64Bool" => {
+				let (op, ab) := arg
+				if let Stem(pos_cc) = fa_u64_cmp_cond(op) {
+					let st1 := fa_emit_u64_bin(fr, depth, st, ab.fst, ab.snd)
+					let st2 := fa_emit1(st1, AInstr.Cmp(AReg.X10, AReg.X0))
+					fa_push(st2, APseudo.PatchBCond(ACond.invert(pos_cc), el_lbl))
+				} else {
+					fa_push(st, APseudo.PatchB(AFnFrame.trap_lbl(fr)))
+				}
+			},
+			_ => {
+				let st1 := fa_emit_expr(fr, depth, false, st, c)
+				let st2 := fa_emit_force_word(AFnFrame.trap_lbl(fr), st1)
+				fa_push(st2, APseudo.PatchCbnz(AReg.X10, el_lbl))
+			},
+		}
+	}
+
+	let fa_emit_triage := {fr, depth, is_tail, st, arg} => {
+		let (sc, rest1) := arg
+		let (slot, rest2) := rest1
+		let (on_l, rest3) := rest2
+		let (on_s, on_f) := rest3
+		let (leaf_lbl, st0) := fa_alloc_lbl(st)
+		let (stem_lbl, st1) := fa_alloc_lbl(st0)
+		let (end_lbl, st2) := fa_alloc_lbl(st1)
+		let st3 := fa_emit_expr(fr, depth, false, st2, sc)
+		let st4 := fa_emit_force_word(AFnFrame.trap_lbl(fr), st3)
+		let st5 := fa_push(st4, APseudo.PatchCbz(AReg.X10, leaf_lbl))
+		let st6 := fa_emit1(st5, AInstr.CmpImm(AReg.X10, 1))
+		let st7 := fa_push(st6, APseudo.PatchBCond(ACond.Eq, stem_lbl))
+		// Fork branch: child0 -> slot, child1 -> slot + 1
+		let st8 := fa_emit1(st7, AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31))
+		let st9 := fa_store_slot(st8, fr, slot, AReg.X0)
+		let st10 := fa_emit1(st9, AInstr.LsrImm(AReg.X0, AReg.X11, 33))
+		let st11 := fa_store_slot(st10, fr, succ(slot), AReg.X0)
+		let st12 := fa_emit_expr(fr, depth, is_tail, st11, on_f)
+		let st13 := fa_push(st12, APseudo.PatchB(end_lbl))
+		// Stem branch: child0 -> slot
+		let st14 := fa_push(st13, APseudo.Lbl(stem_lbl))
+		let st15 := fa_emit1(st14, AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31))
+		let st16 := fa_store_slot(st15, fr, slot, AReg.X0)
+		let st17 := fa_emit_expr(fr, depth, is_tail, st16, on_s)
+		let st18 := fa_push(st17, APseudo.PatchB(end_lbl))
+		// Leaf branch
+		let st19 := fa_push(st18, APseudo.Lbl(leaf_lbl))
+		let st20 := fa_emit_expr(fr, depth, is_tail, st19, on_l)
+		fa_push(st20, APseudo.Lbl(end_lbl))
+	}
+
+	let fa_emit_eq := {fr, depth, st, arg} => {
+		let (a, b) := arg
+		if (fa_is_leaf_expr(b) || fa_is_leaf_expr(a)) {
+			let x := if (fa_is_leaf_expr(b)) { a } else { b }
+			let st1 := fa_emit_expr(fr, depth, false, st, x)
+			let st2 := fa_emit_force_word(AFnFrame.trap_lbl(fr), st1)
+			fa_emit_all(st2, [
+				AInstr.CmpImm(AReg.X10, 0),
+				AInstr.MovZ(AReg.X0, 1, 0),
+				AInstr.Ldr(AReg.X12, AReg.X19, CTX_W_FALSE_ID),
+				AInstr.Csel(AReg.X0, AReg.X0, AReg.X12, ACond.Eq)
+			])
+		} else {
+			let (slow_lbl, st0) := fa_alloc_lbl(st)
+			let (end_lbl, st1) := fa_alloc_lbl(st0)
+			let st2 := fa_emit_bin_x1_x2(fr, depth, st1, a, b)
+			let st3 := fa_emit1(st2, AInstr.Cmp(AReg.X1, AReg.X2))
+			let st4 := fa_push(st3, APseudo.PatchBCond(ACond.Ne, slow_lbl))
+			let st5 := fa_emit1(st4, AInstr.MovZ(AReg.X0, 1, 0))
+			let st6 := fa_push(st5, APseudo.PatchB(end_lbl))
+			let st7 := fa_push(st6, APseudo.Lbl(slow_lbl))
+			let st8 := fa_emit_all(st7, [
+				AInstr.Mov(AReg.X0, AReg.X19),
+				AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_EQUAL),
+				AInstr.Blr(AReg.X16),
+				AInstr.CmpImm(AReg.X0, 2)
+			])
+			let st9 := fa_push(st8, APseudo.PatchBCond(ACond.Eq, AFnFrame.trap_lbl(fr)))
+			let st10 := fa_emit_all(st9, [
+				AInstr.CmpImm(AReg.X0, 1),
+				AInstr.MovZ(AReg.X0, 1, 0),
+				AInstr.Ldr(AReg.X12, AReg.X19, CTX_W_FALSE_ID),
+				AInstr.Csel(AReg.X0, AReg.X0, AReg.X12, ACond.Eq)
+			])
+			fa_push(st10, APseudo.Lbl(end_lbl))
+		}
+	}
+
+	let fa_emit_call_finish := {fr, fn_idx, st} => {
+		let st1 := fa_push(st, APseudo.PatchBl(fn_idx))
+		let st2 := fa_emit1(st1, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_STATUS_OUT))
+		fa_push(st2, APseudo.PatchCbnz(AReg.X10, AFnFrame.trap_lbl(fr)))
+	}
+
+	let fa_emit_call := {fr, depth, is_tail, st, arg} => {
+		let (fn_idx, xs) := arg
+		let k := raw_len(xs)
+		let self_tail := is_tail && fn_idx == AFnFrame.self_idx(fr) && k == AFnFrame.self_arity(fr)
+		match xs {
+			[] =>
+				if (self_tail) { fa_push(st, APseudo.PatchB(AFnFrame.body_lbl(fr))) }
+				else { fa_emit_call_finish(fr, fn_idx, st) },
+			[e0, ...r0] =>
+				match r0 {
+					[] => {
+						let st1 := fa_emit_expr(fr, depth, false, st, e0)
+						if (self_tail) {
+							let st2 := fa_store_slot(st1, fr, 0, AReg.X0)
+							fa_push(st2, APseudo.PatchB(AFnFrame.body_lbl(fr)))
+						} else {
+							fa_emit_call_finish(fr, fn_idx, st1)
+						}
+					},
+					_ => {
+						let (st1, last_e) := fa_emit_call_args_init(fr, depth, st, xs)
+						let last_idx := nat_pred(k)
+						let st2 := fa_emit_expr(fr, depth + last_idx, false, st1, last_e)
+						if (self_tail) {
+							let st3 := fa_store_slot(st2, fr, last_idx, AReg.X0)
+							let st4 := fa_emit_tail_copy(fr, depth, st3, 0, last_idx)
+							fa_push(st4, APseudo.PatchB(AFnFrame.body_lbl(fr)))
+						} else {
+							let st3 :=
+								if (nat_le(8, last_idx)) {
+									fa_str_w(st2, AReg.X0, AReg.SP, raw_nat_sub(last_idx, 8))
+								} else {
+									fa_emit1(st2, AInstr.Mov(fa_arg_reg(last_idx), AReg.X0))
+								}
+							let st4 := fa_emit_call_load_args(fr, depth, st3, 0, last_idx)
+							fa_emit_call_finish(fr, fn_idx, st4)
+						}
+					},
+				},
+		}
+	}
+
+	let fa_emit_mem_load := {fr, depth, st, arg} => {
+		let trap_lbl := AFnFrame.trap_lbl(fr)
+		if (fa_is_nat_arg(arg)) {
+			let st1 := fa_emit1(st, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN))
+			let st2 := fa_emit_mov_u64(st1, AReg.X11, U64.of_nat(arg))
+			let st3 := fa_emit1(st2, AInstr.Cmp(AReg.X11, AReg.X10))
+			let st4 := fa_push(st3, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			let st5 := fa_emit1(st4, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR))
+			let st6 := fa_ldr_w(st5, AReg.X0, AReg.X10, arg)
+			fa_emit_all(st6, [
+				AInstr.CmpImm(AReg.X0, 0),
+				AInstr.MovZ(AReg.X10, 1, 0),
+				AInstr.Csel(AReg.X0, AReg.X10, AReg.X0, ACond.Eq)
+			])
+		} else {
+			let st1 := fa_emit_expr(fr, depth, false, st, arg)
+			let st2 := fa_emit_decode_nat(fr, depth, st1)
+			fa_emit_all(st2, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR),
+				AInstr.LdrReg(AReg.X0, AReg.X10, AReg.X12),
+				AInstr.CmpImm(AReg.X0, 0),
+				AInstr.MovZ(AReg.X10, 1, 0),
+				AInstr.Csel(AReg.X0, AReg.X10, AReg.X0, ACond.Eq)
+			])
+		}
+	}
+
+	let fa_emit_mem_store := {fr, depth, is_tail, st, arg} => {
+		let (idx_x, rest) := arg
+		let (val_e, body_e) := rest
+		let trap_lbl := AFnFrame.trap_lbl(fr)
+		if (fa_is_nat_arg(idx_x)) {
+			let st1 := fa_emit_expr(fr, depth, false, st, val_e)
+			let st2 := fa_emit1(st1, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN))
+			let st3 := fa_emit_mov_u64(st2, AReg.X11, U64.of_nat(idx_x))
+			let st4 := fa_emit1(st3, AInstr.Cmp(AReg.X11, AReg.X10))
+			let st5 := fa_push(st4, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			let st6 := fa_emit1(st5, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR))
+			let st7 := fa_str_w(st6, AReg.X0, AReg.X10, idx_x)
+			fa_emit_expr(fr, depth, is_tail, st7, body_e)
+		} else {
+			let vw := fa_temp_word(fr, depth)
+			let st1 := fa_emit_expr(fr, depth, false, st, val_e)
+			let st2 := fa_str_w(st1, AReg.X0, AReg.SP, vw)
+			let st3 := fa_emit_expr(fr, succ(depth), false, st2, idx_x)
+			let st4 := fa_emit_decode_nat(fr, succ(depth), st3)
+			let st5 := fa_ldr_w(st4, AReg.X0, AReg.SP, vw)
+			let st6 := fa_emit_all(st5, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR),
+				AInstr.StrReg(AReg.X0, AReg.X10, AReg.X12)
+			])
+			fa_emit_expr(fr, depth, is_tail, st6, body_e)
+		}
+	}
+
+	let fa_emit_byte_load8u := {fr, depth, st, arg} => {
+		let trap_lbl := AFnFrame.trap_lbl(fr)
+		if (fa_is_nat_arg(arg)) {
+			let st1 := fa_emit_all(st, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN),
+				AInstr.LslImm(AReg.X10, AReg.X10, 3)
+			])
+			let st2 := fa_emit_mov_u64(st1, AReg.X11, U64.of_nat(arg))
+			let st3 := fa_emit1(st2, AInstr.Cmp(AReg.X11, AReg.X10))
+			let st4 := fa_push(st3, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			let st5 := fa_emit1(st4, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR))
+			let st6 :=
+				if (nat_lt(arg, 4096)) { fa_emit1(st5, AInstr.Ldrb(AReg.X0, AReg.X10, arg)) }
+				else { fa_emit1(st5, AInstr.LdrbReg(AReg.X0, AReg.X10, AReg.X11)) }
+			fa_emit_encode_nat(fr, depth, st6)
+		} else {
+			let st1 := fa_emit_expr(fr, depth, false, st, arg)
+			let st2 := fa_emit_decode_u64_nat(fr, depth, st1)
+			let st3 := fa_emit_all(st2, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN),
+				AInstr.LslImm(AReg.X10, AReg.X10, 3),
+				AInstr.Cmp(AReg.X0, AReg.X10)
+			])
+			let st4 := fa_push(st3, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			let st5 := fa_emit_all(st4, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR),
+				AInstr.LdrbReg(AReg.X0, AReg.X10, AReg.X0)
+			])
+			fa_emit_encode_nat(fr, depth, st5)
+		}
+	}
+
+	let fa_emit_byte_store8 := {fr, depth, is_tail, st, arg} => {
+		let (idx_x, rest) := arg
+		let (val_e, body_e) := rest
+		let trap_lbl := AFnFrame.trap_lbl(fr)
+		if (fa_is_nat_arg(idx_x)) {
+			let st1 := fa_emit_expr(fr, depth, false, st, val_e)
+			let st2 := fa_emit_decode_u64_nat(fr, depth, st1)
+			let st3 := fa_emit_all(st2, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN),
+				AInstr.LslImm(AReg.X10, AReg.X10, 3)
+			])
+			let st4 := fa_emit_mov_u64(st3, AReg.X11, U64.of_nat(idx_x))
+			let st5 := fa_emit1(st4, AInstr.Cmp(AReg.X11, AReg.X10))
+			let st6 := fa_push(st5, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			let st7 := fa_emit1(st6, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR))
+			let st8 :=
+				if (nat_lt(idx_x, 4096)) { fa_emit1(st7, AInstr.Strb(AReg.X0, AReg.X10, idx_x)) }
+				else { fa_emit1(st7, AInstr.StrbReg(AReg.X0, AReg.X10, AReg.X11)) }
+			fa_emit_expr(fr, depth, is_tail, st8, body_e)
+		} else {
+			let vw := fa_temp_word(fr, depth)
+			let st1 := fa_emit_expr(fr, depth, false, st, val_e)
+			let st2 := fa_emit_decode_u64_nat(fr, depth, st1)
+			let st3 := fa_str_w(st2, AReg.X0, AReg.SP, vw)
+			let st4 := fa_emit_expr(fr, succ(depth), false, st3, idx_x)
+			let st5 := fa_emit_decode_u64_nat(fr, succ(depth), st4)
+			let st6 := fa_emit_all(st5, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_LEN),
+				AInstr.LslImm(AReg.X10, AReg.X10, 3),
+				AInstr.Cmp(AReg.X0, AReg.X10)
+			])
+			let st7 := fa_push(st6, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			let st8 := fa_emit1(st7, AInstr.Mov(AReg.X12, AReg.X0))
+			let st9 := fa_ldr_w(st8, AReg.X0, AReg.SP, vw)
+			let st10 := fa_emit_all(st9, [
+				AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_MEM_PTR),
+				AInstr.StrbReg(AReg.X0, AReg.X10, AReg.X12)
+			])
+			fa_emit_expr(fr, depth, is_tail, st10, body_e)
+		}
+	}
+
+	let fa_emit_u64_bin := {fr, depth, st, a, b} => {
+		let tw := fa_temp_word(fr, depth)
+		let st1 := fa_emit_u64_expr(fr, depth, st, a)
+		let st2 := fa_str_w(st1, AReg.X0, AReg.SP, tw)
+		let st3 := fa_emit_u64_expr(fr, succ(depth), st2, b)
+		// Returns LHS in X10, RHS in X0
+		fa_ldr_w(st3, AReg.X10, AReg.SP, tw)
+	}
+
+	let fa_emit_sdiv_guard := {trap_lbl, st} => {
+		let (ok_lbl, st0) := fa_alloc_lbl(st)
+		let st1 := fa_push(st0, APseudo.PatchCbz(AReg.X0, trap_lbl))
+		let st2 := fa_emit_all(st1, [
+			AInstr.MovN(AReg.X11, 0, 0),
+			AInstr.Cmp(AReg.X0, AReg.X11)
+		])
+		let st3 := fa_push(st2, APseudo.PatchBCond(ACond.Ne, ok_lbl))
+		let st4 := fa_emit_all(st3, [
+			AInstr.MovZ(AReg.X11, 1, 0),
+			AInstr.LslImm(AReg.X11, AReg.X11, 63),
+			AInstr.Cmp(AReg.X10, AReg.X11)
+		])
+		let st5 := fa_push(st4, APseudo.PatchBCond(ACond.Eq, trap_lbl))
+		fa_push(st5, APseudo.Lbl(ok_lbl))
+	}
+
+	let fa_emit_u64_expr := {fr, depth, st, u} => {
+		let (tag, arg) := u
+		let trap_lbl := AFnFrame.trap_lbl(fr)
+		match tag {
+			"U64Const"  => fa_emit_mov_u64(st, AReg.X0, arg),
+			"U64Decode" => {
+				let st1 := fa_emit_expr(fr, depth, false, st, arg)
+				fa_emit_decode_u64_nat(fr, depth, st1)
+			},
+			"U64Succ" => {
+				let st1 := fa_emit_u64_expr(fr, depth, st, arg)
+				let st2 := fa_emit1(st1, AInstr.AddsImm(AReg.X0, AReg.X0, 1))
+				fa_push(st2, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			},
+			"U64Pred" => {
+				let st1 := fa_emit_u64_expr(fr, depth, st, arg)
+				fa_emit_all(st1, [
+					AInstr.SubsImm(AReg.X10, AReg.X0, 1),
+					AInstr.Csel(AReg.X0, AReg.X10, AReg.XZR, ACond.Hs)
+				])
+			},
+			"U64Dbl" => {
+				let st1 := fa_emit_u64_expr(fr, depth, st, arg)
+				let st2 := fa_emit1(st1, AInstr.Adds(AReg.X0, AReg.X0, AReg.X0))
+				fa_push(st2, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			},
+			"U64Halve" => {
+				let st1 := fa_emit_u64_expr(fr, depth, st, arg)
+				fa_emit1(st1, AInstr.LsrImm(AReg.X0, AReg.X0, 1))
+			},
+			"U64Log2" => {
+				let (loop_lbl, st0) := fa_alloc_lbl(st)
+				let (done_lbl, st1) := fa_alloc_lbl(st0)
+				let st2 := fa_emit_u64_expr(fr, depth, st1, arg)
+				let st3 := fa_emit_all(st2, [AInstr.Mov(AReg.X10, AReg.X0), AInstr.MovZ(AReg.X11, 0, 0)])
+				let st4 := fa_push(st3, APseudo.Lbl(loop_lbl))
+				let st5 := fa_emit1(st4, AInstr.CmpImm(AReg.X10, 2))
+				let st6 := fa_push(st5, APseudo.PatchBCond(ACond.Lo, done_lbl))
+				let st7 := fa_emit_all(st6, [
+					AInstr.LsrImm(AReg.X10, AReg.X10, 1),
+					AInstr.AddImm(AReg.X11, AReg.X11, 1)
+				])
+				let st8 := fa_push(st7, APseudo.PatchB(loop_lbl))
+				let st9 := fa_push(st8, APseudo.Lbl(done_lbl))
+				fa_emit1(st9, AInstr.Mov(AReg.X0, AReg.X11))
+			},
+			"U64Add" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_emit1(st1, AInstr.Adds(AReg.X0, AReg.X10, AReg.X0))
+				fa_push(st2, APseudo.PatchBCond(ACond.Hs, trap_lbl))
+			},
+			"U64Sub" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit_all(st1, [
+					AInstr.Subs(AReg.X10, AReg.X10, AReg.X0),
+					AInstr.Csel(AReg.X0, AReg.X10, AReg.XZR, ACond.Hs)
+				])
+			},
+			"U64Mul" => {
+				// Conservative 64-bit unsigned overflow guard: `(a | b) >> 32 == 0` guarantees `a * b < 2^64`.
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_emit_all(st1, [
+					AInstr.Orr(AReg.X11, AReg.X10, AReg.X0),
+					AInstr.LsrImm(AReg.X11, AReg.X11, 32)
+				])
+				let st3 := fa_push(st2, APseudo.PatchCbnz(AReg.X11, trap_lbl))
+				fa_emit1(st3, AInstr.Mul(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"U64Dist" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit_all(st1, [
+					AInstr.Subs(AReg.X11, AReg.X10, AReg.X0),
+					AInstr.Sub(AReg.X12, AReg.X0, AReg.X10),
+					AInstr.Csel(AReg.X0, AReg.X11, AReg.X12, ACond.Hs)
+				])
+			},
+			"U64Min" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit_all(st1, [
+					AInstr.Cmp(AReg.X10, AReg.X0),
+					AInstr.Csel(AReg.X0, AReg.X10, AReg.X0, ACond.Lo)
+				])
+			},
+			"U64Max" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit_all(st1, [
+					AInstr.Cmp(AReg.X10, AReg.X0),
+					AInstr.Csel(AReg.X0, AReg.X10, AReg.X0, ACond.Hi)
+				])
+			},
+			"bit_and" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit1(st1, AInstr.And(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"bit_or" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit1(st1, AInstr.Orr(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"bit_xor" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit1(st1, AInstr.Eor(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"shl" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit1(st1, AInstr.LslV(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"shr_u" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit1(st1, AInstr.LsrV(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"asr" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				fa_emit1(st1, AInstr.AsrV(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"U64Div" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_push(st1, APseudo.PatchCbz(AReg.X0, trap_lbl))
+				fa_emit1(st2, AInstr.UDiv(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"div_u" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_push(st1, APseudo.PatchCbz(AReg.X0, trap_lbl))
+				fa_emit1(st2, AInstr.UDiv(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"U64Rem" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_push(st1, APseudo.PatchCbz(AReg.X0, trap_lbl))
+				fa_emit_all(st2, [
+					AInstr.UDiv(AReg.X11, AReg.X10, AReg.X0),
+					AInstr.MSub(AReg.X0, AReg.X11, AReg.X0, AReg.X10)
+				])
+			},
+			"rem_u" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_push(st1, APseudo.PatchCbz(AReg.X0, trap_lbl))
+				fa_emit_all(st2, [
+					AInstr.UDiv(AReg.X11, AReg.X10, AReg.X0),
+					AInstr.MSub(AReg.X0, AReg.X11, AReg.X0, AReg.X10)
+				])
+			},
+			"U64IDiv" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_emit_sdiv_guard(trap_lbl, st1)
+				fa_emit1(st2, AInstr.SDiv(AReg.X0, AReg.X10, AReg.X0))
+			},
+			"U64IRem" => {
+				let st1 := fa_emit_u64_bin(fr, depth, st, arg.fst, arg.snd)
+				let st2 := fa_emit_sdiv_guard(trap_lbl, st1)
+				fa_emit_all(st2, [
+					AInstr.SDiv(AReg.X11, AReg.X10, AReg.X0),
+					AInstr.MSub(AReg.X0, AReg.X11, AReg.X0, AReg.X10)
+				])
+			},
+			_ => fa_push(st, APseudo.PatchB(trap_lbl)),
+		}
+	}
+
+	let fa_emit_u64_bool := {fr, depth, st, arg} => {
+		let (op, ab) := arg
+		if let Stem(pos_cc) = fa_u64_cmp_cond(op) {
+			let st1 := fa_emit_u64_bin(fr, depth, st, ab.fst, ab.snd)
+			fa_emit_all(st1, [
+				AInstr.Cmp(AReg.X10, AReg.X0),
+				AInstr.MovZ(AReg.X11, 1, 0),
+				AInstr.Ldr(AReg.X12, AReg.X19, CTX_W_FALSE_ID),
+				AInstr.Csel(AReg.X0, AReg.X11, AReg.X12, pos_cc)
+			])
+		} else {
+			fa_push(st, APseudo.PatchB(AFnFrame.trap_lbl(fr)))
+		}
+	}
+
+	let fa_emit_expr := {fr, depth, is_tail, st, e} => {
+		let (tag, arg) := e
+		let trap_lbl := AFnFrame.trap_lbl(fr)
+		match tag {
+			"Var"  => fa_load_slot(st, fr, AReg.X0, arg),
+			"Leaf" => fa_emit1(st, AInstr.MovZ(AReg.X0, 1, 0)),
+			"Const" =>
+				if (is_leaf(arg)) { fa_emit1(st, AInstr.MovZ(AReg.X0, 1, 0)) }
+				else {
+					let rev := AEmitSt.tconsts_rev(st)
+					let len := AEmitSt.tconsts_len(st)
+					let (found, idx) := fa_find_const_rev(arg, len, rev)
+					let k := if (found) { idx } else { len }
+					let st1 :=
+						if (found) { st }
+						else { AEmitSt.new(AEmitSt.code_rev(st), AEmitSt.next_lbl(st), [arg, ...rev], succ(len)) }
+					let st2 := fa_emit1(st1, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_TCONSTS_PTR))
+					fa_ldr_w(st2, AReg.X0, AReg.X10, k)
+				},
+			"Stem" => {
+				let st1 := fa_emit_expr(fr, depth, false, st, arg)
+				fa_emit_all(st1, [
+					AInstr.Mov(AReg.X1, AReg.X0),
+					AInstr.Mov(AReg.X0, AReg.X19),
+					AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_MK_STEM),
+					AInstr.Blr(AReg.X16)
+				])
+			},
+			"Fork" => {
+				let (l, r) := arg
+				let st1 := fa_emit_bin_x1_x2(fr, depth, st, l, r)
+				fa_emit_all(st1, [
+					AInstr.Mov(AReg.X0, AReg.X19),
+					AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_MK_FORK),
+					AInstr.Blr(AReg.X16)
+				])
+			},
+			"Fst" => {
+				let st1 := fa_emit_expr(fr, depth, false, st, arg)
+				let st2 := fa_emit_force_word(trap_lbl, st1)
+				fa_emit_all(st2, [
+					AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31),
+					AInstr.MovZ(AReg.X12, 1, 0),
+					AInstr.CmpImm(AReg.X10, 0),
+					AInstr.Csel(AReg.X0, AReg.X12, AReg.X0, ACond.Eq)
+				])
+			},
+			"Snd" => {
+				let st1 := fa_emit_expr(fr, depth, false, st, arg)
+				let st2 := fa_emit_force_word(trap_lbl, st1)
+				fa_emit_all(st2, [
+					AInstr.Ubfx(AReg.X0, AReg.X11, 2, 31),
+					AInstr.LsrImm(AReg.X12, AReg.X11, 33),
+					AInstr.CmpImm(AReg.X10, 2),
+					AInstr.Csel(AReg.X0, AReg.X12, AReg.X0, ACond.Eq),
+					AInstr.MovZ(AReg.X12, 1, 0),
+					AInstr.CmpImm(AReg.X10, 0),
+					AInstr.Csel(AReg.X0, AReg.X12, AReg.X0, ACond.Eq)
+				])
+			},
+			"IsTag" => {
+				let (k, x) := arg
+				let st1 := fa_emit_expr(fr, depth, false, st, x)
+				let st2 := fa_emit_force_word(trap_lbl, st1)
+				fa_emit_all(st2, [
+					AInstr.CmpImm(AReg.X10, k),
+					AInstr.MovZ(AReg.X0, 1, 0),
+					AInstr.Ldr(AReg.X12, AReg.X19, CTX_W_FALSE_ID),
+					AInstr.Csel(AReg.X0, AReg.X0, AReg.X12, ACond.Eq)
+				])
+			},
+			"Not" => {
+				let st1 := fa_emit_expr(fr, depth, false, st, arg)
+				let st2 := fa_emit_force_word(trap_lbl, st1)
+				fa_emit_all(st2, [
+					AInstr.CmpImm(AReg.X10, 0),
+					AInstr.MovZ(AReg.X0, 1, 0),
+					AInstr.Ldr(AReg.X12, AReg.X19, CTX_W_FALSE_ID),
+					AInstr.Csel(AReg.X0, AReg.X12, AReg.X0, ACond.Eq)
+				])
+			},
+			"Eq" => fa_emit_eq(fr, depth, st, arg),
+			"If" => {
+				let (c, br) := arg
+				let (th, el) := br
+				let (el_lbl, st0) := fa_alloc_lbl(st)
+				let (end_lbl, st1) := fa_alloc_lbl(st0)
+				let st2 := fa_emit_cond_false(fr, depth, el_lbl, st1, c)
+				let st3 := fa_emit_expr(fr, depth, is_tail, st2, th)
+				let st4 := fa_push(st3, APseudo.PatchB(end_lbl))
+				let st5 := fa_push(st4, APseudo.Lbl(el_lbl))
+				let st6 := fa_emit_expr(fr, depth, is_tail, st5, el)
+				fa_push(st6, APseudo.Lbl(end_lbl))
+			},
+			"Triage" => fa_emit_triage(fr, depth, is_tail, st, arg),
+			"Let" => {
+				let (slot, rest) := arg
+				let (rhs, body) := rest
+				let st1 := fa_emit_expr(fr, depth, false, st, rhs)
+				let st2 := fa_store_slot(st1, fr, slot, AReg.X0)
+				fa_emit_expr(fr, depth, is_tail, st2, body)
+			},
+			"Call" => fa_emit_call(fr, depth, is_tail, st, arg),
+			"Apply" => {
+				let (f, x) := arg
+				let st1 := fa_emit_bin_x1_x2(fr, depth, st, f, x)
+				let st2 := fa_emit_all(st1, [
+					AInstr.Mov(AReg.X0, AReg.X19),
+					AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_TAPPLY),
+					AInstr.Blr(AReg.X16),
+					AInstr.MovN(AReg.X10, 0, 0),
+					AInstr.Cmp(AReg.X0, AReg.X10)
+				])
+				fa_push(st2, APseudo.PatchBCond(ACond.Eq, trap_lbl))
+			},
+			"Trap"       => fa_push(st, APseudo.PatchB(trap_lbl)),
+			"MemLoad"    => fa_emit_mem_load(fr, depth, st, arg),
+			"MemStore"   => fa_emit_mem_store(fr, depth, is_tail, st, arg),
+			"ByteLoad8U" => fa_emit_byte_load8u(fr, depth, st, arg),
+			"ByteStore8" => fa_emit_byte_store8(fr, depth, is_tail, st, arg),
+			"U64Nat" => {
+				let st1 := fa_emit_u64_expr(fr, depth, st, arg)
+				fa_emit_encode_nat(fr, depth, st1)
+			},
+			"U64Bool" => fa_emit_u64_bool(fr, depth, st, arg),
+			_ => fa_push(st, APseudo.PatchB(trap_lbl)),
+		}
+	}
+}
+
+// ---- 6. Per-function prologue/epilogue, CallMemo hooks, and AAPCS64 entry trampoline
+
+raw let rec fa_move_in_args := {fr, frame_words, st, k, arity} =>
+	if (nat_le(arity, k)) { st }
+	else {
+		let st1 :=
+			if (nat_le(8, k)) {
+				let in_w := frame_words + 12 + raw_nat_sub(k, 8)
+				if (k == 8) {
+					fa_ldr_w(st, AReg.X28, AReg.SP, in_w)
+				} else {
+					let s0 := fa_ldr_w(st, AReg.X9, AReg.SP, in_w)
+					fa_store_slot(s0, fr, k, AReg.X9)
+				}
+			} else {
+				fa_store_slot(st, fr, k, fa_arg_reg(k))
+			}
+		fa_move_in_args(fr, frame_words, st1, succ(k), arity)
+	}
+
+raw let fa_emit_memo_args := {fr, idx, arity, st} => {
+	let st1 := fa_emit1(st, AInstr.Mov(AReg.X0, AReg.X19))
+	let st2 := fa_emit_mov_u64(st1, AReg.X1, U64.of_nat(idx))
+	let st3 := fa_load_slot(st2, fr, AReg.X2, 0)
+	let st4 :=
+		if (nat_le(2, arity)) { fa_load_slot(st3, fr, AReg.X3, 1) }
+		else { fa_emit1(st3, AInstr.MovZ(AReg.X3, 0, 0)) }
+	if (nat_le(3, arity)) { fa_load_slot(st4, fr, AReg.X4, 2) }
+	else { fa_emit1(st4, AInstr.MovZ(AReg.X4, 0, 0)) }
+}
+
+raw let fa_build_fn_pseudos := {use_memo, idx, fo_fn, tc_st} => {
+	let (_, payload) := fo_fn
+	let (hdr, body) := payload
+	let (arity, num_locals) := hdr
+	let stats := fa_analyze_expr(body)
+	let total_slots := raw_nat_max(arity + num_locals, AFnStats.max_slot(stats))
+	let out_slots := AFnStats.max_out(stats)
+	let spill_locals := if (nat_le(9, total_slots)) { raw_nat_sub(total_slots, 9) } else { 0 }
+	let raw_words := out_slots + spill_locals + AFnStats.max_temp(stats)
+	let frame_words := if (fa_is_odd(raw_words)) { succ(raw_words) } else { raw_words }
+	let frame_bytes := frame_words * 8
+	let temp_base_w := out_slots + spill_locals
+	let fr := AFnFrame.new(idx, arity, LBL_BODY, LBL_TRAP, out_slots, temp_base_w)
+	let memo_on := a64_fn_memo_on(use_memo, idx, arity, body)
+	let (tc_rev, tc_len) := tc_st
+	let st0 := AEmitSt.new([], LBL_FIRST_LOCAL, tc_rev, tc_len)
+	// AAPCS64 prologue: save X29, X30, X20..X28 (12 words = 96 bytes, 16-byte aligned)
+	let st1 := fa_emit_all(st0, [
+		AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(A64_SAVE_WORDS)),
+		AInstr.Mov(AReg.X29, AReg.SP),
+		AInstr.Stp(AReg.X20, AReg.X21, AReg.SP, a64_pos(2)),
+		AInstr.Stp(AReg.X22, AReg.X23, AReg.SP, a64_pos(4)),
+		AInstr.Stp(AReg.X24, AReg.X25, AReg.SP, a64_pos(6)),
+		AInstr.Stp(AReg.X26, AReg.X27, AReg.SP, a64_pos(8)),
+		AInstr.Str(AReg.X28, AReg.SP, 10)
+	])
+	let st2 := fa_sub_sp(st1, frame_bytes)
+	let st3 := fa_move_in_args(fr, frame_words, st2, 0, arity)
+	let st3m :=
+		if (memo_on) {
+			let (skip_lbl, s_init) := fa_alloc_lbl(st3)
+			let s0 := fa_emit1(s_init, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_CALL_MEMO))
+			let s1 := fa_push(s0, APseudo.PatchCbz(AReg.X10, skip_lbl))
+			let s2 := fa_emit_memo_args(fr, idx, arity, s1)
+			let s3 := fa_emit_all(s2, [
+				AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_MEMO_GET),
+				AInstr.Blr(AReg.X16),
+				AInstr.MovN(AReg.X10, 0, 0),
+				AInstr.Cmp(AReg.X0, AReg.X10)
+			])
+			let s4 := fa_push(s3, APseudo.PatchBCond(ACond.Ne, LBL_EPILOGUE))
+			fa_push(s4, APseudo.Lbl(skip_lbl))
+		} else { st3 }
+	let st4 := fa_push(st3m, APseudo.Lbl(LBL_BODY))
+	let st5 := fa_emit_expr(fr, 0, true, st4, body)
+	let st5m :=
+		if (memo_on) {
+			let s0 := fa_emit1(st5, AInstr.Ldr(AReg.X10, AReg.X19, CTX_W_CALL_MEMO))
+			let s1 := fa_push(s0, APseudo.PatchCbz(AReg.X10, LBL_EPILOGUE))
+			let s2 := fa_emit1(s1, AInstr.Mov(AReg.X5, AReg.X0))
+			let s3 := fa_emit_memo_args(fr, idx, arity, s2)
+			fa_emit_all(s3, [
+				AInstr.Ldr(AReg.X16, AReg.X19, CTX_W_FN_MEMO_PUT),
+				AInstr.Blr(AReg.X16)
+			])
+		} else { st5 }
+	// Epilogue
+	let st6 := fa_push(st5m, APseudo.Lbl(LBL_EPILOGUE))
+	let st7 := fa_add_sp(st6, frame_bytes)
+	let st8 := fa_emit_all(st7, [
+		AInstr.Ldp(AReg.X20, AReg.X21, AReg.SP, a64_pos(2)),
+		AInstr.Ldp(AReg.X22, AReg.X23, AReg.SP, a64_pos(4)),
+		AInstr.Ldp(AReg.X24, AReg.X25, AReg.SP, a64_pos(6)),
+		AInstr.Ldp(AReg.X26, AReg.X27, AReg.SP, a64_pos(8)),
+		AInstr.Ldr(AReg.X28, AReg.SP, 10),
+		AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(A64_SAVE_WORDS)),
+		AInstr.Ret
+	])
+	// Trap handler: set status_out = 1, return STUCK (u64::MAX), unwind via epilogue
+	let st9 := fa_push(st8, APseudo.Lbl(LBL_TRAP))
+	let st10 := fa_emit_all(st9, [
+		AInstr.MovZ(AReg.X10, 1, 0),
+		AInstr.Str(AReg.X10, AReg.X19, CTX_W_STATUS_OUT),
+		AInstr.MovN(AReg.X0, 0, 0)
+	])
+	let st11 := fa_push(st10, APseudo.PatchB(LBL_EPILOGUE))
+	(raw_rev(AEmitSt.code_rev(st11)), (AEmitSt.tconsts_rev(st11), AEmitSt.tconsts_len(st11)))
+}
+
+raw let rec fa_tramp_stack_args := {st, arity, k} =>
+	if (nat_le(arity, k)) { st }
+	else {
+		let s1 := fa_ldr_w(st, AReg.X10, AReg.X9, k)
+		let s2 := fa_str_w(s1, AReg.X10, AReg.SP, raw_nat_sub(k, 8))
+		fa_tramp_stack_args(s2, arity, succ(k))
+	}
+
+raw let rec fa_tramp_reg_args := {st, lim, k} =>
+	if (nat_le(lim, k)) { st }
+	else {
+		let s1 := fa_ldr_w(st, fa_arg_reg(k), AReg.X9, k)
+		fa_tramp_reg_args(s1, lim, succ(k))
+	}
+
+raw let fa_build_tramp_pseudos := {fns, entry_idx} => {
+	let entry_fn := raw_nth(fns, entry_idx)
+	let (_, epayload) := entry_fn
+	let (ehdr, _) := epayload
+	let (entry_arity, _) := ehdr
+	let extra := if (nat_le(9, entry_arity)) { raw_nat_sub(entry_arity, 8) } else { 0 }
+	let tramp_words := if (fa_is_odd(extra)) { succ(extra) } else { extra }
+	let tramp_bytes := tramp_words * 8
+	let reg_lim := if (nat_le(8, entry_arity)) { 8 } else { entry_arity }
+	let st0 := AEmitSt.new([], 0, [], 0)
+	let st1 := fa_emit_all(st0, [
+		AInstr.StpPre(AReg.X29, AReg.X30, AReg.SP, a64_neg(12)),
+		AInstr.Mov(AReg.X29, AReg.SP),
+		AInstr.Stp(AReg.X19, AReg.X20, AReg.SP, a64_pos(2)),
+		AInstr.Stp(AReg.X21, AReg.X22, AReg.SP, a64_pos(4)),
+		AInstr.Stp(AReg.X23, AReg.X24, AReg.SP, a64_pos(6)),
+		AInstr.Stp(AReg.X25, AReg.X26, AReg.SP, a64_pos(8)),
+		AInstr.Stp(AReg.X27, AReg.X28, AReg.SP, a64_pos(10))
+	])
+	let st2 := fa_sub_sp(st1, tramp_bytes)
+	let st3 := fa_emit_all(st2, [
+		AInstr.Mov(AReg.X19, AReg.X0),
+		AInstr.Mov(AReg.X9, AReg.X1),
+		AInstr.Str(AReg.XZR, AReg.X19, CTX_W_STATUS_OUT)
+	])
+	let st4 := fa_tramp_stack_args(st3, entry_arity, 8)
+	let st5 := fa_tramp_reg_args(st4, reg_lim, 0)
+	let st6 := fa_push(st5, APseudo.PatchBl(entry_idx))
+	let st7 := fa_add_sp(st6, tramp_bytes)
+	let st8 := fa_emit_all(st7, [
+		AInstr.Ldp(AReg.X19, AReg.X20, AReg.SP, a64_pos(2)),
+		AInstr.Ldp(AReg.X21, AReg.X22, AReg.SP, a64_pos(4)),
+		AInstr.Ldp(AReg.X23, AReg.X24, AReg.SP, a64_pos(6)),
+		AInstr.Ldp(AReg.X25, AReg.X26, AReg.SP, a64_pos(8)),
+		AInstr.Ldp(AReg.X27, AReg.X28, AReg.SP, a64_pos(10)),
+		AInstr.LdpPost(AReg.X29, AReg.X30, AReg.SP, a64_pos(12)),
+		AInstr.Ret
+	])
+	raw_rev(AEmitSt.code_rev(st8))
+}
+
+// ---- 7. O(N) U64-PC label & cross-function `Bl` resolution (zero unary-Nat PCs)
+
+raw let rec fa_lookup_u64 := {key, tbl} =>
+	match tbl {
+		[] => U64.zero,
+		[h, ...tl] => if (h.fst == key) { h.snd } else { fa_lookup_u64(key, tl) },
+	}
+
+raw let rec fa_nth_u64 := {xs, n} =>
+	match xs {
+		[] => U64.zero,
+		[h, ...tl] => if (is_zero(n)) { h } else { fa_nth_u64(tl, nat_pred(n)) },
+	}
+
+raw let rec fa_collect_lbls_u64 := {pc, lbls, xs} =>
+	match xs {
+		[] => (pc, lbls),
+		[h, ...tl] =>
+			match h {
+				Lbl(id) => fa_collect_lbls_u64(pc, [(id, pc), ...lbls], tl),
+				_ => fa_collect_lbls_u64(U64.inc(pc), lbls, tl),
+			},
+	}
+
+/// Resolve per-function PC-relative branches; tag `PatchBl(fn_idx)` with `(true, (fn_idx, cur_pc))`.
+raw let rec fa_patch_local_u64 := {lbls, cur_pc, mod_rev, xs} =>
+	match xs {
+		[] => (cur_pc, mod_rev),
+		[h, ...tl] =>
+			match h {
+				Lbl(_) => fa_patch_local_u64(lbls, cur_pc, mod_rev, tl),
+				Ins(ins) => fa_patch_local_u64(lbls, U64.inc(cur_pc), [(false, ins), ...mod_rev], tl),
+				PatchB(id) => {
+					let rel := U64.sub(fa_lookup_u64(id, lbls), cur_pc)
+					fa_patch_local_u64(lbls, U64.inc(cur_pc), [(false, AInstr.B(rel)), ...mod_rev], tl)
+				},
+				PatchBCond(cc, id) => {
+					let rel := U64.sub(fa_lookup_u64(id, lbls), cur_pc)
+					fa_patch_local_u64(lbls, U64.inc(cur_pc), [(false, AInstr.BCond(cc, rel)), ...mod_rev], tl)
+				},
+				PatchCbz(rt, id) => {
+					let rel := U64.sub(fa_lookup_u64(id, lbls), cur_pc)
+					fa_patch_local_u64(lbls, U64.inc(cur_pc), [(false, AInstr.Cbz(rt, rel)), ...mod_rev], tl)
+				},
+				PatchCbnz(rt, id) => {
+					let rel := U64.sub(fa_lookup_u64(id, lbls), cur_pc)
+					fa_patch_local_u64(lbls, U64.inc(cur_pc), [(false, AInstr.Cbnz(rt, rel)), ...mod_rev], tl)
+				},
+				PatchBl(fn_idx) =>
+					fa_patch_local_u64(lbls, U64.inc(cur_pc), [(true, (fn_idx, cur_pc)), ...mod_rev], tl),
+				_ => fa_patch_local_u64(lbls, U64.inc(cur_pc), [(false, AInstr.Nop), ...mod_rev], tl),
+			},
+	}
+
+raw let rec fa_compile_fns_u64 := {cfg, pc_st, mod_rev, tc_st, fns} =>
+	match fns {
+		[] => {
+			let (_, fn_pcs_rev) := pc_st
+			((raw_rev(fn_pcs_rev), mod_rev), tc_st)
+		},
+		[fo_fn, ...tl] => {
+			let (use_memo, idx) := cfg
+			let (cur_pc, fn_pcs_rev) := pc_st
+			let (fn_pseudos, tc_st1) := fa_build_fn_pseudos(use_memo, idx, fo_fn, tc_st)
+			let (_, lbls) := fa_collect_lbls_u64(cur_pc, [], fn_pseudos)
+			let (end_pc, mod_rev1) := fa_patch_local_u64(lbls, cur_pc, mod_rev, fn_pseudos)
+			fa_compile_fns_u64((use_memo, succ(idx)), (end_pc, [cur_pc, ...fn_pcs_rev]), mod_rev1, tc_st1, tl)
+		},
+	}
+
+raw let rec fa_resolve_bls_rev := {fn_pcs, acc, mod_rev} =>
+	match mod_rev {
+		[] => acc,
+		[item, ...tl] => {
+			let (is_bl, payload) := item
+			let ins :=
+				if (is_bl) {
+					let (fn_idx, cur_pc) := payload
+					AInstr.Bl(U64.sub(fa_nth_u64(fn_pcs, fn_idx), cur_pc))
+				} else { payload }
+			fa_resolve_bls_rev(fn_pcs, [ins, ...acc], tl)
+		},
+	}
+
+// ---- 8. Public exports (`a64_compile_fo_mod*`, `a64_emit_fo_mod*`)
+
+/// Compile a multi-function `FO_IR` module (`FoMod`) into `(List(AInstr), tconsts)` with optional `CallMemo`.
+raw a64_compile_fo_mod_with :: {use_memo : Bool, fo_mod : Tree} -> Pair(List(AInstr), List(Tree)) :=> {
+	let (_, payload) := fo_mod
+	let (fns, entry_idx) := payload
+	if (fns == []) { ([AInstr.Ret], []) }
+	else {
+		let tramp_ps := fa_build_tramp_pseudos(fns, entry_idx)
+		let (tramp_end_pc, mod_rev0) := fa_patch_local_u64([], U64.zero, [], tramp_ps)
+		let (pcs_mod, tc_st) := fa_compile_fns_u64((use_memo, 0), (tramp_end_pc, []), mod_rev0, ([], 0), fns)
+		let (fn_pcs, mod_rev) := pcs_mod
+		let (tc_rev, _) := tc_st
+		(fa_resolve_bls_rev(fn_pcs, [], mod_rev), raw_rev(tc_rev))
+	}
+}
+
+/// Compile a multi-function `FO_IR` module (`FoMod`) into `(List(AInstr), tconsts)`.
+raw a64_compile_fo_mod :: {fo_mod : Tree} -> Pair(List(AInstr), List(Tree)) :=>
+	a64_compile_fo_mod_with(false, fo_mod)
+
+/// Compile a multi-function `FO_IR` module (`FoMod`) with `CallMemo` enabled into `(List(AInstr), tconsts)`.
+raw a64_compile_fo_mod_memo :: {fo_mod : Tree} -> Pair(List(AInstr), List(Tree)) :=>
+	a64_compile_fo_mod_with(true, fo_mod)
+
+/// Compile and encode a multi-function `FO_IR` module (`FoMod`) into `(List(Nat) bytes, tconsts)`.
+raw a64_emit_fo_mod :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
+	let (prog, tconsts) := a64_compile_fo_mod(fo_mod)
+	(a64_encode_prog(prog), tconsts)
+}
+
+/// Compile with `CallMemo` and encode a multi-function `FO_IR` module (`FoMod`) into `(List(Nat) bytes, tconsts)`.
+raw a64_emit_fo_mod_memo :: {fo_mod : Tree} -> Pair(List(Nat), List(Tree)) :=> {
+	let (prog, tconsts) := a64_compile_fo_mod_memo(fo_mod)
+	(a64_encode_prog(prog), tconsts)
+}

@@ -1,0 +1,785 @@
+// Pure-Disp operational AArch64 (ARMv8-A) simulator (`A64State`, `a64_step`, `a64_run`).
+//
+// Models exact 64-bit modular arithmetic (`U64`), ARM64 `NZCV` flags (with inverted borrow on `C`
+// for `SUBS`/`CMP`), explicit `SP` vs `XZR`, 8-byte word and byte memory loads/stores, pair
+// pre/post-indexed stack frames (`StpPre`/`LdpPost`), and real link-register (`X30`) `BL`/`RET`.
+// `a64_load(prog)` stages decoding and PC dispatch once for fast execution and symbolic proofs.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../record.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+
+// ---- 1. ARMv8-A NZCV condition flags & ALU abstraction
+
+raw let A64_HALT_LR := U64.max
+raw let A64_U64_255 := U64.of_nat(255)
+raw let A64_U64_3 := U64.of_nat(3)
+
+raw let a64_sign := {w} => U64.bit_at(w, 63)
+
+/// Compute ARMv8-A `NZCV` flags for `a + b` (`ADDS`).
+raw a64_flags_add :: {a : U64, b : U64} -> A64Flags :=> {
+	let (res, cf) := U64.add_carry(a, b)
+	let sa := a64_sign(a)
+	let sb := a64_sign(b)
+	let sr := a64_sign(res)
+	A64Flags.new(sr, U64.is_zero(res), cf, sa == sb && sr != sa)
+}
+
+/// Compute ARMv8-A `NZCV` flags for `a - b` (`SUBS`/`CMP`: `C = 1` iff `a >=_u b`).
+raw a64_flags_sub :: {a : U64, b : U64} -> A64Flags :=> {
+	let res := U64.sub(a, b)
+	let sa := a64_sign(a)
+	let sb := a64_sign(b)
+	let sr := a64_sign(res)
+	A64Flags.new(sr, U64.is_zero(res), not(U64.lt_u(a, b)), sa != sb && sr != sa)
+}
+
+/// Compute ARMv8-A `NZCV` flags for `ANDS`/`TST` (`C = 0, V = 0`).
+raw a64_flags_logic :: {res : U64} -> A64Flags :=>
+	A64Flags.new(a64_sign(res), U64.is_zero(res), false, false)
+
+/// Evaluate an `ACond` against ARMv8-A `NZCV` flags.
+raw a64_cond_holds :: {cc : ACond, fl : A64Flags} -> Bool :=> {
+	let n := A64Flags.n(fl)
+	let z := A64Flags.z(fl)
+	let c := A64Flags.c(fl)
+	let v := A64Flags.v(fl)
+	match cc {
+		Eq => z,
+		Ne => not(z),
+		Hs => c,
+		Lo => not(c),
+		Hi => c && not(z),
+		Ls => not(c) || z,
+		Ge => n == v,
+		Lt => n != v,
+		Gt => not(z) && n == v,
+		Le => z || n != v,
+		_  => false,
+	}
+}
+
+/// 64-bit arithmetic right shift `a >>_s (sh mod 64)`.
+raw a64_asr_u64 :: {a : U64, sh : U64} -> U64 :=> {
+	let k := U64.low_nat(sh, 6)
+	if (is_zero(k)) { a }
+	else {
+		let lsr := U64.shr_u(a, sh)
+		if (a64_sign(a)) {
+			let fill := U64.shl(U64.max, U64.of_nat(raw_nat_sub(64, k)))
+			U64.bit_or(lsr, fill)
+		} else { lsr }
+	}
+}
+
+/// ARMv8-A signed 64-bit division (`SDIV`: div-by-0 -> 0; `i64::MIN / -1` -> `i64::MIN`).
+raw a64_sdiv_u64 :: {a : U64, b : U64} -> U64 :=>
+	if (U64.is_zero(b)) { U64.zero }
+	else {
+		let sa := a64_sign(a)
+		let sb := a64_sign(b)
+		let ua := if (sa) { U64.sub(U64.zero, a) } else { a }
+		let ub := if (sb) { U64.sub(U64.zero, b) } else { b }
+		let uq := U64.div_u(ua, ub)
+		if (sa != sb) { U64.sub(U64.zero, uq) } else { uq }
+	}
+
+/// ARMv8-A unsigned 64-bit division (`UDIV`: div-by-0 -> 0).
+raw a64_udiv_u64 :: {a : U64, b : U64} -> U64 :=>
+	if (U64.is_zero(b)) { U64.zero } else { U64.div_u(a, b) }
+
+/// Pluggable 64-bit ALU & flag operations (abstracted for symbolic kernel proofs; `A64Alu.u64` is concrete).
+raw export Record.new("A64Alu", {
+	add      : {a : U64, b : U64} -> U64,
+	sub      : {a : U64, b : U64} -> U64,
+	mul      : {a : U64, b : U64} -> U64,
+	udiv     : {a : U64, b : U64} -> U64,
+	sdiv     : {a : U64, b : U64} -> U64,
+	bit_and  : {a : U64, b : U64} -> U64,
+	bit_or   : {a : U64, b : U64} -> U64,
+	bit_xor  : {a : U64, b : U64} -> U64,
+	shl      : {a : U64, b : U64} -> U64,
+	lsr      : {a : U64, b : U64} -> U64,
+	asr      : {a : U64, b : U64} -> U64,
+	fl_add   : {a : U64, b : U64} -> A64Flags,
+	fl_sub   : {a : U64, b : U64} -> A64Flags,
+	fl_logic : {res : U64} -> A64Flags
+})
+
+raw impl A64Alu {
+	/// Concrete ARMv8-A 64-bit ALU & NZCV flag semantics backed by `lib/wasm/u64.disp`.
+	u64 :: A64Alu := A64Alu.new(
+		U64.add, U64.sub, U64.mul, a64_udiv_u64, a64_sdiv_u64,
+		U64.bit_and, U64.bit_or, U64.bit_xor,
+		U64.shl, U64.shr_u, a64_asr_u64,
+		a64_flags_add, a64_flags_sub, a64_flags_logic
+	)
+}
+
+// ---- 2. Staged register projections, PC-relative arithmetic, and flat word memory
+
+raw let rec sim_get_at := {i} =>
+	if (is_zero(i)) { {rs} => rs.head }
+	else { let next := sim_get_at(nat_pred(i)); {rs} => next(rs.tail) }
+
+raw let rec sim_set_at := {i} =>
+	if (is_zero(i)) { {rs, v} => [v, ...rs.tail] }
+	else { let next := sim_set_at(nat_pred(i)); {rs, v} => [rs.head, ...next(rs.tail, v)] }
+
+raw let sim_read_reg := {r} =>
+	match r {
+		SP  => {st} => A64State.sp(st),
+		XZR => {_st} => U64.zero,
+		_   => { let g := sim_get_at(AReg.code(r)); {st} => g(A64State.regs(st)) },
+	}
+
+raw let sim_write_reg := {r} =>
+	match r {
+		SP  => {st, v} => (A64State.regs(st), v),
+		XZR => {st, _v} => (A64State.regs(st), A64State.sp(st)),
+		_   => { let s := sim_set_at(AReg.code(r)); {st, v} => (s(A64State.regs(st), v), A64State.sp(st)) },
+	}
+
+raw let sim_ok := {st} => (true, st)
+raw let sim_err := {err} => (false, err)
+
+/// Compute target instruction index `pc + rel` (returns `(false, 0)` on negative underflow).
+raw let sim_pc_rel := {pc, rel} =>
+	if (a64_sign(rel)) {
+		let mag := U64.to_nat(U64.sub(U64.zero, rel))
+		if (nat_le(mag, pc)) { (true, raw_nat_sub(pc, mag)) } else { (false, 0) }
+	} else {
+		(true, pc + U64.to_nat(rel))
+	}
+
+/// Check 8-byte alignment and word bounds for byte address `addr` in `mem_len`-word memory.
+raw let sim_word_idx := {addr, mem_len} =>
+	if (is_zero(mem_len)) { (false, 0) }
+	else if (addr == U64.zero) { (true, 0) }
+	else if (not(is_zero(U64.low_nat(addr, 3)))) { (false, 0) }
+	else {
+		let w_u64 := U64.shr_u(addr, A64_U64_3)
+		if (U64.lt_u(w_u64, U64.of_nat(mem_len))) { (true, U64.to_nat(w_u64)) }
+		else { (false, 0) }
+	}
+
+/// Byte position `(word_idx, lane)` for byte address `addr` in `mem_len`-word memory.
+raw let sim_byte_pos := {addr, mem_len} =>
+	if (is_zero(mem_len)) { (false, (0, 0)) }
+	else {
+		let w_u64 := U64.shr_u(addr, A64_U64_3)
+		if (U64.lt_u(w_u64, U64.of_nat(mem_len))) { (true, (U64.to_nat(w_u64), U64.low_nat(addr, 3))) }
+		else { (false, (0, 0)) }
+	}
+
+raw let sim_u64_get_byte := {w, lane} =>
+	U64.bit_and(U64.shr_u(w, U64.of_nat(raw_nat_mul(lane, 8))), A64_U64_255)
+
+raw let sim_u64_set_byte := {w, lane, v} => {
+	let sh := U64.of_nat(raw_nat_mul(lane, 8))
+	let mask := U64.bit_not(U64.shl(A64_U64_255, sh))
+	let bv := U64.shl(U64.bit_and(v, A64_U64_255), sh)
+	U64.bit_or(U64.bit_and(w, mask), bv)
+}
+
+raw let sim_low_mask_u64 := {width} =>
+	if (nat_le(64, width)) { U64.max }
+	else { U64.sub(U64.shl(U64.one, U64.of_nat(width)), U64.one) }
+
+raw let sim_update_reg := {wr, next_pc, st, val, fl} => {
+	let (rs1, sp1) := wr(st, val)
+	sim_ok(A64State.new(rs1, sp1, fl, A64State.mem(st), next_pc, false))
+}
+
+raw let sim_jump_rel := {pc, rel, st} => {
+	let (ok, dst) := sim_pc_rel(pc, rel)
+	if (ok) {
+		sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), dst, false))
+	} else { sim_err(A64Status.BadPc) }
+}
+
+// ---- 3. Staged instruction decoding (`a64_decode_instr`)
+
+raw let sim_decode_mem_br := {pc, next_pc, instr} =>
+	match instr {
+		Ldr(rt, rn, imm_w) => {
+			let wrt := sim_write_reg(rt)
+			let grn := sim_read_reg(rn)
+			let off := U64.of_nat(raw_nat_mul(imm_w, 8))
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := if (is_zero(imm_w)) { grn(st) } else { A64Alu.add(alu)(grn(st), off) }
+				let (ok, wi) := sim_word_idx(addr, raw_len(mem))
+				if (ok) { sim_update_reg(wrt, next_pc, st, raw_nth(mem, wi), A64State.flags(st)) }
+				else { sim_err(A64Status.OOB) }
+			}
+		},
+		Str(rt, rn, imm_w) => {
+			let grt := sim_read_reg(rt)
+			let grn := sim_read_reg(rn)
+			let off := U64.of_nat(raw_nat_mul(imm_w, 8))
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := if (is_zero(imm_w)) { grn(st) } else { A64Alu.add(alu)(grn(st), off) }
+				let (ok, wi) := sim_word_idx(addr, raw_len(mem))
+				if (ok) {
+					let mem1 := raw_list_set_at(mem, wi, grt(st))
+					sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), A64State.flags(st), mem1, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		LdrReg(rt, rn, rm) => {
+			let wrt := sim_write_reg(rt)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := A64Alu.add(alu)(grn(st), A64Alu.shl(alu)(grm(st), A64_U64_3))
+				let (ok, wi) := sim_word_idx(addr, raw_len(mem))
+				if (ok) { sim_update_reg(wrt, next_pc, st, raw_nth(mem, wi), A64State.flags(st)) }
+				else { sim_err(A64Status.OOB) }
+			}
+		},
+		StrReg(rt, rn, rm) => {
+			let grt := sim_read_reg(rt)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := A64Alu.add(alu)(grn(st), A64Alu.shl(alu)(grm(st), A64_U64_3))
+				let (ok, wi) := sim_word_idx(addr, raw_len(mem))
+				if (ok) {
+					let mem1 := raw_list_set_at(mem, wi, grt(st))
+					sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), A64State.flags(st), mem1, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		Ldrb(rt, rn, imm_b) => {
+			let wrt := sim_write_reg(rt)
+			let grn := sim_read_reg(rn)
+			let off := U64.of_nat(imm_b)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := if (is_zero(imm_b)) { grn(st) } else { A64Alu.add(alu)(grn(st), off) }
+				let (ok, pos) := sim_byte_pos(addr, raw_len(mem))
+				if (ok) {
+					let bv := sim_u64_get_byte(raw_nth(mem, pos.fst), pos.snd)
+					sim_update_reg(wrt, next_pc, st, bv, A64State.flags(st))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		Strb(rt, rn, imm_b) => {
+			let grt := sim_read_reg(rt)
+			let grn := sim_read_reg(rn)
+			let off := U64.of_nat(imm_b)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := if (is_zero(imm_b)) { grn(st) } else { A64Alu.add(alu)(grn(st), off) }
+				let (ok, pos) := sim_byte_pos(addr, raw_len(mem))
+				if (ok) {
+					let w1 := sim_u64_set_byte(raw_nth(mem, pos.fst), pos.snd, grt(st))
+					let mem1 := raw_list_set_at(mem, pos.fst, w1)
+					sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), A64State.flags(st), mem1, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		LdrbReg(rt, rn, rm) => {
+			let wrt := sim_write_reg(rt)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := A64Alu.add(alu)(grn(st), grm(st))
+				let (ok, pos) := sim_byte_pos(addr, raw_len(mem))
+				if (ok) {
+					let bv := sim_u64_get_byte(raw_nth(mem, pos.fst), pos.snd)
+					sim_update_reg(wrt, next_pc, st, bv, A64State.flags(st))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		StrbReg(rt, rn, rm) => {
+			let grt := sim_read_reg(rt)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let addr := A64Alu.add(alu)(grn(st), grm(st))
+				let (ok, pos) := sim_byte_pos(addr, raw_len(mem))
+				if (ok) {
+					let w1 := sim_u64_set_byte(raw_nth(mem, pos.fst), pos.snd, grt(st))
+					let mem1 := raw_list_set_at(mem, pos.fst, w1)
+					sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), A64State.flags(st), mem1, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		StpPre(r1, r2, rn, d) => {
+			let gr1 := sim_read_reg(r1)
+			let gr2 := sim_read_reg(r2)
+			let grn := sim_read_reg(rn)
+			let wrn := sim_write_reg(rn)
+			let off := U64.shl(d, A64_U64_3)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let mlen := raw_len(mem)
+				let addr := A64Alu.add(alu)(grn(st), off)
+				let (ok, wi) := sim_word_idx(addr, mlen)
+				if (ok && nat_lt(succ(wi), mlen)) {
+					let mem1 := raw_list_set_at(raw_list_set_at(mem, wi, gr1(st)), succ(wi), gr2(st))
+					let (rs1, sp1) := wrn(st, addr)
+					sim_ok(A64State.new(rs1, sp1, A64State.flags(st), mem1, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		LdpPost(r1, r2, rn, d) => {
+			let wr1 := sim_write_reg(r1)
+			let wr2 := sim_write_reg(r2)
+			let grn := sim_read_reg(rn)
+			let wrn := sim_write_reg(rn)
+			let off := U64.shl(d, A64_U64_3)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let mlen := raw_len(mem)
+				let addr := grn(st)
+				let (ok, wi) := sim_word_idx(addr, mlen)
+				if (ok && nat_lt(succ(wi), mlen)) {
+					let v1 := raw_nth(mem, wi)
+					let v2 := raw_nth(mem, succ(wi))
+					let (rs0, sp0) := wrn(st, A64Alu.add(alu)(addr, off))
+					let st0 := A64State.new(rs0, sp0, A64State.flags(st), mem, next_pc, false)
+					let (rs1, sp1) := wr1(st0, v1)
+					let st1 := A64State.new(rs1, sp1, A64State.flags(st), mem, next_pc, false)
+					let (rs2, sp2) := wr2(st1, v2)
+					sim_ok(A64State.new(rs2, sp2, A64State.flags(st), mem, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		Stp(r1, r2, rn, d) => {
+			let gr1 := sim_read_reg(r1)
+			let gr2 := sim_read_reg(r2)
+			let grn := sim_read_reg(rn)
+			let off := U64.shl(d, A64_U64_3)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let mlen := raw_len(mem)
+				let addr := A64Alu.add(alu)(grn(st), off)
+				let (ok, wi) := sim_word_idx(addr, mlen)
+				if (ok && nat_lt(succ(wi), mlen)) {
+					let mem1 := raw_list_set_at(raw_list_set_at(mem, wi, gr1(st)), succ(wi), gr2(st))
+					sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), A64State.flags(st), mem1, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		Ldp(r1, r2, rn, d) => {
+			let wr1 := sim_write_reg(r1)
+			let wr2 := sim_write_reg(r2)
+			let grn := sim_read_reg(rn)
+			let off := U64.shl(d, A64_U64_3)
+			{alu, st} => {
+				let mem := A64State.mem(st)
+				let mlen := raw_len(mem)
+				let addr := A64Alu.add(alu)(grn(st), off)
+				let (ok, wi) := sim_word_idx(addr, mlen)
+				if (ok && nat_lt(succ(wi), mlen)) {
+					let v1 := raw_nth(mem, wi)
+					let v2 := raw_nth(mem, succ(wi))
+					let (rs1, sp1) := wr1(st, v1)
+					let st1 := A64State.new(rs1, sp1, A64State.flags(st), mem, next_pc, false)
+					let (rs2, sp2) := wr2(st1, v2)
+					sim_ok(A64State.new(rs2, sp2, A64State.flags(st), mem, next_pc, false))
+				} else { sim_err(A64Status.OOB) }
+			}
+		},
+		B(rel) => {_alu, st} => sim_jump_rel(pc, rel, st),
+		BCond(cc, rel) =>
+			{_alu, st} =>
+				if (a64_cond_holds(cc, A64State.flags(st))) { sim_jump_rel(pc, rel, st) }
+				else {
+					sim_ok(A64State.new(
+						A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), next_pc, false
+					))
+				},
+		Cbz(rt, rel) => {
+			let grt := sim_read_reg(rt)
+			{_alu, st} =>
+				if (U64.is_zero(grt(st))) { sim_jump_rel(pc, rel, st) }
+				else {
+					sim_ok(A64State.new(
+						A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), next_pc, false
+					))
+				}
+		},
+		Cbnz(rt, rel) => {
+			let grt := sim_read_reg(rt)
+			{_alu, st} =>
+				if (not(U64.is_zero(grt(st)))) { sim_jump_rel(pc, rel, st) }
+				else {
+					sim_ok(A64State.new(
+						A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), next_pc, false
+					))
+				}
+		},
+		Bl(rel) => {
+			let wlr := sim_write_reg(AReg.X30)
+			let ret_u := U64.of_nat(next_pc)
+			{_alu, st} => {
+				let (ok, dst) := sim_pc_rel(pc, rel)
+				if (ok) {
+					let (rs1, sp1) := wlr(st, ret_u)
+					sim_ok(A64State.new(rs1, sp1, A64State.flags(st), A64State.mem(st), dst, false))
+				} else { sim_err(A64Status.BadPc) }
+			}
+		},
+		Blr(rn) => {
+			let grn := sim_read_reg(rn)
+			let wlr := sim_write_reg(AReg.X30)
+			let ret_u := U64.of_nat(next_pc)
+			{_alu, st} => {
+				let dst := U64.to_nat(grn(st))
+				let (rs1, sp1) := wlr(st, ret_u)
+				sim_ok(A64State.new(rs1, sp1, A64State.flags(st), A64State.mem(st), dst, false))
+			}
+		},
+		Ret => {
+			let glr := sim_read_reg(AReg.X30)
+			{_alu, st} => {
+				let lr := glr(st)
+				if (lr == A64_HALT_LR) {
+					sim_ok(A64State.new(
+						A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), pc, true
+					))
+				} else {
+					sim_ok(A64State.new(
+						A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), U64.to_nat(lr), false
+					))
+				}
+			}
+		},
+		Nop =>
+			{_alu, st} => sim_ok(A64State.new(
+				A64State.regs(st), A64State.sp(st), A64State.flags(st), A64State.mem(st), next_pc, false
+			)),
+		_ => {_alu, _st} => sim_err(A64Status.BadPc),
+	}
+
+/// Pre-decode a single `AInstr` at `pc` into a staged step closure `(alu, st) -> (ok, next_or_err)`.
+raw a64_decode_instr :: {pc : Nat, instr : AInstr} -> A64Alu -> A64State -> Pair(Bool, A64State) :=> {
+	let next_pc := succ(pc)
+	match instr {
+		Mov(rd, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grm := sim_read_reg(rm)
+			{_alu, st} => sim_update_reg(wrd, next_pc, st, grm(st), A64State.flags(st))
+		},
+		MovZ(rd, imm16, hw) => {
+			let wrd := sim_write_reg(rd)
+			let v := U64.shl(U64.of_nat(imm16), U64.of_nat(raw_nat_mul(hw, 16)))
+			{_alu, st} => sim_update_reg(wrd, next_pc, st, v, A64State.flags(st))
+		},
+		MovK(rd, imm16, hw) => {
+			let grd := sim_read_reg(rd)
+			let wrd := sim_write_reg(rd)
+			let sh := U64.of_nat(raw_nat_mul(hw, 16))
+			let keep_mask := U64.bit_not(U64.shl(U64.of_nat(65535), sh))
+			let ins_bits := U64.shl(U64.of_nat(imm16), sh)
+			{_alu, st} => {
+				let v := U64.bit_or(U64.bit_and(grd(st), keep_mask), ins_bits)
+				sim_update_reg(wrd, next_pc, st, v, A64State.flags(st))
+			}
+		},
+		MovN(rd, imm16, hw) => {
+			let wrd := sim_write_reg(rd)
+			let v := U64.bit_not(U64.shl(U64.of_nat(imm16), U64.of_nat(raw_nat_mul(hw, 16))))
+			{_alu, st} => sim_update_reg(wrd, next_pc, st, v, A64State.flags(st))
+		},
+		Add(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.add(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		Adds(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let a := grn(st)
+				let b := grm(st)
+				sim_update_reg(wrd, next_pc, st, A64Alu.add(alu)(a, b), A64Alu.fl_add(alu)(a, b))
+			}
+		},
+		Sub(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.sub(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		Subs(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let a := grn(st)
+				let b := grm(st)
+				sim_update_reg(wrd, next_pc, st, A64Alu.sub(alu)(a, b), A64Alu.fl_sub(alu)(a, b))
+			}
+		},
+		Mul(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.mul(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		MSub(rd, rn, rm, ra) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			let gra := sim_read_reg(ra)
+			{alu, st} => {
+				let prod := A64Alu.mul(alu)(grn(st), grm(st))
+				sim_update_reg(wrd, next_pc, st, A64Alu.sub(alu)(gra(st), prod), A64State.flags(st))
+			}
+		},
+		UDiv(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.udiv(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		SDiv(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.sdiv(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		And(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.bit_and(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		Orr(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.bit_or(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		Eor(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.bit_xor(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		LslV(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.shl(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		LsrV(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.lsr(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		AsrV(rd, rn, rm) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.asr(alu)(grn(st), grm(st)), A64State.flags(st))
+		},
+		AddImm(rd, rn, imm12) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let b := U64.of_nat(imm12)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.add(alu)(grn(st), b), A64State.flags(st))
+		},
+		AddsImm(rd, rn, imm12) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let b := U64.of_nat(imm12)
+			{alu, st} => {
+				let a := grn(st)
+				sim_update_reg(wrd, next_pc, st, A64Alu.add(alu)(a, b), A64Alu.fl_add(alu)(a, b))
+			}
+		},
+		SubImm(rd, rn, imm12) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let b := U64.of_nat(imm12)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.sub(alu)(grn(st), b), A64State.flags(st))
+		},
+		SubsImm(rd, rn, imm12) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let b := U64.of_nat(imm12)
+			{alu, st} => {
+				let a := grn(st)
+				sim_update_reg(wrd, next_pc, st, A64Alu.sub(alu)(a, b), A64Alu.fl_sub(alu)(a, b))
+			}
+		},
+		LslImm(rd, rn, sh) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let ku := U64.of_nat(sh)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.shl(alu)(grn(st), ku), A64State.flags(st))
+		},
+		LsrImm(rd, rn, sh) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let ku := U64.of_nat(sh)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.lsr(alu)(grn(st), ku), A64State.flags(st))
+		},
+		AsrImm(rd, rn, sh) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let ku := U64.of_nat(sh)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.asr(alu)(grn(st), ku), A64State.flags(st))
+		},
+		Ubfx(rd, rn, lsb, w) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let sh := U64.of_nat(lsb)
+			let mask := sim_low_mask_u64(w)
+			{alu, st} => {
+				let shifted := if (is_zero(lsb)) { grn(st) } else { A64Alu.lsr(alu)(grn(st), sh) }
+				let res := A64Alu.bit_and(alu)(shifted, mask)
+				sim_update_reg(wrd, next_pc, st, res, A64State.flags(st))
+			}
+		},
+		AndMask(rd, rn, w) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let mask := sim_low_mask_u64(w)
+			{alu, st} => sim_update_reg(wrd, next_pc, st, A64Alu.bit_and(alu)(grn(st), mask), A64State.flags(st))
+		},
+		TstMask(rn, w) => {
+			let grn := sim_read_reg(rn)
+			let mask := sim_low_mask_u64(w)
+			{alu, st} => {
+				let fl1 := A64Alu.fl_logic(alu)(A64Alu.bit_and(alu)(grn(st), mask))
+				sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), fl1, A64State.mem(st), next_pc, false))
+			}
+		},
+		Tst(rn, rm) => {
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let fl1 := A64Alu.fl_logic(alu)(A64Alu.bit_and(alu)(grn(st), grm(st)))
+				sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), fl1, A64State.mem(st), next_pc, false))
+			}
+		},
+		Cmp(rn, rm) => {
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{alu, st} => {
+				let fl1 := A64Alu.fl_sub(alu)(grn(st), grm(st))
+				sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), fl1, A64State.mem(st), next_pc, false))
+			}
+		},
+		CmpImm(rn, imm12) => {
+			let grn := sim_read_reg(rn)
+			let b := U64.of_nat(imm12)
+			{alu, st} => {
+				let fl1 := A64Alu.fl_sub(alu)(grn(st), b)
+				sim_ok(A64State.new(A64State.regs(st), A64State.sp(st), fl1, A64State.mem(st), next_pc, false))
+			}
+		},
+		Cset(rd, cc) => {
+			let wrd := sim_write_reg(rd)
+			{_alu, st} => {
+				let v := if (a64_cond_holds(cc, A64State.flags(st))) { U64.one } else { U64.zero }
+				sim_update_reg(wrd, next_pc, st, v, A64State.flags(st))
+			}
+		},
+		Csel(rd, rn, rm, cc) => {
+			let wrd := sim_write_reg(rd)
+			let grn := sim_read_reg(rn)
+			let grm := sim_read_reg(rm)
+			{_alu, st} => {
+				let v := if (a64_cond_holds(cc, A64State.flags(st))) { grn(st) } else { grm(st) }
+				sim_update_reg(wrd, next_pc, st, v, A64State.flags(st))
+			}
+		},
+		_ => sim_decode_mem_br(pc, next_pc, instr),
+	}
+}
+
+raw let rec a64_decode_prog := {xs, pc} =>
+	match xs {
+		[] => [],
+		[h, ...tl] => [a64_decode_instr(pc, h), ...a64_decode_prog(tl, succ(pc))],
+	}
+
+raw let rec a64_dispatch := {steps} =>
+	match steps {
+		[] => {_pc, _alu, _st} => sim_err(A64Status.BadPc),
+		[cur, ...tl] => {
+			let rest := a64_dispatch(tl)
+			{pc, alu, st} => if (is_zero(pc)) { cur(alu, st) } else { rest(nat_pred(pc), alu, st) }
+		},
+	}
+
+/// Execute one instruction at `st.pc` inside `prog` using pluggable ALU `alu`.
+raw a64_step_with :: {alu : A64Alu, prog : List(AInstr), st : A64State} -> A64Step :=> {
+	let r := a64_dispatch(a64_decode_prog(prog, 0))(A64State.pc(st), alu, st)
+	if (r.fst) { A64Step.Ok(r.snd) } else { A64Step.Err(r.snd) }
+}
+
+/// Execute one instruction at `st.pc` inside `prog` using concrete 64-bit `A64Alu.u64`.
+raw a64_step :: {prog : List(AInstr), st : A64State} -> A64Step :=>
+	a64_step_with(A64Alu.u64, prog, st)
+
+// ---- 4. AAPCS64 initial state & fuel-bounded runner (`a64_load`, `a64_run`)
+
+raw let rec a64_load_args := {regs, idx, xs} =>
+	match xs {
+		[] => regs,
+		[h, ...tl] =>
+			if (nat_le(8, idx)) { regs }
+			else { a64_load_args(raw_list_set_at(regs, idx, h), succ(idx), tl) },
+	}
+
+/// Build initial AAPCS64 `A64State`: `X0..X7 = args[0..7]`, `X30 = A64_HALT_LR`, `SP = len(mem) * 8`.
+raw a64_init_state :: {args : List(U64), mem : List(U64)} -> A64State :=> {
+	let r0 := a64_load_args(a64_zero_regs, 0, args)
+	let regs := raw_list_set_at(r0, 30, A64_HALT_LR)
+	let mlen := raw_len(mem)
+	let sp := if (is_zero(mlen)) { U64.zero } else { U64.of_nat(raw_nat_mul(mlen, 8)) }
+	A64State.new(regs, sp, A64Flags.zero, mem, 0, false)
+}
+
+raw let rec a64_run_loop := {step_fn, alu, fuel, st} =>
+	if (A64State.halted(st)) {
+		A64Status.Done(A64State.regs(st).head, A64State.mem(st))
+	} else if (is_zero(fuel)) {
+		A64Status.Fuel
+	} else {
+		let r := step_fn(A64State.pc(st), alu, st)
+		if (r.fst) { a64_run_loop(step_fn, alu, nat_pred(fuel), r.snd) }
+		else { r.snd }
+	}
+
+/// Stage decoding + PC dispatch once for `prog`, returning `(alu, args, mem, fuel) -> A64Status`.
+raw a64_load :: {prog : List(AInstr)} -> A64Alu -> List(U64) -> List(U64) -> Nat -> A64Status :=> {
+	let step_fn := a64_dispatch(a64_decode_prog(prog, 0))
+	{alu, args, mem, fuel} => a64_run_loop(step_fn, alu, fuel, a64_init_state(args, mem))
+}
+
+/// Execute `prog` starting from explicit `st` with pluggable `alu` and step `fuel`.
+raw a64_run_state_with :: {alu : A64Alu, prog : List(AInstr), st : A64State, fuel : Nat} -> A64Status :=>
+	a64_run_loop(a64_dispatch(a64_decode_prog(prog, 0)), alu, fuel, st)
+
+/// Execute `prog` starting from explicit `st` with concrete 64-bit `A64Alu.u64` and step `fuel`.
+raw a64_run_state :: {prog : List(AInstr), st : A64State, fuel : Nat} -> A64Status :=>
+	a64_run_state_with(A64Alu.u64, prog, st, fuel)
+
+/// Execute `prog` with pluggable `alu`, AAPCS64 `args`, flat `mem`, and step `fuel`.
+raw a64_run_with :: {alu : A64Alu, prog : List(AInstr), args : List(U64), mem : List(U64), fuel : Nat} -> A64Status :=>
+	a64_load(prog)(alu, args, mem, fuel)
+
+/// Execute an AArch64 program `prog` with AAPCS64 `args`, flat `mem`, and step `fuel`.
+raw a64_run :: {prog : List(AInstr), args : List(U64), mem : List(U64), fuel : Nat} -> A64Status :=>
+	a64_run_with(A64Alu.u64, prog, args, mem, fuel)
