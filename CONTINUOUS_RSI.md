@@ -1,238 +1,224 @@
 # Continuous Recursive Self-Improvement (`CONTINUOUS_RSI.md`)
 
-> Architecture and phased rollout plan for running a continuous, kernel-verified agent swarm across a private x86-64 control host and two shared ARM64 + GPU worker nodes, with a read-only monitoring webpage, a 60-second deterministic watchdog, and a bounded periodic LLM monitor.
+> Architecture and phased rollout plan for continuous, kernel-verified recursive self-improvement across a private x86-64 control host and two shared ARM64 + GPU worker nodes — unifying Disp's scoring/duel logic in native Disp, keeping OS isolation and transport in a thin host shell, and replacing ad-hoc scripts with one append-only receipt format and one owner-pinned judge binary.
 >
-> *Revision 2 — updated after parallel independent reviews against [REVIEW_RUBRIC.md](REVIEW_RUBRIC.md).*
+> *Revision 3 — supersedes Revision 2's completed Phase 0 / Wave 1 rollout and outdated ARM `disp-boot` assumptions, incorporating two rounds of independent architectural convergence.*
 
-## 1. Context and Scope
+## 1. Current Baseline and What Blocks Next-Stage RSI
 
-Disp already has the foundations for verifiable optimization without weakening soundness ([GOALS.md](GOALS.md), [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md)):
+Disp already has both the formal verification foundations ([GOALS.md](GOALS.md), [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md)) and the initial multi-machine RSI infrastructure shipped on `main`:
 
-- **Pinned trusted judge:** [core/kernel.disp](core/kernel.disp) (locked by [core/kernel.lock.json](core/kernel.lock.json), exported and checked via [core/export.py](core/export.py)) rejects unsound rewrites automatically.
-- **Fast local iteration and telemetry:** Persistent checked/raw disk caching, subsecond warm same-file proof edits (`0.14 s–0.39 s` on three real modules), and JSONL profiling via [scripts/perf.py](scripts/perf.py).
-- **Existing self-evolution loop:** `disp evolve --state-dir=DIR` ([lib/flywheel/compiler.disp](lib/flywheel/compiler.disp), [lib/flywheel/generation.disp](lib/flywheel/generation.disp)) already profiles the compiler, builds a successor, runs 5 alternating held-out pairs (requiring `>= 4/5` wins and `>= 5%` median speedup), checks discovery payback, and promotes or rolls back.
-- **Proof reuse on the real compiler:** Shared relation combinators ([select.disp](lib/virtual_double/select.disp)) and disk-cached bucketing ([assoc_buckets.disp](lib/frontend/assoc_buckets.disp)) cut marginal proof cost on four new frontend scans to `1.30 s–3.56 s` (including 5-line proofs for `matching_records` and `exported_guards`, vs `21.59 s` for the original standalone export scan) and sped up unmodified standard-library loads by `12.3%–21.9%` ([bench/assoc/README.md](bench/assoc/README.md)).
+- **Pinned trusted kernel:** [core/kernel.disp](core/kernel.disp) (locked by [core/kernel.lock.json](core/kernel.lock.json), exported and checked via [core/export.py](core/export.py)) rejects unsound rewrites automatically.
+- **Native AArch64 backend and `disp-boot` runtime parity:** [lib/aarch64/](lib/aarch64/isa.disp) compiles first-order Disp views to AArch64 machine code, and [boot/disp-boot/](boot/disp-boot/src/aarch64.rs) now supports native AArch64 W^X JIT execution, `gc_tick` arena compaction ([boot/disp-boot/src/io.rs](boot/disp-boot/src/io.rs)), and module-cache file operations (`file_region`, `read_file_sha`, `load_elf_dag_sha`).
+- **Wave 1 + Wave 2A speedups shipped:** Cold certificate-DAG deduplication and overlay guard lifting ([loader.disp](lib/frontend/loader.disp), [guards.disp](lib/guards.disp)), frontend metadata deduplication + six verified bucket overlays ([assoc_set.disp](lib/frontend/assoc_set.disp), [bench/assoc/README.md](bench/assoc/README.md)), cold proof-replay speedups ([auto.disp](lib/theories/auto.disp), [glue_core.disp](lib/presheaf/glue_core.disp): `TreeConv 15` down to `4.22 s` cold / `2.94 ms` kernel check, `NatConv 1,000` `7.85 s` cold), shift-safe proof-policy cohort gating ([evolve.py](archive/experiments/proof-policy/evolve.py)), and four reusable virtual-double-category refinement combinators ([dedup.disp](lib/virtual_double/dedup.disp), [fold.disp](lib/virtual_double/fold.disp), [memo.disp](lib/virtual_double/memo.disp), [repr.disp](lib/virtual_double/repr.disp)).
+- **Live cluster plumbing:** Verified CAS hub, multi-core worker daemon, outbound SSH sync bridge, shared agent blackboard, 60-second watchdog, GET-only tailnet dashboard, and sandboxed acceptance gate ([scripts/rsi/hub.py](scripts/rsi/hub.py), [worker.py](scripts/rsi/worker.py), [hub_sync.py](scripts/rsi/hub_sync.py), [blackboard.py](scripts/rsi/blackboard.py), [watchdog.py](scripts/rsi/watchdog.py), [gate.py](scripts/rsi/gate.py)).
 
-**What still blocks continuous self-acceleration:**
-1. **Cold verification and overlay-guard cost:** Un-deduplicated cold certificate DAGs ([binding_filter.opt.disp](lib/frontend/binding_filter.opt.disp) `~101 s` cold), heavy cold conversions (`TreeConv 15` `57 s`, `NatConv 1,000` `22 s`, [glue_core.disp](lib/presheaf/glue_core.disp) `113 s`), and multi-stage fixpoint builds (`scripts/bootstrap.sh`, exact wall time recorded in Phase 0).
-2. **Narrow reusable optimization library:** Reusable relation proofs cover association-list scans/filters, not yet general deduplication, fusion, memoization, or representation transport.
-3. **Manual orchestration across hardware:** `disp evolve` optimizes fixed compiler views locally; we lack a safe, continuous multi-node pipeline that pairs frontier LLM reasoning with 24/7 worker search, strict x86-64 gating, live observability, and self-healing supervision.
+**What actually blocks autonomous, multi-machine hillclimbing right now (Phase 0 live defects):**
 
-**Scope boundary:** This plan extends [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md) (plus non-TCB proof-search items in [lib/theories/auto.disp](lib/theories/auto.disp)). Lean 4 / Rocq 9 and kernel-store tracks in [CATEGORICAL_SOUNDNESS_PLAN.md](CATEGORICAL_SOUNDNESS_PLAN.md) remain separate human-gated PRs.
+1. **The acceptance gate never runs timing benchmarks**, and its [sandbox wrapper](scripts/rsi/gate.py) silently falls back to running without a network namespace when `unshare -Urn` is unavailable.
+2. **[scripts/rsi-pair-bench.py](scripts/rsi-pair-bench.py) runs both arms against the same `DISP_ROOT`**, so any library-only diff (such as [lib/theories/auto.disp](lib/theories/auto.disp)) compares the source tree against itself.
+3. **Disconnected and leaky scoring:** Five separate copies of the alternating-pair loop exist in Disp ([meta_economics.disp](lib/flywheel/meta_economics.disp), [compiler.disp](lib/flywheel/compiler.disp), [transfer.disp](lib/flywheel/transfer.disp), [bench/assoc/measure.disp](bench/assoc/measure.disp), [test/generation-fixture.disp](test/generation-fixture.disp)), `generation_gain` collapses broken runs, no change, and slowdowns to `0`, `meta_u64_to_score_nat` in [meta_driver.disp](lib/flywheel/meta_driver.disp) saturates above ~131k cycles, and [meta_outer.disp](lib/flywheel/meta_outer.disp) repeatedly selects on `heldout_targets`, leaks held-out scores into LLM history, and compares cycle savings against nanosecond costs.
+4. **Benchmark split leakage:** [bench/rsi-manifest.json](bench/rsi-manifest.json) is only read by a unit test, places `synth_cert_warm` in `train` and `synth_cert_cold` in `heldout` (same test file), has `warm_single_proof` preload held-out modules, and shares 32 transitive files across import closures. Meanwhile [hub_sync.py](scripts/rsi/hub_sync.py) pushes all missing artifacts and [watchdog.py](scripts/rsi/watchdog.py) merges train and held-out logs into summaries.
+5. **ARM timing and replay bugs:** [boot/disp-boot/src/io.rs](boot/disp-boot/src/io.rs) returns raw ARM counter ticks instead of the `median_ns` already computed in [aarch64.rs](boot/disp-boot/src/aarch64.rs); [meta_economics.disp](lib/flywheel/meta_economics.disp) hardcodes x86 and pre-sums target cycles before comparing pairs; [Eff.handle_replay](lib/search/eff.disp) uses a non-consuming lookup so repeated clock reads return identical timestamps.
+6. **Hub sync & quiet-timing races:** [hub_sync.py](scripts/rsi/hub_sync.py) acquires bridge leases after remote acceptance, dumps all pending work to the first remote, syncs remotes sequentially, and accepts some late completions after lease expiry. There is no physical-host quiet lock to pause worker slots during timing duels.
+
+**Scope boundary:** This plan extends [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md). Lean 4 / Rocq 9 and kernel-store tracks in [CATEGORICAL_SOUNDNESS_PLAN.md](CATEGORICAL_SOUNDNESS_PLAN.md) remain separate human-gated PRs.
 
 ---
 
-## 2. Split-Plane Architecture, ISA Realities, and Security
+## 2. Split-Plane Architecture, ISA Boundaries, and Security
 
-### 2.1 Private Control Host vs. Stateless Shared Workers
+### 2.1 Control Host vs. Stateless Shared Workers
 
 ```mermaid
 flowchart LR
     subgraph Control["Control Host (Private x86-64)"]
-        Coord["Swarm Coordinator &<br/>Frontier LLM Agents (PR Queue)"]
-        Gate["Sandboxed Serialized Gate<br/>(no network, no $HOME, fresh cache,<br/>rebase + cross-check + CPU-0 pairs)"]
-        Watch["60s Deterministic Watchdog<br/>(collector, summary.json, circuit breakers)"]
-        Web["GET-Only Static Webpage<br/>(Tailnet, Cache-Control: no-store)"]
-        Mon["Periodic LLM Monitor<br/>(anomaly + low-freq active check)"]
+        Coord["Swarm Coordinator &<br/>Frontier LLM Agents"]
+        Hub["RSI Hub + CAS +<br/>Outbound SSH Sync"]
+        Gate["Serialized Gate (acceptance.lock)<br/>+ Owner-Pinned decide.disp ELF<br/>+ Private Held-Out Storage"]
+        Watch["60s Watchdog +<br/>GET-Only Tailnet Webpage"]
     end
 
-    subgraph Workers["2x Shared ARM64 GPU Nodes (Zero Secrets, rsi.slice <= 64 GiB)"]
-        WA["Worker A (20 ARM64 cores, 121 GiB unified, GB10)"]
-        WB["Worker B (20 ARM64 cores, 121 GiB unified, GB10)"]
+    subgraph Workers["2x Shared ARM64 + GB10 Nodes (Zero Secrets, rsi.slice <= 64 GiB)"]
+        WA["Worker A (ARM64 JIT + GB10)<br/>Shared flock for verify/search"]
+        WB["Worker B (ARM64 JIT + GB10)<br/>Exclusive flock for quiet duels"]
     end
 
-    Coord -->|"read-only source sync (no tokens)"| WA
-    Coord -->|"read-only source sync (no tokens)"| WB
-    WA -->|"lib/**/*.disp patches & metrics only"| Gate
-    WB -->|"lib/**/*.disp patches & metrics only"| Gate
+    Coord -->|"candidates & tasks"| Hub
+    Hub -->|"outbound SSH (no tokens)"| WA
+    Hub -->|"outbound SSH (no tokens)"| WB
     Coord -->|"candidate branches"| Gate
-    Gate -->|"PRs + telemetry"| Watch
-    WA -.->|"non-blocking SSH poll"| Watch
-    WB -.->|"non-blocking SSH poll"| Watch
-    Watch --> Web
-    Watch -->|"anomaly / cadence"| Mon
-    Mon -->|"append requests -> monitor-actions.jsonl"| Coord
+    Gate -.->|"direct outbound SSH quiet duel<br/>(bypasses hub, pair lines on stdout)"| WB
+    Gate -->|"sanitized aggregate verdicts"| Watch
+    Hub -->|"telemetry"| Watch
 ```
 
-### 2.2 Honest `aarch64` vs `x86_64` Execution Boundaries
+### 2.2 Honest `aarch64`, `x86_64`, and GB10 Boundaries
 
 Both worker nodes run `aarch64` Linux (20 ARM64 cores, **121 GiB unified CPU+GPU memory**, NVIDIA GB10 GPU with CUDA/PyTorch and `libvulkan.so.1` + NVIDIA ICD, `rustc`/`cargo`, user-scope `systemd-run`, no sudo/Docker, `earlyoom` active).
 
-- **Exact `disp-boot` capabilities and current limits on `aarch64`:**
-  - [boot/disp-boot/src/main.rs](boot/disp-boot/src/main.rs) compiles natively on `aarch64` (native x86-64 execution in [boot/disp-boot/src/x86.rs](boot/disp-boot/src/x86.rs) is gated by `#[cfg(all(target_arch = "x86_64", unix))]`).
-  - Packing the Disp CLI requires explicit flags because `pack` defaults to non-raw `--entry=main` with stdio-only IO (`main.rs:48-71, 265-289`), while [lib/frontend/cli.disp](lib/frontend/cli.disp) is `raw` and exports `cli_main`:
-    ```bash
-    disp-boot pack --raw --entry=cli_main --allow-all-io lib/frontend/cli.disp -o "$OUT"
-    ```
-  - **Three known `disp-boot` constraints today** (must be respected until resolved by a small human-reviewed Tier 1 PR):
-    1. *Disk cache disabled:* [boot/disp-boot/src/io.rs](boot/disp-boot/src/io.rs) (`1696–1701`) returns errors for `FS/file_region`, `FS/read_file_sha`, and `Runtime/load_elf_dag_sha`, so [lib/frontend/mod_cache.disp](lib/frontend/mod_cache.disp) (`138–143`) silently disables disk caching; every fresh `disp-boot` process runs cold.
-    2. *No GC & shared step cap:* `Runtime/gc_tick` is a no-op (`io.rs:1848`), and the `100B`-step budget (`main.rs:72`) is cumulative across the whole process. Long `--stdin` sessions on `disp-boot` grow memory monotonically.
-    3. *Interpreter timing bias & CLI traps:* `disp-boot` lacks all `@x86` JIT views (so interpreter timings do **not** reliably rank proof policies or runtime code for x86-64 native `disp`), `disp-boot test` never invokes `core/kernel.disp` (test equations only), and invoking `bin/disp` without `DISP_NATIVE` tries to bootstrap an x86-64 binary.
-- **Resulting workload split (grounded in Phase 0 measurement):**
-  - *Phase 0 empirical finding:* Running packed `cli.disp` on `aarch64` `disp-boot` timed out at `> 90 s` and hit `8.8 GiB` RSS on `lib/verdict.disp` (vs `3.99 s` cold on native `x86_64`), and OOM-killed at `8 GiB` on `loader.test.disp` and `word_laws.test.disp` because `disp-boot` currently lacks `gc_tick` reclamation, disk caching, and `@x86` JIT views. By contrast, native `aarch64` Rust builds (`6.4 s`) and GB10 Vulkan SPIR-V 1.3 verification (`7/7` shaders bit-exact in `~15.7 ms` via [bench/wire/gpu.py](bench/wire/gpu.py) `--hosts`) ran cleanly on both workers.
-  - **On `aarch64` workers today:** Native Rust/Python combinatorial & superoptimizer search (`archive/experiments/wire/`, e-graph/schedule search), PyTorch/CUDA proposal ranking & embedding retrieval (`bench/proposals/{rank,propose}.py`), and GB10 Vulkan SPIR-V 1.3 kernel verification & timing via [bench/wire/gpu.py](bench/wire/gpu.py) `--hosts` (emitting SPIR-V on the control host; note [scripts/test-gpu-vulkan.py](scripts/test-gpu-vulkan.py) hardcodes discrete AMD RADV and is **not** used on GB10).
-  - **Exclusively on the `x86_64` control host today:** All Disp `cli.disp` compilation and kernel verification (`disp test --verify`), `scripts/bootstrap.sh --verify-fixpoint`, all policy/runtime timing rankings, and CPU-0 paired benchmarks.
-  - **Prerequisite before routing Disp verification to `aarch64` workers:** A small, human-reviewed Tier 1 PR adding scoped `gc_tick` reclamation and `file_region`/`read_file_sha`/`load_elf_dag_sha` to `boot/disp-boot` (re-calibrated under Phase 0 before enabling worker verification).
+- **What runs natively on `aarch64` workers now:** Packed 40-view W^X JIT `disp-aarch64` executes cold verification workloads directly on ARM64 with arena compaction and module-cache IO enabled; native Rust/Python combinatorial search, PyTorch/CUDA proposal ranking ([bench/proposals/](bench/proposals/README.md)), and GB10 Vulkan SPIR-V 1.3 kernel verification and timing ([bench/wire/gpu.py](bench/wire/gpu.py) `--hosts`) all run on both workers.
+- **Remaining ARM / GB10 constraints:**
+  1. [boot/disp-boot/src/io.rs](boot/disp-boot/src/io.rs) returns raw ARM counter ticks for `bench_aarch64_tree` even though [aarch64.rs](boot/disp-boot/src/aarch64.rs) already computes frequency and `median_ns` — fix in Phase 0 so ARM and x86/wall timings never mix units.
+  2. Outer self-evolution ([meta_standalone.disp](lib/flywheel/meta_standalone.disp), [meta_spec.disp](lib/flywheel/meta_spec.disp)) and the AArch64 simulator hook ([meta_tools.disp](lib/flywheel/meta_tools.disp)) are still x86-only. Keep ARM outer promotion disabled until emitter, verifier, and tool construction are genuinely arch-aware; start ARM/GB10 benchmark rows with verified inner snippets and GPU kernels, and re-calibrate whole-compiler ARM runs post-JIT before enabling them as gate rows.
+  3. Cross-packing a 40-view `disp-aarch64` binary currently emits `--aarch64-dag` on x86-64 and packs via `disp-boot` on ARM64; defer new standalone AArch64 ELF emission until the native judge is live.
 
 ### 2.3 Security, Credential Isolation, and Co-Resident Limits
 
-1. **Zero secrets on shared worker nodes:** No LLM API/OAuth tokens, GitHub tokens, SSH keys, or signing material ever touch worker nodes. Workers never push to git or call paid APIs.
-2. **Untrusted-patch sandbox on the control host:**
-   - Workers may submit **only** `lib/**/*.disp` patches (never Rust/Python/shell edits or arbitrary executables).
-   - The Acceptance Gate runs in a dedicated unprivileged user/namespace sandbox with **no outbound network**, **no access to `$HOME` credentials**, and a **fresh per-candidate `DISP_MOD_CACHE_DIR`** (preventing module-cache poisoning via unkeyed SHA-256 digests).
-   - Worker logs are treated as hostile untrusted data: rendered strictly as escaped plain text (`textContent`) on the webpage and passed to the LLM monitor only via parsed structured fields plus bounded sanitized tails.
-3. **One combined CPU+GPU memory ceiling (`rsi.slice`):**
-   - Because CPU and GB10 GPU share a **single 121 GiB unified pool** (and global `nvidia-smi` memory usage is unsupported on GB10 while `cudaMalloc` is weakly accounted by cgroups), enforce **one combined <= 64 GiB CPU+GPU budget per worker** (leaving >= 50 GiB free for OS, page cache, and co-residents), checked via `/proc/meminfo` `MemAvailable` + per-process GPU memory. Defer local GB10 model hosting until after Phase 1.
-   - To prevent cgroup escape — [scripts/capped.sh](scripts/capped.sh) (`24–26`) and [scripts/bootstrap.sh](scripts/bootstrap.sh) (`34–36`) skip wrapping inside `/run-*.scope$`, and [bench/wire/gpu.py](bench/wire/gpu.py) (`524–529`) spawns its own scope with `MemorySwapMax=256M` — configure one persistent user slice **`rsi.slice`** per worker (`MemoryMax=64G`, `MemorySwapMax=0`, `CPUQuota=1400%`), launch every job with `systemd-run --user --slice=rsi.slice --scope --unit=rsi-<job_id>.scope -p MemoryMax=<job_cap> -p MemorySwapMax=0 -- nice -n 10 timeout <sec> ...`, and export `DISP_NO_CAP=1` inside jobs so child scripts never escape `rsi.slice`.
-   - Never run `pkill -f` or touch any non-owned UID/process; stop only recorded `rsi-<job_id>.scope` units.
-4. **Public-repo & config hygiene:** `$RSI_CONFIG_FILE` and `$RSI_STATE_DIR` MUST live at **absolute paths outside the repository and `.disp-cache/`** (e.g. `~/.config/disp-rsi/config.json` and `~/.local/state/disp-rsi/`) so [scripts/dev-server.sh](scripts/dev-server.sh) never exposes them.
+1. **Zero secrets on shared worker nodes:** No LLM API/OAuth tokens, GitHub tokens, SSH keys, or signing material ever touch worker nodes. Workers run loopback-only hubs with no auth; all sync and remote duels are initiated outbound from the control host over private SSH.
+2. **Untrusted-candidate isolation (fail closed):**
+   - Workers may submit **only** `lib/**/*.disp` patches (never Rust/Python/shell/gate edits).
+   - Every gate verification and benchmark arm runs inside a networkless user namespace (`unshare -Urn`), scrubbed `$HOME`, and fresh per-candidate `DISP_MOD_CACHE_DIR`. If namespace isolation is unavailable on the control host, [gate.py](scripts/rsi/gate.py) **must fail closed** instead of continuing unsandboxed; if unavailable on an ARM worker, ARM timing results remain advisory only.
+   - In-process `bench_x86_tree` / `bench_aarch64_tree` timing is permitted **only** for code emitted and verified by the incumbent toolchain. All other candidate code is timed as a separate isolated process.
+   - Worker logs are rendered strictly as escaped plain text (`textContent`) on the webpage and passed to any LLM monitor only via parsed structured fields plus bounded sanitized tails.
+3. **One combined `<= 64 GiB` CPU+GPU ceiling (`rsi.slice`):** Configure one persistent user slice `rsi.slice` per worker (`MemoryMax=64G`, `MemorySwapMax=0`, `CPUQuota=1400%`), launch jobs inside `rsi-<job_id>.scope` with `DISP_NO_CAP=1` so child scripts cannot escape `rsi.slice`, and check `/proc/meminfo` `MemAvailable` + per-process GPU memory before starting. Never kill by pattern (`pkill -f`); stop only recorded owned scopes.
+4. **External config & state:** `$RSI_CONFIG_FILE` and `$RSI_STATE_DIR` live at absolute paths outside git checkouts and `.disp-cache/`.
 
 ---
 
-## 3. Trust Boundary, Acceptance Gate, and Non-Leaking Benchmarks
+## 3. Native-Disp Judge, Unified Receipts, and Anti-Leakage Gate
 
-All promotion rules enforce [REVIEW_RUBRIC.md](REVIEW_RUBRIC.md) and `AGENTS.md` (defaulting to a **PR queue with human merge** unless the owner later grants explicit standing permission for scoped Tier 2/3 `.opt.disp` overlays).
+The clean boundary follows [GOALS.md](GOALS.md): **native Disp owns scoring algebra, alternating-pair schedules, receipt validation, and admission decisions; the thin host layer owns OS isolation, process supervision, SSH transport, and hardware drivers.**
 
-### 3.1 Two-Tier Protection Against Self-Modifying Verifier Loopholes
+### 3.1 Three-File Native Layout & Owner-Pinned Judge Binary
+
+Moving a Disp source file out of `lib/` prevents policy edits from busting [scripts/compiler-key.sh](scripts/compiler-key.sh) or `disp evolve`'s `lib/` sweep, **not** from candidate tampering (since any Disp file still imports modules like [lib/wasm/u64.disp](lib/wasm/u64.disp)). Trust comes from compiling the judge into an **owner-pinned binary** executed from an isolated working directory and cache.
+
+| File | Side & Tier | Responsibility (~LOC) |
+|---|---|---|
+| `lib/search/judge.disp` | Checked, **Tier 1a** | Pure boolean/small-`Nat` counting fold (`shown`) and 3-way admission (`Accept \| Reject \| Inconclusive`) over row outcomes, with 4 kernel-checked laws: a bad run never accepts, a floor failure never accepts, flipping a loss to a win never turns accept into reject, and too few pairs never accept. Zero 64-bit arithmetic in the kernel (~60–90 lines). |
+| `lib/search/duel.disp` | Raw, **Tier 1a** | Exact overflow-safe `U64` margin checks (`faster`, `not_slower`) and one shared alternating-pair driver collapsing **all five** existing Disp loops ([meta_economics.disp](lib/flywheel/meta_economics.disp), [compiler.disp](lib/flywheel/compiler.disp), [transfer.disp](lib/flywheel/transfer.disp), [bench/assoc/measure.disp](bench/assoc/measure.disp), [test/generation-fixture.disp](test/generation-fixture.disp)) (~80 lines). |
+| `scripts/rsi/decide.disp` | Raw entrypoint, **Tier 1a** | Pinned gate CLI outside `lib/` (already Tier 1a in [common.py](scripts/rsi/common.py) and covered by CI): parses plain-text receipts, checks workload plans and margins, and prints the recomputed admission verdict (~100 lines). |
+
+- **Preserve checked `Score = Option(Nat)`** in [lib/search/scorer.disp](lib/search/scorer.disp) untouched for deterministic costs and `Below` proofs; delete `meta_u64_to_score_nat` in [meta_driver.disp](lib/flywheel/meta_driver.disp) and rank empirical timings directly on `U64`.
+- **Owner-pinned binary:** Whenever judge policy changes (a human-reviewed Tier 1a commit), the owner compiles `scripts/rsi/decide.disp` to a native binary and records its path and SHA-256 alongside `incumbent_disp` in `$RSI_CONFIG_FILE`. [gate.py](scripts/rsi/gate.py) runs that pinned binary from an immutable cwd/cache — candidate diffs in `lib/` can never touch the judge.
+
+### 3.2 One Append-Only Text Receipt Format (`bench/` Unification)
+
+Follow the proof-checking pattern already established in [lib/flywheel/evidence.disp](lib/flywheel/evidence.disp): untrusted measurement log, tiny deterministic checker that always recomputes the verdict on load.
+
+- **One append-only plain-text file per duel:**
+  - **Header** (written before pair 1): schema version, run ID, frozen policy and manifest digests, base and candidate executable + source digests, host/arch/unit, preregistered primary row, and required floor rows.
+  - **`pair` lines** (one per alternating measurement): workload row (namespaced by host/backend, e.g. `x86/std_load`, `aarch64/word_laws_cold`, `gb10/wire_add`), pair ordinal, execution order (`AB` or `BA`), raw `(base, cand)` decimal `U64` timings read via `Cost.parse` (avoiding [lib/json.disp](lib/json.disp)'s unary `Nat` numbers), status, and output/proof/checked-declaration fingerprints.
+  - **Decision is derived, never authoritative:** `decide.disp` validates the header against the pinned plan, rejects missing/extra/reordered/bad-unit/bad-coverage rows, and recomputes the verdict. Large artifacts are referenced only by SHA-256 digest.
+- **Specialist benchmark harnesses stay specialized:** [bench/clbg/](bench/clbg/README.md), [bench/antt/](bench/antt/README.md), [scripts/proof_bench.py](scripts/proof_bench.py), [bench/wire/gpu.py](bench/wire/gpu.py), [bench/assoc/measure.disp](bench/assoc/measure.disp), and [scripts/rsi-pair-bench.py](scripts/rsi-pair-bench.py) keep their own execution semantics (persistent sessions, edit replays, `measure-elf.c`, Vulkan dispatch) and emit `pair` lines so every suite feeds the single native judge.
+- **Keep `--replay-io` ([lib/frontend/program.disp](lib/frontend/program.disp)) for interactive Disp debugging and deterministic tests**, and fix [Eff.handle_replay](lib/search/eff.disp) to consume events in order rather than returning the first matching key repeatedly.
+
+### 3.3 Minimal Lexicographic Admission & Early-Stopping Rule
+
+**No weighted compensation across workloads or architectures.** A big `TreeConv 15` speedup cannot mask a `lib/std.disp` or `self_build` regression, and x86, ARM64, and GB10 rows are never pooled.
+
+Admission proceeds strictly in order:
+
+1. **Correctness & coverage:** Matching outputs, incumbent-verified proofs (closing `Scorer.of_guard`'s missing-settings gap), checked declaration count `>=` base, and complete protocol. Any correctness failure rejects immediately; missing measurements or host noise yield `Inconclusive`.
+2. **One overflow-safe `U64` margin rule for both wins and regression floors** (verified in Disp; rejects zero or saturated `U64.max` timings first):
+   ```disp
+   raw faster := {part, a, b} =>
+   	U64.lt_u(b, a) && U64.lt_u(U64.div_u(U64.sub(a, U64.one), part), U64.sub(a, b))
+   raw not_slower := {part, a, b} =>
+   	U64.le_u(b, a) || U64.le_u(U64.sub(b, a), U64.div_u(a, part))
+   raw rec shown := {need, spare, hits} =>
+   	if (is_zero(need)) { "shown" }
+   	else if (hits.is_nil) { "more" }
+   	else if (hits.head) { shown(nat_pred(need), spare, hits.tail) }
+   	else if (is_zero(spare)) { "not shown" }
+   	else { shown(need, nat_pred(spare), hits.tail) }
+   ```
+   - **9 of 10 alternating pairs (`need=9, spare=1`):** `1.07%` one-sided null false-positive rate under independent fair signs (vs `18.75%` for 4 of 5). Allowing at most 1 miss across 5 `AB` + 5 `BA` pairs guarantees both order medians clear the margin automatically.
+   - **Built-in early stopping:** Stops as soon as `spare` hits `0` (2nd miss), cutting non-improving candidates at ~2 pairs (~404 s on a 101 s cold workload) with no separate screen-vs-confirmation protocol needed. (Run the primary row first, then floor rows cheapest-to-slowest.)
+3. **Every floor row must be `"shown"`, then the preregistered primary row must be `"shown"`.**
+4. **Noise calibration and drift detection use the exact same judge:** Base-vs-base A/A must pass the floor and fail the win (otherwise that workload is removed from the manifest); a weekly duel against a fixed older reference compiler catches slow compounding 2–4% regressions.
+5. **Economic payback (`generation_profitable`):** Sums absolute nanoseconds *after* per-row checks pass, and gates only `disp evolve` compiler generations (not ordinary human/agent PRs).
+6. **Per-pair watchdog heartbeat:** [gate.py](scripts/rsi/gate.py) updates `gate-status.json` after every pair so the 1,800 s watchdog checks per-pair liveness (with a separate draining stage and a 4,200 s total campaign cap for slow cold suites).
+
+### 3.4 Two-Tier Protection and Private Held-Out Storage
 
 | Tier | Protected Paths | Rule |
 |---|---|---|
-| **Tier 1a — Immutable TCB & Gate** | `core/**`, `boot/**`, `bin/disp`, `scripts/**`, `test/**`, `.github/workflows/**` | Zero autonomous edits. Any diff touching Tier 1a (including renames or non-ASCII paths) is immediately quarantined to `needs_human`. |
-| **Tier 1b — Verifier Plumbing (Human-Merge Only)** | `lib/frontend/{loader,mod_cache,module,state,cli,rows}.disp`, `lib/guards.disp`, `lib/cert.disp`, `lib/tools/*` | Swarm may open PRs (e.g. Wave 1A/1B/1C), **never** auto-merge. Gate must cross-verify every affected module with **both** the incumbent `main` compiler and the candidate compiler, assert **identical checked-declaration counts**, run the full CI rejection suite (`scripts/native-check.py`, `scripts/test-native-cli.py`, `test/{trust,guards,checked}.cases`), and for new `@x86` views validate against `self-build --no-x86-opt`. |
+| **Tier 1a — Immutable TCB & Judge** | `core/**`, `boot/**`, `bin/disp`, `scripts/**`, `test/**`, `.github/workflows/**`, `lib/search/judge.disp`, `lib/search/duel.disp`, `bench/rsi-manifest.json` | Zero autonomous edits. Any diff touching Tier 1a (including renames or non-UTF-8 paths) is quarantined to `needs_human`. |
+| **Tier 1b — Verifier Plumbing (Human-Merge Only)** | `lib/frontend/{loader,mod_cache,module,state,cli,rows}.disp`, `lib/guards.disp`, `lib/cert.disp`, `lib/tools/*` | Swarm may open PRs, never auto-merge. Gate cross-verifies every affected module with **both** incumbent `main` and candidate compilers, asserts identical checked-declaration counts, runs CI negative suites, and validates new `@x86` views against `self-build --no-x86-opt`. |
 
-### 3.2 Sandboxed Serialized Gate (Rebase-Under-Lock + Three Profiles)
-
-Only one gate runs at a time via a dedicated `rsi-gate.service` (or `flock` on a permanent, never-unlinked `$RSI_STATE_DIR/locks/acceptance.lock`). **LLM rubric review runs outside the lock** so heavy compute isn't blocked on API latency.
-
-1. **Rebase & Scope (under lock):** Rebase candidate onto latest `main` in an isolated scratch worktree; enforce Tier 1a/1b classification, `scripts/repo-hygiene.py`, and privacy regex sweep.
-2. **Full CI Verification Parity (under lock, fresh `DISP_MOD_CACHE_DIR`):**
-   - Cold (`DISP_MOD_CACHE=0`) and warm `disp test --verify` on affected suites + incumbent `main` cross-check with matching checked-declaration counts.
-   - `core/export.py --compiler <cand> --check`, `core/export_min.py --compiler <cand> --check`, AND `core/export.py --compiler <cand> --check --ext`.
-   - Both strict lint passes (`--strict --docs core lib` and `--strict --rules=no-nested-pair-ctor,prefer-tuple,no-pair-chain,prefer-try core lib`), `scripts/sync-examples.py --check`, `scripts/test-compiler-key.sh`.
-   - `scripts/native-check.py` (fixtures + affected/full shards), `scripts/test-native-cli.py`, and `test/{trust,guards,checked}.cases` whenever Tier 1b or runtime code changes.
-3. **Fixpoint & Snapshot Verification (under lock):** When compiler/runtime sources change, run `scripts/bootstrap.sh --verify-fixpoint` (`Stage-2 == Stage-3`). `website/static/kernel.snap` is gitignored and auto-provisioned via `scripts/web-compiler.py --ensure` (published on `seed-latest` from `main`), eliminating cross-PR binary merge conflicts while verifying local generation (`scripts/web-compiler.py --ensure --no-download --compiler <cand>`) and bit-for-bit reproduction (`scripts/web-compiler.py --check --compiler <cand>`).
-4. **Track-Typed Paired Benchmark Gate (under lock, pinned `taskset -c 0`, refuse run if `host_load1 > 2.0`):**
-   Every candidate declares one profile and **one pre-registered primary metric** before running:
-   - **`runtime` profile:** Screen on 5 alternating pairs (`>= 4/5` wins, `>= 5%` median gain, matching [lib/flywheel/generation.disp](lib/flywheel/generation.disp)); confirm finalists on **`>= 10` fresh alternating pairs** plus an A/A same-binary control run. Whole-compiler and small-input (`N <= 16`) regressions must stay `<= 5%`; adversarial worst-case microbenchmarks are logged and checked against explicit per-track bounds (so real `-21.9%` wins with known worst-case hash collisions, like [bench/assoc/README.md](bench/assoc/README.md), aren't falsely rejected).
-   - **`proof_cost` profile:** Require `>= 10%` median cold or warm verification speedup across `>= 5` alternating pairs with equal checked-declaration counts and zero regression `> 5%` on the other mode.
-   - **`library` profile (foundational combinators / bridge theorems):** Require `>= 2` real verified clients showing lower marginal proof cost, cold verification time within budget, and zero `> 5%` regression on core suites.
-5. **Payback Accounting:** Record one-time discovery + verification CPU seconds alongside per-run savings ([meta_economics.disp](lib/flywheel/meta_economics.disp)).
-6. **PR Open, Dual Rubric Review & CI (outside lock):** Push branch only if `main` has not moved (otherwise re-queue rebase), run two independent reviewers per [REVIEW_RUBRIC.md](REVIEW_RUBRIC.md) (max 3 rounds, `>= 9.0`, zero Hard Fails/Caps), require green GitHub Actions CI, and hand off for merge.
-
-### 3.3 Non-Leaking Benchmark Manifest
-
-Phase 0 publishes one explicit, zero-overlap benchmark manifest (`bench/rsi-manifest.json` or untracked held-out config outside agent-readable checkouts):
-
-| Split | Visibility | Contents (Strictly Disjoint) |
-|---|---|---|
-| **`train`** | Proposer-visible (`perf-train.jsonl`) | Synthetic microbenchmarks, `bench/assoc/` training fixtures (excluding `lib/std.disp`), `bench/proposals/` train targets, and `evolve.py` `fold0`/`fold1` (decoupled from `proof_bench.py` edit targets). |
-| **`heldout`** | Gate-only (`perf-heldout.jsonl`, outside worker checkouts; rate-limited to `<= 3` evaluations/track/day returning pass/fail + aggregate delta only) | Unmodified stdlib loads (`lib/std.disp`, `lib/domain.test.disp`, `lib/verdict.disp`), `warm_file_edit` ([scripts/proof_bench.py](scripts/proof_bench.py)), `bench/antt/` cold/edit suites, and frozen held-out kernels. |
-| **`shift` / `adversarial`** | Gate-only regression guard | Concentrated suffix/hash collisions, tiny inputs (`N <= 16`), `DISP_MOD_CACHE=0` cold checks, split-module certs, and newly added shift modules. |
+- **Split hygiene:** Keep [bench/rsi-manifest.json](bench/rsi-manifest.json) strictly **training-only** (explicitly allowing shared foundational imports such as `lib/prelude.disp` and `lib/data.disp` while prohibiting shared measured targets, fixture families, and preload targets).
+- **Private held-out & shift storage:** Store held-out/shift workload definitions and raw transcripts in a private gate directory outside `hub_sync.py` artifact sync and `watchdog.py` summaries. Debit the daily query cap (`<= 3` queries/track/UTC day) in a durable ledger under `acceptance.lock` **before pair 1** so a crash still consumes the reservation; return only the aggregate verdict to proposers.
 
 ---
 
-## 4. Phased Rollout and Staged RSI Work Queue
+## 4. Parallelism, Quiet-Host Timing, and Trusted ARM/GB10 Duels
 
-Start minimal (Phase 0 + Wave 1) and unlock later waves only after each exit gate passes.
+Keep [boot/disp-boot](boot/disp-boot/src/io.rs) single-threaded and deterministic, and separate parallelism cleanly by measurement sensitivity:
 
-### 4.1 Rollout Phases
+### 4.1 Two Execution Layers (No Closure Serialization)
 
-| Phase | Concrete Deliverables | Go / No-Go Exit Gate |
-|---|---|---|
-| **Phase 0: Baseline, Telemetry & Sandboxed Gate** | 1. Patch [scripts/perf.py](scripts/perf.py) to record `arch`, `host_role`, `run_id`, `generation`, flush each workload incrementally, reject cross-arch/dirty/high-load comparisons in `comparable()`, and add a paired CPU-0 whole-compiler runner (`scripts/rsi-pair-bench.py`) covering `lib/std.disp`, `lib/domain.test.disp`, `lib/verdict.disp`, `TreeConv 15`, `Fan 1024`, and `binding_filter.opt` cold.<br>2. Publish the disjoint `train`/`heldout`/`shift` manifest.<br>3. Configure `rsi.slice` (`MemoryMax=64G`, `MemorySwapMax=0`, `CPUQuota=1400%`) on both workers; build `boot/disp-boot` (`--release`) and pack `cli_main`; benchmark packed `disp-boot` (`aarch64`) vs x86 native `disp` (wall time, peak RSS, completion rate); patch [bench/wire/gpu.py](bench/wire/gpu.py) `--hosts` (`--remote-dir`, `--skip-cpu`, slice-safe caps) and smoke-test GB10 Vulkan.<br>4. Stand up `$RSI_STATE_DIR` (absolute path outside repo), the 60 s deterministic watchdog/collector (emitting compact `dashboard-summary.json`), the GET-only tailnet webpage, and the sandboxed Gate script.<br>5. Run a clean baseline (`perf.py`, fixpoint timing, and `fs_rec_meta` row counts) so all later targets cite measured baselines. | Dashboard live over tailnet with zero blank charts; 60 s watchdog updates cleanly; sandboxed Gate passes a dry-run PR against current `main`; real `aarch64` vs `x86_64` ratio and GB10 Vulkan smoke check logged; zero secrets on workers. |
-| **Phase 1: Supervised Wave 1 + Monitor Drill** | Execute Wave 1 tracks (`1A–1D`) via PR queue (human merge on Tier 1b) with 2–3-way competitive candidate racing on hotspots; verify the 60 s watchdog + anomaly-triggered LLM monitor on a synthetic stuck-job drill. | `>= 2` verified Wave 1 PRs merged with measured `>= 5%` paired gains; watchdog reaps the synthetic stuck `rsi-*.scope` cleanly without touching unrelated jobs. |
-| **Phase 2: Continuous Multi-Wave + Quota Fallback** | Enable continuous scheduling over Wave 2–3 tracks built on top of `disp evolve --state-dir=DIR`, with weekly frontier quota pacing (15% reserved for reviews/monitor) and automatic fallback to zero-quota worker search (e-graph/wire/cutoff/policy sweeps and optional GB10 local ranking within the unified 64 GiB budget). | 24-hour unattended run with zero `earlyoom` kills, zero cgroup escapes, zero TCB drift, and accurate dashboard history. |
-| **Phase 3: Multi-Generation Compounding & Distillation** | Run continuous `Gen N -> N+1` cycles tracking both **Target** and **Discovery** curves on frozen `heldout` workloads; distill recurring frontier-discovered diffs into deterministic P0 rules and VDC combinators. | Downward trend on both curves across `>= 3` promoted compiler generations after charging discovery and verification cost. |
+1. **Local in-process search ([lib/search/trial.disp](lib/search/trial.disp)):** Keep `Search.run` for single-process search. Extract a leaf-proposal runner that reserves fuel in rank order, evaluates independent leaf proposals concurrently, breaks ties by proposal rank, charges **summed worker CPU/attempt time** (never wall time, which hides fan-out cost), and is tested for `seq == par` equality under a deterministic clock. Keep nested `Search.ask` sequential until fuel splitting is explicit.
+2. **Multi-machine cluster ([scripts/rsi/hub.py](scripts/rsi/hub.py), [worker.py](scripts/rsi/worker.py), [hub_sync.py](scripts/rsi/hub_sync.py)):** Keep the existing plain-data hub/worker/SSH bridge as the durable state machine (avoiding `EvalBatch` or serializing Disp `Eff` closures across crashes/SSH). Fix four concrete bugs:
+   - Acquire the bridge lease **before** pushing a task to a remote, releasing it if push fails.
+   - Cap each push to the remote's free slots instead of dumping all pending tasks to the first remote.
+   - Sync remotes concurrently instead of sequentially.
+   - Lease a task only once its `input_artifacts` exist (free dependency DAG) and tag heartbeats/completions with an `attempt` epoch (never accept late timing results).
+   - Defer moving cluster scheduling decisions into a pure Disp transition function (`step(State, Event) -> (State, List(Command))`) to V3 once the event vocabulary stabilizes.
 
-### 4.2 Wave 1 (Active Immediate Focus)
+### 4.2 Unbounded Screening vs. Host-Exclusive Quiet Duels
 
-| Track | Key Files & Tier | Target |
-|---|---|---|
-| **1A. Cert-DAG Dedup & Guard Lifting** | [loader.disp](lib/frontend/loader.disp), [guards.disp](lib/guards.disp), [binding_filter.opt.disp](lib/frontend/binding_filter.opt.disp) *(Tier 1b — human merge)* | Hash-cons in-memory certificate DAGs across cold imports and fast-path exact-claim guard lifting; cold `binding_filter.opt.disp` `~101 s -> < 15 s`. |
-| **1B. Metadata Dedup & Frontend Scans** | [state.disp](lib/frontend/state.disp), [module.disp](lib/frontend/module.disp), [assoc_buckets.disp](lib/frontend/assoc_buckets.disp) *(Tier 1b — human merge)* | Deduplicate `fs_rec_meta` (`172,939` rows on `std_list` in [bench/assoc/README.md](bench/assoc/README.md); record additional stdlib baselines in Phase 0) and optimize hottest remaining linear scans (`open_metadata`, `exported_meta`, `replace_fields`, `adopt_guards`). |
-| **1C. Cold Conversion & Large-File Edits** | [auto.disp](lib/theories/auto.disp), [glue_core.disp](lib/presheaf/glue_core.disp), [loader.disp](lib/frontend/loader.disp) *(Tier 1b/2)* | Cut cold `TreeConv 15` (`57 s`), `NatConv 1,000` (`22 s`), and `GlueCore.glue_lawful` (`113 s`); isolate frontend elaboration so `Fan 256` restore drops from `~0.5 s` to `< 0.1 s`. |
-| **1D. Shift-Safe Proof Policy** | [evolve.py](archive/experiments/proof-policy/evolve.py), [proof_bench.py](scripts/proof_bench.py) *(Tier 3 -> Tier 1b default update)* | Update `evolve.py` to sweep tighter stage-1 fuel caps (`256–512`), enforce strict `shift` improvement (`<= 0%` regression, fixing `evolve.py:414`), decouple cohorts from `proof_bench.py`, and confirm final ranking on x86-64 native `disp`. |
+- **Unbounded parallel screening (noise-free):** Candidate generation, kernel/proof/lint soundness checks, and deterministic cost proxies (`Scorer.staged` + `Below`: sizes, op counts, simulator estimates, deterministic step counts) scale across every core on every node. Cache **deterministic facts only** in CAS keyed by `(compiler_sha, kernel_sha, source_closure_sha, mode)` — **never cache noisy timings**, which freezes luck.
+- **Host-exclusive quiet timing via OS `flock`:** CPU affinity alone (`taskset -c 0`) fails because worker slots share memory bandwidth, caches, and unified CPU+GPU power budgets (and slot 0 defaults to CPU 0). Instead:
+  - Ordinary worker slots and background GPU jobs take a **shared `flock`** *before* leasing work.
+  - A quiet duel acquires a **turnstile lock** (stopping new work from starving the duel) and then an **exclusive host `flock`** (draining all local worker slots and GPU work cleanly; the kernel auto-releases both locks on crash).
+  - Before each pair, verify external host load and GPU utilization (never discard a pair *after* seeing its timing). While one worker node runs a quiet duel, the other worker node and the control host keep running verification and search.
 
-### 4.3 Staged Backlog (Waves 2–4, Unlocked After Wave 1)
+### 4.3 Trusted ARM64 & GB10 Timing Authority
 
-- **Wave 2 (Reusable Proof & Backend Toolbox):**
-  - *2A. VDC Combinators (`library` gate):* Disk-cacheable `DedupCell`, `FoldCell`/`MapCell`, `MemoCell`, and `ReprCell` ([lib/virtual_double/](lib/virtual_double/optimization.disp), [repr_transport.disp](lib/search/repr_transport.disp)), each with `>= 2` real verified clients.
-  - *2B. Verified Runtime, x86 & `disp-boot` Parity:* Universal `U64` bridge in [rt_fork.disp](lib/wire/rt_fork.disp) enabling [rt_fork_asm.disp](lib/wire/rt_fork_asm.disp) in [elf64.disp](lib/x86/elf64.disp); bounded `U64` counter witness in [x86_loop_proof.disp](lib/wire/x86_loop_proof.disp); `perf.py`-top `@x86` views (cross-checked with `--no-x86-opt`); and human-reviewed Tier 1 `disp-boot` cache/GC IO ops for fast `aarch64` verification.
-  - *2C. Higher-Order Lowering & 2D. GB10 Vulkan Optimization:* Extend [higher_order.disp](lib/wire/higher_order.disp) beyond flat loops and wire verified [lib/gpu/opt.disp](lib/gpu/opt.disp) / [lib/gpu/proofs.disp](lib/gpu/proofs.disp) rewrites to real GB10 Vulkan timing via `bench/wire/gpu.py --hosts`.
-- **Wave 3 (Closed Self-Acceleration Loop):** Wrap `disp evolve --state-dir=DIR` ([lib/flywheel/compiler.disp](lib/flywheel/compiler.disp)) in a host-side hotspot-to-PR orchestrator (kept distinct from in-language [lib/flywheel/meta_outer.disp](lib/flywheel/meta_outer.disp)); extend [grammar.disp](lib/flywheel/derive/grammar.disp) and [recursive.disp](lib/flywheel/recursive.disp) to search over Wave 2's VDC adapters and cutoff thresholds ([assoc_plan.disp](lib/frontend/assoc_plan.disp)); add a self-play shift/collision task generator.
-- **Wave 4 (Multi-Generation Compounding):** Continuous `Gen N -> N+1` cycles distilling frontier-discovered diffs into zero-LLM deterministic P0 rules and VDC combinators.
+The x86-64 control host's `acceptance.lock` gate is the sole admission authority; the owner-controlled ARM64 + GB10 nodes act as trusted measurement instruments running untrusted candidates (no signing keys or worker tokens required):
 
----
-
-## 5. Telemetry Contract and Read-Only Monitoring Webpage
-
-### 5.1 Atomic Storage, Single Writers, and Bounded Growth
-
-All runtime state lives under an **absolute** `$RSI_STATE_DIR` (outside git checkouts). Lockfiles live permanently under `$RSI_STATE_DIR/locks/*.lock` and are **never unlinked or replaced**. Every JSON snapshot is written to a temp file in the same directory and promoted with `os.replace()` under its dedicated lockfile.
-
-| File | Single Writer | Purpose & Retention |
-|---|---|---|
-| `perf-train.jsonl` / `perf-heldout.jsonl` | Gate / [scripts/perf.py](scripts/perf.py) | Exact `perf.py` fields (`ts`, `commit`, `compiler_sha256`, `label`, `workload`, `ok`, `wall_s`, `other_s`, `verify` [`search_s`, `check_s`, `top_decls`, `by_module`], `peak_rss_mb`, `runtime` [`gc_sweeps`, `gc_copies`, `jit_traps`, `jit_views`, `top_views`, `trapping_views`], `proof_warm`, `proof_edit`, `host_load1`) + Phase 0 `arch`, `host_role`, `run_id`, `generation`. Daily/monthly rotation. |
-| `swarm-runs.jsonl` | Coordinator (Gate appends only via `gate-events.jsonl` or `runs.lock`) | Event-sourced run transitions (`run_id`, `generation`, `wave`, `track`, `profile`, `worker`, `quota_bucket`, `branch`, `base_commit`, `ts`, `stage`, `status`, `cold_verify_s`, `warm_verify_s`, `paired_delta_pct`, `reject_reason`, `log_relpath`). Reduced strictly by **latest event per `run_id`**; readers ignore truncated trailing lines. |
-| `queue.json` | Coordinator **only** | Current `queued`, `running`, `awaiting_gate`, `promoted`, `rejected`, `needs_human` items + `scheduler_config`. Monitor never writes `queue.json` directly — it appends typed requests to `monitor-actions.jsonl`. |
-| `heartbeat.json` & `dashboard-summary.json` | 60 s Deterministic Watchdog | Compact pre-aggregated payload for the browser (last 200 runs, downsampled time-series curves, latest `perf.py report --json` Pareto tables, per-producer timestamps for `watchdog`, `coordinator`, `gate`, `monitor`, and each worker, plus circuit-breaker state). Keeps browser memory and fetch size constant (`< 500 KB`) regardless of run history. |
-| `monitor-log.jsonl` | Periodic LLM Monitor | Chronological high-level diagnoses, strategy shifts, and requested queue/config adjustments. |
-
-Also prune `.disp-cache/mod-v1` (which grows per compiler hash) via a weekly LRU cap (e.g. keep last 5 compiler hashes / `<= 2 GiB`) inside the watchdog.
-
-### 5.2 Webpage Serving and Views
-
-Serve the static dashboard (`index.html` + vanilla JS/SVG/Canvas, zero build step, `Cache-Control: no-store`) via a **strictly GET/HEAD-only** tailnet server (never public, and never with `do_PUT` / `.inbox` enabled). Compare staleness against the HTTP `Date` header (avoiding client clock skew) and alert **per producer** (stale watchdog, stale coordinator, unreachable worker, or tripped circuit breaker).
-
-Panels rendered from `dashboard-summary.json`:
-1. **Cluster & Producer Health:** Control host + both workers (CPU%, combined RAM+GPU vs 64 GiB `rsi.slice` cap, `MemAvailable`, GPU util, disk free, active `rsi-*.scope` jobs, Gate stage & elapsed time, per-producer age, circuit-breaker status).
-2. **Last Swarm Run & Run Feed:** Latest completed and in-flight runs (track, gate profile, cold/warm verify delta, CPU-0 paired delta, promotion/PR link or rejection code, sanitized log tail) + failure-taxonomy breakdown.
-3. **All Benchmarks Over Time:**
-   - *Target Curve:* `loader_test`, `lib/std.disp`, `lib/domain.test.disp`, `lib/verdict.disp`, `warm_file_edit`, `self_build`, x86 & GB10 Vulkan kernels across generations (with promotion markers).
-   - *Discovery / Verification Curve:* `word_laws_cold`, `synth_cert_cold`, `bit_cert_warm`, `warm_single_proof`, `TreeConv 15`, `Fan 1024`, `binding_filter.opt` cold — directly measuring whether Gen `N+1` accelerates verifying Gen `N+2`.
-4. **Pareto Bottlenecks (`perf.py report --json`):** `verify.search_s` vs `verify.check_s`, slowest declarations (`top_decls`), top `@x86` views (`top_views`/`trapping_views`), and computed cliff flags.
-5. **Watchdog & Periodic Monitor Timeline:** Worker utilization, Gate queue wait time, quarantined tracks, and monitor interventions.
+1. Under `acceptance.lock`, the control host freezes the candidate, checks correctness, and copies the base tree, candidate tree, and pinned runner to one worker over outbound SSH (`--no-sync`), verifying SHA-256 digests.
+2. The pinned runner takes the host's quiet lock, runs each arm inside `unshare -Urn` (fail-closed; ARM stays advisory if unavailable), times from the parent process, checks outputs/decl counts, and streams `pair` lines back on stdout bound to the fresh run ID and host.
+3. The control host passes those lines directly into its pinned `decide.disp` binary. Nothing flows through the untrusted hub. One worker node can screen while the other runs independent confirmation.
 
 ---
 
-## 6. Two-Layer Supervision: 60s Deterministic Watchdog + Periodic LLM Monitor
+## 5. Phased Execution Roadmap & Open Decisions
 
-Separating mechanical safety (deterministic, zero-quota, every 60 s) from strategic diagnosis (LLM, anomaly-triggered or low-frequency active cadence) prevents both slow reactions and idle frontier-token burn.
+### 5.1 Native Judge & Cluster Roadmap
 
-### 6.1 Layer 1: 60-Second Deterministic Watchdog (`systemd` User Timer)
+| Phase | Concrete Deliverables | Exit Gate |
+|---|---|---|
+| **Phase 0 — Live Bug Fixes** *(failing-first tests)* | 1. [rsi-pair-bench.py](scripts/rsi-pair-bench.py): separate `DISP_ROOT`, cwd, and `DISP_MOD_CACHE_DIR` per arm (use AnTT's `--root`).<br>2. [gate.py](scripts/rsi/gate.py): fail closed when `unshare -Urn` is unavailable; wire mandatory correctness targets.<br>3. [meta_outer.disp](lib/flywheel/meta_outer.disp): select on train targets, stop leaking held-out scores into LLM history, fix cycles-vs-ns payback.<br>4. [meta_economics.disp](lib/flywheel/meta_economics.disp): arch-aware dispatch + per-target comparison instead of pre-summing.<br>5. [boot/disp-boot/src/io.rs](boot/disp-boot/src/io.rs): return `median_ns` computed in [aarch64.rs](boot/disp-boot/src/aarch64.rs) instead of raw ticks.<br>6. [lib/search/eff.disp](lib/search/eff.disp): make `Eff.handle_replay` consume events in order.<br>7. [watchdog.py](scripts/rsi/watchdog.py), [hub_sync.py](scripts/rsi/hub_sync.py), [bench/rsi-manifest.json](bench/rsi-manifest.json): keep held-out logs out of summaries/sync, fix the 4 hub sync/fencing bugs, remove manifest split overlaps. | Every fix backed by a failing-first unit test; `meta_outer.disp` no longer touches held-out data during selection; `rsi-pair-bench.py` detects a planted library-only slowdown. |
+| **V1 — One Native Judge** | Add `lib/search/judge.disp` (checked), `lib/search/duel.disp` (raw), and `scripts/rsi/decide.disp` (owner-compiled pinned binary); protect all three as Tier 1a in [common.py](scripts/rsi/common.py); collapse all 5 Disp pair loops; delete `meta_u64_to_score_nat`; wire [gate.py](scripts/rsi/gate.py) to run duels, update per-pair heartbeats, and enforce the private daily held-out query ledger; shrink [rsi-pair-bench.py](scripts/rsi-pair-bench.py) to process supervision emitting `pair` lines. | Base-vs-base A/A passes floor and never wins; a planted 10% slowdown is rejected; shadow-mode replays match live decisions identically. |
+| **V2 — Quiet Cluster & ARM/GB10 Duels** | Add host-exclusive `flock` draining across [worker.py](scripts/rsi/worker.py) and worker job launchers; wire outbound SSH ARM64/GB10 duels from `gate.py`; emit `pair` lines from [bench/clbg/](bench/clbg/README.md), [bench/antt/](bench/antt/README.md), [scripts/proof_bench.py](scripts/proof_bench.py), and [bench/wire/gpu.py](bench/wire/gpu.py); add ranked leaf parallelism to [lib/search/trial.disp](lib/search/trial.disp) with `seq == par` tests. | A duel cleanly drains a busy worker and releases on `SIGKILL`; ARM64 snippet and GB10 shader duels produce verified verdicts on the control host. |
+| **V3 — Compounding & Cleanup** | Draw fresh generated sizes (`treeconv:N`, `fan:N`) for held-out suites; add weekly fixed-reference drift duels; retire duplicate timing parsers in [evidence.disp](lib/flywheel/evidence.disp) (retaining semantic/artifact checks); optionally lift cluster scheduling policy into a pure Disp transition function once the event schema stabilizes. | Three promoted compiler generations hold or improve against the fixed reference after charging discovery + verification cost. |
 
-Runs with a self-lock (`watchdog.lock`, non-blocking skip on overlap) and bounded SSH timeouts (`BatchMode=yes -o ConnectTimeout=5`, `timeout 15s` per worker):
+### 5.2 Remaining Optimization Backlog (Waves 2B–4)
 
-- **Collect & Materialize:** Gather host/worker stats, `rsi-*.scope` status, Gate stage heartbeat, and `perf.py report --json`; atomically publish `heartbeat.json` and `dashboard-summary.json`.
-- **Unstick Safely (Never Unlink `flock`):**
-  - Check **per-stage** Gate deadlines (e.g. 20 min verify, 45 min fixpoint, 20 min paired bench — NOT one flat timeout). If a stage misses its deadline or progress heartbeat, stop the named unit (`systemctl --user stop rsi-gate.service`) so the kernel releases `flock` cleanly without inode races.
-  - Detect wedged worker jobs only when `< 1%` CPU **AND** `< 5%` GPU utilization **AND** zero log growth for `> 20 min` (with `PYTHONUNBUFFERED=1` enforced on all Python jobs); stop only the exact owned `rsi-<job_id>.scope`.
-- **Hard Circuit Breakers (Instant, Zero-LLM):** Pause new dispatch (keeping webpage live and emitting an alert) if:
-  1. **Incumbent `main` fails** a periodic/pre-gate control health check (never triggered by ordinary rejected candidates).
-  2. **Infrastructure fault:** free disk `< 15 GiB` (control) or `< 50 GiB` (worker), repeated `earlyoom` kills, or host load watchdog alert.
-  3. **Zero yield:** `0` promotions across `15` consecutive completed frontier runs (counted by deduplicated `run_id`).
-- **Retry / Quarantine Guard:** Track retries in Coordinator state keyed by `(track, target_symbol_or_file, error_signature, base_commit)` with `max_retries = 2` -> automatic `needs_human` quarantine + cooldown (cannot be bypassed by renaming a task).
+- **Wave 2B (Verified Runtime & x86):** Universal `U64` bridge in [rt_fork.disp](lib/wire/rt_fork.disp) enabling [rt_fork_asm.disp](lib/wire/rt_fork_asm.disp) in [elf64.disp](lib/x86/elf64.disp); bounded `U64` counter witness in [x86_loop_proof.disp](lib/wire/x86_loop_proof.disp); top `perf.py` `@x86` views cross-checked with `--no-x86-opt`; automated `--aarch64-seed` cross-packing in [scripts/bootstrap.sh](scripts/bootstrap.sh).
+- **Wave 2C (Higher-Order Lowering) & 2D (GB10 Vulkan Optimization):** Extend [higher_order.disp](lib/wire/higher_order.disp) beyond flat loops; wire verified [lib/gpu/opt.disp](lib/gpu/opt.disp) / [lib/gpu/proofs.disp](lib/gpu/proofs.disp) rewrites to GB10 Vulkan `pair` duels via [bench/wire/gpu.py](bench/wire/gpu.py) `--hosts`.
+- **Wave 3 (Closed Self-Acceleration):** Wrap `disp evolve --state-dir=DIR` ([lib/flywheel/compiler.disp](lib/flywheel/compiler.disp)) in a host-side hotspot-to-PR orchestrator; extend [grammar.disp](lib/flywheel/derive/grammar.disp) and [recursive.disp](lib/flywheel/recursive.disp) to search over Wave 2A's VDC combinators and cutoff thresholds ([assoc_plan.disp](lib/frontend/assoc_plan.disp)); add a self-play shift/collision task generator.
+- **Wave 4 (Multi-Generation Distillation):** Distill recurring frontier-discovered diffs into zero-LLM deterministic rewrite rules and reusable VDC combinators.
 
-### 6.2 Layer 2: Periodic LLM Monitor Agent (Fresh-Session Scheduled Task)
+### 5.3 Open Owner Decisions (Lock Before Starting V1)
 
-Invoked **only when the watchdog raises an anomaly** (quarantine spike, Gate backlog `> 3`, idle workers while queue non-empty, yield drop, circuit breaker tripped) **or on a low-frequency active cadence** (e.g., every 3–4 hours while runs are active; **0 invocations** when idle or paused).
-
-- **Reads:** `dashboard-summary.json`, `monitor-log.jsonl`, and sanitized tails of failed runs.
-- **Allowed Actions (submitted via `monitor-actions.jsonl` for the Coordinator to apply atomically):**
-  1. Rebalance worker concurrency (`1..6` per worker inside `rsi.slice`) or shift idle workers from new candidate generation to deeper pre-screening / proof-shrinking when the x86 Gate is backlogged.
-  2. Switch dispatch to zero-quota local tracks when frontier quota nears its daily envelope (measured from locally logged coordinator token/run accounting until a provider usage API is wired).
-  3. Diagnose recurring track failures, refine prompts/constraints, or escalate concise root causes to the human.
-- **Prohibited Actions:** Never touch Tier 1a/1b files, weaken gates/assertions, bypass `REVIEW_RUBRIC.md`, force-push `main`, kill non-owned processes, or place credentials on workers.
+1. **Exact win/floor margin rule:**
+   - *Option A (simpler, single threshold):* **9/10 clearing a 3% win margin** + **9/10 within a 5% floor** (a steady 5% speedup rarely clears a strict 5% bar on 9 of 10 noisy pairs).
+   - *Option B (stricter upper-median magnitude):* **9/10 strict wins AND `>= 6/10` clearing a 5% win margin** (upper-median `>= 5%`) + **`>= 6/10` within a 5% floor**.
+2. **Owner-pinned judge binary rebuild:** Confirm that recompiling `scripts/rsi/decide.disp` into the pinned judge ELF is a manual owner step whenever judge policy changes (recommended: closes the self-judging loophole completely).
+3. **Payback scope:** Confirm that economic payback (`generation_profitable`) gates only `disp evolve` compiler generations, not ordinary PRs in [gate.py](scripts/rsi/gate.py) (recommended).
 
 ---
 
-## 7. Key Failure Modes and Mitigations
+## 6. Telemetry, Watchdog, and Failure-Mode Mitigations
+
+### 6.1 Atomic State, Read-Only Webpage, and 60-Second Watchdog
+
+All runtime state lives under an absolute `$RSI_STATE_DIR` outside git checkouts; permanent lockfiles under `$RSI_STATE_DIR/locks/*.lock` are **never unlinked**. Every JSON snapshot is written to a same-directory temp file and promoted via `os.replace()` under its lock.
+
+- **Public vs. private split:** `perf-train.jsonl`, `swarm-runs.jsonl`, `queue.json`, `heartbeat.json`, `dashboard-summary.json`, and hub/sync/blackboard telemetry feed the strictly **GET/HEAD-only** tailnet dashboard (`Cache-Control: no-store`, `< 500 KB` summary payload, staleness checked against HTTP `Date`). Private held-out transcripts and the daily query ledger live in a separate gate-only directory never read by `hub_sync.py` or `watchdog.py`.
+- **60-second deterministic watchdog ([watchdog.py](scripts/rsi/watchdog.py)):** Collects host/worker health, active `rsi-*.scope` units, per-pair gate stage heartbeats, hub/sync/blackboard status, and `perf.py report --json`. Enforces **per-stage / per-pair** deadlines (stopping `rsi-gate.service` cleanly rather than unlinking `flock`), reaps wedged owned worker scopes (`< 1%` CPU, `< 5%` GPU, zero log growth `> 20 min`), prunes `.disp-cache/mod-v1` LRU, and trips zero-LLM circuit breakers on incumbent `main` health failure, low disk (`< 15 GiB` control / `< 50 GiB` worker), repeated `earlyoom` kills, or `0` promotions across `15` completed frontier runs.
+- **Periodic LLM monitor:** Runs only on watchdog anomalies or a low-frequency active cadence (`0` calls when idle), submitting typed requests via `monitor-actions.jsonl` (never editing Tier 1a/1b files, `queue.json`, or gate thresholds directly).
+
+### 6.2 Key Failure Modes and Mitigations
 
 | Failure Mode | Structural Mitigation |
 |---|---|
-| **Self-modifying verifier / Gate tampering** | Tier 1a hard freeze; Tier 1b human-merge-only + incumbent `main` cross-check with matching checked-declaration counts + full CI negative suites + `--no-x86-opt` check for `@x86` views. |
-| **Credential leak or cache poisoning from shared workers** | Zero secrets on workers; workers return `lib/**/*.disp` diffs only; sandboxed Gate (no network, no `$HOME`, fresh per-candidate `DISP_MOD_CACHE_DIR`); escaped webpage + sanitized monitor inputs. |
-| **Unified memory OOM / cgroup escape on workers** | Single combined `<= 64 GiB` `rsi.slice` (`MemorySwapMax=0`, `CPUQuota=1400%`) with `DISP_NO_CAP=1` inside jobs + `MemAvailable`/per-process GPU check; defer local GB10 LLM hosting until after Phase 1. |
-| **`aarch64` `disp-boot` limits & false timings** | Pack with `--raw --entry=cli_main --allow-all-io`; treat `disp-boot` as cold short-lived triage until `disp-boot` cache/GC PR lands; run all timing/policy rankings on x86-64 native `disp`. |
-| **Noisy wins, benchmark leakage, or `kernel.snap` conflicts** | Pre-registered primary metric, 10-pair CPU-0 confirmation (`>= 5%` median, `host_load1 <= 2.0`), A/A control, disjoint manifest outside worker checkouts, and gitignored `kernel.snap` provisioned via `scripts/web-compiler.py --ensure` / `seed-latest`. |
-| **Monitor deadlocks, lock races, or idle quota burn** | Never unlink `flock` files (stop named systemd units); single-writer `queue.json` via `monitor-actions.jsonl`; 60 s deterministic watchdog handles all mechanical safety; LLM monitor runs on anomalies or 3–4 h active cadence only. |
+| **Self-modifying verifier / judge tampering** | Tier 1a freeze (`core/`, `boot/`, `scripts/`, `lib/search/{judge,duel}.disp`, manifest); owner-pinned `decide.disp` ELF run from isolated cwd/cache; Tier 1b human-merge-only + incumbent cross-check with matching checked-declaration counts. |
+| **Credential leak or sandbox escape** | Zero secrets on workers; `lib/**/*.disp`-only worker diffs; fail-closed `unshare -Urn` + scrubbed `$HOME` + fresh `DISP_MOD_CACHE_DIR` per arm; separate `DISP_ROOT` per arm. |
+| **Noisy wins, held-out leakage, or slow drift** | Host-exclusive `flock` draining; pre-pair load/GPU check; never cache timings in CAS; 9/10 alternating pairs (`1.07%` FP, both order medians covered); private held-out dir + pre-debited 3/day query ledger; weekly fixed-reference drift duel. |
+| **Unified memory OOM / cgroup escape** | Single combined `<= 64 GiB` `rsi.slice` (`MemorySwapMax=0`, `CPUQuota=1400%`) + `DISP_NO_CAP=1` inside jobs + `MemAvailable`/GPU check; never `pkill -f`. |
+| **Hub dispatch races or stale ARM units** | Lease-before-push, per-remote free-slot caps, concurrent sync, `input_artifacts` gating, `attempt` epoch fencing; return `median_ns` from ARM `bench_aarch64_tree`; keep ARM outer evolution disabled until arch-aware. |
