@@ -11,19 +11,29 @@ discovery-cost payback accounting, and verified-experiments/hour measurement.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import sys
 from time import perf_counter_ns
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from perf import sha256_file
-from proof_bench import DISP, ROOT, eval_cohort, eval_warm_single_change
+import proof_bench
+from proof_bench import DISP, EDIT_POINTS, ROOT, VerifySession, profile_request
 
 BASELINE_POLICY = "full|auto|default"
+DEFAULT_MEM_MAX = os.environ.get("DISP_MEM_MAX", "2500M")
+DEFAULT_SWAP_MAX = os.environ.get("DISP_SWAP_MAX", "256M")
+TIGHT_FUEL_GRID = (64, 128, 192, 256, 320, 384, 448, 512, 640, 768)
 
-# Strictly disjoint real-repository checked `.disp` cohorts (zero file overlap).
+# Strictly disjoint real-repository checked `.disp` cohorts:
+# - zero file overlap across cohorts
+# - zero overlap with `scripts/proof_bench.py` `EDIT_POINTS`
+# - zero cross-split overlap against `bench/rsi-manifest.json`
 COHORTS = {
     "fold0": [
         "lib/wire/rt_fork.disp",
@@ -32,8 +42,8 @@ COHORTS = {
         "lib/nat.opt.disp",
     ],
     "fold1": [
-        "lib/wire/word_laws.disp",
-        "lib/eq.disp",
+        "lib/wire/rev.disp",
+        "lib/search/scorer.disp",
         "lib/data.disp",
         "lib/cert.disp",
     ],
@@ -46,51 +56,182 @@ COHORTS = {
     ],
     "shift": [
         "lib/cubical.disp",
-        "lib/x86/verify_laws.disp",
+        "lib/x86/proofs.disp",
         "lib/gpu/proofs.disp",
         "lib/worlds.disp",
         "lib/resources.disp",
-        "lib/guarded.disp",
+        "lib/presheaf.disp",
     ],
 }
 
-_all_cohort_mods = [m for ms in COHORTS.values() for m in ms]
-assert len(_all_cohort_mods) == len(set(_all_cohort_mods)), "Cohorts must be strictly disjoint"
+
+def validate_cohorts() -> None:
+    all_mods = [m for ms in COHORTS.values() for m in ms]
+    assert len(all_mods) == len(set(all_mods)), "Cohorts must be strictly disjoint"
+    for m in all_mods:
+        assert (ROOT / m).is_file(), f"Missing cohort module: {m}"
+    edit_overlap = set(all_mods) & set(EDIT_POINTS.keys())
+    assert not edit_overlap, f"Cohorts overlap proof_bench EDIT_POINTS: {sorted(edit_overlap)}"
+    manifest_path = ROOT / "bench/rsi-manifest.json"
+    if manifest_path.is_file():
+        splits = json.loads(manifest_path.read_text(encoding="utf-8"))["splits"]
+        m_train = set(splits["train"].get("modules", []))
+        m_heldout = set(splits["heldout"].get("modules", []))
+        m_shift = set(splits["shift"].get("modules", []))
+        train_mods = set(COHORTS["fold0"]) | set(COHORTS["fold1"])
+        heldout_mods = set(COHORTS["heldout"])
+        shift_mods = set(COHORTS["shift"])
+        assert not (train_mods & (m_heldout | m_shift)), (
+            f"Train cohorts overlap manifest heldout/shift: {sorted(train_mods & (m_heldout | m_shift))}"
+        )
+        assert not (heldout_mods & (m_train | m_shift)), (
+            f"Heldout cohort overlaps manifest train/shift: {sorted(heldout_mods & (m_train | m_shift))}"
+        )
+        assert not (shift_mods & (m_train | m_heldout)), (
+            f"Shift cohort overlaps manifest train/heldout: {sorted(shift_mods & (m_train | m_heldout))}"
+        )
+
+
+validate_cohorts()
+
+
+def eval_cohort_capped(disp: Path, policy: str, cohort_name: str, modules: list[str],
+                       req_timeout_s: int = 240, session_timeout_s: int = 900,
+                       preload: list[str] | None = None, mod_cache: bool = True,
+                       cache_dir: Path | None = None,
+                       mem_max: str = DEFAULT_MEM_MAX, swap_max: str = DEFAULT_SWAP_MAX) -> dict:
+    t0 = perf_counter_ns()
+    per_mod = []
+    preload_res = []
+    all_ok = True
+    error = None
+    peak_rss_mb = None
+    try:
+        with VerifySession(disp, policy=policy, req_timeout_s=req_timeout_s, session_timeout_s=session_timeout_s,
+                           mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max) as sess:
+            for p in (preload or []):
+                r = profile_request(sess, p)
+                preload_res.append(r)
+                if not r["ok"]:
+                    all_ok = False
+                    error = f"preload {p}: {r.get('error')}"
+                    break
+            if all_ok:
+                for m in modules:
+                    r = profile_request(sess, m)
+                    per_mod.append(r)
+                    if not r["ok"]:
+                        all_ok = False
+                        error = f"{m}: {r.get('error')}"
+                        break
+        peak_rss_mb = sess.peak_rss_mb
+    except (OSError, RuntimeError, ValueError) as exc:
+        all_ok = False
+        error = str(exc)
+
+    total_wall_s = (perf_counter_ns() - t0) / 1e9
+    target_wall_s = sum(r["wall_s"] for r in per_mod)
+    stages = Counter()
+    for r in per_mod:
+        stages.update(r.get("stages", {}))
+    return {
+        "cohort": cohort_name,
+        "policy": policy,
+        "ok": all_ok,
+        "error": error,
+        "wall_s": round(target_wall_s if preload else total_wall_s, 4),
+        "session_wall_s": round(total_wall_s, 4),
+        "preload_wall_s": round(sum(r["wall_s"] for r in preload_res), 4),
+        "peak_rss_mb": peak_rss_mb,
+        "host_load1": round(os.getloadavg()[0], 2),
+        "decls": sum(r.get("decls", 0) for r in per_mod),
+        "target_decls": sum(r.get("target_decls", 0) for r in per_mod),
+        "search_ms": round(sum(r.get("search_ms", 0.0) for r in per_mod), 2),
+        "check_ms": round(sum(r.get("check_ms", 0.0) for r in per_mod), 2),
+        "extra_ms": round(sum(r.get("extra_ms", 0.0) for r in per_mod), 2),
+        "stages": dict(stages),
+        "modules": per_mod,
+    }
+
+
+@contextmanager
+def _capped_proof_bench(mem_max: str, swap_max: str):
+    """Apply mem_max/swap_max caps inside proof_bench.eval_warm_single_change without editing proof_bench.py."""
+    orig_session = proof_bench.VerifySession
+    orig_run = proof_bench.subprocess.run
+
+    class CappedVerifySession(orig_session):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("mem_max", mem_max)
+            kwargs.setdefault("swap_max", swap_max)
+            super().__init__(*args, **kwargs)
+
+    def capped_run(*args, **kwargs):
+        if "env" in kwargs and isinstance(kwargs["env"], dict):
+            env = dict(kwargs["env"])
+            env["DISP_MEM_MAX"] = mem_max
+            env["DISP_SWAP_MAX"] = swap_max
+            kwargs["env"] = env
+        return orig_run(*args, **kwargs)
+
+    proof_bench.VerifySession = CappedVerifySession
+    proof_bench.subprocess.run = capped_run
+    try:
+        yield
+    finally:
+        proof_bench.VerifySession = orig_session
+        proof_bench.subprocess.run = orig_run
+
+
+def eval_warm_capped(disp: Path, policy: str, req_timeout_s: int = 240,
+                     mod_cache: bool = True, cache_dir: Path | None = None,
+                     mem_max: str = DEFAULT_MEM_MAX, swap_max: str = DEFAULT_SWAP_MAX) -> dict:
+    with _capped_proof_bench(mem_max, swap_max):
+        return proof_bench.eval_warm_single_change(
+            disp, policy, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir,
+        )
 
 
 def gen1_candidates() -> list[str]:
-    """Generation 1: diverse single-stage scopes, fuel caps, share & extra modes."""
+    """Generation 1: tight stage-1 fuel caps (128..512), diverse scopes, share & extra modes."""
     return [
-        "direct:0:1024,full|auto|stage_first",
-        "closure1:0:1024,full|auto|stage_first",
+        "direct:0:256,full|auto|stage_first",
+        "closure1:0:256,full|auto|stage_first",
+        "closure1:0:512,full|auto|stage_first",
+        "closure:0:128,full|auto|stage_first",
+        "closure:0:256,full|auto|stage_first",
+        "closure:0:384,full|auto|stage_first",
         "closure:0:512,full|auto|stage_first",
-        "closure:0:1024,full|auto|stage_first",
-        "closure:0:2048,full|auto|stage_first",
-        "closure:0:4096,full|auto|stage_first",
-        "local:0:2048,full|auto|stage_first",
-        "mod:0:2048,full|auto|stage_first",
-        "eq:0:1024,full|auto|stage_first",
-        "closure:0:2048,full|auto|leaf_first",
-        "closure:0:2048,full|noshare|stage_first",
-        "closure:0:2048,full|full_share|stage_first",
+        "closure:0:0,full|auto|stage_first",
+        "local:0:256,full|auto|stage_first",
+        "local:0:512,full|auto|stage_first",
+        "eq:0:256,full|auto|stage_first",
+        "closure:0:512,full|auto|leaf_first",
+        "closure:0:512,full|full_share|stage_first",
+        "full|auto|leaf_first",
     ]
 
 
 def gen2_mutations(top_gen1: list[str]) -> list[str]:
-    """Generation 2: multi-stage cascades + depth-cap refinement around Gen-1 survivors."""
+    """Generation 2: tight multi-stage cascades + depth-cap refinement (no costly mod:0:2048 fallbacks)."""
     cands = [
-        "direct:0:512,closure:0:2048,full|auto|stage_first",
-        "direct:0:512,closure:0:4096,full|auto|stage_first",
-        "closure:0:1024,mod:0:2048,full|auto|stage_first",
-        "closure:0:2048,mod:0:4096,full|auto|stage_first",
-        "direct:0:512,local:0:2048,full|auto|stage_first",
-        "closure1:0:512,closure:0:4096,full|auto|stage_first",
+        "direct:0:256,closure:0:384,full|auto|stage_first",
+        "direct:0:256,closure:0:512,full|auto|stage_first",
+        "closure1:0:256,closure:0:512,full|auto|stage_first",
+        "closure:0:256,local:0:256,full|auto|stage_first",
+        "closure:0:384,local:0:384,full|auto|stage_first",
+        "closure:0:512,full|auto|default",
     ]
     for pol in top_gen1[:2]:
         stages_s, share, extra = pol.split("|")
-        scope = stages_s.split(",")[0].split(":")[0]
-        for dcap in (5, 6):
-            cands.append(f"{scope}:{dcap}:2048,full|{share}|{extra}")
+        st0 = stages_s.split(",")[0].split(":")
+        scope = st0[0]
+        if scope == "full":
+            continue
+        raw_f = int(st0[2]) if len(st0) > 2 and st0[2] else 0
+        fcap = 0 if raw_f == 0 else min(512, raw_f)
+        for dcap in (3, 4):
+            cands.append(f"{scope}:{dcap}:{fcap},full|{share}|{extra}")
     seen, out = set(top_gen1), []
     for c in cands:
         if c not in seen:
@@ -99,8 +240,21 @@ def gen2_mutations(top_gen1: list[str]) -> list[str]:
     return out[:8]
 
 
+def _fuel_neighbors(fcap: int) -> tuple[int, ...]:
+    if fcap <= 0:
+        return (384, 512)
+    lo = [f for f in TIGHT_FUEL_GRID if f < fcap]
+    hi = [f for f in TIGHT_FUEL_GRID if f > fcap]
+    out = []
+    if lo:
+        out.append(lo[-1])
+    if hi:
+        out.append(hi[0])
+    return tuple(out)
+
+
 def gen3_mutations(champion: str) -> list[str]:
-    """Generation 3: fine local neighborhood around Gen-2 champion + deliberate bad control."""
+    """Generation 3: fine tight-fuel local neighborhood around Gen-2 champion + deliberate bad control."""
     stages_s, share, extra = champion.split("|")
     stages = stages_s.split(",")
     cands = []
@@ -111,11 +265,19 @@ def gen3_mutations(champion: str) -> list[str]:
             continue
         dcap = int(parts[1]) if len(parts) > 1 and parts[1] else 0
         fcap = int(parts[2]) if len(parts) > 2 and parts[2] else 0
-        for nf in (max(256, fcap // 2) if fcap else 1024, min(8192, fcap * 2) if fcap else 4096):
+        for nf in _fuel_neighbors(fcap):
             if nf != fcap:
                 ns = list(stages)
                 ns[idx] = f"{scope}:{dcap}:{nf}"
                 cands.append(f"{','.join(ns)}|{share}|{extra}")
+        if dcap == 0:
+            for nd in (4,):
+                ns = list(stages)
+                ns[idx] = f"{scope}:{nd}:{fcap}"
+                cands.append(f"{','.join(ns)}|{share}|{extra}")
+    for sh in ("auto", "full_share"):
+        if sh != share:
+            cands.append(f"{stages_s}|{sh}|{extra}")
     for ex in ("default", "stage_first", "leaf_first"):
         if ex != extra:
             cands.append(f"{stages_s}|{share}|{ex}")
@@ -141,17 +303,22 @@ def same_admissibility(base: dict, cand: dict) -> bool:
 
 
 def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, modules: list[str],
-              req_timeout_s: int, mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
+              req_timeout_s: int, mod_cache: bool = True, cache_dir: Path | None = None,
+              mem_max: str = DEFAULT_MEM_MAX, swap_max: str = DEFAULT_SWAP_MAX) -> dict:
     """Alternating AB / BA paired comparison to cancel thermal or cache ordering bias."""
     print(f"[AB/BA] {cohort_name}: running A(base) -> B(champ) -> B(champ) -> A(base)", flush=True)
     if mod_cache:
         for policy in dict.fromkeys((baseline, champion)):
-            eval_cohort(disp, policy, cohort_name, modules, req_timeout_s=req_timeout_s,
-                        mod_cache=True, cache_dir=cache_dir)
-    ab_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    ab_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    ba_b = eval_cohort(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    ba_a = eval_cohort(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+            eval_cohort_capped(disp, policy, cohort_name, modules, req_timeout_s=req_timeout_s,
+                               mod_cache=True, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    ab_a = eval_cohort_capped(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s,
+                              mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    ab_b = eval_cohort_capped(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s,
+                              mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    ba_b = eval_cohort_capped(disp, champion, cohort_name, modules, req_timeout_s=req_timeout_s,
+                              mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    ba_a = eval_cohort_capped(disp, baseline, cohort_name, modules, req_timeout_s=req_timeout_s,
+                              mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
     base_ok = ab_a["ok"] and ba_a["ok"]
     champ_ok = ab_b["ok"] and ba_b["ok"]
     admiss_ok = (
@@ -174,6 +341,20 @@ def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, module
         f"speedup={f'{speedup:.3f}x' if speedup is not None else 'n/a'}, admiss={admiss_ok}",
         flush=True,
     )
+    per_module = []
+    if admiss_ok:
+        for bm1, cm1, cm2, bm2 in zip(ab_a["modules"], ab_b["modules"], ba_b["modules"], ba_a["modules"]):
+            bm_s = (bm1["wall_s"] + bm2["wall_s"]) / 2.0
+            cm_s = (cm1["wall_s"] + cm2["wall_s"]) / 2.0
+            per_module.append({
+                "path": bm1["path"],
+                "decls": bm1["target_decls"],
+                "base_mean_s": round(bm_s, 4),
+                "champ_mean_s": round(cm_s, 4),
+                "speedup": round(bm_s / cm_s, 4) if cm_s > 0 else None,
+                "base_search_ms": round((bm1["search_ms"] + bm2["search_ms"]) / 2.0, 2),
+                "champ_search_ms": round((cm1["search_ms"] + cm2["search_ms"]) / 2.0, 2),
+            })
     return {
         "cohort": cohort_name,
         "base_ok": base_ok,
@@ -183,6 +364,7 @@ def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, module
         "ab_champ_s": ab_b["wall_s"],
         "ba_champ_s": ba_b["wall_s"],
         "ba_base_s": ba_a["wall_s"],
+        "host_loads": [ab_a["host_load1"], ab_b["host_load1"], ba_b["host_load1"], ba_a["host_load1"]],
         "base_mean_s": round(base_mean, 4) if base_mean is not None else None,
         "champ_mean_s": round(champ_mean, 4) if champ_mean is not None else None,
         "saved_s": saved_s,
@@ -196,13 +378,16 @@ def run_ab_ba(disp: Path, baseline: str, champion: str, cohort_name: str, module
         "champ_check_ms": round((ab_b["check_ms"] + ba_b["check_ms"]) / 2.0, 2),
         "champ_stages": ab_b["stages"],
         "decls": ab_a["decls"],
+        "per_module": per_module,
     }
 
 
-def run_smoke(disp: Path, policy: str, req_timeout_s: int, mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
+def run_smoke(disp: Path, policy: str, req_timeout_s: int, mod_cache: bool = True, cache_dir: Path | None = None,
+              mem_max: str = DEFAULT_MEM_MAX, swap_max: str = DEFAULT_SWAP_MAX) -> dict:
     out = {}
     for name, mods in COHORTS.items():
-        r = eval_cohort(disp, policy, name, mods, req_timeout_s=req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+        r = eval_cohort_capped(disp, policy, name, mods, req_timeout_s=req_timeout_s, mod_cache=mod_cache,
+                               cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
         print(
             f"[SMOKE] {name:8s} ok={r['ok']} wall={r['wall_s']:.2f}s decls={r['decls']} "
             f"search={r['search_ms']:.0f}ms check={r['check_ms']:.0f}ms extra={r['extra_ms']:.0f}ms err={r['error']}",
@@ -212,11 +397,12 @@ def run_smoke(disp: Path, policy: str, req_timeout_s: int, mod_cache: bool = Tru
     return out
 
 
-def train_fold(disp, policy, name, req_timeout_s, mod_cache, cache_dir):
+def train_fold(disp, policy, name, req_timeout_s, mod_cache, cache_dir,
+               mem_max: str = DEFAULT_MEM_MAX, swap_max: str = DEFAULT_SWAP_MAX):
     """Each proof policy has its own disk cache. Charge priming to discovery."""
     def run():
-        return eval_cohort(disp, policy, name, COHORTS[name], req_timeout_s=req_timeout_s,
-                           mod_cache=mod_cache, cache_dir=cache_dir)
+        return eval_cohort_capped(disp, policy, name, COHORTS[name], req_timeout_s=req_timeout_s,
+                                  mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
     first = run()
     if not mod_cache or not first["ok"]:
         return dict(first, prewarm_s=0.0)
@@ -224,16 +410,21 @@ def train_fold(disp, policy, name, req_timeout_s, mod_cache, cache_dir):
 
 
 def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, jobs: int = 2,
-                  mod_cache: bool = True, cache_dir: Path | None = None) -> dict:
+                  mod_cache: bool = True, cache_dir: Path | None = None,
+                  mem_max: str = DEFAULT_MEM_MAX, swap_max: str = DEFAULT_SWAP_MAX) -> dict:
     prewarm_wall_s = 0.0
     disc_t0 = perf_counter_ns()
     disc_cpu_s = 0.0
     kernel_sha = sha256_file(ROOT / "core/kernel.disp")
     lock_sha = sha256_file(ROOT / "core/kernel.lock.json")
 
-    print(f"[GEN 0] Baseline {BASELINE_POLICY} on fold0 and fold1 (jobs={jobs}, mod_cache={mod_cache})", flush=True)
-    base_f0 = train_fold(disp, BASELINE_POLICY, "fold0", req_timeout_s, mod_cache, cache_dir)
-    base_f1 = train_fold(disp, BASELINE_POLICY, "fold1", req_timeout_s, mod_cache, cache_dir)
+    print(
+        f"[GEN 0] Baseline {BASELINE_POLICY} on fold0 and fold1 "
+        f"(jobs={jobs}, mod_cache={mod_cache}, mem_max={mem_max}, swap_max={swap_max})",
+        flush=True,
+    )
+    base_f0 = train_fold(disp, BASELINE_POLICY, "fold0", req_timeout_s, mod_cache, cache_dir, mem_max, swap_max)
+    base_f1 = train_fold(disp, BASELINE_POLICY, "fold1", req_timeout_s, mod_cache, cache_dir, mem_max, swap_max)
     prewarm_wall_s += base_f0["prewarm_s"] + base_f1["prewarm_s"]
     disc_cpu_s += base_f0["wall_s"] + base_f1["wall_s"]
     if not (base_f0["ok"] and base_f1["ok"]):
@@ -248,94 +439,202 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     incumbent = BASELINE_POLICY
     inc_f0, inc_f1 = base_f0["wall_s"], base_f1["wall_s"]
     inc_total = base_train_s
+    inc_train_speedup = 1.0
     generations = []
     rollbacks = []
     stopped_early = False
 
+    def measure_bracketed(fold_name: str, policies: list[str], chunk_size: int = 4) -> list[tuple[dict, float]]:
+        """Measure warm policies sequentially, bracketed by local baseline runs to cancel host-load drift."""
+        nonlocal disc_cpu_s
+        if not policies:
+            return []
+        mods = COHORTS[fold_name]
+        out: list[tuple[dict, float]] = []
+        b_prev = eval_cohort_capped(disp, BASELINE_POLICY, fold_name, mods, req_timeout_s=req_timeout_s,
+                                    mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+        disc_cpu_s += b_prev["wall_s"]
+        for start in range(0, len(policies), chunk_size):
+            chunk = policies[start:start + chunk_size]
+            chunk_res = []
+            for pol in chunk:
+                r = eval_cohort_capped(disp, pol, fold_name, mods, req_timeout_s=req_timeout_s,
+                                       mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                disc_cpu_s += r["wall_s"]
+                chunk_res.append(r)
+            b_next = eval_cohort_capped(disp, BASELINE_POLICY, fold_name, mods, req_timeout_s=req_timeout_s,
+                                        mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+            disc_cpu_s += b_next["wall_s"]
+            n_c = len(chunk_res)
+            for idx_c, r in enumerate(chunk_res):
+                alpha = (idx_c + 1) / (n_c + 1)
+                local_base = b_prev["wall_s"] * (1.0 - alpha) + b_next["wall_s"] * alpha
+                out.append((r, local_base))
+            b_prev = b_next
+        return out
+
     def eval_gen(gen_idx: int, candidates: list[str]) -> tuple[list[dict], bool]:
-        nonlocal incumbent, inc_f0, inc_f1, inc_total, disc_cpu_s, prewarm_wall_s
+        nonlocal incumbent, inc_f0, inc_f1, inc_total, inc_train_speedup, disc_cpu_s, prewarm_wall_s
         records = []
-        gen_start_inc = inc_total
-        # Evaluate fold0 across candidates (optionally in parallel with max 2 workers).
-        if jobs > 1 and len(candidates) > 1:
-            with ThreadPoolExecutor(max_workers=jobs) as pool:
-                f0_results = list(pool.map(
-                    lambda pol: train_fold(disp, pol, "fold0", req_timeout_s, mod_cache, cache_dir),
-                    candidates,
-                ))
+        gen_start_speedup = inc_train_speedup
+
+        # Phase 1: prime each policy's persistent disk cache (optionally in parallel with max 2 workers).
+        # Phase 2: measure warm fold0 SEQUENTIALLY, bracketed by fresh baseline runs to cancel load drift.
+        prewarm_by_pol: dict[str, float] = {}
+        failed_prime: dict[str, dict] = {}
+        if mod_cache:
+            def _prime(pol: str) -> tuple[str, dict]:
+                r = eval_cohort_capped(disp, pol, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s,
+                                       mod_cache=True, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                print(f"[GEN {gen_idx} PRIME] {pol:48s} ok={r['ok']} wall={r['wall_s']:6.2f}s", flush=True)
+                return pol, r
+            if jobs > 1 and len(candidates) > 1:
+                with ThreadPoolExecutor(max_workers=jobs) as pool:
+                    primed = list(pool.map(_prime, candidates))
+            else:
+                primed = [_prime(pol) for pol in candidates]
+            ok_pols = []
+            for pol, first in primed:
+                prewarm_wall_s += first["wall_s"]
+                prewarm_by_pol[pol] = first["wall_s"]
+                if first["ok"]:
+                    ok_pols.append(pol)
+                else:
+                    failed_prime[pol] = first
+            measured_ok = dict(zip(ok_pols, measure_bracketed("fold0", ok_pols, chunk_size=2)))
         else:
-            f0_results = [train_fold(disp, pol, "fold0", req_timeout_s, mod_cache, cache_dir) for pol in candidates]
+            measured_ok = dict(zip(candidates, measure_bracketed("fold0", candidates, chunk_size=2)))
 
-        # Rank admissible fold0 improvers and check top candidates on fold1 sequentially for clean timing.
         scored = []
-        for pol, r0 in zip(candidates, f0_results):
-            prewarm_wall_s += r0["prewarm_s"]
-            disc_cpu_s += r0["wall_s"]
-            ad0 = same_admissibility(base_f0, r0)
-            scored.append((pol, r0, ad0))
+        for pol in candidates:
+            if pol in failed_prime:
+                r0 = failed_prime[pol]
+                local_b0 = base_f0["wall_s"]
+                ad0 = False
+                f0_sp = 0.0
+            else:
+                r0, local_b0 = measured_ok[pol]
+                ad0 = same_admissibility(base_f0, r0)
+                f0_sp = local_b0 / r0["wall_s"] if (ad0 and r0["wall_s"] > 0) else 0.0
+            scored.append((pol, r0, local_b0, ad0, f0_sp))
 
-        # Keep up to top 4 fold0 winners (beating baseline fold0 and within 10% of current best fold0) for fold1 check.
-        admissible_f0 = sorted([x for x in scored if x[2] and x[1]["wall_s"] < base_f0["wall_s"]], key=lambda x: x[1]["wall_s"])
-        best_f0_this_gen = admissible_f0[0][1]["wall_s"] if admissible_f0 else inc_f0
-        promote_f1_set = {
-            pol for pol, r0, _ in admissible_f0[:4]
-            if r0["wall_s"] <= min(inc_f0, best_f0_this_gen) * 1.12
-        }
+        # Promote up to top 4 admissible fold0 winners beating their bracketed local baseline.
+        admissible_f0 = sorted(
+            [x for x in scored if x[3] and x[4] > 1.0],
+            key=lambda x: x[4],
+            reverse=True,
+        )
+        promote_f1_list = [pol for pol, _, _, _, _ in admissible_f0[:4]]
+        promote_f1_set = set(promote_f1_list)
 
-        for pol, r0, ad0 in scored:
+        # Prime & bracket-measure promoted candidates on fold1 sequentially.
+        f1_measured: dict[str, tuple[dict, float]] = {}
+        if promote_f1_list:
+            ok_f1_pols = []
+            for pol in promote_f1_list:
+                if mod_cache:
+                    p1 = eval_cohort_capped(disp, pol, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s,
+                                            mod_cache=True, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                    prewarm_wall_s += p1["wall_s"]
+                    if not p1["ok"]:
+                        f1_measured[pol] = (p1, base_f1["wall_s"])
+                        continue
+                ok_f1_pols.append(pol)
+            for pol, pair in zip(ok_f1_pols, measure_bracketed("fold1", ok_f1_pols, chunk_size=2)):
+                f1_measured[pol] = pair
+
+        for pol, r0, local_b0, ad0, f0_sp in scored:
             rec = {
                 "policy": pol,
                 "fold0_s": r0["wall_s"],
+                "fold0_local_base_s": round(local_b0, 4),
+                "fold0_speedup": round(f0_sp, 4),
                 "fold0_ok": ad0,
                 "fold0_search_ms": r0["search_ms"],
                 "fold0_check_ms": r0["check_ms"],
                 "fold0_extra_ms": r0["extra_ms"],
                 "fold0_stages": r0["stages"],
+                "fold0_host_load1": r0.get("host_load1"),
                 "fold1_s": None,
+                "fold1_local_base_s": None,
+                "fold1_speedup": None,
                 "fold1_ok": None,
                 "train_total_s": None,
+                "train_speedup": None,
                 "decision": "rejected_fold0",
             }
             if pol in promote_f1_set:
-                r1 = train_fold(disp, pol, "fold1", req_timeout_s, mod_cache, cache_dir)
-                prewarm_wall_s += r1["prewarm_s"]
-                disc_cpu_s += r1["wall_s"]
+                r1, local_b1 = f1_measured[pol]
                 ad1 = same_admissibility(base_f1, r1)
+                f1_sp = local_b1 / r1["wall_s"] if (ad1 and r1["wall_s"] > 0) else 0.0
+                tot = r0["wall_s"] + r1["wall_s"]
+                local_tot_base = local_b0 + local_b1
+                tot_sp = local_tot_base / tot if (ad1 and tot > 0) else 0.0
                 rec["fold1_s"] = r1["wall_s"]
+                rec["fold1_local_base_s"] = round(local_b1, 4)
+                rec["fold1_speedup"] = round(f1_sp, 4)
                 rec["fold1_ok"] = ad1
                 rec["fold1_search_ms"] = r1["search_ms"]
                 rec["fold1_check_ms"] = r1["check_ms"]
                 rec["fold1_extra_ms"] = r1["extra_ms"]
                 rec["fold1_stages"] = r1["stages"]
-                tot = r0["wall_s"] + r1["wall_s"]
+                rec["fold1_host_load1"] = r1.get("host_load1")
                 rec["train_total_s"] = round(tot, 4)
-                # Strict 2-fold gate: must beat baseline on BOTH folds AND beat incumbent total!
-                if ad1 and r0["wall_s"] < base_f0["wall_s"] and r1["wall_s"] < base_f1["wall_s"] and tot < inc_total:
+                rec["train_speedup"] = round(tot_sp, 4)
+                # Strict 2-fold gate: must beat local baseline on BOTH folds AND beat incumbent train speedup!
+                # When replacing a non-baseline incumbent, confirm head-to-head on cached fold0+fold1 so
+                # cross-generation host-load drift cannot falsely dethrone a stronger incumbent.
+                beats_inc = ad1 and f0_sp > 1.0 and f1_sp > 1.0 and tot_sp > inc_train_speedup
+                if beats_inc and incumbent != BASELINE_POLICY:
+                    h_inc0 = eval_cohort_capped(disp, incumbent, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s,
+                                                mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                    h_pol0 = eval_cohort_capped(disp, pol, "fold0", COHORTS["fold0"], req_timeout_s=req_timeout_s,
+                                                mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                    h_pol1 = eval_cohort_capped(disp, pol, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s,
+                                                mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                    h_inc1 = eval_cohort_capped(disp, incumbent, "fold1", COHORTS["fold1"], req_timeout_s=req_timeout_s,
+                                                mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+                    disc_cpu_s += h_inc0["wall_s"] + h_pol0["wall_s"] + h_pol1["wall_s"] + h_inc1["wall_s"]
+                    h_inc_tot = h_inc0["wall_s"] + h_inc1["wall_s"]
+                    h_pol_tot = h_pol0["wall_s"] + h_pol1["wall_s"]
+                    rec["h2h_inc_total_s"] = round(h_inc_tot, 4)
+                    rec["h2h_cand_total_s"] = round(h_pol_tot, 4)
+                    beats_inc = (
+                        same_admissibility(base_f0, h_pol0)
+                        and same_admissibility(base_f1, h_pol1)
+                        and h_pol_tot < h_inc_tot
+                    )
+                if beats_inc:
                     incumbent = pol
                     inc_f0 = r0["wall_s"]
                     inc_f1 = r1["wall_s"]
                     inc_total = tot
+                    inc_train_speedup = tot_sp
                     rec["decision"] = "promoted_incumbent"
                 else:
                     rec["decision"] = "rolled_back_2fold"
                     rollbacks.append({"gen": gen_idx, "policy": pol, "reason": rec["decision"],
-                                      "fold0_s": r0["wall_s"], "fold1_s": r1["wall_s"]})
+                                      "fold0_s": r0["wall_s"], "fold0_speedup": round(f0_sp, 4),
+                                      "fold1_s": r1["wall_s"], "fold1_speedup": round(f1_sp, 4)})
             else:
                 reason = "admissibility_fail" if not ad0 else "slower_fold0"
                 rec["decision"] = f"rolled_back_{reason}"
-                rollbacks.append({"gen": gen_idx, "policy": pol, "reason": reason, "fold0_s": r0["wall_s"]})
+                rollbacks.append({"gen": gen_idx, "policy": pol, "reason": reason,
+                                  "fold0_s": r0["wall_s"], "fold0_speedup": round(f0_sp, 4)})
+            f1_str = f"{rec['fold1_s']:5.2f}s({rec['fold1_speedup']:.2f}x)" if rec["fold1_s"] is not None else "       -     "
             print(
-                f"[GEN {gen_idx}] {pol:48s} f0={rec['fold0_s']:6.2f}s "
-                f"f1={str(round(rec['fold1_s'],2)) if rec['fold1_s'] is not None else '-':>6s}s -> {rec['decision']}",
+                f"[GEN {gen_idx}] {pol:48s} f0={rec['fold0_s']:5.2f}s({rec['fold0_speedup']:.2f}x) "
+                f"f1={f1_str} -> {rec['decision']}",
                 flush=True,
             )
             records.append(rec)
-        gain_pct = 100.0 * (gen_start_inc - inc_total) / gen_start_inc if gen_start_inc > 0 else 0.0
+        gain_pct = 100.0 * (inc_train_speedup - gen_start_speedup) / gen_start_speedup if gen_start_speedup > 0 else 0.0
         generations.append({
             "gen": gen_idx,
             "candidates": records,
             "incumbent_after": incumbent,
             "incumbent_train_s": round(inc_total, 4),
+            "incumbent_train_speedup": round(inc_train_speedup, 4),
             "gen_gain_pct": round(gain_pct, 2),
         })
         return records, gain_pct < stop_delta_pct
@@ -344,7 +643,8 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     g1_recs, _ = eval_gen(1, gen1_candidates())
     ranked_g1 = sorted(
         [r for r in g1_recs if r["fold0_ok"]],
-        key=lambda r: r["train_total_s"] if r["train_total_s"] is not None else r["fold0_s"] * 2.5,
+        key=lambda r: r["train_speedup"] if r["train_speedup"] is not None else r["fold0_speedup"] * 0.9,
+        reverse=True,
     )
     top_g1 = [r["policy"] for r in ranked_g1[:4]]
 
@@ -359,20 +659,30 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
     discovery_wall_s = (perf_counter_ns() - disc_t0) / 1e9
     print(
         f"[EVOLVE] Discovery done in {discovery_wall_s:.1f}s. Champion: {incumbent} "
-        f"(train {base_train_s:.2f}s -> {inc_total:.2f}s, {base_train_s/inc_total:.3f}x)",
+        f"(paired train speedup {inc_train_speedup:.3f}x)",
         flush=True,
     )
 
-    # Held-out & unseen-domain shift alternating AB/BA gates
-    heldout_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "heldout", COHORTS["heldout"], req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    shift_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "shift", COHORTS["shift"], req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    # Alternating AB/BA gates across all 4 disjoint splits (train folds + held-out + unseen-domain shift)
+    fold0_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "fold0", COHORTS["fold0"], req_timeout_s,
+                         mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    fold1_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "fold1", COHORTS["fold1"], req_timeout_s,
+                         mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    heldout_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "heldout", COHORTS["heldout"], req_timeout_s,
+                           mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
+    shift_ab = run_ab_ba(disp, BASELINE_POLICY, incumbent, "shift", COHORTS["shift"], req_timeout_s,
+                         mod_cache=mod_cache, cache_dir=cache_dir, mem_max=mem_max, swap_max=swap_max)
 
     # Warm incremental single-proof throughput (AB/BA)
     print("[WARM] Measuring verified experiments/hour (AB/BA warm single-proof sessions)", flush=True)
-    w_ab_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    w_ab_b = eval_warm_single_change(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    w_ba_b = eval_warm_single_change(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
-    w_ba_a = eval_warm_single_change(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir)
+    w_ab_a = eval_warm_capped(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir,
+                              mem_max=mem_max, swap_max=swap_max)
+    w_ab_b = eval_warm_capped(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir,
+                              mem_max=mem_max, swap_max=swap_max)
+    w_ba_b = eval_warm_capped(disp, incumbent, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir,
+                              mem_max=mem_max, swap_max=swap_max)
+    w_ba_a = eval_warm_capped(disp, BASELINE_POLICY, req_timeout_s, mod_cache=mod_cache, cache_dir=cache_dir,
+                              mem_max=mem_max, swap_max=swap_max)
     fresh_all_ok = (not mod_cache) or all(r.get("fresh_disk_cache_ok", False) for r in (w_ab_a, w_ab_b, w_ba_b, w_ba_a))
     warm_admiss = (
         w_ab_a["ok"] and w_ab_b["ok"] and w_ba_b["ok"] and w_ba_a["ok"]
@@ -406,22 +716,33 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         fresh_base_s = fresh_champ_s = fresh_base_eph = fresh_champ_eph = None
         print(f"[WARM] Single-proof comparison failed admissibility (admiss={warm_admiss})", flush=True)
 
-    # Strict promotion decision
+    # Strict promotion decision:
+    # - must strictly beat baseline on both train folds (fold0 and fold1) and heldout in AB/BA
+    # - must have <= 0% regression on unseen-domain shift (zero tolerance for shift regressions)
+    train_wins = fold0_ab["wins_both"] and fold1_ab["wins_both"]
     shift_no_regress = (
         shift_ab["admissibility_ok"]
         and shift_ab["base_mean_s"] is not None
         and shift_ab["champ_mean_s"] is not None
-        and shift_ab["champ_mean_s"] <= shift_ab["base_mean_s"] * 1.02
+        and shift_ab["champ_mean_s"] <= shift_ab["base_mean_s"]
     )
+    shift_strictly_faster = shift_ab["wins_both"]
     promote = (
         incumbent != BASELINE_POLICY
+        and train_wins
         and heldout_ab["wins_both"]
         and shift_no_regress
         and warm_admiss
     )
+    print(
+        f"[GATE] promote={promote} champion={incumbent!r} "
+        f"(train={train_wins}, heldout={heldout_ab['wins_both']}, "
+        f"shift_no_regress={shift_no_regress}, shift_strictly_faster={shift_strictly_faster}, warm={warm_admiss})",
+        flush=True,
+    )
     # Honest discovery-cost payback accounting across full 4-cohort repo sweep
-    if heldout_ab["saved_s"] is not None and shift_ab["saved_s"] is not None:
-        saved_per_sweep_s = (base_train_s - inc_total) + heldout_ab["saved_s"] + shift_ab["saved_s"]
+    if all(x["saved_s"] is not None for x in (fold0_ab, fold1_ab, heldout_ab, shift_ab)):
+        saved_per_sweep_s = fold0_ab["saved_s"] + fold1_ab["saved_s"] + heldout_ab["saved_s"] + shift_ab["saved_s"]
         payback_sweeps = round(disc_cpu_s / saved_per_sweep_s, 1) if saved_per_sweep_s > 0 else None
     else:
         saved_per_sweep_s = None
@@ -435,17 +756,30 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
         "baseline_policy": BASELINE_POLICY,
         "champion_policy": incumbent,
         "promote": promote,
+        "gates": {
+            "train_wins_both": train_wins,
+            "heldout_wins_both": heldout_ab["wins_both"],
+            "shift_no_regress": shift_no_regress,
+            "shift_strictly_faster": shift_strictly_faster,
+            "warm_admissibility_ok": warm_admiss,
+        },
         "stopped_early": stopped_early,
         "rollbacks_count": len(rollbacks),
         "rollbacks": rollbacks,
         "mod_cache": mod_cache,
+        "mem_max": mem_max,
+        "swap_max": swap_max,
+        "cohorts": COHORTS,
         "prewarm_wall_s": prewarm_wall_s,
         "discovery_wall_s": round(discovery_wall_s, 2),
         "discovery_cpu_equiv_s": round(disc_cpu_s, 2),
         "train_baseline": {"fold0_s": base_f0["wall_s"], "fold1_s": base_f1["wall_s"], "total_s": round(base_train_s, 4)},
         "train_champion": {"fold0_s": inc_f0, "fold1_s": inc_f1, "total_s": round(inc_total, 4),
-                           "speedup": round(base_train_s / inc_total, 4)},
+                           "speedup": round(base_train_s / inc_total, 4),
+                           "paired_speedup": round(inc_train_speedup, 4)},
         "generations": generations,
+        "fold0_ab_ba": fold0_ab,
+        "fold1_ab_ba": fold1_ab,
         "heldout_ab_ba": heldout_ab,
         "shift_ab_ba": shift_ab,
         "warm_single_proof": {
@@ -477,27 +811,45 @@ def run_evolution(disp: Path, req_timeout_s: int, stop_delta_pct: float = 1.0, j
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--disp", type=Path, default=DISP)
-    ap.add_argument("--mode", choices=("smoke", "evolve", "eval", "warm"), default="evolve")
+    ap.add_argument("--mode", choices=("smoke", "evolve", "eval", "warm", "ab"), default="evolve")
     ap.add_argument("--policy", default=BASELINE_POLICY)
     ap.add_argument("--cohort", choices=tuple(COHORTS.keys()), default="fold0")
-    ap.add_argument("--timeout-s", type=int, default=180)
-    ap.add_argument("--jobs", type=int, default=2, help="parallel fold0 workers during training (AB/BA is always sequential)")
+    ap.add_argument("--timeout-s", type=int, default=240)
+    ap.add_argument("--jobs", "--workers", dest="jobs", type=int, default=2,
+                    help="parallel fold0 workers during training (AB/BA is always sequential)")
+    ap.add_argument("--mem-max", default=DEFAULT_MEM_MAX,
+                    help="per-process systemd MemoryMax cap passed to scripts/capped.sh (default: DISP_MEM_MAX or 2500M)")
+    ap.add_argument("--swap-max", default=DEFAULT_SWAP_MAX,
+                    help="per-process systemd MemorySwapMax cap passed to scripts/capped.sh (default: DISP_SWAP_MAX or 256M)")
     ap.add_argument("--cold-imports", action="store_true", help="disable persistent on-disk verified-module cache (DISP_MOD_CACHE=0)")
     ap.add_argument("--cache-dir", type=Path, help="override persistent module cache directory (DISP_MOD_CACHE_DIR)")
     ap.add_argument("--out", type=Path)
     args = ap.parse_args()
+    if args.jobs < 1:
+        ap.error("--jobs/--workers must be >= 1")
     mod_cache = not args.cold_imports
 
     if args.mode == "smoke":
-        res = run_smoke(args.disp, args.policy, args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir)
+        res = run_smoke(args.disp, args.policy, args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir,
+                        mem_max=args.mem_max, swap_max=args.swap_max)
     elif args.mode == "eval":
-        res = eval_cohort(args.disp, args.policy, args.cohort, COHORTS[args.cohort],
-                          req_timeout_s=args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir)
+        res = eval_cohort_capped(args.disp, args.policy, args.cohort, COHORTS[args.cohort],
+                                 req_timeout_s=args.timeout_s, mod_cache=mod_cache, cache_dir=args.cache_dir,
+                                 mem_max=args.mem_max, swap_max=args.swap_max)
+    elif args.mode == "ab":
+        res = {
+            name: run_ab_ba(args.disp, BASELINE_POLICY, args.policy, name, mods, args.timeout_s,
+                            mod_cache=mod_cache, cache_dir=args.cache_dir,
+                            mem_max=args.mem_max, swap_max=args.swap_max)
+            for name, mods in COHORTS.items()
+        }
     elif args.mode == "warm":
-        res = eval_warm_single_change(args.disp, args.policy, req_timeout_s=args.timeout_s,
-                                      mod_cache=mod_cache, cache_dir=args.cache_dir)
+        res = eval_warm_capped(args.disp, args.policy, req_timeout_s=args.timeout_s,
+                               mod_cache=mod_cache, cache_dir=args.cache_dir,
+                               mem_max=args.mem_max, swap_max=args.swap_max)
     else:
-        res = run_evolution(args.disp, args.timeout_s, jobs=args.jobs, mod_cache=mod_cache, cache_dir=args.cache_dir)
+        res = run_evolution(args.disp, args.timeout_s, jobs=args.jobs, mod_cache=mod_cache, cache_dir=args.cache_dir,
+                            mem_max=args.mem_max, swap_max=args.swap_max)
 
     txt = json.dumps(res, indent=2)
     if args.out:
