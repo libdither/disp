@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'core/**'
+      - 'lib/theories/auto.disp'
       - 'lib/theories/*witness*'
       - 'lib/theories/*trace_cert*'
       - 'lib/theories/bakeoff_d1_d2*.disp'
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - 'core/**'
+      - 'lib/theories/auto.disp'
       - 'lib/theories/*witness*'
       - 'lib/theories/*trace_cert*'
       - 'lib/theories/bakeoff_d1_d2*.disp'

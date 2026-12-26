@@ -24,6 +24,25 @@ test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(C2.cert_ack)) = false
 test same_claim_check(C2.cert_ack, D_prod(C2.cert_ack)) = true
 test same_claim_check(C2.cert_reuse_left, D_prod(C2.cert_reuse_left)) = true
 
+// Regression: MemoEval nested inside PureOp.Cut second branch (and combined with StepGoal).
+let pf_cut_memo := eff_op((4, (Unit, t)), (C2.p_check(16), eff_op((12, (t(id_comb), t(t), 16)), eff_op((5, 8), C2.p_check(16)))))
+let cert_cut_memo := Cert.new(ROW_FULL, [], Unit, t, pf_cut_memo)
+test check_cert(cert_cut_memo) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_cut_memo)) = false
+test C2.cert_has_op(C2.TAG_STEP_GOAL, D_prod(cert_cut_memo)) = false
+test same_claim_check(cert_cut_memo, D_prod(cert_cut_memo)) = true
+test F_prod_verified(cert_cut_memo) = true
+
+// Regression: passing multi-dependency certificate exercising `Fork(dep, rest)` in `d_no_memo_go` & `d_no_stepgoal_go`.
+let dep_u1 := Cert.new(ROW_BASE, [], Unit, t, eff_op((5, 4), C2.p_check(16)))
+let dep_u2 := Cert.new(ROW_BASE, [], Nat, 0, C2.p_check(32))
+let cert_multi_dep := Cert.new(ROW_FULL, [dep_u1, dep_u2], Unit, t, pf_cut_memo)
+test check_cert(cert_multi_dep) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_multi_dep)) = false
+test C2.cert_has_op(C2.TAG_STEP_GOAL, D_prod(cert_multi_dep)) = false
+test same_claim_check(cert_multi_dep, D_prod(cert_multi_dep)) = true
+test F_prod_verified(cert_multi_dep) = true
+
 // Anti-cheat & policy-barrier rejection checks.
 test F_prod_verified(t) = false
 test F_prod_verified(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
