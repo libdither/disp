@@ -16,6 +16,7 @@
     "category-data": "tsx scripts/build-category-data.mts",
     "category-data:check": "tsx scripts/build-category-data.mts --check",
     "lang-benchmarks": "tsx scripts/build-lang-benchmarks.mts",
+    "bench:evaluators": "tsx scripts/bench-evaluators.mts",
     "validate:examples": "tsx scripts/validate-examples.mts",
     "validate:curriculum": "tsx scripts/validate-curriculum.mts",
     "validate:learn": "tsx scripts/validate-learn.mts",

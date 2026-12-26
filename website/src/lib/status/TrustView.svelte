@@ -47,6 +47,15 @@
     axiom?: string
     citation?: string
   }
+  interface LiveEvaluatorRow {
+    backend: string
+    implTag?: string
+    note: string
+    add200Ms: number
+    mul25Ms: number
+    rev40Ms: number
+    totalSteps: number
+  }
   interface GraphPayload {
     generatedAt: string
     kernelHash: string
@@ -56,6 +65,17 @@
       totalNodes: number
       totalEdges: number
       statusCounts: Record<string, number>
+    }
+    benchmarks?: {
+      liveEvaluators?: {
+        recordedAt: string
+        revision: string
+        samples: number
+        workload: string
+        termParity?: boolean
+        stepParity?: boolean
+        runs: LiveEvaluatorRow[]
+      }
     }
     nodes: NodeData[]
     edges: EdgeData[]
@@ -280,12 +300,49 @@
   {/if}
 
   {#if gData}
+    {#if gData.benchmarks?.liveEvaluators?.runs?.length}
+      {@const live = gData.benchmarks.liveEvaluators}
+      <div class="sec-block">
+        <div class="sec-head">
+          <span>LIVE REDUCER · BOOT/DISP-BOOT ({live.runs.length})</span>
+          <span class="mono muted">
+            {live.recordedAt.slice(0, 10)} · median of {live.samples} cold-arena runs · outputs verified
+          </span>
+        </div>
+        <div class="tbl-wrap">
+          <table class="data-tbl">
+            <thead>
+              <tr>
+                <th>Backend</th>
+                <th>Target</th>
+                <th>Status</th>
+                <th>Measured Workloads &amp; Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each live.runs as ev (ev.backend)}
+                <tr>
+                  <td class="mono nowrap">{ev.backend}</td>
+                  <td class="mono muted nowrap">{ev.implTag ?? 'native'}</td>
+                  <td class="mono ok nowrap">LIVE</td>
+                  <td class="muted">
+                    <span class="mono">add(200) {ev.add200Ms.toFixed(3)} ms · mul(25) {ev.mul25Ms.toFixed(3)} ms · rev(40) {ev.rev40Ms.toFixed(3)} ms · {ev.totalSteps.toLocaleString()} steps</span>
+                    — {ev.note}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {/if}
+
     <!-- Compact Evaluators / Machines Ledger -->
     <div class="sec-block">
       <div class="sec-head">
-        <span>EVALUATORS &amp; EXECUTION MACHINES ({machineNodes.length})</span>
+        <span>ARCHIVED EVALUATORS &amp; EXECUTION MACHINES ({machineNodes.length})</span>
         <span class="mono muted">
-          {gData.generatedAt.slice(0, 10)} historical snapshot · archived hosts (current native reducer: boot/disp-boot)
+          {gData.generatedAt.slice(0, 10)} historical snapshot · archived hosts (superseded by boot/disp-boot above)
         </span>
       </div>
       <div class="tbl-wrap">
@@ -301,11 +358,11 @@
           <tbody>
             {#each machineNodes as m (m.id)}
               {@const simEdges = gData.edges.filter(e => e.src === m.id || e.dst === m.id)}
-              {@const hasRefuted = simEdges.some(e => e.statusTag === 'refuted')}
+              {@const hasRefuted = simEdges.some(e => e.src === m.id && e.statusTag === 'refuted')}
               <tr>
-                <td class="mono">{m.label}</td>
-                <td class="mono muted">{m.implTag ?? 'external'}</td>
-                <td class="mono" class:ok={m.sound && !hasRefuted} class:err={!m.sound || hasRefuted}>
+                <td class="mono nowrap">{m.label}</td>
+                <td class="mono muted nowrap">{m.implTag ?? 'external'}</td>
+                <td class="mono nowrap" class:ok={m.sound && !hasRefuted} class:err={!m.sound || hasRefuted}>
                   {!m.sound || hasRefuted ? 'REFUTED' : 'SOUND'}
                 </td>
                 <td class="muted">
@@ -327,6 +384,7 @@
 
 <style>
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .nowrap { white-space: nowrap; }
   .muted { color: var(--fg-muted); }
   .ok { color: var(--ok); }
   .err { color: var(--err); }

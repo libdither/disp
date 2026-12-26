@@ -175,7 +175,35 @@
         "rev40Ms": 128.012,
         "totalSteps": 206909
       }
-    ]
+    ],
+    "liveEvaluators": {
+      "recordedAt": "2026-12-26T02:49:59.394Z",
+      "revision": "bb56d552e48c",
+      "samples": 15,
+      "workload": "Median of cold-arena runs on live lib/nat.disp (Nat.add 200 200, Nat.mul 25 25) and lib/list.disp (reverse 40), outputs verified.",
+      "termParity": true,
+      "stepParity": true,
+      "runs": [
+        {
+          "backend": "disp-boot-native",
+          "implTag": "native-rust",
+          "note": "Live native Rust hash-consed reducer (boot/disp-boot, x86-64 release)",
+          "add200Ms": 0.196,
+          "mul25Ms": 0.135,
+          "rev40Ms": 0.37,
+          "totalSteps": 13381
+        },
+        {
+          "backend": "disp-boot-wasm",
+          "implTag": "wasm32",
+          "note": "Live browser WebAssembly reducer (website/static/disp_boot.wasm, Node V8)",
+          "add200Ms": 0.766,
+          "mul25Ms": 0.309,
+          "rev40Ms": 0.936,
+          "totalSteps": 13381
+        }
+      ]
+    }
   },
   "nodes": [
     {

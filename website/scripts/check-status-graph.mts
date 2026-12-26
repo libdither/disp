@@ -16,9 +16,10 @@ import type { CredenceModelKey } from '../src/lib/status/credence.ts'
 const MODELS: CredenceModelKey[] = ['tm', 'bt', 'blc']
 // This snapshot records a dated run of the retired hosts. Check the claims and
 // display model against that original evidence. Live graph tests run in Disp.
-const GRAPH_SNAPSHOT: RawGraphSnapshot = JSON.parse(
+const RAW_GRAPH = JSON.parse(
   readFileSync(new URL('../src/lib/status/graph-data.json', import.meta.url), 'utf8'),
 )
+const GRAPH_SNAPSHOT: RawGraphSnapshot = RAW_GRAPH
 
 describe('Canopy data <-> graph-data.json sync and soundness DAG invariants', () => {
   it('derives all audited soundness proofs, spine steps, incomparables, programs, and refutations from graph-data.json', () => {
@@ -142,6 +143,22 @@ describe('Canopy data <-> graph-data.json sync and soundness DAG invariants', ()
       // Exact ends of soundness chains (unproved trust assumptions)
       const assumptions = computeSoundnessAssumptions(edges)
       assert.deepEqual([...assumptions].sort(), ['Lean4', 'Rocq9'])
+    }
+  })
+
+  it('includes live boot/disp-boot native and wasm evaluator runs with matching step counts', () => {
+    const live = RAW_GRAPH.benchmarks?.liveEvaluators
+    assert.ok(live, 'missing benchmarks.liveEvaluators in graph-data.json')
+    assert.equal(live.termParity, true)
+    assert.equal(live.stepParity, true)
+    assert.equal(Array.isArray(live.runs), true)
+    const native = live.runs.find((r: { backend: string }) => r.backend === 'disp-boot-native')
+    const wasm = live.runs.find((r: { backend: string }) => r.backend === 'disp-boot-wasm')
+    assert.ok(native, 'missing disp-boot-native run')
+    assert.ok(wasm, 'missing disp-boot-wasm run')
+    assert.equal(native.totalSteps, wasm.totalSteps)
+    for (const r of [native, wasm]) {
+      assert.ok(r.add200Ms > 0 && r.mul25Ms > 0 && r.rev40Ms > 0 && r.totalSteps > 0)
     }
   })
 })

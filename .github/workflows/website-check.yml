@@ -1,39 +1,11 @@
 name: Website checks
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'website/**'
-      - 'research/awesome-langs/**'
-      - 'lib/**/*.disp'
-      - 'core/**/*.disp'
-      - 'core/*.lock.json'
-      - 'IDEAS.disp'
-      - 'archive/live-kernel/**/*.disp'
-      - 'scripts/web-compiler.*'
-      - 'scripts/web-kernels.disp'
-      - '.github/workflows/website-check.yml'
-  pull_request:
-    paths:
-      - 'website/**'
-      - 'research/awesome-langs/**'
-      - 'lib/**/*.disp'
-      - 'core/**/*.disp'
-      - 'core/*.lock.json'
-      - 'IDEAS.disp'
-      - 'archive/live-kernel/**/*.disp'
-      - 'scripts/web-compiler.*'
-      - 'scripts/web-kernels.disp'
-      - '.github/workflows/website-check.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: website-check-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   website:
@@ -63,6 +35,7 @@ jobs:
           npm run vfs-check
           npm run motion-check
           npm run lens-check
+          npm run validate:learn
       - name: Build site
         working-directory: website
         run: npm run build
