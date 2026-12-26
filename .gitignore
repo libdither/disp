@@ -5,6 +5,7 @@ dither-spec/
 .claude/
 .vscode/
 website/build/
+website/static/kernel.snap
 archive/bench/e1/*.bin
 archive/bench/e1/*.bin.meta.json
 archive/bench/e1/*.terms
