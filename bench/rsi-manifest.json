@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "description": "Strictly disjoint benchmark manifest for Continuous RSI (no module or workload overlap across train, heldout, and shift).",
+  "splits": {
+    "train": {
+      "visibility": "proposer",
+      "perf_log": "perf-train.jsonl",
+      "workloads": [
+        "loader_test",
+        "synth_cert_warm",
+        "bit_cert_warm",
+        "warm_single_proof"
+      ],
+      "modules": [
+        "lib/wire/rt_fork.disp",
+        "lib/wire/sym_bool.disp",
+        "lib/wire/graph.disp",
+        "lib/nat.opt.disp",
+        "lib/data.disp",
+        "lib/cert.disp",
+        "bench/proposals/frames.disp",
+        "bench/proposals/reverse.disp",
+        "bench/proposals/duplicate.disp"
+      ],
+      "assoc_fixtures": [
+        "surface",
+        "state_surface",
+        "numbered_2048"
+      ]
+    },
+    "heldout": {
+      "visibility": "gate_only",
+      "perf_log": "perf-heldout.jsonl",
+      "max_queries_per_track_per_day": 3,
+      "workloads": [
+        "std_load",
+        "domain_test_load",
+        "verdict_load",
+        "warm_file_edit",
+        "self_build",
+        "word_laws_cold",
+        "synth_cert_cold",
+        "binding_filter_opt_cold",
+        "antt_treeconv_15",
+        "antt_fan_1024"
+      ],
+      "modules": [
+        "lib/std.disp",
+        "lib/domain.test.disp",
+        "lib/verdict.disp",
+        "lib/eq.disp",
+        "lib/guarded.disp",
+        "lib/x86/verify_laws.disp",
+        "lib/wire/word_laws.disp",
+        "lib/wire/bit_expr.disp",
+        "lib/wire/bit_laws.disp",
+        "lib/wire/bit_cong.disp",
+        "lib/transport.disp",
+        "lib/traits/algebra.disp",
+        "lib/frontend/binding_filter.opt.disp"
+      ]
+    },
+    "shift": {
+      "visibility": "gate_only",
+      "perf_log": "perf-heldout.jsonl",
+      "workloads": [
+        "assoc_adversarial_collisions",
+        "assoc_tiny_inputs",
+        "gpu_vulkan_gb10"
+      ],
+      "modules": [
+        "lib/cubical.disp",
+        "lib/gpu/proofs.disp",
+        "lib/worlds.disp",
+        "lib/resources.disp",
+        "lib/presheaf/glue_core.disp"
+      ]
+    }
+  }
+}
