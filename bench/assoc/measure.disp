@@ -56,7 +56,10 @@ raw let case_pack := {name, sample, input} =>
 		(label, [input])
 	} else if (name == "st_open_metadata" || name == "st_exported_meta") {
 		let (xs, a, b) := input
-		let label := raw_str_concat([name, " ", sample, " ", raw_nat_to_str(raw_len(xs)), " ", raw_nat_to_str(raw_len(a)), " ", raw_nat_to_str(raw_len(b))])
+		let label := raw_str_concat([
+			name, " ", sample, " ", raw_nat_to_str(raw_len(xs)),
+			" ", raw_nat_to_str(raw_len(a)), " ", raw_nat_to_str(raw_len(b))
+		])
 		(label, [xs, a, b])
 	} else {
 		let (xs, env) := input
