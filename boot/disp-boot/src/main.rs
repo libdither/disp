@@ -70,7 +70,7 @@ fn try_run_embedded() -> bool {
     let cwd_s = cwd.to_string_lossy().into_owned();
     let os = OsIoHost::new_with_args(Some(cwd), prog_args, false, None);
     let mut host = CapabilityGuardedHost::new(os, caps, cwd_s);
-    match disp_boot::run_disp_io_image_bytes(img_bytes, &mut host, 100_000_000, 100_000_000_000, strict_kernel) {
+    match disp_boot::run_disp_io_image_bytes(img_bytes, &mut host, 100_000_000, i64::MAX, strict_kernel) {
         Ok(res) => {
             if res.exit_code != 0 {
                 exit(res.exit_code);
@@ -154,7 +154,7 @@ fn main() {
                 &entry,
                 &mut host,
                 100_000_000,
-                100_000_000_000,
+                i64::MAX,
             ) {
                 Ok(r) => {
                     if r.exit_code != 0 {
@@ -271,7 +271,7 @@ fn main() {
             let cwd_s = cwd.to_string_lossy().into_owned();
             let os = OsIoHost::new_with_args(Some(cwd), prog_args, false, None);
             let mut host = CapabilityGuardedHost::new(os, caps, cwd_s);
-            match disp_boot::run_disp_io_image_bytes(&bytes, &mut host, 100_000_000, 100_000_000_000, strict) {
+            match disp_boot::run_disp_io_image_bytes(&bytes, &mut host, 100_000_000, i64::MAX, strict) {
                 Ok(r) => {
                     if r.exit_code != 0 {
                         exit(r.exit_code);
