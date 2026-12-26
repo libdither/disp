@@ -235,9 +235,9 @@ run_stage0() {
 
   if [[ "$VERIFY_FIXPOINT" -eq 1 ]]; then
     echo "==> [fixpoint] Stage-1 self-build -> Stage-2..."
-    run_capped 6G 600 "$stage1" self-build -o "$TMPD/disp-stage2"
+    DISP_VIEW_CACHE=0 run_capped 6G 600 "$stage1" self-build -o "$TMPD/disp-stage2"
     echo "==> [fixpoint] Stage-2 self-build -> Stage-3..."
-    run_capped 6G 600 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"
+    DISP_VIEW_CACHE=0 run_capped 6G 600 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"
     local s1_sha s2_sha s3_sha
     s1_sha="$(file_sha256 "$stage1")"
     s2_sha="$(file_sha256 "$TMPD/disp-stage2")"
@@ -261,7 +261,11 @@ run_seeded() {
   cp -f "$seed_path" "$TMPD/seed-exec"
   chmod +x "$TMPD/seed-exec"
   echo "==> [seeded] Seed ($seed_path) self-build -> Stage-1..."
-  if ! run_capped 6G 600 "$TMPD/seed-exec" self-build -o "$TMPD/disp-stage1"; then
+  local vc_env="${DISP_VIEW_CACHE:-1}"
+  if [[ "$VERIFY_FIXPOINT" -eq 1 ]]; then
+    vc_env=0
+  fi
+  if ! DISP_VIEW_CACHE="$vc_env" run_capped 6G 600 "$TMPD/seed-exec" self-build -o "$TMPD/disp-stage1"; then
     return 1
   fi
   chmod +x "$TMPD/disp-stage1"
@@ -275,7 +279,7 @@ run_seeded() {
   fi
 
   echo "==> [fixpoint] Stage-1 self-build -> Stage-2..."
-  if ! run_capped 6G 600 "$TMPD/disp-stage1" self-build -o "$TMPD/disp-stage2"; then
+  if ! DISP_VIEW_CACHE=0 run_capped 6G 600 "$TMPD/disp-stage1" self-build -o "$TMPD/disp-stage2"; then
     return 1
   fi
   chmod +x "$TMPD/disp-stage2"
@@ -291,7 +295,7 @@ run_seeded() {
   fi
 
   echo "==> [fixpoint] Backend changed (Stage-1 != Stage-2); running Stage-2 self-build -> Stage-3..."
-  if ! run_capped 6G 600 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"; then
+  if ! DISP_VIEW_CACHE=0 run_capped 6G 600 "$TMPD/disp-stage2" self-build -o "$TMPD/disp-stage3"; then
     return 1
   fi
   chmod +x "$TMPD/disp-stage3"
