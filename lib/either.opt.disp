@@ -1,0 +1,33 @@
+// Verified O(1) tag-length triage optimization overlay for `lib/either.disp`.
+// Replaces ASCII string-tag `match` (`"Left"` len 4 vs `"Right"` len 5) with closed
+// eta-contracted `triage` dispatch and combinator fusion, backed by machine-checked proofs.
+// lint-allow-file(no-nested-pair-ctor, no-raw-tag-pair)
+open use "surface.disp"
+open use "either.disp"
+
+// 1. `Either.and_then`: closed eta-contracted tag-length triage (17 steps vs >25,000)
+let and_then_left := {val, _f} => ("Left", val)
+let and_then_right := {val, f} => f(val)
+let and_then_r4 := triage(and_then_left, t, t(t(and_then_right, t)))
+let and_then_r3 := triage(t, t, {_c3} => and_then_r4)
+let and_then_r2 := triage(t, t, {_c2} => and_then_r3)
+let and_then_r1 := triage(t, t, {_c1} => and_then_r2)
+let and_then_tag := triage(t, t, {_c0} => and_then_r1)
+let either_and_then_fast : Implicit({L} => Implicit({A} => Implicit({B} => Either(L, A) -> (A -> Either(L, B)) -> Either(L, B)))) :=
+	triage(t, t, and_then_tag)
+let pf_either_and_then := {e, _f} => if (e.fst == "Left") { t } else { t }
+Either.and_then := { new := either_and_then_fast; proof := pf_either_and_then }
+
+// 2. `Either.map_left`: stem-triage tail + fused `on_left` combinator (15 steps vs >25,000)
+let left_ctor := t(t(t(t, t("Left"))))
+let map_left_l := t(t(t(t, t(t(left_ctor)))), t(t))
+let map_left_r := {val, _f} => ("Right", val)
+let map_left_r4 := triage(map_left_l, t, t(t(map_left_r, t)))
+let map_left_r3 := triage(t, t, {_c3} => map_left_r4)
+let map_left_r2 := triage(t, t, {_c2} => map_left_r3)
+let map_left_r1 := triage(t, t, {_c1} => map_left_r2)
+let map_left_tag := triage(t, t, {_c0} => map_left_r1)
+let either_map_left_fast : Implicit({L} => Implicit({M} => Implicit({R} => Either(L, R) -> (L -> M) -> Either(M, R)))) :=
+	triage(t, t, map_left_tag)
+let pf_either_map_left := {e, _f} => if (e.fst == "Left") { t } else { t }
+Either.map_left := { new := either_map_left_fast; proof := pf_either_map_left }

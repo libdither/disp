@@ -1,0 +1,162 @@
+{
+  "schema": 1,
+  "description": "Guarded pure-Disp standard library targets for the minimal OptLoop (lib/search/opt_loop.disp).",
+  "targets": [
+    {
+      "name": "List.enumerate",
+      "module_path": "lib/list.disp",
+      "extra_imports": "",
+      "orig_ref": "List.enumerate",
+      "bench_expr": "cand_new, [1, 2, 3, 4]",
+      "base_bench_expr": "List.enumerate, [1, 2, 3, 4]",
+      "step_cap": "5000",
+      "test_expr": "cand_new([]) == List.enumerate([]) && cand_new([7]) == List.enumerate([7]) && cand_new([1, 2, 3, 4]) == List.enumerate([1, 2, 3, 4])",
+      "sanity_tests": "test List.enumerate([]) == [] && List.enumerate([10, 20, 30]) == [(0, 10), (1, 20), (2, 30)] = true",
+      "weight": 4
+    },
+    {
+      "name": "List.flat_map",
+      "module_path": "lib/list.disp",
+      "extra_imports": "",
+      "orig_ref": "List.flat_map",
+      "bench_expr": "{xs} => cand_new(xs, {x} => [x, succ(x)]), [1, 2, 3]",
+      "base_bench_expr": "{xs} => List.flat_map(xs, {x} => [x, succ(x)]), [1, 2, 3]",
+      "step_cap": "5000",
+      "test_expr": "cand_new([], {x} => [x]) == List.flat_map([], {x} => [x]) && cand_new([1, 2, 3], {x} => [x, succ(x)]) == List.flat_map([1, 2, 3], {x} => [x, succ(x)]) && cand_new([1, 2], {_} => []) == List.flat_map([1, 2], {_} => [])",
+      "sanity_tests": "test List.flat_map([1, 2, 3], {x} => [x, succ(x)]) = [1, 2, 2, 3, 3, 4]",
+      "weight": 3
+    },
+    {
+      "name": "Nat.mul",
+      "module_path": "lib/nat.disp",
+      "extra_imports": "",
+      "orig_ref": "Nat.mul",
+      "bench_expr": "{a} => cand_new(a, 3), 3",
+      "base_bench_expr": "{a} => Nat.mul(a, 3), 3",
+      "step_cap": "5000",
+      "test_expr": "cand_new(0, 5) == 0 && cand_new(5, 0) == 0 && cand_new(3, 4) == 12 && cand_new(4, 3) == 12",
+      "sanity_tests": "test Nat.mul(0, 4) == 0 && Nat.mul(3, 4) == 12 = true",
+      "weight": 3
+    },
+    {
+      "name": "Nat.pow",
+      "module_path": "lib/nat.disp",
+      "extra_imports": "",
+      "orig_ref": "Nat.pow",
+      "bench_expr": "{e} => cand_new(2, e), 2",
+      "base_bench_expr": "{e} => Nat.pow(2, e), 2",
+      "step_cap": "5000",
+      "test_expr": "cand_new(3, 0) == 1 && cand_new(3, 1) == 3 && cand_new(2, 3) == 8 && cand_new(0, 2) == 0",
+      "sanity_tests": "test Nat.pow(2, 0) == 1 && Nat.pow(2, 3) == 8 = true",
+      "weight": 3
+    },
+    {
+      "name": "Lru.size",
+      "module_path": "lib/lru.disp",
+      "extra_imports": "",
+      "orig_ref": "Lru.size",
+      "bench_expr": "cand_new, (3, [(1, 10), (2, 20), (3, 30)])",
+      "base_bench_expr": "Lru.size, (3, [(1, 10), (2, 20), (3, 30)])",
+      "step_cap": "5000",
+      "test_expr": "cand_new((3, [])) == 0 && cand_new((3, [(1, 10), (2, 20), (3, 30)])) == 3",
+      "sanity_tests": "test Lru.size(Lru.empty(2)) == 0 && Lru.size((2, [(1, 10), (2, 20)])) == 2 = true",
+      "weight": 2
+    },
+    {
+      "name": "Lru.put_entry",
+      "module_path": "lib/lru.disp",
+      "extra_imports": "",
+      "orig_ref": "Lru.put_entry",
+      "bench_expr": "{c} => cand_new(c, (2, 99)), (3, [(1, 10), (2, 20), (3, 30)])",
+      "base_bench_expr": "{c} => Lru.put_entry(c, (2, 99)), (3, [(1, 10), (2, 20), (3, 30)])",
+      "step_cap": "5000",
+      "test_expr": "cand_new((0, []), (1, 10)) == Lru.put_entry((0, []), (1, 10)) && cand_new((2, [(1, 10), (2, 20)]), (3, 30)) == Lru.put_entry((2, [(1, 10), (2, 20)]), (3, 30)) && cand_new((3, [(1, 10), (2, 20), (3, 30)]), (2, 99)) == Lru.put_entry((3, [(1, 10), (2, 20), (3, 30)]), (2, 99))",
+      "sanity_tests": "test Lru.put_entry((2, [(1, 10), (2, 20)]), (3, 30)) = (2, [(3, 30), (1, 10)])",
+      "weight": 4
+    },
+    {
+      "name": "Lru.peek",
+      "module_path": "lib/lru.disp",
+      "extra_imports": "",
+      "orig_ref": "Lru.peek",
+      "bench_expr": "{c} => cand_new(c, 2), (3, [(1, 10), (2, 20), (3, 30)])",
+      "base_bench_expr": "{c} => Lru.peek(c, 2), (3, [(1, 10), (2, 20), (3, 30)])",
+      "step_cap": "25000",
+      "test_expr": "cand_new((3, []), 1) == None && cand_new((3, [(1, 10), (2, 20)]), 2) == Some(20) && cand_new((3, [(1, 10), (2, 20)]), 9) == None",
+      "sanity_tests": "test Lru.peek((2, [(1, 10), (2, 20)]), 2) == Some(20) && Lru.peek((2, [(1, 10)]), 9) == None = true",
+      "weight": 3
+    },
+    {
+      "name": "Lru.get",
+      "module_path": "lib/lru.disp",
+      "extra_imports": "",
+      "orig_ref": "Lru.get",
+      "bench_expr": "{c} => cand_new(c, 2), (3, [(1, 10), (2, 20), (3, 30)])",
+      "base_bench_expr": "{c} => Lru.get(c, 2), (3, [(1, 10), (2, 20), (3, 30)])",
+      "step_cap": "25000",
+      "test_expr": "cand_new((3, []), 1) == Lru.get((3, []), 1) && cand_new((3, [(1, 10), (2, 20), (3, 30)]), 2) == Lru.get((3, [(1, 10), (2, 20), (3, 30)]), 2) && cand_new((3, [(1, 10), (2, 20)]), 9) == Lru.get((3, [(1, 10), (2, 20)]), 9)",
+      "sanity_tests": "test Lru.get((2, [(1, 10), (2, 20)]), 2) = (Some(20), (2, [(2, 20), (1, 10)]))",
+      "weight": 4
+    },
+    {
+      "name": "Result.and_then",
+      "module_path": "lib/result.disp",
+      "extra_imports": "",
+      "orig_ref": "Result.and_then",
+      "bench_expr": "{r} => cand_new(r, {x} => Ok(succ(x))), Ok(3)",
+      "base_bench_expr": "{r} => Result.and_then(r, {x} => Ok(succ(x))), Ok(3)",
+      "step_cap": "20000",
+      "test_expr": "cand_new(Ok(3), {x} => Ok(succ(x))) == Ok(4) && cand_new(Err(7), {x} => Ok(succ(x))) == Err(7)",
+      "sanity_tests": "test Result.and_then(Ok(3), {x} => Ok(succ(x))) == Ok(4) && Result.and_then(Err(7), {x} => Ok(succ(x))) == Err(7) = true",
+      "weight": 3
+    },
+    {
+      "name": "Result.map_err",
+      "module_path": "lib/result.disp",
+      "extra_imports": "",
+      "orig_ref": "Result.map_err",
+      "bench_expr": "{r} => cand_new(r, succ), Err(3)",
+      "base_bench_expr": "{r} => Result.map_err(r, succ), Err(3)",
+      "step_cap": "20000",
+      "test_expr": "cand_new(Ok(3), succ) == Ok(3) && cand_new(Err(3), succ) == Err(4)",
+      "sanity_tests": "test Result.map_err(Ok(3), succ) == Ok(3) && Result.map_err(Err(3), succ) == Err(4) = true",
+      "weight": 2
+    },
+    {
+      "name": "Either.and_then",
+      "module_path": "lib/either.disp",
+      "extra_imports": "",
+      "orig_ref": "Either.and_then",
+      "bench_expr": "{e} => cand_new(e, {x} => Right(succ(x))), Right(3)",
+      "base_bench_expr": "{e} => Either.and_then(e, {x} => Right(succ(x))), Right(3)",
+      "step_cap": "25000",
+      "test_expr": "cand_new(Right(3), {x} => Right(succ(x))) == Right(4) && cand_new(Left(7), {x} => Right(succ(x))) == Left(7)",
+      "sanity_tests": "test Either.and_then(Right(3), {x} => Right(succ(x))) == Right(4) && Either.and_then(Left(7), {x} => Right(succ(x))) == Left(7) = true",
+      "weight": 3
+    },
+    {
+      "name": "Either.map_left",
+      "module_path": "lib/either.disp",
+      "extra_imports": "",
+      "orig_ref": "Either.map_left",
+      "bench_expr": "{e} => cand_new(e, succ), Left(3)",
+      "base_bench_expr": "{e} => Either.map_left(e, succ), Left(3)",
+      "step_cap": "25000",
+      "test_expr": "cand_new(Left(3), succ) == Left(4) && cand_new(Right(7), succ) == Right(7)",
+      "sanity_tests": "test Either.map_left(Left(3), succ) == Left(4) && Either.map_left(Right(7), succ) == Right(7) = true",
+      "weight": 2
+    },
+    {
+      "name": "Merkle.hash",
+      "module_path": "lib/merkle.disp",
+      "extra_imports": "",
+      "orig_ref": "Merkle.hash",
+      "bench_expr": "cand_new, Merkle.build(1, 0)",
+      "base_bench_expr": "Merkle.hash, Merkle.build(1, 0)",
+      "step_cap": "25000",
+      "test_expr": "cand_new(Merkle.Leaf(4)) == 4 && cand_new(Merkle.build(1, 0)) == Merkle.hash(Merkle.build(1, 0))",
+      "sanity_tests": "test Merkle.hash(Merkle.Leaf(4)) == 4 && Merkle.hash(Merkle.build(1, 0)) == 2 = true",
+      "weight": 3
+    }
+  ]
+}

@@ -87,6 +87,7 @@ FAST_PYTHON_SCRIPTS = frozenset({
     "scripts/doc-links.py",
     "scripts/experiment.sh",
     "scripts/measure-elf.c",
+    "scripts/opt-loop.py",
     "scripts/optimizer-study.py",
     "scripts/perf.py",
     "scripts/probe.sh",
@@ -103,6 +104,7 @@ FAST_PYTHON_SCRIPTS = frozenset({
     "scripts/test-compiler-key.sh",
     "scripts/test-proof-bench.py",
     "scripts/test_ci_affected.py",
+    "scripts/test_opt_loop.py",
     "scripts/verify-proofs.sh",
     "scripts/verify-source.sh",
 })
