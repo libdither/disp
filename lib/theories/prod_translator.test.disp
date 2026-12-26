@@ -33,7 +33,7 @@ test C2.cert_has_op(C2.TAG_STEP_GOAL, D_prod(cert_cut_memo)) = false
 test same_claim_check(cert_cut_memo, D_prod(cert_cut_memo)) = true
 test F_prod_verified(cert_cut_memo) = true
 
-// Regression 2: Duplicate MemoEval (budget 256 followed by budget 1 relying on cached result).
+// Regression 2: Duplicate & nested MemoEval (budget 256 followed by direct budget 1 and nested compose budget 3).
 let pf_dup_memo := eff_op((4, (Unit, t)), (C2.p_check(16),
 	eff_op((12, (t(C2.nat_add(2)), t(1), 256)),
 		eff_op((12, (t(C2.nat_add(2)), t(1), 1)), C2.p_check(16)))))
@@ -42,7 +42,15 @@ test check_cert(cert_dup_memo) = true
 test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_dup_memo)) = false
 test F_prod_verified(cert_dup_memo) = true
 
-// Regression 3: Split(r) on an eliminated MemoEval binding (concrete leaf, stem, fork, and symbolic var).
+let pf_nested_memo := eff_op((4, (Unit, t)), (C2.p_check(16),
+	eff_op((12, (t(C2.nat_add(2)), t(1), 256)),
+		eff_op((12, (t(compose(C2.nat_add(2), id_comb)), t(1), 4)), C2.p_check(16)))))
+let cert_nested_memo := Cert.new(ROW_FULL, [], Unit, t, pf_nested_memo)
+test check_cert(cert_nested_memo) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_nested_memo)) = false
+test F_prod_verified(cert_nested_memo) = true
+
+// Regression 3: Split(r) on an eliminated MemoEval binding across all 5 Val shapes (leaf, stem, fork, eq1, sym) + StepHyp(r) on concrete.
 let pf_split_leaf := eff_op((12, (t(id_comb), t(t), 16)),
 	eff_op((17, 0), (C2.p_check(16), (C2.p_check(16), C2.p_check(16)))))
 let cert_split_leaf := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_split_leaf)
@@ -56,6 +64,29 @@ let cert_split_stem := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_split_stem)
 test check_cert(cert_split_stem) = true
 test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_stem)) = false
 test F_prod_verified(cert_split_stem) = true
+
+let pf_split_fork := eff_op((12, (t(id_comb), t((t, t(t))), 16)),
+	eff_op((17, 0), (C2.p_check(16), (C2.p_check(16),
+		eff_op((18, ((2, 1), t(t))), (C2.p_check(16), C2.p_check(16)))))))
+let cert_split_fork := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_split_fork)
+test check_cert(cert_split_fork) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_fork)) = false
+test F_prod_verified(cert_split_fork) = true
+
+let pf_split_eq1 := eff_op((12, (t(tree_eq), t(t), 16)),
+	eff_op((17, 0), (C2.p_check(16), (C2.p_check(16), C2.p_check(16)))))
+let cert_split_eq1 := Cert.new(ROW_INTENSIONAL, [], Unit, t, pf_split_eq1)
+test check_cert(cert_split_eq1) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_eq1)) = false
+test F_prod_verified(cert_split_eq1) = true
+
+let pf_stephyp_conc := eff_op((4, (Unit, t)), (C2.p_check(16),
+	eff_op((12, (t(id_comb), t(t), 16)),
+		eff_op((2, (0, (t(Unit), 16))), C2.p_check(16)))))
+let cert_stephyp_conc := Cert.new(ROW_FULL, [], Unit, t, pf_stephyp_conc)
+test check_cert(cert_stephyp_conc) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_stephyp_conc)) = false
+test F_prod_verified(cert_stephyp_conc) = true
 
 let pf_split_sym := eff_op((6, 64),
 	eff_op((12, (t(id_comb), (2, 0), 16)),
