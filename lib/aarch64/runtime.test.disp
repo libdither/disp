@@ -34,9 +34,43 @@ let m_list_rev := fo("FoMod", ([
 	))
 ], 0))
 
+let v_mov := AInstr.Mov(AReg.X0, AReg.X1)
+let v_ret := AInstr.Ret
+let bad_i := AInstr.Mov(AReg.SP, AReg.XZR)
+
 test a64_all_valid([]) = true
-test a64_all_valid([AInstr.Mov(AReg.X0, AReg.X1), AInstr.Ret]) = true
-test a64_all_valid([AInstr.Mov(AReg.SP, AReg.XZR), AInstr.Ret]) = false
+test a64_all_valid([v_ret]) = true
+test a64_all_valid([v_mov, v_ret]) = true
+test a64_all_valid([v_mov, v_mov, v_ret]) = true
+test a64_all_valid([v_mov, v_mov, v_mov, v_ret]) = true
+test a64_all_valid([v_mov, v_mov, v_mov, v_mov, v_ret]) = true
+test a64_all_valid([bad_i, v_ret]) = false
+// Invalid instruction at every position 0..4 (exercising 4x-unrolled arm and tail).
+test a64_all_valid([bad_i, v_mov, v_mov, v_mov, v_ret]) = false
+test a64_all_valid([v_mov, bad_i, v_mov, v_mov, v_ret]) = false
+test a64_all_valid([v_mov, v_mov, bad_i, v_mov, v_ret]) = false
+test a64_all_valid([v_mov, v_mov, v_mov, bad_i, v_ret]) = false
+test a64_all_valid([v_mov, v_mov, v_mov, v_mov, bad_i]) = false
+
+// `a64_encode_prog` exact length & content across mod-4 remainders 0..5.
+let enc_mov := a64_encode_instr(v_mov)
+let enc_ret := a64_encode_instr(v_ret)
+test a64_encode_prog([]) = []
+test a64_encode_prog([v_ret]) = enc_ret
+test a64_encode_prog([v_mov, v_ret]) = enc_mov ++ enc_ret
+test a64_encode_prog([v_mov, v_ret, v_mov]) = enc_mov ++ enc_ret ++ enc_mov
+test a64_encode_prog([v_mov, v_ret, v_mov, v_ret]) = enc_mov ++ enc_ret ++ enc_mov ++ enc_ret
+test a64_encode_prog([v_mov, v_ret, v_mov, v_ret, v_mov]) = enc_mov ++ enc_ret ++ enc_mov ++ enc_ret ++ enc_mov
+
+// Empty / malformed / out-of-bounds `FoMod` must be rejected by `a64_emit_fo_mod_checked` and `a64_verify_emit*`.
+let m_empty := fo("FoMod", ([], 0))
+let m_oob := fo("FoMod", ([fo("FoFn", ((1, 1), fo("Var", 0)))], 1))
+test a64_emit_fo_mod_checked(false, m_empty).fst = "Err"
+test a64_emit_fo_mod_checked(true, m_empty).fst = "Err"
+test a64_emit_fo_mod_checked(false, m_oob).fst = "Err"
+test a64_emit_fo_mod_checked(false, t).fst = "Err"
+test a64_verify_emit(m_empty, [192, 3, 95, 214], []) = false
+test a64_verify_emit_memo(m_oob, [192, 3, 95, 214], []) = false
 
 let add_chk := a64_emit_fo_mod_checked(false, m_nat_add)
 let add_memo_chk := a64_emit_fo_mod_checked(true, m_nat_add)
@@ -57,8 +91,13 @@ let rev_bs := rev_art.fst
 let rev_tcs := rev_art.snd
 
 test a64_bytes_match_prog(a64_compile_fo_mod(m_nat_add).fst, add_bs) = true
+test a64_bytes_match_prog([], []) = true
+test a64_bytes_match_prog([], [0]) = false
 test a64_bytes_match_prog([AInstr.Ret], [192, 3, 95]) = false
+test a64_bytes_match_prog([AInstr.Ret], [192, 3, 95, 214, 0]) = false
 test a64_bytes_match_prog([AInstr.Ret], [256, 3, 95, 214]) = false
+test a64_bytes_match_prog([v_mov, v_ret], enc_mov ++ [192, 3, 256, 214]) = false
+test a64_bytes_match_prog([v_mov, v_ret], enc_mov ++ enc_ret ++ [0]) = false
 
 test a64_verify_emit(m_nat_add, add_bs, add_tcs) = true
 test a64_verify_emit_memo(m_nat_add, add_memo_bs, add_memo_tcs) = true
@@ -152,6 +191,24 @@ let log_x86_rej := tr_x86_rej.snd
 test res_x86_rej.fst = "Err"
 test raw_len(log_x86_rej) = 1
 
+// Even a mis-tagged x86 bundle carrying `a64_emit_fo_mod_memo` / `a64_verify_emit_memo` is rejected on x86_64.
+let bad_memo_tools := meta_tools(
+	a64_emit_fo_mod_memo,
+	a64_emit_fo_mod_memo,
+	a64_emit_fo_mod_memo,
+	MetaTools.propose_cands(meta_aarch64_tools),
+	MetaTools.sim_x4(meta_aarch64_tools),
+	MetaTools.verify_opt(meta_aarch64_tools),
+	a64_verify_emit_memo,
+	a64_verify_emit_memo,
+	MetaTools.cpu_model(meta_aarch64_tools)
+)
+let tr_x86_memo_rej :=
+	IO.handle_trace(sim_runtime("x86_64", true), meta_install_checked(bad_memo_tools, tgt_add, win_add_memo))
+let res_x86_memo_rej := tr_x86_memo_rej.fst
+test res_x86_memo_rej.fst = "Err"
+test raw_len(tr_x86_memo_rej.snd) = 1
+
 // Unsupported arch (e.g. wasm32) declines cleanly without calling install ops.
 let tr_wasm :=
 	IO.handle_trace(sim_runtime("wasm32", true), meta_install_checked(meta_aarch64_tools, tgt_add, win_add_a64))
@@ -160,24 +217,49 @@ let log_wasm := tr_wasm.snd
 test res_wasm.fst = "Err"
 test raw_len(log_wasm) = 1
 
-// `meta_bench_samples` routes to `bench_aarch64_tree` on aarch64, `bench_x86_tree` on x86_64, Err on wasm32.
+// `meta_bench_samples_for` enforces target_arch == host_arch; `meta_bench_samples` is x86_64-only.
 let br_a64 :=
-	IO.handle_trace(sim_runtime("aarch64", true), meta_bench_samples(add_bs, add_tcs, [[1, 2], [3, 4]]))
+	IO.handle_trace(sim_runtime("aarch64", true), meta_bench_samples_for("aarch64", add_bs, add_tcs, [[1, 2], [3, 4]]))
 let br_a64_log := br_a64.snd
 test br_a64.fst = ("Ok", ([42, 42], U64.of_nat(34)))
 test trace_op(br_a64_log.tail.head) = ("Runtime", "bench_aarch64_tree")
 
+// Cross-arch bench calls (x86 on aarch64, or aarch64 on x86_64) are rejected before `bench_*_tree`.
+let br_x86_on_a64 :=
+	IO.handle_trace(sim_runtime("aarch64", true), meta_bench_samples(MetaWinner.bytes(win_add_x86), [], [[1, 2]]))
+let res_x86_on_a64 := br_x86_on_a64.fst
+test res_x86_on_a64.fst = "Err"
+test raw_len(br_x86_on_a64.snd) = 1
+
+let br_a64_on_x86 :=
+	IO.handle_trace(sim_runtime("x86_64", true), meta_bench_samples_for("aarch64", add_bs, add_tcs, [[1, 2]]))
+let res_a64_on_x86 := br_a64_on_x86.fst
+test res_a64_on_x86.fst = "Err"
+test raw_len(br_a64_on_x86.snd) = 1
+
 let br_x86 :=
-	IO.handle_trace(sim_runtime("x86_64", true), meta_bench_samples(add_bs, add_tcs, [[1, 2]]))
+	IO.handle_trace(sim_runtime("x86_64", true), meta_bench_samples_for("x86_64", add_bs, add_tcs, [[1, 2]]))
 let br_x86_log := br_x86.snd
 test br_x86.fst = ("Ok", ([42], U64.of_nat(29)))
 test trace_op(br_x86_log.tail.head) = ("Runtime", "bench_x86_tree")
 
 let br_wasm :=
-	IO.handle_trace(sim_runtime("wasm32", true), meta_bench_samples(add_bs, add_tcs, [[1, 2]]))
+	IO.handle_trace(sim_runtime("wasm32", true), meta_bench_samples_for("aarch64", add_bs, add_tcs, [[1, 2]]))
 let br_wasm_res := br_wasm.fst
 test br_wasm_res.fst = "Err"
 test raw_len(br_wasm.snd) = 1
+
+// `cli_self_build_selected` / `cli_self_build_packed` decline non-empty `selected` on aarch64 cleanly.
+let sb_a64_sel :=
+	IO.handle_trace(sim_runtime("aarch64", true), cli_self_build_selected("out", ([], []), [("disp_lex", t)]))
+let res_sb_a64_sel := sb_a64_sel.fst
+test res_sb_a64_sel.fst = "Err"
+test raw_len(sb_a64_sel.snd) = 1
+let sb_a64_pack :=
+	IO.handle_trace(sim_runtime("aarch64", true), cli_self_build_packed("out", [("disp_lex", t)]))
+let res_sb_a64_pack := sb_a64_pack.fst
+test res_sb_a64_pack.fst = "Err"
+test raw_len(sb_a64_pack.snd) = 1
 
 // ---- 4. `cli_install_native_views` startup installer & fallback semantics
 

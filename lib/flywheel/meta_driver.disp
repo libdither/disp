@@ -160,7 +160,8 @@ raw export Record.new("MetaTools", {
 	verify_opt      : Tree,
 	verify_x86      : Tree,
 	verify_x86_memo : Tree,
-	cpu_model       : Tree
+	cpu_model       : Tree,
+	arch            : String
 })
 
 raw export Record.new("MetaConfig", {
@@ -213,8 +214,12 @@ raw export Record.new("MetaTargetState", {
 	installed : Bool
 })
 
-/// Bundle of first-class compiler/proposer/simulator/verifier tools (swappable in Stage 3 meta-opt).
-raw meta_tools := MetaTools.new
+/// Bundle of first-class compiler/proposer/simulator/verifier tools (default `"x86_64"`).
+raw meta_tools := {er, eo, em, pc, sx, vo, vx, vm, cm} =>
+	MetaTools.new(er, eo, em, pc, sx, vo, vx, vm, cm, "x86_64")
+
+/// Architecture-tagged `MetaTools` constructor (`arch` = `"x86_64"` or `"aarch64"`).
+raw meta_tools_for := MetaTools.new
 
 /// Configuration bundle for one Disp-native meta-optimization run.
 raw meta_config := MetaConfig.new
@@ -271,9 +276,15 @@ raw meta_checked_view := {tools, target, winner} => {
 	else if (bytes.is_nil || is_zero(arity) || not(nat_le(arity, 6)) || not(nat_lt(entry, raw_len(fns)))) { ("Err", "invalid view") }
 	else {
 		let (_fn, sig, _body) := raw_nth(fns, entry)
+		let target_arch := MetaTools.arch(tools)
 		if (sig.fst != arity) { ("Err", "wrong arity") }
 		else if (not(fw_verify_replacement(verify_opt, base, cand))) {
 			("Err", "unverified replacement")
+		} else if (target_arch == "aarch64") {
+			if (MetaTools.verify_x86(tools)(cand, bytes, tcs) == true ||
+				MetaTools.verify_x86_memo(tools)(cand, bytes, tcs) == true) {
+				("Ok", fn_h, arity, tcs, bytes)
+			} else { ("Err", "unverified bytes or constants") }
 		} else if (MetaTools.emit_raw(tools)(cand) == (bytes, tcs) ||
 			MetaTools.verify_x86(tools)(cand, bytes, tcs) == true ||
 			MetaTools.verify_x86_memo(tools)(cand, bytes, tcs) == true) {
@@ -282,65 +293,62 @@ raw meta_checked_view := {tools, target, winner} => {
 	}
 }
 
-/// Architecture-aware live view installation: dispatches to `IO.install_x86` on `"x86_64"` and
-/// `IO.install_aarch64` (gated by `a64_verify_emit` / `a64_verify_emit_memo`) on `"aarch64"`,
-/// returning `Err(...)` cleanly on unsupported hosts or under `--strict-kernel`.
+raw let meta_tools_has_a64 := {tools} =>
+	MetaTools.emit_raw(tools) == a64_emit_fo_mod ||
+	MetaTools.emit_raw(tools) == a64_emit_fo_mod_memo ||
+	MetaTools.verify_x86(tools) == a64_verify_emit ||
+	MetaTools.verify_x86(tools) == a64_verify_emit_memo ||
+	MetaTools.verify_x86_memo(tools) == a64_verify_emit_memo
+
+/// Architecture-aware live view installation: requires `MetaTools.arch(tools)` to match `IO.host_arch`,
+/// gating `"aarch64"` on `a64_verify_emit*` (avoiding re-verification when `meta_checked_view` already ran them)
+/// and `"x86_64"` on `IO.install_x86`, declining cleanly on mismatch, unsupported arches, or `--strict-kernel`.
 raw meta_install_checked := {tools, target, winner} => {
 	let checked := meta_checked_view(tools, target, winner)
 	if (checked.fst != "Ok") { IO.pure(checked) }
 	else {
 		let (fn_h, arity, tcs, bytes) := checked.snd
 		let cand := MetaWinner.fo_mod(winner)
+		let target_arch := MetaTools.arch(tools)
 		arch <- IO.host_arch
-		if (arch == "aarch64") {
-			if (a64_verify_emit(cand, bytes, tcs) || a64_verify_emit_memo(cand, bytes, tcs)) {
+		if (target_arch == "aarch64" && arch == "aarch64") {
+			let std_a64 :=
+				MetaTools.verify_x86(tools) == a64_verify_emit &&
+				MetaTools.verify_x86_memo(tools) == a64_verify_emit_memo
+			if (std_a64 || a64_verify_emit(cand, bytes, tcs) || a64_verify_emit_memo(cand, bytes, tcs)) {
 				IO.install_aarch64(fn_h, bytes, tcs, arity, "kernel-certified")
 			} else {
 				IO.pure(("Err", "unverified aarch64 bytes or constants"))
 			}
-		} else if (meta_is_x86_arch(arch)) {
-			if (MetaTools.emit_raw(tools) == a64_emit_fo_mod || MetaTools.verify_x86(tools) == a64_verify_emit) {
+		} else if (target_arch == "x86_64" && meta_is_x86_arch(arch)) {
+			if (meta_tools_has_a64(tools)) {
 				IO.pure(("Err", "cannot install aarch64 bytes on x86_64"))
 			} else {
 				IO.install_x86(fn_h, bytes, tcs, arity, "kernel-certified")
 			}
 		} else {
-			IO.pure(("Err", "native jit install unsupported on host_arch"))
+			IO.pure(("Err", "native jit install arch mismatch or unsupported host_arch"))
 		}
 	}
 }
 
-/// Compile and install a verified `FO_IR` module for `fn_h` on the current host architecture.
-raw meta_install_fo_view := {fn_h, fo_mod, arity, use_memo} => {
-	if (is_leaf(fn_h) || is_zero(arity) || not(nat_le(arity, 6))) {
-		IO.pure(("Err", "invalid native view"))
-	} else {
-		arch <- IO.host_arch
-		if (arch == "aarch64") {
-			let em := a64_emit_fo_mod_checked(use_memo, fo_mod)
-			if (em.fst != "Ok") { IO.pure(em) }
-			else {
-				let (bytes, tcs) := em.snd
-				IO.install_aarch64(fn_h, bytes, tcs, arity, "kernel-certified")
-			}
-		} else {
-			IO.pure(("Err", "meta_install_fo_view unsupported on host_arch"))
-		}
-	}
-}
-
-/// Benchmark `code_bytes` + `tconsts` across all `samples` via `IO.bench_x86_tree` or `IO.bench_aarch64_tree`.
-/// Returns `IO(Ok(pair(outputs, total_cycles_u64)) | Err(reason))`.
-raw meta_bench_samples := {code_bytes, tconsts, samples} => {
+/// Architecture-tagged silicon benchmark: requires `target_arch` to match `IO.host_arch` before calling
+/// `IO.bench_aarch64_tree` or `IO.bench_x86_tree`, rejecting cross-arch blobs cleanly.
+raw meta_bench_samples_for := {target_arch, code_bytes, tconsts, samples} => {
 	arch <- IO.host_arch
-	if (arch == "aarch64") {
+	if (target_arch == "aarch64" && arch == "aarch64") {
 		meta_bench_samples_go(true, code_bytes, tconsts, [], U64.zero, samples)
-	} else if (meta_is_x86_arch(arch)) {
+	} else if (target_arch == "x86_64" && meta_is_x86_arch(arch)) {
 		meta_bench_samples_go(false, code_bytes, tconsts, [], U64.zero, samples)
 	} else {
-		IO.pure(("Err", "native tree benchmark unsupported on host_arch"))
+		IO.pure(("Err", "native tree benchmark arch mismatch or unsupported host_arch"))
 	}
 }
+
+/// Benchmark x86-64 `code_bytes` + `tconsts` across all `samples` via `IO.bench_x86_tree`.
+/// Returns `IO(Ok(pair(outputs, total_cycles_u64)) | Err(reason))`.
+raw meta_bench_samples := {code_bytes, tconsts, samples} =>
+	meta_bench_samples_for("x86_64", code_bytes, tconsts, samples)
 
 /// Exact median of three unsigned 64-bit cycle counts (`U64`).
 raw meta_u64_median3 := {a, b, c} =>
@@ -354,18 +362,17 @@ raw meta_u64_median3 := {a, b, c} =>
 		else { b }
 	}
 
-/// Run 3 independent silicon passes of `meta_bench_samples` and return the exact median total cycles
-/// (suppressing single-run hardware jitter while preserving determinism on `ReplayIoHost`).
-raw meta_bench_samples_median3 := {code_bytes, tconsts, samples} => {
-	r0 <- meta_bench_samples(code_bytes, tconsts, samples)
+/// Run 3 independent silicon passes of `meta_bench_samples_for` and return the exact median total cycles.
+raw meta_bench_samples_median3_for := {target_arch, code_bytes, tconsts, samples} => {
+	r0 <- meta_bench_samples_for(target_arch, code_bytes, tconsts, samples)
 	if (r0.fst != "Ok") { IO.pure(r0) }
 	else {
 		let (outs0, cyc0) := r0.snd
-		r1 <- meta_bench_samples(code_bytes, tconsts, samples)
+		r1 <- meta_bench_samples_for(target_arch, code_bytes, tconsts, samples)
 		if (r1.fst != "Ok") { IO.pure(r1) }
 		else {
 			let (outs1, cyc1) := r1.snd
-			r2 <- meta_bench_samples(code_bytes, tconsts, samples)
+			r2 <- meta_bench_samples_for(target_arch, code_bytes, tconsts, samples)
 			if (r2.fst != "Ok") { IO.pure(r2) }
 			else {
 				let (outs2, cyc2) := r2.snd
@@ -378,6 +385,10 @@ raw meta_bench_samples_median3 := {code_bytes, tconsts, samples} => {
 		}
 	}
 }
+
+/// Run 3 independent x86-64 silicon passes of `meta_bench_samples` and return the exact median total cycles.
+raw meta_bench_samples_median3 := {code_bytes, tconsts, samples} =>
+	meta_bench_samples_median3_for("x86_64", code_bytes, tconsts, samples)
 
 raw let rec meta_find_mismatch_go := {samples, base_outs, cand_outs, idx} =>
 	if (samples.is_nil || base_outs.is_nil || cand_outs.is_nil) { ("None", t) }
@@ -417,21 +428,29 @@ raw let rec meta_compile_cands_go := {tools, base_mod, base_cert, from_inc, requ
 			if (require_cert && not(fo_cert)) {
 				meta_compile_cands_go(tools, base_mod, base_cert, from_inc, require_cert, acc_rev, cands.tail)
 			} else {
+				let target_arch := MetaTools.arch(tools)
 				let lbl_base := if (from_inc) { raw_str_concat(["inc+", tname]) } else { tname }
+				let same_opt := emit_opt == emit_raw
 				let raw_art := emit_raw(cmod)
-				let opt_art := emit_opt(cmod)
+				let opt_art := if (same_opt) { raw_art } else { emit_opt(cmod) }
 				let memo_art := if (emit_memo == emit_opt) { opt_art } else { emit_memo(cmod) }
 				let opt_cert := fo_cert && verify_x86(cmod, opt_art.fst, opt_art.snd) == true
-				let sim_raw := sim_x4(cpu_model, cmod, false)
 				let sim_opt := sim_x4(cpu_model, cmod, true)
-				let c_raw := MetaCand.new(raw_str_concat([lbl_base, "+x86_raw"]), cmod, raw_art.fst, raw_art.snd, sim_raw, fo_cert, is_orig_base)
-				let c_opt := MetaCand.new(raw_str_concat([lbl_base, "+x86_opt"]), cmod, opt_art.fst, opt_art.snd, sim_opt, opt_cert, is_orig_base)
-				let acc1 := cons(c_opt, cons(c_raw, acc_rev))
+				let suf_opt := if (target_arch == "aarch64") { "+a64" } else { "+x86_opt" }
+				let suf_memo := if (target_arch == "aarch64") { "+a64_memo" } else { "+x86_memo" }
+				let c_opt := MetaCand.new(raw_str_concat([lbl_base, suf_opt]), cmod, opt_art.fst, opt_art.snd, sim_opt, opt_cert, is_orig_base)
+				let acc1 :=
+					if (same_opt) { cons(c_opt, acc_rev) }
+					else {
+						let sim_raw := sim_x4(cpu_model, cmod, false)
+						let c_raw := MetaCand.new(raw_str_concat([lbl_base, "+x86_raw"]), cmod, raw_art.fst, raw_art.snd, sim_raw, fo_cert, is_orig_base)
+						cons(c_opt, cons(c_raw, acc_rev))
+					}
 				let acc2 :=
 					if (memo_art.fst != opt_art.fst) {
 						let memo_cert := fo_cert && verify_x86_memo(cmod, memo_art.fst, memo_art.snd) == true
 						let sim_memo := if (is_zero(sim_opt)) { 0 } else { nat_pred(sim_opt) }
-						let c_memo := MetaCand.new(raw_str_concat([lbl_base, "+x86_memo"]), cmod, memo_art.fst, memo_art.snd, sim_memo, memo_cert, false)
+						let c_memo := MetaCand.new(raw_str_concat([lbl_base, suf_memo]), cmod, memo_art.fst, memo_art.snd, sim_memo, memo_cert, false)
 						cons(c_memo, acc1)
 					} else { acc1 }
 				meta_compile_cands_go(tools, base_mod, base_cert, from_inc, require_cert, acc2, cands.tail)
@@ -459,18 +478,27 @@ raw meta_compile_one_cand_io := {tools, base_mod, base_cert, from_inc, require_c
 		_ <- IO.monotonic_ns
 		if (require_cert && not(fo_cert)) { IO.pure([]) }
 		else {
+			let target_arch := MetaTools.arch(tools)
 			let lbl_base := if (from_inc) { raw_str_concat(["inc+", tname]) } else { tname }
+			let same_opt := emit_opt == emit_raw
+			let suf_opt := if (target_arch == "aarch64") { "+a64" } else { "+x86_opt" }
+			let suf_memo := if (target_arch == "aarch64") { "+a64_memo" } else { "+x86_memo" }
 			let raw_art := emit_raw(cmod)
-			let sim_raw := sim_x4(cpu_model, cmod, false)
 			_ <- IO.monotonic_ns
-			let opt_art := emit_opt(cmod)
-			_ <- IO.monotonic_ns
+			let opt_art := if (same_opt) { raw_art } else { emit_opt(cmod) }
+			_ <- if (same_opt) { IO.pure(t) } else { IO.monotonic_ns }
 			let opt_cert := fo_cert && verify_x86(cmod, opt_art.fst, opt_art.snd) == true
 			let sim_opt := sim_x4(cpu_model, cmod, true)
 			_ <- IO.monotonic_ns
-			let c_raw := MetaCand.new(raw_str_concat([lbl_base, "+x86_raw"]), cmod, raw_art.fst, raw_art.snd, sim_raw, fo_cert, is_orig_base)
-			let c_opt := MetaCand.new(raw_str_concat([lbl_base, "+x86_opt"]), cmod, opt_art.fst, opt_art.snd, sim_opt, opt_cert, is_orig_base)
-			if (emit_memo == emit_opt) { IO.pure([c_raw, c_opt]) }
+			let c_opt := MetaCand.new(raw_str_concat([lbl_base, suf_opt]), cmod, opt_art.fst, opt_art.snd, sim_opt, opt_cert, is_orig_base)
+			let base_list :=
+				if (same_opt) { [c_opt] }
+				else {
+					let sim_raw := sim_x4(cpu_model, cmod, false)
+					let c_raw := MetaCand.new(raw_str_concat([lbl_base, "+x86_raw"]), cmod, raw_art.fst, raw_art.snd, sim_raw, fo_cert, is_orig_base)
+					[c_raw, c_opt]
+				}
+			if (emit_memo == emit_opt) { IO.pure(base_list) }
 			else {
 				let memo_art := emit_memo(cmod)
 				_ <- IO.monotonic_ns
@@ -478,9 +506,9 @@ raw meta_compile_one_cand_io := {tools, base_mod, base_cert, from_inc, require_c
 					let memo_cert := fo_cert && verify_x86_memo(cmod, memo_art.fst, memo_art.snd) == true
 					_ <- IO.monotonic_ns
 					let sim_memo := if (is_zero(sim_opt)) { 0 } else { nat_pred(sim_opt) }
-					let c_memo := MetaCand.new(raw_str_concat([lbl_base, "+x86_memo"]), cmod, memo_art.fst, memo_art.snd, sim_memo, memo_cert, false)
-					IO.pure([c_raw, c_opt, c_memo])
-				} else { IO.pure([c_raw, c_opt]) }
+					let c_memo := MetaCand.new(raw_str_concat([lbl_base, suf_memo]), cmod, memo_art.fst, memo_art.snd, sim_memo, memo_cert, false)
+					IO.pure(raw_append(base_list, [c_memo]))
+				} else { IO.pure(base_list) }
 			}
 		}
 	}
@@ -543,13 +571,13 @@ raw meta_build_local_cands_io := {tools, base_mod, base_cert, seed_mod, sim_top_
 
 // ---- 6. Silicon Tournament over Compiled x86 Candidates ----
 
-raw let meta_check_emission := {base_outs, samples, disp_src, require_cert, c} => {
+raw let meta_check_emission := {target_arch, base_outs, samples, disp_src, require_cert, c} => {
 	let cert := MetaCand.cert(c)
 	if (require_cert && not(cert)) { Search.reject(t) }
 	else {
 		let bytes := MetaCand.bytes(c)
 		let tconsts := MetaCand.tconsts(c)
-		br <- meta_bench_samples_median3(bytes, tconsts, samples)
+		br <- meta_bench_samples_median3_for(target_arch, bytes, tconsts, samples)
 		if (br.fst != "Ok") { Search.reject(t) }
 		else {
 			let (outputs, cycles) := br.snd
@@ -580,8 +608,8 @@ raw let rec meta_keep_trials := {required, best, pool, trials} =>
 		}
 	}
 
-raw let meta_race_cands_go := {base_outs, samples, disp_src, require_cert, best, ce_pool, cands} => {
-	let problem := Problem.new({_} => cands, {_} => 0, meta_check_emission(base_outs, samples, disp_src, require_cert))
+raw let meta_race_cands_go := {target_arch, base_outs, samples, disp_src, require_cert, best, ce_pool, cands} => {
+	let problem := Problem.new({_} => cands, {_} => 0, meta_check_emission(target_arch, base_outs, samples, disp_src, require_cert))
 	result <- Search.run(Cost.now, U64.max, problem, raw_len(cands))
 	IO.pure(meta_keep_trials(require_cert, best, ce_pool, SearchResult.attempts(result)))
 }
@@ -626,10 +654,10 @@ raw meta_parse_llm_fo := {stdout, name} => {
 }
 
 /// Helper to race one additional compiled artifact (`art`, `lbl`, `cert`) against `cur_win` on silicon.
-raw meta_try_faster_art := {base_outs, samples, require_cert, llm_fo, llm_code, lbl, art, cert, cur_win} =>
+raw meta_try_faster_art := {target_arch, base_outs, samples, require_cert, llm_fo, llm_code, lbl, art, cert, cur_win} =>
 	if (require_cert && not(cert)) { IO.pure(cur_win) }
 	else {
-		br <- meta_bench_samples_median3(art.fst, art.snd, samples)
+		br <- meta_bench_samples_median3_for(target_arch, art.fst, art.snd, samples)
 		if (br.fst != "Ok") { IO.pure(cur_win) }
 		else {
 			let (outs, cyc) := br.snd
@@ -675,13 +703,15 @@ raw meta_eval_llm_fo_with_kernel := {tools, verify_kernel, base_mod, base_cert, 
 			fw_verify_alg_equiv(verify_opt, base_mod, llm_fo) ||
 			fw_verify_linmem_opt(verify_opt, base_mod, llm_fo)
 		)
+	let target_arch := MetaTools.arch(tools)
+	let same_opt := emit_opt == emit_raw
 	let opt_art := emit_opt(llm_fo)
-	let raw_art := emit_raw(llm_fo)
+	let raw_art := if (same_opt) { opt_art } else { emit_raw(llm_fo) }
 	let memo_art := if (emit_memo == emit_opt) { opt_art } else { emit_memo(llm_fo) }
 	let opt_cert := llm_fo_cert && verify_x86(llm_fo, opt_art.fst, opt_art.snd) == true
-	br_opt <- meta_bench_samples_median3(opt_art.fst, opt_art.snd, samples)
+	br_opt <- meta_bench_samples_median3_for(target_arch, opt_art.fst, opt_art.snd, samples)
 	if (br_opt.fst != "Ok") {
-		IO.pure(("Err", raw_str_concat(["x86 trap/error: ", br_opt.snd]), ce_pool))
+		IO.pure(("Err", raw_str_concat(["native trap/error: ", br_opt.snd]), ce_pool))
 	} else {
 		let (opt_outs, opt_cyc) := br_opt.snd
 		let mm := meta_find_mismatch_go(samples, base_outs, opt_outs, 0)
@@ -695,17 +725,21 @@ raw meta_eval_llm_fo_with_kernel := {tools, verify_kernel, base_mod, base_cert, 
 				", got=", meta_show_tree(got_v)
 			])
 			IO.pure(("Err", msg, ce1))
-		} else if (require_cert && not(opt_cert) && not(llm_fo_cert)) {
-			IO.pure(("Err", "parity ok but Fo.verify_opt_mod / kernel / x86 TV certification failed", ce_pool))
+		} else if (require_cert && not(opt_cert) && (same_opt || not(llm_fo_cert))) {
+			IO.pure(("Err", "parity ok but Fo.verify_opt_mod / kernel / TV certification failed", ce_pool))
 		} else {
 			let r_str := raw_nat_to_str(round_num)
 			let tag_alg := if (alg_kernel_cert) { "+t0_alg" } else { "" }
-			let opt_win := MetaWinner.new(raw_str_concat(["llm_r", r_str, tag_alg, "+x86_opt"]), llm_fo, llm_code, opt_art.fst, opt_art.snd, opt_cyc, opt_cert)
-			win1 <- meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, tag_alg, "+x86_raw"]), raw_art, llm_fo_cert, opt_win)
+			let suf_opt := if (target_arch == "aarch64") { "+a64" } else { "+x86_opt" }
+			let suf_memo := if (target_arch == "aarch64") { "+a64_memo" } else { "+x86_memo" }
+			let opt_win := MetaWinner.new(raw_str_concat(["llm_r", r_str, tag_alg, suf_opt]), llm_fo, llm_code, opt_art.fst, opt_art.snd, opt_cyc, opt_cert)
+			win1 <-
+				if (same_opt) { IO.pure(opt_win) }
+				else { meta_try_faster_art(target_arch, base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, tag_alg, "+x86_raw"]), raw_art, llm_fo_cert, opt_win) }
 			win2 <-
 				if (memo_art.fst != opt_art.fst) {
 					let memo_cert := llm_fo_cert && verify_x86_memo(llm_fo, memo_art.fst, memo_art.snd) == true
-					meta_try_faster_art(base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, tag_alg, "+x86_memo"]), memo_art, memo_cert, win1)
+					meta_try_faster_art(target_arch, base_outs, samples, require_cert, llm_fo, llm_code, raw_str_concat(["llm_r", r_str, tag_alg, suf_memo]), memo_art, memo_cert, win1)
 				} else {
 					IO.pure(win1)
 				}
@@ -791,7 +825,7 @@ raw meta_write_atomic := {path, content} => {
 }
 
 /// Re-verify a prior round's incumbent on the current sample set; rolls back automatically on mismatch.
-raw meta_check_incumbent := {inc_opt, base_outs, samples, require_cert, base_best, ce_pool} =>
+raw meta_check_incumbent := {target_arch, inc_opt, base_outs, samples, require_cert, base_best, ce_pool} =>
 	if (inc_opt.fst != "Some") {
 		IO.pure((base_best, ce_pool, false))
 	} else {
@@ -802,7 +836,7 @@ raw meta_check_incumbent := {inc_opt, base_outs, samples, require_cert, base_bes
 		} else {
 			let inc_bytes := MetaWinner.bytes(inc)
 			let inc_tc := MetaWinner.tconsts(inc)
-			br <- meta_bench_samples_median3(inc_bytes, inc_tc, samples)
+			br <- meta_bench_samples_median3_for(target_arch, inc_bytes, inc_tc, samples)
 			if (br.fst != "Ok") {
 				IO.pure((base_best, ce_pool, false))
 			} else {
@@ -855,18 +889,24 @@ raw meta_optimize_target := {tools, cfg, t_state} => {
 		let res := (name, "no_samples", U64.zero, U64.zero, 0, false, Score.inf, 0, false, raw_len(ce_pool))
 		IO.pure((res, t_state))
 	} else {
+		let target_arch := MetaTools.arch(tools)
 		let base_art := emit_raw(base_mod)
 		let base_bytes := base_art.fst
 		let base_tc := base_art.snd
-		base_br <- meta_bench_samples_median3(base_bytes, base_tc, samples)
+		let base_cert_ok :=
+			if (target_arch == "aarch64") {
+				base_cert && MetaTools.verify_x86(tools)(base_mod, base_bytes, base_tc) == true
+			} else { base_cert }
+		base_br <- meta_bench_samples_median3_for(target_arch, base_bytes, base_tc, samples)
 		if (base_br.fst != "Ok") {
 			_ <- IO.eprint(raw_str_concat(["meta[disp]: baseline failed for ", name, ": ", base_br.snd]))
 			let res := (name, "baseline_err", U64.zero, U64.zero, 0, false, Score.inf, 0, false, raw_len(ce_pool))
 			IO.pure((res, t_state))
 		} else {
 			let (base_outs, base_cyc) := base_br.snd
-			let base_best := MetaWinner.new("base+x86_raw", base_mod, disp_src, base_bytes, base_tc, base_cyc, base_cert)
-			inc_chk <- meta_check_incumbent(inc_opt, base_outs, samples, require_cert, base_best, ce_pool)
+			let base_lbl := if (target_arch == "aarch64") { "base+a64" } else { "base+x86_raw" }
+			let base_best := MetaWinner.new(base_lbl, base_mod, disp_src, base_bytes, base_tc, base_cyc, base_cert_ok)
+			inc_chk <- meta_check_incumbent(target_arch, inc_opt, base_outs, samples, require_cert, base_best, ce_pool)
 			let (init_best, ce0, kept_inc) := inc_chk
 			let seed_fo := MetaWinner.fo_mod(init_best)
 			let seed_src := MetaWinner.disp_src(init_best)
@@ -878,7 +918,7 @@ raw meta_optimize_target := {tools, cfg, t_state} => {
 					meta_compile_cands_io(tools, base_mod, base_cert, false, true, [], fw_accumulator_candidates(base_mod))
 				} else { IO.pure([]) }
 			let local_cands := raw_append(local, algorithms)
-			r_local <- meta_race_cands_go(base_outs, samples, seed_src, require_cert, init_best, ce0, local_cands)
+			r_local <- meta_race_cands_go(target_arch, base_outs, samples, seed_src, require_cert, init_best, ce0, local_cands)
 			let (best1, ce1) := r_local
 			let need_llm :=
 				llm_cmd != "" &&
@@ -1119,7 +1159,7 @@ raw meta_eval_spec_cand := {tools, require_cert, spec_tgt, lbl, disp_src, ce_poo
 			if (require_cert && not(tv_ok)) {
 				IO.pure(("Err", raw_str_concat([lbl, ": x86 TV cert failed"]), ce_pool))
 			} else {
-				br <- meta_bench_samples_median3(bytes, tcs, all_samples)
+				br <- meta_bench_samples_median3_for(MetaTools.arch(tools), bytes, tcs, all_samples)
 				if (br.fst != "Ok") {
 					IO.pure(("Err", raw_str_concat([lbl, ": silicon trap: ", br.snd]), ce_pool))
 				} else {
