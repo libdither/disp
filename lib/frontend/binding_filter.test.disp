@@ -111,4 +111,5 @@ let forged_new := Cert.new(ROW_PURE, [], id_ty, bad_fn, t)
 let forged_rw := Cert.new(ROW_PURE, [], {x : Tree} -> Eq(bad_fn(x), id_fn(x)), id_pf, t)
 test check_cert(forged_new) = false
 test check_cert(forged_rw) = false
-test g1(t(id_fn), lift_req([c_id, forged_new, forged_rw], [Cap.Pi], bad_fn, id_pf)) = Err("proof rejected by core/kernel.disp")
+test g1(t(id_fn), lift_req([c_id, forged_new, forged_rw], [Cap.Pi], bad_fn, id_pf))
+	= Err("proof rejected by core/kernel.disp")

@@ -70,3 +70,17 @@ open use "required.disp" { increment := {_n} => false }
 /// accept
 open use "lib/x86/verify_laws.disp"
 proof := tv_mem_disjoint_rsp_sym
+
+/// reject kernel verification failed
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(fn_equiv_guard(Unit)) f : Unit -> Unit := {x} => x
+f := { new := {x} => x; proof := {_x} => qed }
+guard(default_guard) elab_settings := cons(pair("seed_row", ROW_PURE), elab_settings)
+
+/// reject unverified checker provenance
+open use "lib/surface.disp"
+open use raw "lib/guards.disp"
+guard(fn_equiv_guard(Unit)) f : Unit -> Unit := {x} => x
+f := { new := {x} => x; proof := {_x} => qed }
+guard(default_guard) elab_settings := [pair("seed_eff_root", "forged")]

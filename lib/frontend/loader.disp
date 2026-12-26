@@ -1318,8 +1318,12 @@ raw let rec items_may_change_settings := {items} =>
 	if (items.is_nil) { false }
 	else {
 		let (tag, pay) := items.head
-		if (tag == "Open" || tag == "Export") { true }
+		if (tag == "Open" || tag == "Export" || tag == "RestoreRaw") { true }
 		else if ((tag == "Def" || tag == "Let" || tag == "Given") && pay.fst == "elab_settings") { true }
+		else if (tag == "GuardDef") {
+			let (_g, (nm, _tv)) := pay
+			nm == "elab_settings" || items_may_change_settings(items.tail)
+		}
 		else if (tag == "RawBlock" || tag == "ItemGroup") {
 			items_may_change_settings(pay) || items_may_change_settings(items.tail)
 		} else { items_may_change_settings(items.tail) }
@@ -1347,8 +1351,8 @@ raw let rec merge_cert_edges := {incoming, edges} =>
 	}
 
 /// Flush pending checked bindings before a guarded rebind so the guard can lift sealed `Cert`s directly.
-raw let should_flush_for_guard := {do_verify, st, is_stdin_root} =>
-	if (not(do_verify) || fs_raw_mode(st) || fs_suspended(st) != t) { false }
+raw let should_flush_for_guard := {do_verify, allow_flush, st, is_stdin_root} =>
+	if (not(do_verify) || not(allow_flush) || is_stdin_root || fs_raw_mode(st) || fs_suspended(st) != t) { false }
 	else {
 		let items := fs_items_rem(st)
 		let verifs := fs_pending_verifs(st)
@@ -1357,10 +1361,9 @@ raw let should_flush_for_guard := {do_verify, st, is_stdin_root} =>
 			let (tag, pay) := items.head
 			if (tag != "Def" && tag != "Let") { false }
 			else {
-				let (nm, (_ty_e, val_e)) := pay
+				let (nm, _tv) := pay
 				is_stem(raw_assoc_lookup(fs_guards(st), nm)) &&
 				is_stem(raw_assoc_lookup(fs_bindings(st), nm)) &&
-				(val_e.fst == "Record" || not(is_stdin_root)) &&
 				not(pending_has_cut_hint(verifs)) &&
 				not(items_may_change_settings(items))
 			}
@@ -1474,9 +1477,9 @@ raw mutual {
 		}
 	}
 
-	let cli_step_loop_d := {cur_path, stack, do_verify, st, session, track, pins, profile, policy_opt, observer, dc, cur_man} => {
+	let cli_step_loop_d := {cur_path, stack, do_verify, st, session, track, pins, profile, policy_opt, observer, dc, cur_man, allow_flush} => {
 		let is_stdin_root := track && stack.tail.is_nil
-		st0 <- if (should_flush_for_guard(do_verify, st, is_stdin_root)) {
+		flushed <- if (should_flush_for_guard(do_verify, allow_flush, st, is_stdin_root)) {
 			let ordered := raw_rev(fs_pending_verifs(st))
 			let batch := pending_batch_entries(ordered)
 			let batch_st := fs_set(st, 6, t(pending_batch_deps(ordered)))
@@ -1486,9 +1489,10 @@ raw mutual {
 				let (certs, _saved) := vr1.snd
 				let sealed := cli_seal_batch(batch_st, certs)
 				let with_edges := fs_set(sealed, 21, merge_cert_edges(certs, fs_edges(sealed)))
-				IO.pure(front_verify_ok(with_edges))
-			} else { IO.pure(st) }
-		} else { IO.pure(st) }
+				IO.pure((fs_set(with_edges, 6, t("VerifyEdges")), true))
+			} else { IO.pure((st, false)) }
+		} else { IO.pure((st, allow_flush)) }
+		let (st0, allow_flush1) := flushed
 		let items := fs_items_rem(st0)
 		let timing := profile && stack.tail.is_nil && not(items.is_nil) && items.head.fst == "Test"
 		start <- if (timing) { IO.monotonic_ns } else { IO.pure("") }
@@ -1500,7 +1504,7 @@ raw mutual {
 			} else { IO.pure(t) }
 			_ <- if (is_stem(observer)) { observer.fst(pay.fst, st0, pay.snd) } else { IO.pure(t) }
 			next <- checkpoint(pay.snd)
-			cli_step_loop_d(cur_path, stack, do_verify, next, session, track, pins, profile, policy_opt, observer, dc, cur_man)
+			cli_step_loop_d(cur_path, stack, do_verify, next, session, track, pins, profile, policy_opt, observer, dc, cur_man, allow_flush1)
 		} else if (tag == "NeedVerify") {
 			let (batch, next_st) := pay
 			if (do_verify) {
@@ -1513,10 +1517,10 @@ raw mutual {
 					let (certs, saved) := vr1.snd
 					let verified := cli_seal_batch(next_st, certs)
 					let updated := if (is_stem(previous)) { (mc, manifest, saved) } else { session }
-					cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(verified), updated, track, pins, profile, policy_opt, observer, dc, cur_man)
+					cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(verified), updated, track, pins, profile, policy_opt, observer, dc, cur_man, allow_flush1)
 				}
 			} else {
-				cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(next_st), session, track, pins, profile, policy_opt, observer, dc, cur_man)
+				cli_step_loop_d(cur_path, stack, do_verify, front_verify_ok(next_st), session, track, pins, profile, policy_opt, observer, dc, cur_man, allow_flush1)
 			}
 		} else if (tag == "NeedFile") {
 			let (req, next_st) := pay
@@ -1546,7 +1550,7 @@ raw mutual {
 					} else {
 						let sup := front_supply_module(next_st, dep_stack_key, art)
 						if (sup.fst != "Ok") { IO.pure(sup) }
-						else { cli_step_loop_d(cur_path, stack, do_verify, sup.snd, next, track, pins, profile, policy_opt, observer, dc, mr.snd) }
+						else { cli_step_loop_d(cur_path, stack, do_verify, sup.snd, next, track, pins, profile, policy_opt, observer, dc, mr.snd, allow_flush1) }
 					}
 				}
 			}
@@ -1624,7 +1628,7 @@ raw mutual {
 			if (parsed.fst != "Ok") { IO.pure(parsed) }
 			else {
 				_ <- IO.gc_tick
-				cli_step_loop_d(file_path, stack1, do_verify, parsed.snd, sess, track, pins, profile, policy_opt, observer, dc, man_s)
+				cli_step_loop_d(file_path, stack1, do_verify, parsed.snd, sess, track, pins, profile, policy_opt, observer, dc, man_s, true)
 			}
 		let header := Hosted.header(src)
 		if (header.fst != "Ok") { IO.pure(header) }

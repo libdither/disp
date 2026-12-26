@@ -83,7 +83,7 @@ raw let rec lift_obligations := {row, pool, entries, acc} =>
 raw let is_hint_label := {nm} => is_fork(nm) && nm.fst == t("CutHint")
 
 raw let rec partition_verified := {row, pool, entries, certs, missing_rev} =>
-	if (is_leaf(entries)) { (certs, guard_rev(missing_rev, nil)) }
+	if (is_leaf(entries)) { t((certs, guard_rev(missing_rev, nil))) }
 	else if let Fork(entry, rest) = entries {
 		let (nm, (T, v)) := entry
 		if (not(is_hint_label(nm))) {
@@ -95,7 +95,7 @@ raw let rec partition_verified := {row, pool, entries, certs, missing_rev} =>
 		} else {
 			partition_verified(row, pool, rest, certs, cons(entry, missing_rev))
 		}
-	} else { (certs, guard_rev(missing_rev, nil)) }
+	} else { t }
 
 raw let rec has_tv := {entries, T, v} =>
 	if let Fork((nm, (eT, ev)), rest) = entries {
@@ -143,11 +143,13 @@ raw let verify_guard_obs := {req, row, d, fl, edges, old_v, locals, target_obs, 
 		Ok(BindCert(bound_val, filter_matching_val(bound_val, lifted), t))
 	} else {
 		let g_edges := expand_old_deps(edges, old_v)
-		let (verified, missing_obs) := partition_verified(row, g_edges, target_obs, nil, nil)
+		let (verified, missing_obs) := if let Stem(p) = partition_verified(row, g_edges, target_obs, nil, nil) { p }
+			else { (nil, target_obs) }
 		if (is_leaf(missing_obs)) {
 			Ok(BindCert(bound_val, filter_matching_val(bound_val, verified), t))
 		} else {
-			let (_, rem_locals) := partition_verified(row, g_edges, locals, verified, nil)
+			let rem_locals := if let Stem((_, rl)) = partition_verified(row, g_edges, locals, verified, nil) { rl }
+				else { locals }
 			let rem_obs := dedup_obligations(guard_prepend(rem_locals, missing_obs), nil)
 			let carried1 := check_carried(req, row, bound_val, {ec_ty, ec_val} =>
 				pack_tv(rem_obs) == (ec_ty, ec_val))
