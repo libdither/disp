@@ -1,0 +1,15 @@
+id = "nbody"
+name = "n-body"
+category = "numeric"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "1000"
+
+[workloads]
+smoke = { arg = "1000", expected_sha256 = "76de83d6d51a74f82828547423f516e7815cfe8cfea6290a2831aa173f806de7" }
+bench = { arg = "5000", expected_sha256 = "fa7f6202d70896e82f3abadd4c019ba5d1c6edd0896e50a80cd6a98927b99f70" }
+heavy = { arg = "500000" }
+
+[scaling]
+args = ["10", "500", "2500"]
+min_output_distinct = 3

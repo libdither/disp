@@ -1,0 +1,15 @@
+id = "pidigits"
+name = "pidigits"
+category = "numeric"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "30"
+
+[workloads]
+smoke = { arg = "30", expected_sha256 = "dbf95cc20ad23ff1a385d30436f0c63b5ae7f41bb1003cf204f5e4888b74a39c" }
+bench = { arg = "1000", expected_sha256 = "fffa76efea29ad89ff0bfe661f469218fffa154a1ed8774a7a75dd5e488c6ea1" }
+heavy = { arg = "3000" }
+
+[scaling]
+args = ["10", "30", "100"]
+min_output_distinct = 3

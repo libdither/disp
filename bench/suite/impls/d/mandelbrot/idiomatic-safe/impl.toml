@@ -1,0 +1,3 @@
+entry = "main.d"
+tracks = ["idiomatic-safe"]
+badges = []

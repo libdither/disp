@@ -1,0 +1,16 @@
+id = "knucleotide"
+name = "k-nucleotide"
+category = "text-io"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = ""
+stdin_generator = "fasta"
+
+[workloads]
+smoke = { arg = "", stdin_generator = "fasta", stdin_arg = "1000", stdin_sha256 = "62d1e8d0df7938d2aefda9a37887e0389231ea72c099c29a51afb6edca1bdc73", expected_sha256 = "baa63c46addb89c63e68ea0055952847fbccf450e89997b2b62234c90e66f500" }
+bench = { arg = "", stdin_generator = "fasta", stdin_arg = "50000", stdin_sha256 = "6b40f34703840e073cef7fd62cc95a65f280ba1cf3891aa189a820fe0e081f06", expected_sha256 = "c8d65f4f2b271a27a1b97f4539e732fcec8f1a2f1fa307e1e75430a5c487c2f3" }
+heavy = { arg = "", stdin_generator = "fasta", stdin_arg = "500000" }
+
+[scaling]
+args = ["100", "300", "1000"]
+min_output_distinct = 3

@@ -1,0 +1,5 @@
+source_ref = "../../../../../../bench/clbg/fannkuchredux.disp"
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false
+raw_disp_mode = true

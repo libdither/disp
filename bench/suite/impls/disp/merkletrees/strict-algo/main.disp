@@ -1,0 +1,131 @@
+// Pure ordinary Disp D3 `merkletrees` (materialized binary Merkle tree over certified `WordBuf`, zero x86/stage DSL)
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_TEN := U64.of_nat(10)
+raw let U_15 := U64.of_nat(15)
+raw let U_17 := U64.of_nat(17)
+raw let U_27 := U64.of_nat(27)
+raw let U_30 := U64.of_nat(30)
+raw let U_31 := U64.of_nat(31)
+raw let U_47 := U64.of_nat(47)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let LEAF_SALT := u64_hex("9e3779b97f4a7c15")
+raw let NODE_SALT := u64_hex("d1b54a32d192ed03")
+raw let MIX_M1 := u64_hex("bf58476d1ce4e5b9")
+raw let MIX_M2 := u64_hex("94d049bb133111eb")
+
+raw let mix64 := {x} => {
+	let x1 := U64.mul(U64.bit_xor(x, U64.shr_u(x, U_30)), MIX_M1)
+	let x2 := U64.mul(U64.bit_xor(x1, U64.shr_u(x1, U_27)), MIX_M2)
+	U64.bit_xor(x2, U64.shr_u(x2, U_31))
+}
+
+raw let node_hash := {lh, rh} => {
+	let rot := U64.bit_or(U64.shl(rh, U_17), U64.shr_u(rh, U_47))
+	mix64(U64.bit_xor(U64.bit_xor(lh, rot), NODE_SALT))
+}
+
+// Flat materialized node pool in `WordBuf`:
+//   word 0: bump allocator cursor `next_id`
+//   node `id >= 1` at `3 * id`: (hash, left_id, right_id), with 0 = leaf child.
+raw let node_off := {id} => U64.add(id, U64.shl(id, U_ONE))
+
+raw let rec build_tree := {b, depth, idx, id} => {
+	let off := node_off(id)
+	if (U64.is_zero(depth)) {
+		let h := mix64(U64.bit_xor(idx, LEAF_SALT))
+		let b1 := WordBuf.set(b, off, h)
+		let b2 := WordBuf.set(b1, U64.inc(off), U_ZERO)
+		let b3 := WordBuf.set(b2, U64.add(off, U_TWO), U_ZERO)
+		WordBuf.set(b3, U_ZERO, U64.inc(id))
+	} else {
+		let d1 := U64.sub(depth, U_ONE)
+		let left_id := U64.inc(id)
+		let idx_l := U64.shl(idx, U_ONE)
+		let b1 := build_tree(b, d1, idx_l, left_id)
+		let right_id := WordBuf.get(b1, U_ZERO)
+		let b2 := build_tree(b1, d1, U64.bit_or(idx_l, U_ONE), right_id)
+		let lh := WordBuf.get(b2, node_off(left_id))
+		let rh := WordBuf.get(b2, node_off(right_id))
+		let h := node_hash(lh, rh)
+		let b3 := WordBuf.set(b2, off, h)
+		let b4 := WordBuf.set(b3, U64.inc(off), left_id)
+		WordBuf.set(b4, U64.add(off, U_TWO), right_id)
+	}
+}
+
+raw let rec verify_tree := {b, id} => {
+	let off := node_off(id)
+	let left_id := WordBuf.get(b, U64.inc(off))
+	let right_id := WordBuf.get(b, U64.add(off, U_TWO))
+	if (U64.is_zero(left_id) || U64.is_zero(right_id)) { U_ONE }
+	else {
+		let lc := verify_tree(b, left_id)
+		let rc := verify_tree(b, right_id)
+		if (U64.is_zero(lc) || U64.is_zero(rc)) { U_ZERO }
+		else {
+			let h := WordBuf.get(b, off)
+			let lh := WordBuf.get(b, node_off(left_id))
+			let rh := WordBuf.get(b, node_off(right_id))
+			if (U64.eq(h, node_hash(lh, rh))) { U64.inc(U64.add(lc, rc)) }
+			else { U_ZERO }
+		}
+	}
+}
+
+raw solve := {arg} => {
+	let d := parse_u64(arg, U_ZERO)
+	let num_slots := U64.shl(U_ONE, U64.inc(d))
+	let pool_words := U64.add(num_slots, U64.shl(num_slots, U_ONE))
+	WordBuf.with_zeros(pool_words, {b} => {
+		let b1 := build_tree(b, d, U_ZERO, U_ONE)
+		let root_h := WordBuf.get(b1, node_off(U_ONE))
+		let verified := verify_tree(b1, U_ONE)
+		raw_str_concat([hex16_go(16, root_h, []), " ", u64_to_str_go(verified, []), [10]])
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "10" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

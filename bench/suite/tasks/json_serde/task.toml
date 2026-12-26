@@ -1,0 +1,15 @@
+id = "json_serde"
+name = "json-serde"
+category = "realworld"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "50"
+
+[workloads]
+smoke = { arg = "50", expected_sha256 = "be32165f29f9034c6ca8b1956f15e06fb0f00c102834df88f9483397736e0016" }
+bench = { arg = "1500", expected_sha256 = "948dfc9f6a2c2038965a818314edb938afc4e6f97c74ae94c7881ce60ec4e5e4" }
+heavy = { arg = "8000" }
+
+[scaling]
+args = ["10", "30", "50"]
+min_output_distinct = 3

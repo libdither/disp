@@ -1,0 +1,40 @@
+id = "node"
+label = "JavaScript (Node/V8)"
+family = "jit"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".mjs", ".js"]
+nix_shell = "node"
+stress_emitter = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = ["child_process", "worker_threads", "WebAssembly", "require\\s*\\(\\s*['\"]fs", "node:ffi"]
+idiomatic_safe_ban = ["child_process", "worker_threads", "WebAssembly", "require\\s*\\(\\s*['\"]fs", "node:ffi"]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.node]
+label = "Node.js (V8)"
+binary = "node"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["node", "--version"]
+cache_env = {}
+
+[backends.node.profiles.check]
+kind = "check"
+build_cmd = ["node", "--check", "{src}"]
+multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do node --check \"$f\" || exit 1; done", "--", "{srcs}"]
+
+[backends.node.profiles.dev]
+kind = "interp"
+run_cmd = ["node", "--jitless", "{src}"]
+
+[backends.node.profiles.opt]
+kind = "interp"
+run_cmd = ["node", "{src}"]
+run_jit_warmup_cmd = ["node", "{src}"]
+
+[backends.node.profiles.max]
+kind = "interp"
+run_cmd = ["node", "--no-lazy", "{src}"]
+run_jit_warmup_cmd = ["node", "--no-lazy", "{src}"]

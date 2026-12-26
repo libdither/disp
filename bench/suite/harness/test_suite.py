@@ -1,0 +1,1146 @@
+#!/usr/bin/env python
+"""Fast unittest suite for bench/suite/harness (schema, stats, verify, aggregate, swarm)."""
+
+from __future__ import annotations
+
+import gzip
+import json
+import math
+from pathlib import Path
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+if __package__ in (None, ""):
+    _HARNESS_DIR = Path(__file__).resolve().parent
+    if str(_HARNESS_DIR) not in sys.path:
+        sys.path.insert(0, str(_HARNESS_DIR))
+    import aggregate  # type: ignore[import-not-found]
+    import remote  # type: ignore[import-not-found]
+    import schema  # type: ignore[import-not-found]
+    import stats  # type: ignore[import-not-found]
+    import swarm  # type: ignore[import-not-found]
+    import verify  # type: ignore[import-not-found]
+else:
+    from . import aggregate, remote, schema, stats, swarm, verify
+
+
+def _write_campaign(
+    root: Path,
+    slug: str,
+    campaign_id: str,
+    machine: dict,
+    rows: list[dict],
+    cells_meta: dict,
+    recorded_at: str = "2026-12-26T12:00:00Z",
+) -> Path:
+    cdir = root / slug / campaign_id
+    cdir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "schema_version": 1,
+        "campaign_id": campaign_id,
+        "recorded_at": recorded_at,
+        "git_rev": "a" * 40,
+        "harness_sha256": "b" * 64,
+        "seed": 42,
+        "machine": machine,
+        "config": {
+            "blocks": 6,
+            "rounds_per_block": 4,
+            "warmups": 2,
+            "workload_profile": "smoke",
+        },
+        "toolchains": {},
+        "cells": cells_meta,
+    }
+    (cdir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    (cdir / "raw.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    return cdir
+
+
+def _make_trial(
+    cell_id: str,
+    task: str,
+    lang: str,
+    backend: str,
+    profile: str,
+    track: str,
+    *,
+    kind: str = "runtime",
+    phase: str = "exec",
+    scale_n: int | None = None,
+    block: int = 0,
+    rnd: int = 0,
+    order: int = 0,
+    env_pad: int = 0,
+    is_aa_twin: bool = False,
+    wall_ms: float = 10.0,
+    rss_kib: int = 4096,
+    insns: int = 10_000_000,
+    cycles: int = 5_000_000,
+) -> dict:
+    return {
+        "kind": kind,
+        "phase": phase,
+        "cell_id": cell_id,
+        "task": task,
+        "lang": lang,
+        "backend": backend,
+        "profile": profile,
+        "track": track,
+        "workload": "smoke",
+        "scale_n": scale_n,
+        "block": block,
+        "round": rnd,
+        "order_in_round": order,
+        "env_pad_bytes": env_pad,
+        "is_aa_twin": is_aa_twin,
+        "wall_ns": int(round(wall_ms * 1_000_000)),
+        "cpu_user_us": int(round(wall_ms * 950)),
+        "cpu_sys_us": int(round(wall_ms * 50)),
+        "peak_rss_kib": rss_kib,
+        "cgroup_mem_peak_kib": rss_kib + 512,
+        "pmu": {
+            "instructions": insns,
+            "cycles": cycles,
+            "branch_misses": 1000,
+            "cache_misses": 500,
+            "page_faults": 20,
+        },
+        "exit_code": 0,
+        "host_load1": 0.2,
+        "cpu_temp_c": 52.0,
+    }
+
+
+class TestSchema(unittest.TestCase):
+    def test_load_real_tasks(self) -> None:
+        tasks = schema.load_all_tasks()
+        self.assertIn("fannkuchredux", tasks)
+        self.assertIn("scale_funcs", tasks)
+        fk = tasks["fannkuchredux"]
+        self.assertEqual(fk.compare_mode, "exact")
+        self.assertEqual(fk.workloads["smoke"].arg, "7")
+        self.assertTrue(fk.workloads["smoke"].expected_sha256)
+        self.assertGreaterEqual(len(fk.scaling_args), 3)
+
+    def test_load_lang_and_impl_and_expand_template(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ldir = root / "langs" / "mockc"
+            ldir.mkdir(parents=True)
+            (ldir / "lang.toml").write_text(
+                """
+id = "mockc"
+label = "Mock C"
+family = "systems"
+safety_tier = 0
+runtime_kind = "aot"
+source_extensions = [".c", ".h"]
+nix_shell = "c"
+
+[policy]
+strict_algo_ban = ["__asm__", "immintrin"]
+allowed_shared_libs_strict = ["libc\\\\.so"]
+
+[backends.gcc]
+label = "GCC"
+binary = "gcc"
+[backends.gcc.profiles.opt]
+kind = "compile"
+build_cmd = ["gcc", "-O2", "{srcs}", "{extra_flags}", "-o", "{out}"]
+run_cmd = ["{out}", "{task_args}"]
+"""
+            )
+            lspec = schema.load_lang(ldir)
+            self.assertEqual(lspec.id, "mockc")
+            self.assertEqual(lspec.policy.strict_algo_ban, ["__asm__", "immintrin"])
+
+            idir = root / "impls" / "mockc" / "fannkuchredux" / "strict-algo"
+            idir.mkdir(parents=True)
+            (idir / "main.c").write_text("int main(void) { return 0; }\n")
+            (idir / "helper.c").write_text("int helper(void) { return 1; }\n")
+            (idir / "impl.toml").write_text(
+                'entry = "main.c"\nsources = ["main.c", "helper.c"]\ntracks = ["strict-algo"]\nbadges = []\n'
+            )
+            ispec = schema.load_impl(idir, "mockc", "fannkuchredux", "strict-algo")
+            self.assertEqual(len(ispec.sources), 2)
+            self.assertEqual(ispec.entry.name, "main.c")
+
+            prof = lspec.backends["gcc"].profiles["opt"]
+            cmd = schema.expand_template(
+                prof.build_cmd,
+                src=ispec.entry,
+                srcs=ispec.sources,
+                out=root / "a.out",
+                extra_flags=["-Wall"],
+            )
+            self.assertEqual(
+                cmd,
+                ["gcc", "-O2", str(ispec.sources[0]), str(ispec.sources[1]), "-Wall", "-o", str(root / "a.out")],
+            )
+            rcmd = schema.expand_template(prof.run_cmd, out=root / "a.out", task_args=["7"])
+            self.assertEqual(rcmd, [str(root / "a.out"), "7"])
+
+            metrics = schema.source_metrics(ispec.sources)
+            self.assertEqual(metrics["loc"], 2)
+            self.assertGreater(metrics["gz_bytes"], 0)
+            self.assertGreater(metrics["token_count"], 5)
+
+
+class TestStats(unittest.TestCase):
+    def test_format_masked(self) -> None:
+        # Exact example from spec: 14.238 +/- ~0.042 -> 14.2(38) ms
+        self.assertEqual(stats.format_masked(14.238, 14.20, 14.28), "14.2(38) ms")
+        # Tenths-level uncertainty -> 14.(24) ms
+        self.assertEqual(stats.format_masked(14.24, 14.10, 14.38), "14.(24) ms")
+        # Ones-level uncertainty on 3-digit number -> 14(2.3) ms
+        self.assertEqual(stats.format_masked(142.3, 138.0, 146.5), "14(2.3) ms")
+        # Huge uncertainty wraps entire value
+        self.assertEqual(stats.format_masked(5.2, 1.0, 9.5), "(5.2) ms")
+        # Zero uncertainty -> plain formatted number
+        self.assertEqual(stats.format_masked(14.2, 14.2, 14.2), "14.200 ms")
+
+    def test_hierarchical_bootstrap_determinism_and_coverage(self) -> None:
+        blocks = {
+            0: [10.0, 10.1, 10.2, 9.9],
+            1: [10.3, 10.4, 10.2, 10.5],
+            2: [9.7, 9.8, 9.9, 9.8],
+            3: [10.1, 10.0, 10.2, 10.1],
+        }
+        ci1, _ = stats.hierarchical_bootstrap_ci(blocks, bootstrap_iters=1000, seed=1)
+        ci2, _ = stats.hierarchical_bootstrap_ci(blocks, bootstrap_iters=1000, seed=1)
+        self.assertEqual(ci1, ci2)
+        self.assertLessEqual(ci1[0], 10.1)
+        self.assertGreaterEqual(ci1[1], 10.1)
+        self.assertGreater(ci1[1], ci1[0])
+
+    def test_aa_noise_clean_vs_noisy(self) -> None:
+        rng = random.Random(7)
+        clean_rows: list[dict] = []
+        noisy_rows: list[dict] = []
+        cid = "fannkuchredux:c:gcc:opt:strict-algo"
+        for blk in range(8):
+            for rnd in range(4):
+                base_c = 100.0 + rng.gauss(0.0, 0.3)
+                twin_c = 100.0 + rng.gauss(0.0, 0.3)
+                clean_rows.append(_make_trial(cid, "fannkuchredux", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=base_c))
+                clean_rows.append(_make_trial(cid, "fannkuchredux", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=twin_c, is_aa_twin=True))
+
+                base_n = 100.0 + rng.gauss(0.0, 22.0)
+                twin_n = 100.0 + rng.gauss(0.0, 22.0)
+                noisy_rows.append(_make_trial(cid, "fannkuchredux", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=max(20.0, base_n)))
+                noisy_rows.append(_make_trial(cid, "fannkuchredux", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=max(20.0, twin_n), is_aa_twin=True))
+
+        aa_clean = stats.analyze_aa_control(clean_rows, bootstrap_iters=1000)
+        self.assertEqual(aa_clean["verdict"], "CLEAN")
+        self.assertLessEqual(aa_clean["aa_half_width_pct"], 3.0)
+        self.assertLessEqual(aa_clean["aa_ci95"][0], 1.0)
+        self.assertGreaterEqual(aa_clean["aa_ci95"][1], 1.0)
+
+        aa_noisy = stats.analyze_aa_control(noisy_rows, bootstrap_iters=1000)
+        self.assertEqual(aa_noisy["verdict"], "NOISY")
+        self.assertGreater(aa_noisy["aa_half_width_pct"], 8.0)
+
+    def test_env_pad_eta2_and_drift_spearman(self) -> None:
+        rng = random.Random(11)
+        cid = "nbody:c:gcc:opt:strict-algo"
+        # Strong Mytkowicz env-pad sensitivity: pad=0 -> 10ms, pad=128 -> 13ms, pad=256 -> 16ms
+        pad_rows = []
+        for blk in range(6):
+            for rnd, pad in enumerate((0, 128, 256, 0, 128, 256)):
+                ms = 10.0 + (pad / 128.0) * 3.0 + rng.gauss(0.0, 0.05)
+                pad_rows.append(_make_trial(cid, "nbody", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, env_pad=pad, wall_ms=ms))
+        nd_pad = stats.compute_noise_decomposition(pad_rows)
+        self.assertIsNotNone(nd_pad["env_pad_eta2"])
+        self.assertGreater(nd_pad["env_pad_eta2"], 0.90)
+
+        # Thermal slowdown drift (monotonically rising wall time)
+        drift_rows = [
+            _make_trial(cid, "nbody", "c", "gcc", "opt", "strict-algo", block=i // 4, rnd=i % 4, wall_ms=10.0 + 0.4 * i)
+            for i in range(24)
+        ]
+        nd_drift = stats.compute_noise_decomposition(drift_rows)
+        self.assertGreater(nd_drift["drift_spearman"], 0.95)
+
+    def test_jit_warmup_changepoint_classifications(self) -> None:
+        rng = random.Random(99)
+        # 1. Steady-state: 14 slow warmup iters (~80ms) -> 46 flat steady iters (~10ms)
+        steady_trace = [
+            (80.0 + rng.gauss(0.0, 1.5)) * 1e6 for _ in range(14)
+        ] + [
+            (10.0 + rng.gauss(0.0, 0.2)) * 1e6 for _ in range(46)
+        ]
+        res_steady = stats.analyze_jit_warmup({0: steady_trace}, bootstrap_iters=600)
+        self.assertEqual(res_steady["classification"], "steady-state")
+        self.assertAlmostEqual(res_steady["steady_median_ms"], 10.0, delta=0.5)
+        self.assertTrue(12 <= res_steady["invocations"][0]["steady_start_iter"] <= 16)
+
+        # 2. Slowdown: warmup (80ms) -> fast steady (10ms) -> deopt regression (24ms)
+        slowdown_trace = (
+            [(80.0 + rng.gauss(0.0, 1.0)) * 1e6 for _ in range(12)]
+            + [(10.0 + rng.gauss(0.0, 0.2)) * 1e6 for _ in range(24)]
+            + [(24.0 + rng.gauss(0.0, 0.4)) * 1e6 for _ in range(24)]
+        )
+        res_slow = stats.analyze_jit_warmup({0: slowdown_trace}, bootstrap_iters=600)
+        self.assertEqual(res_slow["classification"], "slowdown")
+
+        # 3. No steady-state: continuous monotonic upward drift & high-variance chaotic trace
+        drift_trace = [(10.0 * (1.035**i) + rng.gauss(0.0, 0.1)) * 1e6 for i in range(60)]
+        res_drift = stats.analyze_jit_warmup({0: drift_trace}, bootstrap_iters=600)
+        self.assertEqual(res_drift["classification"], "no-steady-state")
+
+        chaos_trace = [(10.0 + (35.0 if i % 2 == 0 else 0.0) + rng.uniform(0, 5.0)) * 1e6 for i in range(50)]
+        res_chaos = stats.analyze_jit_warmup({0: chaos_trace}, bootstrap_iters=600)
+        self.assertEqual(res_chaos["classification"], "no-steady-state")
+
+    def test_scale_funcs_alpha_and_pareto_and_campaign_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rows: list[dict] = []
+            # scale_funcs: T(N) = 0.05 * N^1.5 ms for N in (64, 256, 1024)
+            sf_cid = "scale_funcs:disp:native:opt:strict-algo"
+            for n_val in (64, 256, 1024):
+                ms = 0.05 * (n_val**1.5)
+                for blk in range(3):
+                    rows.append(
+                        _make_trial(
+                            sf_cid,
+                            "scale_funcs",
+                            "disp",
+                            "native",
+                            "opt",
+                            "strict-algo",
+                            kind="compile",
+                            phase="cold-build",
+                            scale_n=n_val,
+                            block=blk,
+                            rnd=0,
+                            wall_ms=ms,
+                        )
+                    )
+
+            # Pareto test cells on fannkuchredux:
+            # A (c:gcc:opt): compile=50ms, run=10ms, rss=2MB, gz=400B -> Pareto optimal
+            # B (disp:native:dev): compile=15ms, run=25ms, rss=3MB, gz=300B -> Pareto optimal (fast compile & small gz)
+            # C (rust:rustc:opt): compile=200ms, run=15ms, rss=5MB, gz=600B -> Dominated by A on compile, run, rss, gz!
+            specs = [
+                ("fannkuchredux:c:gcc:opt:strict-algo", "c", "gcc", "opt", 50.0, 10.0, 2048, 400),
+                ("fannkuchredux:disp:native:dev:strict-algo", "disp", "native", "dev", 15.0, 25.0, 3072, 300),
+                ("fannkuchredux:rust:rustc:opt:strict-algo", "rust", "rustc", "opt", 200.0, 15.0, 5120, 600),
+            ]
+            meta = {sf_cid: {"loc": 10240, "binary_bytes": 65536, "gz_bytes": 2000, "verified": True}}
+            for cid, lang, bkd, prof, c_ms, r_ms, rss, gz in specs:
+                meta[cid] = {"loc": 80, "binary_bytes": 16384, "gz_bytes": gz, "verified": True}
+                for blk in range(4):
+                    rows.append(_make_trial(cid, "fannkuchredux", lang, bkd, prof, "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=c_ms, rss_kib=rss))
+                    rows.append(_make_trial(cid, "fannkuchredux", lang, bkd, prof, "strict-algo", kind="runtime", phase="exec", block=blk, rnd=0, wall_ms=r_ms, rss_kib=rss))
+
+            cdir = _write_campaign(
+                root,
+                "baremetal-x64",
+                "camp-01",
+                {"slug": "baremetal-x64", "arch": "x86_64", "env_class": "baremetal", "governor": "performance"},
+                rows,
+                meta,
+            )
+            summary = stats.summarize_campaign(cdir, bootstrap_iters=500)
+            self.assertTrue((cdir / "summary.json").is_file())
+
+            # Check scale_funcs alpha == 1.5
+            sf_fit = summary["scale_funcs_fit"]["disp:native:opt:strict-algo:cold-build"]
+            self.assertAlmostEqual(sf_fit["alpha"], 1.5, places=3)
+            self.assertAlmostEqual(sf_fit["r2"], 1.0, places=4)
+            self.assertGreater(sf_fit["us_per_func"], 0.0)
+            self.assertGreater(sf_fit["loc_per_sec"], 0.0)
+            self.assertAlmostEqual(sf_fit["bytes_per_func"], 64.0, places=1)
+
+            # Check Pareto frontiers exclude dominated rust cell
+            cr_ids = {p["cell_id"] for p in summary["pareto"]["compile_vs_runtime"]["fannkuchredux"]}
+            self.assertEqual(
+                cr_ids,
+                {"fannkuchredux:c:gcc:opt:strict-algo", "fannkuchredux:disp:native:dev:strict-algo"},
+            )
+            gz_ids = {p["cell_id"] for p in summary["pareto"]["runtime_vs_gz"]["fannkuchredux"]}
+            self.assertEqual(
+                gz_ids,
+                {"fannkuchredux:c:gcc:opt:strict-algo", "fannkuchredux:disp:native:dev:strict-algo"},
+            )
+            rss_ids = {p["cell_id"] for p in summary["pareto"]["runtime_vs_rss"]["fannkuchredux"]}
+            self.assertEqual(rss_ids, {"fannkuchredux:c:gcc:opt:strict-algo"})
+
+            # Check geomean ratios vs baseline c:gcc:opt
+            self.assertAlmostEqual(summary["geomean_by_config"]["c:gcc:opt:strict-algo"]["geomean_ratio"], 1.0, places=3)
+            self.assertAlmostEqual(summary["geomean_by_config"]["disp:native:dev:strict-algo"]["geomean_ratio"], 2.5, places=2)
+
+
+class TestAggregate(unittest.TestCase):
+    def test_multi_machine_dynamics_and_html_report(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            runs_dir = Path(td) / "runs"
+            out_dir = runs_dir / "merged"
+            status_json = Path(td) / "status.json"
+
+            rng = random.Random(123)
+            tasks = ["fannkuchredux", "nbody"]
+            meta = {}
+            for t in tasks:
+                for cfg in ("c:gcc:dev", "c:gcc:opt", "c:gcc:max", "disp:native:opt"):
+                    meta[f"{t}:{cfg}:strict-algo"] = {
+                        "gz_bytes": 420,
+                        "loc": 90,
+                        "binary_bytes": 24576,
+                        "stripped_bytes": 16384,
+                        "verified": True,
+                    }
+
+            def gen_shard(
+                slug: str,
+                arch: str,
+                env_class: str,
+                jitter_pct: float,
+                disp_mult: float,
+                c_max_mult: float = 0.80,
+                include_noisy_only_cell: bool = False,
+                noisy_only_mult: float = 1.0,
+            ) -> None:
+                rows: list[dict] = []
+                for t_idx, t in enumerate(tasks):
+                    base_ms = 20.0 if t == "fannkuchredux" else 40.0
+                    # (lang, backend, profile, compile_ms, run_mult)
+                    cfgs = [
+                        ("c", "gcc", "dev", 40.0, 2.0),
+                        ("c", "gcc", "opt", 120.0, 1.0),
+                        ("c", "gcc", "max", 340.0, c_max_mult),
+                        ("disp", "native", "opt", 65.0, disp_mult),
+                    ]
+                    if include_noisy_only_cell and t == "fannkuchredux":
+                        cfgs.append(("py", "cpython", "opt", 10.0, noisy_only_mult))
+                        meta["fannkuchredux:py:cpython:opt:strict-algo"] = {
+                            "gz_bytes": 250,
+                            "loc": 50,
+                            "verified": True,
+                        }
+                    for blk in range(6):
+                        for rnd in range(4):
+                            for lang, bkd, prof, c_ms, r_mult in cfgs:
+                                cid = f"{t}:{lang}:{bkd}:{prof}:strict-algo"
+                                noise = max(0.3, 1.0 + rng.gauss(0.0, jitter_pct))
+                                r_ms = base_ms * r_mult * noise
+                                rows.append(
+                                    _make_trial(cid, t, lang, bkd, prof, "strict-algo", kind="runtime", phase="exec", block=blk, rnd=rnd, wall_ms=r_ms)
+                                )
+                                if rnd == 0:
+                                    rows.append(
+                                        _make_trial(cid, t, lang, bkd, prof, "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=c_ms * max(0.5, 1.0 + rng.gauss(0.0, jitter_pct / 2.0)))
+                                    )
+                            # A/A control twin on c:gcc:opt
+                            aa_cid = f"{t}:c:gcc:opt:strict-algo"
+                            aa_noise = max(0.3, 1.0 + rng.gauss(0.0, jitter_pct))
+                            rows.append(
+                                _make_trial(aa_cid, t, "c", "gcc", "opt", "strict-algo", kind="runtime", phase="exec", block=blk, rnd=rnd, wall_ms=base_ms * aa_noise, is_aa_twin=True)
+                            )
+                # Add scale_funcs points across machines
+                for n_val in (64, 256, 512):
+                    sf_cid = "scale_funcs:c:gcc:dev:strict-algo"
+                    meta[sf_cid] = {"loc": n_val * 10, "binary_bytes": n_val * 80, "gz_bytes": 1000, "verified": True}
+                    for blk in range(2):
+                        rows.append(
+                            _make_trial(sf_cid, "scale_funcs", "c", "gcc", "dev", "strict-algo", kind="compile", phase="cold-build", scale_n=n_val, block=blk, rnd=0, wall_ms=0.2 * (n_val**1.15))
+                        )
+                _write_campaign(
+                    runs_dir,
+                    slug,
+                    f"camp-{slug}",
+                    {"slug": slug, "arch": arch, "env_class": env_class, "governor": "performance" if env_class == "baremetal" else "schedutil"},
+                    rows,
+                    meta,
+                )
+
+            # 1. Clean baremetal x86_64: disp is 1.15x of c:gcc:opt
+            gen_shard("baremetal-x64", "x86_64", "baremetal", jitter_pct=0.005, disp_mult=1.15, include_noisy_only_cell=True, noisy_only_mult=1.50)
+            # 2. Noisy CI VM x86_64: huge jitter (28%), py overlaps baremetal CI despite 20% point shift
+            gen_shard("github-ci-x86_64", "x86_64", "ci-vm", jitter_pct=0.28, disp_mult=1.18, include_noisy_only_cell=True, noisy_only_mult=1.78)
+            # 3. Clean aarch64 node: disp shifts to 1.85x (arch-sensitive!), while c:gcc:max stays 0.80x (invariant!)
+            gen_shard("arm64-node", "aarch64", "arm64-baremetal", jitter_pct=0.005, disp_mult=1.85)
+
+            merged = aggregate.aggregate_runs(
+                runs_dir, out_dir, bootstrap_iters=600, export_status_json=status_json
+            )
+            self.assertEqual(merged["n_machines"], 3)
+            self.assertTrue((out_dir / "merged.json").is_file())
+            self.assertTrue((out_dir / "report.html").is_file())
+            self.assertTrue(status_json.is_file())
+
+            # Noise scorecard checks
+            by_slug = {m["slug"]: m for m in merged["machine_scorecard"]}
+            self.assertEqual(by_slug["baremetal-x64"]["noise_verdict"], "CLEAN")
+            self.assertEqual(by_slug["arm64-node"]["noise_verdict"], "CLEAN")
+            self.assertEqual(by_slug["github-ci-x86_64"]["noise_verdict"], "NOISY")
+
+            # Rank correlation matrix exists and x64 vs arm64 is positively correlated
+            rm = merged["rank_correlation_matrix"]["pairs"]
+            self.assertGreater(rm["baremetal-x64"]["arm64-node"]["spearman_rho"], 0.7)
+            self.assertGreater(rm["baremetal-x64"]["arm64-node"]["kendall_tau"], 0.5)
+
+            # Invariance analysis: disp:native:opt is arch-sensitive (1.15x vs 1.85x),
+            # c:gcc:opt baseline is machine-invariant (1.00x everywhere),
+            # and py:cpython:opt on baremetal vs noisy CI VM is noise-dominated!
+            inv_by_id = {x["cell_id"]: x for x in merged["invariance_analysis"]}
+            self.assertEqual(inv_by_id["fannkuchredux:disp:native:opt:strict-algo"]["classification"], "arch-sensitive")
+            self.assertTrue(inv_by_id["fannkuchredux:disp:native:opt:strict-algo"]["differs_by_arch"])
+            self.assertEqual(inv_by_id["fannkuchredux:c:gcc:opt:strict-algo"]["classification"], "machine-invariant")
+            self.assertEqual(inv_by_id["fannkuchredux:py:cpython:opt:strict-algo"]["classification"], "noise-dominated")
+
+            # Break-even table: on baremetal-x64 fannkuchredux c:gcc dev->max:
+            # dc = 340 - 40 = 300ms, dr = 40 - 16 = 24ms -> ~12.5 runs
+            be = [
+                b
+                for b in merged["breakeven_table"]
+                if b["machine"] == "baremetal-x64" and b["task"] == "fannkuchredux" and b["lang"] == "c"
+            ]
+            self.assertEqual(len(be), 1)
+            self.assertEqual(be[0]["status"], "pays_off")
+            self.assertAlmostEqual(be[0]["breakeven_runs"], 12.5, delta=1.5)
+
+            # HTML report: standalone (no external CDN URLs), contains SVG charts and machine slugs
+            html_text = (out_dir / "report.html").read_text()
+            self.assertIn("<svg", html_text)
+            self.assertIn("baremetal-x64", html_text)
+            self.assertIn("arm64-node", html_text)
+            self.assertIn("github-ci-x86_64", html_text)
+            self.assertIn("Ambiguity", html_text)
+            self.assertNotRegex(html_text, r'(?:src|href)\s*=\s*["\']https?://')
+
+            # Status bridge JSON schema check
+            bridge = json.loads(status_json.read_text())
+            self.assertEqual(bridge["schema"], "bench-suite-status-bridge-v1")
+            self.assertTrue(any(r["key"] == "fannkuchredux" and "ratioVsC" in r for r in bridge["records"]))
+
+
+class TestVerify(unittest.TestCase):
+    def test_strip_comments_and_static_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            lang = schema.LangSpec(
+                id="rust",
+                label="Rust",
+                family="systems",
+                safety_tier=3,
+                runtime_kind="aot",
+                source_extensions=[".rs"],
+                nix_shell="rust",
+                root_dir=root,
+                stress_emitter=None,
+                policy=schema.PolicySpec(
+                    strict_algo_ban=[r"\bunsafe\b", r"asm!", r"std::arch"],
+                    idiomatic_safe_ban=[r"\bunsafe\b", r"asm!"],
+                    allowed_shared_libs_strict=[r"libc\.so", r"libm\.so"],
+                ),
+                backends={},
+            )
+
+            # Clean source with banned words ONLY inside // and /* */ comments -> MUST PASS
+            clean_src = root / "clean.rs"
+            clean_src.write_text(
+                "// Do NOT use unsafe or asm! here\n"
+                "/* multi-line\n unsafe { std::arch::x86_64 } \n*/\n"
+                "fn main() { println!(\"hello\"); }\n"
+            )
+            clean_impl = schema.ImplSpec("rust", "helloworld", "strict-algo", root, clean_src, [clean_src], badges=[])
+            self.assertEqual(verify.check_static_policy(lang, clean_impl), [])
+
+            # Planted unsafe -> MUST FAIL
+            bad_src = root / "bad.rs"
+            bad_src.write_text("fn main() {\n  unsafe { std::hint::unreachable_unchecked(); }\n}\n")
+            bad_impl = schema.ImplSpec("rust", "helloworld", "strict-algo", root, bad_src, [bad_src], badges=[])
+            errs = verify.check_static_policy(lang, bad_impl)
+            self.assertTrue(any("unsafe" in e for e in errs))
+
+            # Forbidden badges on strict-algo and idiomatic-safe -> MUST FAIL
+            badged_impl = schema.ImplSpec("rust", "helloworld", "idiomatic-safe", root, clean_src, [clean_src], badges=["simd"])
+            b_errs = verify.check_static_policy(lang, badged_impl)
+            self.assertTrue(any("badges" in e for e in b_errs))
+
+            # Unsafe profile on safe track -> MUST FAIL
+            unsafe_prof = schema.ProfileSpec(name="unsafe", kind="compile", unsafe=True)
+            p_errs = verify.check_static_policy(lang, clean_impl, unsafe_prof)
+            self.assertTrue(any("unsafe" in e for e in p_errs))
+
+            # C #include <immintrin.h> must NOT be stripped as a '#' comment!
+            c_lang = schema.LangSpec(
+                id="c",
+                label="C",
+                family="systems",
+                safety_tier=0,
+                runtime_kind="aot",
+                source_extensions=[".c"],
+                nix_shell="c",
+                root_dir=root,
+                stress_emitter=None,
+                policy=schema.PolicySpec(strict_algo_ban=[r"immintrin", r"__asm__"]),
+                backends={},
+            )
+            c_src = root / "simd.c"
+            c_src.write_text("#include <immintrin.h>\nint main(void) { return 0; }\n")
+            c_impl = schema.ImplSpec("c", "nbody", "strict-algo", root, c_src, [c_src], badges=[])
+            c_errs = verify.check_static_policy(c_lang, c_impl)
+            self.assertTrue(any("immintrin" in e for e in c_errs))
+
+    def test_readelf_and_strace_and_compare_output(self) -> None:
+        sample_readelf = (
+            " 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n"
+            " 0x0000000000000001 (NEEDED)             Shared library: [libgmp.so.10]\n"
+        )
+        self.assertEqual(verify.parse_readelf_needed(sample_readelf), ["libc.so.6", "libgmp.so.10"])
+
+        clean_trace = (
+            '1234 execve("./bin", ["./bin", "7"], 0x7fff) = 0\n'
+            "1234 +++ exited with 0 +++\n"
+        )
+        cnt, viols = verify.analyze_strace_log(clean_trace)
+        self.assertEqual(cnt, 1)
+        self.assertEqual(viols, [])
+
+        cheat_trace = (
+            '1234 execve("./bin", ["./bin", "7"], 0x7fff) = 0\n'
+            '1235 execve("/bin/sh", ["sh", "-c", "python oracle.py"], 0x7fff) = 0\n'
+            '1235 socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 3\n'
+        )
+        cnt2, viols2 = verify.analyze_strace_log(cheat_trace)
+        self.assertEqual(cnt2, 2)
+        self.assertEqual(len(viols2), 2)
+
+        # Float lines comparison
+        ok, _ = verify.compare_output(b"-0.169075164\n-0.169087605\n", None, b"-0.169075164\n-0.1690876051\n", "float_lines", 1e-8)
+        self.assertTrue(ok)
+        ok_bad, _ = verify.compare_output(b"-0.169075164\n-0.170000000\n", None, b"-0.169075164\n-0.169087605\n", "float_lines", 1e-8)
+        self.assertFalse(ok_bad)
+
+    def test_end_to_end_python_impl_all_tiers(self) -> None:
+        """Verify a tiny pure-Python helloworld impl through Tiers 0..4 against the real oracle."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            langs_dir = root / "langs"
+            impls_dir = root / "impls"
+            l_dir = langs_dir / "pymock"
+            l_dir.mkdir(parents=True)
+            (l_dir / "lang.toml").write_text(
+                f"""
+id = "pymock"
+label = "Python Mock"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "interp"
+source_extensions = [".py"]
+nix_shell = "python"
+
+[policy]
+strict_algo_ban = ["subprocess", "ctypes"]
+
+[backends.cpython]
+label = "CPython"
+binary = "{sys.executable}"
+version_cmd = ["{sys.executable}", "--version"]
+[backends.cpython.profiles.dev]
+kind = "interp"
+run_cmd = ["{sys.executable}", "{{src}}"]
+[backends.cpython.profiles.opt]
+kind = "interp"
+run_cmd = ["{sys.executable}", "-O", "{{src}}"]
+"""
+            )
+            i_dir = impls_dir / "pymock" / "helloworld" / "strict-algo"
+            i_dir.mkdir(parents=True)
+            (i_dir / "main.py").write_text('# comment mentioning subprocess is fine\nprint("Hello world!")\n')
+            (i_dir / "impl.toml").write_text(
+                'entry = "main.py"\nsources = ["main.py"]\ntracks = ["strict-algo"]\nbadges = []\n'
+            )
+
+            with (
+                mock.patch.object(schema, "LANGS_DIR", langs_dir),
+                mock.patch.object(schema, "IMPLS_DIR", impls_dir),
+            ):
+                rep = verify.run_verification(
+                    langs=["pymock"],
+                    tasks=["helloworld"],
+                    tracks=["strict-algo"],
+                    tiers={0, 1, 2, 3, 4},
+                    fuzz_count=3,
+                )
+                self.assertTrue(rep["all_passed"], verify.format_report(rep))
+                self.assertEqual(len(rep["results"]), 1)
+                self.assertEqual(len(rep["tier4_profile_equiv"]), 1)
+
+                # Also exercise swarm.run_gate ACCEPT verdict
+                accepted, _, summary_txt = swarm.run_gate("pymock", tasks=["helloworld"], tracks=["strict-algo"], fuzz_count=3)
+                self.assertTrue(accepted, summary_txt)
+                self.assertIn("ACCEPT", summary_txt)
+
+    def test_scale_funcs_emitter_verification(self) -> None:
+        """Verify stress_emitter.py across edit=none, leaf, shared, and bad (must fail compile)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            l_dir = root / "pyscale"
+            l_dir.mkdir()
+            emitter = l_dir / "stress_emitter.py"
+            emitter.write_text(
+                '''#!/usr/bin/env python
+import argparse, json
+from pathlib import Path
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--funcs", type=int, required=True)
+ap.add_argument("--modules", type=int, required=True)
+ap.add_argument("--out-dir", type=Path, required=True)
+ap.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+args = ap.parse_args()
+args.out_dir.mkdir(parents=True, exist_ok=True)
+c_const = "0xBF58476D1CE4E5B9" if args.edit == "shared" else "0x9E3779B97F4A7C15"
+mod0 = args.out_dir / "mod_0.py"
+mod0.write_text(
+    "M64 = (1 << 64) - 1\\n"
+    f"def shared_mix(x, k):\\n"
+    f"    a = ((x ^ (x >> 13)) + k + {c_const}) & M64\\n"
+    f"    b = ((a ^ ((a << 7) & M64)) + ((k * 3 + 1) & M64)) & M64\\n"
+    f"    return (b ^ (b >> 17)) & M64\\n"
+)
+main_p = args.out_dir / "main.py"
+if args.edit == "bad":
+    main_p.write_text("def broken(:\\n")
+else:
+    leaf_extra = 1 if args.edit == "leaf" else 0
+    lines = ["import sys", "from mod_0 import shared_mix, M64"]
+    for i in range(args.funcs):
+        ex = leaf_extra if i == args.funcs - 1 else 0
+        lines.append(f"def fn_{i}(x):")
+        lines.append(f"    v0 = shared_mix(x, ({i}*17+3+{ex}) & M64)")
+        lines.append(f"    v1 = ((v0 ^ (v0 >> 11)) + (({i}*31+7) & M64)) & M64")
+        lines.append(f"    if (v1 & 1) == 0:")
+        lines.append(f"        v2 = (((v1 + (({i}*13+5) & M64)) & M64) ^ ((v1 << 5) & M64)) & M64")
+        lines.append(f"    else:")
+        lines.append(f"        v2 = ((v1 ^ (({i}*29+11) & M64)) + (v1 >> 3)) & M64")
+        lines.append(f"    return (v2 ^ (v2 >> 19)) & M64")
+    lines.append("seed = int(sys.argv[1]) if len(sys.argv) > 1 else 1")
+    lines.append("acc = seed & M64")
+    for i in range(args.funcs):
+        lines.append(f"acc = (fn_{i}(acc) ^ ((((acc << 1) & M64) + {i}) & M64)) & M64")
+    lines.append('print(f"{acc:016x}")')
+    main_p.write_text("\\n".join(lines) + "\\n")
+print(json.dumps({"entry": str(main_p), "sources": [str(mod0), str(main_p)], "funcs": args.funcs, "modules": args.modules, "loc": args.funcs * 8}))
+'''
+            )
+            (l_dir / "lang.toml").write_text(
+                f"""
+id = "pyscale"
+label = "PyScale"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "interp"
+source_extensions = [".py"]
+nix_shell = "python"
+stress_emitter = "stress_emitter.py"
+
+[backends.cpython]
+label = "CPython"
+binary = "{sys.executable}"
+[backends.cpython.profiles.dev]
+kind = "compile"
+build_cmd = ["{sys.executable}", "-m", "py_compile", "{{srcs}}"]
+run_cmd = ["{sys.executable}", "{{src}}"]
+"""
+            )
+            lspec = schema.load_lang(l_dir)
+            bspec = lspec.backends["cpython"]
+            pspec = bspec.profiles["dev"]
+            scale_task = schema.load_task(schema.TASKS_DIR / "scale_funcs")
+            res = verify.verify_scale_funcs_emitter(
+                lspec,
+                bspec,
+                pspec,
+                scale_task,
+                scale_n=16,
+                disp_bin=None,
+                mem_max="1G",
+                timeout_s=30,
+            )
+            self.assertTrue(res["passed"], str(res))
+            self.assertTrue(res["edits"]["none"]["passed"])
+            self.assertTrue(res["edits"]["leaf"]["passed"])
+            self.assertTrue(res["edits"]["shared"]["passed"])
+            self.assertTrue(res["edits"]["bad"]["passed"])
+
+    def test_tier4_catches_cross_profile_divergence(self) -> None:
+        """Tier 4 must fail if dev and opt emit different outputs (e.g., UB/miscompilation)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            langs_dir = root / "langs"
+            impls_dir = root / "impls"
+            l_dir = langs_dir / "pyub"
+            l_dir.mkdir(parents=True)
+            # In Python, `-O` sets `__debug__ = False`, simulating a dev-vs-opt semantic divergence!
+            (l_dir / "lang.toml").write_text(
+                f"""
+id = "pyub"
+label = "PyUB"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "interp"
+source_extensions = [".py"]
+nix_shell = "python"
+
+[backends.cpython]
+label = "CPython"
+binary = "{sys.executable}"
+[backends.cpython.profiles.dev]
+kind = "interp"
+run_cmd = ["{sys.executable}", "{{src}}"]
+[backends.cpython.profiles.opt]
+kind = "interp"
+run_cmd = ["{sys.executable}", "-O", "{{src}}"]
+"""
+            )
+            i_dir = impls_dir / "pyub" / "helloworld" / "strict-algo"
+            i_dir.mkdir(parents=True)
+            (i_dir / "main.py").write_text('print("Hello world!" if __debug__ else "BUGGY OPT")\n')
+            (i_dir / "impl.toml").write_text(
+                'entry = "main.py"\nsources = ["main.py"]\ntracks = ["strict-algo"]\nbadges = []\n'
+            )
+            with (
+                mock.patch.object(schema, "LANGS_DIR", langs_dir),
+                mock.patch.object(schema, "IMPLS_DIR", impls_dir),
+            ):
+                rep = verify.run_verification(langs=["pyub"], tasks=["helloworld"], tracks=["strict-algo"], tiers={4})
+                self.assertFalse(rep["all_passed"])
+                t4_errs = rep["tier4_profile_equiv"][0]["errors"]
+                self.assertTrue(any("cross-profile mismatch" in e for e in t4_errs), str(t4_errs))
+
+
+class TestSwarm(unittest.TestCase):
+    def test_prompt_bundle_zero_holdout_leakage(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            langs_dir = root / "langs"
+            l_dir = langs_dir / "c"
+            l_dir.mkdir(parents=True)
+            (l_dir / "lang.toml").write_text(
+                """
+id = "c"
+label = "C"
+family = "systems"
+safety_tier = 0
+runtime_kind = "aot"
+source_extensions = [".c"]
+nix_shell = "c"
+
+[policy]
+strict_algo_ban = ["__asm__", "immintrin"]
+allowed_shared_libs_strict = ["libc\\\\.so", "libm\\\\.so"]
+
+[backends.gcc]
+label = "GCC"
+binary = "gcc"
+[backends.gcc.profiles.opt]
+kind = "compile"
+build_cmd = ["gcc", "-O2", "{src}", "-o", "{out}"]
+run_cmd = ["{out}"]
+"""
+            )
+
+            # Use real nbody task whose holdouts have distinct args/hashes (1, 5, 17, 100, 500, 2500)
+            # vs public args (0, 10, 1000).
+            bundle = swarm.build_prompt_bundle(
+                "c", "nbody", "strict-algo", langs_dir=langs_dir, tasks_dir=schema.TASKS_DIR
+            )
+            self.assertIn("strict-algo", bundle)
+            self.assertIn("nbody", bundle)
+            self.assertIn("strict_algo_ban", bundle)
+
+            oracle = schema.TASKS_DIR / "nbody" / "oracle.py"
+            pub_vecs = verify.invoke_oracle_vectors(oracle, "public")
+            hold_vecs = verify.invoke_oracle_vectors(oracle, "holdout")
+            pub_hashes = {v["expected_sha256"] for v in pub_vecs}
+
+            # Every public hash MUST appear in the bundle
+            for v in pub_vecs:
+                self.assertIn(v["expected_sha256"], bundle)
+
+            # ZERO holdout-only hashes or holdout descriptions may leak into the bundle!
+            for hv in hold_vecs:
+                if hv["expected_sha256"] not in pub_hashes:
+                    self.assertNotIn(hv["expected_sha256"], bundle)
+                self.assertNotIn(hv["desc"], bundle)
+            self.assertNotIn("--split holdout", bundle)
+
+
+class TestAmbiguityAndStorage(unittest.TestCase):
+    def test_ambiguity_budget_diagnostics(self) -> None:
+        cid = "nbody:c:gcc:opt:strict-algo"
+        # 1. DVFS clock jitter: constant cycles & instructions, varying wall time -> dvfs-clock-jitter
+        dvfs_rows = []
+        for i, w_ms in enumerate((10.0, 12.5, 10.1, 13.0, 9.9, 12.8)):
+            row = _make_trial(cid, "nbody", "c", "gcc", "opt", "strict-algo", block=i // 2, rnd=i % 2, wall_ms=w_ms, insns=50_000_000, cycles=40_000_000)
+            row["pmu"].update({"branch_instructions": 5_000_000, "cache_references": 200_000, "pmu_min_coverage": 0.83})
+            row.update({"min_flt": 100, "maj_flt": 0, "nvcsw": 1, "nivcsw": 0, "cpu_freq_before_khz": 3600000 if i % 2 == 0 else 4400000, "cpu_freq_after_khz": 4000000, "host_steal_pct": 0.0})
+            dvfs_rows.append(row)
+        pmu = stats._summarize_pmu(dvfs_rows)
+        nd = stats.compute_noise_decomposition(dvfs_rows)
+        amb = stats.compute_ambiguity_budget(dvfs_rows, "strict-algo", 11.3, nd, pmu)
+        self.assertEqual(amb["dominant_source"], "dvfs-clock-jitter")
+        self.assertIn("dvfs-jitter", amb["flags"])
+        self.assertIn("pmu-multiplexed", amb["flags"])
+        self.assertGreater(pmu["cache_mpki"], 0.0)
+        self.assertGreater(pmu["branch_miss_rate_pct"], 0.0)
+
+        # 2. Hidden threads + VM steal + major faults on strict-algo (with real wall jitter)
+        ht_rows = []
+        for i, w_ms in enumerate((20.0, 23.5, 19.5, 25.0, 21.0, 24.5)):
+            row = _make_trial(cid, "nbody", "c", "gcc", "opt", "strict-algo", block=i, rnd=0, wall_ms=w_ms)
+            row["cpu_user_us"] = int(w_ms * 1750)  # 1.75x CPU/wall on single-threaded track!
+            row["cpu_sys_us"] = int(w_ms * 50)
+            row.update({"min_flt": 200, "maj_flt": 2, "nvcsw": 5, "nivcsw": 4, "host_steal_pct": 3.5})
+            ht_rows.append(row)
+        amb_ht = stats.compute_ambiguity_budget(ht_rows, "strict-algo", 20.0, stats.compute_noise_decomposition(ht_rows), stats._summarize_pmu(ht_rows))
+        self.assertTrue(amb_ht["hidden_threads_flag"])
+        self.assertIn("hidden-threads", amb_ht["flags"])
+        self.assertIn("vm-steal", amb_ht["flags"])
+        self.assertIn("major-faults", amb_ht["flags"])
+        self.assertIn("preempted", amb_ht["flags"])
+        self.assertEqual(amb_ht["dominant_source"], "vm-steal")
+
+    def test_gzipped_raw_jsonl_stats_aggregate_and_remote_import(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src_shard = root / "incoming" / "baremetal-x64" / "camp-gz"
+            src_shard.mkdir(parents=True)
+            cid = "helloworld:c:gcc:opt:strict-algo"
+            manifest = {
+                "schema_version": 1,
+                "campaign_id": "camp-gz",
+                "recorded_at": "2026-12-26T12:00:00Z",
+                "git_rev": "a" * 40,
+                "harness_sha256": "b" * 64,
+                "seed": 42,
+                "machine": {"slug": "baremetal-x64", "arch": "x86_64", "env_class": "baremetal", "pmu_hw_ok": True, "pmu_reason": "ok"},
+                "config": {"blocks": 2, "rounds_per_block": 2, "warmups": 1, "workload_profile": "smoke"},
+                "toolchains": {},
+                "cells": {cid: {"gz_bytes": 100, "loc": 5, "verified": True}},
+            }
+            (src_shard / "manifest.json").write_text(json.dumps(manifest))
+            rows = [
+                _make_trial(cid, "helloworld", "c", "gcc", "opt", "strict-algo", block=b, rnd=r, wall_ms=1.2)
+                for b in range(2) for r in range(2)
+            ]
+            with gzip.open(src_shard / "raw.jsonl.gz", "wt", encoding="utf-8") as fh:
+                for row in rows:
+                    fh.write(json.dumps(row) + "\n")
+
+            runs_dir = root / "runs"
+            res = remote.import_shard_dir(src_shard, runs_dir=runs_dir)
+            self.assertEqual(res["status"], "imported")
+            self.assertEqual(res["rows"], 4)
+            # Re-importing identical gzipped shard is idempotent
+            res2 = remote.import_shard_dir(src_shard, runs_dir=runs_dir)
+            self.assertEqual(res2["status"], "identical")
+
+            merged = aggregate.aggregate_runs(runs_dir, runs_dir / "merged", bootstrap_iters=200)
+            self.assertEqual(merged["n_campaigns"], 1)
+            self.assertEqual(len(merged["cells"]), 1)
+            self.assertIn("spawn-dominated", merged["cells"][0]["ambiguity"]["flags"])
+
+    def test_verify_parallel_jobs_and_stdin_generator(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            langs_dir = root / "langs"
+            impls_dir = root / "impls"
+            l_dir = langs_dir / "pystdin"
+            l_dir.mkdir(parents=True)
+            (l_dir / "lang.toml").write_text(
+                f"""
+id = "pystdin"
+label = "PyStdin"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "interp"
+source_extensions = [".py"]
+nix_shell = "python"
+
+[policy]
+strict_algo_ban = []
+
+[backends.cpython]
+label = "CPython"
+binary = "{sys.executable}"
+version_cmd = ["{sys.executable}", "--version"]
+[backends.cpython.profiles.dev]
+kind = "interp"
+run_cmd = ["{sys.executable}", "{{src}}"]
+[backends.cpython.profiles.opt]
+kind = "interp"
+run_cmd = ["{sys.executable}", "-O", "{{src}}"]
+"""
+            )
+            i_dir = impls_dir / "pystdin" / "revcomp" / "strict-algo"
+            i_dir.mkdir(parents=True)
+            # Minimal pure-Python revcomp exercising stdin_generator in Tiers 1..4
+            (i_dir / "main.py").write_text(
+                "import sys\n"
+                "T = bytes.maketrans(b'ABCDGHKMNRSTUVWYabcdghkmnrstuvwy', b'TVGHCDMKNYSAABWRTVGHCDMKNYSAABWR')\n"
+                "hdr, seq = None, []\n"
+                "def flush():\n"
+                "    if hdr is None and not seq: return\n"
+                "    if hdr is not None: sys.stdout.buffer.write(hdr)\n"
+                "    s = b''.join(seq).translate(T)[::-1]\n"
+                "    for i in range(0, len(s), 60): sys.stdout.buffer.write(s[i:i+60] + b'\\n')\n"
+                "for ln in sys.stdin.buffer.read().splitlines(keepends=True):\n"
+                "    if ln.startswith(b'>'): flush(); hdr = ln; seq = []\n"
+                "    else: seq.append(ln.rstrip(b'\\r\\n'))\n"
+                "flush()\n"
+            )
+            (i_dir / "impl.toml").write_text('entry = "main.py"\nsources = ["main.py"]\ntracks = ["strict-algo"]\nbadges = []\n')
+
+            with (
+                mock.patch.object(schema, "LANGS_DIR", langs_dir),
+                mock.patch.object(schema, "IMPLS_DIR", impls_dir),
+            ):
+                rep = verify.run_verification(
+                    langs=["pystdin"],
+                    tasks=["revcomp"],
+                    tracks=["strict-algo"],
+                    tiers={0, 1, 2, 3, 4},
+                    fuzz_count=2,
+                    jobs=2,
+                )
+                self.assertTrue(rep["all_passed"], verify.format_report(rep))
+                self.assertEqual(rep["tier4_profile_equiv"][0]["distinct_scaling_outputs"], 3)
+
+    def test_status_native_run_v2_matches_website_validator(self) -> None:
+        canonical = [
+            "helloworld", "fannkuchredux", "pidigits", "mandelbrot", "spectralnorm",
+            "nbody", "fasta", "binarytrees", "revcomp", "knucleotide", "regexredux",
+        ]
+        h64 = "c" * 64
+        with tempfile.TemporaryDirectory() as td:
+            runs_dir = Path(td) / "runs"
+            rows: list[dict] = []
+            cells_meta: dict[str, dict] = {}
+            for t in canonical:
+                d_track = "verified" if t == "helloworld" else "strict-algo"
+                d_prof = "verified" if t == "helloworld" else "opt"
+                d_cid = f"{t}:disp:disp:{d_prof}:{d_track}"
+                c_cid = f"{t}:c:gcc:opt:strict-algo"
+                cells_meta[d_cid] = {
+                    "source_file": f"bench/clbg/{t}.disp" if t != "helloworld" else "lib/bench/helloworld.disp",
+                    "source_sha256": h64,
+                    "binary_sha256": h64,
+                    "stdout_sha256": h64,
+                    "stdin_sha256": h64 if t in ("revcomp", "knucleotide", "regexredux") else None,
+                    "gz_bytes": 400,
+                    "binary_bytes": 65536,
+                    "stripped_bytes": 48000,
+                    "sample_output": "ok",
+                    "verified": True,
+                }
+                cells_meta[c_cid] = {
+                    "source_file": f"bench/suite/impls/c/{t}/strict-algo/main.c",
+                    "source_sha256": h64,
+                    "binary_sha256": h64,
+                    "stdout_sha256": h64,
+                    "stdin_sha256": h64 if t in ("revcomp", "knucleotide", "regexredux") else None,
+                    "gz_bytes": 350,
+                    "binary_bytes": 24000,
+                    "stripped_bytes": 16000,
+                    "sample_output": "ok",
+                    "verified": True,
+                }
+                for blk in range(6):
+                    for rnd in range(5):
+                        rows.append(_make_trial(d_cid, t, "disp", "disp", d_prof, d_track, block=blk, rnd=rnd, wall_ms=5.0))
+                        rows.append(_make_trial(c_cid, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=2.0))
+            _write_campaign(
+                runs_dir,
+                "baremetal-x64",
+                "camp-native",
+                {"slug": "baremetal-x64", "arch": "x86_64", "cpu_model": "Test CPU", "logical_cpus": 16, "os_pretty": "Linux", "env_class": "baremetal"},
+                rows,
+                cells_meta,
+            )
+            native_run = aggregate.build_status_native_run(runs_dir, machine_slug="baremetal-x64")
+            self.assertEqual(native_run["version"], 2)
+            self.assertEqual([r["key"] for r in native_run["records"]], canonical)
+            for rec in native_run["records"]:
+                self.assertEqual(len(rec["samples"]), 30)
+                self.assertEqual(len(rec["cSamples"]), 30)
+
+            # Validate directly against website/src/lib/status/native-measurements.ts when Node is available.
+            node_bin = shutil.which("node")
+            ts_mod = schema.REPO_ROOT / "website/src/lib/status/native-measurements.ts"
+            if node_bin and ts_mod.is_file():
+                out_p = Path(td) / "native-v2.json"
+                out_p.write_text(json.dumps(native_run))
+                js = (
+                    f'import {{ readFileSync }} from "node:fs"; '
+                    f'import {{ matchedResults }} from {json.dumps(ts_mod.as_uri())}; '
+                    f'const run = JSON.parse(readFileSync({json.dumps(str(out_p))}, "utf8")); '
+                    f'const res = matchedResults(run); '
+                    f'console.log(res.length, res[0].ratioVsC);'
+                )
+                proc = subprocess.run([node_bin, "--input-type=module", "-e", js], capture_output=True, text=True, timeout=15)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), "11 2.5")
+
+    def test_bench_data_branch_compression_limits_and_scaffolding(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            data_dir = root / "bench_data"
+            written = remote.init_bench_data_branch(data_dir)
+            self.assertTrue(Path(written["readme"]).is_file())
+            wf_text = Path(written["workflow"]).read_text(encoding="utf-8")
+            self.assertIn("branches: [bench-data]", wf_text)
+            self.assertIn("--require-compressed", wf_text)
+            self.assertIn("ref: main", wf_text)
+
+            # Build an uncompressed plain shard.
+            cid = "helloworld:c:gcc:opt:strict-algo"
+            rows = [_make_trial(cid, "helloworld", "c", "gcc", "opt", "strict-algo", block=0, rnd=0, wall_ms=1.5)]
+            plain_shard = _write_campaign(
+                root / "incoming",
+                "baremetal-x64",
+                "camp-plain",
+                {"slug": "baremetal-x64", "arch": "x86_64", "env_class": "baremetal"},
+                rows,
+                {cid: {"gz_bytes": 100, "loc": 5, "verified": True}},
+            )
+
+            # --require-compressed rejects plain raw.jsonl.
+            with self.assertRaises(remote.ShardValidationError):
+                remote.import_shard_dir(plain_shard, runs_dir=data_dir / "runs", require_compressed=True)
+
+            # --compress transparently converts raw.jsonl -> raw.jsonl.gz and enforces file size cap.
+            res = remote.import_shard_dir(
+                plain_shard,
+                runs_dir=data_dir / "runs",
+                compress=True,
+                max_file_bytes=remote.DEFAULT_MAX_SHARD_FILE_BYTES,
+            )
+            self.assertEqual(res["status"], "imported")
+            installed = data_dir / "runs" / "baremetal-x64" / "camp-plain"
+            self.assertTrue((installed / "raw.jsonl.gz").is_file())
+            self.assertFalse((installed / "raw.jsonl").exists())
+
+            # Re-importing the plain source against the compressed destination is idempotent.
+            res_again = remote.import_shard_dir(plain_shard, runs_dir=data_dir / "runs", compress=True)
+            self.assertEqual(res_again["status"], "identical")
+
+            # Tiny max_file_bytes limit rejects oversized shards.
+            with self.assertRaises(remote.ShardValidationError):
+                remote.import_shard_dir(plain_shard, runs_dir=root / "tiny_runs", compress=True, max_file_bytes=32)
+
+
+if __name__ == "__main__":
+    unittest.main()

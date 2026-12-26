@@ -1,0 +1,194 @@
+// Pure ordinary Disp D3 `lru` (bounded O(1) LRU cache over certified `WordBuf`, zero x86/stage DSL)
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_EIGHT := U64.of_nat(8)
+raw let U_NINE := U64.of_nat(9)
+raw let U_TEN := U64.of_nat(10)
+raw let U_11 := U64.of_nat(11)
+raw let U_15 := U64.of_nat(15)
+raw let U_16 := U64.of_nat(16)
+raw let U_32 := U64.of_nat(32)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let INIT_STATE := u64_hex("123456789abcdef0")
+raw let FNV_OFFSET := u64_hex("cbf29ce484222325")
+raw let FNV_PRIME := parse_u64("1099511628211", U_ZERO)
+raw let LCG_A := parse_u64("6364136223846793005", U_ZERO)
+raw let LCG_C := parse_u64("1442695040888963407", U_ZERO)
+raw let MASK32 := u64_hex("ffffffff")
+raw let U_CAP := U64.shl(U_ONE, U_EIGHT)
+raw let U_KEY_MASK := U64.sub(U64.shl(U_ONE, U_NINE), U_ONE)
+
+// WordBuf layout (2048 words = 16 KB):
+//   words   0..5:   head, tail, size, hits, misses, evictions
+//   words  16..527: direct key -> slot map (0 = absent, 1..256 = active slot)
+//   words 544..:    doubly-linked node array (4 words/slot: key, val, prev, next)
+raw let BUF_WORDS := U64.shl(U_ONE, U_11)
+raw let W_HEAD := U_ZERO
+raw let W_TAIL := U_ONE
+raw let W_SIZE := U_TWO
+raw let W_HITS := U_THREE
+raw let W_MISSES := U_FOUR
+raw let W_EVICT := U_FIVE
+raw let MAP_BASE := U_16
+raw let NODES_BASE := U64.add(U64.shl(U_ONE, U_NINE), U_32)
+
+raw let node_off := {slot} => U64.add(NODES_BASE, U64.shl(slot, U_TWO))
+
+raw let move_to_front := {b, s} => {
+	let head := WordBuf.get(b, W_HEAD)
+	if (U64.eq(s, head)) { b }
+	else {
+		let soff := node_off(s)
+		let p := WordBuf.get(b, U64.add(soff, U_TWO))
+		let nxt := WordBuf.get(b, U64.add(soff, U_THREE))
+		let b1 := WordBuf.set(b, U64.add(node_off(p), U_THREE), nxt)
+		let b2 :=
+			if (U64.is_zero(nxt)) { WordBuf.set(b1, W_TAIL, p) }
+			else { WordBuf.set(b1, U64.add(node_off(nxt), U_TWO), p) }
+		let b3 := WordBuf.set(b2, U64.add(soff, U_TWO), U_ZERO)
+		let b4 := WordBuf.set(b3, U64.add(soff, U_THREE), head)
+		let b5 := WordBuf.set(b4, U64.add(node_off(head), U_TWO), s)
+		WordBuf.set(b5, W_HEAD, s)
+	}
+}
+
+raw let put_new := {b, key, val} => {
+	let sz := WordBuf.get(b, W_SIZE)
+	let head := WordBuf.get(b, W_HEAD)
+	if (U64.lt_u(sz, U_CAP)) {
+		let s := U64.inc(sz)
+		let soff := node_off(s)
+		let b1 := WordBuf.set(b, W_SIZE, s)
+		let b2 := WordBuf.set(b1, U64.add(MAP_BASE, key), s)
+		let b3 := WordBuf.set(b2, soff, key)
+		let b4 := WordBuf.set(b3, U64.inc(soff), val)
+		let b5 := WordBuf.set(b4, U64.add(soff, U_TWO), U_ZERO)
+		let b6 := WordBuf.set(b5, U64.add(soff, U_THREE), head)
+		let b7 := WordBuf.set(b6, W_HEAD, s)
+		if (U64.is_zero(head)) { WordBuf.set(b7, W_TAIL, s) }
+		else { WordBuf.set(b7, U64.add(node_off(head), U_TWO), s) }
+	} else {
+		let s := WordBuf.get(b, W_TAIL)
+		let soff := node_off(s)
+		let old_key := WordBuf.get(b, soff)
+		let p := WordBuf.get(b, U64.add(soff, U_TWO))
+		let b1 := WordBuf.set(b, W_EVICT, U64.inc(WordBuf.get(b, W_EVICT)))
+		let b2 := WordBuf.set(b1, U64.add(MAP_BASE, old_key), U_ZERO)
+		let b3 := WordBuf.set(b2, U64.add(node_off(p), U_THREE), U_ZERO)
+		let b4 := WordBuf.set(b3, W_TAIL, p)
+		let b5 := WordBuf.set(b4, U64.add(MAP_BASE, key), s)
+		let b6 := WordBuf.set(b5, soff, key)
+		let b7 := WordBuf.set(b6, U64.inc(soff), val)
+		let b8 := WordBuf.set(b7, U64.add(soff, U_TWO), U_ZERO)
+		let b9 := WordBuf.set(b8, U64.add(soff, U_THREE), head)
+		let b10 := WordBuf.set(b9, U64.add(node_off(head), U_TWO), s)
+		WordBuf.set(b10, W_HEAD, s)
+	}
+}
+
+raw let rec final_hash_go := {b, cur, chk} =>
+	if (U64.is_zero(cur)) { chk }
+	else {
+		let off := node_off(cur)
+		let k := WordBuf.get(b, off)
+		let v := WordBuf.get(b, U64.inc(off))
+		let mixed := U64.bit_or(U64.shl(k, U_32), v)
+		let chk1 := U64.mul(U64.bit_xor(chk, mixed), FNV_PRIME)
+		final_hash_go(b, WordBuf.get(b, U64.add(off, U_THREE)), chk1)
+	}
+
+raw let rec run_steps := {b, step, n, state, chk} =>
+	if (U64.eq(step, n)) {
+		let final_chk := final_hash_go(b, WordBuf.get(b, W_HEAD), chk)
+		let hits := WordBuf.get(b, W_HITS)
+		let misses := WordBuf.get(b, W_MISSES)
+		let evicts := WordBuf.get(b, W_EVICT)
+		let sz := WordBuf.get(b, W_SIZE)
+		raw_str_concat([
+			u64_to_str_go(hits, []), " ",
+			u64_to_str_go(misses, []), " ",
+			u64_to_str_go(evicts, []), " ",
+			u64_to_str_go(sz, []), " ",
+			hex16_go(16, final_chk, []), [10]
+		])
+	} else {
+		let st1 := U64.add(U64.mul(state, LCG_A), LCG_C)
+		let op := U64.rem_u(U64.shr_u(st1, U_32), U_TEN)
+		let key := U64.bit_and(U64.shr_u(st1, U_16), U_KEY_MASK)
+		let slot := WordBuf.get(b, U64.add(MAP_BASE, key))
+		if (U64.lt_u(op, U_SIX)) {
+			if (U64.is_zero(slot)) {
+				let b1 := WordBuf.set(b, W_MISSES, U64.inc(WordBuf.get(b, W_MISSES)))
+				let chk1 := U64.mul(U64.bit_xor(chk, U64.inc(key)), FNV_PRIME)
+				run_steps(b1, U64.inc(step), n, st1, chk1)
+			} else {
+				let val := WordBuf.get(b, U64.inc(node_off(slot)))
+				let b1 := move_to_front(b, slot)
+				let b2 := WordBuf.set(b1, W_HITS, U64.inc(WordBuf.get(b1, W_HITS)))
+				let chk1 := U64.mul(U64.bit_xor(chk, val), FNV_PRIME)
+				run_steps(b2, U64.inc(step), n, st1, chk1)
+			}
+		} else {
+			let val := U64.bit_and(U64.bit_xor(U64.shr_u(st1, U_EIGHT), step), MASK32)
+			let b1 :=
+				if (U64.is_zero(slot)) { put_new(b, key, val) }
+				else {
+					let b0 := WordBuf.set(b, U64.inc(node_off(slot)), val)
+					move_to_front(b0, slot)
+				}
+			run_steps(b1, U64.inc(step), n, st1, chk)
+		}
+	}
+
+raw solve := {arg} => {
+	let n := parse_u64(arg, U_ZERO)
+	WordBuf.with_zeros(BUF_WORDS, {b} => run_steps(b, U_ZERO, n, INIT_STATE, FNV_OFFSET))
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "2000" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

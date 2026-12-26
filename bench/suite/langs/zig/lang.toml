@@ -1,0 +1,52 @@
+id = "zig"
+label = "Zig"
+family = "systems"
+safety_tier = 0
+runtime_kind = "aot"
+source_extensions = [".zig"]
+nix_shell = "zig"
+stress_emitter = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = ["\\basm\\b", "@Vector", "std\\.Thread", "@cImport", "extern\\s+\"c\""]
+idiomatic_safe_ban = ["\\basm\\b", "@Vector", "std\\.Thread", "@cImport", "extern\\s+\"c\""]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "ld-linux", "linux-vdso"]
+
+[backends.zig]
+label = "Zig"
+binary = "zig"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["zig", "version"]
+cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+incr_cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+
+[backends.zig.profiles.check]
+kind = "check"
+build_cmd = ["zig", "ast-check", "{src}"]
+multi_build_cmd = ["zig", "ast-check", "{src}"]
+
+[backends.zig.profiles.dev]
+kind = "compile"
+build_cmd = ["zig", "build-exe", "-ODebug", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+multi_build_cmd = ["zig", "build-exe", "-ODebug", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.zig.profiles.opt]
+kind = "compile"
+build_cmd = ["zig", "build-exe", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+multi_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.zig.profiles.max]
+kind = "compile"
+build_cmd = ["zig", "build-exe", "-OReleaseSafe", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+multi_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.zig.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["zig", "build-exe", "-OReleaseFast", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+multi_build_cmd = ["zig", "build-exe", "-OReleaseFast", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+run_cmd = ["{out}"]
