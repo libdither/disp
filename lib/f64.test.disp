@@ -186,3 +186,89 @@ test Fo.verify_opt_mod(raw_u64_unproven, opt_u64_ok, id_remap) = false
 test Fo.verify_opt_mod(raw_u64_mod, opt_u64_bad_entry, id_remap) = false
 test Fo.verify_opt_mod(raw_u64_mod, opt_u64_bad_op, id_remap) = false
 test Fo.verify_opt_mod(raw_u64_mod, opt_u64_bad_call, id_remap) = false
+
+// Certified aggregate scalar replacement, projection cancellation, and straight-line must-decode hoisting:
+let raw_agg_mod := fo("FoMod", ([
+	fo("FoFn", ((1, 5),
+		fo("Let", (1, (fo("Fst", fo("Var", 0)),
+			fo("Let", (2, (fo("Snd", fo("Var", 0)),
+				fo("Let", (3, (fo("Fork", (
+					fo("U64Word", fo("F64Add", (fo("U64WordDecode", fo("Var", 1)), fo("U64WordDecode", fo("Var", 2))))),
+					fo("U64Word", fo("F64Sub", (fo("U64WordDecode", fo("Var", 1)), fo("U64WordDecode", fo("Var", 2)))))
+				)),
+					fo("U64Word", fo("F64Mul", (
+						fo("U64WordDecode", fo("Fst", fo("Var", 3))),
+						fo("U64WordDecode", fo("Snd", fo("Var", 3)))
+					)))
+				)))
+			)))
+		)))
+	))
+], 0))
+let opt_agg_ok := fo("FoMod", ([
+	fo("FoFn", ((1, 5),
+		fo("U64Let", (1, (fo("U64WordDecode", fo("Fst", fo("Var", 0))),
+			fo("U64Let", (2, (fo("U64WordDecode", fo("Snd", fo("Var", 0))),
+				fo("U64Let", (4, (fo("F64Add", (fo("U64Var", 1), fo("U64Var", 2))),
+					fo("U64Let", (5, (fo("F64Sub", (fo("U64Var", 1), fo("U64Var", 2))),
+						fo("U64Word", fo("F64Mul", (fo("U64Var", 4), fo("U64Var", 5))))
+					)))
+				)))
+			)))
+		)))
+	))
+], 0))
+// Negative 4: hoisting U64WordDecode across a conditional branch must be rejected.
+let raw_branch_dec := fo("FoMod", ([
+	fo("FoFn", ((2, 1),
+		fo("Let", (2, (fo("Fst", fo("Var", 1)),
+			fo("If", (fo("Var", 0), (fo("U64Word", fo("U64WordDecode", fo("Var", 2))), fo("Const", F64.zero))))
+		)))
+	))
+], 0))
+let opt_branch_dec_bad := fo("FoMod", ([
+	fo("FoFn", ((2, 1),
+		fo("U64Let", (2, (fo("U64WordDecode", fo("Fst", fo("Var", 1))),
+			fo("If", (fo("Var", 0), (fo("U64Word", fo("U64Var", 2)), fo("Const", F64.zero))))
+		)))
+	))
+], 0))
+// Negative 5: dropping an impure Fork component under Snd(Fork(Call, b)) must be rejected.
+let raw_impure_fst := fo("FoMod", ([
+	fo("FoFn", ((1, 0), fo("Snd", fo("Fork", (fo("Call", (0, [fo("Var", 0)])), fo("Var", 0))))))
+], 0))
+let opt_impure_fst_bad := fo("FoMod", ([
+	fo("FoFn", ((1, 0), fo("Var", 0)))
+], 0))
+// Negative 6: swapping Fst/Snd after scalar replacement must be rejected.
+let opt_agg_swapped := fo("FoMod", ([
+	fo("FoFn", ((1, 5),
+		fo("U64Let", (1, (fo("U64WordDecode", fo("Fst", fo("Var", 0))),
+			fo("U64Let", (2, (fo("U64WordDecode", fo("Snd", fo("Var", 0))),
+				fo("U64Let", (4, (fo("F64Add", (fo("U64Var", 1), fo("U64Var", 2))),
+					fo("U64Let", (5, (fo("F64Sub", (fo("U64Var", 1), fo("U64Var", 2))),
+						fo("U64Word", fo("F64Mul", (fo("U64Var", 5), fo("U64Var", 4))))
+					)))
+				)))
+			)))
+		)))
+	))
+], 0))
+test Fo.verify_opt_mod(raw_agg_mod, opt_agg_ok, [(0, 0)]) = true
+test Fo.verify_opt_mod(raw_branch_dec, opt_branch_dec_bad, [(0, 0)]) = false
+test Fo.verify_opt_mod(raw_impure_fst, opt_impure_fst_bad, [(0, 0)]) = false
+test Fo.verify_opt_mod(raw_agg_mod, opt_agg_swapped, [(0, 0)]) = false
+
+// Regression: inlining a helper passed boxed Fork/Const args bound to Lets + Fst(Call) floating.
+let raw_inl_fk := fo("FoMod", ([
+	fo("FoFn", ((2, 0), fo("Fork", (fo("Var", 0), fo("Var", 1))))),
+	fo("FoFn", ((1, 0), fo("Fst", fo("Call", (0, [fo("Fork", (fo("Leaf", true), fo("Var", 0))), fo("Const", "tag")])))))
+], 1))
+let opt_inl_fk_ok := fo("FoMod", ([
+	fo("FoFn", ((1, 2),
+		fo("Let", (1, (fo("Fork", (fo("Leaf", true), fo("Var", 0))),
+			fo("Let", (2, (fo("Const", "tag"), fo("Var", 1))))
+		)))
+	))
+], 0))
+test Fo.verify_opt_mod(raw_inl_fk, opt_inl_fk_ok, [(1, 0)]) = true

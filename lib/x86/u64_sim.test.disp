@@ -7,6 +7,7 @@ open use raw "isa.disp"
 open use raw "eval.disp"
 open use raw "lower.disp"
 open use raw "fo_x86.disp"
+open use raw "verify.disp"
 open use raw "sim.disp"
 
 let fo_sel_mod := ("FoMod", [
@@ -55,3 +56,31 @@ let prog_u64_le_eq := match x86_lower_fo_fn(fo_u64_le_eq) { Some(p) => p, _ => [
 test x86_exec(prog_u64_le_eq, [U64.of_nat(5), U64.of_nat(5)], [], 100) = XStatus.Done(U64.of_nat(100), [])
 test x86_exec(prog_u64_le_eq, [U64.of_nat(3), U64.of_nat(5)], [], 100) = XStatus.Done(U64.of_nat(200), [])
 test x86_exec(prog_u64_le_eq, [U64.of_nat(8), U64.of_nat(5)], [], 100) = XStatus.Done(U64.of_nat(300), [])
+
+// Regression test: 7-arg self-tail TCO with stack-spilled args and U64Word encode/decode passes x86-opt TV.
+let fo_tco7_mod := ("FoMod", ([
+	("FoFn", ((7, 2),
+		("If", (
+			("U64Bool", ("U64Eq", (("U64Var", 4), ("U64Const", U64.zero)))),
+			(
+				("Fork", (("U64Word", ("U64Var", 4)), ("U64Word", ("U64Var", 5)))),
+				("U64Let", (7, (("U64WSub", (("U64Var", 4), ("U64Const", U64.one))),
+					("U64Let", (8, (("U64WAdd", (("U64Var", 5), ("U64Const", U64.one))),
+						("Call", (0, [
+							("Var", 0), ("Var", 1), ("Var", 2), ("Var", 3),
+							("U64Arg", ("U64Var", 7)), ("U64Arg", ("U64Var", 8)), ("Var", 6)
+						]))
+					)))
+				)))
+			)
+		))
+	)),
+	("FoFn", ((1, 0),
+		("Call", (0, [
+			("Var", 0), ("Leaf", true), ("Leaf", true), ("Leaf", true),
+			("U64Arg", ("U64WordDecode", ("Var", 0))), ("U64Arg", ("U64Const", U64.zero)), ("Leaf", true)
+		]))
+	))
+], 1))
+let tco7_emit := x86_emit_fo_mod_opt(fo_tco7_mod)
+test x86_verify_opt_emit(fo_tco7_mod, tco7_emit.fst, tco7_emit.snd) = true

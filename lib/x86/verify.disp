@@ -2992,7 +2992,7 @@ raw let tv_verify_pseudo_opt_impl := {use_ctx, fn_arities, conserv_call, orig_tc
 				let (fb0, body_live0) := tv_scan_frame(0, (0, 0), (false, false, true, false), [], [], orig_ps)
 				let no_pro_reentry := tv_no_branch_into(orig_pro, orig_be0) && tv_no_branch_into(opt_pro_clean, opt_be0)
 				let rsp_may_escape_call := tv_body_has_conserv_call(true, conserv_call && not(fo_callees), orig_ps)
-				let fb := if (is_zero(fb0) || not(no_pro_reentry) || rsp_may_escape_call) { 0 } else { fb0 }
+				let fb := if (is_zero(fb0) || not(nat_le(fb0, 512)) || not(no_pro_reentry) || rsp_may_escape_call) { 0 } else { fb0 }
 				let strip_frame :=
 					not(is_zero(fb)) && tv_is_mult16(fb) &&
 					not(tv_ins_uses_reg(Reg.RSP, opt_ps)) &&
