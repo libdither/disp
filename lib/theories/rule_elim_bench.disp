@@ -487,20 +487,22 @@ test check_no_memo(D_no_memo(cert_ack)) = true
 test check_no_memo(D_no_memo(cert_nat_add)) = true
 
 // C2c: TreeRecOp policy barrier under ROW_ELIM vs translation under ROW_HYBRID
-test {
+let ok_tr_add := {
 	let c := cert_tr_add
 	check_cert(c) && not(check_no_treerec(c))
-} = true
-test {
+}
+let ok_tr_ack := {
 	let c := cert_tr_ack
 	check_cert(c) && not(check_no_treerec(c))
-} = true
+}
+test ok_tr_add = true
+test ok_tr_ack = true
 test cert_has_op(TAG_TREE_REC, cert_tr_add_no_treerec) = false
 test check_no_treerec(cert_tr_add_no_treerec) = true
 test check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), tr_add, pf_tr_add_ind)) = false
 
 // End-to-end skip_case check (runs auto_cert_module_row once, then tests baseline + C1 + C2a + C2b)
-test {
+let ok_skip_c2 := {
 	let c := cert_skip_case
 	let c_sg := D_no_stepgoal(c)
 	let c_me := D_no_memo(c)
@@ -510,4 +512,5 @@ test {
 	check_no_stepgoal(c_sg) &&
 	not(cert_has_op(TAG_MEMO_EVAL, c_me)) &&
 	check_no_memo(c_me)
-} = true
+}
+test ok_skip_c2 = true
