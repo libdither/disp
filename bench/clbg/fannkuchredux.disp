@@ -64,31 +64,29 @@ raw let rec advance_carry := {i, n, p, cs} =>
 		else { advance_carry(succ(i), n, p1, set_zero_at(i, cs1)) }
 	}
 
-raw let rec fk_loop := {n, p, cs, sign, accs} => {
-	let (pos, neg, mf) := accs
+raw let rec fk_loop := {n, p, cs, sign, pos, neg, mf} => {
 	let f := if (is_zero(p.head)) { 0 } else { count_flips(p, 0) }
 	let mf1 := raw_nat_max(mf, f)
 	let fu := U64.of_nat(f)
 	let pos1 := if (sign) { U64.add(pos, fu) } else { pos }
 	let neg1 := if (sign) { neg } else { U64.add(neg, fu) }
-	let accs1 := (pos1, neg1, mf1)
 	if (sign) {
 		let p0 := p.head
 		let p1 := p.tail.head
-		fk_loop(n, [p1, p0, ...p.tail.tail], cs, false, accs1)
+		fk_loop(n, [p1, p0, ...p.tail.tail], cs, false, pos1, neg1, mf1)
 	} else {
 		let p0 := p.head
 		let p1 := p.tail.head
 		let p2 := p.tail.tail.head
 		let p_sw := [p0, p2, p1, ...p.tail.tail.tail]
 		let (more, p_next, cs_next) := advance_carry(2, n, p_sw, cs)
-		if (more) { fk_loop(n, p_next, cs_next, true, accs1) }
-		else { accs1 }
+		if (more) { fk_loop(n, p_next, cs_next, true, pos1, neg1, mf1) }
+		else { (pos1, neg1, mf1) }
 	}
 }
 
 raw let fk_main := {n} => {
-	let (pos, neg, mf) := fk_loop(n, mk_iota(0, n), mk_zeros(n), true, (U_ZERO, U_ZERO, 0))
+	let (pos, neg, mf) := fk_loop(n, mk_iota(0, n), mk_zeros(n), true, U_ZERO, U_ZERO, 0)
 	raw_str_concat([
 		signed_str(pos, neg), [10],
 		"Pfannkuchen(", raw_nat_to_str(n), ") = ", raw_nat_to_str(mf), [10]
