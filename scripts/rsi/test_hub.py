@@ -11,10 +11,12 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from urllib.error import HTTPError
@@ -28,8 +30,10 @@ from rsi import blackboard
 from rsi.blackboard import (
     MAX_RECORD_BYTES,
     PayloadTooLargeError,
+    build_record,
     claim_topic,
     ensure_safe_state_dir,
+    format_utc,
     post_record,
     prune_blackboard,
     read_blackboard_view,
@@ -45,6 +49,7 @@ from rsi.worker import (
     HubClient,
     LocalCASCache,
     Worker,
+    run_verified_subprocess,
 )
 
 
@@ -763,6 +768,297 @@ class EndToEndWorkerPropagationTests(unittest.TestCase):
                 st = client.status()
                 self.assertEqual(st["queue_counts"]["pending"], 0)
                 self.assertEqual(st["queue_counts"]["done"], 4)
+
+    def test_regression_blackboard_claims_timestamps_and_validation(self) -> None:
+        # 1. Renewed claim must NOT be deleted by a stale claim_id release (same or different author).
+        t0 = dt.datetime(2026, 6, 1, 12, 0, 0, tzinfo=dt.timezone.utc)
+        c1 = build_record(kind="claim", author="w1", topic="mod/a", record_id="c1", ts=t0, ttl_s=600)
+        c2 = build_record(kind="claim", author="w1", topic="mod/a", record_id="c2", ts=t0 + dt.timedelta(seconds=10), ttl_s=600)
+        stale_same = build_record(kind="release", author="w1", topic="mod/a", ts=t0 + dt.timedelta(seconds=20), meta={"claim_id": "c1"})
+        stale_other = build_record(kind="release", author="w2", topic="mod/a", ts=t0 + dt.timedelta(seconds=25), meta={"claim_id": "c2"})
+        view = reduce_blackboard([c1, c2, stale_same, stale_other], now=t0 + dt.timedelta(seconds=30))
+        self.assertEqual([c["id"] for c in view["active_claims"]], ["c2"])
+
+        # Author releasing active claim_id c2 succeeds.
+        rel_c2 = build_record(kind="release", author="w1", topic="mod/a", ts=t0 + dt.timedelta(seconds=40), meta={"claim_id": "c2"})
+        view2 = reduce_blackboard([c1, c2, stale_same, stale_other, rel_c2], now=t0 + dt.timedelta(seconds=45))
+        self.assertEqual(view2["active_claims"], [])
+
+        # 2. Naive timestamps, non-finite/bool/oversized ttl_s, and trailing newline in sha rejected.
+        with self.assertRaises(ValueError):
+            build_record(kind="finding", author="w1", topic="t", ts="2026-06-01T12:00:00")
+        for bad_ttl in (True, "60", float("inf"), float("nan"), 1e20, -1, 0):
+            with self.assertRaises(ValueError):
+                build_record(kind="claim", author="w1", topic="t", ttl_s=bad_ttl)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            build_record(kind="finding", author="w1", topic="t", artifact_sha=("a" * 64) + "\n")
+
+        # 3. Fixed-width canonical UTC format preserves lexical chronological sorting across sub-second & offsets.
+        s_whole = format_utc(dt.datetime(2026, 6, 1, 12, 0, 0, tzinfo=dt.timezone.utc))
+        s_frac = format_utc(dt.datetime(2026, 6, 1, 12, 0, 0, 500000, tzinfo=dt.timezone.utc))
+        self.assertLess(s_whole, s_frac)
+        rec_off = build_record(kind="finding", author="w1", topic="t", ts="2026-06-01T14:00:00+02:00")
+        self.assertEqual(rec_off["ts"], s_whole)
+
+    def test_regression_hub_validation_capabilities_http_and_concurrency(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-reg-") as td:
+            base = Path(td)
+            state_dir = base / "hub-state"
+            with _RunningHub(state_dir) as hub:
+                client = HubClient(hub.base_url)
+
+                # Reject unbounded/non-finite lease_s, trailing newlines, and '..' task IDs.
+                for bad_spec in (
+                    {"task_id": "bad-lease", "kind": "noop_echo", "lease_s": 1e20},
+                    {"task_id": "bad-nl\n", "kind": "noop_echo"},
+                    {"task_id": "v1..v2", "kind": "noop_echo"},
+                    {"task_id": "bad-kind", "kind": "noop_echo\n"},
+                ):
+                    with self.assertRaises(HTTPError) as ctx:
+                        client.enqueue_task(bad_spec)
+                    self.assertEqual(ctx.exception.code, 400)
+                    ctx.exception.close()
+
+                # Raw HTTP checks: NaN JSON, Transfer-Encoding, duplicate Content-Length, newline in artifact URL, invalid kind before body.
+                def _raw_req(method: str, path: str, headers: list[tuple[str, str]], body: bytes = b"") -> int:
+                    conn = http.client.HTTPConnection("127.0.0.1", hub.port, timeout=5)
+                    try:
+                        conn.putrequest(method, path)
+                        for k, v in headers:
+                            conn.putheader(k, v)
+                        conn.endheaders(body)
+                        resp = conn.getresponse()
+                        resp.read()
+                        return resp.status
+                    finally:
+                        conn.close()
+
+                nan_body = b'{"task_id":"t-nan","kind":"noop_echo","lease_s":NaN}'
+                self.assertEqual(_raw_req("POST", "/api/tasks/enqueue", [("Content-Length", str(len(nan_body)))], nan_body), 400)
+                self.assertEqual(
+                    _raw_req("POST", "/api/tasks/enqueue", [("Content-Length", "2"), ("Transfer-Encoding", "chunked")], b"{}"),
+                    400,
+                )
+                self.assertEqual(
+                    _raw_req("POST", "/api/tasks/enqueue", [("Content-Length", "2"), ("Content-Length", "2")], b"{}"),
+                    400,
+                )
+                self.assertEqual(_raw_req("GET", f"/api/artifacts/{'a' * 64}%0A", []), 400)
+                self.assertEqual(
+                    _raw_req(
+                        "PUT",
+                        f"/api/artifacts/{hashlib.sha256(b'hi').hexdigest()}",
+                        [("X-Artifact-Kind", "bogus"), ("Content-Length", "2")],
+                        b"hi",
+                    ),
+                    400,
+                )
+
+                # Empty capabilities=[] must match ZERO tasks; omitted capabilities matches.
+                client.enqueue_task({"task_id": "t-cap", "kind": "noop_echo"})
+                self.assertIsNone(client.lease_task({"worker_id": "w-empty", "capabilities": []}))
+                leased = client.lease_task({"worker_id": "w-any"})
+                self.assertIsNotNone(leased)
+                self.assertEqual(leased["task_id"], "t-cap")
+
+                # Concurrent HTTP lease contention: exactly 1 of 6 racing workers wins.
+                client.enqueue_task({"task_id": "t-race", "kind": "noop_echo"})
+                winners: list[str] = []
+                lock = threading.Lock()
+                barrier = threading.Barrier(6)
+
+                def _racer(idx: int) -> None:
+                    c = HubClient(hub.base_url)
+                    barrier.wait()
+                    got = c.lease_task({"worker_id": f"racer-{idx}", "capabilities": ["noop_echo"]})
+                    if got is not None:
+                        with lock:
+                            winners.append(got["task_id"])
+
+                threads = [threading.Thread(target=_racer, args=(i,)) for i in range(6)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=10)
+                self.assertEqual(winners, ["t-race"])
+
+    def test_regression_worker_grandchild_kill_modes_and_graceful_stop(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-wreg-") as td:
+            base = Path(td)
+            state_dir = base / "hub-state"
+            cache_dir = base / "cache"
+
+            # 1. Unknown capability and negative pin_core rejected.
+            with self.assertRaises(ValueError):
+                Worker(hub_url="http://127.0.0.1:1", cache_dir=cache_dir, capabilities=["disp-verify"])
+            with self.assertRaises(ValueError):
+                Worker(hub_url="http://127.0.0.1:1", cache_dir=cache_dir, pin_core=-1)
+
+            # 2. Subprocess cancellation & timeout kill SIGTERM-ignoring grandchild cleanly (event-driven, zero race).
+            pid_file = base / "grandchild.pid"
+            gc_cmd = [
+                "/bin/sh",
+                "-c",
+                (
+                    f"(/bin/sh -c 'trap \"\" TERM; echo $$ > \"{pid_file}.tmp\"; "
+                    f"mv \"{pid_file}.tmp\" \"{pid_file}\"; exec sleep 60') &\n"
+                    "wait"
+                ),
+            ]
+            cancel_ev = threading.Event()
+
+            def _wait_and_cancel() -> None:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and not pid_file.is_file():
+                    time.sleep(0.01)
+                cancel_ev.set()
+
+            watcher = threading.Thread(target=_wait_and_cancel, daemon=True)
+            watcher.start()
+            res = run_verified_subprocess(
+                gc_cmd,
+                cwd=base,
+                env=dict(os.environ),
+                timeout_s=10.0,
+                stop_event=cancel_ev,
+            )
+            watcher.join(timeout=5.0)
+            self.assertTrue(res["cancelled"])
+            self.assertTrue(pid_file.is_file())
+            gc_pid = int(pid_file.read_text().strip())
+            dead = False
+            for _ in range(50):
+                try:
+                    os.kill(gc_pid, 0)
+                except ProcessLookupError:
+                    dead = True
+                    break
+                time.sleep(0.02)
+            self.assertTrue(dead, f"grandchild pid {gc_pid} survived killpg")
+
+            # Also verify timeout path kills a sleeping process cleanly.
+            res_to = run_verified_subprocess(
+                ["/bin/sh", "-c", "exec sleep 30"],
+                cwd=base,
+                env=dict(os.environ),
+                timeout_s=0.1,
+            )
+            self.assertTrue(res_to["timed_out"])
+
+            # 3. disp_verify: mode='check' rejected, mode='lint' supported, standalone '../' target rejected,
+            #    and graceful signal_stop cancels without marking task permanently failed.
+            ready_graceful = base / "graceful.ready"
+            ready_lost = base / "lost.ready"
+            stub_disp = (
+                "#!/bin/sh\n"
+                "if [ \"$1\" = \"lint\" ]; then printf 'LINT OK %s\\n' \"$2\"; exit 0; fi\n"
+                f"printf 'ok' > \"{ready_graceful}.tmp\" && mv \"{ready_graceful}.tmp\" \"{ready_graceful}\"\n"
+                "exec sleep 30\n"
+            ).encode("utf-8")
+            stub_lost = (
+                "#!/bin/sh\n"
+                f"printf 'ok' > \"{ready_lost}.tmp\" && mv \"{ready_lost}.tmp\" \"{ready_lost}\"\n"
+                "exec sleep 30\n"
+            ).encode("utf-8")
+            sample_disp = b"test t = t\n"
+            with _RunningHub(state_dir) as hub:
+                client = HubClient(hub.base_url)
+                bin_sha = client.upload_artifact(stub_disp, kind="binary", producer="b")["sha256"]
+                src_sha = client.upload_artifact(sample_disp, kind="receipt", producer="b")["sha256"]
+
+                client.enqueue_task({
+                    "task_id": "t-bad-mode",
+                    "kind": "disp_verify",
+                    "priority": 30,
+                    "payload": {"binary_sha": bin_sha, "source_artifact_sha": src_sha, "mode": "check"},
+                })
+                client.enqueue_task({
+                    "task_id": "t-bad-target",
+                    "kind": "disp_verify",
+                    "priority": 20,
+                    "payload": {"binary_sha": bin_sha, "target": "../etc/passwd.disp"},
+                })
+                client.enqueue_task({
+                    "task_id": "t-lint-ok",
+                    "kind": "disp_verify",
+                    "priority": 10,
+                    "payload": {"binary_sha": bin_sha, "source_artifact_sha": src_sha, "mode": "lint"},
+                })
+                w = Worker(hub_url=hub.base_url, cache_dir=cache_dir, worker_id="w-reg", host="h")
+                r_mode = w.run_once()
+                self.assertEqual(r_mode["status"], "failed")
+                self.assertIn("invalid mode", r_mode["error"])
+
+                r_trav = w.run_once()
+                self.assertEqual(r_trav["status"], "failed")
+                self.assertIn("..", r_trav["error"])
+
+                r_lint = w.run_once()
+                self.assertEqual(r_lint["status"], "done")
+
+                # Graceful signal_stop during long task leaves task leased (reclaimable), NOT permanently failed.
+                client.enqueue_task({
+                    "task_id": "t-graceful",
+                    "kind": "disp_verify",
+                    "lease_s": 5,
+                    "payload": {"binary_sha": bin_sha, "source_artifact_sha": src_sha, "mode": "test"},
+                })
+                w_stop = Worker(hub_url=hub.base_url, cache_dir=cache_dir, worker_id="w-stop", host="h")
+
+                def _trigger_stop() -> None:
+                    deadline = time.monotonic() + 5.0
+                    while time.monotonic() < deadline and not ready_graceful.is_file():
+                        time.sleep(0.01)
+                    w_stop.signal_stop()
+
+                stopper = threading.Thread(target=_trigger_stop, daemon=True)
+                stopper.start()
+                r_stop = w_stop.run_once()
+                stopper.join(timeout=5.0)
+                self.assertEqual(r_stop["status"], "cancelled")
+                task_state = client._request_json("GET", "/api/tasks/t-graceful", auth=False)["task"]
+                self.assertEqual(task_state["status"], "leased")
+
+                # Heartbeat keeps a short-lease task alive past its initial lease_s, and 409 lease_lost cancels cleanly.
+                stub_short = b"#!/bin/sh\nsleep 0.85\nprintf 'PASS ok\\n'\n"
+                short_sha = client.upload_artifact(stub_short, kind="binary", producer="b")["sha256"]
+                client.enqueue_task({
+                    "task_id": "t-hb-extend",
+                    "kind": "disp_verify",
+                    "lease_s": 0.6,
+                    "payload": {"binary_sha": short_sha, "source_artifact_sha": src_sha, "mode": "test"},
+                })
+                w_hb = Worker(hub_url=hub.base_url, cache_dir=cache_dir, worker_id="w-hb", host="h")
+                r_hb = w_hb.run_once()
+                self.assertEqual(r_hb["status"], "done")
+
+                # Trigger 409 lease_lost by waiting until child starts, advancing hub clock, and reclaiming lease.
+                clock = FakeClock()
+                with _RunningHub(base / "hub-lost", clock=clock) as lost_hub:
+                    lc = HubClient(lost_hub.base_url)
+                    b_sha = lc.upload_artifact(stub_lost, kind="binary", producer="b")["sha256"]
+                    s_sha = lc.upload_artifact(sample_disp, kind="receipt", producer="b")["sha256"]
+                    lc.enqueue_task({
+                        "task_id": "t-lost",
+                        "kind": "disp_verify",
+                        "lease_s": 0.6,
+                        "max_attempts": 2,
+                        "payload": {"binary_sha": b_sha, "source_artifact_sha": s_sha, "mode": "test"},
+                    })
+                    w_lost = Worker(hub_url=lost_hub.base_url, cache_dir=cache_dir, worker_id="w-orig", host="h")
+
+                    def _steal() -> None:
+                        deadline = time.monotonic() + 5.0
+                        while time.monotonic() < deadline and not ready_lost.is_file():
+                            time.sleep(0.01)
+                        clock.advance(5.0)
+                        lc.lease_task({"worker_id": "w-thief", "capabilities": ["disp_verify"]})
+
+                    thief = threading.Thread(target=_steal, daemon=True)
+                    thief.start()
+                    r_lost = w_lost.run_once()
+                    thief.join(timeout=5.0)
+                    self.assertEqual(r_lost["status"], "lease_lost")
 
 
 if __name__ == "__main__":
