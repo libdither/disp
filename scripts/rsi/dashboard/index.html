@@ -108,6 +108,35 @@
 
   <section class="grid-2">
     <div class="card">
+      <h2>Hub Workers &amp; Remote Sync</h2>
+      <div class="kpi-row" id="hub-sync-kpis"></div>
+      <div id="hub-sync-box" class="meta">Hub / sync state not initialized.</div>
+    </div>
+    <div class="card">
+      <h2>Verified CAS &amp; Hub Task Queue</h2>
+      <div class="kpi-row" id="hub-cas-kpis"></div>
+      <div id="hub-cas-box" class="meta">No CAS / hub task queue data yet.</div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>Agent Blackboard Notes &amp; Claims</h2>
+      <div class="kpi-row" id="bb-kpis"></div>
+      <div id="bb-claims-box" class="kpi-row"></div>
+      <div id="bb-notes-box" class="meta">No blackboard notes recorded yet.</div>
+    </div>
+    <div class="card">
+      <h2>Hub, CAS &amp; Sync History</h2>
+      <div class="tabs" id="hub-hist-tabs"></div>
+      <div class="legend" id="hub-hist-legend"></div>
+      <svg class="chart" id="hub-hist-chart" viewBox="0 0 600 220"></svg>
+      <div class="meta" id="hub-hist-caption" style="margin-top:6px;"></div>
+    </div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
       <h2>Last Swarm Run &amp; Queue</h2>
       <div id="last-run-box" class="meta">No swarm runs recorded yet.</div>
       <div id="log-drawer" style="display:none; margin-top:10px;">
@@ -169,7 +198,16 @@ let selectedTarget = null;
 let selectedDisc = null;
 let selectedHwHist = "load";
 let selectedAgHist = "timeline_split";
+let selectedHubHist = "hub_tasks";
 let lastData = null;
+
+function fmtBytes(n) {
+  const v = Number(n || 0);
+  if (v >= 1024 * 1024 * 1024) return (v / (1024 * 1024 * 1024)).toFixed(2) + " GiB";
+  if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(2) + " MiB";
+  if (v >= 1024) return (v / 1024).toFixed(1) + " KiB";
+  return String(Math.round(v)) + " B";
+}
 
 function fmtTok(n) {
   const v = Number(n || 0);
@@ -457,6 +495,252 @@ function renderAgentAndHistory(data) {
   }
 }
 
+function renderHubSyncAndBlackboard(data, serverNowMs) {
+  const hub = data.hub || null;
+  const bb = data.blackboard || null;
+  const sync = data.hub_sync || null;
+  const hPts = (data.history && data.history.points) || [];
+
+  // 1. Worker pool & remote sync health
+  const syncKpis = document.getElementById("hub-sync-kpis"); clear(syncKpis);
+  const syncBox = document.getElementById("hub-sync-box"); clear(syncBox);
+
+  if (!hub && !sync) {
+    syncKpis.appendChild(pill("Not initialized", "muted"));
+    syncBox.appendChild(el("div", { class: "meta" }, "Hub worker registry and hub_sync_status.json are not initialized under the active state directory."));
+  } else {
+    if (hub) {
+      const online = hub.workers_online ?? 0;
+      const stale = hub.workers_stale ?? 0;
+      syncKpis.appendChild(pill(`Workers: ${online} online / ${stale} stale`, online > 0 ? "green" : (stale > 0 ? "amber" : "muted")));
+    }
+    if (sync) {
+      const rOk = sync.remotes_ok ?? 0;
+      const rErr = sync.remotes_error ?? 0;
+      const sAge = ageSeconds(sync.ts, serverNowMs);
+      const syncCls = sync.malformed ? "red" : (rErr > 0 ? "red" : (sync.stale ? "amber" : (rOk > 0 ? "green" : "muted")));
+      syncKpis.appendChild(pill(`Remotes: ${rOk} ok / ${rErr} err`, syncCls));
+      syncKpis.appendChild(pill(`Last sync: ${fmtAge(sAge)}`, sync.stale ? "amber" : "blue"));
+    } else {
+      syncKpis.appendChild(pill("Sync bridge: inactive", "muted"));
+    }
+
+    if (sync && sync.malformed) {
+      syncBox.appendChild(el("div", { class: "meta" }, "hub_sync_status.json is malformed; waiting for next atomic sync write."));
+    } else if (sync && (sync.remotes || []).length) {
+      const wrap = el("div", { style: "overflow-x:auto; margin-bottom:10px;" });
+      const tbl = el("table");
+      const thead = el("thead");
+      const thr = el("tr");
+      ["Remote", "Status", "Last Sync", "CAS (+/-)", "Tasks (+/-)", "BB (+/-)", "Error"].forEach(h => thr.appendChild(el("th", null, h)));
+      thead.appendChild(thr);
+      tbl.appendChild(thead);
+      const tb = el("tbody");
+      sync.remotes.forEach(r => {
+        const tr = el("tr");
+        tr.appendChild(el("td", null, r.remote || "?"));
+        const stTd = el("td");
+        stTd.appendChild(pill(r.ok ? "OK" : "ERROR", r.ok ? "green" : "red"));
+        tr.appendChild(stTd);
+        const rAge = ageSeconds(r.last_sync_ts, serverNowMs);
+        tr.appendChild(el("td", null, r.last_sync_ts ? `${fmtShortTime(r.last_sync_ts)} (${fmtAge(rAge)})` : "never"));
+        const c = r.cas || {};
+        const t = r.tasks || {};
+        const b = r.blackboard || {};
+        tr.appendChild(el("td", null, `+${c.pushed ?? 0} / -${c.pulled ?? 0}` + ((c.rejected || 0) > 0 ? ` (${c.rejected} rej)` : "")));
+        tr.appendChild(el("td", null, `+${t.pushed ?? 0} / -${t.pulled ?? 0}`));
+        tr.appendChild(el("td", null, `+${b.pushed ?? 0} / -${b.pulled ?? 0}`));
+        tr.appendChild(el("td", { class: "meta" }, r.error || "ok"));
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      syncBox.appendChild(wrap);
+    }
+
+    if (hub && (hub.workers || []).length) {
+      const wrap = el("div", { style: "overflow-x:auto;" });
+      const tbl = el("table");
+      const thead = el("thead");
+      const thr = el("tr");
+      ["Worker", "Arch / GPU", "State", "Active Task", "Done / Arts", "Last Seen"].forEach(h => thr.appendChild(el("th", null, h)));
+      thead.appendChild(thr);
+      tbl.appendChild(thead);
+      const tb = el("tbody");
+      hub.workers.slice(0, 12).forEach(w => {
+        const tr = el("tr");
+        const wTd = el("td");
+        wTd.appendChild(el("strong", null, w.worker_id || "?"));
+        if (w.remote || w.host) {
+          wTd.appendChild(el("div", { class: "meta" }, [w.remote, w.host].filter(Boolean).join(" · ")));
+        }
+        tr.appendChild(wTd);
+        tr.appendChild(el("td", null, `${w.arch || "any"} (${w.cores ?? 1}c${w.gpu ? ", GPU" : ""})`));
+        const stTd = el("td");
+        stTd.appendChild(pill(w.online ? "ONLINE" : "STALE", w.online ? "green" : "amber"));
+        tr.appendChild(stTd);
+        tr.appendChild(el("td", null, w.active_task_id || "idle"));
+        tr.appendChild(el("td", null, `${w.tasks_done ?? 0} / ${w.artifacts_published ?? 0}`));
+        const wAge = ageSeconds(w.last_seen, serverNowMs);
+        tr.appendChild(el("td", { class: "meta" }, fmtAge(wAge)));
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      syncBox.appendChild(wrap);
+    } else if (!sync || !(sync.remotes || []).length) {
+      syncBox.appendChild(el("div", { class: "meta" }, "No hub workers or synced remotes reported yet."));
+    }
+  }
+
+  // 2. Verified CAS stats & hub task queue
+  const casKpis = document.getElementById("hub-cas-kpis"); clear(casKpis);
+  const casBox = document.getElementById("hub-cas-box"); clear(casBox);
+  if (!hub) {
+    casKpis.appendChild(pill("Not initialized", "muted"));
+    casBox.appendChild(el("div", { class: "meta" }, "Verified CAS store and hub work queue are not initialized yet."));
+  } else {
+    const cas = hub.cas || {};
+    const tasks = hub.tasks || {};
+    casKpis.appendChild(pill(`CAS objects: ${cas.objects ?? 0}`, "blue"));
+    casKpis.appendChild(pill(`CAS size: ${fmtBytes(cas.total_bytes || 0)}`, "muted"));
+    casKpis.appendChild(pill(`Queued: ${tasks.queued ?? tasks.pending ?? 0}`, (tasks.queued || 0) > 0 ? "amber" : "muted"));
+    casKpis.appendChild(pill(`Running: ${tasks.running ?? tasks.leased ?? 0}`, (tasks.running || 0) > 0 ? "blue" : "muted"));
+    casKpis.appendChild(pill(`Done: ${tasks.done ?? 0}`, (tasks.done || 0) > 0 ? "green" : "muted"));
+    casKpis.appendChild(pill(`Failed: ${tasks.failed ?? 0}`, (tasks.failed || 0) > 0 ? "red" : "muted"));
+
+    const kindEntries = Object.entries(cas.by_kind || {});
+    if (kindEntries.length) {
+      const kindRow = el("div", { class: "kpi-row" });
+      kindEntries.forEach(([k, v]) => kindRow.appendChild(pill(`${k}: ${v}`, "muted")));
+      casBox.appendChild(kindRow);
+    }
+    if ((hub.malformed_files || []).length) {
+      casBox.appendChild(el("div", { class: "meta", style: "margin-bottom:8px; color:var(--amber);" }, "Malformed state files skipped: " + hub.malformed_files.join(", ")));
+    }
+    if ((cas.recent || []).length) {
+      const wrap = el("div", { style: "overflow-x:auto;" });
+      const tbl = el("table");
+      const thead = el("thead");
+      const thr = el("tr");
+      ["Digest", "Kind", "Size", "Producer", "Created"].forEach(h => thr.appendChild(el("th", null, h)));
+      thead.appendChild(thr);
+      tbl.appendChild(thead);
+      const tb = el("tbody");
+      cas.recent.slice(0, 8).forEach(a => {
+        const tr = el("tr");
+        const dTd = el("td");
+        dTd.appendChild(el("code", null, a.sha256 || ""));
+        tr.appendChild(dTd);
+        tr.appendChild(el("td", null, a.kind || ""));
+        tr.appendChild(el("td", null, fmtBytes(a.size || 0)));
+        tr.appendChild(el("td", null, a.producer || "-"));
+        tr.appendChild(el("td", { class: "meta" }, fmtShortTime(a.created_at)));
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      casBox.appendChild(wrap);
+    } else {
+      casBox.appendChild(el("div", { class: "meta" }, "CAS store is empty (0 verified artifacts)."));
+    }
+  }
+
+  // 3. Recent agent blackboard notes & active claims
+  const bbKpis = document.getElementById("bb-kpis"); clear(bbKpis);
+  const bbClaims = document.getElementById("bb-claims-box"); clear(bbClaims);
+  const bbNotes = document.getElementById("bb-notes-box"); clear(bbNotes);
+  if (!bb) {
+    bbKpis.appendChild(pill("Not initialized", "muted"));
+    bbNotes.appendChild(el("div", { class: "meta" }, "No blackboard.jsonl found under the active state directory."));
+  } else {
+    bbKpis.appendChild(pill(`Notes: ${bb.total_notes ?? 0}`, "blue"));
+    bbKpis.appendChild(pill(`Active claims: ${bb.active_claims_count ?? 0}`, (bb.active_claims_count || 0) > 0 ? "green" : "muted"));
+    Object.entries(bb.counts_by_kind || {}).forEach(([k, v]) => {
+      bbKpis.appendChild(pill(`${k}: ${v}`, k === "alert" && v > 0 ? "amber" : "muted"));
+    });
+    if ((bb.malformed_lines || 0) > 0) {
+      bbKpis.appendChild(pill(`Malformed lines: ${bb.malformed_lines}`, "amber"));
+    }
+
+    (bb.active_claims || []).slice(0, 6).forEach(c => {
+      bbClaims.appendChild(pill(`CLAIM ${c.topic} · ${c.author}`, "green"));
+    });
+
+    const notes = bb.recent_notes || [];
+    if (!notes.length) {
+      bbNotes.appendChild(el("div", { class: "meta" }, "Blackboard initialized with 0 valid notes."));
+    } else {
+      const wrap = el("div", { style: "overflow-x:auto;" });
+      const tbl = el("table");
+      const thead = el("thead");
+      const thr = el("tr");
+      ["Time", "Kind", "Author", "Topic", "Message"].forEach(h => thr.appendChild(el("th", null, h)));
+      thead.appendChild(thr);
+      tbl.appendChild(thead);
+      const tb = el("tbody");
+      notes.slice(0, 12).forEach(n => {
+        const tr = el("tr");
+        tr.appendChild(el("td", { class: "meta" }, fmtShortTime(n.ts)));
+        const kTd = el("td");
+        const kCls = n.kind === "alert" ? "red" : n.kind === "finding" ? "green" : n.kind === "claim" ? "blue" : "muted";
+        kTd.appendChild(pill(n.kind || "?", kCls));
+        tr.appendChild(kTd);
+        tr.appendChild(el("td", null, n.author || "?"));
+        tr.appendChild(el("td", null, n.topic || "?"));
+        tr.appendChild(el("td", null, n.summary || "-"));
+        tb.appendChild(tr);
+      });
+      tbl.appendChild(tb);
+      wrap.appendChild(tbl);
+      bbNotes.appendChild(wrap);
+    }
+  }
+
+  // 4. Hub, CAS & Sync compact history chart
+  const hubTabs = document.getElementById("hub-hist-tabs"); clear(hubTabs);
+  [
+    ["hub_tasks", "Workers & Tasks"],
+    ["hub_cas", "CAS & Blackboard"],
+    ["hub_sync", "Sync Remotes"],
+  ].forEach(([k, lbl]) => {
+    const b = el("button", { class: "tab" + (k === selectedHubHist ? " active" : "") }, lbl);
+    b.addEventListener("click", () => { selectedHubHist = k; if (lastData) renderHubSyncAndBlackboard(lastData, serverNowMs); });
+    hubTabs.appendChild(b);
+  });
+
+  if (selectedHubHist === "hub_tasks") {
+    const series = [
+      { name: "Workers Online", color: SERIES_COLORS[1], points: hPts.map(p => ({ ts: p.ts, v: p.hub_workers_online })) },
+      { name: "Tasks Queued", color: SERIES_COLORS[2], points: hPts.map(p => ({ ts: p.ts, v: p.hub_tasks_queued })) },
+      { name: "Tasks Running", color: SERIES_COLORS[0], points: hPts.map(p => ({ ts: p.ts, v: p.hub_tasks_running })) },
+      { name: "Tasks Done", color: SERIES_COLORS[3], points: hPts.map(p => ({ ts: p.ts, v: p.hub_tasks_done })) },
+    ];
+    renderMultiSeriesChart("hub-hist-chart", "hub-hist-legend", "hub-hist-caption", series, "", {
+      minV: 0,
+      emptyText: "Waiting for hub / CAS samples in telemetry-history.jsonl...",
+    });
+  } else if (selectedHubHist === "hub_cas") {
+    const series = [
+      { name: "CAS Objects", color: SERIES_COLORS[0], points: hPts.map(p => ({ ts: p.ts, v: p.hub_cas_objects })) },
+      { name: "Blackboard Notes", color: SERIES_COLORS[4], points: hPts.map(p => ({ ts: p.ts, v: p.hub_bb_notes })) },
+    ];
+    renderMultiSeriesChart("hub-hist-chart", "hub-hist-legend", "hub-hist-caption", series, "", {
+      minV: 0,
+      emptyText: "Waiting for CAS / blackboard samples in telemetry-history.jsonl...",
+    });
+  } else {
+    const series = [
+      { name: "Remotes OK", color: SERIES_COLORS[1], points: hPts.map(p => ({ ts: p.ts, v: p.hub_remotes_ok })) },
+      { name: "Remotes Error", color: SERIES_COLORS[5], points: hPts.map(p => ({ ts: p.ts, v: p.hub_remotes_error })) },
+    ];
+    renderMultiSeriesChart("hub-hist-chart", "hub-hist-legend", "hub-hist-caption", series, "", {
+      minV: 0,
+      emptyText: "Waiting for hub sync samples in telemetry-history.jsonl...",
+    });
+  }
+}
+
 function el(tag, attrs, text) {
   const node = document.createElement(tag);
   if (attrs) for (const [k, v] of Object.entries(attrs)) {
@@ -653,6 +937,9 @@ async function refresh() {
 
     // Agent Token Spend vs Compute Wait + History Charts
     renderAgentAndHistory(data);
+
+    // Hub Workers, Remote Sync, Verified CAS, Blackboard & History
+    renderHubSyncAndBlackboard(data, serverNowMs);
 
     // Last run & queue
     const lr = document.getElementById("last-run-box");

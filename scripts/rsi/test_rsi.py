@@ -32,7 +32,15 @@ from rsi.common import (
     write_json_atomic,
 )
 from rsi.dashboard_server import make_handler
-from rsi.watchdog import build_history_view, evaluate_circuit_breakers, make_history_point
+from rsi.watchdog import (
+    build_history_view,
+    collect_blackboard_snapshot,
+    collect_hub_snapshot,
+    collect_hub_sync_snapshot,
+    evaluate_circuit_breakers,
+    make_history_point,
+    run_once,
+)
 
 
 class RsiPhase0Tests(unittest.TestCase):
@@ -404,6 +412,178 @@ class RsiPhase0Tests(unittest.TestCase):
         ts_list = [parse_utc(pt["ts"]) for pt in capped["points"]]
         max_gap_s = max((b - a).total_seconds() for a, b in zip(ts_list, ts_list[1:]))
         self.assertLessEqual(max_gap_s, 180.0)  # <= 3 min max stride, never a 90m gap!
+
+    def test_watchdog_hub_blackboard_sync_snapshots_absent_present_and_malformed(self) -> None:
+        import datetime as dt
+        import hashlib
+        from rsi.blackboard import post_record
+        from rsi.hub import HubState
+
+        now_dt = dt.datetime(2026, 7, 1, 12, 0, 0, tzinfo=dt.timezone.utc)
+
+        # 1. Absent state dir -> gracefully returns None without creating hub files or crashing.
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-wd-absent-") as td:
+            state = Path(td) / "state"
+            state.mkdir()
+            self.assertIsNone(collect_hub_snapshot(state, now=now_dt))
+            self.assertIsNone(collect_blackboard_snapshot(state, now=now_dt))
+            self.assertIsNone(collect_hub_sync_snapshot(state / "hub_sync_status.json", now=now_dt))
+
+            cfg = {"state_dir": str(state), "workers": [], "prune_mod_cache": False}
+            res = run_once(cfg, dry_run=True)
+            self.assertFalse(res["skipped"])
+            summary = read_json(state / "dashboard-summary.json")
+            self.assertIsNone(summary["hub"])
+            self.assertIsNone(summary["blackboard"])
+            self.assertIsNone(summary["hub_sync"])
+            self.assertNotIn("hub", make_history_point("2026-07-01T12:00:00Z", {}, [], {}, {}))
+
+        # 2. Present hub, blackboard, and hub_sync_status -> compact summary & history counters populated.
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-wd-present-") as td:
+            base = Path(td)
+            state = base / "state"
+            hub_dir = base / "hub"
+            bb_dir = base / "bb"
+
+            hub = HubState(hub_dir, clock=lambda: now_dt)
+            b1 = b'{"rule": 1}\n'
+            s1 = hashlib.sha256(b1).hexdigest()
+            hub.put_artifact(s1, b1, kind="wire_rule", producer="w-live")
+
+            hub.enqueue_task({"task_id": "t-done", "kind": "noop_echo", "arch": "any", "priority": 20, "payload": {}})
+            hub.enqueue_task({"task_id": "t-run", "kind": "noop_echo", "arch": "any", "priority": 10, "payload": {}})
+            hub.enqueue_task({"task_id": "t-q", "kind": "noop_echo", "arch": "any", "priority": 0, "payload": {}})
+            leased_done = hub.lease_task({"worker_id": "w-live", "host": "h1", "arch": "aarch64", "cores": 8, "gpu": True})
+            self.assertEqual(leased_done["task_id"], "t-done")
+            hub.complete_task({"worker_id": "w-live", "task_id": "t-done", "status": "done", "output_artifacts": [s1]})
+            leased_run = hub.lease_task({"worker_id": "w-live", "host": "h1", "arch": "aarch64", "cores": 8, "gpu": True})
+            self.assertEqual(leased_run["task_id"], "t-run")
+
+            # Inject one stale worker into hub-workers.json.
+            w_raw = read_json(hub_dir / "hub-workers.json")
+            w_raw["workers"]["w-stale"] = {
+                "worker_id": "w-stale",
+                "host": "old-node",
+                "arch": "x86_64",
+                "cores": 4,
+                "gpu": False,
+                "capabilities": [],
+                "last_seen": "2026-07-01T10:00:00Z",
+                "active_task_id": None,
+                "tasks_done": 3,
+                "artifacts_published": 1,
+            }
+            write_json_atomic(hub_dir / "hub-workers.json", w_raw, hub_dir / "locks/hub_workers_io.lock")
+
+            post_record(bb_dir, kind="claim", author="agent-a", topic="assoc", summary="active claim", ttl_s=600, ts=now_dt)
+            post_record(bb_dir, kind="finding", author="agent-b", topic="wire", summary="found rule", artifact_sha=s1, ts=now_dt)
+
+            sync_path = hub_dir / "hub_sync_status.json"
+            write_json_atomic(
+                sync_path,
+                {
+                    "schema": 1,
+                    "ts": "2026-07-01T11:59:30Z",
+                    "totals": {"remotes_total": 2, "remotes_ok": 1, "remotes_error": 1, "cas_pushed": 1, "cas_pulled": 2},
+                    "remotes": {
+                        "worker-a": {"remote": "worker-a", "ok": True, "last_sync_ts": "2026-07-01T11:59:30Z", "cas": {"pushed": 1, "pulled": 2}},
+                        "worker-b": {"remote": "worker-b", "ok": False, "last_sync_ts": "2026-07-01T11:59:30Z", "error": "timeout"},
+                    },
+                },
+                hub_dir / "locks/hub_sync_status.lock",
+            )
+
+            hub_snap = collect_hub_snapshot(hub_dir, now=now_dt)
+            self.assertIsNotNone(hub_snap)
+            self.assertEqual(hub_snap["workers_online"], 1)
+            self.assertEqual(hub_snap["workers_stale"], 1)
+            self.assertEqual(hub_snap["tasks"]["queued"], 1)
+            self.assertEqual(hub_snap["tasks"]["running"], 1)
+            self.assertEqual(hub_snap["tasks"]["done"], 1)
+            self.assertEqual(hub_snap["cas"]["objects"], 1)
+            self.assertEqual(hub_snap["cas"]["total_bytes"], len(b1))
+
+            bb_snap = collect_blackboard_snapshot(bb_dir, now=now_dt)
+            self.assertIsNotNone(bb_snap)
+            self.assertEqual(bb_snap["total_notes"], 2)
+            self.assertEqual(bb_snap["active_claims_count"], 1)
+            self.assertEqual(len(bb_snap["recent_notes"]), 2)
+
+            sync_snap = collect_hub_sync_snapshot(sync_path, now=now_dt)
+            self.assertIsNotNone(sync_snap)
+            self.assertEqual(sync_snap["remotes_ok"], 1)
+            self.assertEqual(sync_snap["remotes_error"], 1)
+            self.assertFalse(sync_snap["malformed"])
+
+            # Verify history point + view + full watchdog run_once integration with overrides.
+            hp = make_history_point(
+                "2026-07-01T12:00:00Z",
+                {"load_1m": 1.0, "mem_used_gb": 4.0, "mem_total_gb": 16.0, "disk_free_gb": 80.0},
+                [],
+                {"running": 0, "awaiting_gate": 0, "promoted": 0, "rejected": 0},
+                {"enabled": False},
+                hub=hub_snap,
+                blackboard=bb_snap,
+                hub_sync=sync_snap,
+            )
+            self.assertEqual(hp["hub"]["workers_online"], 1)
+            self.assertEqual(hp["hub"]["tasks_queued"], 1)
+            self.assertEqual(hp["hub"]["tasks_running"], 1)
+            self.assertEqual(hp["hub"]["tasks_done"], 1)
+            self.assertEqual(hp["hub"]["cas_objects"], 1)
+            self.assertEqual(hp["hub"]["bb_notes"], 2)
+            self.assertEqual(hp["hub"]["remotes_ok"], 1)
+            self.assertEqual(hp["hub"]["remotes_error"], 1)
+
+            hv = build_history_view([hp])
+            self.assertEqual(hv["points"][0]["hub_cas_objects"], 1)
+            self.assertEqual(hv["points"][0]["hub_bb_notes"], 2)
+            self.assertEqual(hv["points"][0]["hub_remotes_ok"], 1)
+            self.assertEqual(hv["points"][0]["hub_remotes_error"], 1)
+
+            cfg = {"state_dir": str(state), "workers": [], "prune_mod_cache": False}
+            run_once(cfg, dry_run=False, hub_dir=hub_dir, blackboard_dir=bb_dir, sync_status_path=sync_path)
+            summary = read_json(state / "dashboard-summary.json")
+            self.assertEqual(summary["hub"]["cas"]["objects"], 1)
+            self.assertEqual(summary["blackboard"]["total_notes"], 2)
+            self.assertEqual(summary["hub_sync"]["remotes_ok"], 1)
+            hist_rows = read_jsonl(state / "telemetry-history.jsonl")
+            self.assertEqual(len(hist_rows), 1)
+            self.assertEqual(hist_rows[0]["hub"]["cas_objects"], 1)
+
+        # 3. Malformed / corrupt JSON and JSONL files must never crash watchdog.
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-wd-corrupt-") as td:
+            state = Path(td) / "state"
+            (state / "cas" / "meta" / "aa").mkdir(parents=True)
+            (state / "hub-queue.json").write_text("{corrupt json", encoding="utf-8")
+            (state / "hub-workers.json").write_text("[]", encoding="utf-8")
+            (state / "cas" / "meta" / "aa" / ("a" * 64 + ".json")).write_text("not json", encoding="utf-8")
+            (state / "hub_sync_status.json").write_text("{broken", encoding="utf-8")
+            (state / "blackboard.jsonl").write_text(
+                "{truncated\n"
+                + json.dumps({"kind": "invalid_kind", "author": "a", "topic": "t"}) + "\n"
+                + json.dumps({"id": "bb-ok", "ts": "2026-07-01T11:55:00Z", "kind": "finding", "author": "a", "topic": "ok", "summary": "still readable"}) + "\n",
+                encoding="utf-8",
+            )
+
+            hub_bad = collect_hub_snapshot(state, now=now_dt)
+            self.assertIsNotNone(hub_bad)
+            self.assertIn("hub-queue.json", hub_bad["malformed_files"])
+            self.assertIn("hub-workers.json", hub_bad["malformed_files"])
+
+            bb_bad = collect_blackboard_snapshot(state, now=now_dt)
+            self.assertIsNotNone(bb_bad)
+            self.assertEqual(bb_bad["total_notes"], 1)
+            self.assertEqual(bb_bad["malformed_lines"], 2)
+
+            sync_bad = collect_hub_sync_snapshot(state / "hub_sync_status.json", now=now_dt)
+            self.assertIsNotNone(sync_bad)
+            self.assertTrue(sync_bad["malformed"])
+            self.assertFalse(sync_bad["ok"])
+
+            cfg = {"state_dir": str(state), "workers": [], "prune_mod_cache": False}
+            res_corrupt = run_once(cfg, dry_run=True)
+            self.assertFalse(res_corrupt["skipped"])
 
 
 if __name__ == "__main__":
