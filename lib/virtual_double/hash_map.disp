@@ -1,0 +1,188 @@
+// Verified binary hash-trie maps (`HashMap`, `TrieMap`, `TreeHash`) for VDC representation refinement.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use "cell.disp"
+
+let Rows := List(Tree)
+
+/// Association-list lookup on `Rows` (`t(v)` on hit, `t` on miss).
+raw lookup_row : Rows -> Tree -> Tree := raw_assoc_lookup
+
+// ---- 1. `HashMap`: generic verified map laws and inductive builder ----
+
+/// Empty-map lookup law on a `Tree`-backed map: every query against `empty` misses (`t`).
+MapEmpty : {empty : Tree, get : Tree -> Tree -> Tree} -> Type_0 :=>
+	{k : Tree} -> Eq(get(empty, k), t)
+
+/// Single-insertion map law on a `Tree`-backed map: `put` shadows matching keys and preserves all others.
+MapLaw : {get : Tree -> Tree -> Tree, put : Tree -> Tree -> Tree} -> Type_0 :=>
+	{m : Tree, row : Tree, k : Tree} ->
+		Eq(get(put(m, row), k), if (row.fst == k) { t(row.snd) } else { get(m, k) })
+
+/// Leaf-bucket lookup on arbitrary `Tree` buckets (total via `triage`; `t(v)` on hit, `t` on miss).
+raw let rec leaf_get : Tree -> Tree -> Tree := {m, k} =>
+	triage(t, {_} => t, {row, tl} => if (row.fst == k) { t(row.snd) } else { leaf_get(tl, k) }, m)
+
+/// Leaf-bucket insertion (prepends `row` to the bucket list).
+raw let leaf_put : Tree -> Tree -> Tree := {rows, row} => cons(row, rows)
+
+/// Representation relation: verified map `m : Tree` represents association list `rows`.
+HashMapRel : {get : Tree -> Tree -> Tree} -> Rows -> Tree -> Type_0 :=>
+	{rows, m} => {k : Tree} -> Eq(lookup_row(rows, k), get(m, k))
+
+/// Build any verified map from `rows` preserving first-occurrence precedence.
+raw rec hash_map_build : {rows : Rows, empty : Tree, put : Tree -> Tree -> Tree} -> Tree :=>
+	if (rows.is_nil) { empty } else { put(hash_map_build(rows.tail, empty, put), rows.head) }
+
+/// Insertion VDC cell for any map backend satisfying `MapLaw`.
+HashMap.put_cell : {get : Tree -> Tree -> Tree, put : Tree -> Tree -> Tree,
+	hl : MapLaw(get, put), row : Tree} ->
+	RelCell(Rows, Tree, Rows, Tree, HashMapRel(get), HashMapRel(get),
+		cons(row), {m} => put(m, row)) :=>
+	{_rows, m, rel, k} =>
+		seq(hl(m, row, k), if (row.fst == k) { qed } else { seq(rel(k), qed) })
+
+/// Generic inductive correctness of `hash_map_build` for any `(empty, get, put)` backend.
+rec HashMap.build_rel : {rows : Rows, empty : Tree, get : Tree -> Tree -> Tree, put : Tree -> Tree -> Tree,
+	he : MapEmpty(empty, get), hl : MapLaw(get, put)} ->
+	HashMapRel(get, rows, hash_map_build(rows, empty, put)) :=
+	{rows} => if (rows.is_nil) {
+		{_empty, _get, _put, he, _hl, k} => seq(he(k), qed)
+	} else {
+		{empty, get, put, he, hl} =>
+			HashMap.put_cell(get, put, hl, rows.head, rows.tail,
+				hash_map_build(rows.tail, empty, put),
+				HashMap.build_rel(rows.tail, empty, get, put, he, hl))
+	}
+
+// ---- 2. `TrieMap` & `TreeHash`: inductive d-bit binary hash-trie (32 buckets) for concentrated keys ----
+
+/// Build an empty binary hash-trie of depth `d` (`2^d` leaf buckets).
+raw rec trie_empty : Nat -> Tree := {d} =>
+	if (is_zero(d)) { [] }
+	else { let sub := trie_empty(nat_pred(d)); (sub, sub) }
+
+/// Look up key `k` along bit path `bs` in a depth-`d` binary hash-trie `m`.
+raw rec trie_get_n : Nat -> List(Bool) -> Tree -> Tree -> Tree := {d, bs, m, k} =>
+	if (is_zero(d)) { leaf_get(m, k) }
+	else if (bs.head) { trie_get_n(nat_pred(d), bs.tail, m.snd, k) }
+	else { trie_get_n(nat_pred(d), bs.tail, m.fst, k) }
+
+/// Insert `row` along bit path `bs` in a depth-`d` binary hash-trie `m`.
+raw rec trie_put_n : Nat -> List(Bool) -> Tree -> Tree -> Tree := {d, bs, m, row} =>
+	if (is_zero(d)) { leaf_put(m, row) }
+	else if (bs.head) { (m.fst, trie_put_n(nat_pred(d), bs.tail, m.snd, row)) }
+	else { (trie_put_n(nat_pred(d), bs.tail, m.fst, row), m.snd) }
+
+/// Hash-indexed lookup in a depth-`d` binary hash-trie (computes `hash(k)` once).
+trie_hash_get : {d : Nat, hash : Tree -> List(Bool), m : Tree, k : Tree} -> Tree :=>
+	trie_get_n(d, hash(k), m, k)
+
+/// Hash-indexed insertion into a depth-`d` binary hash-trie (computes `hash(row.fst)` once).
+trie_hash_put : {d : Nat, hash : Tree -> List(Bool), m : Tree, row : Tree} -> Tree :=>
+	trie_put_n(d, hash(row.fst), m, row)
+
+/// Empty depth-`d` binary hash-trie misses every key along every bit path.
+rec trie_empty_ok : {d : Nat, bs : List(Bool), k : Tree} ->
+	Eq(trie_get_n(d, bs, trie_empty(d), k), t) :=
+	{d} => if (is_zero(d)) { {_bs, _k} => qed }
+	else {
+		{bs, k} =>
+			if (bs.head) { trie_empty_ok(nat_pred(d), bs.tail, k) }
+			else { trie_empty_ok(nat_pred(d), bs.tail, k) }
+	}
+
+/// Same-path lookup-after-insert law when `row.fst == k`.
+rec trie_law_hit : {d : Nat, bs : List(Bool), m : Tree, row : Tree, k : Tree} ->
+	if (row.fst == k) { Eq(trie_get_n(d, bs, trie_put_n(d, bs, m, row), k), t(row.snd)) }
+	else { Unit } :=
+	{d} => if (is_zero(d)) {
+		{_bs, _m, row, k} => if (row.fst == k) { qed } else { unit }
+	} else {
+		{bs, m, row, k} =>
+			if (row.fst == k) {
+				if (bs.head) { trie_law_hit(nat_pred(d), bs.tail, m.snd, row, k) }
+				else { trie_law_hit(nat_pred(d), bs.tail, m.fst, row, k) }
+			} else { unit }
+	}
+
+/// Distinct-key lookup-after-insert preservation along arbitrary bit paths `br` and `bk`.
+rec trie_law_neq : {d : Nat, br : List(Bool), bk : List(Bool), m : Tree, row : Tree, k : Tree} ->
+	if (row.fst == k) { Unit }
+	else { Eq(trie_get_n(d, bk, trie_put_n(d, br, m, row), k), trie_get_n(d, bk, m, k)) } :=
+	{d} => if (is_zero(d)) {
+		{_br, _bk, _m, row, k} => if (row.fst == k) { unit } else { qed }
+	} else {
+		{br, bk, m, row, k} =>
+			if (row.fst == k) { unit }
+			else if (br.head) {
+				if (bk.head) { trie_law_neq(nat_pred(d), br.tail, bk.tail, m.snd, row, k) }
+				else { qed }
+			} else {
+				if (bk.head) { qed }
+				else { trie_law_neq(nat_pred(d), br.tail, bk.tail, m.fst, row, k) }
+			}
+	}
+
+/// Depth-`d` hash-trie empty map law for any bit-hash function `hash`.
+trie_hash_empty_ok : {d : Nat, hash : Tree -> List(Bool)} ->
+	MapEmpty(trie_empty(d), trie_hash_get(d, hash)) :=>
+	{k} => trie_empty_ok(d, hash(k), k)
+
+/// Depth-`d` hash-trie `MapLaw` for any bit-hash function `hash` (exact even under hash collisions).
+trie_hash_law : {d : Nat, hash : Tree -> List(Bool)} ->
+	MapLaw(trie_hash_get(d, hash), trie_hash_put(d, hash)) :=>
+	{m, row, k} =>
+		if (row.fst == k) { trie_law_hit(d, hash(k), m, row, k) }
+		else { trie_law_neq(d, hash(row.fst), hash(k), m, row, k) }
+
+let Bits5 := Pair(Bool, Pair(Bool, Pair(Bool, Pair(Bool, Bool))))
+raw let xor_b : Bool -> Bool -> Bool := {a, b} => if (a) { not(b) } else { b }
+
+/// Feed one bit into a 5-bit LFSR state (`x^5 + x^2 + 1`, maximal period 31).
+raw let lfsr5_bit : Bits5 -> Bool -> Bits5 := {s, bit} => {
+	let (b0, b1, b2, b3, b4) := s
+	(xor_b(b4, bit), b0, xor_b(b1, b4), b2, b3)
+}
+
+/// Mix unary-Nat parity and mod-4 structure into the 5-bit LFSR in at most `budget` steps.
+raw let rec nat_mix_go : Tree -> Nat -> Bool -> Bool -> Bits5 -> Bits5 := {x, budget, b0, b1, s} =>
+	if (is_zero(budget)) { lfsr5_bit(lfsr5_bit(s, b0), b1) }
+	else if (is_fork(x)) {
+		nat_mix_go(x.snd, nat_pred(budget), not(b0), if (b0) { not(b1) } else { b1 }, s)
+	} else { lfsr5_bit(lfsr5_bit(s, b0), b1) }
+
+/// Mix an arbitrary tree (strings, long prefixes, shared suffixes, compound forks) into 5 bits.
+raw let rec hash5_mix : Tree -> Nat -> Bits5 -> Bits5 := {x, budget, s} =>
+	if (is_zero(budget)) { s }
+	else {
+		triage(
+			lfsr5_bit(s, false),
+			{c} => hash5_mix(c, nat_pred(budget), lfsr5_bit(s, true)),
+			{h, tl} =>
+				if (is_leaf(h)) { nat_mix_go(x, 128, false, false, s) }
+				else {
+					let s1 := hash5_mix(h, 8, lfsr5_bit(s, true))
+					hash5_mix(tl, nat_pred(budget), s1)
+				},
+			x)
+	}
+
+/// 5-bit structural tree hash (32 buckets) spreading shared prefixes, shared suffixes, and compound trees.
+rec tree_hash5 : Tree -> List(Bool) := {x} => {
+	let (b0, b1, b2, b3, b4) := hash5_mix(x, 32, (true, false, true, false, false))
+	[b0, b1, b2, b3, b4]
+}
+
+/// Generic depth-`d` verified hash-trie builder for any bit-hash function `hash`.
+trie_hash_build : {d : Nat, hash : Tree -> List(Bool), rows : Rows} -> Tree :=>
+	hash_map_build(rows, trie_empty(d), trie_hash_put(d, hash))
+
+/// Generic `HashMapRel` witness for `trie_hash_build(d, hash, rows)`.
+rec trie_hash_rel : {d : Nat, hash : Tree -> List(Bool), rows : Rows} ->
+	HashMapRel(trie_hash_get(d, hash), rows, trie_hash_build(d, hash, rows)) :=>
+	HashMap.build_rel(rows, trie_empty(d), trie_hash_get(d, hash), trie_hash_put(d, hash),
+		trie_hash_empty_ok(d, hash), trie_hash_law(d, hash))
