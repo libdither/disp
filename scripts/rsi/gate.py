@@ -219,6 +219,7 @@ def run_gate(
                 ("sync_examples", [sys.executable, "scripts/sync-examples.py", "--check"], 120),
                 ("compiler_key", ["./scripts/test-compiler-key.sh"], 120),
                 ("export_core", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check"], 180),
+                ("export_min", [sys.executable, "core/export_min.py", "--compiler", str(incumbent), "--check"], 180),
                 ("export_ext", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check", "--ext"], 180),
                 ("web_snap", [sys.executable, "scripts/web-compiler.py", "--ensure", "--no-download", "--compiler", str(incumbent)], 120),
                 ("lint_docs", [str(incumbent), "lint", "--strict", "--docs", "core", "lib"], 240),

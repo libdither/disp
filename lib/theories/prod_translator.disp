@@ -1,0 +1,153 @@
+// Universally verified Layer 2 production translators (`D_no_stepgoal`, `D_no_memo_with`, `D_prod_with`)
+// proving `SameClaim` and `RefinesType` for any certified checker `M` (including Layer 1 `core/min_kernel.disp`).
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+let elab_settings := cons(("seed_depth", 10), elab_settings)
+open use "../../core/primitives.disp"
+open use "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use "checker_refinement.disp"
+
+let Min := use raw "../../core/min_kernel.disp"
+let MinW := use raw "min_witness_bundle.disp"
+
+/// Unary addition on kernel fuel budgets (first arg structurally decreasing for `IndOp`).
+rec fuel_add : Tree -> Tree -> Tree := {a, b} =>
+	if let Fork(_z, a1) = a { succ(fuel_add(a1, b)) } else { b }
+
+let _fa := (fuel_add : Tree -> Tree -> Tree)
+
+/// Structural proof-tree translator absorbing `PureOp.StepGoal` (tag 5) into the next goal-stepping op.
+rec elim_stepgoal_pf : Tree -> Tree -> Tree := {pf, acc} =>
+	if let Fork(l, r) = pf {
+		if (is_fork(l) && is_leaf(l.fst)) {
+			let op := l.snd
+			if (is_fork(op)) {
+				let (tag, arg) := op
+				if (tag == 5) { elim_stepgoal_pf(r, fuel_add(acc, arg)) }
+				else if (tag == 0 || tag == 6 || tag == 10 || tag == 13 || tag == 15 || tag == 16) {
+					eff_op((tag, fuel_add(acc, arg)), elim_stepgoal_pf(r, 0))
+				} else if (tag == 1) {
+					let k1 := if let Fork(k0, k2) = r { (elim_stepgoal_pf(k0, 0), elim_stepgoal_pf(k2, 0)) } else { r }
+					eff_op((1, fuel_add(acc, arg)), k1)
+				} else if (tag == 8) {
+					let eff_s := if (is_leaf(arg)) { 32 } else { arg }
+					eff_op((8, fuel_add(acc, eff_s)), elim_stepgoal_pf(r, 0))
+				} else if (tag == 9 && is_fork(arg)) {
+					eff_op((9, (fuel_add(acc, arg.fst), arg.snd)), elim_stepgoal_pf(r, 0))
+				} else if (tag == 4 || tag == 7 || tag == 11) {
+					let k1 := if let Fork(k0, k2) = r { (elim_stepgoal_pf(k0, 0), elim_stepgoal_pf(k2, acc)) } else { r }
+					eff_op(op, k1)
+				} else {
+					eff_op(op, elim_stepgoal_pf(r, acc))
+				}
+			} else { eff_op(op, elim_stepgoal_pf(r, acc)) }
+		} else { (elim_stepgoal_pf(l, acc), elim_stepgoal_pf(r, acc)) }
+	} else { pf }
+
+let _esp := (elim_stepgoal_pf : Tree -> Tree -> Tree)
+
+/// Structurally recursive DAG translator eliminating `PureOp.StepGoal` across a certificate tree.
+rec d_no_stepgoal_go : Tree -> Bool -> Tree := {node, is_node} =>
+	if (is_node) {
+		if (is_cert_node(node)) {
+			let (row, deps, ty, val, pf) := node
+			Cert.new(row, d_no_stepgoal_go(deps, false), ty, val, elim_stepgoal_pf(pf, 0))
+		} else { node }
+	} else if let Fork(dep, rest) = node {
+		cons(d_no_stepgoal_go(dep, true), d_no_stepgoal_go(rest, false))
+	} else { node }
+
+/// Total certificate translator eliminating `PureOp.StepGoal` (tag 5).
+D_no_stepgoal : Tree -> Tree := {c} => d_no_stepgoal_go(c, true)
+
+/// Parametric context-guided DAG translator threading verified dependency assumptions through `step_pf`.
+rec d_no_memo_go : Tree -> Bool -> Tree -> Tree ->
+	(Tree -> Tree -> Tree -> Tree -> Tree) -> (Tree -> Tree -> Tree -> Tree) -> Pair(Tree, Tree) :=
+	{node, is_node, env, init_env, step_pf, import_ty} =>
+		if (is_node) {
+			if (is_cert_node(node)) {
+				let (row, deps, ty, val, pf) := node
+				let (deps1, env1) := d_no_memo_go(deps, false, init_env, init_env, step_pf, import_ty)
+				(Cert.new(row, deps1, ty, val, step_pf(env1, ty, val, pf)), env)
+			} else { (node, env) }
+		} else if let Fork(dep, rest) = node {
+			let (d1, _e0) := d_no_memo_go(dep, true, init_env, init_env, step_pf, import_ty)
+			let next := import_ty(Cert.val(d1), env, Cert.ty(d1))
+			let (r1, e1) := d_no_memo_go(rest, false, next, init_env, step_pf, import_ty)
+			(cons(d1, r1), e1)
+		} else { (node, env) }
+
+/// Parametric certificate translator lifting any proof-tree rewriter `step_pf` + dep importer `import_ty`.
+D_no_memo_with : Tree -> (Tree -> Tree -> Tree -> Tree -> Tree) -> (Tree -> Tree -> Tree -> Tree) -> Tree -> Tree :=
+	{init_env, step_pf, import_ty, c} => d_no_memo_go(c, true, init_env, init_env, step_pf, import_ty).fst
+
+/// Combined parametric translator eliminating `IndOp.MemoEval` then `PureOp.StepGoal`.
+D_prod_with : Tree -> (Tree -> Tree -> Tree -> Tree -> Tree) -> (Tree -> Tree -> Tree -> Tree) -> Tree -> Tree :=
+	{init_env, step_pf, import_ty, c} => D_no_stepgoal(D_no_memo_with(init_env, step_pf, import_ty, c))
+
+// ---- Universal SameClaim proofs (for every certificate `c : Tree`) ----
+
+/// `D_no_stepgoal` preserves `(Cert.ty, Cert.val, root row)` and transitive row policy.
+d_no_stepgoal_same_claim : {c : Tree} ->
+	Eq(cert_header_ok(c), true) -> Eq(same_claim_check(c, D_no_stepgoal(c)), true) :=
+	{c, h} => if (is_cert_node(c)) { seq(h, t) } else { seq(h, t) }
+
+/// `D_no_memo_with` preserves `(Cert.ty, Cert.val, root row)` and transitive row policy for any rewriter.
+d_no_memo_same_claim : {init_env : Tree,
+	step_pf : Tree -> Tree -> Tree -> Tree -> Tree,
+	import_ty : Tree -> Tree -> Tree -> Tree, c : Tree} ->
+	Eq(cert_header_ok(c), true) ->
+	Eq(same_claim_check(c, D_no_memo_with(init_env, step_pf, import_ty, c)), true) :=
+	{init_env, step_pf, import_ty, c, h} => if (is_cert_node(c)) { seq(h, t) } else { seq(h, t) }
+
+/// `D_prod_with` preserves `(Cert.ty, Cert.val, root row)` and transitive row policy for any rewriter.
+d_prod_same_claim : {init_env : Tree,
+	step_pf : Tree -> Tree -> Tree -> Tree -> Tree,
+	import_ty : Tree -> Tree -> Tree -> Tree, c : Tree} ->
+	Eq(cert_header_ok(c), true) ->
+	Eq(same_claim_check(c, D_prod_with(init_env, step_pf, import_ty, c)), true) :=
+	{init_env, step_pf, import_ty, c, h} => if (is_cert_node(c)) { seq(h, t) } else { seq(h, t) }
+
+// ---- Universal RefinesType proofs (for any total certified checker `M : Tree -> Tree`) ----
+
+let _cho := (cert_header_ok : Tree -> Bool)
+let _sc := (same_claim_check : Tree -> Tree -> Bool)
+let _dns := (D_no_stepgoal : Tree -> Tree)
+let _dnm := (D_no_memo_with : Tree -> (Tree -> Tree -> Tree -> Tree -> Tree) -> (Tree -> Tree -> Tree -> Tree) -> Tree -> Tree)
+let _dpd := (D_prod_with : Tree -> (Tree -> Tree -> Tree -> Tree -> Tree) -> (Tree -> Tree -> Tree -> Tree) -> Tree -> Tree)
+
+/// Universal refinement witness for `D_no_stepgoal` over any certified checker `M`.
+no_stepgoal_refines_param : {M : Tree -> Tree} ->
+	RefinesType(M, make_translated(D_no_stepgoal, M), D_no_stepgoal, same_claim_check) :=
+	{M} => translated_refines_param(D_no_stepgoal, d_no_stepgoal_same_claim, M)
+
+/// Universal refinement witness for `D_no_memo_with` over any certified checker `M`.
+no_memo_refines_param : {init_env : Tree,
+	step_pf : Tree -> Tree -> Tree -> Tree -> Tree,
+	import_ty : Tree -> Tree -> Tree -> Tree,
+	M : Tree -> Tree} ->
+	RefinesType(M, make_translated(D_no_memo_with(init_env, step_pf, import_ty), M),
+		D_no_memo_with(init_env, step_pf, import_ty), same_claim_check) :=
+	{init_env, step_pf, import_ty, M} =>
+		translated_refines_param(
+			D_no_memo_with(init_env, step_pf, import_ty),
+			d_no_memo_same_claim(init_env, step_pf, import_ty), M)
+
+/// Universal refinement witness for `D_prod_with` over any certified checker `M`.
+prod_refines_param : {init_env : Tree,
+	step_pf : Tree -> Tree -> Tree -> Tree -> Tree,
+	import_ty : Tree -> Tree -> Tree -> Tree,
+	M : Tree -> Tree} ->
+	RefinesType(M, make_translated(D_prod_with(init_env, step_pf, import_ty), M),
+		D_prod_with(init_env, step_pf, import_ty), same_claim_check) :=
+	{init_env, step_pf, import_ty, M} =>
+		translated_refines_param(
+			D_prod_with(init_env, step_pf, import_ty),
+			d_prod_same_claim(init_env, step_pf, import_ty), M)
+
+// Concrete Layer 2 instantiation grounded at Layer 1 `core/min_kernel.disp` (totality audited in Lean/Rocq).
+raw min_memo_step := {env, ty, val, pf} => MinW.melim_memo_go(pf, 0, (env, 0), Min.goal_call(t(ty), t(val)), pf)
+raw D_no_memo := D_no_memo_with(Min.empty_env, min_memo_step, Min.ty_import_product)
+raw D_prod := D_prod_with(Min.empty_env, min_memo_step, Min.ty_import_product)
+raw F_prod_verified := make_translated(D_prod, Min.check_cert)

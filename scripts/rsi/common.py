@@ -16,21 +16,6 @@ from typing import Any, Iterator
 ROOT = Path(__file__).resolve().parents[2]
 
 TIER1A_EXACT = frozenset({
-    "core/kernel.disp",
-    "core/primitives.disp",
-    "core/eff.disp",
-    "core/store_buckets.disp",
-    "core/store_flat.disp",
-    "core/power_kernels.disp",
-    "core/sym_machine.disp",
-    "core/kernel.lock.json",
-    "core/power_kernels.lock.json",
-    "core/export.py",
-    "core/lift.py",
-    "core/tiers.json",
-    "core/flat.sh",
-    "core/verify.sh",
-    "core/verify_ext.sh",
     "bin/disp",
     "scripts/perf.py",
     "scripts/native-check.py",
@@ -46,8 +31,7 @@ TIER1A_EXACT = frozenset({
 })
 
 TIER1A_PREFIXES = (
-    "core/lean/",
-    "core/rocq/",
+    "core/",
     "boot/",
     "test/",
     ".github/workflows/",

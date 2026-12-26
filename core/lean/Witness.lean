@@ -71,18 +71,21 @@ private theorem cert_rows_go_eq (node : Tree) :
   induction node using payloadInd with
   | leaf =>
     refine ⟨fun allowed => ?_, fun allowed => rfl⟩
-    unfold cert_rows_go_m certRowsOk
+    unfold cert_rows_go_m certRowsOk TransferCore.certRowsOk
+    dsimp only [kernelTransferEnv]
     have hrs : row_subset_m (pair_fst_m .leaf) allowed = .leaf := rfl
     rw [hrs]; rfl
   | stem xs _ =>
     refine ⟨fun allowed => ?_, fun allowed => rfl⟩
-    unfold cert_rows_go_m certRowsOk
+    unfold cert_rows_go_m certRowsOk TransferCore.certRowsOk
+    dsimp only [kernelTransferEnv]
     simp only [pair_fst_m, triT, selT]
     rcases row_subset_is_bool xs allowed with h | h <;> rw [h] <;> rfl
   | fork xl xr ihl ihr ihf _ =>
     constructor
     · intro allowed
-      unfold cert_rows_go_m certRowsOk
+      unfold cert_rows_go_m certRowsOk TransferCore.certRowsOk
+      dsimp only [kernelTransferEnv]
       simp only [selT, pair_fst_m, triT]
       cases hsub : row_subset_m xl allowed with
       | leaf =>
@@ -102,7 +105,7 @@ private theorem cert_rows_go_eq (node : Tree) :
               exact ihf.2 xl
       | stem _ | fork _ _ => rfl
     · intro allowed
-      unfold cert_rows_go_m certRowsOk.depsRowsOk
+      unfold cert_rows_go_m certRowsOk.depsRowsOk TransferCore.certRowsOk.depsRowsOk
       simp only [selT]
       rw [ihl.1 allowed, ihr.2 allowed]
       rfl

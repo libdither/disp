@@ -1,0 +1,33 @@
+// Verified test suite for `lib/theories/prod_translator.disp` (both `--verify` and runtime).
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../../core/primitives.disp"
+open use "../../core/eff.disp"
+open use "../../core/kernel.disp"
+open use "checker_refinement.disp"
+open use "prod_translator.disp"
+
+let C2 := use "rule_elim_bench.disp"
+
+// Real production certificates (including StepGoal + MemoEval + TreeRec) accepted via Layer 1 `Min.check_cert`.
+test F_prod_verified(C2.cert_nat_add) = true
+test F_prod_verified(C2.cert_add_rhs) = true
+test F_prod_verified(C2.cert_ack) = true
+test F_prod_verified(C2.cert_reuse_left) = true
+test F_prod_verified(C2.cert_tr_add) = true
+test F_prod_verified(C2.cert_tr_ack) = true
+
+// Translated certificates strip both StepGoal and MemoEval and pass `same_claim_check`.
+test C2.cert_has_op(C2.TAG_STEP_GOAL, D_prod(C2.cert_reuse_left)) = false
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(C2.cert_add_rhs)) = false
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(C2.cert_ack)) = false
+test same_claim_check(C2.cert_ack, D_prod(C2.cert_ack)) = true
+test same_claim_check(C2.cert_reuse_left, D_prod(C2.cert_reuse_left)) = true
+
+// Anti-cheat & policy-barrier rejection checks.
+test F_prod_verified(t) = false
+test F_prod_verified(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
+test F_prod_verified(Cert.new(ROW_FULL, [], Eq(0, 1), t, C2.p_check(64))) = false
+let rogue_dep := Cert.new(ROW_INTENSIONAL, [], Unit, t, C2.p_check(16))
+let rogue_parent := Cert.new(ROW_BASE, [rogue_dep], Unit, t, C2.p_check(16))
+test F_prod_verified(rogue_parent) = false
