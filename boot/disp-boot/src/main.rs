@@ -3,6 +3,7 @@
 //! Usage:
 //!   disp-boot run-file [--raw] [--entry=main] [--allow-all-io] <file.disp> [-- <args...>]
 //!   disp-boot test [--raw] <file.disp>
+//!   disp-boot bench-eval [--root=.] [--samples=15]
 //!   disp-boot bench-x86 --a=HEX --b=HEX --args=U64,U64,U64,U64 [--mem=U64,...] [--reps=N] [--pairs=N] [--samples=N]
 //!   disp-boot hash [--raw] <file.disp> <export_name>
 //!   disp-boot bootstrap [--root=.] -o <out_elf64>
@@ -80,7 +81,7 @@ fn try_run_embedded() -> bool {
     true
 }
 
-const USAGE: &str = "usage: disp-boot <run-file|test|hash|bootstrap|run-dag|pack|bench-x86> ...";
+const USAGE: &str = "usage: disp-boot <run-file|test|hash|bootstrap|run-dag|pack|bench-eval|bench-x86> ...";
 
 fn main() {
     if try_run_embedded() {
@@ -92,6 +93,23 @@ fn main() {
     }
     match args[0].as_str() {
         "-h" | "--help" | "help" => println!("{USAGE}"),
+        "bench-eval" => {
+            let mut root = PathBuf::from(".");
+            let mut samples = 15usize;
+            for a in &args[1..] {
+                if let Some(v) = a.strip_prefix("--root=") {
+                    root = PathBuf::from(v);
+                } else if let Some(v) = a.strip_prefix("--samples=") {
+                    samples = v.parse().unwrap_or_else(|_| die(&format!("bench-eval: invalid --samples={v}")));
+                } else {
+                    die("usage: disp-boot bench-eval [--root=.] [--samples=15]");
+                }
+            }
+            match disp_boot::bench_eval_std(&root, samples) {
+                Ok(json) => println!("{json}"),
+                Err(e) => die(&format!("bench-eval: {e}")),
+            }
+        }
         "bench-x86" => match bench_x86::run(&args[1..]) {
             Ok(report) => println!("{report}"),
             Err(e) => die(&format!("bench-x86: {e}")),
