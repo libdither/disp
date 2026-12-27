@@ -173,3 +173,20 @@ test proved.fst = "Ok"
 test parse_disp_surface(pretty_front_items(proved.snd)) = proved
 test parse_disp_source("x : T := t by").fst = "Err"
 test parse_disp_source("x : Bool := a <-> b <-> c").fst = "Err"
+
+// U64 & F64 literals, `/`, `%`, `+.`/`-.`/`*.`/`/.`/`<.`/`<=.`/`>.`/`>=.`, unary `-`/`-.`
+let num_ops := parse_disp_surface("a := 42u + 0xffu * 3u / 2u % 5u
+b := -1.5 +. 4.84143144246472090e+00 *. 1e-9 -. -. x /. 0.5
+c := 1.0 <. 2.0 && 2.0 <=. 2.0 && 3.0 >. 1.0 && 3.0 >=. 3.0")
+test num_ops.fst = "Ok"
+test parse_disp_surface(pretty_front_items(num_ops.snd)) = num_ops
+// UFCS on `Nat` literal still works (`.` followed by ident is NOT a float)
+let ufcs_num := parse_disp_source("x := 0.to_str")
+test ufcs_num.fst = "Ok"
+// Double unary negation on `F64Lit` cancels cleanly instead of producing `"--1.5"`, and negative `F64Lit` field receiver parenthesizes.
+test parse_disp_source("x := -. -1.5") = parse_disp_source("x := 1.5")
+test parse_disp_source("x := -. -. 1.5") = parse_disp_source("x := 1.5")
+test parse_disp_source("x := - -1.5") = parse_disp_source("x := 1.5")
+let neg_recv := parse_disp_surface("x := (-1.5).neg")
+test neg_recv.fst = "Ok"
+test parse_disp_surface(pretty_front_items(neg_recv.snd)) = neg_recv

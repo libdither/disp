@@ -336,16 +336,75 @@ class TestRealRepoGraph(unittest.TestCase):
                 if path.startswith("boot/"):
                     self.assertTrue(r["stage0"])
 
-        for ev in ("push", "workflow_dispatch"):
-            with self.subTest(event=ev):
-                r = ca.analyze_changes(["README.md"], event_name=ev, repo_root=ROOT)
-                self.assertEqual(r["mode"], "full")
-                self.assertTrue(r["code"])
-                self.assertTrue(r["boot"])
-                self.assertTrue(r["website"])
-                self.assertTrue(r["build_snap"])
-                self.assertEqual(r["shard_count"], ca.MAX_SHARDS)
-                self.assertEqual(r["tool_suites"], list(ca.ALL_TOOL_SUITES))
+        # workflow_dispatch always runs full regardless of changed files.
+        r_wd = ca.analyze_changes(["README.md"], event_name="workflow_dispatch", repo_root=ROOT, graph=g)
+        self.assertEqual(r_wd["mode"], "full")
+        self.assertTrue(r_wd["code"])
+        self.assertTrue(r_wd["boot"])
+        self.assertTrue(r_wd["website"])
+        self.assertTrue(r_wd["build_snap"])
+        self.assertEqual(r_wd["shard_count"], ca.MAX_SHARDS)
+        self.assertEqual(r_wd["tool_suites"], list(ca.ALL_TOOL_SUITES))
+
+        # push to main: empty/missing diff range fails closed to full + stage0.
+        r_push_empty = ca.analyze_changes([], event_name="push", repo_root=ROOT, graph=g)
+        self.assertEqual(r_push_empty["mode"], "full")
+        self.assertTrue(r_push_empty["code"])
+        self.assertTrue(r_push_empty["boot"])
+        self.assertTrue(r_push_empty["stage0"])
+        self.assertTrue(r_push_empty["website"])
+
+        # push to main: strictly non-code / website / fast-python pushes skip native jobs.
+        r_push_doc = ca.analyze_changes(["README.md"], event_name="push", repo_root=ROOT, graph=g)
+        self.assertEqual(r_push_doc["mode"], "none")
+        self.assertFalse(r_push_doc["code"])
+        self.assertFalse(r_push_doc["website"])
+
+        r_push_web = ca.analyze_changes(["website/static/benchmarks/native.json"], event_name="push", repo_root=ROOT, graph=g)
+        self.assertEqual(r_push_web["mode"], "none")
+        self.assertFalse(r_push_web["code"])
+        self.assertTrue(r_push_web["website"])
+        self.assertFalse(r_push_web["build_snap"])
+
+        r_push_py = ca.analyze_changes(["scripts/rsi/hub_sync.py"], event_name="push", repo_root=ROOT, graph=g)
+        self.assertEqual(r_push_py["mode"], "python_only")
+        self.assertFalse(r_push_py["code"])
+
+        # push to main: ANY code, snapshot-input, example, bench, or deleted suite fails closed to full.
+        for code_path in (
+            "test/algebra.cases",
+            "lib/wire/bit_laws.disp",
+            "archive/live-kernel/kernel/engine.disp",
+            "examples/showcase.disp",
+            "bench/clbg/nbody.disp",
+            "test/deleted_nonexistent.cases",
+            "lib/raw_util.disp",
+            "UNEXPECTED_TOPLEVEL.disp",
+        ):
+            with self.subTest(push_code=code_path):
+                r_push_code = ca.analyze_changes([code_path], event_name="push", repo_root=ROOT, graph=g)
+                self.assertEqual(r_push_code["mode"], "full")
+                self.assertTrue(r_push_code["code"])
+                self.assertTrue(r_push_code["boot"])
+                self.assertTrue(r_push_code["website"])
+                self.assertTrue(r_push_code["build_snap"])
+                self.assertEqual(r_push_code["shard_count"], ca.MAX_SHARDS)
+                self.assertEqual(r_push_code["tool_suites"], list(ca.ALL_TOOL_SUITES))
+
+        # push to main: boot/ sets stage0=True; mixed docs + code fails closed to full.
+        r_push_boot = ca.analyze_changes(["boot/disp-boot/src/main.rs"], event_name="push", repo_root=ROOT, graph=g)
+        self.assertEqual(r_push_boot["mode"], "full")
+        self.assertTrue(r_push_boot["stage0"])
+        r_push_mix = ca.analyze_changes(["README.md", "lib/wire/bit_laws.disp"], event_name="push", repo_root=ROOT, graph=g)
+        self.assertEqual(r_push_mix["mode"], "full")
+        self.assertTrue(r_push_mix["code"])
+
+        # PR touching archive/live-kernel/*.disp runs proofs + website + build_snap.
+        r_lk_pr = ca.analyze_changes(["archive/live-kernel/kernel/engine.disp"], event_name="pull_request", repo_root=ROOT, graph=g)
+        self.assertTrue(r_lk_pr["code"])
+        self.assertTrue(r_lk_pr["website"])
+        self.assertTrue(r_lk_pr["build_snap"])
+        self.assertIn("proofs", r_lk_pr["tool_suites"])
 
 
 class TestSyntheticRepo(unittest.TestCase):
@@ -501,6 +560,9 @@ class TestCheckGateJq(unittest.TestCase):
         *,
         changes_res: str = "success",
         code: str = "false",
+        boot: str = "false",
+        stage0: str = "false",
+        build_snap: str = "false",
         run_library: str = "false",
         run_tools: str = "false",
         website: str = "false",
@@ -514,6 +576,9 @@ class TestCheckGateJq(unittest.TestCase):
                 "result": changes_res,
                 "outputs": {
                     "code": code,
+                    "boot": boot,
+                    "stage0": stage0,
+                    "build_snap": build_snap,
                     "run_library": run_library,
                     "run_tools": run_tools,
                     "website": website,
@@ -530,7 +595,12 @@ class TestCheckGateJq(unittest.TestCase):
             ("docs-only / rsi-only", dict()),
             ("website-only", dict(website="true", web_res="success")),
             ("targeted lib + proofs + web", dict(
-                code="true", run_library="true", run_tools="true", website="true",
+                code="true", build_snap="true", run_library="true", run_tools="true", website="true",
+                boot_res="success", lib_res="success", tools_res="success", web_res="success",
+            )),
+            ("full boot + stage0", dict(
+                code="true", boot="true", stage0="true", build_snap="true",
+                run_library="true", run_tools="true", website="true",
                 boot_res="success", lib_res="success", tools_res="success", web_res="success",
             )),
             ("targeted cases only", dict(
@@ -540,7 +610,7 @@ class TestCheckGateJq(unittest.TestCase):
                 code="true", run_tools="true", boot_res="success", tools_res="success",
             )),
             ("orphan lib (proofs + web, no library)", dict(
-                code="true", run_tools="true", website="true",
+                code="true", build_snap="true", run_tools="true", website="true",
                 boot_res="success", tools_res="success", web_res="success",
             )),
         ]
@@ -562,6 +632,10 @@ class TestCheckGateJq(unittest.TestCase):
             ("missing code output", dict(code="")),
             ("inconsistent run_library without code", dict(code="false", run_library="true", lib_res="success")),
             ("inconsistent run_tools without code", dict(code="false", run_tools="true", tools_res="success")),
+            ("inconsistent boot without code", dict(code="false", boot="true")),
+            ("inconsistent stage0 without code", dict(code="false", stage0="true")),
+            ("inconsistent build_snap without code", dict(code="false", build_snap="true")),
+            ("inconsistent code without any native suite", dict(code="true", boot_res="success")),
         ]
         for label, kw in cases:
             with self.subTest(label=label):
@@ -658,6 +732,259 @@ class TestWebCompilerEnsure(unittest.TestCase):
                 cwd=ROOT, check=True, capture_output=True, text=True,
             )
 
+            # 7. --print-key emits deterministic <32-hex>-<16-hex>-<16-hex> key and rejects conflicting flags.
+            p_key = subprocess.run(
+                [sys.executable, "-B", "scripts/web-compiler.py", "--print-key"],
+                cwd=ROOT, check=True, capture_output=True, text=True,
+            )
+            key1 = p_key.stdout.strip()
+            self.assertRegex(key1, r"^[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{16}$")
+            p_key2 = subprocess.run(
+                [sys.executable, "-B", "scripts/web-compiler.py", "--print-key"],
+                cwd=ROOT, check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(p_key2.stdout.strip(), key1)
+            for bad_args in (
+                ["--print-key", "--check"],
+                ["--print-key", "--ensure"],
+                ["--print-key", "--compiler", str(fake_bin)],
+                ["--print-key", "--no-download"],
+            ):
+                with self.subTest(bad_args=bad_args):
+                    r_bad = subprocess.run(
+                        [sys.executable, "-B", "scripts/web-compiler.py", *bad_args],
+                        cwd=ROOT, capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(r_bad.returncode, 0)
+
+    def test_seed_compiler_download_and_manifest_verification(self) -> None:
+        import gzip
+        import http.client
+        from unittest import mock
+
+        fake_bin_bytes = b"#!/usr/bin/env bash\nif [[ \"${1:-}\" == \"--help\" ]]; then echo ok; exit 0; fi\nexit 0\n"
+        gz_bytes = gzip.compress(fake_bin_bytes, compresslevel=9, mtime=0)
+        gz_sha = hashlib.sha256(gz_bytes).hexdigest()
+        bin_sha = hashlib.sha256(fake_bin_bytes).hexdigest()
+        src_key = "a" * 64
+        other_key = "b" * 64
+
+        with tempfile.TemporaryDirectory(prefix="disp-web-seed-dl-") as td:
+            tmp = Path(td)
+            seed_dir = tmp / "seed"
+            seed_dir.mkdir()
+            (seed_dir / "disp-native-linux-x86_64.gz").write_bytes(gz_bytes)
+            (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                f"version=1\r\nsources={src_key}\r\ngz_sha256={gz_sha}\r\nbin_sha256={bin_sha}\r\nnote=a=b\r\n"
+            )
+            dest = tmp / "out-disp"
+            got = web_compiler.try_download_seed_compiler(seed_dir.as_uri(), dest, expected_sources=src_key)
+            self.assertEqual(got, dest)
+            self.assertEqual(dest.read_bytes(), fake_bin_bytes)
+
+            # Reject mismatched expected_sources.
+            dest.unlink()
+            self.assertIsNone(web_compiler.try_download_seed_compiler(seed_dir.as_uri(), dest, expected_sources=other_key))
+            self.assertFalse(dest.exists())
+
+            # Reject plain http:// for executable download.
+            self.assertIsNone(web_compiler.try_download_seed_compiler("http://127.0.0.1:9", dest, expected_sources=src_key))
+
+            # Reject tampered bin_sha256.
+            (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                f"version=1\nsources={src_key}\ngz_sha256={gz_sha}\nbin_sha256={'0'*64}\n"
+            )
+            self.assertIsNone(web_compiler.try_download_seed_compiler(seed_dir.as_uri(), dest, expected_sources=src_key))
+            self.assertFalse(dest.exists())
+
+            # Reject tampered gz_sha256.
+            (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                f"version=1\nsources={src_key}\ngz_sha256={'0'*64}\nbin_sha256={bin_sha}\n"
+            )
+            self.assertIsNone(web_compiler.try_download_seed_compiler(seed_dir.as_uri(), dest, expected_sources=src_key))
+
+            # Reject corrupt gzip payload cleanly without raising zlib.error.
+            bad_gz = b"\x1f\x8b\x08\x00corrupt-not-valid-deflate"
+            (seed_dir / "disp-native-linux-x86_64.gz").write_bytes(bad_gz)
+            (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                f"version=1\nsources={src_key}\ngz_sha256={hashlib.sha256(bad_gz).hexdigest()}\nbin_sha256={bin_sha}\n"
+            )
+            self.assertIsNone(web_compiler.try_download_seed_compiler(seed_dir.as_uri(), dest, expected_sources=src_key))
+
+            # Reject binary whose --help fails and verify dest is unlinked.
+            bad_bin = b"#!/usr/bin/env bash\nexit 1\n"
+            bad_bin_gz = gzip.compress(bad_bin, compresslevel=9, mtime=0)
+            (seed_dir / "disp-native-linux-x86_64.gz").write_bytes(bad_bin_gz)
+            (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                f"version=1\nsources={src_key}\ngz_sha256={hashlib.sha256(bad_bin_gz).hexdigest()}\nbin_sha256={hashlib.sha256(bad_bin).hexdigest()}\n"
+            )
+            self.assertIsNone(web_compiler.try_download_seed_compiler(seed_dir.as_uri(), dest, expected_sources=src_key))
+            self.assertFalse(dest.exists())
+
+            # Reject malformed manifests (bad version, duplicate key, bad key name).
+            for bad_man in (
+                "version=2\n",
+                f"version=1\nsources={src_key}\nsources={src_key}\ngz_sha256={gz_sha}\nbin_sha256={bin_sha}\n",
+                f"version=1\nBAD-KEY=1\nsources={src_key}\ngz_sha256={gz_sha}\nbin_sha256={bin_sha}\n",
+            ):
+                self.assertIsNone(web_compiler._parse_seed_manifest(bad_man.encode("utf-8")))
+
+            # Handle truncated HTTP IncompleteRead cleanly without aborting fallback.
+            with mock.patch.object(web_compiler, "_fetch_bytes", side_effect=http.client.IncompleteRead(b"partial")):
+                self.assertIsNone(web_compiler.try_download_seed_compiler("https://example.invalid", dest, expected_sources=src_key))
+                self.assertIsNone(web_compiler.try_download_seed("https://example.invalid"))
+
+    def test_build_image_ensure_provenance_and_overrides(self) -> None:
+        import gzip
+        from unittest import mock
+
+        cur_key = "c" * 64
+        stale_key = "d" * 64
+        dag = b"\x00" * 64
+        roots = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+        def make_compiler(path: Path, tag: str, log: Path) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                "#!/usr/bin/env python\n"
+                "import os, pathlib, sys\n"
+                "if '--help' in sys.argv:\n"
+                "    print('ok')\n"
+                "    sys.exit(0)\n"
+                f"pathlib.Path({str(log)!r}).open('a').write({tag!r} + ':' + os.environ.get('DISP_NO_SEED_DOWNLOAD', '') + '\\n')\n"
+                "idx = sys.argv.index('--')\n"
+                "pathlib.Path(sys.argv[idx+1]).write_bytes(" + repr(dag) + ")\n"
+                "pathlib.Path(sys.argv[idx+2]).write_text(" + repr(" ".join(map(str, roots)) + "\n") + ")\n"
+            )
+            path.chmod(0o755)
+
+        with tempfile.TemporaryDirectory(prefix="disp-web-ensure-prov-") as td:
+            tmp = Path(td)
+            fake_root = tmp / "repo"
+            (fake_root / "bin").mkdir(parents=True)
+            (fake_root / "core").mkdir()
+            (fake_root / "lib").mkdir()
+            (fake_root / "archive/live-kernel").mkdir(parents=True)
+            (fake_root / "scripts").mkdir()
+            (fake_root / "IDEAS.disp").write_text("raw x := t\n")
+            fake_src = fake_root / "scripts/web-compiler.disp"
+            fake_src.write_text("raw w := t\n")
+            fake_py = fake_root / "scripts/web-compiler.py"
+            fake_py.write_text("# v1\n")
+            log = tmp / "calls.log"
+            make_compiler(fake_root / "bin/disp", "fallback-bin-disp", log)
+            make_compiler(fake_root / "bin/disp-native", "stale-local", log)
+            (fake_root / "bin/disp-native.sources").write_text(stale_key + "\n")
+            cache_dir = tmp / "cache"
+            seed_dir = tmp / "seed"
+            seed_dir.mkdir()
+            seed_bin_path = tmp / "seed-src-bin"
+            make_compiler(seed_bin_path, "seed-dl", log)
+            seed_bin_bytes = seed_bin_path.read_bytes()
+            seed_gz = gzip.compress(seed_bin_bytes, compresslevel=9, mtime=0)
+            (seed_dir / "disp-native-linux-x86_64.gz").write_bytes(seed_gz)
+            (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                f"version=1\nsources={stale_key}\n"
+                f"gz_sha256={hashlib.sha256(seed_gz).hexdigest()}\n"
+                f"bin_sha256={hashlib.sha256(seed_bin_bytes).hexdigest()}\n"
+            )
+
+            with (
+                mock.patch.object(web_compiler, "ROOT", fake_root),
+                mock.patch.object(web_compiler, "SOURCE", fake_src),
+                mock.patch.object(web_compiler, "SCRIPT", fake_py),
+                mock.patch.object(web_compiler, "_current_compiler_key", return_value=cur_key),
+            ):
+                # snapshot_cache_key AND pack()/check() change when web-compiler.py or archive/live-kernel/*.disp changes.
+                k0 = web_compiler.snapshot_cache_key()
+                img0 = web_compiler.pack(dag, roots)
+                web_compiler.check(img0)
+                fake_py.write_text("# v2\n")
+                k1 = web_compiler.snapshot_cache_key()
+                self.assertNotEqual(k0, k1)
+                with self.assertRaises(ValueError):
+                    web_compiler.check(img0)
+                (fake_root / "archive/live-kernel/k.disp").write_text("raw k := t\n")
+                k2 = web_compiler.snapshot_cache_key()
+                self.assertNotEqual(k1, k2)
+
+                # Non-UTF-8 .sources and mismatched .fixpoint sidecars are cleanly rejected.
+                bad_utf8 = tmp / "bad-utf8-disp"
+                make_compiler(bad_utf8, "bad-utf8", log)
+                Path(f"{bad_utf8}.sources").write_bytes(b"\xff\xfe\xfd")
+                self.assertFalse(web_compiler._candidate_matches_sources(bad_utf8, cur_key))
+                bad_fp = tmp / "bad-fp-disp"
+                make_compiler(bad_fp, "bad-fp", log)
+                Path(f"{bad_fp}.sources").write_text(cur_key + "\n")
+                Path(f"{bad_fp}.fixpoint").write_text("0" * 64 + "\n")
+                self.assertFalse(web_compiler._candidate_matches_sources(bad_fp, cur_key))
+                Path(f"{bad_fp}.fixpoint").write_text(hashlib.sha256(bad_fp.read_bytes()).hexdigest() + "\n")
+                self.assertTrue(web_compiler._candidate_matches_sources(bad_fp, cur_key))
+
+                # 1. Stale local bin/disp-native AND stale seed-latest are BOTH rejected -> falls back to bin/disp.
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": str(cache_dir), "DISP_NATIVE": "", "DISP_BOOTSTRAP_FROM_STAGE0": ""}, clear=False):
+                    web_compiler.build_image_ensure(seed_dir.as_uri(), no_download=False)
+                self.assertEqual(log.read_text().splitlines(), ["fallback-bin-disp:"])
+
+                # 2. --no-download propagates DISP_NO_SEED_DOWNLOAD=1 to bin/disp fallback.
+                log.unlink()
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": str(cache_dir), "DISP_NATIVE": "", "DISP_BOOTSTRAP_FROM_STAGE0": ""}, clear=False):
+                    web_compiler.build_image_ensure(seed_dir.as_uri(), no_download=True)
+                self.assertEqual(log.read_text().splitlines(), ["fallback-bin-disp:1"])
+
+                # 3. Matching remote seed-latest manifest uses downloaded compiler cleanly.
+                log.unlink()
+                (seed_dir / "disp-native-linux-x86_64.manifest").write_text(
+                    f"version=1\nsources={cur_key}\n"
+                    f"gz_sha256={hashlib.sha256(seed_gz).hexdigest()}\n"
+                    f"bin_sha256={hashlib.sha256(seed_bin_bytes).hexdigest()}\n"
+                )
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": str(cache_dir), "DISP_NATIVE": "", "DISP_BOOTSTRAP_FROM_STAGE0": ""}, clear=False):
+                    web_compiler.build_image_ensure(seed_dir.as_uri(), no_download=False)
+                self.assertEqual(log.read_text().splitlines(), ["seed-dl:"])
+
+                # 4. Exact keyed cache hit beats seed download and bin/disp.
+                log.unlink()
+                keyed = cache_dir / "keyed" / cur_key / "disp"
+                make_compiler(keyed, "exact-keyed", log)
+                Path(f"{keyed}.sources").write_text(cur_key + "\n")
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": str(cache_dir), "DISP_NATIVE": "", "DISP_BOOTSTRAP_FROM_STAGE0": ""}, clear=False):
+                    web_compiler.build_image_ensure(seed_dir.as_uri(), no_download=False)
+                self.assertEqual(log.read_text().splitlines(), ["exact-keyed:"])
+
+                # 5. DISP_BOOTSTRAP_FROM_STAGE0=1 bypasses cached compiler and goes straight to bin/disp.
+                log.unlink()
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": str(cache_dir), "DISP_NATIVE": "", "DISP_BOOTSTRAP_FROM_STAGE0": "1"}, clear=False):
+                    web_compiler.build_image_ensure(seed_dir.as_uri(), no_download=False)
+                self.assertEqual(log.read_text().splitlines(), ["fallback-bin-disp:"])
+
+                # 6. DISP_NATIVE override takes precedence over cache.
+                log.unlink()
+                override_bin = tmp / "override-disp"
+                make_compiler(override_bin, "override", log)
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": str(cache_dir), "DISP_NATIVE": str(override_bin), "DISP_BOOTSTRAP_FROM_STAGE0": ""}, clear=False):
+                    web_compiler.build_image_ensure(seed_dir.as_uri(), no_download=False)
+                self.assertEqual(log.read_text().splitlines(), ["override:"])
+
+                # 7. Empty XDG_CACHE_HOME resolves under ~/.cache (absolute), never relative ./disp/native.
+                with mock.patch.dict(os.environ, {"DISP_CACHE_DIR": "", "XDG_CACHE_HOME": ""}, clear=False):
+                    self.assertTrue(web_compiler._shared_cache_dir().is_absolute())
+
+
+class TestWorkflowBashSyntax(unittest.TestCase):
+    """Validate bash syntax of every multiline run block across test.yml, website-check.yml, and pages.yml."""
+
+    def test_workflow_run_blocks_bash_syntax(self) -> None:
+        for rel in (".github/workflows/test.yml", ".github/workflows/website-check.yml", ".github/workflows/pages.yml"):
+            blocks = _extract_workflow_run_blocks((ROOT / rel).read_text(encoding="utf-8"))
+            self.assertTrue(blocks, f"no run blocks extracted from {rel}")
+            for name, script in blocks:
+                # Replace GitHub Actions `${{ ... }}` expressions with inert placeholders for bash -n.
+                scrubbed = re.sub(r"\$\{\{.*?\}\}", "GHA_EXPR", script)
+                with self.subTest(workflow=rel, step=name):
+                    proc = subprocess.run(["bash", "-n"], input=scrubbed, text=True, capture_output=True)
+                    self.assertEqual(proc.returncode, 0, f"bash -n failed in {rel} ({name!r}): {proc.stderr}")
+
 
 def _extract_workflow_run_blocks(workflow_text: str) -> list[tuple[str, str]]:
     """Extract `(step_name, script)` for every multiline `run: |` block in a workflow YAML."""
@@ -667,7 +994,7 @@ def _extract_workflow_run_blocks(workflow_text: str) -> list[tuple[str, str]]:
     i = 0
     while i < len(lines):
         line = lines[i]
-        m_name = re.match(r"^\s*-\s+name:\s*(.+?)\s*$", line)
+        m_name = re.match(r"^\s*(?:-\s+)?name:\s*(.+?)\s*$", line)
         if m_name:
             step_name = m_name.group(1)
             i += 1
@@ -876,6 +1203,247 @@ class TestNightlySeedAudit(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+class TestWorkflowPushAndPublishBehavior(unittest.TestCase):
+    """Behavioral tests for the exact `diff` and `publish-seed` bash blocks in `.github/workflows/test.yml`."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not shutil.which("jq"):
+            raise unittest.SkipTest("jq not installed")
+        workflow = (ROOT / ".github/workflows/test.yml").read_text(encoding="utf-8")
+        blocks = _extract_workflow_run_blocks(workflow)
+        cls.diff_script = next((s for _n, s in blocks if 'PUSH_BEFORE:-' in s), "")
+        cls.stage_script = next((s for n, s in blocks if n == "Verify main ancestry and stage rolling seed-latest assets"), "")
+        cls.publish_script = next((s for n, s in blocks if n == "Publish rolling seed-latest release"), "")
+        assert cls.diff_script and cls.stage_script and cls.publish_script
+
+    def _git_env(self) -> dict[str, str]:
+        return {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test",
+            "GIT_AUTHOR_EMAIL": "t@example.com",
+            "GIT_COMMITTER_NAME": "Test",
+            "GIT_COMMITTER_EMAIL": "t@example.com",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+
+    def _init_origin_and_clone(self, tmp: Path) -> tuple[Path, Path, Path]:
+        env = self._git_env()
+        origin = tmp / "origin.git"
+        work = tmp / "work"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], env=env, check=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(work)], env=env, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(origin)], cwd=work, env=env, check=True)
+        # Copy real ci_affected.py, native-check.py, web-compiler.py so scripts work standalone.
+        (work / "scripts").mkdir()
+        for rel in ("scripts/ci_affected.py", "scripts/native-check.py", "scripts/web-compiler.py"):
+            shutil.copy2(ROOT / rel, work / rel)
+        (work / "lib").mkdir()
+        (work / "core").mkdir()
+        (work / "archive/live-kernel").mkdir(parents=True)
+        (work / "lib/std.disp").write_text("raw s := t\n")
+        (work / "lib/a.test.disp").write_text("test t = t\n")
+        (work / "IDEAS.disp").write_text("raw i := t\n")
+        (work / "scripts/web-compiler.disp").write_text("raw w := t\n")
+        (work / "README.md").write_text("# init\n")
+        subprocess.run(["git", "add", "."], cwd=work, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=work, env=env, check=True)
+        subprocess.run(["git", "push", "-q", "origin", "main"], cwd=work, env=env, check=True)
+        return origin, work, tmp
+
+    def _commit_and_push(self, work: Path, rel: str, content: str, msg: str) -> str:
+        env = self._git_env()
+        p = work / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+        subprocess.run(["git", "add", rel], cwd=work, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", msg], cwd=work, env=env, check=True)
+        subprocess.run(["git", "push", "-q", "origin", "main"], cwd=work, env=env, check=True)
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=work, text=True).strip()
+
+    def test_push_diff_range_fast_path_concurrent_and_force_push(self) -> None:
+        env = self._git_env()
+        with tempfile.TemporaryDirectory(prefix="disp-push-diff-") as td:
+            origin, work, tmp = self._init_origin_and_clone(Path(td))
+            sha0 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=work, text=True).strip()
+            # Two docs commits + one later concurrent commit on origin/main.
+            sha1 = self._commit_and_push(work, "README.md", "# doc1\n", "doc1")
+            sha2 = self._commit_and_push(work, "README.md", "# doc2\n", "doc2")
+            _sha3 = self._commit_and_push(work, "lib/std.disp", "raw s := t\n// later\n", "later code")
+
+            def run_diff(checkout_sha: str, push_before: str) -> dict[str, str]:
+                cl = tmp / f"clone-{checkout_sha[:8]}-{push_before[:8]}"
+                if cl.exists():
+                    shutil.rmtree(cl)
+                subprocess.run(["git", "clone", "-q", "--depth=2", "--no-single-branch", f"file://{origin}", str(cl)], env=env, check=True)
+                subprocess.run(["git", "fetch", "-q", "--depth=2", "origin", checkout_sha], cwd=cl, env=env, check=True)
+                subprocess.run(["git", "checkout", "-q", checkout_sha], cwd=cl, env=env, check=True)
+                rt = tmp / f"rt-{checkout_sha[:8]}-{push_before[:8]}"
+                rt.mkdir(exist_ok=True)
+                gh_out = rt / "gh_out"
+                gh_out.write_text("")
+                run_env = {
+                    **env,
+                    "GITHUB_EVENT_NAME": "push",
+                    "GITHUB_SHA": checkout_sha,
+                    "PUSH_BEFORE": push_before,
+                    "RUNNER_TEMP": str(rt),
+                    "GITHUB_OUTPUT": str(gh_out),
+                }
+                proc = subprocess.run(["bash", "-s"], input=self.diff_script, cwd=cl, env=run_env, text=True, capture_output=True)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                return dict(line.split("=", 1) for line in gh_out.read_text().splitlines() if "=" in line)
+
+            # 1. Multi-commit docs push (sha0..sha2) even while origin/HEAD advanced to _sha3 (code!) -> code=false!
+            kv_docs = run_diff(sha2, sha0)
+            self.assertEqual(kv_docs["code"], "false")
+            self.assertEqual(kv_docs["mode"], "none")
+
+            # 2. Push touching code (_sha3 from sha2) -> full.
+            kv_code = run_diff(_sha3, sha2)
+            self.assertEqual(kv_code["code"], "true")
+            self.assertEqual(kv_code["mode"], "full")
+
+            # 3. All-zeros PUSH_BEFORE -> fail-closed full + stage0.
+            kv_zero = run_diff(sha1, "0" * 40)
+            self.assertEqual(kv_zero["code"], "true")
+            self.assertEqual(kv_zero["stage0"], "true")
+
+            # 4. Non-ancestor PUSH_BEFORE (force-push / unknown SHA) -> fail-closed full + stage0.
+            kv_force = run_diff(sha1, "f" * 40)
+            self.assertEqual(kv_force["code"], "true")
+            self.assertEqual(kv_force["stage0"], "true")
+
+    def test_publish_seed_ancestry_skip_and_asset_repair(self) -> None:
+        env = self._git_env()
+        cur_key = "e" * 64
+        with tempfile.TemporaryDirectory(prefix="disp-pub-seed-") as td:
+            origin, work, tmp = self._init_origin_and_clone(Path(td))
+            key_sh = work / "scripts/compiler-key.sh"
+            key_sh.write_text(f"#!/usr/bin/env bash\necho '{cur_key}'\n")
+            key_sh.chmod(0o755)
+            subprocess.run(["git", "add", "scripts/compiler-key.sh"], cwd=work, env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add key"], cwd=work, env=env, check=True)
+            subprocess.run(["git", "push", "-q", "origin", "main"], cwd=work, env=env, check=True)
+            sha_code = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=work, text=True).strip()
+
+            # Build a valid kernel.snap for work's tree and fake bin/disp-native.
+            (work / "bin").mkdir()
+            (work / "bin/disp-native").write_bytes(b"\x7fELFfake-disp-native-bin\n")
+            (work / "bin/disp-native").chmod(0o755)
+            (work / "website/static").mkdir(parents=True)
+            wc_work = _load_module("_wc_work_pub", "scripts/web-compiler.py")
+            wc_work.ROOT = work
+            wc_work.SOURCE = work / "scripts/web-compiler.disp"
+            wc_work.SCRIPT = work / "scripts/web-compiler.py"
+            snap_bytes = wc_work.pack(b"\x00" * 64, [1, 2, 3, 4, 5, 6, 7, 8, 9])
+            (work / "website/static/kernel.snap").write_bytes(snap_bytes)
+
+            def run_stage(checkout_sha: str) -> tuple[int, dict[str, str], Path]:
+                rt = tmp / f"rt-stage-{checkout_sha[:8]}-{os.urandom(3).hex()}"
+                rt.mkdir()
+                gh_out = rt / "gh_out"
+                gh_out.write_text("")
+                subprocess.run(["git", "checkout", "-q", checkout_sha], cwd=work, env=env, check=True)
+                run_env = {**env, "GITHUB_SHA": checkout_sha, "RUNNER_TEMP": str(rt), "GITHUB_OUTPUT": str(gh_out)}
+                p = subprocess.run(["bash", "-s"], input=self.stage_script, cwd=work, env=run_env, text=True, capture_output=True)
+                kv = dict(line.split("=", 1) for line in gh_out.read_text().splitlines() if "=" in line)
+                return p.returncode, kv, rt
+
+            # 1. Exact HEAD match -> stages assets and sets should_publish=true.
+            rc, kv, rt1 = run_stage(sha_code)
+            self.assertEqual(rc, 0)
+            self.assertEqual(kv["should_publish"], "true")
+
+            # Test publish step with mocked `gh` and `curl`:
+            mock_bin = tmp / "mockbin"
+            mock_bin.mkdir()
+            gh_log = tmp / "gh.log"
+            mock_state = tmp / "mock_state"
+            mock_state.mkdir()
+            (mock_bin / "gh").write_text(
+                "#!/usr/bin/env bash\n"
+                f"echo \"$*\" >> {str(gh_log)!r}\n"
+                "if [[ \"$1\" == release && \"$2\" == view ]]; then\n"
+                f"  if [[ -f {str(mock_state / 'release.json')!r} ]]; then\n"
+                f"    cat {str(mock_state / 'release.json')!r}\n"
+                "    exit 0\n"
+                "  fi\n"
+                "  exit 1\n"
+                "fi\n"
+                "exit 0\n"
+            )
+            (mock_bin / "gh").chmod(0o755)
+            (mock_bin / "curl").write_text(
+                "#!/usr/bin/env bash\n"
+                "url=\"${@: -1}\"\n"
+                "name=\"${url##*/}\"\n"
+                f"if [[ -f {str(mock_state)!r}/\"$name\" ]]; then\n"
+                f"  cat {str(mock_state)!r}/\"$name\"\n"
+                "  exit 0\n"
+                "fi\n"
+                "exit 22\n"
+            )
+            (mock_bin / "curl").chmod(0o755)
+
+            pub_env = {
+                **env,
+                "PATH": f"{mock_bin}:{env['PATH']}",
+                "GITHUB_SHA": sha_code,
+                "RUNNER_TEMP": str(rt1),
+                "DISP_SEED_URL": "https://mock.invalid/seed-latest",
+                "KEY": kv["key"],
+                "GZ_SHA": kv["gz_sha"],
+                "BIN_SHA": kv["bin_sha"],
+                "SNAP_SHA": kv["snap_sha"],
+            }
+
+            # 1a. Complete live release with matching manifest + sidecars -> skips upload!
+            all_assets = [
+                "disp-native-linux-x86_64.gz", "disp-native-linux-x86_64.gz.sha256",
+                "disp-native-linux-x86_64.sha256", "disp-native-linux-x86_64.sources",
+                "disp-native-linux-x86_64.manifest", "kernel.snap", "kernel.snap.sha256",
+            ]
+            (mock_state / "release.json").write_text(json.dumps({"assets": [{"name": a, "size": 10} for a in all_assets]}))
+            for fn in ("disp-native-linux-x86_64.manifest", "disp-native-linux-x86_64.gz.sha256",
+                       "disp-native-linux-x86_64.sha256", "disp-native-linux-x86_64.sources", "kernel.snap.sha256"):
+                shutil.copy2(rt1 / "seed-assets" / fn, mock_state / fn)
+            p_skip = subprocess.run(["bash", "-s"], input=self.publish_script, cwd=work, env=pub_env, text=True, capture_output=True)
+            self.assertEqual(p_skip.returncode, 0, p_skip.stderr)
+            self.assertIn("skipping upload", p_skip.stdout)
+            self.assertNotIn("release upload", gh_log.read_text())
+
+            # 1b. Live release missing kernel.snap despite matching manifest -> uploads to repair!
+            gh_log.unlink()
+            (mock_state / "release.json").write_text(
+                json.dumps({"assets": [{"name": a, "size": 10} for a in all_assets if a != "kernel.snap"]})
+            )
+            p_rep = subprocess.run(["bash", "-s"], input=self.publish_script, cwd=work, env=pub_env, text=True, capture_output=True)
+            self.assertEqual(p_rep.returncode, 0, p_rep.stderr)
+            self.assertIn("release upload seed-latest --clobber", gh_log.read_text())
+
+            # 2. main advances via strictly non-code docs commit -> still eligible to publish!
+            subprocess.run(["git", "checkout", "-q", "main"], cwd=work, env=env, check=True)
+            self._commit_and_push(work, "README.md", "# updated docs\n", "docs")
+            rc2, kv2, _ = run_stage(sha_code)
+            self.assertEqual(rc2, 0)
+            self.assertEqual(kv2["should_publish"], "true")
+
+            # 3. main advances via archive/live-kernel/*.disp (snapshot input!) -> skips cleanly!
+            subprocess.run(["git", "checkout", "-q", "main"], cwd=work, env=env, check=True)
+            self._commit_and_push(work, "archive/live-kernel/k.disp", "raw k := t\n", "live kernel edit")
+            rc3, kv3, _ = run_stage(sha_code)
+            self.assertEqual(rc3, 0)
+            self.assertEqual(kv3["should_publish"], "false")
+
+            # 4. Re-check in publish step also skips when main advanced with code/snapshot commit!
+            gh_log.unlink()
+            p_recheck = subprocess.run(["bash", "-s"], input=self.publish_script, cwd=work, env=pub_env, text=True, capture_output=True)
+            self.assertEqual(p_recheck.returncode, 0, p_recheck.stderr)
+            self.assertIn("Skipping seed-latest upload", p_recheck.stdout)
+            self.assertNotIn("release upload", gh_log.read_text())
 
 
 if __name__ == "__main__":

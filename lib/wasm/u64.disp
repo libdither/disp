@@ -138,7 +138,7 @@ raw impl U64 {
 	bit_xor :: U64 -> U64 -> U64 := bits_xor
 
 	is_zero :: {a : U64} -> Bool :=> a == U64.zero
-	eq :: {a : U64, b : U64} -> Bool :=> a == b
+	eq :: {a : U64, b : U64} -> Bool :=> not(not(a == b))
 	lt_u :: U64 -> U64 -> Bool := bits_lt
 	le_u :: {a : U64, b : U64} -> Bool :=> not(bits_lt(b, a))
 

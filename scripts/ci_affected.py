@@ -6,8 +6,10 @@ Parses `use` / `open use` / `open use raw` and `#syntax` edges across `core/`, `
 transitive reverse-dependent library suites, shard count, and tool suites for a PR.
 
 Soundness guarantee: any global/compiler/core/workflow trigger, unknown script, symlinked
-import target, parse error, or non-PR event (`push`, `workflow_dispatch`) fails closed to
-the full 14-shard library suite and all 4 tool suites.
+import target, parse error, empty/unknown push diff, or non-PR/non-push event (`workflow_dispatch`,
+`schedule`) fails closed to the full 14-shard library suite and all 4 tool suites. On `push` to
+`main`, any code change also fails closed to the full suite; only strictly non-code pushes (docs,
+`website/`, `research/`, or fast Python tooling) skip native jobs.
 """
 
 from __future__ import annotations
@@ -149,6 +151,10 @@ COMMAND_ROOTS = (
     "lib/search/trial.test.disp",
     "lib/tests/generation.test.disp",
     "lib/tests/native_sugar.test.disp",
+    "lib/array.disp",
+    "lib/bytes.disp",
+    "lib/u64_ops.disp",
+    "lib/hashmap.disp",
 )
 
 TARGETS_ROOTS = (
@@ -630,7 +636,34 @@ def compute_shard_count(files: list[str], *, full: bool) -> int:
 
 
 def _is_non_code_path(path: str) -> bool:
+    if path.startswith("archive/live-kernel/") and path.endswith(".disp"):
+        return False
     if path in NON_CODE_EXACT or path.startswith(NON_CODE_PREFIXES):
+        return True
+    if path.endswith((".md", ".typ")):
+        return True
+    return False
+
+
+# Strict allowlist of paths permitted to skip native CI jobs on `push` to `main`.
+# Every snapshot input (`archive/live-kernel/*.disp`, `lib/`, `core/`, `IDEAS.disp`,
+# `scripts/web-compiler.*`), `examples/`, `bench/`, `test/`, `boot/`, `GRADUAL.disp`,
+# and `.github/` are intentionally excluded so pushes touching them always run full CI
+# and update `seed-latest`.
+PUSH_SKIP_PREFIXES = (
+    "website/",
+    "research/",
+    "editors/",
+    "scripts/rsi/",
+)
+
+
+def _is_push_skip_allowed(path: str) -> bool:
+    if path.startswith("archive/live-kernel/"):
+        return False
+    if path.startswith(PUSH_SKIP_PREFIXES) or path.startswith("archive/"):
+        return True
+    if path in NON_CODE_EXACT or path in FAST_PYTHON_SCRIPTS:
         return True
     if path.endswith((".md", ".typ")):
         return True
@@ -716,6 +749,10 @@ def _classify_changed_path(
     if p.startswith("scripts/"):
         return f"unknown script trigger: {p}", False
 
+    if p.startswith("archive/live-kernel/") and p.endswith(".disp"):
+        # Direct `vfs_hash()` input to `website/static/kernel.snap`; always rebuild/verify snapshot.
+        tool_suites.add("proofs")
+        return None, False
     if p.startswith("bench/antt/"):
         tool_suites.add("command")
         return None, False
@@ -754,6 +791,11 @@ def _classify_changed_path(
             if p.endswith(".md"):
                 return None, False
             return f"unknown test asset trigger: {p}", False
+        elif (p == "GRADUAL.disp" or p.endswith(".cases")) and not (repo_root / p).exists():
+            # Deleted suite: still run proofs/native verification instead of silently skipping.
+            tool_suites.add("proofs")
+        elif p == "IDEAS.disp":
+            tool_suites.add("proofs")
 
         for dep_suite in transitive_closure(reverse, [p]):
             if dep_suite in all_suites_set:
@@ -803,8 +845,8 @@ def analyze_changes(
 
     stdlib_key = compute_stdlib_key(fwd_rev[0] if fwd_rev is not None else None, repo_root)
 
-    # Push to main, workflow_dispatch, schedule, or anything other than pull_request: always full.
-    if event_name != "pull_request":
+    # workflow_dispatch, schedule, or any event other than pull_request/push: always full.
+    if event_name not in ("pull_request", "push"):
         stage0 = any(STAGE0_RE.match(p) for p in norm_files)
         return _full_result(
             reason=f"full sweep for event {event_name}",
@@ -823,6 +865,15 @@ def analyze_changes(
         boot = boot or any(p in boot_deps for p in norm_files)
 
     if not norm_files:
+        if event_name == "push":
+            return _full_result(
+                reason="full sweep for push without verified diff range",
+                boot=True,
+                stage0=True,
+                website=True,
+                all_suites=all_suites,
+                stdlib_key=stdlib_key,
+            )
         return {
             "mode": "none",
             "reason": "no changed files",
@@ -844,9 +895,9 @@ def analyze_changes(
         if p in GLOBAL_FULL_EXACT or p.startswith(GLOBAL_FULL_PREFIXES):
             return _full_result(
                 reason=f"global trigger: {p}",
-                boot=boot or (graph_err is not None),
+                boot=True if event_name == "push" else (boot or (graph_err is not None)),
                 stage0=stage0,
-                website=website,
+                website=True if event_name == "push" else website,
                 all_suites=all_suites,
                 stdlib_key=stdlib_key,
             )
@@ -856,7 +907,7 @@ def analyze_changes(
             reason=f"fail-closed graph parse error: {graph_err}",
             boot=True,
             stage0=stage0,
-            website=website,
+            website=True if event_name == "push" else website,
             all_suites=all_suites,
             stdlib_key=stdlib_key,
         )
@@ -867,9 +918,9 @@ def analyze_changes(
         if p in compiler_inputs:
             return _full_result(
                 reason=f"compiler input changed: {p}",
-                boot=boot,
+                boot=True if event_name == "push" else boot,
                 stage0=stage0,
-                website=website,
+                website=True if event_name == "push" else website,
                 all_suites=all_suites,
                 stdlib_key=stdlib_key,
             )
@@ -899,9 +950,9 @@ def analyze_changes(
         if fail_reason is not None:
             return _full_result(
                 reason=fail_reason,
-                boot=boot,
+                boot=True if event_name == "push" else boot,
                 stage0=stage0,
-                website=website,
+                website=True if event_name == "push" else website,
                 all_suites=all_suites,
                 stdlib_key=stdlib_key,
             )
@@ -912,6 +963,26 @@ def analyze_changes(
     run_library = bool(ordered_suites)
     run_tools = bool(ordered_tools)
     code = run_library or run_tools
+
+    # On `push` to `main`, only skip native CI if EVERY changed file is explicitly allowlisted
+    # as non-code/non-snapshot; everything else fails closed to full verification + publish-seed.
+    if event_name == "push":
+        disallowed = [p for p in norm_files if not _is_push_skip_allowed(p)]
+        if code or boot or stage0 or disallowed:
+            why = (
+                f"full sweep for push to main ({disallowed[0]})"
+                if disallowed
+                else "full sweep for code push to main"
+            )
+            return _full_result(
+                reason=why,
+                boot=True,
+                stage0=stage0,
+                website=True,
+                all_suites=all_suites,
+                stdlib_key=stdlib_key,
+            )
+
     shard_count = compute_shard_count(ordered_suites, full=False) if run_library else 0
     build_snap = code and (website or "proofs" in tool_suites)
 
@@ -920,10 +991,10 @@ def analyze_changes(
         reason = f"targeted PR selection ({len(ordered_suites)} suites, {shard_count} shard(s), tools={ordered_tools})"
     elif saw_fast_python:
         mode = "python_only"
-        reason = "pure Python/tooling PR (fast tests in changes; native jobs skipped)"
+        reason = f"pure Python/tooling {event_name} (fast tests in changes; native jobs skipped)"
     else:
         mode = "none"
-        reason = "docs/website/non-code PR (native jobs skipped)"
+        reason = f"docs/website/non-code {event_name} (native jobs skipped)"
 
     return {
         "mode": mode,

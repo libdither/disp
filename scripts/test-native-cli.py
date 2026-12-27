@@ -42,6 +42,81 @@ raw main := {
     IO.write_stdout(solve(data))
 }
 '''
+IO_BUFIO = IO + '''raw open use raw "lib/list.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw fill_wb := {k, out} => {
+    let b1 := Array.set8(out, 0u, 87u)
+    let b2 := Array.set8(b1, 1u, k)
+    let b3 := Array.set8(b2, 2u, 10u)
+    (3u, b3)
+}
+raw fill_ovf := {n, out} => {
+    let out1 := Array.set8(out, 0u, 65u)
+    (n, out1)
+}
+raw pipe_ovf := {n, inp, _, out} => {
+    let out1 := Array.set8(out, 0u, Array.get8(inp, 0u))
+    (n, out1)
+}
+raw scan_wsb := {_, inp, len} =>
+    if (U64.is_zero(len)) { "0" }
+    else { Bytes.u64_to_str(len + Array.get8(inp, 0u)) }
+raw let rec up_go := {inp, i, n, out} =>
+    if (U64.eq(i, n)) { (n, out) }
+    else {
+        let c := Array.get8(inp, i)
+        let u := if (97u <= c && c <= 122u) { c - 32u } else { c }
+        let out1 := Array.set8(out, i, u)
+        up_go(inp, i + 1u, n, out1)
+    }
+raw pipe_up := {_, inp, len, out} => up_go(inp, 0u, len, out)
+raw rec stream_wb := {rem, ch} =>
+    if (is_zero(rem)) { IO.pure(t) }
+    else {
+        _ <- IO.write_buf(4u, ch, fill_wb)
+        stream_wb(nat_pred(rem), ch + 1u)
+    }
+raw main := {
+    args <- IO.args
+    let mode := if (args.is_nil) { "wb" } else { args.head }
+    if (mode == "wb") { IO.write_buf(4u, 65u, fill_wb) }
+    else if (mode == "wsb") {
+        res <- IO.with_stdin_buf(t, scan_wsb)
+        IO.print(res)
+    } else if (mode == "psb") {
+        IO.pipe_stdin_buf(16u, t, pipe_up)
+    } else if (mode == "psb0") {
+        IO.pipe_stdin_buf(0u, t, pipe_up)
+    } else if (mode == "wb_ovf") {
+        IO.write_buf(1u, 9u, fill_ovf)
+    } else if (mode == "wb_fb_ovf") {
+        IO.write_buf(1u, 9u, {n, out} => fill_ovf(n, out))
+    } else if (mode == "psb_ovf") {
+        IO.pipe_stdin_buf(1u, 9u, pipe_ovf)
+    } else if (mode == "psb_fb_ovf") {
+        IO.pipe_stdin_buf(1u, 9u, {n, inp, len, out} => pipe_ovf(n, inp, len, out))
+    } else if (mode == "wfb_ovf") {
+        r <- IO.write_file_buf("box/ovf.out", 1u, 9u, fill_ovf)
+        IO.print(r.fst)
+    } else if (mode == "wfb_fb_ovf") {
+        r <- IO.write_file_buf("box/fb_ovf.out", 1u, 9u, {n, out} => fill_ovf(n, out))
+        IO.print(r.fst)
+    } else if (mode == "wfb") {
+        r <- IO.write_file_buf("box/buf.out", 4u, 67u, fill_wb)
+        IO.print(r.fst)
+    } else if (mode == "rfb") {
+        r <- IO.with_file_buf("box/buf.out", t, scan_wsb)
+        IO.print(if (r.fst == "Ok") { r.snd } else { r.fst })
+    } else if (mode == "stream") {
+        stream_wb(3, 65u)
+    } else {
+        IO.write_buf(4u, 66u, {k, out} => fill_wb(k, out))
+    }
+}
+'''
 PARTIAL = IO + '''raw open use raw "lib/list.disp"
 raw open use raw "lib/x86/isa.disp"
 raw open use raw "lib/x86/emit.disp"
@@ -856,6 +931,39 @@ def exercise(compiler, tmp):
     io_jit = tmp / "io_jit"
     run("ab\ncd", exe=io_jit, output="dcba")
     run(exe=io_jit, stdin="AC\nGT\n", output="TGCA")
+    io_bufio_out = run("build", "--raw", "-e", IO_BUFIO, "-o", "io_bufio")
+    if "5 @x86 views" not in io_bufio_out:
+        raise AssertionError(f"expected --mode=io to embed 5 BufIO @x86 views: {io_bufio_out!r}")
+    io_bufio = tmp / "io_bufio"
+    run("wb", exe=io_bufio, output="WA\n")
+    run("wsb", exe=io_bufio, stdin="abc", output="100\n")
+    run("psb", exe=io_bufio, stdin="hi!\n", output="HI!\n")
+    run("psb0", exe=io_bufio, stdin="auto-sized!\n", output="AUTO-SIZED!\n")
+    run("wb_ovf", exe=io_bufio, code=125, output="")
+    run("wb_fb_ovf", exe=io_bufio, code=125, output="")
+    run("psb_ovf", exe=io_bufio, stdin="x", code=125, output="")
+    run("psb_fb_ovf", exe=io_bufio, stdin="x", code=125, output="")
+    run("run", "--raw", "-e", IO_BUFIO, "--", "wb_ovf", code=125, output="")
+    run("run", "--raw", "-e", IO_BUFIO, "--", "psb_ovf", stdin="x", code=125, output="")
+    run("fb", exe=io_bufio, output="WB\n")
+    run("stream", exe=io_bufio, output="WA\nWB\nWC\n")
+    (tmp / "box").mkdir(exist_ok=True)
+    run("wfb", exe=io_bufio, code=1, error="capability denied")
+    io_bufio_fs = build(IO_BUFIO, "io_bufio_fs", "--raw", "--allow-read=box", "--allow-write=box")
+    run("wfb", exe=io_bufio_fs, output="Ok\n")
+    if (tmp / "box" / "buf.out").read_text() != "WC\n":
+        raise AssertionError(f"unexpected write_file_buf content: {(tmp / 'box' / 'buf.out').read_text()!r}")
+    run("wfb_ovf", exe=io_bufio_fs, output="Err\n")
+    if (tmp / "box" / "ovf.out").exists():
+        raise AssertionError("write_file_buf created file on out_len > cap_bytes overflow")
+    run("wfb_fb_ovf", exe=io_bufio_fs, output="Err\n")
+    if (tmp / "box" / "fb_ovf.out").exists():
+        raise AssertionError("write_file_buf fallback created file on out_len > cap_bytes overflow")
+    run("run", "--raw", "--allow-write=box", "-e", IO_BUFIO, "--", "wfb_ovf", output="Err\n")
+    if (tmp / "box" / "ovf.out").exists():
+        raise AssertionError("disp run write_file_buf created file on out_len > cap_bytes overflow")
+    run("rfb", exe=io_bufio_fs, output="90\n")
+    run("rfb", exe=io_bufio, code=1, error="capability denied")
     greeter = build(GREET, "greet", "--entry=greet", "--mode=str", "--arg=world!\n", "--certify")
     run(exe=greeter, output="Hello, world!\n")
     if not 1000 < greeter.stat().st_size < 32768:
@@ -899,7 +1007,7 @@ def exercise(compiler, tmp):
         raise AssertionError((size, desc))
 
     # Scoped paths, stdin, environment and replay. No dependency on a host executor.
-    (tmp / "box").mkdir()
+    (tmp / "box").mkdir(exist_ok=True)
     (tmp / "box" / "in").write_text("content")
     (tmp / "outside").write_text("private")
     (tmp / "box" / "link").symlink_to(tmp / "outside")

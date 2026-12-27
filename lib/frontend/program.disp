@@ -110,22 +110,23 @@ raw let allowed := {cwd, roots, path} =>
 	}).is_nil)
 
 raw let scoped_file := {opts, op, arg} => {
-	let write := op == "write_file"
-	let path := if (write) { arg.fst } else { arg }
+	let write := op == "write_file" || op == "write_file_buf"
+	let has_pair := write || op == "read_file_buf"
+	let path := if (has_pair) { arg.fst } else { arg }
 	let roots := Program.values(opts, if (write) { "--allow-write" } else { "--allow-read" })
 	cwd <- IO.cwd
 	let abs := cli_join_path(cwd, path)
-	if (not(raw_mem(["read_file", "write_file", "exists", "list_dir"], op)) ||
+	if (not(raw_mem(["read_file", "write_file", "read_file_buf", "write_file_buf", "exists", "list_dir"], op)) ||
 		cwd.is_nil || cwd.head != 47 || not(bytes(path)) || not(allowed(cwd, roots, abs))) {
 		die(raw_append("capability denied for FS/", op))
-	} else { IO.perform("ScopedFS", op, if (write) { (abs, arg.snd) } else { abs }) }
+	} else { IO.perform("ScopedFS", op, if (has_pair) { (abs, arg.snd) } else { abs }) }
 }
 
 raw let invoke := {opts, argv, tag, arg} => {
 	let (eff, op) := tag
 	if (eff == "Env" && op == "args" && is_stem(argv)) { IO.pure(argv.fst) }
 	else if (Program.flag(opts, "--allow-all-io") ||
-		(eff == "IO" && raw_mem(["print", "eprint", "write_stdout", "write_bytes", "read_line", "read_all"], op)) ||
+		(eff == "IO" && raw_mem(["print", "eprint", "write_stdout", "write_bytes", "write_buf", "with_stdin_buf", "pipe_stdin_buf", "read_line", "read_all"], op)) ||
 		(eff == "Clock" && raw_mem(["now_ms", "monotonic_ns", "rdtsc", "sleep_ms"], op)) ||
 		(eff == "Rand" && Program.flag(opts, "--allow-rand")) ||
 		(eff == "Env" && (raw_mem(["args", "platform", "cwd"], op) ||

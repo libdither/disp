@@ -16,6 +16,8 @@ raw open use raw "list.disp"
 raw open use raw "option.disp"
 raw open use raw "raw_util.disp"
 raw open use raw "search/eff.disp"
+raw open use raw "wasm/u64.disp"
+raw open use raw "buf.disp"
 
 /// Cross-platform algebraic IO effect type family (backed by `Eff` free-monad trees).
 IO : Type_0 -> Type_0 := {A} => Eff(A)
@@ -40,6 +42,47 @@ raw let rec io_handle_trace_go := {eval_op, acc, cur} =>
 		io_handle_trace_go(eval_op, cons(((tag, arg), resp), acc), k(resp))
 	}
 
+raw let rec io_wordbuf_slice_rev := {b, off, idx, acc} =>
+	if (idx == off) { acc }
+	else {
+		let i1 := U64.sub(idx, U64.one)
+		io_wordbuf_slice_rev(b, off, i1, cons(U64.to_nat(WordBuf.get8(b, i1)), acc))
+	}
+
+raw let io_wordbuf_slice_checked := {b, off, len} => {
+	let end_raw := U64.add(off, len)
+	if (U64.lt_u(end_raw, off)) { t }
+	else {
+		let n_w := WordBuf.len(b)
+		let fits :=
+			if (not(U64.is_zero(U64.shr_u(n_w, U64.of_nat(61))))) { true }
+			else { U64.le_u(end_raw, U64.shl(n_w, U64.of_nat(3))) }
+		if (not(fits)) { t }
+		else {
+			let bs := if (U64.le_u(end_raw, off)) { nil } else { io_wordbuf_slice_rev(b, off, end_raw, nil) }
+			t(bs)
+		}
+	}
+}
+
+raw let rec io_wordbuf_fill_bytes := {xs, idx, b} =>
+	if (is_nil(xs)) { (b, idx) }
+	else { io_wordbuf_fill_bytes(tail(xs), U64.inc(idx), WordBuf.set8(b, idx, U64.of_nat(head(xs)))) }
+
+raw let rec io_list_len_u64 := {xs, acc} =>
+	if (is_nil(xs)) { acc } else { io_list_len_u64(tail(xs), U64.inc(acc)) }
+
+raw let io_wordbuf_of_bytes := {xs} => {
+	let n := io_list_len_u64(xs, U64.zero)
+	let n_words := U64.shr_u(U64.add(n, U64.of_nat(7)), U64.of_nat(3))
+	io_wordbuf_fill_bytes(xs, U64.zero, (n_words, t))
+}
+
+raw let rec io_join_lines := {ls} =>
+	if (is_nil(ls)) { nil }
+	else if (is_nil(tail(ls))) { head(ls) }
+	else { raw_append(head(ls), cons(10, io_join_lines(tail(ls)))) }
+
 raw impl IO {
 	pure : Implicit({A} => A -> IO(A)) := Eff.pure
 	bind : Implicit({A} => Implicit({B} => IO(A) -> (A -> IO(B)) -> IO(B))) := Eff.bind
@@ -50,6 +93,32 @@ raw impl IO {
 	eprint : List(Nat) -> IO(Unit) := {msg} => io_op("IO", "eprint", msg)
 	write_stdout : List(Nat) -> IO(Nat) := {text} => io_op("IO", "write_stdout", text)
 	write_bytes : List(Nat) -> IO(Unit) := {text} => io_op("IO", "write_bytes", text)
+	/// Zero-copy buffered stdout: allocate `n_words` zeroed `WordBuf`, run `fill(arg, out) -> (n_bytes, out1)`, write bytes `0..n_bytes-1`.
+	write_buf : Any := {n_words, arg, fill_fn} =>
+		io_op("IO", "write_buf", (n_words, (arg, (fill_fn, {tok} => {
+			let f := triage(fill_fn, {_} => fill_fn, {_, _} => fill_fn, tok)
+			let (out_len, b1) := f(arg, (n_words, tok))
+			io_wordbuf_slice_checked(b1, U64.zero, out_len)
+		}))))
+	/// Zero-copy buffered stdin: read all stdin into a read-only `WordBuf`, run `f(arg, in_buf, in_bytes)`.
+	with_stdin_buf : Any := {arg, f} =>
+		io_op("IO", "with_stdin_buf", (arg, (f, {xs} => {
+			let fn := triage(f, {_} => f, {_, _} => f, xs)
+			let (in_b, n) := io_wordbuf_of_bytes(xs)
+			fn(arg, in_b, n)
+		})))
+	/// Zero-copy stdin-to-stdout buffer transform: read stdin into `in_buf`, allocate `out_words` `out_buf` (`0u` auto-sizes from stdin), run `f(arg, in_buf, in_len, out_buf) -> (out_len, out_buf1)`.
+	pipe_stdin_buf : Any := {out_words, arg, f} =>
+		io_op("IO", "pipe_stdin_buf", (out_words, (arg, (f, {xs} => {
+			let fn := triage(f, {_} => f, {_, _} => f, xs)
+			let (in_b, n) := io_wordbuf_of_bytes(xs)
+			let eff_words := if (U64.is_zero(out_words)) {
+				let iw := in_b.fst
+				U64.add(U64.add(iw, U64.shr_u(iw, U64.of_nat(5))), U64.of_nat(2))
+			} else { out_words }
+			let (out_len, out_b) := fn(arg, in_b, n, (eff_words, t))
+			io_wordbuf_slice_checked(out_b, U64.zero, out_len)
+		}))))
 	read_line : IO(List(Nat)) := io_op("IO", "read_line", IO_UNIT)
 	read_all : IO(List(Nat)) := io_op("IO", "read_all", IO_UNIT)
 
@@ -57,6 +126,20 @@ raw impl IO {
 	read_file : List(Nat) -> IO(Result(List(Nat), List(Nat))) := {path} => io_op("FS", "read_file", path)
 	write_file : List(Nat) -> List(Nat) -> IO(Result(Unit, List(Nat))) := {path, content} =>
 		io_op("FS", "write_file", (path, content))
+	/// Scoped zero-copy file reader: read `path` into a read-only `WordBuf`, run `f(arg, in_buf, in_bytes)`, return `Ok(res) | Err(msg)`.
+	with_file_buf : Any := {path, arg, f} =>
+		io_op("FS", "read_file_buf", (path, (arg, (f, {xs} => {
+			let fn := triage(f, {_} => f, {_, _} => f, xs)
+			let (in_b, n) := io_wordbuf_of_bytes(xs)
+			fn(arg, in_b, n)
+		}))))
+	/// Scoped zero-copy file writer: allocate `n_words` zeroed `WordBuf`, run `fill_fn(arg, out) -> (n_bytes, out1)`, write bytes to `path`.
+	write_file_buf : Any := {path, n_words, arg, fill_fn} =>
+		io_op("FS", "write_file_buf", (path, (n_words, (arg, (fill_fn, {tok} => {
+			let f := triage(fill_fn, {_} => fill_fn, {_, _} => fill_fn, tok)
+			let (out_len, b1) := f(arg, (n_words, tok))
+			io_wordbuf_slice_checked(b1, U64.zero, out_len)
+		})))))
 	chmod_exec : List(Nat) -> IO(Result(Unit, List(Nat))) := {path} => io_op("FS", "chmod_exec", path)
 	exists : List(Nat) -> IO(Bool) := {path} => io_op("FS", "exists", path)
 	list_dir : List(Nat) -> IO(Result(List(List(Nat)), List(Nat))) := {path} => io_op("FS", "list_dir", path)
@@ -139,6 +222,28 @@ raw impl IO {
 				if (op == "print" || op == "write_bytes") {
 					let st1 := (stdin_l, files, env, cons(arg, out_rev), clk)
 					IO.run_sandbox(st1, k(IO_UNIT))
+				} else if (op == "write_buf") {
+					let (_, (_, (_, fb))) := arg
+					let r := fb(t)
+					if (is_stem(r)) {
+						let st1 := (stdin_l, files, env, cons(r.fst, out_rev), clk)
+						IO.run_sandbox(st1, k(IO_UNIT))
+					} else {
+						(io_tag("Err", "buffer output length exceeds capacity"), reverse(out_rev), files)
+					}
+				} else if (op == "with_stdin_buf") {
+					let (_, (_, fb)) := arg
+					let st1 := (nil, files, env, out_rev, clk)
+					IO.run_sandbox(st1, k(fb(io_join_lines(stdin_l))))
+				} else if (op == "pipe_stdin_buf") {
+					let (_, (_, (_, fb))) := arg
+					let r := fb(io_join_lines(stdin_l))
+					if (is_stem(r)) {
+						let st1 := (nil, files, env, cons(r.fst, out_rev), clk)
+						IO.run_sandbox(st1, k(IO_UNIT))
+					} else {
+						(io_tag("Err", "buffer output length exceeds capacity"), reverse(out_rev), files)
+					}
 				} else if (op == "read_line") {
 					if (is_nil(stdin_l)) {
 						IO.run_sandbox(st, k(""))
@@ -157,6 +262,20 @@ raw impl IO {
 					let hit := io_lookup(arg, files)
 					let resp := if (hit.fst == "Some") { io_tag("Ok", hit.snd) } else { io_tag("Err", "not found") }
 					IO.run_sandbox(st, k(resp))
+				} else if (op == "read_file_buf") {
+					let (p, (_, (_, fb))) := arg
+					let hit := io_lookup(p, files)
+					let resp := if (hit.fst == "Some") { io_tag("Ok", fb(hit.snd)) } else { io_tag("Err", "not found") }
+					IO.run_sandbox(st, k(resp))
+				} else if (op == "write_file_buf") {
+					let (p, (_, (_, (_, fb)))) := arg
+					let r := fb(t)
+					if (is_stem(r)) {
+						let st1 := (stdin_l, cons((p, r.fst), files), env, out_rev, clk)
+						IO.run_sandbox(st1, k(io_tag("Ok", IO_UNIT)))
+					} else {
+						IO.run_sandbox(st, k(io_tag("Err", "write_file failed")))
+					}
 				} else if (op == "exists") {
 					let hit := io_lookup(arg, files)
 					IO.run_sandbox(st, k(hit.fst == "Some"))

@@ -336,7 +336,7 @@ raw mutual {
 	/// Lower a `FrontSyntax` surface expression into a canonical `FrontExpr`.
 	desugar_front_expr :: {e : Tree} -> Tree :=> {
 		let (tag, pay) := e
-		if (tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Lit" || tag == "Var" || tag == "Sugar" || tag == "TagLit") {
+		if (tag == "Leaf" || tag == "Num" || tag == "U64Lit" || tag == "F64Lit" || tag == "Str" || tag == "Lit" || tag == "Var" || tag == "Sugar" || tag == "TagLit") {
 			e
 		} else if (tag == "Match") {
 			let (scrut_e, arms) := pay

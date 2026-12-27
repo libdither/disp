@@ -1,120 +1,13 @@
-// Pure ordinary Disp CLBG `fasta` using certified `WordBuf` & stdlib `U64` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `fasta` using zero-copy `IO.write_buf`, `U64` literals, and unboxed CPR
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
-raw open use raw "../../lib/buf.disp"
+raw open use raw "../../lib/u64_ops.disp"
+raw open use raw "../../lib/array.disp"
+raw open use raw "../../lib/bytes.disp"
 raw let eff_bind := IO.bind
-
-raw let U_ZERO := U64.zero
-raw let U_ONE := U64.one
-raw let U_TWO := U64.of_nat(2)
-raw let U_THREE := U64.of_nat(3)
-raw let U_FIVE := U64.of_nat(5)
-raw let U_TEN := U64.of_nat(10)
-raw let U_12 := U64.of_nat(12)
-raw let U_16 := U64.of_nat(16)
-raw let U_42 := U64.of_nat(42)
-raw let U_60 := U64.of_nat(60)
-raw let U_128 := U64.of_nat(128)
-raw let U_512 := U64.of_nat(512)
-raw let U_ALU_END := U64.of_nat(303)
-
-raw let U_NL := U64.of_nat(10)
-raw let U_a := U64.of_nat(97)
-raw let U_c := U64.of_nat(99)
-raw let U_g := U64.of_nat(103)
-raw let U_t := U64.of_nat(116)
-raw let U_B := U64.of_nat(66)
-raw let U_D := U64.of_nat(68)
-raw let U_H := U64.of_nat(72)
-raw let U_K := U64.of_nat(75)
-raw let U_M := U64.of_nat(77)
-raw let U_N := U64.of_nat(78)
-raw let U_R := U64.of_nat(82)
-raw let U_S := U64.of_nat(83)
-raw let U_V := U64.of_nat(86)
-raw let U_W := U64.of_nat(87)
-raw let U_Y := U64.of_nat(89)
-raw let U_A := U64.of_nat(65)
-raw let U_C := U64.of_nat(67)
-raw let U_G := U64.of_nat(71)
-raw let U_T := U64.of_nat(84)
-
-raw let rec parse_u64 := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
-
-raw let U_3877 := parse_u64("3877", U_ZERO)
-raw let U_29573 := parse_u64("29573", U_ZERO)
-raw let U_139968 := parse_u64("139968", U_ZERO)
-
-raw let IUB_A := parse_u64("37791", U_ZERO)
-raw let IUB_C := parse_u64("54587", U_ZERO)
-raw let IUB_G := parse_u64("71383", U_ZERO)
-raw let IUB_T := parse_u64("109175", U_ZERO)
-raw let IUB_B := parse_u64("111974", U_ZERO)
-raw let IUB_D := parse_u64("114773", U_ZERO)
-raw let IUB_H := parse_u64("117573", U_ZERO)
-raw let IUB_K := parse_u64("120372", U_ZERO)
-raw let IUB_M := parse_u64("123171", U_ZERO)
-raw let IUB_N := parse_u64("125971", U_ZERO)
-raw let IUB_R := parse_u64("128770", U_ZERO)
-raw let IUB_S := parse_u64("131569", U_ZERO)
-raw let IUB_V := parse_u64("134369", U_ZERO)
-raw let IUB_W := parse_u64("137168", U_ZERO)
-
-raw let HS_A := parse_u64("42403", U_ZERO)
-raw let HS_C := parse_u64("70116", U_ZERO)
-raw let HS_G := parse_u64("97766", U_ZERO)
-
-raw let lcg_next := {seed} =>
-	U64.rem_u(U64.add(U64.mul(seed, U_3877), U_29573), U_139968)
-
-raw let pick_iub := {s} =>
-	if (U64.le_u(s, IUB_T)) {
-		if (U64.le_u(s, IUB_C)) {
-			if (U64.le_u(s, IUB_A)) { U_a } else { U_c }
-		} else if (U64.le_u(s, IUB_G)) { U_g } else { U_t }
-	} else if (U64.le_u(s, IUB_N)) {
-		if (U64.le_u(s, IUB_H)) {
-			if (U64.le_u(s, IUB_B)) { U_B }
-			else if (U64.le_u(s, IUB_D)) { U_D } else { U_H }
-		} else if (U64.le_u(s, IUB_K)) { U_K }
-		else if (U64.le_u(s, IUB_M)) { U_M } else { U_N }
-	} else if (U64.le_u(s, IUB_S)) {
-		if (U64.le_u(s, IUB_R)) { U_R } else { U_S }
-	} else if (U64.le_u(s, IUB_V)) { U_V }
-	else if (U64.le_u(s, IUB_W)) { U_W } else { U_Y }
-
-raw let pick_hs := {s} =>
-	if (U64.le_u(s, HS_C)) {
-		if (U64.le_u(s, HS_A)) { U_a } else { U_c }
-	} else if (U64.le_u(s, HS_G)) { U_g } else { U_t }
-
-raw let fasta_u8_to_nat := {c} =>
-	if (U64.eq(c, U_a)) { 97 }
-	else if (U64.eq(c, U_t)) { 116 }
-	else if (U64.eq(c, U_c)) { 99 }
-	else if (U64.eq(c, U_g)) { 103 }
-	else if (U64.eq(c, U_NL)) { 10 }
-	else if (U64.eq(c, U_A)) { 65 }
-	else if (U64.eq(c, U_C)) { 67 }
-	else if (U64.eq(c, U_G)) { 71 }
-	else if (U64.eq(c, U_T)) { 84 }
-	else if (U64.eq(c, U_B)) { 66 }
-	else if (U64.eq(c, U_D)) { 68 }
-	else if (U64.eq(c, U_H)) { 72 }
-	else if (U64.eq(c, U_K)) { 75 }
-	else if (U64.eq(c, U_M)) { 77 }
-	else if (U64.eq(c, U_N)) { 78 }
-	else if (U64.eq(c, U_R)) { 82 }
-	else if (U64.eq(c, U_S)) { 83 }
-	else if (U64.eq(c, U_V)) { 86 }
-	else if (U64.eq(c, U_W)) { 87 }
-	else if (U64.eq(c, U_Y)) { 89 }
-	else { U64.to_nat(c) }
 
 raw let ALU := raw_str_concat([
 	"GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAG",
@@ -123,107 +16,79 @@ raw let ALU := raw_str_concat([
 	"CAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
 ])
 
-// WordBuf layout:
-//   word 0: unboxed output byte cursor `pos`
-//   word 1: unboxed RNG `seed`
-//   bytes 16..302: ALU bytes (287B)
-//   bytes 512.. : output FASTA bytes
-raw let rec write_str := {b, pos, s} =>
-	if (s.is_nil) { WordBuf.set(b, U_ZERO, pos) }
-	else {
-		let b1 := WordBuf.set8(b, pos, U64.of_nat(s.head))
-		write_str(b1, U64.inc(pos), s.tail)
-	}
+raw let lcg_next := {seed} => (seed * 3877u + 29573u) % 139968u
 
-raw let rec emit_alu := {b, rem, aidx, pos, col} =>
+raw let pick_iub := {s} =>
+	if (s <= 109175u) {
+		if (s <= 54587u) { if (s <= 37791u) { 97u } else { 99u } }
+		else if (s <= 71383u) { 103u } else { 116u }
+	} else if (s <= 125971u) {
+		if (s <= 117573u) {
+			if (s <= 111974u) { 66u } else if (s <= 114773u) { 68u } else { 72u }
+		} else if (s <= 120372u) { 75u }
+		else if (s <= 123171u) { 77u } else { 78u }
+	} else if (s <= 131569u) {
+		if (s <= 128770u) { 82u } else { 83u }
+	} else if (s <= 134369u) { 86u }
+	else if (s <= 137168u) { 87u } else { 89u }
+
+raw let pick_hs := {s} =>
+	if (s <= 70116u) { if (s <= 42403u) { 97u } else { 99u } }
+	else if (s <= 97766u) { 103u } else { 116u }
+
+raw let rec emit_alu := {b, alu_start, alu_end, rem, aidx, pos, col} =>
 	if (U64.is_zero(rem)) {
-		if (U64.is_zero(col)) { WordBuf.set(b, U_ZERO, pos) }
-		else {
-			let b1 := WordBuf.set8(b, pos, U_NL)
-			WordBuf.set(b1, U_ZERO, U64.inc(pos))
-		}
-	} else if (U64.eq(aidx, U_ALU_END)) {
-		emit_alu(b, rem, U_16, pos, col)
+		if (U64.is_zero(col)) { (pos, b) }
+		else { let b1 := Array.set8(b, pos, 10u); (pos + 1u, b1) }
+	} else if (U64.eq(aidx, alu_end)) {
+		emit_alu(b, alu_start, alu_end, rem, alu_start, pos, col)
 	} else {
-		let ch := WordBuf.get8(b, aidx)
-		let b1 := WordBuf.set8(b, pos, ch)
-		let p1 := U64.inc(pos)
-		let c1 := U64.inc(col)
-		if (U64.eq(c1, U_60)) {
-			let b2 := WordBuf.set8(b1, p1, U_NL)
-			emit_alu(b2, U64.sub(rem, U_ONE), U64.inc(aidx), U64.inc(p1), U_ZERO)
+		let b1 := Array.set8(b, pos, Array.get8(b, aidx))
+		let p1 := pos + 1u
+		let c1 := col + 1u
+		if (U64.eq(c1, 60u)) {
+			let b2 := Array.set8(b1, p1, 10u)
+			emit_alu(b2, alu_start, alu_end, rem - 1u, aidx + 1u, p1 + 1u, 0u)
 		} else {
-			emit_alu(b1, U64.sub(rem, U_ONE), U64.inc(aidx), p1, c1)
+			emit_alu(b1, alu_start, alu_end, rem - 1u, aidx + 1u, p1, c1)
 		}
 	}
 
-raw let rec emit_iub := {b, rem, seed, pos, col} =>
+raw let rec emit_rand := {b, is_iub, rem, seed, pos, col} =>
 	if (U64.is_zero(rem)) {
-		let b1 := WordBuf.set(b, U_ONE, seed)
-		if (U64.is_zero(col)) { WordBuf.set(b1, U_ZERO, pos) }
-		else {
-			let b2 := WordBuf.set8(b1, pos, U_NL)
-			WordBuf.set(b2, U_ZERO, U64.inc(pos))
-		}
-	} else {
-		let s1 := lcg_next(seed)
-		let b1 := WordBuf.set8(b, pos, pick_iub(s1))
-		let p1 := U64.inc(pos)
-		let c1 := U64.inc(col)
-		if (U64.eq(c1, U_60)) {
-			let b2 := WordBuf.set8(b1, p1, U_NL)
-			emit_iub(b2, U64.sub(rem, U_ONE), s1, U64.inc(p1), U_ZERO)
-		} else {
-			emit_iub(b1, U64.sub(rem, U_ONE), s1, p1, c1)
-		}
-	}
-
-raw let rec emit_hs := {b, rem, seed, pos, col} =>
-	if (U64.is_zero(rem)) {
-		if (U64.is_zero(col)) { WordBuf.set(b, U_ZERO, pos) }
-		else {
-			let b1 := WordBuf.set8(b, pos, U_NL)
-			WordBuf.set(b1, U_ZERO, U64.inc(pos))
-		}
+		if (U64.is_zero(col)) { ((pos, seed), b) }
+		else { let b1 := Array.set8(b, pos, 10u); ((pos + 1u, seed), b1) }
 	} else {
 		let s1 := lcg_next(seed)
-		let b1 := WordBuf.set8(b, pos, pick_hs(s1))
-		let p1 := U64.inc(pos)
-		let c1 := U64.inc(col)
-		if (U64.eq(c1, U_60)) {
-			let b2 := WordBuf.set8(b1, p1, U_NL)
-			emit_hs(b2, U64.sub(rem, U_ONE), s1, U64.inc(p1), U_ZERO)
+		let ch := if (is_iub) { pick_iub(s1) } else { pick_hs(s1) }
+		let b1 := Array.set8(b, pos, ch)
+		let p1 := pos + 1u
+		let c1 := col + 1u
+		if (U64.eq(c1, 60u)) {
+			let b2 := Array.set8(b1, p1, 10u)
+			emit_rand(b2, is_iub, rem - 1u, s1, p1 + 1u, 0u)
 		} else {
-			emit_hs(b1, U64.sub(rem, U_ONE), s1, p1, c1)
+			emit_rand(b1, is_iub, rem - 1u, s1, p1, c1)
 		}
 	}
 
-raw let rec emit_rev := {b, start, idx, acc} =>
-	if (U64.eq(idx, start)) { acc }
-	else {
-		let i1 := U64.sub(idx, U_ONE)
-		emit_rev(b, start, i1, [fasta_u8_to_nat(WordBuf.get8(b, i1)), ...acc])
-	}
-
-raw let fasta_main := {n} => {
-	let words := U64.add(U_128, U64.shr_u(U64.mul(n, U_12), U_THREE))
-	WordBuf.with_zeros(words, {b} => {
-		let b0 := write_str(b, U_16, ALU)
-		let b1 := write_str(b0, U_512, raw_append(">ONE Homo sapiens alu", [10]))
-		let b2 := emit_alu(b1, U64.mul(n, U_TWO), U_16, WordBuf.get(b1, U_ZERO), U_ZERO)
-		let b3 := write_str(b2, WordBuf.get(b2, U_ZERO), raw_append(">TWO IUB ambiguity codes", [10]))
-		let b4 := emit_iub(b3, U64.mul(n, U_THREE), U_42, WordBuf.get(b3, U_ZERO), U_ZERO)
-		let s1 := WordBuf.get(b4, U_ONE)
-		let b5 := write_str(b4, WordBuf.get(b4, U_ZERO), raw_append(">THREE Homo sapiens frequency", [10]))
-		let b6 := emit_hs(b5, U64.mul(n, U_FIVE), s1, WordBuf.get(b5, U_ZERO), U_ZERO)
-		emit_rev(b6, U_512, WordBuf.get(b6, U_ZERO), [])
-	})
+raw fill_fasta := {n, out} => {
+	let alu_off := n * 11u + 256u
+	let (alu_end, b0) := Bytes.write_str(out, alu_off, ALU)
+	let (p1, b1) := Bytes.write_str(b0, 0u, raw_append(">ONE Homo sapiens alu", [10]))
+	let (p2, b2) := emit_alu(b1, alu_off, alu_end, n * 2u, alu_off, p1, 0u)
+	let (p3, b3) := Bytes.write_str(b2, p2, raw_append(">TWO IUB ambiguity codes", [10]))
+	let (ps4, b4) := emit_rand(b3, true, n * 3u, 42u, p3, 0u)
+	let (p4, s1) := ps4
+	let (p5, b5) := Bytes.write_str(b4, p4, raw_append(">THREE Homo sapiens frequency", [10]))
+	let (ps6, b6) := emit_rand(b5, false, n * 5u, s1, p5, 0u)
+	let (p6, _) := ps6
+	(p6, b6)
 }
-
-raw solve := {arg} => fasta_main(parse_u64(arg, U_ZERO))
 
 raw main := {
 	args <- IO.args
-	let arg := if (args.is_nil) { "1000" } else { args.head }
-	IO.write_bytes(solve(arg))
+	let n := Bytes.parse_u64(if (args.is_nil) { "1000" } else { args.head })
+	let n_words := U64.shr_u(U64.shl(n, 3u) + U64.shl(n, 1u) + n + 600u, 3u)
+	IO.write_buf(n_words, n, fill_fasta)
 }

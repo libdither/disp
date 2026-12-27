@@ -69,6 +69,27 @@ test F64.eq(f_nan, f_nan) = false
 test F64.lt(f_nan, F64.one) = false
 test F64.le(F64.one, f_nan) = false
 
+// Exact decimal-to-binary64 (`F64.of_dec`): normals, subnormals, signed zero, overflow, nbody constants
+test F64.of_dec("0.0") = F64.zero
+test F64.of_dec("-0.0") = f_neg0
+test F64.of_dec("0.5") = F64.of_hex("3fe0000000000000")
+test F64.of_dec("0.01") = F64.of_hex("3f847ae147ae147b")
+test F64.of_dec("1e9") = F64.of_hex("41cdcd6500000000")
+test F64.of_dec("1e-9") = F64.of_hex("3e112e0be826d695")
+test F64.of_dec("-3.7") = f_neg3_7
+test F64.of_dec("5e-324") = f_min_sub
+test F64.of_dec("2.2250738585072014e-308") = f_min_norm
+test F64.of_dec("1.7976931348623157e308") = F64.of_hex("7fefffffffffffff")
+test F64.of_dec("1e309") = f_inf
+test F64.of_dec("-1e309") = f_ninf
+test F64.of_dec("1e-330") = F64.zero
+test F64.of_dec("3.141592653589793") = F64.of_hex("400921fb54442d18")
+test F64.of_dec("4.84143144246472090e+00") = F64.of_hex("40135da0343cd92c")
+test F64.of_dec("-1.16032004402742839e+00") = F64.of_hex("bff290abc01fdb7c")
+test F64.of_dec("-1.03622044471123109e-01") = F64.of_hex("bfba86f96c25ebf0")
+test F64.of_dec("1.66007664274403694e-03") = F64.of_hex("3f5b32ddb8ec9209")
+test F64.of_dec("9.54791938424326609e-04") = F64.of_hex("3f4f49601333c135")
+
 // Certified FO_IR U64/F64 unboxing verification (`Fo.verify_opt_mod`)
 let fo := {k, v} => (k, v)
 let raw_u64_mod := fo("FoMod", ([
