@@ -1,0 +1,174 @@
+// Kernel-checked reflection soundness bridges connecting reflected boolean validators
+// (`valid : C -> C -> Bool`) into `SimSquare` (`lib/wire/graph.disp`), `RelCell`
+// (`lib/virtual_double/cell.disp`), and end-to-end `ObserveCell` VDC pipelines.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../wire/graph.disp"
+open use "cell.disp"
+open use "optimization.disp"
+
+// ---- 1. Reflection contract & guarded rollback combinators ----
+
+/// Reflection soundness contract for a boolean validator `valid : C -> C -> Bool`:
+/// whenever `valid(c1, c2) == true`, `c1` and `c2` behave identically on every encoded input `enter(x)`.
+ReflectSpec : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
+	enter : A -> I, run : C -> I -> O, valid : C -> C -> Bool} -> Type_0 :=>
+	{c1 : C, c2 : C} -> Eq(valid(c1, c2), true) ->
+		{x : A} -> Eq(run(c1, enter(x)), run(c2, enter(x)))
+
+/// Guarded rollback pass: apply untrusted `pass` to `c`, keeping `pass(c)` only if `valid(c, pass(c))` holds.
+try_pass : {C : Type_0} -> (C -> C -> Bool) -> (C -> C) -> C -> C :=
+	{_C, valid, pass, c} => {
+		let c1 := pass(c)
+		if (valid(c, c1)) { c1 } else { c }
+	}
+
+/// Left-fold `try_pass` over an arbitrary list of untrusted passes `[p1, ..., pk]` (first-arg recursion on `ps`).
+rec run_pipeline : ErasedForall({C} => List(C -> C) -> (C -> C -> Bool) -> C -> C) :=
+	{ps, valid, c} =>
+		if (ps.is_nil) { c }
+		else { run_pipeline(ps.tail, valid, try_pass(Tree, valid, ps.head, c)) }
+
+// ---- 2. Kernel-checked `SimSquare` & `RelCell` reflection theorems ----
+
+/// Any untrusted pass `pass : C -> C` guarded by a sound validator `valid` preserves `SimSquare`.
+try_pass_simsquare : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0,
+	spec : A -> B, enter : A -> I, run : C -> I -> O, expect : A -> B -> O,
+	valid : C -> C -> Bool, refl : ReflectSpec(A, C, I, O, enter, run, valid),
+	pass : C -> C, c : C} ->
+	SimSquare(A, B, C, I, O, spec, enter, run, expect, c) ->
+	SimSquare(A, B, C, I, O, spec, enter, run, expect, try_pass(C, valid, pass, c)) :=
+	{A, B, C, I, O, spec, enter, run, expect, valid, refl, pass, c, sq} => {
+		let c1 := pass(c)
+		if (valid(c, c1)) {
+			sim_rewrite(A, B, C, I, O, spec, enter, run, expect, c, c1, sq, refl(c, c1, qed))
+		} else {
+			sq
+		}
+	}
+
+/// Folding `try_pass` over any list `[p1, ..., pk]` of untrusted passes preserves `SimSquare` in O(k).
+T_pipeline_simsquare : Type_1 :=
+	{A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0,
+		spec : A -> B, enter : A -> I, run : C -> I -> O, expect : A -> B -> O,
+		valid : C -> C -> Bool, refl : ReflectSpec(A, C, I, O, enter, run, valid),
+		ps : List(C -> C), c : C} ->
+		SimSquare(A, B, C, I, O, spec, enter, run, expect, c) ->
+		SimSquare(A, B, C, I, O, spec, enter, run, expect, run_pipeline(ps, valid, c))
+
+/// Proof of `T_pipeline_simsquare` by structural induction over the pass list `ps`.
+pipeline_simsquare : T_pipeline_simsquare :=
+	{A, B, C, I, O, spec, enter, run, expect, valid, refl} => {
+		let rec go : {ps : List(C -> C), c : C} ->
+			SimSquare(A, B, C, I, O, spec, enter, run, expect, c) ->
+			SimSquare(A, B, C, I, O, spec, enter, run, expect, run_pipeline(ps, valid, c)) :=
+			{ps} =>
+				if (ps.is_nil) {
+					{_c, sq} => sq
+				} else {
+					{c, sq} =>
+						go(ps.tail, try_pass(C, valid, ps.head, c),
+							try_pass_simsquare(A, B, C, I, O, spec, enter, run, expect,
+								valid, refl, ps.head, c, sq))
+				}
+		go
+	}
+
+/// Semantic-equivalence relation on artifacts `C` induced by `(enter, run)`.
+SimRel : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
+	enter : A -> I, run : C -> I -> O} -> C -> C -> Type_0 :=>
+	{c1, c2} => {x : A} -> Eq(run(c1, enter(x)), run(c2, enter(x)))
+
+/// Lift any guarded pass `try_pass(valid, pass)` into a VDC vertical `RelCell` composable via `RelPaste`.
+try_pass_relcell : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
+	enter : A -> I, run : C -> I -> O, valid : C -> C -> Bool,
+	refl : ReflectSpec(A, C, I, O, enter, run, valid), pass : C -> C} ->
+	RelCell(C, C, C, C,
+		SimRel(A, C, I, O, enter, run), SimRel(A, C, I, O, enter, run),
+		{c} => c, try_pass(C, valid, pass)) :=
+	{_A, _C, _I, _O, _enter, _run, valid, refl, pass, c1, c2, rel, x} => {
+		let c2_opt := pass(c2)
+		if (valid(c2, c2_opt)) {
+			seq(rel(x), seq(refl(c2, c2_opt, qed, x), qed))
+		} else {
+			rel(x)
+		}
+	}
+
+/// Compose an observed horizontal VDC representation shift (`ObserveCell`: `fast(a) = spec(a)`)
+/// with a reflected vertical compiler optimization pipeline into one standalone `SimSquare`
+/// using a `Cut` (`as`) boundary so `pipeline_simsquare` composes in O(1) without unfolding!
+vdc_end_to_end_compose : {A : Type_0, O : Type_0, C : Type_0, I : Type_0,
+	spec : A -> O, fast : A -> O, horiz_eq : {a : A} -> Eq(fast(a), spec(a)),
+	enter_c : A -> I, run_c : C -> I -> O, expect : A -> O -> O,
+	valid : C -> C -> Bool, refl : ReflectSpec(A, C, I, O, enter_c, run_c, valid),
+	ps : List(C -> C), c0 : C} ->
+	SimSquare(A, O, C, I, O, fast, enter_c, run_c, expect, c0) ->
+	SimSquare(A, O, C, I, O, spec, enter_c, run_c, expect, run_pipeline(ps, valid, c0)) :=
+	{A, O, C, I, spec, fast, horiz_eq, enter_c, run_c, expect, valid, refl, ps, c0, sq_fast} => {
+		let sq_spec := sim_spec_eq(A, O, C, I, O, fast, spec, enter_c, run_c, expect, c0, sq_fast, horiz_eq)
+		as(T_pipeline_simsquare, pipeline_simsquare)(A, O, C, I, O, spec, enter_c, run_c, expect, valid, refl, ps, c0, sq_spec)
+	}
+
+// ---- 3. Concrete kernel-checked reflected peephole validator on `ArithOp` ----
+
+/// First-order arithmetic IR over an input variable `x : Nat` proving reflection with zero axioms.
+export Enum.new("ArithOp", <
+	Lit    : [Nat]
+	Var
+	AddVar : [Nat]
+	Add    : [Nat, Nat]
+>)
+
+/// Structural interpreter for `ArithOp` over a single input `x : Nat`.
+arith_op_eval : ArithOp -> Nat -> Nat := {e, x} =>
+	match e {
+		Lit(n) => n,
+		Var => x,
+		AddVar(k) => Nat.add(x, k),
+		Add(a, b) => Nat.add(a, b),
+		_ => 0,
+	}
+
+let T_nat_add_zero_r := {n : Nat} -> Eq(Nat.add(n, 0), n)
+let rec pf_nat_add_zero_r := {n} => if (is_zero(n)) { qed } else { seq(pf_nat_add_zero_r(nat_pred(n)), qed) }
+
+/// Sound reflected local validator for algebraic `ArithOp` rewrites (`x+0 -> x`, `0+b -> b`, `a+0 -> a`).
+arith_op_valid_step : ArithOp -> ArithOp -> Bool := {e1, e2} =>
+	match e1 {
+		AddVar(k) =>
+			if (is_zero(k)) { match e2 { Var => true, _ => false } }
+			else { false },
+		Add(a, b) =>
+			if (is_zero(a)) { match e2 { Lit(m) => m == b, _ => false } }
+			else if (is_zero(b)) { match e2 { Lit(m) => m == a, _ => false } }
+			else { false },
+		_ => false,
+	}
+
+/// Kernel-checked reflection theorem: `arith_op_valid_step(e1, e2) == true` implies exact `arith_op_eval` equality.
+arith_op_reflect : ReflectSpec(Nat, ArithOp, Nat, Nat, {x} => x, arith_op_eval, arith_op_valid_step) :=
+	{e1, e2, ok, x} =>
+		match e1 {
+			AddVar(k) =>
+				if (is_zero(k)) {
+					match e2 {
+						Var => seq(as(T_nat_add_zero_r, pf_nat_add_zero_r)(x), qed),
+						_ => ok,
+					}
+				} else { ok },
+			Add(a, b) =>
+				if (is_zero(a)) {
+					match e2 {
+						Lit(m) => if (m == b) { qed } else { ok },
+						_ => ok,
+					}
+				} else if (is_zero(b)) {
+					match e2 {
+						Lit(m) => if (m == a) { seq(as(T_nat_add_zero_r, pf_nat_add_zero_r)(a), qed) } else { ok },
+						_ => ok,
+					}
+				} else { ok },
+			_ => ok,
+		}
