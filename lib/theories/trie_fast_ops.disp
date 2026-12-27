@@ -1,5 +1,5 @@
 // Kernel-verified `TrieEnv` fast-path lookup cells (`trie_has_typed_cell`, `trie_resolve_head_cell`)
-// and uniform 5-bit key hash (`env_key_hash5`) over Layer 1 `core/min_kernel.disp`.
+// and 5-bit heuristic key hash (`env_key_hash5`) over Layer 1 `core/min_kernel.disp`.
 // Separated from `trie_checker_e2e.disp` so store-level fast paths verify independently of `engine_refinement.disp`.
 // lint-allow-file(no-tree-type, max-params)
 raw open use raw "../prelude.disp"
@@ -68,7 +68,7 @@ let bits5_to_list : Bits5 -> List(Bool) := {s} => {
 let rec env_key_hash5_go : Tree -> Nat -> List(Bool) := {k, budget} =>
 	bits5_to_list(key_hash5_mix(budget, k, (false, false, false, false, false)))
 
-/// 5-bit structural key hash spreading unary Nats, `v_sym(u)`, `v_conc(x)`, and compound trees across 32 buckets.
+/// 5-bit heuristic structural key hash (unary `nat_mod32` + depth-bounded LFSR mix; no universal uniformity guarantee).
 env_key_hash5 : Tree -> List(Bool) := {x} =>
 	env_key_hash5_go(unwrap_env_key(x), 8)
 
@@ -142,7 +142,7 @@ let rec trie_has_typed_go : TrieEnv -> {d : Nat, hash : Tree -> List(Bool)} -> T
 		else { min_has_pair(log, MIN_TAG_TYPED, k, T) }
 	}
 
-/// Three-branch `O(d)` hash-trie fast path for `Min.env_has_pair(_, 8, k, T)` with exact multi-type fallback.
+/// Three-branch hash-trie fast path (`O(d + bucket_len)` on hit/miss) for `Min.env_has_pair(_, 8, k, T)` with exact multi-type fallback.
 trie_env_has_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieEnv -> Bool :=>
 	{k, T, te} => trie_has_typed_go(te, d, hash, k, T)
 
@@ -177,7 +177,7 @@ let rec trie_resolve_head_go : TrieEnv -> {d : Nat, hash : Tree -> List(Bool)} -
 			} else { v }
 		} else { v }
 
-/// Two-branch `O(d)` hash-trie fast path for `Min.resolve_head` skipping flat-log scans on unsubstituted symbols.
+/// Two-branch hash-trie fast path (`O(d + bucket_len)` on miss) for `Min.resolve_head`, skipping flat-log scans on unsubstituted symbols.
 trie_env_resolve_head : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> TrieEnv -> Tree :=>
 	{v, te} => trie_resolve_head_go(te, d, hash, v)
 

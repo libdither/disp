@@ -95,7 +95,7 @@ let base_h_cell_bucket : HandlerCell(FlatEnv, BucketEnv, R_env, base_h_flat, bas
 		else if (is_seq_op_b(op) == false) { {e1, e2, re} => base_leaf_cell_bucket(op, e1, e2, re) }
 		else { {_e1, _e2, _re} => qed }
 
-// Parameterized open extension handler (tag-2 predicate op, modeling `core/power_kernels.disp` `tier_step`)
+// Parameterized open extension handler (tag-2 predicate op, modeling guarded extension dispatch)
 let ext_h_flat : Tree -> HandlerOf(FlatEnv) := {pred_ty, _go, env, _nx, _goal, op, _k} =>
 	env_has_pair(env.snd, ENV_PRED, op, pred_ty)
 let ext_h_bucket : Tree -> HandlerOf(BucketEnv) := {pred_ty, _go, env, _nx, _goal, op, _k} =>
@@ -165,7 +165,45 @@ let bucket_walk_refines : {pred_ty : Tree} ->
 	RefinesType(bucket_flat_checker(pred_ty), bucket_opt_checker(pred_ty), id_comb, tree_eq) := {pred_ty} =>
 	eq_to_refines_id(bucket_flat_checker(pred_ty), bucket_opt_checker(pred_ty), {c} => bucket_walk_eq(pred_ty, c))
 
-// ---- 2. Runtime tests verifying exact agreement on multi-dep, extension-op & negative certs ----
+// Direct instantiation of `cert_walk_cell` on `SixBucketStore`, plus `cert_walk_repr_view` and `cert_walk_refines`
+// convenience wrappers on a lightweight unit-store handler (keeps CI shard verification fast).
+let bucket_direct_cell : {pred_ty : Tree, c : Tree} ->
+	Eq(
+		check_cert_with(flat_env_ty, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(pred_ty), c),
+		check_cert_with(bucket_env_ty, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(pred_ty), c)) :=
+	{pred_ty, c} => cert_walk_cell(flat_env_ty, bucket_env_ty, R_env,
+		flat_empty, bucket_empty, empty_env_rel,
+		flat_pruned, bucket_pruned, pruned_cell_bucket,
+		flat_imp_bucket, bucket_imp_bucket, imp_cell_bucket,
+		full_h_flat(pred_ty), full_h_bucket(pred_ty), full_h_cell_bucket(pred_ty), c)
+
+let unit_pruned : Unit -> Bool := {_u} => false
+let unit_pruned_cell : RelCell(Unit, Unit, Bool, Bool, Eq, Eq, unit_pruned, unit_pruned) := {_a, _b, _e} => qed
+let unit_imp : Tree -> Tree -> Unit -> Unit := {_ty, _val, _u} => t
+let unit_imp_cell : {ty : Tree, val : Tree} -> RelCell(Unit, Unit, Unit, Unit, Eq, Eq, unit_imp(ty, val), unit_imp(ty, val)) :=
+	{_ty, _val, _a, _b, _e} => qed
+let unit_h : Tree -> HandlerOf(Unit) := {_row, _go, _u, _nx, _goal, op, _k} => is_leaf(op)
+let unit_h_cell : {row : Tree} -> HandlerCell(Unit, Unit, Eq, unit_h(row), unit_h(row)) :=
+	{_row, _go1, _go2, _r_go, _nx, _goal, _op, _k, _a, _b, _e} => qed
+
+let unit_direct_view : ReprView(Tree, Bool) :=
+	cert_walk_repr_view(Unit, Unit, Eq, "vdc-unit-direct",
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell)
+
+let unit_direct_refines : RefinesType(
+		check_cert_with(Unit, t, unit_pruned, unit_imp, unit_h),
+		check_cert_with(Unit, t, unit_pruned, unit_imp, unit_h),
+		id_comb, tree_eq) :=
+	cert_walk_refines(Unit, Unit, Eq,
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell)
+
+// ---- 2. Runtime tests verifying exact agreement on multi-dep, extension-op (both true & false) & negative certs ----
 
 let bucket_walk_view := bucket_walk_view_gen(t(Unit))
 
@@ -175,6 +213,15 @@ let dep_chain := Cert.new(ROW_BASE, [dep_seed, dep_use], Unit, 44, eff_op((1, t)
 let dep_fail := Cert.new(ROW_BASE, [dep_seed, dep_use], Unit, 44, eff_op((0, t(99)), t))
 let dep_ext_fail := Cert.new(ROW_BASE, [dep_seed], Unit, 44, eff_op((2, t(42)), t))
 let parent_bad_row := Cert.new(ROW_BASE, [Cert.new(ROW_INTENSIONAL, [], Unit, 1, eff_op(t, t))], Unit, 2, eff_op((0, t(1)), t))
+
+// Exercise the `true` branch of the tag-2 extension handler via `eff_engine` on a seeded `LPred` store.
+let ext_op_sample := (2, t(42))
+let ext_pf_sample := eff_op(ext_op_sample, t)
+let flat_with_pred := flat_push(OpEnv.LPred(ext_op_sample, t(Unit)), flat_empty)
+let bucket_with_pred := {
+	let (p, s, m, pr, e, f) := bucket_empty
+	(p, s, m, cons(OpEnv.LPred(ext_op_sample, t(Unit)), pr), e, f)
+}
 
 test bucket_walk_view.spec(dep_seed) = true
 test bucket_walk_view.value(dep_seed) = true
@@ -190,3 +237,9 @@ test bucket_walk_view.spec(parent_bad_row) = false
 test bucket_walk_view.value(parent_bad_row) = false
 test bucket_walk_view.spec(t) = false
 test bucket_walk_view.value(t) = false
+test engine_with(flat_env_ty, flat_pruned, full_h_flat(t(Unit), ROW_BASE), ext_pf_sample, flat_with_pred, 0, goal_call(t(Unit), t(44)), ext_pf_sample) = true
+test engine_with(bucket_env_ty, bucket_pruned, full_h_bucket(t(Unit), ROW_BASE), ext_pf_sample, bucket_with_pred, 0, goal_call(t(Unit), t(44)), ext_pf_sample) = true
+test unit_direct_view.spec(dep_seed) = true
+test unit_direct_view.value(dep_seed) = true
+test unit_direct_view.spec(dep_fail) = false
+test unit_direct_view.value(dep_fail) = false

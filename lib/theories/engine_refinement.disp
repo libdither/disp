@@ -107,7 +107,8 @@ rec eff_engine_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
 
 // ---- 3. Open-context handler extension composition (for `core/power_kernels.disp` tiers) ----
 
-/// Compose a guarded extension handler on top of a base handler (matching `power_kernels.disp` `tier_step`).
+/// Compose a guarded extension handler on top of a base handler (modeling `power_kernels.disp` `dispatch_tier`
+/// guarded dispatch; any extra structural fallback in concrete extension dispatchers needs its own simulation proof).
 open_handler_extend : {E : Type_0} -> (Tree -> Bool) -> HandlerOf(E) -> HandlerOf(E) -> HandlerOf(E) :=
 	{_E, is_ext, ext_h, base_h, go, env, nx, goal, op, k} =>
 		if (is_ext(op)) { ext_h(go, env, nx, goal, op, k) } else { base_h(go, env, nx, goal, op, k) }

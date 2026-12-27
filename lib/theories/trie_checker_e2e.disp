@@ -1,11 +1,13 @@
-// End-to-end Layer 2 `TrieEnv` checker over Layer 1 `core/min_kernel.disp`.
+// Layer 2 `TrieEnv` refinement fragment & experimental runnable checker over Layer 1 `core/min_kernel.disp`.
 // Part 1 (kernel-verified under `--verify`):
 //   - Lifts `trie_fast_ops.disp`'s `trie_has_typed_cell` and `trie_resolve_head_cell` through
 //     `engine_refinement.disp` into `trie_typed_handler_cell`, `trie_cert_walk_eq`,
-//     `trie_cert_walk_view` (`ReprView`), and `trie_cert_walk_refines` (`RefinesType`).
-// Part 2 (runnable full 19-op Layer 2 checker):
-//   - `make_trie_checker(d, hash)`, `F_trie_min`, `F_trie_min_d3`, `F_trie_min_h5`, and `F_trie_prod`
-//     (composed with `prod_translator.disp`'s `D_prod` to accept production `core/kernel.disp` certificates).
+//     `trie_cert_walk_view` (`ReprView`), and `trie_cert_walk_refines` (`RefinesType`) for the
+//     simplified typed-lookup/sequence handler fragment (not yet the full 17-op Layer 1 dispatcher).
+// Part 2 (experimental uncertified runnable checker):
+//   - `make_trie_checker(d, hash)`, `F_trie_min`, `F_trie_min_d3`, `F_trie_min_h5` (all 17 minimal-kernel ops),
+//     and `F_trie_prod` (all 19 production ops via `prod_translator.disp`'s `D_prod`).
+//   - Not certified by Part 1's fragment theorem; blocked from autonomous promotion by `checker_gate.py`.
 // lint-allow-file(no-tree-type, max-params)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
@@ -200,15 +202,15 @@ trie_cert_walk_view : {d : Nat, hash : Tree -> List(Bool)} -> ReprView(Tree, Boo
 		{c} => c, {_c} => qed,
 		{b} => b, {b} => b, {_a, _b, e} => e)
 
-/// Kernel-verified `RefinesType` theorem for `TrieEnv` `cert_walk` (Phase E RSI gate target).
+/// Kernel-verified `RefinesType` theorem for Part 1's simplified `TrieEnv` typed-lookup/sequence `cert_walk` fragment.
 trie_cert_walk_refines : {d : Nat, hash : Tree -> List(Bool)} ->
 	RefinesType(flat_cert_checker, trie_cert_checker(d, hash), id_comb, tree_eq) :=>
 	eq_to_refines_id(flat_cert_checker, trie_cert_checker(d, hash),
 		{c} => trie_cert_walk_eq(d, hash, c))
 
 // ================================================================
-// Part 2: Full 19-op runnable `TrieEnv` checker
-// (Top-level closed combinators taking `cfg := (d, hash)` to avoid closure blowup.)
+// Part 2: Experimental uncertified runnable 17-op minimal (`F_trie_min`) / 19-op production (`F_trie_prod`) checker
+// (Top-level closed combinators taking `cfg := (d, hash)` to avoid closure blowup; separate from Part 1's theorem.)
 // ================================================================
 
 raw let te_memos := {s} => {
@@ -886,7 +888,7 @@ raw let rec te_cert_walk := {cfg, empty_te, state, node} =>
 		}
 	}
 
-/// Construct a full 19-op Layer 2 `TrieEnv` checker over `core/min_kernel.disp` for depth `d` and hash `hash`.
+/// Construct an experimental runnable 17-op Layer 2 `TrieEnv` checker over `core/min_kernel.disp` for depth `d` and hash `hash`.
 raw make_trie_checker := {d, hash} => {
 	let cfg := (d, hash)
 	let empty_te := (trie_env_empty(d), [], [])

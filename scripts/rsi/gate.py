@@ -30,9 +30,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from rsi.checker_gate import (
+    load_checker_policy,
     load_checker_proposal,
-    maybe_compact_witness,
+    maybe_run_witness_smoke,
     run_checker_benchmark,
+    validate_checker_worktree_scope,
     verify_checker_proposal,
 )
 from rsi.common import (
@@ -164,6 +166,7 @@ def run_gate(
         record_event("running", "rebase", worker="control", quota_bucket="gate")
         tmp_root = Path(tempfile.mkdtemp(prefix="disp-rsi-gate-"))
         wt = tmp_root / "wt"
+        base_wt = tmp_root / "base_wt"
         fake_home = tmp_root / "home"
         cache_dir = tmp_root / "mod-cache"
         fake_home.mkdir()
@@ -208,11 +211,13 @@ def run_gate(
 
         try:
             proposal: dict[str, Any] | None = None
+            checker_policy: dict[str, Any] | None = None
             if profile == "checker":
                 if checker_proposal is None:
                     return finish("rejected", "scope", "missing_checker_proposal")
                 try:
                     proposal = load_checker_proposal(checker_proposal)
+                    checker_policy = load_checker_policy(cfg)
                 except (OSError, json.JSONDecodeError, ValueError) as exc:
                     log_chunks.append(f"INVALID_CHECKER_PROPOSAL: {exc}")
                     return finish("rejected", "scope", f"invalid_checker_proposal: {exc}")
@@ -222,6 +227,12 @@ def run_gate(
             if r.returncode != 0:
                 log_chunks.append(r.stderr)
                 return finish("rejected", "rebase", f"worktree_add_failed: {r.stderr.strip()[:120]}")
+
+            if proposal is not None:
+                rb = subprocess.run(["git", "worktree", "add", "--detach", str(base_wt), base_ref], cwd=ROOT, capture_output=True, text=True)
+                if rb.returncode != 0:
+                    log_chunks.append(rb.stderr)
+                    return finish("rejected", "rebase", f"base_worktree_add_failed: {rb.stderr.strip()[:120]}")
 
             if not dry_run_main:
                 rr = subprocess.run(["git", "rebase", base_ref], cwd=wt, capture_output=True, text=True)
@@ -235,11 +246,25 @@ def run_gate(
                 log_chunks.append(diff_detail)
                 status = "needs_human" if diff_err == "non_utf8_diff_path" else "rejected"
                 return finish(status, "scope", diff_err)
-            tier = classify_diff_paths(changed, from_worker=from_worker)
-            if tier["blocked"] and not dry_run_main:
-                reason = "tcb_tier1a_blocked" if tier["tier1a"] else "worker_scope_violation"
+            effective_from_worker = from_worker or (proposal is not None)
+            tier = classify_diff_paths(changed, from_worker=effective_from_worker)
+            if (tier["blocked"] or (proposal is not None and tier["human_merge_required"])) and not dry_run_main:
+                reason = "tcb_tier1a_blocked" if tier["tier1a"] else ("checker_tier1b_blocked" if tier["human_merge_required"] else "worker_scope_violation")
                 log_chunks.append(json.dumps(tier, indent=2))
                 return finish("needs_human", "scope", reason, tier=tier)
+
+            scope_info: dict[str, Any] = {}
+            if proposal is not None:
+                scope_info = validate_checker_worktree_scope(
+                    proposal,
+                    changed=changed,
+                    wt=wt,
+                    base_wt=base_wt,
+                    dry_run_main=dry_run_main,
+                )
+                if not scope_info["ok"]:
+                    log_chunks.append(f"CHECKER_SCOPE_REJECTED: {scope_info['reason']}")
+                    return finish("needs_human", "scope", scope_info["reason"], tier=tier)
 
             diff_txt_r = subprocess.run(
                 ["git", "-c", "core.quotePath=false", "diff", "--no-renames", f"{base_ref}..HEAD"],
@@ -307,7 +332,31 @@ def run_gate(
                     return finish("rejected", "verify", f"decl_count_mismatch:{tgt} ({cold_decls}!={warm_decls})")
 
             checker_extra: dict[str, Any] = {}
-            if proposal is not None:
+            if proposal is not None and checker_policy is not None:
+                base_sha_r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=base_wt, capture_output=True, text=True)
+                cand_sha_r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True)
+                admission_record: dict[str, Any] = {
+                    "proposal_id": proposal["proposal_id"],
+                    "module": proposal["module"],
+                    "module_sha256": scope_info.get("module_sha256", ""),
+                    "test_module": proposal["test_module"],
+                    "test_module_sha256": scope_info.get("test_module_sha256", ""),
+                    "candidate_checker": proposal["candidate_checker"],
+                    "binding_mode": proposal["binding_mode"],
+                    "translator": proposal["translator"] or "id_comb",
+                    "same_claim": "same_claim_check" if proposal["translator"] is not None else "tree_eq",
+                    "refinement_theorem": proposal["refinement_theorem"],
+                    "target": proposal["target"],
+                    "benchmark_preset": proposal["benchmark_preset"],
+                    "baseline_ref": base_ref,
+                    "baseline_sha": base_sha_r.stdout.strip() if base_sha_r.returncode == 0 else "",
+                    "candidate_sha": cand_sha_r.stdout.strip() if cand_sha_r.returncode == 0 else "",
+                    "policy": checker_policy,
+                    "bound_refinement_verified": False,
+                }
+                checker_extra["checker_proposal_id"] = proposal["proposal_id"]
+                checker_extra["admission_record"] = admission_record
+
                 set_gate_status(paths, active=True, run_id=run_id, stage="checker_verify")
                 checker_cache_dir = tmp_root / "checker-mod-cache"
                 vres = verify_checker_proposal(
@@ -318,12 +367,13 @@ def run_gate(
                     prefix=prefix,
                     run_step_fn=run_step,
                     cache_dir=checker_cache_dir,
+                    bind_dir=tmp_root / "checker-bind",
                 )
                 log_chunks.extend(vres.pop("logs", []))
                 cold_s_total += float(vres.get("cold_verify_s", 0.0))
                 warm_s_total += float(vres.get("warm_verify_s", 0.0))
-                checker_extra["checker_proposal_id"] = proposal["proposal_id"]
                 checker_extra["checker_verify"] = vres
+                admission_record["bound_refinement_verified"] = bool(vres.get("bound_refinement_verified"))
                 if not vres.get("ok"):
                     return finish(
                         "rejected",
@@ -340,10 +390,12 @@ def run_gate(
                 bres = run_checker_benchmark(
                     proposal,
                     wt=wt,
+                    base_wt=base_wt,
                     incumbent=incumbent,
                     env=dict(env, DISP_MOD_CACHE_DIR=str(checker_cache_dir)),
                     prefix=prefix,
                     run_step_fn=run_step,
+                    policy=checker_policy,
                     verify_cost_s=float(vres.get("cold_verify_s", 0.0)),
                 )
                 log_chunks.extend(bres.pop("logs", []))
@@ -366,22 +418,23 @@ def run_gate(
                         **checker_extra,
                     )
 
-                set_gate_status(paths, active=True, run_id=run_id, stage="witness_compact")
-                wres = maybe_compact_witness(
+                set_gate_status(paths, active=True, run_id=run_id, stage="witness_export_smoke")
+                wres = maybe_run_witness_smoke(
                     proposal,
                     wt=wt,
                     incumbent=incumbent,
                     env=env,
                     prefix=prefix,
                     run_step_fn=run_step,
+                    policy=checker_policy,
                 )
                 log_chunks.extend(wres.pop("logs", []))
-                checker_extra["witness_compact"] = wres
+                checker_extra["witness_export_smoke"] = wres
                 if not wres.get("ok"):
                     return finish(
                         "rejected",
-                        "witness_compact",
-                        str(wres.get("reason") or "witness_compact_failed"),
+                        "witness_export_smoke",
+                        str(wres.get("reason") or "witness_export_smoke_failed"),
                         cold_verify_s=round(cold_s_total, 3),
                         warm_verify_s=round(warm_s_total, 3),
                         tier=tier,
@@ -389,7 +442,9 @@ def run_gate(
                         **checker_extra,
                     )
 
-            status = "promoted" if dry_run_main else ("needs_human" if tier["human_merge_required"] else "pr_opened")
+            # Experimental checker profile stays human-merge-only (`needs_human`) until candidate-bound
+            # witness compaction and private held-out suites are wired.
+            status = "promoted" if dry_run_main else ("needs_human" if (tier["human_merge_required"] or proposal is not None) else "pr_opened")
             return finish(
                 status,
                 "complete",
@@ -401,6 +456,8 @@ def run_gate(
                 **checker_extra,
             )
         finally:
+            if base_wt.exists():
+                subprocess.run(["git", "worktree", "remove", "--force", str(base_wt)], cwd=ROOT, capture_output=True)
             subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=ROOT, capture_output=True)
             shutil.rmtree(tmp_root, ignore_errors=True)
             set_gate_status(paths, active=False, run_id="", stage="idle")
