@@ -19,6 +19,15 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import perf
 from rsi.agent_telemetry import collect_agent_utilization, parse_transcript_file
+from rsi.checker_gate import (
+    maybe_compact_witness,
+    parse_witness_export_output,
+    run_checker_benchmark,
+    score_checker_benchmarks,
+    theorem_was_verified,
+    validate_checker_proposal,
+    verify_checker_proposal,
+)
 from rsi.common import (
     append_jsonl,
     classify_diff_paths,
@@ -33,7 +42,7 @@ from rsi.common import (
     write_json_atomic,
 )
 from rsi.dashboard_server import make_handler
-from rsi.gate import collect_diff_paths
+from rsi.gate import collect_diff_paths, run_gate
 from rsi.watchdog import (
     build_history_view,
     collect_blackboard_snapshot,
@@ -783,6 +792,320 @@ class RsiPhase0Tests(unittest.TestCase):
                     hub_dir=t3_bad,
                     now=now_dt,
                 )
+
+    def test_checker_proposal_validation_strict(self) -> None:
+        base = {
+            "schema": 1,
+            "proposal_id": "trie-checker-v1",
+            "module": "lib/theories/trie_checker_e2e.disp",
+            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "refinement_theorem": "trie_cert_walk_refines",
+            "target": "min",
+        }
+        norm = validate_checker_proposal(base)
+        self.assertEqual(norm["pairs"], 5)
+        self.assertEqual(norm["min_gain_pct"], 5.0)
+        self.assertEqual(norm["max_shift_regression_pct"], 0.0)
+        self.assertFalse(norm["compact_witness"])
+
+        bad_cases = [
+            {**base, "schema": 2},
+            {**base, "proposal_id": "../evil"},
+            {**base, "module": "core/min_kernel.disp"},
+            {**base, "module": "lib/../core/min_kernel.disp"},
+            {**base, "module": "lib/frontend/loader.disp"},
+            {**base, "test_module": "lib/theories/trie_checker_e2e.disp"},
+            {**base, "refinement_theorem": "1bad-name"},
+            {**base, "target": "other"},
+            {**base, "benchmark_preset": "arbitrary"},
+            {**base, "heldout_cmd": ["sh", "-c", "true"]},
+            {**base, "max_shift_regression_pct": 0.1},
+            {**base, "min_win_ratio": 0.5},
+            {**base, "pairs": 0},
+            {**base, "pairs": True},
+            {**base, "compact_witness": "yes"},
+        ]
+        for bad in bad_cases:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    validate_checker_proposal(bad)
+
+    def test_checker_verify_proposal_enforces_theorem_and_cold_warm_parity(self) -> None:
+        proposal = validate_checker_proposal({
+            "schema": 1,
+            "proposal_id": "trie-v1",
+            "module": "lib/theories/trie_checker_e2e.disp",
+            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "refinement_theorem": "trie_cert_walk_refines",
+            "target": "min",
+        })
+        self.assertTrue(
+            theorem_was_verified(
+                "verify_ns /wt/lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 1 2 3 4 0 0 full\n",
+                proposal["module"],
+                proposal["refinement_theorem"],
+            )
+        )
+        # Prefix-spoofed directory name must NOT match lib/theories/...
+        self.assertFalse(
+            theorem_was_verified(
+                "verify_ns fake_lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 1 2 3 4 0 0 full\n",
+                proposal["module"],
+                proposal["refinement_theorem"],
+            )
+        )
+
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-chk-") as td:
+            wt = Path(td) / "wt"
+            (wt / "lib" / "theories").mkdir(parents=True)
+            (wt / proposal["module"]).write_text("x := t\n", encoding="utf-8")
+            (wt / proposal["test_module"]).write_text("test t = t\n", encoding="utf-8")
+            cache_dir = Path(td) / "cache"
+
+            ok_err = (
+                "verify_ns lib/theories/trie_checker_e2e.disp trie_has_typed_cell 0 1 2 3 0 0 full\n"
+                "verify_ns lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 0 1 2 3 1 0 full\n"
+            )
+            res_ok = verify_checker_proposal(
+                proposal,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda cmd, **kw: (0, "ok", ok_err),
+                cache_dir=cache_dir,
+            )
+            self.assertTrue(res_ok["ok"])
+            self.assertEqual(res_ok["checked_decls"], 2)
+
+            # Missing theorem (e.g., raw or root-file bypass) must be rejected.
+            no_thm_err = "verify_ns lib/theories/trie_checker_e2e.disp other_decl 0 1 2 3 0 0 full\n"
+            res_missing = verify_checker_proposal(
+                proposal,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda cmd, **kw: (0, "ok", no_thm_err),
+                cache_dir=cache_dir,
+            )
+            self.assertFalse(res_missing["ok"])
+            self.assertIn("refinement_theorem_not_verified", res_missing["reason"])
+
+            # Cold vs warm checked-decl count mismatch must be rejected.
+            calls = {"n": 0}
+
+            def mismatch_runner(cmd, **kw):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return 0, "ok", ok_err
+                return 0, "ok", "verify_ns lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 0 1 2 3 1 0 full\n"
+
+            res_mm = verify_checker_proposal(
+                proposal,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=mismatch_runner,
+                cache_dir=cache_dir,
+            )
+            self.assertFalse(res_mm["ok"])
+            self.assertIn("checker_decl_count_mismatch", res_mm["reason"])
+
+    def test_checker_ab_ba_scoring_and_strict_zero_shift_gate(self) -> None:
+        good_heldout = [
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 80.0},
+            {"order": "BA", "baseline_ms": 100.0, "candidate_ms": 82.0},
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 85.0},
+            {"order": "BA", "baseline_ms": 100.0, "candidate_ms": 84.0},
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 101.0},
+        ]
+        exact_zero_shift = [
+            {"order": "AB", "baseline_ms": 50.0, "candidate_ms": 50.0},
+            {"order": "BA", "baseline_ms": 50.0, "candidate_ms": 50.0},
+        ]
+        res = score_checker_benchmarks(
+            heldout_pairs=good_heldout,
+            shift_pairs=exact_zero_shift,
+            min_gain_pct=5.0,
+            min_win_ratio=0.8,
+            max_shift_regression_pct=0.0,
+            verify_cost_s=1.6,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["heldout"]["wins"], 4)
+        self.assertAlmostEqual(res["heldout"]["median_gain_pct"], 16.0)
+        self.assertAlmostEqual(res["shift"]["median_delta_pct"], 0.0)
+        self.assertAlmostEqual(res["payback_runs"], 100.0)
+
+        # Tiny +0.2% unseen-domain shift regression MUST fail the <= 0% shift gate.
+        regressed_shift = [
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 100.2},
+            {"order": "BA", "baseline_ms": 100.0, "candidate_ms": 100.2},
+        ]
+        res_shift_fail = score_checker_benchmarks(heldout_pairs=good_heldout, shift_pairs=regressed_shift)
+        self.assertFalse(res_shift_fail["ok"])
+        self.assertIn("unseen_shift_regression", res_shift_fail["reason"])
+
+        # Only 3/5 wins fails win_ratio=0.8 even if median gain >= 5%.
+        low_wins = [
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 70.0},
+            {"order": "BA", "baseline_ms": 100.0, "candidate_ms": 70.0},
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 70.0},
+            {"order": "BA", "baseline_ms": 100.0, "candidate_ms": 102.0},
+            {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 103.0},
+        ]
+        res_wins_fail = score_checker_benchmarks(heldout_pairs=low_wins, shift_pairs=exact_zero_shift)
+        self.assertFalse(res_wins_fail["ok"])
+        self.assertIn("heldout_wins_below_threshold", res_wins_fail["reason"])
+
+        # Non-alternating orders rejected.
+        with self.assertRaises(ValueError):
+            score_checker_benchmarks(
+                heldout_pairs=[
+                    {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 80.0},
+                    {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 80.0},
+                ],
+                shift_pairs=exact_zero_shift,
+            )
+
+    def test_checker_witness_compaction_parse_and_tamper_guard(self) -> None:
+        sample_out = (
+            "min_witness exported: hop1=deadbeef01234567... hop2=89abcdef01234567... "
+            "(5533 unique nodes, 412 shared bindings, 81 trace steps)\n"
+        )
+        parsed = parse_witness_export_output(sample_out)
+        self.assertEqual(
+            parsed,
+            {
+                "target": "min",
+                "hop1_prefix": "deadbeef01234567",
+                "hop2_prefix": "89abcdef01234567",
+                "unique_nodes": 5533,
+                "shared_bindings": 412,
+                "trace_steps": 81,
+            },
+        )
+        self.assertIsNone(parse_witness_export_output("unrelated output"))
+
+        proposal_skip = validate_checker_proposal({
+            "schema": 1,
+            "proposal_id": "trie-v1",
+            "module": "lib/theories/trie_checker_e2e.disp",
+            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "refinement_theorem": "trie_cert_walk_refines",
+            "target": "min",
+            "chain_hops": 2,
+            "max_chain_hops": 4,
+            "compact_witness": False,
+        })
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-wit-") as td:
+            wt = Path(td) / "wt"
+            (wt / "core").mkdir(parents=True)
+            skip_res = maybe_compact_witness(
+                proposal_skip,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda *a, **kw: (0, sample_out, ""),
+            )
+            self.assertFalse(skip_res["ran"])
+            self.assertTrue(skip_res["ok"])
+
+            proposal_compact = dict(proposal_skip, chain_hops=4)
+            # Tampered exporter fails closed.
+            (wt / "core" / "export_witness.py").write_text("# tampered\n", encoding="utf-8")
+            tamper_res = maybe_compact_witness(
+                proposal_compact,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda *a, **kw: (0, sample_out, ""),
+            )
+            self.assertTrue(tamper_res["ran"])
+            self.assertFalse(tamper_res["ok"])
+            self.assertEqual(tamper_res["reason"], "export_witness_tampered")
+
+            # Bit-identical exporter succeeds and parses telemetry.
+            (wt / "core" / "export_witness.py").write_bytes((ROOT / "core" / "export_witness.py").read_bytes())
+            ok_res = maybe_compact_witness(
+                proposal_compact,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda *a, **kw: (0, sample_out, ""),
+            )
+            self.assertTrue(ok_res["ran"])
+            self.assertTrue(ok_res["ok"])
+            self.assertEqual(ok_res["summary"]["trace_steps"], 81)
+
+    def test_gate_checker_profile_requires_valid_manifest(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="disp-rsi-gate-chk-") as td:
+            state = Path(td) / "state"
+            cfg = {"state_dir": str(state)}
+            res = run_gate(
+                cfg,
+                run_id="chk-missing",
+                branch="HEAD",
+                profile="checker",
+                from_worker=False,
+                verify_targets=[],
+                dry_run_main=True,
+                use_sandbox=False,
+                base_ref="HEAD",
+                checker_proposal=None,
+            )
+            self.assertEqual(res["status"], "rejected")
+            self.assertEqual(res["reject_reason"], "missing_checker_proposal")
+
+    def test_run_checker_benchmark_targets_isolated_worktree(self) -> None:
+        proposal = validate_checker_proposal({
+            "schema": 1,
+            "proposal_id": "trie-v1",
+            "module": "lib/theories/trie_checker_e2e.disp",
+            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "refinement_theorem": "trie_cert_walk_refines",
+            "target": "min",
+            "benchmark_preset": "layer2_trie_scale",
+            "pairs": 2,
+        })
+        seen: dict[str, object] = {}
+        fake_json = json.dumps({
+            "heldout_pairs": [
+                {"order": "AB", "baseline_ms": 100.0, "candidate_ms": 80.0},
+                {"order": "BA", "baseline_ms": 100.0, "candidate_ms": 82.0},
+            ],
+            "shift_pairs": [
+                {"order": "AB", "baseline_ms": 50.0, "candidate_ms": 48.0},
+                {"order": "BA", "baseline_ms": 50.0, "candidate_ms": 49.0},
+            ],
+        })
+
+        def fake_runner(cmd, **kw):
+            seen["cmd"] = list(cmd)
+            seen["cwd"] = kw.get("cwd")
+            return 0, fake_json, ""
+
+        wt = Path("/tmp/isolated-candidate-wt")
+        res = run_checker_benchmark(
+            proposal,
+            wt=wt,
+            incumbent=Path("/bin/true"),
+            env={},
+            prefix=[],
+            run_step_fn=fake_runner,
+            verify_cost_s=2.0,
+        )
+        self.assertTrue(res["ok"])
+        cmd = seen["cmd"]
+        self.assertIsInstance(cmd, list)
+        root_idx = cmd.index("--root")
+        self.assertEqual(cmd[root_idx + 1], str(wt))
+        self.assertEqual(seen["cwd"], wt)
 
 
 if __name__ == "__main__":

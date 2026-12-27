@@ -29,6 +29,12 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from rsi.checker_gate import (
+    load_checker_proposal,
+    maybe_compact_witness,
+    run_checker_benchmark,
+    verify_checker_proposal,
+)
 from rsi.common import (
     append_jsonl,
     classify_diff_paths,
@@ -132,6 +138,7 @@ def run_gate(
     dry_run_main: bool,
     use_sandbox: bool,
     base_ref: str,
+    checker_proposal: Path | None = None,
 ) -> dict[str, Any]:
     paths = state_paths(cfg["state_dir"])
     runs_lock = paths["locks"] / "swarm_runs.lock"
@@ -200,6 +207,16 @@ def run_gate(
             return res
 
         try:
+            proposal: dict[str, Any] | None = None
+            if profile == "checker":
+                if checker_proposal is None:
+                    return finish("rejected", "scope", "missing_checker_proposal")
+                try:
+                    proposal = load_checker_proposal(checker_proposal)
+                except (OSError, json.JSONDecodeError, ValueError) as exc:
+                    log_chunks.append(f"INVALID_CHECKER_PROPOSAL: {exc}")
+                    return finish("rejected", "scope", f"invalid_checker_proposal: {exc}")
+
             ref = base_ref if dry_run_main else branch
             r = subprocess.run(["git", "worktree", "add", "--detach", str(wt), ref], cwd=ROOT, capture_output=True, text=True)
             if r.returncode != 0:
@@ -289,6 +306,89 @@ def run_gate(
                 if cold_decls != warm_decls:
                     return finish("rejected", "verify", f"decl_count_mismatch:{tgt} ({cold_decls}!={warm_decls})")
 
+            checker_extra: dict[str, Any] = {}
+            if proposal is not None:
+                set_gate_status(paths, active=True, run_id=run_id, stage="checker_verify")
+                checker_cache_dir = tmp_root / "checker-mod-cache"
+                vres = verify_checker_proposal(
+                    proposal,
+                    wt=wt,
+                    incumbent=incumbent,
+                    env=env,
+                    prefix=prefix,
+                    run_step_fn=run_step,
+                    cache_dir=checker_cache_dir,
+                )
+                log_chunks.extend(vres.pop("logs", []))
+                cold_s_total += float(vres.get("cold_verify_s", 0.0))
+                warm_s_total += float(vres.get("warm_verify_s", 0.0))
+                checker_extra["checker_proposal_id"] = proposal["proposal_id"]
+                checker_extra["checker_verify"] = vres
+                if not vres.get("ok"):
+                    return finish(
+                        "rejected",
+                        "checker_verify",
+                        str(vres.get("reason") or "checker_verify_failed"),
+                        cold_verify_s=round(cold_s_total, 3),
+                        warm_verify_s=round(warm_s_total, 3),
+                        tier=tier,
+                        sandboxed=bool(prefix),
+                        **checker_extra,
+                    )
+
+                set_gate_status(paths, active=True, run_id=run_id, stage="checker_bench")
+                bres = run_checker_benchmark(
+                    proposal,
+                    wt=wt,
+                    incumbent=incumbent,
+                    env=dict(env, DISP_MOD_CACHE_DIR=str(checker_cache_dir)),
+                    prefix=prefix,
+                    run_step_fn=run_step,
+                    verify_cost_s=float(vres.get("cold_verify_s", 0.0)),
+                )
+                log_chunks.extend(bres.pop("logs", []))
+                checker_extra["checker_bench"] = bres
+                if "heldout" in bres:
+                    checker_extra["paired_delta_pct"] = bres["heldout"]["median_delta_pct"]
+                if "shift" in bres:
+                    checker_extra["shift_delta_pct"] = bres["shift"]["median_delta_pct"]
+                if "payback_runs" in bres:
+                    checker_extra["payback_runs"] = bres["payback_runs"]
+                if not bres.get("ok"):
+                    return finish(
+                        "rejected",
+                        "checker_bench",
+                        str(bres.get("reason") or "checker_bench_failed"),
+                        cold_verify_s=round(cold_s_total, 3),
+                        warm_verify_s=round(warm_s_total, 3),
+                        tier=tier,
+                        sandboxed=bool(prefix),
+                        **checker_extra,
+                    )
+
+                set_gate_status(paths, active=True, run_id=run_id, stage="witness_compact")
+                wres = maybe_compact_witness(
+                    proposal,
+                    wt=wt,
+                    incumbent=incumbent,
+                    env=env,
+                    prefix=prefix,
+                    run_step_fn=run_step,
+                )
+                log_chunks.extend(wres.pop("logs", []))
+                checker_extra["witness_compact"] = wres
+                if not wres.get("ok"):
+                    return finish(
+                        "rejected",
+                        "witness_compact",
+                        str(wres.get("reason") or "witness_compact_failed"),
+                        cold_verify_s=round(cold_s_total, 3),
+                        warm_verify_s=round(warm_s_total, 3),
+                        tier=tier,
+                        sandboxed=bool(prefix),
+                        **checker_extra,
+                    )
+
             status = "promoted" if dry_run_main else ("needs_human" if tier["human_merge_required"] else "pr_opened")
             return finish(
                 status,
@@ -298,6 +398,7 @@ def run_gate(
                 warm_verify_s=round(warm_s_total, 3),
                 tier=tier,
                 sandboxed=bool(prefix),
+                **checker_extra,
             )
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", str(wt)], cwd=ROOT, capture_output=True)
@@ -311,7 +412,8 @@ def main() -> int:
     ap.add_argument("--run-id", default="", help="Unique run identifier")
     ap.add_argument("--branch", default="HEAD", help="Candidate branch/commit to evaluate")
     ap.add_argument("--base-ref", default="origin/main", help="Base ref to rebase against")
-    ap.add_argument("--profile", choices=("runtime", "proof_cost", "library"), default="runtime")
+    ap.add_argument("--profile", choices=("runtime", "proof_cost", "library", "checker"), default="runtime")
+    ap.add_argument("--checker-proposal", type=Path, help="Phase E Layer 2 checker proposal manifest JSON (required for --profile checker)")
     ap.add_argument("--from-worker", action="store_true", help="Enforce strict lib/**/*.disp-only worker diff scope")
     ap.add_argument("--verify", action="append", default=[], help="Disp test file to verify cold+warm (repeatable)")
     ap.add_argument("--dry-run-main", action="store_true", help="Health-check base_ref directly and update main-health.json")
@@ -330,6 +432,7 @@ def main() -> int:
         dry_run_main=args.dry_run_main,
         use_sandbox=not args.no_sandbox,
         base_ref=args.base_ref,
+        checker_proposal=args.checker_proposal,
     )
     print(json.dumps(res, indent=2))
     return 0 if res["status"] in ("promoted", "pr_opened", "needs_human") else 1

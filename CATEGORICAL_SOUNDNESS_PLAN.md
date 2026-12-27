@@ -1,6 +1,6 @@
 # Minimal Trusted Kernel & Verified Refinement Plan
 
-*Revision 4 (2026-12-25), rebased on post-PR [#231](https://github.com/libdither/disp/pull/231) `origin/main` ([1a84d0efab03](https://github.com/libdither/disp/commit/1a84d0efab03)). Phases A–D implemented and verified (see §6); Phase E open.*
+*Revision 5 (2026-12-26), rebased on post-PR [#267](https://github.com/libdither/disp/pull/267) `origin/main` ([6c196b94af68](https://github.com/libdither/disp/commit/6c196b94af68)). Phases A–E implemented and verified (see §6).*
 
 **Bottom-line goal:** Let `disp` arbitrarily optimize its proof checker — internal store layouts, memo tables, compressed certificate formats, derived rules, and eventually candidates produced by an automated recursive self-improvement (RSI) optimizer or agent swarm ([`GOALS.md`](GOALS.md)) — while keeping the trusted computing base (TCB) tiny and machine-checked in Lean 4, Rocq 9, and `disp` itself, so we can honestly say: *"the trusted kernel is only N lines of code long, and every faster checker is machine-checked against it."*
 
@@ -267,9 +267,9 @@ Each phase has a hard measurement or verification gate. Do not rewrite Lean/Rocq
 
 ---
 
-## 6. Execution Results (Phases A–D Complete)
+## 6. Execution Results (Phases A–E Complete)
 
-Phases A–D are implemented and verified end-to-end across Lean 4 (Init-only, `[propext, Quot.sound]`), Rocq 9 (Init-only, `Closed under the global context`), `disp`, and `boot/disp-boot`.
+Phases A–E are implemented and verified end-to-end across Lean 4 (Init-only, `[propext, Quot.sound]`), Rocq 9 (Init-only, `Closed under the global context`), `disp`, `boot/disp-boot`, and the Phase E Layer 2 RSI gate (with zero edits to frozen Tier 1a `core/` for Phase E).
 
 ### 6.1 Measured TCB shrinkage (Layer 0 + Layer 1)
 
@@ -316,8 +316,36 @@ Phases A–D are implemented and verified end-to-end across Lean 4 (Init-only, `
     1. Proves a depth-`d` binary hash-trie store (`TrieEnv`, 32 buckets at `d = 5` with `tree_hash5`) refines Layer 1 `Min.env_lookup_tagged` on `Subst` and `Typed` entries via `HashMap.put_cell`, `RelPaste`, and `ReprCell.observe_view` (isolated 64-query lookup on a 256-entry flat log: **0.531 ms → 0.318 ms**, **1.67× faster**).
     2. Proves slot-bucketed batch memoization (`MemoCell` + `BucketCache`) exact and soundness-preserving for any certified checker `M` (exercised on Layer 1 `Min.check_cert` and certified Layer 2 `MinW.F_prod_min`; inside `disp-native`, the runtime `APPLY_MEMO` table already deduplicates pointer-identical calls, so pure-Disp `MemoCell` primarily benefits non-memoizing compiled x86/Wasm/prover targets).
 
-### 6.3 Open follow-ups (remaining scope)
+- **Phase E — Polymorphic `eff_engine` + `cert_walk` VDC stack, end-to-end Layer 2 `TrieEnv` checker, and automated RSI checker-proposal gate (zero edits to Tier 1a `core/`):**
+  - **Polymorphic VDC engine/walker stack ([`lib/theories/engine_refinement.disp`](lib/theories/engine_refinement.disp) + [`lib/theories/engine_refinement.test.disp`](lib/theories/engine_refinement.test.disp), 30/30 + 37/37 decls kernel-verified, 14/14 tests):**
+    - Factors `eff_engine_cell`, `open_handler_extend`, `open_handler_compose_cell`, `cert_walk_go_cell`, `engine_run_pf_cell`, `cert_walk_top_cell`, `cert_walk_cell`, `cert_walk_repr_view`, and `cert_walk_refines` polymorphically over any two store representations `(S1, S2)` and relation `R_env : S1 -> S2 -> Type_0`.
+    - Instantiated and verified on both `SixBucketStore` (`engine_refinement.test.disp`, demonstrating modular open-handler extension via `open_handler_compose_cell`) and `TrieEnv` (`trie_checker_e2e.disp`).
+  - **End-to-end Layer 2 `TrieEnv` checker ([`lib/theories/trie_fast_ops.disp`](lib/theories/trie_fast_ops.disp) 28/28 decls + [`lib/theories/trie_checker_e2e.disp`](lib/theories/trie_checker_e2e.disp) 26/26 decls + [`lib/theories/trie_checker_e2e.test.disp`](lib/theories/trie_checker_e2e.test.disp) 59/59 tests):**
+    - Proves `trie_has_typed_cell`, `trie_resolve_head_cell`, `trie_typed_handler_cell`, `trie_cert_walk_eq`, `trie_cert_walk_view` (`ReprView`), and `trie_cert_walk_refines` (`RefinesType`) symbolically for arbitrary depth `d : Nat` and hash `hash : Tree -> List(Bool)`, plus a 5-bit uniform key hash `env_key_hash5` spreading unary Nats, `v_sym`, `v_conc`, and compound trees across 32 buckets.
+    - Provides runnable full 19-op Layer 2 checkers (`make_trie_checker`, `F_trie_min`, `F_trie_min_d3`, `F_trie_min_h5`, `F_trie_prod` via `D_prod`) combining `TrieEnv` (`Subst` + `Typed` hash tries) with separated `Memo`/`Pred` auxiliary buckets in `te_m_step`.
+  - **Bracketed AB/BA runtime benchmark ([`scripts/bench-layer2-checker.py`](scripts/bench-layer2-checker.py), 4 alternating AB/BA pairs per workload, fresh memory-capped processes, pure in-process checker evaluation time via `IO.monotonic_ns` with anti-hoisting guards):**
 
-1. **End-to-end `SixBucketStore` `eff_engine` + `cert_walk` VDC cell stack:** [`lib/theories/store_refinement.disp`](lib/theories/store_refinement.disp) closes the store primitives and symbolic-machine readers, while `MinWitness` certifies the production syntax translator `D_prod` onto `core/min_kernel.disp`. Extending the in-`disp` VDC cell stack across `eff_engine` and `cert_walk` will let `core/kernel.disp`'s `SixBucketStore` replace `StoreReplay`/`core/paired.py` directly on top of `MinTree.t_check_cert`.
-2. **Phase E (automated RSI / swarm loop):** Wire candidate generation, held-out [`scripts/perf.py`](scripts/perf.py) / [`scripts/bench-kernel.py`](scripts/bench-kernel.py) cost scoring, and periodic chain compaction onto `MinTransfer` / `MinWitness`.
-3. **Open `power_kernels.disp` contexts:** Either rebase [`core/power_kernels.disp`](core/power_kernels.disp) onto `core/min_kernel.disp` or generalize `CertifiedTransfer` to open `eff_engine` contexts before retiring the legacy `core/kernel.disp` Lean/Rocq proofs.
+| Workload | Baseline | Candidate | Base med | Cand med | Median Δ | Speedup | Wins | Peak RSS (Base → Cand) |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `small_real` (6 real certs via `D_prod`) | `Min.check_cert` | `Trie.F_trie_min` | 2,431.21 ms | 1,665.84 ms | **−31.48%** | **1.46×** | 4/4 | 163.1 → 155.6 MiB |
+| `small_real_prod` (6 real certs, incl. `D_prod`) | `K.check_cert` | `Trie.F_trie_prod` | 49.56 ms | 4,100.80 ms | +7,893.60% | 0.01× | 0/4 | 109.6 → 189.8 MiB |
+| `scale_4` (`N=4` flat deps, `Q=4` lookups) | `Min.check_cert` | `Trie.F_trie_min` | 7.32 ms | 9.69 ms | +32.27% | 0.76× | 0/4 | 103.9 → 133.7 MiB |
+| `scale_8` (`N=8` flat deps, `Q=8` lookups) | `Min.check_cert` | `Trie.F_trie_min` | 13.40 ms | 14.21 ms | +4.87% | 0.94× | 1/4 | 104.1 → 133.9 MiB |
+| `scale_16` (`N=16` flat deps, `Q=16` lookups) | `Min.check_cert` | `Trie.F_trie_min` | 30.06 ms | 26.25 ms | **−7.22%** | **1.15×** | 4/4 | 104.5 → 134.5 MiB |
+| `scale_64` (`N=64` flat deps, `Q=64` lookups) | `Min.check_cert` | `Trie.F_trie_min` | 245.94 ms | 100.73 ms | **−59.05%** | **2.44×** | 4/4 | 108.7 → 134.6 MiB |
+| `scale_128` (`N=128` flat deps, `Q=128` lookups) | `Min.check_cert` | `Trie.F_trie_min` | 1,082.54 ms | 221.44 ms | **−80.03%** | **4.89×** | 4/4 | 121.9 → 134.2 MiB |
+| `scale_256` (`N=256` flat deps, `Q=256` lookups) | `Min.check_cert` | `Trie.F_trie_min` | 4,034.43 ms | 403.59 ms | **−90.00%** | **10.00×** | 4/4 | 167.2 → 134.3 MiB |
+| `scale_256` (`N=256` vs legacy `SixBucketStore`) | `K.check_cert` | `Trie.F_trie_min` | 95.75 ms | 343.16 ms | +254.07% | 0.28× | 0/4 | 106.8 → 134.3 MiB |
+| `scale_256` (`d=3` depth A/B) | `Min.check_cert` | `Trie.F_trie_min_d3` | 3,038.63 ms | 293.00 ms | **−90.99%** | **10.37×** | 4/4 | 166.5 → 134.3 MiB |
+| `scale_256` (`tree_hash5` hash A/B) | `Min.check_cert` | `Trie.F_trie_min_h5` | 3,019.88 ms | 427.41 ms | **−86.53%** | **7.07×** | 4/4 | 166.8 → 133.9 MiB |
+| `unseen_shift` (`N=128` compound `(k,(k,t))` keys) | `Min.check_cert` | `Trie.F_trie_min` | 1,024.15 ms | 163.58 ms | **−83.48%** | **6.26×** | 4/4 | 121.7 → 133.7 MiB |
+
+  - **Measured takeaways:** Against Layer 1 `Min.check_cert`, break-even occurs at **$N^* \approx 10$–$12$** imported facts, reaching **1.46×** on the 6 pre-translated production certificates (`small_real`), **10.00×** (and lower peak RSS) at `N=256`, and **6.26×** on compound-key `unseen_shift`; `env_key_hash5` outperforms `tree_hash5` on unary Nats (avoiding top-5-node bucket collapse), while `d=3` edges out `d=5` slightly at `N=256` due to lower trie-put allocation cost. Against legacy `core/kernel.disp` (`SixBucketStore`), pure-Disp `F_trie_min` is still 3.6× slower on `scale_256` (due to per-key hashing/trie allocation) and `F_trie_prod` pays `D_prod` translation + un-bucketed `eqs`/`aux` scans on `small_real_prod` — pinpointing full 6-bucket VDC indexing, direct Layer 1 cert emission, and `@x86`/`@aarch64` compilation as the highest-leverage next optimizations.
+  - **Automated RSI Layer 2 checker-proposal gate ([`scripts/rsi/checker_gate.py`](scripts/rsi/checker_gate.py), wired into [`scripts/rsi/gate.py`](scripts/rsi/gate.py) `--profile checker --checker-proposal <json>`, unit-tested in [`scripts/rsi/test_rsi.py`](scripts/rsi/test_rsi.py)):**
+    - Enforces Tier 2/3 `lib/**/*.disp` path hygiene (blocking Tier 1a/1b paths and arbitrary shell command fields), runs cold (`DISP_MOD_CACHE=0`) + warm (`DISP_MOD_CACHE=1`) incumbent verification requiring `refinement_theorem` presence in `verify_ns` and identical declaration counts, scores paired alternating AB/BA held-out speedups against a strict `<= 0%` unseen-domain shift gate with amortized verification payback (`52.1` runs on `scale_256` / `246.9` runs on `small_real` against `trie_checker_e2e.disp`'s `189s` cold verification), and supports periodic tamper-checked chain compaction via [`core/export_witness.py`](core/export_witness.py) inside the isolated gate worktree.
+
+### 6.3 Remaining follow-ups
+
+1. **Full 19-op VDC cell coverage & 6-bucket Layer 2 parity with `K.check_cert`:** Extend the verified Part 1 handler cell in [`lib/theories/trie_checker_e2e.disp`](lib/theories/trie_checker_e2e.disp) from the core typed-lookup/sequence fragment to all 19 ops (and separate `eqs`/`aux` buckets so Layer 2 matches or beats legacy `SixBucketStore` on `small_real_prod` and `scale_256`), and emit Layer 1 certs directly from the frontend to avoid runtime `D_prod` translation cost.
+2. **Open `power_kernels.disp` contexts:** Either rebase [`core/power_kernels.disp`](core/power_kernels.disp) onto `core/min_kernel.disp` or instantiate [`lib/theories/engine_refinement.disp`](lib/theories/engine_refinement.disp)'s `open_handler_compose_cell` for its extension handlers before retiring the legacy `core/kernel.disp` Lean/Rocq proofs.
+3. **Live swarm campaign on `--profile checker`:** Connect proposer workers and private held-out/shift suites ([`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md)) to `scripts/rsi/gate.py --profile checker` so autonomous Layer 2 checker proposals run end-to-end against frozen `core/min_kernel.disp`.
