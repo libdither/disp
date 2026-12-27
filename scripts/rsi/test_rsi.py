@@ -822,6 +822,7 @@ class RsiPhase0Tests(unittest.TestCase):
         bad_cases = [
             {**base, "schema": 2},
             {**base, "schema": True},
+            {**base, "schema": 1.0},
             {**base, "proposal_id": "../evil"},
             {**base, "module": "core/min_kernel.disp"},
             {**base, "module": "lib/../core/min_kernel.disp"},

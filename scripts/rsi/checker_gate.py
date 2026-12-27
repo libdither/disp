@@ -228,7 +228,7 @@ def validate_checker_proposal(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("checker proposal manifest must be a JSON object")
     schema = raw.get("schema")
-    if isinstance(schema, bool) or schema != 1:
+    if isinstance(schema, bool) or not isinstance(schema, int) or schema != 1:
         raise ValueError(f"unsupported checker proposal schema: {schema!r} (expected integer 1)")
 
     for forbidden in sorted(FORBIDDEN_PROPOSAL_FIELDS):

@@ -52,12 +52,14 @@ ROOT = Path(__file__).resolve().parents[1]
 DISP_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MEM_SIZE_RE = re.compile(r"^\s*(\d+)\s*([KMGkmg]?)[Bb]?\s*$")
 PR_SET_PDEATHSIG = 1
-_ACTIVE_CHILD_LOCK = threading.Lock()
+_TERM_SIGNALS = (signal.SIGTERM, signal.SIGINT)
 _ACTIVE_CHILD_PGID: int | None = None
 
 
 def _set_pdeathsig() -> None:
-    """Ask Linux kernel to SIGKILL child if this benchmark parent process dies abruptly."""
+    """Restore unblocked term signals in child and ask Linux kernel to SIGKILL child if parent dies."""
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, _TERM_SIGNALS)
     if sys.platform.startswith("linux"):
         try:
             ctypes.CDLL("libc.so.6").prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
@@ -67,8 +69,7 @@ def _set_pdeathsig() -> None:
 
 def _install_signal_handlers() -> None:
     def _on_term(signum: int, _frame: Any) -> None:
-        with _ACTIVE_CHILD_LOCK:
-            pgid = _ACTIVE_CHILD_PGID
+        pgid = _ACTIVE_CHILD_PGID
         if pgid is not None:
             try:
                 os.killpg(pgid, signal.SIGKILL)
@@ -364,19 +365,25 @@ def run_single(
 
     t0 = time.monotonic()
     with out_path.open("w+", encoding="utf-8") as fout, err_path.open("w+", encoding="utf-8") as ferr:
-        proc = subprocess.Popen(
-            cmd,
-            cwd=work_root,
-            env=run_env,
-            stdout=fout,
-            stderr=ferr,
-            text=True,
-            start_new_session=True,
-            preexec_fn=preexec,
-        )
         global _ACTIVE_CHILD_PGID
-        with _ACTIVE_CHILD_LOCK:
+        use_sigmask = hasattr(signal, "pthread_sigmask")
+        if use_sigmask:
+            signal.pthread_sigmask(signal.SIG_BLOCK, _TERM_SIGNALS)
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=work_root,
+                env=run_env,
+                stdout=fout,
+                stderr=ferr,
+                text=True,
+                start_new_session=True,
+                preexec_fn=preexec,
+            )
             _ACTIVE_CHILD_PGID = proc.pid
+        finally:
+            if use_sigmask:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, _TERM_SIGNALS)
         lock = threading.Lock()
         done = False
         timed_out = False
@@ -419,9 +426,14 @@ def run_single(
         finally:
             timer.cancel()
             timer.join(timeout=1.0)
-            with _ACTIVE_CHILD_LOCK:
+            if use_sigmask:
+                signal.pthread_sigmask(signal.SIG_BLOCK, _TERM_SIGNALS)
+            try:
                 if _ACTIVE_CHILD_PGID == proc.pid:
                     _ACTIVE_CHILD_PGID = None
+            finally:
+                if use_sigmask:
+                    signal.pthread_sigmask(signal.SIG_UNBLOCK, _TERM_SIGNALS)
 
         wall_ms = (time.monotonic() - t0) * 1000.0
         cpu_ms = (usage.ru_utime + usage.ru_stime) * 1000.0
