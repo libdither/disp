@@ -1,10 +1,12 @@
 // Verified single-triage optimization overlay for `lib/nat.disp`.
+// lint-allow-file(no-nested-pair-ctor, max-nesting-depth)
 open use "surface.disp"
 open use "option.disp"
 open use "nat.disp"
 
-// Capture spec `Nat.add` before rebinding it so `Nat.dbl`'s spec lemma matches its exact closure.
+// Capture spec `Nat.add` and `Nat.mul` before rebinding so downstream proofs match their exact closures.
 let nat_add_old := Nat.add
+let nat_mul_old := Nat.mul
 
 // Single-triage Nat addition (4x fewer steps than recursive `if (is_zero(a))`)
 let rec nat_add_fast : Nat -> Nat -> Nat := {a, b} =>
@@ -46,3 +48,125 @@ let rec pf_nat_chk_sub := {a, b} =>
 	else if (is_zero(b)) { t }
 	else { pf_nat_chk_sub(nat_pred(a), nat_pred(b)) }
 Nat.checked_sub := { new := nat_chk_sub_fast; proof := pf_nat_chk_sub }
+
+// Precomputed 0-step `succ` composition helper shared by `Nat.mul` and `Nat.pow`.
+let comp_s : (Nat -> Nat) -> Nat -> Nat := {f, x} => t(t, f(x))
+let rec mk_plus : Nat -> Nat -> Nat := {b} =>
+	t(t({x} => x, {_} => {x} => x),
+		{_l, k} => t(t({x} => t(t, x), {_} => {x} => t(t, x)),
+			{_l2, k2} => t(t({x} => t(t, t(t, x)), {_} => {x} => t(t, t(t, x))),
+				{_l3, k3} => comp_s(comp_s(comp_s(mk_plus(k3)))))(k2))(k))(b)
+
+let rec pf_add_z : {b : Nat} -> Eq(nat_add_old(b, zero), b) := {b} =>
+	if (is_zero(b)) { t } else { pf_add_z(nat_pred(b)) }
+let rec pf_plus : {b : Nat} -> {x : Nat} -> Eq(mk_plus(b, x), nat_add_old(b, x)) := {b, x} =>
+	if (is_zero(b)) { t }
+	else if (is_zero(nat_pred(b))) { t }
+	else if (is_zero(nat_pred(nat_pred(b)))) { t }
+	else { pf_plus(nat_pred(nat_pred(nat_pred(b))), x) }
+
+// Peeled, unrolled multiplication with hoisted `mk_plus(b)` (81 steps vs 695, 8.58x)
+let rec mul_iter_go : Nat -> (Nat -> Nat) -> Nat -> Nat := {a} =>
+	t(t({_f, acc} => acc, {_} => {_f, acc} => acc),
+		{_l, k, f, acc} =>
+			f(t(t({_f2, a2} => a2, {_} => {_f2, a2} => a2),
+				{_l2, k2, f2, a2} => f2(mul_iter_go(k2, f2, a2)))(k, f, acc)))(a)
+let nat_mul_fast : Nat -> Nat -> Nat := {a} =>
+	t(t({_b} => zero, {_} => {_b} => zero),
+		{_l, k} => t(t({b} => b, {_} => {b} => b),
+			{_l2, k2, b} => {
+				let f := mk_plus(b)
+				f(t(t({_f2, a2} => a2, {_} => {_f2, a2} => a2),
+					{_l3, k3, f2, a2} =>
+						f2(t(t({_f3, a3} => a3, {_} => {_f3, a3} => a3),
+							{_l4, k4, f3, a3} => f3(mul_iter_go(k4, f3, a3)))(k3, f2, a2)))(k2, f, b))
+			})(k))(a)
+let rec pf_mul_iter_go : {a : Nat} -> {b : Nat} -> Eq(mul_iter_go(a, mk_plus(b), b), nat_mul_old(succ(a), b)) := {a, b} =>
+	if (is_zero(a)) { pf_add_z(b) }
+	else if (is_zero(nat_pred(a))) {
+		seq(pf_add_z(b), pf_plus(b, b))
+	} else {
+		let k2 := nat_pred(nat_pred(a))
+		seq(pf_mul_iter_go(k2, b),
+		seq(pf_plus(b, mul_iter_go(k2, mk_plus(b), b)),
+			pf_plus(b, mk_plus(b, mul_iter_go(k2, mk_plus(b), b)))))
+	}
+let pf_nat_mul := {a, b} =>
+	if (is_zero(a)) { t }
+	else if (is_zero(nat_pred(a))) { pf_add_z(b) }
+	else if (is_zero(nat_pred(nat_pred(a)))) {
+		seq(pf_add_z(b), pf_plus(b, b))
+	} else if (is_zero(nat_pred(nat_pred(nat_pred(a))))) {
+		seq(pf_add_z(b), seq(pf_plus(b, b), pf_plus(b, mk_plus(b, b))))
+	} else {
+		let k4 := nat_pred(nat_pred(nat_pred(nat_pred(a))))
+		seq(pf_mul_iter_go(k4, b),
+		seq(pf_plus(b, mul_iter_go(k4, mk_plus(b), b)),
+		seq(pf_plus(b, mk_plus(b, mul_iter_go(k4, mk_plus(b), b))),
+			pf_plus(b, mk_plus(b, mk_plus(b, mul_iter_go(k4, mk_plus(b), b)))))))
+	}
+Nat.mul := { new := nat_mul_fast; proof := pf_nat_mul }
+
+// Hoisted multiplier-builder exponentiation (59 steps vs 763, 12.93x)
+let rec mk_mul_by : Nat -> (Nat -> Nat) -> Nat -> Nat := {a} =>
+	t(t({_f, _r} => zero, {_} => {_f, _r} => zero),
+		{_l, k} => t(t({_f, r} => r, {_} => {_f, r} => r),
+			{_l2, k2} => t(t({f, r} => f(r), {_} => {f, r} => f(r)),
+				{_l3, k3} => {
+					let prev := mk_mul_by(k3)
+					{f, r} => f(f(f(prev(f, r))))
+				})(k2))(k))(a)
+let rec pow_loop : Nat -> ((Nat -> Nat) -> Nat -> Nat) -> Nat -> Nat := {k} =>
+	t(t({_m, base} => base, {_} => {_m, base} => base),
+		{_l, k2, m, base} => {
+			let r := pow_loop(k2, m, base)
+			m(mk_plus(r), r)
+		})(k)
+let nat_pow_fast : Nat -> Nat -> Nat := {base, exp} =>
+	t(t(1, {_} => 1),
+		{_l, k} => t(t(base, {_} => base),
+			{_l2, k2} => {
+				let m := mk_mul_by(base)
+				let r := t(t(base, {_} => base), {_l3, k3} => {
+					let r2 := pow_loop(k3, m, base)
+					m(mk_plus(r2), r2)
+				})(k2)
+				m(mk_plus(r), r)
+			})(k))(exp)
+let rec pf_mul_one : {b : Nat} -> Eq(nat_mul_old(b, 1), b) := {b} =>
+	if (is_zero(b)) { t } else { pf_mul_one(nat_pred(b)) }
+let rec pf_mul_by : {a : Nat} -> {r : Nat} -> Eq(mk_mul_by(a, mk_plus(r), r), nat_mul_old(a, r)) := {a, r} =>
+	if (is_zero(a)) { t }
+	else if (is_zero(nat_pred(a))) { pf_add_z(r) }
+	else if (is_zero(nat_pred(nat_pred(a)))) { seq(pf_add_z(r), pf_plus(r, r)) }
+	else {
+		let k3 := nat_pred(nat_pred(nat_pred(a)))
+		seq(pf_mul_by(k3, r),
+		seq(pf_plus(r, mk_mul_by(k3, mk_plus(r), r)),
+		seq(pf_plus(r, mk_plus(r, mk_mul_by(k3, mk_plus(r), r))),
+			pf_plus(r, mk_plus(r, mk_plus(r, mk_mul_by(k3, mk_plus(r), r)))))))
+	}
+let rec witness_pow : {base : Nat} -> Sigma(Nat -> Nat, {p} => Eq(p, Nat.pow(base))) :=
+	{base} => (Nat.pow(base), t)
+let rec pf_pow_loop : {k : Nat} -> {base : Nat} -> {p : Nat -> Nat} -> {h : Eq(p, Nat.pow(base))} ->
+	if (is_leaf(h)) { Eq(pow_loop(k, mk_mul_by(base), base), p(succ(k))) } else { Unit } := {k, base, p, h} =>
+	if (is_zero(k)) { pf_mul_one(base) }
+	else {
+		let k2 := nat_pred(k)
+		seq(pf_pow_loop(k2, base, p, h), pf_mul_by(base, pow_loop(k2, mk_mul_by(base), base)))
+	}
+let pf_nat_pow := {base, exp} =>
+	if (is_zero(exp)) { t }
+	else if (is_zero(nat_pred(exp))) { pf_mul_one(base) }
+	else if (is_zero(nat_pred(nat_pred(exp)))) {
+		seq(pf_mul_one(base), pf_mul_by(base, base))
+	} else {
+		let w := witness_pow(base)
+		let k3 := nat_pred(nat_pred(nat_pred(exp)))
+		let r2 := pow_loop(k3, mk_mul_by(base), base)
+		seq(w.fst(exp),
+		seq(pf_pow_loop(k3, base, w.fst, w.snd),
+		seq(pf_mul_by(base, r2),
+			pf_mul_by(base, mk_mul_by(base, mk_plus(r2), r2)))))
+	}
+Nat.pow := { new := nat_pow_fast; proof := pf_nat_pow }

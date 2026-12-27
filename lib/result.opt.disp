@@ -1,0 +1,29 @@
+// Verified O(1) tag-length triage optimization overlay for `lib/result.disp`.
+// Replaces ASCII string-tag `==` comparisons (`"Ok"` len 2 vs `"Err"` len 3) with closed
+// eta-contracted `triage` dispatch and combinator fusion, backed by machine-checked proofs.
+// lint-allow-file(no-nested-pair-ctor, no-raw-tag-pair)
+open use "surface.disp"
+open use "result.disp"
+
+// 1. `Result.and_then`: closed eta-contracted tag-length triage (12 steps vs >20,000)
+let and_then_ok := {val, f} => f(val)
+let and_then_err := {val, _f} => ("Err", val)
+let and_then_r2 := triage(and_then_ok, t, t(t(and_then_err, t)))
+let and_then_r1 := triage(t, t, {_c1} => and_then_r2)
+let and_then_tag := triage(t, t, {_c0} => and_then_r1)
+let result_and_then_fast : Implicit({T} => Implicit({U} => Implicit({E} => Result(T, E) -> (T -> Result(U, E)) -> Result(U, E)))) :=
+	triage(t, t, and_then_tag)
+let pf_result_and_then := {res, _f} => if (res.fst == "Ok") { t } else { t }
+Result.and_then := { new := result_and_then_fast; proof := pf_result_and_then }
+
+// 2. `Result.map_err`: stem-triage tail + fused `on_err` combinator (12 steps vs >20,000)
+let err_ctor := t(t(t(t, t("Err"))))
+let map_err_ok := {val, _f} => ("Ok", val)
+let map_err_err := t(t(t(t, t(t(err_ctor)))), t(t))
+let map_err_r2 := triage(map_err_ok, t, t(t(map_err_err, t)))
+let map_err_r1 := triage(t, t, {_c1} => map_err_r2)
+let map_err_tag := triage(t, t, {_c0} => map_err_r1)
+let result_map_err_fast : Implicit({T} => Implicit({E} => Implicit({F} => Result(T, E) -> (E -> F) -> Result(T, F)))) :=
+	triage(t, t, map_err_tag)
+let pf_result_map_err := {res, _f} => if (res.fst == "Ok") { t } else { t }
+Result.map_err := { new := result_map_err_fast; proof := pf_result_map_err }

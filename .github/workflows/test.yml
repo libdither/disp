@@ -67,6 +67,7 @@ jobs:
           python -B scripts/rsi/test_rsi.py
           python -B scripts/rsi/test_hub.py
           python -B scripts/rsi/test_hub_sync.py
+          python -B scripts/test_opt_loop.py
           python -B bench/antt/test.py Corpus Profiles
           python -B bench/antt/test_edits.py
           python -B bench/proposals/test.py

@@ -1,0 +1,560 @@
+// Minimal pure-Disp staged optimization loop (`OptLoop`) built on `lib/search/trial.disp`.
+// Validates candidate purity via `disp_lex`/`parse_disp_source`, ranks candidates by static
+// cost-vs-verify heuristic (`Problem.predict`), filters via fast behavioral tests + deterministic
+// `steps_of` before invoking `core/kernel.disp`, and supports nested proof repair via `Search.ask`.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, prefer-if-let, max-nesting-depth, inline-single-use-lambda, require-export-annotation)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../record.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../io.disp"
+raw open use raw "../parser.disp"
+raw open use raw "../frontend/parse.disp"
+raw open use raw "trial.disp"
+
+raw let eff_bind := IO.bind
+raw let nl := [10]
+raw let tab := [9]
+raw let quote := [34]
+
+// ---- 1. Records & Plain-Text Helpers ----
+
+/// Target specification for one guarded definition in the optimization portfolio.
+raw export Record.new("OptTarget", {
+	name          : String,
+	module_path   : String,
+	extra_imports : String,
+	orig_ref      : String,
+	bench_expr    : String,
+	step_cap      : String,
+	test_expr     : String,
+	sanity_tests  : String
+})
+
+/// Scheduler state for one target in multi-target continuous prioritization.
+raw export Record.new("TargetStat", {
+	name          : String,
+	cur_steps     : U64,
+	base_steps    : U64,
+	avg_verify_ms : U64,
+	misses        : U64,
+	weight        : U64
+})
+
+/// Runtime environment for evaluating candidates in `OptLoop.run_round`.
+raw export Record.new("LoopEnv", {
+	disp_bin        : String,
+	work_dir        : String,
+	target          : OptTarget,
+	incumbent_steps : U64,
+	avg_verify_ms   : U64,
+	repair_cmd      : String
+})
+
+raw let rec opt_split_char := {ch, s, cur_rev, acc_rev} =>
+	if (s.is_nil) { raw_rev(cons(raw_rev(cur_rev), acc_rev)) }
+	else if (s.head == ch) { opt_split_char(ch, s.tail, [], cons(raw_rev(cur_rev), acc_rev)) }
+	else { opt_split_char(ch, s.tail, cons(s.head, cur_rev), acc_rev) }
+
+raw let opt_lines := {s} => filter(opt_split_char(10, s, [], []), {ln} => not(ln.is_nil))
+
+raw let rec opt_starts_with := {pref, s} =>
+	if (pref.is_nil) { true }
+	else if (s.is_nil || pref.head != s.head) { false }
+	else { opt_starts_with(pref.tail, s.tail) }
+
+raw let rec opt_drop_prefix := {pref, s} =>
+	if (pref.is_nil) { t(s) }
+	else if (s.is_nil || pref.head != s.head) { t }
+	else { opt_drop_prefix(pref.tail, s.tail) }
+
+raw let rec opt_find_sub := {needle, hay} =>
+	if (opt_starts_with(needle, hay)) { t(hay) }
+	else if (hay.is_nil) { t }
+	else { opt_find_sub(needle, hay.tail) }
+
+raw let rec opt_take_digits := {s, acc_rev} =>
+	if (s.is_nil) { raw_rev(acc_rev) }
+	else if (nat_le(48, s.head) && nat_le(s.head, 57)) { opt_take_digits(s.tail, cons(s.head, acc_rev)) }
+	else { raw_rev(acc_rev) }
+
+raw let rec opt_strip_ws := {s} =>
+	if (s.is_nil) { [] }
+	else if (s.head == 32 || s.head == 9 || s.head == 13 || s.head == 10) { opt_strip_ws(s.tail) }
+	else { s }
+
+// ---- 2. Stage 1: Pure-Disp Candidate Purity & Syntax Gate (Zero bwrap) ----
+
+raw let forbidden_ids := [
+	"use", "open", "raw", "guard", "IO", "Eff", "elab_settings",
+	"export", "test", "import", "as_raw", "ScopedFS", "Proc"
+]
+
+raw let rec has_forbidden_seg := {segs} =>
+	if (segs.is_nil) { t }
+	else if (raw_mem(forbidden_ids, segs.head)) { t(segs.head) }
+	else { has_forbidden_seg(segs.tail) }
+
+raw let rec scan_forbidden_toks := {toks} =>
+	if (at_eof(toks)) { ("Ok", t) }
+	else {
+		let k := tk_k(toks.head)
+		let txt := tk_t(toks.head)
+		if (k == "sym" && txt == "#") { ("Err", "forbidden directive '#'") }
+		else if (k == "id") {
+			let hit := has_forbidden_seg(opt_split_char(46, txt, [], []))
+			if (is_stem(hit)) { ("Err", raw_append("forbidden token: ", hit.fst)) }
+			else { scan_forbidden_toks(toks.tail) }
+		} else { scan_forbidden_toks(toks.tail) }
+	}
+
+raw let rec check_items_pure := {items, has_new, has_proof} =>
+	if (items.is_nil) {
+		if (not(has_new)) { ("Err", "candidate must define cand_new") }
+		else if (not(has_proof)) { ("Err", "candidate must define cand_proof") }
+		else { ("Ok", t) }
+	} else {
+		let item := items.head
+		let tag := item.fst
+		if (tag != "Let" && tag != "Def") {
+			("Err", raw_append("forbidden top-level item: ", tag))
+		} else {
+			let (nm, _) := item.snd
+			if (is_stem(opt_find_sub(".", nm))) {
+				("Err", raw_append("forbidden qualified binding: ", nm))
+			} else {
+				let n1 := has_new || nm == "cand_new"
+				let p1 := has_proof || nm == "cand_proof"
+				check_items_pure(items.tail, n1, p1)
+			}
+		}
+	}
+
+raw let check_pure_impl := {src} =>
+	if (opt_strip_ws(src).is_nil) { ("Err", "empty candidate") }
+	else {
+		let toks := disp_lex(src)
+		let _tok := scan_forbidden_toks(toks)?
+		let parsed := parse_disp_source(src)
+		if (parsed.fst != "Ok") { ("Err", raw_append("parse error: ", parsed.snd)) }
+		else {
+			let _items := check_items_pure(parsed.snd, false, false)?
+			("Ok", toks)
+		}
+	}
+
+// ---- 3. Static Cost-Aware Candidate Ranker (`Problem.predict`) ----
+
+raw let rec score_tokens_go := {toks, bonus, penalty, n_toks, prev_eq} =>
+	if (at_eof(toks)) { (bonus, penalty, n_toks) }
+	else {
+		let k := tk_k(toks.head)
+		let txt := tk_t(toks.head)
+		let b1 :=
+			if (k == "id" && txt == "triage") { raw_nat_add(bonus, 18) }
+			else if (k == "id" && txt == "fix") { raw_nat_add(bonus, 6) }
+			else { bonus }
+		let p1 :=
+			if (k == "id" && (txt == "rfold" || txt == "list_rfold")) { raw_nat_add(penalty, 30) }
+			else if (k == "id" && (txt == "filter" || txt == "find" || txt == "filter_e" || txt == "find_e")) { raw_nat_add(penalty, 25) }
+			else if (k == "id" && (txt == "is_nil" || txt == "head" || txt == "tail" || txt == "take" || txt == "take_e")) { raw_nat_add(penalty, 12) }
+			else if (k == "str" && prev_eq) { raw_nat_add(penalty, 40) }
+			else { penalty }
+		let is_eq := k == "sym" && (txt == "==" || txt == "!=")
+		score_tokens_go(toks.tail, b1, p1, succ(n_toks), is_eq)
+	}
+
+raw let predict_cost_impl := {src, avg_verify_ms} => {
+	let toks := disp_lex(src)
+	let (raw_bonus, penalty, n_toks) := score_tokens_go(toks, 0, 0, 0, false)
+	let bonus := if (nat_lt(60, raw_bonus)) { 60 } else { raw_bonus }
+	let base := raw_nat_add(100, penalty)
+	let runtime_est := if (nat_le(base, bonus)) { 10 } else { raw_nat_sub(base, bonus) }
+	let size_pen := U64.to_nat(U64.div_u(U64.of_nat(n_toks), U64.of_nat(8)))
+	let v_bucket := U64.to_nat(U64.div_u(avg_verify_ms, U64.of_nat(500)))
+	let v_cap := if (nat_lt(40, v_bucket)) { 40 } else { v_bucket }
+	raw_nat_add(runtime_est, raw_nat_add(size_pen, v_cap))
+}
+
+// ---- 4. Multi-Target Priority Scheduler (`OptLoop.pick_target`) ----
+
+raw let target_priority_impl := {stat} => {
+	let cur := TargetStat.cur_steps(stat)
+	let wt := TargetStat.weight(stat)
+	let vms := TargetStat.avg_verify_ms(stat)
+	let misses := TargetStat.misses(stat)
+	let w := if (U64.is_zero(wt)) { U64.one } else { wt }
+	let num := Cost.scale(Cost.scale(cur, w), Cost.parse("1000"))
+	let denom := Cost.scale(Cost.add(vms, Cost.parse("100")), Cost.add(misses, U64.one))
+	if (U64.is_zero(denom) || denom == U64.max) { U64.zero }
+	else { U64.div_u(num, denom) }
+}
+
+raw let rec pick_target_go := {xs, best_opt, best_score} =>
+	if (xs.is_nil) { best_opt }
+	else {
+		let s := target_priority_impl(xs.head)
+		if (not(is_stem(best_opt)) || U64.lt_u(best_score, s)) {
+			pick_target_go(xs.tail, t(xs.head), s)
+		} else { pick_target_go(xs.tail, best_opt, best_score) }
+	}
+
+// ---- 5. Harness Code Generators & Output Parsers ----
+
+raw let render_stage2_impl := {tgt, cand_src} => {
+	let mod_p := OptTarget.module_path(tgt)
+	let extra := OptTarget.extra_imports(tgt)
+	let extra_ln := if (extra.is_nil) { "" } else { raw_append(extra, nl) }
+	let bench := OptTarget.bench_expr(tgt)
+	let cap := OptTarget.step_cap(tgt)
+	let tests := OptTarget.test_expr(tgt)
+	raw_str_concat([
+		"open use ", quote, "lib/surface.disp", quote, nl,
+		"open use ", quote, mod_p, quote, nl,
+		extra_ln,
+		"open use ", quote, "lib/growth.disp", quote, nl,
+		nl,
+		cand_src, nl,
+		nl,
+		"s_ok := ", tests, nl,
+		"s_steps := steps_of(", bench, ", ", cap, ")", nl
+	])
+}
+
+raw let render_stage3_impl := {tgt, cand_src} => {
+	let mod_p := OptTarget.module_path(tgt)
+	let extra := OptTarget.extra_imports(tgt)
+	let extra_ln := if (extra.is_nil) { "" } else { raw_append(extra, nl) }
+	let tname := OptTarget.name(tgt)
+	let sanity := OptTarget.sanity_tests(tgt)
+	raw_str_concat([
+		"open use ", quote, "lib/surface.disp", quote, nl,
+		"open use ", quote, mod_p, quote, nl,
+		extra_ln, nl,
+		cand_src, nl,
+		nl,
+		tname, " := { new := cand_new; proof := cand_proof }", nl,
+		sanity, nl
+	])
+}
+
+raw let rec parse_stage2_lines := {lines, seen_ok, ok_val, steps_val} =>
+	if (lines.is_nil) {
+		if (not(seen_ok)) { ("Err", "missing s_ok output") }
+		else if (not(ok_val)) { ("Err", "behavioral test failed") }
+		else if (steps_val == U64.max || U64.is_zero(steps_val)) { ("Err", "step cap exceeded or invalid steps") }
+		else { ("Ok", steps_val) }
+	} else {
+		let ln := lines.head
+		let ok_m := opt_drop_prefix("s_ok = ", ln)
+		let st_m := opt_drop_prefix("s_steps = ", ln)
+		if (is_stem(ok_m)) {
+			let v := opt_strip_ws(ok_m.fst)
+			parse_stage2_lines(lines.tail, true, v == "0" || v == "true", steps_val)
+		} else if (is_stem(st_m)) {
+			let some_m := opt_find_sub(", ", st_m.fst)
+			let some_pref := raw_str_concat(["(", quote, "Some", quote])
+			if (opt_starts_with(some_pref, st_m.fst) && is_stem(some_m)) {
+				let digits := opt_take_digits(some_m.fst.tail.tail, [])
+				parse_stage2_lines(lines.tail, seen_ok, ok_val, Cost.parse(digits))
+			} else { parse_stage2_lines(lines.tail, seen_ok, ok_val, U64.max) }
+		} else { parse_stage2_lines(lines.tail, seen_ok, ok_val, steps_val) }
+	}
+
+raw let rec parse_verify_lines := {lines, decls, total_ns} =>
+	if (lines.is_nil) {
+		let ms := U64.div_u(total_ns, Cost.parse("1000000"))
+		(decls, ms)
+	} else {
+		let ln := lines.head
+		if (opt_starts_with("verify_ns ", ln)) {
+			let fields := opt_split_char(32, ln, [], [])
+			if (nat_le(7, raw_len(fields))) {
+				let t0 := Cost.parse(raw_nth(fields, 3))
+				let t_done := Cost.parse(raw_nth(fields, 6))
+				let dt := Cost.elapsed(t0, t_done)
+				let next_ns := if (dt == U64.max) { total_ns } else { Cost.add(total_ns, dt) }
+				parse_verify_lines(lines.tail, succ(decls), next_ns)
+			} else { parse_verify_lines(lines.tail, succ(decls), total_ns) }
+		} else { parse_verify_lines(lines.tail, decls, total_ns) }
+	}
+
+// ---- 6. Staged Judge + Nested `Search.ask` Proof Repair ----
+
+raw let rec judge_with_repair := {env, allow_repair, cand_src} => {
+	let pure_res := check_pure_impl(cand_src)
+	if (pure_res.fst != "Ok") { Search.reject(raw_append("stage1_impure: ", pure_res.snd)) }
+	else {
+		let disp := LoopEnv.disp_bin(env)
+		let wdir := LoopEnv.work_dir(env)
+		let tgt := LoopEnv.target(env)
+		let inc := LoopEnv.incumbent_steps(env)
+		let s2_path := raw_str_concat([wdir, "/stage2.disp"])
+		let s3_path := raw_str_concat([wdir, "/stage3.disp"])
+		w2 <- IO.write_file(s2_path, render_stage2_impl(tgt, cand_src))
+		if (w2.fst != "Ok") { Search.reject("stage2_write_failed") }
+		else {
+			r2 <- IO.exec(disp, ["run", "--print=s_*", s2_path], "")
+			if (r2.fst != "Ok") { Search.reject(raw_append("stage2_exec_err: ", r2.snd)) }
+			else {
+				let (code2, out2, err2) := r2.snd
+				if (not(is_zero(code2))) { Search.reject(raw_append("stage2_failed: ", err2)) }
+				else {
+					let parsed2 := parse_stage2_lines(opt_lines(out2), false, false, U64.zero)
+					if (parsed2.fst != "Ok") { Search.reject(raw_append("stage2_screen: ", parsed2.snd)) }
+					else {
+						let steps := parsed2.snd
+						if (not(U64.lt_u(steps, inc))) {
+							Search.reject(raw_str_concat(["stage2_not_faster: ", Cost.show(steps), ">=", Cost.show(inc)]))
+						} else {
+							w3 <- IO.write_file(s3_path, render_stage3_impl(tgt, cand_src))
+							if (w3.fst != "Ok") { Search.reject("stage3_write_failed") }
+							else {
+								t0 <- Cost.now
+								r3 <- IO.exec(disp, ["test", "--verify", "--profile", s3_path], "")
+								t1 <- Cost.now
+								if (r3.fst != "Ok") { Search.reject(raw_append("stage3_exec_err: ", r3.snd)) }
+								else {
+									let (code3, out3, err3) := r3.snd
+									let (decls, vms) := parse_verify_lines(opt_lines(err3), 0, U64.zero)
+									let wall_ns := Cost.elapsed(t0, t1)
+									let wall_ms := if (wall_ns == U64.max) { U64.zero } else { U64.div_u(wall_ns, Cost.parse("1000000")) }
+									let final_vms := if (U64.is_zero(vms)) { wall_ms } else { vms }
+									let saw_pass := is_stem(opt_find_sub("PASS", out3))
+									if (is_zero(code3) && saw_pass) {
+										Search.accept(steps, (cand_src, steps, final_vms, succ(decls)))
+									} else {
+										let rep_cmd := LoopEnv.repair_cmd(env)
+										let fail_msg := if (is_zero(code3)) { "missing_pass_output" } else { err3 }
+										if (not(allow_repair) || rep_cmd.is_nil) {
+											Search.reject(raw_append("stage3_kernel_rejected: ", fail_msg))
+										} else {
+											let req := raw_str_concat([
+												"TARGET=", OptTarget.name(tgt), nl,
+												"STEPS=", Cost.show(steps), nl,
+												"ERROR=", fail_msg, nl,
+												"---CANDIDATE---", nl, cand_src
+											])
+											rr <- IO.exec(rep_cmd, [OptTarget.name(tgt)], req)
+											if (rr.fst != "Ok") { Search.reject(raw_append("repair_exec_err: ", rr.snd)) }
+											else {
+												let (rcode, rout, _rerr) := rr.snd
+												if (not(is_zero(rcode)) || opt_strip_ws(rout).is_nil) {
+													Search.reject(raw_append("stage3_kernel_rejected: ", fail_msg))
+												} else {
+													let child := Problem.new(
+														{_} => [rout],
+														{s} => predict_cost_impl(s, LoopEnv.avg_verify_ms(env)),
+														judge_with_repair(env, false)
+													)
+													Search.ask(child, {cres} =>
+														if (Search.won(cres)) {
+															let w := Search.winner(cres)
+															Search.accept(Trial.loss(w), Trial.evidence(w))
+														} else {
+															Search.reject(raw_append("repair_failed: ", fail_msg))
+														})
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+/// Public native-Disp optimization loop API (`OptLoop`).
+raw impl OptLoop {
+	/// Validate candidate syntax and purity (`use`/`open`/`raw`/`guard`/`IO` rejected).
+	check_pure := check_pure_impl
+
+	/// Static cost-aware priority score for `Problem.predict` (lower is checked first).
+	predict_cost := predict_cost_impl
+
+	/// Compute `U64` scheduling priority for a target (`cur_steps * weight / verify_cost / (1 + misses)`).
+	target_priority := target_priority_impl
+
+	/// Select the highest-priority target from a list of `TargetStat` entries.
+	pick_target := {targets} => pick_target_go(targets, t, U64.zero)
+
+	/// Render the harness-owned Stage-2 behavioral test + deterministic `steps_of` file.
+	render_stage2 := render_stage2_impl
+
+	/// Render the harness-owned Stage-3 kernel-verified guard rebinding file.
+	render_stage3 := render_stage3_impl
+
+	/// Parse `disp run --print=s_*` stdout into `("Ok", steps_u64)` or `("Err", reason)`.
+	parse_stage2 := {stdout} => parse_stage2_lines(opt_lines(stdout), false, false, U64.zero)
+
+	/// Parse `disp test --verify --profile` stderr into `(checked_decls_nat, verify_ms_u64)`.
+	parse_verify_ms := {stderr} => parse_verify_lines(opt_lines(stderr), 0, U64.zero)
+
+	/// Staged judge for `Problem.new` with optional `Search.ask` proof repair.
+	judge := {env} => judge_with_repair(env, true)
+
+	/// Run one ranked, budget-bounded `Search.run` optimization round over `candidates`.
+	run_round := {clock, deadline, fuel, env, candidates} => {
+		let prob := Problem.new(
+			{_} => candidates,
+			{s} => predict_cost_impl(s, LoopEnv.avg_verify_ms(env)),
+			judge_with_repair(env, true)
+		)
+		Search.run(clock, deadline, prob, fuel)
+	}
+}
+
+// ---- 7. CLI Entrypoint (`disp run --raw --allow-all-io lib/search/opt_loop.disp -- ...`) ----
+
+raw let rec read_files_go := {paths, acc_rev} =>
+	if (paths.is_nil) { IO.pure(("Ok", raw_rev(acc_rev))) }
+	else {
+		r <- IO.read_file(paths.head)
+		if (r.fst != "Ok") { IO.pure(("Err", raw_append("cannot read ", paths.head))) }
+		else { read_files_go(paths.tail, cons(r.snd, acc_rev)) }
+	}
+
+raw let parse_target_tsv := {txt} => {
+	let lns := opt_split_char(10, txt, [], [])
+	if (nat_lt(raw_len(lns), 8)) { ("Err", "spec needs 8 lines") }
+	else {
+		let extra_raw := raw_nth(lns, 2)
+		let extra := if (extra_raw == "-") { "" } else { extra_raw }
+		("Ok", OptTarget.new(
+			raw_nth(lns, 0),
+			raw_nth(lns, 1),
+			extra,
+			raw_nth(lns, 3),
+			raw_nth(lns, 4),
+			raw_nth(lns, 5),
+			raw_nth(lns, 6),
+			raw_nth(lns, 7)
+		))
+	}
+}
+
+raw let rec parse_stats_tsv := {lines, acc_rev} =>
+	if (lines.is_nil) { raw_rev(acc_rev) }
+	else {
+		let fs := opt_split_char(9, lines.head, [], [])
+		if (nat_le(6, raw_len(fs))) {
+			let st := TargetStat.new(
+				raw_nth(fs, 0),
+				Cost.parse(raw_nth(fs, 1)),
+				Cost.parse(raw_nth(fs, 2)),
+				Cost.parse(raw_nth(fs, 3)),
+				Cost.parse(raw_nth(fs, 4)),
+				Cost.parse(raw_nth(fs, 5))
+			)
+			parse_stats_tsv(lines.tail, cons(st, acc_rev))
+		} else { parse_stats_tsv(lines.tail, acc_rev) }
+	}
+
+raw let rec print_attempts := {xs, idx} =>
+	if (xs.is_nil) { IO.pure(t) }
+	else {
+		let tr := xs.head
+		let loss := Trial.loss(tr)
+		let ok := loss != U64.max
+		let line :=
+			if (ok) {
+				let (_src, st, vms, decls) := Trial.evidence(tr)
+				raw_str_concat(["ATTEMPT", tab, raw_nat_to_str(idx), tab, "ACCEPT", tab, Cost.show(st), tab, Cost.show(vms), tab, raw_nat_to_str(decls)])
+			} else {
+				raw_str_concat(["ATTEMPT", tab, raw_nat_to_str(idx), tab, "REJECT", tab, Trial.evidence(tr)])
+			}
+		_ <- IO.print(line)
+		print_attempts(xs.tail, succ(idx))
+	}
+
+/// CLI entrypoint for `opt_loop.disp`: `check-pure <file> <avg_ms>`, `pick <stats.tsv>`, or `round <disp> <wdir> <spec> <inc_steps> <avg_ms> <repair_cmd> <cand...>`.
+raw main := {
+	argv <- IO.args
+	if (argv.is_nil) {
+		_ <- IO.eprint("usage: opt_loop.disp (check-pure FILE AVG_MS | pick STATS_TSV | round DISP WDIR SPEC INC AVG_MS REPAIR CAND...)")
+		IO.exit(2)
+	} else if (argv.head == "check-pure") {
+		let rest := argv.tail
+		if (nat_lt(raw_len(rest), 2)) { IO.exit(2) }
+		else {
+			rf <- IO.read_file(rest.head)
+			if (rf.fst != "Ok") { _ <- IO.eprint("read error"); IO.exit(1) }
+			else {
+				let chk := check_pure_impl(rf.snd)
+				if (chk.fst != "Ok") {
+					_ <- IO.print(raw_str_concat(["REJECT", tab, chk.snd]))
+					IO.exit(1)
+				} else {
+					let pr := predict_cost_impl(rf.snd, Cost.parse(rest.tail.head))
+					IO.print(raw_str_concat(["OK", tab, raw_nat_to_str(pr)]))
+				}
+			}
+		}
+	} else if (argv.head == "pick") {
+		let rest := argv.tail
+		if (rest.is_nil) { IO.exit(2) }
+		else {
+			rf <- IO.read_file(rest.head)
+			if (rf.fst != "Ok") { _ <- IO.eprint("read error"); IO.exit(1) }
+			else {
+				let stats := parse_stats_tsv(opt_lines(rf.snd), [])
+				let chosen := pick_target_go(stats, t, U64.zero)
+				if (not(is_stem(chosen))) { _ <- IO.eprint("no targets"); IO.exit(1) }
+				else {
+					let st := chosen.fst
+					let pr := target_priority_impl(st)
+					IO.print(raw_str_concat([TargetStat.name(st), tab, Cost.show(pr)]))
+				}
+			}
+		}
+	} else if (argv.head == "round") {
+		let rest := argv.tail
+		if (nat_lt(raw_len(rest), 7)) { IO.exit(2) }
+		else {
+			let disp := raw_nth(rest, 0)
+			let wdir := raw_nth(rest, 1)
+			let spec_p := raw_nth(rest, 2)
+			let inc := Cost.parse(raw_nth(rest, 3))
+			let avg_ms := Cost.parse(raw_nth(rest, 4))
+			let rep_raw := raw_nth(rest, 5)
+			let rep_cmd := if (rep_raw == "-") { "" } else { rep_raw }
+			let cand_paths := rest.tail.tail.tail.tail.tail.tail
+			sf <- IO.read_file(spec_p)
+			if (sf.fst != "Ok") { _ <- IO.eprint("cannot read spec"); IO.exit(1) }
+			else {
+				let parsed_spec := parse_target_tsv(sf.snd)
+				if (parsed_spec.fst != "Ok") { _ <- IO.eprint(parsed_spec.snd); IO.exit(1) }
+				else {
+					cands_r <- read_files_go(cand_paths, [])
+					if (cands_r.fst != "Ok") { _ <- IO.eprint(cands_r.snd); IO.exit(1) }
+					else {
+						let env := LoopEnv.new(disp, wdir, parsed_spec.snd, inc, avg_ms, rep_cmd)
+						now <- Cost.now
+						let deadline := Cost.add(now, Cost.parse("600000000000"))
+						let fuel := raw_nat_add(raw_nat_mul(2, raw_len(cands_r.snd)), 4)
+						res <- OptLoop.run_round(Cost.now, deadline, fuel, env, cands_r.snd)
+						_ <- print_attempts(SearchResult.attempts(res), 0)
+						if (Search.won(res)) {
+							let w := Search.winner(res)
+							let (wsrc, wsteps, wvms, wdecls) := Trial.evidence(w)
+							_ <- IO.write_file(raw_str_concat([wdir, "/winner.disp"]), wsrc)
+							IO.print(raw_str_concat([
+								"WINNER", tab, Cost.show(wsteps), tab, Cost.show(wvms), tab, raw_nat_to_str(wdecls)
+							]))
+						} else {
+							IO.print(raw_str_concat(["NO_WINNER", tab, SearchResult.status(res)]))
+						}
+					}
+				}
+			}
+		}
+	} else {
+		_ <- IO.eprint(raw_append("unknown subcommand: ", argv.head))
+		IO.exit(2)
+	}
+}

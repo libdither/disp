@@ -1,0 +1,137 @@
+// Deterministic unit, security, ranking, and nested `Search.ask` proof-repair tests for `lib/search/opt_loop.disp`.
+open use raw "../prelude.disp"
+open use raw "../list.disp"
+open use raw "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../io.disp"
+open use raw "trial.disp"
+open use raw "opt_loop.disp"
+
+let nl := [10]
+let q := [34]
+
+// ---- 1. Stage 1 Purity Gate (`OptLoop.check_pure`): pure Disp passes, escape hatches rejected ----
+
+let good_fast := raw_str_concat([
+	"let rec enum_from := {xs, i} => triage([], {_} => [], {h, tl} => cons((i, h), enum_from(tl, succ(i))), xs)", nl,
+	"let cand_new := {xs} => enum_from(xs, zero)", nl,
+	"let cand_proof := {xs} => if (xs.is_nil) { t } else { t }"
+])
+
+let good_slow := raw_str_concat([
+	"let cand_new := {xs} => list_rfold(xs, [], {x, acc} => if (x.fst == ", q, "Some", q, ") { cons(x, acc) } else { acc })", nl,
+	"let cand_proof := {xs} => if (xs.is_nil) { t } else { t }"
+])
+
+test OptLoop.check_pure(good_fast).fst = "Ok"
+test OptLoop.check_pure(good_slow).fst = "Ok"
+test OptLoop.check_pure("").fst = "Err"
+test OptLoop.check_pure("   ").fst = "Err"
+
+// Forbidden imports, raw escapes, guards, IO, directives, and missing bindings MUST fail closed
+test OptLoop.check_pure(raw_str_concat(["open use ", q, "../io.disp", q, nl, good_fast])).fst = "Err"
+test OptLoop.check_pure(raw_str_concat(["let x := use ", q, "/etc/passwd", q, nl, good_fast])).fst = "Err"
+test OptLoop.check_pure(raw_str_concat(["raw let cand_new := {x} => x", nl, "let cand_proof := t"])).fst = "Err"
+test OptLoop.check_pure(raw_str_concat(["let cand_new := IO.read_file", nl, "let cand_proof := t"])).fst = "Err"
+test OptLoop.check_pure(raw_str_concat(["guard(g) x := t", nl, good_fast])).fst = "Err"
+test OptLoop.check_pure(raw_str_concat(["#syntax ", q, "ml", q, nl, good_fast])).fst = "Err"
+test OptLoop.check_pure("let cand_new := {x} => x").fst = "Err"
+test OptLoop.check_pure("let cand_proof := t").fst = "Err"
+test OptLoop.check_pure("let cand_new := (1 + ").fst = "Err"
+test OptLoop.check_pure(raw_str_concat(["Result.and_then := {x, f} => x", nl, good_fast])).fst = "Err"
+
+// ---- 2. Static Cost-Aware Ranker (`OptLoop.predict_cost`) ----
+
+let p_fast := OptLoop.predict_cost(good_fast, U64.of_nat(400))
+let p_slow := OptLoop.predict_cost(good_slow, U64.of_nat(400))
+test nat_lt(p_fast, p_slow) = true
+
+// Higher historical verify_ms raises predicted cost
+let p_fast_slow_verify := OptLoop.predict_cost(good_fast, Cost.parse("5000"))
+test nat_lt(p_fast, p_fast_slow_verify) = true
+
+// ---- 3. Multi-Target Priority Scheduler (`OptLoop.pick_target`) ----
+
+let t_cheap_big := TargetStat.new("List.enumerate", Cost.parse("525"), Cost.parse("525"), Cost.parse("400"), U64.zero, U64.one)
+let t_small_slow := TargetStat.new("Slow.target", Cost.parse("120"), Cost.parse("120"), Cost.parse("4000"), U64.zero, U64.one)
+let t_missed := TargetStat.new("List.enumerate", Cost.parse("525"), Cost.parse("525"), Cost.parse("400"), Cost.parse("8"), U64.one)
+let t_fresh := TargetStat.new("Lru.put_entry", Cost.parse("1625"), Cost.parse("1625"), Cost.parse("600"), U64.zero, U64.one)
+
+test TargetStat.name(OptLoop.pick_target([t_small_slow, t_cheap_big]).fst) = "List.enumerate"
+test TargetStat.name(OptLoop.pick_target([t_missed, t_fresh]).fst) = "Lru.put_entry"
+test OptLoop.pick_target([]) = t
+
+// ---- 4. Stage 2 & Stage 3 Output Parsers ----
+
+let s2_good := raw_str_concat(["s_ok = 0", nl, "s_steps = (", q, "Some", q, ", 205)", nl])
+let s2_bad_test := raw_str_concat(["s_ok = 1", nl, "s_steps = (", q, "Some", q, ", 205)", nl])
+let s2_cap := raw_str_concat(["s_ok = 0", nl, "s_steps = (", q, "None", q, ", 0)", nl])
+
+test OptLoop.parse_stage2(s2_good) = ("Ok", Cost.parse("205"))
+test OptLoop.parse_stage2(s2_bad_test).fst = "Err"
+test OptLoop.parse_stage2(s2_cap).fst = "Err"
+
+let v_stderr := raw_str_concat([
+	"verify_ns stage3.disp d1 1000000 2000000 3000000 4000000 1 0 full", nl,
+	"verify_ns stage3.disp d2 5000000 6000000 7000000 10000000 2 0 full", nl
+])
+test OptLoop.parse_verify_ms(v_stderr) = (2, Cost.parse("8"))
+test OptLoop.parse_verify_ms("PASS stage3.disp (0/0)") = (0, U64.zero)
+
+// ---- 5. Staged Pruning & Nested `Search.ask` Proof Repair under `IO.run_sandbox` ----
+
+let dummy_tgt := OptTarget.new(
+	"List.enumerate", "lib/list.disp", "", "List.enumerate",
+	"cand_new, [1, 2, 3, 4]", "2000",
+	"cand_new([1, 2]) == List.enumerate([1, 2])",
+	"test List.enumerate([1, 2]) = [(0, 1), (1, 2)]"
+)
+let repaired_src := raw_str_concat([
+	"let rec enum_from := {xs, i} => triage([], {_} => [], {h, tl} => cons((i, h), enum_from(tl, succ(i))), xs)", nl,
+	"let cand_new := {xs} => enum_from(xs, zero)", nl,
+	"let rec cand_proof := {xs} => if (xs.is_nil) { t } else { cand_proof(xs.tail) }"
+])
+let stage2_out_fast := raw_str_concat(["s_ok = 0", nl, "s_steps = (", q, "Some", q, ", 205)", nl])
+let stage2_out_slow := raw_str_concat(["s_ok = 0", nl, "s_steps = (", q, "Some", q, ", 600)", nl])
+
+// Deterministic fake host:
+// - `good_slow` scores 600 >= 525 -> rejected at Stage 2, never calls verify!
+// - `good_fast` scores 205 < 525, fails Stage 3 kernel check -> triggers `Search.ask` repair!
+// - `repair` returns `repaired_src`, which passes Stage 2 (205) and Stage 3 (2 decls, 8 ms) -> WINS!
+let fake_eval := {st, tag, arg} =>
+	if (tag == ("Clock", "monotonic_ns")) { (st, "10") }
+	else if (tag == ("FS", "write_file")) {
+		let (p, body) := arg
+		(cons((p, body), st), ("Ok", t))
+	} else if (tag == ("Proc", "exec")) {
+		let (cmd, argv, _stdin) := arg
+		if (cmd == "fake-repair") {
+			(st, ("Ok", (0, repaired_src, "")))
+		} else if (argv.head == "run") {
+			let body := raw_assoc_lookup(st, "/tmp/w/stage2.disp").fst
+			let is_slow := body == OptLoop.render_stage2(dummy_tgt, good_slow)
+			(st, ("Ok", (0, if (is_slow) { stage2_out_slow } else { stage2_out_fast }, "")))
+		} else {
+			let body := raw_assoc_lookup(st, "/tmp/w/stage3.disp").fst
+			let is_rep := body == OptLoop.render_stage3(dummy_tgt, repaired_src)
+			if (is_rep) { (st, ("Ok", (0, "PASS", v_stderr))) }
+			else { (st, ("Ok", (1, "", "FAIL: rejected by its guard"))) }
+		}
+	} else { (st, ("Err", "unexpected op")) }
+
+let rec run_fake := {st, m} =>
+	if (m.fst == "Pure") { (m.snd, st) }
+	else {
+		let (tag, arg, k) := m.snd
+		let (st1, resp) := fake_eval(st, tag, arg)
+		run_fake(st1, k(resp))
+	}
+
+let env := LoopEnv.new("fake-disp", "/tmp/w", dummy_tgt, Cost.parse("525"), Cost.parse("400"), "fake-repair")
+let impure_cand := raw_str_concat(["open use ", q, "../io.disp", q, nl, good_fast])
+let sim := run_fake([], OptLoop.run_round(Cost.now, Cost.parse("1000"), 10, env, [good_slow, impure_cand, good_fast])).fst
+
+test Search.won(sim) = true
+test Trial.loss(Search.winner(sim)) = Cost.parse("205")
+// `good_fast` was ranked ahead of `good_slow` and repaired via `Search.ask` to win!
+test raw_len(SearchResult.attempts(sim)) = 3

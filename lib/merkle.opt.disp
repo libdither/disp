@@ -1,0 +1,26 @@
+// Verified zero-tag-comparison payload triage optimization overlay for `lib/merkle.disp`.
+// Inspects `pay.fst` directly: `Leaf(v : Nat)` has `pay.fst = t`, whereas `Node(h, (l, r))`
+// either has fork `h = succ(a2)` (returned immediately) or `h = 0` with fork child `l : Merkle`.
+// lint-allow-file(no-nested-pair-ctor)
+open use "surface.disp"
+open use "merkle.disp"
+
+// `Merkle.hash`: 7 steps vs >25,000 (3,571x faster than string-tag `match`)
+let hash_on_zero_a := triage(1, t, triage({d} => succ(succ(d)), t, {_l1, _l2, _d} => 0))
+let hash_on_a := triage(hash_on_zero_a, t, {_a1, a2, _b} => succ(a2))
+let merkle_hash_fast : Merkle -> Nat := triage(0, t, {_tag} => triage(0, t, hash_on_a))
+let pf_merkle_hash := {m} =>
+	if (m.fst == "Leaf") {
+		let v := m.snd
+		if (is_zero(v)) { t }
+		else if (is_zero(nat_pred(v))) { t }
+		else { t }
+	} else {
+		let pay := m.snd
+		let (h, children) := pay
+		if (is_zero(h)) {
+			let (l, _r) := children
+			if (is_fork(l)) { t } else { t }
+		} else { t }
+	}
+Merkle.hash := { new := merkle_hash_fast; proof := pf_merkle_hash }
