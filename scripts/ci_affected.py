@@ -83,6 +83,7 @@ FAST_PYTHON_SCRIPTS = frozenset({
     "scripts/awesome-scores.py",
     "scripts/bench-clbg.py",
     "scripts/bench-kernel.py",
+    "scripts/bench-layer2-checker.py",
     "scripts/dev-server.sh",
     "scripts/doc-links.py",
     "scripts/experiment.sh",

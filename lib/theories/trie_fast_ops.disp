@@ -1,0 +1,256 @@
+// Kernel-verified `TrieEnv` fast-path lookup cells (`trie_has_typed_cell`, `trie_resolve_head_cell`)
+// and 5-bit heuristic key hash (`env_key_hash5`) over Layer 1 `core/min_kernel.disp`.
+// Separated from `trie_checker_e2e.disp` so store-level fast paths verify independently of `engine_refinement.disp`.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/repr.disp"
+open use "../virtual_double/hash_map.disp"
+open use "../../core/primitives.disp"
+open use "trie_memo_checker.disp"
+
+raw let Min := use raw "../../core/min_kernel.disp"
+
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+
+let Log := List(Tree)
+let FlatEnv := Pair(Bool, Log)
+let TrieEnv := Pair(Bool, Pair(Tree, Pair(Tree, Log)))
+let MIN_TAG_SUBST : Nat := 1
+let MIN_TAG_TYPED : Nat := 8
+
+// ---- 5-bit heuristic key hash ----
+
+let Bits5 := Pair(Bool, Pair(Bool, Pair(Bool, Pair(Bool, Bool))))
+let xor5_b : Bool -> Bool -> Bool := {a, b} => if (a) { not(b) } else { b }
+let inc5 : Bits5 -> Bits5 := {s} => {
+	let (b0, b1, b2, b3, b4) := s
+	if (b0) {
+		if (b1) {
+			if (b2) {
+				if (b3) { (false, false, false, false, not(b4)) }
+				else { (false, false, false, true, b4) }
+			} else { (false, false, true, b3, b4) }
+		} else { (false, true, b2, b3, b4) }
+	} else { (true, b1, b2, b3, b4) }
+}
+let lfsr5_step : Bits5 -> Bool -> Bits5 := {s, bit} => {
+	let (b0, b1, b2, b3, b4) := s
+	(xor5_b(b4, bit), b0, xor5_b(b1, b4), b2, b3)
+}
+let rec nat_mod32 : Tree -> Bits5 -> Bits5 := {x, s} =>
+	if let Fork(h, tl) = x {
+		if (is_leaf(h)) { nat_mod32(tl, inc5(s)) } else { s }
+	} else { s }
+let rec key_hash5_mix : Nat -> Tree -> Bits5 -> Bits5 := {budget, x, s} =>
+	if (is_zero(budget)) { s }
+	else {
+		match x {
+			Leaf => lfsr5_step(s, false),
+			Stem(c) => key_hash5_mix(nat_pred(budget), c, lfsr5_step(s, true)),
+			Fork(h, tl) =>
+				if (is_leaf(h)) { nat_mod32(x, s) }
+				else {
+					let s1 := key_hash5_mix(nat_pred(budget), h, lfsr5_step(s, true))
+					key_hash5_mix(nat_pred(budget), tl, s1)
+				},
+		}
+	}
+let rec unwrap_env_key : Tree -> Tree := {x} =>
+	match x { Leaf => x, Stem(c) => c, Fork(h, tl) => if (h == 2) { tl } else { x } }
+let bits5_to_list : Bits5 -> List(Bool) := {s} => {
+	let (b0, b1, b2, b3, b4) := s
+	[b0, b1, b2, b3, b4]
+}
+let rec env_key_hash5_go : Tree -> Nat -> List(Bool) := {k, budget} =>
+	bits5_to_list(key_hash5_mix(budget, k, (false, false, false, false, false)))
+
+/// 5-bit heuristic structural key hash (unary `nat_mod32` + depth-bounded LFSR mix; no universal uniformity guarantee).
+env_key_hash5 : Tree -> List(Bool) := {x} =>
+	env_key_hash5_go(unwrap_env_key(x), 8)
+
+// ---- Fast-path lookup `RelCell`s and `ReprView`s ----
+
+/// Layer 1 `core/min_kernel.disp` tagged pair membership, typed for verified refinement.
+min_has_pair : Log -> Tree -> Tree -> Tree -> Bool := Min.env_has_pair
+
+/// Layer 1 `core/min_kernel.disp` symbolic head resolution, typed for verified refinement.
+min_resolve_head : Log -> Tree -> Tree := Min.resolve_head
+
+/// If newest-entry tagged lookup hits `t(T)`, then tagged pair membership for `(k, T)` is `true`.
+rec lookup_hit_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->
+	Eq(min_lookup_tagged(xs, tag, k), t(T)) -> Eq(min_has_pair(xs, tag, k, T), true) :=
+	{xs} => if (xs.is_nil) {
+		{_tag, _k, _T, h} => seq(h, qed)
+	} else {
+		{tag, k, T, h} => {
+			let (hd_tag, hd_pay) := xs.head
+			if (hd_tag == tag) {
+				if (hd_pay.fst == k) {
+					if (hd_pay.snd == T) { qed } else { seq(h, qed) }
+				} else { lookup_hit_has_pair(xs.tail, tag, k, T, h) }
+			} else { lookup_hit_has_pair(xs.tail, tag, k, T, h) }
+		}
+	}
+
+/// If newest-entry tagged lookup misses (`t`), then tagged pair membership for `(k, T)` is `false`.
+rec lookup_miss_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->
+	Eq(min_lookup_tagged(xs, tag, k), t) -> Eq(min_has_pair(xs, tag, k, T), false) :=
+	{xs} => if (xs.is_nil) {
+		{_tag, _k, _T, _h} => qed
+	} else {
+		{tag, k, T, h} => {
+			let (hd_tag, hd_pay) := xs.head
+			if (hd_tag == tag) {
+				if (hd_pay.fst == k) { seq(h, qed) }
+				else { lookup_miss_has_pair(xs.tail, tag, k, T, h) }
+			} else { lookup_miss_has_pair(xs.tail, tag, k, T, h) }
+		}
+	}
+
+/// If `u` has no `LSubst` entry anywhere in `xs`, `Min.resolve_head(xs, v_sym(u))` returns `v_sym(u)`.
+rec lookup_miss_resolve_head : {xs : Log, u : Tree} ->
+	Eq(min_lookup_tagged(xs, MIN_TAG_SUBST, u), t) ->
+	Eq(min_resolve_head(xs, (2, u)), (2, u)) :=
+	{xs} => if (xs.is_nil) {
+		{_u, _h} => qed
+	} else {
+		{u, h} => {
+			let (hd_tag, hd_pay) := xs.head
+			if (hd_tag == MIN_TAG_SUBST) {
+				if (hd_pay.fst == u) { seq(h, qed) }
+				else {
+					let ih := lookup_miss_resolve_head(xs.tail, u, h)
+					seq(ih, qed)
+				}
+			} else {
+				let ih := lookup_miss_resolve_head(xs.tail, u, h)
+				seq(ih, qed)
+			}
+		}
+	}
+
+let rec trie_has_typed_go : TrieEnv -> {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> Bool :=
+	{te, d, hash, k, T} => {
+		let (_p, _st, _ty, log) := te
+		let hit := trie_env_lookup_typed(d, hash, k, te)
+		if (hit == t(T)) { true }
+		else if (is_leaf(hit)) { false }
+		else { min_has_pair(log, MIN_TAG_TYPED, k, T) }
+	}
+
+/// Three-branch hash-trie fast path (`O(d + bucket_len)` on hit/miss) for `Min.env_has_pair(_, 8, k, T)` with exact multi-type fallback.
+trie_env_has_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieEnv -> Bool :=>
+	{k, T, te} => trie_has_typed_go(te, d, hash, k, T)
+
+let has_typed_step : {xs : Log, k : Tree, T : Tree, hit : Tree} ->
+	Eq(min_lookup_tagged(xs, MIN_TAG_TYPED, k), hit) ->
+	Eq(min_has_pair(xs, MIN_TAG_TYPED, k, T),
+		if (hit == t(T)) { true } else if (is_leaf(hit)) { false } else { min_has_pair(xs, MIN_TAG_TYPED, k, T) }) :=
+	{xs, k, T, hit, h_eq} =>
+		if (hit == t(T)) { lookup_hit_has_pair(xs, MIN_TAG_TYPED, k, T, h_eq) }
+		else if (is_leaf(hit)) { lookup_miss_has_pair(xs, MIN_TAG_TYPED, k, T, h_eq) }
+		else { qed }
+
+/// Observation `RelCell`: `trie_env_has_typed` agrees with Layer 1 `Min.env_has_pair(_, 8, k, T)` on all stores and hashes.
+rec trie_has_typed_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, T : Tree} ->
+	RelCell(FlatEnv, TrieEnv, Bool, Bool, R_trie_env(d, hash), Eq,
+		{f} => min_has_pair(f.snd, MIN_TAG_TYPED, k, T),
+		trie_env_has_typed(d, hash, k, T)) :=>
+	{f, te, rel} => {
+		let (_r_p, _r_st, r_ty, r_log) := rel
+		let (_tp, _tst, tty, _tlog) := te
+		seq(r_log, has_typed_step(f.snd, k, T, trie_hash_get(d, hash, tty, k),
+			seq(min_lookup_eq_assoc(f.snd, MIN_TAG_TYPED, k), r_ty(k))))
+	}
+
+let rec trie_resolve_head_go : TrieEnv -> {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree :=
+	{te, d, hash, v} =>
+		if let Fork(tag, u) = v {
+			if (tag == 2) {
+				let (_p, st, _ty, log) := te
+				if (is_leaf(trie_hash_get(d, hash, st, u))) { v }
+				else { min_resolve_head(log, v) }
+			} else { v }
+		} else { v }
+
+/// Two-branch hash-trie fast path (`O(d + bucket_len)` on miss) for `Min.resolve_head`, skipping flat-log scans on unsubstituted symbols.
+trie_env_resolve_head : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> TrieEnv -> Tree :=>
+	{v, te} => trie_resolve_head_go(te, d, hash, v)
+
+let resolve_head_non_sym : {xs : Log, v : Tree} ->
+	Eq(if let Fork(tag, _u) = v { tag == 2 } else { false }, false) ->
+	Eq(min_resolve_head(xs, v), v) :=
+	{xs, v, h} => if (xs.is_nil) { qed } else {
+		match v {
+			Leaf => qed,
+			Stem(_c) => qed,
+			Fork(tag, _u) => if (tag == 2) { seq(h, qed) } else { qed },
+		}
+	}
+
+let resolve_head_sym_step : {xs : Log, u : Tree, hit : Tree} ->
+	Eq(min_lookup_tagged(xs, MIN_TAG_SUBST, u), hit) ->
+	Eq(min_resolve_head(xs, (2, u)), if (is_leaf(hit)) { (2, u) } else { min_resolve_head(xs, (2, u)) }) :=
+	{xs, u, hit, h_eq} =>
+		if (is_leaf(hit)) { lookup_miss_resolve_head(xs, u, h_eq) } else { qed }
+
+let rec trie_resolve_head_sym_cell : {d : Nat, hash : Tree -> List(Bool), u : Tree} ->
+	RelCell(FlatEnv, TrieEnv, Tree, Tree, R_trie_env(d, hash), Eq,
+		{f} => min_resolve_head(f.snd, (2, u)),
+		trie_env_resolve_head(d, hash, (2, u))) :=>
+	{f, te, rel} => {
+		let (_r_p, r_st, _r_ty, r_log) := rel
+		let (_tp, tst, _tty, _tlog) := te
+		seq(r_log, resolve_head_sym_step(f.snd, u, trie_hash_get(d, hash, tst, u),
+			seq(min_lookup_eq_assoc(f.snd, MIN_TAG_SUBST, u), r_st(u))))
+	}
+
+/// Observation `RelCell`: `trie_env_resolve_head` agrees with Layer 1 `Min.resolve_head` on all stores and hashes.
+rec trie_resolve_head_cell : {d : Nat, hash : Tree -> List(Bool), v : Tree} ->
+	RelCell(FlatEnv, TrieEnv, Tree, Tree, R_trie_env(d, hash), Eq,
+		{f} => min_resolve_head(f.snd, v),
+		trie_env_resolve_head(d, hash, v)) :=>
+	match v {
+		Leaf => {f, te, _rel} => {
+			let (_tp, _tst, _tty, _tlog) := te
+			resolve_head_non_sym(f.snd, t, qed)
+		},
+		Stem(c) => {f, te, _rel} => {
+			let (_tp, _tst, _tty, _tlog) := te
+			resolve_head_non_sym(f.snd, t(c), qed)
+		},
+		Fork(tag, u) =>
+			if (tag == 2) { trie_resolve_head_sym_cell(d, hash, u) }
+			else {
+				{f, te, _rel} => {
+					let (_tp, _tst, _tty, _tlog) := te
+					resolve_head_non_sym(f.snd, (tag, u), qed)
+				}
+			},
+	}
+
+/// Verified `ReprView` replacing linear `Min.env_has_pair(_, 8, k, T)` with `trie_env_has_typed`.
+trie_has_typed_view : {d : Nat, hash : Tree -> List(Bool), k : Tree, T : Tree} ->
+	ReprView(FlatEnv, Bool) :=>
+	ReprCell.observe_view(FlatEnv, TrieEnv, Bool, Bool, Bool,
+		"vdc-min-kernel-trie-has-typed", R_trie_env(d, hash), Eq,
+		{f} => min_has_pair(f.snd, MIN_TAG_TYPED, k, T),
+		trie_env_has_typed(d, hash, k, T),
+		trie_has_typed_cell(d, hash, k, T),
+		trie_env_encode(d, hash), {f} => trie_env_encode_rel(d, hash, f),
+		{b} => b, {b} => b, {_a, _b, e} => e)
+
+/// Verified `ReprView` replacing linear `Min.resolve_head` with `trie_env_resolve_head`.
+trie_resolve_head_view : {d : Nat, hash : Tree -> List(Bool), v : Tree} ->
+	ReprView(FlatEnv, Tree) :=>
+	ReprCell.observe_view(FlatEnv, TrieEnv, Tree, Tree, Tree,
+		"vdc-min-kernel-trie-resolve-head", R_trie_env(d, hash), Eq,
+		{f} => min_resolve_head(f.snd, v),
+		trie_env_resolve_head(d, hash, v),
+		trie_resolve_head_cell(d, hash, v),
+		trie_env_encode(d, hash), {f} => trie_env_encode_rel(d, hash, f),
+		{x} => x, {x} => x, {_a, _b, e} => e)
