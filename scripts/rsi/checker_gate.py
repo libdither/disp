@@ -93,6 +93,20 @@ WITNESS_EXPORTER_FILES = (
     "core/fast_lift.py",
 )
 
+WITNESS_BUNDLE_SPECS = (
+    "lib/theories/auto.disp",
+    "lib/theories/witness_bundle.disp",
+    "lib/theories/trace_cert.disp",
+    "lib/theories/min_witness_bundle.disp",
+    "lib/theories/min_trace_cert.disp",
+)
+
+FROZEN_BENCH_SPECS = (
+    "lib/theories/rule_elim_bench.disp",
+    "lib/theories/prod_translator.disp",
+    *WITNESS_BUNDLE_SPECS,
+)
+
 TRUSTED_SAME_CLAIM_SPEC = "lib/theories/checker_refinement.disp"
 
 DEFAULT_CHECKER_POLICY: dict[str, Any] = {
@@ -102,6 +116,7 @@ DEFAULT_CHECKER_POLICY: dict[str, Any] = {
     "max_shift_regression_pct": 0.0,
     "max_payback_runs": 500.0,
     "run_witness_smoke": False,
+    "benchmark_preset": None,
 }
 
 
@@ -148,9 +163,15 @@ def _assert_regular_in_worktree(wt: Path, rel: str, label: str) -> Path:
 
 def load_checker_policy(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     """Load and validate trusted gate-side checker admission thresholds from gate config."""
-    raw = (cfg or {}).get("checker_policy") or {}
-    if not isinstance(raw, dict):
-        raise ValueError("checker_policy in trusted gate config must be a JSON object")
+    cfg_map = cfg if cfg is not None else {}
+    if not isinstance(cfg_map, dict):
+        raise ValueError("trusted gate config must be a JSON object")
+    if "checker_policy" in cfg_map and cfg_map["checker_policy"] is not None:
+        raw = cfg_map["checker_policy"]
+        if not isinstance(raw, dict):
+            raise ValueError("checker_policy in trusted gate config must be a JSON object")
+    else:
+        raw = {}
     merged = {**DEFAULT_CHECKER_POLICY, **raw}
 
     pairs = merged["pairs"]
@@ -184,6 +205,13 @@ def load_checker_policy(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     if not isinstance(run_witness_smoke, bool):
         raise ValueError(f"checker_policy.run_witness_smoke must be a boolean, got {run_witness_smoke!r}")
 
+    benchmark_preset = merged.get("benchmark_preset")
+    if benchmark_preset is not None:
+        if not isinstance(benchmark_preset, str) or benchmark_preset not in ALLOWED_BENCHMARK_PRESETS:
+            raise ValueError(
+                f"checker_policy.benchmark_preset must be one of {sorted(ALLOWED_BENCHMARK_PRESETS)} or null, got {benchmark_preset!r}"
+            )
+
     return {
         "pairs": pairs,
         "min_gain_pct": float(min_gain_pct),
@@ -191,6 +219,7 @@ def load_checker_policy(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "max_shift_regression_pct": float(max_shift_regression_pct),
         "max_payback_runs": max_payback_runs,
         "run_witness_smoke": run_witness_smoke,
+        "benchmark_preset": benchmark_preset,
     }
 
 
@@ -198,8 +227,9 @@ def validate_checker_proposal(raw: Any) -> dict[str, Any]:
     """Validate and normalize an untrusted Phase E Layer 2 checker-proposal manifest."""
     if not isinstance(raw, dict):
         raise ValueError("checker proposal manifest must be a JSON object")
-    if raw.get("schema") != 1:
-        raise ValueError(f"unsupported checker proposal schema: {raw.get('schema')!r} (expected 1)")
+    schema = raw.get("schema")
+    if isinstance(schema, bool) or schema != 1:
+        raise ValueError(f"unsupported checker proposal schema: {schema!r} (expected integer 1)")
 
     for forbidden in sorted(FORBIDDEN_PROPOSAL_FIELDS):
         if forbidden in raw:
@@ -294,6 +324,19 @@ def validate_checker_worktree_scope(
         test_path = _assert_regular_in_worktree(wt, proposal["test_module"], "test_module")
     except ValueError as exc:
         return {"ok": False, "reason": f"checker_file_invalid:{exc}"}
+
+    # Freeze benchmark workload fixtures and witness bundle inputs against `base_wt` so candidates
+    # cannot replace measured production certificates or witness inputs inside `wt`.
+    for spec_rel in FROZEN_BENCH_SPECS:
+        if not (base_wt / spec_rel).exists():
+            continue
+        try:
+            wt_spec = _assert_regular_in_worktree(wt, spec_rel, f"bench_spec:{spec_rel}")
+            base_spec = _assert_regular_in_worktree(base_wt, spec_rel, f"base_bench_spec:{spec_rel}")
+        except ValueError as exc:
+            return {"ok": False, "reason": f"frozen_bench_spec_invalid:{exc}"}
+        if _sha256_file(wt_spec) != _sha256_file(base_spec):
+            return {"ok": False, "reason": f"frozen_bench_spec_modified:{spec_rel}"}
 
     # Non-identity translators bind against the canonical `same_claim_check` in `checker_refinement.disp`;
     # forbid tampering with that spec relative to the pinned baseline worktree.
@@ -499,6 +542,13 @@ def verify_checker_proposal(
     cold_test_decls = _canon_decls(err_ct)
     cold_bind_decls = _canon_decls(err_cb)
     cold_pass = _parse_pass_summary(out_ct)
+    if cold_pass is None or cold_pass[0] <= 0 or cold_pass[0] != cold_pass[1]:
+        return {
+            "ok": False,
+            "reason": f"checker_missing_pass_summary:{test_mod}",
+            "cold_verify_s": round(cold_s, 3),
+            "logs": logs,
+        }
 
     if not theorem_was_verified(err_ct, mod, thm, wt=wt):
         return {
@@ -556,7 +606,15 @@ def verify_checker_proposal(
         }
 
     fill_test_decls = _canon_decls(err_ft)
-    fill_bind_decls = _canon_decls(err_fb)
+    fill_pass = _parse_pass_summary(out_ft)
+    if fill_pass != cold_pass:
+        return {
+            "ok": False,
+            "reason": f"checker_fill_pass_mismatch:{test_mod} ({cold_pass}!={fill_pass})",
+            "cold_verify_s": round(cold_s, 3),
+            "fill_verify_s": round(fill_s, 3),
+            "logs": logs,
+        }
     if fill_test_decls != cold_test_decls:
         return {
             "ok": False,
@@ -597,7 +655,7 @@ def verify_checker_proposal(
 
     warm_test_decls = _canon_decls(err_wt)
     warm_pass = _parse_pass_summary(out_wt)
-    if cold_pass is not None and warm_pass != cold_pass:
+    if warm_pass != cold_pass:
         return {
             "ok": False,
             "reason": f"checker_warm_pass_mismatch:{test_mod} ({cold_pass}!={warm_pass})",
@@ -768,6 +826,7 @@ def run_checker_benchmark(
     if not bench_script.is_file():
         return {"ok": False, "reason": f"missing_benchmark_harness:{bench_script}", "logs": []}
 
+    effective_preset = pol.get("benchmark_preset") or proposal["benchmark_preset"]
     cmd = [
         sys.executable,
         str(bench_script),
@@ -786,13 +845,13 @@ def run_checker_benchmark(
         "--binding-mode",
         proposal["binding_mode"],
         "--preset",
-        proposal["benchmark_preset"],
+        effective_preset,
         "--pairs",
         str(pol["pairs"]),
         "--json",
     ]
     rc, out, err = run_step_fn(cmd, cwd=wt, env=env, timeout_s=timeout_s, prefix=prefix)
-    logs = [f"=== checker_bench:{proposal['benchmark_preset']} (rc={rc}) ===\n{out[-2000:]}\n{err[-2000:]}"]
+    logs = [f"=== checker_bench:{effective_preset} (rc={rc}) ===\n{out[-2000:]}\n{err[-2000:]}"]
     if rc != 0:
         return {"ok": False, "reason": f"checker_bench_failed (rc={rc})", "logs": logs}
 
@@ -816,7 +875,7 @@ def run_checker_benchmark(
         return {"ok": False, "reason": f"checker_bench_invalid_output:{exc}", "logs": logs}
 
     scored["logs"] = logs
-    scored["preset"] = proposal["benchmark_preset"]
+    scored["preset"] = effective_preset
     return scored
 
 
@@ -844,6 +903,7 @@ def maybe_run_witness_smoke(
     env: dict[str, str],
     prefix: list[str],
     run_step_fn: Callable[..., tuple[int, str, str]],
+    base_wt: Path | None = None,
     policy: dict[str, Any] | None = None,
     no_lift: bool = False,
     timeout_s: int = 300,
@@ -857,6 +917,7 @@ def maybe_run_witness_smoke(
     if not pol["run_witness_smoke"]:
         return {"ran": False, "ok": True, "reason": "", "logs": []}
 
+    trusted_base = base_wt if base_wt is not None else ROOT
     for rel in WITNESS_EXPORTER_FILES:
         try:
             wt_file = _assert_regular_in_worktree(wt, rel, f"wt:{rel}")
@@ -865,6 +926,15 @@ def maybe_run_witness_smoke(
             return {"ran": True, "ok": False, "reason": f"witness_exporter_invalid:{exc}", "logs": []}
         if _sha256_file(wt_file) != _sha256_file(trusted_file):
             return {"ran": True, "ok": False, "reason": f"witness_exporter_tampered:{rel}", "logs": []}
+
+    for rel in WITNESS_BUNDLE_SPECS:
+        try:
+            wt_bundle = _assert_regular_in_worktree(wt, rel, f"wt:{rel}")
+            base_bundle = _assert_regular_in_worktree(trusted_base, rel, f"base:{rel}")
+        except ValueError as exc:
+            return {"ran": True, "ok": False, "reason": f"witness_bundle_invalid:{exc}", "logs": []}
+        if _sha256_file(wt_bundle) != _sha256_file(base_bundle):
+            return {"ran": True, "ok": False, "reason": f"witness_bundle_tampered:{rel}", "logs": []}
 
     wt_exporter = wt / "core/export_witness.py"
     cmd = [sys.executable, str(wt_exporter), "--target", proposal["target"], "--compiler", str(incumbent)]

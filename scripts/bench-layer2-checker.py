@@ -32,6 +32,7 @@ Presets:
 from __future__ import annotations
 
 import argparse
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,33 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DISP_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 MEM_SIZE_RE = re.compile(r"^\s*(\d+)\s*([KMGkmg]?)[Bb]?\s*$")
+PR_SET_PDEATHSIG = 1
+_ACTIVE_CHILD_LOCK = threading.Lock()
+_ACTIVE_CHILD_PGID: int | None = None
+
+
+def _set_pdeathsig() -> None:
+    """Ask Linux kernel to SIGKILL child if this benchmark parent process dies abruptly."""
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _install_signal_handlers() -> None:
+    def _on_term(signum: int, _frame: Any) -> None:
+        with _ACTIVE_CHILD_LOCK:
+            pgid = _ACTIVE_CHILD_PGID
+        if pgid is not None:
+            try:
+                os.killpg(pgid, signal.SIGKILL)
+            except OSError:
+                pass
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, _on_term)
+    signal.signal(signal.SIGINT, _on_term)
 
 
 def _parse_mem_bytes(raw: str, default_bytes: int = 5 * 1024**3) -> int:
@@ -79,9 +107,10 @@ def _make_harness_source(
     workload: str,
     checker_expr: str,
     *,
+    baseline_root: Path,
     cand_module: str | None = None,
 ) -> str:
-    """Generate a self-contained Disp `run` driver with negative-cert checks and `IO.monotonic_ns` timing."""
+    """Generate a self-contained Disp `run` driver with pinned baseline fixtures, negative checks, and `IO.monotonic_ns` timing."""
     uses_trie = "Trie." in checker_expr
     uses_cand = ("Cand." in checker_expr) and (cand_module is not None)
     uses_bench = workload in ("small_real", "small_real_prod")
@@ -95,10 +124,13 @@ def _make_harness_source(
         'let Min := use raw "core/min_kernel.disp"',
         'let K := use "core/kernel.disp"',
     ]
+    # Load benchmark workload fixtures from `baseline_root` by absolute path so candidate diffs can never alter them.
     if uses_bench:
-        imports.append('let Bench := use "lib/theories/rule_elim_bench.disp"')
+        bench_abs = (baseline_root / "lib/theories/rule_elim_bench.disp").resolve().as_posix()
+        imports.append(f'let Bench := use "{bench_abs}"')
     if uses_prod:
-        imports.append('let Prod := use "lib/theories/prod_translator.disp"')
+        prod_abs = (baseline_root / "lib/theories/prod_translator.disp").resolve().as_posix()
+        imports.append(f'let Prod := use "{prod_abs}"')
     if uses_trie:
         imports.append('let Trie := use "lib/theories/trie_checker_e2e.disp"')
     if uses_cand:
@@ -299,11 +331,12 @@ def _build_child_cmd(compiler: Path, harness_path: Path, env: dict[str, str], ti
     capped_sh = (ROOT / "scripts/capped.sh").resolve()
     raw_cmd = [str(compiler), "run", str(harness_path)]
     if env.get("DISP_NO_CAP") != "1" and capped_sh.is_file() and _systemd_user_available():
-        return ([str(capped_sh), *raw_cmd], None)
+        return ([str(capped_sh), *raw_cmd], _set_pdeathsig)
 
     mem_bytes = _parse_mem_bytes(env.get("DISP_MEM_MAX", "5G"))
 
     def _apply_limits() -> None:
+        _set_pdeathsig()
         try:
             soft, hard = resource.getrlimit(resource.RLIMIT_AS)
             new_soft = mem_bytes if hard == resource.RLIM_INFINITY else min(mem_bytes, hard)
@@ -341,6 +374,9 @@ def run_single(
             start_new_session=True,
             preexec_fn=preexec,
         )
+        global _ACTIVE_CHILD_PGID
+        with _ACTIVE_CHILD_LOCK:
+            _ACTIVE_CHILD_PGID = proc.pid
         lock = threading.Lock()
         done = False
         timed_out = False
@@ -382,6 +418,10 @@ def run_single(
             raise
         finally:
             timer.cancel()
+            timer.join(timeout=1.0)
+            with _ACTIVE_CHILD_LOCK:
+                if _ACTIVE_CHILD_PGID == proc.pid:
+                    _ACTIVE_CHILD_PGID = None
 
         wall_ms = (time.monotonic() - t0) * 1000.0
         cpu_ms = (usage.ru_utime + usage.ru_stime) * 1000.0
@@ -419,8 +459,11 @@ def run_ab_ba_suite(
 ) -> dict[str, Any]:
     base_file = scratch / f"{workload}_base.disp"
     cand_file = scratch / f"{workload}_cand.disp"
-    base_file.write_text(_make_harness_source(workload, baseline_expr), encoding="utf-8")
-    cand_file.write_text(_make_harness_source(workload, candidate_expr, cand_module=cand_module), encoding="utf-8")
+    base_file.write_text(_make_harness_source(workload, baseline_expr, baseline_root=baseline_root), encoding="utf-8")
+    cand_file.write_text(
+        _make_harness_source(workload, candidate_expr, baseline_root=baseline_root, cand_module=cand_module),
+        encoding="utf-8",
+    )
 
     # Warm module cache once per arm in its own isolated root so timed pairs measure runtime checking.
     run_single(compiler, base_file, baseline_root, scratch, base_env)
@@ -497,6 +540,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="Emit machine-readable JSON output")
     args = ap.parse_args()
 
+    _install_signal_handlers()
     if args.pairs < 1:
         print(f"--pairs must be >= 1, got {args.pairs}", file=sys.stderr)
         return 2
@@ -544,7 +588,8 @@ def main() -> int:
             base_cache.mkdir()
             base_env["DISP_MOD_CACHE_DIR"] = str(base_cache)
 
-        eff_cand_expr = cand_expr if cand_expr is not None else "Trie.F_trie_min"
+        default_cand_sym = "F_trie_min" if args.target == "min" else "F_trie_prod"
+        eff_cand_expr = cand_expr if cand_expr is not None else f"Trie.{default_cand_sym}"
         eff_base_expr = target_base_expr
 
         if args.preset == "layer2_trie_small":
@@ -579,7 +624,7 @@ def main() -> int:
                 "preset": args.preset,
                 "target": args.target,
                 "candidate_module": cand_module or "lib/theories/trie_checker_e2e.disp",
-                "candidate_symbol": args.candidate_symbol or "F_trie_min",
+                "candidate_symbol": args.candidate_symbol or default_cand_sym,
                 "heldout_suite": heldout,
                 "shift_suite": shift,
                 "heldout_pairs": heldout["pairs"],
@@ -616,7 +661,7 @@ def main() -> int:
                 "preset": args.preset,
                 "target": args.target,
                 "candidate_module": cand_module or "lib/theories/trie_checker_e2e.disp",
-                "candidate_symbol": args.candidate_symbol or "F_trie_min",
+                "candidate_symbol": args.candidate_symbol or default_cand_sym,
                 "heldout_suite": heldout,
                 "shift_suite": shift,
                 "heldout_pairs": heldout["pairs"],
@@ -624,7 +669,7 @@ def main() -> int:
             }
         else:
             suites: list[dict[str, Any]] = []
-            if cand_expr is not None:
+            if cand_expr is not None or args.target == "kernel":
                 wl_small = "small_real" if args.target == "min" else "small_real_prod"
                 specs = [
                     (wl_small, eff_base_expr, eff_cand_expr),
@@ -672,12 +717,16 @@ def main() -> int:
                 for s in suites
                 if s["workload"] == "scale_256" and s["baseline_expr"] == eff_base_expr and s["candidate_expr"] == eff_cand_expr
             )
-            shift = next(s for s in suites if s["workload"] == "unseen_shift")
+            shift = next(
+                s
+                for s in suites
+                if s["workload"] == "unseen_shift" and s["baseline_expr"] == eff_base_expr and s["candidate_expr"] == eff_cand_expr
+            )
             payload = {
                 "preset": args.preset,
                 "target": args.target,
                 "candidate_module": cand_module or "lib/theories/trie_checker_e2e.disp",
-                "candidate_symbol": args.candidate_symbol or "F_trie_min",
+                "candidate_symbol": args.candidate_symbol or default_cand_sym,
                 "suites": suites,
                 "heldout_pairs": heldout["pairs"],
                 "shift_pairs": shift["pairs"],

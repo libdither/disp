@@ -21,6 +21,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import perf
 from rsi.agent_telemetry import collect_agent_utilization, parse_transcript_file
 from rsi.checker_gate import (
+    FROZEN_BENCH_SPECS,
+    WITNESS_BUNDLE_SPECS,
     WITNESS_EXPORTER_FILES,
     build_binding_check_sources,
     load_checker_policy,
@@ -819,6 +821,7 @@ class RsiPhase0Tests(unittest.TestCase):
 
         bad_cases = [
             {**base, "schema": 2},
+            {**base, "schema": True},
             {**base, "proposal_id": "../evil"},
             {**base, "module": "core/min_kernel.disp"},
             {**base, "module": "lib/../core/min_kernel.disp"},
@@ -865,10 +868,17 @@ class RsiPhase0Tests(unittest.TestCase):
             {"max_shift_regression_pct": 0.01},
             {"max_payback_runs": 0.0},
             {"run_witness_smoke": "yes"},
+            {"benchmark_preset": "unknown"},
         ):
             with self.subTest(bad_pol=bad_pol):
                 with self.assertRaises(ValueError):
                     load_checker_policy({"checker_policy": bad_pol})
+
+        # Non-dict falsy values for `checker_policy` MUST fail closed (never coerce to {}).
+        for bad_container in ([], False, "", 0):
+            with self.subTest(bad_container=bad_container):
+                with self.assertRaises(ValueError):
+                    load_checker_policy({"checker_policy": bad_container})
 
     def test_checker_worktree_scope_and_symlinks(self) -> None:
         proposal = validate_checker_proposal({
@@ -891,6 +901,9 @@ class RsiPhase0Tests(unittest.TestCase):
             (wt / "lib" / "theories" / "cand.test.disp").write_text("test t = t\n", encoding="utf-8")
             (wt / "lib" / "theories" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
             (base_wt / "lib" / "theories" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
+            for rel in FROZEN_BENCH_SPECS:
+                (wt / rel).write_text("frozen\n", encoding="utf-8")
+                (base_wt / rel).write_text("frozen\n", encoding="utf-8")
 
             ok = validate_checker_worktree_scope(
                 proposal,
@@ -900,6 +913,18 @@ class RsiPhase0Tests(unittest.TestCase):
             )
             self.assertTrue(ok["ok"])
             self.assertEqual(len(ok["module_sha256"]), 64)
+
+            # Tampering with frozen benchmark fixture `rule_elim_bench.disp` MUST fail closed.
+            (wt / "lib" / "theories" / "rule_elim_bench.disp").write_text("trivial\n", encoding="utf-8")
+            bench_tamper = validate_checker_worktree_scope(
+                proposal,
+                changed=["lib/theories/rule_elim_bench.disp"],
+                wt=wt,
+                base_wt=base_wt,
+            )
+            self.assertFalse(bench_tamper["ok"])
+            self.assertIn("frozen_bench_spec_modified:lib/theories/rule_elim_bench.disp", bench_tamper["reason"])
+            (wt / "lib" / "theories" / "rule_elim_bench.disp").write_text("frozen\n", encoding="utf-8")
 
             # Tier 1b / non-theories edits in changed diff MUST be rejected.
             for bad_path in ("lib/frontend/loader.disp", "lib/surface.disp", "scripts/rsi/gate.py"):
@@ -1078,6 +1103,44 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertFalse(res_noreuse["ok"])
             self.assertIn("checker_warm_cache_not_reused", res_noreuse["reason"])
 
+            # Missing PASS summary MUST fail closed.
+            res_nopass = verify_checker_proposal(
+                proposal,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda cmd, **kw: (0, "ok without pass line\n", ok_bind_err if str(cmd[-1]).endswith("gate_bind_driver.disp") else ok_test_err),
+                cache_dir=cache_dir,
+                bind_dir=bind_dir,
+            )
+            self.assertFalse(res_nopass["ok"])
+            self.assertIn("checker_missing_pass_summary", res_nopass["reason"])
+
+            # Fill PASS count mismatch MUST fail closed.
+            fp_calls = {"n": 0}
+
+            def fill_pass_mismatch(cmd, **kw):
+                fp_calls["n"] += 1
+                if str(cmd[-1]).endswith("gate_bind_driver.disp"):
+                    return 0, "PASS gate_bind_driver.disp (1/1)\n", ok_bind_err
+                if fp_calls["n"] == 1:
+                    return 0, ok_pass_out, ok_test_err
+                return 0, "PASS lib/theories/trie_checker_e2e.test.disp (1/1)\n", ok_test_err
+
+            res_fpm = verify_checker_proposal(
+                proposal,
+                wt=wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=fill_pass_mismatch,
+                cache_dir=cache_dir,
+                bind_dir=bind_dir,
+            )
+            self.assertFalse(res_fpm["ok"])
+            self.assertIn("checker_fill_pass_mismatch", res_fpm["reason"])
+
     def test_checker_binding_driver_live_kernel_accepts_bound_and_rejects_fragment(self) -> None:
         compiler = ROOT / ".disp-cache/native/disp"
         if not compiler.is_file():
@@ -1209,10 +1272,14 @@ class RsiPhase0Tests(unittest.TestCase):
         })
         with tempfile.TemporaryDirectory(prefix="disp-rsi-wit-") as td:
             wt = Path(td) / "wt"
+            base_wt = Path(td) / "base_wt"
             (wt / "core").mkdir(parents=True)
+            (wt / "lib" / "theories").mkdir(parents=True)
+            (base_wt / "lib" / "theories").mkdir(parents=True)
             skip_res = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
+                base_wt=base_wt,
                 incumbent=Path("/bin/true"),
                 env={},
                 prefix=[],
@@ -1222,15 +1289,20 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertFalse(skip_res["ran"])
             self.assertTrue(skip_res["ok"])
 
-            # Copy all trusted exporter files into wt.
+            # Copy all trusted exporter files and witness bundle inputs into wt & base_wt.
             for rel in WITNESS_EXPORTER_FILES:
                 (wt / rel).write_bytes((ROOT / rel).read_bytes())
+            for rel in WITNESS_BUNDLE_SPECS:
+                data = (ROOT / rel).read_bytes()
+                (wt / rel).write_bytes(data)
+                (base_wt / rel).write_bytes(data)
 
             # Target mismatch in output MUST fail closed.
             wrong_target_out = sample_out.replace("min_witness", "kernel_witness")
             mismatch = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
+                base_wt=base_wt,
                 incumbent=Path("/bin/true"),
                 env={},
                 prefix=[],
@@ -1240,11 +1312,28 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertFalse(mismatch["ok"])
             self.assertIn("witness_export_target_mismatch", mismatch["reason"])
 
+            # Tampered witness bundle `.disp` inside wt MUST fail closed.
+            (wt / "lib" / "theories" / "min_witness_bundle.disp").write_text("// tampered\n", encoding="utf-8")
+            bundle_tamper = maybe_run_witness_smoke(
+                proposal,
+                wt=wt,
+                base_wt=base_wt,
+                incumbent=Path("/bin/true"),
+                env={},
+                prefix=[],
+                run_step_fn=lambda *a, **kw: (0, sample_out, ""),
+                policy={"run_witness_smoke": True},
+            )
+            self.assertFalse(bundle_tamper["ok"])
+            self.assertIn("witness_bundle_tampered:lib/theories/min_witness_bundle.disp", bundle_tamper["reason"])
+            (wt / "lib" / "theories" / "min_witness_bundle.disp").write_bytes((base_wt / "lib" / "theories" / "min_witness_bundle.disp").read_bytes())
+
             # Tampered sibling exporter module (`core/export.py`) MUST fail closed.
             (wt / "core" / "export.py").write_text("# tampered\n", encoding="utf-8")
             tamper_res = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
+                base_wt=base_wt,
                 incumbent=Path("/bin/true"),
                 env={},
                 prefix=[],
@@ -1261,6 +1350,7 @@ class RsiPhase0Tests(unittest.TestCase):
             sym_res = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
+                base_wt=base_wt,
                 incumbent=Path("/bin/true"),
                 env={},
                 prefix=[],
@@ -1272,10 +1362,11 @@ class RsiPhase0Tests(unittest.TestCase):
             (wt / "core" / "export_witness.py").unlink()
             (wt / "core" / "export_witness.py").write_bytes((ROOT / "core" / "export_witness.py").read_bytes())
 
-            # Bit-identical exporter set with matching target succeeds.
+            # Bit-identical exporter + bundle set with matching target succeeds.
             ok_res = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
+                base_wt=base_wt,
                 incumbent=Path("/bin/true"),
                 env={},
                 prefix=[],
@@ -1348,7 +1439,14 @@ class RsiPhase0Tests(unittest.TestCase):
             env={},
             prefix=[],
             run_step_fn=fake_runner,
-            policy={"pairs": 2, "min_gain_pct": 5.0, "min_win_ratio": 0.8, "max_shift_regression_pct": 0.0, "max_payback_runs": 500.0},
+            policy={
+                "pairs": 2,
+                "min_gain_pct": 5.0,
+                "min_win_ratio": 0.8,
+                "max_shift_regression_pct": 0.0,
+                "max_payback_runs": 500.0,
+                "benchmark_preset": "layer2_trie_small",
+            },
             verify_cost_s=2.0,
         )
         self.assertTrue(res["ok"], res)
@@ -1359,6 +1457,8 @@ class RsiPhase0Tests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--candidate-module") + 1], "lib/theories/checker_refinement.disp")
         self.assertEqual(cmd[cmd.index("--candidate-symbol") + 1], "make_batch")
         self.assertEqual(cmd[cmd.index("--binding-mode") + 1], "parametric")
+        # Trusted policy `benchmark_preset` overrides untrusted proposal preset.
+        self.assertEqual(cmd[cmd.index("--preset") + 1], "layer2_trie_small")
         self.assertEqual(seen["cwd"], wt)
 
 

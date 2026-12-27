@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -82,11 +83,32 @@ def run_step(
     prefix: list[str],
 ) -> tuple[int, str, str]:
     full = [*prefix, *cmd]
+    proc = subprocess.Popen(
+        full,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
     try:
-        r = subprocess.run(full, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout_s)
-        return r.returncode, r.stdout, r.stderr
-    except subprocess.TimeoutExpired as exc:
-        return 124, str(exc.stdout or ""), f"timeout after {timeout_s}s"
+        out, err = proc.communicate(timeout=timeout_s)
+        return proc.returncode, out, err
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            proc.terminate()
+        try:
+            out, _err = proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                proc.kill()
+            out, _err = proc.communicate()
+        return 124, str(out or ""), f"timeout after {timeout_s}s"
 
 
 def count_checked_decls(stderr_text: str) -> int:
@@ -222,26 +244,37 @@ def run_gate(
                     log_chunks.append(f"INVALID_CHECKER_PROPOSAL: {exc}")
                     return finish("rejected", "scope", f"invalid_checker_proposal: {exc}")
 
-            ref = base_ref if dry_run_main else branch
+            base_res = subprocess.run(
+                ["git", "rev-parse", "--verify", f"{base_ref}^{{commit}}"],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+            )
+            if base_res.returncode != 0:
+                log_chunks.append(base_res.stderr)
+                return finish("rejected", "rebase", f"invalid_base_ref: {base_ref}")
+            base_sha = base_res.stdout.strip()
+
+            ref = base_sha if dry_run_main else branch
             r = subprocess.run(["git", "worktree", "add", "--detach", str(wt), ref], cwd=ROOT, capture_output=True, text=True)
             if r.returncode != 0:
                 log_chunks.append(r.stderr)
                 return finish("rejected", "rebase", f"worktree_add_failed: {r.stderr.strip()[:120]}")
 
             if proposal is not None:
-                rb = subprocess.run(["git", "worktree", "add", "--detach", str(base_wt), base_ref], cwd=ROOT, capture_output=True, text=True)
+                rb = subprocess.run(["git", "worktree", "add", "--detach", str(base_wt), base_sha], cwd=ROOT, capture_output=True, text=True)
                 if rb.returncode != 0:
                     log_chunks.append(rb.stderr)
                     return finish("rejected", "rebase", f"base_worktree_add_failed: {rb.stderr.strip()[:120]}")
 
             if not dry_run_main:
-                rr = subprocess.run(["git", "rebase", base_ref], cwd=wt, capture_output=True, text=True)
+                rr = subprocess.run(["git", "rebase", base_sha], cwd=wt, capture_output=True, text=True)
                 if rr.returncode != 0:
                     subprocess.run(["git", "rebase", "--abort"], cwd=wt, capture_output=True)
                     log_chunks.append(rr.stderr)
                     return finish("rejected", "rebase", "rebase_conflict")
 
-            changed, diff_err, diff_detail = collect_diff_paths(wt, base_ref)
+            changed, diff_err, diff_detail = collect_diff_paths(wt, base_sha)
             if changed is None:
                 log_chunks.append(diff_detail)
                 status = "needs_human" if diff_err == "non_utf8_diff_path" else "rejected"
@@ -267,7 +300,7 @@ def run_gate(
                     return finish("needs_human", "scope", scope_info["reason"], tier=tier)
 
             diff_txt_r = subprocess.run(
-                ["git", "-c", "core.quotePath=false", "diff", "--no-renames", f"{base_ref}..HEAD"],
+                ["git", "-c", "core.quotePath=false", "diff", "--no-renames", f"{base_sha}..HEAD"],
                 cwd=wt,
                 capture_output=True,
                 text=True,
@@ -333,8 +366,8 @@ def run_gate(
 
             checker_extra: dict[str, Any] = {}
             if proposal is not None and checker_policy is not None:
-                base_sha_r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=base_wt, capture_output=True, text=True)
                 cand_sha_r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt, capture_output=True, text=True)
+                effective_preset = checker_policy.get("benchmark_preset") or proposal["benchmark_preset"]
                 admission_record: dict[str, Any] = {
                     "proposal_id": proposal["proposal_id"],
                     "module": proposal["module"],
@@ -347,9 +380,9 @@ def run_gate(
                     "same_claim": "same_claim_check" if proposal["translator"] is not None else "tree_eq",
                     "refinement_theorem": proposal["refinement_theorem"],
                     "target": proposal["target"],
-                    "benchmark_preset": proposal["benchmark_preset"],
+                    "benchmark_preset": effective_preset,
                     "baseline_ref": base_ref,
-                    "baseline_sha": base_sha_r.stdout.strip() if base_sha_r.returncode == 0 else "",
+                    "baseline_sha": base_sha,
                     "candidate_sha": cand_sha_r.stdout.strip() if cand_sha_r.returncode == 0 else "",
                     "policy": checker_policy,
                     "bound_refinement_verified": False,
@@ -422,6 +455,7 @@ def run_gate(
                 wres = maybe_run_witness_smoke(
                     proposal,
                     wt=wt,
+                    base_wt=base_wt,
                     incumbent=incumbent,
                     env=env,
                     prefix=prefix,

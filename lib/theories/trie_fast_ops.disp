@@ -22,7 +22,7 @@ let TrieEnv := Pair(Bool, Pair(Tree, Pair(Tree, Log)))
 let MIN_TAG_SUBST : Nat := 1
 let MIN_TAG_TYPED : Nat := 8
 
-// ---- Uniform 5-bit key hash ----
+// ---- 5-bit heuristic key hash ----
 
 let Bits5 := Pair(Bool, Pair(Bool, Pair(Bool, Pair(Bool, Bool))))
 let xor5_b : Bool -> Bool -> Bool := {a, b} => if (a) { not(b) } else { b }
