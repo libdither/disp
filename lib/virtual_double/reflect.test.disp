@@ -1,0 +1,67 @@
+// Kernel-checked tests for `lib/virtual_double/reflect.disp`.
+open use "../surface.disp"
+open use "../wire/graph.disp"
+open use "cell.disp"
+open use "optimization.disp"
+open use "reflect.disp"
+
+// Sound untrusted passes + an intentionally buggy pass (to verify rollback!)
+let pass_add_var_zero : ArithOp -> ArithOp := {e} =>
+	match e {
+		AddVar(k) => if (is_zero(k)) { ArithOp.Var } else { e },
+		_ => e,
+	}
+
+let pass_add_lit_zero : ArithOp -> ArithOp := {e} =>
+	match e {
+		Add(a, b) =>
+			if (is_zero(a)) { ArithOp.Lit(b) }
+			else if (is_zero(b)) { ArithOp.Lit(a) }
+			else { e },
+		_ => e,
+	}
+
+let pass_buggy : ArithOp -> ArithOp := {_e} => ArithOp.Lit(9)
+
+let expr0 : ArithOp := ArithOp.AddVar(0)
+let passes : List(ArithOp -> ArithOp) := [pass_buggy, pass_add_lit_zero, pass_add_var_zero]
+let expr_opt : ArithOp := run_pipeline(passes, arith_op_valid_step, expr0)
+
+// Sound pass fires (`x + 0 -> x`); buggy pass is rolled back!
+test expr_opt = ArithOp.Var
+
+// Kernel-checked end-to-end SimSquare proof for the entire untrusted pipeline!
+let sq0 : SimSquare(Nat, Nat, ArithOp, Nat, Nat,
+	{x} => arith_op_eval(expr0, x), {x} => x, arith_op_eval, {_x, o} => o, expr0) :=
+	{_x} => qed
+
+let sq_opt : SimSquare(Nat, Nat, ArithOp, Nat, Nat,
+	{x} => arith_op_eval(expr0, x), {x} => x, arith_op_eval, {_x, o} => o, expr_opt) :=
+	pipeline_simsquare(Nat, Nat, ArithOp, Nat, Nat,
+		{x} => arith_op_eval(expr0, x), {x} => x, arith_op_eval, {_x, o} => o,
+		arith_op_valid_step, arith_op_reflect, passes, expr0, sq0)
+
+test sq_opt(0) = qed
+test sq_opt(7) = qed
+
+// Check try_pass_relcell composes via RelPaste
+let cell1 := try_pass_relcell(Nat, ArithOp, Nat, Nat, {x} => x, arith_op_eval,
+	arith_op_valid_step, arith_op_reflect, pass_add_var_zero)
+let cell2 := try_pass_relcell(Nat, ArithOp, Nat, Nat, {x} => x, arith_op_eval,
+	arith_op_valid_step, arith_op_reflect, pass_buggy)
+let cell12 := RelPaste(ArithOp, ArithOp, ArithOp, ArithOp, ArithOp, ArithOp,
+	SimRel(Nat, ArithOp, Nat, Nat, {x} => x, arith_op_eval),
+	SimRel(Nat, ArithOp, Nat, Nat, {x} => x, arith_op_eval),
+	SimRel(Nat, ArithOp, Nat, Nat, {x} => x, arith_op_eval),
+	{c} => c, try_pass(ArithOp, arith_op_valid_step, pass_add_var_zero),
+	{c} => c, try_pass(ArithOp, arith_op_valid_step, pass_buggy),
+	cell1, cell2)
+test cell12(expr0, expr0, {_x} => qed, 5) = qed
+
+// Check vdc_end_to_end_compose composes a horizontal spec eq with the reflected pipeline
+let sq_e2e := vdc_end_to_end_compose(Nat, Nat, ArithOp, Nat,
+	{x} => x, {x} => arith_op_eval(expr0, x),
+	{x} => arith_op_reflect(expr0, ArithOp.Var, qed, x),
+	{x} => x, arith_op_eval, {_x, o} => o,
+	arith_op_valid_step, arith_op_reflect, passes, expr0, sq0)
+test sq_e2e(4) = qed
