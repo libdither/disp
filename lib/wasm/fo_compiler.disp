@@ -4086,37 +4086,64 @@ let fo_join_abi_mode := {a, b} =>
 	else if (is_zero(b) || a == b) { a }
 	else { 4 }
 
-let rec fo_body_ret_kind := {abis, e} => {
+let rec fo_del_nat := {s, xs} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head == s) { fo_del_nat(s, xs.tail) }
+	else { cons(xs.head, fo_del_nat(s, xs.tail)) }
+
+let rec fo_sc_param_slots := {pm, k} =>
+	if (pm.is_nil) { [] }
+	else if (pm.head == 2) { cons(k, fo_sc_param_slots(pm.tail, succ(k))) }
+	else { fo_sc_param_slots(pm.tail, succ(k)) }
+
+let rec fo_body_ret_kind := {abis, sc_slots, e} => {
 	let (tag, arg) := e
 	if (tag == "U64Ret") { 1 }
 	else if (tag == "U64PairRet") { 3 }
 	else if (tag == "ScratchStem" || tag == "ScratchFork" || tag == "ScratchFst" || tag == "ScratchSnd") { 2 }
+	else if (tag == "Var") { if (fo_list_mem(sc_slots, arg)) { 2 } else { 0 } }
 	else if (tag == "Call") {
 		if (has_index(abis, arg.fst)) { fo_nth(abis, arg.fst).snd } else { 0 }
 	}
-	else if (tag == "Let" || tag == "U64Let" || tag == "U64MemInit") {
-		let (_, _, b) := arg
-		fo_body_ret_kind(abis, b)
+	else if (tag == "Let") {
+		let (s, r, b) := arg
+		let rk := fo_body_ret_kind(abis, sc_slots, r)
+		let sc1 := if (rk == 2) { cons(s, sc_slots) } else { fo_del_nat(s, sc_slots) }
+		fo_body_ret_kind(abis, sc1, b)
+	}
+	else if (tag == "U64Let" || tag == "U64MemInit") {
+		let (s, _, b) := arg
+		fo_body_ret_kind(abis, fo_del_nat(s, sc_slots), b)
 	}
 	else if (tag == "U64PairLet") {
-		let (_, _, _, b) := arg
-		fo_body_ret_kind(abis, b)
+		let (s1, s2, _, b) := arg
+		fo_body_ret_kind(abis, fo_del_nat(s2, fo_del_nat(s1, sc_slots)), b)
 	}
 	else if (tag == "ScratchScope") {
 		let (_, b) := arg
-		fo_body_ret_kind(abis, b)
+		fo_body_ret_kind(abis, sc_slots, b)
 	}
 	else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
 		let (_, _, _, b) := arg
-		fo_body_ret_kind(abis, b)
+		fo_body_ret_kind(abis, sc_slots, b)
 	}
 	else if (tag == "If") {
 		let (_, th, el) := arg
-		fo_join_abi_mode(fo_body_ret_kind(abis, th), fo_body_ret_kind(abis, el))
+		fo_join_abi_mode(fo_body_ret_kind(abis, sc_slots, th), fo_body_ret_kind(abis, sc_slots, el))
 	}
-	else if (tag == "Triage" || tag == "ScratchTriage") {
-		let (_, _, ol, os, of_) := arg
-		fo_join_abi_mode(fo_body_ret_kind(abis, ol), fo_join_abi_mode(fo_body_ret_kind(abis, os), fo_body_ret_kind(abis, of_)))
+	else if (tag == "Triage") {
+		let (_, s, ol, os, of_) := arg
+		let sc_s := fo_del_nat(s, sc_slots)
+		let sc_f := fo_del_nat(succ(s), sc_s)
+		fo_join_abi_mode(fo_body_ret_kind(abis, sc_slots, ol),
+			fo_join_abi_mode(fo_body_ret_kind(abis, sc_s, os), fo_body_ret_kind(abis, sc_f, of_)))
+	}
+	else if (tag == "ScratchTriage") {
+		let (_, s, ol, os, of_) := arg
+		let sc_s := cons(s, sc_slots)
+		let sc_f := cons(succ(s), sc_s)
+		fo_join_abi_mode(fo_body_ret_kind(abis, sc_slots, ol),
+			fo_join_abi_mode(fo_body_ret_kind(abis, sc_s, os), fo_body_ret_kind(abis, sc_f, of_)))
 	}
 	else { 0 }
 }
@@ -4243,7 +4270,7 @@ let rec fo_infer_abi_pass := {fns, idx, entry, abis} =>
 		let a2 :=
 			if (idx != entry && has_index(a1, idx)) {
 				let (pm, ret_k) := fo_nth(a1, idx)
-				let rk1 := fo_join_abi_mode(ret_k, fo_body_ret_kind(a1, body))
+				let rk1 := fo_join_abi_mode(ret_k, fo_body_ret_kind(a1, fo_sc_param_slots(pm, 0), body))
 				if (rk1 != ret_k) { fo_list_set_at(a1, idx, (pm, rk1)) } else { a1 }
 			} else { a1 }
 		fo_infer_abi_pass(fns.tail, succ(idx), entry, a2)

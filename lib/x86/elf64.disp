@@ -400,7 +400,7 @@ raw let U64_PHASE2_BIT := U64.shl(U64_2, U64.of_nat(60))
 // Collect at the interner's capacity. Beyond it, evictions turn repeated reductions into new allocations.
 raw let U64_GC_DEFAULT_THRESH := U64_HCONS_SLOTS
 raw let U64_GC_MAX_LIVE := U64.shl(U64.of_nat(32), U64.of_nat(20)) // 32M live surviving nodes (256 MB GC_COPY cap)
-raw let U64_GC_MAX_THRESH := U64.shl(U64_16, U64.of_nat(20)) // 16M node max GC threshold (>=112M headroom in 128M arena)
+raw let U64_GC_MAX_THRESH := U64.shl(U64.of_nat(32), U64.of_nat(20)) // 32M node max GC threshold (>=96M headroom in 128M arena)
 raw let U64_STR_BUF_CAP := U64.sub(U64.shl(U64_16, U64.of_nat(20)), U64_16) // 16 MB - 16B
 raw let U64_OFF_PATH_BUF := U64.shl(U64_1, U64.of_nat(12)) // 0x1000 (30 KB path_buf #1)
 raw let U64_OFF_PATH_BUF2 := U64.shl(U64.of_nat(34), U64_10) // 0x8800 (30 KB path_buf #2)

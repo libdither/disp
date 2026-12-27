@@ -2289,42 +2289,65 @@ fn cir_collect_free_vars(e: &Cir, bound: &FxHashSet<String>, out: &mut Vec<Strin
     }
 }
 
-fn abstract_name(name: &str, body: Cir) -> Cir {
-    if !cir_contains_free(&body, name) {
-        return Cir::App(Box::new(Cir::K), Box::new(body));
-    }
+fn abstract_name_go(name: &str, body: Cir) -> Result<Cir, Cir> {
     match body {
-        Cir::Var(_) => Cir::I,
-        Cir::App(bf, bx) => {
-            if let Cir::Var(ref vn) = *bx {
-                if vn == name && !cir_contains_free(&bf, name) {
-                    return *bf;
-                }
+        Cir::Lit(_) | Cir::S | Cir::K | Cir::I => Err(body),
+        Cir::Var(v) => {
+            if v == name {
+                Ok(Cir::I)
+            } else {
+                Err(Cir::Var(v))
             }
-            let af = abstract_name(name, *bf);
-            let ax = abstract_name(name, *bx);
-            if let Cir::App(ref aff, ref afx) = af {
-                if matches!(**aff, Cir::K) {
-                    if matches!(ax, Cir::I) {
-                        return (**afx).clone();
-                    }
-                    if let Cir::App(ref axf, ref axx) = ax {
-                        if matches!(**axf, Cir::K) {
-                            return Cir::App(
-                                Box::new(Cir::K),
-                                Box::new(Cir::App(afx.clone(), axx.clone())),
-                            );
+        }
+        Cir::App(bf, bx) => {
+            let rf = abstract_name_go(name, *bf);
+            let rx = abstract_name_go(name, *bx);
+            match (rf, rx) {
+                (Err(f), Err(x)) => Err(Cir::App(Box::new(f), Box::new(x))),
+                (Err(f), Ok(Cir::I)) => Ok(f),
+                (rf, rx) => {
+                    let af = match rf {
+                        Ok(a) => a,
+                        Err(f) => Cir::App(Box::new(Cir::K), Box::new(f)),
+                    };
+                    let ax = match rx {
+                        Ok(a) => a,
+                        Err(x) => Cir::App(Box::new(Cir::K), Box::new(x)),
+                    };
+                    if let Cir::App(ref aff, ref afx) = af {
+                        if matches!(**aff, Cir::K) {
+                            if matches!(ax, Cir::I) {
+                                return Ok((**afx).clone());
+                            }
+                            if let Cir::App(ref axf, ref axx) = ax {
+                                if matches!(**axf, Cir::K) {
+                                    return Ok(Cir::App(
+                                        Box::new(Cir::K),
+                                        Box::new(Cir::App(afx.clone(), axx.clone())),
+                                    ));
+                                }
+                            }
                         }
                     }
+                    Ok(Cir::App(Box::new(Cir::App(Box::new(Cir::S), Box::new(af))), Box::new(ax)))
                 }
             }
-            Cir::App(Box::new(Cir::App(Box::new(Cir::S), Box::new(af))), Box::new(ax))
         }
         Cir::Lam(x, b) => {
-            let inner = abstract_name(&x, *b);
-            abstract_name(name, inner)
+            if x == name || !cir_contains_free(&b, name) {
+                Err(Cir::Lam(x, b))
+            } else {
+                let inner = abstract_name(&x, *b);
+                Ok(abstract_name(name, inner))
+            }
         }
-        Cir::Lit(_) | Cir::S | Cir::K | Cir::I => unreachable!(),
+    }
+}
+
+fn abstract_name(name: &str, body: Cir) -> Cir {
+    match abstract_name_go(name, body) {
+        Ok(res) => res,
+        Err(unchanged) => Cir::App(Box::new(Cir::K), Box::new(unchanged)),
     }
 }
 
@@ -3889,7 +3912,27 @@ fn eval_expr_with_cir(
 ) -> Result<(u32, Cir), String> {
     let cir = elab_expr_cir(arena, scope, &FxHashSet::default(), e, budget)?;
     let flat = eliminate_lams(arena, cir.clone());
-    let v = cir_to_tree(arena, &flat, budget)?;
+    let wm = arena.node_count();
+    let saved_free = if !arena.has_open_scopes() { arena.take_free_list() } else { Vec::new() };
+    let res = cir_to_tree(arena, &flat, budget);
+    let v = match res {
+        Ok(mut v) => {
+            if !arena.has_open_scopes() && arena.node_count().saturating_sub(wm) > 250_000 {
+                let mut roots = [v];
+                arena.gc_compact(wm, &mut roots);
+                v = roots[0];
+            }
+            arena.restore_free_list(saved_free);
+            v
+        }
+        Err(err) => {
+            if !arena.has_open_scopes() && arena.node_count().saturating_sub(wm) > 250_000 {
+                arena.gc_compact(wm, &mut []);
+            }
+            arena.restore_free_list(saved_free);
+            return Err(err);
+        }
+    };
     Ok((v, cir))
 }
 

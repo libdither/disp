@@ -84,7 +84,11 @@ raw impl DerivedCode {
 			if (not(is_stem(hit))) { Archive.fail("missing export") }
 			else {
 				ext <- checked(extract(art, name, hit.fst))
-				base <- checked(certify_extraction(hit.fst, ext))
+				let (raw_fo, _opt_fo, prov) := ext
+				let (known, peers, specs, cut, fns, _remap) := prov
+				let (tree_opt, tree_remap) := ce_opt_mod_tree(raw_fo)
+				let tree_ext := (raw_fo, tree_opt, (known, peers, specs, cut, fns, tree_remap))
+				base <- checked(certify_extraction(hit.fst, tree_ext))
 				let (_, base_fns, base_entry) := base
 				let n := Term.arity(raw_nth(base_fns, base_entry))
 				if (is_zero(n) || nat_lt(6, n)) { Archive.fail("expected one to six inputs") }

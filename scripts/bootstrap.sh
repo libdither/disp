@@ -285,7 +285,7 @@ run_stage0() {
     boot_bin="$target_dir/release/disp-boot"
   fi
   echo "==> [2/2] Bootstrapping standalone ELF64 $OUT from Stage 0..."
-  run_capped 6G 1200 "$boot_bin" bootstrap -o "$stage1"
+  run_capped 6G 1500 "$boot_bin" bootstrap -o "$stage1"
   chmod +x "$stage1"
 
   if [[ "$VERIFY_FIXPOINT" -eq 1 ]]; then

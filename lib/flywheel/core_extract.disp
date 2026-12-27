@@ -2062,6 +2062,8 @@ raw mutual {
 	}
 }
 
+raw let ce_lower_top := {cfg, lctx, st, e} => ce_lower_expr(cfg, lctx, st, e)
+
 // ---- 6. Certified Pure-Disp `FO_IR -> FO_IR` Optimizer (`ce_opt_mod`, matches `Fo.verify_opt_mod`)
 
 raw let ce_is_u64_un_tag := {tag} =>
@@ -4772,7 +4774,11 @@ raw let rec ce_sc_is_direct := {ref_abis, ar, nbr, e} => {
 raw let rec ce_sc_may_be_scratch := {ref_abis, sc_roots, sc_projs, e} => {
 	let (tag, arg) := e
 	if (tag == "Var") { ce_sc_in_slots(sc_roots, sc_projs, arg) }
-	else if (tag == "Stem" || tag == "Fork") { true }
+	else if (tag == "Stem") { ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg) }
+	else if (tag == "Fork") {
+		ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg.fst)
+			|| ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg.snd)
+	}
 	else if (tag == "Fst" || tag == "Snd") { ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg) }
 	else if (tag == "Call") {
 		let g := arg.fst
@@ -4785,10 +4791,14 @@ raw let rec ce_sc_may_be_scratch := {ref_abis, sc_roots, sc_projs, e} => {
 	else { false }
 }
 
-/// True iff `e` directly constructs a `Stem`/`Fork` or calls a scratch-returning function (root container).
+/// True iff `e` produces a scratch-rooted value (`Call` to a scratch-returning function, or `Stem`/`Fork` wrapping scratch).
 raw let rec ce_sc_is_root_rhs := {ref_abis, sc_roots, sc_projs, e} => {
 	let (tag, arg) := e
-	if (tag == "Stem" || tag == "Fork") { true }
+	if (tag == "Stem") { ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg) }
+	else if (tag == "Fork") {
+		ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg.fst)
+			|| ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg.snd)
+	}
 	else if (tag == "Call") {
 		let g := arg.fst
 		nat_lt(g, raw_len(ref_abis)) && raw_nth(ref_abis, g).snd
@@ -4833,40 +4843,161 @@ raw let rec ce_sc_ret_ok := {ref_abis, ar, nbr, e} => {
 	else { false }
 }
 
-/// True iff `e` (in return position) reaches at least one actual `Stem`/`Fork` allocation (fixes Low #14).
-raw let rec ce_sc_ret_has_alloc := {bases, ref_abis, e} => {
+raw let rec ce_sc_filter_ret_ok := {fns, ref_abis, abis_rem, ar, nbr} =>
+	if (fns.is_nil) { [] }
+	else {
+		let (_, _, body) := fns.head
+		let (pm, ret_sc) := abis_rem.head
+		let ok := ret_sc && ce_sc_ret_ok(ref_abis, ar, nbr, body)
+		cons((pm, ok), ce_sc_filter_ret_ok(fns.tail, ref_abis, abis_rem.tail, ar, nbr))
+	}
+
+/// True iff `e` directly references a scratch producer (`Call` to `ret_sc` fn or `sc_vars` slot).
+raw mutual {
+	let ce_sc_list_uses_src := {ref_abis, sc_vars, xs} =>
+		if (xs.is_nil) { false }
+		else if (ce_sc_expr_uses_src(ref_abis, sc_vars, xs.head)) { true }
+		else { ce_sc_list_uses_src(ref_abis, sc_vars, xs.tail) }
+
+	let ce_sc_expr_uses_src := {ref_abis, sc_vars, e} => {
+		let (tag, arg) := e
+		if (tag == "Var") { raw_mem(sc_vars, arg) }
+		else if (tag == "Call") {
+			let g := arg.fst
+			(nat_lt(g, raw_len(ref_abis)) && raw_nth(ref_abis, g).snd)
+				|| ce_sc_list_uses_src(ref_abis, sc_vars, arg.snd)
+		}
+		else if (tag == "Stem") { ce_sc_expr_uses_src(ref_abis, sc_vars, arg) }
+		else if (tag == "Fork") {
+			ce_sc_expr_uses_src(ref_abis, sc_vars, arg.fst) || ce_sc_expr_uses_src(ref_abis, sc_vars, arg.snd)
+		}
+		else if (tag == "Let") {
+			let (s, r, b) := arg
+			let sv1 := if (ce_sc_expr_uses_src(ref_abis, sc_vars, r)) { cons(s, sc_vars) } else { ce_del_nat(s, sc_vars) }
+			ce_sc_expr_uses_src(ref_abis, sv1, b)
+		}
+		else if (tag == "U64Let" || tag == "U64MemInit") { let (s, _, b) := arg; ce_sc_expr_uses_src(ref_abis, ce_del_nat(s, sc_vars), b) }
+		else if (tag == "U64PairLet") { let (s1, s2, _, b) := arg; ce_sc_expr_uses_src(ref_abis, ce_del_nat(s2, ce_del_nat(s1, sc_vars)), b) }
+		else if (tag == "U64MemStore" || tag == "U64ByteStore8") { let (_, _, _, b) := arg; ce_sc_expr_uses_src(ref_abis, sc_vars, b) }
+		else if (tag == "If") {
+			let (_, th, el) := arg
+			ce_sc_expr_uses_src(ref_abis, sc_vars, th) || ce_sc_expr_uses_src(ref_abis, sc_vars, el)
+		}
+		else if (tag == "Triage") {
+			let (_, s, ol, os, of_) := arg
+			let sv_s := ce_del_nat(s, sc_vars)
+			ce_sc_expr_uses_src(ref_abis, sc_vars, ol)
+				|| ce_sc_expr_uses_src(ref_abis, sv_s, os)
+				|| ce_sc_expr_uses_src(ref_abis, ce_del_nat(succ(s), sv_s), of_)
+		}
+		else { false }
+	}
+}
+
+raw let rec ce_sc_ret_returns_slot := {slot, e} => {
 	let (tag, arg) := e
-	if (tag == "Stem" || tag == "Fork") { true }
-	else if (tag == "Call") { ce_bool_at(bases, arg.fst) }
-	else if (tag == "Let" || tag == "U64Let") { let (_, _, b) := arg; ce_sc_ret_has_alloc(bases, ref_abis, b) }
-	else if (tag == "U64PairLet" || tag == "U64MemStore" || tag == "U64ByteStore8") {
+	if (tag == "Var") { arg == slot }
+	else if (tag == "Let" || tag == "U64Let" || tag == "U64MemInit") {
+		let (s, _, b) := arg
+		s != slot && ce_sc_ret_returns_slot(slot, b)
+	}
+	else if (tag == "U64PairLet") {
+		let (s1, s2, _, b) := arg
+		s1 != slot && s2 != slot && ce_sc_ret_returns_slot(slot, b)
+	}
+	else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
 		let (_, _, _, b) := arg
-		ce_sc_ret_has_alloc(bases, ref_abis, b)
+		ce_sc_ret_returns_slot(slot, b)
 	}
 	else if (tag == "If") {
 		let (_, th, el) := arg
-		ce_sc_ret_has_alloc(bases, ref_abis, th) || ce_sc_ret_has_alloc(bases, ref_abis, el)
+		ce_sc_ret_returns_slot(slot, th) || ce_sc_ret_returns_slot(slot, el)
 	}
 	else if (tag == "Triage") {
-		let (_, _, ol, os, of_) := arg
-		ce_sc_ret_has_alloc(bases, ref_abis, ol) || ce_sc_ret_has_alloc(bases, ref_abis, os) || ce_sc_ret_has_alloc(bases, ref_abis, of_)
+		let (_, s, ol, os, of_) := arg
+		ce_sc_ret_returns_slot(slot, ol)
+			|| (s != slot && ce_sc_ret_returns_slot(slot, os))
+			|| (s != slot && succ(s) != slot && ce_sc_ret_returns_slot(slot, of_))
 	}
 	else { false }
 }
 
-raw let rec ce_sc_bases_pass := {fns, abis, abis_rem, bases, bases_rem} =>
+raw let rec ce_sc_args_have_ind_alloc := {ref_abis, sc_vars, self_body, k, pm, args} =>
+	if (args.is_nil || pm.is_nil) { false }
+	else {
+		let (atag, aarg) := args.head
+		let hit :=
+			pm.head && ce_sc_ret_returns_slot(k, self_body) && (
+				(atag == "Stem" && ce_sc_expr_uses_src(ref_abis, sc_vars, aarg))
+				|| (atag == "Fork" && (ce_sc_expr_uses_src(ref_abis, sc_vars, aarg.fst)
+					|| ce_sc_expr_uses_src(ref_abis, sc_vars, aarg.snd)))
+			)
+		hit || ce_sc_args_have_ind_alloc(ref_abis, sc_vars, self_body, succ(k), pm.tail, args.tail)
+	}
+
+/// True iff `e` (in return position) constructs an inductive/recursive `Stem`/`Fork` ADT (not a flat O(1) tuple).
+raw let rec ce_sc_ret_has_alloc := {bases, ref_abis, self_idx, self_body, sc_vars, alloc_vars, e} => {
+	let (tag, arg) := e
+	if (tag == "Var") { raw_mem(alloc_vars, arg) }
+	else if (tag == "Stem") { ce_sc_expr_uses_src(ref_abis, sc_vars, arg) }
+	else if (tag == "Fork") {
+		ce_sc_expr_uses_src(ref_abis, sc_vars, arg.fst) || ce_sc_expr_uses_src(ref_abis, sc_vars, arg.snd)
+	}
+	else if (tag == "Call") {
+		let g := arg.fst
+		ce_bool_at(bases, g)
+			|| (g == self_idx && nat_lt(g, raw_len(ref_abis)) && raw_nth(ref_abis, g).snd
+				&& ce_sc_args_have_ind_alloc(ref_abis, sc_vars, self_body, 0, raw_nth(ref_abis, g).fst, arg.snd))
+	}
+	else if (tag == "Let") {
+		let (s, r, b) := arg
+		let is_alloc := ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sc_vars, alloc_vars, r)
+		let sv1 := if (is_alloc || ce_sc_is_root_rhs(ref_abis, sc_vars, [], r)) { cons(s, sc_vars) } else { ce_del_nat(s, sc_vars) }
+		let av1 := if (is_alloc) { cons(s, alloc_vars) } else { ce_del_nat(s, alloc_vars) }
+		ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sv1, av1, b)
+	}
+	else if (tag == "U64Let" || tag == "U64MemInit") {
+		let (s, _, b) := arg
+		ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, ce_del_nat(s, sc_vars), ce_del_nat(s, alloc_vars), b)
+	}
+	else if (tag == "U64PairLet") {
+		let (s1, s2, _, b) := arg
+		ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body,
+			ce_del_nat(s2, ce_del_nat(s1, sc_vars)), ce_del_nat(s2, ce_del_nat(s1, alloc_vars)), b)
+	}
+	else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
+		let (_, _, _, b) := arg
+		ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sc_vars, alloc_vars, b)
+	}
+	else if (tag == "If") {
+		let (_, th, el) := arg
+		ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sc_vars, alloc_vars, th)
+			|| ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sc_vars, alloc_vars, el)
+	}
+	else if (tag == "Triage") {
+		let (_, s, ol, os, of_) := arg
+		let sv_s := ce_del_nat(s, sc_vars)
+		let av_s := ce_del_nat(s, alloc_vars)
+		ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sc_vars, alloc_vars, ol)
+			|| ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, sv_s, av_s, os)
+			|| ce_sc_ret_has_alloc(bases, ref_abis, self_idx, self_body, ce_del_nat(succ(s), sv_s), ce_del_nat(succ(s), av_s), of_)
+	}
+	else { false }
+}
+
+raw let rec ce_sc_bases_pass := {fns, idx, abis, abis_rem, bases, bases_rem} =>
 	if (fns.is_nil) { [] }
 	else {
 		let (_, _, body) := fns.head
-		let (_, ret_sc) := abis_rem.head
-		let ok := ret_sc && (bases_rem.head || ce_sc_ret_has_alloc(bases, abis, body))
-		cons(ok, ce_sc_bases_pass(fns.tail, abis, abis_rem.tail, bases, bases_rem.tail))
+		let (pm, ret_sc) := abis_rem.head
+		let ok := ret_sc && (bases_rem.head || ce_sc_ret_has_alloc(bases, abis, idx, body, ce_mask_slots(pm, 0), [], body))
+		cons(ok, ce_sc_bases_pass(fns.tail, succ(idx), abis, abis_rem.tail, bases, bases_rem.tail))
 	}
 
 raw let rec ce_sc_bases_fix := {fns, abis, bases, fuel} =>
 	if (is_zero(fuel)) { bases }
 	else {
-		let next := ce_sc_bases_pass(fns, abis, abis, bases, bases)
+		let next := ce_sc_bases_pass(fns, 0, abis, abis, bases, bases)
 		if (next == bases) { bases } else { ce_sc_bases_fix(fns, abis, next, nat_pred(fuel)) }
 	}
 
@@ -4904,6 +5035,9 @@ raw let rec ce_sc_origin := {ref_abis, sc_roots, proj_of, e} => {
 	}
 	else { ("None", t) }
 }
+
+raw let rec ce_sc_union_esc := {a, b} =>
+	if (b.is_nil) { a } else { ce_sc_union_esc(ce_sc_add_esc(a, b.head), b.tail) }
 
 raw let ce_sc_esc_origin := {orig, cur_abis, esc} =>
 	if (orig.fst == "Slot") { (cur_abis, ce_sc_add_esc(esc, orig.snd)) }
@@ -4986,7 +5120,7 @@ raw mutual {
 			ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, false, cur_abis, esc, arg)
 		}
 		else if (tag == "Fst" || tag == "Snd") {
-			let inner_sc := ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg)
+			let inner_sc := allow_proj_let && ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg)
 			let (a0, e0) :=
 				if (inner_sc && not(want_sc) && not(leaf_ctx)) {
 					ce_sc_esc_origin(ce_sc_origin(ref_abis, sc_roots, proj_of, arg), cur_abis, esc)
@@ -4997,7 +5131,7 @@ raw mutual {
 			ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, false, true, cur_abis, esc, arg)
 		}
 		else if (tag == "IsTag") {
-			let inner_sc := ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg.snd)
+			let inner_sc := allow_proj_let && ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, arg.snd)
 			ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, inner_sc, false, cur_abis, esc, arg.snd)
 		}
 		else if (tag == "Fork") {
@@ -5030,8 +5164,8 @@ raw mutual {
 			let r1 := ce_del_nat(s2, ce_del_nat(s1, sc_roots))
 			let p1 := ce_del_nat(s2, ce_del_nat(s1, sc_projs))
 			let po1 := ce_sc_del_proj(s2, ce_sc_del_proj(s1, proj_of))
-			let (a2, esc2) := ce_sc_shrink_expr(cfg, r1, p1, po1, want_sc, leaf_ctx, a1, esc1, b)
-			(a2, ce_del_nat(s2, ce_del_nat(s1, esc2)))
+			let (a2, esc_b) := ce_sc_shrink_expr(cfg, r1, p1, po1, want_sc, leaf_ctx, a1, [], b)
+			(a2, ce_sc_union_esc(esc1, ce_del_nat(s2, ce_del_nat(s1, esc_b))))
 		}
 		else if (tag == "U64PairBox") {
 			let (g, args) := arg
@@ -5049,30 +5183,30 @@ raw mutual {
 		else if (tag == "Let") {
 			let (s, r, b) := arg
 			if (allow_root_let && ce_sc_is_root_rhs(ref_abis, sc_roots, sc_projs, r)) {
-				let (a1, esc1) := ce_sc_shrink_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, cur_abis, esc, b)
-				if (raw_mem(esc1, s)) {
-					let esc_clean := ce_del_nat(s, esc1)
+				let (a1, esc_b) := ce_sc_shrink_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, cur_abis, [], b)
+				let esc_clean := ce_sc_union_esc(esc, ce_del_nat(s, esc_b))
+				if (raw_mem(esc_b, s)) {
 					ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, false, false, a1, esc_clean, r)
 				} else {
-					ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, true, false, a1, esc1, r)
+					ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, true, false, a1, esc_clean, r)
 				}
 			} else if (allow_proj_let && ce_sc_is_proj_rhs(ref_abis, sc_roots, sc_projs, r)) {
 				let orig := ce_sc_origin(ref_abis, sc_roots, proj_of, r.snd)
 				let (a1, esc1) := ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, true, false, cur_abis, esc, r)
 				let po1 := ce_sc_add_proj(s, orig, proj_of)
-				let (a2, esc2) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), cons(s, sc_projs), po1, want_sc, leaf_ctx, a1, esc1, b)
-				(a2, ce_del_nat(s, esc2))
+				let (a2, esc_b) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), cons(s, sc_projs), po1, want_sc, leaf_ctx, a1, [], b)
+				(a2, ce_sc_union_esc(esc1, ce_del_nat(s, esc_b)))
 			} else {
 				let (a1, esc1) := ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, false, false, cur_abis, esc, r)
-				let (a2, esc2) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, a1, esc1, b)
-				(a2, ce_del_nat(s, esc2))
+				let (a2, esc_b) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, a1, [], b)
+				(a2, ce_sc_union_esc(esc1, ce_del_nat(s, esc_b)))
 			}
 		}
 		else if (tag == "U64Let") {
 			let (s, r, b) := arg
 			let (a1, esc1) := ce_sc_shrink_u64(cfg, sc_roots, sc_projs, proj_of, cur_abis, esc, r)
-			let (a2, esc2) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, a1, esc1, b)
-			(a2, ce_del_nat(s, esc2))
+			let (a2, esc_b) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, a1, [], b)
+			(a2, ce_sc_union_esc(esc1, ce_del_nat(s, esc_b)))
 		}
 		else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
 			let (bu, ix, v, b) := arg
@@ -5084,8 +5218,8 @@ raw mutual {
 		else if (tag == "U64MemInit") {
 			let (s, n_u, b) := arg
 			let (a1, e1) := ce_sc_shrink_u64(cfg, sc_roots, sc_projs, proj_of, cur_abis, esc, n_u)
-			let (a2, e2) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), false, leaf_ctx, a1, e1, b)
-			(a2, ce_del_nat(s, e2))
+			let (a2, esc_b) := ce_sc_shrink_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), false, leaf_ctx, a1, [], b)
+			(a2, ce_sc_union_esc(e1, ce_del_nat(s, esc_b)))
 		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
@@ -5095,28 +5229,28 @@ raw mutual {
 		}
 		else if (tag == "Triage") {
 			let (sc, s, ol, os, of_) := arg
-			if (ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, sc)) {
+			if (allow_proj_let && ce_sc_may_be_scratch(ref_abis, sc_roots, sc_projs, sc)) {
 				let orig := ce_sc_origin(ref_abis, sc_roots, proj_of, sc)
 				let (a0, e0) := ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, true, false, cur_abis, esc, sc)
 				let (a1, e1) := ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, a0, e0, ol)
 				let r_s := ce_del_nat(s, sc_roots)
 				let p_s := cons(s, sc_projs)
 				let po_s := ce_sc_add_proj(s, orig, proj_of)
-				let (a2, e2) := ce_sc_shrink_expr(cfg, r_s, p_s, po_s, want_sc, leaf_ctx, a1, e1, os)
+				let (a2, es) := ce_sc_shrink_expr(cfg, r_s, p_s, po_s, want_sc, leaf_ctx, a1, [], os)
 				let r_f := ce_del_nat(succ(s), r_s)
 				let p_f := cons(succ(s), p_s)
 				let po_f := ce_sc_add_proj(succ(s), orig, po_s)
-				let (a3, e3) := ce_sc_shrink_expr(cfg, r_f, p_f, po_f, want_sc, leaf_ctx, a2, e2, of_)
-				(a3, ce_del_nat(succ(s), ce_del_nat(s, e3)))
+				let (a3, ef) := ce_sc_shrink_expr(cfg, r_f, p_f, po_f, want_sc, leaf_ctx, a2, [], of_)
+				(a3, ce_sc_union_esc(ce_sc_union_esc(e1, ce_del_nat(s, es)), ce_del_nat(succ(s), ce_del_nat(s, ef))))
 			} else {
 				let (a0, e0) := ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, false, false, cur_abis, esc, sc)
 				let (a1, e1) := ce_sc_shrink_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, a0, e0, ol)
 				let r_s := ce_del_nat(s, sc_roots)
 				let p_s := ce_del_nat(s, sc_projs)
 				let po_s := ce_sc_del_proj(s, proj_of)
-				let (a2, e2) := ce_sc_shrink_expr(cfg, r_s, p_s, po_s, want_sc, leaf_ctx, a1, e1, os)
-				let (a3, e3) := ce_sc_shrink_expr(cfg, ce_del_nat(succ(s), r_s), ce_del_nat(succ(s), p_s), ce_sc_del_proj(succ(s), po_s), want_sc, leaf_ctx, a2, e2, of_)
-				(a3, ce_del_nat(succ(s), ce_del_nat(s, e3)))
+				let (a2, es) := ce_sc_shrink_expr(cfg, r_s, p_s, po_s, want_sc, leaf_ctx, a1, [], os)
+				let (a3, ef) := ce_sc_shrink_expr(cfg, ce_del_nat(succ(s), r_s), ce_del_nat(succ(s), p_s), ce_sc_del_proj(succ(s), po_s), want_sc, leaf_ctx, a2, [], of_)
+				(a3, ce_sc_union_esc(ce_sc_union_esc(e1, ce_del_nat(s, es)), ce_del_nat(succ(s), ce_del_nat(s, ef))))
 			}
 		}
 		else if (tag == "Call") {
@@ -5147,7 +5281,7 @@ raw let rec ce_sc_shrink_fns := {ref_abis, ref_rem, ar, ar_rem, nbr, nbr_rem, fn
 		let fn_has_apply := ar_rem.head
 		let is_self_rec_non_sc := not(ret0) && ce_sc_expr_calls_fn(idx, body)
 		let cfg := (ref_abis, ar, nbr, not(fn_has_apply) && not(is_self_rec_non_sc), not(fn_has_apply))
-		let (a1, esc) := ce_sc_shrink_expr(cfg, sc0, [], [], ret0, not(ret0), cur_abis, [], body)
+		let (a1, esc) := ce_sc_shrink_expr(cfg, sc0, [], [], ret0, false, cur_abis, [], body)
 		let (pm_cur, ret_cur) := raw_nth(a1, idx)
 		let pm1 := if (esc.is_nil) { pm_cur } else { ce_sc_drop_esc_params(pm_cur, 0, esc) }
 		let ret1 := idx != entry && not(fn_has_apply) && not(nbr_rem.head) && ret_cur && ce_sc_ret_ok(ref_abis, ar, nbr, body)
@@ -5156,215 +5290,17 @@ raw let rec ce_sc_shrink_fns := {ref_abis, ref_rem, ar, ar_rem, nbr, nbr_rem, fn
 	}
 
 raw let rec ce_sc_shrink_fix := {fns, ar, nbr, entry, abis, fuel} =>
-	if (is_zero(fuel)) { abis }
+	if (is_zero(fuel)) { (false, abis) }
 	else {
 		let next := ce_sc_shrink_fns(abis, abis, ar, ar, nbr, nbr, fns, 0, entry, abis)
-		if (next == abis) { abis } else { ce_sc_shrink_fix(fns, ar, nbr, entry, next, nat_pred(fuel)) }
+		if (next == abis) { (true, abis) } else { ce_sc_shrink_fix(fns, ar, nbr, entry, next, nat_pred(fuel)) }
 	}
 
-// Fast short-circuiting check: does root slot `tgt` escape to a boxed position inside `e`?
-// Avoids mutating/copying `abis` during `ce_sc_used_expr` and `ce_sc_rw_expr`.
-raw mutual {
-	let ce_sc_u64_mentions := {tgt, u} => {
-		let (tag, arg) := u
-		if (tag == "U64Const") { false }
-		else if (tag == "U64Var") { arg == tgt }
-		else if (tag == "U64MemLen") { ce_sc_u64_mentions(tgt, arg) }
-		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") { ce_sc_u64_mentions(tgt, arg.fst) || ce_sc_u64_mentions(tgt, arg.snd) }
-		else if (tag == "U64If") { let (c, th, el) := arg; ce_sc_expr_mentions(tgt, c) || ce_sc_u64_mentions(tgt, th) || ce_sc_u64_mentions(tgt, el) }
-		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_sc_expr_mentions(tgt, arg) }
-		else if (tag == "U64Call") { ce_sc_list_mentions(tgt, arg.snd) }
-		else if (ce_is_u64_un_tag(tag)) { ce_sc_u64_mentions(tgt, arg) }
-		else if (ce_is_u64_bin_tag(tag)) { ce_sc_u64_mentions(tgt, arg.fst) || ce_sc_u64_mentions(tgt, arg.snd) }
-		else { false }
-	}
-
-	let ce_sc_list_mentions := {tgt, xs} =>
-		if (xs.is_nil) { false }
-		else if (ce_sc_expr_mentions(tgt, xs.head)) { true }
-		else { ce_sc_list_mentions(tgt, xs.tail) }
-
-	let ce_sc_expr_mentions := {tgt, e} => {
-		let (tag, arg) := e
-		if (tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
-		else if (tag == "Var") { arg == tgt }
-		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_sc_expr_mentions(tgt, arg) }
-		else if (tag == "IsTag") { ce_sc_expr_mentions(tgt, arg.snd) }
-		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { ce_sc_expr_mentions(tgt, arg.fst) || ce_sc_expr_mentions(tgt, arg.snd) }
-		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_sc_u64_mentions(tgt, arg) }
-		else if (tag == "U64PairRet") { ce_sc_u64_mentions(tgt, arg.fst) || ce_sc_u64_mentions(tgt, arg.snd) }
-		else if (tag == "U64PairLet") {
-			let (s1, s2, call_p, b) := arg
-			ce_sc_list_mentions(tgt, call_p.snd) || (s1 != tgt && s2 != tgt && ce_sc_expr_mentions(tgt, b))
-		}
-		else if (tag == "U64PairBox") { ce_sc_list_mentions(tgt, arg.snd) }
-		else if (tag == "U64Bool") { let (_, ab) := arg; ce_sc_u64_mentions(tgt, ab.fst) || ce_sc_u64_mentions(tgt, ab.snd) }
-		else if (tag == "Let") { let (s, r, b) := arg; ce_sc_expr_mentions(tgt, r) || (s != tgt && ce_sc_expr_mentions(tgt, b)) }
-		else if (tag == "U64Let" || tag == "U64MemInit") { let (s, r, b) := arg; ce_sc_u64_mentions(tgt, r) || (s != tgt && ce_sc_expr_mentions(tgt, b)) }
-		else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
-			let (bu, ix, v, b) := arg
-			ce_sc_u64_mentions(tgt, bu) || ce_sc_u64_mentions(tgt, ix) || ce_sc_u64_mentions(tgt, v) || ce_sc_expr_mentions(tgt, b)
-		}
-		else if (tag == "If") { let (c, th, el) := arg; ce_sc_expr_mentions(tgt, c) || ce_sc_expr_mentions(tgt, th) || ce_sc_expr_mentions(tgt, el) }
-		else if (tag == "Triage") {
-			let (sc, s, ol, os, of_) := arg
-			ce_sc_expr_mentions(tgt, sc) || ce_sc_expr_mentions(tgt, ol)
-				|| (s != tgt && ce_sc_expr_mentions(tgt, os))
-				|| (s != tgt && succ(s) != tgt && ce_sc_expr_mentions(tgt, of_))
-		}
-		else if (tag == "Call") { ce_sc_list_mentions(tgt, arg.snd) }
-		else { false }
-	}
-}
-
-raw let rec ce_sc_is_tgt_rooted := {tgt, projs, e} => {
-	let (tag, arg) := e
-	if (tag == "Var") { arg == tgt || raw_mem(projs, arg) }
-	else if (tag == "Fst" || tag == "Snd") { ce_sc_is_tgt_rooted(tgt, projs, arg) }
-	else { false }
-}
-
-raw mutual {
-	let ce_sc_slot_esc_u64 := {cfg, tgt, projs, fuel, u} => {
-		let (abis, ar, _, _, allow_proj_let) := cfg
-		let (tag, arg) := u
-		if (tag == "U64Const") { false }
-		else if (tag == "U64Var") { arg == tgt }
-		else if (tag == "U64MemLen") { ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg) }
-		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") {
-			ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg.fst) || ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg.snd)
-		}
-		else if (tag == "U64If") {
-			let (c, th, el) := arg
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, true, c)
-				|| ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, th)
-				|| ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, el)
-		}
-		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, true, arg) }
-		else if (tag == "U64Call") {
-			let (g, args) := arg
-			let args_apply := not(allow_proj_let) && (ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args))
-			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			ce_sc_slot_esc_args(cfg, tgt, projs, fuel, g_pm, args)
-		}
-		else if (ce_is_u64_un_tag(tag)) { ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg) }
-		else if (ce_is_u64_bin_tag(tag)) { ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg.fst) || ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg.snd) }
-		else { false }
-	}
-
-	let ce_sc_slot_esc_args := {cfg, tgt, projs, fuel, pm, args} =>
-		if (args.is_nil) { false }
-		else {
-			let (abis, ar, nbr, _, _) := cfg
-			let a := args.head
-			let is_sc := not(pm.is_nil) && pm.head && a.fst != "U64Arg" && ce_sc_is_direct(abis, ar, nbr, a)
-			let pm_tl := if (pm.is_nil) { [] } else { pm.tail }
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, is_sc, false, a) || ce_sc_slot_esc_args(cfg, tgt, projs, fuel, pm_tl, args.tail)
-		}
-
-	let ce_sc_slot_esc_expr := {cfg, tgt, projs, fuel, want_sc, leaf_ctx, e} => {
-		let (abis, ar, _, allow_root_let, allow_proj_let) := cfg
-		let (tag, arg) := e
-		if (tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
-		else if (tag == "Var") { not(want_sc) && (arg == tgt || (not(leaf_ctx) && raw_mem(projs, arg))) }
-		else if (tag == "Stem") { ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, false, arg) }
-		else if (tag == "Fst" || tag == "Snd") {
-			(not(want_sc) && not(leaf_ctx) && ce_sc_is_tgt_rooted(tgt, projs, arg))
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, true, false, arg)
-		}
-		else if (tag == "Not") { ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, true, arg) }
-		else if (tag == "IsTag") { ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, true, false, arg.snd) }
-		else if (tag == "Fork") {
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, false, arg.fst)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, false, arg.snd)
-		}
-		else if (tag == "Eq") {
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, true, arg.fst)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, true, arg.snd)
-		}
-		else if (tag == "Apply") {
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, false, arg.fst)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, false, arg.snd)
-		}
-		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg) }
-		else if (tag == "U64PairRet") { ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg.fst) || ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, arg.snd) }
-		else if (tag == "U64PairLet") {
-			let (s1, s2, call_p, b) := arg
-			let (g, args) := call_p
-			let args_apply := not(allow_proj_let) || ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args)
-			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			let p1 := ce_del_nat(s2, ce_del_nat(s1, projs))
-			ce_sc_slot_esc_args(cfg, tgt, projs, fuel, g_pm, args)
-				|| (s1 != tgt && s2 != tgt && ce_sc_slot_esc_expr(cfg, tgt, p1, fuel, want_sc, leaf_ctx, b))
-		}
-		else if (tag == "U64PairBox") {
-			let (g, args) := arg
-			let args_apply := not(allow_proj_let) && (ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args))
-			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			ce_sc_slot_esc_args(cfg, tgt, projs, fuel, g_pm, args)
-		}
-		else if (tag == "U64Bool") {
-			let (_, ab) := arg
-			ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, ab.fst) || ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, ab.snd)
-		}
-		else if (tag == "Let") {
-			let (s, r, b) := arg
-			let is_proj := allow_proj_let && (r.fst == "Fst" || r.fst == "Snd")
-			let r_esc :=
-				if (not(is_proj) && not(ce_sc_expr_mentions(tgt, r)) && projs.is_nil) { false }
-				else {
-					let r_want :=
-						if (is_proj) { true }
-						else if (allow_root_let && not(is_zero(fuel)) && ce_sc_is_root_rhs(abis, [], [], r)) {
-							not(ce_sc_slot_esc_expr(cfg, s, [], nat_pred(fuel), want_sc, leaf_ctx, b))
-						} else { false }
-					ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, r_want, false, r)
-				}
-			let p_b :=
-				if (is_proj && ce_sc_is_tgt_rooted(tgt, projs, r.snd)) { cons(s, ce_del_nat(s, projs)) }
-				else { ce_del_nat(s, projs) }
-			r_esc || (s != tgt && ce_sc_slot_esc_expr(cfg, tgt, p_b, fuel, want_sc, leaf_ctx, b))
-		}
-		else if (tag == "U64Let") {
-			let (s, r, b) := arg
-			ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, r)
-				|| (s != tgt && ce_sc_slot_esc_expr(cfg, tgt, ce_del_nat(s, projs), fuel, want_sc, leaf_ctx, b))
-		}
-		else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
-			let (bu, ix, v, b) := arg
-			ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, bu) || ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, ix)
-				|| ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, v)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, leaf_ctx, b)
-		}
-		else if (tag == "U64MemInit") {
-			let (s, n_u, b) := arg
-			ce_sc_slot_esc_u64(cfg, tgt, projs, fuel, n_u)
-				|| (s != tgt && ce_sc_slot_esc_expr(cfg, tgt, ce_del_nat(s, projs), fuel, false, leaf_ctx, b))
-		}
-		else if (tag == "If") {
-			let (c, th, el) := arg
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, false, true, c)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, leaf_ctx, th)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, leaf_ctx, el)
-		}
-		else if (tag == "Triage") {
-			let (sc, s, ol, os, of_) := arg
-			let rooted := ce_sc_is_tgt_rooted(tgt, projs, sc)
-			let p_s := if (rooted) { cons(s, ce_del_nat(s, projs)) } else { ce_del_nat(s, projs) }
-			let p_f := if (rooted) { cons(succ(s), ce_del_nat(succ(s), p_s)) } else { ce_del_nat(succ(s), p_s) }
-			ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, true, false, sc)
-				|| ce_sc_slot_esc_expr(cfg, tgt, projs, fuel, want_sc, leaf_ctx, ol)
-				|| (s != tgt && ce_sc_slot_esc_expr(cfg, tgt, p_s, fuel, want_sc, leaf_ctx, os))
-				|| (s != tgt && succ(s) != tgt && ce_sc_slot_esc_expr(cfg, tgt, p_f, fuel, want_sc, leaf_ctx, of_))
-		}
-		else if (tag == "Call") {
-			let (g, args) := arg
-			let args_apply := not(allow_proj_let) && (ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args))
-			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			ce_sc_slot_esc_args(cfg, tgt, projs, fuel, g_pm, args)
-		}
-		else { false }
-	}
+// Linear, exact root-Let escape query reusing `ce_sc_shrink_expr` (guarantees shrink/used/rw agreement).
+raw let ce_sc_root_escapes := {cfg, s, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, b} => {
+	let (abis, _, _, _, _) := cfg
+	let (_, esc_b) := ce_sc_shrink_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, abis, [], b)
+	raw_mem(esc_b, s)
 }
 
 raw let rec ce_sc_has_any_ret := {abis} =>
@@ -5372,9 +5308,14 @@ raw let rec ce_sc_has_any_ret := {abis} =>
 	else if (abis.head.snd) { true }
 	else { ce_sc_has_any_ret(abis.tail) }
 
-// Collect `(g, k)` scratch params that actually receive a scratch-allocated value from some call site.
+// Collect `(g, k)` scratch params reachable from actual `ret_sc` producers (least fixpoint).
+raw let rec ce_sc_used_mask_for := {used, idx, k, arity} =>
+	if (nat_le(arity, k)) { [] }
+	else if (raw_mem(used, (idx, k))) { cons(k, ce_sc_used_mask_for(used, idx, succ(k), arity)) }
+	else { ce_sc_used_mask_for(used, idx, succ(k), arity) }
+
 raw mutual {
-	let ce_sc_mark_used_args := {cfg, sc_roots, sc_projs, g, k, g_pm, used, args} =>
+	let ce_sc_mark_used_args := {cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, g, k, g_pm, used, args} =>
 		if (args.is_nil) { used }
 		else {
 			let (abis, _, _, _, _) := cfg
@@ -5382,121 +5323,154 @@ raw mutual {
 			let is_sc := not(g_pm.is_nil) && g_pm.head
 			let pm_tl := if (g_pm.is_nil) { [] } else { g_pm.tail }
 			let u1 :=
-				if (is_sc && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, a) && not(raw_mem(used, (g, k)))) {
+				if (is_sc && (ce_sc_may_be_scratch(abis, sc_roots, sc_projs, a)
+						|| (fn_ret_sc && (a.fst == "Stem" || a.fst == "Fork")))
+					&& not(raw_mem(used, (g, k)))) {
 					cons((g, k), used)
 				} else { used }
-			let u2 := ce_sc_used_expr(cfg, sc_roots, sc_projs, u1, a)
-			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, g, succ(k), pm_tl, u2, args.tail)
+			let u2 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, is_sc, false, u1, a)
+			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, g, succ(k), pm_tl, u2, args.tail)
 		}
 
-	let ce_sc_used_u64 := {cfg, sc_roots, sc_projs, used, u} => {
+	let ce_sc_used_u64 := {cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, u} => {
 		let (abis, _, _, _, _) := cfg
 		let (tag, arg) := u
 		if (tag == "U64Const" || tag == "U64Var") { used }
-		else if (tag == "U64MemLen") { ce_sc_used_u64(cfg, sc_roots, sc_projs, used, arg) }
+		else if (tag == "U64MemLen") { ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, arg) }
 		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") {
-			ce_sc_used_u64(cfg, sc_roots, sc_projs, ce_sc_used_u64(cfg, sc_roots, sc_projs, used, arg.fst), arg.snd)
+			ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, arg.fst), arg.snd)
 		}
 		else if (tag == "U64If") {
 			let (c, th, el) := arg
-			ce_sc_used_u64(cfg, sc_roots, sc_projs,
-				ce_sc_used_u64(cfg, sc_roots, sc_projs, ce_sc_used_expr(cfg, sc_roots, sc_projs, used, c), th), el)
+			ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc,
+				ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, true, used, c), th), el)
 		}
-		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_sc_used_expr(cfg, sc_roots, sc_projs, used, arg) }
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, true, used, arg) }
 		else if (tag == "U64Call") {
 			let (g, args) := arg
-			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, g, 0, g_pm, used, args)
+			let (_, ar, _, _, allow_proj_let) := cfg
+			let args_apply := not(allow_proj_let) && (ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args))
+			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
+			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, g, 0, g_pm, used, args)
 		}
-		else if (ce_is_u64_un_tag(tag)) { ce_sc_used_u64(cfg, sc_roots, sc_projs, used, arg) }
+		else if (ce_is_u64_un_tag(tag)) { ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, arg) }
 		else if (ce_is_u64_bin_tag(tag)) {
-			ce_sc_used_u64(cfg, sc_roots, sc_projs, ce_sc_used_u64(cfg, sc_roots, sc_projs, used, arg.fst), arg.snd)
+			ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, arg.fst), arg.snd)
 		}
 		else { used }
 	}
 
-	let ce_sc_used_expr := {cfg, sc_roots, sc_projs, used, e} => {
+	let ce_sc_used_expr := {cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, leaf_ctx, used, e} => {
 		let (abis, ar, _, allow_root_let, allow_proj_let) := cfg
 		let (tag, arg) := e
 		if (tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { used }
-		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_sc_used_expr(cfg, sc_roots, sc_projs, used, arg) }
-		else if (tag == "IsTag") { ce_sc_used_expr(cfg, sc_roots, sc_projs, used, arg.snd) }
-		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
-			ce_sc_used_expr(cfg, sc_roots, sc_projs, ce_sc_used_expr(cfg, sc_roots, sc_projs, used, arg.fst), arg.snd)
+		else if (tag == "Stem") { ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, false, used, arg) }
+		else if (tag == "Fst" || tag == "Snd") {
+			let inner_sc := allow_proj_let && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, arg)
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, inner_sc, false, used, arg)
 		}
-		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_sc_used_u64(cfg, sc_roots, sc_projs, used, arg) }
+		else if (tag == "Not") { ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, true, used, arg) }
+		else if (tag == "IsTag") {
+			let inner_sc := allow_proj_let && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, arg.snd)
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, inner_sc, false, used, arg.snd)
+		}
+		else if (tag == "Fork") {
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, false,
+				ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, false, used, arg.fst), arg.snd)
+		}
+		else if (tag == "Eq") {
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, true,
+				ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, true, used, arg.fst), arg.snd)
+		}
+		else if (tag == "Apply") {
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, false,
+				ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, false, used, arg.fst), arg.snd)
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, arg) }
 		else if (tag == "U64PairRet") {
-			ce_sc_used_u64(cfg, sc_roots, sc_projs, ce_sc_used_u64(cfg, sc_roots, sc_projs, used, arg.fst), arg.snd)
+			ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, arg.fst), arg.snd)
 		}
 		else if (tag == "U64PairLet") {
 			let (s1, s2, call_p, b) := arg
 			let (g, args) := call_p
-			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			let u1 := ce_sc_mark_used_args(cfg, sc_roots, sc_projs, g, 0, g_pm, used, args)
-			ce_sc_used_expr(cfg, ce_del_nat(s2, ce_del_nat(s1, sc_roots)), ce_del_nat(s2, ce_del_nat(s1, sc_projs)), u1, b)
+			let args_apply := not(allow_proj_let) || ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args)
+			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
+			let u1 := ce_sc_mark_used_args(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, g, 0, g_pm, used, args)
+			ce_sc_used_expr(cfg, ce_del_nat(s2, ce_del_nat(s1, sc_roots)), ce_del_nat(s2, ce_del_nat(s1, sc_projs)),
+				ce_sc_del_proj(s2, ce_sc_del_proj(s1, proj_of)), fn_ret_sc, want_sc, leaf_ctx, u1, b)
 		}
 		else if (tag == "U64PairBox") {
 			let (g, args) := arg
-			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, g, 0, g_pm, used, args)
+			let args_apply := not(allow_proj_let) && (ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args))
+			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
+			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, g, 0, g_pm, used, args)
 		}
 		else if (tag == "U64Bool") {
 			let (_, ab) := arg
-			ce_sc_used_u64(cfg, sc_roots, sc_projs, ce_sc_used_u64(cfg, sc_roots, sc_projs, used, ab.fst), ab.snd)
+			ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, ab.fst), ab.snd)
 		}
 		else if (tag == "Let") {
 			let (s, r, b) := arg
-			let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, used, r)
-			if (allow_root_let && ce_sc_is_root_rhs(abis, sc_roots, sc_projs, r)) {
-				if (ce_sc_slot_esc_expr(cfg, s, [], 4, false, false, b)) {
-					ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), u1, b)
-				} else {
-					ce_sc_used_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), u1, b)
-				}
+			if (allow_root_let && ce_sc_is_root_rhs(abis, sc_roots, sc_projs, r)
+				&& not(ce_sc_root_escapes(cfg, s, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, b))) {
+				let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, true, false, used, r)
+				ce_sc_used_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), fn_ret_sc, want_sc, leaf_ctx, u1, b)
 			} else if (allow_proj_let && ce_sc_is_proj_rhs(abis, sc_roots, sc_projs, r)) {
-				ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), cons(s, sc_projs), u1, b)
+				let orig := ce_sc_origin(abis, sc_roots, proj_of, r.snd)
+				let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, true, false, used, r)
+				ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), cons(s, sc_projs), ce_sc_add_proj(s, orig, proj_of), fn_ret_sc, want_sc, leaf_ctx, u1, b)
 			} else {
-				ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), u1, b)
+				let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, false, used, r)
+				ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), fn_ret_sc, want_sc, leaf_ctx, u1, b)
 			}
 		}
 		else if (tag == "U64Let") {
 			let (s, r, b) := arg
-			ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_used_u64(cfg, sc_roots, sc_projs, used, r), b)
+			ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of),
+				fn_ret_sc, want_sc, leaf_ctx, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, r), b)
 		}
 		else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
 			let (bu, ix, v, b) := arg
-			ce_sc_used_expr(cfg, sc_roots, sc_projs,
-				ce_sc_used_u64(cfg, sc_roots, sc_projs,
-					ce_sc_used_u64(cfg, sc_roots, sc_projs, ce_sc_used_u64(cfg, sc_roots, sc_projs, used, bu), ix), v), b)
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, leaf_ctx,
+				ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc,
+					ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, bu), ix), v), b)
 		}
 		else if (tag == "U64MemInit") {
 			let (s, n_u, b) := arg
-			ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_used_u64(cfg, sc_roots, sc_projs, used, n_u), b)
+			ce_sc_used_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of),
+				fn_ret_sc, false, leaf_ctx, ce_sc_used_u64(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, used, n_u), b)
 		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
-			ce_sc_used_expr(cfg, sc_roots, sc_projs,
-				ce_sc_used_expr(cfg, sc_roots, sc_projs, ce_sc_used_expr(cfg, sc_roots, sc_projs, used, c), th), el)
+			ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, leaf_ctx,
+				ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, leaf_ctx,
+					ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, true, used, c), th), el)
 		}
 		else if (tag == "Triage") {
 			let (sc, s, ol, os, of_) := arg
-			let u0 := ce_sc_used_expr(cfg, sc_roots, sc_projs, used, sc)
-			let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, u0, ol)
 			let r_s := ce_del_nat(s, sc_roots)
-			if (ce_sc_may_be_scratch(abis, sc_roots, sc_projs, sc)) {
+			if (allow_proj_let && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, sc)) {
+				let orig := ce_sc_origin(abis, sc_roots, proj_of, sc)
+				let u0 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, true, false, used, sc)
+				let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, leaf_ctx, u0, ol)
 				let p_s := cons(s, sc_projs)
-				let u2 := ce_sc_used_expr(cfg, r_s, p_s, u1, os)
-				ce_sc_used_expr(cfg, ce_del_nat(succ(s), r_s), cons(succ(s), p_s), u2, of_)
+				let po_s := ce_sc_add_proj(s, orig, proj_of)
+				let u2 := ce_sc_used_expr(cfg, r_s, p_s, po_s, fn_ret_sc, want_sc, leaf_ctx, u1, os)
+				ce_sc_used_expr(cfg, ce_del_nat(succ(s), r_s), cons(succ(s), p_s), ce_sc_add_proj(succ(s), orig, po_s), fn_ret_sc, want_sc, leaf_ctx, u2, of_)
 			} else {
+				let u0 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, false, false, used, sc)
+				let u1 := ce_sc_used_expr(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, want_sc, leaf_ctx, u0, ol)
 				let p_s := ce_del_nat(s, sc_projs)
-				let u2 := ce_sc_used_expr(cfg, r_s, p_s, u1, os)
-				ce_sc_used_expr(cfg, ce_del_nat(succ(s), r_s), ce_del_nat(succ(s), p_s), u2, of_)
+				let po_s := ce_sc_del_proj(s, proj_of)
+				let u2 := ce_sc_used_expr(cfg, r_s, p_s, po_s, fn_ret_sc, want_sc, leaf_ctx, u1, os)
+				ce_sc_used_expr(cfg, ce_del_nat(succ(s), r_s), ce_del_nat(succ(s), p_s), ce_sc_del_proj(succ(s), po_s), fn_ret_sc, want_sc, leaf_ctx, u2, of_)
 			}
 		}
 		else if (tag == "Call") {
 			let (g, args) := arg
-			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, g, 0, g_pm, used, args)
+			let args_apply := not(allow_proj_let) && (ce_bool_at(ar, g) || ce_sc_list_reaches_apply(ar, args))
+			let g_pm := if (args_apply) { [] } else if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
+			ce_sc_mark_used_args(cfg, sc_roots, sc_projs, proj_of, fn_ret_sc, g, 0, g_pm, used, args)
 		}
 		else { used }
 	}
@@ -5505,13 +5479,21 @@ raw mutual {
 raw let rec ce_sc_used_fns := {abis, abis_rem, ar, ar_rem, nbr, fns, idx, used} =>
 	if (fns.is_nil) { used }
 	else {
-		let (_, _, body) := fns.head
-		let (pm, ret_sc) := abis_rem.head
+		let (_, (arity, _), body) := fns.head
+		let (_, ret_sc) := abis_rem.head
 		let fn_has_apply := ar_rem.head
 		let allow_root_let := not(fn_has_apply) && not(not(ret_sc) && ce_sc_expr_calls_fn(idx, body))
 		let cfg := (abis, ar, nbr, allow_root_let, not(fn_has_apply))
-		let u1 := ce_sc_used_expr(cfg, ce_mask_slots(pm, 0), [], used, body)
+		let sc0 := ce_sc_used_mask_for(used, idx, 0, arity)
+		let u1 := ce_sc_used_expr(cfg, sc0, [], [], ret_sc, ret_sc, false, used, body)
 		ce_sc_used_fns(abis, abis_rem.tail, ar, ar_rem.tail, nbr, fns.tail, succ(idx), u1)
+	}
+
+raw let rec ce_sc_used_fix := {abis, ar, nbr, fns, used, fuel} =>
+	if (is_zero(fuel)) { used }
+	else {
+		let next := ce_sc_used_fns(abis, abis, ar, ar, nbr, fns, 0, used)
+		if (next == used) { used } else { ce_sc_used_fix(abis, ar, nbr, fns, next, nat_pred(fuel)) }
 	}
 
 raw let rec ce_sc_prune_pm := {idx, k, pm, used} =>
@@ -5529,131 +5511,169 @@ raw let rec ce_sc_prune_abis := {idx, abis, used} =>
 	}
 
 raw mutual {
-	let ce_sc_u64_allocs := {abis, u} => {
+	let ce_sc_u64_allocs := {abis, want_sc_ops, u} => {
 		let (tag, arg) := u
 		if (tag == "U64ScratchScope" || tag == "U64Const" || tag == "U64Var") { false }
-		else if (tag == "U64MemLen") { ce_sc_u64_allocs(abis, arg) }
-		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") { ce_sc_u64_allocs(abis, arg.fst) || ce_sc_u64_allocs(abis, arg.snd) }
-		else if (tag == "U64If") { let (c, th, el) := arg; ce_sc_expr_allocs(abis, c) || ce_sc_u64_allocs(abis, th) || ce_sc_u64_allocs(abis, el) }
-		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_sc_expr_allocs(abis, arg) }
-		else if (tag == "U64Call") { ce_sc_list_allocs(abis, arg.snd) }
-		else if (ce_is_u64_un_tag(tag)) { ce_sc_u64_allocs(abis, arg) }
-		else if (ce_is_u64_bin_tag(tag)) { ce_sc_u64_allocs(abis, arg.fst) || ce_sc_u64_allocs(abis, arg.snd) }
+		else if (tag == "U64MemLen") { ce_sc_u64_allocs(abis, want_sc_ops, arg) }
+		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") {
+			ce_sc_u64_allocs(abis, want_sc_ops, arg.fst) || ce_sc_u64_allocs(abis, want_sc_ops, arg.snd)
+		}
+		else if (tag == "U64If") {
+			let (c, th, el) := arg
+			ce_sc_expr_allocs(abis, want_sc_ops, c)
+				|| ce_sc_u64_allocs(abis, want_sc_ops, th)
+				|| ce_sc_u64_allocs(abis, want_sc_ops, el)
+		}
+		else if (tag == "U64Decode" || tag == "U64WordDecode") { ce_sc_expr_allocs(abis, want_sc_ops, arg) }
+		else if (tag == "U64Call") { ce_sc_list_allocs(abis, want_sc_ops, arg.snd) }
+		else if (ce_is_u64_un_tag(tag)) { ce_sc_u64_allocs(abis, want_sc_ops, arg) }
+		else if (ce_is_u64_bin_tag(tag)) {
+			ce_sc_u64_allocs(abis, want_sc_ops, arg.fst) || ce_sc_u64_allocs(abis, want_sc_ops, arg.snd)
+		}
 		else { false }
 	}
 
-	let ce_sc_list_allocs := {abis, xs} =>
+	let ce_sc_list_allocs := {abis, want_sc_ops, xs} =>
 		if (xs.is_nil) { false }
-		else if (ce_sc_expr_allocs(abis, xs.head)) { true }
-		else { ce_sc_list_allocs(abis, xs.tail) }
+		else if (ce_sc_expr_allocs(abis, want_sc_ops, xs.head)) { true }
+		else { ce_sc_list_allocs(abis, want_sc_ops, xs.tail) }
 
-	let ce_sc_expr_allocs := {abis, e} => {
+	let ce_sc_expr_allocs := {abis, want_sc_ops, e} => {
 		let (tag, arg) := e
 		if (tag == "ScratchScope" || tag == "Var" || tag == "Leaf" || tag == "Const" || tag == "Trap") { false }
 		else if (tag == "ScratchStem" || tag == "ScratchFork") { true }
-		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not"
-			|| tag == "ScratchArg" || tag == "ScratchFst" || tag == "ScratchSnd" || tag == "ScratchMat") { ce_sc_expr_allocs(abis, arg) }
-		else if (tag == "IsTag" || tag == "ScratchIsTag") { ce_sc_expr_allocs(abis, arg.snd) }
-		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") { ce_sc_expr_allocs(abis, arg.fst) || ce_sc_expr_allocs(abis, arg.snd) }
-		else if (tag == "Let") { let (_, r, b) := arg; ce_sc_expr_allocs(abis, r) || ce_sc_expr_allocs(abis, b) }
-		else if (tag == "U64Let") { let (_, r, b) := arg; ce_sc_u64_allocs(abis, r) || ce_sc_expr_allocs(abis, b) }
-		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_sc_u64_allocs(abis, arg) }
-		else if (tag == "U64PairRet") { ce_sc_u64_allocs(abis, arg.fst) || ce_sc_u64_allocs(abis, arg.snd) }
+		else if (tag == "ScratchArg" || tag == "ScratchFst" || tag == "ScratchSnd" || tag == "ScratchMat") {
+			want_sc_ops || ce_sc_expr_allocs(abis, want_sc_ops, arg)
+		}
+		else if (tag == "ScratchIsTag") { want_sc_ops || ce_sc_expr_allocs(abis, want_sc_ops, arg.snd) }
+		else if (tag == "ScratchTriage") {
+			let (sc, _, ol, os, of_) := arg
+			want_sc_ops || ce_sc_expr_allocs(abis, want_sc_ops, sc) || ce_sc_expr_allocs(abis, want_sc_ops, ol)
+				|| ce_sc_expr_allocs(abis, want_sc_ops, os) || ce_sc_expr_allocs(abis, want_sc_ops, of_)
+		}
+		else if (tag == "Stem" || tag == "Fst" || tag == "Snd" || tag == "Not") { ce_sc_expr_allocs(abis, want_sc_ops, arg) }
+		else if (tag == "IsTag") { ce_sc_expr_allocs(abis, want_sc_ops, arg.snd) }
+		else if (tag == "Fork" || tag == "Eq" || tag == "Apply") {
+			ce_sc_expr_allocs(abis, want_sc_ops, arg.fst) || ce_sc_expr_allocs(abis, want_sc_ops, arg.snd)
+		}
+		else if (tag == "Let") {
+			let (_, r, b) := arg
+			ce_sc_expr_allocs(abis, want_sc_ops, r) || ce_sc_expr_allocs(abis, want_sc_ops, b)
+		}
+		else if (tag == "U64Let") {
+			let (_, r, b) := arg
+			ce_sc_u64_allocs(abis, want_sc_ops, r) || ce_sc_expr_allocs(abis, want_sc_ops, b)
+		}
+		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") { ce_sc_u64_allocs(abis, want_sc_ops, arg) }
+		else if (tag == "U64PairRet") {
+			ce_sc_u64_allocs(abis, want_sc_ops, arg.fst) || ce_sc_u64_allocs(abis, want_sc_ops, arg.snd)
+		}
 		else if (tag == "U64PairLet") {
 			let (_, _, call_p, b) := arg
-			ce_sc_list_allocs(abis, call_p.snd) || ce_sc_expr_allocs(abis, b)
+			ce_sc_list_allocs(abis, want_sc_ops, call_p.snd) || ce_sc_expr_allocs(abis, want_sc_ops, b)
 		}
-		else if (tag == "U64PairBox") { ce_sc_list_allocs(abis, arg.snd) }
-		else if (tag == "U64Bool") { let (_, ab) := arg; ce_sc_u64_allocs(abis, ab.fst) || ce_sc_u64_allocs(abis, ab.snd) }
+		else if (tag == "U64PairBox") { ce_sc_list_allocs(abis, want_sc_ops, arg.snd) }
+		else if (tag == "U64Bool") {
+			let (_, ab) := arg
+			ce_sc_u64_allocs(abis, want_sc_ops, ab.fst) || ce_sc_u64_allocs(abis, want_sc_ops, ab.snd)
+		}
 		else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
 			let (bu, ix, v, b) := arg
-			ce_sc_u64_allocs(abis, bu) || ce_sc_u64_allocs(abis, ix) || ce_sc_u64_allocs(abis, v) || ce_sc_expr_allocs(abis, b)
+			ce_sc_u64_allocs(abis, want_sc_ops, bu) || ce_sc_u64_allocs(abis, want_sc_ops, ix)
+				|| ce_sc_u64_allocs(abis, want_sc_ops, v) || ce_sc_expr_allocs(abis, want_sc_ops, b)
 		}
-		else if (tag == "U64MemInit") { let (_, n_u, b) := arg; ce_sc_u64_allocs(abis, n_u) || ce_sc_expr_allocs(abis, b) }
-		else if (tag == "If") { let (c, th, el) := arg; ce_sc_expr_allocs(abis, c) || ce_sc_expr_allocs(abis, th) || ce_sc_expr_allocs(abis, el) }
-		else if (tag == "Triage" || tag == "ScratchTriage") {
+		else if (tag == "U64MemInit") {
+			let (_, n_u, b) := arg
+			ce_sc_u64_allocs(abis, want_sc_ops, n_u) || ce_sc_expr_allocs(abis, want_sc_ops, b)
+		}
+		else if (tag == "If") {
+			let (c, th, el) := arg
+			ce_sc_expr_allocs(abis, want_sc_ops, c) || ce_sc_expr_allocs(abis, want_sc_ops, th)
+				|| ce_sc_expr_allocs(abis, want_sc_ops, el)
+		}
+		else if (tag == "Triage") {
 			let (sc, _, ol, os, of_) := arg
-			ce_sc_expr_allocs(abis, sc) || ce_sc_expr_allocs(abis, ol)
-				|| ce_sc_expr_allocs(abis, os) || ce_sc_expr_allocs(abis, of_)
+			ce_sc_expr_allocs(abis, want_sc_ops, sc) || ce_sc_expr_allocs(abis, want_sc_ops, ol)
+				|| ce_sc_expr_allocs(abis, want_sc_ops, os) || ce_sc_expr_allocs(abis, want_sc_ops, of_)
 		}
 		else if (tag == "Call") {
 			let (g, args) := arg
-			nat_lt(g, raw_len(abis)) && raw_nth(abis, g).snd || ce_sc_list_allocs(abis, args)
+			nat_lt(g, raw_len(abis)) && raw_nth(abis, g).snd || ce_sc_list_allocs(abis, want_sc_ops, args)
 		}
 		else { false }
 	}
 }
 
 raw let ce_sc_wrap_u64 := {abis, ar, no_apply, nslot, u} =>
-	if (ce_sc_u64_allocs(abis, u) && (no_apply || not(ce_sc_u64_reaches_apply(ar, u)))) {
+	if (ce_sc_u64_allocs(abis, not(no_apply), u) && (no_apply || not(ce_sc_u64_reaches_apply(ar, u)))) {
 		(("U64ScratchScope", nslot, u), succ(nslot))
 	} else { (u, nslot) }
 
 raw let ce_sc_wrap_expr := {abis, ar, no_apply, nslot, e} =>
-	if (ce_sc_expr_allocs(abis, e) && (no_apply || not(ce_sc_expr_reaches_apply(ar, e)))) {
+	if (ce_sc_expr_allocs(abis, not(no_apply), e) && (no_apply || not(ce_sc_expr_reaches_apply(ar, e)))) {
 		(("ScratchScope", nslot, e), succ(nslot))
 	} else { (e, nslot) }
 
 raw mutual {
-	let ce_sc_rw_args := {cfg, sc_roots, sc_projs, pm, nslot, args} =>
+	let ce_sc_rw_args := {cfg, sc_roots, sc_projs, proj_of, pm, nslot, args} =>
 		if (args.is_nil) { ([], nslot) }
 		else {
 			let is_sc := not(pm.is_nil) && pm.head
 			let pm_tl := if (pm.is_nil) { [] } else { pm.tail }
 			let (h1, ns1) :=
 				if (is_sc) {
-					let (inner, ns0) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, true, false, nslot, args.head)
+					let (inner, ns0) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, true, false, nslot, args.head)
 					(("ScratchArg", inner), ns0)
 				} else {
-					ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, args.head)
+					ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, args.head)
 				}
-			let (tl1, ns2) := ce_sc_rw_args(cfg, sc_roots, sc_projs, pm_tl, ns1, args.tail)
+			let (tl1, ns2) := ce_sc_rw_args(cfg, sc_roots, sc_projs, proj_of, pm_tl, ns1, args.tail)
 			(cons(h1, tl1), ns2)
 		}
 
-	let ce_sc_rw_u64 := {cfg, sc_roots, sc_projs, nslot, u} => {
+	let ce_sc_rw_u64 := {cfg, sc_roots, sc_projs, proj_of, nslot, u} => {
 		let (abis, ar, _, _, allow_proj_let) := cfg
 		let (tag, arg) := u
 		if (tag == "U64Const" || tag == "U64Var") { (u, nslot) }
 		else if (tag == "U64MemLen") {
-			let (u1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, arg)
+			let (u1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, arg)
 			(("U64MemLen", u1), ns1)
 		}
 		else if (tag == "U64MemLoad" || tag == "U64ByteLoad8") {
-			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, arg.fst)
-			let (b1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns1, arg.snd)
+			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, arg.fst)
+			let (b1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns1, arg.snd)
 			((tag, a1, b1), ns2)
 		}
 		else if (tag == "U64If") {
 			let (c, th, el) := arg
-			let (c1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, true, nslot, c)
-			let (th1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns1, th)
-			let (el1, ns3) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns2, el)
+			let (c1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, true, nslot, c)
+			let (th1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns1, th)
+			let (el1, ns3) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns2, el)
 			(("U64If", c1, th1, el1), ns3)
 		}
 		else if (tag == "U64Decode" || tag == "U64WordDecode") {
-			let (e1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, true, nslot, arg)
+			let (e1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, true, nslot, arg)
 			((tag, e1), ns1)
 		}
 		else if (tag == "U64Call") {
 			let (g, args) := arg
 			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, g_pm, nslot, args)
+			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, proj_of, g_pm, nslot, args)
 			ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, ("U64Call", g, args1))
 		}
 		else if (ce_is_u64_un_tag(tag)) {
-			let (u1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, arg)
+			let (u1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, arg)
 			((tag, u1), ns1)
 		}
 		else if (ce_is_u64_bin_tag(tag)) {
-			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, arg.fst)
-			let (b1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns1, arg.snd)
+			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, arg.fst)
+			let (b1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns1, arg.snd)
 			((tag, a1, b1), ns2)
 		}
 		else { (u, nslot) }
 	}
 
-	let ce_sc_rw_expr := {cfg, sc_roots, sc_projs, want_sc, leaf_ctx, nslot, e} => {
+	let ce_sc_rw_expr := {cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, nslot, e} => {
 		let (abis, ar, _, allow_root_let, allow_proj_let) := cfg
 		let (tag, arg) := e
 		if (tag == "Leaf" || tag == "Const" || tag == "Trap") { (e, nslot) }
@@ -5662,56 +5682,56 @@ raw mutual {
 			else { (e, nslot) }
 		}
 		else if (tag == "Stem") {
-			let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, false, nslot, arg)
+			let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, false, nslot, arg)
 			if (want_sc) { (("ScratchStem", x1), ns1) } else { (("Stem", x1), ns1) }
 		}
 		else if (tag == "Fst" || tag == "Snd") {
-			if (ce_sc_may_be_scratch(abis, sc_roots, sc_projs, arg)) {
-				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, true, false, nslot, arg)
+			if (allow_proj_let && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, arg)) {
+				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, true, false, nslot, arg)
 				let op := if (tag == "Fst") { "ScratchFst" } else { "ScratchSnd" }
 				if (want_sc) { ((op, x1), ns1) } else { (("ScratchMat", op, x1), ns1) }
 			} else {
-				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, arg)
+				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, arg)
 				((tag, x1), ns1)
 			}
 		}
 		else if (tag == "Not") {
-			let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, true, nslot, arg)
+			let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, true, nslot, arg)
 			(("Not", x1), ns1)
 		}
 		else if (tag == "IsTag") {
-			if (ce_sc_may_be_scratch(abis, sc_roots, sc_projs, arg.snd)) {
-				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, true, false, nslot, arg.snd)
+			if (allow_proj_let && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, arg.snd)) {
+				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, true, false, nslot, arg.snd)
 				(("ScratchIsTag", arg.fst, x1), ns1)
 			} else {
-				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, arg.snd)
+				let (x1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, arg.snd)
 				(("IsTag", arg.fst, x1), ns1)
 			}
 		}
 		else if (tag == "Fork") {
-			let (a1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, false, nslot, arg.fst)
-			let (b1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, false, ns1, arg.snd)
+			let (a1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, false, nslot, arg.fst)
+			let (b1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, false, ns1, arg.snd)
 			if (want_sc) { (("ScratchFork", a1, b1), ns2) } else { (("Fork", a1, b1), ns2) }
 		}
 		else if (tag == "Eq") {
-			let (a1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, true, nslot, arg.fst)
-			let (b1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, true, ns1, arg.snd)
+			let (a1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, true, nslot, arg.fst)
+			let (b1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, true, ns1, arg.snd)
 			((tag, a1, b1), ns2)
 		}
 		else if (tag == "Apply") {
-			let (a1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, arg.fst)
-			let (b1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, ns1, arg.snd)
+			let (a1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, arg.fst)
+			let (b1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, ns1, arg.snd)
 			((tag, a1, b1), ns2)
 		}
 		else if (tag == "U64Word" || tag == "U64Nat" || tag == "U64Arg" || tag == "U64Ret") {
-			let (u1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, arg)
+			let (u1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, arg)
 			let (u2, ns2) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, u1)
 			((tag, u2), ns2)
 		}
 		else if (tag == "U64PairRet") {
-			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, arg.fst)
+			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, arg.fst)
 			let (a2, ns2) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, a1)
-			let (b1, ns3) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns2, arg.snd)
+			let (b1, ns3) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns2, arg.snd)
 			let (b2, ns4) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns3, b1)
 			(("U64PairRet", a2, b2), ns4)
 		}
@@ -5719,98 +5739,103 @@ raw mutual {
 			let (s1, s2, call_p, b) := arg
 			let (g, args) := call_p
 			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, g_pm, nslot, args)
-			let (b1, ns2) := ce_sc_rw_expr(cfg, ce_del_nat(s2, ce_del_nat(s1, sc_roots)), ce_del_nat(s2, ce_del_nat(s1, sc_projs)), want_sc, leaf_ctx, ns1, b)
+			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, proj_of, g_pm, nslot, args)
+			let (b1, ns2) := ce_sc_rw_expr(cfg, ce_del_nat(s2, ce_del_nat(s1, sc_roots)), ce_del_nat(s2, ce_del_nat(s1, sc_projs)),
+				ce_sc_del_proj(s2, ce_sc_del_proj(s1, proj_of)), want_sc, leaf_ctx, ns1, b)
 			(("U64PairLet", s1, s2, (g, args1), b1), ns2)
 		}
 		else if (tag == "U64PairBox") {
 			let (g, args) := arg
 			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
-			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, g_pm, nslot, args)
+			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, proj_of, g_pm, nslot, args)
 			ce_sc_wrap_expr(abis, ar, allow_proj_let, ns1, ("U64PairBox", g, args1))
 		}
 		else if (tag == "U64Bool") {
 			let (op, ab) := arg
-			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, ab.fst)
+			let (a1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, ab.fst)
 			let (a2, ns2) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, a1)
-			let (b1, ns3) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns2, ab.snd)
+			let (b1, ns3) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns2, ab.snd)
 			let (b2, ns4) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns3, b1)
 			(("U64Bool", op, a2, b2), ns4)
 		}
 		else if (tag == "Let") {
 			let (s, r, b) := arg
 			if (allow_root_let && ce_sc_is_root_rhs(abis, sc_roots, sc_projs, r)) {
-				if (not(ce_sc_slot_esc_expr(cfg, s, [], 4, want_sc, leaf_ctx, b))) {
-					let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, true, false, nslot, r)
-					let (b1, ns2) := ce_sc_rw_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), want_sc, leaf_ctx, ns1, b)
+				if (not(ce_sc_root_escapes(cfg, s, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, b))) {
+					let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, true, false, nslot, r)
+					let (b1, ns2) := ce_sc_rw_expr(cfg, cons(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, ns1, b)
 					(("Let", s, r1, b1), ns2)
 				} else {
-					let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, r)
+					let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, r)
 					let (r2, ns2) := ce_sc_wrap_expr(abis, ar, allow_proj_let, ns1, r1)
-					let (b1, ns3) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), want_sc, leaf_ctx, ns2, b)
+					let (b1, ns3) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, ns2, b)
 					(("Let", s, r2, b1), ns3)
 				}
 			} else if (allow_proj_let && ce_sc_is_proj_rhs(abis, sc_roots, sc_projs, r)) {
-				let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, true, false, nslot, r)
-				let (b1, ns2) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), cons(s, sc_projs), want_sc, leaf_ctx, ns1, b)
+				let orig := ce_sc_origin(abis, sc_roots, proj_of, r.snd)
+				let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, true, false, nslot, r)
+				let (b1, ns2) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), cons(s, sc_projs), ce_sc_add_proj(s, orig, proj_of), want_sc, leaf_ctx, ns1, b)
 				(("Let", s, r1, b1), ns2)
 			} else {
-				let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, r)
+				let (r1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, r)
 				let (r2, ns2) := ce_sc_wrap_expr(abis, ar, allow_proj_let, ns1, r1)
-				let (b1, ns3) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), want_sc, leaf_ctx, ns2, b)
+				let (b1, ns3) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, ns2, b)
 				(("Let", s, r2, b1), ns3)
 			}
 		}
 		else if (tag == "U64Let") {
 			let (s, r, b) := arg
-			let (r1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, r)
+			let (r1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, r)
 			let (r2, ns2) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, r1)
-			let (b1, ns3) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), want_sc, leaf_ctx, ns2, b)
+			let (b1, ns3) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), want_sc, leaf_ctx, ns2, b)
 			(("U64Let", s, r2, b1), ns3)
 		}
 		else if (tag == "U64MemStore" || tag == "U64ByteStore8") {
 			let (bu, ix, v, b) := arg
-			let (bu1, ns0) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, bu)
+			let (bu1, ns0) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, bu)
 			let (bu2, ns0b) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns0, bu1)
-			let (ix1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns0b, ix)
+			let (ix1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns0b, ix)
 			let (ix2, ns1b) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, ix1)
-			let (v1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, ns1b, v)
+			let (v1, ns2) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, ns1b, v)
 			let (v2, ns2b) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns2, v1)
-			let (b1, ns3) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, leaf_ctx, ns2b, b)
+			let (b1, ns3) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, ns2b, b)
 			((tag, bu2, ix2, v2, b1), ns3)
 		}
 		else if (tag == "U64MemInit") {
 			let (s, n_u, b) := arg
-			let (n1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, nslot, n_u)
+			let (n1, ns1) := ce_sc_rw_u64(cfg, sc_roots, sc_projs, proj_of, nslot, n_u)
 			let (n2, ns1b) := ce_sc_wrap_u64(abis, ar, allow_proj_let, ns1, n1)
-			let (b1, ns2) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), want_sc, leaf_ctx, ns1b, b)
+			let (b1, ns2) := ce_sc_rw_expr(cfg, ce_del_nat(s, sc_roots), ce_del_nat(s, sc_projs), ce_sc_del_proj(s, proj_of), false, leaf_ctx, ns1b, b)
 			(("U64MemInit", s, n2, b1), ns2)
 		}
 		else if (tag == "If") {
 			let (c, th, el) := arg
-			let (c1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, true, nslot, c)
+			let (c1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, true, nslot, c)
 			let (c2, ns1b) := ce_sc_wrap_expr(abis, ar, allow_proj_let, ns1, c1)
-			let (th1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, leaf_ctx, ns1b, th)
-			let (el1, ns3) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, leaf_ctx, ns2, el)
+			let (th1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, ns1b, th)
+			let (el1, ns3) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, ns2, el)
 			(("If", c2, th1, el1), ns3)
 		}
 		else if (tag == "Triage") {
 			let (sc, s, ol, os, of_) := arg
 			let r_s := ce_del_nat(s, sc_roots)
-			if (ce_sc_may_be_scratch(abis, sc_roots, sc_projs, sc)) {
-				let (sc1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, true, false, nslot, sc)
-				let (ol1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, leaf_ctx, ns1, ol)
+			if (allow_proj_let && ce_sc_may_be_scratch(abis, sc_roots, sc_projs, sc)) {
+				let orig := ce_sc_origin(abis, sc_roots, proj_of, sc)
+				let (sc1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, true, false, nslot, sc)
+				let (ol1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, ns1, ol)
 				let p_s := cons(s, sc_projs)
-				let (os1, ns3) := ce_sc_rw_expr(cfg, r_s, p_s, want_sc, leaf_ctx, ns2, os)
-				let (of1, ns4) := ce_sc_rw_expr(cfg, ce_del_nat(succ(s), r_s), cons(succ(s), p_s), want_sc, leaf_ctx, ns3, of_)
+				let po_s := ce_sc_add_proj(s, orig, proj_of)
+				let (os1, ns3) := ce_sc_rw_expr(cfg, r_s, p_s, po_s, want_sc, leaf_ctx, ns2, os)
+				let (of1, ns4) := ce_sc_rw_expr(cfg, ce_del_nat(succ(s), r_s), cons(succ(s), p_s), ce_sc_add_proj(succ(s), orig, po_s), want_sc, leaf_ctx, ns3, of_)
 				(("ScratchTriage", sc1, s, ol1, os1, of1), ns4)
 			} else {
-				let (sc1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, false, false, nslot, sc)
+				let (sc1, ns1) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, false, false, nslot, sc)
 				let (sc2, ns1b) := ce_sc_wrap_expr(abis, ar, allow_proj_let, ns1, sc1)
-				let (ol1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, want_sc, leaf_ctx, ns1b, ol)
+				let (ol1, ns2) := ce_sc_rw_expr(cfg, sc_roots, sc_projs, proj_of, want_sc, leaf_ctx, ns1b, ol)
 				let p_s := ce_del_nat(s, sc_projs)
-				let (os1, ns3) := ce_sc_rw_expr(cfg, r_s, p_s, want_sc, leaf_ctx, ns2, os)
-				let (of1, ns4) := ce_sc_rw_expr(cfg, ce_del_nat(succ(s), r_s), ce_del_nat(succ(s), p_s), want_sc, leaf_ctx, ns3, of_)
+				let po_s := ce_sc_del_proj(s, proj_of)
+				let (os1, ns3) := ce_sc_rw_expr(cfg, r_s, p_s, po_s, want_sc, leaf_ctx, ns2, os)
+				let (of1, ns4) := ce_sc_rw_expr(cfg, ce_del_nat(succ(s), r_s), ce_del_nat(succ(s), p_s), ce_sc_del_proj(succ(s), po_s), want_sc, leaf_ctx, ns3, of_)
 				(("Triage", sc2, s, ol1, os1, of1), ns4)
 			}
 		}
@@ -5818,7 +5843,7 @@ raw mutual {
 			let (g, args) := arg
 			let g_pm := if (nat_lt(g, raw_len(abis))) { raw_nth(abis, g).fst } else { [] }
 			let g_ret := nat_lt(g, raw_len(abis)) && raw_nth(abis, g).snd
-			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, g_pm, nslot, args)
+			let (args1, ns1) := ce_sc_rw_args(cfg, sc_roots, sc_projs, proj_of, g_pm, nslot, args)
 			if (not(want_sc) && not(g_ret)) {
 				ce_sc_wrap_expr(abis, ar, allow_proj_let, ns1, ("Call", g, args1))
 			} else {
@@ -5838,13 +5863,32 @@ raw let rec ce_sc_rewrite_fns := {abis, abis_rem, ar, ar_rem, nbr, fns, idx} =>
 		let is_self_rec_non_sc := not(ret_sc) && ce_sc_expr_calls_fn(idx, body)
 		let cfg := (abis, ar, nbr, not(fn_has_apply) && not(is_self_rec_non_sc), not(fn_has_apply))
 		let start_slot := raw_nat_max(arity, ce_fo_max_slot(body))
-		let (b1, ns1) := ce_sc_rw_expr(cfg, ce_mask_slots(pm, 0), [], ret_sc, not(ret_sc), start_slot, body)
+		let (b1, ns1) := ce_sc_rw_expr(cfg, ce_mask_slots(pm, 0), [], [], ret_sc, false, start_slot, body)
 		let b2 :=
-			if (not(ret_sc) && not(fn_has_apply) && ce_sc_expr_allocs(abis, b1) && not(ce_sc_expr_calls_fn(idx, b1))) {
+			if (not(ret_sc) && not(fn_has_apply) && ce_sc_expr_allocs(abis, false, b1) && not(ce_sc_expr_calls_fn(idx, b1))) {
 				("ScratchScope", ns1, b1)
 			} else { b1 }
 		let nl := raw_nat_sub(raw_nat_max(arity, ce_fo_max_slot(b2)), arity)
 		cons(("FoFn", (arity, nl), b2), ce_sc_rewrite_fns(abis, abis_rem.tail, ar, ar_rem.tail, nbr, fns.tail, succ(idx)))
+	}
+
+raw let rec ce_sc_converge := {fns, ar, nbr, entry, abis, n, fuel} =>
+	if (is_zero(fuel)) { (false, abis) }
+	else {
+		let (ok_s, abis1) := ce_sc_shrink_fix(fns, ar, nbr, entry, abis, raw_nat_add(raw_nat_mul(n, 2), 20))
+		if (not(ok_s)) { (false, abis1) }
+		else if (not(ce_sc_has_any_ret(abis1))) { (true, abis1) }
+		else {
+			let bases := ce_sc_bases_fix(fns, abis1, ce_repeat_bool(n, false), n)
+			let abis2 := ce_sc_prune_ret_bases(abis1, bases)
+			if (abis2 != abis1) { ce_sc_converge(fns, ar, nbr, entry, abis2, n, nat_pred(fuel)) }
+			else {
+				let used := ce_sc_used_fix(abis1, ar, nbr, fns, [], raw_nat_add(n, 4))
+				let abis3 := ce_sc_prune_abis(0, abis1, used)
+				if (abis3 == abis1) { (true, abis1) }
+				else { ce_sc_converge(fns, ar, nbr, entry, abis3, n, nat_pred(fuel)) }
+			}
+		}
 	}
 
 raw let ce_scratch_mod_fns := {fns, entry} => {
@@ -5852,26 +5896,22 @@ raw let ce_scratch_mod_fns := {fns, entry} => {
 	let ar := ce_sc_ar_fix(fns, ce_repeat_bool(n, false), raw_nat_add(n, 2))
 	let nbr := ce_sc_nbr_fix(fns, ce_repeat_bool(n, false), raw_nat_add(n, 2))
 	let abis0 := ce_sc_init_abis(fns, 0, entry, ar, nbr)
-	let abis1 := ce_sc_shrink_fix(fns, ar, nbr, entry, abis0, 20)
-	let bases := ce_sc_bases_fix(fns, abis1, ce_repeat_bool(n, false), n)
-	let abis1b := ce_sc_prune_ret_bases(abis1, bases)
-	let abis1c := if (abis1b == abis1) { abis1 } else { ce_sc_shrink_fix(fns, ar, nbr, entry, abis1b, 20) }
-	if (not(ce_sc_has_any_ret(abis1c))) { fns }
+	let abis0a := ce_sc_filter_ret_ok(fns, abis0, abis0, ar, nbr)
+	let bases0 := ce_sc_bases_fix(fns, abis0a, ce_repeat_bool(n, false), n)
+	let abis0b := ce_sc_prune_ret_bases(abis0a, bases0)
+	if (not(ce_sc_has_any_ret(abis0b))) { fns }
 	else {
-		let used := ce_sc_used_fns(abis1c, abis1c, ar, ar, nbr, fns, 0, [])
-		let abis2 := ce_sc_shrink_fix(fns, ar, nbr, entry, ce_sc_prune_abis(0, abis1c, used), 20)
-		let bases2 := ce_sc_bases_fix(fns, abis2, ce_repeat_bool(n, false), n)
-		let abis3 := ce_sc_prune_ret_bases(abis2, bases2)
-		if (not(ce_sc_has_any_ret(abis3))) { fns }
-		else { ce_sc_rewrite_fns(abis3, abis3, ar, ar, nbr, fns, 0) }
+		let used0 := ce_sc_used_fix(abis0b, ar, nbr, fns, [], raw_nat_add(n, 4))
+		let abis0c := ce_sc_prune_abis(0, abis0b, used0)
+		let (ok_c, abis_fin) := ce_sc_converge(fns, ar, nbr, entry, abis0c, n, raw_nat_add(raw_nat_mul(n, 2), 10))
+		if (not(ok_c) || not(ce_sc_has_any_ret(abis_fin))) { fns }
+		else { ce_sc_rewrite_fns(abis_fin, abis_fin, ar, ar, nbr, fns, 0) }
 	}
 }
 
-/// Certified `FO_IR -> FO_IR` optimizer (copy-prop, dead pure-`Let`, `U64`/`F64` box/unbox elimination,
-/// leaf peer inlining, compaction, internal-worker `U64`/`F64` + 2-scalar `U64Pair` unboxing, and
-/// generalized bit-31-tagged local ADT bump arena).
-/// Returns `pair(opt_fo_mod, remap)` satisfying `Fo.verify_opt_mod(raw_fo_mod, opt_fo_mod, remap) == true`.
-raw ce_opt_mod :: {raw_fo_mod : Tree} -> Tree :=> {
+/// Certified pure-tree `FO_IR -> FO_IR` optimizer (copy-prop, dead pure-`Let`, leaf peer inlining,
+/// and compaction, without unboxing or local scratch-arena rewrites).
+raw ce_opt_mod_tree :: {raw_fo_mod : Tree} -> Tree :=> {
 	let (_, payload) := raw_fo_mod
 	let (fns0, entry0) := payload
 	let fns1 := ce_simp_fns(true, fns0)
@@ -5882,6 +5922,18 @@ raw ce_opt_mod :: {raw_fo_mod : Tree} -> Tree :=> {
 	let fns3 := ce_compact_fns(fns2b, 0, live, remap)
 	let e_hit := raw_assoc_lookup(remap, entry0)
 	let entry1 := if (is_stem(e_hit)) { e_hit.fst } else { entry0 }
+	(("FoMod", fns3, entry1), remap)
+}
+
+/// Certified `FO_IR -> FO_IR` optimizer (copy-prop, dead pure-`Let`, `U64`/`F64` box/unbox elimination,
+/// leaf peer inlining, compaction, internal-worker `U64`/`F64` + 2-scalar `U64Pair` unboxing, and
+/// generalized bit-31-tagged local ADT bump arena).
+/// Returns `pair(opt_fo_mod, remap)` satisfying `Fo.verify_opt_mod(raw_fo_mod, opt_fo_mod, remap) == true`.
+raw ce_opt_mod :: {raw_fo_mod : Tree} -> Tree :=> {
+	let (_, payload) := raw_fo_mod
+	let (fns0, _) := payload
+	let (tree_mod, remap) := ce_opt_mod_tree(raw_fo_mod)
+	let (_, fns3, entry1) := tree_mod
 	let fns4 := ce_unbox_mod_fns(fns3, entry1, fns0, remap)
 	let fns5 := ce_scratch_mod_fns(fns4, entry1)
 	(("FoMod", fns5, entry1), remap)
@@ -5960,11 +6012,11 @@ raw let ce_try_tuple_fix := {cfg, entry_cir, used0} => {
 						let (i0, st1) := st_reserve_fn(st0, ("Top", entry_cir, "None", t))
 						let (i1, st2) := st_reserve_fn(st1, ("InnerFix", t))
 						let lctx0 := (ce_zip_slots(e_ps, 0), recs, e_ar, 0, 0, CE_BCTX_INIT)
-						let (fo0, ms0, st3, _) := ce_lower_expr(cfg, lctx0, st2, e_body)?
+						let (fo0, ms0, st3, _) := ce_lower_top(cfg, lctx0, st2, e_body)?
 						let fn0 := ("FoFn", (e_ar, raw_nat_sub(raw_nat_max(e_ar, ms0), e_ar)), fo0)
 						let st4 := st_finish_fn(st3, i0, fn0)
 						let lctx1 := (ce_zip_slots(o_ps, 0), recs, o_ar, 0, 0, CE_BCTX_INIT)
-						let (fo1, ms1, st5, _) := ce_lower_expr(cfg, lctx1, st4, o_body)?
+						let (fo1, ms1, st5, _) := ce_lower_top(cfg, lctx1, st4, o_body)?
 						let fn1 := ("FoFn", (o_ar, raw_nat_sub(raw_nat_max(o_ar, ms1), o_ar)), fo1)
 						ce_finish_mod(pre, st_finish_fn(st5, i1, fn1))
 					}
@@ -6000,7 +6052,7 @@ raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : T
 				[(sn_opt.snd, ce_mk_rec(entry_idx, raw_nat_sub(arity, cap_cnt), ce_range_nats(0, cap_cnt)))]
 			} else { [] }
 		let lctx0 := (env0, recs0, arity, 0, 0, CE_BCTX_INIT)
-		let (fo_body, max_slot, st3, _) := ce_lower_expr(cfg, lctx0, st2, body_c)?
+		let (fo_body, max_slot, st3, _) := ce_lower_top(cfg, lctx0, st2, body_c)?
 		let num_loc := raw_nat_sub(raw_nat_max(arity, max_slot), arity)
 		let fo_fn := ("FoFn", (arity, num_loc), fo_body)
 		let st4 :=

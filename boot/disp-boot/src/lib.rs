@@ -572,6 +572,7 @@ fn compile_target_to_x86(
     validate: u32,
     budget: &mut i64,
 ) -> Result<(u64, Vec<u32>, Vec<u8>), String> {
+    a.begin_scope();
     let none_tag = a.encode_disp_string("None");
     let none_opt = a.fork(none_tag, arena::LEAF_ID);
     let r1 = a.reduce(extract_fn, prelude_h, budget).map_err(|_| "core_extract apply 1")?;
@@ -580,28 +581,42 @@ fn compile_target_to_x86(
     let r4 = a.reduce(r3, cir_disp, budget).map_err(|_| "core_extract apply 4")?;
     let ext_res = a.reduce(r4, none_opt, budget).map_err(|_| "core_extract apply 5")?;
     let arena::Node::Fork(tag_h, pay_h) = a.node(ext_res) else {
+        a.end_scope(&[]);
         return Err("core_extract returned non-fork".into());
     };
     if a.decode_disp_string(tag_h).as_deref() != Some("Ok") {
         let msg = a.decode_disp_string(pay_h).unwrap_or_else(|| "unknown error".into());
+        a.end_scope(&[]);
         return Err(msg);
     }
     // Ok(pair(raw_fo_mod, pair(opt_fo_mod, prov)))
     let arena::Node::Fork(_, rest) = a.node(pay_h) else {
+        a.end_scope(&[]);
         return Err("bad core_extract Ok payload".into());
     };
     let arena::Node::Fork(opt_fo_mod, _) = a.node(rest) else {
+        a.end_scope(&[]);
         return Err("bad core_extract opt_fo_mod".into());
     };
-    let arity = extract_fo_mod_arity(a, opt_fo_mod).ok_or("cannot decode FoMod arity")?;
+    let arity = match extract_fo_mod_arity(a, opt_fo_mod) {
+        Some(ar) => ar,
+        None => {
+            a.end_scope(&[]);
+            return Err("cannot decode FoMod arity".into());
+        }
+    };
     let check = a.reduce(validate, fn_val, budget).map_err(|_| "view validation failed")?;
     let checked = a.reduce(check, pay_h, budget).map_err(|_| "view validation failed")?;
     let arena::Node::Fork(tag, fo_emit) = a.node(checked) else {
+        a.end_scope(&[]);
         return Err("invalid compiler view result".into());
     };
     if a.decode_disp_string(tag).as_deref() != Some("Ok") {
-        return Err(a.decode_disp_string(fo_emit).unwrap_or_else(|| "unverified compiler binding".into()));
+        let msg = a.decode_disp_string(fo_emit).unwrap_or_else(|| "unverified compiler binding".into());
+        a.end_scope(&[]);
+        return Err(msg);
     }
+    a.end_scope(&[fo_emit]);
     let em_res = a.reduce(emit_fn, fo_emit, budget).map_err(|_| "x86_emit_fo_mod failed")?;
     let arena::Node::Fork(code_h, tc_h) = a.node(em_res) else {
         return Err("x86_emit_fo_mod did not return pair(code, tconsts)".into());
@@ -648,6 +663,7 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
     let checked_view = cli_mod.get_export("cli_checked_view_fo").ok_or("missing compiler view validator")?;
     let mut budget = 60_000_000_000i64;
     let mut compile = |a: &mut arena::Arena, name: &str, module: &stage0::CompiledModule, core: u32| {
+        let t0 = std::time::Instant::now();
         let value = module.get_binding(name).ok_or_else(|| format!("unknown compiler view: {name}"))?;
         let expr = module
             .export_cirs
@@ -669,7 +685,7 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         if !(1..=6).contains(&arity) {
             return Err(format!("unsupported arity for {name}: {arity}"));
         }
-        eprintln!("disp-boot: compiled {name} ({} bytes)", code.len());
+        eprintln!("disp-boot: compiled {name} ({} bytes, {:.1}s)", code.len(), t0.elapsed().as_secs_f64());
         Ok((value, arity, constants, code))
     };
 
@@ -684,19 +700,45 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
         ("fx_collect_lbls_u64", &fo_mod, fo),
         ("fx_emit_pseudos_bytes", &fo_mod, fo),
         ("x86_emit_instr", &fo_mod, fo),
+        ("ce_simp_fns", &ce_mod, ce),
+        ("ce_scratch_mod_fns", &ce_mod, ce),
+        ("ce_lower_top", &ce_mod, ce),
         ("x86_emit_fo_mod", &fo_mod, fo),
         ("core_extract_fo_mod", &ce_mod, ce),
     ] {
         let view = compile(&mut a, name, module, core)?;
         let (value, arity, constants, code) = &view;
         let handles: Vec<_> = constants.iter().copied().map(u64::from).collect();
-        a.register_x86_morphism_bytes(*value, code, &handles, *arity as u32, true, 256, false);
+        a.register_x86_morphism_bytes(
+            *value,
+            code,
+            &handles,
+            *arity as u32,
+            true,
+            crate::morphism::DEFAULT_TREE_MEM_WORDS,
+            false,
+        );
         ready.insert(name, view);
     }
 
     let requested = cli_mod.get_export("CLI_SELF_JIT_TARGETS").ok_or("missing compiler view list")?;
     let targets = a.decode_x86_handle_list(requested).ok_or("invalid compiler view list")?;
     let core = stage0::encode_core_map_disp(&mut a, &cli_mod.core_map);
+    if cli_mod.get_binding("certify_extraction").is_some() {
+        let view = compile(&mut a, "certify_extraction", &cli_mod, core)?;
+        let (value, arity, constants, code) = &view;
+        let handles: Vec<_> = constants.iter().copied().map(u64::from).collect();
+        a.register_x86_morphism_bytes(
+            *value,
+            code,
+            &handles,
+            *arity as u32,
+            true,
+            crate::morphism::DEFAULT_TREE_MEM_WORDS,
+            false,
+        );
+        ready.insert("certify_extraction", view);
+    }
     let mut compiled_jits = Vec::with_capacity(targets.len());
     for target in targets {
         let name = a.decode_disp_string(target as u32).ok_or("invalid compiler view name")?;
