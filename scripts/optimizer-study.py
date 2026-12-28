@@ -75,7 +75,7 @@ def summarize(log, cohort, elapsed):
 # These fresh-process observations are made after promotion. They never
 # participate in selection, pricing or the decision to promote.
 CONFIRM = ["char:Char.is_ws", "parser:at_eof", "nat:Nat.max", "raw_util:raw_nth"]
-OPTIMIZER = ["flywheel/policy:Policy.rank", "search/trial:Search.won", "flywheel/generation:generation_choose"]
+OPTIMIZER = ["legacy_compiler/flywheel/policy:Policy.rank", "search/trial:Search.won", "legacy_compiler/flywheel/generation:generation_choose"]
 
 
 def read_object(store, kind, key):

@@ -1,9 +1,9 @@
 // lint-allow-file(no-tree-type, no-raw-tag-pair)
 open use raw "../prelude.disp"
 open use raw "../list.disp"
-open use raw "../flywheel/accumulate.disp"
-open use raw "../flywheel/cert.disp"
-open use "../wasm/fo_compiler.disp"
+open use raw "../legacy_compiler/flywheel/accumulate.disp"
+open use raw "../legacy_compiler/flywheel/cert.disp"
+open use "../legacy_compiler/fo_compiler.disp"
 
 let xs := ("Var", 0)
 let ys := ("Var", 1)

@@ -1,5 +1,5 @@
 //! Minimal C-ABI bridge (`TreeCtx`, `X86TreeCtx`/`NativeTreeCtx`, `CallMemo`, `rt_*`) letting
-//! native x86-64 (`lib/x86/fo_x86.disp`) and AArch64 (`lib/aarch64/fo_aarch64.disp`) code
+//! native x86-64 (`lib/legacy_compiler/fo_x86.disp`) and AArch64 (`lib/legacy_compiler/fo_aarch64.disp`) code
 //! read & allocate in the hash-consed `Arena`.
 
 use crate::arena::{Arena, LEAF_ID};
@@ -12,7 +12,7 @@ pub(crate) type CallMemo = FxHashMap<(u32, u64, u64, u64), u64>;
 pub(crate) const STUCK: u64 = u64::MAX;
 
 /// Context passed in `RDI` (x86-64) or `X0` (AArch64) to native tree functions
-/// (`#[repr(C)]` layout pinned by `lib/x86/fo_x86.disp` and `lib/aarch64/fo_aarch64.disp`).
+/// (`#[repr(C)]` layout pinned by `lib/legacy_compiler/fo_x86.disp` and `lib/legacy_compiler/fo_aarch64.disp`).
 #[repr(C)]
 pub struct TreeCtx {
     pub(crate) arena: *mut Arena,
@@ -55,7 +55,7 @@ impl TreeCtx {
 
 /// Fixed `#[repr(C)]` context passed in `RDI` (x86-64) or `X0` (AArch64) to compiled tree functions.
 ///
-/// Layout MUST match `lib/x86/fo_x86.disp` and `lib/aarch64/fo_aarch64.disp` byte offsets (`+0` through `+128`):
+/// Layout MUST match `lib/legacy_compiler/fo_x86.disp` and `lib/legacy_compiler/fo_aarch64.disp` byte offsets (`+0` through `+128`):
 /// - `+0..+40`: embedded `TreeCtx` (`arena`, `base_ptr`, `nodes_adj`, `base_len`, `call_memo`)
 /// - `+40..+96`: vtable pointers to `rt_*` helpers
 /// - `+96`: `tconsts_ptr` (`*const u64` of arena handles)

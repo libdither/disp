@@ -10,12 +10,12 @@ raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../io.disp"
-raw open use raw "fo_aarch64.disp"
+raw open use raw "../legacy_compiler/fo_aarch64.disp"
 raw open use raw "../search/trial.disp"
 raw open use raw "../frontend/state.disp"
 raw open use raw "../frontend/loader.disp"
-raw open use raw "../flywheel/core_extract.disp"
-raw open use raw "../flywheel/certified_extract.disp"
+raw open use raw "../legacy_compiler/flywheel/core_extract.disp"
+raw open use raw "../legacy_compiler/flywheel/certified_extract.disp"
 
 raw let eff_bind := IO.bind
 

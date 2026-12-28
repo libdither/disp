@@ -9,7 +9,7 @@ open use raw "../wasm/u64.disp"
 open use raw "isa.disp"
 open use raw "emit.disp"
 open use raw "sim.disp"
-open use raw "fo_aarch64.disp"
+open use raw "../legacy_compiler/fo_aarch64.disp"
 
 let A64_PROOF_FUEL := 32768
 let later := {go, x} => (go, x).snd

@@ -112,7 +112,7 @@ class GpuTelemetrySampler:
 
 
 def make_policy_prompts(count: int) -> list[str]:
-    """Generate realistic Disp recursive optimizer prompts matching lib/flywheel/recursive.disp."""
+    """Generate realistic Disp recursive optimizer prompts matching lib/legacy_compiler/flywheel/recursive.disp."""
     exclusions = ["*BOIEAL/RXM", "*B/X", "*BO/X", "*B/RXM", "*E/X", "*BOI/RX", "*BI/XM", "*BOEA/RX"]
     examples_pool = [
         "arity 1 winner B/X\narity 2 winner O/X\n",

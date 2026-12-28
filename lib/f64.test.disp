@@ -2,7 +2,7 @@
 open use "surface.disp"
 open use raw "wasm/u64.disp"
 open use raw "f64.disp"
-open use "wasm/fo_compiler.disp"
+open use "legacy_compiler/fo_compiler.disp"
 
 let f_neg0 := F64.of_hex("8000000000000000")
 let f_two := F64.of_hex("4000000000000000")

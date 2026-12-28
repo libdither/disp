@@ -8,9 +8,9 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 open use "../int_c.disp"
-open use "./cart_cube.disp"
-open use "./kan_core.disp"
-open use "./cart_s1.disp"
+open use "cart_cube.disp"
+open use "kan_core.disp"
+open use "cart_s1.disp"
 
 let elab_settings := cons(("seed_depth", 18), elab_settings)
 

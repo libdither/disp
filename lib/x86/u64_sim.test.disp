@@ -6,7 +6,7 @@ open use raw "../wasm/u64.disp"
 open use raw "isa.disp"
 open use raw "eval.disp"
 open use raw "lower.disp"
-open use raw "fo_x86.disp"
+open use raw "../legacy_compiler/fo_x86.disp"
 open use raw "verify.disp"
 open use raw "sim.disp"
 

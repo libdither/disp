@@ -636,8 +636,8 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
     let mut a = arena::Arena::new();
     let mut compiler = stage0::Stage0Compiler::default();
     let cli_p = repo_root.join("lib/frontend/cli.disp");
-    let ce_p = repo_root.join("lib/flywheel/core_extract.disp");
-    let fo_p = repo_root.join("lib/x86/fo_x86.disp");
+    let ce_p = repo_root.join("lib/legacy_compiler/flywheel/core_extract.disp");
+    let fo_p = repo_root.join("lib/legacy_compiler/fo_x86.disp");
     let elf_p = repo_root.join("lib/x86/elf64.disp");
 
     let cli_mod = compiler.compile_file(&mut a, &cli_p, true, Vec::new())?;
@@ -647,14 +647,14 @@ pub fn bootstrap_elf64_disp(repo_root: &Path, out_path: &Path) -> Result<usize, 
     let ce_mod = compiler.compile_file(&mut a, &ce_p, true, Vec::new())?;
     let extract_fn = ce_mod
         .get_export("core_extract_fo_mod")
-        .ok_or("lib/flywheel/core_extract.disp missing 'core_extract_fo_mod'")?;
+        .ok_or("lib/legacy_compiler/flywheel/core_extract.disp missing 'core_extract_fo_mod'")?;
     let prelude_h = ce_mod
         .get_export("fo_default_prelude")
-        .ok_or("lib/flywheel/core_extract.disp missing 'fo_default_prelude'")?;
+        .ok_or("lib/legacy_compiler/flywheel/core_extract.disp missing 'fo_default_prelude'")?;
     let fo_mod = compiler.compile_file(&mut a, &fo_p, true, Vec::new())?;
     let emit_x86_fn = fo_mod
         .get_export("x86_emit_fo_mod")
-        .ok_or("lib/x86/fo_x86.disp missing 'x86_emit_fo_mod'")?;
+        .ok_or("lib/legacy_compiler/fo_x86.disp missing 'x86_emit_fo_mod'")?;
     let elf_mod = compiler.compile_file(&mut a, &elf_p, true, Vec::new())?;
     let emit_split = elf_mod
         .get_export("x86_emit_elf64_io_jit_split")

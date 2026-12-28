@@ -1,6 +1,6 @@
 //! Native x86-64 & AArch64 morphisms: side table mapping a Disp definition's arena handle (`spec`)
 //! to certified native machine code (`MappedX86` / `MappedAarch64` + `tconsts`) emitted by
-//! `lib/x86/fo_x86.disp` or `lib/aarch64/fo_aarch64.disp`.
+//! `lib/legacy_compiler/fo_x86.disp` or `lib/legacy_compiler/fo_aarch64.disp`.
 //!
 //! Zero Cranelift, zero Wasm. Reflection (`triage`, `tree_eq`, `dump`) never sees
 //! this table; `--strict-kernel` clears/disables all morphisms for straight-eval audit.

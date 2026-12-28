@@ -263,8 +263,8 @@ class TestRealRepoGraph(unittest.TestCase):
                 if driver == "scripts/native-check.py" and path in native_check_suite_only:
                     continue
                 if driver == "boot/disp-boot/src/lib.rs" and path in (
-                    "lib/frontend/cli.disp", "lib/flywheel/core_extract.disp",
-                    "lib/x86/fo_x86.disp", "lib/x86/elf64.disp",
+                    "lib/frontend/cli.disp", "lib/legacy_compiler/flywheel/core_extract.disp",
+                    "lib/legacy_compiler/fo_x86.disp", "lib/x86/elf64.disp",
                 ):
                     # Compiler bootstrap inputs (not unit-tested inside `cargo test`), still fail-closed full.
                     r = ca.analyze_changes([path], event_name="pull_request", repo_root=ROOT, graph=g)

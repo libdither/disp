@@ -9,14 +9,14 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Build a minimal isolated repo copy with mock compilers (zero Cargo / real build).
 repo="$tmp/repo"
-mkdir -p "$repo"/{bin,scripts,boot/disp-boot/src,core,lib/frontend,lib/flywheel,lib/x86}
+mkdir -p "$repo"/{bin,scripts,boot/disp-boot/src,core,lib/frontend,lib/legacy_compiler/flywheel,lib/x86}
 cp bin/disp "$repo/bin/disp"
 cp scripts/{bootstrap.sh,capped.sh,compiler-key.sh,compiler-inputs.awk} "$repo/scripts/"
 chmod +x "$repo/bin/disp" "$repo/scripts/bootstrap.sh" "$repo/scripts/capped.sh" "$repo/scripts/compiler-key.sh"
 
 # Minimal compiler input graph so compiler-key.sh computes a real deterministic key.
-for f in lib/frontend/cli.disp lib/flywheel/meta_standalone.disp lib/flywheel/core_extract.disp \
-         lib/x86/fo_x86.disp lib/x86/elf64.disp scripts/native-view.disp \
+for f in lib/frontend/cli.disp lib/legacy_compiler/flywheel/meta_standalone.disp lib/legacy_compiler/flywheel/core_extract.disp \
+         lib/legacy_compiler/fo_x86.disp lib/x86/elf64.disp scripts/native-view.disp \
          boot/disp-boot/Cargo.toml boot/disp-boot/Cargo.lock boot/disp-boot/src/main.rs; do
   echo "// $f" > "$repo/$f"
 done

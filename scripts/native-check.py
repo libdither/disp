@@ -110,7 +110,7 @@ def fixtures(exe):
         check(exe, ["test", "core/kernel.test.disp", "core/power_kernels.test.disp"])
         check(exe, ["test", "lib/frontend/module.test.disp", "lib/frontend/parse.test.disp",
                     "lib/tests/native_sugar.test.disp", "lib/tests/generation.test.disp",
-                    "lib/flywheel/evidence.test.disp", "lib/search/trial.test.disp", "lib/flywheel/policy.test.disp"])
+                    "lib/legacy_compiler/flywheel/evidence.test.disp", "lib/search/trial.test.disp", "lib/legacy_compiler/flywheel/policy.test.disp"])
         driver_fixture(exe, Path(tmp))
 
 
@@ -133,7 +133,7 @@ esac
     args = ["run", "--raw", "--allow-all-io", "test/generation-fixture.disp", "--", host, "auto"]
     trace = tmp / "measure.log"
     expected = ["train lib/frontend", "build x86 lex", "replay", "check"]
-    for path in ("lib/tools", "lib/flywheel"):
+    for path in ("lib/tools", "lib/legacy_compiler/flywheel"):
         expected.append("profile " + path)
         expected.extend(f"pair {path} {side}" for side in ("old", "new", "old", "new", "old"))
     for uses, accepted in (("1000", True), ("750", False)):
@@ -158,7 +158,7 @@ WEIGHTS = {
     "wasm/proofs": 236, "tests/cart_ua": 230, "search/repr_difflist": 222,
     "tests/flywheel_closed": 191, "search/scorer": 174, "tests/presheaf_laws": 138,
     "bench/verify_pilot": 123, "tests/cart_cubical": 120, "search/refine": 119, "domain": 104,
-    "flywheel/kernel_cert": 82, "tests/per": 60, "frontend/binding_filter": 180,
+    "legacy_compiler/flywheel/kernel_cert": 82, "tests/per": 60, "frontend/binding_filter": 180,
     "wire/bit_proof": 310, "wire/x86_loop_proof": 310, "wire/search": 230,
     "wire/evolve": 205, "wire/array_sum": 190, "wire/sum4": 185, "wire/synth_cert": 175,
     "wire/bit_laws": 100, "wire/rt_fork": 90, "wire/code_slot": 80, "wire/sym_gate": 65, "wire/rev": 65,

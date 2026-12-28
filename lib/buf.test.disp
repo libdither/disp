@@ -4,9 +4,9 @@ open use "surface.disp"
 open use "raw_util.disp"
 open use raw "wasm/u64.disp"
 open use raw "buf.disp"
-open use "wasm/fo_compiler.disp"
-open use raw "flywheel/core_extract.disp"
-open use raw "x86/fo_x86.disp"
+open use "legacy_compiler/fo_compiler.disp"
+open use raw "legacy_compiler/flywheel/core_extract.disp"
+open use raw "legacy_compiler/fo_x86.disp"
 open use raw "x86/verify.disp"
 
 let u0 := U64.zero

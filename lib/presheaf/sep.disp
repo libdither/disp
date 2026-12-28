@@ -19,7 +19,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
-open use "./linear.disp"
+open use "linear.disp"
 
 // `Sep.frame_apply` chains `Day.eval` and `Day.intro` through nested `Linear.tensor` Sigmas.
 let elab_settings := cons(("seed_depth", 10), elab_settings)

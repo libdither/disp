@@ -19,8 +19,8 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
-open use "./cubical.disp"
-open use "./cubical_kan.disp"
+open use "cubical.disp"
+open use "cubical_kan.disp"
 
 // Filling an open 2-box unpacks the nested Sigma box before matching `mk_sq` corners.
 let elab_settings := cons(("seed_depth", 12), elab_settings)

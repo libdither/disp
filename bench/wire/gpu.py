@@ -844,7 +844,7 @@ def emit_spv_modules(out_dir: Path) -> dict[str, int]:
         'open use raw "lib/io.disp"\n'
         'open use raw "lib/gpu/spirv.disp"\n'
         'open use raw "lib/gpu/surface.disp"\n'
-        'open use raw "lib/flywheel/elf_audit.disp"\n'
+        'open use raw "lib/legacy_compiler/flywheel/elf_audit.disp"\n'
         'open use "lib/wire/gpu_wire.disp"\n'
         'let eff_bind := IO.bind\n'
         'let rec emit := {ps} =>\n'

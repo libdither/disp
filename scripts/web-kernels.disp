@@ -8,9 +8,9 @@ raw open use raw "../lib/io.disp"
 raw open use raw "../lib/search/trial.disp"
 raw open use raw "../lib/frontend/frontend.disp"
 raw open use raw "../lib/frontend/loader.disp"
-raw open use raw "../lib/flywheel/core_extract.disp"
-raw open use raw "../lib/flywheel/certified_extract.disp"
-raw open use "../lib/wasm/fo_compiler.disp"
+raw open use raw "../lib/legacy_compiler/flywheel/core_extract.disp"
+raw open use raw "../lib/legacy_compiler/flywheel/certified_extract.disp"
+raw open use "../lib/legacy_compiler/fo_compiler.disp"
 raw open use raw "../lib/wasm/emit.disp"
 
 raw let eff_bind := IO.bind

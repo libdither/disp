@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRELUDE = '''raw open use raw "lib/prelude.disp"
 raw open use raw "lib/list.disp"
 raw open use raw "lib/io.disp"
-raw open use raw "lib/flywheel/elf_audit.disp"
+raw open use raw "lib/legacy_compiler/flywheel/elf_audit.disp"
 raw open use raw "lib/wasm/u64.disp"
 raw open use raw "lib/search/trial.disp"
 

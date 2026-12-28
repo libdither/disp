@@ -36,20 +36,20 @@ raw open use raw "../tools/core_export.disp"
 raw open use raw "../tools/core_trees.disp"
 raw open use raw "../graph/store.disp"
 raw open use raw "../x86/emit.disp"
-raw open use raw "../x86/fo_x86.disp"
+raw open use raw "../legacy_compiler/fo_x86.disp"
 raw open use raw "../x86/elf64.disp"
 raw open use raw "../x86/verify.disp"
 raw open use raw "../aarch64/isa.disp"
 raw open use raw "../aarch64/emit.disp"
-raw open use raw "../aarch64/fo_aarch64.disp"
-raw open use raw "../flywheel/certified_extract.disp"
+raw open use raw "../legacy_compiler/fo_aarch64.disp"
+raw open use raw "../legacy_compiler/flywheel/certified_extract.disp"
 raw open use raw "../search/trial.disp"
 raw open use raw "program.disp"
-raw open use raw "../flywheel/core_extract.disp"
-raw open use raw "../flywheel/compiler.disp"
-raw open use raw "../flywheel/generation.disp"
-raw open use raw "../flywheel/compiler_store.disp"
-raw open use raw "../flywheel/policy.disp"
+raw open use raw "../legacy_compiler/flywheel/core_extract.disp"
+raw open use raw "../legacy_compiler/flywheel/compiler.disp"
+raw open use raw "../legacy_compiler/flywheel/generation.disp"
+raw open use raw "../legacy_compiler/flywheel/compiler_store.disp"
+raw open use raw "../legacy_compiler/flywheel/policy.disp"
 raw open use raw "frontend.disp"
 raw open use raw "state.disp"
 raw open use raw "view_cache.disp"
@@ -1100,7 +1100,7 @@ raw let cli_choose_entry := {pack, art, cache, pins} =>
 	if (not(pack)) { IO.pure((raw_assoc_lookup(art_exports(art), "cli_main"), cache)) }
 	else {
 		root <- cli_get_root
-		let path := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
+		let path := cli_join_path(root, "lib/legacy_compiler/flywheel/meta_standalone.disp")
 		r <- cli_compile_file_pinned(path, true, [], [], false, cache, pins)
 		if (r.fst != "Ok") { cli_die(1, raw_append("disp self-build: ", r.snd)) }
 		else {
@@ -1277,11 +1277,11 @@ raw let rec cli_self_build_go := {argv, pins, memo, checked, pack, native, use_v
 
 raw let cli_self_build_cmd := {argv, pins} => cli_self_build_go(argv, pins, [], [], false, true, true, false)
 
-/// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/flywheel/meta_standalone.disp`).
+/// Dispatch `disp opt ...` to pure-Disp closed flywheel (`lib/legacy_compiler/flywheel/meta_standalone.disp`).
 raw let cli_opt_cmd := {argv, pins} => {
 	started <- IO.monotonic_ns
 	root <- cli_get_root
-	let fw_p := cli_join_path(root, "lib/flywheel/meta_standalone.disp")
+	let fw_p := cli_join_path(root, "lib/legacy_compiler/flywheel/meta_standalone.disp")
 	res <- cli_compile_file_pinned(fw_p, true, [], [], false, [], pins)
 	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp opt: compile meta_standalone.disp failed: ", res.snd])) }
 	else {
@@ -1301,6 +1301,20 @@ raw let cli_opt_cmd := {argv, pins} => {
 raw cli_evolve_cmd := {argv, packed} =>
 	compiler_evolve(argv, cli_view_names(packed), {_} => cli_walk_disp_go(["core", "lib"], false, []), packed)
 
+/// Dedicated subcommand for the quarantined legacy `FO_IR` compiler (`lib/legacy_compiler/`).
+raw let cli_legacy_cmd := {argv, pins} =>
+	if (argv.is_nil) {
+		cli_die(2, "usage: disp legacy (build|self-build|opt|evolve) <args...>")
+	} else {
+		let sub := argv.head
+		let rest := argv.tail
+		if (sub == "build") { cli_build_cmd(rest, pins) }
+		else if (sub == "self-build") { cli_self_build_cmd(rest, pins) }
+		else if (sub == "opt") { cli_opt_cmd(rest, pins) }
+		else if (sub == "evolve") { cli_evolve_cmd(rest, false) }
+		else { cli_die(2, raw_append("disp legacy: unknown subcommand: ", sub)) }
+	}
+
 raw let usage := raw_str_concat([
 	"disp run (FILE | -e SOURCE) [--entry=NAME | --print=GLOBS] [--record-io=FILE | --replay-io=FILE] [-- ARGS...]", [10],
 	"disp build (FILE | -e SOURCE) [-o OUT] [--entry=NAME] [--target=x86-elf|bin|dag|wasm]", [10],
@@ -1312,17 +1326,19 @@ raw let usage := raw_str_concat([
 	"disp lint [--strict] [--docs] [--future] [--rules=R,...] [PATHS...] | inlays FILE | core-export [--check] [--ext]", [10],
 	"disp opt [--recursive] --help | evolve --state-dir=DIR [--workload=lint|proof] [--info | --rollback]", [10],
 	"disp self-build [--with-optimizer] [--aarch64-dag] [--no-x86-opt | --no-view-cache | --memoize=NAME | --x86=NAME] -o OUT", [10],
+	"disp legacy (build|self-build|opt|evolve) <args...>", [10],
 	"disp wasm-run FILE [ENTRY] [ARGS...]"
 ])
 
 raw cli_main_with_pins := {pins} => {
 	argv <- IO.args
 	if (argv.is_nil) {
-		cli_die(2, if (argv == cli_cert_walk_root) { "" } else { "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|evolve|self-build] [--raw|--verify] <args...>" })
+		cli_die(2, if (argv == cli_cert_walk_root) { "" } else { "usage: disp [run|test|lint|inlays|core-export|build|wasm-run|opt|evolve|self-build|legacy] [--raw|--verify] <args...>" })
 	} else {
 		let cmd := argv.head
 		let rest := argv.tail
 		if (cmd == "--help" || cmd == "-h") { IO.print(usage) }
+		else if (cmd == "legacy") { cli_legacy_cmd(rest, pins) }
 		else if (cmd == "build") { cli_build_cmd(rest, pins) }
 		else if (cmd == "test") { cli_test_cmd(rest, pins) }
 		else if (cmd == "lint") { cli_lint_cmd(rest) }

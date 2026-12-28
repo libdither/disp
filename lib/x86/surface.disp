@@ -17,7 +17,7 @@ raw open use raw "emit.disp"
 raw open use raw "lower.disp"
 raw open use raw "elf64.disp"
 
-// Re-export core prelude primitives so benchmark modules need only `open use "../x86/surface.disp"`.
+// Re-export core prelude primitives so benchmark modules need only `open use "surface.disp"`.
 raw let _re_zero := zero
 raw let _re_succ := succ
 raw let _re_true := true

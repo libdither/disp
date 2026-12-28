@@ -6,8 +6,8 @@ raw open use raw "../lib/raw_util.disp"
 raw open use raw "../lib/io.disp"
 raw open use raw "../lib/wasm/u64.disp"
 raw open use raw "../lib/search/trial.disp"
-raw open use raw "../lib/flywheel/policy.disp"
-raw open use raw "../lib/flywheel/generation.disp"
+raw open use raw "../lib/legacy_compiler/flywheel/policy.disp"
+raw open use raw "../lib/legacy_compiler/flywheel/generation.disp"
 raw let eff_bind := IO.bind
 
 raw let stop := {msg} => {
@@ -66,7 +66,7 @@ raw main := {
 			_ <- host(["replay"])
 			_ <- host(["check"])
 			tools <- evaluate(host, "lib/tools")
-			flywheel <- evaluate(host, "lib/flywheel")
+			flywheel <- evaluate(host, "lib/legacy_compiler/flywheel")
 			cost <- host(["cost"])
 			if (generation_pays(Cost.parse(cost), Cost.parse(args.tail.tail.head), tools, flywheel)) {
 				IO.print("promote")

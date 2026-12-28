@@ -10,7 +10,7 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 open use "../int_c.disp"
-open use "./cart_cube.disp"
+open use "cart_cube.disp"
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
