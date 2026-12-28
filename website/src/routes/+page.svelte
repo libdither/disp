@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { flushSync, onDestroy, onMount } from "svelte";
   import type { PageProps } from "./$types";
   import { base } from "$app/paths";
   import TreeRules from "$lib/components/TreeRules.svelte";
@@ -118,12 +118,18 @@
   }
 
   // ---- Real Playground `view-morph.ts` wiring for 60fps continuous scrubbing ----
+  let codeStageWrapEl: HTMLDivElement | undefined = $state();
   let codeStageEl: HTMLDivElement | undefined = $state();
   let codeLinesEl: HTMLDivElement | undefined = $state();
 
   let scrubOverlay: ContinuousMorphOverlay | null = null;
   let scrubSnaps: ViewMorphSnapshot[] = [];
   let cancelMorph: (() => void) | null = null;
+  let cachedSnaps: ViewMorphSnapshot[] = [];
+  let cachedSnapsKey = "";
+  let measuredMinHeight = $state<number | null>(null);
+  let stageWrapWidth = $state(0);
+  let fontsEpoch = $state(0);
 
   function stopMorph() {
     cancelMorph?.();
@@ -133,20 +139,80 @@
     scrubSnaps = [];
   }
 
+  function measureAllViews(): ViewMorphSnapshot[] {
+    if (!codeLinesEl) return [];
+    const wrapW = Math.round(
+      (codeStageWrapEl ?? codeLinesEl).getBoundingClientRect().width,
+    );
+    const fontSize = getComputedStyle(codeLinesEl).fontSize;
+    const key = `${activePreset.id}:${broken ? 1 : 0}:${perfByLine.size > 0 ? 1 : 0}:${wrapW}:${fontSize}:${fontsEpoch}`;
+    if (
+      cachedSnapsKey === key &&
+      cachedSnaps.length === SYNTAX_VIEW_ORDER.length
+    ) {
+      return cachedSnaps;
+    }
+    const snaps = SYNTAX_VIEW_ORDER.map((syn) =>
+      measureProjectedViewOffscreen(
+        codeLinesEl!,
+        syn,
+        activePreset.views[syn],
+        activePreset.spans[syn],
+      ),
+    );
+    cachedSnaps = snaps;
+    cachedSnapsKey = key;
+    measuredMinHeight = Math.ceil(
+      Math.max(...snaps.map((s) => s.contentHeight)),
+    );
+    return snaps;
+  }
+
+  onMount(() => {
+    let roRaf = 0;
+    let ro: ResizeObserver | undefined;
+    if (codeStageWrapEl && typeof ResizeObserver !== "undefined") {
+      // Defer offscreen re-measurement past ResizeObserver delivery so Chromium finishes
+      // propagating media/container font-size changes to `.cline-src` before forced layout.
+      ro = new ResizeObserver(() => {
+        if (roRaf) return;
+        roRaf = requestAnimationFrame(() => {
+          roRaf = 0;
+          const w = Math.round(
+            codeStageWrapEl?.getBoundingClientRect().width ?? 0,
+          );
+          if (w > 0 && w !== stageWrapWidth) stageWrapWidth = w;
+        });
+      });
+      ro.observe(codeStageWrapEl);
+    }
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        fontsEpoch++;
+      });
+    }
+    return () => {
+      cancelAnimationFrame(roRaf);
+      ro?.disconnect();
+    };
+  });
+
+  $effect(() => {
+    // Recompute the wrapped max-height envelope whenever preset, wrapping mode, width, or fonts settle.
+    void activePreset;
+    void broken;
+    void perfByLine.size;
+    void stageWrapWidth;
+    void fontsEpoch;
+    if (!codeLinesEl) return;
+    measureAllViews();
+  });
+
   function handleSyntaxScrubStart(): boolean {
     if (!codeStageEl || !codeLinesEl) return false;
     stopMorph();
-    const snaps: ViewMorphSnapshot[] = [];
-    for (const syn of SYNTAX_VIEW_ORDER) {
-      snaps.push(
-        measureProjectedViewOffscreen(
-          codeLinesEl,
-          syn,
-          activePreset.views[syn],
-        ),
-      );
-    }
-    scrubSnaps = snaps;
+    scrubSnaps = measureAllViews();
+    if (scrubSnaps.length === 0) return false;
     scrubOverlay = createContinuousMorphOverlay(codeLinesEl, codeStageEl);
     return true;
   }
@@ -170,7 +236,9 @@
   }
 
   function handleSyntaxScrubEnd(target: SyntaxViewId) {
-    activeSyntax = target;
+    flushSync(() => {
+      activeSyntax = target;
+    });
     scrubOverlay?.destroy();
     scrubOverlay = null;
     scrubSnaps = [];
@@ -184,18 +252,21 @@
       return;
     }
     stopMorph();
-    const before = measureProjectedViewOffscreen(
-      codeLinesEl,
-      activeSyntax,
-      activePreset.views[activeSyntax],
-    );
-    const after = measureProjectedViewOffscreen(
-      codeLinesEl,
-      next,
-      activePreset.views[next],
-    );
-    activeSyntax = next;
-    cancelMorph = playDomViewMorph(codeLinesEl, codeStageEl, before, after, 420);
+    const snaps = measureAllViews();
+    const before = snaps[SYNTAX_VIEW_ORDER.indexOf(activeSyntax)];
+    const after = snaps[SYNTAX_VIEW_ORDER.indexOf(next)];
+    flushSync(() => {
+      activeSyntax = next;
+    });
+    if (before && after) {
+      cancelMorph = playDomViewMorph(
+        codeLinesEl,
+        codeStageEl,
+        before,
+        after,
+        420,
+      );
+    }
   }
 
   function handlePresetSelect(id: HomepagePresetId) {
@@ -466,14 +537,18 @@
           {/if}
         </div>
 
-        <div class="code-stage-wrap">
+        <div class="code-stage-wrap" bind:this={codeStageWrapEl}>
           <div
             class="code-stage"
             class:annotated={perfByLine.size > 0}
             bind:this={codeStageEl}
             style="min-height: calc({presetMaxLines} * var(--line-h) + 10px);"
           >
-            <div class="code-lines" bind:this={codeLinesEl}>
+            <div
+              class="code-lines"
+              bind:this={codeLinesEl}
+              style:min-height={measuredMinHeight ? `${measuredMinHeight}px` : undefined}
+            >
               {#each activeLines as line, idx (idx)}
                 {@const toks = tokenizeViewLine(line, activeSyntax)}
                 {@const perf = perfByLine.get(idx)}
@@ -950,7 +1025,7 @@
   }
   .code-lines {
     font-family: inherit;
-    font-size: inherit;
+    font-size: var(--code-size);
     line-height: var(--line-h);
     color: var(--hl-var);
     white-space: pre;
@@ -958,7 +1033,12 @@
   }
   .cline {
     height: var(--line-h);
+    font-size: var(--code-size);
     line-height: var(--line-h);
+  }
+  .cline-src,
+  .cline-src > span {
+    font-size: var(--code-size);
   }
   .perf-row {
     margin-left: auto;
