@@ -1554,6 +1554,43 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             self.assertFalse(oc.verify_scale(all_tasks["scale_generics"], "1", 16, "none", sf_out))
             self.assertFalse(oc.verify_scale(all_tasks["scale_types"], "1", 16, "none", sf_out))
 
+        # Verify check_suite_upgrade catches lost scaleGenerics / scaleTypes / incrLeafMs / host count.
+        base = {
+            "schema": "bench-suite-status-v1",
+            "workload": "bench",
+            "latestRecordedAt": "2026-12-28T05:00:00Z",
+            "coverage": {"tasks": [{"id": "nbody"}], "backends": [{"id": "gcc"}]},
+            "machineScorecard": [{"machine": "baremetal-x86_64"}, {"machine": "baremetal-aarch64"}],
+            "runtimeMatrix": [{"task": "nbody", "cells": {"gcc": {"ratio": 1.0}}}],
+            "pareto": [{"id": "gcc:opt", "geomeanRatio": 1.0}],
+            "pmuDispVsGcc": [],
+            "crossArch": {"machines": [], "rows": []},
+            "rankCorrelations": [],
+            "scaleFuncs": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 100.0, "incrLeafMs": 50.0}}}]},
+            "scaleGenerics": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 110.0, "incrLeafMs": 55.0}}}]},
+            "scaleTypes": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 120.0, "incrLeafMs": 60.0}}}]},
+        }
+        ok, reasons = aggregate.check_suite_upgrade(base, base)
+        self.assertTrue(ok, reasons)
+
+        drop_gen = json.loads(json.dumps(base))
+        drop_gen.pop("scaleGenerics")
+        ok_g, reasons_g = aggregate.check_suite_upgrade(drop_gen, base)
+        self.assertFalse(ok_g)
+        self.assertTrue(any("scaleGenerics" in r for r in reasons_g))
+
+        drop_leaf = json.loads(json.dumps(base))
+        drop_leaf["scaleTypes"]["rows"][0]["sizes"]["32"]["incrLeafMs"] = None
+        ok_l, reasons_l = aggregate.check_suite_upgrade(drop_leaf, base)
+        self.assertFalse(ok_l)
+        self.assertTrue(any("scaleTypes incrLeaf" in r for r in reasons_l))
+
+        drop_host = json.loads(json.dumps(base))
+        drop_host["machineScorecard"] = drop_host["machineScorecard"][:1]
+        ok_h, reasons_h = aggregate.check_suite_upgrade(drop_host, base)
+        self.assertFalse(ok_h)
+        self.assertTrue(any("host count" in r for r in reasons_h))
+
 
 if __name__ == "__main__":
     unittest.main()

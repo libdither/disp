@@ -1373,13 +1373,18 @@ def check_suite_upgrade(incoming: dict[str, Any], current: dict[str, Any]) -> tu
             and rc.get("kendallTau") is not None
         }
 
-    def _scale_keys(p: dict[str, Any]) -> set[tuple[str, str, str]]:
-        sf = p.get("scaleFuncs") or {}
+    inc_hosts = len(incoming.get("machineScorecard") or [])
+    cur_hosts = len(current.get("machineScorecard") or [])
+    if inc_hosts < cur_hosts:
+        reasons.append(f"host count downgrade: {inc_hosts} < {cur_hosts}")
+
+    def _scale_keys(p: dict[str, Any], field: str, metric: str = "coldMs") -> set[tuple[str, str, str]]:
+        sf = p.get(field) or {}
         return {
             (str(r.get("backend")), str(r.get("profile")), str(sz))
             for r in (sf.get("rows") or [])
             for sz, e in (r.get("sizes") or {}).items()
-            if isinstance(e, dict) and _positive_finite(e.get("coldMs"))
+            if isinstance(e, dict) and _positive_finite(e.get(metric))
         }
 
     checks = [
@@ -1388,7 +1393,12 @@ def check_suite_upgrade(incoming: dict[str, Any], current: dict[str, Any]) -> tu
         ("pmuDispVsGcc tasks", _pmu_tasks(current), _pmu_tasks(incoming)),
         ("crossArch pairs", _cross_arch_pairs(current), _cross_arch_pairs(incoming)),
         ("rankCorrelations pairs", _rank_pairs(current), _rank_pairs(incoming)),
-        ("scaleFuncs entries", _scale_keys(current), _scale_keys(incoming)),
+        ("scaleFuncs entries", _scale_keys(current, "scaleFuncs", "coldMs"), _scale_keys(incoming, "scaleFuncs", "coldMs")),
+        ("scaleFuncs incrLeaf entries", _scale_keys(current, "scaleFuncs", "incrLeafMs"), _scale_keys(incoming, "scaleFuncs", "incrLeafMs")),
+        ("scaleGenerics entries", _scale_keys(current, "scaleGenerics", "coldMs"), _scale_keys(incoming, "scaleGenerics", "coldMs")),
+        ("scaleGenerics incrLeaf entries", _scale_keys(current, "scaleGenerics", "incrLeafMs"), _scale_keys(incoming, "scaleGenerics", "incrLeafMs")),
+        ("scaleTypes entries", _scale_keys(current, "scaleTypes", "coldMs"), _scale_keys(incoming, "scaleTypes", "coldMs")),
+        ("scaleTypes incrLeaf entries", _scale_keys(current, "scaleTypes", "incrLeafMs"), _scale_keys(incoming, "scaleTypes", "incrLeafMs")),
     ]
     for label, cur_set, inc_set in checks:
         if cur_set and not cur_set.issubset(inc_set):

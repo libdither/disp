@@ -31,27 +31,45 @@ def formatFixed9 (x : Float) : String :=
     let pad := String.ofList (List.replicate (9 - fracStr.length) '0')
     s!"{pfx}{intPart}.{pad}{fracStr}"
 
-@[inline] def evalA (i j : Nat) : Float :=
+private def fOne : Float := 1.0
+
+@[inline] def evalA (i j : USize) : Float :=
   let s := i + j
-  1.0 / Float.ofNat ((s * (s + 1)) / 2 + i + 1)
+  fOne / ((s * (s + 1)) >>> 1 + i + 1).toUInt64.toFloat
 
-def mulAv (n : Nat) (v : FloatArray) (out0 : FloatArray) : FloatArray := Id.run do
-  let mut out := out0
-  for i in [0:n] do
-    let mut sum : Float := 0.0
-    for j in [0:n] do
-      sum := sum + evalA i j * v.get! j
-    out := out.set! i sum
-  return out
+partial def innerAv (i : USize) (v : FloatArray) (vn : USize) (hvn : vn.toNat = v.size) (j : USize) (sum : Float) : Float :=
+  if h : j < vn then
+    innerAv i v vn hvn (j + 1) (sum + evalA i j * v.uget j (hvn ▸ h))
+  else
+    sum
 
-def mulAtv (n : Nat) (v : FloatArray) (out0 : FloatArray) : FloatArray := Id.run do
-  let mut out := out0
-  for i in [0:n] do
-    let mut sum : Float := 0.0
-    for j in [0:n] do
-      sum := sum + evalA j i * v.get! j
-    out := out.set! i sum
-  return out
+partial def innerAtv (i : USize) (v : FloatArray) (vn : USize) (hvn : vn.toNat = v.size) (j : USize) (sum : Float) : Float :=
+  if h : j < vn then
+    innerAtv i v vn hvn (j + 1) (sum + evalA j i * v.uget j (hvn ▸ h))
+  else
+    sum
+
+partial def outerAv (v : FloatArray) (vn : USize) (hvn : vn.toNat = v.size) (out : FloatArray) (i : USize) : FloatArray :=
+  if i < vn then
+    let sum := innerAv i v vn hvn 0 0.0
+    outerAv v vn hvn (out.set! i.toNat sum) (i + 1)
+  else
+    out
+
+partial def outerAtv (v : FloatArray) (vn : USize) (hvn : vn.toNat = v.size) (out : FloatArray) (i : USize) : FloatArray :=
+  if i < vn then
+    let sum := innerAtv i v vn hvn 0 0.0
+    outerAtv v vn hvn (out.set! i.toNat sum) (i + 1)
+  else
+    out
+
+def runAv (v out : FloatArray) : FloatArray :=
+  let vn := v.size.toUSize
+  if h : vn.toNat = v.size then outerAv v vn h out 0 else out
+
+def runAtv (v out : FloatArray) : FloatArray :=
+  let vn := v.size.toUSize
+  if h : vn.toNat = v.size then outerAtv v vn h out 0 else out
 
 def spectralNorm (n : Nat) : Float := Id.run do
   let mut u := FloatArray.emptyWithCapacity n
@@ -62,10 +80,10 @@ def spectralNorm (n : Nat) : Float := Id.run do
     v := v.push 0.0
     tmp := tmp.push 0.0
   for _ in [0:10] do
-    tmp := mulAv n u tmp
-    v := mulAtv n tmp v
-    tmp := mulAv n v tmp
-    u := mulAtv n tmp u
+    tmp := runAv u tmp
+    v := runAtv tmp v
+    tmp := runAv v tmp
+    u := runAtv tmp u
   let mut vBv : Float := 0.0
   let mut vv : Float := 0.0
   for i in [0:n] do

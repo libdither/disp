@@ -138,6 +138,14 @@
       sizes: number[]
       rows: SuiteScaleRow[]
     }
+    scaleGenerics?: {
+      sizes: number[]
+      rows: SuiteScaleRow[]
+    }
+    scaleTypes?: {
+      sizes: number[]
+      rows: SuiteScaleRow[]
+    }
   }
 
   interface Props {
@@ -147,7 +155,9 @@
   let { suite }: Props = $props()
 
   type SubTab = 'pareto' | 'pmu' | 'arch' | 'scale' | 'coverage'
+  type ScaleSuiteId = 'scaleFuncs' | 'scaleGenerics' | 'scaleTypes'
   let subTab = $state<SubTab>('pareto')
+  let scaleSuiteId = $state<ScaleSuiteId>('scaleFuncs')
   let hoveredPareto = $state<SuiteParetoPoint | null>(null)
   let hoveredMatrix = $state<{ task: string; backend: string; cell: SuiteMatrixCell } | null>(null)
 
@@ -163,6 +173,10 @@
     zig: 'var(--warn)',
     ldc2: '#a78bfa',
     dmd: '#c084fc',
+    go: '#06b6d4',
+    ocamlopt: '#ec4899',
+    ocamlc: '#f472b6',
+    lean: '#e11d48',
     node: 'var(--fg-muted)',
   }
 
@@ -233,16 +247,70 @@
     'clang:opt': [8, 12, 'start'],
     'rustc:opt': [8, 4, 'start'],
     'rustc:dev': [-8, -8, 'end'],
-    'dmd:opt': [-8, 12, 'end'],
+    'dmd:opt': [-8, 13, 'end'],
     'ldc2:opt': [8, 4, 'start'],
     'zig:opt': [-8, -9, 'end'],
     'zig:dev': [0, -10, 'middle'],
+    'go:opt': [9, -3, 'start'],
+    'ocamlopt:opt': [-9, -8, 'end'],
+    'ocamlc:opt': [8, 4, 'start'],
+    'lean:opt': [8, -7, 'start'],
     'disp:opt': [-9, 13, 'end'],
   }
 
+  const MATRIX_SHORT_LABEL: Record<string, string> = {
+    ocamlopt: 'OCaml',
+    ocamlc: 'OCaml-bc',
+    disp: 'Disp',
+    node: 'Node',
+    lean: 'Lean 4',
+    rustc: 'Rust',
+  }
+
+  interface ScaleSuiteView {
+    id: ScaleSuiteId
+    taskId: string
+    label: string
+    desc: string
+    data: { sizes: number[]; rows: SuiteScaleRow[] }
+  }
+
+  const scaleSuites = $derived.by((): ScaleSuiteView[] => {
+    const out: ScaleSuiteView[] = [
+      {
+        id: 'scaleFuncs',
+        taskId: 'scale_funcs',
+        label: 'Functions',
+        desc: 'chained functions across 4 modules defeating DCE',
+        data: suite.scaleFuncs,
+      },
+    ]
+    if (suite.scaleGenerics && suite.scaleGenerics.rows.length > 0) {
+      out.push({
+        id: 'scaleGenerics',
+        taskId: 'scale_generics',
+        label: 'Generics',
+        desc: 'parametric monomorphization / functors / typeclass specialization',
+        data: suite.scaleGenerics,
+      })
+    }
+    if (suite.scaleTypes && suite.scaleTypes.rows.length > 0) {
+      out.push({
+        id: 'scaleTypes',
+        taskId: 'scale_types',
+        label: 'Nominal Types + T4 Proofs',
+        desc: 'chained nominal wrapper types plus kernel-checked proof leaves on T4 Disp & Lean 4',
+        data: suite.scaleTypes,
+      })
+    }
+    return out
+  })
+
+  const activeScale = $derived(scaleSuites.find(s => s.id === scaleSuiteId) ?? scaleSuites[0])
+
   const scaleMaxMs = $derived.by(() => {
     let mx = 100
-    for (const r of suite.scaleFuncs.rows) {
+    for (const r of activeScale.data.rows) {
       for (const e of Object.values(r.sizes)) {
         for (const v of [e.coldMs, e.incrLeafMs, e.incrUnchangedMs, e.incrSharedMs]) {
           if (v != null && v > mx) mx = v
@@ -301,7 +369,7 @@
       Cross-Arch &amp; Noise ({suite.nMachines})
     </button>
     <button type="button" id="stab-scale" role="tab" aria-controls="panel-scale" aria-selected={subTab === 'scale'} class="stab" class:active={subTab === 'scale'} onclick={() => (subTab = 'scale')}>
-      Compile Scaling ({suite.scaleFuncs.rows.length})
+      Compile Scaling ({scaleSuites.length > 1 ? `${scaleSuites.length} suites` : suite.scaleFuncs.rows.length})
     </button>
     <button type="button" id="stab-coverage" role="tab" aria-controls="panel-coverage" aria-selected={subTab === 'coverage'} class="stab" class:active={subTab === 'coverage'} onclick={() => (subTab = 'coverage')}>
       Coverage &amp; Metrics
@@ -333,7 +401,7 @@
               <text x={x} y={PH - PAD.b + 14} text-anchor="middle" class="axis-lbl">{xv >= 1000 ? `${xv / 1000}s` : `${xv}ms`}</text>
             {/if}
           {/each}
-          {#each [0.8, 1, 1.5, 2, 3, 5] as yv}
+          {#each [0.8, 1, 1.5, 2, 3, 5, 10, 20, 30] as yv}
             {@const y = py(yv)}
             {#if y >= PAD.t && y <= PH - PAD.b}
               <line x1={PAD.l} y1={y} x2={PW - PAD.r} y2={y} class="grid-ln" />
@@ -418,7 +486,7 @@
             <th>Cat</th>
             <th class="r">GCC ms</th>
             {#each suite.coverage.backends as bk (bk.id)}
-              <th class="r">{bk.label}</th>
+              <th class="r" title={`${bk.langLabel} / ${bk.label}`}>{MATRIX_SHORT_LABEL[bk.id] ?? bk.label}</th>
             {/each}
           </tr>
         </thead>
@@ -601,9 +669,28 @@
     </div>
 
   {:else if subTab === 'scale'}
+    {@const curScale = activeScale.data}
+    {@const maxSz = curScale.sizes.length > 0 ? curScale.sizes[curScale.sizes.length - 1] : null}
+    {@const maxKey = maxSz != null ? String(maxSz) : ''}
     <div id="panel-scale" role="tabpanel" aria-labelledby="stab-scale" class="tab-panel">
+    {#if scaleSuites.length > 1}
+      <div class="sub-tabs mono" role="tablist" aria-label="Compile-stress suites">
+        {#each scaleSuites as ss (ss.id)}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeScale.id === ss.id}
+            class="stab"
+            class:active={activeScale.id === ss.id}
+            onclick={() => (scaleSuiteId = ss.id)}
+          >
+            {ss.label} ({ss.data.rows.length})
+          </button>
+        {/each}
+      </div>
+    {/if}
     <p class="run-note">
-      Parametric multi-module compile-stress benchmark (<code>scale_funcs</code>, N={suite.scaleFuncs.sizes.join(', ')} chained functions defeating DCE). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).{#if primaryCard && primaryCard.noiseVerdict !== 'CLEAN'} Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong>{primaryCard.aaHalfWidthPct != null ? ` (±${primaryCard.aaHalfWidthPct}% A/A)` : ''}, so individual N=32 vs N=128 points can reflect concurrent host load.{/if}
+      Parametric multi-module compile-stress benchmark (<code>{activeScale.taskId}</code>, N={curScale.sizes.join(', ')}, {activeScale.desc}). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).{#if primaryCard && primaryCard.noiseVerdict !== 'CLEAN'}{' '}Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong>{primaryCard.aaHalfWidthPct != null ? ` (±${primaryCard.aaHalfWidthPct}% A/A)` : ''}, so individual N={curScale.sizes.join(' vs N=')} points can reflect concurrent host load.{/if}
     </p>
     <div class="scale-leg mono muted">
       <span><i class="leg-dot" style="background:var(--accent)"></i> Cold build (backend color)</span>
@@ -614,28 +701,28 @@
         <thead>
           <tr>
             <th>Compiler (profile)</th>
-            {#each suite.scaleFuncs.sizes as sz (sz)}
+            {#each curScale.sizes as sz (sz)}
               <th class="r">Cold N={sz}</th>
             {/each}
-            {#if suite.scaleFuncs.sizes.length > 0}
-              {@const maxSz = suite.scaleFuncs.sizes[suite.scaleFuncs.sizes.length - 1]}
+            {#if maxSz != null}
               <th class="r">Incr-Leaf N={maxSz}</th>
+              <th class="r">Incr-Shared N={maxSz}</th>
               <th class="r">Incr-Unchanged N={maxSz}</th>
-              <th style="width:28%">Cold vs Incr-Leaf N={maxSz} (log)</th>
+              <th style="width:24%">Cold vs Incr-Leaf N={maxSz} (log)</th>
             {/if}
           </tr>
         </thead>
         <tbody>
-          {#each suite.scaleFuncs.rows as row (`${row.backend}:${row.profile}`)}
-            {@const maxKey = String(suite.scaleFuncs.sizes[suite.scaleFuncs.sizes.length - 1] ?? '')}
-            {@const maxEntry = row.sizes[maxKey]}
+          {#each curScale.rows as row (`${activeScale.id}:${row.backend}:${row.profile}`)}
+            {@const maxEntry = maxKey ? row.sizes[maxKey] : undefined}
             <tr>
               <td class="mono bold">{row.label}</td>
-              {#each suite.scaleFuncs.sizes as sz (sz)}
+              {#each curScale.sizes as sz (sz)}
                 <td class="r mono">{fmtMs(row.sizes[String(sz)]?.coldMs)}</td>
               {/each}
               {#if maxKey}
                 <td class="r mono">{fmtMs(maxEntry?.incrLeafMs)}</td>
+                <td class="r mono muted">{fmtMs(maxEntry?.incrSharedMs)}</td>
                 <td class="r mono muted">{fmtMs(maxEntry?.incrUnchangedMs)}</td>
                 <td>
                   <div class="bar-pair">
