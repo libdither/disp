@@ -563,6 +563,11 @@ def aggregate_runs(
                 for c in camp.get("cells", [])
                 if c.get("kind") == "runtime" and c.get("phase") == "exec" and c.get("scale_n") is None
             }
+            camp_comp_by_task_cid: dict[tuple[str, str], dict[str, Any]] = {
+                (c["task"], c["cell_id"]): c
+                for c in camp.get("cells", [])
+                if c.get("kind") == "compile" and c.get("phase") == "cold-build" and c.get("scale_n") is None
+            }
             for cell in camp.get("cells", []):
                 ck = (cell["cell_id"], cell["kind"], cell["phase"], cell.get("scale_n"))
                 enriched = dict(cell)
@@ -612,6 +617,35 @@ def aggregate_runs(
                                     "pmu": base_c.get("pmu_medians") or {},
                                     "pmu_coverage": (base_c.get("ambiguity") or {}).get("pmu_min_coverage"),
                                 }
+                if (
+                    cell.get("kind") == "compile"
+                    and cell.get("phase") == "cold-build"
+                    and cell.get("scale_n") is None
+                    and cell.get("verified") is not False
+                    and cell.get("median_ms") is not None
+                    and float(cell["median_ms"]) > 0.0
+                ):
+                    expected_base_cid = f"{cell['task']}:c:gcc:opt:strict-algo"
+                    if _is_gcc_opt_baseline_cell(cell):
+                        enriched["gcc_opt_compile_comparison"] = {
+                            "baseline_cell_id": cell["cell_id"],
+                            "baseline_ms": float(cell["median_ms"]),
+                            "ratio": 1.0,
+                        }
+                    else:
+                        base_comp = camp_comp_by_task_cid.get((cell["task"], expected_base_cid))
+                        if (
+                            base_comp is not None
+                            and _is_gcc_opt_baseline_cell(base_comp)
+                            and base_comp.get("workload") == cell.get("workload")
+                            and base_comp.get("median_ms") is not None
+                            and float(base_comp["median_ms"]) > 0.0
+                        ):
+                            enriched["gcc_opt_compile_comparison"] = {
+                                "baseline_cell_id": expected_base_cid,
+                                "baseline_ms": float(base_comp["median_ms"]),
+                                "ratio": float(cell["median_ms"]) / float(base_comp["median_ms"]),
+                            }
                 prev = cmap.get(ck)
                 if prev is None or WORKLOAD_RANK.get(str(enriched.get("workload") or ""), 0) >= WORKLOAD_RANK.get(
                     str(prev.get("workload") or ""), 0
@@ -846,11 +880,18 @@ def _build_suite_pareto(
 ) -> list[dict[str, Any]]:
     pareto_raw: list[dict[str, Any]] = []
     n_total = len(ordered_tasks)
+    ref_gcc_comp_by_task: dict[str, float] = {}
+    for t in ordered_tasks:
+        gc = _select_suite_cell(p_comp, t, "c", "gcc", "opt")
+        if gc is not None and gc.get("median_ms") and float(gc["median_ms"]) > 0.0:
+            ref_gcc_comp_by_task[t] = float(gc["median_ms"])
+
     for bm in backend_meta:
         lang, bkd = bm["lang"], bm["backend"]
         for mode in ("opt", "dev"):
             ratios: list[float] = []
             comps: list[float] = []
+            paired_comps: list[float] = []
             rss_vals: list[float] = []
             verified_tasks = 0
             for t in ordered_tasks:
@@ -868,10 +909,17 @@ def _build_suite_pareto(
                 comp = _select_suite_cell(p_comp, t, lang, bkd, mode)
                 if comp and comp.get("median_ms"):
                     comps.append(float(comp["median_ms"]))
+                    ccmp = comp.get("gcc_opt_compile_comparison")
+                    ref_g = ref_gcc_comp_by_task.get(t)
+                    if ref_g is not None and isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
+                        paired_comps.append(ref_g * float(ccmp["ratio"]))
             if not ratios:
                 continue
             gm = math.exp(sum(math.log(r) for r in ratios) / len(ratios))
-            med_comp = stats._median(comps) if comps else None
+            if len(paired_comps) == len(ratios):
+                med_comp: float | None = stats._median(paired_comps)
+            else:
+                med_comp = stats._median(comps) if comps else None
             med_rss = stats._median(rss_vals) if rss_vals else None
             pareto_raw.append(
                 {
@@ -997,23 +1045,30 @@ def _build_suite_matrix_and_pmu(
 def _build_suite_scale(
     p_scale: dict[tuple[str, int, str, str, str], dict[str, Any]],
     all_langs: dict[str, Any],
-) -> tuple[list[int], list[dict[str, Any]]]:
+) -> tuple[list[int], list[dict[str, Any]], int | None]:
     scale_sizes = sorted({sn for _, sn, _, _, _ in p_scale})
     scale_cfgs = sorted({(l, b, pr) for _, _, l, b, pr in p_scale})
     scale_rows: list[dict[str, Any]] = []
+    all_ns: list[int] = []
     for lang, bkd, prof in scale_cfgs:
-        sizes_map: dict[str, dict[str, float | None]] = {}
+        sizes_map: dict[str, dict[str, Any]] = {}
         for sn in scale_sizes:
             cold = p_scale.get(("cold-build", sn, lang, bkd, prof))
             unch = p_scale.get(("incr-unchanged", sn, lang, bkd, prof))
             leaf = p_scale.get(("incr-leaf", sn, lang, bkd, prof))
             shrd = p_scale.get(("incr-shared", sn, lang, bkd, prof))
-            if any(x is not None for x in (cold, unch, leaf, shrd)):
+            present = [x for x in (cold, unch, leaf, shrd) if x is not None]
+            if present:
+                ns = [int(x["n"]) for x in present if x.get("n") is not None]
+                min_n = min(ns) if ns else None
+                if min_n is not None:
+                    all_ns.append(min_n)
                 sizes_map[str(sn)] = {
                     "coldMs": round(float(cold["median_ms"]), 1) if cold else None,
                     "incrUnchangedMs": round(float(unch["median_ms"]), 1) if unch else None,
                     "incrLeafMs": round(float(leaf["median_ms"]), 1) if leaf else None,
                     "incrSharedMs": round(float(shrd["median_ms"]), 1) if shrd else None,
+                    "n": min_n,
                 }
         if sizes_map:
             bspec = all_langs.get(lang).backends.get(bkd) if all_langs.get(lang) else None
@@ -1032,7 +1087,7 @@ def _build_suite_scale(
         )
         or 1e9
     )
-    return scale_sizes, scale_rows
+    return scale_sizes, scale_rows, (min(all_ns) if all_ns else None)
 
 
 def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
@@ -1157,9 +1212,9 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
         ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit
     )
-    scale_sizes, scale_rows = _build_suite_scale(p_scale_by_task.get("scale_funcs", {}), all_langs)
-    scale_gen_sizes, scale_gen_rows = _build_suite_scale(p_scale_by_task.get("scale_generics", {}), all_langs)
-    scale_typ_sizes, scale_typ_rows = _build_suite_scale(p_scale_by_task.get("scale_types", {}), all_langs)
+    scale_sizes, scale_rows, scale_min_n = _build_suite_scale(p_scale_by_task.get("scale_funcs", {}), all_langs)
+    scale_gen_sizes, scale_gen_rows, scale_gen_min_n = _build_suite_scale(p_scale_by_task.get("scale_generics", {}), all_langs)
+    scale_typ_sizes, scale_typ_rows, scale_typ_min_n = _build_suite_scale(p_scale_by_task.get("scale_types", {}), all_langs)
 
     # Cross-arch Rust/GCC comparison strictly via each machine's validated GCC -O2 comparison record.
     arch_machines = [
@@ -1297,13 +1352,14 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         },
         "scaleFuncs": {
             "sizes": scale_sizes,
+            "minTrials": scale_min_n,
             "rows": scale_rows,
         },
     }
     if scale_gen_rows:
-        payload["scaleGenerics"] = {"sizes": scale_gen_sizes, "rows": scale_gen_rows}
+        payload["scaleGenerics"] = {"sizes": scale_gen_sizes, "minTrials": scale_gen_min_n, "rows": scale_gen_rows}
     if scale_typ_rows:
-        payload["scaleTypes"] = {"sizes": scale_typ_sizes, "rows": scale_typ_rows}
+        payload["scaleTypes"] = {"sizes": scale_typ_sizes, "minTrials": scale_typ_min_n, "rows": scale_typ_rows}
     return payload
 
 
@@ -1395,10 +1451,13 @@ def check_suite_upgrade(incoming: dict[str, Any], current: dict[str, Any]) -> tu
         ("rankCorrelations pairs", _rank_pairs(current), _rank_pairs(incoming)),
         ("scaleFuncs entries", _scale_keys(current, "scaleFuncs", "coldMs"), _scale_keys(incoming, "scaleFuncs", "coldMs")),
         ("scaleFuncs incrLeaf entries", _scale_keys(current, "scaleFuncs", "incrLeafMs"), _scale_keys(incoming, "scaleFuncs", "incrLeafMs")),
+        ("scaleFuncs incrShared entries", _scale_keys(current, "scaleFuncs", "incrSharedMs"), _scale_keys(incoming, "scaleFuncs", "incrSharedMs")),
         ("scaleGenerics entries", _scale_keys(current, "scaleGenerics", "coldMs"), _scale_keys(incoming, "scaleGenerics", "coldMs")),
         ("scaleGenerics incrLeaf entries", _scale_keys(current, "scaleGenerics", "incrLeafMs"), _scale_keys(incoming, "scaleGenerics", "incrLeafMs")),
+        ("scaleGenerics incrShared entries", _scale_keys(current, "scaleGenerics", "incrSharedMs"), _scale_keys(incoming, "scaleGenerics", "incrSharedMs")),
         ("scaleTypes entries", _scale_keys(current, "scaleTypes", "coldMs"), _scale_keys(incoming, "scaleTypes", "coldMs")),
         ("scaleTypes incrLeaf entries", _scale_keys(current, "scaleTypes", "incrLeafMs"), _scale_keys(incoming, "scaleTypes", "incrLeafMs")),
+        ("scaleTypes incrShared entries", _scale_keys(current, "scaleTypes", "incrSharedMs"), _scale_keys(incoming, "scaleTypes", "incrSharedMs")),
     ]
     for label, cur_set, inc_set in checks:
         if cur_set and not cur_set.issubset(inc_set):
@@ -2299,12 +2358,13 @@ def render_html_report(merged: dict[str, Any]) -> str:
     else:
         rm_rows.append("<div class='empty'>Single machine shard — rank correlation matrix requires >=2 machines.</div>")
 
-    # 4b. scale_funcs fit summary + Break-even table.
+    # 4b. Compile-stress fit summary + Break-even table.
     sf_rows: list[str] = []
     for slug, fits in sorted(merged.get("scale_funcs_by_machine", {}).items()):
         for fkey, fit in sorted(fits.items()):
+            task_lbl = fit.get("task") or (fkey.split(":", 1)[0] if fkey.startswith("scale_") else "scale_funcs")
             sf_rows.append(
-                f"<tr><td>{_esc(slug)}</td><td>{_esc(fit['lang'])}:{_esc(fit['backend'])}</td>"
+                f"<tr><td>{_esc(slug)}</td><td>{_esc(task_lbl)}</td><td>{_esc(fit['lang'])}:{_esc(fit['backend'])}</td>"
                 f"<td>{_esc(fit['profile'])}</td><td>{_esc(fit['phase'])}</td>"
                 f"<td data-sort='{fit.get('alpha') or 0}'>{_fmt_num(fit.get('alpha'), 3)}</td>"
                 f"<td data-sort='{fit.get('r2') or 0}'>{_fmt_num(fit.get('r2'), 4)}</td>"
@@ -2527,12 +2587,12 @@ code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; f
 <div class="panel">{cross_svg}</div>
 <div class="panel">{''.join(rm_rows)}</div>
 
-<h2>4. scale_funcs Scaling Curves &amp; Optimization Break-Even</h2>
+<h2>4. Compile-Stress Scaling Curves &amp; Optimization Break-Even</h2>
 <div class="panel">{scale_svg}</div>
 <div class="panel">
   <table class="data-table sortable">
-    <thead><tr><th>Machine</th><th>Compiler</th><th>Profile</th><th>Phase</th><th>Alpha</th><th>R²</th><th>µs/func</th><th>LOC/s</th><th>Bytes/func</th></tr></thead>
-    <tbody>{''.join(sf_rows) or '<tr><td colspan="9" class="empty">No scale_funcs fits recorded.</td></tr>'}</tbody>
+    <thead><tr><th>Machine</th><th>Task</th><th>Compiler</th><th>Profile</th><th>Phase</th><th>Alpha</th><th>R²</th><th>µs/unit</th><th>LOC/s</th><th>Bytes/unit</th></tr></thead>
+    <tbody>{''.join(sf_rows) or '<tr><td colspan="10" class="empty">No compile-stress fits recorded.</td></tr>'}</tbody>
   </table>
 </div>
 <div class="panel">

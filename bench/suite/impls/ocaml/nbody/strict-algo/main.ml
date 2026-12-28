@@ -109,14 +109,12 @@ let advance bodies dt =
       let dsq = dx *. dx +. dy *. dy +. dz *. dz in
       let dist = sqrt dsq in
       let mag = dt /. (dsq *. dist) in
-      let m_j = bj.mass *. mag in
-      let m_i = bi.mass *. mag in
-      bi.vx <- bi.vx -. dx *. m_j;
-      bi.vy <- bi.vy -. dy *. m_j;
-      bi.vz <- bi.vz -. dz *. m_j;
-      bj.vx <- bj.vx +. dx *. m_i;
-      bj.vy <- bj.vy +. dy *. m_i;
-      bj.vz <- bj.vz +. dz *. m_i
+      bi.vx <- bi.vx -. (dx *. bj.mass) *. mag;
+      bi.vy <- bi.vy -. (dy *. bj.mass) *. mag;
+      bi.vz <- bi.vz -. (dz *. bj.mass) *. mag;
+      bj.vx <- bj.vx +. (dx *. bi.mass) *. mag;
+      bj.vy <- bj.vy +. (dy *. bi.mass) *. mag;
+      bj.vz <- bj.vz +. (dz *. bi.mass) *. mag
     done
   done;
   for i = 0 to n - 1 do

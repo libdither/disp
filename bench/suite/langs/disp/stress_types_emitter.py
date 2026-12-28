@@ -56,36 +56,64 @@ def emit_rec_lift_and_proof(i: int, edit: str, num_funcs: int) -> list[str]:
     is_leaf = i == num_funcs - 1
     extra = 1 if (edit == "leaf" and is_leaf) else 0
     k = (i * 17 + 3 + extra) & U64_MASK
-    if edit == "bad" and is_leaf:
-        claim = "Eq(scale_add(2, 1), 4)"
-    elif edit == "leaf" and is_leaf:
-        claim = "Eq(scale_add(2, succ(x)), succ(succ(succ(x))))"
-    else:
-        claim = "Eq(scale_add(2, 1), 3)"
 
     lines = [
-        f'export Record.new("Rec_{i}", {{ inner : NodeBase }})',
-        f"rec_witness_{i} : {{x : Nat}} -> {claim} := {{_x}} => qed",
-        f'raw let k_{i} := u64_hex("{k:x}")',
+        f'export Enum.new("Rec_{i}", < Mk_{i} : [NodeBase] >)',
+        f"unwrap_{i} : {{r : Rec_{i}}} -> NodeBase := {{r}} => if (Rec_{i}.is_mk_{i}(r)) {{ r.snd }} else {{ t }}",
     ]
+    if i == 0:
+        if edit == "bad" and is_leaf:
+            lines.append("lift_chk_0 : {nb : NodeBase} -> Rec_0 := {nb} => nb")
+        else:
+            lines.append("lift_chk_0 : {nb : NodeBase} -> Rec_0 := {nb} => Rec_0.Mk_0(nb)")
+        lines.append("rec_witness_0 : {nb : NodeBase} -> Eq(unwrap_0(lift_chk_0(nb)), nb) := {_nb} => qed")
+    else:
+        if edit == "bad" and is_leaf:
+            if i >= 2:
+                lines.append(
+                    f"lift_chk_{i} : {{prev : Rec_{i - 1}}} -> Rec_{i} := {{prev}} => Rec_{i}.Mk_{i}(unwrap_0(prev))"
+                )
+            else:
+                lines.append(f"lift_chk_{i} : {{prev : Rec_{i - 1}}} -> Rec_{i} := {{prev}} => prev")
+        else:
+            lines.append(
+                f"lift_chk_{i} : {{prev : Rec_{i - 1}}} -> Rec_{i} := {{prev}} => Rec_{i}.Mk_{i}(unwrap_{i - 1}(prev))"
+            )
+        lines.append(
+            f"rec_witness_{i} : {{prev : Rec_{i - 1}}} -> Eq(unwrap_{i}(lift_chk_{i}(prev)), unwrap_{i - 1}(prev)) := {{_prev}} => qed"
+        )
+    if is_leaf:
+        if edit == "leaf":
+            lines.append("leaf_edit_witness : {x : Nat} -> Eq(scale_add(2, succ(x)), succ(succ(succ(x)))) := {_x} => qed")
+        else:
+            lines.append("leaf_edit_witness : {x : Nat} -> Eq(scale_add(2, x), succ(succ(x))) := {_x} => qed")
+    lines.append(f'raw let k_{i} := u64_hex("{k:x}")')
     if i == 0:
         lines.extend([
             "raw lift_0 := {seed} => {",
             "\tlet base0 := NodeBase.new(seed, U64.bit_xor(seed, U_SEED_MASK))",
-            "\tRec_0.new(combine(base0, k_0))",
+            "\tRec_0.Mk_0(combine(base0, k_0))",
             "}",
         ])
     else:
         lines.append(
-            f"raw lift_{i} := {{prev}} => Rec_{i}.new(combine(Rec_{i - 1}.inner(prev), k_{i}))"
+            f"raw lift_{i} := {{prev}} => Rec_{i}.Mk_{i}(combine(unwrap_{i - 1}(prev), k_{i}))"
         )
     return lines
 
 
 def emit_join_proofs(num_funcs: int) -> list[str]:
-    fields = [f"Eq(rec_witness_{i}(0), qed)" for i in range(num_funcs)]
+    lines = ["base_sample : NodeBase := NodeBase.new(t, t)"]
+    prev_val = "lift_chk_0(base_sample)"
+    lines.append(f"chain_0 : Rec_0 := {prev_val}")
+    for i in range(1, num_funcs):
+        lines.append(f"chain_{i} : Rec_{i} := lift_chk_{i}(chain_{i - 1})")
+    fields = ["Eq(rec_witness_0(base_sample), qed)"] + [
+        f"Eq(rec_witness_{i}(chain_{i - 1}), qed)" for i in range(1, num_funcs)
+    ]
     proofs = ["qed"] * num_funcs
-    return [f"join_proofs : {paired(fields, 'Pair')} := {paired(proofs, '')}"]
+    lines.append(f"join_proofs : {paired(fields, 'Pair')} := {paired(proofs, '')}")
+    return lines
 
 
 def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
@@ -266,11 +294,11 @@ def emit_main(num_funcs: int, num_modules: int) -> str:
         if start == 0:
             lines.append("raw let chunk_0 := {seed} => {")
             lines.append("\tlet r0 := lift_0(seed)")
-            lines.append("\tlet a0 := mix_node(U_ZERO, Rec_0.inner(r0), idx_0)")
+            lines.append("\tlet a0 := mix_node(U_ZERO, unwrap_0(r0), idx_0)")
             prev_r, prev_a = "r0", "a0"
             for i in range(1, end):
                 lines.append(f"\tlet r{i} := lift_{i}({prev_r})")
-                lines.append(f"\tlet a{i} := mix_node({prev_a}, Rec_{i}.inner(r{i}), idx_{i})")
+                lines.append(f"\tlet a{i} := mix_node({prev_a}, unwrap_{i}(r{i}), idx_{i})")
                 prev_r, prev_a = f"r{i}", f"a{i}"
             lines.append(f"\t({prev_r}, {prev_a})")
             lines.append("}")
@@ -283,7 +311,7 @@ def emit_main(num_funcs: int, num_modules: int) -> str:
             prev_r, prev_a = "r_prev", "a_prev"
             for i in range(start, end):
                 lines.append(f"\tlet r{i} := lift_{i}({prev_r})")
-                lines.append(f"\tlet a{i} := mix_node({prev_a}, Rec_{i}.inner(r{i}), idx_{i})")
+                lines.append(f"\tlet a{i} := mix_node({prev_a}, unwrap_{i}(r{i}), idx_{i})")
                 prev_r, prev_a = f"r{i}", f"a{i}"
             lines.append(f"\t({prev_r}, {prev_a})")
             lines.append("}")

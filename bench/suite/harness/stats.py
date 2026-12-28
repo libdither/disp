@@ -775,6 +775,7 @@ def fit_scale_funcs(
         largest = curve_points[-1]
         first = pts_sorted[0]
         fits[key] = {
+            "task": first["task"],
             "lang": first["lang"],
             "backend": first["backend"],
             "profile": first["profile"],
@@ -1343,6 +1344,11 @@ def summarize_campaign(
         ambiguity = compute_ambiguity_budget(rows, track, med_ms, noise, pmu_medians)
         meta = manifest_cells.get(cell_id, {})
 
+        size_meta = (
+            (meta.get("by_scale_n") or {}).get(str(scale_n))
+            if scale_n is not None and isinstance(meta.get("by_scale_n"), dict)
+            else None
+        ) or {}
         entry: dict[str, Any] = {
             "cell_id": cell_id,
             "task": sample0.get("task") or (cell_id.split(":")[0] if ":" in cell_id else ""),
@@ -1378,14 +1384,14 @@ def summarize_campaign(
             "ratio": None,
             "ratio_ci95": None,
             "baseline_cell_id": None,
-            "gz_bytes": meta.get("gz_bytes"),
-            "loc": meta.get("loc"),
-            "token_count": meta.get("token_count"),
-            "binary_bytes": meta.get("binary_bytes"),
-            "stripped_bytes": meta.get("stripped_bytes"),
+            "gz_bytes": size_meta.get("gz_bytes", meta.get("gz_bytes")),
+            "loc": size_meta.get("loc", meta.get("loc")),
+            "token_count": size_meta.get("token_count", meta.get("token_count")),
+            "binary_bytes": size_meta.get("binary_bytes", meta.get("binary_bytes")),
+            "stripped_bytes": size_meta.get("stripped_bytes", meta.get("stripped_bytes")),
             "source_file": meta.get("source_file"),
-            "source_sha256": meta.get("source_sha256"),
-            "binary_sha256": meta.get("binary_sha256"),
+            "source_sha256": size_meta.get("source_sha256", meta.get("source_sha256")),
+            "binary_sha256": size_meta.get("binary_sha256", meta.get("binary_sha256")),
             "stdout_sha256": meta.get("stdout_sha256"),
             "stdin_sha256": meta.get("stdin_sha256"),
             "sample_output": meta.get("sample_output"),

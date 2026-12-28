@@ -22,7 +22,7 @@ on:
         description: 'Comma-separated list of languages to benchmark'
         required: false
         type: string
-        default: 'c,rust,zig,d,node,disp'
+        default: 'c,rust,zig,d,go,ocaml,node,disp'
       blocks:
         description: 'Number of randomized measurement blocks'
         required: false
@@ -97,7 +97,7 @@ jobs:
             runner: ubuntu-24.04-arm
     env:
       WORKLOAD: ${{ inputs.workload || 'smoke' }}
-      RAW_LANGS: ${{ inputs.langs || 'c,rust,zig,d,node,disp' }}
+      RAW_LANGS: ${{ inputs.langs || 'c,rust,zig,d,go,ocaml,node,disp' }}
       BLOCKS: ${{ inputs.blocks || '2' }}
       ROUNDS: ${{ inputs.rounds || '5' }}
       PROFILES: ${{ inputs.profiles || 'check,dev,opt,verified' }}
@@ -179,7 +179,7 @@ jobs:
 
           if [ "${{ steps.target.outputs.has_lean4 }}" = "true" ] && ! command -v lean >/dev/null 2>&1; then
             curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-              | sh -s -- -y --default-toolchain stable --no-modify-path
+              | sh -s -- -y --default-toolchain leanprover/lean4:v4.34.0 --no-modify-path
             echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.elan/bin:$PATH"
           fi

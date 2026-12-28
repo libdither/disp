@@ -27,6 +27,11 @@ source_extensions = [".c", ".h"]
 nix_shell = "c"               # devShell name in bench/suite/flake.nix
 stress_emitter = "stress_emitter.py"
 
+[stress_emitters]             # per-task compile-stress emitters (falls back to stress_emitter for scale_funcs)
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
 [policy]
 # Regex patterns banned per track (checked line-by-line against non-comment code)
 strict_algo_ban = ["__asm__", "asm\\s*\\(", "immintrin", "omp\\.h", "pthread"]

@@ -117,7 +117,7 @@ python bench/suite/harness/remote.py run <remote-host> --workload bench --compre
 
 [.github/workflows/bench-suite.yml](../../.github/workflows/bench-suite.yml) runs weekly (Sunday 08:00 UTC) and on manual `workflow_dispatch` across `ubuntu-latest` (`x86_64`) and `ubuntu-24.04-arm` (`aarch64`).
 
-- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,node,disp`), `blocks` (default `2`), `rounds` (default `5`, with `--compile-rounds 1`), `profiles` (default `check,dev,opt,verified`; `verify.py` always checks all profiles including `max` LTO), `tracks` (default `strict-algo,verified`), `scale_sizes` (default `32,128`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
+- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,go,ocaml,node,disp`), `blocks` (default `2`), `rounds` (default `5`, with `--compile-rounds 1`), `profiles` (default `check,dev,opt,verified`; `verify.py` always checks all profiles including `max` LTO), `tracks` (default `strict-algo,verified`), `scale_sizes` (default `32,64`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
 - Each arch job runs `verify.py --jobs 4` and `runner.py --machine-slug github-ci-<arch> --allow-noisy --compress-raw`, uploading `bench-shard-<arch>`.
 - The `aggregate` job checks out (or initializes) the orphan `bench-data` branch (keeping `main` history lean without Git LFS), imports the new compressed shards via `remote.py import --compress --max-file-bytes 2097152`, regenerates `merged/merged.json` + `merged/report.html` across all accumulated historical shards, uploads the report artifact, and commits the update to `bench-data`.
 - External contributors can submit shards from their own hardware via a PR targeting `bench-data` adding only `runs/<machine_slug>/<campaign_id>/{manifest.json,raw.jsonl.gz,summary.json}`; the branch's `.github/workflows/validate-shard.yml` validates append-only paths, the 2 MiB file limit, gzip compression, SCHEMA v1 compliance, and clean aggregation using `main`'s trusted harness.
@@ -162,8 +162,8 @@ The suite is plugin-driven so new languages can be added in parallel without tou
    ```
    This packages `spec.md`, `lang.toml`, track rules, and ONLY `--split public` vectors into a single worker brief (holdout and fuzz vectors stay sealed).
 3. **Implement the plugin files** (workers can write tasks in parallel with disjoint paths):
-   - `bench/suite/langs/<lang>/lang.toml` — language metadata (`safety_tier`, `nix_shell`), track policy bans, and compiler backend profiles (`check`, `dev`, `opt`, `max`).
-   - `bench/suite/langs/<lang>/stress_emitter.py` — parametric `scale_funcs` generator supporting `--funcs`, `--modules`, `--out-dir`, and `--edit none|leaf|shared|bad`.
+   - `bench/suite/langs/<lang>/lang.toml` — language metadata (`safety_tier`, `nix_shell`), track policy bans, `[stress_emitters]` (`scale_funcs`, `scale_generics`, `scale_types`), and compiler backend profiles (`check`, `dev`, `opt`, `max`).
+   - `bench/suite/langs/<lang>/stress_*emitter.py` — parametric compile-stress generators (`stress_emitter.py`, `stress_generics_emitter.py`, `stress_types_emitter.py`) supporting `--funcs`, `--modules`, `--out-dir`, and `--edit none|leaf|shared|bad`.
    - `bench/suite/impls/<lang>/<task>/<track>/impl.toml` + source files for each runtime task.
 4. **Run the swarm gate** to verify all 4 tiers and `scale_funcs` edit modes before landing:
    ```bash

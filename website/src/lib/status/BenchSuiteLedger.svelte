@@ -97,6 +97,7 @@
     incrUnchangedMs: number | null
     incrLeafMs: number | null
     incrSharedMs: number | null
+    n?: number | null
   }
 
   export interface SuiteScaleRow {
@@ -105,6 +106,12 @@
     backend: string
     profile: string
     sizes: Record<string, SuiteScaleEntry>
+  }
+
+  export interface SuiteScaleBlock {
+    sizes: number[]
+    minTrials?: number | null
+    rows: SuiteScaleRow[]
   }
 
   export interface BenchSuiteStatusPayload {
@@ -134,18 +141,9 @@
       machines: string[]
       rows: { task: string; ratios: Record<string, number> }[]
     }
-    scaleFuncs: {
-      sizes: number[]
-      rows: SuiteScaleRow[]
-    }
-    scaleGenerics?: {
-      sizes: number[]
-      rows: SuiteScaleRow[]
-    }
-    scaleTypes?: {
-      sizes: number[]
-      rows: SuiteScaleRow[]
-    }
+    scaleFuncs: SuiteScaleBlock
+    scaleGenerics?: SuiteScaleBlock
+    scaleTypes?: SuiteScaleBlock
   }
 
   interface Props {
@@ -242,9 +240,9 @@
 
   const LABEL_OFFSETS: Record<string, [number, number, 'start' | 'middle' | 'end']> = {
     'tcc:opt': [0, -11, 'middle'],
-    'gcc:opt': [-8, 14, 'end'],
+    'gcc:opt': [-9, 13, 'end'],
     'gcc:dev': [-8, -7, 'end'],
-    'clang:opt': [8, 12, 'start'],
+    'clang:opt': [9, 13, 'start'],
     'rustc:opt': [8, 4, 'start'],
     'rustc:dev': [-8, -8, 'end'],
     'dmd:opt': [-8, 13, 'end'],
@@ -272,7 +270,22 @@
     taskId: string
     label: string
     desc: string
-    data: { sizes: number[]; rows: SuiteScaleRow[] }
+    data: SuiteScaleBlock
+  }
+
+  function handleScaleTabKeydown(ev: KeyboardEvent, idx: number) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) return
+    ev.preventDefault()
+    const n = scaleSuites.length
+    const nextIdx =
+      ev.key === 'Home' ? 0 :
+      ev.key === 'End' ? n - 1 :
+      ev.key === 'ArrowRight' ? (idx + 1) % n :
+      (idx - 1 + n) % n
+    const nextSuite = scaleSuites[nextIdx]
+    scaleSuiteId = nextSuite.id
+    const btn = document.getElementById(`scale-tab-${nextSuite.id}`)
+    btn?.focus()
   }
 
   const scaleSuites = $derived.by((): ScaleSuiteView[] => {
@@ -383,7 +396,7 @@
         <div>
           <div class="chart-title">Cold Compile Time vs. {suite.runtimeMatrix.length}-Task Geomean Runtime ({suite.primaryMachine}, {suite.workload})</div>
           <div class="chart-sub">
-            Same-campaign paired ratios vs. single-threaded GCC -O2 (1.00×{#if dispOptPoint && dispOptPoint.verifiedTasks > 0}; Disp covers {dispOptPoint.nTasks - dispOptPoint.verifiedTasks} strict-algo + {dispOptPoint.verifiedTasks} verified{/if}). Dashed green curve = full-suite Pareto frontier; hollow rings = dev profiles.{hasJitBackends ? ' Node.js (V8) is JIT-only (no AOT compile time; shown in matrix below).' : ''}
+            Same-campaign paired runtime &amp; compile comparisons vs. single-threaded GCC -O2 (1.00×{#if dispOptPoint && dispOptPoint.verifiedTasks > 0}; Disp covers {dispOptPoint.nTasks - dispOptPoint.verifiedTasks} strict-algo + {dispOptPoint.verifiedTasks} verified{/if}). Dashed green curve = full-suite Pareto frontier; hollow rings = dev profiles.{hasJitBackends ? ' Node.js (V8) is JIT-only (no AOT compile time; shown in matrix below).' : ''}
           </div>
         </div>
         {#if hoveredPareto}
@@ -675,22 +688,27 @@
     <div id="panel-scale" role="tabpanel" aria-labelledby="stab-scale" class="tab-panel">
     {#if scaleSuites.length > 1}
       <div class="sub-tabs mono" role="tablist" aria-label="Compile-stress suites">
-        {#each scaleSuites as ss (ss.id)}
+        {#each scaleSuites as ss, idx (ss.id)}
           <button
             type="button"
+            id={`scale-tab-${ss.id}`}
             role="tab"
+            aria-controls="panel-scale-suite"
             aria-selected={activeScale.id === ss.id}
+            tabindex={activeScale.id === ss.id ? 0 : -1}
             class="stab"
             class:active={activeScale.id === ss.id}
             onclick={() => (scaleSuiteId = ss.id)}
+            onkeydown={e => handleScaleTabKeydown(e, idx)}
           >
             {ss.label} ({ss.data.rows.length})
           </button>
         {/each}
       </div>
     {/if}
+    <div id="panel-scale-suite" role={scaleSuites.length > 1 ? 'tabpanel' : undefined} aria-labelledby={scaleSuites.length > 1 ? `scale-tab-${activeScale.id}` : undefined}>
     <p class="run-note">
-      Parametric multi-module compile-stress benchmark (<code>{activeScale.taskId}</code>, N={curScale.sizes.join(', ')}, {activeScale.desc}). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).{#if primaryCard && primaryCard.noiseVerdict !== 'CLEAN'}{' '}Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong>{primaryCard.aaHalfWidthPct != null ? ` (±${primaryCard.aaHalfWidthPct}% A/A)` : ''}, so individual N={curScale.sizes.join(' vs N=')} points can reflect concurrent host load.{/if}
+      Parametric multi-module compile-stress benchmark (<code>{activeScale.taskId}</code>, N={curScale.sizes.join(', ')}, {activeScale.desc}{#if curScale.minTrials != null}; {curScale.minTrials === 1 ? '1 trial/cell (indicative)' : `median of ≥${curScale.minTrials} trials/cell`}{/if}). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).{#if primaryCard && primaryCard.noiseVerdict !== 'CLEAN'}{' '}Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong>{primaryCard.aaHalfWidthPct != null ? ` (±${primaryCard.aaHalfWidthPct}% A/A)` : ''}, so individual N={curScale.sizes.join(' vs N=')} points can reflect concurrent host load.{/if}
     </p>
     <div class="scale-leg mono muted">
       <span><i class="leg-dot" style="background:var(--accent)"></i> Cold build (backend color)</span>
@@ -747,6 +765,7 @@
           {/each}
         </tbody>
       </table>
+    </div>
     </div>
     </div>
 

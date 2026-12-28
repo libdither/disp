@@ -1566,9 +1566,9 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             "pmuDispVsGcc": [],
             "crossArch": {"machines": [], "rows": []},
             "rankCorrelations": [],
-            "scaleFuncs": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 100.0, "incrLeafMs": 50.0}}}]},
-            "scaleGenerics": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 110.0, "incrLeafMs": 55.0}}}]},
-            "scaleTypes": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 120.0, "incrLeafMs": 60.0}}}]},
+            "scaleFuncs": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 100.0, "incrLeafMs": 50.0, "incrSharedMs": 90.0}}}]},
+            "scaleGenerics": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 110.0, "incrLeafMs": 55.0, "incrSharedMs": 95.0}}}]},
+            "scaleTypes": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 120.0, "incrLeafMs": 60.0, "incrSharedMs": 100.0}}}]},
         }
         ok, reasons = aggregate.check_suite_upgrade(base, base)
         self.assertTrue(ok, reasons)
@@ -1585,11 +1585,166 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
         self.assertFalse(ok_l)
         self.assertTrue(any("scaleTypes incrLeaf" in r for r in reasons_l))
 
+        drop_shared = json.loads(json.dumps(base))
+        drop_shared["scaleGenerics"]["rows"][0]["sizes"]["32"]["incrSharedMs"] = None
+        ok_s, reasons_s = aggregate.check_suite_upgrade(drop_shared, base)
+        self.assertFalse(ok_s)
+        self.assertTrue(any("scaleGenerics incrShared" in r for r in reasons_s))
+
         drop_host = json.loads(json.dumps(base))
         drop_host["machineScorecard"] = drop_host["machineScorecard"][:1]
         ok_h, reasons_h = aggregate.check_suite_upgrade(drop_host, base)
         self.assertFalse(ok_h)
         self.assertTrue(any("host count" in r for r in reasons_h))
+
+    def test_all_stress_emitters_single_file_leaf_edit(self) -> None:
+        """Every stress emitter (9 langs x 3 suites) must modify exactly 1 file on --edit leaf."""
+        all_langs = schema.load_all_langs()
+        stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
+        for lid, lspec in sorted(all_langs.items()):
+            for tid in stress_tasks:
+                em = lspec.emitter_for(tid)
+                self.assertIsNotNone(em, f"missing emitter {lid}:{tid}")
+                with tempfile.TemporaryDirectory() as td:
+                    out_dir = Path(td)
+                    p0 = subprocess.run(
+                        [sys.executable, str(em), "--funcs", "16", "--modules", "4", "--out-dir", str(out_dir), "--edit", "none"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(p0.returncode, 0, f"{lid}:{tid} none failed: {p0.stderr}")
+                    before = {
+                        str(p.relative_to(out_dir)): p.read_bytes()
+                        for p in sorted(out_dir.rglob("*")) if p.is_file()
+                    }
+                    self.assertGreaterEqual(len(before), 2, f"{lid}:{tid} emitted too few files")
+                    p1 = subprocess.run(
+                        [sys.executable, str(em), "--funcs", "16", "--modules", "4", "--out-dir", str(out_dir), "--edit", "leaf"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(p1.returncode, 0, f"{lid}:{tid} leaf failed: {p1.stderr}")
+                    after = {
+                        str(p.relative_to(out_dir)): p.read_bytes()
+                        for p in sorted(out_dir.rglob("*")) if p.is_file()
+                    }
+                    self.assertEqual(set(before.keys()), set(after.keys()), f"{lid}:{tid} file set changed on leaf edit")
+                    changed = [k for k in before if before[k] != after[k]]
+                    self.assertEqual(
+                        len(changed), 1,
+                        f"{lid}:{tid} --edit leaf modified {len(changed)} files ({changed}), expected exactly 1",
+                    )
+
+    def test_scale_by_scale_n_provenance_global_cache_and_pareto_compile_pairing(self) -> None:
+        """Per-size metadata survives multi-size stress runs, global caches are detected, and Pareto compile pairs within campaign."""
+        import runner  # type: ignore[import-not-found]
+        all_langs = schema.load_all_langs()
+        self.assertTrue(runner._uses_global_cache(all_langs["go"].backends["go"], all_langs["go"].backends["go"].profiles["opt"]))
+        self.assertTrue(runner._uses_global_cache(all_langs["zig"].backends["zig"], all_langs["zig"].backends["zig"].profiles["dev"]))
+        self.assertFalse(runner._uses_global_cache(all_langs["c"].backends["gcc"], all_langs["c"].backends["gcc"].profiles["opt"]))
+        self.assertFalse(runner._uses_global_cache(all_langs["rust"].backends["rustc"], all_langs["rust"].backends["rustc"].profiles["opt"]))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runs_dir = root / "runs"
+            out_dir = root / "merged"
+            suite_json = out_dir / "suite.json"
+
+            # Campaign 1: GCC (100ms compile) & Clang (120ms compile, 1.2x GCC) on t1 & t2.
+            rows_c1 = []
+            meta_c1: dict[str, dict] = {}
+            for t in ("fannkuchredux", "nbody"):
+                gc_id = f"{t}:c:gcc:opt:strict-algo"
+                cl_id = f"{t}:c:clang:opt:strict-algo"
+                meta_c1[gc_id] = {"verified": True}
+                meta_c1[cl_id] = {"verified": True}
+                for blk in range(2):
+                    rows_c1.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=100.0))
+                    rows_c1.append(_make_trial(cl_id, t, "c", "clang", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=120.0))
+                    for rnd in range(2):
+                        rows_c1.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0))
+                        rows_c1.append(_make_trial(cl_id, t, "c", "clang", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.5))
+            _write_campaign(
+                runs_dir, "host-a", "20261228T010000Z-c1",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_c1, meta_c1, recorded_at="2026-12-28T01:00:00Z", workload="bench",
+            )
+
+            # Campaign 2 (later, loaded host): GCC compiles at 200ms (2x slower), Clang not re-measured.
+            rows_c2 = []
+            meta_c2: dict[str, dict] = {}
+            for t in ("fannkuchredux", "nbody"):
+                gc_id = f"{t}:c:gcc:opt:strict-algo"
+                meta_c2[gc_id] = {"verified": True}
+                for blk in range(2):
+                    rows_c2.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=200.0))
+                    for rnd in range(2):
+                        rows_c2.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0))
+            _write_campaign(
+                runs_dir, "host-a", "20261228T020000Z-c2",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_c2, meta_c2, recorded_at="2026-12-28T02:00:00Z", workload="bench",
+            )
+
+            # Campaign 3: compile-stress with per-size `by_scale_n` provenance for scale_generics & scale_types.
+            rows_sc = []
+            meta_sc: dict[str, dict] = {}
+            for tid, base_ms in (("scale_generics", 50.0), ("scale_types", 70.0)):
+                cid = f"{tid}:go:go:dev:strict-algo"
+                meta_sc[cid] = {
+                    "verified": True,
+                    "loc": 226,
+                    "source_sha256": "sha-32",
+                    "binary_bytes": 10000,
+                    "by_scale_n": {
+                        "32": {"loc": 226, "gz_bytes": 500, "token_count": 900, "source_sha256": "sha-32", "binary_bytes": 10000, "stripped_bytes": 8000},
+                        "64": {"loc": 386, "gz_bytes": 820, "token_count": 1500, "source_sha256": "sha-64", "binary_bytes": 18000, "stripped_bytes": 15000},
+                    },
+                }
+                for n, mult in ((32, 1.0), (64, 2.0)):
+                    for rnd in range(3):
+                        r = _make_trial(cid, tid, "go", "go", "dev", "strict-algo", kind="compile", phase="cold-build", block=0, rnd=rnd, wall_ms=base_ms * mult)
+                        r["scale_n"] = n
+                        rows_sc.append(r)
+            sc_dir = _write_campaign(
+                runs_dir, "host-a", "20261228T030000Z-scale",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_sc, meta_sc, recorded_at="2026-12-28T03:00:00Z", workload="bench",
+            )
+            stats.summarize_campaign(sc_dir, bootstrap_iters=200)
+            sc_sum = json.loads((sc_dir / "summary.json").read_text())
+            sc_cells = {(c["task"], c["scale_n"]): c for c in sc_sum["cells"]}
+            self.assertEqual(sc_cells[("scale_generics", 32)]["loc"], 226)
+            self.assertEqual(sc_cells[("scale_generics", 32)]["source_sha256"], "sha-32")
+            self.assertEqual(sc_cells[("scale_generics", 32)]["binary_bytes"], 10000)
+            self.assertEqual(sc_cells[("scale_generics", 64)]["loc"], 386)
+            self.assertEqual(sc_cells[("scale_generics", 64)]["source_sha256"], "sha-64")
+            self.assertEqual(sc_cells[("scale_generics", 64)]["binary_bytes"], 18000)
+            self.assertEqual(sc_sum["scale_funcs_fit"]["scale_generics:go:go:dev:strict-algo:cold-build"]["task"], "scale_generics")
+            self.assertEqual(sc_sum["scale_funcs_fit"]["scale_types:go:go:dev:strict-algo:cold-build"]["task"], "scale_types")
+
+            # Verify nbody oracle golden vectors at N=58584 and N=136381 (catching FP reassociation / untyped-const drift).
+            nb_oracle = schema.load_all_tasks()["nbody"].oracle_path
+            for n_arg, exp_out in (
+                ("58584", "-0.169075164\n-0.169020074\n"),
+                ("136381", "-0.169075164\n-0.169042490\n"),
+            ):
+                got = subprocess.check_output([sys.executable, str(nb_oracle), "run", n_arg], text=True, timeout=15)
+                self.assertEqual(got, exp_out)
+
+            aggregate.aggregate_runs(runs_dir, out_dir, bootstrap_iters=200, export_status_suite=suite_json)
+            sd = json.loads(suite_json.read_text())
+            pareto_by_id = {p["id"]: p for p in sd["pareto"]}
+            # GCC is 200ms in latest campaign; Clang's same-campaign 1.2x ratio yields 240ms (NOT stale raw 120ms!).
+            self.assertAlmostEqual(pareto_by_id["gcc:opt"]["medianCompileMs"], 200.0, delta=0.5)
+            self.assertAlmostEqual(pareto_by_id["clang:opt"]["medianCompileMs"], 240.0, delta=0.5)
+            self.assertTrue(pareto_by_id["gcc:opt"]["isParetoOptimal"])
+            self.assertFalse(pareto_by_id["clang:opt"]["isParetoOptimal"])
+            # Report HTML preserves task column for scale fits and minTrials is exported.
+            self.assertEqual(sd["scaleGenerics"]["minTrials"], 3)
+            self.assertEqual(sd["scaleTypes"]["minTrials"], 3)
+            html_text = (out_dir / "report.html").read_text()
+            self.assertIn("<th>Task</th>", html_text)
+            self.assertIn("scale_generics", html_text)
+            self.assertIn("scale_types", html_text)
 
 
 if __name__ == "__main__":

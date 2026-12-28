@@ -1595,6 +1595,17 @@ def _run_runtime_task(
                     shutil.rmtree(j_dir, ignore_errors=True)
 
 
+def _uses_global_cache(backend: BackendSpec, profile: ProfileSpec) -> bool:
+    """True when a backend/profile populates {global_cache_dir} (e.g. Go GOCACHE, Zig stdlib cache)."""
+    for v in backend.cache_env.values():
+        if "{global_cache_dir}" in str(v):
+            return True
+    for cmd in (profile.build_cmd, profile.multi_build_cmd):
+        if any("{global_cache_dir}" in str(tok) for tok in cmd):
+            return True
+    return False
+
+
 def _run_scale_funcs_task(
     task: TaskSpec,
     cells: list[ScaleCell],
@@ -1609,6 +1620,7 @@ def _run_scale_funcs_task(
     manifest_cells: dict[str, dict[str, Any]],
     compile_scenarios: list[str],
     scale_sizes: list[int],
+    primed_global_caches: set[tuple[str, str, str]] | None = None,
 ) -> None:
     if args.skip_compile or not cells:
         return
@@ -1618,6 +1630,62 @@ def _run_scale_funcs_task(
     n_modules = args.scale_modules if args.scale_modules is not None else (workload.scale_m or 4)
     check_cells = [c for c in cells if c.profile.kind == "check" and c.profile.build_cmd]
     build_cells = [c for c in cells if c.profile.kind == "compile" and c.profile.build_cmd]
+
+    # Prime shared stdlib/global caches (Go GOCACHE, Zig global cache) once untimed
+    # per (lang, backend, profile) so the first measured scale_n never times stdlib builds.
+    if primed_global_caches is None:
+        primed_global_caches = set()
+    for cell in build_cells + check_cells:
+        pkey = (cell.lang.id, cell.backend.id, cell.profile.name)
+        if pkey in primed_global_caches or not _uses_global_cache(cell.backend, cell.profile):
+            continue
+        emitter = cell.lang.emitter_for(task.id)
+        if emitter is None:
+            continue
+        p_dir = campaign_tmp / f"prime_{cell.lang.id}_{cell.backend.id}_{cell.profile.name}_{task.id}"
+        try:
+            w_d = p_dir / "work"
+            b_d = p_dir / "build"
+            w_d.mkdir(parents=True, exist_ok=True)
+            b_d.mkdir(parents=True, exist_ok=True)
+            em_p = _emit_scale_sources(emitter, 4, min(2, n_modules), w_d, "none")
+            p_entry = Path(em_p["entry"])
+            p_srcs = [Path(s) for s in em_p["sources"]]
+            p_out = b_d / "prime_bin"
+            p_cmd = _expand_build_cmd(
+                cell.lang,
+                cell.profile,
+                src=p_entry,
+                srcs=p_srcs,
+                src_dir=w_d,
+                out=p_out,
+                build_dir=b_d,
+                disp_bin=caps.disp_bin,
+                multi=True,
+            )
+            p_env = _build_env(
+                cell.backend,
+                cell.profile,
+                incremental=False,
+                build_dir=b_d,
+                src_dir=w_d,
+                disp_bin=caps.disp_bin,
+            )
+            _invoke_measure(
+                measure_bin,
+                p_cmd,
+                caps=caps,
+                env=p_env,
+                mem_max=args.mem_max,
+                swap_max=args.swap_max,
+                timeout_s=args.timeout,
+                cwd=w_d,
+                allow_pmu=False,
+                capture_telemetry=False,
+            )
+            primed_global_caches.add(pkey)
+        finally:
+            shutil.rmtree(p_dir, ignore_errors=True)
 
     def write_row(row: dict[str, Any]) -> None:
         raw_fh.write(json.dumps(row, separators=(",", ":")) + "\n")
@@ -1713,14 +1781,20 @@ def _run_scale_funcs_task(
                             )
                             if not is_twin and block == 0 and rnd == 0:
                                 s_met = source_metrics(srcs)
-                                manifest_cells[cell.cell_id]["source_sha256"] = sha256_files(srcs)
-                                manifest_cells[cell.cell_id]["gz_bytes"] = s_met["gz_bytes"]
-                                manifest_cells[cell.cell_id]["loc"] = int(em.get("loc") or s_met["loc"])
-                                manifest_cells[cell.cell_id]["token_count"] = s_met["token_count"]
+                                sz_rec: dict[str, Any] = {
+                                    "source_sha256": sha256_files(srcs),
+                                    "gz_bytes": s_met["gz_bytes"],
+                                    "loc": int(em.get("loc") or s_met["loc"]),
+                                    "token_count": s_met["token_count"],
+                                }
                                 if phase == "cold-build" and meas.get("exit_code") == 0 and out_p.is_file():
-                                    manifest_cells[cell.cell_id].update(
-                                        _binary_metrics(out_p, caps.strip_path, t_dir)
-                                    )
+                                    sz_rec.update(_binary_metrics(out_p, caps.strip_path, t_dir))
+                                manifest_cells[cell.cell_id].setdefault("by_scale_n", {})[str(scale_n)] = dict(
+                                    manifest_cells[cell.cell_id].get("by_scale_n", {}).get(str(scale_n), {}),
+                                    **sz_rec,
+                                )
+                                manifest_cells[cell.cell_id].update(sz_rec)
+                                if phase == "cold-build" and meas.get("exit_code") == 0 and out_p.is_file():
                                     if cell.profile.run_cmd:
                                         chk_out = t_dir / "chk_none.out"
                                         r_cmd = _expand_run_cmd(
@@ -1857,16 +1931,19 @@ def _run_scale_funcs_task(
                             )
                             continue
 
-                        if not is_twin and block == 0 and rnd == 0 and manifest_cells[cell.cell_id]["loc"] is None:
+                        if not is_twin and block == 0 and rnd == 0 and str(scale_n) not in manifest_cells[cell.cell_id].get("by_scale_n", {}):
                             s_met = source_metrics(srcs)
-                            manifest_cells[cell.cell_id]["source_sha256"] = sha256_files(srcs)
-                            manifest_cells[cell.cell_id]["gz_bytes"] = s_met["gz_bytes"]
-                            manifest_cells[cell.cell_id]["loc"] = int(em0.get("loc") or s_met["loc"])
-                            manifest_cells[cell.cell_id]["token_count"] = s_met["token_count"]
+                            sz_rec = {
+                                "source_sha256": sha256_files(srcs),
+                                "gz_bytes": s_met["gz_bytes"],
+                                "loc": int(em0.get("loc") or s_met["loc"]),
+                                "token_count": s_met["token_count"],
+                            }
                             if out_p.is_file():
-                                manifest_cells[cell.cell_id].update(
-                                    _binary_metrics(out_p, caps.strip_path, t_dir)
-                                )
+                                sz_rec.update(_binary_metrics(out_p, caps.strip_path, t_dir))
+                            manifest_cells[cell.cell_id].setdefault("by_scale_n", {})[str(scale_n)] = sz_rec
+                            if manifest_cells[cell.cell_id]["loc"] is None:
+                                manifest_cells[cell.cell_id].update(sz_rec)
 
                         dirty_edit = "none"
 
@@ -2412,6 +2489,7 @@ def main(argv: list[str] | None = None) -> int:
         oracle = OracleCache()
         stdin_cache = StdinCache(campaign_tmp)
         manifest_cells: dict[str, dict[str, Any]] = {}
+        primed_global_caches: set[tuple[str, str, str]] = set()
 
         prev_global_cache = os.environ.get("BENCH_GLOBAL_CACHE_DIR")
         if not prev_global_cache:
@@ -2473,6 +2551,7 @@ def main(argv: list[str] | None = None) -> int:
                             manifest_cells=manifest_cells,
                             compile_scenarios=sf_scenarios,
                             scale_sizes=scale_sizes,
+                            primed_global_caches=primed_global_caches,
                         )
         finally:
             if prev_global_cache is None:

@@ -76,8 +76,8 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
                 "  let nb : UInt64 := (x.b ^^^ (na <<< 5)) + (k * 3 + 1)",
                 "  { a := na ^^^ (na >>> 17), b := nb ^^^ (nb >>> 19) }",
                 "",
-                "def LeafProp (T : Type) (mk : NodeBase → T) (proj : T → NodeBase) (tagVal expected : Nat) : Prop :=",
-                "  (∀ nb : NodeBase, proj (mk nb) = nb) ∧ tagVal = expected",
+                "def LeafProp (T : Type) (mk : NodeBase → T) (proj : T → NodeBase) (tagVal : Nat) : Prop :=",
+                "  (∀ nb : NodeBase, proj (mk nb) = nb) ∧ tagVal > 0",
                 "",
             ])
 
@@ -112,8 +112,10 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
             lines.extend([
                 f"def tag_{i} : Nat := {k_val}",
                 "",
-                f"theorem leaf_{i} : {leaf_prop} Rec_{i} Rec_{i}.mk Rec_{i}.inner tag_{i} {k_val} :=",
-                "  ⟨fun _ => rfl, rfl⟩",
+                f"theorem tag_spec_{i} : tag_{i} = {k_val} := rfl",
+                "",
+                f"theorem leaf_{i} : {leaf_prop} Rec_{i} Rec_{i}.mk Rec_{i}.inner tag_{i} :=",
+                "  ⟨fun _ => rfl, by decide⟩",
                 "",
             ])
 
@@ -161,10 +163,8 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
         proof_terms: list[str] = []
         for i in range(start, end):
             mi = owner_mod[i]
-            extra = 1 if (edit == "leaf" and i == n - 1) else 0
-            k_val = (i * 17 + 3 + extra) & M64
             prop_terms.append(
-                f"Mod0.LeafProp Mod{mi}.Rec_{i} Mod{mi}.Rec_{i}.mk Mod{mi}.Rec_{i}.inner Mod{mi}.tag_{i} {k_val}"
+                f"Mod0.LeafProp Mod{mi}.Rec_{i} Mod{mi}.Rec_{i}.mk Mod{mi}.Rec_{i}.inner Mod{mi}.tag_{i}"
             )
             proof_terms.append(f"Mod{mi}.leaf_{i}")
 

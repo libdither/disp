@@ -16,6 +16,7 @@ scale_types = "stress_types_emitter.py"
 strict_algo_ban = [
     "\\bsorry\\b",
     "\\baxiom\\b",
+    "\\bnative_decide\\b",
     "@\\[extern\\b",
     "@\\[implemented_by\\b",
     "\\bunsafe\\b",
@@ -25,6 +26,7 @@ strict_algo_ban = [
 idiomatic_safe_ban = [
     "\\bsorry\\b",
     "\\baxiom\\b",
+    "\\bnative_decide\\b",
     "@\\[extern\\b",
     "@\\[implemented_by\\b",
     "\\bunsafe\\b",
