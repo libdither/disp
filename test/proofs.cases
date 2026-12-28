@@ -59,3 +59,40 @@ open use raw "lib/theories/tactics.disp"
 first : Nat := 2 by p_check(1024)
 generated : Nat := 3
 last : Nat := 4 by p_check(1024)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+// Equal inputs give equal outputs, whether the function comes before or after the equation.
+Same : (Nat -> Nat) -> (Nat -> Nat) -> Type_0 := {f, g} => {n : Nat} -> Eq(f(n), g(n))
+f_last : {x : Nat, y : Nat} -> Eq(x, y) -> {f : Nat -> Nat} -> Eq(f(x), f(y)) := {_x, _y, _e, _f} => qed
+f_first : {f : Nat -> Nat, x : Nat, y : Nat} -> Eq(x, y) -> Eq(f(x), f(y)) := {_f, _x, _y, _e} => qed
+any_result : {A : Type_0, f : Nat -> A, x : Nat, y : Nat} -> Eq(x, y) -> Eq(f(x), f(y)) := {_A, _f, _x, _y, _e} => qed
+two_args : {f : Nat -> Nat -> Nat, a : Nat, b : Nat, x : Nat, y : Nat} -> Eq(a, x) -> Eq(b, y) -> Eq(f(a, b), f(x, y)) :=
+	{_f, _a, _b, _x, _y, _p, _q} => qed
+nested : {f : Nat -> Nat, g : Nat -> Nat} -> Same(f, g) -> Eq(f(f(0)), g(g(0))) := {_f, _g, _e} => qed
+sum : {f : Nat -> Nat, g : Nat -> Nat} -> Same(f, g) -> Eq(Nat.add(f(0), f(1)), Nat.add(g(0), g(1))) := {_f, _g, _e} => qed
+known : {a : Nat, b : Nat, x : Nat, y : Nat} -> Eq(a, x) -> Eq(b, y) -> Eq(Nat.add(a, b), Nat.add(x, y)) :=
+	{_a, _b, _x, _y, _p, _q} => qed
+known_nested : {a : Nat, x : Nat} -> Eq(a, x) -> Eq(Nat.add(Nat.mul(a, 3), a), Nat.add(Nat.mul(x, 3), x)) := {_a, _x, _p} => qed
+known_result : {f : Nat -> Nat, x : Nat} -> Eq(f(0), x) -> Eq(Nat.add(f(0), 2), Nat.add(x, 2)) := {_f, _x, _p} => qed
+offset : {f : Nat -> Nat, a : Nat, x : Nat} -> Eq(succ(a), x) -> Eq(f(x), f(succ(a))) := {_f, _a, _x, _p} => qed
+known_part : {p : Pair(Nat, Nat), q : Pair(Nat, Nat)} -> Eq(p.fst, q.fst) -> Eq(Nat.add(p.fst, 2), Nat.add(q.fst, 2)) :=
+	{_p, _q, _e} => qed
+branch : {f : Nat -> Bool, g : Nat -> Bool} -> ({n : Nat} -> Eq(f(n), g(n))) -> {n : Nat} ->
+	Eq(if (f(n)) { 1 } else { 2 }, if (g(n)) { 1 } else { 2 }) := {_f, _g, _e, _n} => qed
+
+/// reject kernel verification failed: no_equation, wrong_pair, wrong_call, wrong_sum, wrong_known
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+Same : (Nat -> Nat) -> (Nat -> Nat) -> Type_0 := {f, g} => {n : Nat} -> Eq(f(n), g(n))
+no_equation : {f : Nat -> Nat, x : Nat, y : Nat} -> Eq(f(x), f(y)) := {_f, _x, _y} => qed
+wrong_pair : {f : Nat -> Nat, x : Nat, y : Nat, z : Nat} -> Eq(x, y) -> Eq(f(x), f(z)) := {_f, _x, _y, _z, _e} => qed
+wrong_call : {f : Nat -> Nat, g : Nat -> Nat} -> Same(f, g) -> Eq(f(f(0)), g(f(1))) := {_f, _g, _e} => qed
+wrong_sum : {f : Nat -> Nat, g : Nat -> Nat} -> Same(f, g) -> Eq(Nat.add(f(0), f(1)), Nat.add(g(0), g(0))) := {_f, _g, _e} => qed
+wrong_known : {a : Nat, b : Nat, x : Nat} -> Eq(a, x) -> Eq(Nat.add(a, b), Nat.add(x, a)) := {_a, _b, _x, _p} => qed
+
+/// reject kernel verification failed: abstract_first
+open use "lib/surface.disp"
+// Known limit: true, but values of an abstract type cannot be compared before the second call. The same law stated with `Keeps` is provable.
+abstract_first : {A : Type_0, f : A -> Nat, x : A, y : A} -> Eq(x, y) -> Eq(f(x), f(y)) := {_A, _f, _x, _y, _e} => qed
