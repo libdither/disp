@@ -9,8 +9,8 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
-open use "./cubical.disp"
-open use "./kan_core.disp"
+open use "cubical.disp"
+open use "kan_core.disp"
 
 let elab_settings := cons(("seed_depth", 16), elab_settings)
 

@@ -2508,7 +2508,7 @@ fn cir_to_tree(arena: &mut Arena, e: &Cir, budget: &mut i64) -> Result<u32, Stri
 }
 
 /// Encode a Stage-0 `Cir` directly into the pure-Disp `PreCir` representation
-/// (`CLit(v) | CVar(nm) | CApp(f, x) | CLam(nm, b) | CS | CK | CI`) consumed by `lib/flywheel/core_extract.disp`.
+/// (`CLit(v) | CVar(nm) | CApp(f, x) | CLam(nm, b) | CS | CK | CI`) consumed by `lib/legacy_compiler/flywheel/core_extract.disp`.
 pub(crate) fn encode_cir_to_precir(arena: &mut Arena, c: &Cir) -> u32 {
     match c {
         Cir::Lit(h) => {

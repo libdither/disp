@@ -925,6 +925,10 @@ def exercise(compiler, tmp):
     hello = build(HELLO, "hello", "--certify")
     run(exe=hello, output="Hello, world!\n")
     run("native", exe=hello, output="native\n")
+    run("legacy", code=2, error="usage: disp legacy")
+    run("legacy", "nope", code=2, error="unknown subcommand")
+    run("legacy", "build", "-e", HELLO, "-o", "hello_legacy")
+    run("legacy-ok", exe=tmp / "hello_legacy", output="legacy-ok\n")
     io_jit_out = run("build", "--raw", "-e", IO_JIT, "-o", "io_jit")
     if "1 @x86 views" not in io_jit_out:
         raise AssertionError(f"expected --mode=io to embed user @x86 view: {io_jit_out!r}")

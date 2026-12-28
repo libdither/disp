@@ -9,7 +9,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
-open use "./kan_core.disp"
+open use "kan_core.disp"
 
 let elab_settings := cons(("seed_depth", 16), elab_settings)
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }

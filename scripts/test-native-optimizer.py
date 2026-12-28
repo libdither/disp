@@ -185,7 +185,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     assert not out.exists()
     assert "choices=BX" in opt(target, f"--out={out}")
     assert len(out.read_bytes()) and Path(str(out) + ".constants").read_bytes().split(b"\n", 1)[0].isdigit()
-    assert "choices=BX" in opt("--target=lib/flywheel/policy.disp:Policy.rank")
+    assert "choices=BX" in opt("--target=lib/legacy_compiler/flywheel/policy.disp:Policy.rank")
     (store / evidence).write_bytes(b"spoiled")
     opt("--info", error="corrupt object")
     put(store, "measurements", "\n".join(measurements) + "\n")
@@ -287,14 +287,14 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     # Drive two real compiler trials against a tiny selector. The child has
     # no compatible view. Only a completed search for the chosen slot counts.
     (tmp / "lib/frontend").mkdir()
-    (tmp / "lib/flywheel").mkdir()
+    (tmp / "lib/legacy_compiler/flywheel").mkdir(parents=True)
     (tmp / "lib/frontend/cli.disp").write_text("raw cli_main := {args} => args\n")
-    (tmp / "lib/flywheel/meta_standalone.disp").write_text("raw meta_optimizer_main := {args} => args\n")
+    (tmp / "lib/legacy_compiler/flywheel/meta_standalone.disp").write_text("raw meta_optimizer_main := {args} => args\n")
     selector = tmp / "scripts/native-view.disp"
     fixture = f'''raw open use raw "{ROOT}/lib/prelude.disp"
 raw open use raw "{ROOT}/lib/list.disp"
 raw open use raw "{ROOT}/lib/io.disp"
-raw open use raw "{ROOT}/lib/flywheel/generation.disp"
+raw open use raw "{ROOT}/lib/legacy_compiler/flywheel/generation.disp"
 raw let eff_bind := IO.bind
 raw select_checked_views := {{_art, _out, targets}} => {{
     _ <- IO.eprint(generation_no_fit(targets.head.fst))
@@ -349,7 +349,7 @@ raw select_checked_views := {{_art, _out, targets}} => {{
         "promoted cost_ns=199 saving_ns=20 expected_uses=10",
         "build_ns=2", "replay_ns=3 core_ns=2/3",
     ]
-    for path in ("lib/tools", "lib/flywheel"):
+    for path in ("lib/tools", "lib/legacy_compiler/flywheel"):
         trial += [f"profile {path} executions=18/9 hits=9",
                   f"{path} old/new_ns 100/90 100/90 100/90 100/90 100/90 saving_ns=10"]
 

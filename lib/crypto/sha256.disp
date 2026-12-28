@@ -1,7 +1,7 @@
 // Pure-Disp FIPS 180-4 SHA-256 and canonical Merkle tree hasher (`lib/crypto/sha256.disp`).
 //
 // Operates directly on `lib/wasm/u64.disp` 32-bit balanced bit-trees (`U32`, depth 5, low bit
-// on `fst`, high bit on `snd`) in 100% first-order `raw` Disp so `lib/x86/fo_x86.disp` compiles
+// on `fst`, high bit on `snd`) in 100% first-order `raw` Disp so `lib/legacy_compiler/fo_x86.disp` compiles
 // it directly to native x86-64.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match)
 raw open use raw "../prelude.disp"

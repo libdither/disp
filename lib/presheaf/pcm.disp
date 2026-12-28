@@ -23,7 +23,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
-open use "./trees.disp"
+open use "trees.disp"
 
 // `PCM.star` / `StepSep.star_at` unpack 5 nested Sigmas plus the two presheaf arguments.
 let elab_settings := cons(("seed_depth", 10), elab_settings)

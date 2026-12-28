@@ -7,7 +7,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
-open use "./cart_cube.disp"
+open use "cart_cube.disp"
 
 impl CartCubeLaws {
 	// ---- Generic polymorphic `Vec`/`map_vec` lemmas ----

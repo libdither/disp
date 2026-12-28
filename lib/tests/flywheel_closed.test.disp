@@ -1,17 +1,17 @@
 // Tests for the closed self-rebuilding & checked-spec flywheel (Step 6):
-//   1. `lib/x86/fo_x86.disp` PR #187 F64 / Div / Rem / ByteLoad8U / ByteStore8 lowering
-//   2. `lib/flywheel/meta_driver.disp` `SpecTarget` + `meta_check_spec_samples`
-//   3. `lib/flywheel/meta_outer.disp` `meta_self_play_probes` + `meta_self_play_derive_target` + `meta_self_play_generate`
-//   4. `lib/flywheel/meta_standalone.disp` CLI flags (`--self-rebuild`, `--self-play`, `--force-rebuild`)
+//   1. `lib/legacy_compiler/fo_x86.disp` PR #187 F64 / Div / Rem / ByteLoad8U / ByteStore8 lowering
+//   2. `lib/legacy_compiler/flywheel/meta_driver.disp` `SpecTarget` + `meta_check_spec_samples`
+//   3. `lib/legacy_compiler/flywheel/meta_outer.disp` `meta_self_play_probes` + `meta_self_play_derive_target` + `meta_self_play_generate`
+//   4. `lib/legacy_compiler/flywheel/meta_standalone.disp` CLI flags (`--self-rebuild`, `--self-play`, `--force-rebuild`)
 // lint-allow-file(no-tree-type, no-raw-tag-pair)
 open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "../raw_util.disp"
 open use raw "../wasm/u64.disp"
-open use raw "../x86/fo_x86.disp"
-open use raw "../flywheel/meta_driver.disp"
-open use raw "../flywheel/meta_outer.disp"
-open use raw "../flywheel/meta_standalone.disp"
+open use raw "../legacy_compiler/fo_x86.disp"
+open use raw "../legacy_compiler/flywheel/meta_driver.disp"
+open use raw "../legacy_compiler/flywheel/meta_outer.disp"
+open use raw "../legacy_compiler/flywheel/meta_standalone.disp"
 
 // ---- 1. `fo_x86.disp` F64 / Div / Rem / ByteLoad8U / ByteStore8 codegen ----
 

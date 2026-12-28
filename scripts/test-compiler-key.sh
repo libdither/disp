@@ -7,9 +7,9 @@ trap 'rm -rf "$tmp"' EXIT
 tools=(bin/disp scripts/{bootstrap.sh,capped.sh,compiler-key.sh,compiler-inputs.awk})
 cp --parents "${tools[@]}" "$tmp"
 cd "$tmp"
-mkdir -p boot/disp-boot/src core lib/{frontend,flywheel,x86,wire} archive
-roots=(lib/frontend/cli.disp lib/flywheel/{meta_standalone,core_extract}.disp
-       lib/x86/{fo_x86,elf64}.disp scripts/native-view.disp)
+mkdir -p boot/disp-boot/src core lib/{frontend,legacy_compiler/flywheel,x86,wire} archive
+roots=(lib/frontend/cli.disp lib/legacy_compiler/flywheel/{meta_standalone,core_extract}.disp
+       lib/legacy_compiler/fo_x86.disp lib/x86/elf64.disp scripts/native-view.disp)
 boot=(boot/disp-boot/{Cargo.toml,Cargo.lock,src/main.rs})
 touch "${roots[@]}" "${boot[@]}"
 key="$(scripts/compiler-key.sh)"
@@ -40,5 +40,5 @@ changed archive/example.disp
 rm lib/link.disp
 touch lib/link.disp
 key="$(scripts/compiler-key.sh)"
-changed lib/flywheel/meta_standalone.disp 'raw open use /* alternate spelling */ raw "../../archive/example.disp"'
+changed lib/legacy_compiler/flywheel/meta_standalone.disp 'raw open use /* alternate spelling */ raw "../../../archive/example.disp"'
 changed archive/example.disp

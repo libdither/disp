@@ -14,8 +14,8 @@ reduced whole-module CPU time on very wide inputs. Learned proposal order is sti
   A checked [optimization overlay](lib/list.opt.disp) supplies a replacement and a witness.
   The guard builds the claim from the actual old and new values. For raw bootstrap consumers,
   [check the installed function](lib/frontend/export_index_verified.disp) separately.
-- **Compiler.** [Extraction](lib/flywheel/certified_extract.disp), [search](lib/search/trial.disp),
-  [artifact checks](lib/flywheel/elf_audit.disp) and [compiler generation](lib/flywheel/compiler.disp)
+- **Compiler.** [Extraction](lib/legacy_compiler/flywheel/certified_extract.disp), [search](lib/search/trial.disp),
+  [artifact checks](lib/legacy_compiler/flywheel/elf_audit.disp) and [compiler generation](lib/legacy_compiler/flywheel/compiler.disp)
   have distinct jobs. Matching output on samples is useful for measurement. The precise claim
   covered by each certificate depends on the stage. A source theorem alone says nothing about
   machine-code emission.

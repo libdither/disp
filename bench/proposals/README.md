@@ -50,7 +50,7 @@ Both [rank.py](rank.py) and [propose.py](propose.py) reuse shared-prefix KV cach
 ### Reusable equations
 
 [rank.py](rank.py) scores all 216 equations in the explicit two-operator branch of
-[Schema.space](../../lib/flywheel/derive/grammar.disp). It gets a description of the
+[Schema.space](../../lib/legacy_compiler/flywheel/derive/grammar.disp). It gets a description of the
 training operations and scores the conditional log probability of each right-hand side.
 The description is supplied by hand. There are no examples of a solution in the prompt.
 

@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 export LC_ALL=C
 
 # Stage 0's bootstrap_elf64_disp and the CLI's self-build / optimizer entries.
-roots=(lib/frontend/cli.disp lib/flywheel/{meta_standalone,core_extract}.disp
-       lib/x86/{fo_x86,elf64}.disp scripts/native-view.disp)
+roots=(lib/frontend/cli.disp lib/legacy_compiler/flywheel/{meta_standalone,core_extract}.disp
+       lib/legacy_compiler/fo_x86.disp lib/x86/elf64.disp scripts/native-view.disp)
 hash_files() { sort -zu | xargs -0r sha256sum; }
 all_sources() {
   # Nonstandard imports may name tests or files outside the usual source directories.

@@ -57,7 +57,7 @@
         <td><strong>Optimizing the optimizer</strong></td>
         <td>
           <code>lib/search/trial.disp</code> runs a bounded search.
-          <code>lib/flywheel/recursive.disp</code> uses it to learn which compiler passes
+          <code>lib/legacy_compiler/flywheel/recursive.disp</code> uses it to learn which compiler passes
           to try. A new strategy has to recover the verified results on functions kept
           out of training and save enough search time to repay its discovery cost.
         </td>
@@ -65,7 +65,7 @@
       <tr>
         <td><strong>Evidence and rollback</strong></td>
         <td>
-          <code>lib/flywheel/archive.disp</code> identifies experiments by content.
+          <code>lib/legacy_compiler/flywheel/archive.disp</code> identifies experiments by content.
           <code>bin/disp evolve</code> can build a successor, check its executable and
           compare it with its parent. The parent remains available for rollback.
         </td>

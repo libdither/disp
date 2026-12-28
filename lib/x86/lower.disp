@@ -1514,7 +1514,7 @@ raw x86_lower_ir_regs12 :: {body : XIr} -> List(XInstr) :=> {
 	prologue ++ code ++ epilogue
 }
 
-// ---- 4. Word-subset bridge from Disp `FO_IR` (`lib/wasm/fo_compiler.disp`) -> `XIr`
+// ---- 4. Word-subset bridge from Disp `FO_IR` (`lib/legacy_compiler/fo_compiler.disp`) -> `XIr`
 
 raw let fo_op_to_xbin := {op} =>
 	match op {
@@ -1589,7 +1589,7 @@ raw mutual {
 		}
 	}
 
-	/// Translate a word-arithmetic `FO_IR` expression (`lib/wasm/fo_compiler.disp`) to `Option(XIr)`.
+	/// Translate a word-arithmetic `FO_IR` expression (`lib/legacy_compiler/fo_compiler.disp`) to `Option(XIr)`.
 	// lint-allow(no-tree-type)
 	x86_from_fo_expr :: {e : Tree} -> Option(XIr) :=> {
 		let (tag, arg) := e

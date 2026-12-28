@@ -35,9 +35,9 @@ ALL_TOOL_SUITES = ("command", "proofs", "targets", "optimizer")
 
 COMPILER_ROOTS = (
     "lib/frontend/cli.disp",
-    "lib/flywheel/meta_standalone.disp",
-    "lib/flywheel/core_extract.disp",
-    "lib/x86/fo_x86.disp",
+    "lib/legacy_compiler/flywheel/meta_standalone.disp",
+    "lib/legacy_compiler/flywheel/core_extract.disp",
+    "lib/legacy_compiler/fo_x86.disp",
     "lib/x86/elf64.disp",
     "scripts/native-view.disp",
 )
@@ -147,8 +147,8 @@ COMMAND_ROOTS = (
     "examples/echo.disp",
     "test/generation-fixture.disp",
     "lib/theories/tactics.disp",
-    "lib/flywheel/evidence.test.disp",
-    "lib/flywheel/policy.test.disp",
+    "lib/legacy_compiler/flywheel/evidence.test.disp",
+    "lib/legacy_compiler/flywheel/policy.test.disp",
     "lib/search/trial.test.disp",
     "lib/tests/generation.test.disp",
     "lib/tests/native_sugar.test.disp",
@@ -167,8 +167,8 @@ TARGETS_ROOTS = (
 OPTIMIZER_ROOTS = (
     "lib/theories/elim.test.disp",
     "bench/proposals/frames.disp",
-    "lib/flywheel/elf_audit.disp",
-    "lib/flywheel/policy.disp",
+    "lib/legacy_compiler/flywheel/elf_audit.disp",
+    "lib/legacy_compiler/flywheel/policy.disp",
     "lib/search/trial.disp",
     "lib/parser.disp",
 )
@@ -770,7 +770,7 @@ def _classify_changed_path(
             if not p.endswith(".disp"):
                 return f"unknown lib asset trigger: {p}", False
             tool_suites.add("proofs")
-            if p.startswith("lib/flywheel/"):
+            if p.startswith("lib/legacy_compiler/flywheel/"):
                 tool_suites.add("optimizer")
             if p.startswith("lib/gpu/"):
                 tool_suites.add("targets")

@@ -164,7 +164,7 @@ def load_view_names(disp_path: Path | None = None) -> list[str]:
             return []
     names: list[str] = []
     cli = ROOT / "lib/frontend/cli.disp"
-    gen = ROOT / "lib/flywheel/generation.disp"
+    gen = ROOT / "lib/legacy_compiler/flywheel/generation.disp"
     try:
         if cli.is_file():
             m = re.search(r"raw\s+CLI_SELF_JIT_TARGETS\s*:=\s*\[(.*?)\]", cli.read_text(), re.S)

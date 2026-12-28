@@ -16,7 +16,7 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "isa.disp"
 raw open use raw "emit.disp"
-raw open use raw "fo_x86.disp"
+raw open use raw "../legacy_compiler/fo_x86.disp"
 
 // ---- 1. Immutable `X86TreeCtx` region & `MaskPCM`-grounded non-aliasing predicate ----
 

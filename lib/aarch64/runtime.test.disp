@@ -8,9 +8,9 @@ open use raw "../wasm/u64.disp"
 open use raw "../io.disp"
 open use raw "isa.disp"
 open use raw "emit.disp"
-open use raw "fo_aarch64.disp"
-open use raw "../flywheel/meta_driver.disp"
-open use raw "../flywheel/meta_tools.disp"
+open use raw "../legacy_compiler/fo_aarch64.disp"
+open use raw "../legacy_compiler/flywheel/meta_driver.disp"
+open use raw "../legacy_compiler/flywheel/meta_tools.disp"
 open use raw "../frontend/cli.disp"
 
 // ---- 1. `a64_all_valid`, `a64_bytes_match_prog`, `a64_emit_fo_mod_checked`, `a64_verify_emit*`

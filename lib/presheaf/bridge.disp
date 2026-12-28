@@ -15,9 +15,9 @@ open use "../base.disp"
 open use "../eq.disp"
 open use "../transport.disp"
 open use "../presheaf.disp"
-open use "./setoid.disp"
-open use "./cubical.disp"
-open use "./cubical_kan.disp"
+open use "setoid.disp"
+open use "cubical.disp"
+open use "cubical_kan.disp"
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 

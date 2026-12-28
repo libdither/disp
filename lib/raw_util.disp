@@ -1,5 +1,5 @@
 // Shared raw-bootstrap utilities (`lib/raw_util.disp`): list, association, string, and Nat helpers
-// used across `lib/io.disp`, `lib/syntax/`, `lib/frontend/`, and `lib/flywheel/` to avoid duplication.
+// used across `lib/io.disp`, `lib/syntax/`, `lib/frontend/`, and `lib/legacy_compiler/flywheel/` to avoid duplication.
 // Unified across raw bootstrap (`use raw "raw_util.disp"`) and post-hoc checked (`use "raw_util.disp"`).
 // lint-allow-file(no-tree-type, no-raw-stem-option, no-bare-leaf)
 open use "surface_core.disp"

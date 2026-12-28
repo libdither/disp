@@ -8,7 +8,7 @@
 //     `t_child0`, `t_child1`, `t_mk_stem`, `t_mk_fork`, `t_eq`, `t_apply`, `t_const`) and return
 //     `pair(wasm_bytes, tconsts)`.
 //
-// Written 100% first-order `raw` Disp so `lib/x86/fo_x86.disp` compiles it cleanly to native x86-64.
+// Written 100% first-order `raw` Disp so `lib/legacy_compiler/fo_x86.disp` compiles it cleanly to native x86-64.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, prefer-match)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

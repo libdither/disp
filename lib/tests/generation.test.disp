@@ -1,7 +1,7 @@
 open use raw "../prelude.disp"
 open use raw "../list.disp"
 open use raw "../wasm/u64.disp"
-open use raw "../flywheel/generation.disp"
+open use raw "../legacy_compiler/flywheel/generation.disp"
 
 let w := U64.of_nat
 let row := {arity, cache, code} => ("lex", arity, w(8), w(90), w(0), cache, code)

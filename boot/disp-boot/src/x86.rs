@@ -7,7 +7,7 @@
 //! Two calling conventions (System V AMD64 ABI):
 //! 1. Word/memory runner (`exec_x86_64`, `bench_x86_cycles`, matching `lib/x86/eval.disp`):
 //!    `extern "C" fn(rdi: u64, rsi: u64, rdx: u64, rcx: u64, r8_mem_ptr: *mut u64, r9_mem_len: u64) -> u64`
-//! 2. Tree-arena runner (`exec_x86_tree_fn`, matching `lib/x86/fo_x86.disp`):
+//! 2. Tree-arena runner (`exec_x86_tree_fn`, matching `lib/legacy_compiler/fo_x86.disp`):
 //!    `extern "C" fn(rdi_ctx: *mut X86TreeCtx, rsi_args: *const u64) -> u64`
 
 #[cfg(all(target_arch = "x86_64", unix))]
@@ -613,7 +613,7 @@ impl MappedX86 {
     }
 }
 
-/// Execute emitted x86-64 machine code against a live Disp `Arena` (`lib/x86/fo_x86.disp` ABI).
+/// Execute emitted x86-64 machine code against a live Disp `Arena` (`lib/legacy_compiler/fo_x86.disp` ABI).
 ///
 /// Entry convention: `extern "C" fn(ctx: *mut X86TreeCtx, args_ptr: *const u64) -> u64`.
 /// Returns `(status, value_handle, exec_ns)` after verifying the returned handle is live in `arena`.

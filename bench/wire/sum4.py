@@ -20,7 +20,7 @@ EXTRACT = """
 open use "lib/surface.disp"
 open use "lib/wire/sum4.disp"
 open use raw "lib/x86/verify.disp"
-open use raw "lib/flywheel/elf_audit.disp"
+open use raw "lib/legacy_compiler/flywheel/elf_audit.disp"
 let emit := {code, bytes} => if (x86_verify_encoded(code, bytes)) { image_hex(bytes) } else { "" }
 let left_hex := emit(sum4_x86_left, sum4_bytes_left)
 let bal_hex := emit(sum4_x86_bal, sum4_bytes_bal)

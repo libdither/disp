@@ -7,7 +7,7 @@ open use raw "../wasm/u64.disp"
 open use raw "isa.disp"
 open use raw "emit.disp"
 open use raw "sim.disp"
-open use raw "fo_aarch64.disp"
+open use raw "../legacy_compiler/fo_aarch64.disp"
 
 let u := {n} => U64.of_nat(n)
 let u_neg1 := U64.max
