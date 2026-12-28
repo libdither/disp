@@ -542,6 +542,7 @@ def aggregate_runs(
             }
         )
 
+    all_campaigns.sort(key=lambda c: (str(c.get("recorded_at") or ""), str(c.get("campaign_id") or "")))
     # Latest cell measurement per (machine, cell_id, kind, phase, scale_n).
     latest_cells_by_machine: dict[str, dict[tuple[str, str, str, Any], dict[str, Any]]] = {}
     machine_meta: dict[str, dict[str, Any]] = {}
@@ -880,18 +881,24 @@ def _build_suite_pareto(
 ) -> list[dict[str, Any]]:
     pareto_raw: list[dict[str, Any]] = []
     n_total = len(ordered_tasks)
-    ref_gcc_comp_by_task: dict[str, float] = {}
-    for t in ordered_tasks:
-        gc = _select_suite_cell(p_comp, t, "c", "gcc", "opt")
-        if gc is not None and gc.get("median_ms") and float(gc["median_ms"]) > 0.0:
-            ref_gcc_comp_by_task[t] = float(gc["median_ms"])
+    gcc_ref_comps = [
+        float(c["median_ms"])
+        for t in ordered_tasks
+        for c in [_select_suite_cell(p_comp, t, "c", "gcc", "opt")]
+        if c is not None and c.get("median_ms") and float(c["median_ms"]) > 0.0
+    ]
+    ref_gcc_comp = (
+        math.exp(sum(math.log(x) for x in gcc_ref_comps) / len(gcc_ref_comps))
+        if gcc_ref_comps
+        else None
+    )
 
     for bm in backend_meta:
         lang, bkd = bm["lang"], bm["backend"]
         for mode in ("opt", "dev"):
             ratios: list[float] = []
             comps: list[float] = []
-            paired_comps: list[float] = []
+            comp_ratios: list[float] = []
             rss_vals: list[float] = []
             verified_tasks = 0
             for t in ordered_tasks:
@@ -910,14 +917,14 @@ def _build_suite_pareto(
                 if comp and comp.get("median_ms"):
                     comps.append(float(comp["median_ms"]))
                     ccmp = comp.get("gcc_opt_compile_comparison")
-                    ref_g = ref_gcc_comp_by_task.get(t)
-                    if ref_g is not None and isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
-                        paired_comps.append(ref_g * float(ccmp["ratio"]))
+                    if isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
+                        comp_ratios.append(float(ccmp["ratio"]))
             if not ratios:
                 continue
             gm = math.exp(sum(math.log(r) for r in ratios) / len(ratios))
-            if len(paired_comps) == len(ratios):
-                med_comp: float | None = stats._median(paired_comps)
+            if ref_gcc_comp is not None and len(comp_ratios) == len(ratios):
+                comp_gm = math.exp(sum(math.log(r) for r in comp_ratios) / len(comp_ratios))
+                med_comp: float | None = ref_gcc_comp * comp_gm
             else:
                 med_comp = stats._median(comps) if comps else None
             med_rss = stats._median(rss_vals) if rss_vals else None
@@ -1120,7 +1127,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     chosen_workload = _choose_suite_workload(cells, primary_raw)
 
     git_rev = ""
-    for cp in reversed(campaigns):
+    for cp in reversed(sorted(campaigns, key=lambda c: (str(c.get("recorded_at") or ""), str(c.get("campaign_id") or "")))):
         rev = str(cp.get("git_rev") or "")
         if HEX40_RE.match(rev):
             git_rev = rev

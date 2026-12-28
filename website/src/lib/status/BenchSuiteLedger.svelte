@@ -424,7 +424,7 @@
           <line x1={PAD.l} y1={py(1)} x2={PW - PAD.r} y2={py(1)} class="ref-ln" />
           <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={PH - PAD.b} class="axis-ln" />
           <line x1={PAD.l} y1={PH - PAD.b} x2={PW - PAD.r} y2={PH - PAD.b} class="axis-ln" />
-          <text x={(PAD.l + PW - PAD.r) / 2} y={PH - 4} text-anchor="middle" class="axis-lbl">Median cold compile time (log) — faster iteration ←</text>
+          <text x={(PAD.l + PW - PAD.r) / 2} y={PH - 4} text-anchor="middle" class="axis-lbl">Paired cold compile time (log) — faster iteration ←</text>
           <text transform="rotate(-90)" x={-(PAD.t + PH - PAD.b) / 2} y={13} text-anchor="middle" class="axis-lbl">Geomean runtime / GCC</text>
 
           {#each devOptPairs as pair (pair.bk)}
