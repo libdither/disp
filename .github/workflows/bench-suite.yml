@@ -27,12 +27,27 @@ on:
         description: 'Number of randomized measurement blocks'
         required: false
         type: string
-        default: '3'
+        default: '2'
       rounds:
-        description: 'Rounds per block'
+        description: 'Runtime rounds per block'
         required: false
         type: string
         default: '5'
+      profiles:
+        description: 'Comma-separated benchmark profiles (verify.py always checks all profiles including max LTO)'
+        required: false
+        type: string
+        default: 'check,dev,opt,verified'
+      tracks:
+        description: 'Comma-separated benchmark tracks'
+        required: false
+        type: string
+        default: 'strict-algo,verified'
+      scale_sizes:
+        description: 'Comma-separated scale_funcs N values'
+        required: false
+        type: string
+        default: '32,128'
       run_disp:
         description: 'Bootstrap and benchmark Disp native compiler on x86_64'
         required: false
@@ -83,8 +98,11 @@ jobs:
     env:
       WORKLOAD: ${{ inputs.workload || 'smoke' }}
       RAW_LANGS: ${{ inputs.langs || 'c,rust,zig,d,node,disp' }}
-      BLOCKS: ${{ inputs.blocks || '3' }}
+      BLOCKS: ${{ inputs.blocks || '2' }}
       ROUNDS: ${{ inputs.rounds || '5' }}
+      PROFILES: ${{ inputs.profiles || 'check,dev,opt,verified' }}
+      TRACKS: ${{ inputs.tracks || 'strict-algo,verified' }}
+      SCALE_SIZES: ${{ inputs.scale_sizes || '32,128' }}
       RUN_DISP: ${{ github.event_name != 'workflow_dispatch' || inputs.run_disp }}
     steps:
       - uses: actions/checkout@v7
@@ -191,8 +209,12 @@ jobs:
             --compress-raw \
             --workload "$WORKLOAD" \
             --langs "${{ steps.target.outputs.langs }}" \
+            --tracks "$TRACKS" \
+            --profiles "$PROFILES" \
             --blocks "$BLOCKS" \
-            --rounds "$ROUNDS"
+            --rounds "$ROUNDS" \
+            --compile-rounds 1 \
+            --scale-sizes "$SCALE_SIZES"
 
       - name: Upload benchmark shard (${{ matrix.arch }})
         if: steps.target.outputs.langs != ''
