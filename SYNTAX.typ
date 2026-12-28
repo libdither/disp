@@ -7,7 +7,7 @@
 #show heading.where(level: 3): set text(size: 11.5pt, style: "italic")
 #show link: set text(fill: rgb("#0b63b0"))
 
-// Production + optional one-line note + disp-source example.
+// Production + optional note + disp-source example.
 #let rule(name, production, example, note: none, breakable: false) = block(
   breakable: breakable,
   above: 1em, below: 0.8em,
@@ -35,10 +35,10 @@
 #align(center, text(22pt, weight: "bold")[Disp Surface Syntax])
 #v(0.5em)
 #align(center)[
-  Surface grammar and AST of `.disp` source files.\
-  The native frontend parses #raw("FrontSyntax") in #raw("lib/frontend/parse.disp").
-  #raw("lib/frontend/desugar.disp") lowers it for #raw("lib/frontend/expr.disp")
-  and #raw("lib/frontend/module.disp").
+  Surface grammar and native AST specification of `.disp` source files.\
+  Tokenized by #raw("lib/syntax/vm.disp") (#raw("vm_lex")), parsed into #raw("FrontSyntax") by #raw("lib/frontend/parse.disp"),\
+  desugared into #raw("FrontItem") / #raw("FrontExpr") by #raw("lib/frontend/desugar.disp"),\
+  and elaborated by #raw("lib/frontend/expr.disp"), #raw("lib/frontend/module.disp"), and #raw("lib/frontend/loader.disp").
 ]
 #v(1em)
 
@@ -46,536 +46,576 @@
 
 == Whitespace and comments
 
-Whitespace (spaces, tabs, newlines) separates tokens. Line comments
-start with `//` and run to end of line. Block comments `/* ... */` may
-span multiple lines and do not nest.
+Whitespace (spaces, tabs, carriage returns, newlines) separates tokens and is
+preserved as leading trivia on every token by `vm_lex` (`lib/syntax/vm.disp`).
+Line comments start with `//` and run to the next newline (doc comments `///`
+lex as ordinary line comments). Block comments `/* ... */` may span multiple
+lines and do not nest. Comments whose body begins with `@disp` are emitted as
+`"escape"` tokens for hosted syntax dialects rather than skipped as trivia.
 
 ```disp
 // line comment
-let x := t   // trailing comments work too
-/* block
-   comment */
+/// one-line doc comment
+let x := t   // trailing comment
+/* multi-line
+   block comment */
 ```
 
 == Tokens
+
+`lib/frontend/parse.disp` compiles the canonical lexer table `disp_lex_table`
+via `vm_compile_grammar` and exposes `disp_lex`.
 
 #table(
   columns: (auto, 1fr, auto),
   align: (left, left, left),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
-  table.header[*Category*][*Pattern / members*][*Example*],
-  [Contextual words], [`use`, `open`, `match`, `if`, `else`, `let`, `test`, `guard` and `given`. The parser recognizes each in context. A module may also bind the names `let` and `test`.], [`use`],
-  [Identifier],  [`[A-Za-z_][A-Za-z0-9_']*`, excluding the bare leaf `t`], [`foo_bar`, `x'`, `_priv`],
-  [Leaf],        [`t` (not followed by an identifier char) or `△`],       [`t`, `△`],
-  [String],      [`"..."` (no escape sequences). A `use` argument, or a term: a string literal is the `List` of its codepoint `Nat`s (so `"A"` ≡ `[65]`), giving a deterministic, distinct tree per spelling — used as record/coproduct field-name tags.], [`"lib/foo.disp"`, `"respond"`],
-  [Punctuation], [`(`  `)`  `{`  `}`  `[`  `]`  `<`  `>`  `,`  `.`  `=`  `==`  `!=`  `&&`  `||`  `*`  `+`  `<->`  `:`  `::`  `:=`  `:=>`  `;`  `=>`  `->`  `→`  `<-`  `#`], [`{x} => x`, `{A, B : Type} -> A * B <-> B * A`],
-)
-
-A `t` adjacent to identifier characters is lexed as part of the identifier
-(`ty`, `t1` --- only the bare `t` is the leaf).
-
-== Hole marker `_`
-
-`_` is the single-underscore *hole token*. Its meaning is position-sensitive:
-
-#table(
-  columns: (auto, 1fr),
-  stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
   inset: (x: 6pt, y: 4pt),
-  table.header[*Position*][*Meaning*],
-  [binder name slot --- `{_ : T} -> e`],  [anonymous binder (equivalent to `T -> e`)],
-  [type slot --- `{x : _} -> e`],         [omitted type; elaboration infers it],
-  [atom --- `f _`],                       [fresh metavariable],
+  table.header[*Category*][*Pattern / members*][*Example*],
+  [Contextual keywords],
+  [`raw`, `mutual`, `impl`, `data`, `record`, `open`, `export`, `given`, `use`, `guard`, `let`, `rec`, `test`, `by`, `if`, `else`, `match`. All lex as `"id"` and are recognized by position; words like `test`, `raw`, `by`, and `let` can still be declared as identifiers where the lookahead shows a binding (`by := t`).],
+  [`open use`, `if let`],
+  [Identifier (`"id"`)],
+  [`[A-Za-z_][A-Za-z0-9_.]*`. Dots inside an identifier lex together and are split by the parser: `a.b` becomes `Field(Var("a"), "b")` in expressions and a single dotted name in declarations. Only bare `t` is the leaf combinator; `_` is an identifier used as a discard binder.],
+  [`foo_bar`, `Nat.add`, `_`],
+  [Leaf],
+  [Bare `t` (no adjacent identifier characters or digits; `ty` and `t1` are identifiers).],
+  [`t`, `t(t)`],
+  [`Nat` literal],
+  [`[0-9]+` (decimal digits). Decodes to `("Num", n)` and elaborates through `zero` and `succ` in scope.],
+  [`0`, `42`],
+  [`U64` literal],
+  [Decimal `[0-9]+u` or hex `0x[0-9a-fA-F]+u` / `0X[0-9a-fA-F]+u` with no intervening whitespace or comments. Decodes to `("U64Lit", text)`; overflow past `U64.max` is an elaboration error.],
+  [`0u`, `42u`, `0xffu`],
+  [`F64` literal],
+  [`[0-9]+.[0-9]+([eE][+-]?[0-9]+)?` or `[0-9]+[eE][+-]?[0-9]+` with no intervening whitespace or comments. Decodes to `("F64Lit", text)` and elaborates via `F64.of_dec`. A `.` followed by an identifier stays field/UFCS projection (`0.to_str`).],
+  [`1.5`, `1e-3`, `4.8e+00`],
+  [Character (`"chr"`)],
+  [Single-quoted `'c'` (any char except `'` or newline) or escape `'\x'` (`\n` = 10, `\t` = 9, `\r` = 13, `\0` = 0, otherwise the escaped character's codepoint). Decodes to a `Nat` codepoint (`("Num", c)` / `("LitNum", c)`).],
+  [`'a'`, `'\n'`, `'\''`],
+  [String (`"str"`)],
+  [`"..."`, verbatim with *no escape sequences*: backslashes and newlines pass through literally until the closing `"`. Represented as `List(Nat)` of its character codepoints.],
+  [`"lib/nat.disp"`, `"Ok"`],
+  [Multi-char symbols],
+  [Matched longest-first: `:=>`, `::`, `:=`, `=>`, `->`, `<-`, `<->`, `==`, `!=`, `<=.`, `>=.`, `<=`, `>=`, `<.`, `>.`, `&&`, `||`, `|>`, `++`, `--`, `...`, `+.`, `-.`, `*.`, `/.`.],
+  [`:=>`, `<->`, `<=.`, `...`],
+  [Single-char symbols],
+  [`(` `)` `{` `}` `[` `]` `<` `>` `,` `.` `;` `:` `=` `+` `-` `*` `/` `%` `!` `?` `|` `#`],
+  [`?`, `|`, `!`],
 )
 
-`_foo` remains a regular identifier; only the bare single underscore is a
-hole token.
+== `#syntax` file header
 
-= Grammar
-
-The `expr` grammar covers both term and type positions. Three separator
-shorthands are used below:
+Before invoking the default Disp parser, `lib/frontend/loader.disp` calls
+`Hosted.header` (`lib/frontend/hosted.disp`) to inspect an optional leading
+header line:
 
 ```ebnf
-COMMA ::= "," | NEWLINE
-SEMI  ::= ";" | NEWLINE
-ARROW ::= "->" | "→"    (* the type arrow: a thin binder is a Pi type *)
-FAT   ::= "=>"          (* the value-lambda arrow *)
+syntaxHeader ::= NEWLINE* "#syntax" (" " | "\t")+ "\"" SPEC "\"" (";"| "//" ...)? NEWLINE
 ```
 
-Trailing separators are always allowed.
+- `#syntax "disp"` parses the remainder of the file with the standard Disp frontend.
+- Built-in shorthand names `"sexp"` and `"ml"` resolve to `lib/syntax/sexp.disp`
+  and `lib/syntax/ml.disp` (under `DISP_ROOT` or `.`).
+- Any other quoted string resolves as a module path relative to the current file
+  (falling back to `DISP_ROOT` for `lib/` and `core/` paths). The loaded syntax
+  module is checked and must export `parse`, which returns `Ok(List(Item)) | Err(Str)`.
 
-== Programs, record bodies, and items
+```disp
+#syntax "disp"
+open use raw "lib/prelude.disp"
+```
 
-A file is an ordered sequence of declarations, imports and tests.
-A bare declaration normally exports a binding. A module-level `let`
-keeps it private. The parser recognizes `test lhs = rhs` as an
-assertion. The form `open given { ... }` introduces module parameters.
-The grammar below shows the common forms. See `lib/frontend/parse.disp`
-for the complete item parser, including records, mutual definitions,
-namespaces and raw blocks.
+= Top-level items
+
+The grammar uses three separator conventions:
+
+```ebnf
+SEMI  ::= ";"?           (* optional semicolon; whitespace/newlines separate items & statements *)
+SEP   ::= ("," | ";")?   (* optional comma or semicolon; newlines also separate entries *)
+COMMA ::= ","?           (* optional comma between parameters *)
+```
+
+A `.disp` file is a sequence of top-level items parsed until EOF (or `}` inside
+a `raw`, `mutual`, or `impl` block).
+
+== Programs and declarations
 
 #rule(
-  "program",
-  "program  ::= recBody",
-  "open use \"lib/prelude.disp\"
-identity_here := {x} => x
-test identity_here(t) = t",
-  note: [A loaded module exposes its exported fields to `use`. The usual `let` keeps a declaration local to the module. Opening a module brings its exports into scope.],
-)
-
-#rule(
-  "recBody",
-  "recBody  ::= (recMember SEMI)* recMember? SEMI?
-recMember ::= field | let | equation | \"open\" expr | givenBlock   // givenBlock: file level only",
+  "program & item",
+  "program ::= (item SEMI)*
+item    ::= rawItem | mutualBlock | implBlock | dataDecl | recordDecl
+          | openItem | exportItem | testItem | givenItem
+          | guardDef | letDef | defItem",
   "open use \"lib/surface.disp\"
 let helper := {x} => succ(x)
 add_one : Nat -> Nat := {x} => helper(x)
 test add_one(2) = 3",
-  note: [The driver processes members in order so later declarations can reference earlier ones.],
+  note: [Items execute in source order so later declarations can refer to earlier ones. Top-level `defItem` and `guardDef` export bindings; `letDef` keeps bindings private to the module.],
 )
 
 #rule(
-  "field",
-  "field    ::= (\"guard\" \"(\" expr \")\")? \"rec\"? IDENT annotation? assign expr (\"by\" expr)?
-annotation ::= (\":\" | \"::\") expr
-assign     ::= \":=\" | \":=>\"",
+  "defItem, letDef & guardDef",
+  "defItem    ::= \"rec\"? declName declRhs
+letDef     ::= \"let\" \"rec\"? declName declRhs
+guardDef   ::= \"guard\" \"(\" expr \")\" \"rec\"? declName declRhs
+declName   ::= IDENT (\".\" IDENT)*
+declRhs    ::= ((\":\" | \"::\") expr)? (\":=\" | \":=>\") expr (\"by\" expr)?",
   "open use \"lib/surface.disp\"
-open use raw \"lib/guards.disp\"
+open use raw \"core/kernel.disp\"
+open use raw \"lib/nat.disp\"
 guard(freeze) answer : Nat := 3
 inc : {n : Nat} -> Nat :=> succ(n)
-twice :: {n : Nat} -> Nat :=> inc(inc(n))",
-  note: [A bare declaration requests an exported binding. The incumbent guard controls a reassignment, including one introduced by opening a module. The checker verifies the value the guard actually installs. See `lib/surface_core.disp` for the request vocabulary and `test/guards.cases` for accepted and rejected requests.
+twice :: {n : Nat} -> Nat :=> inc(inc(n))
+id_ok : Unit := t by ProofOp.Pure_Check(128)
+Nat.double :: {n : Nat} -> Nat :=> n + n",
+  note: [A checked annotation (`:`) schedules verification in `module.disp` / `loader.disp`. An unchecked annotation (`::`) skips verification but records the type for type-directed field resolution (`lib/frontend/fields.disp`). `:=>` peels leading named `Pi` groups from the annotation (skipping `[A] -> ...` implicit binders) and wraps the body in lambdas; with `rec`, earlier parameter groups stay outside `fix` and only the final group is recursive.
 
-  In a checked module, `:` requests verification. A trailing `by` supplies an explicit proof for that request. The `::` form records an unchecked annotation that can guide field resolution. `:=>` binds the leading named parameters of the annotation around the body. With `rec`, the final named group is recursive and earlier groups stay outside the fixed point.],
+  A trailing `by expr` attaches an explicit proof expression or `{ ... }` proof/tactic block (`Proven`) to a checked (`:`) declaration (lookahead ensures a following declaration named `by := ...` starts a new item). In checked mode, `guard(policy)` evaluates `policy` and installs it on `declName`; subsequent rebindings (including via `open`) consult the incumbent guard. In raw mode, `guard(...)` takes the fast path without evaluating `policy`.],
+)
+
+== `raw`, `mutual`, and `impl` blocks
+
+#rule(
+  "rawItem",
+  "rawItem ::= \"raw\" \"{\" (item SEMI)* \"}\"
+          | \"raw\" item",
+  "raw {
+  open use raw \"lib/prelude.disp\"
+  let id := {x} => x
+}
+raw helper :: {x : Tree} -> Tree :=> x",
+  note: [Marks items for `use raw` loading and suppresses `Opaque` wrapping on checked `Eq`/`SimSquare` definitions during desugaring. Under a checked load, `module.disp` splices `RawBlock` items into the module stream and elaborates them in the active mode. Prefix `raw` triggers only when the next token is not `:`, `::`, `:=`, `:=>`, `=`, `(`, `.`, `,`, `;`, or `}`.],
 )
 
 #rule(
-  "let",
-  "let      ::= \"let\" \"rec\"? IDENT annotation? assign expr (\"by\" expr)?",
-  "let local_id := {x} => x",
-  note: [A module-level `let` normally makes its binding private. The parser emits a `Let` item. The module elaborator handles the original private-write operation directly and calls a shadowing decorator when present. A block-local `let` introduces a lexical binding.],
+  "mutualBlock",
+  "mutualBlock ::= \"mutual\" \"{\" (item SEMI)* \"}\"",
+  "open use raw \"lib/prelude.disp\"
+open use raw \"lib/nat.disp\"
+mutual {
+  is_ev := {n} => if (n == 0) { true } else { is_od(n - 1) }
+  is_od := {n} => if (n == 0) { false } else { is_ev(n - 1) }
+}",
+  note: [Lowers in `lib/frontend/desugar_mutual.disp` to hoisted branch helpers (`__mut_<first>_b0`, ...), one balanced binary-tree dispatcher `let rec __mut_<first> := {__mcall} => ...`, and wrapper bindings for each member with mutual calls rewritten into direct dispatcher calls. A single-item `mutual` block lowers to a single `Rec`.],
 )
 
 #rule(
-  "equation (tests)",
-  "equation ::= \"test\" expr \"=\" expr",
-  "test ({x} => x)(t) = t",
-  note: [The parser emits a `Test` item. In a module with the usual `test` binding, or none, the elaborator evaluates both sides directly. A shadowing `test` is applied to the left side first. The test compares trees by structure. A shared handle establishes equality immediately, but different handles may denote equal trees.],
+  "implBlock",
+  "implBlock ::= \"impl\" declName \"{\" (item SEMI)* \"}\"",
+  "open use raw \"lib/prelude.disp\"
+open use raw \"lib/nat.disp\"
+record mk_pt :: {x : Nat, y : Nat} -> Pt
+impl Pt {
+  get_x :: {p : Pt} -> Nat :=> p.x
+  rec bump :: {n : Nat, p : Pt} -> Pt :=>
+    if (n == 0) { p } else { bump(n - 1, mk_pt(p.x + 1, p.y)) }
+}",
+  note: [Every `Def` and `GuardDef` inside `impl Name { ... }` is prefixed with `Name.` (e.g. `Pt.get_x`, `Pt.bump`). For a `rec` member, `desugar.disp` binds the unqualified short name to the qualified `Name.f` inside the recursion so both `bump(...)` and `Pt.bump(...)` resolve.],
+)
+
+== `data` and `record` declarations
+
+#rule(
+  "dataDecl",
+  "dataDecl    ::= \"data\" IDENT (\"(\" dataParam (\",\" dataParam)* \")\")? \":=\" \"|\"? dataVariant (\"|\" dataVariant)*
+dataParam   ::= IDENT (\":\" expr)?
+dataVariant ::= IDENT (\"(\" (dataField (\",\" dataField)*)? \")\")?   // \"(\" on same line
+dataField   ::= IDENT \":\" expr | expr",
+  "open use \"lib/surface.disp\"
+data Maybe(A) := Nothing | Just(val : A)
+data TreeList(A) := Nil | Cons(head : A, tail : TreeList(A))",
+  note: [Lowers in `desugar.disp` into an `ItemGroup` defining: (1) the type `Name` via `ADT({self} => [...])` (wrapped in parameter lambdas; recursive occurrences of `Name` or `Name(ps...)` in field types rewrite to `self`), (2) each constructor `Ctor` with implicit type parameters `[ps...] -> ...` building tagged pairs `("Ctor", payload)`, and (3) the eliminator `Name_elim` taking the scrutinee and one `on_<Ctor>` handler per variant. Unnamed constructor fields get synthetic names `_0`, `_1`, ...],
 )
 
 #rule(
-  "givenBlock (module dependencies)",
-  "givenBlock ::= \"open\" \"given\" \"{\" givenEntry ((NL | \",\" | \";\") givenEntry)* \"}\"
-givenEntry ::= IDENT \":\" lineExpr (\":=\" lineExpr)?",
-  "open given {
+  "recordDecl",
+  "recordDecl ::= \"record\" declName (\"::\" | \":\")? \"{\" param (COMMA param)* COMMA? \"}\" \"->\" expr",
+  "open use raw \"lib/prelude.disp\"
+record mk_pair :: {left : Nat, right : Nat} -> NatPair
+test mk_pair(1, 2).left = 1",
+  note: [Defines a positional constructor `ctor_name` (building a right-nested pair of the fields, typed with unchecked `::` arrows) plus qualified field getters `TypeName.f1`, `TypeName.f2`, ... projecting `.fst`/`.snd` from that layout. For named-field schema records with constructors and checked types, see `Record.new` and `Record { ... }` below.],
+)
+
+== `given`, `open`, `export`, and `test`
+
+#rule(
+  "givenItem",
+  "givenItem  ::= \"given\" givenEntry
+             | \"given\" \"{\" givenEntry (SEP givenEntry)* SEP? \"}\"
+             | \"open\" \"given\" givenEntry
+             | \"open\" \"given\" \"{\" givenEntry (SEP givenEntry)* SEP? \"}\"
+givenEntry ::= IDENT (\":\" expr)? (\":=\" expr)?",
+  "given {
   add : Nat -> Nat -> Nat
   start : Nat := 0
-}",
-  note: [Each entry becomes a `Given` item. The module loader checks the supplied value or the default against its declared type. See `test/modules.cases` and `lib/frontend/module.disp`.],
-)
-
-== Expressions
-
-#rule(
-  "expr",
-  "expr     ::= binder | implicit | pathExpr (ARROW expr)?
-pathExpr ::= orExpr ((\"<->\" | \"<->[\" expr \"]\") orExpr)?
-orExpr   ::= andExpr (\"||\" orExpr)?
-andExpr  ::= cmpExpr (\"&&\" andExpr)?
-cmpExpr  ::= sumExpr ((\"==\" | \"!=\") sumExpr)?
-sumExpr  ::= prodExpr (\"+\" sumExpr)?
-prodExpr ::= app (\"*\" prodExpr)?",
-  "{A, B : Type} -> A * B -> B * A
-[A, B] -> A * (B + C) -> (A * B) + (A * C)
-undistribute(distribute(p)) <-> p
-f <->[Nat -> Nat] g",
-  note: [Infix precedence (tightest to loosest): `*` (`Pair`, right-assoc), `+` (`Either`, right-assoc), `==`/`!=` (non-assoc), `&&` (right-assoc), `||` (right-assoc), `<->`/`<->[T]` (`Path(T, a, b)`, non-assoc, inferring `T` from local/annotated endpoint types unless overridden with glued `<->[T]`), and `ARROW` (`->`/`→`, right-assoc, desugaring to an anonymous `Binder`).],
+}
+open given M : Tree := use raw \"lib/nat.disp\"",
+  note: [Declares module parameters filled by callers via `use "path" { k := v }`. Empty `{}` blocks are rejected. `open given x : T := e` emits `Given` followed by `Open(Var("x"))`. In checked mode, every `given` requires a `: Type` annotation and queues a `CheckGiven` proof obligation against the supplied fill or evaluated default; raw mode skips checking.],
 )
 
 #rule(
-  "binder",
-  "binder      ::= \"{\" binderParam (COMMA binderParam)* COMMA? \"}\" (ARROW | FAT) expr
-implicit    ::= \"[\" IDENT (\":\" \"Type\")? (COMMA IDENT (\":\" \"Type\")?)* \"]\" ARROW expr
-binderParam ::= (IDENT | \"_\") (\":\" expr)? (\":=\" expr)?",
-  "{x} => x                       // value lambda
-{A, B : Type, x : A} -> B      // grouped thin binder (`A` inherits `: Type`)
-[A, B] -> A -> B -> A          // erased Implicit binder (skipped by `:=>`)
-{x : Nat, t : Nat := 30} => x  // named-arg default on `t`
-{x : Nat} -> Vec(x)            // Pi type: thin arrow, annotated params
-{_ : Nat} -> B                 // anonymous domain (same as Nat -> B)",
-  note: [The arrow decides the reading. A fat `=>` binder is a *value lambda*. A thin `->` binder is a *Pi type* wherever it appears: it desugars to an application of the library `Pi` former (`{x : A} -> B` compiles to the same tree as `Pi A ({x} => B)`), so every parameter needs its `: T` — a missing annotation is an elaboration error pointing at `=>`. In a thin `->` binder, untyped parameters immediately preceding a typed parameter inherit its type (`{A, B, C : Type}` ≡ `{A : Type, B : Type, C : Type}`). Bracket binders `[A, B] -> body` (optionally `[A, B : Type] -> body`) desugar to nested `Implicit({A} => …)` erased `Type` quantifiers; `:=>` skips leading/interleaved `Implicit` wrappers and binds only runtime named parameters. Scopes where no `Pi` former is bound (bootstrap files before the kernel) keep the legacy lambda reading of thin binders. A binder must have at least one param; `{} ARROW body` is a parse error. Multi-param `{p1, ..., pn}` desugars right-associatively to `{p1} => ... => {pn} => body` (same for `->`). A param's optional `:= expr` is a *named-argument default* (see § Calling convention): pure caller-side metadata, dropped from the binder itself (`{y := d} => b` compiles as `{y} => b`). Because `:=` otherwise classifies a brace as a recValue, a brace whose params carry defaults is recognised as a binder by its trailing arrow (`{ y : B := d } => body`).],
+  "openItem, exportItem & testItem",
+  "openItem   ::= \"open\" expr
+exportItem ::= \"export\" expr
+testItem   ::= \"test\" expr \"=\" expr",
+  "open use \"lib/surface.disp\"
+export Enum.new(\"Color\", < Red, Green, Blue >)
+export Record.new(\"Point\") { x : Nat, y : Nat }
+test ({x} => x)(t) = t",
+  note: [`open expr` brings the fields of a module import (`open use "path" { fills }`), a record variable, or a schema bundle into scope. `export expr` exports all fields of a module/record variable, inline record literal, or schema bundle (`Enum.new`, `Record.new`, `Effect.new`). `test lhs = rhs` evaluates both sides and checks structural tree equality (applying a shadowing `test` binding to `lhs` if `test` has been rebound).],
 )
 
-#rule(
-  "app",
-  "app      ::= atom bracedCall?\nbracedCall ::= recValue          // on the same line as the atom",
-  "f(x, y)                          // f(x)(y): the same tree
-F(A, B)
-f { x := a, y := b }           // named call (any order; == f(a, b))
-f { x := a }                   // uses the declared default for y",
-  note: [Application is written with a call, `f(a, b)`, a postfix on the atom (see `atom`). `f(a, b)` and `f(a)(b)` are the same tree, and a function given too few arguments is a partial application. A space between a function and its argument is a parse error, so `f x`, `f (x)` and `f [x]` are all rejected. The only spaced forms left are not application: a declaration's decorator (`guard(g) NAME := v`), the test marker (`test f(x) = y`), and the fixed keywords.
+= Expressions
 
-  *Calling convention (named / default / reorderable arguments).* A brace call `f { x := a, y := b }` uses named arguments when the elaborator tracks parameter names for `f`, as it does for generated record constructors. Each supplied name must match a parameter and occur only once. The elaborator in `lib/frontend/expr.disp` fills omitted parameters with their declared defaults and orders the arguments by parameter position. For parameters `x` and `y`, both field orders produce the same tree as `f(a, b)`. If no parameter signature is tracked or a required parameter is missing, the call passes the record as an ordinary argument.],
+== Operator precedence and associativity
+
+Verified directly from the mutually recursive grammar in `lib/frontend/parse.disp`:
+
+#table(
+  columns: (auto, auto, auto, 1fr),
+  align: (right, left, left, left),
+  stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
+  inset: (x: 6pt, y: 4pt),
+  table.header[*Tier*][*Operators*][*Assoc.*][*Lowering / notes*],
+  [1], [`?` `(...)` `.id` `{...}` `<...>`], [Left], [Postfix chains (tightest). `(`, `{`, and `<` require being on the same line as the receiver.],
+  [2], [`!` `-.` `-`], [Right], [Unary prefix. `!e` → `Sugar("not")(e)`; `-.e` → `F64.neg(e)`; `-e` → `op_neg(e)`. Leading `-`/`-.` on an `F64Lit` folds directly into the literal (double negation cancels: `-. -1.5` ≡ `1.5`).],
+  [3], [`|>`], [Left], [Pipe: `a |> f` parses as `Pipe(a, f)` and elaborates to `App(f, a)`. Binds *tighter* than `*`, `+`, and comparisons.],
+  [4], [`*` `/` `%` `*.` `/.`], [Left], [`*` → `op_mul`/`Nat.mul`/`raw_nat_mul` on non-type operands, else `Pair`; `/` → `op_div`/`Nat.div`; `%` → `op_rem`/`Nat.rem`/`Nat.mod`; `*.` → `F64.mul`; `/.` → `F64.div`.],
+  [5], [`+` `-` `++` `+.` `-.`], [Left], [`+` merges two enum/effect schemas via `enum_merge`/`Enum.merge`, else on non-type operands uses `op_add` / `succ` (for `+ 1`) / `Nat.add` / `raw_nat_add`, else `Either`; `-` → `op_sub` / `nat_pred` (for `- 1`) / `Nat.sub` / `Nat.saturating_sub` / `raw_nat_sub`; `++` → `raw_append`/`append`/`List.append`; `+.` → `F64.add`; `-.` → `F64.sub`.],
+  [6], [`==` `!=` `<` `<=` `>` `>=` `<.` `<=.` `>.` `>=.`], [Left], [`==` uses `is_leaf` when either side is `0`/`t`/`[]`, else `tree_eq`; `!=` negates `==` via `If`; `<`/`<=`/`>`/`>=` use `op_lt`/`nat_lt`/`Nat.lt` or `op_le`/`nat_le`/`Nat.le` (flipping `>`/`>=`); dotted ops use `F64.lt`/`F64.le`.],
+  [7], [`&&`], [Right], [Short-circuiting conjunction: `a && b` elaborates to `If(a, b, false)`.],
+  [8], [`||`], [Right], [Short-circuiting disjunction: `a || b` elaborates to `If(a, true, b)`.],
+  [9], [`<->` `<->[T]`], [Non-assoc.], [Path type: `Path(T, a, b)`. Without `[T]`, infers `T` from local/annotated endpoint types. Chaining `a <-> b <-> c` is a parse error.],
+  [10], [`->`], [Right], [Function arrow (loosest): `A -> B` parses as `Arrow(A, B)` and elaborates to `Pi("_", A, B)`.],
 )
 
+Inside `< ... >` sum variants, single-type payloads and `EffOp` return types
+parse with `p_sum_type_expr` (additive tier + `->`), so a closing `>` ends the
+sum type instead of starting a comparison.
+
+== Postfix chains and calls
+
 #rule(
-  "atom",
-  "atom      ::= simple postfix*
-postfix   ::= \".\" IDENT                     // projection
-            | \"[\" expr \"]\"                   // index (glued): xs[1]
-            | \"(\" (expr (\",\" expr)*)? \")\"    // call (glued): x.f(a, b)
-simple    ::= \"(\" expr (\":\" expr | \",\" expr (\",\" expr)* \",\"?)? \")\"
-            | match
-            | if
-            | implicit
-            | braced
-            | array
-            | coproductType
-            | \"use\" \"raw\"? STRING
-            | STRING
-            | LEAF
-            | NUM
-            | IDENT
-            | \"_\"
-match     ::= \"match\" app (\":\" simple)? \"{\" matchArm ((\",\" | SEMI) matchArm)* (\",\" | SEMI)? \"}\"
-matchArm  ::= IDENT IDENT* \"=>\" matchExpr   // Ctor + zero or more binders (\"_\" discards)
-matchExpr ::= expr that spans newlines freely but stops before the next arm (\"Ctor binder* =>\")
-if        ::= \"if\" ifHead \"then\" ifBody \"else\" ifBody
-            | \"if\" ifHead block \"else\" (block | if)   // braced branches
-ifHead    ::= app                                    // boolean conditional -> `cond`
-            | \"let\" IDENT IDENT* \"=\" app              // variant test-and-bind
-ifBody    ::= matchExpr (multi-line) | newline-terminated expr (line mode)
-braced    ::= recValue | recType | block
-recValue  ::= \"{\" \"}\"
-            | \"{\" recBody \"}\"      // fields: recField
-recField  ::= \"#\"? (IDENT | \"(\" expr \")\") (\":\" expr)? \":=\" expr   // # face, (K) key
-            | IDENT                            // pun
-recType   ::= \"{\" typedField (COMMA typedField)* COMMA? \"}\"
-            | \"{\" IDENT (\",\" IDENT)* (\":\" expr)? \"}\"   // bare fields
-block     ::= \"{\" (stmt SEMI)* expr SEMI? \"}\"
-array     ::= \"[\" (expr (COMMA expr)* COMMA?)? \"]\"
-coproductType ::= \"<\" (sumVariant (COMMA sumVariant)* COMMA?)? \">\"
-sumVariant ::= IDENT (\":\" (slotList | expr))?
-slotList   ::= \"[\" (expr (COMMA expr)* COMMA?)? \"]\"
-typedField ::= IDENT (\":\" expr)? (\":=\" expr)?
-stmt       ::= let | bind | equation | \"open\" expr
-let        ::= \"let\" (IDENT (\":\" expr)? | tuplePat) \":=\" expr
-bind       ::= (IDENT | tuplePat) \"<-\" expr
-tuplePat   ::= \"(\" IDENT \",\" IDENT (\",\" IDENT)* \")\"   // right-nested pair destructuring (\"_\" skips)",
-  "(f(x) : Nat)                    // parenthesized ascription
-{ x := t; y := t(t) }           // recValue (2 exported fields)
-{ let h := t; x := h }         // recValue (1 exported field, 1 private let)
-{ x : A, y : B }               // recType
-{ let a := t; f(a) }            // block (no fields, trailing expr)
-[1, 2, 3]                      // array: a list ending in the leaf
-xs[1]                          // index (glued bracket)
-< dot, line : Nat, box : [Nat, Nat] >   // coproductType: 0, 1 and 2 slots
-use \"../prelude.disp\"        // loads the module and returns its export record
-point.x.fst                    // chained projection",
+  "postfix",
+  "postfix   ::= atom postOp*
+postOp    ::= \"?\"
+            | \"(\" (expr (\",\" expr)* \",\"?)? \")\"   // same line, not tuple-bind
+            | \".\" IDENT
+            | braceRecOrRecType                    // same line
+            | \"<\" sumVariant* \">\"                  // same line",
+  "f(a, b)                      // App(App(f, a), b)
+thunk()                      // App(thunk, Leaf)
+Point { x := 1, y := 2 }     // named-arg call or record constructor
+Record { x : Nat, y : Nat }  // anonymous record type
+Enum.for(\"MFrame\", MFrame) < To : [Tree], Res : [Tree] >
+xs.map(succ).head",
+  note: [
+    - *`e?` (early return).* Produces `("Try", (nm, e))`. During desugaring, `?` bubbles upward through `App`, `BinOp`, `Pipe`, `Field`, `Let`, and `If` (stopping at lambdas), emitting `TryBind` / `TryIf`. In `expr.disp`, `TryBind` calls `<Type>.and_then` (e.g. `Option.and_then` or `Result.and_then`), or in raw/untyped `Tree` mode checks `r.fst == "Ok"` and unwraps `r.snd`.
+    - *`e(...)` (call).* Must start on the same line as `e` and not begin a tuple bind `(...) <-`. Empty `e()` passes the leaf `t` (`App(e, Leaf)`). Multi-argument calls curry left-associatively.
+    - *`e.field` (projection / UFCS).* Elaboration tries in order: (1) `.fst`/`.snd` pair accessors (`pair_fst`/`pair_snd` or `elab_settings`), (2) locally bound qualified recursive name (`Eff.bind` inside `impl Eff`), (3) static dotted binding or static module/record field, (4) anonymous `Record { ... }` field layout in checked mode, (5) recursive local method or type-directed record/impl owner (`lib/frontend/fields.disp`), (6) `dot` hook, (7) top-level function in scope (UFCS: `x.f(a)` ≡ `f(x, a)`), (8) recorded `__method__` entry, (9) runtime `field(e, "field")` hook or fallback application `e(("field", t))`.
+    - *`e { ... }` (same-line brace application).* Triggers when `classify_brace` sees a record literal or record type. When `f` has tracked `__params__` metadata, `f { x := a, y := b }` checks names for duplicates/unknowns, fills defaults from `RecType` metadata, and reorders to positional calls. When `T` has tracked `__rec_fields__` metadata in checked mode, `T { x := a, y := b }` lowers directly to right-nested pairs.
+    - *`e < ... >` (same-line sum application).* Triggers when `<` is followed by `>`, an uppercase identifier, or `ident :`; if parsing `< ... >` fails, falls back to the `<` comparison operator.
+  ],
   breakable: true,
-  note: [`atom`'s postfix `.IDENT` binds tighter than application: `f.a(b)` is `(f.a)(b)`. A `(` GLUED to the chain (no space, like `idx[`) is a CALL argument list: `x.f(a, b)` applies a then b to `x.f` and stays postfix-chainable (`Trees.as_items.bounded(50).s_filter(Bool).s_take(5).s_items`); `x.f()` adds no arguments; a spaced `f (a)` is a parse error. A brace call `f{a := 1}` is a link in the same chain, as tight as `.` and a glued call, so the chain continues after it: `f{a := 1}.x` is `(f{a := 1}).x`, and `f{a := 1}(b)` applies `b` to the call's result. Projection first recognizes `.fst` and `.snd`, qualified bindings and statically known module or record fields. For a method, the frontend tries the receiver type (including recursive methods), the `dot` hook, a top-level function and then the recorded method. If none applies, `r.x` calls `field(r, "x")` when the hook is available. Otherwise it applies the receiver to the key, as in `r(pair("x", t))`.
-
-  Both `(e : T)` and the standard `as(T, e)` evaluate to `e`. The checked loader collects a proof obligation when both `e` and `T` are closed. This includes annotations nested in parameter types and local declaration types, even when the local value mentions a binder. It also covers declared types, values, explicit `by` proofs, exported fields, evaluated record defaults, guards and both sides of a test. The importing scope checks annotations in module fills for both `use` and `open use`, even on a module cache hit. An annotation that captures a local binder creates no separate closed obligation for the whole expression. Closed annotations inside it are still collected. Raw loads erase annotations.
-
-  `use STRING` returns the export record. `open use` brings its fields into scope. New bindings shadow old names even for equal values. Each checked signature keeps its proof slot across aliases and re-exports. Under a weaker capability row the loader rechecks the exact slots through each import, including the dependencies of any earlier private premise it reuses.
-
-  Scalar aliases and record fields can forward values through inline lambdas, pipes, local `let` bindings and annotations. A simple local builder can return a parameter or a record of parameters. A local projection forwards a field only if no accessor, method, hook or function intercepts it. A fresh value or opaque call inherits no field certificate.
-
-  Exported records keep field certificates through opens and qualified access. The first field of a given name wins, including in nested records. Reading a whole record uses all its fields. Reading `M.R.x` selects just that field. Scalar and record `given` defaults can use pending proofs in their own batch. Only verified field certificates pass through a fill to a child module.
-
-  `if c then a else b` is the boolean conditional: it desugars to the prelude `cond` (`cond c a b`, a triage-driven select-then-apply — the case table applied to the raw-shape bool, TYPE_THEORY §2.7), with each branch closed over the free vars the two share so only the taken branch is forced (and recursive bodies dodge the eager compile-time K-reduction). `then`/`else` (keywords) bound the first two parts; the else body's tail is mode-sensitive (multi-line `matchExpr` vs newline-terminated). `else if …` chains right-associatively. `match` is now exclusively the *coproduct* cut: arms `Ctor binder* => body` where the constructor name is the tag *by spelling* (a string), desugaring to the §2.6 cut `(prod (pair [\"Ctor\"…] [handlers…])) c` (needs `prod` in scope). (The old boolean `match { true/false }` surface was removed.) A `_` constructor is the wildcard/default arm (its handler is appended past the names, so an unmatched tag falls to it). Multiple binders destructure a right-nested-pair payload (`Ctor a b c` ⇔ `inj \"Ctor\" (pair a (pair b c))`). Each arm body is `matchExpr`, which can span multiple lines — it stops before the next arm pattern. The annotated form `match c : M { arms }` hands the arms to the matcher `M` as a named record, `(M arms) c`, in place of the `prod` cut (e.g. `archive/live-kernel/`'s `case_of T B`). Branches of an `if` may be braced, `if c { a } else { b }`, with `else if` chaining; a braced branch is a block. `if let Tag b1 … bn = e` tests a variant and binds its payload: it desugars to `if (tree_eq (pair_fst e) "Tag")`, with the binders destructuring `pair_snd e` exactly as a `match` arm does, and takes either branch form. A `[` glued to the chain is an *index*: with a literal index, `xs[2]` unrolls to the projection chain `pair_fst (pair_snd (pair_snd xs))`; a computed index `xs[k]` applies the scope's `idx`. `use raw STRING` loads a file's values only: its annotations and `given`s are neither compiled nor verified, which is how files are opened where the kernel is not in scope (the raw prelude, the stream layer).],
 )
 
-The `braced` alternatives are distinguished by member shape. A braced
-body that contains any `name := expr` field is a `recValue`; one with
-only `let`/`bind`/equation/`open` statements and a trailing expression
-is a `block`; one with only `let`/equation/`open` statements and no
-trailing expression is an empty `recValue`. (The braced classifier keys
-on structure: a leading `let` followed by an identifier or tuple pattern,
-a depth-0 `:=`, a leading `IDENT <-` or `(a, b, ...) <-`, or a depth-0 bare
-`=` each mark a recValue/block body — none of these can occur in binder or
-recType content.) Both braced `let` and `bind` accept a right-nested pair
-pattern `(a, b, ...)`: `let (a, b, c) := e` binds a fresh temporary to `e`
-followed by `let a := tmp.fst`, `let b := tmp.snd.fst`, `let c := tmp.snd.snd`
-(and `_` skips a slot); `(a, b) <- e` binds the temporary via `eff_bind` and
-projects the slots the same way. The `bind` member `x <- e` is monadic
-sequencing: the block desugars it to `eff_bind e ({x} => rest)` (`eff_bind`
-resolves in the ambient scope, like `prod` for `match`), interleaving with
-lexical `let`s in member order; a block with a `bind` requires a trailing
-expression, and `bind` members are rejected in record literals and (for now)
-in blocks that also carry equation/`open` members. `let` keeps meaning naming — the
-arrow declares sequencing intent, so effects-as-values stays intact
-(the value-directed alternative has two pinned holes; see
-`archive/live-kernel/tests/effect_syntax_proto.test.disp`). A `braced` followed by an
-arrow (`->` or `=>`) is reparsed as a `binder`: `{x : A}` alone is a
-recType; `{x : A} -> B` and `{x} => e` are binders. The empty `{}` is a 0-field recValue
-(Church unit; the record encoding lives in `lib/frontend/expr.disp`). Duplicate
-field names in recValues and recTypes are rejected.
+== Binders
 
-A `coproductType` `< Tag1 : T1, Tag2, … >` is the sum-type (coproduct)
-literal, the dual of a `recType`: braces say "all of these entries", angle
-brackets say "one of these". It desugars to a `Coproduct` application over
-a list of variants, each a tag paired with its list of slot types:
-`< dot, line : Nat, box : [Nat, Nat] >` ⟶ `Coproduct [pair "dot" [], pair
-"line" [Nat], pair "box" [Nat, Nat]]`. A bare `Tag` is nullary; `Tag : T`
-has one slot; `Tag : [A, B]` has one slot per element (a bracket directly
-after the colon is a slot list, not one slot of list type); the empty `<>`
-is the empty sum `Coproduct []` (⊥). Slot types compile like recType field
-types, so a thin binder there is a Pi. `COMMA` is `,` or NEWLINE and a
-trailing comma is allowed (as in record fields); duplicate variant names
-are rejected. `<` / `>` are single-char tokens distinct from `->`/`=>`/`→`,
-so a variant's `expr` type (e.g. `A -> B`) stops cleanly at the closing
-`>`. Requires `Coproduct`/`pair` in scope. In `archive/provenance-kernel/`,
-`Coproduct` is the identity on the variant list, and `Sum V variants` builds the
-checked type from it (`Row := Sum Tree RowCode`). In the promoted evaluator-map
-kernel (`lib/kernel/`), algebraic data types are built with `Data` (`data_t`).
+#rule(
+  "lambda, Pi & implicit binders",
+  "lam      ::= \"{\" (param (COMMA param)* COMMA?)? \"}\" \"=>\" expr
+pi       ::= \"{\" (param (COMMA param)* COMMA?)? \"}\" \"->\" expr
+param    ::= IDENT (\":\" expr)?
+implicit ::= \"[\" IDENT (\":\" expr)? (\",\" IDENT (\":\" expr)?)* \"]\" \"->\" expr",
+  "{x, y} => pair(x, y)
+{x : Nat, y : Nat} => x + y
+{A : Type, x : A} -> A
+[A, B] -> A -> B -> A",
+  note: [Braced `{ ... }` is classified by balanced lookahead: followed by `=>` it is a value lambda (`Lam` / `TypedLam`), followed by `->` it is a dependent Pi type (`Pi` / `PiEnd`). Each parameter in `{ ... } ->` is parsed independently with no right-to-left type inheritance; an omitted `: Type` in a `Pi` defaults to `("Var", "Any")`. When `Pi` is in scope, `Pi`/`PiEnd`/`Arrow` elaborate through `Pi(dom, {x} => cod)`; in bootstrap scopes without `Pi`, they fall back to `TypedLam`.
 
-*Payload encoding.* A value of a variant is `inj "Tag" payload`. A nullary
-variant's payload is `t`, a one-slot variant's is the value itself, and an
-n-slot variant's is the right-nested pair of its arguments with no
-terminator: `box 2 3` is `inj "box" (pair 2 3)`. `match` arms and `if let`
-binders destructure exactly that shape.
+  Bracket binders `[A, B] -> body` (optional `: Type` annotations are parsed and discarded) parse as `ImplicitBinder` and desugar to nested `Implicit({A} => ...)`; `:=>` skips leading and interleaved `Implicit` wrappers when peeling runtime parameters.],
+)
 
-*Constructor auto-declaration.* A declaration whose value is a coproduct
-literal — directly (`Color := < red, green, blue >`) or under a binder
-chain (`Option := {A} => < some : A, none >`; constructors never mention
-the params) — also binds each variant's constructor through the ordinary
-declaration path (so they export): a nullary variant binds `Tag := inj
-"Tag" t`, a one-slot variant `Tag := inj "Tag"` (the η-form of `{a} =>
-inj "Tag" a`), and an n-slot variant a function of n arguments that builds
-the right-nested payload. The literal must be the declaration's whole
-value: `Shape := Sum Tree < … >` declares no constructors, so the variant
-list is named first (`ShapeCode := < … >`, then `Shape := Sum Tree
-ShapeCode`). A variant whose name is already in scope is *skipped*, so a
-literal can describe constructor values that already exist without
-rebinding them. The nullary and one-slot
-cases are pinned in `archive/live-kernel/tests/sum_ctors.test.disp`.
+== Blocks and statements
 
-recValue field members may be separated by `,` as well as `SEMI`
-(`;` / newline), so a named call reads as `f { host := "h", port := 8000 }`
-(see § Calling convention under `app`). A recValue desugars to
-`make_record names payloads` (in `lib/surface_core.disp`, `pair(names, vals)`
-read via `field`; `archive/live-kernel/`'s `make_record` additionally sorted
-fields by name).
+#rule(
+  "block",
+  "block ::= \"{\" stmt* expr SEMI? \"}\"
+stmt  ::= \"let\" \"rec\"? IDENT declRhs SEMI
+        | \"let\" \"rec\"? tuplePat \":=\" expr SEMI
+        | IDENT (\"++\" | \"--\") SEMI                // followed by \";\", \"}\", or newline
+        | IDENT \"<-\" expr SEMI
+        | tuplePat \"<-\" expr SEMI
+        | expr SEMI                                 // bare effect statement when not last
+tuplePat ::= \"(\" patElem (\",\" patElem)* \")\"
+patElem  ::= IDENT | tuplePat",
+  "{
+  let (a, (b, _)) := nested_pair
+  a++
+  line <- IO.read_file(\"foo.disp\")
+  IO.eprint(\"done\")
+  (a, b)
+}",
+  note: [A brace expression that is not a lambda, Pi, record literal, or record type parses as a block. Statements bind sequentially:
+    - `let (a, (b, c)) := e` supports arbitrarily nested tuple patterns (`_` discards a slot). Flat 2-element tuples lower to `LetPair`; deeper/n-ary patterns lower to a temporary plus `.fst`/`.snd` projections.
+    - `x++` and `x--` (when followed by `;`, `}`, or newline) parse as `IncDec` and desugar to `let x := x + 1` / `let x := x - 1`.
+    - `x <- e` and `(a, b) <- e` desugar to `eff_bind(e, {x} => rest)` (resolving `eff_bind` in ambient scope).
+    - Any non-final expression `e` before another statement desugars to a discarded effect bind `eff_bind(e, {_} => rest)`.
+    - A block-level `let x : T := v` in checked mode emits a `CheckLet` obligation when both `v` and `T` are closed and non-recursive; `let x :: T := v` records the type locally without verification.],
+)
 
-Two further field forms. A *computed key* `(K) := v` keys the field by the
-value of the expression `K` (typically a type) instead of by a name, and
-binds no name: `{ (Nat) := 7, (Bool) := true }` is read back with
-`field(r, Nat)`. A *face* `#name := v` (at most one per literal) makes the
-record applicable: the literal compiles through the scope's `faced`
-former, so applying the record runs that field while the whole record
-stays readable through `.` (used by `archive/provenance-kernel/` for tagged
-types; `lib/kernel/` represents types as plain `pair(check, assume)`).
+== Conditionals and pattern matching
 
-An `array` `[e1, …, en]` is a list: right-nested pairs ending in the
-leaf, so `[1, 2]` is `pair 1 (pair 2 t)` and `[]` is `t`.
+#rule(
+  "if & if let",
+  "ifExpr    ::= \"if\" (\"(\" expr \")\" | expr) block \"else\" (block | ifExpr | ifLetExpr)
+ifLetExpr ::= \"if\" \"let\" pat \"=\" expr block \"else\" (block | ifExpr | ifLetExpr)",
+  "if (n == 0) { 1 } else if (n == 1) { 1 } else { n }
+if let Stem((k, v)) = entry { v } else { t }",
+  note: [Parentheses around an `if` condition are optional, and both branches must be braced blocks (or `else if` / `else if let` chains). `if` elaborates via `cond`, closing each branch over the free variables shared by the branches so only the taken branch is evaluated. `if let pat = scrut { th } else { el }` desugars directly to a two-arm `Match` with a `_` wildcard fallback.],
+)
 
-Three telescope-era refinements. (1) *Field puns*: inside a recValue, a
-bare `IDENT` member is shorthand for `name := name`, the value resolving
-in the *outer* scope (a field's value always compiles before its own
-name binds). A pun needs at least one sibling `:=` field — a field-less
-`{ x }` stays a bare recType / block trailing expression. (2) *Sequential
-field scope*: later recValue fields see earlier ones by name
-(`{ a := 2; b := double(a) }`), with the telescope discipline — a field's
-own RHS resolves outward, so `respond := respond` refers to the enclosing
-binding. (3) *recType = telescope type*: a recType in expression position
-compiles to `Telescope ⟦entries⟧` (the dependent n-ary record former);
-later field types may reference earlier field *names*
-(`{ T : Type, x : T }`), and a `name := e` / `name : T := e` member is a
-*derived* entry — the field is definitionally pinned to recipe `e` over
-the prior fields (checked by `tree_eq`, filled by `mk`). A braced body
-parseable as a multi-param `binder` (all members `name : T`, followed by
-`ARROW`) still reparses as the *curried* binder; record-domain functions
-are written `Arrow { a : Nat, b : Nat } R`. A colon-free `{a, b}` is a
-*bare* recType whose fields default to `Tree`, and `{a, b : T}` gives every
-field the type `T`.
+#rule(
+  "match & patterns",
+  "matchExpr ::= \"match\" expr \"{\" matchArm (SEP matchArm)* SEP? \"}\"
+matchArm  ::= pat \"=>\" expr
+pat       ::= NAT | CHAR | STRING
+            | \"[\" \"]\"
+            | \"[\" IDENT (\",\" IDENT)* (\",\" \"...\" IDENT)? \"]\"
+            | \"[\" \"...\" IDENT \"]\"
+            | declName (\"(\" (patElem (\",\" patElem)*)? \")\" | (IDENT | tuplePat)*)",
+  "match xs {
+  [] => 0
+  [h, ...tl] => 1 + length(tl)
+}
+match node {
+  Leaf => 0
+  Stem(c) => 1
+  Fork(l, r) => 2
+}
+match tok {
+  Frame.Tag(b, (l, r)) => l
+  0 => t
+  succ(k) => k
+  \"Ok\" => t
+  _ => t
+}",
+  note: [Patterns support:
+    - *Literals & lists:* decimal `Nat` (`0`, `42`), char (`'a'`, `'\n'`), string (`"Ok"`), empty list `[]`, fixed-length lists `[a, b]`, and spread lists `[h, ...tl]` / `[...tl]`.
+    - *Natural successor:* `succ(n)` or `succ n` (tests `is_fork`, binds `pair_snd`).
+    - *Raw tree constructors:* `Leaf`, `Stem(c)`, `Fork(l, r)` (when all non-wildcard arms are raw tree constructors not shadowed by a registered enum tag; lowered via `is_leaf`/`is_stem`/`is_fork`/`stem_child`/`pair_fst`/`pair_snd`).
+    - *Qualified and unqualified variants:* `Ctor`, `Enum.Ctor(a, b)`, or space-separated `Enum.Ctor a b`, with nested tuple destructuring in argument slots (`Frame.Tag(b, (l, r))` ≡ `Frame.Tag b (l, r)`). Ambiguous unqualified tags across multiple enums in scope are an elaboration error.
+    - *Wildcard:* `_` matches any value without binding.],
+  breakable: true,
+)
 
-*Status.* The formers a recType targets (`Telescope`, `proj_cell`,
-`derive_cell`) are defined only by the archived kernel
-(`archive/live-kernel/`). Against `lib/kernel/` a record type literal is an
-elaboration error; structured types use `Sigma`, `Pair`, and `Data` (and
-`archive/provenance-kernel/` used `Record`/`NamedRec`).
+== Tuples, lists, records, record types, and sum types
+
+#rule(
+  "tuples, ascription & lists",
+  "parenExpr ::= \"(\" expr \")\"
+            | \"(\" expr \":\" expr \")\"
+            | \"(\" expr \",\" expr (\",\" expr)* \",\"? \")\"
+listExpr  ::= \"[\" \"]\"
+            | \"[\" expr (\",\" expr)* (\",\" \"...\" expr)? \",\"? \"]\"
+            | \"[\" \"...\" expr \",\"? \"]\"",
+  "(t : Unit)          // ascription
+(a, b, c)           // Tuple -> pair(a, pair(b, c))
+[1, 2, 3]           // List -> pair(1, pair(2, pair(3, t)))
+[h, ...tl]          // ListSpread -> pair(h, tl)",
+  note: [Ascription `(e : T)` evaluates to `e` (and in checked mode emits a `CutHint` obligation when both `e` and `T` are closed; `as(T, e)` elaborates identically when `as` is the standard erased binding). Tuples require at least two elements and desugar to right-nested `pair` calls. Lists are right-nested pairs terminated by `t`; `[h, ...tl]` terminates with `tl`.],
+)
+
+#rule(
+  "records & record types",
+  "recordVal    ::= \"{\" \"}\" | \"{\" recField (SEP recField)* SEP? \"}\"
+recField     ::= IDENT \":=\" expr
+recType      ::= \"{\" recTypeField (SEP recTypeField)* SEP? \"}\"
+recTypeField ::= IDENT (\":\" expr)? (\":=\" expr)?",
+  "{ x := 1, y := 2 }
+{ x : Nat, y : Nat := 0 }
+Record { left : Nat, right : Nat }
+export Record.new(\"Point\") { x : Nat, y : Nat }",
+  note: [A brace starting with `IDENT :=` (where `IDENT` is not `let`, `if`, or `open`) or empty `{}` is a `Record` literal, elaborating through `make_record` and `list_const` (or directly to right-nested pairs when passed to a known record constructor).
+
+  A brace starting with `IDENT :` is a `RecType` literal. In `lib/frontend/expr.disp`, `RecType` elaborates directly to a schema tree:
+  - In checked mode with `Record`, `Pi`, and `Type` in scope: to `CheckedDepRecSchema` when `Sigma` is in scope and any later field type mentions an earlier field name, otherwise to `CheckedRecSchema`.
+  - In raw mode or when those formers are absent: to `RawRecSchema`.
+  - Under `Record { ... }` in checked mode (with `Record`, `Pair`, `Sigma` in scope), `expr.disp` lowers the `RecType` directly into a zero-overhead `Pair`/`Sigma` telescope (or `Unit` if empty).
+  Field defaults (`:= d`) are extracted by `module.disp` for named-argument calls.],
+)
+
+#rule(
+  "sum types & effect schemas",
+  "sumType    ::= \"<\" (sumVariant (SEP sumVariant)* SEP?)? \">\"
+sumVariant ::= IDENT
+             | IDENT \":\" \"[\" (expr (\",\" expr)* \",\"?)? \"]\"
+             | IDENT \":\" \"{\" (param (COMMA param)* COMMA?)? \"}\" (\"->\" sumTyExpr)?
+             | IDENT \":\" sumTyExpr",
+  "export Enum.new(\"Color\", < Red, Green, Blue >)
+export Enum.new(\"Option\", {A} => < None, Some : [A] >)
+export Enum.new(\"Shape\", < Dot, Box : { w : Nat, h : Nat } >)
+export Effect.new(\"State\", <
+  Get : { } -> Nat
+  Put : { val : Nat } -> Unit
+>)",
+  note: [A `SumType` `< ... >` supports five variant shapes: nullary `Tag`, single-type `Tag : T`, positional slot list `Tag : [A, B]`, named-field payload `Tag : { x : A, y : B }` (`Named`), and effect operation `Op : { x : A } -> R` (`EffOp`). In `expr.disp`, `SumType` elaborates to `CheckedSumSchema` (when not raw and `ADT`, `Implicit`, `Pi`, `Bool` are in scope) or `RawSumSchema`, wrapped in `TaggedSumSchema` when `enum_tag` is bound. Two enum/effect schemas combine with `+` (`Enum.merge`).],
+)
+
+#rule(
+  "use expression",
+  "useExpr ::= \"use\" \"raw\"? STRING (\"{\" recField (SEP recField)* SEP? \"}\")?",
+  "let nat := use raw \"lib/nat.disp\"
+let inst := use \"my_functor.disp\" { add := Nat.add, start := 0 }",
+  note: [Loads a module and evaluates to its export record. Optional `{ k := v, ... }` fills satisfy the target module's `given` parameters. `use raw` loads values without verifying annotations or `given` constraints. Top-level `open use`, `x := use`, `let x := use`, and `given` defaults with `use` are resolved by `module.disp` and `loader.disp` with cycle detection and disk/session caching.],
+)
 
 == What the brackets mean
 
-Each bracket denotes one kind of object, and the members inside it decide
-the reading. There is no separate type mode and term mode: `compileType`
-and ordinary compilation produce the same tree, and a thin arrow is a Pi
-type wherever it appears. What separates the type level from the value
-level is the entry marker: `name : T` *declares* and `name := e`
-*defines*, at the top level, in binders, in records, in sum variants and
-in `given` blocks alike.
-
 #table(
   columns: (auto, 1fr),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
   inset: (x: 6pt, y: 4pt),
-  table.header[*Form*][*Reading*],
-  [`{ … }`], [A *telescope*: a sequence of named entries, each in scope for the later ones. Only declarations: its dependent product, a record type. Definitions: an instance of it, a record value; a file is the same thing at top level, and `use` returns both readings (`record` and `typ`). Followed by `->` or `=>`: a Pi type or a lambda over it. Ending in an expression: that expression in its scope, a block.],
-  [`< … >`], [*One of*, where braces are *all of*: a sum over tagged entries, written with the same `Tag : T` entry shape.],
-  [`[ … ]`], [Positional data: a list. Glued to an expression, an index into one. Directly after a variant's colon, its slot list.],
-  [`( … )`], [Grouping, ascription `(e : T)`, and, glued to an expression, a call.],
+  table.header[*Bracket*][*Forms in `lib/frontend/parse.disp`*],
+  [`{ ... }`], [Followed by `=>`: value lambda. Followed by `->`: dependent Pi type. Empty `{}` or leading `id :=`: record value. Leading `id :`: record type schema (`RecType`). Otherwise: statement block ending in an expression.],
+  [`< ... >`], [Sum / enum / effect schema (`SumType`), standalone or in same-line postfix application `f < ... >`.],
+  [`[ ... ]`], [Followed by `->`: erased implicit binder (`ImplicitBinder`). Otherwise: list literal (`List`) or spread list (`ListSpread`), or positional slot list directly after `:` in a sum variant.],
+  [`( ... )`], [Grouping `(e)`, ascription `(e : T)`, tuple `(a, b, ...)`, tuple pattern in `let`/`<-`/`match`, or same-line call arguments `f(a, b)`.],
 )
 
-=== Planned: sums of telescopes, positional instances
+= Native frontend AST
 
-The agreed direction, *not implemented*: the grammar above is what the
-parser accepts today.
+The native frontend represents every AST node as a tagged Disp tree (right-nested
+pairs `("Tag", payload)`). Optional fields use `t` (`Leaf`) for none and `t(v)`
+(`Stem(v)`) for present; declaration types distinguish checked `:` (`t(ty)`) from
+unchecked `::` (`(t, ty)`).
 
-- *A variant's payload is a telescope.* `< To : Tree, S : { b : Tree, x : Tree } >`
-  gives a variant named slots. `Tag : T` stays shorthand for one anonymous
-  slot and a bare `Tag` for none. Payloads keep today's encoding
-  (right-nested pairs), so positional `match` arms are unchanged and access
-  by name becomes possible. The slot list `Tag : [A, B]` then retires,
-  leaving `[ … ]` with one meaning.
-- *Positional instances.* A brace of bare expressions, `{ a, b }`, is an
-  instance with anonymous entries: the right-nested pair `pair a b`, the
-  tree an n-slot payload already uses. Its type is written with anonymous
-  declarations, `{ _ : A, _ : B }`. The colon still marks the type level,
-  so no type mode is needed: `{ Nat, Bool }` is the pair of two types,
-  never the pair type. A single bare expression stays a block (`{ x }` is
-  `x`; the product of one thing is that thing), and a bare identifier
-  beside a `:=` field stays a pun. This replaces the bare recType
-  (`{a, b}`, `{a, b : T}`), which has no live use.
-- *Record types target the current kernel.* `{ x : A, y : B }` elaborates
-  to the kernel's record former in place of the archived `Telescope`.
+== Pipeline
 
-== Associativity and precedence
+1. *Lexer (`lib/syntax/vm.disp:vm_lex`, `disp_lex`)* → `List(GTok)` with leading trivia and byte offsets.
+2. *Surface parser (`lib/frontend/parse.disp:parse_disp_surface`)* → `Ok(List(FrontSyntaxItem)) | Err(Str)`. Preserves all surface constructs and round-trips through `lib/frontend/pretty.disp`.
+3. *Desugarer (`lib/frontend/desugar.disp:desugar_front_items`, `desugar_front_expr`)* → `List(FrontItem)` / `FrontExpr`. Eliminates surface-only items and expressions (`parse_disp_source` runs lex + parse + desugar).
+4. *Expression elaborator (`lib/frontend/expr.disp:elab_expr`)* → `Ok((PreCir, DependencyLog)) | Err(Str)`, lowered to runtime `Tree` via `lib/frontend/cir.disp:cir_core_to_tree_checked`.
+5. *Module driver & loader (`lib/frontend/module.disp:front_step`, `lib/frontend/loader.disp`)* → pull-driven state machine yielding `EmitItem`, `NeedFile`, `NeedVerify`, `Done`, or `Failed`, verifying checked batches against `core/kernel.disp:check_cert`.
 
-- `atom` projection `.`: highest, left-associative.
-- `app`: an atom with an optional brace call; calls `f(a)` are postfix, tight as `.`.
-- Infix tiers (looser than `app`, tighter than the `->` suffix):
-  - Comparison (`==`, `!=`): tightest infix tier, NON-associative — chaining
-    `a == b == c` or `a != b == c` is a parse error, parenthesize. `a == b`
-    desugars to `tree_eq(a, b)`; `a != b` desugars to
-    `if (tree_eq(a, b)) { false } else { true }`.
-  - Conjunction (`&&`): looser than `==`/`!=`, right-associative
-    (`a && b && c` parses as `a && (b && c)`). Desugars through `if` —
-    `if a { b } else { false }` — so it short-circuits.
-  - Disjunction (`||`): looser than `&&`, right-associative
-    (`a || b || c` parses as `a || (b || c)`). Desugars through `if` —
-    `if a { true } else { b }` — so it short-circuits.
-  Together `a == b && c != d || e` parses as `((a == b) && (c != d)) || e`.
-  The strict named forms remain `and`/`or`. Infix operators are not available
-  in an unparenthesized `if` condition head (`if (a && b) { ... }`).
-- The `->` suffix in `expr` and the `binder` form: right-associative.
-  `a -> b -> c` parses as `a -> (b -> c)`.
-- The binder body (after either arrow) is a full `expr`, so
-  `{x : A} -> A -> B` parses as `{x : A} -> (A -> B)`.
-
-= Abstract syntax tree
-
-The following notation describes the roles of the syntax nodes. For the exact
-tagged tree shapes before and after lowering, see `lib/frontend/parse.disp`
-and `lib/frontend/desugar.disp`. For example, the parser emits `Arrow` for
-a plain function type and `List` for a list literal.
+== `FrontSyntax` and `FrontExpr` nodes
 
 ```
-Expr ::= Leaf | Num | Str | Var | Hole | App | Binder | Index | Ann | Proj
-       | RecType | SumType | RecValue | Use | If | Match
+// Core & canonical FrontExpr nodes (accepted by lib/frontend/expr.disp)
+("Leaf", t)
+("Num", nat)
+("U64Lit", text)
+("F64Lit", text)
+("Str", codepoints)
+("Lit", tree_val)                           // pre-evaluated literal (internal)
+("TagLit", (full_nm, short_nm))             // resolved enum tag (internal)
+("Var", name)
+("Sugar", hook_name)                        // resolved via elab_settings, then scope
+("Span", ((line, col), expr))               // optional source-span wrapper
 
-Leaf     { }
-Num      { value: number }
-Str      { value: string }
-Var      { name: string }
-Hole     { }
-App      { f: Expr, x: Expr }
-Binder   { params: Param[], body: Expr, fat?: boolean }  -- fat ⇒ {x} => body (value lambda); thin -> is the Pi/type form
-Index    { target: Expr, index: Expr }                   -- xs[k]
-Ann      { expr: Expr, type: Expr }
-Proj     { target: Expr, field: string }
-RecType  { fields: TypedField[] }
-SumType  { variants: SumVariant[] }
-RecValue { fields: NamedField[], members?: RecMember[], trailing?: Expr }
-Use      { path: string, raw?: boolean }
-If       { cond: Expr, thenBody: Expr, elseBody: Expr }
-Match    { cond: Expr, arms: Arm[], matcher?: Expr }
+("App", (fn_e, arg_e))
+("Lam", (name, body_e))
+("TypedLam", (name, (ty_e, body_e)))
+("ScopedLam", (name, (ty_e, body_e)))       // pre-elaborated local binder type (internal)
+("Rec", (name, body_e))
+("Pi", (name, (dom_e, cod_e)))              // non-final Pi in a { ... } -> group
+("PiEnd", (name, (dom_e, cod_e)))           // final Pi in a { ... } -> group
+("Arrow", (dom_e, cod_e))
+("Ann", (val_e, ty_e))
+("Opaque", (((ns_pfx, nm), ty_e), lam_e))   // added by desugar for checked Eq/SimSquare lambdas
 
-Param      { name: string | null, type: Expr | null, default?: Expr | null }  -- default ⇒ named-arg fallback
-TypedField { name: string, type: Expr | null, value?: Expr | null }  -- value ⇒ derived entry
-SumVariant { name: string, type: Expr | null, types?: Expr[] }       -- types ⇒ slot list
-NamedField { name: string, type: Expr | null, value: Expr, faced?: boolean, keyExpr?: Expr }
-Arm        { pat: string, binders: string[], body: Expr }
+("Let", (name, (val_e, body_e)))
+("TypedLet", (name, (decl_ty, (val_e, body_e))))  // decl_ty: t(ty) for ':', (t, ty) for '::'
+("LetPair", ((a, b), (val_e, body_e)))
+("If", (cond_e, (then_e, else_e)))
+("Match", (scrut_e, arms))                  // arm: (pat, body_e)
+("BinOp", (op_str, (lhs_e, rhs_e)))
+("Pipe", (arg_e, fn_e))
+("Field", (recv_e, field_name))
+("TryBind", (name, (val_e, body_e)))        // produced by desugaring Try
+("TryIf", (cond_e, (then_e, else_e)))       // conditional containing TryBind
 
-RecMember ::= Field | Let | Test | Open
-Field  { name: string, type: Expr | null, value: Expr }  -- exported
-Let    { name: string, type: Expr | null, body: Expr }    -- private
-Test   { lhs: Expr, rhs: Expr }                           -- assertion
-Open   { expr: Expr }                                     -- import
+("List", elems)
+("ListSpread", (elems, tail_e))
+("Record", fields)                          // field: (name, val_e)
+("RecType", fields)                         // field: (name, t | t(ty) | ("OptTyDef", (opt_ty, dflt)))
+("SumType", variants)                       // variant: (name | ("Named", ...) | ("EffOp", ...), tys)
+("Use", (path, (is_raw, opt_fills)))
 
-Program  { members: RecMember[] }
+// Surface-only FrontSyntax expression nodes (eliminated by lib/frontend/desugar.disp)
+("Tuple", elems)                            // -> right-nested Sugar("pair") apps
+("LetTup", (names, (val_e, body_e)))        // -> LetPair or nested Let + .fst/.snd
+("IncDec", (name, (op_str, body_e)))        // -> Let(name, BinOp("+"|"-", Var(name), Num(1)), body)
+("IfLet", (pat, (scrut_e, (th_e, el_e))))   // -> 2-arm Match with wildcard fallback
+("ImplicitBinder", (params, body_e))        // -> nested App(Sugar("Implicit"), Lam(p, ...))
+("Try", (unique_nm, expr))                  // -> bubbled TryBind / TryIf
+("ArrowDef", (is_rec, (is_chk, (opt_ty, body_e))))  // -> peeled Lam chain (+ Rec)
+("Proven", (val_e, proof_e))                // declaration RHS with explicit `by` proof
 ```
 
-== Shape rules
+A `Match` / `IfLet` pattern `pat` has shape `(head, opt_binders)` where `head`
+is `("LitNum", nat)`, `("LitStr", str)`, `("ListNil", [])`, `("ListCons", has_spread)`,
+or `(full_name, short_name)`, and `opt_binders` is `t` or `t(slots)` (each slot
+an identifier string or `("Tup", sub_slots)`).
 
-- `RecType` is a separate node. A binder always has a non-null `body`;
-  params may have null name (`_`) or null type (inferred).
-- A list literal lowers to the cons chain
-  of `App`/`Leaf` it denotes. `if let` has none either: the parser rewrites
-  it to an `If` under a lambda.
-- `A -> B` describes a binder with an unnamed parameter of type `A` and result `B`.
-- `(e)` produces the same node as `e`; `(e : T)` produces
-  `Ann { expr: e, type: T }`.
-- Dependent scoping (later params / fields referring to earlier ones) is
-  *not* encoded in AST structure. It arises from compilation walking
-  `params` / `members` in order and extending the context.
-- `Var.name` references either a compiled scope entry or a binder
-  variable to be abstracted. Name resolution happens in `lib/frontend/expr.disp`.
+== `FrontSyntaxItem` and `FrontItem` nodes
 
-== Export semantics
+```
+// Canonical FrontItem nodes (consumed by lib/frontend/module.disp)
+("Def", (name, (opt_ty, val_e)))
+("Let", (name, (opt_ty, val_e)))
+("GuardDef", (guard_e, (name, (opt_ty, val_e))))
+("Given", (name, (opt_ty, opt_dflt_e)))
+("Open", expr)
+("Export", expr)
+("Test", (lhs_e, rhs_e))
+("RawBlock", items)
+("ItemGroup", items)
 
-A `recBody` (file or inline `{ ... }`) distinguishes *exported* and
-*private* members:
+// Surface-only FrontSyntaxItem nodes (lowered to ItemGroup by lib/frontend/desugar.disp)
+("MutualBlock", items)
+("ImplBlock", (ns_name, items))
+("DataDecl", (name, (params, variants)))
+("RecordDecl", (ctor_name, (type_name, params)))
+```
 
-#table(
-  columns: (auto, 1fr),
-  stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
-  inset: (x: 6pt, y: 4pt),
-  table.header[*Member kind*][*Visibility*],
-  [`name := expr`],       [*Exported* --- becomes a field of the enclosing record],
-  [`let name := expr`],   [*Private* under the usual `let` binding],
-  [`test lhs = rhs`],     [Records an equality check],
-  [`open expr`],          [Brings record fields into scope],
-)
+Internally, `module.disp` also pushes `("RestoreRaw", bool)` and
+`("CheckGiven", (name, ty_e, defaults))` onto its item queue while stepping.
 
-A file with its own exported declarations exports those fields.
-A file with no `Def`, `GuardDef` or `Export` items re-exports what
-it opens. In either case, private bindings stay local.
-
-== What the elaborator sees
-
-The module driver in `lib/frontend/module.disp` walks the items in
-order. When it needs an import or a verification result, the loader
-resolves the request before the driver continues. Expression elaboration
-uses the bindings, types and field owners available at that point.
-
-A record declaration expands to a constructor and field accessors.
-`lib/frontend/fields.disp` resolves a projection using the receiver and
-available field names. An unchecked annotation can guide this choice
-without supplying a proof. An unresolved tie between records is an error.
+== Module visibility and verification
 
 #table(
   columns: (auto, 1fr),
   stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none },
   inset: (x: 6pt, y: 4pt),
-  table.header[*Node*][*Elaboration*],
-  [`Field { name, type, value }`],
-    [compiles `value`, binds `name` in scope, and records as an exported `Def` in the output.],
-  [`Let { name, type, body }`],
-    [binds a private name in the module or a lexical variable in a block.],
-  [`Use { path }`],
-    [loads a module and exposes its exports. The loader reports import cycles.],
-  [`Test { lhs, rhs }`],
-    [evaluates the two sides in the current scope and records the pair for comparison.],
-  [`Open { expr }`],
-    [resolves `expr` as a record and brings each field into scope. Private in field-export files; re-exported only in pure-open barrel files (a file with no exported fields of its own).],
-  [`Block { members, trailing }`],
-    [processes `members` in order (desugaring lets, discharging tests), leaving the Block reduced to `trailing`. Collapses to `trailing` when `members` is empty.],
-  [`Program { members }`],
-    [the root node. The driver iterates `members` in order, emitting each exported `Field`'s tree and discharging each `Test`.],
+  table.header[*Item*][*Visibility & driver behavior*],
+  [`name := expr` (`Def`)], [*Exported.* Compiles `expr`, consults any incumbent guard, binds `name`, and records a checked obligation if annotated with `:`.],
+  [`let name := expr` (`Let`)], [*Private* under the pristine `let` binding (or passes through a shadowing `let` decorator when present).],
+  [`guard(g) name := expr`], [*Exported.* Evaluates `g` in checked mode and installs it as the guard policy for `name`.],
+  [`given name : T := d`], [Module parameter; fills from `use "p" { ... }` or default `d` are verified against `T` in checked mode.],
+  [`open expr`], [Brings record/module/bundle fields into scope. Private in files with their own `Def`/`GuardDef`/`Export` items; re-exported in pure-open barrel files.],
+  [`export expr`], [Exports all fields of a module/record variable, record literal, or schema bundle (`Enum.new`, `Record.new`, `Effect.new`).],
+  [`test lhs = rhs`], [Evaluates both sides and checks structural tree equality.],
 )
 
-The native driver in `lib/frontend/cli.disp` uses the loader in
-`lib/frontend/loader.disp`. The parser, expression elaborator and module
-driver have executable examples in `lib/frontend/*.test.disp`.
+Each checked declaration keeps its certificate slot across aliases, re-exports,
+and record fields; `lib/frontend/loader.disp` verifies each `NeedVerify` batch
+against the pinned `core/kernel.disp:check_cert` under the configured capability
+row, rechecking exact slots whenever an import is used under a weaker row.
+
+= Appendix: Legacy browser editor parser
+
+The browser editor's standalone TypeScript parser (`website/src/lib/editor/parse.ts`)
+accepts several older or experimental forms that are *not* supported by the live
+native frontend (`lib/frontend/parse.disp`):
+
+- `if c then a else b` with `then` / unbraced branches (native requires braced `{ ... }` blocks).
+- `match c : M { ... }` with a custom matcher expression `M`.
+- Postfix indexing `xs[k]`.
+- Bare `_` as a `Hole` metavariable expression (in native Disp, `_` is only a regular identifier / discard binder).
+- Unicode aliases `△` (for `t`) and `→` (for `->`).
+- Computed record keys `{ (K) := v }`, faced records `{ #name := v }`, and record field puns `{ a := 1, b }`.
+- Parameter defaults inside lambda or Pi binders `{x : Nat := 30} => x` (native parses `:= d` defaults only on `RecType` fields `{ x : Nat := 30 }`).
+- Right-to-left type inheritance in `{A, B : Type} -> ...` (in native Disp, each Pi parameter is parsed independently and untyped parameters default to `Any`).
+- Empty call `x.f()` as a no-op (in native Disp, `e()` applies the leaf combinator: `App(e, Leaf)`).

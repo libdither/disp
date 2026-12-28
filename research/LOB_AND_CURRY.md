@@ -2,21 +2,23 @@
 
 Research note, 2026-10-17. It writes up a conversation that started from BendTT's
 "no positivity restriction" and ended at disp's certified checkers. Nothing here is
-landed code. The four Bend programs in §4 were run against Bend 2.0.4 (`bend2/main.ts`
-in the bend2 checkout) and their output is quoted exactly. Everything about disp cites
-the files as they stand on this date: `research/CLAIMS_OVER_TREES.md` §7 and §9,
-`lib/claim.disp`, `lib/tests/claim.test.disp`, `lib/verdict.disp` and `GRADUAL.disp`.
-Since then `certify` and `ind_holds` have moved to `lib/rules.disp`, and the old
-induction checker `CHECK.disp` has been deleted.
+landed code. The four Bend programs in §4 were run against Bend 2.0.4
+([HigherOrderCO/Bend2](https://github.com/HigherOrderCO/Bend2)) and their output is
+quoted exactly. Everything about disp originally cited the files as they stood in October
+2026: `research/CLAIMS_OVER_TREES.md` §7 and §9, `lib/claim.disp`, `lib/verdict.disp`,
+`GRADUAL.disp`, and the then-current `claim.test.disp` and `rules.disp` (both since
+retired; `lib/claim.disp` is now tested in `lib/domain.test.disp` and
+`lib/tests/by_example.test.disp`, while production proof checking moved to
+`core/kernel.disp` and `core/min_kernel.disp`).
 
 Three existing notes state the conclusion without the mechanism:
 `FOUNDATIONS.md` [P3] "the Löbian ceiling", `research/THE_NATURE_OF_ABSTRACTION.typ`
-"the Löbian wall", and `archive/TOWER.md` "the Gödel boundary". This note is the
+"the Löbian wall", and the retired `TOWER.md` note's "the Gödel boundary". This note is the
 computational account underneath them: what the self-referential program does when it
 runs, why a checker is the only place it can do harm, and which line in disp's design
 is the one Löb's theorem draws.
 
-A naming warning. `research/REVERSIBLE_PIPELINE.md` uses "receipt" for the record an
+A naming warning. `archive/research/REVERSIBLE_PIPELINE.md` uses "receipt" for the record an
 irreversible rule leaves so a run can go backward. The conversation this note comes
 from used "receipt" for checkable evidence of a claim. To keep the two apart, this
 note says **certificate** for the second meaning.
@@ -35,9 +37,11 @@ note says **certificate** for the second meaning.
 5. In tree calculus, cashing in is not application. It is a total procedure from "this
    run succeeds" to the success, which is the halting problem. Open is the record that
    no such procedure exists.
-6. In disp's current design, a certified checker is a lens into the honest claim, and its
-   soundness is a claim over all trees. That soundness is the one thing that cannot be
-   pulled inside. It is proved once per rule by hand, and those five rules are the floor.
+6. In the October 2026 claim-lens sketch (§5.3–5.4), a certified checker is a lens into
+   the honest claim, and its soundness is a claim over all trees. That soundness is the
+   one thing that cannot be pulled inside — proved once per rule externally, just as
+   disp's production kernels (`core/kernel.disp`, `core/min_kernel.disp`) are now anchored
+   externally in Lean 4 and Rocq 9.
 
 ## 2. Curry's paradox as a program
 
@@ -96,12 +100,12 @@ closures.
 
 **Withheld belief.** disp admits the type and the program, and does not promise
 anything about the run. A type is a recognizer on trees. The honest checker is the
-witness stream of `GRADUAL.disp` §6, or `honest` in `lib/claim.disp`, which searches for
+witness stream of `GRADUAL.disp` §6, or `Claim.honest` in `lib/claim.disp`, which searches for
 a failing challenge. `lib/verdict.disp` has three answers. A refutation carries a witness
 that re-runs. A Proved comes only from exhausting a finite source or from a certified
 shortcut. Everything else is Open. The term `omega(Lam{omega})` never yields, so any
 claim about it stays Open forever, and the paradox cannot be stated as a wrong verdict.
-The cost is stated in `research/STREAM_TYPES_ONTOLOGY.md` §5: universal claims over
+The cost is stated in `archive/research/STREAM_TYPES_ONTOLOGY.md` §5: universal claims over
 semidecidable members have no enumerable failures, so the checker decides nothing above
 that level without help.
 
@@ -288,9 +292,9 @@ is organized as induction on what the checker did.
 
 ### 5.2 What a certificate is
 
-`lib/verdict.disp` already has half of the idea. A refutation is `refuted w`, and its
-comment says `w` "re-runs concretely". That witness has the two properties that define a
-certificate:
+`lib/verdict.disp` already has half of the idea. A refutation is `Verdict.refuted(w)`
+(or `Refuted(w)` in checked mode), and its witness `w` re-runs concretely. That witness has
+the two properties that define a certificate:
 
 1. **Checking it is total.** Re-run once. No fuel policy and no Open outcome.
 2. **Passing the check implies the honest verdict, by a theorem proved once.** For a
@@ -302,60 +306,74 @@ check, and a once-proved theorem that a passing check implies every challenge pa
 The conversation first described this as a transcript of a symbolic run plus a replay
 validator. The current design in `CLAIMS_OVER_TREES.md` §9 says it more cleanly.
 
-### 5.3 The current design: claims as games, checkers as lenses
+### 5.3 Claims as games, checkers as lenses (October 2026 sketch)
 
-From `lib/claim.disp`:
+From `lib/claim.disp` (and the October 2026 five-rule `certify` sketch that originally lived
+in the since-retired `lib/rules.disp`):
 
 - **A claim** is a program `{witness, challenge} => Bool`. It holds when some witness
   passes every challenge. Every quantifier prefix has this shape once witnesses may be
   functions, which is Gödel's Dialectica form.
-- **`honest`** searches a source of challenges for one the witness fails. It can only
-  refute. **`over`** runs a listed source, which can run out, and running out is the
+- **`Claim.honest`** searches a source of challenges for one the witness fails. It can only
+  refute. **`Claim.over`** runs a listed source, which can run out, and running out is the
   only way search proves anything.
 - **A lens** carries witnesses forward and challenges back. A certified checker is a lens
-  from a small symbolic claim into the honest one. Its law, `lens_holds`, says a witness
+  from a small symbolic claim into the honest one. Its law, `Lens.holds`, says a witness
   passing the pulled-back challenge is carried to a witness passing the challenge. Read
   backwards: every counterexample to the honest claim pulls back to a counterexample to
   the symbolic one.
-- **`certify`** in `lib/rules.disp` reads a finite symbolic claim as a
-  certificate of the honest one. It answers Proved when every symbolic case settles, a
-  refutation when a ground case fails, and Open with the unsettled case otherwise.
+- **`certify`** (in the historical October 2026 `lib/rules.disp` prototype) read a finite
+  symbolic claim as a certificate of the honest one, answering Proved when every symbolic
+  case settled, a refutation when a ground case failed, and Open with the unsettled case
+  otherwise.
 
-In this vocabulary the parts of §5.2 are named exactly.
+In this vocabulary the parts of §5.2 were named as follows:
 
-| Role | In disp now |
+| Role | In the October 2026 claim-lens sketch |
 |---|---|
-| the honest checker | `honest`, or `over` on a finite source |
-| the shortcut | `certify` applied to a symbolic claim and its cases |
+| the honest checker | `Claim.honest`, or `Claim.over` on a finite source |
+| the shortcut | `certify` applied to a symbolic claim and its cases (retired `lib/rules.disp`) |
 | the certificate | the symbolic claim's finite case list, with the lens that maps every tree to its case |
-| checking the certificate | `over` on that finite list, which always ends |
+| checking the certificate | `Claim.over` on that finite list, which always ends |
 | the once-proved theorem | the lens law for each of the five rule lenses |
 
 ### 5.4 The floor is exactly Löb's line
 
-`CLAIMS_OVER_TREES.md` §9 ends: "the lens laws are for-all claims, so trust stops at the
-five rules, proved by hand". The five are finite cover, case split, generic run,
-induction and composition. Each law is a claim over all trees. The honest checker can
-refute a wrong law with a concrete tree. It cannot prove a right one. The test root pins
-exactly this: searching the induction law `ind_holds` for the doubling pair answers
-`"Open"`, while `certify` on the same pair answers Proved. Proving the law by search
-would be the checker certifying its own acceptance in general, which is the uniform unbox
-of §3.2.
+`CLAIMS_OVER_TREES.md` §9 closed the October 2026 sketch with: "the lens laws are for-all
+claims, so trust stops at the five rules, proved by hand". The five rules in that prototype
+were finite cover, case split, generic run, induction and composition. Each law is a claim
+over all trees. The honest checker can refute a wrong law with a concrete tree. It cannot
+prove a right one. The retired `claim.test.disp` suite pinned exactly this: searching the
+induction law `ind_holds` for the doubling pair answered `"Open"`, while `certify` on the
+same pair answered Proved. Proving the law by search would be the checker certifying its
+own acceptance in general, which is the uniform unbox of §3.2.
 
 So the hand-proved floor is not a temporary gap waiting for more automation. It is the
-place Löb's theorem says must exist. `archive/TOWER.md` reached the same conclusion
+place Löb's theorem says must exist. The retired `TOWER.md` note reached the same conclusion
 from the other side: "not a system that proves itself right, which nothing can be, but a
 system whose every unproved assumption fits on one page". The design question is only
-how small that page can be kept. Five rules is small.
+how small that page can be kept.
+
+**How disp's production checker embodies this floor today.** While the five-rule `certify`
+prototype in `lib/rules.disp` was retired, disp's production certificate checkers —
+`core/kernel.disp` and the smaller minimal reference kernel `core/min_kernel.disp` — sit on
+the exact same Löbian floor, anchored externally rather than by hand. Neither kernel proves
+its own soundness inside disp. Instead, soundness is proved externally directly on their
+compiled binary trees in Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`), cross-checked by
+independent standalone C11 certificate checkers in `core/chk/` (`ref_eval.c` and
+`disp_chk.c`). Optimized faster checkers do not self-certify either: each supplies a
+relative-soundness proof (`Refines`) checked by an already-certified kernel and linked back
+to `core/min_kernel.disp` via the externally proved `CertifiedTransfer` / `certified_chain`
+theorems (`CATEGORICAL_SOUNDNESS_PLAN.md` §1).
 
 Read through the box, the three Hilbert–Bernays conditions Löb's proof uses become
 properties of these lenses. This is an analogy, not a proved correspondence.
 
 | Condition | Lens reading |
 |---|---|
-| a proof of A gives a proof of `□A` | a Proved by `over` is a certificate |
-| `□(A→B)` and `□A` give `□B` | `lens_then` composes certified lenses |
-| `□A` gives `□□A` | checking a certificate is a finite run, so it is itself certified by `over` |
+| a proof of A gives a proof of `□A` | a Proved by `Claim.over` is a certificate |
+| `□(A→B)` and `□A` give `□B` | `Lens.then_lens` composes certified lenses |
+| `□A` gives `□□A` | checking a certificate is a finite run, so it is itself certified by `Claim.over` |
 
 ### 5.5 Induction, descent, and a Curry-shaped hole
 
@@ -365,21 +383,22 @@ checker had exactly this hole, and said so in a comment.
 That is the live Löb term of §4: a self-reference that the checker believes before it has
 any evidence. It is the same hole Bend's descent test closes.
 
-The claim layer closes it by construction. In `lib/rules.disp`, the induction law
-`ind_holds` asks for the claim at the case of `x` and at its strictly smaller pieces
-(`pieces`), and for nothing else. The back map hands the hypothesis only those pieces. There is no way
-to state the hypothesis at the root, so no separate measure check is needed. This is
-Bend's rule, "the same constructor with a strictly smaller field", turned from a syntactic
-test after the fact into a property of what the induction lens can ask for.
+The October 2026 claim layer closed it by construction. In the retired `lib/rules.disp`, the
+induction law `ind_holds` asked for the claim at the case of `x` and at its strictly smaller
+pieces (`pieces`), and for nothing else. The back map handed the hypothesis only those
+pieces. There was no way to state the hypothesis at the root, so no separate measure check
+was needed. This was Bend's rule, "the same constructor with a strictly smaller field",
+turned from a syntactic test after the fact into a property of what the induction lens could
+ask for.
 
 ### 5.6 What under-acceptance looks like
 
-A shortcut is sound and incomplete. The test root shows both sides.
-`certify (sym_eq id shift) nat_cases` is Proved. `certify (sym_eq (fix dbl_step)
-(fix dbl_step_add)) nat_cases` is Open, because one symbolic run does not settle a pair
-that needs induction, and it becomes Proved only under `ind_eq`. A true claim with no
-certificate in the current rule set stays Open. That gap between "has a certificate" and
-"is true" is Gödel's first theorem in a checker short enough to read.
+A shortcut is sound and incomplete. The October 2026 prototype illustrated both sides:
+`certify (sym_eq id shift) nat_cases` answered Proved, whereas `certify (sym_eq (fix dbl_step)
+(fix dbl_step_add)) nat_cases` stayed Open because one symbolic run does not settle a pair
+that needs induction, becoming Proved only under `ind_eq`. A true claim with no certificate
+in the current rule set stays Open. That gap between "has a certificate" and "is true" is
+Gödel's first theorem in a checker short enough to read.
 
 ## 6. The agent-foundations reading
 
@@ -406,9 +425,11 @@ These points restate known results in the vocabulary above. They are not new res
 
 ## 7. What stays open
 
-- **The five laws are proved by hand.** They are refutable by search and not provable by
-  it. A machine-checked proof would have to live in another system, as Bend's does in
-  `bend.lean`.
+- **The floor's soundness lives outside.** In the October 2026 claim-lens sketch the five
+  laws were proved by hand (refutable by search, not provable by it). For disp's
+  production kernels (`core/kernel.disp` and `core/min_kernel.disp`), those external
+  machine-checked proofs now live in Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`),
+  analogous to Bend's `bend.lean`.
 - **Total correctness needs a witness.** Without a step bound or a measure, a certified
   claim is partial correctness only.
 - **The backward maps are hand-written.** `CLAIMS_OVER_TREES.md` §9 names deriving them
@@ -417,7 +438,7 @@ These points restate known results in the vocabulary above. They are not new res
 
 ## Sources
 
-- The BendTT paper, `paper/BendTT.pdf` in the bend2 checkout, especially the sections
+- The BendTT paper ([HigherOrderCO/Bend2](https://github.com/HigherOrderCO/Bend2), `paper/BendTT.pdf`), especially the sections
   "Negative Types Are Legal, and Harmless", "The License Cannot Be Forged" and "The
   Claims, and Their Price". Its bibliography carries Curry 1942, Grishin 1982 and Terui
   2004.

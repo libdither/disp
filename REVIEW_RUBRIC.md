@@ -1,8 +1,8 @@
 # PR Review Rubric (`REVIEW_RUBRIC.md`)
 
-Shared review standard for `disp` pull requests. Use this rubric for pre-merge agent reviews so every round is grounded in the same criteria, avoids heuristic whack-a-mole loops, and hands clean PRs off to `babysit-pr`.
+Shared review standard for `disp` pull requests. Use this rubric for pre-merge agent reviews so every round is grounded in the same criteria, avoids heuristic whack-a-mole loops, and hands clean PRs off to CI/merge monitoring.
 
-**Default reviewers:** Two independent reviewers in parallel — **Astra (`xhigh`)** and **Neon (`xhigh`)** — grading the same commit against this rubric with fresh context.
+**Default reviewers:** Two independent model reviewers in parallel, grading the same commit against this rubric with fresh context.
 
 **Approval bar:**
 - Both reviewers score overall weighted **>= 9.0 / 10**
@@ -18,7 +18,7 @@ Classify every changed file before scoring. Review rigor must match the file's a
 
 | Tier | What lives here | Review standard |
 |---|---|---|
-| **Tier 1 — TCB & Verification Anchors** | `core/kernel.disp`, `core/sym_machine.disp`, `core/lean/Spec.lean`, `core/rocq/Spec.v`, `core/verify.sh`, `core/verify_ext.sh`, `core/export.py`, `boot/disp-boot/` evaluator & lock checks | Zero tolerance for soundness holes, weakened specs, vacuity, or trust-boundary drift. |
+| **Tier 1 — TCB & Verification Anchors** | `core/kernel.disp`, `core/min_kernel.disp`, `core/sym_machine.disp`, `core/chk/`, `core/lean/{Semantics,Spec,MinSpec}.lean`, `core/rocq/{Semantics,Spec,MinSpec}.v`, `core/verify.sh`, `core/verify_min.sh`, `core/verify_ext.sh`, `core/export.py`, `core/export_min.py`, `core/export_witness.py`, `boot/disp-boot/` evaluator & lock checks | Zero tolerance for soundness holes, weakened specs, vacuity, or trust-boundary drift. |
 | **Tier 2 — Machine-Checked Proofs & Verified Libraries** | `core/lean/*.lean`, `core/rocq/*.v`, checked `lib/**/*.disp` (`open use`d under `core/kernel.disp`) | Verify theorem statements match intent, zero extra axioms / `sorry` / `Admitted`, clean structure, reasonable compile time. |
 | **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `core/paired.py`, `lib/theories/auto.disp`, `lib/theories/tactics.disp`, `scripts/`, benchmarks, docs | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
 
@@ -30,8 +30,8 @@ Score scale: **10** = clean and minimal; **8** = solid with minor rough edges; *
 
 ### 1. Soundness & Trust Boundary (weight 25)
 - Tier 1/2 specifications mean what the PR claims (no vacuous judgments, missing formation premises, or silent scope narrowing).
-- `core/verify.sh --strict` (and `verify_ext.sh --strict` / `flat.sh` when touched) pass with zero `sorry`/`Admitted` and zero unapproved axioms.
-- Lockfiles (`core/kernel.lock.json`, `core/power_kernels.lock.json`, bootstrap root hashes) and trust-boundary disclosures are accurate and honest.
+- `core/verify.sh --strict`, `core/verify_min.sh --strict`, `core/verify_ext.sh --strict`, `core/flat.sh`, and `python core/chk/test.py` (whichever are touched) pass with zero `sorry`/`Admitted` and zero unapproved axioms.
+- Lockfiles (`core/kernel.lock.json`, `core/min_kernel.lock.json`, `core/power_kernels.lock.json`, bootstrap root hashes) and trust-boundary disclosures are accurate and honest.
 
 ### 2. Correctness & Contract Fidelity (weight 20)
 - Satisfies the PR's stated goals and existing documented caller contracts.
@@ -47,7 +47,7 @@ Score scale: **10** = clean and minimal; **8** = solid with minor rough edges; *
 - Commands, proof counts, and benchmark claims in the PR description match the exact reviewed commit and can be reproduced locally.
 
 ### 5. Performance & Resource Discipline (weight 10)
-- Comparable measurements reported when touching hot paths (`cold_equiv`, `scripts/bench-kernel.py`, Lean/Rocq compile times, peak RSS).
+- Comparable measurements reported when touching hot paths (`scripts/perf.py`, `scripts/bench-kernel.py`, `scripts/bench-layer2-checker.py`, Lean/Rocq compile times, peak RSS).
 - No unmotivated slowdown in the core test suite, proof search, or Lean/Rocq verification times.
 
 ### 6. Hygiene, Scope & Repo Consistency (weight 10)
@@ -96,14 +96,14 @@ Each review must include:
 
 ---
 
-## 6. Handoff to `babysit-pr`
+## 6. Handoff to CI & Merge Monitoring
 
-Keeping design review and PR babysitting distinct makes `babysit-pr` concrete and finite:
+Keeping design review and PR landing distinct makes CI/review monitoring concrete and finite:
 
-1. **Draft stage (Rubric Gate):** Iterate against `REVIEW_RUBRIC.md` (max 3 rounds). Only mark the PR **Ready for Review** once it clears >= 9.0 with zero Hard Fails/Caps (or the user approves an exception).
-2. **Ready stage (`babysit-pr`):** Once Ready, `babysit-pr` owns landing the PR cleanly:
+1. **Draft stage (Rubric Gate):** Iterate against `REVIEW_RUBRIC.md` (max 3 rounds). Only mark the PR **Ready for Review** once it clears >= 9.0 with zero Hard Fails/Caps (or the owner approves an exception).
+2. **Ready stage (CI & Review Monitoring):** Once Ready, monitor the PR until it lands cleanly:
    - Watch CI until all required checks finish; diagnose any failure (code fix vs. genuine infra flake — never weaken assertions or perf limits silently).
    - Address real GitHub review comments and keep threads resolved.
    - Verify public-repo sweep, lockfile/snapshot freshness, and clean mergeability against `main`.
    - Merge when green and approved, then verify post-merge `main` CI / live artifacts (e.g. website/playground if touched).
-   - If a GitHub review triggers a fundamental design change, drop back to Draft and run a fresh bounded Rubric Gate rather than looping indefinitely inside `babysit-pr`.
+   - If a GitHub review triggers a fundamental design change, drop back to Draft and run a fresh bounded Rubric Gate rather than looping indefinitely during CI monitoring.

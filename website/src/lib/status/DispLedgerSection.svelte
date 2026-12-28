@@ -166,6 +166,7 @@
         <div class="sub-head">
           <span class="run-heading"><Evidence kind="Direct" /> <strong>Pure Disp vs Official 4-Core CLBG C</strong> · {native.recordedAt.slice(0, 10)}</span>
           <span class="run-links">
+            <a class="ext-link" href={`${nativeRepo}/bench/clbg/README.md`} target="_blank" rel="noreferrer">CLBG docs ↗</a>
             <a class="ext-link" href={`${nativeRepo}/scripts/bench-clbg.py`} target="_blank" rel="noreferrer">Harness ↗</a>
             <a class="ext-link" href={`${base}/benchmarks/native.json`} download>Raw samples ↓</a>
           </span>
@@ -256,6 +257,12 @@
             >View verify_pilot.disp</button>
             <a class="ext-link" href={`${REPO}/${numbersData.dispD5Summary.kernelFile}`} target="_blank" rel="noreferrer">
               core/kernel.disp
+            </a>
+            <a class="ext-link" href={`${base}/docs/TYPE_SYSTEM.pdf`} data-sveltekit-reload target="_blank" rel="noreferrer">
+              TYPE_SYSTEM.pdf
+            </a>
+            <a class="ext-link" href={`${REPO}/core/chk/README.md`} target="_blank" rel="noreferrer">
+              C checkers ↗
             </a>
           </div>
         </div>

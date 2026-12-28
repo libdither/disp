@@ -436,7 +436,7 @@ const dispD4: DispD4Run[] = [{
   key: startup.key, mode: "x86-64 ELF64 (kernel-checked IO)",
   startupMs: startup.medianMs, minRamMb: startup.maxRssMb, elfBytes: startup.elfBytes,
   dispGzBytes: startup.dispGzBytes, sourceFile: startup.sourceFile,
-  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by bin/disp-native.`,
+  note: `Median of ${startup.reps} fresh processes, peak RSS from wait4. Checked hello world, compiled by disp build --mode=io.`,
 }]
 
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────

@@ -2,13 +2,14 @@
 
 Design exploration with a model and simulations, 2026-10-28. Code in `research/signal-fabric/`
 (`model.mjs` the cost model, `sim.mjs` the Monte Carlo checks and the fault-routing simulation, `sweep.mjs`
-the design-space sweep, `explorer.html` the results with the model live, `netlist.ts` disp's two-way
+the design-space sweep, `explorer.html` the results with the model live, `summary.html` a compact summary
+of the 32-bit add frontier and analog multiply-accumulate curves, `netlist.ts` disp's two-way
 programs compiled to fixed circuits, `fabric.html` those circuits laid out and run cell by cell,
 `tree.html` the programs run as signals over the value's own tree).
 Nothing here is built in hardware; every number is a first-order model calibrated where a published
 figure exists (Sources).
 
-The question: the strand lattice (`evaluators/rust-ic-linear-strands`) moves data as matter, agents
+The question: the strand lattice (`archive/evaluators/rust-ic-linear-strands`) moves data as matter, agents
 walking and rewiring, and is far slower than a circuit. Is there a design closer to a circuit that
 reconfigures itself, carries signals that may be analog and may err, and makes the trade between speed,
 energy and error explicit, as a physical implementation would?
@@ -331,7 +332,7 @@ What this says:
 
 **The frame (`frame/`, in Bend).** The tick is only a fair score if what a tick allows is fixed before a
 design is, so the physics and the laws now live apart from any one design, written in Bend (a dependently
-typed, affine language whose checker proves laws; checkout at `~/Repos/bend2`):
+typed, affine language whose checker proves laws; [HigherOrderCO/Bend2](https://github.com/HigherOrderCO/Bend2)):
 - `frame/lattice.bend`, the physics: a grid of cells all updated at once, each from itself and its four
   neighbours by one rule of type `Nb<C> -> C`. It is the only place a grid changes, so locality is the
   rule's type rather than a law to prove.
@@ -488,8 +489,8 @@ for growth, and everything leaving the grid is the same on every run. The rungs:
 
 ## Reproducing
 
-`cd research/signal-fabric && node sim.mjs && node sweep.mjs && node build-explorer.mjs`; open
-`explorer.html`. The sweep takes a few minutes. The player: `npx --prefix website tsx
+`cd research/signal-fabric && node sim.mjs && node sweep.mjs && node build-explorer.mjs && node build-summary.mjs`; open
+`explorer.html` (or `summary.html`). The sweep takes a few minutes. The player: `npx --prefix website tsx
 research/signal-fabric/fabric/bundle.mts`, then serve `research/signal-fabric/` and open `fabric.html`;
 `npx --prefix website tsx research/signal-fabric/fabric/check.mts` checks it (about a minute). The
 signal tree: `tree/bundle.mts` builds `tree.js` for `tree.html` (the physics is chosen on the page, or with
