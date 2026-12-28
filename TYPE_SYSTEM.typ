@@ -440,9 +440,7 @@ by `lib/surface.disp`):
   build guarded recursion (Löb induction), setoids, non-interference, 1-Lipschitz causal
   transducers, linear/separation logic, and Cartesian cubical `Kan` operations directly on
   top of `core/kernel.disp`.
-- *Contextual worlds & toy theories:* `lib/worlds/{data,level0,metered,pure,sierpinski}.disp`
-  and `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics
-  and world discipline.
+- *Toy theories:* `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics.
 - *Declaration guards & verified `.opt.disp` rewrites:* `lib/guards.disp` provides
   relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`);
   verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) and

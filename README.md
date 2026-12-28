@@ -375,7 +375,7 @@ lib/                              -- the language and compiler, written in Disp
   prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
   surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards
   theories/                       --   untrusted proof search (`auto.disp`), tactics, and embedded type theories
-  presheaf/, worlds/              --   presheaf toposes (incl. cubical Kan) and contextual type worlds
+  presheaf/                       --   presheaf toposes (incl. cubical Kan)
   tests/                          --   core/library test suites and `by_example.test.disp`
 
 examples/                         -- runnable examples and multi-syntax demos
