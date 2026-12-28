@@ -1075,6 +1075,23 @@ class TestAmbiguityAndStorage(unittest.TestCase):
             self.assertEqual(len(merged["cells"]), 1)
             self.assertIn("spawn-dominated", merged["cells"][0]["ambiguity"]["flags"])
 
+            # Pretty summary.json over max_file_bytes compacts under compress=True and imports cleanly.
+            src_big = root / "incoming" / "baremetal-x64" / "camp-compact"
+            shutil.copytree(src_shard, src_big)
+            big_m = json.loads((src_big / "manifest.json").read_text())
+            big_m["campaign_id"] = "camp-compact"
+            (src_big / "manifest.json").write_text(json.dumps(big_m))
+            big_summary = {"items": [{"k": i, "v": [1, 2, 3, 4, 5]} for i in range(60)]}
+            pretty_txt = json.dumps(big_summary, indent=2) + "\n"
+            compact_txt = json.dumps(big_summary, separators=(",", ":")) + "\n"
+            (src_big / "summary.json").write_text(pretty_txt)
+            cap = (len(pretty_txt) + len(compact_txt)) // 2
+            with self.assertRaises(remote.ShardValidationError):
+                remote.import_shard_dir(src_big, runs_dir=runs_dir, compress=False, max_file_bytes=cap)
+            res_c = remote.import_shard_dir(src_big, runs_dir=runs_dir, compress=True, max_file_bytes=cap)
+            self.assertEqual(res_c["status"], "imported")
+            self.assertLessEqual((Path(res_c["dest"]) / "summary.json").stat().st_size, cap)
+
     def test_verify_parallel_jobs_and_stdin_generator(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
