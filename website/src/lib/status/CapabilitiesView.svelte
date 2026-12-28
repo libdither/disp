@@ -113,7 +113,16 @@
 
   let codeModalTarget = $state<CodeModalTarget | null>(null)
   let openLedgerTab = $state<LedgerTab | null>(null)
+  let pendingLedgerScroll = $state(false)
   let plotPanelEl = $state<HTMLDivElement | null>(null)
+
+  $effect(() => {
+    if (!pendingLedgerScroll || !showScorecard) return
+    pendingLedgerScroll = false
+    void tick().then(() => {
+      document.getElementById('disp-ledger')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  })
 
   // Drag-and-drop state for axis composer & profile reordering
   let dragMetric = $state<MetricId | null>(null)
@@ -296,9 +305,7 @@
         openLedgerTab = 'elf'
       } else if (hash === '#bench-suite' || hash === '#disp-suite') {
         openLedgerTab = 'suite'
-        if (scrollToLedger) {
-          requestAnimationFrame(() => document.getElementById('disp-ledger')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-        }
+        if (scrollToLedger) pendingLedgerScroll = true
       } else if (hash === '#disp-d5' || hash.startsWith('#cell=disp-d5')) {
         openLedgerTab = 'proofs'
       } else if (hash === '#disp-internal') {

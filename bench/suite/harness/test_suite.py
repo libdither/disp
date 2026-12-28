@@ -38,6 +38,7 @@ def _write_campaign(
     rows: list[dict],
     cells_meta: dict,
     recorded_at: str = "2026-12-26T12:00:00Z",
+    workload: str = "smoke",
 ) -> Path:
     cdir = root / slug / campaign_id
     cdir.mkdir(parents=True, exist_ok=True)
@@ -53,13 +54,14 @@ def _write_campaign(
             "blocks": 6,
             "rounds_per_block": 4,
             "warmups": 2,
-            "workload_profile": "smoke",
+            "workload_profile": workload,
         },
         "toolchains": {},
         "cells": cells_meta,
     }
     (cdir / "manifest.json").write_text(json.dumps(manifest, indent=2))
-    (cdir / "raw.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    patched_rows = [dict(r, workload=workload) if workload != "smoke" else r for r in rows]
+    (cdir / "raw.jsonl").write_text("\n".join(json.dumps(r) for r in patched_rows) + "\n")
     return cdir
 
 
@@ -598,6 +600,9 @@ class TestAggregate(unittest.TestCase):
                     "machine": "arm64-secret-host", "campaign_id": "c1", "task": "t1", "lang": "disp", "backend": "disp",
                     "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
                     "verified": True, "median_ms": 20.0, "ratio": 2.0, "ratio_ci95": [1.9, 2.1], "peak_rss_mb": 1.5,
+                    "baseline_cell_id": "t1:c:gcc:opt:strict-algo",
+                    "paired_baseline_is_gcc_opt": True,
+                    "paired_baseline_verified": True,
                     "paired_baseline_ms": 10.0,
                     "paired_baseline_pmu": {"instructions": 1e6, "cycles": 5e5, "ipc": 2.0, "cache_mpki": 1.0},
                     "paired_baseline_pmu_coverage": 0.40,
@@ -609,6 +614,9 @@ class TestAggregate(unittest.TestCase):
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
                     "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
                     "verified": True, "median_ms": 25.0, "ratio": 0.5, "peak_rss_mb": 1.0,
+                    "baseline_cell_id": "t1:c:gcc:opt:strict-algo",
+                    "paired_baseline_is_gcc_opt": True,
+                    "paired_baseline_verified": True,
                 },
                 {
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
@@ -643,6 +651,107 @@ class TestAggregate(unittest.TestCase):
         zig_pt = next(p for p in out["pareto"] if p["id"] == "zig:opt")
         self.assertEqual(zig_pt["nTasks"], 1)
         self.assertFalse(zig_pt["isParetoOptimal"])
+
+    def test_status_suite_end_to_end_gcc_anchor_and_workload_isolation(self) -> None:
+        # Run through actual stats.summarize_campaign + aggregate.aggregate_runs:
+        # 1. Later Rust-only campaign (fallback baseline rust:rustc:opt, NOT gcc:opt) must NOT yield ratio=1.0 as GCC -O2.
+        # 2. Failed-GCC campaign must reject Disp ratio and omit Disp PMU row.
+        # 3. Later smoke campaign on same machine must NOT clobber earlier bench cells.
+        # 4. Separate smoke-only host must NOT appear in bench-workload rankCorrelations.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runs_dir = root / "runs"
+            out_dir = root / "merged"
+            suite_json = out_dir / "status-suite.json"
+
+            # Campaign 1 (bench): verified GCC + Disp on host-a (t1 & t2).
+            rows_bench = []
+            meta_bench = {}
+            for t, g_ms, d_ms in (("fannkuchredux", 10.0, 20.0), ("nbody", 5.0, 15.0)):
+                gc_id = f"{t}:c:gcc:opt:strict-algo"
+                dp_id = f"{t}:disp:disp:opt:strict-algo"
+                meta_bench[gc_id] = {"verified": True, "gz_bytes": 200, "loc": 40}
+                meta_bench[dp_id] = {"verified": True, "gz_bytes": 200, "loc": 40}
+                for blk in range(2):
+                    for rnd in range(2):
+                        rows_bench.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=g_ms))
+                        rows_bench.append(_make_trial(dp_id, t, "disp", "disp", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=d_ms))
+            _write_campaign(
+                runs_dir, "host-a", "20261227T010000Z-bench",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_bench, meta_bench, recorded_at="2026-12-27T01:00:00Z", workload="bench",
+            )
+
+            # Campaign 2 (later smoke on host-a): must NOT hide bench cells!
+            rows_smoke_a = [
+                _make_trial("fannkuchredux:c:gcc:opt:strict-algo", "fannkuchredux", "c", "gcc", "opt", "strict-algo", block=b, rnd=0, wall_ms=1.0)
+                for b in range(2)
+            ]
+            _write_campaign(
+                runs_dir, "host-a", "20261227T020000Z-smoke",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_smoke_a, {"fannkuchredux:c:gcc:opt:strict-algo": {"verified": True}},
+                recorded_at="2026-12-27T02:00:00Z", workload="smoke",
+            )
+
+            # Campaign 3 (Rust-only bench on host-a): fallback baseline is rustc:opt, NOT gcc:opt!
+            rows_rust_only = [
+                _make_trial("fannkuchredux:rust:rustc:opt:strict-algo", "fannkuchredux", "rust", "rustc", "opt", "strict-algo", block=b, rnd=r, wall_ms=30.0)
+                for b in range(2) for r in range(2)
+            ]
+            _write_campaign(
+                runs_dir, "host-a", "20261227T030000Z-rustonly",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_rust_only, {"fannkuchredux:rust:rustc:opt:strict-algo": {"verified": True}},
+                recorded_at="2026-12-27T03:00:00Z", workload="bench",
+            )
+
+            # Campaign 4 (failed GCC anchor on host-a for binarytrees): Disp paired vs failed GCC must be dropped.
+            rows_bad_gcc = []
+            for b in range(2):
+                rows_bad_gcc.append(_make_trial("binarytrees:c:gcc:opt:strict-algo", "binarytrees", "c", "gcc", "opt", "strict-algo", block=b, rnd=0, wall_ms=10.0))
+                rows_bad_gcc.append(_make_trial("binarytrees:disp:disp:opt:strict-algo", "binarytrees", "disp", "disp", "opt", "strict-algo", block=b, rnd=0, wall_ms=5.0))
+            _write_campaign(
+                runs_dir, "host-a", "20261227T040000Z-badgcc",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_bad_gcc,
+                {
+                    "binarytrees:c:gcc:opt:strict-algo": {"verified": False},
+                    "binarytrees:disp:disp:opt:strict-algo": {"verified": True},
+                },
+                recorded_at="2026-12-27T04:00:00Z", workload="bench",
+            )
+
+            # Campaign 5 (smoke-only CI host): must NOT produce cross-workload rankCorrelations with bench host-a.
+            rows_ci = []
+            for t in ("fannkuchredux", "nbody"):
+                gc_id = f"{t}:c:gcc:opt:strict-algo"
+                for b in range(2):
+                    rows_ci.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=b, rnd=0, wall_ms=1.0))
+            _write_campaign(
+                runs_dir, "github-ci-x86_64", "20261227T050000Z-smoke",
+                {"slug": "github-ci-x86_64", "arch": "x86_64", "env_class": "ci-vm"},
+                rows_ci,
+                {f"{t}:c:gcc:opt:strict-algo": {"verified": True} for t in ("fannkuchredux", "nbody")},
+                recorded_at="2026-12-27T05:00:00Z", workload="smoke",
+            )
+
+            aggregate.aggregate_runs(runs_dir, out_dir, bootstrap_iters=200, export_status_suite=suite_json)
+            sd = json.loads(suite_json.read_text())
+            self.assertEqual(sd["workload"], "bench")
+            self.assertTrue(sd["latestRecordedAt"])
+            by_task = {r["task"]: r for r in sd["runtimeMatrix"]}
+            # Later smoke did NOT overwrite bench GCC (10.0 ms, not 1.0 ms).
+            self.assertAlmostEqual(by_task["fannkuchredux"]["gccMs"], 10.0, delta=0.1)
+            self.assertAlmostEqual(by_task["fannkuchredux"]["cells"]["disp"]["ratio"], 2.0, delta=0.05)
+            # Rust-only campaign (non-GCC baseline) has ratio=None (NOT 1.0!) and does NOT enter pareto!
+            self.assertIsNone(by_task["fannkuchredux"]["cells"]["rustc"]["ratio"])
+            self.assertFalse(any(p["backend"] == "rustc" for p in sd["pareto"]))
+            # Failed GCC anchor for binarytrees -> Disp ratio is None and no PMU row for binarytrees!
+            self.assertIsNone(by_task["binarytrees"]["cells"]["disp"]["ratio"])
+            self.assertFalse(any(r["task"] == "binarytrees" for r in sd["pmuDispVsGcc"]))
+            # Smoke-only CI host does NOT correlate against bench host-a!
+            self.assertEqual(sd["rankCorrelations"], [])
 
 
 class TestVerify(unittest.TestCase):

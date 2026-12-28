@@ -1,7 +1,8 @@
 {
   "schema": "bench-suite-status-v1",
   "workload": "bench",
-  "generatedAt": "2026-12-28T04:37:58.675875+00:00",
+  "generatedAt": "2026-12-28T06:35:24.230391+00:00",
+  "latestRecordedAt": "2026-12-28T03:28:45Z",
   "gitRev": "e2f581b9e77b77e3eb8411702f11b77fb6d62b25",
   "totalTrials": 11148,
   "nMachines": 3,

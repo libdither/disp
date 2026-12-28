@@ -111,6 +111,7 @@
     schema: 'bench-suite-status-v1'
     workload: string
     generatedAt: string
+    latestRecordedAt?: string
     gitRev: string
     totalTrials: number
     nMachines: number
@@ -251,12 +252,15 @@
     return mx
   })
 
-  const hasMultiplexedPmu = $derived(suite.pmuDispVsGcc.some(r => !r.pmuReliable))
+  const hasMultiplexedPmu = $derived(suite.pmuDispVsGcc.some(r => r.pmuCoverage != null && !r.pmuReliable))
+  const hasUnavailablePmu = $derived(suite.pmuDispVsGcc.some(r => r.pmuCoverage == null))
   const hasJitBackends = $derived(suite.coverage.backends.some(b => b.runtimeKind === 'jit'))
+  const dispOptPoint = $derived(suite.pareto.find(p => p.id === 'disp:opt') ?? null)
+  const primaryCard = $derived(suite.machineScorecard.find(m => m.machine === suite.primaryMachine) ?? null)
 
   function fmtJitNote(cell: SuiteMatrixCell): string | null {
     if (cell.jitSteadyMs == null && !cell.jitClass) return null
-    if (cell.jitClass === 'steady' && cell.jitSteadyMs != null) return `JIT steady ${fmtMs(cell.jitSteadyMs)}`
+    if (cell.jitClass === 'steady-state' && cell.jitSteadyMs != null) return `JIT steady ${fmtMs(cell.jitSteadyMs)}`
     if (cell.jitClass) {
       return `V8 JIT (${cell.jitClass}${cell.jitSteadyMs != null ? `: ${fmtMs(cell.jitSteadyMs)}` : ''})`
     }
@@ -311,7 +315,7 @@
         <div>
           <div class="chart-title">Cold Compile Time vs. {suite.runtimeMatrix.length}-Task Geomean Runtime ({suite.primaryMachine}, {suite.workload})</div>
           <div class="chart-sub">
-            Same-campaign paired ratios vs. single-threaded GCC -O2 (1.00×; Disp covers 13 strict-algo + verified helloworld). Dashed green curve = full-suite Pareto frontier; hollow rings = dev profiles.{hasJitBackends ? ' Node.js (V8) is JIT-only (no AOT compile time; shown in matrix below).' : ''}
+            Same-campaign paired ratios vs. single-threaded GCC -O2 (1.00×{#if dispOptPoint && dispOptPoint.verifiedTasks > 0}; Disp covers {dispOptPoint.nTasks - dispOptPoint.verifiedTasks} strict-algo + {dispOptPoint.verifiedTasks} verified{/if}). Dashed green curve = full-suite Pareto frontier; hollow rings = dev profiles.{hasJitBackends ? ' Node.js (V8) is JIT-only (no AOT compile time; shown in matrix below).' : ''}
           </div>
         </div>
         {#if hoveredPareto}
@@ -459,6 +463,10 @@
       <div class="pmu-warn mono">
         Warning: PMU coverage is below 90% on flagged rows (hardware counter multiplexing active). Multiplexed counts, IPC, and MPKI are dimmed and approximate (~); runtime ms and RSS are unaffected.
       </div>
+    {:else if hasUnavailablePmu}
+      <div class="pmu-info mono muted">
+        Hardware PMU counters were unavailable on {suite.primaryMachine}{primaryCard?.pmuReason ? ` (${primaryCard.pmuReason})` : ''}; runtime ms and RSS remain measured directly.
+      </div>
     {/if}
     <div class="tbl-wrap">
       <table class="data-tbl suite-tbl">
@@ -482,13 +490,13 @@
         </thead>
         <tbody>
           {#each suite.pmuDispVsGcc as r (r.task)}
-            {@const approx = !r.pmuReliable}
+            {@const approx = r.pmuCoverage != null && !r.pmuReliable}
             <tr class:pmu-dim={approx}>
               <td class="mono bold">{r.task}</td>
               <td class="r mono">{r.dispMs.toFixed(2)}</td>
               <td class="r mono muted">{r.gccMs.toFixed(2)}</td>
               <td class="r mono bold"><span class={`ratio-chip ${ratioTone(r.timeRatio)}`}>{r.timeRatio.toFixed(2)}×</span></td>
-              <td class="r mono" class:warn-txt={approx}>{r.pmuCoverage != null ? `${Math.round(r.pmuCoverage * 100)}%` : '—'}</td>
+              <td class="r mono" class:warn-txt={approx} class:muted={r.pmuCoverage == null}>{r.pmuCoverage != null ? `${Math.round(r.pmuCoverage * 100)}%` : 'n/a'}</td>
               <td class="r mono" class:muted={approx}>{r.insRatio != null ? `${approx ? '~' : ''}${r.insRatio.toFixed(2)}×` : '—'}</td>
               <td class="r mono" class:muted={approx}>{r.dispCycM != null && r.gccCycM != null ? `${approx ? '~' : ''}${r.dispCycM.toFixed(1)}/${r.gccCycM.toFixed(1)}` : '—'}</td>
               <td class="r mono" class:ok={!approx && (r.dispIpc ?? 0) >= (r.gccIpc ?? 0)} class:muted={approx}>{r.dispIpc != null ? `${approx ? '~' : ''}${r.dispIpc.toFixed(2)}` : '—'}</td>
@@ -595,7 +603,7 @@
   {:else if subTab === 'scale'}
     <div id="panel-scale" role="tabpanel" aria-labelledby="stab-scale" class="tab-panel">
     <p class="run-note">
-      Parametric multi-module compile-stress benchmark (<code>scale_funcs</code>, N={suite.scaleFuncs.sizes.join(', ')} chained functions defeating DCE). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).
+      Parametric multi-module compile-stress benchmark (<code>scale_funcs</code>, N={suite.scaleFuncs.sizes.join(', ')} chained functions defeating DCE). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).{#if primaryCard && primaryCard.noiseVerdict !== 'CLEAN'} Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong>{primaryCard.aaHalfWidthPct != null ? ` (±${primaryCard.aaHalfWidthPct}% A/A)` : ''}, so individual N=32 vs N=128 points can reflect concurrent host load.{/if}
     </p>
     <div class="scale-leg mono muted">
       <span><i class="leg-dot" style="background:var(--accent)"></i> Cold build (backend color)</span>
@@ -755,6 +763,12 @@
     border: 1px solid color-mix(in oklab, var(--warn) 55%, var(--border));
     background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
     color: color-mix(in oklab, var(--warn) 50%, var(--fg));
+  }
+  .pmu-info {
+    font-size: 0.7rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
   }
   .warn-txt { color: color-mix(in oklab, var(--warn) 52%, var(--fg)); font-weight: 600; }
   .pmu-dim { background: color-mix(in oklab, var(--bg) 35%, transparent); }
