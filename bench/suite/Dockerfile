@@ -15,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
     git \
     ldc \
+    lld \
     nodejs \
     python-is-python3 \
     python3 \

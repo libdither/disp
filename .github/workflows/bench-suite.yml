@@ -27,12 +27,27 @@ on:
         description: 'Number of randomized measurement blocks'
         required: false
         type: string
-        default: '3'
+        default: '2'
       rounds:
-        description: 'Rounds per block'
+        description: 'Runtime rounds per block'
         required: false
         type: string
         default: '5'
+      profiles:
+        description: 'Comma-separated benchmark profiles (verify.py always checks all profiles including max LTO)'
+        required: false
+        type: string
+        default: 'check,dev,opt,verified'
+      tracks:
+        description: 'Comma-separated benchmark tracks'
+        required: false
+        type: string
+        default: 'strict-algo,verified'
+      scale_sizes:
+        description: 'Comma-separated scale_funcs N values'
+        required: false
+        type: string
+        default: '32,128'
       run_disp:
         description: 'Bootstrap and benchmark Disp native compiler on x86_64'
         required: false
@@ -83,8 +98,11 @@ jobs:
     env:
       WORKLOAD: ${{ inputs.workload || 'smoke' }}
       RAW_LANGS: ${{ inputs.langs || 'c,rust,zig,d,node,disp' }}
-      BLOCKS: ${{ inputs.blocks || '3' }}
+      BLOCKS: ${{ inputs.blocks || '2' }}
       ROUNDS: ${{ inputs.rounds || '5' }}
+      PROFILES: ${{ inputs.profiles || 'check,dev,opt,verified' }}
+      TRACKS: ${{ inputs.tracks || 'strict-algo,verified' }}
+      SCALE_SIZES: ${{ inputs.scale_sizes || '32,128' }}
       RUN_DISP: ${{ github.event_name != 'workflow_dispatch' || inputs.run_disp }}
     steps:
       - uses: actions/checkout@v7
@@ -113,6 +131,7 @@ jobs:
             curl \
             gcc \
             ldc \
+            lld \
             nodejs \
             python-is-python3 \
             python3 \
@@ -190,8 +209,12 @@ jobs:
             --compress-raw \
             --workload "$WORKLOAD" \
             --langs "${{ steps.target.outputs.langs }}" \
+            --tracks "$TRACKS" \
+            --profiles "$PROFILES" \
             --blocks "$BLOCKS" \
-            --rounds "$ROUNDS"
+            --rounds "$ROUNDS" \
+            --compile-rounds 1 \
+            --scale-sizes "$SCALE_SIZES"
 
       - name: Upload benchmark shard (${{ matrix.arch }})
         if: steps.target.outputs.langs != ''
@@ -249,12 +272,13 @@ jobs:
             echo "ERROR: no benchmark shards downloaded" >&2
             exit 1
           fi
-          python3 bench/suite/harness/remote.py init-data-branch _bench_data
+          python3 bench/suite/harness/remote.py init-data-branch --no-workflow _bench_data
           python3 bench/suite/harness/remote.py import \
             --compress --max-file-bytes 2097152 \
             --runs-dir _bench_data/runs _incoming
           python3 bench/suite/harness/aggregate.py \
-            --runs-dir _bench_data/runs --out-dir _bench_data/merged
+            --runs-dir _bench_data/runs --out-dir _bench_data/merged \
+            --export-status-suite _bench_data/merged/status-suite.json
 
       - name: Upload merged results and HTML report
         uses: actions/upload-artifact@v7
@@ -262,6 +286,7 @@ jobs:
           name: bench-suite-report
           path: |
             _bench_data/merged/merged.json
+            _bench_data/merged/status-suite.json
             _bench_data/merged/report.html
           if-no-files-found: error
           retention-days: 30
@@ -272,7 +297,7 @@ jobs:
           set -euo pipefail
           git -C _bench_data config user.name "github-actions[bot]"
           git -C _bench_data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C _bench_data add README.md .github/workflows/validate-shard.yml runs merged
+          git -C _bench_data add README.md runs merged
           if git -C _bench_data diff --cached --quiet; then
             echo "bench-data unchanged; nothing to commit"
             exit 0
@@ -286,7 +311,8 @@ jobs:
             git -C _bench_data fetch origin bench-data
             git -C _bench_data rebase origin/bench-data
             python3 bench/suite/harness/aggregate.py \
-              --runs-dir _bench_data/runs --out-dir _bench_data/merged
+              --runs-dir _bench_data/runs --out-dir _bench_data/merged \
+              --export-status-suite _bench_data/merged/status-suite.json
             git -C _bench_data add merged
             if ! git -C _bench_data diff --cached --quiet; then
               git -C _bench_data commit --amend --no-edit
