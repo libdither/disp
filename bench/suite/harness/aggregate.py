@@ -690,13 +690,15 @@ def aggregate_runs(
         )
     ]
 
-    flat_paired_comp = [
+    # Only emit paired compile cells that were superseded in latest_cells_by_machine by an unpaired run.
+    flat_paired_overrides = [
         cell
         for slug in sorted(paired_comp_by_machine.keys())
-        for cell in sorted(
-            paired_comp_by_machine[slug].values(),
-            key=lambda c: (c["task"], c["lang"], c["backend"], c["profile"], c["phase"], str(c.get("scale_n"))),
+        for ck, cell in sorted(
+            paired_comp_by_machine[slug].items(),
+            key=lambda kv: (kv[1]["task"], kv[1]["lang"], kv[1]["backend"], kv[1]["profile"], kv[1]["phase"], str(kv[1].get("scale_n"))),
         )
+        if latest_cells_by_machine.get(slug, {}).get(ck) is not cell
     ]
 
     merged: dict[str, Any] = {
@@ -712,7 +714,7 @@ def aggregate_runs(
         "geomean_by_machine": geomean_by_machine,
         "pareto_by_machine": pareto_by_machine,
         "scale_funcs_by_machine": scale_fits_by_machine,
-        "paired_compile_cells": flat_paired_comp,
+        "paired_compile_overrides": flat_paired_overrides,
         "cells": flat_cells,
     }
 
@@ -917,7 +919,6 @@ def _build_suite_pareto(
         lang, bkd = bm["lang"], bm["backend"]
         for mode in ("opt", "dev"):
             ratios: list[float] = []
-            comps: list[float] = []
             comp_ratios: list[float] = []
             rss_vals: list[float] = []
             verified_tasks = 0
@@ -935,7 +936,6 @@ def _build_suite_pareto(
                     rss_vals.append(float(cc["peak_rss_mb"]))
                 comp = _select_suite_cell(p_comp, t, lang, bkd, mode)
                 if comp and comp.get("median_ms"):
-                    comps.append(float(comp["median_ms"]))
                     ccmp = comp.get("gcc_opt_compile_comparison")
                     if isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
                         comp_ratios.append(float(ccmp["ratio"]))
@@ -1207,7 +1207,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         elif mach == primary_raw and kind == "jit_iter" and track == "strict-algo":
             p_jit[(task, lang, bkd, prof)] = c
 
-    for c in (merged.get("paired_compile_cells") or []):
+    for c in (merged.get("paired_compile_overrides") or []):
         if c.get("verified") is False or str(c.get("machine")) != primary_raw:
             continue
         wl = c.get("workload")
@@ -2341,7 +2341,7 @@ def _render_scale_funcs_svg(merged: dict[str, Any], color_map: dict[str, str]) -
     parts.append(f'<text x="{ml + pw / 2:.1f}" y="{h - 10}" text-anchor="middle" fill="#cbd5e1" font-size="12">Generated Units N (log scale)</text>')
     parts.append(
         f'<text x="18" y="{mt + ph / 2:.1f}" text-anchor="middle" fill="#cbd5e1" font-size="12" '
-        f'transform="rotate(-90 18 {mt + ph / 2:.1f})">Compile Time (ms, log scale)</text>'
+        f'transform="rotate(-90 18 {mt + ph / 2:.1f})">Compile Wall Time (ms, log scale)</text>'
     )
     parts.append("</svg>")
     return "\n".join(parts)

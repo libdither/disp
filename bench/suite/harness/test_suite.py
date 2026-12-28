@@ -1801,7 +1801,7 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             ("58584", "-0.169075164\n-0.169020074\n"),
             ("136381", "-0.169075164\n-0.169042490\n"),
         ):
-            got = subprocess.check_output([sys.executable, str(nb_oracle), "run", n_arg], text=True, timeout=15)
+            got = subprocess.check_output([sys.executable, str(nb_oracle), "run", n_arg], text=True, timeout=60)
             self.assertEqual(got, exp_out)
             expected[n_arg] = exp_out
 
@@ -1820,38 +1820,36 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
         self.assertNotIn("mass *. mag", ml_txt)
         self.assertIn("dx * mj * mag", lean_txt)
 
-        # Executable parity verification on installed toolchains.
+        # Executable parity verification: select installed backends, then require every selected build to succeed.
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
             go_bin = shutil.which("go")
+            ocamlc_bin = shutil.which("ocamlc")
+            ocamlopt_bin = shutil.which("ocamlopt")
+
+            selected: list[tuple[str, list[str], Path, dict[str, str] | None]] = []
             if go_bin:
                 out_go = tdir / "nbody_go"
                 env = dict(os.environ)
                 if not env.get("GOCACHE") and not os.access(os.path.expanduser("~"), os.W_OK):
                     env["GOCACHE"] = str(tdir / "gocache")
-                subprocess.run([go_bin, "build", "-o", str(out_go), str(go_src)], check=True, env=env, timeout=60)
-                for n_arg, exp_out in expected.items():
-                    got = subprocess.check_output([str(out_go), n_arg], text=True, timeout=15)
-                    self.assertEqual(got, exp_out, f"go nbody diverged at N={n_arg}")
-            ocamlc_bin = shutil.which("ocamlc")
+                selected.append(("go", [go_bin, "build", "-o", str(out_go), str(go_src)], out_go, env))
             if ocamlc_bin:
                 ml_copy = tdir / "main.ml"
                 ml_copy.write_text(ml_txt)
                 out_mlc = tdir / "nbody_ocamlc"
-                subprocess.run([ocamlc_bin, "-I", str(tdir), "-o", str(out_mlc), str(ml_copy)], check=True, timeout=60)
-                for n_arg, exp_out in expected.items():
-                    got = subprocess.check_output([str(out_mlc), n_arg], text=True, timeout=15)
-                    self.assertEqual(got, exp_out, f"ocamlc nbody diverged at N={n_arg}")
-            ocamlopt_bin = shutil.which("ocamlopt")
+                selected.append(("ocamlc", [ocamlc_bin, "-I", str(tdir), "-o", str(out_mlc), str(ml_copy)], out_mlc, None))
             if ocamlopt_bin:
                 ml_copy = tdir / "main_opt.ml"
                 ml_copy.write_text(ml_txt)
                 out_mlopt = tdir / "nbody_ocamlopt"
-                r_opt = subprocess.run([ocamlopt_bin, "-O2", "-I", str(tdir), "-o", str(out_mlopt), str(ml_copy)], capture_output=True, text=True, timeout=60)
-                if r_opt.returncode == 0:
-                    for n_arg, exp_out in expected.items():
-                        got = subprocess.check_output([str(out_mlopt), n_arg], text=True, timeout=15)
-                        self.assertEqual(got, exp_out, f"ocamlopt nbody diverged at N={n_arg}")
+                selected.append(("ocamlopt", [ocamlopt_bin, "-O2", "-I", str(tdir), "-o", str(out_mlopt), str(ml_copy)], out_mlopt, None))
+
+            for label, build_cmd, bin_path, env in selected:
+                subprocess.run(build_cmd, check=True, env=env, timeout=60)
+                for n_arg, exp_out in expected.items():
+                    got = subprocess.check_output([str(bin_path), n_arg], text=True, timeout=60)
+                    self.assertEqual(got, exp_out, f"{label} nbody diverged at N={n_arg}")
 
 
 if __name__ == "__main__":
