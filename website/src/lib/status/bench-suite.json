@@ -1,6 +1,6 @@
 {
   "schema": "bench-suite-status-v1",
-  "generatedAt": "2026-12-28T03:49:38.116953+00:00",
+  "generatedAt": "2026-12-28T03:59:39.692582+00:00",
   "gitRev": "e2f581b9e77b77e3eb8411702f11b77fb6d62b25",
   "totalTrials": 11148,
   "nMachines": 3,
@@ -541,19 +541,6 @@
       "geomeanRatio": 2.53,
       "medianCompileMs": 10716.01,
       "medianRssMb": 1.38,
-      "isParetoOptimal": false
-    },
-    {
-      "id": "disp:dev",
-      "lang": "disp",
-      "backend": "disp",
-      "label": "Disp Native (dev)",
-      "mode": "dev",
-      "safetyTier": 4,
-      "nTasks": 1,
-      "geomeanRatio": 1.56,
-      "medianCompileMs": 23740.68,
-      "medianRssMb": 0.65,
       "isParetoOptimal": false
     },
     {

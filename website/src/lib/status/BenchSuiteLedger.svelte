@@ -184,7 +184,12 @@
   const PW = 720
   const PH = 250
   const PAD = { l: 54, r: 26, t: 18, b: 36 }
-  const paretoPts = $derived(suite.pareto.filter(p => p.medianCompileMs != null && p.medianCompileMs > 0))
+  const paretoPts = $derived(
+    suite.pareto
+      .filter(p => p.medianCompileMs != null && p.medianCompileMs > 0)
+      .slice()
+      .sort((a, b) => (a.mode === b.mode ? 0 : a.mode === 'dev' ? -1 : 1)),
+  )
   const paretoBounds = $derived.by(() => {
     const xs = paretoPts.map(p => p.medianCompileMs!)
     const ys = paretoPts.map(p => p.geomeanRatio)
@@ -227,11 +232,11 @@
     'clang:opt': [8, 12, 'start'],
     'rustc:opt': [8, 4, 'start'],
     'rustc:dev': [-8, -8, 'end'],
-    'dmd:opt': [8, 8, 'start'],
+    'dmd:opt': [-8, 12, 'end'],
     'ldc2:opt': [8, 4, 'start'],
     'zig:opt': [-8, -9, 'end'],
-    'zig:dev': [-8, -8, 'end'],
-    'disp:opt': [-9, -10, 'end'],
+    'zig:dev': [0, -10, 'middle'],
+    'disp:opt': [-9, 13, 'end'],
   }
 
   const scaleMaxMs = $derived.by(() => {

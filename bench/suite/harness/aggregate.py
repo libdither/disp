@@ -799,7 +799,7 @@ def build_status_suite_summary(
 
     def _get_primary(store: dict, task: str, lang: str, bkd: str, prof: str) -> dict[str, Any] | None:
         hit = store.get((task, lang, bkd, prof))
-        if hit is None and bkd == "disp" and task == "helloworld":
+        if hit is None and bkd == "disp" and task == "helloworld" and prof == "opt":
             hit = store.get((task, "disp", "disp", "verified"))
         return hit
 
