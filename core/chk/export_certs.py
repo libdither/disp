@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -64,7 +65,8 @@ def build(compiler, source, entry):
         driver, dag = Path(tmp) / "driver.disp", Path(tmp) / "out.dag"
         driver.write_text(source)
         command = [str(compiler), "build", "--raw", "--target=dag", f"--entry={entry}", "-o", str(dag), str(driver)]
-        done = subprocess.run([ROOT / "scripts/capped.sh", *command], cwd=ROOT, capture_output=True, text=True)
+        env = dict(os.environ, DISP_ROOT=str(ROOT))
+        done = subprocess.run([ROOT / "scripts/capped.sh", *command], cwd=ROOT, env=env, capture_output=True, text=True)
         if done.returncode:
             raise SystemExit(f"export failed: {done.stdout[-2000:]}{done.stderr[-2000:]}")
         data = dag.read_bytes()

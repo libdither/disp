@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """Check that ref_eval, disp_chk and min_kernel under disp give one verdict on every certificate.
 
-Certificates come from corpus.disp, from core/kernel.test.disp and from seeded mutations of small accepted ones.
+Certificates come from corpus.disp and core/kernel.test.disp. On seeded mutations of small accepted ones, only the two
+C checkers are compared.
 """
 
 import argparse
@@ -25,7 +26,8 @@ ACCEPT, REJECT, BAD_INPUT = 0, 1, 2
 CFLAGS = "-std=c11 -O2 -Wall -Wextra -Wpedantic -Werror".split()
 OPERATIONS = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18}
 
-ROWS = "PURE BASE IND FULL ELIM HYBRID INTENSIONAL".split()
+SHARDS = 8  # Fixed, so that every run makes the same mutations.
+ROWS = re.findall(r"^H_(\w+) :=", (ROOT / "core/kernel.disp").read_text(), re.M)
 
 # The suite runs on core/kernel.disp. Translation drops operation 12 (MemoEval), so a proof with one useless bad
 # step can become valid. Operation 16 (WRecOp) names type programs whose trees differ between the two kernels.
@@ -206,8 +208,7 @@ def main():
         kernel = out / "kernel.dcert"
         write_kernel(compiler, kernel)
 
-        shards = 2 * args.jobs
-        jobs = [(make, i, shards) for make in (kernel_suite, corpus) for i in range(shards)]
+        jobs = [(make, i, SHARDS) for make in (kernel_suite, corpus) for i in range(SHARDS)]
         certs, wrong = {}, []
         for found, disagreements in pool.map(lambda job: export(compiler, out, job), jobs):
             certs |= found
@@ -219,13 +220,15 @@ def main():
 
         rng = random.Random(1)
         small = sorted(name for name in certs if certs[name][2] and (out / f"{name}.dcert").stat().st_size < 8000)
-        mutants = []
-        for i in range(args.mutants):
+        mutants, seen = [], {(out / f"{name}.dcert").read_bytes() for name in small}
+        while len(mutants) < args.mutants:
             dag, cert, _ = certs[rng.choice(small)]
             changed = mutate(rng, dag, cert)
-            if changed not in (LEAF, STEM_LEAF, cert):
-                mutants.append(f"mutant_{i}")
-                (out / f"{mutants[-1]}.dcert").write_bytes(dag.encode(changed))
+            data = None if changed in (LEAF, STEM_LEAF) else dag.encode(changed)
+            if data and data not in seen:
+                seen.add(data)
+                mutants.append(f"mutant_{len(mutants)}")
+                (out / f"{mutants[-1]}.dcert").write_bytes(data)
 
         names = sorted([*certs, *mutants], key=lambda n: hashlib.sha256(n.encode()).digest())
         batches = [[out / f"{n}.dcert" for n in names[i::4 * args.jobs]] for i in range(4 * args.jobs)]
@@ -255,10 +258,12 @@ def main():
             path.write_bytes(data)
             for checker in CHECKERS:
                 assert run([out / checker, kernel, LOCK, path]).returncode == BAD_INPUT, f"{checker} read {name}"
+        cert, long_hashes = out / f"{small[0]}.dcert", out / "lock.json"
+        long_hashes.write_text(re.sub(r'([0-9a-f]{64})"', r'\g<1>0"', LOCK.read_text()))
         for checker in CHECKERS:
-            wrong_kernel = run([out / checker, out / f"{small[0]}.dcert", LOCK, out / f"{small[0]}.dcert"])
-            assert wrong_kernel.returncode == BAD_INPUT, f"{checker} ran without the locked kernel"
-        report("both refuse malformed files and an unlocked kernel")
+            for inputs in ((cert, LOCK), (kernel, long_hashes)):
+                assert run([out / checker, *inputs, cert]).returncode == BAD_INPUT, f"{checker} ran with {inputs}"
+        report("both refuse malformed files and a kernel that does not match the lock")
 
 
 if __name__ == "__main__":

@@ -104,7 +104,7 @@ static int occurs(Tree a, Tree b) {
         memset(seen + old, 0, (seen_cap - old) * sizeof *seen);
     }
     size_t n = 0;
-    stamp++;
+    if (!++stamp) memset(seen, 0, seen_cap * sizeof *seen), stamp = 1;
     for (todo[n++] = b; n;) {
         Tree t = todo[--n], kids[2] = {nodes[t].a, nodes[t].b};
         if (t == a) return 1;
@@ -705,19 +705,19 @@ static int introduces(const Rule *r, int inductive) {
 }
 
 /* IndOp.Check and TreeRecOp.Check on formation goals: assume the type is formed on strict parts. */
-static const Fact *add_valid_parts(const Fact *f, Env env, Val x, Val fresh, Env *out) {
-    if (!f) return NULL;
-    add_valid_parts(f->next, env, x, fresh, out);
+static Env add_valid_parts(const Fact *f, Env env, Val x, Val fresh) {
+    if (!f) return env;
+    Env out = add_valid_parts(f->next, env, x, fresh);
     if (f->kind == VALID && is_strict_part(resolve_all(env, x), resolve_all(env, f->b)))
-        *out = ADD(*out, .kind = VALID, .a = f->a, .b = fresh, .lvl = f->lvl);
-    return f;
+        out = ADD(out, .kind = VALID, .a = f->a, .b = fresh, .lvl = f->lvl);
+    return out;
 }
 static int forms_by_induction(const Rule *r) {
     Env env = r->ctx.env;
     uint32_t u = r->ctx.next, lvl = r->goal.lvl;
     Mach m = restart(steps(read_fuel(r->arg), env, 1, r->goal.m));
     if (m.state != RUN || m.st) return 0;
-    add_valid_parts(r->ctx.env.log, r->ctx.env, m.x, sym(u), &env);
+    env = add_valid_parts(env.log, env, m.x, sym(u));
     env = learn_fresh(ADD(env, .kind = VALID, .a = m.f, .b = sym(u), .lvl = lvl), K(Tree), u);
     return sub(r, env, u + 1, (Goal){FORMS, lvl, u, reduce(1, m.f, sym(u), NULL)}, r->proofs);
 }
@@ -803,8 +803,8 @@ static int unpacks_w(const Rule *r) {
 /* f delayed until x : A is known, as in the recursive calls of tree_rec */
 static Val delayed(Val f, Val x) { return v_fork(v_stem(v_fork(TRUE_V, f)), v_fork(TRUE_V, x)); }
 static Env learn_child(Env env, Val A, Val family, Val fn, Val x) {
-    Val dom = eval(EMPTY, 512, (Mach){RUN, K(Sigma), A, push(TO, v_seal(K(eq_with), x), 0, NULL)});
-    return dom ? ADD(env, .kind = PI, .a = delayed(fn, x), .b = dom, .c = delayed(family, x)) : env;
+    Val dom = apply_type(locked.Sigma, A, v_seal(K(eq_with), x));
+    return dom != LEAF ? ADD(env, .kind = PI, .a = delayed(fn, x), .b = dom, .c = delayed(family, x)) : env;
 }
 
 /* TreeRecOp.Check on functions */
@@ -929,9 +929,9 @@ static int check_cert(Tree cert) {
 int main(int argc, char **argv) {
     if (argc < 4) die(BAD_INPUT, "usage: disp_chk KERNEL.dcert LOCK.json CERT.dcert...", "");
     trees_init();
-    Tree last = read_tree(argv[1]);
-    Hash *h = hash_trees(last);
-#define FIND(name) locked.name = find_locked(argv[2], #name, h, last);
+    read_tree(argv[1]);
+    Hash *h = hash_trees();
+#define FIND(name) locked.name = find_locked(argv[2], #name, h);
     VOCABULARY(FIND)
     free(h);
     ONE = nat(1);

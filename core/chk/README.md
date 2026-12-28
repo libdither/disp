@@ -22,7 +22,8 @@ python core/chk/export_certs.py core/chk/corpus.disp accept_nat_add reject_empty
 
 Each certificate gets one line, `ACCEPT|REJECT path type=<sha256> value=<sha256>`. The exit code is 0 if every certificate
 was accepted, 1 if one was rejected, 2 for a bad file, lock or command line, and 3 when memory runs out. Anything else,
-such as a crash on a very deep proof, is also not an acceptance.
+such as a crash on a very deep proof, is also not an acceptance. A hostile file can make either program run very long, so
+give them a time and memory limit.
 
 `export_certs.py MODULE NAME... -o DIR` exports raw definitions of `min_kernel` certificates. Translate a certificate
 of the production kernel first with `D_prod` from
@@ -66,8 +67,8 @@ python core/chk/test.py            # or: python core/chk/test.py bin/disp-native
 
 This takes about two minutes and also runs in CI. It checks that both programs and `min_kernel` under Disp give the same
 verdict on [`corpus.disp`](corpus.disp) and on about 450 certificates harvested from
-[`kernel.test.disp`](../kernel.test.disp), that both programs agree on 400 random mutations of valid certificates, and that
-malformed files are refused. The accepted certificates use all 17 rules.
+[`kernel.test.disp`](../kernel.test.disp), that both programs agree on 400 distinct random
+mutations of valid certificates, and that malformed files are refused. The accepted certificates use all 17 rules.
 
 Known limits:
 

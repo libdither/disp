@@ -56,9 +56,9 @@ static int accepts(Tree cert) { return apply(check_cert, cert) == LEAF; }
 int main(int argc, char **argv) {
     if (argc < 4) die(BAD_INPUT, "usage: ref_eval KERNEL.dcert LOCK.json CERT.dcert...", "");
     trees_init();
-    Tree last = read_tree(argv[1]);
-    Hash *h = hash_trees(last);
-    check_cert = find_locked(argv[2], "rootSha256", h, last);
+    read_tree(argv[1]);
+    Hash *h = hash_trees();
+    check_cert = find_locked(argv[2], "rootSha256", h);
     free(h);
     memo = calloc(MEMO_SLOTS, sizeof *memo);
     if (!memo) die(NO_RESOURCES, "out of memory", "");

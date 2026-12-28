@@ -125,9 +125,10 @@ static void sha256(const char *msg, size_t len, char hex[65]) {
         uint32_t w[64], s[8];
         memcpy(s, h, sizeof s);
         for (int i = 0; i < 64; i++) {
-            const unsigned char *c = block + at * 64 + i * 4;
-            if (i < 16) w[i] = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | c[3];
-            else w[i] = w[i - 16] + w[i - 7] + (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >> 3)
+            if (i < 16) {
+                const unsigned char *c = block + at * 64 + i * 4;
+                w[i] = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | c[3];
+            } else w[i] = w[i - 16] + w[i - 7] + (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ w[i - 15] >> 3)
                       + (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ w[i - 2] >> 10);
             uint32_t t1 = s[7] + (rotr(s[4], 6) ^ rotr(s[4], 11) ^ rotr(s[4], 25)) + ((s[4] & s[5]) ^ (~s[4] & s[6])) + SHA_K[i] + w[i];
             uint32_t t2 = (rotr(s[0], 2) ^ rotr(s[0], 13) ^ rotr(s[0], 22)) + ((s[0] & s[1]) ^ (s[0] & s[2]) ^ (s[1] & s[2]));
@@ -142,11 +143,11 @@ static void sha256(const char *msg, size_t len, char hex[65]) {
 
 typedef char Hash[65];
 
-/* Merkle hashes of every node up to `last`, computed like core/export.py. Children always precede parents. */
-static Hash *hash_trees(Tree last) {
-    Hash *h = grow(NULL, (size_t)last + 1, sizeof *h);
+/* Merkle hashes of every node so far, computed like core/export.py. Children always precede parents. */
+static Hash *hash_trees(void) {
+    Hash *h = grow(NULL, node_count, sizeof *h);
     h[NONE][0] = 0;
-    for (Tree t = LEAF; t <= last; t++) {
+    for (Tree t = LEAF; t < node_count; t++) {
         char msg[132];
         int n = is_fork(t) ? snprintf(msg, sizeof msg, "F:%s:%s", h[nodes[t].a], h[nodes[t].b])
               : is_stem(t) ? snprintf(msg, sizeof msg, "S:%s", h[nodes[t].a]) : snprintf(msg, sizeof msg, "L");
@@ -155,16 +156,16 @@ static Hash *hash_trees(Tree last) {
     return h;
 }
 
-/* The tree up to `last` whose hash the lock file records under `name`. */
-static Tree find_locked(const char *lock_path, const char *name, Hash *h, Tree last) {
+/* The tree whose hash the lock file records under `name`. `h` must cover every node. */
+static Tree find_locked(const char *lock_path, const char *name, Hash *h) {
     char key[128], line[512];
     FILE *f = fopen(lock_path, "rb");
     if (!f) die(BAD_INPUT, "cannot open", lock_path);
     int n = snprintf(key, sizeof key, "\"%s\": \"", name);
     while (fgets(line, sizeof line, f)) {
         const char *at = strstr(line, key);
-        for (Tree t = LEAF; at && t <= last; t++)
-            if (!strncmp(at + n, h[t], 64)) { fclose(f); return t; }
+        for (Tree t = LEAF; at && t < node_count; t++)
+            if (!strncmp(at + n, h[t], 64) && at[n + 64] == '"') { fclose(f); return t; }
     }
     die(BAD_INPUT, "the kernel file has no tree matching the lock", name);
 }
@@ -173,7 +174,7 @@ static Tree find_locked(const char *lock_path, const char *name, Hash *h, Tree l
 static int check_files(int count, char **paths, int (*check)(Tree)) {
     Tree *certs = grow(NULL, (size_t)count, sizeof *certs);
     for (int i = 0; i < count; i++) certs[i] = read_tree(paths[i]);
-    Hash *h = hash_trees(node_count - 1);
+    Hash *h = hash_trees();
     int all = 1;
     for (int i = 0; i < count; i++) {
         int accepted = check(certs[i]);
@@ -181,6 +182,8 @@ static int check_files(int count, char **paths, int (*check)(Tree)) {
         printf("%s %s type=%s value=%s\n", accepted ? "ACCEPT" : "REJECT", paths[i], h[claim.a], h[nodes[claim.b].a]);
         all &= accepted;
     }
+    free(h);
+    free(certs);
     return fflush(stdout) || ferror(stdout) ? NO_RESOURCES : all ? ACCEPT : REJECT;
 }
 #endif
