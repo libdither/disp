@@ -3,7 +3,7 @@ import { HOMEPAGE_PRESETS, type HomepagePreset } from '$lib/disp/homepage-preset
 import { createLensWasmFromBytes } from '$lib/disp/lens-wasm'
 import { createSynWasmFromBytes } from '$lib/disp/syn-wasm'
 import { encodeShared } from '$lib/disp/share'
-import { projectDispWithLens } from '$lib/editor/bidirectional-lens'
+import { projectDispWithLens, type ProjectedItemSpan } from '$lib/editor/bidirectional-lens'
 import { SYNTAX_VIEW_ORDER, type SyntaxViewId } from '$lib/editor/syntax-options'
 import { samples } from '$lib/learn/code-samples'
 
@@ -15,12 +15,21 @@ export async function load() {
   async function project({ source, ...preset }: HomepagePreset) {
     const views = {} as Record<SyntaxViewId, string>
     const lineNumbers = {} as Record<SyntaxViewId, Record<number, number>>
+    const spans = {} as Record<SyntaxViewId, ProjectedItemSpan[]>
     for (const id of SYNTAX_VIEW_ORDER) {
       const view = projectDispWithLens(source, id, lens, syntax)
       views[id] = view.text
       lineNumbers[id] = Object.fromEntries(view.canonToView)
+      spans[id] = view.spans.map(({ canonId, canonStartLine, canonEndLine, viewStartLine, viewEndLine, isEscape }) => ({
+        canonId,
+        canonStartLine,
+        canonEndLine,
+        viewStartLine,
+        viewEndLine,
+        isEscape
+      }))
     }
-    return { ...preset, views, lineNumbers, hash: await encodeShared(source) }
+    return { ...preset, views, lineNumbers, spans, hash: await encodeShared(source) }
   }
 
   const { context, code, breakIt } = samples.taste
