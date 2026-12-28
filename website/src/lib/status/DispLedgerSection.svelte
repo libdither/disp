@@ -1,13 +1,15 @@
 <script lang="ts">
   /// Integrated Disp self-run ledger & methodology section (replaces the separate `/status/numbers` page).
   /// Lazily loads `status-numbers.json` and `graph-benchmarks.json` only when expanded so `/status` stays fast.
+  import type { Component } from 'svelte'
   import { slide } from 'svelte/transition'
   import { base } from '$app/paths'
   import Evidence from './Evidence.svelte'
   import type { CodeModalTarget } from '$lib/status/CodeModal.svelte'
+  import type { BenchSuiteStatusPayload } from '$lib/status/BenchSuiteLedger.svelte'
   import type { DispNativeElfRun, StatusNumbersPayload, StatusSummaryPayload } from '$lib/status/benchmarks'
 
-  export type LedgerTab = 'elf' | 'proofs' | 'runtime' | 'bounds'
+  export type LedgerTab = 'elf' | 'suite' | 'proofs' | 'runtime' | 'bounds'
 
   interface Props {
     summary: StatusSummaryPayload
@@ -50,7 +52,10 @@
 
   let numbersData = $state<StatusNumbersPayload | null>(null)
   let graphBench = $state<GraphBenchData | null>(null)
+  let suiteData = $state<BenchSuiteStatusPayload | null>(null)
+  let BenchSuiteComp = $state<Component<{ suite: BenchSuiteStatusPayload }> | null>(null)
   let loading = $state(false)
+  let loadingSuite = $state(false)
 
   const REPO = 'https://github.com/libdither/disp/blob/main'
 
@@ -69,8 +74,24 @@
     }
   }
 
+  async function ensureSuiteLoaded() {
+    if ((suiteData && BenchSuiteComp) || loadingSuite) return
+    loadingSuite = true
+    try {
+      const [compMod, dataMod] = await Promise.all([
+        import('$lib/status/BenchSuiteLedger.svelte'),
+        import('$lib/status/bench-suite.json'),
+      ])
+      BenchSuiteComp = compMod.default
+      suiteData = dataMod.default as unknown as BenchSuiteStatusPayload
+    } finally {
+      loadingSuite = false
+    }
+  }
+
   $effect(() => {
-    if (openTab && openTab !== 'elf') void ensureLoaded()
+    if (openTab === 'suite') void ensureSuiteLoaded()
+    else if (openTab && openTab !== 'elf') void ensureLoaded()
   })
 
   function toggleTab(tab: LedgerTab) {
@@ -106,6 +127,9 @@
       <button type="button" role="tab" aria-selected={openTab === 'elf'} class="mini-btn" class:active={openTab === 'elf'} onclick={() => toggleTab('elf')}>
         Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? 11}) {openTab === 'elf' ? '▴' : '▾'}
       </button>
+      <button type="button" role="tab" aria-selected={openTab === 'suite'} class="mini-btn" class:active={openTab === 'suite'} onclick={() => toggleTab('suite')}>
+        Cross-Compiler Suite (15) {openTab === 'suite' ? '▴' : '▾'}
+      </button>
       <button type="button" role="tab" aria-selected={openTab === 'proofs'} class="mini-btn" class:active={openTab === 'proofs'} onclick={() => toggleTab('proofs')}>
         Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) {openTab === 'proofs' ? '▴' : '▾'}
       </button>
@@ -120,8 +144,10 @@
 
   {#if openTab}
     <div class="ledger-body" transition:slide={{ duration: 210 }}>
-      {#if loading && !numbersData && openTab !== 'elf'}
-        <div class="loading-box mono muted">Loading self-run measurement ledger…</div>
+      {#if (loading && !numbersData && openTab !== 'elf' && openTab !== 'suite') || (openTab === 'suite' && (loadingSuite || !BenchSuiteComp || !suiteData))}
+        <div class="loading-box mono muted">Loading measurement ledger…</div>
+      {:else if openTab === 'suite' && BenchSuiteComp && suiteData}
+        <BenchSuiteComp suite={suiteData} />
       {:else if openTab === 'elf' && native}
         <div class="sub-head">
           <span class="run-heading"><Evidence kind="Direct" /> <strong>Pure Disp vs Official 4-Core CLBG C</strong> · {native.recordedAt.slice(0, 10)}</span>

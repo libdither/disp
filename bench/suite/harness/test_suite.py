@@ -385,6 +385,7 @@ class TestAggregate(unittest.TestCase):
             runs_dir = Path(td) / "runs"
             out_dir = runs_dir / "merged"
             status_json = Path(td) / "status.json"
+            suite_json = Path(td) / "status-suite.json"
 
             rng = random.Random(123)
             tasks = ["fannkuchredux", "nbody"]
@@ -470,12 +471,17 @@ class TestAggregate(unittest.TestCase):
             gen_shard("arm64-node", "aarch64", "arm64-baremetal", jitter_pct=0.005, disp_mult=1.85)
 
             merged = aggregate.aggregate_runs(
-                runs_dir, out_dir, bootstrap_iters=600, export_status_json=status_json
+                runs_dir,
+                out_dir,
+                bootstrap_iters=600,
+                export_status_json=status_json,
+                export_status_suite=suite_json,
             )
             self.assertEqual(merged["n_machines"], 3)
             self.assertTrue((out_dir / "merged.json").is_file())
             self.assertTrue((out_dir / "report.html").is_file())
             self.assertTrue(status_json.is_file())
+            self.assertTrue(suite_json.is_file())
 
             # Noise scorecard checks
             by_slug = {m["slug"]: m for m in merged["machine_scorecard"]}
@@ -521,6 +527,15 @@ class TestAggregate(unittest.TestCase):
             bridge = json.loads(status_json.read_text())
             self.assertEqual(bridge["schema"], "bench-suite-status-bridge-v1")
             self.assertTrue(any(r["key"] == "fannkuchredux" and "ratioVsC" in r for r in bridge["records"]))
+
+            # Compact /status/ suite JSON check (including public machine label anonymization)
+            suite_data = json.loads(suite_json.read_text())
+            self.assertEqual(suite_data["schema"], "bench-suite-status-v1")
+            self.assertEqual(suite_data["nMachines"], 3)
+            self.assertGreaterEqual(len(suite_data["runtimeMatrix"]), 2)
+            self.assertGreaterEqual(len(suite_data["pareto"]), 2)
+            self.assertGreaterEqual(len(suite_data["machineScorecard"]), 3)
+            self.assertTrue(all("hostname" not in m for m in suite_data["machineScorecard"]))
 
 
 class TestVerify(unittest.TestCase):

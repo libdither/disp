@@ -77,6 +77,19 @@ jobs:
         # bounded: a hung chain sync must never wedge a deploy (the script also
         # deadlines each node internally; this is the outer belt)
         run: timeout 360 npm run dono-stats || echo "stats refresh failed/timed out; committed snapshot stands"
+      # Cross-compiler benchmark suite snapshot from the orphan bench-data branch.
+      # Fails SOFT: validates schema before swapping so a missing branch never wedges deploys.
+      - name: Refresh cross-compiler benchmark suite snapshot
+        run: |
+          if git fetch --depth 1 origin bench-data:refs/remotes/origin/bench-data 2>/dev/null \
+            && git show origin/bench-data:merged/status-suite.json > website/src/lib/status/bench-suite.json.tmp 2>/dev/null \
+            && python -c 'import json; d=json.load(open("website/src/lib/status/bench-suite.json.tmp")); assert d.get("schema")=="bench-suite-status-v1" and d.get("runtimeMatrix")'; then
+            mv website/src/lib/status/bench-suite.json.tmp website/src/lib/status/bench-suite.json
+            echo "Refreshed bench-suite.json from origin/bench-data"
+          else
+            rm -f website/src/lib/status/bench-suite.json.tmp
+            echo "bench-data snapshot unavailable; committed bench-suite.json stands"
+          fi
       - id: snapkey
         name: Compute compiler and playground snapshot keys
         if: ${{ github.event_name != 'workflow_dispatch' }}

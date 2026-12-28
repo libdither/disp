@@ -113,6 +113,7 @@ jobs:
             curl \
             gcc \
             ldc \
+            lld \
             nodejs \
             python-is-python3 \
             python3 \
@@ -254,7 +255,8 @@ jobs:
             --compress --max-file-bytes 2097152 \
             --runs-dir _bench_data/runs _incoming
           python3 bench/suite/harness/aggregate.py \
-            --runs-dir _bench_data/runs --out-dir _bench_data/merged
+            --runs-dir _bench_data/runs --out-dir _bench_data/merged \
+            --export-status-suite _bench_data/merged/status-suite.json
 
       - name: Upload merged results and HTML report
         uses: actions/upload-artifact@v7
@@ -262,6 +264,7 @@ jobs:
           name: bench-suite-report
           path: |
             _bench_data/merged/merged.json
+            _bench_data/merged/status-suite.json
             _bench_data/merged/report.html
           if-no-files-found: error
           retention-days: 30
@@ -286,7 +289,8 @@ jobs:
             git -C _bench_data fetch origin bench-data
             git -C _bench_data rebase origin/bench-data
             python3 bench/suite/harness/aggregate.py \
-              --runs-dir _bench_data/runs --out-dir _bench_data/merged
+              --runs-dir _bench_data/runs --out-dir _bench_data/merged \
+              --export-status-suite _bench_data/merged/status-suite.json
             git -C _bench_data add merged
             if ! git -C _bench_data diff --cached --quiet; then
               git -C _bench_data commit --amend --no-edit

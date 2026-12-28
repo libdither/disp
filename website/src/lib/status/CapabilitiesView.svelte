@@ -293,6 +293,8 @@
     const hash = window.location.hash
     if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
       openLedgerTab = 'elf'
+    } else if (hash === '#bench-suite' || hash === '#disp-suite') {
+      openLedgerTab = 'suite'
     } else if (hash === '#disp-d5' || hash.startsWith('#cell=disp-d5')) {
       openLedgerTab = 'proofs'
     } else if (hash === '#disp-internal') {

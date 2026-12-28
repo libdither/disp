@@ -63,8 +63,8 @@ incr_build_cmd = [
 
 [backends.gcc.profiles.dev]
 kind = "compile"
-build_cmd = ["gcc", "-O0", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
-multi_build_cmd = ["gcc", "-O0", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+build_cmd = ["gcc", "-O0", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["gcc", "-O0", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/c/incr_build.py",
@@ -72,7 +72,7 @@ incr_build_cmd = [
     "--build-dir", "{build_dir}",
     "--src-dir", "{src_dir}",
     "--out", "{out}",
-    "--flags=-O0 -std=gnu17",
+    "--flags=-O0 -ffp-contract=off -std=gnu17",
     "--ldflags=-lm",
     "--", "{srcs}",
 ]
@@ -154,8 +154,8 @@ incr_build_cmd = [
 
 [backends.clang.profiles.dev]
 kind = "compile"
-build_cmd = ["clang", "-O0", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
-multi_build_cmd = ["clang", "-O0", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+build_cmd = ["clang", "-O0", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang", "-O0", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/c/incr_build.py",
@@ -163,7 +163,7 @@ incr_build_cmd = [
     "--build-dir", "{build_dir}",
     "--src-dir", "{src_dir}",
     "--out", "{out}",
-    "--flags=-O0 -std=gnu17",
+    "--flags=-O0 -ffp-contract=off -std=gnu17",
     "--ldflags=-lm",
     "--", "{srcs}",
 ]

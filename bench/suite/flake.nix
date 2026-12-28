@@ -40,7 +40,7 @@
             zig
           ];
 
-          dPkgs = [ pkgs.ldc ] ++ pkgs.lib.optionals isX86 [ pkgs.dmd ];
+          dPkgs = [ pkgs.ldc pkgs.lld ] ++ pkgs.lib.optionals isX86 [ pkgs.dmd ];
 
           nodePkgs = with pkgs; [
             nodejs

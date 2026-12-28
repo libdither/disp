@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-26T06:38:16.111Z",
+  "generatedAt": "2026-12-28T03:05:01.708Z",
   "stats": {
-    "filesParsed": 324,
-    "totalObjects": 182,
+    "filesParsed": 394,
+    "totalObjects": 215,
     "coreObjects": 24,
-    "totalMorphisms": 1081,
-    "homBundles": 332,
-    "optRewrites": 17,
-    "optProofs": 36,
-    "eqProofs": 484,
+    "totalMorphisms": 1465,
+    "homBundles": 409,
+    "optRewrites": 30,
+    "optProofs": 72,
+    "eqProofs": 604,
     "twoCells": 11
   },
   "objects": [
@@ -18,7 +18,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Nat",
-      "degree": 299,
+      "degree": 371,
       "inCore": true
     },
     {
@@ -27,7 +27,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Bool",
-      "degree": 217,
+      "degree": 279,
       "inCore": true
     },
     {
@@ -81,7 +81,7 @@
       "stratum": 0,
       "file": "lib/eq.disp",
       "equivClass": null,
-      "degree": 6,
+      "degree": 7,
       "inCore": false
     },
     {
@@ -99,8 +99,17 @@
       "stratum": 1,
       "file": "lib/bench/verify_pilot.disp",
       "equivClass": "eq:List",
-      "degree": 285,
+      "degree": 359,
       "inCore": true
+    },
+    {
+      "id": "Rows",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/frontend/assoc_buckets.disp",
+      "equivClass": null,
+      "degree": 214,
+      "inCore": false
     },
     {
       "id": "PSh",
@@ -121,12 +130,12 @@
       "inCore": true
     },
     {
-      "id": "Rows",
+      "id": "RelCell",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/frontend/assoc_buckets.disp",
+      "file": "lib/theories/engine_refinement.disp",
       "equivClass": null,
-      "degree": 68,
+      "degree": 51,
       "inCore": false
     },
     {
@@ -148,6 +157,24 @@
       "inCore": false
     },
     {
+      "id": "Pair",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/cubical.disp",
+      "equivClass": null,
+      "degree": 35,
+      "inCore": true
+    },
+    {
+      "id": "IO",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/io.disp",
+      "equivClass": null,
+      "degree": 32,
+      "inCore": false
+    },
+    {
       "id": "IntC",
       "kind": "ground",
       "stratum": 1,
@@ -166,22 +193,13 @@
       "inCore": false
     },
     {
-      "id": "IO",
+      "id": "Log",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/io.disp",
+      "file": "lib/theories/store_filters.disp",
       "equivClass": null,
-      "degree": 29,
+      "degree": 25,
       "inCore": false
-    },
-    {
-      "id": "Pair",
-      "kind": "functor",
-      "stratum": 1,
-      "file": "lib/cubical.disp",
-      "equivClass": null,
-      "degree": 24,
-      "inCore": true
     },
     {
       "id": "ShiftExpr",
@@ -211,6 +229,15 @@
       "inCore": true
     },
     {
+      "id": "BucketEnv",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/store_filters.disp",
+      "equivClass": null,
+      "degree": 15,
+      "inCore": false
+    },
+    {
       "id": "Empty",
       "kind": "ground",
       "stratum": 1,
@@ -229,6 +256,15 @@
       "inCore": false
     },
     {
+      "id": "FlatEnv",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/store_refinement.disp",
+      "equivClass": null,
+      "degree": 12,
+      "inCore": false
+    },
+    {
       "id": "IntZ",
       "kind": "ground",
       "stratum": 1,
@@ -238,12 +274,39 @@
       "inCore": false
     },
     {
+      "id": "TrieEnv",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/trie_checker_e2e.disp",
+      "equivClass": null,
+      "degree": 12,
+      "inCore": false
+    },
+    {
+      "id": "Bits5",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/trie_fast_ops.disp",
+      "equivClass": null,
+      "degree": 11,
+      "inCore": false
+    },
+    {
       "id": "Lru",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/lru.disp",
       "equivClass": null,
       "degree": 11,
+      "inCore": false
+    },
+    {
+      "id": "CheckedIndex",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/frontend/checked_exports.disp",
+      "equivClass": null,
+      "degree": 10,
       "inCore": false
     },
     {
@@ -265,6 +328,15 @@
       "inCore": false
     },
     {
+      "id": "SimSquare",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/reflect.disp",
+      "equivClass": null,
+      "degree": 10,
+      "inCore": false
+    },
+    {
       "id": "Valid",
       "kind": "ground",
       "stratum": 1,
@@ -274,10 +346,37 @@
       "inCore": false
     },
     {
+      "id": "BucketSet",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/frontend/assoc_set.disp",
+      "equivClass": null,
+      "degree": 9,
+      "inCore": false
+    },
+    {
       "id": "Emit",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 9,
+      "inCore": false
+    },
+    {
+      "id": "Eq",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/groupoid.disp",
+      "equivClass": null,
+      "degree": 9,
+      "inCore": false
+    },
+    {
+      "id": "ReprView",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
       "equivClass": null,
       "degree": 9,
       "inCore": false
@@ -292,28 +391,10 @@
       "inCore": false
     },
     {
-      "id": "Eq",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/groupoid.disp",
-      "equivClass": null,
-      "degree": 8,
-      "inCore": false
-    },
-    {
       "id": "Obj",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/presheaf.disp",
-      "equivClass": null,
-      "degree": 8,
-      "inCore": false
-    },
-    {
-      "id": "SimSquare",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/wire/bit_cong.disp",
       "equivClass": null,
       "degree": 8,
       "inCore": false
@@ -373,6 +454,24 @@
       "inCore": false
     },
     {
+      "id": "HandlerOf",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 6,
+      "inCore": false
+    },
+    {
+      "id": "MemoCell",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/memo.disp",
+      "equivClass": null,
+      "degree": 6,
+      "inCore": false
+    },
+    {
       "id": "P",
       "kind": "ground",
       "stratum": 1,
@@ -413,6 +512,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/gpu/proofs.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "Key",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/dedup.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -463,6 +571,24 @@
       "inCore": false
     },
     {
+      "id": "V",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "View",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/repr_binnat.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
       "id": "ViewFn",
       "kind": "ground",
       "stratum": 1,
@@ -478,6 +604,15 @@
       "file": "lib/wire/array_sum.disp",
       "equivClass": null,
       "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "BucketTable",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/frontend/assoc_set.disp",
+      "equivClass": null,
+      "degree": 4,
       "inCore": false
     },
     {
@@ -508,6 +643,33 @@
       "inCore": false
     },
     {
+      "id": "Data",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/checker_refinement.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "DiffRel",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/fold.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "E1",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
       "id": "Fun",
       "kind": "ground",
       "stratum": 1,
@@ -521,6 +683,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "K",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/memo.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -589,6 +760,15 @@
       "inCore": false
     },
     {
+      "id": "RefinesType",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
       "id": "RoundOf",
       "kind": "ground",
       "stratum": 1,
@@ -607,19 +787,19 @@
       "inCore": false
     },
     {
-      "id": "View",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/search/repr_binnat.disp",
-      "equivClass": null,
-      "degree": 4,
-      "inCore": false
-    },
-    {
       "id": "ArithExpr",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/bench/verify_pilot.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "ArithOp",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/reflect.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -638,6 +818,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/search/eff.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "HandlerCell",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -670,10 +859,19 @@
       "inCore": false
     },
     {
-      "id": "RelCell",
+      "id": "R_opt_env",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/virtual_double/cell.disp",
+      "file": "lib/theories/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "ReflectSpec",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/reflect.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -707,15 +905,6 @@
     },
     {
       "id": "The",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/stream.disp",
-      "equivClass": null,
-      "degree": 3,
-      "inCore": false
-    },
-    {
-      "id": "V",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/stream.disp",
@@ -778,6 +967,15 @@
       "inCore": false
     },
     {
+      "id": "BucketMap",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/dedup.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
       "id": "Case",
       "kind": "ground",
       "stratum": 1,
@@ -832,6 +1030,15 @@
       "inCore": false
     },
     {
+      "id": "EngineRun",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
       "id": "Fin",
       "kind": "ground",
       "stratum": 1,
@@ -854,6 +1061,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/groupoid.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "HashMapRel",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/hash_map.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -985,10 +1201,28 @@
       "inCore": false
     },
     {
+      "id": "R_trie_env",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/trie_memo_checker.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
       "id": "Refinement",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/search/refine.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "ReprCell",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/repr.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1111,15 +1345,6 @@
       "inCore": false
     },
     {
-      "id": "ArithOp",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/wire/sum4.disp",
-      "equivClass": null,
-      "degree": 1,
-      "inCore": false
-    },
-    {
       "id": "BoolOp",
       "kind": "ground",
       "stratum": 1,
@@ -1174,10 +1399,28 @@
       "inCore": false
     },
     {
+      "id": "DedupCell",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/dedup.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "EitherT",
       "kind": "functor",
       "stratum": 1,
       "file": "lib/data.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "EngineCell",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/engine_refinement.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1246,6 +1489,15 @@
       "inCore": false
     },
     {
+      "id": "MapEmpty",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/hash_map.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "MapTy",
       "kind": "ground",
       "stratum": 1,
@@ -1291,6 +1543,15 @@
       "inCore": false
     },
     {
+      "id": "R_env",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theories/store_refinement.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "Record",
       "kind": "ground",
       "stratum": 1,
@@ -1304,6 +1565,24 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/per.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "ReprCell2",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/repr.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "ReprView2",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/virtual_double/repr.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1331,6 +1610,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/resources.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "SetCell",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/frontend/assoc_set.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1449,7 +1737,7 @@
       "stratum": 2,
       "file": "lib/cubical.disp",
       "equivClass": null,
-      "degree": 22,
+      "degree": 25,
       "inCore": true
     },
     {
@@ -1543,6 +1831,15 @@
       "inCore": false
     },
     {
+      "id": "MapLaw",
+      "kind": "proof",
+      "stratum": 2,
+      "file": "lib/virtual_double/hash_map.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
       "id": "ChunkLaw",
       "kind": "proof",
       "stratum": 2,
@@ -1584,7 +1881,7 @@
       "stratum": 3,
       "file": "core/sym_machine.disp",
       "equivClass": null,
-      "degree": 257,
+      "degree": 425,
       "inCore": true
     },
     {
@@ -1657,8 +1954,8 @@
       "dom": "Tree",
       "cod": "Bool",
       "kind": "fn",
-      "count": 80,
-      "label": "v_is_conc, v_is_sym (80)",
+      "count": 101,
+      "label": "v_is_conc, v_is_sym (101)",
       "morphisms": [
         {
           "name": "v_is_conc",
@@ -1736,7 +2033,7 @@
           "typeSig": "Tree -> Tree -> Bool"
         },
         {
-          "name": "compound",
+          "name": "is_compound",
           "file": "lib/frontend/assoc_shape.disp",
           "typeSig": "Tree -> Bool"
         },
@@ -1761,23 +2058,23 @@
           "typeSig": "Tree -> Tree -> Tree -> Tree -> Bool"
         },
         {
+          "name": "is_passthrough_meta_tag",
+          "file": "lib/frontend/exported_meta.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "fo_opt_is_pure",
+          "file": "lib/legacy_compiler/fo_opt.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "fo_opt_uses_slot",
+          "file": "lib/legacy_compiler/fo_opt.disp",
+          "typeSig": "Tree -> Nat -> Bool"
+        },
+        {
           "name": "k_shaped",
           "file": "lib/machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "Machine.k_shaped",
-          "file": "lib/machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "Merkle.check",
-          "file": "lib/merkle.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "is_leaf",
-          "file": "lib/prelude.disp",
           "typeSig": "Tree -> Bool"
         }
       ],
@@ -1788,8 +2085,8 @@
       "dom": "List",
       "cod": "List",
       "kind": "fn",
-      "count": 54,
-      "label": "app_t, sorted_insert (54)",
+      "count": 83,
+      "label": "app_t, sorted_insert (83)",
       "morphisms": [
         {
           "name": "app_t",
@@ -1805,6 +2102,16 @@
           "name": "newton_step",
           "file": "lib/growth.disp",
           "typeSig": "List(Nat) -> List(Nat)"
+        },
+        {
+          "name": "fo_opt_assoc_del",
+          "file": "lib/legacy_compiler/fo_opt.disp",
+          "typeSig": "List(Tree) -> Tree -> List(Tree)"
+        },
+        {
+          "name": "fo_opt_fns",
+          "file": "lib/legacy_compiler/fo_opt.disp",
+          "typeSig": "List(Tree) -> List(Tree)"
         },
         {
           "name": "dedup",
@@ -1900,16 +2207,268 @@
           "name": "eg_cost_fix",
           "file": "lib/search/egraph.disp",
           "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> Nat -> List(Tree)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Rows:Rows:fn",
+      "dom": "Rows",
+      "cod": "Rows",
+      "kind": "fn",
+      "count": 80,
+      "label": "bucket_put, bucket_build (80)",
+      "morphisms": [
+        {
+          "name": "bucket_put",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Rows -> Tree -> Tree -> Rows"
         },
         {
-          "name": "rev_acc",
-          "file": "lib/search/laws.disp",
-          "typeSig": "(xs: List(Tree)) -> (acc: List(Tree)) -> List(Tree)"
+          "name": "bucket_build",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "(rows: Rows) -> (plan: Tree) -> Rows"
         },
         {
-          "name": "dl_of_fn",
-          "file": "lib/search/laws.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree)"
+          "name": "assoc_build",
+          "file": "lib/frontend/assoc_index.disp",
+          "typeSig": "Rows -> Rows"
+        },
+        {
+          "name": "plan",
+          "file": "lib/frontend/assoc_plan.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "plan",
+          "file": "lib/frontend/assoc_shape.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "unshadowed_meta_spec",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "matching_records_spec",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "exported_guards_spec",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "unshadowed_meta",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "matching_records",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "exported_guards",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "published_refs_spec",
+          "file": "lib/frontend/checked_exports.disp",
+          "typeSig": "(refs: Rows) -> (value: Tree) -> (exports: Rows) -> Rows"
+        },
+        {
+          "name": "published_refs_idx",
+          "file": "lib/frontend/checked_exports_impl.disp",
+          "typeSig": "(refs: Rows) -> (value: Tree) -> (idx: Rows) -> Rows"
+        },
+        {
+          "name": "checked_shadow_one",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "(index: Rows) -> (value: Tree) -> (nm: Tree) -> Rows"
+        },
+        {
+          "name": "checked_shadow_loop",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "(bindings: Rows) -> (index: Rows) -> Rows"
+        },
+        {
+          "name": "st_checked_shadow_all_spec",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "st_checked_shadow_all",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "shadow_bucket_loop",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "(bs: Rows) -> (index: Rows) -> (kidx: Rows) -> Rows"
+        },
+        {
+          "name": "indexed_shadow",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "shadow_small",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "st_checked_shadow_all_fast",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "st_merge_core_map_spec",
+          "file": "lib/frontend/core_index.disp",
+          "typeSig": "(src: Rows) -> (dst: Rows) -> Rows"
+        },
+        {
+          "name": "st_merge_core_map",
+          "file": "lib/frontend/core_index.disp",
+          "typeSig": "Rows -> Rows -> Rows"
+        },
+        {
+          "name": "merge",
+          "file": "lib/frontend/core_index_impl.disp",
+          "typeSig": "(src: Rows) -> (dst: Rows) -> (index: Rows) -> Rows"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Tree:fn",
+      "dom": "Tree",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 77,
+      "label": "find_row, slot_at (77)",
+      "morphisms": [
+        {
+          "name": "find_row",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "slot_at",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Tree -> Tree -> Nat -> Tree"
+        },
+        {
+          "name": "shape",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "shape_slot",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "slot",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "shared",
+          "file": "lib/frontend/assoc_index.disp",
+          "typeSig": "Tree -> Tree -> Nat -> Tree"
+        },
+        {
+          "name": "last_byte",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "Tree -> Nat -> Tree"
+        },
+        {
+          "name": "row_name",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "set_slot1",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "set_slot2",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "binding_name",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "record_name",
+          "file": "lib/frontend/binding_filter.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "row_nm",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "row_val",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "owner_name",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "unshadow_one",
+          "file": "lib/frontend/checked_shadow.disp",
+          "typeSig": "(refs: Tree) -> (nm: Tree) -> Tree"
+        },
+        {
+          "name": "slot",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "key",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "remember",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "meta_fst",
+          "file": "lib/frontend/exported_meta.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "meta_snd",
+          "file": "lib/frontend/exported_meta.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "open_key",
+          "file": "lib/frontend/open_meta.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "fo_opt_step",
+          "file": "lib/legacy_compiler/fo_opt.disp",
+          "typeSig": "Tree -> List(Tree) -> Tree"
+        },
+        {
+          "name": "fo_opt_expr",
+          "file": "lib/legacy_compiler/fo_opt.disp",
+          "typeSig": "Tree -> Nat -> Tree"
         }
       ],
       "twoCellIds": []
@@ -1919,8 +2478,8 @@
       "dom": "Nat",
       "cod": "Nat",
       "kind": "fn",
-      "count": 46,
-      "label": "nat_add, nat_sub (46)",
+      "count": 53,
+      "label": "nat_add, nat_sub (53)",
       "morphisms": [
         {
           "name": "nat_add",
@@ -2046,143 +2605,12 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Tree:Tree:fn",
-      "dom": "Tree",
-      "cod": "Tree",
-      "kind": "fn",
-      "count": 43,
-      "label": "find_row, slot_at (43)",
-      "morphisms": [
-        {
-          "name": "find_row",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "slot_at",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree -> Nat -> Tree"
-        },
-        {
-          "name": "shape",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "shape_slot",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "slot",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "shared",
-          "file": "lib/frontend/assoc_index.disp",
-          "typeSig": "Tree -> Tree -> Nat -> Tree"
-        },
-        {
-          "name": "binding_name",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "record_name",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "slot",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "key",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "remember",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "raw_add",
-          "file": "lib/merkle.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "triage",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Tree -> Tree -> Tree -> Tree -> Tree -> Tree -> Tree"
-        },
-        {
-          "name": "wait",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Tree -> Tree -> Tree -> Tree -> Tree"
-        },
-        {
-          "name": "seal",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "stem_child",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "eg_add_node",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "eg_merge",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree -> Tree -> Tree"
-        },
-        {
-          "name": "eg_pvar",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "eg_pnode",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> List(Tree) -> Tree"
-        },
-        {
-          "name": "eg_rule",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "eg_add_term",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "eg_instantiate",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree -> List(Tree) -> Tree"
-        },
-        {
-          "name": "eg_apply_matches",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "Tree -> Tree -> Tree -> List(Tree) -> Tree"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
       "id": "hom:Nat:Bool:fn",
       "dom": "Nat",
       "cod": "Bool",
       "kind": "fn",
-      "count": 36,
-      "label": "is_ws, is_digit (36)",
+      "count": 40,
+      "label": "is_ws, is_digit (40)",
       "morphisms": [
         {
           "name": "Char.is_ws",
@@ -2313,11 +2741,16 @@
       "cod": "Tree",
       "kind": "fn",
       "count": 29,
-      "label": "assoc_lookup, raw_nth (29)",
+      "label": "assoc_lookup, fo_opt_assoc_get (29)",
       "morphisms": [
         {
           "name": "assoc_lookup",
           "file": "lib/frontend/assoc.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree"
+        },
+        {
+          "name": "fo_opt_assoc_get",
+          "file": "lib/legacy_compiler/fo_opt.disp",
           "typeSig": "List(Tree) -> Tree -> Tree"
         },
         {
@@ -2429,11 +2862,137 @@
           "name": "sat_pick_var",
           "file": "lib/search/sat.disp",
           "typeSig": "List(Tree) -> List(Tree) -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Rows:Bool:fn",
+      "dom": "Rows",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 28,
+      "label": "wide, use_index (28)",
+      "morphisms": [
+        {
+          "name": "wide",
+          "file": "lib/frontend/assoc_plan.disp",
+          "typeSig": "Rows -> Nat -> Bool"
         },
         {
-          "name": "sat_solve_go",
-          "file": "lib/search/sat.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> Nat -> Tree"
+          "name": "use_index",
+          "file": "lib/frontend/assoc_plan.disp",
+          "typeSig": "Rows -> Rows -> Bool"
+        },
+        {
+          "name": "row_mem",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "Rows -> Tree -> Bool"
+        },
+        {
+          "name": "plain",
+          "file": "lib/frontend/assoc_shape.disp",
+          "typeSig": "Rows -> Bool"
+        },
+        {
+          "name": "wide_rows",
+          "file": "lib/frontend/checked_exports_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "wide_rows",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_shadow_index",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "Rows -> Rows -> Bool"
+        },
+        {
+          "name": "wide",
+          "file": "lib/frontend/core_index_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_core_index",
+          "file": "lib/frontend/core_index_impl.disp",
+          "typeSig": "Rows -> Bool"
+        },
+        {
+          "name": "wide",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_export_index",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Rows -> Bool"
+        },
+        {
+          "name": "contains",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Rows -> Tree -> Bool"
+        },
+        {
+          "name": "non_tagged_wide",
+          "file": "lib/frontend/exported_meta_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_exported_meta_index",
+          "file": "lib/frontend/exported_meta_impl.disp",
+          "typeSig": "Rows -> Bool"
+        },
+        {
+          "name": "wide",
+          "file": "lib/frontend/guard_merge_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_guard_index",
+          "file": "lib/frontend/guard_merge_impl.disp",
+          "typeSig": "Rows -> Rows -> Bool"
+        },
+        {
+          "name": "seen_row",
+          "file": "lib/frontend/meta_dedup.disp",
+          "typeSig": "Rows -> Tree -> Bool"
+        },
+        {
+          "name": "wide",
+          "file": "lib/frontend/meta_dedup_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_meta_dedup_index",
+          "file": "lib/frontend/meta_dedup_impl.disp",
+          "typeSig": "Rows -> Bool"
+        },
+        {
+          "name": "seen_row",
+          "file": "lib/frontend/meta_dedup_props.disp",
+          "typeSig": "Rows -> Tree -> Bool"
+        },
+        {
+          "name": "conflicting_tag_spec",
+          "file": "lib/frontend/meta_dedup_props.disp",
+          "typeSig": "(rows: Rows) -> (key: Tree) -> (first: Tree) -> Bool"
+        },
+        {
+          "name": "all_key_eq",
+          "file": "lib/frontend/meta_dedup_props.disp",
+          "typeSig": "(seen: Rows) -> (k: Tree) -> (v: Tree) -> Bool"
+        },
+        {
+          "name": "plain_wide",
+          "file": "lib/frontend/open_meta_impl.disp",
+          "typeSig": "Rows -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_open_meta_buckets",
+          "file": "lib/frontend/open_meta_impl.disp",
+          "typeSig": "Rows -> Bool"
         }
       ],
       "twoCellIds": []
@@ -2701,138 +3260,12 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Rows:Rows:fn",
-      "dom": "Rows",
-      "cod": "Rows",
-      "kind": "fn",
-      "count": 23,
-      "label": "bucket_put, bucket_build (23)",
-      "morphisms": [
-        {
-          "name": "bucket_put",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Rows -> Tree -> Tree -> Rows"
-        },
-        {
-          "name": "bucket_build",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "(rows: Rows) -> (plan: Tree) -> Rows"
-        },
-        {
-          "name": "assoc_build",
-          "file": "lib/frontend/assoc_index.disp",
-          "typeSig": "Rows -> Rows"
-        },
-        {
-          "name": "plan",
-          "file": "lib/frontend/assoc_plan.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "plan",
-          "file": "lib/frontend/assoc_shape.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "unshadowed_meta_spec",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "matching_records_spec",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "exported_guards_spec",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "unshadowed_meta",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "matching_records",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "exported_guards",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "st_merge_core_map_spec",
-          "file": "lib/frontend/core_index.disp",
-          "typeSig": "(src: Rows) -> (dst: Rows) -> Rows"
-        },
-        {
-          "name": "st_merge_core_map",
-          "file": "lib/frontend/core_index.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "merge",
-          "file": "lib/frontend/core_index_impl.disp",
-          "typeSig": "(src: Rows) -> (dst: Rows) -> (index: Rows) -> Rows"
-        },
-        {
-          "name": "indexed",
-          "file": "lib/frontend/core_index_impl.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "st_merge_core_map_fast",
-          "file": "lib/frontend/core_index_impl.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "st_dedup_exports_rev",
-          "file": "lib/frontend/export_index.disp",
-          "typeSig": "(rev_xs: Rows) -> (seen: Tree) -> (acc: Rows) -> Rows"
-        },
-        {
-          "name": "st_finalize_exports_spec",
-          "file": "lib/frontend/export_index.disp",
-          "typeSig": "Rows -> Rows"
-        },
-        {
-          "name": "st_finalize_exports",
-          "file": "lib/frontend/export_index.disp",
-          "typeSig": "Rows -> Rows"
-        },
-        {
-          "name": "indexed",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "(xs: Rows) -> (index: Rows) -> (acc: Rows) -> Rows"
-        },
-        {
-          "name": "st_finalize_exports_fast",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Rows"
-        },
-        {
-          "name": "rev_acc",
-          "file": "lib/virtual_double/select.disp",
-          "typeSig": "Rows -> Rows -> Rows"
-        },
-        {
-          "name": "select_rows",
-          "file": "lib/virtual_double/select.disp",
-          "typeSig": "(xs: Rows) -> (keep: Test) -> (acc: Rows) -> Rows"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
       "id": "hom:List:IO:fn",
       "dom": "List",
       "cod": "IO",
       "kind": "fn",
-      "count": 21,
-      "label": "IO.perform, IO.print (21)",
+      "count": 22,
+      "label": "IO.perform, IO.print (22)",
       "morphisms": [
         {
           "name": "IO.perform",
@@ -2853,6 +3286,11 @@
           "name": "IO.write_stdout",
           "file": "lib/io.disp",
           "typeSig": "List(Nat) -> IO(Nat)"
+        },
+        {
+          "name": "IO.write_bytes",
+          "file": "lib/io.disp",
+          "typeSig": "List(Nat) -> IO(Unit)"
         },
         {
           "name": "IO.read_file",
@@ -2938,6 +3376,117 @@
           "name": "IO.write_elf64",
           "file": "lib/io.disp",
           "typeSig": "List(Nat) -> List(Nat) -> List(List(Nat)) -> List(Nat) -> …(…) -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Bool:fn",
+      "dom": "List",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 20,
+      "label": "all_zero, cheaper (20)",
+      "morphisms": [
+        {
+          "name": "all_zero",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Bool"
+        },
+        {
+          "name": "cheaper",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> List(Nat) -> Bool"
+        },
+        {
+          "name": "is_nil",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Bool"
+        },
+        {
+          "name": "all",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "any",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "member",
+          "file": "lib/list.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool"
+        },
+        {
+          "name": "List.is_empty",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> Bool"
+        },
+        {
+          "name": "List.all",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "List.any",
+          "file": "lib/list.disp",
+          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+        },
+        {
+          "name": "List.contains",
+          "file": "lib/list.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool"
+        },
+        {
+          "name": "raw_mem",
+          "file": "lib/raw_util.disp",
+          "typeSig": "(xs: List(Tree)) -> (key: Tree) -> Bool"
+        },
+        {
+          "name": "uf_same",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "eg_list_has",
+          "file": "lib/search/egraph.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool"
+        },
+        {
+          "name": "lm_uf_same",
+          "file": "lib/search/linmem.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "sat_verify",
+          "file": "lib/search/sat.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> Bool"
+        },
+        {
+          "name": "tac_congruence",
+          "file": "lib/search/tactic.disp",
+          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "all_true",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "List(Bool) -> Bool"
+        },
+        {
+          "name": "memo_check_all",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> (cs: List(Tree)) -> Bool"
+        },
+        {
+          "name": "list_all",
+          "file": "lib/worlds.disp",
+          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
+        },
+        {
+          "name": "list_any",
+          "file": "lib/worlds.disp",
+          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
         }
       ],
       "twoCellIds": []
@@ -3054,102 +3603,188 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:List:Bool:fn",
-      "dom": "List",
-      "cod": "Bool",
+      "id": "hom:Nat:RelCell:fn",
+      "dom": "Nat",
+      "cod": "RelCell",
       "kind": "fn",
-      "count": 18,
-      "label": "all_zero, cheaper (18)",
+      "count": 17,
+      "label": "trie_e_pruned_cell, trie_e_import_cell (17)",
       "morphisms": [
         {
-          "name": "all_zero",
+          "name": "trie_e_pruned_cell",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> …(…)(…(…))(Eq)(flat_e_pruned)(trie_e_pruned)"
+        },
+        {
+          "name": "trie_e_import_cell",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (ty: Tree) -> (val: Tree) -> …(…)(…(…))(…(…)(hash))(flat_e_import(ty)(val))(…(…)(hash)(ty)(val))"
+        },
+        {
+          "name": "trie_leaf_step_cell_go",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (op: Tree) -> (rc: (v: Tree) -> …(…)(Eq)(f -> …(…))(…(…)(hash)(v))) -> (hc: (k: Tree) -> (T: Tree) -> …(…)(Eq)(f -> …(…))(…(…)(k)(T))) -> …(…)(…(…))(Eq)(flat_leaf_step(op))(trie_leaf_step(op)(d)(hash))"
+        },
+        {
+          "name": "trie_leaf_step_cell",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (op: Tree) -> …(…)(…(…))(Eq)(flat_leaf_step(op))(trie_leaf_step(op)(d)(hash))"
+        },
+        {
+          "name": "trie_run_pf_cell",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(…(…))(Eq)(…(…)(val)(pf))(…(…)(ty)(val)(pf))"
+        },
+        {
+          "name": "trie_has_typed_cell",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (T: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(T))(…(…)(hash)(k)(T))"
+        },
+        {
+          "name": "trie_resolve_head_sym_cell",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(…(…)))(trie_env_resolve_head(d)(hash)(@sugar:pair(num)(u)))"
+        },
+        {
+          "name": "trie_resolve_head_cell",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (v: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(v))(trie_env_resolve_head(d)(hash)(v))"
+        },
+        {
+          "name": "trie_prune_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> …(…)(…(…))(…(…)(hash))(min_flat_prune)(trie_env_prune)"
+        },
+        {
+          "name": "trie_push_subst_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(…(…)(hash)(u)(v))"
+        },
+        {
+          "name": "trie_push_typed_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (T: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(…(…)(hash)(k)(T))"
+        },
+        {
+          "name": "trie_push_eq_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (a: Tree) -> (b: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(trie_env_push_other(MIN_TAG_EQ)(@sugar:pair(a)(b)))"
+        },
+        {
+          "name": "trie_push_pred_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (P: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(trie_env_push_other(MIN_TAG_PRED)(@sugar:pair(k)(P)))"
+        },
+        {
+          "name": "trie_push_univ_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (lvl: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(trie_env_push_other(MIN_TAG_UNIV)(@sugar:pair(k)(lvl)))"
+        },
+        {
+          "name": "trie_lookup_typed_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(k))(trie_env_lookup_typed(d)(hash)(k))"
+        },
+        {
+          "name": "trie_lookup_subst_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(u))(trie_env_lookup_subst(d)(hash)(u))"
+        },
+        {
+          "name": "trie_mixed_writes_cell",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> …(…)(…(…))(…(…)(hash))(…(…)(uk)(lvl))(…(…)(P)(uk)(lvl))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:Nat:fn",
+      "dom": "List",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 16,
+      "label": "nat_len, tree_len (16)",
+      "morphisms": [
+        {
+          "name": "nat_len",
+          "file": "lib/bench/verify_pilot.disp",
+          "typeSig": "List(Nat) -> Nat"
+        },
+        {
+          "name": "tree_len",
+          "file": "lib/bench/verify_pilot.disp",
+          "typeSig": "List(Tree) -> Nat"
+        },
+        {
+          "name": "g_bits_nat",
+          "file": "lib/gpu/proofs.disp",
+          "typeSig": "List(Bool) -> Nat"
+        },
+        {
+          "name": "degree",
           "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Bool"
+          "typeSig": "List(Nat) -> Nat"
         },
         {
-          "name": "cheaper",
+          "name": "newton_at",
           "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> List(Nat) -> Bool"
+          "typeSig": "List(Nat) -> Nat -> Nat"
         },
         {
-          "name": "is_nil",
+          "name": "bound_of",
+          "file": "lib/growth.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat"
+        },
+        {
+          "name": "length",
           "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> Bool"
+          "typeSig": "[A] List(A) -> Nat"
         },
         {
-          "name": "all",
+          "name": "List.len",
           "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
+          "typeSig": "[A] List(A) -> Nat"
         },
         {
-          "name": "any",
-          "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
-        },
-        {
-          "name": "member",
-          "file": "lib/list.disp",
-          "typeSig": "List(Tree) -> Tree -> Bool"
-        },
-        {
-          "name": "List.is_empty",
-          "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> Bool"
-        },
-        {
-          "name": "List.all",
-          "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
-        },
-        {
-          "name": "List.any",
-          "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> A -> Bool -> Bool"
-        },
-        {
-          "name": "List.contains",
-          "file": "lib/list.disp",
-          "typeSig": "List(Tree) -> Tree -> Bool"
-        },
-        {
-          "name": "raw_mem",
+          "name": "raw_len_go",
           "file": "lib/raw_util.disp",
-          "typeSig": "(xs: List(Tree)) -> (key: Tree) -> Bool"
+          "typeSig": "(xs: List(Tree)) -> (acc: Nat) -> Nat"
         },
         {
-          "name": "uf_same",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+          "name": "raw_len",
+          "file": "lib/raw_util.disp",
+          "typeSig": "(xs: List(Tree)) -> Nat"
         },
         {
-          "name": "eg_list_has",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> Tree -> Bool"
+          "name": "sum_pos_dbl_spec",
+          "file": "lib/virtual_double/fold_clients.disp",
+          "typeSig": "(xs: List(Nat)) -> Nat"
         },
         {
-          "name": "lm_uf_same",
-          "file": "lib/search/linmem.disp",
-          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+          "name": "sum_pos_dbl_go",
+          "file": "lib/virtual_double/fold_clients.disp",
+          "typeSig": "(xs: List(Nat)) -> (acc: Nat) -> Nat"
         },
         {
-          "name": "sat_verify",
-          "file": "lib/search/sat.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> Bool"
+          "name": "sum_pos_dbl_fast",
+          "file": "lib/virtual_double/fold_clients.disp",
+          "typeSig": "(xs: List(Nat)) -> Nat"
         },
         {
-          "name": "tac_congruence",
-          "file": "lib/search/tactic.disp",
-          "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
+          "name": "len_acc",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(xs: List(Tree)) -> (n: Nat) -> Nat"
         },
         {
-          "name": "list_all",
-          "file": "lib/worlds.disp",
-          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
+          "name": "list_fold",
+          "file": "lib/wire/higher_order.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat -> Nat -> Nat -> Nat"
         },
         {
-          "name": "list_any",
-          "file": "lib/worlds.disp",
-          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
+          "name": "fold_prim",
+          "file": "lib/wire/higher_order.disp",
+          "typeSig": "List(Nat) -> Binary -> Nat -> Nat"
         }
       ],
       "twoCellIds": []
@@ -3246,12 +3881,194 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Nat:Tree:fn",
+      "dom": "Nat",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 16,
+      "label": "a64_succs, sat_pos (16)",
+      "morphisms": [
+        {
+          "name": "a64_succs",
+          "file": "lib/aarch64/proofs.disp",
+          "typeSig": "(n: Nat) -> Tree -> Tree"
+        },
+        {
+          "name": "sat_pos",
+          "file": "lib/search/sat.disp",
+          "typeSig": "Nat -> Tree"
+        },
+        {
+          "name": "sat_neg",
+          "file": "lib/search/sat.disp",
+          "typeSig": "Nat -> Tree"
+        },
+        {
+          "name": "trie_env_resolve_head",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
+        },
+        {
+          "name": "trie_env_lookup_typed",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
+        },
+        {
+          "name": "trie_env_lookup_subst",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
+        },
+        {
+          "name": "trie_empty",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Nat -> Tree"
+        },
+        {
+          "name": "trie_get_n",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Nat -> List(Bool) -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "trie_put_n",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Nat -> List(Bool) -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "trie_hash_get",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (m: Tree) -> (k: Tree) -> Tree"
+        },
+        {
+          "name": "trie_hash_put",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (m: Tree) -> (row: Tree) -> Tree"
+        },
+        {
+          "name": "trie_hash_build",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (rows: Rows) -> Tree"
+        },
+        {
+          "name": "succs",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(n: Nat) -> Tree -> Tree"
+        },
+        {
+          "name": "fuel_nat_sched",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(n: Nat) -> (s_step: Tree -> Tree) -> (s_exit: Tree -> Tree) -> (extra: Tree) -> Tree"
+        },
+        {
+          "name": "ops_nat_sched",
+          "file": "lib/wasm/proofs.disp",
+          "typeSig": "(n: Nat) -> (s_step: Tree -> Tree) -> (s_exit: Tree -> Tree) -> (ops: Tree) -> Tree"
+        },
+        {
+          "name": "x86_succs",
+          "file": "lib/x86/proofs.disp",
+          "typeSig": "(n: Nat) -> Tree -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:RelCell:fn",
+      "dom": "Tree",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 16,
+      "label": "engine_run_pf_cell_go, push_subst_cell (16)",
+      "morphisms": [
+        {
+          "name": "engine_run_pf_cell_go",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(pf: Tree) -> (E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> …(…)(R)(Eq)(…(…)(val)(pf))(…(…)(ty)(val)(pf))"
+        },
+        {
+          "name": "push_subst_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(u: Tree) -> (v: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(v)))(bucket_push_subst(….LSubst(u)(v)))"
+        },
+        {
+          "name": "push_memo_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (res: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(res)))(bucket_push_memo(….LMemo(k)(res)))"
+        },
+        {
+          "name": "push_pred_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (P: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(P)))(bucket_push_pred(….LPred(k)(P)))"
+        },
+        {
+          "name": "push_eq_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(a: Tree) -> (c: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(c)))(bucket_push_eqs(….LEq(a)(c)))"
+        },
+        {
+          "name": "push_neq_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(a: Tree) -> (c: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(c)))(bucket_push_eqs(….LNeq(a)(c)))"
+        },
+        {
+          "name": "push_typed_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (ty: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(ty)))(bucket_push_facts(….LTyped(k)(ty)))"
+        },
+        {
+          "name": "push_univ_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (lvl: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(lvl)))(bucket_push_facts(….LUniv(k)(lvl)))"
+        },
+        {
+          "name": "push_pi_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (dom: Tree) -> (fam: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(fam)))(bucket_push_facts(…(…)(dom)(fam)))"
+        },
+        {
+          "name": "deep_resolve_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(v: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(v))(b -> deep_resolve(…(…))(v))"
+        },
+        {
+          "name": "resolve_head_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(v: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(v))(b -> resolve_head(…(…))(v))"
+        },
+        {
+          "name": "lookup_typed_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(k))(b -> …(…)(ENV_TYPED)(k))"
+        },
+        {
+          "name": "has_pred_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (P: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(P))(b -> …(…)(k)(P))"
+        },
+        {
+          "name": "has_univ_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(k: Tree) -> (lvl: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(lvl))(b -> …(…)(k)(lvl))"
+        },
+        {
+          "name": "compare_head_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(a: Tree) -> (c: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(c))(b -> …(…)(a)(c))"
+        },
+        {
+          "name": "mixed_writes_cell",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> …(…)(R_env)(R_env)(…(…)(k)(ty))(…(…)(c)(k)(ty))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Bool:Bool:fn",
       "dom": "Bool",
       "cod": "Bool",
       "kind": "fn",
-      "count": 13,
-      "label": "eq, gxor_bit (13)",
+      "count": 15,
+      "label": "eq, gxor_bit (15)",
       "morphisms": [
         {
           "name": "Bool.eq",
@@ -3299,6 +4116,16 @@
           "typeSig": "Bool -> Bool -> Bool"
         },
         {
+          "name": "xor5_b",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Bool -> Bool -> Bool"
+        },
+        {
+          "name": "xor_b",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Bool -> Bool -> Bool"
+        },
+        {
           "name": "both_bit",
           "file": "lib/wire/bit_laws.disp",
           "typeSig": "Bool -> Bool -> Bool"
@@ -3322,77 +4149,82 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:List:Nat:fn",
-      "dom": "List",
-      "cod": "Nat",
+      "id": "hom:Rows:Tree:fn",
+      "dom": "Rows",
+      "cod": "Tree",
       "kind": "fn",
-      "count": 13,
-      "label": "nat_len, tree_len (13)",
+      "count": 14,
+      "label": "bucket, bucket_get (14)",
       "morphisms": [
         {
-          "name": "nat_len",
-          "file": "lib/bench/verify_pilot.disp",
-          "typeSig": "List(Nat) -> Nat"
+          "name": "bucket",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "tree_len",
-          "file": "lib/bench/verify_pilot.disp",
-          "typeSig": "List(Tree) -> Nat"
+          "name": "bucket_get",
+          "file": "lib/frontend/assoc_buckets.disp",
+          "typeSig": "Rows -> Tree -> Tree -> Tree"
         },
         {
-          "name": "g_bits_nat",
-          "file": "lib/gpu/proofs.disp",
-          "typeSig": "List(Bool) -> Nat"
+          "name": "nth",
+          "file": "lib/frontend/assoc_index.disp",
+          "typeSig": "Rows -> Nat -> Tree"
         },
         {
-          "name": "degree",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Nat"
+          "name": "plan",
+          "file": "lib/frontend/assoc_index.disp",
+          "typeSig": "Rows -> Tree"
         },
         {
-          "name": "newton_at",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Nat -> Nat"
+          "name": "assoc_get",
+          "file": "lib/frontend/assoc_index.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "bound_of",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Nat -> Nat"
+          "name": "read_binding",
+          "file": "lib/frontend/assoc_plan.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "length",
-          "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> Nat"
+          "name": "read_binding",
+          "file": "lib/frontend/assoc_shape.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "List.len",
-          "file": "lib/list.disp",
-          "typeSig": "[A] List(A) -> Nat"
+          "name": "sget",
+          "file": "lib/frontend/checked_shadow_impl.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "raw_len_go",
-          "file": "lib/raw_util.disp",
-          "typeSig": "(xs: List(Tree)) -> (acc: Nat) -> Nat"
+          "name": "bucket",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "raw_len",
-          "file": "lib/raw_util.disp",
-          "typeSig": "(xs: List(Tree)) -> Nat"
+          "name": "nth",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Rows -> Nat -> Tree"
         },
         {
-          "name": "len_acc",
-          "file": "lib/wasm/proofs.disp",
-          "typeSig": "(xs: List(Tree)) -> (n: Nat) -> Nat"
+          "name": "ending",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Rows -> Nat -> Tree"
         },
         {
-          "name": "list_fold",
-          "file": "lib/wire/higher_order.disp",
-          "typeSig": "List(Nat) -> Nat -> Nat -> Nat -> Nat -> Nat"
+          "name": "find_row",
+          "file": "lib/virtual_double/dedup_clients.disp",
+          "typeSig": "Rows -> Tree -> Tree"
         },
         {
-          "name": "fold_prim",
-          "file": "lib/wire/higher_order.disp",
-          "typeSig": "List(Nat) -> Binary -> Nat -> Nat"
+          "name": "lookup_row",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Rows -> Tree -> Tree"
+        },
+        {
+          "name": "hash_map_build",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(rows: Rows) -> (empty: Tree) -> (put: Tree -> Tree -> Tree) -> Tree"
         }
       ],
       "twoCellIds": []
@@ -3402,8 +4234,8 @@
       "dom": "Nat",
       "cod": "Pair",
       "kind": "fn",
-      "count": 10,
-      "label": "gshl1_c, gshr1_c (10)",
+      "count": 12,
+      "label": "gshl1_c, gshr1_c (12)",
       "morphisms": [
         {
           "name": "gshl1_c",
@@ -3414,6 +4246,16 @@
           "name": "gshr1_c",
           "file": "lib/gpu/proofs.disp",
           "typeSig": "(d: Nat) -> GWord(d) -> Bool -> Pair(…(…))(Bool)"
+        },
+        {
+          "name": "dbl_memo_step",
+          "file": "lib/virtual_double/memo_clients.disp",
+          "typeSig": "Nat -> NatCache -> Pair(Nat)(NatCache)"
+        },
+        {
+          "name": "inc_step",
+          "file": "lib/virtual_double/memo_clients.disp",
+          "typeSig": "Nat -> NatCache -> Pair(Nat)(NatCache)"
         },
         {
           "name": "shl1_c",
@@ -3454,67 +4296,6 @@
           "name": "lea_shl1_c",
           "file": "lib/wire/x86_loop_proof.disp",
           "typeSig": "(d: Nat) -> Word(d) -> Bool -> Pair(…(…))(Bool)"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
-      "id": "hom:Rows:Tree:fn",
-      "dom": "Rows",
-      "cod": "Tree",
-      "kind": "fn",
-      "count": 10,
-      "label": "bucket, bucket_get (10)",
-      "morphisms": [
-        {
-          "name": "bucket",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Rows -> Tree -> Tree"
-        },
-        {
-          "name": "bucket_get",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Rows -> Tree -> Tree -> Tree"
-        },
-        {
-          "name": "nth",
-          "file": "lib/frontend/assoc_index.disp",
-          "typeSig": "Rows -> Nat -> Tree"
-        },
-        {
-          "name": "plan",
-          "file": "lib/frontend/assoc_index.disp",
-          "typeSig": "Rows -> Tree"
-        },
-        {
-          "name": "assoc_get",
-          "file": "lib/frontend/assoc_index.disp",
-          "typeSig": "Rows -> Tree -> Tree"
-        },
-        {
-          "name": "read_binding",
-          "file": "lib/frontend/assoc_plan.disp",
-          "typeSig": "Rows -> Tree -> Tree"
-        },
-        {
-          "name": "read_binding",
-          "file": "lib/frontend/assoc_shape.disp",
-          "typeSig": "Rows -> Tree -> Tree"
-        },
-        {
-          "name": "bucket",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Tree -> Tree"
-        },
-        {
-          "name": "nth",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Nat -> Tree"
-        },
-        {
-          "name": "ending",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Nat -> Tree"
         }
       ],
       "twoCellIds": []
@@ -3678,57 +4459,6 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Rows:Bool:fn",
-      "dom": "Rows",
-      "cod": "Bool",
-      "kind": "fn",
-      "count": 8,
-      "label": "wide, use_index (8)",
-      "morphisms": [
-        {
-          "name": "wide",
-          "file": "lib/frontend/assoc_plan.disp",
-          "typeSig": "Rows -> Nat -> Bool"
-        },
-        {
-          "name": "use_index",
-          "file": "lib/frontend/assoc_plan.disp",
-          "typeSig": "Rows -> Rows -> Bool"
-        },
-        {
-          "name": "plain",
-          "file": "lib/frontend/assoc_shape.disp",
-          "typeSig": "Rows -> Bool"
-        },
-        {
-          "name": "wide",
-          "file": "lib/frontend/core_index_impl.disp",
-          "typeSig": "Rows -> Nat -> Bool"
-        },
-        {
-          "name": "st_use_core_index",
-          "file": "lib/frontend/core_index_impl.disp",
-          "typeSig": "Rows -> Bool"
-        },
-        {
-          "name": "wide",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Nat -> Bool"
-        },
-        {
-          "name": "st_use_export_index",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Bool"
-        },
-        {
-          "name": "contains",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Rows -> Tree -> Bool"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
       "id": "hom:ShiftExpr:Valid:fn",
       "dom": "ShiftExpr",
       "cod": "Valid",
@@ -3821,6 +4551,52 @@
           "name": "IntC.z_sub",
           "file": "lib/int_c.disp",
           "typeSig": "IntC -> IntC -> IntC"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Log:Tree:fn",
+      "dom": "Log",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 7,
+      "label": "deep_tot, resolve_tot (7)",
+      "morphisms": [
+        {
+          "name": "deep_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Tree -> Tree"
+        },
+        {
+          "name": "resolve_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Tree -> Tree"
+        },
+        {
+          "name": "lookup_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "compare_head_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "lookup_memo_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> BucketEnv -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "min_resolve_head",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Log -> Tree -> Tree"
+        },
+        {
+          "name": "min_lookup_tagged",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "Log -> Tree -> Tree -> Tree"
         }
       ],
       "twoCellIds": []
@@ -4092,42 +4868,42 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Nat:Tree:fn",
+      "id": "hom:Nat:TrieEnv:fn",
       "dom": "Nat",
-      "cod": "Tree",
+      "cod": "TrieEnv",
       "kind": "fn",
       "count": 6,
-      "label": "sat_pos, sat_neg (6)",
+      "label": "trie_e_import, trie_env_empty (6)",
       "morphisms": [
         {
-          "name": "sat_pos",
-          "file": "lib/search/sat.disp",
-          "typeSig": "Nat -> Tree"
+          "name": "trie_e_import",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> TrieEnv"
         },
         {
-          "name": "sat_neg",
-          "file": "lib/search/sat.disp",
-          "typeSig": "Nat -> Tree"
+          "name": "trie_env_empty",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "Nat -> TrieEnv"
         },
         {
-          "name": "succs",
-          "file": "lib/wasm/proofs.disp",
-          "typeSig": "(n: Nat) -> Tree -> Tree"
+          "name": "trie_env_encode",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> FlatEnv -> TrieEnv"
         },
         {
-          "name": "fuel_nat_sched",
-          "file": "lib/wasm/proofs.disp",
-          "typeSig": "(n: Nat) -> (s_step: Tree -> Tree) -> (s_exit: Tree -> Tree) -> (extra: Tree) -> Tree"
+          "name": "trie_env_push_subst",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> TrieEnv"
         },
         {
-          "name": "ops_nat_sched",
-          "file": "lib/wasm/proofs.disp",
-          "typeSig": "(n: Nat) -> (s_step: Tree -> Tree) -> (s_exit: Tree -> Tree) -> (ops: Tree) -> Tree"
+          "name": "trie_env_push_typed",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> TrieEnv"
         },
         {
-          "name": "x86_succs",
-          "file": "lib/x86/proofs.disp",
-          "typeSig": "(n: Nat) -> Tree -> Tree"
+          "name": "trie_min_writes",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> TrieEnv -> TrieEnv"
         }
       ],
       "twoCellIds": []
@@ -4169,6 +4945,165 @@
           "name": "PER.ho_equiv",
           "file": "lib/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.IsPER(P) -> PER.IsPER(Q) -> …(…)(Q) -> …(…)(…(…))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:BucketEnv:fn",
+      "dom": "Tree",
+      "cod": "BucketEnv",
+      "kind": "fn",
+      "count": 6,
+      "label": "bucket_push_subst, bucket_push_memo (6)",
+      "morphisms": [
+        {
+          "name": "bucket_push_subst",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "Tree -> BucketEnv -> BucketEnv"
+        },
+        {
+          "name": "bucket_push_memo",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "Tree -> BucketEnv -> BucketEnv"
+        },
+        {
+          "name": "bucket_push_pred",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "Tree -> BucketEnv -> BucketEnv"
+        },
+        {
+          "name": "bucket_push_eqs",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "Tree -> BucketEnv -> BucketEnv"
+        },
+        {
+          "name": "bucket_push_facts",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "Tree -> BucketEnv -> BucketEnv"
+        },
+        {
+          "name": "bucket_mixed_writes",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> BucketEnv -> BucketEnv"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:IO:fn",
+      "dom": "Tree",
+      "cod": "IO",
+      "kind": "fn",
+      "count": 6,
+      "label": "IO.dump_dag, IO.bench_x86 (6)",
+      "morphisms": [
+        {
+          "name": "IO.dump_dag",
+          "file": "lib/io.disp",
+          "typeSig": "Tree -> IO(List(Nat))"
+        },
+        {
+          "name": "IO.bench_x86",
+          "file": "lib/io.disp",
+          "typeSig": "Tree -> Tree -> IO(Tree)"
+        },
+        {
+          "name": "IO.bench_x86_tree",
+          "file": "lib/io.disp",
+          "typeSig": "Tree -> Tree -> Tree -> IO(Tree)"
+        },
+        {
+          "name": "IO.install_x86",
+          "file": "lib/io.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Nat -> …(…) -> …(…)"
+        },
+        {
+          "name": "IO.bench_aarch64_tree",
+          "file": "lib/io.disp",
+          "typeSig": "Tree -> Tree -> Tree -> IO(Tree)"
+        },
+        {
+          "name": "IO.install_aarch64",
+          "file": "lib/io.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Nat -> …(…) -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Pair:fn",
+      "dom": "Tree",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 6,
+      "label": "cert_walk_go, cert_walk_with (6)",
+      "morphisms": [
+        {
+          "name": "cert_walk_go",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "Tree -> (E: Type_0) -> E -> Tree -> … -> … -> … -> … -> … -> …"
+        },
+        {
+          "name": "cert_walk_with",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> E -> E -> Bool -> Tree -> … -> … -> … -> … -> … -> …"
+        },
+        {
+          "name": "d_no_memo_go",
+          "file": "lib/theories/prod_translator.disp",
+          "typeSig": "Tree -> Bool -> Tree -> Tree -> … -> … -> … -> …"
+        },
+        {
+          "name": "memo_check_step",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> Tree -> CertCache -> Pair(Bool)(CertCache)"
+        },
+        {
+          "name": "size_memo_step",
+          "file": "lib/virtual_double/memo_clients.disp",
+          "typeSig": "Tree -> SizeCache -> Pair(Nat)(SizeCache)"
+        },
+        {
+          "name": "bsize_memo_step",
+          "file": "lib/virtual_double/memo_clients.disp",
+          "typeSig": "Tree -> BucketSizeCache -> Pair(Nat)(BucketSizeCache)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketEnv:Log:fn",
+      "dom": "BucketEnv",
+      "cod": "Log",
+      "kind": "fn",
+      "count": 5,
+      "label": "bucket_subst, bucket_memo (5)",
+      "morphisms": [
+        {
+          "name": "bucket_subst",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "BucketEnv -> Log"
+        },
+        {
+          "name": "bucket_memo",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "BucketEnv -> Log"
+        },
+        {
+          "name": "bucket_pred",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "BucketEnv -> Log"
+        },
+        {
+          "name": "bucket_eqs",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "BucketEnv -> Log"
+        },
+        {
+          "name": "bucket_facts",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "BucketEnv -> Log"
         }
       ],
       "twoCellIds": []
@@ -4318,6 +5253,42 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Log:Log:fn",
+      "dom": "Log",
+      "cod": "Log",
+      "kind": "fn",
+      "count": 5,
+      "label": "filter_memo, filter_pred (5)",
+      "morphisms": [
+        {
+          "name": "filter_memo",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Log"
+        },
+        {
+          "name": "filter_pred",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Log"
+        },
+        {
+          "name": "filter_facts",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Log"
+        },
+        {
+          "name": "proj_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Bool -> Log"
+        },
+        {
+          "name": "extract_tagged",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "Log -> Tree -> Log"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Nat:AtomAt:fn",
       "dom": "Nat",
       "cod": "AtomAt",
@@ -4462,6 +5433,42 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Nat:ReprView:fn",
+      "dom": "Nat",
+      "cod": "ReprView",
+      "kind": "fn",
+      "count": 5,
+      "label": "trie_cert_walk_view, trie_has_typed_view (5)",
+      "morphisms": [
+        {
+          "name": "trie_cert_walk_view",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> ReprView(Tree)(Bool)"
+        },
+        {
+          "name": "trie_has_typed_view",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (T: Tree) -> ReprView(FlatEnv)(Bool)"
+        },
+        {
+          "name": "trie_resolve_head_view",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (v: Tree) -> ReprView(FlatEnv)(Tree)"
+        },
+        {
+          "name": "trie_lookup_typed_view",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> ReprView(FlatEnv)(Tree)"
+        },
+        {
+          "name": "trie_mixed_pipeline_view",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> (q: Tree) -> ReprView(FlatEnv)(Tree)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:PSh:UnivAt:fn",
       "dom": "PSh",
       "cod": "UnivAt",
@@ -4570,6 +5577,42 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Tree:FlatEnv:fn",
+      "dom": "Tree",
+      "cod": "FlatEnv",
+      "kind": "fn",
+      "count": 5,
+      "label": "flat_push, flat_mixed_writes (5)",
+      "morphisms": [
+        {
+          "name": "flat_push",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "Tree -> FlatEnv -> FlatEnv"
+        },
+        {
+          "name": "flat_mixed_writes",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> FlatEnv -> FlatEnv"
+        },
+        {
+          "name": "flat_e_import",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "Tree -> Tree -> FlatEnv -> FlatEnv"
+        },
+        {
+          "name": "min_flat_push",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "Tree -> FlatEnv -> FlatEnv"
+        },
+        {
+          "name": "flat_min_writes",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> FlatEnv -> FlatEnv"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Tree:Machine:fn",
       "dom": "Tree",
       "cod": "Machine",
@@ -4673,6 +5716,37 @@
           "name": "Verdict.agrees",
           "file": "lib/verdict.disp",
           "typeSig": "Verdict -> Verdict -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:CheckedIndex:CheckedIndex:fn",
+      "dom": "CheckedIndex",
+      "cod": "CheckedIndex",
+      "kind": "fn",
+      "count": 4,
+      "label": "st_checked_exports_spec, st_checked_exports (4)",
+      "morphisms": [
+        {
+          "name": "st_checked_exports_spec",
+          "file": "lib/frontend/checked_exports.disp",
+          "typeSig": "(facts: CheckedIndex) -> (exports: Rows) -> CheckedIndex"
+        },
+        {
+          "name": "st_checked_exports",
+          "file": "lib/frontend/checked_exports.disp",
+          "typeSig": "CheckedIndex -> Rows -> CheckedIndex"
+        },
+        {
+          "name": "checked_exports_idx",
+          "file": "lib/frontend/checked_exports_impl.disp",
+          "typeSig": "(facts: CheckedIndex) -> (idx: Rows) -> CheckedIndex"
+        },
+        {
+          "name": "st_checked_exports_fast",
+          "file": "lib/frontend/checked_exports_impl.disp",
+          "typeSig": "CheckedIndex -> Rows -> CheckedIndex"
         }
       ],
       "twoCellIds": []
@@ -4895,32 +5969,63 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Tree:IO:fn",
+      "id": "hom:Tree:Data:fn",
       "dom": "Tree",
-      "cod": "IO",
+      "cod": "Data",
       "kind": "fn",
       "count": 4,
-      "label": "IO.dump_dag, IO.bench_x86 (4)",
+      "label": "e2d, e2d_tS (4)",
       "morphisms": [
         {
-          "name": "IO.dump_dag",
-          "file": "lib/io.disp",
-          "typeSig": "Tree -> IO(List(Nat))"
+          "name": "e2d",
+          "file": "lib/theories/checker_refinement.disp",
+          "typeSig": "(P: Tree -> Tree) -> (x: Tree) -> Eq(P(x))(true) -> Data(delayed(P)(x))"
         },
         {
-          "name": "IO.bench_x86",
-          "file": "lib/io.disp",
-          "typeSig": "Tree -> Tree -> IO(Tree)"
+          "name": "e2d_tS",
+          "file": "lib/theories/checker_refinement.disp",
+          "typeSig": "(sc: Tree -> Tree -> Bool) -> (D: Tree -> Tree) -> (c: Tree) -> Eq(…(…)(…(…)))(true) -> Data(delayed(…(…))(c))"
         },
         {
-          "name": "IO.bench_x86_tree",
-          "file": "lib/io.disp",
-          "typeSig": "Tree -> Tree -> Tree -> IO(Tree)"
+          "name": "translated_refines_m_aux",
+          "file": "lib/theories/checker_refinement.disp",
+          "typeSig": "(D: Tree -> Tree) -> (M: Tree -> Tree) -> (c: Tree) -> (d: Tree) -> Eq(D(c))(d) -> Data(…(…)(c)) -> Data(…(…)(c))"
         },
         {
-          "name": "IO.install_x86",
-          "file": "lib/io.disp",
-          "typeSig": "Tree -> Tree -> Tree -> Nat -> …(…) -> …(…)"
+          "name": "translated_refines_sc_aux",
+          "file": "lib/theories/checker_refinement.disp",
+          "typeSig": "(D: Tree -> Tree) -> (h_sc: (c: Tree) -> Eq(…(…))(true) -> Eq(…(…))(true)) -> (M: Tree -> Tree) -> (c: Tree) -> Data(delayed(…(…))(c)) -> Data(delayed(…(…))(c))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:ReprView:fn",
+      "dom": "Tree",
+      "cod": "ReprView",
+      "kind": "fn",
+      "count": 4,
+      "label": "cert_walk_repr_view, store_pipeline_lookup_view (4)",
+      "morphisms": [
+        {
+          "name": "cert_walk_repr_view",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (label: Tree) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> ReprView(Tree)(Bool)"
+        },
+        {
+          "name": "store_pipeline_lookup_view",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> (q: Tree) -> ReprView(FlatEnv)(Tree)"
+        },
+        {
+          "name": "ReprCell.to_view",
+          "file": "lib/virtual_double/repr.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (label: Tree) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> C) -> (g: B -> D) -> (cell: …(…)(eA)(eC)(f)(g)) -> ReprView(A)(C)"
+        },
+        {
+          "name": "ReprCell.observe_view",
+          "file": "lib/virtual_double/repr.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (O: Type_0) -> (label: Tree) -> (R: A -> B -> Type_0) -> (S: C -> D -> Type_0) -> (spec: A -> C) -> (fast: B -> D) -> (cell: …(…)(R)(S)(spec)(fast)) -> (encode: A -> B) -> (enter: (a: A) -> R(a)(encode(a))) -> (observe: C -> O) -> (read: D -> O) -> (exit: (c: C) -> (d: D) -> S(c)(d) -> Eq(…(…))(read(d))) -> ReprView(A)(O)"
         }
       ],
       "twoCellIds": []
@@ -4988,6 +6093,58 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Bits5:Bits5:fn",
+      "dom": "Bits5",
+      "cod": "Bits5",
+      "kind": "fn",
+      "count": 3,
+      "label": "inc5, lfsr5_step (3)",
+      "morphisms": [
+        {
+          "name": "inc5",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Bits5 -> Bits5"
+        },
+        {
+          "name": "lfsr5_step",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Bits5 -> Bool -> Bits5"
+        },
+        {
+          "name": "lfsr5_bit",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Bits5 -> Bool -> Bits5"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketSet:BucketSet:fn",
+      "dom": "BucketSet",
+      "cod": "BucketSet",
+      "kind": "fn",
+      "count": 3,
+      "label": "outer_set, bucket_insert (3)",
+      "morphisms": [
+        {
+          "name": "outer_set",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "(m: BucketSet) -> (k: Tree) -> (v: BucketTable) -> BucketSet"
+        },
+        {
+          "name": "bucket_insert",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "BucketSet -> Tree -> Tree -> Tree -> BucketSet"
+        },
+        {
+          "name": "set_put",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "BucketSet -> Tree -> BucketSet"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Category:Hom:fn",
       "dom": "Category",
       "cod": "Hom",
@@ -5009,6 +6166,32 @@
           "name": "Category.comp3",
           "file": "lib/traits/algebra.disp",
           "typeSig": "(Obj: Type_1) -> (Hom: Obj -> Obj -> Type_0) -> (C: Category(Obj)(Hom)) -> (A: Obj) -> (B: Obj) -> (D: Obj) -> (E: Obj) -> (f: Hom(A)(B)) -> (g: Hom(B)(D)) -> (h: Hom(D)(E)) -> Hom(A)(E)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:E1:R_opt_env:fn",
+      "dom": "E1",
+      "cod": "R_opt_env",
+      "kind": "fn",
+      "count": 3,
+      "label": "cert_node_merge, cert_dep_merge (3)",
+      "morphisms": [
+        {
+          "name": "cert_node_merge",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> (b1: Bool) -> (b2: Bool) -> (env1: E1) -> (env2: E2) -> (d_eq: Eq(b1)(b2)) -> (d_ok: (h: Eq(b1)(true)) -> R(env1)(env2)) -> …(…)(E2)(R)(if)(if)"
+        },
+        {
+          "name": "cert_dep_merge",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (b1: Bool) -> (b2: Bool) -> (d_eq: Eq(b1)(b2)) -> (x1: Pair(Bool)(E1)) -> (x2: Pair(Bool)(E2)) -> (x_rel: …(…)(E2)(R)(x1)(x2)) -> …(…)(E2)(R)(if)(if)"
+        },
+        {
+          "name": "cert_walk_go_cell",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (node: Tree) -> (is_node: Bool) -> (allowed: Tree) -> (e1: E1) -> (e2: E2) -> (r_e: R(e1)(e2)) -> …(…)(E2)(R)(…(…)(allowed)(e1))(…(…)(is_node)(allowed)(e2))"
         }
       ],
       "twoCellIds": []
@@ -5040,6 +6223,32 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:K:Pair:fn",
+      "dom": "K",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 3,
+      "label": "memo_step, memo_pure_step (3)",
+      "morphisms": [
+        {
+          "name": "memo_step",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (get: M -> K -> List(V)) -> (put: M -> K -> V -> M) -> (miss: K -> M -> Pair(V)(M)) -> (k: K) -> (tbl: M) -> Pair(V)(M)"
+        },
+        {
+          "name": "memo_pure_step",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (spec: K -> V) -> (get: M -> K -> List(V)) -> (put: M -> K -> V -> M) -> (k: K) -> (tbl: M) -> Pair(V)(M)"
+        },
+        {
+          "name": "memo_step_at",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (get: M -> K -> List(V)) -> (put: M -> K -> V -> M) -> (k: K) -> (miss: M -> Pair(V)(M)) -> (tbl: M) -> Pair(V)(M)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:List:DiffList:fn",
       "dom": "List",
       "cod": "DiffList",
@@ -5066,6 +6275,32 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:List:DiffRel:fn",
+      "dom": "List",
+      "cod": "DiffRel",
+      "kind": "fn",
+      "count": 3,
+      "label": "DiffRel.concat, DiffRel.of_list (3)",
+      "morphisms": [
+        {
+          "name": "DiffRel.concat",
+          "file": "lib/virtual_double/fold.disp",
+          "typeSig": "(E: Type_0) -> (ys1: List(E)) -> (d1: List(E) -> List(E)) -> (r1: DiffRel(E)(ys1)(d1)) -> (ys2: List(E)) -> (d2: List(E) -> List(E)) -> (r2: DiffRel(E)(ys2)(d2)) -> DiffRel(E)(append_list(ys1)(ys2))(tl -> d1(d2(tl)))"
+        },
+        {
+          "name": "DiffRel.of_list",
+          "file": "lib/virtual_double/fold.disp",
+          "typeSig": "(E: Type_0) -> (xs: List(E)) -> DiffRel(E)(xs)(tl -> append_list(xs)(tl))"
+        },
+        {
+          "name": "rev_dl_rel",
+          "file": "lib/virtual_double/fold_clients.disp",
+          "typeSig": "(xs: List(Nat)) -> DiffRel(Nat)(rev_spec(xs))(rev_dl_go(xs))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:List:Pair:fn",
       "dom": "List",
       "cod": "Pair",
@@ -5087,6 +6322,58 @@
           "name": "rev_eval_bwd",
           "file": "lib/wire/rev.disp",
           "typeSig": "List(RevPrim) -> (d: Nat) -> Pair(…(…))(Word(d)) -> Pair(…(…))(Word(d))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:List:RelCell:fn",
+      "dom": "List",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 3,
+      "label": "FoldCell.induct_l, MapCell.fuse_fold_map (3)",
+      "morphisms": [
+        {
+          "name": "FoldCell.induct_l",
+          "file": "lib/virtual_double/fold.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (O: Type_0) -> (R: B -> C -> Type_0) -> (step_s: B -> A -> B) -> (step_f: C -> A -> C) -> (run: List(A) -> C -> C) -> (empty: FoldCell.nil_l(A)(C)(run)) -> (step_eq: ….cons_l(A)(C)(run)(step_f)) -> (step_cell: …(…)(C)(R)(step_s)(step_f)) -> (obs: B -> O) -> (read: C -> O) -> (exit: (b: B) -> (c: C) -> R(b)(c) -> Eq(…(…))(read(c))) -> (xs: List(A)) -> …(…)(R)(Eq)(b -> obs(…(…)))(c -> read(…(…)(c)))"
+        },
+        {
+          "name": "MapCell.fuse_fold_map",
+          "file": "lib/virtual_double/fold.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (O: Type_0) -> (R: C -> D -> Type_0) -> (f: A -> B) -> (step_s: C -> B -> C) -> (step_f: D -> A -> D) -> (run: List(A) -> D -> D) -> (empty: FoldCell.nil_l(A)(D)(run)) -> (step_eq: ….cons_l(A)(D)(run)(step_f)) -> (step_cell: (x: A) -> …(…)(R)(c -> …(…))(d -> …(…)(x))) -> (obs: C -> O) -> (read: D -> O) -> (exit: (c: C) -> (d: D) -> R(c)(d) -> Eq(…(…))(read(d))) -> (xs: List(A)) -> …(…)(R)(Eq)(c -> obs(…(…)))(d -> read(…(…)(d)))"
+        },
+        {
+          "name": "MapCell.fuse_fold_filter_map",
+          "file": "lib/virtual_double/fold.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (O: Type_0) -> (R: C -> D -> Type_0) -> (p: A -> Bool) -> (f: A -> B) -> (step_s: C -> B -> C) -> (step_f: D -> A -> D) -> (run: List(A) -> D -> D) -> (empty: FoldCell.nil_l(A)(D)(run)) -> (step_eq: (x: A) -> (ys: List(A)) -> (d: D) -> Eq(…(…)(d))(if)) -> (step_cell: (x: A) -> …(…)(R)(c -> …(…))(d -> …(…)(x))) -> (obs: C -> O) -> (read: D -> O) -> (exit: (c: C) -> (d: D) -> R(c)(d) -> Eq(…(…))(read(d))) -> (xs: List(A)) -> …(…)(R)(Eq)(c -> obs(…(…)))(d -> read(…(…)(d)))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Log:Bool:fn",
+      "dom": "Log",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 3,
+      "label": "has_pair_tot, univ_tot (3)",
+      "morphisms": [
+        {
+          "name": "has_pair_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Tree -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "univ_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "Log -> Tree -> Tree -> Bool"
+        },
+        {
+          "name": "min_has_pair",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Log -> Tree -> Tree -> Tree -> Bool"
         }
       ],
       "twoCellIds": []
@@ -5380,6 +6667,32 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:RelCell:RelCell:fn",
+      "dom": "RelCell",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 3,
+      "label": "engine_run_pf_cell, RelPaste (3)",
+      "morphisms": [
+        {
+          "name": "engine_run_pf_cell",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(R)(Eq)(…(…)(val)(pf))(…(…)(ty)(val)(pf))"
+        },
+        {
+          "name": "RelPaste",
+          "file": "lib/virtual_double/cell.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (E: Type_0) -> (F: Type_0) -> (R: A -> B -> Type_0) -> (S: C -> D -> Type_0) -> (T: E -> F -> Type_0) -> (f: A -> C) -> (g: B -> D) -> (h: C -> E) -> (k: D -> F) -> (p: …(…)(R)(S)(f)(g)) -> (q: …(…)(S)(T)(h)(k)) -> …(…)(R)(T)(a -> h(…(…)))(b -> k(g(b)))"
+        },
+        {
+          "name": "MemoCell.rew_eq",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (O: Type_0) -> (R: A -> B -> Type_0) -> (f1: A -> O) -> (f2: A -> O) -> (g1: B -> O) -> (g2: B -> O) -> (ef: (a: A) -> Eq(f1(a))(f2(a))) -> (eg: (b: B) -> Eq(g1(b))(g2(b))) -> (cell: …(…)(R)(Eq)(f2)(g2)) -> …(…)(R)(Eq)(f1)(g1)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:RelType:IsPER:fn",
       "dom": "RelType",
       "cod": "IsPER",
@@ -5453,6 +6766,58 @@
           "name": "stream_map",
           "file": "lib/guarded.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> A -> B -> Stream(A) -> Stream(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Bits5:fn",
+      "dom": "Tree",
+      "cod": "Bits5",
+      "kind": "fn",
+      "count": 3,
+      "label": "nat_mod32, nat_mix_go (3)",
+      "morphisms": [
+        {
+          "name": "nat_mod32",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Tree -> Bits5 -> Bits5"
+        },
+        {
+          "name": "nat_mix_go",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Tree -> Nat -> Bool -> Bool -> Bits5 -> Bits5"
+        },
+        {
+          "name": "hash5_mix",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Tree -> Nat -> Bits5 -> Bits5"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:List:fn",
+      "dom": "Tree",
+      "cod": "List",
+      "kind": "fn",
+      "count": 3,
+      "label": "env_key_hash5_go, env_key_hash5 (3)",
+      "morphisms": [
+        {
+          "name": "env_key_hash5_go",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Tree -> Nat -> List(Bool)"
+        },
+        {
+          "name": "env_key_hash5",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Tree -> List(Bool)"
+        },
+        {
+          "name": "tree_hash5",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "Tree -> List(Bool)"
         }
       ],
       "twoCellIds": []
@@ -5615,6 +6980,27 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:CheckedIndex:Bool:fn",
+      "dom": "CheckedIndex",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 2,
+      "label": "wide_facts, st_use_checked_exports_index (2)",
+      "morphisms": [
+        {
+          "name": "wide_facts",
+          "file": "lib/frontend/checked_exports_impl.disp",
+          "typeSig": "CheckedIndex -> Nat -> Bool"
+        },
+        {
+          "name": "st_use_checked_exports_index",
+          "file": "lib/frontend/checked_exports_impl.disp",
+          "typeSig": "CheckedIndex -> Rows -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Either:Option:functor",
       "dom": "Either",
       "cod": "Option",
@@ -5701,6 +7087,27 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Equiv:ReprCell:fn",
+      "dom": "Equiv",
+      "cod": "ReprCell",
+      "kind": "fn",
+      "count": 2,
+      "label": "ReprCell.of_comm, ReprCell.paste (2)",
+      "morphisms": [
+        {
+          "name": "ReprCell.of_comm",
+          "file": "lib/virtual_double/repr.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> C) -> (g: B -> D) -> (comm: (a: A) -> Eq(….fst(…(…)))(g(….fst(a)))) -> …(…)(eA)(eC)(f)(g)"
+        },
+        {
+          "name": "ReprCell.paste",
+          "file": "lib/virtual_double/repr.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (E: Type_0) -> (F: Type_0) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (eE: Equiv(E)(F)) -> (f: A -> C) -> (g: B -> D) -> (h: C -> E) -> (k: D -> F) -> (p: …(…)(eA)(eC)(f)(g)) -> (q: …(…)(eC)(eE)(h)(k)) -> …(…)(eA)(eE)(a -> h(…(…)))(b -> k(g(b)))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:FinType:Bool:fn",
       "dom": "FinType",
       "cod": "Bool",
@@ -5717,6 +7124,27 @@
           "name": "FinType.exists",
           "file": "lib/worlds.disp",
           "typeSig": "FinType -> Tree -> Bool -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:FlatEnv:FlatEnv:fn",
+      "dom": "FlatEnv",
+      "cod": "FlatEnv",
+      "kind": "fn",
+      "count": 2,
+      "label": "flat_prune, min_flat_prune (2)",
+      "morphisms": [
+        {
+          "name": "flat_prune",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "FlatEnv -> FlatEnv"
+        },
+        {
+          "name": "min_flat_prune",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "FlatEnv -> FlatEnv"
         }
       ],
       "twoCellIds": []
@@ -5801,6 +7229,27 @@
           "name": "Transport.fn_const",
           "file": "lib/transport.disp",
           "typeSig": "(C: Type_0) -> (F: Type_0 -> RelType) -> IsTransport(F) -> IsTransport(X -> …(…)(…(…)))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Key:Rows:fn",
+      "dom": "Key",
+      "cod": "Rows",
+      "kind": "fn",
+      "count": 2,
+      "label": "dedup_by, dedup_bucketed (2)",
+      "morphisms": [
+        {
+          "name": "dedup_by",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(key: Key) -> (xs: Rows) -> Rows"
+        },
+        {
+          "name": "dedup_bucketed",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(key: Key) -> (slot: Key) -> (xs: Rows) -> Rows"
         }
       ],
       "twoCellIds": []
@@ -5969,6 +7418,48 @@
           "name": "sum_array_chunk4",
           "file": "lib/wire/array_sum.disp",
           "typeSig": "Mem -> W"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:MemoCell:MemoCell:fn",
+      "dom": "MemoCell",
+      "cod": "MemoCell",
+      "kind": "fn",
+      "count": 2,
+      "label": "MemoCell.stateful_step, MemoCell.compose (2)",
+      "morphisms": [
+        {
+          "name": "MemoCell.stateful_step",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (spec: K -> V) -> (get: M -> K -> List(V)) -> (put: M -> K -> V -> M) -> (miss: K -> M -> Pair(V)(M)) -> (miss_cell: …(…)(M)(…(…)(get))(spec)(miss)) -> (put_ok: …(…)(M)(…(…)(get))(spec)(put)) -> …(…)(M)(…(…)(get))(spec)(…(…)(get)(put)(miss))"
+        },
+        {
+          "name": "MemoCell.compose",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (M: Type_0) -> (Inv: Unit -> M -> Type_0) -> (f: A -> B) -> (g: B -> C) -> (step1: A -> M -> Pair(B)(M)) -> (step2: B -> M -> Pair(C)(M)) -> (c1: …(…)(M)(Inv)(f)(step1)) -> (c2: …(…)(M)(Inv)(g)(step2)) -> …(…)(M)(Inv)(…(…)(f)(g))(…(…)(M)(step1)(step2))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:MemoCell:RelCell:fn",
+      "dom": "MemoCell",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 2,
+      "label": "MemoCell.step_list, MemoCell.map (2)",
+      "morphisms": [
+        {
+          "name": "MemoCell.step_list",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (Inv: Unit -> M -> Type_0) -> (spec: K -> V) -> (step: K -> M -> Pair(V)(M)) -> (cell: …(…)(M)(Inv)(spec)(step)) -> (x: K) -> (vs_s: List(V)) -> (vs_f: M -> List(V)) -> (tail_cell: …(…)(Inv)(Eq)(_u -> vs_s)(vs_f)) -> …(…)(Inv)(Eq)(_u -> …(…)(vs_s))(tbl -> cons(….fst)(vs_f(….snd)))"
+        },
+        {
+          "name": "MemoCell.map",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (Inv: Unit -> M -> Type_0) -> (spec: K -> V) -> (step: K -> M -> Pair(V)(M)) -> (cell: …(…)(M)(Inv)(spec)(step)) -> (run_spec: List(K) -> List(V)) -> (run_fast: List(K) -> M -> List(V)) -> (s_nil: Eq(run_spec(()))(())) -> (s_cons: (k: K) -> (ks: List(K)) -> Eq(run_spec(…(…)))(cons(…(…))(run_spec(ks)))) -> (f_nil: (tbl: M) -> Eq(…(…)(tbl))(())) -> (f_cons: (k: K) -> (ks: List(K)) -> (tbl: M) -> Eq(…(…)(tbl))(cons(….fst)(…(…)(….snd)))) -> (ks: List(K)) -> …(…)(Inv)(Eq)(_u -> run_spec(ks))(run_fast(ks))"
         }
       ],
       "twoCellIds": []
@@ -6221,6 +7712,27 @@
           "name": "CartS1.pullback",
           "file": "lib/presheaf/cart_s1.disp",
           "typeSig": "(m: Nat) -> (n: Nat) -> CartCube.Hom(m)(n) -> CartS1.Pot(n) -> CartS1.Pot(m)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:R_trie_env:fn",
+      "dom": "Nat",
+      "cod": "R_trie_env",
+      "kind": "fn",
+      "count": 2,
+      "label": "trie_env_empty_rel, trie_env_encode_rel (2)",
+      "morphisms": [
+        {
+          "name": "trie_env_empty_rel",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> R_trie_env(d)(hash)(min_flat_empty)(trie_env_empty(d))"
+        },
+        {
+          "name": "trie_env_encode_rel",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (f: FlatEnv) -> R_trie_env(d)(hash)(f)(trie_env_encode(d)(hash)(f))"
         }
       ],
       "twoCellIds": []
@@ -6536,6 +8048,27 @@
           "name": "Cube.funext",
           "file": "lib/presheaf/cubical.disp",
           "typeSig": "(A: Type_0) -> (B: Cube.PSh) -> (f: A -> B.fst(num)) -> (g: A -> B.fst(num)) -> (a: A) -> …(…)(…(…))(g(a)) -> …(…)(B)(f)(g)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ReflectSpec:SimSquare:fn",
+      "dom": "ReflectSpec",
+      "cod": "SimSquare",
+      "kind": "fn",
+      "count": 2,
+      "label": "try_pass_simsquare, vdc_end_to_end_compose (2)",
+      "morphisms": [
+        {
+          "name": "try_pass_simsquare",
+          "file": "lib/virtual_double/reflect.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (I: Type_0) -> (O: Type_0) -> (spec: A -> B) -> (enter: A -> I) -> (run: C -> I -> O) -> (expect: A -> B -> O) -> (valid: C -> C -> Bool) -> (refl: …(…)(O)(enter)(run)(valid)) -> (pass: C -> C) -> (c: C) -> …(…)(run)(expect)(c) -> …(…)(run)(expect)(…(…)(pass)(c))"
+        },
+        {
+          "name": "vdc_end_to_end_compose",
+          "file": "lib/virtual_double/reflect.disp",
+          "typeSig": "(A: Type_0) -> (O: Type_0) -> (C: Type_0) -> (I: Type_0) -> (spec: A -> O) -> (fast: A -> O) -> (horiz_eq: (a: A) -> Eq(fast(a))(spec(a))) -> (enter_c: A -> I) -> (run_c: C -> I -> O) -> (expect: A -> O -> O) -> (valid: C -> C -> Bool) -> (refl: …(…)(O)(enter_c)(run_c)(valid)) -> (ps: List(C -> C)) -> (c0: C) -> …(…)(run_c)(expect)(c0) -> …(…)(run_c)(expect)(…(…)(valid)(c0))"
         }
       ],
       "twoCellIds": []
@@ -6982,6 +8515,48 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Tree:RefinesType:fn",
+      "dom": "Tree",
+      "cod": "RefinesType",
+      "kind": "fn",
+      "count": 2,
+      "label": "no_memo_refines_param, prod_refines_param (2)",
+      "morphisms": [
+        {
+          "name": "no_memo_refines_param",
+          "file": "lib/theories/prod_translator.disp",
+          "typeSig": "(init_env: Tree) -> (step_pf: Tree -> Tree -> Tree -> Tree -> Tree) -> (import_ty: Tree -> Tree -> Tree -> Tree) -> (M: Tree -> Tree) -> RefinesType(M)(…(…)(M))(…(…)(step_pf)(import_ty))(same_claim_check)"
+        },
+        {
+          "name": "prod_refines_param",
+          "file": "lib/theories/prod_translator.disp",
+          "typeSig": "(init_env: Tree) -> (step_pf: Tree -> Tree -> Tree -> Tree -> Tree) -> (import_ty: Tree -> Tree -> Tree -> Tree) -> (M: Tree -> Tree) -> RefinesType(M)(…(…)(M))(…(…)(step_pf)(import_ty))(same_claim_check)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Rows:fn",
+      "dom": "Tree",
+      "cod": "Rows",
+      "kind": "fn",
+      "count": 2,
+      "label": "put, tbl_put (2)",
+      "morphisms": [
+        {
+          "name": "put",
+          "file": "lib/frontend/export_index_impl.disp",
+          "typeSig": "Tree -> Rows -> Rows"
+        },
+        {
+          "name": "tbl_put",
+          "file": "lib/virtual_double/dedup_clients.disp",
+          "typeSig": "Tree -> Rows -> Rows"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Tree:Scorer:fn",
       "dom": "Tree",
       "cod": "Scorer",
@@ -6998,6 +8573,48 @@
           "name": "Scorer.of_guard",
           "file": "lib/search/scorer.disp",
           "typeSig": "(g: Tree -> Tree -> Tree) -> (old: Tree) -> (cost: Scorer) -> Scorer"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:TrieEnv:Bool:fn",
+      "dom": "TrieEnv",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 2,
+      "label": "trie_e_pruned, trie_has_typed_go (2)",
+      "morphisms": [
+        {
+          "name": "trie_e_pruned",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "TrieEnv -> Bool"
+        },
+        {
+          "name": "trie_has_typed_go",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "TrieEnv -> (d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:V:RelCell:fn",
+      "dom": "V",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 2,
+      "label": "MemoCell.bind, MemoCell.cons_cell (2)",
+      "morphisms": [
+        {
+          "name": "MemoCell.bind",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(V: Type_0) -> (W: Type_0) -> (M: Type_0) -> (Inv: Unit -> M -> Type_0) -> (v: V) -> (st1: M -> Pair(V)(M)) -> (c1: …(…)(Inv)(…(…)(Inv))(_u -> v)(st1)) -> (k_spec: V -> W) -> (k_step: V -> M -> Pair(W)(M)) -> (c2: …(…)(M)(Inv)(k_spec)(k_step)) -> …(…)(Inv)(…(…)(Inv))(_u -> k_spec(v))(…(…)(M)(st1)(k_step))"
+        },
+        {
+          "name": "MemoCell.cons_cell",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(V: Type_0) -> (M: Type_0) -> (Inv: Unit -> M -> Type_0) -> (v0: V) -> (st0: M -> Pair(V)(M)) -> (head_cell: …(…)(Inv)(…(…)(Inv))(_u -> v0)(st0)) -> (vs_s: List(V)) -> (vs_f: M -> List(V)) -> (tail_cell: …(…)(Inv)(Eq)(_u -> vs_s)(vs_f)) -> …(…)(Inv)(Eq)(_u -> …(…)(vs_s))(tbl -> cons(….fst)(vs_f(….snd)))"
         }
       ],
       "twoCellIds": []
@@ -7109,6 +8726,38 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:ArithOp:Bool:fn",
+      "dom": "ArithOp",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "arith_op_valid_step",
+      "morphisms": [
+        {
+          "name": "arith_op_valid_step",
+          "file": "lib/virtual_double/reflect.disp",
+          "typeSig": "ArithOp -> ArithOp -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ArithOp:Nat:fn",
+      "dom": "ArithOp",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "arith_op_eval",
+      "morphisms": [
+        {
+          "name": "arith_op_eval",
+          "file": "lib/virtual_double/reflect.disp",
+          "typeSig": "ArithOp -> Nat -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:ArithOp:OpSpec:fn",
       "dom": "ArithOp",
       "cod": "OpSpec",
@@ -7168,6 +8817,22 @@
           "name": "bit_eval_raw",
           "file": "lib/wire/bit_expr.disp",
           "typeSig": "BitExpr -> (d: Nat) -> Nat -> Word(d) -> Word(d)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Bits5:List:fn",
+      "dom": "Bits5",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "bits5_to_list",
+      "morphisms": [
+        {
+          "name": "bits5_to_list",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Bits5 -> List(Bool)"
         }
       ],
       "twoCellIds": []
@@ -7365,6 +9030,134 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:BucketEnv:BucketEnv:fn",
+      "dom": "BucketEnv",
+      "cod": "BucketEnv",
+      "kind": "fn",
+      "count": 1,
+      "label": "bucket_prune",
+      "morphisms": [
+        {
+          "name": "bucket_prune",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "BucketEnv -> BucketEnv"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketEnv:Tree:fn",
+      "dom": "BucketEnv",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "check_eq_tot",
+      "morphisms": [
+        {
+          "name": "check_eq_tot",
+          "file": "lib/theories/store_filters.disp",
+          "typeSig": "BucketEnv -> Tree -> Tree -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketMap:Rows:fn",
+      "dom": "BucketMap",
+      "cod": "Rows",
+      "kind": "fn",
+      "count": 1,
+      "label": "key_bucket",
+      "morphisms": [
+        {
+          "name": "key_bucket",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(idx: BucketMap) -> (b: Tree) -> Rows"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketSet:Bool:fn",
+      "dom": "BucketSet",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "set_has",
+      "morphisms": [
+        {
+          "name": "set_has",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "BucketSet -> Tree -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketSet:BucketTable:fn",
+      "dom": "BucketSet",
+      "cod": "BucketTable",
+      "kind": "fn",
+      "count": 1,
+      "label": "outer_get",
+      "morphisms": [
+        {
+          "name": "outer_get",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "(m: BucketSet) -> (k: Tree) -> BucketTable"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketSet:Rows:fn",
+      "dom": "BucketSet",
+      "cod": "Rows",
+      "kind": "fn",
+      "count": 1,
+      "label": "bucket_at",
+      "morphisms": [
+        {
+          "name": "bucket_at",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "BucketSet -> Tree -> Tree -> Rows"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketTable:BucketTable:fn",
+      "dom": "BucketTable",
+      "cod": "BucketTable",
+      "kind": "fn",
+      "count": 1,
+      "label": "tbl_set",
+      "morphisms": [
+        {
+          "name": "tbl_set",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "(m: BucketTable) -> (k: Tree) -> (v: Rows) -> BucketTable"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:BucketTable:Rows:fn",
+      "dom": "BucketTable",
+      "cod": "Rows",
+      "kind": "fn",
+      "count": 1,
+      "label": "tbl_get",
+      "morphisms": [
+        {
+          "name": "tbl_get",
+          "file": "lib/frontend/assoc_set.disp",
+          "typeSig": "(m: BucketTable) -> (k: Tree) -> Rows"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Budget:Nat:fn",
       "dom": "Budget",
       "cod": "Nat",
@@ -7541,6 +9334,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:E1:RefinesType:fn",
+      "dom": "E1",
+      "cod": "RefinesType",
+      "kind": "fn",
+      "count": 1,
+      "label": "cert_walk_refines",
+      "morphisms": [
+        {
+          "name": "cert_walk_refines",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> RefinesType(…(…))(…(…)(h2))(id_comb)(tree_eq)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Eff:Eff:fn",
       "dom": "Eff",
       "cod": "Eff",
@@ -7621,6 +9430,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Eq:DiffRel:fn",
+      "dom": "Eq",
+      "cod": "DiffRel",
+      "kind": "fn",
+      "count": 1,
+      "label": "FoldCell.difflist_r",
+      "morphisms": [
+        {
+          "name": "FoldCell.difflist_r",
+          "file": "lib/virtual_double/fold.disp",
+          "typeSig": "(A: Type_0) -> (E: Type_0) -> (step_s: A -> List(E) -> List(E)) -> (step_f: A -> List(E) -> List(E) -> List(E) -> List(E)) -> (run_s: List(A) -> List(E)) -> (run_f: List(A) -> List(E) -> List(E)) -> (s_nil: Eq(run_s(()))(())) -> (s_cons: (x: A) -> (ys: List(A)) -> Eq(run_s(…(…)))(step_s(x)(run_s(ys)))) -> (f_nil: (tl: List(E)) -> Eq(…(…)(tl))(tl)) -> (f_cons: (x: A) -> (ys: List(A)) -> (tl: List(E)) -> Eq(…(…)(tl))(…(…)(…(…))(tl))) -> (step_cell: ….step_dl(A)(E)(step_s)(step_f)) -> (xs: List(A)) -> DiffRel(E)(run_s(xs))(run_f(xs))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Equiv:Glue:fn",
       "dom": "Equiv",
       "cod": "Glue",
@@ -7685,6 +9510,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Equiv:ReprCell2:fn",
+      "dom": "Equiv",
+      "cod": "ReprCell2",
+      "kind": "fn",
+      "count": 1,
+      "label": "ReprCell2.of_comm",
+      "morphisms": [
+        {
+          "name": "ReprCell2.of_comm",
+          "file": "lib/virtual_double/repr.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> A -> C) -> (g: B -> B -> D) -> (comm: (a1: A) -> (a2: A) -> Eq(….fst(…(…)))(g(…(…))(….fst(a2)))) -> …(…)(eA)(eC)(f)(g)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Equiv:Stage:fn",
       "dom": "Equiv",
       "cod": "Stage",
@@ -7712,6 +9553,54 @@
           "name": "Bridge.equiv_to_ua",
           "file": "lib/presheaf/bridge.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> Equiv(A)(B) -> Kan.TypeLine(….discrete(A))(Cube.discrete(B))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:FlatEnv:Bool:fn",
+      "dom": "FlatEnv",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "flat_e_pruned",
+      "morphisms": [
+        {
+          "name": "flat_e_pruned",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "FlatEnv -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:FlatEnv:BucketEnv:fn",
+      "dom": "FlatEnv",
+      "cod": "BucketEnv",
+      "kind": "fn",
+      "count": 1,
+      "label": "encode_env",
+      "morphisms": [
+        {
+          "name": "encode_env",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "FlatEnv -> BucketEnv"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:FlatEnv:R_env:fn",
+      "dom": "FlatEnv",
+      "cod": "R_env",
+      "kind": "fn",
+      "count": 1,
+      "label": "encode_env_rel",
+      "morphisms": [
+        {
+          "name": "encode_env_rel",
+          "file": "lib/theories/store_refinement.disp",
+          "typeSig": "(f: FlatEnv) -> R_env(f)(encode_env(f))"
         }
       ],
       "twoCellIds": []
@@ -7776,6 +9665,54 @@
           "name": "Gpd.comp_fun_lawful",
           "file": "lib/groupoid.disp",
           "typeSig": "(ObA: Type_0) -> (HomA: ObA -> ObA -> Type_0) -> (idA: (x: ObA) -> HomA(x)(x)) -> (compA: (x: ObA) -> (y: ObA) -> (z: ObA) -> HomA(x)(y) -> …(…)(z) -> …(…)(z)) -> (ObB: Type_0) -> (HomB: ObB -> ObB -> Type_0) -> (idB: (x: ObB) -> HomB(x)(x)) -> (compB: (x: ObB) -> (y: ObB) -> (z: ObB) -> HomB(x)(y) -> …(…)(z) -> …(…)(z)) -> (ObC: Type_0) -> (HomC: ObC -> ObC -> Type_0) -> (idC: (x: ObC) -> HomC(x)(x)) -> (compC: (x: ObC) -> (y: ObC) -> (z: ObC) -> HomC(x)(y) -> …(…)(z) -> …(…)(z)) -> (G: ….Fun(ObB)(HomB)(ObC)(HomC)) -> (F: ….Fun(ObA)(HomA)(ObB)(HomB)) -> …(…)(idC)(compC)(G) -> …(…)(compB)(F) -> …(…)(compC)(…(…)(F))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:HandlerOf:EngineRun:fn",
+      "dom": "HandlerOf",
+      "cod": "EngineRun",
+      "kind": "fn",
+      "count": 1,
+      "label": "engine_with",
+      "morphisms": [
+        {
+          "name": "engine_with",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> E -> Bool -> HandlerOf(E) -> Tree -> EngineRun(E)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:HandlerOf:HandlerCell:fn",
+      "dom": "HandlerOf",
+      "cod": "HandlerCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "open_handler_compose_cell",
+      "morphisms": [
+        {
+          "name": "open_handler_compose_cell",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (is_ext: Tree -> Bool) -> (ext1: HandlerOf(E1)) -> (ext2: HandlerOf(E2)) -> (base1: HandlerOf(E1)) -> (base2: HandlerOf(E2)) -> (ext_cell: …(…)(E2)(R)(ext1)(ext2)) -> (base_cell: …(…)(E2)(R)(base1)(base2)) -> …(…)(E2)(R)(…(…)(ext1)(base1))(…(…)(is_ext)(ext2)(base2))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:HandlerOf:HandlerOf:fn",
+      "dom": "HandlerOf",
+      "cod": "HandlerOf",
+      "kind": "fn",
+      "count": 1,
+      "label": "open_handler_extend",
+      "morphisms": [
+        {
+          "name": "open_handler_extend",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> Tree -> Bool -> HandlerOf(E) -> HandlerOf(E) -> HandlerOf(E)"
         }
       ],
       "twoCellIds": []
@@ -8064,6 +10001,70 @@
           "name": "Items.item_map",
           "file": "lib/stream.disp",
           "typeSig": "[V] [X] [Y] X -> Y -> …(…) -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:K:RelCell:fn",
+      "dom": "K",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "MemoCell.cache_at",
+      "morphisms": [
+        {
+          "name": "MemoCell.cache_at",
+          "file": "lib/virtual_double/memo.disp",
+          "typeSig": "(K: Type_0) -> (V: Type_0) -> (M: Type_0) -> (spec: K -> V) -> (get: M -> K -> List(V)) -> (put: M -> K -> V -> M) -> (k: K) -> (miss: M -> Pair(V)(M)) -> (miss_cell: …(…)(…(…))(…(…)(…(…)))(_u -> spec(k))(miss)) -> (put_ok: …(…)(M)(…(…)(get))(spec)(put)) -> …(…)(…(…))(…(…)(…(…)))(_u -> spec(k))(…(…)(put)(k)(miss))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Key:Bool:fn",
+      "dom": "Key",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "key_set_has",
+      "morphisms": [
+        {
+          "name": "key_set_has",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(slot: Key) -> (idx: BucketMap) -> (k: Tree) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Key:BucketMap:fn",
+      "dom": "Key",
+      "cod": "BucketMap",
+      "kind": "fn",
+      "count": 1,
+      "label": "key_set_put",
+      "morphisms": [
+        {
+          "name": "key_set_put",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(slot: Key) -> (k: Tree) -> (idx: BucketMap) -> BucketMap"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Key:SetCell:fn",
+      "dom": "Key",
+      "cod": "SetCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "key_set_empty",
+      "morphisms": [
+        {
+          "name": "key_set_empty",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(slot: Key) -> SetCell(BucketMap)(key_set_has(slot))(())(())"
         }
       ],
       "twoCellIds": []
@@ -8429,6 +10430,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:MapLaw:RelCell:fn",
+      "dom": "MapLaw",
+      "cod": "RelCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "HashMap.put_cell",
+      "morphisms": [
+        {
+          "name": "HashMap.put_cell",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(get: Tree -> Tree -> Tree) -> (put: Tree -> Tree -> Tree) -> (hl: MapLaw(get)(put)) -> (row: Tree) -> …(…)(…(…))(HashMapRel(get))(cons(row))(m -> put(m)(row))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Mask:Mask:fn",
       "dom": "Mask",
       "cod": "Mask",
@@ -8577,6 +10594,22 @@
       ]
     },
     {
+      "id": "hom:Nat:Bits5:fn",
+      "dom": "Nat",
+      "cod": "Bits5",
+      "kind": "fn",
+      "count": 1,
+      "label": "key_hash5_mix",
+      "morphisms": [
+        {
+          "name": "key_hash5_mix",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "Nat -> Tree -> Bits5 -> Bits5"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Nat:Budget:fn",
       "dom": "Nat",
       "cod": "Budget",
@@ -8657,6 +10690,54 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Nat:HandlerCell:fn",
+      "dom": "Nat",
+      "cod": "HandlerCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_typed_handler_cell",
+      "morphisms": [
+        {
+          "name": "trie_typed_handler_cell",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (row: Tree) -> …(…)(TrieEnv)(…(…)(hash))(flat_typed_handler(row))(trie_typed_handler(d)(hash)(row))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:HandlerOf:fn",
+      "dom": "Nat",
+      "cod": "HandlerOf",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_typed_handler",
+      "morphisms": [
+        {
+          "name": "trie_typed_handler",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> HandlerOf(TrieEnv)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:HashMapRel:fn",
+      "dom": "Nat",
+      "cod": "HashMapRel",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_hash_rel",
+      "morphisms": [
+        {
+          "name": "trie_hash_rel",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (rows: Rows) -> HashMapRel(…(…)(hash))(rows)(trie_hash_build(d)(hash)(rows))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Nat:Lru:fn",
       "dom": "Nat",
       "cod": "Lru",
@@ -8668,6 +10749,38 @@
           "name": "Lru.empty",
           "file": "lib/lru.disp",
           "typeSig": "Nat -> Lru"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:MapEmpty:fn",
+      "dom": "Nat",
+      "cod": "MapEmpty",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_hash_empty_ok",
+      "morphisms": [
+        {
+          "name": "trie_hash_empty_ok",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> MapEmpty(trie_empty(d))(trie_hash_get(d)(hash))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:MapLaw:fn",
+      "dom": "Nat",
+      "cod": "MapLaw",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_hash_law",
+      "morphisms": [
+        {
+          "name": "trie_hash_law",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> MapLaw(trie_hash_get(d)(hash))(trie_hash_put(d)(hash))"
         }
       ],
       "twoCellIds": []
@@ -8734,6 +10847,22 @@
           "name": "Nat.cmp",
           "file": "lib/nat.disp",
           "typeSig": "Nat -> Nat -> Ordering"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:RefinesType:fn",
+      "dom": "Nat",
+      "cod": "RefinesType",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_cert_walk_refines",
+      "morphisms": [
+        {
+          "name": "trie_cert_walk_refines",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> RefinesType(flat_cert_checker)(…(…)(hash))(id_comb)(tree_eq)"
         }
       ],
       "twoCellIds": []
@@ -8816,6 +10945,22 @@
           "name": "word_root",
           "file": "lib/wire/bit_proof.disp",
           "typeSig": "(d: Nat) -> (env: Nat -> Word(d)) -> (rule: ShiftRule) -> (e: ShiftExpr) -> Valid(…(…)(env))(e)(shift_rule_apply(rule)(e))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Nat:View:fn",
+      "dom": "Nat",
+      "cod": "View",
+      "kind": "fn",
+      "count": 1,
+      "label": "view_tree_map_lookup",
+      "morphisms": [
+        {
+          "name": "view_tree_map_lookup",
+          "file": "lib/virtual_double/repr_clients.disp",
+          "typeSig": "(d: Nat) -> (k: Tree) -> View(Rows -> Tree)"
         }
       ],
       "twoCellIds": []
@@ -9189,17 +11334,33 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:RelCell:RelCell:fn",
-      "dom": "RelCell",
+      "id": "hom:ReflectSpec:RelCell:fn",
+      "dom": "ReflectSpec",
       "cod": "RelCell",
       "kind": "fn",
       "count": 1,
-      "label": "RelPaste",
+      "label": "try_pass_relcell",
       "morphisms": [
         {
-          "name": "RelPaste",
-          "file": "lib/virtual_double/cell.disp",
-          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (E: Type_0) -> (F: Type_0) -> (R: A -> B -> Type_0) -> (S: C -> D -> Type_0) -> (T: E -> F -> Type_0) -> (f: A -> C) -> (g: B -> D) -> (h: C -> E) -> (k: D -> F) -> (p: …(…)(R)(S)(f)(g)) -> (q: …(…)(S)(T)(h)(k)) -> …(…)(R)(T)(a -> h(…(…)))(b -> k(g(b)))"
+          "name": "try_pass_relcell",
+          "file": "lib/virtual_double/reflect.disp",
+          "typeSig": "(A: Type_0) -> (C: Type_0) -> (I: Type_0) -> (O: Type_0) -> (enter: A -> I) -> (run: C -> I -> O) -> (valid: C -> C -> Bool) -> (refl: …(…)(O)(enter)(run)(valid)) -> (pass: C -> C) -> …(…)(…(…))(…(…)(run))(c -> c)(try_pass(C)(valid)(pass))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:RelCell:EngineCell:fn",
+      "dom": "RelCell",
+      "cod": "EngineCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "eff_engine_cell",
+      "morphisms": [
+        {
+          "name": "eff_engine_cell",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (h1: HandlerOf(E1)) -> (h2: HandlerOf(E2)) -> (h_cell: …(…)(E2)(R)(h1)(h2)) -> (branch: Tree) -> …(…)(E2)(R)(…(…)(p1)(h1))(…(…)(E2)(p2)(h2))"
         }
       ],
       "twoCellIds": []
@@ -9314,6 +11475,38 @@
           "name": "Round.dropped_spent",
           "file": "lib/stream.disp",
           "typeSig": "[St] [V] RoundOf(St)(V) -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Rows:DedupCell:fn",
+      "dom": "Rows",
+      "cod": "DedupCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "DedupCell.induct",
+      "morphisms": [
+        {
+          "name": "DedupCell.induct",
+          "file": "lib/virtual_double/dedup.disp",
+          "typeSig": "(xs: Rows) -> (key: Key) -> (S: Type_0) -> (R: S -> Rows -> Type_0) -> (run: Loop(S)) -> (contains: Has(S)) -> (put: Add(S)) -> (empty: DedupCell.nil(S)(run)) -> (step: …(…)(S)(run)(contains)(put)) -> (read: DedupCell.read(S)(R)(contains)) -> (write: DedupCell.write(S)(R)(put)) -> …(…)(S)(R)(run)(xs)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Rows:HashMapRel:fn",
+      "dom": "Rows",
+      "cod": "HashMapRel",
+      "kind": "fn",
+      "count": 1,
+      "label": "HashMap.build_rel",
+      "morphisms": [
+        {
+          "name": "HashMap.build_rel",
+          "file": "lib/virtual_double/hash_map.disp",
+          "typeSig": "(rows: Rows) -> (empty: Tree) -> (get: Tree -> Tree -> Tree) -> (put: Tree -> Tree -> Tree) -> (he: MapEmpty(empty)(get)) -> (hl: MapLaw(get)(put)) -> HashMapRel(get)(rows)(hash_map_build(rows)(empty)(put))"
         }
       ],
       "twoCellIds": []
@@ -9655,6 +11848,38 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Tree:EngineRun:fn",
+      "dom": "Tree",
+      "cod": "EngineRun",
+      "kind": "fn",
+      "count": 1,
+      "label": "engine_go",
+      "morphisms": [
+        {
+          "name": "engine_go",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "Tree -> (E: Type_0) -> E -> Bool -> HandlerOf(E) -> EngineRun(E)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:HandlerOf:fn",
+      "dom": "Tree",
+      "cod": "HandlerOf",
+      "kind": "fn",
+      "count": 1,
+      "label": "flat_typed_handler",
+      "morphisms": [
+        {
+          "name": "flat_typed_handler",
+          "file": "lib/theories/trie_checker_e2e.disp",
+          "typeSig": "Tree -> HandlerOf(FlatEnv)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Tree:Machine:opt",
       "dom": "Tree",
       "cod": "Machine",
@@ -9705,17 +11930,33 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Tree:Rows:fn",
+      "id": "hom:Tree:ReprView2:fn",
       "dom": "Tree",
-      "cod": "Rows",
+      "cod": "ReprView2",
       "kind": "fn",
       "count": 1,
-      "label": "put",
+      "label": "ReprCell2.to_view",
       "morphisms": [
         {
-          "name": "put",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Rows -> Rows"
+          "name": "ReprCell2.to_view",
+          "file": "lib/virtual_double/repr.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (label: Tree) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> A -> C) -> (g: B -> B -> D) -> (cell: …(…)(eA)(eC)(f)(g)) -> ReprView2(A)(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:TrieEnv:fn",
+      "dom": "Tree",
+      "cod": "TrieEnv",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_env_push_other",
+      "morphisms": [
+        {
+          "name": "trie_env_push_other",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "Tree -> Tree -> TrieEnv -> TrieEnv"
         }
       ],
       "twoCellIds": []
@@ -9732,6 +11973,38 @@
           "name": "View.of_equiv2",
           "file": "lib/search/refine.disp",
           "typeSig": "(A: SetType_0) -> (B: SetType_0) -> (C: SetType_0) -> (D: SetType_0) -> (label: Tree) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> A -> C) -> (g: B -> B -> D) -> (comm: (a: A) -> (b: A) -> Eq(….fst(…(…)))(g(…(…))(….fst(b)))) -> ViewFn2(A)(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:TrieEnv:Tree:fn",
+      "dom": "TrieEnv",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_resolve_head_go",
+      "morphisms": [
+        {
+          "name": "trie_resolve_head_go",
+          "file": "lib/theories/trie_fast_ops.disp",
+          "typeSig": "TrieEnv -> (d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:TrieEnv:TrieEnv:fn",
+      "dom": "TrieEnv",
+      "cod": "TrieEnv",
+      "kind": "fn",
+      "count": 1,
+      "label": "trie_env_prune",
+      "morphisms": [
+        {
+          "name": "trie_env_prune",
+          "file": "lib/theories/trie_memo_checker.disp",
+          "typeSig": "TrieEnv -> TrieEnv"
         }
       ],
       "twoCellIds": []
@@ -9766,6 +12039,22 @@
           "name": "Unit.eq",
           "file": "lib/eq.disp",
           "typeSig": "Unit -> Unit -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Unit:HandlerCell:fn",
+      "dom": "Unit",
+      "cod": "HandlerCell",
+      "kind": "fn",
+      "count": 1,
+      "label": "open_handler_compose_cell_go",
+      "morphisms": [
+        {
+          "name": "open_handler_compose_cell_go",
+          "file": "lib/theories/engine_refinement.disp",
+          "typeSig": "(u: Unit) -> (E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (is_ext: Tree -> Bool) -> (ext1: HandlerOf(E1)) -> (ext2: HandlerOf(E2)) -> (base1: HandlerOf(E1)) -> (base2: HandlerOf(E2)) -> (ext_cell: …(…)(E2)(R)(ext1)(ext2)) -> (base_cell: …(…)(E2)(R)(base1)(base2)) -> …(…)(E2)(R)(…(…)(ext1)(base1))(…(…)(is_ext)(ext2)(base2))"
         }
       ],
       "twoCellIds": []
@@ -10268,6 +12557,16 @@
   ],
   "optEntries": [
     {
+      "name": "Either.and_then",
+      "file": "lib/either.opt.disp",
+      "line": 19
+    },
+    {
+      "name": "Either.map_left",
+      "file": "lib/either.opt.disp",
+      "line": 33
+    },
+    {
       "name": "sizes_upto",
       "file": "lib/growth.opt.disp",
       "line": 25
@@ -10333,24 +12632,79 @@
       "line": 100
     },
     {
+      "name": "List.enumerate",
+      "file": "lib/list.opt.disp",
+      "line": 139
+    },
+    {
+      "name": "List.flat_map",
+      "file": "lib/list.opt.disp",
+      "line": 175
+    },
+    {
+      "name": "Lru.size",
+      "file": "lib/lru.opt.disp",
+      "line": 65
+    },
+    {
+      "name": "Lru.peek",
+      "file": "lib/lru.opt.disp",
+      "line": 81
+    },
+    {
+      "name": "Lru.put_entry",
+      "file": "lib/lru.opt.disp",
+      "line": 109
+    },
+    {
+      "name": "Lru.get",
+      "file": "lib/lru.opt.disp",
+      "line": 150
+    },
+    {
+      "name": "Merkle.hash",
+      "file": "lib/merkle.opt.disp",
+      "line": 26
+    },
+    {
       "name": "Nat.add",
       "file": "lib/nat.opt.disp",
-      "line": 14
+      "line": 16
     },
     {
       "name": "Nat.dbl",
       "file": "lib/nat.opt.disp",
-      "line": 30
+      "line": 32
     },
     {
       "name": "Nat.saturating_sub",
       "file": "lib/nat.opt.disp",
-      "line": 39
+      "line": 41
     },
     {
       "name": "Nat.checked_sub",
       "file": "lib/nat.opt.disp",
-      "line": 48
+      "line": 50
+    },
+    {
+      "name": "Nat.mul",
+      "file": "lib/nat.opt.disp",
+      "line": 108
+    },
+    {
+      "name": "Nat.pow",
+      "file": "lib/nat.opt.disp",
+      "line": 172
+    },
+    {
+      "name": "Result.and_then",
+      "file": "lib/result.opt.disp",
+      "line": 17
+    },
+    {
+      "name": "Result.map_err",
+      "file": "lib/result.opt.disp",
+      "line": 29
     }
   ]
 }
