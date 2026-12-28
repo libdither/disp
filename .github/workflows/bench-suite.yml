@@ -272,7 +272,7 @@ jobs:
             echo "ERROR: no benchmark shards downloaded" >&2
             exit 1
           fi
-          python3 bench/suite/harness/remote.py init-data-branch _bench_data
+          python3 bench/suite/harness/remote.py init-data-branch --no-workflow _bench_data
           python3 bench/suite/harness/remote.py import \
             --compress --max-file-bytes 2097152 \
             --runs-dir _bench_data/runs _incoming
@@ -297,7 +297,7 @@ jobs:
           set -euo pipefail
           git -C _bench_data config user.name "github-actions[bot]"
           git -C _bench_data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git -C _bench_data add README.md .github/workflows/validate-shard.yml runs merged
+          git -C _bench_data add README.md runs merged
           if git -C _bench_data diff --cached --quiet; then
             echo "bench-data unchanged; nothing to commit"
             exit 0

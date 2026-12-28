@@ -386,18 +386,21 @@ def _gzip_copy(src: Path, dst: Path) -> None:
             shutil.copyfileobj(fin, gz)
 
 
-def init_bench_data_branch(root: Path) -> dict[str, str]:
-    """Ensure orphan bench-data branch scaffolding (README.md, validator workflow, dirs) exists."""
+def init_bench_data_branch(root: Path, *, write_workflow: bool = True) -> dict[str, str]:
+    """Ensure orphan bench-data branch scaffolding (README.md, optional validator workflow, dirs) exists."""
     root = root.resolve()
     (root / "runs").mkdir(parents=True, exist_ok=True)
     (root / "merged").mkdir(parents=True, exist_ok=True)
-    wf_dir = root / ".github" / "workflows"
-    wf_dir.mkdir(parents=True, exist_ok=True)
     readme_path = root / "README.md"
-    wf_path = wf_dir / "validate-shard.yml"
     readme_path.write_text(BENCH_DATA_README, encoding="utf-8")
-    wf_path.write_text(BENCH_DATA_VALIDATE_WORKFLOW, encoding="utf-8")
-    return {"readme": str(readme_path), "workflow": str(wf_path)}
+    out: dict[str, str] = {"readme": str(readme_path)}
+    if write_workflow:
+        wf_dir = root / ".github" / "workflows"
+        wf_dir.mkdir(parents=True, exist_ok=True)
+        wf_path = wf_dir / "validate-shard.yml"
+        wf_path.write_text(BENCH_DATA_VALIDATE_WORKFLOW, encoding="utf-8")
+        out["workflow"] = str(wf_path)
+    return out
 
 
 def import_shard_dir(
@@ -875,8 +878,13 @@ def cmd_init_data_branch(argv: list[str]) -> int:
         description="Write/refresh orphan bench-data branch README.md and PR shard validation workflow.",
     )
     ap.add_argument("target_dir", type=Path, help="Checked-out bench-data worktree directory")
+    ap.add_argument(
+        "--no-workflow",
+        action="store_true",
+        help="Skip writing .github/workflows/validate-shard.yml (required for GITHUB_TOKEN pushes without workflows scope)",
+    )
     args = ap.parse_args(argv)
-    written = init_bench_data_branch(args.target_dir)
+    written = init_bench_data_branch(args.target_dir, write_workflow=not args.no_workflow)
     print(json.dumps(written, indent=2))
     return 0
 
