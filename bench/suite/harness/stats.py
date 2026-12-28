@@ -1569,7 +1569,7 @@ def summarize_campaign(
     }
 
     out_path = campaign_dir / "summary.json"
-    out_path.write_text(json.dumps(summary, indent=2) + "\n")
+    out_path.write_text(json.dumps(summary, separators=(",", ":")) + "\n")
     return summary
 
 

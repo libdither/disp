@@ -29,6 +29,7 @@ allowed_shared_libs_strict = [
     "libgcc_s\\.so",
     "libphobos",
     "libdruntime",
+    "libz\\.so",
     "ld-linux",
     "linux-vdso",
 ]
@@ -41,6 +42,7 @@ allowed_shared_libs_idiomatic = [
     "libgcc_s\\.so",
     "libphobos",
     "libdruntime",
+    "libz\\.so",
     "ld-linux",
     "linux-vdso",
 ]
@@ -153,8 +155,8 @@ incr_build_cmd = [
 
 [backends.ldc2.profiles.dev]
 kind = "compile"
-build_cmd = ["ldc2", "-O0", "-od={build_dir}", "-of={out}", "{src}"]
-multi_build_cmd = ["ldc2", "-O0", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+build_cmd = ["ldc2", "-O0", "--fp-contract=off", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["ldc2", "-O0", "--fp-contract=off", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/d/incr_build.py",
@@ -162,7 +164,7 @@ incr_build_cmd = [
     "--build-dir", "{build_dir}",
     "--src-dir", "{src_dir}",
     "--out", "{out}",
-    "--flags=-O0",
+    "--flags=-O0 --fp-contract=off",
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
@@ -185,8 +187,8 @@ run_cmd = ["{out}"]
 
 [backends.ldc2.profiles.max]
 kind = "compile"
-build_cmd = ["ldc2", "-O3", "-mcpu=native", "-flto=full", "--fp-contract=off", "-od={build_dir}", "-of={out}", "{src}"]
-multi_build_cmd = ["ldc2", "-O3", "-mcpu=native", "-flto=full", "--fp-contract=off", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
+build_cmd = ["ldc2", "-O3", "-mcpu=native", "-flto=full", "-linker=lld", "--fp-contract=off", "-od={build_dir}", "-of={out}", "{src}"]
+multi_build_cmd = ["ldc2", "-O3", "-mcpu=native", "-flto=full", "-linker=lld", "--fp-contract=off", "-od={build_dir}", "-I={src_dir}", "-of={out}", "{srcs}"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/d/incr_build.py",
@@ -195,7 +197,7 @@ incr_build_cmd = [
     "--src-dir", "{src_dir}",
     "--out", "{out}",
     "--flags=-O3 -mcpu=native -flto=full --fp-contract=off",
-    "--ldflags=-O3 -mcpu=native -flto=full --fp-contract=off",
+    "--ldflags=-O3 -mcpu=native -flto=full -linker=lld --fp-contract=off",
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]

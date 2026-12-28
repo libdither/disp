@@ -373,6 +373,12 @@ def _raw_content_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _compact_json_bytes(path: Path) -> bytes:
+    """Serialize JSON compactly (no indentation whitespace) for size-capped bench-data imports."""
+    obj = json.loads(path.read_text(encoding="utf-8"))
+    return (json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8")
+
+
 def _gzip_copy(src: Path, dst: Path) -> None:
     """Deterministically gzip src to dst (mtime=0 for reproducible bytes)."""
     with src.open("rb") as fin, dst.open("wb") as raw_out:
@@ -420,10 +426,12 @@ def import_shard_dir(
                 f"manifest.json exceeds {max_file_bytes} bytes ({manifest_size}) in {shard_dir}"
             )
         summary_src = shard_dir / "summary.json"
-        if summary_src.is_file() and not resummarize and summary_src.stat().st_size > max_file_bytes:
-            raise ShardValidationError(
-                f"summary.json exceeds {max_file_bytes} bytes ({summary_src.stat().st_size}) in {shard_dir}"
-            )
+        if summary_src.is_file() and not resummarize:
+            sum_size = len(_compact_json_bytes(summary_src)) if compress else summary_src.stat().st_size
+            if sum_size > max_file_bytes:
+                raise ShardValidationError(
+                    f"summary.json exceeds {max_file_bytes} bytes ({sum_size}) in {shard_dir}"
+                )
         if not (compress and src_raw.name == "raw.jsonl"):
             raw_size = src_raw.stat().st_size
             if raw_size > max_file_bytes:
@@ -487,7 +495,10 @@ def import_shard_dir(
         else:
             shutil.copy2(src_raw, stage_dir / src_raw.name)
         if (shard_dir / "summary.json").is_file() and not resummarize:
-            shutil.copy2(shard_dir / "summary.json", stage_dir / "summary.json")
+            if compress:
+                (stage_dir / "summary.json").write_bytes(_compact_json_bytes(shard_dir / "summary.json"))
+            else:
+                shutil.copy2(shard_dir / "summary.json", stage_dir / "summary.json")
         os.rename(stage_dir, dest_dir)
     except Exception:
         shutil.rmtree(stage_dir, ignore_errors=True)
@@ -495,6 +506,8 @@ def import_shard_dir(
 
     if resummarize or not (dest_dir / "summary.json").is_file():
         _try_summarize(dest_dir)
+        if compress and (dest_dir / "summary.json").is_file():
+            (dest_dir / "summary.json").write_bytes(_compact_json_bytes(dest_dir / "summary.json"))
     if max_file_bytes is not None and (dest_dir / "summary.json").is_file():
         sum_size = (dest_dir / "summary.json").stat().st_size
         if sum_size > max_file_bytes:

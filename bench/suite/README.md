@@ -117,7 +117,7 @@ python bench/suite/harness/remote.py run <remote-host> --workload bench --compre
 
 [.github/workflows/bench-suite.yml](../../.github/workflows/bench-suite.yml) runs weekly (Sunday 08:00 UTC) and on manual `workflow_dispatch` across `ubuntu-latest` (`x86_64`) and `ubuntu-24.04-arm` (`aarch64`).
 
-- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,node,disp`), `blocks` (default `3`), `rounds` (default `5`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
+- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,node,disp`), `blocks` (default `2`), `rounds` (default `5`, with `--compile-rounds 1`), `profiles` (default `check,dev,opt,verified`; `verify.py` always checks all profiles including `max` LTO), `tracks` (default `strict-algo,verified`), `scale_sizes` (default `32,128`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
 - Each arch job runs `verify.py --jobs 4` and `runner.py --machine-slug github-ci-<arch> --allow-noisy --compress-raw`, uploading `bench-shard-<arch>`.
 - The `aggregate` job checks out (or initializes) the orphan `bench-data` branch (keeping `main` history lean without Git LFS), imports the new compressed shards via `remote.py import --compress --max-file-bytes 2097152`, regenerates `merged/merged.json` + `merged/report.html` across all accumulated historical shards, uploads the report artifact, and commits the update to `bench-data`.
 - External contributors can submit shards from their own hardware via a PR targeting `bench-data` adding only `runs/<machine_slug>/<campaign_id>/{manifest.json,raw.jsonl.gz,summary.json}`; the branch's `.github/workflows/validate-shard.yml` validates append-only paths, the 2 MiB file limit, gzip compression, SCHEMA v1 compliance, and clean aggregation using `main`'s trusted harness.
@@ -138,12 +138,13 @@ Combine all local and imported shards under `bench/suite/runs/` into `merged.jso
 python bench/suite/harness/aggregate.py
 ```
 
-To export a `/status`-compatible paired Disp-vs-C `NativeRun` v2 JSON (validated by `website/src/lib/status/native-measurements.ts`) or a multi-language bridge JSON:
+To export a `/status`-compatible paired Disp-vs-C `NativeRun` v2 JSON (validated by `website/src/lib/status/native-measurements.ts`), a multi-language bridge JSON, or the compact privacy-safe `/status` Cross-Compiler Suite payload (`bench-suite-status-v1`):
 
 ```bash
 python bench/suite/harness/aggregate.py \
   --export-status-json bench/suite/runs/merged/status-bridge.json \
-  --export-status-native bench/suite/runs/merged/native-v2.json
+  --export-status-native bench/suite/runs/merged/native-v2.json \
+  --export-status-suite website/src/lib/status/bench-suite.json
 ```
 
 To inspect `report.html` in a browser locally, start the repo's file server ([scripts/dev-server.sh](../../scripts/dev-server.sh)) and open `bench/suite/runs/merged/report.html`.
