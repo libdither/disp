@@ -255,6 +255,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 - **Verified algebraic-effect kernels:**
   - The production kernel ([`core/kernel.disp`](core/kernel.disp)) replays certificates (`check_cert`) over eight effect families (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, and opt-in `IntensionalOp`), with type predicates issuing separate `TyOp` requests. Untrusted proof search ([`lib/theories/auto.disp`](lib/theories/auto.disp)) runs outside the kernel.
   - A standalone minimal reference kernel ([`core/min_kernel.disp`](core/min_kernel.disp)) shrinks the trusted flat-store checker (`M_sym`) and anchors certified transfer chains so faster untrusted checkers can be verified inside Disp ([`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md)).
+  - Two standalone C programs ([`core/chk/`](core/chk/README.md)) re-check exported `min_kernel` certificates without any Disp tool: one runs the locked `check_cert` tree, the other implements the proof rules directly.
   - A separate 10-tier proof-power extension hierarchy ([`core/power_kernels.disp`](core/power_kernels.disp)) stacks on `eff_engine` without being imported by `core/kernel.disp`.
 - **Direct Lean 4 and Rocq 9 soundness proofs:** Soundness is proved directly on the compiled binary trees of `core/kernel.disp`, `core/min_kernel.disp`, and `core/power_kernels.disp` (pinned in `core/*.lock.json` and exported by [`core/export.py`](core/export.py) and [`core/export_min.py`](core/export_min.py)) in both **Lean 4** ([`core/lean/`](core/lean/)) and **Rocq 9** ([`core/rocq/`](core/rocq/)), with zero `sorry`/`Admitted` and zero custom axioms (`./core/verify.sh --strict`, `./core/verify_min.sh --strict`, `./core/verify_ext.sh --strict`).
 - **Native codegen & hardware targets:** Pure-Disp x86-64 lowering ([`lib/x86/`](lib/x86/)) compiles all 10 [Computer Language Benchmarks Game](bench/clbg/README.md) tasks from ordinary Disp. Checked lowering and proof suites also cover [AArch64](lib/aarch64/), [WebAssembly](lib/wasm/), and [Vulkan SPIR-V GPU](lib/gpu/).
@@ -297,6 +298,7 @@ for i in {0..13}; do
 done
 scripts/verify-proofs.sh
 ./core/verify_min.sh --strict
+python core/chk/test.py
 ```
 
 See [`test/MIGRATION.md`](test/MIGRATION.md) for suite coverage and [`.github/workflows/test.yml`](.github/workflows/test.yml) for the full CI matrix.
@@ -361,6 +363,7 @@ core/                             -- verified kernels & direct Lean 4 / Rocq 9 s
   power_kernels.disp              --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
   lean/, rocq/                    --   direct compiled-tree proofs (`verify.sh`, `verify_min.sh`, `verify_ext.sh`)
   export.py, export_min.py        --   lockfile verification (`*.lock.json`) and proof exporters
+  chk/                            --   two standalone C checkers for `min_kernel` certificates
 
 lib/                              -- the language and compiler, written in Disp
   frontend/, tools/               --   parser, elaborator, checked loader, CLI, and linter

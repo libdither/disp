@@ -1,0 +1,93 @@
+// Certificates for the two C checkers. The `accept_` and `reject_` prefixes give the expected verdict.
+// `core/chk/test.py` also takes every certificate that `core/kernel.test.disp` builds.
+// lint-allow-file(no-tree-type)
+raw open use raw "../../lib/surface.disp"
+raw open use raw "../../lib/theories/auto.disp"
+raw open use raw "../../lib/theories/tactics.disp"
+raw let Bench := use "../../lib/theories/rule_elim_bench.disp"
+raw let Witness := use raw "../../lib/theories/min_witness_bundle.disp"
+raw let Translator := use "../../lib/theories/prod_translator.disp"
+raw let min_cert := Translator.D_prod
+
+raw open use "../../lib/nat.disp"
+raw let spec_add := Nat.add
+raw let nat_sub_lib := Nat.saturating_sub
+raw let nat_pred_lib := Nat.pred
+raw open use "../../lib/nat.opt.disp"
+raw let fast_add := Nat.add
+
+// ---- Proofs from the kernel suite: recursion, induction, transfer and tree folds ----
+
+raw accept_nat_add := Bench.cert_nat_add
+raw accept_add_rhs := min_cert(Bench.cert_add_rhs)
+raw accept_ackermann := min_cert(Bench.cert_ack)
+raw accept_reuse_left := min_cert(Bench.cert_reuse_left)
+raw accept_fold_add := min_cert(Bench.cert_tr_add)
+raw accept_fold_ackermann := min_cert(Bench.cert_tr_ack)
+
+// ---- The refinement proofs that Lean and Rocq replay too ----
+
+raw accept_witness_hop1 := Witness.cert_mhop1
+raw accept_witness_hop2 := Witness.cert_mhop2
+
+// ---- A W fold. Its proof names type programs that differ between the two kernels, so it is built for min_kernel. ----
+
+raw let Min := use raw "../min_kernel.disp"
+raw let fold_to_unit := seal(Min.w_rec_h, {_a, _f, _ih} => t)
+raw let fold_step := pi_check(256).with_k(pi_check(256).with_k(pi_check(256).with_k(p_check(256).with_k(t))))
+raw accept_w_fold := Cert.new(ROW_HYBRID, [], Min.Fn(Min.W(Min.Bool, {_} => Min.Unit), Min.Unit), fold_to_unit,
+	w_rec_check(256).with_k(fold_step))
+
+// ---- Library claims and a rewrite guard, certified by the function that guards call ----
+
+raw let certify := {entries} =>
+	if let Stem((_, cert)) = certify_imports_row(ROW_FULL, CHECK_DEPTH, CHECK_FUEL, [], entries) { min_cert(cert) } else { t }
+raw let binary := Nat -> Nat -> Nat
+raw let rec same_add := {a, b} => if (is_zero(a)) { t } else { same_add(nat_pred(a), b) }
+raw accept_library_nat := certify([("sub", Nat -> Nat -> Nat, nat_sub_lib), ("pred", Nat -> Nat, nat_pred_lib)])
+raw accept_guard_nat_add := certify([
+	("old", binary, spec_add),
+	("new", binary, fast_add),
+	("rewrite", {a : Nat} -> {b : Nat} -> Eq(fast_add(a, b), spec_add(a, b)), same_add)
+])
+
+// ---- False claims and forbidden steps ----
+
+raw let check := p_check(512).with_k(t)
+raw let intro := pi_check(512).with_k(check)
+raw let claim := {T, v, pf} => Cert.new(ROW_FULL, [], T, v, pf)
+raw reject_empty := claim(Empty, t, check)
+raw reject_unit_to_empty := claim(Fn(Unit, Empty), {_} => t, intro)
+raw reject_zero_is_one := claim(Eq(0, 1), t, check)
+raw reject_type_in_type := claim(Type_1, Type_1, u_check(512).with_k(check))
+raw let rec endless := {_} => (t, endless)
+raw reject_infinite_w := claim(W(Unit, {_} => Unit), endless(t), wop_check(512).with_k((check, intro)))
+raw reject_bare_pure := claim(Empty, t, eff_pure(true))
+raw reject_no_proof := claim(Unit, t, t)
+raw reject_incomplete_proof := Cert.new(ROW_IND, [], Fn(Nat, Nat), Nat.dbl, intro)
+
+// A program may return the encoding of variable 0. It must not pass for the variable itself.
+raw let same_as := {n, v} => v == n
+raw accept_identity := claim(Pi(Nat, same_as), {n} => n, intro)
+raw reject_forged_variable := claim(Pi(Nat, same_as), {_n} => (2, 0), intro)
+
+// Splitting a value of abstract type takes Cap.Intensional, in the certificate and in every importer.
+raw let split_abstract := {row} => {
+	let split := p_split(1).with_k((check, check, check))
+	let pf := pi_check(512).with_k(pi_check(512).with_k(split))
+	Cert.new(row, [], Pi(Type_0, {A} => Fn(A, Nat)), {_A, _x} => 0, pf)
+}
+raw let importing := {row, deps} => Cert.new(row, deps, Unit, t, check)
+raw accept_intensional := split_abstract(ROW_INTENSIONAL)
+raw accept_intensional_import := importing(ROW_INTENSIONAL, [accept_intensional])
+raw reject_missing_intensional := split_abstract(ROW_FULL)
+raw reject_intensional_import := importing(ROW_FULL, [accept_intensional])
+raw reject_unknown_capability := importing([(7, t)], [])
+
+// A dependency only helps when its own certificate checks.
+raw accept_shared_import := importing(ROW_FULL, [accept_nat_add, importing(ROW_FULL, [accept_nat_add])])
+raw let rec diamond := {n} => if (is_zero(n)) { accept_nat_add } else { let c := diamond(nat_pred(n)); importing(ROW_FULL, [c, c]) }
+raw accept_import_diamond := diamond(40)
+raw reject_false_import := importing(ROW_FULL, [reject_empty])
+raw reject_nested_false_import := importing(ROW_FULL, [importing(ROW_FULL, [reject_empty])])
+raw reject_malformed_import := importing(ROW_FULL, [t])

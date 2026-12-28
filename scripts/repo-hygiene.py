@@ -26,6 +26,7 @@ ACTIVE_DOCS = [
     "CONTINUOUS_RSI.md",
     "FOUNDATIONS.md",
     "scripts/README.md",
+    "core/chk/README.md",
     "bench/antt/README.md",
     "bench/assoc/README.md",
     "bench/proposals/README.md",
