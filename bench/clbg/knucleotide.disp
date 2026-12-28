@@ -1,165 +1,105 @@
-// Pure ordinary Disp CLBG `k-nucleotide` using certified `WordBuf` hash table (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `k-nucleotide` using zero-copy `IO.with_stdin_buf` and stdlib `HashMap`
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
-raw open use raw "../../lib/buf.disp"
+raw open use raw "../../lib/f64.disp"
+raw open use raw "../../lib/u64_ops.disp"
+raw open use raw "../../lib/array.disp"
+raw open use raw "../../lib/bytes.disp"
+raw open use raw "../../lib/hashmap.disp"
 raw let eff_bind := IO.bind
 
-raw let U_ZERO := U64.zero
-raw let U_ONE := U64.one
-raw let U_TWO := U64.of_nat(2)
-raw let U_THREE := U64.of_nat(3)
-raw let U_FOUR := U64.of_nat(4)
-raw let U_SIX := U64.of_nat(6)
-raw let U_TEN := U64.of_nat(10)
-raw let U_12 := U64.of_nat(12)
-raw let U_16 := U64.of_nat(16)
-raw let U_18 := U64.of_nat(18)
-raw let U_46 := U64.of_nat(46)
-raw let U_48 := U64.of_nat(48)
+raw let rec find_three := {inp, i, end} =>
+	if (end <= i + 3u) { end }
+	else if (U64.eq(Array.get8(inp, i), 62u) && U64.eq(Array.get8(inp, i + 1u), 84u)
+		&& U64.eq(Array.get8(inp, i + 2u), 72u) && U64.eq(Array.get8(inp, i + 3u), 82u)) {
+		let nl := Bytes.find_u8(inp, i + 4u, end, 10u)
+		if (nl < end) { nl + 1u } else { end }
+	} else { find_three(inp, i + 1u, end) }
 
-raw let rec parse_u64 := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+raw let base_code := {c} =>
+	if (U64.eq(c, 97u) || U64.eq(c, 65u)) { 0u }
+	else if (U64.eq(c, 116u) || U64.eq(c, 84u)) { 3u }
+	else if (U64.eq(c, 99u) || U64.eq(c, 67u)) { 1u }
+	else if (U64.eq(c, 103u) || U64.eq(c, 71u)) { 2u }
+	else { 4u }
 
-raw let U_1000 := parse_u64("1000", U_ZERO)
-raw let U_200000 := parse_u64("200000", U_ZERO)
-raw let HASH_MULT := parse_u64("11400714819323198485", U_ZERO)
-
-// WordBuf layout (2M words = 16 MB demand-zero):
-//   words     0 ..    15: k=1 (0..3) and k=2 (0..15) direct count table
-//   words  4096 ..  4096 + 524287: open-addressed hash table (262144 slots x 2 words: (tag_key, count))
-//   bytes 4259840 .. : decoded >THREE base sequence (0=A, 1=C, 2=G, 3=T)
-raw let BUF_WORDS := U64.shl(U_ONE, U64.of_nat(21))
-raw let HT_BASE := U64.of_nat(4096)
-raw let HT_MASK := U64.sub(U64.shl(U_ONE, U_18), U_ONE)
-raw let SEQ_BASE := U64.shl(U64.add(HT_BASE, U64.shl(U_ONE, U64.of_nat(19))), U_THREE)
-
-raw let rec u64_to_str_go := {v, acc} =>
-	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+raw let rec decode_seq := {inp, i, end, seq, n} =>
+	if (U64.eq(i, end) || U64.eq(Array.get8(inp, i), 62u)) { (n, seq) }
 	else {
-		let d := U64.to_nat(U64.rem_u(v, U_TEN))
-		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
-	}
-
-raw let rec fmt_fixed3 := {k, v, acc} =>
-	if (U64.is_zero(k)) { acc }
-	else {
-		let d := U64.to_nat(U64.rem_u(v, U_TEN))
-		fmt_fixed3(U64.sub(k, U_ONE), U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
-	}
-
-raw let fmt_pct := {cnt, total} => {
-	let val := U64.div_u(U64.add(U64.mul(U_200000, cnt), total), U64.add(total, total))
-	let ip := U64.div_u(val, U_1000)
-	let fp := U64.rem_u(val, U_1000)
-	raw_str_concat([u64_to_str_go(ip, []), ".", fmt_fixed3(U_THREE, fp, [])])
-}
-
-raw let rec skip_nl := {xs} =>
-	if (xs.is_nil) { [] }
-	else if (xs.head == 10) { xs.tail }
-	else { skip_nl(xs.tail) }
-
-raw let rec find_three := {xs} =>
-	if (xs.is_nil) { [] }
-	else if (xs.head == 62 && not(xs.tail.is_nil) && xs.tail.head == 84 &&
-		not(xs.tail.tail.is_nil) && xs.tail.tail.head == 72 &&
-		not(xs.tail.tail.tail.is_nil) && xs.tail.tail.tail.head == 82) {
-		skip_nl(xs.tail)
-	} else { find_three(xs.tail) }
-
-raw let base_u8 := {c} =>
-	if (c == 97 || c == 65) { U_ZERO }
-	else if (c == 116 || c == 84) { U_THREE }
-	else if (c == 99 || c == 67) { U_ONE }
-	else if (c == 103 || c == 71) { U_TWO }
-	else { U_FOUR }
-
-raw let rec decode_to_buf := {b, xs, len_u} =>
-	if (xs.is_nil || xs.head == 62) { (len_u, b) }
-	else {
-		let code := base_u8(xs.head)
-		if (U64.eq(code, U_FOUR)) { decode_to_buf(b, xs.tail, len_u) }
+		let code := base_code(Array.get8(inp, i))
+		if (U64.eq(code, 4u)) { decode_seq(inp, i + 1u, end, seq, n) }
 		else {
-			let b1 := WordBuf.set8(b, U64.add(SEQ_BASE, len_u), code)
-			decode_to_buf(b1, xs.tail, U64.inc(len_u))
+			let seq1 := Array.set8(seq, n, code)
+			decode_seq(inp, i + 1u, end, seq1, n + 1u)
 		}
 	}
 
-raw let rec count_k1_go := {b, i, end} =>
-	if (U64.eq(i, end)) { b }
+raw let rec count_k1 := {seq, cnts, i, end} =>
+	if (U64.eq(i, end)) { cnts }
 	else {
-		let code := WordBuf.get8(b, i)
-		let b1 := WordBuf.set(b, code, U64.inc(WordBuf.get(b, code)))
-		count_k1_go(b1, U64.inc(i), end)
+		let cnts1 := Array.inc(cnts, Array.get8(seq, i))
+		count_k1(seq, cnts1, i + 1u, end)
 	}
 
-raw let rec count_k2_go := {b, i, end, prev} =>
-	if (U64.eq(i, end)) { b }
+raw let rec count_k2 := {seq, cnts, i, end, prev} =>
+	if (U64.eq(i, end)) { cnts }
 	else {
-		let cur := WordBuf.get8(b, i)
-		let idx := U64.add(U_FOUR, U64.bit_or(U64.shl(prev, U_TWO), cur))
-		let b1 := WordBuf.set(b, idx, U64.inc(WordBuf.get(b, idx)))
-		count_k2_go(b1, U64.inc(i), end, cur)
+		let cur := Array.get8(seq, i)
+		let idx := 4u + U64.bit_or(U64.shl(prev, 2u), cur)
+		let cnts1 := Array.inc(cnts, idx)
+		count_k2(seq, cnts1, i + 1u, end, cur)
 	}
 
-// Open-addressed hash table with generation-tagged keys `(k << 48) | key` (no clearing between k's).
-raw let rec ht_inc_probe := {b, slot, tkey} => {
-	let off := U64.add(HT_BASE, U64.shl(slot, U_ONE))
-	let cur := WordBuf.get(b, off)
-	if (U64.eq(cur, tkey)) {
-		let coff := U64.inc(off)
-		WordBuf.set(b, coff, U64.inc(WordBuf.get(b, coff)))
-	} else if (U64.lt_u(cur, U64.shl(U64.shr_u(tkey, U_48), U_48))) {
-		let b1 := WordBuf.set(b, off, tkey)
-		WordBuf.set(b1, U64.inc(off), U_ONE)
-	} else {
-		ht_inc_probe(b, U64.bit_and(U64.inc(slot), HT_MASK), tkey)
-	}
-}
-
-raw let rec ht_get_probe := {b, slot, tkey} => {
-	let off := U64.add(HT_BASE, U64.shl(slot, U_ONE))
-	let cur := WordBuf.get(b, off)
-	if (U64.eq(cur, tkey)) { WordBuf.get(b, U64.inc(off)) }
-	else if (U64.lt_u(cur, U64.shl(U64.shr_u(tkey, U_48), U_48))) { U_ZERO }
-	else { ht_get_probe(b, U64.bit_and(U64.inc(slot), HT_MASK), tkey) }
-}
-
-raw let rec init_key := {b, i, end, acc} =>
+raw let rec init_key := {seq, i, end, acc} =>
 	if (U64.eq(i, end)) { acc }
-	else { init_key(b, U64.inc(i), end, U64.bit_or(U64.shl(acc, U_TWO), WordBuf.get8(b, i))) }
+	else { init_key(seq, i + 1u, end, U64.bit_or(U64.shl(acc, 2u), Array.get8(seq, i))) }
 
-raw let rec build_ht_go := {b, i, end, mask, gen, key} =>
-	if (U64.eq(i, end)) { b }
+raw let rec build_ht := {seq, ht, i, end, mask, key} =>
+	if (U64.eq(i, end)) { ht }
 	else {
-		let key1 := U64.bit_and(U64.bit_or(U64.shl(key, U_TWO), WordBuf.get8(b, i)), mask)
-		let slot := U64.bit_and(U64.shr_u(U64.mul(key1, HASH_MULT), U_46), HT_MASK)
-		let b1 := ht_inc_probe(b, slot, U64.bit_or(gen, key1))
-		build_ht_go(b1, U64.inc(i), end, mask, gen, key1)
+		let key1 := U64.bit_and(U64.bit_or(U64.shl(key, 2u), Array.get8(seq, i)), mask)
+		let ht1 := HashMap.inc(ht, key1)
+		build_ht(seq, ht1, i + 1u, end, mask, key1)
 	}
 
-raw let query_kmer := {b, len_u, k, pat_key} =>
-	if (U64.lt_u(len_u, k)) { (U_ZERO, b) }
+raw let rec build_ht_part := {seq, ht, i, end, mask, key, sh, pref} =>
+	if (U64.eq(i, end)) { ht }
 	else {
-		let mask := U64.sub(U64.shl(U_ONE, U64.shl(k, U_ONE)), U_ONE)
-		let gen := U64.shl(k, U_48)
-		let k_m1 := U64.sub(k, U_ONE)
-		let key0 := init_key(b, SEQ_BASE, U64.add(SEQ_BASE, k_m1), U_ZERO)
-		let b1 := build_ht_go(b, U64.add(SEQ_BASE, k_m1), U64.add(SEQ_BASE, len_u), mask, gen, key0)
-		let pslot := U64.bit_and(U64.shr_u(U64.mul(pat_key, HASH_MULT), U_46), HT_MASK)
-		(ht_get_probe(b1, pslot, U64.bit_or(gen, pat_key)), b1)
+		let key1 := U64.bit_and(U64.bit_or(U64.shl(key, 2u), Array.get8(seq, i)), mask)
+		let ht1 := if (U64.eq(U64.shr_u(key1, sh), pref)) { HashMap.inc(ht, key1) } else { ht }
+		build_ht_part(seq, ht1, i + 1u, end, mask, key1, sh, pref)
+	}
+
+raw let rec max_suffix_bits := {k_bits, max_d, b} =>
+	if (U64.eq(b, k_bits) || max_d < U64.shl(1u, b + 1u)) { b }
+	else { max_suffix_bits(k_bits, max_d, b + 1u) }
+
+raw let query_kmer := {seq, ht, len_u, k, pat} =>
+	if (len_u < k) { (0u, ht) }
+	else {
+		let ht0 := HashMap.clear(ht)
+		let k_bits := k * 2u
+		let mask := U64.shl(1u, k_bits) - 1u
+		let km1 := k - 1u
+		let key0 := init_key(seq, 0u, km1, 0u)
+		let max_d := U64.shr_u(HashMap.cap(ht0), 1u)
+		let rem_bits := max_suffix_bits(k_bits, max_d, 0u)
+		let ht1 :=
+			if (U64.eq(rem_bits, k_bits) || len_u <= max_d) {
+				build_ht(seq, ht0, km1, len_u, mask, key0)
+			} else {
+				build_ht_part(seq, ht0, km1, len_u, mask, key0, rem_bits, U64.shr_u(pat, rem_bits))
+			}
+		(HashMap.get_or(ht1, pat, 0u), ht1)
 	}
 
 raw let entry_before := {a, b} => {
 	let (ka, _, ca) := a
 	let (kb, _, cb) := b
-	if (U64.lt_u(cb, ca)) { true }
-	else if (U64.lt_u(ca, cb)) { false }
-	else { nat_lt(ka, kb) }
+	if (cb < ca) { true } else if (ca < cb) { false } else { nat_lt(ka, kb) }
 }
 
 raw let rec sort_insert := {x, ys} =>
@@ -168,75 +108,68 @@ raw let rec sort_insert := {x, ys} =>
 	else { [ys.head, ...sort_insert(x, ys.tail)] }
 
 raw let rec sort_entries := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else { sort_entries(xs.tail, sort_insert(xs.head, acc)) }
+	if (xs.is_nil) { acc } else { sort_entries(xs.tail, sort_insert(xs.head, acc)) }
 
 raw let base_char := {b} =>
 	if (is_zero(b)) { 65 } else if (b == 1) { 67 } else if (b == 2) { 71 } else { 84 }
 
-raw let rec collect_k2 := {b, i, j, acc} =>
+raw let rec collect_k2 := {cnts, i, j, acc} =>
 	if (i == 4) { acc }
-	else if (j == 4) { collect_k2(b, succ(i), 0, acc) }
+	else if (j == 4) { collect_k2(cnts, succ(i), 0, acc) }
 	else {
 		let id := raw_nat_add(raw_nat_add(raw_nat_add(i, i), raw_nat_add(i, i)), j)
-		let cnt := WordBuf.get(b, U64.add(U_FOUR, U64.of_nat(id)))
-		collect_k2(b, i, succ(j), [(id, [base_char(i), base_char(j)], cnt), ...acc])
+		let cnt := Array.get(cnts, 4u + U64.of_nat(id))
+		collect_k2(cnts, i, succ(j), [(id, [base_char(i), base_char(j)], cnt), ...acc])
 	}
 
 raw let rec render_table := {entries, total, acc} =>
 	if (entries.is_nil) { raw_str_concat(raw_rev(acc)) }
 	else {
 		let (_, ks, cnt) := entries.head
-		let row := raw_str_concat([ks, " ", fmt_pct(cnt, total), [10]])
-		render_table(entries.tail, total, [row, ...acc])
+		let pct :=
+			if (U64.is_zero(total)) { "0.000" }
+			else { Bytes.fmt_f64(100.0 *. F64.from_i64(cnt) /. F64.from_i64(total), 3u) }
+		render_table(entries.tail, total, [raw_str_concat([ks, " ", pct, [10]]), ...acc])
 	}
 
-raw let rec pack_pat := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else { pack_pat(xs.tail, U64.bit_or(U64.shl(acc, U_TWO), U64.of_nat(xs.head))) }
+raw let fmt_query := {cnt, pat} => raw_str_concat([Bytes.u64_to_str(cnt), [9], pat, [10]])
 
-raw let PAT_3 := pack_pat([2, 2, 3], U_ZERO)
-raw let PAT_4 := pack_pat([2, 2, 3, 0], U_ZERO)
-raw let PAT_6 := pack_pat([2, 2, 3, 0, 3, 3], U_ZERO)
-raw let PAT_12 := pack_pat([2, 2, 3, 0, 3, 3, 3, 3, 0, 0, 3, 3], U_ZERO)
-raw let PAT_18 := pack_pat([2, 2, 3, 0, 3, 3, 3, 3, 0, 0, 3, 3, 3, 0, 3, 0, 2, 3], U_ZERO)
-
-raw let fmt_query := {cnt, pat_str} =>
-	raw_str_concat([u64_to_str_go(cnt, []), [9], pat_str, [10]])
-
-raw solve := {input} =>
-	WordBuf.with_zeros(BUF_WORDS, {b} => {
-		let (len_u, b1) := decode_to_buf(b, find_three(input), U_ZERO)
-		let seq_end := U64.add(SEQ_BASE, len_u)
-		let b2 := count_k1_go(b1, SEQ_BASE, seq_end)
-		let e1 := sort_entries([
-			(0, "A", WordBuf.get(b2, U_ZERO)),
-			(1, "C", WordBuf.get(b2, U_ONE)),
-			(2, "G", WordBuf.get(b2, U_TWO)),
-			(3, "T", WordBuf.get(b2, U_THREE))
-		], [])
-		let b3 :=
-			if (U64.lt_u(len_u, U_TWO)) { b2 }
-			else { count_k2_go(b2, U64.inc(SEQ_BASE), seq_end, WordBuf.get8(b2, SEQ_BASE)) }
-		let e2 := sort_entries(collect_k2(b3, 0, 0, []), [])
-		let (c3, b4) := query_kmer(b3, len_u, U_THREE, PAT_3)
-		let (c4, b5) := query_kmer(b4, len_u, U_FOUR, PAT_4)
-		let (c6, b6) := query_kmer(b5, len_u, U_SIX, PAT_6)
-		let (c12, b7) := query_kmer(b6, len_u, U_12, PAT_12)
-		let (c18, _b8) := query_kmer(b7, len_u, U_18, PAT_18)
-		let len_m1 := U64.sub(len_u, U_ONE)
-		raw_str_concat([
-			render_table(e1, len_u, []), [10],
-			render_table(e2, len_m1, []), [10],
-			fmt_query(c3, "GGT"),
-			fmt_query(c4, "GGTA"),
-			fmt_query(c6, "GGTATT"),
-			fmt_query(c12, "GGTATTTTAATT"),
-			fmt_query(c18, "GGTATTTTAATTTATAGT")
-		])
+raw solve_knuc := {_, inp, in_len} => {
+	let start := find_three(inp, 0u, in_len)
+	let seq_words := (in_len - start + 7u) / 8u + 1u
+	Array.with_zeros(seq_words, {seq0} => {
+		let (len_u, seq) := decode_seq(inp, start, in_len, seq0, 0u)
+		let (e1, e2) := Array.with_zeros(20u, {c0} => {
+			let c1 := count_k1(seq, c0, 0u, len_u)
+			let c2 := if (len_u < 2u) { c1 } else { count_k2(seq, c1, 1u, len_u, Array.get8(seq, 0u)) }
+			let s1 := sort_entries([
+				(0, "A", Array.get(c2, 0u)), (1, "C", Array.get(c2, 1u)),
+				(2, "G", Array.get(c2, 2u)), (3, "T", Array.get(c2, 3u))
+			], [])
+			(s1, sort_entries(collect_k2(c2, 0, 0, []), []))
+		})
+		let want_cap := if (len_u * 2u < 256u) { 256u } else { len_u * 2u }
+		let ht_cap := if (524288u < want_cap) { 524288u } else { want_cap }
+		HashMap.with_cap(ht_cap, {ht0} => {
+			let (c3, ht1) := query_kmer(seq, ht0, len_u, 3u, 0x2bu)
+			let (c4, ht2) := query_kmer(seq, ht1, len_u, 4u, 0xacu)
+			let (c6, ht3) := query_kmer(seq, ht2, len_u, 6u, 0xacfu)
+			let (c12, ht4) := query_kmer(seq, ht3, len_u, 12u, 0xacff0fu)
+			let (c18, _) := query_kmer(seq, ht4, len_u, 18u, 0xacff0fccbu)
+			raw_str_concat([
+				render_table(e1, len_u, []), [10],
+				render_table(e2, if (len_u < 2u) { 0u } else { len_u - 1u }, []), [10],
+				fmt_query(c3, "GGT"),
+				fmt_query(c4, "GGTA"),
+				fmt_query(c6, "GGTATT"),
+				fmt_query(c12, "GGTATTTTAATT"),
+				fmt_query(c18, "GGTATTTTAATTTATAGT")
+			])
+		})
 	})
+}
 
 raw main := {
-	input <- IO.read_all
-	IO.write_bytes(solve(input))
+	out <- IO.with_stdin_buf(t, solve_knuc)
+	IO.write_bytes(out)
 }

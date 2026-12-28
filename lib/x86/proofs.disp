@@ -671,9 +671,10 @@ let rec x86_drop_n := {n, xs} =>
 
 let x86_fn0_peeled := {prog, arity} => {
 	// Verify standard 5-register callee-save prologue/epilogue (`Push RBX..R14` ... `Pop R14..RBX; Ret`)
-	// and peel those 10 balanced Push/Pop instructions so symbolic `accepts_at` executes the core body directly.
+	// followed by the 5-instruction trap tail, and peel those balanced Push/Pop instructions so symbolic
+	// `accepts_at` executes the core body directly.
 	let body_full := x86_drop_n(20 + arity, prog)
-	let core_len := raw_nat_sub(raw_len(body_full), 15)
+	let core_len := raw_nat_sub(raw_len(body_full), 16)
 	let pro := x86_take_n(5, body_full)
 	let core := x86_take_n(core_len, x86_drop_n(5, body_full))
 	let epi := x86_take_n(6, x86_drop_n(5 + core_len, body_full))

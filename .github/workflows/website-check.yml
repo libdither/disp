@@ -34,11 +34,41 @@ jobs:
         with:
           name: ${{ inputs.snapshot-artifact }}
           path: website/static
+      - id: snapkey
+        name: Compute compiler and playground snapshot keys
+        if: ${{ !inputs.snapshot-artifact && github.event_name != 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          key="$(./scripts/compiler-key.sh)"
+          [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: invalid compiler key: $key" >&2; exit 1; }
+          snap_key="$(python scripts/web-compiler.py --print-key)"
+          [[ "$snap_key" =~ ^[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{16}$ ]] || { echo "ERROR: invalid snapshot key: $snap_key" >&2; exit 1; }
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "snap_key=$snap_key" >> "$GITHUB_OUTPUT"
+      - id: cache_verified_snap
+        name: Restore verified playground compiler snapshot
+        if: ${{ !inputs.snapshot-artifact && github.event_name != 'workflow_dispatch' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: website/static/kernel.snap
+          key: disp-kernel-snap-v2-${{ steps.snapkey.outputs.key }}-${{ steps.snapkey.outputs.snap_key }}
+      - name: Cache website playground compiler snapshot
+        if: ${{ !inputs.snapshot-artifact && github.event_name != 'workflow_dispatch' && steps.cache_verified_snap.outputs.cache-hit != 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: website/static/kernel.snap
+          key: disp-web-snap-v2-${{ steps.snapkey.outputs.key }}-${{ steps.snapkey.outputs.snap_key }}
       - name: Ensure playground compiler snapshot
         if: ${{ !inputs.snapshot-artifact }}
         env:
           DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
-        run: python scripts/web-compiler.py --ensure
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            python scripts/web-compiler.py
+          else
+            python scripts/web-compiler.py --ensure
+          fi
       - name: Typecheck
         working-directory: website
         run: npx svelte-kit sync && npm run check

@@ -5,6 +5,8 @@ open use raw "../list.disp"
 open use raw "cir.disp"
 open use raw "bracket.disp"
 open use raw "expr.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../f64.disp"
 
 let base_env := mk_elab_env(
 	[
@@ -212,3 +214,29 @@ let r_ctor_missing := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("Re
 test r_ctor_missing = ("Err", "missing record field y")
 let r_ctor_unknown := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("Record", [("x", ("Var", "true")), ("z", ("Num", 1))])))
 test r_ctor_unknown = ("Err", "unknown named argument z")
+
+// U64Lit, F64Lit, `/`, `%`, `+.`..`>=.`, and module-scoped `op_add`..`op_le` dispatch
+let u64_env := mk_elab_env(
+	[
+		("op_add", U64.add), ("op_sub", U64.sub),
+		("op_mul", U64.mul), ("op_div", U64.div_u),
+		("op_rem", U64.rem_u), ("op_lt", U64.lt_u),
+		("op_le", U64.le_u),
+		("F64.add", F64.add), ("F64.mul", F64.mul),
+		("F64.lt", F64.lt)
+	],
+	[], true
+)
+test ok_val(elab_expr_to_tree(u64_env, ("U64Lit", "42"))) = U64.of_nat(42)
+test ok_val(elab_expr_to_tree(u64_env, ("U64Lit", "0xff"))) = U64.of_nat(255)
+test ok_val(elab_expr_to_tree(u64_env, ("BinOp", ("+", (("U64Lit", "10"), ("U64Lit", "32")))))) = U64.of_nat(42)
+test ok_val(elab_expr_to_tree(u64_env, ("BinOp", ("/", (("U64Lit", "100"), ("U64Lit", "7")))))) = U64.of_nat(14)
+test ok_val(elab_expr_to_tree(u64_env, ("BinOp", ("%", (("U64Lit", "100"), ("U64Lit", "7")))))) = U64.of_nat(2)
+test ok_val(elab_expr_to_tree(u64_env, ("BinOp", ("<", (("U64Lit", "3"), ("U64Lit", "7")))))) = true
+test ok_val(elab_expr_to_tree(u64_env, ("BinOp", ("+.", (("F64Lit", "1.5"), ("F64Lit", "2.0")))))) = F64.of_dec("3.5")
+test ok_val(elab_expr_to_tree(u64_env, ("BinOp", ("<.", (("F64Lit", "-1.5"), ("F64Lit", "0.5")))))) = true
+// Boundary and >64-bit U64 literal overflow checks
+test ok_val(elab_expr_to_tree(u64_env, ("U64Lit", "18446744073709551615"))) = U64.max
+test ok_val(elab_expr_to_tree(u64_env, ("U64Lit", "0xffffffffffffffff"))) = U64.max
+test elab_expr_to_tree(u64_env, ("U64Lit", "18446744073709551616")).fst = "Err"
+test elab_expr_to_tree(u64_env, ("U64Lit", "0x10000000000000000")).fst = "Err"

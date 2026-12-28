@@ -70,6 +70,8 @@ raw let inl_arrowdef_ty := {val_e} => {
 raw let rec inl_infer_expr := {env, e} => {
 	let (tag, pay) := e
 	if (tag == "Num") { ("Some", ty_var("Nat")) }
+	else if (tag == "U64Lit") { ("Some", ty_var("U64")) }
+	else if (tag == "F64Lit") { ("Some", ty_var("F64")) }
 	else if (tag == "Str") { ("Some", ty_var("String")) }
 	else if (tag == "Leaf") { ("Some", ty_var("Unit")) }
 	else if (tag == "Var") {
@@ -97,10 +99,18 @@ raw let rec inl_infer_expr := {env, e} => {
 		}
 	} else if (tag == "BinOp") {
 		let (op, lr) := pay
-		if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||") {
+		if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="
+			|| op == "<." || op == "<=." || op == ">." || op == ">=." || op == "&&" || op == "||") {
 			("Some", ty_var("Bool"))
-		} else if (op == "+" || op == "-" || op == "*") {
-			("Some", ty_var("Nat"))
+		} else if (op == "+." || op == "-." || op == "*." || op == "/.") {
+			("Some", ty_var("F64"))
+		} else if (op == "+" || op == "-" || op == "*" || op == "/" || op == "%") {
+			let rl := inl_infer_expr(env, lr.fst)
+			if (rl.fst == "Some") { rl }
+			else {
+				let rr := inl_infer_expr(env, lr.snd)
+				if (rr.fst == "Some") { rr } else { ("Some", ty_var("Nat")) }
+			}
 		} else if (op == "++") {
 			inl_infer_expr(env, lr.fst)
 		} else { ("None", t) }

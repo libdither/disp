@@ -62,10 +62,14 @@ pub(crate) struct MorphismEntry {
 #[derive(Default)]
 pub(crate) struct Morphisms {
     map: FxHashMap<u32, MorphismEntry>,
+    mem_pool: Vec<Vec<u64>>,
     pub(crate) hits: u64,
     pub(crate) fallbacks: u64,
     pub(crate) disabled: bool,
 }
+
+/// Default scratch/linear-memory words for tree-ABI native morphisms (32 MB virtual, demand-paged).
+pub(crate) const DEFAULT_TREE_MEM_WORDS: u32 = 4 * 1024 * 1024;
 
 impl Morphisms {
     #[inline]
@@ -189,7 +193,15 @@ impl Arena {
         let Some(tconsts) = self.decode_x86_handle_list(tconsts_handle) else {
             return false;
         };
-        self.register_x86_morphism_bytes(spec, &code, &tconsts, arity, true, 0, use_memo)
+        self.register_x86_morphism_bytes(
+            spec,
+            &code,
+            &tconsts,
+            arity,
+            true,
+            DEFAULT_TREE_MEM_WORDS,
+            use_memo,
+        )
     }
 
     pub(crate) fn register_aarch64_morphism_bytes(
@@ -343,8 +355,17 @@ impl Arena {
         for (w, &h) in words.iter_mut().zip(args) {
             *w = if e.is_tree { h as u64 } else { self.decode_u64_word(h, 6)? };
         }
-        let default_w = if e.is_tree { LEAF_ID as u64 } else { 0 };
-        let mut mem = vec![default_w; e.mem_words as usize];
+        let need = e.mem_words as usize;
+        let mut mem = if need == 0 {
+            Vec::new()
+        } else if e.mem_words == DEFAULT_TREE_MEM_WORDS {
+            self.morphisms
+                .mem_pool
+                .pop()
+                .unwrap_or_else(|| vec![0u64; need])
+        } else {
+            vec![0u64; need]
+        };
         let res = if e.is_tree {
             let nm = e.native.clone();
             match nm
@@ -360,6 +381,11 @@ impl Arena {
                 Err(_) => None,
             }
         };
+        if e.mem_words == DEFAULT_TREE_MEM_WORDS && self.morphisms.mem_pool.len() < 8 {
+            let clear_len = (mem[0] as usize).saturating_add(2).max(256).min(mem.len());
+            mem[..clear_len].fill(0);
+            self.morphisms.mem_pool.push(mem);
+        }
         if res.is_some() {
             self.morphisms.hits += 1;
         } else {

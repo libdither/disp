@@ -35,6 +35,8 @@ jobs:
         with:
           fetch-depth: 2
       - id: diff
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
@@ -44,13 +46,29 @@ jobs:
               --null \
               --files-file "$RUNNER_TEMP/files" \
               --github-output "$GITHUB_OUTPUT"
-          elif git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            git -c core.quotePath=false diff --no-renames --name-only -z HEAD^1 HEAD > "$RUNNER_TEMP/files"
-            python -B scripts/ci_affected.py \
-              --event "$GITHUB_EVENT_NAME" \
-              --null \
-              --files-file "$RUNNER_TEMP/files" \
-              --github-output "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            before="${PUSH_BEFORE:-}"
+            have_range=0
+            if [[ "$before" =~ ^[0-9a-f]{40}$ && "$before" != "0000000000000000000000000000000000000000" ]]; then
+              if ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+                git fetch --no-tags --depth=50 origin "$before" "$GITHUB_SHA" 2>/dev/null || true
+              fi
+              if git merge-base --is-ancestor "$before" HEAD 2>/dev/null; then
+                have_range=1
+              fi
+            fi
+            if [[ "$have_range" -eq 1 ]]; then
+              git -c core.quotePath=false diff --no-renames --name-only -z "$before" HEAD > "$RUNNER_TEMP/files"
+              python -B scripts/ci_affected.py \
+                --event push \
+                --null \
+                --files-file "$RUNNER_TEMP/files" \
+                --github-output "$GITHUB_OUTPUT"
+            else
+              python -B scripts/ci_affected.py \
+                --event push \
+                --github-output "$GITHUB_OUTPUT"
+            fi
           else
             python -B scripts/ci_affected.py \
               --event "$GITHUB_EVENT_NAME" \
@@ -76,19 +94,61 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - id: seed
-        name: Check rolling seed-latest fast path
-        env:
-          DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
+      - id: keys
+        name: Compute compiler and playground cache keys
         run: |
           set -euo pipefail
           key="$(./scripts/compiler-key.sh)"
+          [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: invalid compiler key: $key" >&2; exit 1; }
+          snap_key="$(python scripts/web-compiler.py --print-key)"
+          [[ "$snap_key" =~ ^[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{16}$ ]] || { echo "ERROR: invalid snapshot key: $snap_key" >&2; exit 1; }
           echo "key=$key" >> "$GITHUB_OUTPUT"
-          if [[ "${{ github.event_name }}" == "pull_request" && "${{ needs.changes.outputs.stage0 }}" == "false" ]]; then
+          echo "snap_key=$snap_key" >> "$GITHUB_OUTPUT"
+      - id: cache_bin
+        name: Restore fixpoint-verified native compiler binary
+        if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.stage0 == 'false'
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/disp/ci-native
+          key: disp-native-fp-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.key }}
+      - id: seed
+        name: Check exact cached binary and rolling seed-latest fast path
+        env:
+          DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
+          COMPILER_KEY: ${{ steps.keys.outputs.key }}
+        run: |
+          set -euo pipefail
+          [[ "$COMPILER_KEY" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: invalid COMPILER_KEY: $COMPILER_KEY" >&2; exit 1; }
+          if [[ "${{ github.event_name }}" != "workflow_dispatch" && "${{ needs.changes.outputs.stage0 }}" == "false" ]]; then
+            # Trust boundary: GitHub actions/cache isolates PR caches from main, so main restores
+            # only binaries saved by prior verified main runs (and nightly audits Stage 0 vs seed-latest).
+            cache_dir="$HOME/.cache/disp/ci-native"
+            if [[ -x "$cache_dir/disp" && -r "$cache_dir/disp.sources" && -r "$cache_dir/disp.fixpoint" ]]; then
+              got_key="$(<"$cache_dir/disp.sources")"
+              want_sha="$(<"$cache_dir/disp.fixpoint")"
+              got_sha="$(sha256sum "$cache_dir/disp" | awk '{print $1}')"
+              if [[ "$got_key" == "$COMPILER_KEY" && "$want_sha" =~ ^[0-9a-f]{64}$ && "$want_sha" == "$got_sha" ]] && timeout 15 "$cache_dir/disp" --help >/dev/null 2>&1; then
+                mkdir -p bin
+                cp -f "$cache_dir/disp" bin/disp-native
+                chmod 755 bin/disp-native
+                cp -f "$cache_dir/disp.sources" bin/disp-native.sources
+                cp -f "$cache_dir/disp.fixpoint" bin/disp-native.fixpoint
+                echo "Restored fixpoint-verified bin/disp-native from actions/cache ($COMPILER_KEY, sha256=$got_sha)"
+                echo "hit=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "Cached disp-native failed integrity/key verification; discarding."
+              rm -rf "$cache_dir"
+            fi
             if ./scripts/bootstrap.sh --exact-seed-only --verify-fixpoint -o bin/disp-native; then
+              mkdir -p "$cache_dir"
+              cp -f bin/disp-native "$cache_dir/disp"
+              chmod 755 "$cache_dir/disp"
+              cp -f bin/disp-native.sources "$cache_dir/disp.sources"
+              cp -f bin/disp-native.fixpoint "$cache_dir/disp.fixpoint"
               echo "hit=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -117,7 +177,7 @@ jobs:
           path: |
             ~/.cache/disp/views-v1
             ~/.cache/disp/bootstrap-mod-v1
-          key: disp-bootstrap-caches-${{ runner.os }}-${{ runner.arch }}-${{ steps.seed.outputs.key }}
+          key: disp-bootstrap-caches-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.key }}
           restore-keys: |
             disp-bootstrap-caches-${{ runner.os }}-${{ runner.arch }}-
       - name: Bootstrap and verify fixpoint
@@ -133,6 +193,12 @@ jobs:
           else
             ./scripts/bootstrap.sh --from-seed --verify-fixpoint --rebuild --stage1-view-cache
           fi
+          # Stage fixpoint-verified binary for actions/cache reuse on matching keys.
+          mkdir -p "$HOME/.cache/disp/ci-native"
+          cp -f bin/disp-native "$HOME/.cache/disp/ci-native/disp"
+          chmod 755 "$HOME/.cache/disp/ci-native/disp"
+          cp -f bin/disp-native.sources "$HOME/.cache/disp/ci-native/disp.sources"
+          cp -f bin/disp-native.fixpoint "$HOME/.cache/disp/ci-native/disp.fixpoint"
           # Prune oldest entries in restored caches so actions/cache stays bounded across commits.
           python -B -c '
           import pathlib
@@ -144,9 +210,19 @@ jobs:
               for old in files[cap:]:
                   old.unlink(missing_ok=True)
           '
+      - name: Save fixpoint-verified native compiler binary
+        if: steps.cache_bin.outputs.cache-hit != 'true' && github.event_name != 'workflow_dispatch' && needs.changes.outputs.stage0 == 'false'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/disp/ci-native
+          key: disp-native-fp-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.keys.outputs.key }}
       - id: binsha
         name: Compute native compiler SHA-256
-        run: echo "sha=$(sha256sum bin/disp-native | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          sha="$(sha256sum bin/disp-native | awk '{print $1}')"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: invalid bin sha: $sha" >&2; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Cache warmed core/stdlib module cache
         if: needs.changes.outputs.run_library == 'true'
         uses: actions/cache@v4
@@ -168,17 +244,30 @@ jobs:
           path: .disp-cache/mod-v1
           if-no-files-found: error
           retention-days: 1
+      - id: cache_snap
+        name: Restore verified playground compiler snapshot
+        if: needs.changes.outputs.build_snap == 'true' && github.event_name != 'workflow_dispatch' && needs.changes.outputs.stage0 == 'false' && steps.seed.outputs.hit == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: website/static/kernel.snap
+          key: disp-kernel-snap-v2-${{ steps.keys.outputs.key }}-${{ steps.keys.outputs.snap_key }}
       - name: Ensure playground compiler snapshot
         if: needs.changes.outputs.build_snap == 'true'
         env:
           DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
         run: |
           set -euo pipefail
-          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
-            python scripts/web-compiler.py --ensure --compiler bin/disp-native
-          else
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "${{ needs.changes.outputs.stage0 }}" == "true" || "${{ steps.seed.outputs.hit }}" != "true" ]]; then
             python scripts/web-compiler.py --compiler bin/disp-native
+          else
+            python scripts/web-compiler.py --ensure --compiler bin/disp-native
           fi
+      - name: Save verified playground compiler snapshot
+        if: needs.changes.outputs.build_snap == 'true' && steps.cache_snap.outputs.cache-hit != 'true' && github.event_name != 'workflow_dispatch' && needs.changes.outputs.stage0 == 'false'
+        uses: actions/cache/save@v4
+        with:
+          path: website/static/kernel.snap
+          key: disp-kernel-snap-v2-${{ steps.keys.outputs.key }}-${{ steps.keys.outputs.snap_key }}
       - name: Upload playground compiler snapshot
         if: needs.changes.outputs.build_snap == 'true'
         uses: actions/upload-artifact@v7
@@ -305,11 +394,18 @@ jobs:
           jq -e '
             .changes.result == "success" and
             (.changes.outputs.code == "true" or .changes.outputs.code == "false") and
+            (.changes.outputs.boot == "true" or .changes.outputs.boot == "false") and
+            (.changes.outputs.stage0 == "true" or .changes.outputs.stage0 == "false") and
+            (.changes.outputs.build_snap == "true" or .changes.outputs.build_snap == "false") and
             (.changes.outputs.run_library == "true" or .changes.outputs.run_library == "false") and
             (.changes.outputs.run_tools == "true" or .changes.outputs.run_tools == "false") and
             (.changes.outputs.website == "true" or .changes.outputs.website == "false") and
+            (.changes.outputs.boot == "false" or .changes.outputs.code == "true") and
+            (.changes.outputs.stage0 == "false" or .changes.outputs.code == "true") and
+            (.changes.outputs.build_snap == "false" or .changes.outputs.code == "true") and
             (.changes.outputs.run_library == "false" or .changes.outputs.code == "true") and
             (.changes.outputs.run_tools == "false" or .changes.outputs.code == "true") and
+            (.changes.outputs.code == "false" or .changes.outputs.run_library == "true" or .changes.outputs.run_tools == "true") and
             (.["native-bootstrap"].result == (if .changes.outputs.code == "true" then "success" else "skipped" end)) and
             (.["native-library"].result == (if .changes.outputs.run_library == "true" then "success" else "skipped" end)) and
             (.["native-tools"].result == (if .changes.outputs.run_tools == "true" then "success" else "skipped" end)) and
@@ -336,25 +432,55 @@ jobs:
         with:
           name: kernel-snap
           path: website/static
-      - name: Package and publish rolling seed-latest release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: stage
+        name: Verify main ancestry and stage rolling seed-latest assets
         run: |
           set -euo pipefail
-          main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
-          if [[ -n "$main_sha" && "$main_sha" != "$GITHUB_SHA" ]]; then
-            echo "Skipping seed-latest publish: main already advanced to $main_sha (this run is $GITHUB_SHA)."
-            exit 0
-          fi
           chmod +x bin/disp-native
           python scripts/web-compiler.py --check
+          key="$(./scripts/compiler-key.sh)"
+          [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo "ERROR: invalid compiler key: $key" >&2; exit 1; }
+          check_main_eligible() {
+            local main_sha
+            main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+            if [[ ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ERROR: could not resolve origin refs/heads/main SHA ($main_sha)" >&2
+              return 2
+            fi
+            if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
+              return 0
+            fi
+            # Only allow publishing when main advanced strictly via allowlisted non-code/non-snapshot commits.
+            # Never execute scripts extracted from an unchecked newer commit; inspect its diff with our own classifier.
+            git fetch --no-tags --depth=50 origin "$main_sha" "$GITHUB_SHA" >/dev/null 2>&1 || return 1
+            git merge-base --is-ancestor "$GITHUB_SHA" "$main_sha" 2>/dev/null || return 1
+            local diff_file="$RUNNER_TEMP/main-advance-files"
+            git -c core.quotePath=false diff --no-renames --name-only -z "$GITHUB_SHA" "$main_sha" > "$diff_file"
+            local plan
+            plan="$(python -B scripts/ci_affected.py --event push --null --files-file "$diff_file" --json)" || return 1
+            if jq -e '.code == false and .boot == false and .stage0 == false and .build_snap == false' <<<"$plan" >/dev/null; then
+              echo "main advanced to $main_sha via strictly non-code/non-snapshot commits; eligible to publish."
+              return 0
+            fi
+            echo "Skipping seed-latest publish: main advanced to $main_sha with code or snapshot changes."
+            return 1
+          }
+          rc=0
+          check_main_eligible || rc=$?
+          if [[ "$rc" -eq 2 ]]; then
+            exit 1
+          elif [[ "$rc" -ne 0 ]]; then
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           out="$RUNNER_TEMP/seed-assets"
+          rm -rf "$out"
           mkdir -p "$out"
           asset="$out/disp-native-linux-x86_64"
           gzip -9 -n -c bin/disp-native > "$asset.gz"
           gz_sha="$(sha256sum "$asset.gz" | awk '{print $1}')"
           bin_sha="$(sha256sum bin/disp-native | awk '{print $1}')"
-          key="$(./scripts/compiler-key.sh)"
+          snap_sha="$(sha256sum website/static/kernel.snap | awk '{print $1}')"
           printf '%s\n' "$gz_sha" > "$asset.gz.sha256"
           printf '%s\n' "$bin_sha" > "$asset.sha256"
           printf '%s\n' "$key" > "$asset.sources"
@@ -365,8 +491,87 @@ jobs:
           bin_sha256=$bin_sha
           EOF
           cp -f website/static/kernel.snap "$out/kernel.snap"
-          sha256sum "$out/kernel.snap" | awk '{print $1}' > "$out/kernel.snap.sha256"
-          notes="Rolling fixpoint-verified Linux x86-64 seed compiler and playground snapshot built from main ($GITHUB_SHA). Compiler key: $key. Verified nightly from Stage 0 (disp-boot)."
+          printf '%s\n' "$snap_sha" > "$out/kernel.snap.sha256"
+          {
+            echo "should_publish=true"
+            echo "key=$key"
+            echo "gz_sha=$gz_sha"
+            echo "bin_sha=$bin_sha"
+            echo "snap_sha=$snap_sha"
+          } >> "$GITHUB_OUTPUT"
+      - name: Publish rolling seed-latest release
+        if: steps.stage.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISP_SEED_URL: https://github.com/${{ github.repository }}/releases/download/seed-latest
+          KEY: ${{ steps.stage.outputs.key }}
+          GZ_SHA: ${{ steps.stage.outputs.gz_sha }}
+          BIN_SHA: ${{ steps.stage.outputs.bin_sha }}
+          SNAP_SHA: ${{ steps.stage.outputs.snap_sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/seed-assets"
+          asset="$out/disp-native-linux-x86_64"
+          # Skip redundant upload ONLY when every required asset exists on the live release
+          # and the live manifest + sidecars strictly match every staged digest.
+          if release_json="$(gh release view seed-latest --json assets 2>/dev/null)"; then
+            if jq -e '
+              ([.assets[] | select(.size > 0) | .name]) as $names |
+              [
+                "disp-native-linux-x86_64.gz",
+                "disp-native-linux-x86_64.gz.sha256",
+                "disp-native-linux-x86_64.sha256",
+                "disp-native-linux-x86_64.sources",
+                "disp-native-linux-x86_64.manifest",
+                "kernel.snap",
+                "kernel.snap.sha256"
+              ] | all(. as $req | $names | index($req) != null)
+            ' <<<"$release_json" >/dev/null; then
+              cur_manifest="$(curl -fsSL --max-time 15 "$DISP_SEED_URL/disp-native-linux-x86_64.manifest" 2>/dev/null || true)"
+              cur_snap_sha="$(curl -fsSL --max-time 15 "$DISP_SEED_URL/kernel.snap.sha256" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}' || true)"
+              cur_gz_sha="$(curl -fsSL --max-time 15 "$DISP_SEED_URL/disp-native-linux-x86_64.gz.sha256" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}' || true)"
+              cur_bin_sha_sidecar="$(curl -fsSL --max-time 15 "$DISP_SEED_URL/disp-native-linux-x86_64.sha256" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}' || true)"
+              cur_sources_sidecar="$(curl -fsSL --max-time 15 "$DISP_SEED_URL/disp-native-linux-x86_64.sources" 2>/dev/null | tr -d '\r' | awk '{print $1; exit}' || true)"
+              if CUR_MANIFEST="$cur_manifest" python -B -c '
+          import importlib.util, os, sys
+          spec = importlib.util.spec_from_file_location("_wc", "scripts/web-compiler.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          key, gz_sha, bin_sha, snap_sha, c_snap, c_gz, c_bin, c_src = sys.argv[1:9]
+          fields = mod._parse_seed_manifest(os.environ["CUR_MANIFEST"].encode("utf-8"))
+          ok = (
+              fields is not None
+              and fields["sources"] == key
+              and fields["gz_sha256"] == gz_sha
+              and fields["bin_sha256"] == bin_sha
+              and c_snap == snap_sha
+              and c_gz == gz_sha
+              and c_bin == bin_sha
+              and c_src == key
+          )
+          raise SystemExit(0 if ok else 1)
+          ' "$KEY" "$GZ_SHA" "$BIN_SHA" "$SNAP_SHA" "$cur_snap_sha" "$cur_gz_sha" "$cur_bin_sha_sidecar" "$cur_sources_sidecar"
+              then
+                echo "seed-latest already has all verified assets up to date (key=$KEY, bin=$BIN_SHA, snap=$SNAP_SHA); skipping upload."
+                exit 0
+              fi
+            fi
+          fi
+          # Re-check main right before uploading to shrink the concurrent-push race window.
+          main_sha="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "ERROR: could not resolve origin refs/heads/main SHA ($main_sha)" >&2; exit 1; }
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            git fetch --no-tags --depth=50 origin "$main_sha" "$GITHUB_SHA" >/dev/null 2>&1 || { echo "Skipping seed-latest upload: could not inspect advanced main $main_sha."; exit 0; }
+            git merge-base --is-ancestor "$GITHUB_SHA" "$main_sha" 2>/dev/null || { echo "Skipping seed-latest upload: main diverged to $main_sha."; exit 0; }
+            diff_file="$RUNNER_TEMP/main-recheck-files"
+            git -c core.quotePath=false diff --no-renames --name-only -z "$GITHUB_SHA" "$main_sha" > "$diff_file"
+            plan="$(python -B scripts/ci_affected.py --event push --null --files-file "$diff_file" --json)"
+            if ! jq -e '.code == false and .boot == false and .stage0 == false and .build_snap == false' <<<"$plan" >/dev/null; then
+              echo "Skipping seed-latest upload: main advanced to $main_sha with code or snapshot changes."
+              exit 0
+            fi
+          fi
+          notes="Rolling fixpoint-verified Linux x86-64 seed compiler and playground snapshot built from main ($GITHUB_SHA). Compiler key: $KEY. Verified nightly from Stage 0 (disp-boot)."
           if gh release view seed-latest >/dev/null 2>&1; then
             # Upload payload + legacy checksums first, then the atomic manifest last.
             gh release upload seed-latest --clobber \

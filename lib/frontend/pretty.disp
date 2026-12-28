@@ -62,6 +62,8 @@ raw let rec pretty_go := {mode, x} =>
 		let (tag, pay) := x
 		if (tag == "Leaf") { "t" }
 		else if (tag == "Num") { raw_nat_to_str(pay) }
+		else if (tag == "U64Lit") { pay ++ "u" }
+		else if (tag == "F64Lit") { pay }
 		else if (tag == "Str") { quote_str(pay) }
 		else if (tag == "Var" || tag == "Sugar") { pay }
 		else if (tag == "TagLit") { quote_str(pay.snd) }
@@ -230,7 +232,8 @@ raw let rec pretty_go := {mode, x} =>
 		}
 	} else if (mode == 8) {
 		let tag := x.fst
-		let is_atom := tag == "Var" || tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Sugar"
+		let is_atom := tag == "Var" || tag == "Leaf" || tag == "Num" || tag == "U64Lit"
+			|| (tag == "F64Lit" && (x.snd == [] || x.snd.head != 45)) || tag == "Str" || tag == "Sugar"
 			|| tag == "Field" || tag == "App" || tag == "List" || tag == "ListSpread"
 			|| tag == "Tuple" || tag == "Record" || tag == "Ann"
 		if (is_atom) { pretty_go(0, x) }

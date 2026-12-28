@@ -2317,6 +2317,88 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
 		XPseudo.Ins(XInstr.Ret)
 	])
+	// R11-1 (positive): Hoisted immutable `X86TreeCtx` load (`[R15+24]`) stays disjoint from a non-`R15` heap store (`[R10+8]`).
+	let ps_r11_1_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R14)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 112)),
+		XPseudo.Ins(XInstr.Store(Reg.R10, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 24)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R14)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r11_1_opt := tv_later(go, [
+		XPseudo.Ins(XInstr.Push(Reg.R14)),
+		XPseudo.Ins(XInstr.Load(Reg.R14, Reg.R15, 24)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.R10, Reg.R15, 112)),
+		XPseudo.Ins(XInstr.Store(Reg.R10, 8, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.R14)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Pop(Reg.R14)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R11-2 (negative): Standalone mode (no `use_ctx`) rejects treating `[R15+24]` as disjoint from `[R10+8]`;
+	// and `use_ctx` mode still rejects assuming mutable `[R15+104]` is disjoint from a store to `[R15+104]`.
+	let ps_r11_2_mut_orig := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.R15, 104)),
+		XPseudo.Ins(XInstr.Store(Reg.R15, 104, Reg.RDI)),
+		XPseudo.Ins(XInstr.Load(Reg.RAX, Reg.R15, 104)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r11_2_mut_bad := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.Load(Reg.RCX, Reg.R15, 104)),
+		XPseudo.Ins(XInstr.Store(Reg.R15, 104, Reg.RDI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RCX)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R11-3 (positive): Frame-adj elision succeeds when non-flag-reading `ShlImm`/`IMul` precedes full flag kill (`Cmp`).
+	let ps_r11_3_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RDI, 3)),
+		XPseudo.Ins(XInstr.IMul(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.CMov(Cond.B, Reg.RAX, Reg.RSI)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r11_3_opt := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RDI, 3)),
+		XPseudo.Ins(XInstr.IMul(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.Cmp(Reg.RDI, Reg.RSI)),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Ins(XInstr.CMov(Cond.B, Reg.RAX, Reg.RSI)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	// R11-4 (negative): Frame-adj elision MUST reject when `ShlImm` is followed by `Jcc` without full flag kill.
+	let ps_r11_4_orig := tv_later(go, [
+		XPseudo.Ins(XInstr.SubImm32(Reg.RSP, 16)),
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RDI, 3)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.AddImm32(Reg.RSP, 16)),
+		XPseudo.Ins(XInstr.Ret)
+	])
+	let ps_r11_4_bad := tv_later(go, [
+		XPseudo.Lbl(0),
+		XPseudo.Ins(XInstr.ShlImm(Reg.RDI, 3)),
+		XPseudo.PatchJcc(Cond.E, 1),
+		XPseudo.Ins(XInstr.MovReg(Reg.RAX, Reg.RDI)),
+		XPseudo.Lbl(1),
+		XPseudo.Ins(XInstr.Ret)
+	])
 	let ok_r5 :=
 		not(x86_verify_pseudo_opt(ps_r5_1a_orig, ps_r5_1a_drop)) &&
 		not(x86_verify_pseudo_opt(ps_r5_1b_orig, ps_r5_1b_drop)) &&
@@ -2347,7 +2429,18 @@ cert_x86_tv_soundness_fixes : Any := {go} => {
 		not(x86_verify_pseudo_opt(ps_r9_1_orig, ps_r9_1_bad)) &&
 		not(x86_verify_pseudo_opt_ex(true, [tc0, tc1], [tc1, tc0], ps_r9_2_orig, ps_r9_2_bad)) &&
 		x86_verify_pseudo_opt(ps_r10_1_orig, ps_r10_1_opt) &&
-		not(x86_verify_pseudo_opt(ps_r10_2_orig, ps_r10_2_bad))
+		not(x86_verify_pseudo_opt(ps_r10_2_orig, ps_r10_2_bad)) &&
+		x86_verify_pseudo_opt(ps_r11_1_orig, ps_r11_1_opt) &&
+		not(x86_verify_pseudo_standalone(ps_r11_1_orig, ps_r11_1_opt)) &&
+		not(x86_verify_pseudo_opt(ps_r11_2_mut_orig, ps_r11_2_mut_bad)) &&
+		x86_verify_pseudo_opt(ps_r11_3_orig, ps_r11_3_opt) &&
+		not(x86_verify_pseudo_opt(ps_r11_4_orig, ps_r11_4_bad)) &&
+		// R12 (Critical #3): `tv_verify_slot_coloring` checks <=5-slot fns (`slot_map = []`),
+		// rejects sibling-slot clobbers by `ScratchScope`/`U64MemInit`/`Let`, and rejects duplicate `U64PairLet` slots.
+		not(tv_verify_slot_coloring(1, false, ("Fork", ("ScratchScope", 0, ("Leaf", true)), ("Var", 0)), [])) &&
+		not(tv_verify_slot_coloring(1, false, ("ScratchScope", 1, ("Let", 1, ("Leaf", true), ("Leaf", true))), [])) &&
+		not(tv_verify_slot_coloring(1, false, ("U64PairLet", 1, 1, (0, [("Var", 0)]), ("Var", 1)), [])) &&
+		tv_verify_slot_coloring(1, false, ("U64PairLet", 1, 2, (0, [("Var", 0)]), ("U64PairRet", ("U64Var", 1), ("U64Var", 2))), [])
 	if (ok_ext && ok_lea && ok_flags && ok_std && ok_ov && ok_c1 && ok_c2 && ok_c3 && ok_c4 && ok_c5 && ok_m12 && ok_r1 && ok_r2 && ok_r3 && ok_r5) {
 		YES
 	} else { false }

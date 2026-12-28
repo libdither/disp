@@ -161,7 +161,7 @@ raw mutual {
 
 	mut_subst_e := {targets, sh, e} => {
 		let (tag, pay) := e
-		if (tag == "Leaf" || tag == "Num" || tag == "Str" || tag == "Lit" || tag == "Sugar" || tag == "TagLit" || tag == "Use" || tag == "SumType" || tag == "RecType") {
+		if (tag == "Leaf" || tag == "Num" || tag == "U64Lit" || tag == "F64Lit" || tag == "Str" || tag == "Lit" || tag == "Sugar" || tag == "TagLit" || tag == "Use" || tag == "SumType" || tag == "RecType") {
 			e
 		} else if (tag == "Var") {
 			if (raw_mem(sh, pay)) { e }

@@ -8,10 +8,46 @@
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../f64.disp"
 raw open use raw "cir.disp"
 raw open use raw "bracket.disp"
 raw open use raw "fields.disp"
 raw let st := use raw "state.disp"
+
+raw let U64_LIT_10 := U64.of_nat(10)
+raw let U64_LIT_4 := U64.of_nat(4)
+raw let U64_LIT_60 := U64.of_nat(60)
+raw let U64_DEC_LIM := U64.div_u(U64.max, U64_LIT_10)
+raw let U64_DEC_REM := U64.rem_u(U64.max, U64_LIT_10)
+
+raw let rec parse_u64_dec_go := {xs, acc} =>
+	if (xs.is_nil) { ("Ok", acc) }
+	else {
+		let du := U64.of_nat(raw_nat_sub(xs.head, 48))
+		if (U64.lt_u(U64_DEC_LIM, acc) || U64.eq(acc, U64_DEC_LIM) && U64.lt_u(U64_DEC_REM, du)) {
+			("Err", "U64 literal overflow")
+		} else {
+			parse_u64_dec_go(xs.tail, U64.add(U64.mul(acc, U64_LIT_10), du))
+		}
+	}
+
+raw let rec parse_u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { ("Ok", acc) }
+	else if (not(U64.is_zero(U64.shr_u(acc, U64_LIT_60)))) {
+		("Err", "U64 literal overflow")
+	} else {
+		let c := xs.head
+		let d := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else if (nat_le(65, c)) { raw_nat_sub(c, 55) } else { raw_nat_sub(c, 48) }
+		parse_u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U64_LIT_4), U64.of_nat(d)))
+	}
+
+raw let parse_u64_lit := {s} =>
+	if (not(s.is_nil) && s.head == 48 && not(s.tail.is_nil) && (s.tail.head == 120 || s.tail.head == 88)) {
+		parse_u64_hex_go(s.tail.tail, U64.zero)
+	} else {
+		parse_u64_dec_go(s, U64.zero)
+	}
 
 // ---- 1. Environment & Dependency Log constructors
 
@@ -998,6 +1034,13 @@ raw mutual {
 				else { ("Ok",cir_lit(short_nm), deps) }
 			}
 		}
+		else if (tag == "U64Lit") {
+			let v := parse_u64_lit(pay)?
+			("Ok", cir_lit(v), deps)
+		}
+		else if (tag == "F64Lit") {
+			("Ok", cir_lit(F64.of_dec(pay)), deps)
+		}
 		else if (tag == "Num") {
 			let z := elab_sugar_lookup(env, "zero")
 			let sc := elab_sugar_lookup(env, "succ")
@@ -1231,17 +1274,22 @@ raw mutual {
 				let mh := if (mh0.fst == "Some") { mh0 } else { assoc_find(bs, "Enum.merge") }
 				let do_val_add := {
 					if (!(is_type_like_e(a_e) || is_type_like_e(b_e))) {
-						let sc_hit := elab_sugar_lookup(env, "succ")
-						if (sc_hit.fst == "Some" && is_one_e(b_e)) {
-							("Some","App",("Lit", sc_hit.snd), a_e)
-						} else if (sc_hit.fst == "Some" && is_one_e(a_e)) {
-							("Some","App",("Lit", sc_hit.snd), b_e)
+						let oph := assoc_find(bs, "op_add")
+						if (oph.fst == "Some") {
+							("Some", ("App", ("App", ("Lit", oph.snd), a_e), b_e), ("Some", "op_add", oph.snd))
 						} else {
-							let ah := lookup_first_bind(bs, ["Nat.add", "raw_nat_add"])
-							if (ah.fst == "Some") {
-								let (_, afn) := ah.snd
-								("Some","App",("App",("Lit", afn), a_e), b_e)
-							} else { ("None", t) }
+							let sc_hit := elab_sugar_lookup(env, "succ")
+							if (sc_hit.fst == "Some" && is_one_e(b_e)) {
+								("Some", ("App", ("Lit", sc_hit.snd), a_e), ("None", t))
+							} else if (sc_hit.fst == "Some" && is_one_e(a_e)) {
+								("Some", ("App", ("Lit", sc_hit.snd), b_e), ("None", t))
+							} else {
+								let ah := lookup_first_bind(bs, ["Nat.add", "raw_nat_add"])
+								if (ah.fst == "Some") {
+									let (anm, afn) := ah.snd
+									("Some", ("App", ("App", ("Lit", afn), a_e), b_e), ("Some", anm, afn))
+								} else { ("None", t) }
+							}
 						}
 					} else { ("None", t) }
 				}
@@ -1255,7 +1303,9 @@ raw mutual {
 					} else if (a_sc || b_sc) {
 						("Err", "cannot combine an enum/effect schema with a non-schema using '+'")
 					} else if (do_val_add.fst == "Some") {
-						elab_one(env, bound, do_val_add.snd, deps)
+						let (ve, vdep) := do_val_add.snd
+						let deps_v := if (vdep.fst == "Some") { let (vnm, vfn) := vdep.snd; cons(dep_read_bind(vnm, vfn), deps) } else { deps }
+						elab_one(env, bound, ve, deps_v)
 					} else {
 						let eh := elab_sugar_lookup(env, "Either")
 						if (eh.fst != "Some") { ("Err", "sugar target not in scope: Either") }
@@ -1265,13 +1315,15 @@ raw mutual {
 						}
 					}
 				} else if (do_val_add.fst == "Some") {
-					elab_one(env, bound, do_val_add.snd, deps)
+					let (ve, vdep) := do_val_add.snd
+					let deps_v := if (vdep.fst == "Some") { let (vnm, vfn) := vdep.snd; cons(dep_read_bind(vnm, vfn), deps) } else { deps }
+					elab_one(env, bound, ve, deps_v)
 				} else {
 					elab_one(env, bound, ("App",("App",("Sugar", "Either"), a_e), b_e), deps)
 				}
 			} else if (op == "*") {
 				let mh := if (!(is_type_like_e(a_e) || is_type_like_e(b_e))) {
-					lookup_first_bind(bs, ["Nat.mul", "raw_nat_mul"])
+					lookup_first_bind(bs, ["op_mul", "Nat.mul", "raw_nat_mul"])
 				} else { ("None", t) }
 				if (mh.fst == "Some") {
 					let (mnm, mfn) := mh.snd
@@ -1280,30 +1332,68 @@ raw mutual {
 				} else {
 					elab_one(env, bound, ("App",("App",("Sugar", "Pair"), a_e), b_e), deps)
 				}
+			} else if (op == "/") {
+				let dh := lookup_first_bind(bs, ["op_div", "Nat.div"])
+				if (dh.fst == "Some") {
+					let (dnm, dfn) := dh.snd
+					let call_e := ("App",("App",("Lit", dfn), a_e), b_e)
+					elab_one(env, bound, call_e, cons(dep_read_bind(dnm, dfn), deps))
+				} else { ("Err", "'/' requires op_div or Nat.div in scope") }
+			} else if (op == "%") {
+				let rh := lookup_first_bind(bs, ["op_rem", "Nat.rem", "Nat.mod"])
+				if (rh.fst == "Some") {
+					let (rnm, rfn) := rh.snd
+					let call_e := ("App",("App",("Lit", rfn), a_e), b_e)
+					elab_one(env, bound, call_e, cons(dep_read_bind(rnm, rfn), deps))
+				} else { ("Err", "'%' requires op_rem or Nat.rem in scope") }
 			} else if (op == "-") {
-				let ph := if (is_one_e(b_e)) { lookup_first_bind(bs, ["nat_pred", "Nat.pred"]) } else { ("None", t) }
-				if (ph.fst == "Some") {
-					let (pnm, pfn) := ph.snd
-					elab_one(env, bound, ("App",("Lit", pfn), a_e), cons(dep_read_bind(pnm, pfn), deps))
+				let oph := assoc_find(bs, "op_sub")
+				if (oph.fst == "Some") {
+					let call_e := ("App",("App",("Lit", oph.snd), a_e), b_e)
+					elab_one(env, bound, call_e, cons(dep_read_bind("op_sub", oph.snd), deps))
 				} else {
-					let sh := lookup_first_bind(bs, ["Nat.sub", "Nat.saturating_sub", "raw_nat_sub"])
-					if (sh.fst == "Some") {
-						let (snm, sfn) := sh.snd
-						let call_e := ("App",("App",("Lit", sfn), a_e), b_e)
-						elab_one(env, bound, call_e, cons(dep_read_bind(snm, sfn), deps))
-					} else { ("Err", "'-' requires Nat.sub or raw_nat_sub in scope") }
+					let ph := if (is_one_e(b_e)) { lookup_first_bind(bs, ["nat_pred", "Nat.pred"]) } else { ("None", t) }
+					if (ph.fst == "Some") {
+						let (pnm, pfn) := ph.snd
+						elab_one(env, bound, ("App",("Lit", pfn), a_e), cons(dep_read_bind(pnm, pfn), deps))
+					} else {
+						let sh := lookup_first_bind(bs, ["Nat.sub", "Nat.saturating_sub", "raw_nat_sub"])
+						if (sh.fst == "Some") {
+							let (snm, sfn) := sh.snd
+							let call_e := ("App",("App",("Lit", sfn), a_e), b_e)
+							elab_one(env, bound, call_e, cons(dep_read_bind(snm, sfn), deps))
+						} else { ("Err", "'-' requires op_sub, Nat.sub, or raw_nat_sub in scope") }
+					}
 				}
 			} else if (op == "<" || op == "<=" || op == ">" || op == ">=") {
 				let is_lt := op == "<" || op == ">"
 				let flip := op == ">" || op == ">="
 				let lhs_c := if (flip) { b_e } else { a_e }
 				let rhs_c := if (flip) { a_e } else { b_e }
-				let ch := lookup_first_bind(bs, if (is_lt) { ["nat_lt", "Nat.lt"] } else { ["nat_le", "Nat.le"] })
+				let ch := lookup_first_bind(bs, if (is_lt) { ["op_lt", "nat_lt", "Nat.lt"] } else { ["op_le", "nat_le", "Nat.le"] })
 				if (ch.fst == "Some") {
 					let (cnm, cfn) := ch.snd
 					let call_e := ("App",("App",("Lit", cfn), lhs_c), rhs_c)
 					elab_one(env, bound, call_e, cons(dep_read_bind(cnm, cfn), deps))
-				} else { ("Err", "comparison operator requires nat_lt/nat_le in scope") }
+				} else { ("Err", "comparison operator requires op_lt/op_le or nat_lt/nat_le in scope") }
+			} else if (op == "+." || op == "-." || op == "*." || op == "/.") {
+				let fnm := if (op == "+.") { "F64.add" } else if (op == "-.") { "F64.sub" } else if (op == "*.") { "F64.mul" } else { "F64.div" }
+				let fh := assoc_find(bs, fnm)
+				if (fh.fst == "Some") {
+					let call_e := ("App",("App",("Lit", fh.snd), a_e), b_e)
+					elab_one(env, bound, call_e, cons(dep_read_bind(fnm, fh.snd), deps))
+				} else { ("Err", raw_append("float operator requires in scope: ", fnm)) }
+			} else if (op == "<." || op == "<=." || op == ">." || op == ">=.") {
+				let is_lt := op == "<." || op == ">."
+				let flip := op == ">." || op == ">=."
+				let lhs_c := if (flip) { b_e } else { a_e }
+				let rhs_c := if (flip) { a_e } else { b_e }
+				let fnm := if (is_lt) { "F64.lt" } else { "F64.le" }
+				let fh := assoc_find(bs, fnm)
+				if (fh.fst == "Some") {
+					let call_e := ("App",("App",("Lit", fh.snd), lhs_c), rhs_c)
+					elab_one(env, bound, call_e, cons(dep_read_bind(fnm, fh.snd), deps))
+				} else { ("Err", raw_append("float comparison requires in scope: ", fnm)) }
 			} else if (op == "++") {
 				let ah := lookup_first_bind(bs, ["raw_append", "append", "List.append"])
 				if (ah.fst == "Some") {
@@ -1793,7 +1883,7 @@ raw mutual {
 				if (builder.fst == "Builder") { forward_source(([], [], [], [], []), [], builder.snd, args) } else { t }
 			}
 		} else if (not(args.is_nil)) { t }
-		else if (tag == "Leaf" || tag == "Lit" || tag == "Str") { ("Fresh", t) }
+		else if (tag == "Leaf" || tag == "Lit" || tag == "Str" || tag == "U64Lit" || tag == "F64Lit") { ("Fresh", t) }
 		else if (tag == "Record") { ("ReadRecord", field_sources(scope, locals, pay)) }
 		else if (tag == "Field") {
 			let receiver := result_expr(pay.fst)

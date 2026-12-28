@@ -342,6 +342,8 @@ raw mutual {
 			}
 		}
 		else if (tag == "Num") { t(ty_var("Nat")) }
+		else if (tag == "U64Lit") { t(ty_var("U64")) }
+		else if (tag == "F64Lit") { t(ty_var("F64")) }
 		else if (tag == "Ann") { t(pay.snd) }
 		else if (tag == "Arrow" || tag == "Pi" || tag == "PiEnd") { t(ty_var("Type")) }
 		else if (tag == "If") {
@@ -355,8 +357,10 @@ raw mutual {
 		else if (tag == "Pipe") { ty_of_app(bs, types, owners, ltys, rec_meta, bound, pay.snd, pay.fst) }
 		else if (tag == "BinOp") {
 			let (op, lr) := pay
-			if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" || op == "&&" || op == "||") { ty_bool(t) }
-			else if (op == "-") {
+			if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">="
+				|| op == "<." || op == "<=." || op == ">." || op == ">=." || op == "&&" || op == "||") { ty_bool(t) }
+			else if (op == "+." || op == "-." || op == "*." || op == "/.") { t(ty_var("F64")) }
+			else if (op == "-" || op == "/" || op == "%") {
 				let c := ty_first_concrete(ty_of(bs, types, owners, ltys, rec_meta, bound, lr.fst), ty_of(bs, types, owners, ltys, rec_meta, bound, lr.snd))
 				if (is_stem(c)) { c } else { t(ty_var("Nat")) }
 			}

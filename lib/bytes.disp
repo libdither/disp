@@ -1,0 +1,176 @@
+// Pure byte-buffer, decimal parsing, and general number formatting utilities (`Bytes`).
+// Works identically in pure Disp and under certified linear-memory x86 lowering.
+// lint-allow-file(no-tree-type)
+raw open use raw "prelude.disp"
+raw open use raw "list.disp"
+raw open use raw "raw_util.disp"
+raw open use raw "wasm/u64.disp"
+raw open use raw "f64.disp"
+raw open use raw "buf.disp"
+
+raw let BYTES_U1 := U64.one
+raw let BYTES_U3 := U64.of_nat(3)
+raw let BYTES_U9 := U64.of_nat(9)
+raw let BYTES_U10 := U64.of_nat(10)
+raw let BYTES_U32 := U64.of_nat(32)
+raw let BYTES_U52 := U64.of_nat(52)
+raw let BYTES_U63 := U64.of_nat(63)
+raw let BYTES_U64 := U64.of_nat(64)
+raw let BYTES_U991 := U64.of_nat(991)
+raw let BYTES_U1075 := U64.of_nat(1075)
+raw let BYTES_MASK32 := U64.sub(U64.shl(BYTES_U1, BYTES_U32), BYTES_U1)
+raw let BYTES_EXP_MASK := U64.of_nat(2047)
+raw let BYTES_MANT_BIT := U64.shl(BYTES_U1, BYTES_U52)
+raw let BYTES_MANT_MASK := U64.sub(BYTES_MANT_BIT, BYTES_U1)
+raw let BYTES_I64_SIGN := U64.shl(BYTES_U1, BYTES_U63)
+raw let BYTES_F_TEN := F64.of_hex("4024000000000000")
+raw let BYTES_F_INT52 := F64.of_hex("4330000000000000")
+raw let BYTES_F_I64_LIM := F64.of_hex("43e0000000000000")
+raw let BYTES_F_INF := F64.of_hex("7ff0000000000000")
+
+// Exact half-up rounding of `frac * scale_u` for binary64 `0 <= frac < 1` and `scale_u <= 10^9`
+// via 128-bit integer scaling on the IEEE-754 mantissa bits (zero float rounding).
+raw let bytes_scale_frac_exact := {frac, scale_u} => {
+	let exp := U64.bit_and(U64.shr_u(frac, BYTES_U52), BYTES_EXP_MASK)
+	if (U64.lt_u(exp, BYTES_U991)) { U64.zero }
+	else {
+		let m := U64.bit_or(U64.bit_and(frac, BYTES_MANT_MASK), BYTES_MANT_BIT)
+		let m_lo := U64.bit_and(m, BYTES_MASK32)
+		let m_hi := U64.shr_u(m, BYTES_U32)
+		let p_lo := U64.mul(m_lo, scale_u)
+		let p_hi := U64.add(U64.mul(m_hi, scale_u), U64.shr_u(p_lo, BYTES_U32))
+		let lo := U64.bit_or(U64.bit_and(p_lo, BYTES_MASK32), U64.shl(U64.bit_and(p_hi, BYTES_MASK32), BYTES_U32))
+		let hi := U64.shr_u(p_hi, BYTES_U32)
+		let shift := U64.sub(BYTES_U1075, exp)
+		if (U64.lt_u(shift, BYTES_U64)) {
+			let q := U64.bit_or(U64.shl(hi, U64.sub(BYTES_U64, shift)), U64.shr_u(lo, shift))
+			let half := U64.bit_and(U64.shr_u(lo, U64.sub(shift, BYTES_U1)), BYTES_U1)
+			U64.add(q, half)
+		} else {
+			let s2 := U64.sub(shift, BYTES_U64)
+			let q := U64.shr_u(hi, s2)
+			let half :=
+				if (U64.is_zero(s2)) { U64.shr_u(lo, BYTES_U63) }
+				else { U64.bit_and(U64.shr_u(hi, U64.sub(s2, BYTES_U1)), BYTES_U1) }
+			U64.add(q, half)
+		}
+	}
+}
+
+raw let rec bytes_norm_sci := {ax, exp} =>
+	if (F64.lt(ax, BYTES_F_TEN)) { (ax, exp) }
+	else { bytes_norm_sci(F64.div(ax, BYTES_F_TEN), U64.inc(exp)) }
+
+raw let rec bytes_pow10_go := {k, acc} =>
+	if (U64.is_zero(k)) { acc }
+	else { bytes_pow10_go(U64.sub(k, BYTES_U1), U64.mul(acc, BYTES_U10)) }
+
+raw let rec bytes_parse_u64_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let acc10 := U64.add(U64.shl(acc, BYTES_U3), U64.shl(acc, BYTES_U1))
+		bytes_parse_u64_go(xs.tail, U64.add(acc10, U64.of_nat(raw_nat_sub(xs.head, 48))))
+	}
+
+raw let rec bytes_u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, BYTES_U10))
+		bytes_u64_to_str_go(U64.div_u(v, BYTES_U10), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec bytes_fmt_fixed_go := {k, v, acc} =>
+	if (U64.is_zero(k)) { acc }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, BYTES_U10))
+		bytes_fmt_fixed_go(U64.sub(k, BYTES_U1), U64.div_u(v, BYTES_U10), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec bytes_write_str_go := {b, pos, s} =>
+	if (s.is_nil) { (pos, b) }
+	else {
+		let b1 := WordBuf.set8(b, pos, U64.of_nat(s.head))
+		bytes_write_str_go(b1, U64.inc(pos), s.tail)
+	}
+
+raw let rec bytes_find_u8_go := {b, i, end, target} =>
+	if (U64.eq(i, end)) { end }
+	else if (U64.eq(WordBuf.get8(b, i), target)) { i }
+	else { bytes_find_u8_go(b, U64.inc(i), end, target) }
+
+raw let rec bytes_slice_rev := {b, off, idx, acc} =>
+	if (U64.eq(idx, off)) { acc }
+	else {
+		let i1 := U64.sub(idx, BYTES_U1)
+		bytes_slice_rev(b, off, i1, [U64.to_nat(WordBuf.get8(b, i1)), ...acc])
+	}
+
+raw let rec bytes_repeat_char_go := {k, ch, acc} =>
+	if (U64.is_zero(k)) { acc }
+	else { bytes_repeat_char_go(U64.sub(k, BYTES_U1), ch, [ch, ...acc]) }
+
+/// Pure byte, string, and numeric parsing/formatting utilities (`Bytes`).
+raw impl Bytes {
+	/// Parse an ASCII decimal string into an unsigned `U64`.
+	parse_u64 : Any := {s} => bytes_parse_u64_go(s, U64.zero)
+
+	/// Format an unsigned `U64` as a base-10 ASCII string.
+	u64_to_str : Any := {v} => bytes_u64_to_str_go(v, [])
+
+	/// Format a signed 64-bit two's-complement integer (`U64` bit pattern) as a base-10 ASCII string.
+	i64_to_str : Any := {v} =>
+		if (U64.is_zero(U64.bit_and(v, BYTES_I64_SIGN))) { bytes_u64_to_str_go(v, []) }
+		else { [45, ...bytes_u64_to_str_go(U64.sub(U64.zero, v), [])] }
+
+	/// Format `v` as a zero-padded fixed-width `digits`-character base-10 ASCII string.
+	fmt_fixed : Any := {digits, v} => bytes_fmt_fixed_go(digits, v, [])
+
+	/// Format an `F64` with `decimals` fractional digits (`0..9`, half-up rounding; uses scientific notation when `|x| >= 2^63`).
+	fmt_f64 : Any := {x, decimals} => {
+		let d := if (U64.lt_u(BYTES_U9, decimals)) { BYTES_U9 } else { decimals }
+		let ax := F64.abs(x)
+		let sign := if (F64.lt(x, F64.zero)) { "-" } else { "" }
+		if (not(F64.eq(x, x))) { "NaN" }
+		else if (F64.eq(ax, BYTES_F_INF)) { raw_str_concat([sign, "Inf"]) }
+		else if (F64.le(BYTES_F_I64_LIM, ax)) {
+			let scale_u := bytes_pow10_go(d, BYTES_U1)
+			let (m0, exp0) := bytes_norm_sci(ax, U64.zero)
+			let ip0 := F64.to_i64(m0)
+			let frac := F64.sub(m0, F64.from_i64(ip0))
+			let fp0 := bytes_scale_frac_exact(frac, scale_u)
+			let (ip1, fp1) := if (U64.le_u(scale_u, fp0)) { (U64.inc(ip0), U64.zero) } else { (ip0, fp0) }
+			let (ip, fp, exp) :=
+				if (U64.le_u(BYTES_U10, ip1)) { (BYTES_U1, U64.zero, U64.inc(exp0)) }
+				else { (ip1, fp1, exp0) }
+			let exp_s := raw_str_concat(["e+", bytes_u64_to_str_go(exp, [])])
+			if (U64.is_zero(d)) {
+				raw_str_concat([sign, bytes_u64_to_str_go(ip, []), exp_s])
+			} else {
+				raw_str_concat([sign, bytes_u64_to_str_go(ip, []), ".", bytes_fmt_fixed_go(d, fp, []), exp_s])
+			}
+		} else {
+			let scale_u := bytes_pow10_go(d, BYTES_U1)
+			let ip0 := F64.to_i64(ax)
+			let frac := if (F64.le(BYTES_F_INT52, ax)) { F64.zero } else { F64.sub(ax, F64.from_i64(ip0)) }
+			let fp0 := bytes_scale_frac_exact(frac, scale_u)
+			let (ip, fp) := if (U64.le_u(scale_u, fp0)) { (U64.inc(ip0), U64.zero) } else { (ip0, fp0) }
+			if (U64.is_zero(d)) {
+				raw_str_concat([sign, bytes_u64_to_str_go(ip, [])])
+			} else {
+				raw_str_concat([sign, bytes_u64_to_str_go(ip, []), ".", bytes_fmt_fixed_go(d, fp, [])])
+			}
+		}
+	}
+
+	/// Repeat ASCII codepoint `ch` (`Nat`) `k` (`U64`) times.
+	repeat_char : Any := {k, ch} => bytes_repeat_char_go(k, ch, [])
+
+	/// Write ASCII string `s` (`List(Nat)`) into byte buffer `b` at byte offset `pos`, returning `(new_pos, b1)`.
+	write_str : Any := bytes_write_str_go
+
+	/// Scan byte buffer `b` in `[i .. end)` for byte `target` (`U64`), returning its index or `end`.
+	find_u8 : Any := bytes_find_u8_go
+
+	/// Copy bytes `[off .. off + len)` out of buffer `b` as a `List(Nat)`.
+	to_list : Any := {b, off, len} => bytes_slice_rev(b, off, U64.add(off, len), [])
+}

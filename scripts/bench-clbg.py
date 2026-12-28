@@ -114,6 +114,10 @@ def build_task(compiler: Path, name: str, out: Path, mode: str, no_x86_opt: bool
     if no_x86_opt:
         cmd.append("--no-x86-opt")
     if mode == "str":
+        if not re.search(r"(?m)^\s*(?:raw\s+)?(?:rec\s+)?solve\b", src_path.read_text(encoding="utf-8")):
+            raise RuntimeError(
+                f"{name}: {src_path.name} is an IO/BufIO benchmark without a `solve` entry; use --mode=io"
+            )
         cmd.extend(["--entry=solve"])
         if str_arg is not None:
             cmd.append(f"--arg={str_arg}")

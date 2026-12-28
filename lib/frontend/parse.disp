@@ -23,7 +23,8 @@ raw open use raw "desugar.disp"
 /// Canonical Disp lexer table compiled via `lib/syntax/vm.disp:vm_compile_grammar`.
 raw disp_lex_table :: Tree := vm_compile_grammar(
 	[],
-	[":=>", "::", ":=", "=>", "->", "<-", "<->", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "..."],
+	[":=>", "::", ":=", "=>", "->", "<-", "<->", "==", "!=", "<=.", ">=.", "<=", ">=", "<.", ">.",
+	 "&&", "||", "|>", "++", "--", "...", "+.", "-.", "*.", "/."],
 	"//",
 	"/*",
 	"*/"
@@ -37,13 +38,21 @@ raw let p_cmp_op := {toks} => {
 	let hit :=
 		is_sym(toks, "==") || is_sym(toks, "!=") ||
 		is_sym(toks, "<") || is_sym(toks, ">") ||
-		is_sym(toks, "<=") || is_sym(toks, ">=")
+		is_sym(toks, "<=") || is_sym(toks, ">=") ||
+		is_sym(toks, "<.") || is_sym(toks, ">.") ||
+		is_sym(toks, "<=.") || is_sym(toks, ">=.")
 	if (hit) { p_ok(op, toks.tail) } else { p_err("not cmp op") }
 }
 
 raw let p_add_op := {toks} =>
-	if (is_sym(toks, "+") || is_sym(toks, "-") || is_sym(toks, "++")) { p_ok(peek_t(toks), toks.tail) }
+	if (is_sym(toks, "+") || is_sym(toks, "-") || is_sym(toks, "++")
+		|| is_sym(toks, "+.") || is_sym(toks, "-.")) { p_ok(peek_t(toks), toks.tail) }
 	else { p_err("not add op") }
+
+raw let p_mul_op := {toks} =>
+	if (is_sym(toks, "*") || is_sym(toks, "/") || is_sym(toks, "%")
+		|| is_sym(toks, "*.") || is_sym(toks, "/.")) { p_ok(peek_t(toks), toks.tail) }
+	else { p_err("not mul op") }
 
 raw let mk_binop := {op, a, b} => ("BinOp", (op, (a, b)))
 
@@ -52,6 +61,58 @@ raw let mk_binop := {op, a, b} => ("BinOp", (op, (a, b)))
 raw let rec decode_nat_go := {cs, acc} =>
 	if (cs == []) { acc }
 	else { decode_nat_go(cs.tail, raw_nat_add(raw_nat_mul(acc, 10), cs.head - 48)) }
+
+raw let no_lead := {toks} => !at_eof(toks) && raw_nth(toks.head.snd, 0) == []
+
+raw let is_hex_ch := {c} =>
+	(nat_le(48, c) && nat_le(c, 57)) || (nat_le(65, c) && nat_le(c, 70)) || (nat_le(97, c) && nat_le(c, 102))
+
+raw let rec all_digits_ch := {cs} =>
+	if (cs == []) { true } else { nat_le(48, cs.head) && nat_le(cs.head, 57) && all_digits_ch(cs.tail) }
+
+raw let rec all_hex_u_suffix := {cs} =>
+	if (cs == []) { false }
+	else if (cs.tail == []) { cs.head == 117 }
+	else { is_hex_ch(cs.head) && all_hex_u_suffix(cs.tail) }
+
+raw let rec strip_last_ch := {cs} =>
+	if (cs == [] || cs.tail == []) { [] } else { [cs.head, ...strip_last_ch(cs.tail)] }
+
+raw let parse_opt_exp := {base, rem} =>
+	if (no_lead(rem) && peek_k(rem) == "id") {
+		let et := peek_t(rem)
+		if ((et == "e" || et == "E") && no_lead(rem.tail)
+			&& (is_sym(rem.tail, "+") || is_sym(rem.tail, "-"))
+			&& no_lead(rem.tail.tail) && peek_k(rem.tail.tail) == "num") {
+			p_ok(("F64Lit", base ++ et ++ peek_t(rem.tail) ++ peek_t(rem.tail.tail)), rem.tail.tail.tail)
+		} else if (et != [] && (et.head == 101 || et.head == 69) && et.tail != [] && all_digits_ch(et.tail)) {
+			p_ok(("F64Lit", base ++ et), rem.tail)
+		} else {
+			p_ok(("F64Lit", base), rem)
+		}
+	} else {
+		p_ok(("F64Lit", base), rem)
+	}
+
+raw let parse_num_lit := {txt, rem} =>
+	if (txt == "0" && no_lead(rem) && peek_k(rem) == "id"
+		&& peek_t(rem) != [] && (peek_t(rem).head == 120 || peek_t(rem).head == 88)
+		&& peek_t(rem).tail != [] && peek_t(rem).tail.tail != [] && all_hex_u_suffix(peek_t(rem).tail)) {
+		p_ok(("U64Lit", [48, ...strip_last_ch(peek_t(rem))]), rem.tail)
+	} else if (no_lead(rem) && peek_k(rem) == "id" && peek_t(rem) == "u") {
+		p_ok(("U64Lit", txt), rem.tail)
+	} else if (no_lead(rem) && is_sym(rem, ".") && no_lead(rem.tail) && peek_k(rem.tail) == "num") {
+		parse_opt_exp(txt ++ "." ++ peek_t(rem.tail), rem.tail.tail)
+	} else if (no_lead(rem) && peek_k(rem) == "id"
+		&& ((peek_t(rem) == "e" || peek_t(rem) == "E") && no_lead(rem.tail)
+			&& (is_sym(rem.tail, "+") || is_sym(rem.tail, "-"))
+			&& no_lead(rem.tail.tail) && peek_k(rem.tail.tail) == "num"
+			|| peek_t(rem) != [] && (peek_t(rem).head == 101 || peek_t(rem).head == 69)
+				&& peek_t(rem).tail != [] && all_digits_ch(peek_t(rem).tail))) {
+		parse_opt_exp(txt, rem)
+	} else {
+		p_ok(("Num", decode_nat_go(txt, 0)), rem)
+	}
 
 /// Strip the closing quote. String bodies are verbatim, with no escapes.
 raw let rec unescape_str_go := {cs, acc_rev} =>
@@ -568,7 +629,7 @@ raw mutual {
 	let p_and  := p_cmp.chainr(sym("&&"), mk_binop)
 	let p_cmp  := p_add.chainl(p_cmp_op, mk_binop)
 	let p_add  := p_mul.chainl(p_add_op, mk_binop)
-	let p_mul  := p_pipe.chainl(sym("*"), mk_binop)
+	let p_mul  := p_pipe.chainl(p_mul_op, mk_binop)
 	let p_pipe := p_unary.chainl(sym("|>"), {_op, a, b} => ("Pipe", (a, b)))
 
 	let p_unary := {
@@ -576,7 +637,25 @@ raw mutual {
 		if (is_not) {
 			e <- p_unary
 			pure(("App", (("Sugar", "not"), e)))
-		} else { p_postfix }
+		} else {
+			is_fneg <- maybe_sym("-.")
+			if (is_fneg) {
+				e <- p_unary
+				if (is_fork(e) && e.fst == "F64Lit") {
+					let s := e.snd
+					pure(("F64Lit", if (s != [] && s.head == 45) { s.tail } else { [45, ...s] }))
+				} else { pure(("App", (("Field", (("Var", "F64"), "neg")), e))) }
+			} else {
+				is_neg <- maybe_sym("-")
+				if (is_neg) {
+					e <- p_unary
+					if (is_fork(e) && e.fst == "F64Lit") {
+						let s := e.snd
+						pure(("F64Lit", if (s != [] && s.head == 45) { s.tail } else { [45, ...s] }))
+					} else { pure(("App", (("Var", "op_neg"), e))) }
+				} else { p_postfix }
+			}
+		}
 	}
 
 	let p_postfix := {
@@ -667,8 +746,7 @@ raw mutual {
 			let k := peek_k(toks)
 			let txt := peek_t(toks)
 			if (k == "num") {
-				eat
-				pure(("Num", decode_nat_go(txt, 0)))
+				{_} => parse_num_lit(txt, toks.tail)
 			} else if (k == "chr") {
 				eat
 				pure(("Num", decode_chr(txt)))

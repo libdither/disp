@@ -1,154 +1,95 @@
-// Pure ordinary Disp CLBG `fannkuch-redux` using certified `WordBuf` & stdlib `U64` (zero x86/stage DSL)
+// Pure ordinary Disp CLBG `fannkuch-redux` using `Array`, `Bytes`, and unboxed CPR
 raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/raw_util.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
-raw open use raw "../../lib/buf.disp"
+raw open use raw "../../lib/u64_ops.disp"
+raw open use raw "../../lib/array.disp"
+raw open use raw "../../lib/bytes.disp"
 raw let eff_bind := IO.bind
 
-raw let U_ZERO := U64.zero
-raw let U_ONE := U64.one
-raw let U_TWO := U64.of_nat(2)
-raw let U_SIX := U64.of_nat(6)
-raw let U_SEVEN := U64.of_nat(7)
-raw let U_EIGHT := U64.of_nat(8)
-raw let U_TEN := U64.of_nat(10)
-raw let U_16 := U64.of_nat(16)
-raw let U_32 := U64.of_nat(32)
-
-raw let rec parse_u64 := {xs, acc} =>
-	if (xs.is_nil) { acc }
-	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
-
-raw let rec u64_to_str_go := {v, acc} =>
-	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+raw let rec flip_pp := {pp, q0, flips} => {
+	let qq := Array.get8(pp, q0)
+	if (U64.is_zero(qq)) { (flips, pp) }
 	else {
-		let d := U64.to_nat(U64.rem_u(v, U_TEN))
-		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
-	}
-
-raw let signed_str := {pos, neg} =>
-	if (U64.lt_u(pos, neg)) { [45, ...u64_to_str_go(U64.sub(neg, pos), [])] }
-	else { u64_to_str_go(U64.sub(pos, neg), []) }
-
-// WordBuf layout (8 words = 64 bytes):
-//   bytes  0..15: p[0..n-1]
-//   bytes 16..31: pp[0..n-1] (flip scratch)
-//   bytes 32..47: cnt[0..n-1]
-//   word  6:      unboxed scalar return slot (flips / more) — avoids any pair boxing in hot loop
-//   word  7:      running max flips `mf` (rarely updated; keeps `fk_loop` at 5 unboxed register params)
-raw let rec init_p := {b, i, n} =>
-	if (U64.eq(i, n)) { b }
-	else {
-		let b1 := WordBuf.set8(b, i, i)
-		init_p(b1, U64.inc(i), n)
-	}
-
-raw let rec copy_p_to_pp := {b, i, n} =>
-	if (U64.eq(i, n)) { b }
-	else {
-		let v := WordBuf.get8(b, i)
-		let b1 := WordBuf.set8(b, U64.add(U_16, i), v)
-		copy_p_to_pp(b1, U64.inc(i), n)
-	}
-
-raw let rec rev_pp := {b, lo, hi} =>
-	if (U64.le_u(hi, lo)) { b }
-	else {
-		let a := WordBuf.get8(b, lo)
-		let c := WordBuf.get8(b, hi)
-		let b1 := WordBuf.set8(b, lo, c)
-		let b2 := WordBuf.set8(b1, hi, a)
-		rev_pp(b2, U64.inc(lo), U64.sub(hi, U_ONE))
-	}
-
-raw let rec flip_pp := {b, q0, flips} => {
-	let qq := WordBuf.get8(b, U64.add(U_16, q0))
-	if (U64.is_zero(qq)) { WordBuf.set(b, U_SIX, flips) }
-	else {
-		let b1 := WordBuf.set8(b, U64.add(U_16, q0), q0)
-		let b2 :=
-			if (U64.lt_u(U_TWO, q0)) {
-				rev_pp(b1, U64.add(U_16, U_ONE), U64.sub(U64.add(U_16, q0), U_ONE))
-			} else { b1 }
-		flip_pp(b2, qq, U64.inc(flips))
+		let pp1 := Array.set8(pp, q0, q0)
+		let pp2 := if (2u < q0) { Array.reverse8(pp1, 1u, q0 - 1u) } else { pp1 }
+		flip_pp(pp2, qq, flips + 1u)
 	}
 }
 
-raw let count_flips := {b, n} => {
-	let p0 := WordBuf.get8(b, U_ZERO)
-	if (U64.is_zero(p0)) { WordBuf.set(b, U_SIX, U_ZERO) }
-	else if (U64.is_zero(WordBuf.get8(b, p0))) { WordBuf.set(b, U_SIX, U_ONE) }
+raw let count_flips := {st, pp, n} => {
+	let p0 := Array.get8(st, 0u)
+	if (U64.is_zero(p0)) { (0u, pp) }
+	else if (U64.is_zero(Array.get8(st, p0))) { (1u, pp) }
 	else {
-		let b1 := copy_p_to_pp(b, U_ONE, n)
-		flip_pp(b1, p0, U_ONE)
+		let pp1 := Array.copy8(st, pp, 1u, n)
+		flip_pp(pp1, p0, 1u)
 	}
 }
 
-raw let rec shift_left := {b, j, i} =>
-	if (U64.eq(j, i)) { b }
+raw let rec shift_left := {st, j, i} =>
+	if (U64.eq(j, i)) { st }
 	else {
-		let v := WordBuf.get8(b, U64.inc(j))
-		let b1 := WordBuf.set8(b, j, v)
-		shift_left(b1, U64.inc(j), i)
+		let st1 := Array.set8(st, j, Array.get8(st, j + 1u))
+		shift_left(st1, j + 1u, i)
 	}
 
-raw let rot_left := {b, i} => {
-	let p0 := WordBuf.get8(b, U_ZERO)
-	let b1 := shift_left(b, U_ZERO, i)
-	WordBuf.set8(b1, i, p0)
+raw let rot_left := {st, i} => {
+	let p0 := Array.get8(st, 0u)
+	let st1 := shift_left(st, 0u, i)
+	Array.set8(st1, i, p0)
 }
 
-raw let rec advance_carry := {b, i, n} =>
-	if (U64.eq(i, n)) { WordBuf.set(b, U_SIX, U_ZERO) }
+// `st` packs `p[0..15]` at bytes 0..15 and `cnt[0..15]` at bytes 16..31.
+raw let rec advance_carry := {st, i, n} =>
+	if (n <= i) { (0u, st) }
 	else {
-		let b1 := rot_left(b, i)
-		let ci_off := U64.add(U_32, i)
-		let ci := U64.inc(WordBuf.get8(b1, ci_off))
-		if (U64.le_u(ci, i)) {
-			let b2 := WordBuf.set8(b1, ci_off, ci)
-			WordBuf.set(b2, U_SIX, U_ONE)
+		let st1 := rot_left(st, i)
+		let ci_off := 16u + i
+		let ci := Array.get8(st1, ci_off) + 1u
+		if (ci <= i) {
+			let st2 := Array.set8(st1, ci_off, ci)
+			(1u, st2)
 		} else {
-			let b2 := WordBuf.set8(b1, ci_off, U_ZERO)
-			advance_carry(b2, U64.inc(i), n)
+			let st2 := Array.set8(st1, ci_off, 0u)
+			advance_carry(st2, i + 1u, n)
 		}
 	}
 
-raw let rec fk_loop := {b, n, sign, pos, neg} => {
-	let b1 := count_flips(b, n)
-	let f := WordBuf.get(b1, U_SIX)
-	let b1m := if (U64.lt_u(WordBuf.get(b1, U_SEVEN), f)) { WordBuf.set(b1, U_SEVEN, f) } else { b1 }
+raw let rec fk_loop := {st, pp, n, sign, pos, neg, mf} => {
+	let (f, pp1) := count_flips(st, pp, n)
+	let mf1 := if (mf < f) { f } else { mf }
 	if (not(U64.is_zero(sign))) {
-		let p0 := WordBuf.get8(b1m, U_ZERO)
-		let p1 := WordBuf.get8(b1m, U_ONE)
-		let b2 := WordBuf.set8(b1m, U_ZERO, p1)
-		let b3 := WordBuf.set8(b2, U_ONE, p0)
-		fk_loop(b3, n, U_ZERO, U64.add(pos, f), neg)
+		let st1 := Array.swap8(st, 0u, 1u)
+		fk_loop(st1, pp1, n, 0u, pos + f, neg, mf1)
 	} else {
-		let neg1 := U64.add(neg, f)
-		let p1 := WordBuf.get8(b1m, U_ONE)
-		let p2 := WordBuf.get8(b1m, U_TWO)
-		let b2 := WordBuf.set8(b1m, U_ONE, p2)
-		let b3 := WordBuf.set8(b2, U_TWO, p1)
-		let b4 := advance_carry(b3, U_TWO, n)
-		if (not(U64.is_zero(WordBuf.get(b4, U_SIX)))) { fk_loop(b4, n, U_ONE, pos, neg1) }
-		else { (pos, neg1, WordBuf.get(b4, U_SEVEN)) }
+		let neg1 := neg + f
+		let st1 := Array.swap8(st, 1u, 2u)
+		let (more, st2) := advance_carry(st1, 2u, n)
+		if (not(U64.is_zero(more))) { fk_loop(st2, pp1, n, 1u, pos, neg1, mf1) }
+		else { (pos, neg1, mf1) }
 	}
 }
 
-raw let fk_main := {n} => {
-	let (pos, neg, mf) := WordBuf.with_zeros(U_EIGHT, {b} => {
-		let b1 := init_p(b, U_ZERO, n)
-		fk_loop(b1, n, U_ONE, U_ZERO, U_ZERO)
-	})
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (pos, neg, mf) :=
+		if (n < 2u) { (0u, 0u, 0u) }
+		else {
+			Array.with_zeros(4u, {st} =>
+				Array.with_zeros(2u, {pp} => {
+					let st1 := Array.iota8(st, n)
+					fk_loop(st1, pp, n, 1u, 0u, 0u, 0u)
+				})
+			)
+		}
 	raw_str_concat([
-		signed_str(pos, neg), [10],
-		"Pfannkuchen(", u64_to_str_go(n, []), ") = ", u64_to_str_go(mf, []), [10]
+		Bytes.i64_to_str(pos - neg), [10],
+		"Pfannkuchen(", Bytes.u64_to_str(n), ") = ", Bytes.u64_to_str(mf), [10]
 	])
 }
-
-raw solve := {arg} => fk_main(parse_u64(arg, U_ZERO))
 
 raw main := {
 	args <- IO.args

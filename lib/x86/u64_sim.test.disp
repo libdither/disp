@@ -85,23 +85,184 @@ let fo_tco7_mod := ("FoMod", ([
 let tco7_emit := x86_emit_fo_mod_opt(fo_tco7_mod)
 test x86_verify_opt_emit(fo_tco7_mod, tco7_emit.fst, tco7_emit.snd) = true
 
-// Regression test: unboxed `U64MemInit` / `U64MemStore` / `U64ByteStore8` / `U64MemLoad` /
-// `U64ByteLoad8` / `U64MemLen` lowering + byte load/store decoding passes x86-opt TV.
+// Regression test: unboxed nested multi-buffer `U64MemInit` / `U64MemStore` / `U64ByteStore8` /
+// `U64MemLoad` / `U64ByteLoad8` / `U64MemLen` + `U64If` lowering + byte load/store decoding passes x86-opt TV.
 let fo_mem_mod := ("FoMod", ([
-	("FoFn", ((1, 2),
-		("U64MemInit", (("U64Const", U64.of_nat(8)),
-			("U64Let", (1, (("U64WordDecode", ("Var", 0)),
-				("U64MemStore", (("U64Const", U64.zero), (("U64Var", 1),
-					("U64ByteStore8", (("U64Const", U64.of_nat(9)), (("U64Var", 1),
-						("U64Let", (2, (("U64WAdd", (("U64MemLoad", ("U64Const", U64.zero)),
-							("U64WAdd", (("U64ByteLoad8", ("U64Const", U64.of_nat(9))), ("U64MemLen", true))))),
-							("U64Word", ("U64Var", 2))
+	("FoFn", ((1, 4),
+		("U64MemInit", (1, ("U64Const", U64.of_nat(8)),
+			("U64MemInit", (2, ("U64Const", U64.of_nat(4)),
+				("U64Let", (3, (("U64WordDecode", ("Var", 0)),
+					("U64MemStore", (("U64Var", 1), ("U64Const", U64.zero), (("U64Var", 3),
+						("U64ByteStore8", (("U64Var", 2), ("U64Const", U64.of_nat(9)), (("U64Var", 3),
+							("U64Let", (4, (("U64WAdd", (
+								("U64If", (
+									("U64Bool", ("U64Eq", (("U64Var", 3), ("U64Const", U64.zero)))),
+									("U64MemLen", ("U64Var", 1)),
+									("U64MemLoad", (("U64Var", 1), ("U64Const", U64.zero)))
+								)),
+								("U64WAdd", (("U64ByteLoad8", (("U64Var", 2), ("U64Const", U64.of_nat(9)))), ("U64MemLen", ("U64Var", 2))))
+							)),
+								("U64Word", ("U64Var", 4))
+							)))
 						)))
 					)))
 				)))
-			)))
+			))
 		))
 	))
 ], 0))
 let mem_emit := x86_emit_fo_mod_opt(fo_mem_mod)
 test x86_verify_opt_emit(fo_mem_mod, mem_emit.fst, mem_emit.snd) = true
+
+// Regression test: XMM F64 expression tree lowering (`XMM0..XMM7`, zero GPR round-trips) + F64 comparison passes x86-opt TV.
+let fo_f64_xmm_mod := ("FoMod", ([
+	("FoFn", ((3, 0),
+		("If", (
+			("U64Bool", ("F64Le", (
+				("F64Add", (
+					("F64Mul", (("U64Var", 0), ("U64Var", 0))),
+					("F64Add", (
+						("F64Mul", (("U64Var", 1), ("U64Var", 1))),
+						("F64Mul", (("U64Var", 2), ("U64Var", 2)))
+					))
+				)),
+				("F64Sqrt", ("F64FromI64", ("U64Const", U64.of_nat(16))))
+			))),
+			("U64Ret", ("F64ToI64", ("F64Div", (
+				("F64Sub", (("U64Var", 0), ("U64Var", 1))),
+				("F64Add", (("U64Var", 2), ("F64FromI64", ("U64Const", U64.one))))
+			)))),
+			("U64Ret", ("U64Const", U64.zero))
+		))
+	)),
+	("FoFn", ((1, 0),
+		("U64Word", ("U64Call", (0, [
+			("U64Arg", ("U64WordDecode", ("Var", 0))),
+			("U64Arg", ("U64WordDecode", ("Var", 0))),
+			("U64Arg", ("U64WordDecode", ("Var", 0)))
+		])))
+	))
+], 1))
+let f64_xmm_emit := x86_emit_fo_mod_opt(fo_f64_xmm_mod)
+test x86_verify_opt_emit(fo_f64_xmm_mod, f64_xmm_emit.fst, f64_xmm_emit.snd) = true
+
+// Regression test: generalized ScratchStem / ScratchFork / ScratchFst / ScratchSnd / ScratchIsTag /
+// 3-branch ScratchTriage / ScratchMat / ScratchScope / U64ScratchScope lowering passes x86-opt TV.
+let fo_scratch_mod := ("FoMod", ([
+	("FoFn", ((1, 0),
+		("If", (
+			("U64Bool", ("eq", (("U64Var", 0), ("U64Const", U64.zero)))),
+			("Leaf", true),
+			("ScratchStem", ("ScratchFork", (
+				("Call", (0, [("U64Arg", ("U64WSub", (("U64Var", 0), ("U64Const", U64.one))))])),
+				("Call", (0, [("U64Arg", ("U64WSub", (("U64Var", 0), ("U64Const", U64.one))))]))
+			)))
+		))
+	)),
+	("FoFn", ((1, 2),
+		("ScratchTriage", (
+			("Var", 0),
+			1,
+			("U64Ret", ("U64Const", U64.one)),
+			("If", (
+				("ScratchIsTag", (2, ("Var", 1))),
+				("U64Ret", ("U64WAdd", (
+					("U64Const", U64.one),
+					("U64WAdd", (
+						("U64Call", (1, [("ScratchArg", ("ScratchFst", ("Var", 1)))])),
+						("U64Call", (1, [("ScratchArg", ("ScratchSnd", ("Var", 1)))]))
+					))
+				))),
+				("U64Ret", ("U64Const", U64.zero))
+			)),
+			("U64Ret", ("U64WAdd", (
+				("U64Call", (1, [("ScratchArg", ("Var", 1))])),
+				("U64Call", (1, [("ScratchArg", ("Var", 2))]))
+			)))
+		))
+	)),
+	("FoFn", ((1, 3),
+		("ScratchScope", (
+			1,
+			("Fork", (
+				("U64Word", ("U64ScratchScope", (
+					2,
+					("U64Call", (1, [("ScratchArg", ("Call", (0, [("U64Arg", ("U64WordDecode", ("Var", 0)))])))]))
+				))),
+				("ScratchMat", ("Call", (0, [("U64Arg", ("U64Const", U64.one))])))
+			))
+		))
+	))
+], 2))
+let scratch_emit := x86_emit_fo_mod_opt(fo_scratch_mod)
+test x86_verify_opt_emit(fo_scratch_mod, scratch_emit.fst, scratch_emit.snd) = true
+
+// Regression test: general 2-scalar `U64PairRet` / `U64PairLet` / `U64PairBox` (`RAX:RDX` ABI) passes x86-opt TV.
+let fo_u64_pair_mod := ("FoMod", ([
+	("FoFn", ((2, 0),
+		("U64PairRet", (
+			("U64WAdd", (("U64Var", 0), ("U64Var", 1))),
+			("U64WSub", (("U64Var", 0), ("U64Var", 1)))
+		))
+	)),
+	("FoFn", ((1, 2),
+		("U64PairLet", (1, (2, ((0, [("U64Arg", ("U64WordDecode", ("Var", 0))), ("U64Arg", ("U64Const", U64.of_nat(3)))]),
+			("Fork", (
+				("U64Word", ("U64WAdd", (("U64Var", 1), ("U64Var", 2)))),
+				("U64PairBox", (0, [("U64Arg", ("U64Var", 1)), ("U64Arg", ("U64Var", 2))]))
+			))
+		))))
+	))
+], 1))
+let u64_pair_emit := x86_emit_fo_mod_opt(fo_u64_pair_mod)
+test x86_verify_opt_emit(fo_u64_pair_mod, u64_pair_emit.fst, u64_pair_emit.snd) = true
+
+// Regression test: `U64PairRet` function making a non-pair call (so `LBL_TRAP` runs on callee trap) + `U64PairLet` caller passes TV.
+let fo_u64_pair_call_mod := ("FoMod", ([
+	("FoFn", ((1, 0),
+		("U64Ret", ("U64WAdd", (("U64Var", 0), ("U64Const", U64.one))))
+	)),
+	("FoFn", ((2, 1),
+		("U64Let", (2, (("U64Call", (0, [("U64Arg", ("U64Var", 0))])),
+			("U64PairRet", (("U64Var", 2), ("U64Var", 1)))
+		)))
+	)),
+	("FoFn", ((2, 2),
+		("U64PairLet", (2, (3, ((1, [("U64Arg", ("U64WordDecode", ("Var", 0))), ("U64Arg", ("U64WordDecode", ("Var", 1)))]),
+			("U64Word", ("U64WAdd", (("U64Var", 2), ("U64Var", 3))))
+		))))
+	))
+], 2))
+let u64_pair_call_emit := x86_emit_fo_mod_opt(fo_u64_pair_call_mod)
+test x86_verify_opt_emit(fo_u64_pair_call_mod, u64_pair_call_emit.fst, u64_pair_call_emit.snd) = true
+
+// Regression test: leaf function with 9 simultaneously live F64 locals uses `XMM8..XMM11` (`leaf_xmm`) and passes x86-opt TV.
+let fo_leaf_xmm_mod := ("FoMod", ([
+	("FoFn", ((3, 6),
+		("U64Let", (3, (("F64Add", (("U64Var", 0), ("U64Var", 1))),
+			("U64Let", (4, (("F64Sub", (("U64Var", 1), ("U64Var", 2))),
+				("U64Let", (5, (("F64Mul", (("U64Var", 0), ("U64Var", 2))),
+					("U64Let", (6, (("F64Add", (("U64Var", 3), ("U64Var", 4))),
+						("U64Let", (7, (("F64Sub", (("U64Var", 4), ("U64Var", 5))),
+							("U64Let", (8, (("F64Mul", (("U64Var", 3), ("U64Var", 5))),
+								("U64Ret", ("F64Add", (
+									("F64Add", (("F64Add", (("U64Var", 0), ("U64Var", 1))), ("F64Add", (("U64Var", 2), ("U64Var", 3))))),
+									("F64Add", (("F64Add", (("U64Var", 4), ("U64Var", 5))), ("F64Add", (("U64Var", 6), ("F64Add", (("U64Var", 7), ("U64Var", 8)))))))
+								)))
+							)))
+						)))
+					)))
+				)))
+			)))
+		)))
+	)),
+	("FoFn", ((1, 0),
+		("U64Word", ("U64Call", (0, [
+			("U64Arg", ("U64WordDecode", ("Var", 0))),
+			("U64Arg", ("U64WordDecode", ("Var", 0))),
+			("U64Arg", ("U64WordDecode", ("Var", 0)))
+		])))
+	))
+], 1))
+let leaf_xmm_emit := x86_emit_fo_mod_opt(fo_leaf_xmm_mod)
+test x86_verify_opt_emit(fo_leaf_xmm_mod, leaf_xmm_emit.fst, leaf_xmm_emit.snd) = true
