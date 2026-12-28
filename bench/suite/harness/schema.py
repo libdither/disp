@@ -72,6 +72,15 @@ class LangSpec:
     stress_emitter: Path | None
     policy: PolicySpec
     backends: dict[str, BackendSpec]
+    stress_emitters: dict[str, Path] = field(default_factory=dict)
+
+    def emitter_for(self, task_id: str) -> Path | None:
+        p = self.stress_emitters.get(task_id)
+        if p is not None and p.exists():
+            return p
+        if task_id == "scale_funcs" and self.stress_emitter is not None and self.stress_emitter.exists():
+            return self.stress_emitter
+        return None
 
 
 @dataclass
@@ -196,6 +205,13 @@ def load_lang(lang_dir: Path) -> LangSpec:
         )
     emitter_rel = data.get("stress_emitter")
     emitter = (lang_dir / emitter_rel) if emitter_rel else None
+    emitters_map: dict[str, Path] = {}
+    if emitter and emitter.exists():
+        emitters_map["scale_funcs"] = emitter
+    for tk, rel in (data.get("stress_emitters") or {}).items():
+        ep = lang_dir / str(rel)
+        if ep.exists():
+            emitters_map[str(tk)] = ep
     return LangSpec(
         id=data["id"],
         label=data.get("label", data["id"]),
@@ -208,6 +224,7 @@ def load_lang(lang_dir: Path) -> LangSpec:
         stress_emitter=emitter if (emitter and emitter.exists()) else None,
         policy=policy,
         backends=backends,
+        stress_emitters=emitters_map,
     )
 
 

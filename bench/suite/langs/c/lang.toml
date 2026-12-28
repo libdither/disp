@@ -7,6 +7,11 @@ source_extensions = [".c", ".h"]
 nix_shell = "c"
 stress_emitter = "stress_emitter.py"
 
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
 [policy]
 strict_algo_ban = [
     "__asm__",

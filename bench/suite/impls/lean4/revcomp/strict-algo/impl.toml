@@ -1,0 +1,5 @@
+entry = "Main.lean"
+sources = ["Main.lean"]
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false
