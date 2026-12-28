@@ -114,14 +114,21 @@
   let codeModalTarget = $state<CodeModalTarget | null>(null)
   let openLedgerTab = $state<LedgerTab | null>(null)
   let pendingLedgerScroll = $state(false)
+  let pendingSuiteReadyScroll = $state(false)
   let plotPanelEl = $state<HTMLDivElement | null>(null)
+
+  function scrollLedgerIntoView() {
+    void tick().then(() => {
+      requestAnimationFrame(() => {
+        document.getElementById('disp-ledger')?.scrollIntoView({ behavior: 'auto', block: 'start' })
+      })
+    })
+  }
 
   $effect(() => {
     if (!pendingLedgerScroll || !showScorecard) return
     pendingLedgerScroll = false
-    void tick().then(() => {
-      document.getElementById('disp-ledger')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    })
+    scrollLedgerIntoView()
   })
 
   // Drag-and-drop state for axis composer & profile reordering
@@ -305,7 +312,10 @@
         openLedgerTab = 'elf'
       } else if (hash === '#bench-suite' || hash === '#disp-suite') {
         openLedgerTab = 'suite'
-        if (scrollToLedger) pendingLedgerScroll = true
+        if (scrollToLedger) {
+          pendingLedgerScroll = true
+          pendingSuiteReadyScroll = true
+        }
       } else if (hash === '#disp-d5' || hash.startsWith('#cell=disp-d5')) {
         openLedgerTab = 'proofs'
       } else if (hash === '#disp-internal') {
@@ -2329,7 +2339,7 @@
 
     <!-- 4. Measurement-First Master Scorecard (Chunked on 2nd Macrotask During View Transitions) -->
     {#if showScorecard}
-      <div class="sec-block scorecard-block">
+      <div class="sec-block scorecard-block" class:cv-visible={openLedgerTab !== null || pendingLedgerScroll || pendingSuiteReadyScroll}>
         <div class="sec-head">
           <span>MEASUREMENT SCORECARD · 6 PHYSICAL QUANTITIES (CLICK ANY ROW TO HIGHLIGHT ON PLOT)</span>
           <div class="sc-head-right">
@@ -2478,6 +2488,11 @@
         openTab={openLedgerTab}
         onSelectTab={t => (openLedgerTab = t)}
         onOpenCode={t => (codeModalTarget = t)}
+        onSuiteReady={() => {
+          if (!pendingSuiteReadyScroll) return
+          pendingSuiteReadyScroll = false
+          scrollLedgerIntoView()
+        }}
       />
     {/if}
   {/if}
@@ -2839,6 +2854,7 @@
 
   /* Scorecard */
   .sec-block { margin-top: 1.45rem; content-visibility: auto; contain-intrinsic-size: 560px; }
+  .sec-block.cv-visible { content-visibility: visible; }
   .sec-head {
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem;
     font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.05em; color: var(--fg-muted);

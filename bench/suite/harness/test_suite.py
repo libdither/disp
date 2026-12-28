@@ -590,22 +590,26 @@ class TestAggregate(unittest.TestCase):
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "c", "backend": "gcc",
                     "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
                     "verified": True, "median_ms": 50.0, "ratio": 1.0, "peak_rss_mb": 2.0,
+                    "gcc_opt_comparison": {"baseline_cell_id": "t1:c:gcc:opt:strict-algo", "baseline_ms": 50.0, "ratio": 1.0, "ratio_ci95": [1.0, 1.0], "pmu": {}, "pmu_coverage": None},
                 },
                 {
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t2", "lang": "c", "backend": "gcc",
                     "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
                     "verified": True, "median_ms": 10.0, "ratio": 1.0, "peak_rss_mb": 2.0,
+                    "gcc_opt_comparison": {"baseline_cell_id": "t2:c:gcc:opt:strict-algo", "baseline_ms": 10.0, "ratio": 1.0, "ratio_ci95": [1.0, 1.0], "pmu": {}, "pmu_coverage": None},
                 },
                 {
                     "machine": "arm64-secret-host", "campaign_id": "c1", "task": "t1", "lang": "disp", "backend": "disp",
                     "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
                     "verified": True, "median_ms": 20.0, "ratio": 2.0, "ratio_ci95": [1.9, 2.1], "peak_rss_mb": 1.5,
-                    "baseline_cell_id": "t1:c:gcc:opt:strict-algo",
-                    "paired_baseline_is_gcc_opt": True,
-                    "paired_baseline_verified": True,
-                    "paired_baseline_ms": 10.0,
-                    "paired_baseline_pmu": {"instructions": 1e6, "cycles": 5e5, "ipc": 2.0, "cache_mpki": 1.0},
-                    "paired_baseline_pmu_coverage": 0.40,
+                    "gcc_opt_comparison": {
+                        "baseline_cell_id": "t1:c:gcc:opt:strict-algo",
+                        "baseline_ms": 10.0,
+                        "ratio": 2.0,
+                        "ratio_ci95": [1.9, 2.1],
+                        "pmu": {"instructions": 1e6, "cycles": 5e5, "ipc": 2.0, "cache_mpki": 1.0},
+                        "pmu_coverage": 0.40,
+                    },
                     "pmu_medians": {"instructions": 2e6, "cycles": 8e5, "ipc": 2.5, "cache_mpki": 0.5, "branch_miss_rate_pct": 0.2},
                     "ambiguity": {"pmu_min_coverage": 0.95, "dominant_source": "balanced"},
                 },
@@ -614,9 +618,7 @@ class TestAggregate(unittest.TestCase):
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
                     "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
                     "verified": True, "median_ms": 25.0, "ratio": 0.5, "peak_rss_mb": 1.0,
-                    "baseline_cell_id": "t1:c:gcc:opt:strict-algo",
-                    "paired_baseline_is_gcc_opt": True,
-                    "paired_baseline_verified": True,
+                    "gcc_opt_comparison": {"baseline_cell_id": "t1:c:gcc:opt:strict-algo", "baseline_ms": 50.0, "ratio": 0.5, "ratio_ci95": [0.45, 0.55], "pmu": {}, "pmu_coverage": None},
                 },
                 {
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
@@ -752,6 +754,85 @@ class TestAggregate(unittest.TestCase):
             self.assertFalse(any(r["task"] == "binarytrees" for r in sd["pmuDispVsGcc"]))
             # Smoke-only CI host does NOT correlate against bench host-a!
             self.assertEqual(sd["rankCorrelations"], [])
+
+            # Campaign 6 (explicit --baseline zig:zig:opt with GCC present in same campaign):
+            # Zig must NOT leak ratio=1.000x as GCC -O2, and GCC itself must keep ratioCi95=[1.0, 1.0] (never vs Zig!).
+            rows_alt = []
+            for b in range(2):
+                for r in range(2):
+                    rows_alt.append(_make_trial("nbody:c:gcc:opt:strict-algo", "nbody", "c", "gcc", "opt", "strict-algo", block=b, rnd=r, wall_ms=14.0))
+                    rows_alt.append(_make_trial("nbody:zig:zig:opt:strict-algo", "nbody", "zig", "zig", "opt", "strict-algo", block=b, rnd=r, wall_ms=8.0))
+            alt_dir = _write_campaign(
+                runs_dir, "host-a", "20261227T060000Z-zigbase",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_alt,
+                {
+                    "nbody:c:gcc:opt:strict-algo": {"verified": True},
+                    "nbody:zig:zig:opt:strict-algo": {"verified": True},
+                },
+                recorded_at="20261227T06:00:00Z", workload="bench",
+            )
+            stats.summarize_campaign(alt_dir, bootstrap_iters=200, baseline_pref=("zig:zig:opt",))
+            aggregate.aggregate_runs(runs_dir, out_dir, bootstrap_iters=200, export_status_suite=suite_json)
+            sd2 = json.loads(suite_json.read_text())
+            nb_cells = {r["task"]: r["cells"] for r in sd2["runtimeMatrix"]}["nbody"]
+            self.assertIsNone(nb_cells["zig"]["ratio"])
+            self.assertIsNone(nb_cells["zig"]["ratioCi95"])
+            self.assertEqual(nb_cells["gcc"]["ratio"], 1.0)
+            self.assertEqual(nb_cells["gcc"]["ratioCi95"], [1.0, 1.0])
+            self.assertFalse(any(p["backend"] == "zig" for p in sd2["pareto"]))
+
+    def test_check_suite_upgrade_guard(self) -> None:
+        base = {
+            "schema": "bench-suite-status-v1",
+            "workload": "bench",
+            "latestRecordedAt": "2026-12-28T03:45:40Z",
+            "nMachines": 3,
+            "coverage": {"tasks": [{"id": "t1"}], "backends": [{"id": "gcc"}, {"id": "disp"}]},
+            "machineScorecard": [{"machine": "baremetal-x86_64"}],
+            "pareto": [{"id": "gcc:opt", "geomeanRatio": 1.0}, {"id": "disp:opt", "geomeanRatio": 2.5}],
+            "runtimeMatrix": [
+                {"task": "t1", "cells": {"gcc": {"ratio": 1.0}, "disp": {"ratio": 2.5}}}
+            ],
+            "pmuDispVsGcc": [{"task": "t1"}],
+            "crossArch": {"machines": ["m1", "m2"], "rows": [{"task": "t1", "ratios": {"m1": 1.0, "m2": 0.9}}]},
+            "rankCorrelations": [{"a": "m1", "b": "m2", "nShared": 10, "spearmanRho": 0.95, "kendallTau": 0.85}],
+            "scaleFuncs": {"sizes": [32, 128], "rows": [{"backend": "gcc", "profile": "opt", "sizes": {"32": {"coldMs": 50.0}}}]},
+        }
+        ok, reasons = aggregate.check_suite_upgrade(base, base)
+        self.assertTrue(ok, reasons)
+
+        # Reject each downgrade vector explicitly.
+        import copy
+        cases = [
+            ("workload", lambda d: d.__setitem__("workload", "smoke")),
+            ("stale", lambda d: d.__setitem__("latestRecordedAt", "2026-01-01T00:00:00Z")),
+            ("disp_ratio", lambda d: d["runtimeMatrix"][0]["cells"]["disp"].__setitem__("ratio", None)),
+            ("pareto", lambda d: d.__setitem__("pareto", [d["pareto"][0]])),
+            ("pmu", lambda d: d.__setitem__("pmuDispVsGcc", [])),
+            ("crossArch", lambda d: d["crossArch"].__setitem__("rows", [])),
+            ("rankCorrelations", lambda d: d.__setitem__("rankCorrelations", [])),
+            ("scaleFuncs", lambda d: d["scaleFuncs"].__setitem__("rows", [])),
+        ]
+        for name, mutate in cases:
+            cand = copy.deepcopy(base)
+            mutate(cand)
+            ok_c, reasons_c = aggregate.check_suite_upgrade(cand, base)
+            self.assertFalse(ok_c, f"expected {name} downgrade to be rejected")
+            self.assertTrue(reasons_c)
+
+        # CLI --check-upgrade exit code parity (0 on accept, 1 on reject).
+        with tempfile.TemporaryDirectory() as td:
+            p_cur = Path(td) / "cur.json"
+            p_ok = Path(td) / "ok.json"
+            p_bad = Path(td) / "bad.json"
+            p_cur.write_text(json.dumps(base))
+            p_ok.write_text(json.dumps(base))
+            bad = copy.deepcopy(base)
+            bad["scaleFuncs"]["rows"] = []
+            p_bad.write_text(json.dumps(bad))
+            self.assertEqual(aggregate.main(["--check-upgrade", str(p_ok), str(p_cur)]), 0)
+            self.assertEqual(aggregate.main(["--check-upgrade", str(p_bad), str(p_cur)]), 1)
 
 
 class TestVerify(unittest.TestCase):

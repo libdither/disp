@@ -78,52 +78,13 @@ jobs:
         # deadlines each node internally; this is the outer belt)
         run: timeout 360 npm run dono-stats || echo "stats refresh failed/timed out; committed snapshot stands"
       # Cross-compiler benchmark suite snapshot from the orphan bench-data branch.
-      # Fails SOFT: swaps in bench-data only when it matches or exceeds committed workload,
-      # freshness (latestRecordedAt), exact (task, backend) GCC-anchored ratio coverage, and Disp PMU/Pareto coverage.
+      # Fails SOFT: delegates validation + non-downgrade coverage checks to tested aggregate.py --check-upgrade.
       - name: Refresh cross-compiler benchmark suite snapshot
         run: |
           if timeout 30 git fetch --depth 1 origin bench-data:refs/remotes/origin/bench-data 2>/dev/null \
             && git show origin/bench-data:merged/status-suite.json > website/src/lib/status/bench-suite.json.tmp 2>/dev/null \
-            && python - <<'PY'
-          import json, math
-          wl_rank = {"heavy": 3, "bench": 2, "smoke": 1}
-          inc = json.load(open("website/src/lib/status/bench-suite.json.tmp"))
-          cur = json.load(open("website/src/lib/status/bench-suite.json"))
-          assert inc.get("schema") == "bench-suite-status-v1"
-          cov = inc.get("coverage") or {}
-          assert isinstance(cov.get("tasks"), list) and len(cov["tasks"]) > 0
-          assert isinstance(cov.get("backends"), list) and len(cov["backends"]) > 0
-          assert isinstance(inc.get("pareto"), list) and len(inc["pareto"]) > 0
-          assert isinstance(inc.get("machineScorecard"), list) and len(inc["machineScorecard"]) > 0
-          assert isinstance((inc.get("scaleFuncs") or {}).get("rows"), list)
-
-          def valid_pairs(payload):
-              out = set()
-              for row in payload.get("runtimeMatrix") or []:
-                  task = row.get("task")
-                  for bk, cell in (row.get("cells") or {}).items():
-                      r = cell.get("ratio")
-                      if isinstance(r, (int, float)) and math.isfinite(r) and r > 0:
-                          out.add((task, bk))
-              return out
-
-          inc_pairs = valid_pairs(inc)
-          cur_pairs = valid_pairs(cur)
-          assert len(inc_pairs) > 0 and cur_pairs.issubset(inc_pairs)
-
-          inc_pareto_ids = {p.get("id") for p in inc.get("pareto") or [] if isinstance(p.get("geomeanRatio"), (int, float)) and math.isfinite(p["geomeanRatio"]) and p["geomeanRatio"] > 0}
-          cur_pareto_ids = {p.get("id") for p in cur.get("pareto") or [] if isinstance(p.get("geomeanRatio"), (int, float)) and math.isfinite(p["geomeanRatio"]) and p["geomeanRatio"] > 0}
-          assert cur_pareto_ids.issubset(inc_pareto_ids)
-
-          inc_pmu = {r.get("task") for r in inc.get("pmuDispVsGcc") or []}
-          cur_pmu = {r.get("task") for r in cur.get("pmuDispVsGcc") or []}
-          assert cur_pmu.issubset(inc_pmu)
-
-          assert wl_rank.get(inc.get("workload"), 0) >= wl_rank.get(cur.get("workload"), 0)
-          assert int(inc.get("nMachines") or 0) >= int(cur.get("nMachines") or 0)
-          assert str(inc.get("latestRecordedAt") or "") >= str(cur.get("latestRecordedAt") or "")
-          PY
-          then
+            && python bench/suite/harness/aggregate.py --check-upgrade \
+              website/src/lib/status/bench-suite.json.tmp website/src/lib/status/bench-suite.json; then
             mv website/src/lib/status/bench-suite.json.tmp website/src/lib/status/bench-suite.json
             echo "Refreshed bench-suite.json from origin/bench-data"
           else

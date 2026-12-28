@@ -571,30 +571,47 @@ def aggregate_runs(
                 enriched["env_class"] = machine_meta[slug].get("env_class", "unknown")
                 enriched["campaign_id"] = cid_camp
                 enriched["recorded_at"] = rec_at
-                base_cid = cell.get("baseline_cell_id")
                 if (
                     cell.get("kind") == "runtime"
                     and cell.get("phase") == "exec"
                     and cell.get("scale_n") is None
-                    and base_cid
+                    and cell.get("verified") is not False
+                    and cell.get("median_ms") is not None
                 ):
-                    base_c = camp_rt_by_task_cid.get((cell["task"], str(base_cid)))
-                    if (
-                        base_c is not None
-                        and base_c.get("lang") == "c"
-                        and base_c.get("backend") == "gcc"
-                        and base_c.get("profile") == "opt"
-                        and base_c.get("track") == "strict-algo"
-                        and base_c.get("workload") == cell.get("workload")
-                    ):
-                        enriched["paired_baseline_is_gcc_opt"] = True
-                        enriched["paired_baseline_verified"] = bool(base_c.get("verified") is not False)
-                        if enriched["paired_baseline_verified"]:
-                            enriched["paired_baseline_ms"] = base_c.get("median_ms")
-                            enriched["paired_baseline_pmu"] = base_c.get("pmu_medians")
-                            enriched["paired_baseline_pmu_coverage"] = (base_c.get("ambiguity") or {}).get(
-                                "pmu_min_coverage"
-                            )
+                    if _is_gcc_opt_baseline_cell(cell):
+                        enriched["gcc_opt_comparison"] = {
+                            "baseline_cell_id": cell["cell_id"],
+                            "baseline_ms": float(cell["median_ms"]),
+                            "ratio": 1.0,
+                            "ratio_ci95": [1.0, 1.0],
+                            "pmu": cell.get("pmu_medians") or {},
+                            "pmu_coverage": (cell.get("ambiguity") or {}).get("pmu_min_coverage"),
+                        }
+                    else:
+                        expected_base_cid = f"{cell['task']}:c:gcc:opt:strict-algo"
+                        if str(cell.get("baseline_cell_id") or "") == expected_base_cid:
+                            base_c = camp_rt_by_task_cid.get((cell["task"], expected_base_cid))
+                            r_val = cell.get("ratio")
+                            if (
+                                base_c is not None
+                                and _is_gcc_opt_baseline_cell(base_c)
+                                and base_c.get("workload") == cell.get("workload")
+                                and base_c.get("median_ms") is not None
+                                and r_val is not None
+                                and math.isfinite(float(r_val))
+                                and float(r_val) > 0.0
+                            ):
+                                r_ci = cell.get("ratio_ci95")
+                                enriched["gcc_opt_comparison"] = {
+                                    "baseline_cell_id": expected_base_cid,
+                                    "baseline_ms": float(base_c["median_ms"]),
+                                    "ratio": float(r_val),
+                                    "ratio_ci95": [float(r_ci[0]), float(r_ci[1])]
+                                    if (isinstance(r_ci, list) and len(r_ci) == 2)
+                                    else None,
+                                    "pmu": base_c.get("pmu_medians") or {},
+                                    "pmu_coverage": (base_c.get("ambiguity") or {}).get("pmu_min_coverage"),
+                                }
                 prev = cmap.get(ck)
                 if prev is None or WORKLOAD_RANK.get(str(enriched.get("workload") or ""), 0) >= WORKLOAD_RANK.get(
                     str(prev.get("workload") or ""), 0
@@ -794,51 +811,17 @@ def _is_gcc_opt_baseline_cell(cell: dict[str, Any]) -> bool:
     )
 
 
-def _has_valid_gcc_opt_anchor(cell: dict[str, Any], same_camp_gcc: dict[str, Any] | None = None) -> bool:
-    """True only when cell was paired against a verified c:gcc:opt:strict-algo baseline in the same campaign & workload."""
-    if _is_gcc_opt_baseline_cell(cell):
-        return True
-    if cell.get("paired_baseline_verified") is False:
-        return False
-    if cell.get("paired_baseline_is_gcc_opt") is True:
-        return True
-    base_cid = str(cell.get("baseline_cell_id") or "")
-    if base_cid and base_cid.endswith(":c:gcc:opt:strict-algo"):
-        if same_camp_gcc is not None and same_camp_gcc.get("campaign_id") == cell.get("campaign_id"):
-            return _is_gcc_opt_baseline_cell(same_camp_gcc) and same_camp_gcc.get("workload") == cell.get("workload")
-        return True
-    if (
-        same_camp_gcc is not None
-        and _is_gcc_opt_baseline_cell(same_camp_gcc)
-        and cell.get("campaign_id") == same_camp_gcc.get("campaign_id")
-        and cell.get("workload") == same_camp_gcc.get("workload")
-    ):
-        return True
-    return False
-
-
-def _paired_ratio(cell: dict[str, Any], same_camp_gcc: dict[str, Any] | None = None) -> float | None:
-    """Return same-campaign paired runtime ratio vs verified GCC -O2 baseline (never fallback or cross-campaign)."""
+def _gcc_comparison(cell: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the explicit validated c:gcc:opt:strict-algo comparison record, or None."""
     if cell.get("verified") is False:
         return None
-    if _is_gcc_opt_baseline_cell(cell):
-        return 1.0
-    if not _has_valid_gcc_opt_anchor(cell, same_camp_gcc):
+    cmp = cell.get("gcc_opt_comparison")
+    if not isinstance(cmp, dict):
         return None
-    if cell.get("ratio") is not None:
-        r = float(cell["ratio"])
-        return r if (math.isfinite(r) and r > 0.0) else None
-    if (
-        same_camp_gcc is not None
-        and _is_gcc_opt_baseline_cell(same_camp_gcc)
-        and cell.get("campaign_id") == same_camp_gcc.get("campaign_id")
-        and cell.get("workload") == same_camp_gcc.get("workload")
-        and same_camp_gcc.get("median_ms")
-        and cell.get("median_ms")
-    ):
-        r = float(cell["median_ms"]) / float(same_camp_gcc["median_ms"])
-        return r if (math.isfinite(r) and r > 0.0) else None
-    return None
+    r = cmp.get("ratio")
+    if r is None or not math.isfinite(float(r)) or float(r) <= 0.0:
+        return None
+    return cmp
 
 
 def _select_suite_cell(
@@ -871,14 +854,13 @@ def _build_suite_pareto(
             rss_vals: list[float] = []
             verified_tasks = 0
             for t in ordered_tasks:
-                gc = p_rt.get((t, "c", "gcc", "opt", "strict-algo"))
                 cc = _select_suite_cell(p_rt, t, lang, bkd, mode)
                 if cc is None:
                     continue
-                ratio = _paired_ratio(cc, gc)
-                if ratio is None or ratio <= 0.0:
+                cmp = _gcc_comparison(cc)
+                if cmp is None:
                     continue
-                ratios.append(ratio)
+                ratios.append(float(cmp["ratio"]))
                 if cc.get("track") == "verified":
                     verified_tasks += 1
                 if cc.get("peak_rss_mb") is not None:
@@ -939,12 +921,12 @@ def _build_suite_matrix_and_pmu(
             comp = _select_suite_cell(p_comp, t, lang, bkd, "opt")
             jit_c = p_jit.get((t, lang, bkd, "opt"))
             jit_w = jit_c.get("jit_warmup") if isinstance(jit_c, dict) else None
-            ratio = _paired_ratio(cc, gc)
-            r_ci = cc.get("ratio_ci95")
-            paired_base = cc.get("paired_baseline_ms")
+            cmp = _gcc_comparison(cc)
+            r_ci = cmp.get("ratio_ci95") if cmp else None
+            paired_base = cmp.get("baseline_ms") if cmp else None
             row_cells[bkd] = {
                 "ms": round(float(cc["median_ms"]), 3),
-                "ratio": round(ratio, 3) if ratio is not None else None,
+                "ratio": round(float(cmp["ratio"]), 3) if cmp else None,
                 "ratioCi95": [round(float(r_ci[0]), 2), round(float(r_ci[1]), 2)]
                 if isinstance(r_ci, list) and len(r_ci) == 2
                 else None,
@@ -966,35 +948,16 @@ def _build_suite_matrix_and_pmu(
             }
         )
 
-        # Hardware PMU comparison: strictly pair Disp with its own verified same-campaign GCC -O2 anchor.
+        # Hardware PMU comparison: strictly consume Disp's validated same-campaign GCC -O2 comparison record.
         dc = _select_suite_cell(p_rt, t, "disp", "disp", "opt")
         if dc is None:
             continue
-        same_gc = (
-            gc
-            if (
-                gc is not None
-                and _is_gcc_opt_baseline_cell(gc)
-                and gc.get("campaign_id") == dc.get("campaign_id")
-                and gc.get("workload") == dc.get("workload")
-            )
-            else None
-        )
-        if not _has_valid_gcc_opt_anchor(dc, same_gc):
+        dcmp = _gcc_comparison(dc)
+        if dcmp is None or dcmp.get("baseline_ms") is None:
             continue
-        gcc_ms = dc.get("paired_baseline_ms") if dc.get("paired_baseline_ms") is not None else (
-            same_gc.get("median_ms") if same_gc else None
-        )
-        gp = dc.get("paired_baseline_pmu") if isinstance(dc.get("paired_baseline_pmu"), dict) else (
-            (same_gc.get("pmu_medians") or {}) if same_gc else {}
-        )
-        g_cov = (
-            dc.get("paired_baseline_pmu_coverage")
-            if dc.get("paired_baseline_pmu_coverage") is not None
-            else ((same_gc.get("ambiguity") or {}).get("pmu_min_coverage") if same_gc else None)
-        )
-        if gcc_ms is None:
-            continue
+        gcc_ms = float(dcmp["baseline_ms"])
+        gp = dcmp.get("pmu") if isinstance(dcmp.get("pmu"), dict) else {}
+        g_cov = dcmp.get("pmu_coverage")
         dp = dc.get("pmu_medians") or {}
         d_amb = dc.get("ambiguity") or {}
         d_cov = d_amb.get("pmu_min_coverage")
@@ -1002,9 +965,7 @@ def _build_suite_matrix_and_pmu(
         min_cov = min(cov_vals) if cov_vals else None
         g_ins = float(gp.get("instructions") or 0)
         d_ins = float(dp.get("instructions") or 0)
-        t_ratio = _paired_ratio(dc, same_gc)
-        if t_ratio is None:
-            continue
+        t_ratio = float(dcmp["ratio"])
         pmu_disp_vs_gcc.append(
             {
                 "task": t,
@@ -1131,6 +1092,8 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         wl = c.get("workload")
         if mach == primary_raw and task == "scale_funcs" and kind == "compile" and c.get("scale_n") is not None:
             p_scale[(phase, int(c["scale_n"]), lang, bkd, prof)] = c
+            if c.get("recorded_at"):
+                matching_recorded_ats.append(str(c["recorded_at"]))
             continue
         if chosen_workload is not None and wl is not None and wl != chosen_workload:
             continue
@@ -1193,7 +1156,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     )
     scale_sizes, scale_rows = _build_suite_scale(p_scale, all_langs)
 
-    # Cross-arch Rust/GCC comparison using each machine's own same-campaign paired ratio.
+    # Cross-arch Rust/GCC comparison strictly via each machine's validated GCC -O2 comparison record.
     arch_machines = [
         str(sc["slug"])
         for sc in scorecard
@@ -1203,12 +1166,11 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     for t in ordered_tasks:
         ratios_map: dict[str, float] = {}
         for mslug in arch_machines:
-            g = rt_by_machine.get((mslug, t, "c", "gcc", "opt"))
             r = rt_by_machine.get((mslug, t, "rust", "rustc", "opt"))
             if r is not None:
-                rv = _paired_ratio(r, g)
-                if rv is not None:
-                    ratios_map[slug_map[mslug]] = round(rv, 3)
+                rcmp = _gcc_comparison(r)
+                if rcmp is not None:
+                    ratios_map[slug_map[mslug]] = round(float(rcmp["ratio"]), 3)
         if len(ratios_map) >= 2:
             cross_arch_rows.append({"task": t, "ratios": ratios_map})
 
@@ -1324,6 +1286,99 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
             "rows": scale_rows,
         },
     }
+
+
+def _positive_finite(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)) and float(v) > 0.0
+
+
+def check_suite_upgrade(incoming: dict[str, Any], current: dict[str, Any]) -> tuple[bool, list[str]]:
+    """Return (ok, reasons) verifying incoming bench-suite-status-v1 does not downgrade current across any view."""
+    reasons: list[str] = []
+    if incoming.get("schema") != "bench-suite-status-v1":
+        return False, [f"unexpected schema: {incoming.get('schema')!r}"]
+
+    cov = incoming.get("coverage") or {}
+    if not isinstance(cov.get("tasks"), list) or not cov["tasks"]:
+        reasons.append("missing coverage.tasks")
+    if not isinstance(cov.get("backends"), list) or not cov["backends"]:
+        reasons.append("missing coverage.backends")
+    if not isinstance(incoming.get("machineScorecard"), list) or not incoming["machineScorecard"]:
+        reasons.append("missing machineScorecard")
+
+    inc_wl = WORKLOAD_RANK.get(str(incoming.get("workload") or ""), 0)
+    cur_wl = WORKLOAD_RANK.get(str(current.get("workload") or ""), 0)
+    if inc_wl < cur_wl:
+        reasons.append(f"workload downgrade: {incoming.get('workload')!r} < {current.get('workload')!r}")
+
+    inc_rec = str(incoming.get("latestRecordedAt") or "")
+    cur_rec = str(current.get("latestRecordedAt") or "")
+    if not inc_rec or (cur_rec and inc_rec < cur_rec):
+        reasons.append(f"stale latestRecordedAt: {inc_rec!r} < {cur_rec!r}")
+
+    def _matrix_pairs(p: dict[str, Any]) -> set[tuple[str, str]]:
+        return {
+            (str(r.get("task")), str(bk))
+            for r in (p.get("runtimeMatrix") or [])
+            for bk, c in (r.get("cells") or {}).items()
+            if isinstance(c, dict) and _positive_finite(c.get("ratio"))
+        }
+
+    def _pareto_ids(p: dict[str, Any]) -> set[str]:
+        return {
+            str(pt.get("id"))
+            for pt in (p.get("pareto") or [])
+            if isinstance(pt, dict) and _positive_finite(pt.get("geomeanRatio"))
+        }
+
+    def _pmu_tasks(p: dict[str, Any]) -> set[str]:
+        return {str(r.get("task")) for r in (p.get("pmuDispVsGcc") or []) if isinstance(r, dict) and r.get("task")}
+
+    def _cross_arch_pairs(p: dict[str, Any]) -> set[tuple[str, str]]:
+        ca = p.get("crossArch") or {}
+        return {
+            (str(r.get("task")), str(m))
+            for r in (ca.get("rows") or [])
+            for m, v in (r.get("ratios") or {}).items()
+            if _positive_finite(v)
+        }
+
+    def _rank_pairs(p: dict[str, Any]) -> set[tuple[str, str]]:
+        return {
+            tuple(sorted((str(rc.get("a")), str(rc.get("b")))))
+            for rc in (p.get("rankCorrelations") or [])
+            if isinstance(rc, dict)
+            and isinstance(rc.get("nShared"), int)
+            and rc["nShared"] >= 2
+            and rc.get("spearmanRho") is not None
+            and rc.get("kendallTau") is not None
+        }
+
+    def _scale_keys(p: dict[str, Any]) -> set[tuple[str, str, str]]:
+        sf = p.get("scaleFuncs") or {}
+        return {
+            (str(r.get("backend")), str(r.get("profile")), str(sz))
+            for r in (sf.get("rows") or [])
+            for sz, e in (r.get("sizes") or {}).items()
+            if isinstance(e, dict) and _positive_finite(e.get("coldMs"))
+        }
+
+    checks = [
+        ("runtimeMatrix pairs", _matrix_pairs(current), _matrix_pairs(incoming)),
+        ("pareto IDs", _pareto_ids(current), _pareto_ids(incoming)),
+        ("pmuDispVsGcc tasks", _pmu_tasks(current), _pmu_tasks(incoming)),
+        ("crossArch pairs", _cross_arch_pairs(current), _cross_arch_pairs(incoming)),
+        ("rankCorrelations pairs", _rank_pairs(current), _rank_pairs(incoming)),
+        ("scaleFuncs entries", _scale_keys(current), _scale_keys(incoming)),
+    ]
+    for label, cur_set, inc_set in checks:
+        if cur_set and not cur_set.issubset(inc_set):
+            missing = len(cur_set - inc_set)
+            reasons.append(f"lost {missing} {label}")
+    if not _matrix_pairs(incoming):
+        reasons.append("empty valid runtimeMatrix")
+
+    return (len(reasons) == 0), reasons
 
 
 def _row_to_native_sample(row: dict[str, Any]) -> list[int]:
@@ -2558,11 +2613,30 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--export-status-json", type=Path, default=None)
     ap.add_argument("--export-status-native", type=Path, default=None)
     ap.add_argument("--export-status-suite", type=Path, default=None)
+    ap.add_argument(
+        "--check-upgrade",
+        nargs=2,
+        metavar=("INCOMING_JSON", "CURRENT_JSON"),
+        type=Path,
+        default=None,
+        help="Validate INCOMING_JSON does not downgrade CURRENT_JSON (exits 0 if ok, 1 otherwise)",
+    )
     ap.add_argument("--native-machine", default=None, help="Machine slug for --export-status-native")
     ap.add_argument("--native-c-profile", default="opt", help="C profile for --export-status-native (default: opt)")
     ap.add_argument("--bootstrap-iters", type=int, default=2000)
     ap.add_argument("--force-recompute", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.check_upgrade is not None:
+        inc_p, cur_p = args.check_upgrade
+        inc = json.loads(inc_p.read_text(encoding="utf-8"))
+        cur = json.loads(cur_p.read_text(encoding="utf-8"))
+        ok, reasons = check_suite_upgrade(inc, cur)
+        if not ok:
+            print("upgrade rejected: " + "; ".join(reasons), file=sys.stderr)
+            return 1
+        print("upgrade accepted")
+        return 0
 
     merged = aggregate_runs(
         args.runs_dir,

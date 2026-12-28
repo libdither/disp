@@ -16,9 +16,10 @@
     openTab: LedgerTab | null
     onSelectTab: (tab: LedgerTab | null) => void
     onOpenCode: (target: CodeModalTarget) => void
+    onSuiteReady?: () => void
   }
 
-  let { summary, openTab, onSelectTab, onOpenCode }: Props = $props()
+  let { summary, openTab, onSelectTab, onOpenCode, onSuiteReady }: Props = $props()
 
   interface EvaluatorRow {
     backend: string
@@ -96,6 +97,10 @@
   $effect(() => {
     if (openTab === 'suite') void ensureSuiteLoaded()
     else if (openTab && openTab !== 'elf') void ensureLoaded()
+  })
+
+  $effect(() => {
+    if (openTab === 'suite' && BenchSuiteComp && suiteData) onSuiteReady?.()
   })
 
   function toggleTab(tab: LedgerTab) {
