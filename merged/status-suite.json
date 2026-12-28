@@ -1,0 +1,1364 @@
+{
+  "schema": "bench-suite-status-v1",
+  "workload": "smoke",
+  "generatedAt": "2026-12-28T12:54:06.831491+00:00",
+  "latestRecordedAt": "2026-12-28T12:51:40Z",
+  "gitRev": "f755c4a8ab1544aef40b3a299bf0d19a56dff76f",
+  "totalTrials": 1064,
+  "nMachines": 2,
+  "nCampaigns": 2,
+  "primaryMachine": "github-ci-aarch64",
+  "coverage": {
+    "tasks": [
+      {
+        "id": "binarytrees",
+        "name": "binary-trees",
+        "category": "allocation",
+        "kind": "runtime"
+      },
+      {
+        "id": "helloworld",
+        "name": "helloworld",
+        "category": "startup",
+        "kind": "runtime"
+      },
+      {
+        "id": "spectralnorm",
+        "name": "spectral-norm",
+        "category": "numeric",
+        "kind": "runtime"
+      },
+      {
+        "id": "knucleotide",
+        "name": "k-nucleotide",
+        "category": "text-io",
+        "kind": "runtime"
+      },
+      {
+        "id": "fannkuchredux",
+        "name": "fannkuch-redux",
+        "category": "numeric",
+        "kind": "runtime"
+      },
+      {
+        "id": "lru",
+        "name": "lru-cache",
+        "category": "realworld",
+        "kind": "runtime"
+      },
+      {
+        "id": "merkletrees",
+        "name": "merkle-trees",
+        "category": "realworld",
+        "kind": "runtime"
+      },
+      {
+        "id": "nbody",
+        "name": "n-body",
+        "category": "numeric",
+        "kind": "runtime"
+      },
+      {
+        "id": "mandelbrot",
+        "name": "mandelbrot",
+        "category": "numeric",
+        "kind": "runtime"
+      },
+      {
+        "id": "regexredux",
+        "name": "regex-redux",
+        "category": "text-io",
+        "kind": "runtime"
+      },
+      {
+        "id": "pidigits",
+        "name": "pidigits",
+        "category": "numeric",
+        "kind": "runtime"
+      },
+      {
+        "id": "json_serde",
+        "name": "json-serde",
+        "category": "realworld",
+        "kind": "runtime"
+      },
+      {
+        "id": "fasta",
+        "name": "fasta",
+        "category": "text-io",
+        "kind": "runtime"
+      },
+      {
+        "id": "revcomp",
+        "name": "reverse-complement",
+        "category": "text-io",
+        "kind": "runtime"
+      },
+      {
+        "id": "scale_funcs",
+        "name": "scale-funcs",
+        "category": "compile-stress",
+        "kind": "compile-stress"
+      }
+    ],
+    "backends": [
+      {
+        "id": "gcc",
+        "lang": "c",
+        "backend": "gcc",
+        "label": "GCC",
+        "langLabel": "C",
+        "safetyTier": 0,
+        "runtimeKind": "aot"
+      },
+      {
+        "id": "clang",
+        "lang": "c",
+        "backend": "clang",
+        "label": "Clang",
+        "langLabel": "C",
+        "safetyTier": 0,
+        "runtimeKind": "aot"
+      },
+      {
+        "id": "ldc2",
+        "lang": "d",
+        "backend": "ldc2",
+        "label": "LDC",
+        "langLabel": "D",
+        "safetyTier": 1,
+        "runtimeKind": "aot"
+      },
+      {
+        "id": "tcc",
+        "lang": "c",
+        "backend": "tcc",
+        "label": "TCC",
+        "langLabel": "C",
+        "safetyTier": 0,
+        "runtimeKind": "aot"
+      }
+    ],
+    "tracks": [
+      "strict-algo"
+    ],
+    "profiles": [
+      "check",
+      "dev",
+      "opt"
+    ],
+    "scaleSizes": [
+      32,
+      128
+    ],
+    "propertiesMeasured": [
+      "Runtime wall time (CLOCK_MONOTONIC_RAW, RCBD + Mytkowicz BENCH_PAD, same-campaign paired ratios & 95% hierarchical bootstrap CI)",
+      "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs)",
+      "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
+      "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
+      "Cross-machine rank correlation (Spearman \u03c1, Kendall \u03c4, shared-cell counts)"
+    ]
+  },
+  "machineScorecard": [
+    {
+      "machine": "github-ci-aarch64",
+      "arch": "aarch64",
+      "cpuModel": "Neoverse-N2",
+      "envClass": "ci-vm",
+      "aaHalfWidthPct": 0.629,
+      "noiseVerdict": "CLEAN",
+      "intraCvPct": 2.17,
+      "pmuHwOk": false,
+      "pmuMultiplexed": false,
+      "pmuReason": "perf_event_paranoid=4,errno=13",
+      "ghzCvPct": null,
+      "topFlags": [
+        {
+          "flag": "spawn-dominated",
+          "count": 67
+        },
+        {
+          "flag": "preempted",
+          "count": 37
+        },
+        {
+          "flag": "cpu-underutilized",
+          "count": 3
+        },
+        {
+          "flag": "hidden-threads",
+          "count": 2
+        }
+      ],
+      "campaigns": 1,
+      "trials": 532
+    },
+    {
+      "machine": "github-ci-x86_64",
+      "arch": "x86_64",
+      "cpuModel": "Intel(R) Xeon(R) 6975P-C",
+      "envClass": "ci-vm",
+      "aaHalfWidthPct": 1.464,
+      "noiseVerdict": "CLEAN",
+      "intraCvPct": 2.31,
+      "pmuHwOk": false,
+      "pmuMultiplexed": false,
+      "pmuReason": "perf_event_paranoid=4,errno=13",
+      "ghzCvPct": null,
+      "topFlags": [
+        {
+          "flag": "spawn-dominated",
+          "count": 92
+        },
+        {
+          "flag": "preempted",
+          "count": 80
+        },
+        {
+          "flag": "cpu-underutilized",
+          "count": 5
+        }
+      ],
+      "campaigns": 1,
+      "trials": 532
+    }
+  ],
+  "rankCorrelations": [
+    {
+      "a": "github-ci-aarch64",
+      "b": "github-ci-x86_64",
+      "nShared": 112,
+      "spearmanRho": 0.9662,
+      "kendallTau": 0.8382
+    }
+  ],
+  "pareto": [
+    {
+      "id": "gcc:opt",
+      "lang": "c",
+      "backend": "gcc",
+      "label": "GCC",
+      "mode": "opt",
+      "safetyTier": 0,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.0,
+      "medianCompileMs": 71.4,
+      "medianRssMb": 1.35,
+      "isParetoOptimal": true
+    },
+    {
+      "id": "gcc:dev",
+      "lang": "c",
+      "backend": "gcc",
+      "label": "GCC (dev)",
+      "mode": "dev",
+      "safetyTier": 0,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.232,
+      "medianCompileMs": 40.46,
+      "medianRssMb": 1.29,
+      "isParetoOptimal": true
+    },
+    {
+      "id": "clang:opt",
+      "lang": "c",
+      "backend": "clang",
+      "label": "Clang",
+      "mode": "opt",
+      "safetyTier": 0,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.074,
+      "medianCompileMs": 82.34,
+      "medianRssMb": 1.38,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "clang:dev",
+      "lang": "c",
+      "backend": "clang",
+      "label": "Clang (dev)",
+      "mode": "dev",
+      "safetyTier": 0,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.326,
+      "medianCompileMs": 60.03,
+      "medianRssMb": 1.42,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "ldc2:opt",
+      "lang": "d",
+      "backend": "ldc2",
+      "label": "LDC",
+      "mode": "opt",
+      "safetyTier": 1,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 3.213,
+      "medianCompileMs": 1403.1,
+      "medianRssMb": 5.51,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "ldc2:dev",
+      "lang": "d",
+      "backend": "ldc2",
+      "label": "LDC (dev)",
+      "mode": "dev",
+      "safetyTier": 1,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 3.696,
+      "medianCompileMs": 469.3,
+      "medianRssMb": 5.58,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "tcc:opt",
+      "lang": "c",
+      "backend": "tcc",
+      "label": "TCC",
+      "mode": "opt",
+      "safetyTier": 0,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.465,
+      "medianCompileMs": 3.92,
+      "medianRssMb": 1.41,
+      "isParetoOptimal": true
+    },
+    {
+      "id": "tcc:dev",
+      "lang": "c",
+      "backend": "tcc",
+      "label": "TCC (dev)",
+      "mode": "dev",
+      "safetyTier": 0,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.506,
+      "medianCompileMs": 3.89,
+      "medianRssMb": 1.41,
+      "isParetoOptimal": true
+    }
+  ],
+  "runtimeMatrix": [
+    {
+      "task": "binarytrees",
+      "name": "binary-trees",
+      "category": "allocation",
+      "gccMs": 2.776,
+      "cells": {
+        "gcc": {
+          "ms": 2.776,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 2.78,
+          "compileMs": 96.4,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 2.998,
+          "ratio": 1.08,
+          "ratioCi95": [
+            1.07,
+            1.09
+          ],
+          "pairedBaselineMs": 2.78,
+          "compileMs": 64.8,
+          "rssMb": 1.51,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 6.47,
+          "ratio": 2.331,
+          "ratioCi95": [
+            2.29,
+            2.37
+          ],
+          "pairedBaselineMs": 2.78,
+          "compileMs": 1388.6,
+          "rssMb": 6.33,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 5.011,
+          "ratio": 1.805,
+          "ratioCi95": [
+            1.8,
+            1.81
+          ],
+          "pairedBaselineMs": 2.78,
+          "compileMs": 3.6,
+          "rssMb": 1.47,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "helloworld",
+      "name": "helloworld",
+      "category": "startup",
+      "gccMs": 0.48,
+      "cells": {
+        "gcc": {
+          "ms": 0.48,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.48,
+          "compileMs": 32.6,
+          "rssMb": 0.98,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.536,
+          "ratio": 1.117,
+          "ratioCi95": [
+            1.03,
+            1.21
+          ],
+          "pairedBaselineMs": 0.48,
+          "compileMs": 52.0,
+          "rssMb": 1.1,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 1.831,
+          "ratio": 3.812,
+          "ratioCi95": [
+            3.67,
+            3.95
+          ],
+          "pairedBaselineMs": 0.48,
+          "compileMs": 164.4,
+          "rssMb": 5.32,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.51,
+          "ratio": 1.063,
+          "ratioCi95": [
+            1.04,
+            1.08
+          ],
+          "pairedBaselineMs": 0.48,
+          "compileMs": 2.9,
+          "rssMb": 1.1,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "spectralnorm",
+      "name": "spectral-norm",
+      "category": "numeric",
+      "gccMs": 1.152,
+      "cells": {
+        "gcc": {
+          "ms": 1.152,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 1.15,
+          "compileMs": 65.8,
+          "rssMb": 1.47,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 1.14,
+          "ratio": 0.99,
+          "ratioCi95": [
+            0.98,
+            1.0
+          ],
+          "pairedBaselineMs": 1.15,
+          "compileMs": 85.0,
+          "rssMb": 1.37,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.492,
+          "ratio": 2.163,
+          "ratioCi95": [
+            2.08,
+            2.25
+          ],
+          "pairedBaselineMs": 1.15,
+          "compileMs": 1764.8,
+          "rssMb": 5.49,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 4.216,
+          "ratio": 3.66,
+          "ratioCi95": [
+            3.56,
+            3.76
+          ],
+          "pairedBaselineMs": 1.15,
+          "compileMs": 6.2,
+          "rssMb": 1.44,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "knucleotide",
+      "name": "k-nucleotide",
+      "category": "text-io",
+      "gccMs": 1.476,
+      "cells": {
+        "gcc": {
+          "ms": 1.476,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 1.48,
+          "compileMs": 112.3,
+          "rssMb": 2.47,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 1.56,
+          "ratio": 1.056,
+          "ratioCi95": [
+            1.02,
+            1.09
+          ],
+          "pairedBaselineMs": 1.48,
+          "compileMs": 114.5,
+          "rssMb": 2.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 3.56,
+          "ratio": 2.412,
+          "ratioCi95": [
+            2.33,
+            2.5
+          ],
+          "pairedBaselineMs": 1.48,
+          "compileMs": 1777.0,
+          "rssMb": 7.87,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 2.409,
+          "ratio": 1.632,
+          "ratioCi95": [
+            1.56,
+            1.7
+          ],
+          "pairedBaselineMs": 1.48,
+          "compileMs": 4.3,
+          "rssMb": 2.49,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "fannkuchredux",
+      "name": "fannkuch-redux",
+      "category": "numeric",
+      "gccMs": 0.648,
+      "cells": {
+        "gcc": {
+          "ms": 0.648,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.65,
+          "compileMs": 54.8,
+          "rssMb": 1.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.721,
+          "ratio": 1.112,
+          "ratioCi95": [
+            1.11,
+            1.11
+          ],
+          "pairedBaselineMs": 0.65,
+          "compileMs": 74.3,
+          "rssMb": 1.41,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 1.968,
+          "ratio": 3.037,
+          "ratioCi95": [
+            3.02,
+            3.05
+          ],
+          "pairedBaselineMs": 0.65,
+          "compileMs": 1402.6,
+          "rssMb": 5.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.921,
+          "ratio": 1.421,
+          "ratioCi95": [
+            1.4,
+            1.45
+          ],
+          "pairedBaselineMs": 0.65,
+          "compileMs": 3.6,
+          "rssMb": 1.38,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "lru",
+      "name": "lru-cache",
+      "category": "realworld",
+      "gccMs": 0.508,
+      "cells": {
+        "gcc": {
+          "ms": 0.508,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.51,
+          "compileMs": 76.8,
+          "rssMb": 1.34,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.583,
+          "ratio": 1.146,
+          "ratioCi95": [
+            1.08,
+            1.22
+          ],
+          "pairedBaselineMs": 0.51,
+          "compileMs": 76.3,
+          "rssMb": 1.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.132,
+          "ratio": 4.195,
+          "ratioCi95": [
+            4.07,
+            4.34
+          ],
+          "pairedBaselineMs": 0.51,
+          "compileMs": 1373.8,
+          "rssMb": 5.46,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.586,
+          "ratio": 1.153,
+          "ratioCi95": [
+            1.14,
+            1.16
+          ],
+          "pairedBaselineMs": 0.51,
+          "compileMs": 3.9,
+          "rssMb": 1.38,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "merkletrees",
+      "name": "merkle-trees",
+      "category": "realworld",
+      "gccMs": 0.526,
+      "cells": {
+        "gcc": {
+          "ms": 0.526,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.53,
+          "compileMs": 52.4,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.557,
+          "ratio": 1.06,
+          "ratioCi95": [
+            0.99,
+            1.13
+          ],
+          "pairedBaselineMs": 0.53,
+          "compileMs": 67.5,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.023,
+          "ratio": 3.846,
+          "ratioCi95": [
+            3.66,
+            4.04
+          ],
+          "pairedBaselineMs": 0.53,
+          "compileMs": 1371.3,
+          "rssMb": 5.61,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.602,
+          "ratio": 1.144,
+          "ratioCi95": [
+            1.1,
+            1.19
+          ],
+          "pairedBaselineMs": 0.53,
+          "compileMs": 3.7,
+          "rssMb": 1.5,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "nbody",
+      "name": "n-body",
+      "category": "numeric",
+      "gccMs": 0.562,
+      "cells": {
+        "gcc": {
+          "ms": 0.562,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.56,
+          "compileMs": 70.2,
+          "rssMb": 1.34,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.589,
+          "ratio": 1.047,
+          "ratioCi95": [
+            1.03,
+            1.07
+          ],
+          "pairedBaselineMs": 0.56,
+          "compileMs": 94.8,
+          "rssMb": 1.38,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.154,
+          "ratio": 3.833,
+          "ratioCi95": [
+            3.71,
+            3.97
+          ],
+          "pairedBaselineMs": 0.56,
+          "compileMs": 1771.6,
+          "rssMb": 5.5,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.795,
+          "ratio": 1.415,
+          "ratioCi95": [
+            1.39,
+            1.44
+          ],
+          "pairedBaselineMs": 0.56,
+          "compileMs": 6.1,
+          "rssMb": 1.44,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "mandelbrot",
+      "name": "mandelbrot",
+      "category": "numeric",
+      "gccMs": 3.056,
+      "cells": {
+        "gcc": {
+          "ms": 3.056,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 3.06,
+          "compileMs": 48.1,
+          "rssMb": 1.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 3.132,
+          "ratio": 1.025,
+          "ratioCi95": [
+            1.02,
+            1.03
+          ],
+          "pairedBaselineMs": 3.06,
+          "compileMs": 66.5,
+          "rssMb": 1.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 4.654,
+          "ratio": 1.523,
+          "ratioCi95": [
+            1.49,
+            1.56
+          ],
+          "pairedBaselineMs": 3.06,
+          "compileMs": 1403.6,
+          "rssMb": 5.51,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 6.263,
+          "ratio": 2.049,
+          "ratioCi95": [
+            2.02,
+            2.08
+          ],
+          "pairedBaselineMs": 3.06,
+          "compileMs": 3.7,
+          "rssMb": 1.34,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "regexredux",
+      "name": "regex-redux",
+      "category": "text-io",
+      "gccMs": 0.635,
+      "cells": {
+        "gcc": {
+          "ms": 0.635,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.63,
+          "compileMs": 119.2,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.736,
+          "ratio": 1.158,
+          "ratioCi95": [
+            1.14,
+            1.17
+          ],
+          "pairedBaselineMs": 0.63,
+          "compileMs": 123.8,
+          "rssMb": 1.51,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.772,
+          "ratio": 4.366,
+          "ratioCi95": [
+            3.54,
+            5.21
+          ],
+          "pairedBaselineMs": 0.63,
+          "compileMs": 1660.0,
+          "rssMb": 5.79,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.906,
+          "ratio": 1.427,
+          "ratioCi95": [
+            1.42,
+            1.43
+          ],
+          "pairedBaselineMs": 0.63,
+          "compileMs": 4.0,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "pidigits",
+      "name": "pidigits",
+      "category": "numeric",
+      "gccMs": 0.495,
+      "cells": {
+        "gcc": {
+          "ms": 0.495,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.5,
+          "compileMs": 124.0,
+          "rssMb": 1.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.52,
+          "ratio": 1.05,
+          "ratioCi95": [
+            1.03,
+            1.07
+          ],
+          "pairedBaselineMs": 0.5,
+          "compileMs": 178.0,
+          "rssMb": 1.38,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.001,
+          "ratio": 4.041,
+          "ratioCi95": [
+            3.95,
+            4.14
+          ],
+          "pairedBaselineMs": 0.5,
+          "compileMs": 1607.3,
+          "rssMb": 5.52,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.602,
+          "ratio": 1.216,
+          "ratioCi95": [
+            1.12,
+            1.32
+          ],
+          "pairedBaselineMs": 0.5,
+          "compileMs": 4.1,
+          "rssMb": 1.36,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "json_serde",
+      "name": "json-serde",
+      "category": "realworld",
+      "gccMs": 0.621,
+      "cells": {
+        "gcc": {
+          "ms": 0.621,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.62,
+          "compileMs": 167.7,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.669,
+          "ratio": 1.077,
+          "ratioCi95": [
+            1.06,
+            1.1
+          ],
+          "pairedBaselineMs": 0.62,
+          "compileMs": 200.3,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.21,
+          "ratio": 3.558,
+          "ratioCi95": [
+            3.41,
+            3.71
+          ],
+          "pairedBaselineMs": 0.62,
+          "compileMs": 1548.1,
+          "rssMb": 5.59,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.789,
+          "ratio": 1.27,
+          "ratioCi95": [
+            1.21,
+            1.33
+          ],
+          "pairedBaselineMs": 0.62,
+          "compileMs": 4.2,
+          "rssMb": 1.48,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "fasta",
+      "name": "fasta",
+      "category": "text-io",
+      "gccMs": 0.567,
+      "cells": {
+        "gcc": {
+          "ms": 0.567,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.57,
+          "compileMs": 61.2,
+          "rssMb": 1.1,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.623,
+          "ratio": 1.099,
+          "ratioCi95": [
+            1.1,
+            1.1
+          ],
+          "pairedBaselineMs": 0.57,
+          "compileMs": 79.6,
+          "rssMb": 1.23,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.085,
+          "ratio": 3.679,
+          "ratioCi95": [
+            3.49,
+            3.89
+          ],
+          "pairedBaselineMs": 0.57,
+          "compileMs": 357.3,
+          "rssMb": 5.18,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.699,
+          "ratio": 1.233,
+          "ratioCi95": [
+            1.21,
+            1.26
+          ],
+          "pairedBaselineMs": 0.57,
+          "compileMs": 3.9,
+          "rssMb": 1.19,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    },
+    {
+      "task": "revcomp",
+      "name": "reverse-complement",
+      "category": "text-io",
+      "gccMs": 0.523,
+      "cells": {
+        "gcc": {
+          "ms": 0.523,
+          "ratio": 1.0,
+          "ratioCi95": [
+            1.0,
+            1.0
+          ],
+          "pairedBaselineMs": 0.52,
+          "compileMs": 72.6,
+          "rssMb": 1.1,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "clang": {
+          "ms": 0.542,
+          "ratio": 1.037,
+          "ratioCi95": [
+            1.03,
+            1.04
+          ],
+          "pairedBaselineMs": 0.52,
+          "compileMs": 86.3,
+          "rssMb": 1.26,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ldc2": {
+          "ms": 2.135,
+          "ratio": 4.08,
+          "ratioCi95": [
+            4.08,
+            4.08
+          ],
+          "pairedBaselineMs": 0.52,
+          "compileMs": 277.2,
+          "rssMb": 5.58,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "tcc": {
+          "ms": 0.647,
+          "ratio": 1.237,
+          "ratioCi95": [
+            1.21,
+            1.26
+          ],
+          "pairedBaselineMs": 0.52,
+          "compileMs": 4.0,
+          "rssMb": 1.23,
+          "jitSteadyMs": null,
+          "jitClass": null
+        }
+      }
+    }
+  ],
+  "pmuDispVsGcc": [],
+  "crossArch": {
+    "machines": [],
+    "rows": []
+  },
+  "scaleFuncs": {
+    "sizes": [
+      32,
+      128
+    ],
+    "rows": [
+      {
+        "label": "TCC (dev)",
+        "lang": "c",
+        "backend": "tcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 5.9,
+            "incrUnchangedMs": 38.1,
+            "incrLeafMs": 42.7,
+            "incrSharedMs": 50.8
+          },
+          "128": {
+            "coldMs": 6.4,
+            "incrUnchangedMs": 37.7,
+            "incrLeafMs": 42.2,
+            "incrSharedMs": 51.2
+          }
+        }
+      },
+      {
+        "label": "TCC (opt)",
+        "lang": "c",
+        "backend": "tcc",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 5.8,
+            "incrUnchangedMs": 36.6,
+            "incrLeafMs": 40.6,
+            "incrSharedMs": 48.5
+          },
+          "128": {
+            "coldMs": 6.4,
+            "incrUnchangedMs": 38.6,
+            "incrLeafMs": 42.3,
+            "incrSharedMs": 52.1
+          }
+        }
+      },
+      {
+        "label": "GCC (dev)",
+        "lang": "c",
+        "backend": "gcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 107.0,
+            "incrUnchangedMs": 38.0,
+            "incrLeafMs": 73.5,
+            "incrSharedMs": 150.3
+          },
+          "128": {
+            "coldMs": 160.8,
+            "incrUnchangedMs": 38.5,
+            "incrLeafMs": 88.1,
+            "incrSharedMs": 209.9
+          }
+        }
+      },
+      {
+        "label": "Clang (dev)",
+        "lang": "c",
+        "backend": "clang",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 133.8,
+            "incrUnchangedMs": 36.3,
+            "incrLeafMs": 89.6,
+            "incrSharedMs": 180.2
+          },
+          "128": {
+            "coldMs": 178.4,
+            "incrUnchangedMs": 38.0,
+            "incrLeafMs": 99.9,
+            "incrSharedMs": 222.0
+          }
+        }
+      },
+      {
+        "label": "Clang (opt)",
+        "lang": "c",
+        "backend": "clang",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 184.2,
+            "incrUnchangedMs": 38.3,
+            "incrLeafMs": 100.6,
+            "incrSharedMs": 237.1
+          },
+          "128": {
+            "coldMs": 330.9,
+            "incrUnchangedMs": 38.1,
+            "incrLeafMs": 129.9,
+            "incrSharedMs": 378.7
+          }
+        }
+      },
+      {
+        "label": "GCC (opt)",
+        "lang": "c",
+        "backend": "gcc",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 176.9,
+            "incrUnchangedMs": 37.4,
+            "incrLeafMs": 87.2,
+            "incrSharedMs": 217.4
+          },
+          "128": {
+            "coldMs": 425.2,
+            "incrUnchangedMs": 37.2,
+            "incrLeafMs": 138.7,
+            "incrSharedMs": 475.2
+          }
+        }
+      },
+      {
+        "label": "LDC (dev)",
+        "lang": "d",
+        "backend": "ldc2",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 460.9,
+            "incrUnchangedMs": 37.8,
+            "incrLeafMs": 528.2,
+            "incrSharedMs": 602.6
+          },
+          "128": {
+            "coldMs": 489.7,
+            "incrUnchangedMs": 37.8,
+            "incrLeafMs": 536.5,
+            "incrSharedMs": 636.2
+          }
+        }
+      },
+      {
+        "label": "LDC (opt)",
+        "lang": "d",
+        "backend": "ldc2",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 1426.4,
+            "incrUnchangedMs": 39.0,
+            "incrLeafMs": 1407.3,
+            "incrSharedMs": 1544.6
+          },
+          "128": {
+            "coldMs": 1783.5,
+            "incrUnchangedMs": 39.2,
+            "incrLeafMs": 1465.3,
+            "incrSharedMs": 1684.8
+          }
+        }
+      }
+    ]
+  }
+}
