@@ -1470,6 +1470,90 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             with self.assertRaises(remote.ShardValidationError):
                 remote.import_shard_dir(plain_shard, runs_dir=root / "tiny_runs", compress=True, max_file_bytes=32)
 
+    def test_tier2_langs_and_compile_stress_tasks_contract(self) -> None:
+        all_langs = schema.load_all_langs()
+        all_tasks = schema.load_all_tasks()
+
+        expected_langs = {"c", "rust", "zig", "d", "node", "disp", "go", "ocaml", "lean4"}
+        self.assertTrue(expected_langs.issubset(set(all_langs.keys())))
+
+        stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
+        for tid in stress_tasks:
+            self.assertIn(tid, all_tasks)
+            t = all_tasks[tid]
+            self.assertEqual(t.kind, "compile-stress")
+            outs = set()
+            for edit in ("none", "leaf", "shared"):
+                proc = subprocess.run(
+                    [sys.executable, str(t.oracle_path), "run", "1", "--funcs", "16", "--edit", edit],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                outs.add(proc.stdout.strip())
+            self.assertEqual(len(outs), 3, f"{tid} oracle edits did not produce 3 distinct checksums")
+
+        for lid in sorted(expected_langs):
+            lspec = all_langs[lid]
+            for tid in stress_tasks:
+                em = lspec.emitter_for(tid)
+                self.assertIsNotNone(em, f"{lid} missing emitter for {tid}")
+                self.assertTrue(em.is_file(), f"{lid} emitter path does not exist: {em}")
+
+        runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime"}
+        self.assertEqual(len(runtime_tasks), 14)
+        all_impls = schema.discover_impls()
+        for lid in ("go", "ocaml", "lean4"):
+            strict_tasks = {im.task for im in all_impls if im.lang == lid and im.track == "strict-algo"}
+            self.assertEqual(strict_tasks, runtime_tasks, f"{lid} missing strict-algo tasks")
+        lean_verified = [im for im in all_impls if im.lang == "lean4" and im.track == "verified"]
+        self.assertTrue(any(im.task == "helloworld" and im.is_verified_source for im in lean_verified))
+
+        # Verify stats.fit_scale_funcs separates fit keys across all compile-stress tasks.
+        fake_cells = []
+        for tid, base in (("scale_funcs", 10.0), ("scale_generics", 20.0), ("scale_types", 30.0)):
+            for n, ms in ((32, base), (128, base * 4.0)):
+                fake_cells.append({
+                    "kind": "compile",
+                    "phase": "cold-build",
+                    "task": tid,
+                    "lang": "go",
+                    "backend": "go",
+                    "profile": "dev",
+                    "track": "strict-algo",
+                    "scale_n": n,
+                    "median_ms": ms,
+                })
+        fits = stats.fit_scale_funcs(fake_cells)
+        expected_keys = (
+            "go:go:dev:strict-algo:cold-build",
+            "scale_generics:go:go:dev:strict-algo:cold-build",
+            "scale_types:go:go:dev:strict-algo:cold-build",
+        )
+        for key in expected_keys:
+            self.assertIn(key, fits)
+            self.assertAlmostEqual(fits[key]["alpha"], 1.0, places=3)
+
+        # Verify OracleCache.verify_scale keys by task.id (never collides across stress tasks).
+        import runner  # type: ignore[import-not-found]
+        oc = runner.OracleCache()
+        with tempfile.TemporaryDirectory() as td:
+            for tid in stress_tasks:
+                t = all_tasks[tid]
+                for edit in ("none", "leaf", "shared"):
+                    exp = subprocess.check_output(
+                        [sys.executable, str(t.oracle_path), "run", "1", "--funcs", "16", "--edit", edit],
+                        timeout=15,
+                    )
+                    out_f = Path(td) / f"{tid}_{edit}.out"
+                    out_f.write_bytes(exp)
+                    self.assertTrue(oc.verify_scale(t, "1", 16, edit, out_f), f"OracleCache failed for {tid}:{edit}")
+            # Cross-task output must fail verification.
+            sf_out = Path(td) / "scale_funcs_none.out"
+            self.assertFalse(oc.verify_scale(all_tasks["scale_generics"], "1", 16, "none", sf_out))
+            self.assertFalse(oc.verify_scale(all_tasks["scale_types"], "1", 16, "none", sf_out))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,184 @@
+#!/usr/bin/env python
+"""Parametric multi-module C generator for tasks/scale_types."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+M64 = 0xFFFFFFFFFFFFFFFF
+COMBINE_C_NORMAL = 0x9E3779B97F4A7C15
+COMBINE_C_SHARED = 0xBF58476D1CE4E5B9
+
+
+def write_if_changed(path: Path, content: str) -> bool:
+    if path.exists():
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return False
+        except OSError:
+            pass
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def count_loc(texts: list[str]) -> int:
+    return sum(1 for t in texts for ln in t.splitlines() if ln.strip())
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Emit C scale_types benchmark sources")
+    ap.add_argument("--funcs", type=int, required=True)
+    ap.add_argument("--modules", type=int, default=4)
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    args = ap.parse_args()
+
+    n = max(1, args.funcs)
+    m = max(1, args.modules)
+    out_dir = Path(args.out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for pattern in ("mod_*.c", "mod_*.h"):
+        for old in out_dir.glob(pattern):
+            try:
+                idx = int(old.stem.split("_", 1)[1])
+                if idx >= m:
+                    old.unlink()
+            except (ValueError, OSError):
+                pass
+
+    shared_c = COMBINE_C_SHARED if args.edit == "shared" else COMBINE_C_NORMAL
+
+    all_texts: list[str] = []
+    c_paths: list[Path] = []
+
+    for mod_idx in range(m):
+        start = (mod_idx * n) // m
+        end = ((mod_idx + 1) * n) // m
+        guard = f"SCALE_TYPES_MOD_{mod_idx}_H"
+
+        h_lines = [
+            f"#ifndef {guard}",
+            f"#define {guard}",
+            "#include <stdint.h>",
+        ]
+        if mod_idx == 0:
+            h_lines.extend([
+                "",
+                f"#define COMBINE_SHARED_CONST ((uint64_t)0x{shared_c:016x}ULL)",
+                "",
+                "typedef struct NodeBase {",
+                "    uint64_t a;",
+                "    uint64_t b;",
+                "} NodeBase;",
+                "",
+                "NodeBase combine(NodeBase x, uint64_t k);",
+                "",
+            ])
+        else:
+            h_lines.extend([f'#include "mod_{mod_idx - 1}.h"', ""])
+
+        for i in range(start, end):
+            h_lines.append(f"typedef struct Rec_{i} {{ NodeBase inner; }} Rec_{i};")
+            if i == 0:
+                h_lines.append("Rec_0 lift_0(uint64_t seed);")
+            else:
+                h_lines.append(f"Rec_{i} lift_{i}(Rec_{i - 1} prev);")
+
+        h_lines.extend(["", "#endif", ""])
+        h_text = "\n".join(h_lines)
+        write_if_changed(out_dir / f"mod_{mod_idx}.h", h_text)
+        all_texts.append(h_text)
+
+        c_lines = [f'#include "mod_{mod_idx}.h"', ""]
+        if mod_idx == 0:
+            c_lines.extend([
+                "NodeBase combine(NodeBase x, uint64_t k) {",
+                "    uint64_t na = (x.a ^ (x.b >> 11)) + k + COMBINE_SHARED_CONST;",
+                "    uint64_t nb = (x.b ^ (na << 5)) + (k * (uint64_t)3ULL + (uint64_t)1ULL);",
+                "    NodeBase out = { na ^ (na >> 17), nb ^ (nb >> 19) };",
+                "    return out;",
+                "}",
+                "",
+            ])
+
+        for i in range(start, end):
+            extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
+            k = (i * 17 + 3 + extra) & M64
+            is_bad = args.edit == "bad" and mod_idx == m - 1 and i == n - 1
+            if is_bad:
+                c_lines.append("typedef struct WrongRec { NodeBase inner; } WrongRec;")
+            if i == 0:
+                c_lines.append("Rec_0 lift_0(uint64_t seed) {")
+                c_lines.append("    NodeBase base0 = { seed, seed ^ (uint64_t)0x5555555555555555ULL };")
+                if is_bad:
+                    c_lines.append(f"    WrongRec bad = {{ combine(base0, (uint64_t){k}ULL) }};")
+                    c_lines.append("    return bad;")
+                else:
+                    c_lines.append(f"    Rec_0 out = {{ combine(base0, (uint64_t){k}ULL) }};")
+                    c_lines.append("    return out;")
+                c_lines.extend(["}", ""])
+            else:
+                c_lines.append(f"Rec_{i} lift_{i}(Rec_{i - 1} prev) {{")
+                if is_bad:
+                    c_lines.append(f"    WrongRec bad = {{ combine(prev.inner, (uint64_t){k}ULL) }};")
+                    c_lines.append("    return bad;")
+                else:
+                    c_lines.append(f"    Rec_{i} out = {{ combine(prev.inner, (uint64_t){k}ULL) }};")
+                    c_lines.append("    return out;")
+                c_lines.extend(["}", ""])
+
+        c_text = "\n".join(c_lines)
+        c_path = out_dir / f"mod_{mod_idx}.c"
+        write_if_changed(c_path, c_text)
+        all_texts.append(c_text)
+        c_paths.append(c_path)
+
+    main_lines = [
+        "#include <stdio.h>",
+        "#include <stdlib.h>",
+    ]
+    for mod_idx in range(m):
+        main_lines.append(f'#include "mod_{mod_idx}.h"')
+    main_lines.extend([
+        "",
+        "int main(int argc, char **argv) {",
+        "    uint64_t seed = (argc > 1 && argv[1][0] != '\\0') ? (uint64_t)strtoull(argv[1], NULL, 10) : (uint64_t)1ULL;",
+        "    uint64_t acc = (uint64_t)0ULL;",
+    ])
+    for i in range(n):
+        if i == 0:
+            main_lines.append("    Rec_0 r_0 = lift_0(seed);")
+        else:
+            main_lines.append(f"    Rec_{i} r_{i} = lift_{i}(r_{i - 1});")
+        main_lines.append(
+            f"    acc = ((acc << 3) | (acc >> 61)) ^ (r_{i}.inner.a ^ ((r_{i}.inner.b << 1) + (uint64_t){i}ULL));"
+        )
+    main_lines.extend([
+        '    printf("%016llx\\n", (unsigned long long)acc);',
+        "    return 0;",
+        "}",
+        "",
+    ])
+    main_text = "\n".join(main_lines)
+    main_path = out_dir / "main.c"
+    write_if_changed(main_path, main_text)
+    all_texts.append(main_text)
+    c_paths.append(main_path)
+
+    c_paths.sort()
+    manifest = {
+        "entry": str(main_path),
+        "sources": [str(p) for p in c_paths],
+        "funcs": n,
+        "modules": m,
+        "loc": count_loc(all_texts),
+    }
+    print(json.dumps(manifest))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

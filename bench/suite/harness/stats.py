@@ -717,11 +717,12 @@ def fit_scale_funcs(
     for c in cell_summaries:
         if c.get("scale_n") is None:
             continue
-        if c.get("kind") != "compile" and c.get("task") != "scale_funcs":
+        if c.get("kind") != "compile" and not str(c.get("task", "")).startswith("scale_"):
             continue
         if c["median_ms"] <= 0 or int(c["scale_n"]) <= 0:
             continue
-        key = f"{c['lang']}:{c['backend']}:{c['profile']}:{c['track']}:{c['phase']}"
+        task_prefix = "" if c["task"] == "scale_funcs" else f"{c['task']}:"
+        key = f"{task_prefix}{c['lang']}:{c['backend']}:{c['profile']}:{c['track']}:{c['phase']}"
         grouped[key].append(c)
 
     fits: dict[str, Any] = {}

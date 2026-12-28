@@ -1,6 +1,6 @@
 # Disp Cross-Language Benchmark Suite (`bench/suite/`)
 
-Cross-language compiler and runtime benchmark harness for Disp and comparison languages (C, Rust, Zig, D, Node.js, and future plugins). Every manifest and shard follows the v1 schema in [SCHEMA.md](SCHEMA.md).
+Cross-language compiler and runtime benchmark harness for Disp and comparison languages (C, Rust, Zig, D, Go, OCaml, Lean 4, Node.js, and future plugins). Every manifest and shard follows the v1 schema in [SCHEMA.md](SCHEMA.md).
 
 ## Architecture Overview
 
@@ -10,9 +10,9 @@ Each benchmark measurement is keyed by `task:lang:backend:profile:track`:
 
 | Axis | Meaning | Examples |
 | --- | --- | --- |
-| `task` | Problem spec + deterministic oracle (`tasks/<task>/`) | `helloworld`, all 10 CLBG tasks (`fannkuchredux`, `binarytrees`, `mandelbrot`, `nbody`, `spectralnorm`, `fasta`, `revcomp`, `knucleotide`, `regexredux`, `pidigits`), 3 real-world D3 tasks (`lru`, `merkletrees`, `json_serde`), and `scale_funcs` |
-| `lang` | Language plugin & safety tier (`T0` manual/UB to `T4` formally verified) | `disp`, `c`, `rust`, `zig`, `d`, `node` |
-| `backend` | Concrete compiler or runtime from `langs/<lang>/lang.toml` | `disp`, `gcc`, `clang`, `tcc`, `rustc`, `zig`, `ldc2`, `dmd`, `node` |
+| `task` | Problem spec + deterministic oracle (`tasks/<task>/`) | `helloworld`, all 10 CLBG tasks (`fannkuchredux`, `binarytrees`, `mandelbrot`, `nbody`, `spectralnorm`, `fasta`, `revcomp`, `knucleotide`, `regexredux`, `pidigits`), 3 real-world D3 tasks (`lru`, `merkletrees`, `json_serde`), and 3 compile-stress tasks (`scale_funcs`, `scale_generics`, `scale_types`) |
+| `lang` | Language plugin & safety tier (`T0` manual/UB to `T4` formally verified) | `disp`, `c`, `rust`, `zig`, `d`, `go`, `ocaml`, `lean4`, `node` |
+| `backend` | Concrete compiler or runtime from `langs/<lang>/lang.toml` | `disp`, `gcc`, `clang`, `tcc`, `rustc`, `zig`, `ldc2`, `dmd`, `go`, `ocamlopt`, `ocamlc`, `lean`, `node` |
 | `profile` | Build/execution mode | `check`, `dev`, `opt`, `max`, `verified`, `unsafe` |
 | `track` | Fairness and constraint tier | `strict-algo`, `idiomatic-safe`, `verified`, `tuned` |
 
@@ -21,7 +21,7 @@ Each benchmark measurement is keyed by `task:lang:backend:profile:track`:
 1. **Cold build (`cold-build` / `cold-disk`)** — fresh isolated `{build_dir}` per trial with compiler caches disabled; measures full from-scratch compile wall time, CPU time, peak RSS, hardware counters, and output binary size.
 2. **Incremental edits (`incr-unchanged`, `incr-leaf`, `incr-shared`, `bad-edit`)** — reuses `{build_dir}` across controlled single-file edits (no-op, leaf function edit, shared helper edit, and intentional compile error) to measure incremental rebuild and error-reporting latency.
 3. **Check-only (`check`)** — syntax/type checking without codegen (e.g. `gcc -fsyntax-only`, `rustc --emit=metadata`, `zig ast-check`).
-4. **Parametric compile-stress (`scale_funcs`)** — each language's `stress_emitter.py` generates `N` functions across `M` modules chained into an exact 64-bit wrapping checksum (defeating dead-code elimination) to measure `µs/function`, `LOC/s`, bytes/function, and scaling exponent `O(N^alpha)`.
+4. **Parametric compile-stress (`scale_funcs`, `scale_generics`, `scale_types`)** — each language's `[stress_emitters]` generators emit `N` functions, generic/functor/typeclass instantiations, or chained nominal types (plus kernel-checked proof leaves on T4 `disp` and `lean4`) across `M` modules into an exact 64-bit wrapping checksum (defeating dead-code elimination) to measure `µs/unit`, `LOC/s`, bytes/unit, and scaling exponent `O(N^alpha)`.
 
 ### 4 Constraint Tracks
 
@@ -58,10 +58,10 @@ Before benchmarking, `bench/suite/harness/verify.py` gates every implementation 
 [flake.nix](flake.nix) provides reproducible toolchains for both `x86_64-linux` and `aarch64-linux` (DMD is included on `x86_64-linux` only; LDC is included on both):
 
 ```bash
-# Enter the full toolchain shell (harness + C + Rust + Zig + D + Node)
+# Enter the full toolchain shell (harness + C + Rust + Zig + D + Go + OCaml + Lean 4 + Node)
 nix develop ./bench/suite
 
-# Or pick a single modular shell: harness | c | rust | zig | d | node
+# Or pick a single modular shell: harness | c | rust | zig | d | go | ocaml | lean4 | node
 nix develop ./bench/suite#c
 nix develop ./bench/suite#rust
 
@@ -78,7 +78,7 @@ nix flake check --no-write-lock-file --override-input nixpkgs flake:nixpkgs ./be
 
 ### OCI Container (Optional, Podman or Docker)
 
-[Dockerfile](Dockerfile) builds a multi-arch (`amd64` + `arm64`) Ubuntu 24.04 image with Python, GCC, Clang, TCC, LDC, Node.js, Rust (`rustup` minimal stable), Zig (arch-aware tarball), and harness tools (`binutils`, `strace`, `util-linux`) running as a non-root `bench` user at `/workspace`:
+[Dockerfile](Dockerfile) builds a multi-arch (`amd64` + `arm64`) Ubuntu 24.04 image with Python, GCC, Clang, TCC, LDC, Go, OCaml, Node.js, Rust (`rustup` minimal stable), Zig (arch-aware tarball), and harness tools (`binutils`, `strace`, `util-linux`) running as a non-root `bench` user at `/workspace`:
 
 ```bash
 # Build with podman (or replace `podman` with `docker`)

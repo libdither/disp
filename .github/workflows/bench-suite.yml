@@ -44,10 +44,10 @@ on:
         type: string
         default: 'strict-algo,verified'
       scale_sizes:
-        description: 'Comma-separated scale_funcs N values'
+        description: 'Comma-separated compile-stress N values'
         required: false
         type: string
-        default: '32,128'
+        default: '32,64'
       run_disp:
         description: 'Bootstrap and benchmark Disp native compiler on x86_64'
         required: false
@@ -102,7 +102,7 @@ jobs:
       ROUNDS: ${{ inputs.rounds || '5' }}
       PROFILES: ${{ inputs.profiles || 'check,dev,opt,verified' }}
       TRACKS: ${{ inputs.tracks || 'strict-algo,verified' }}
-      SCALE_SIZES: ${{ inputs.scale_sizes || '32,128' }}
+      SCALE_SIZES: ${{ inputs.scale_sizes || '32,64' }}
       RUN_DISP: ${{ github.event_name != 'workflow_dispatch' || inputs.run_disp }}
     steps:
       - uses: actions/checkout@v7
@@ -118,6 +118,7 @@ jobs:
               langs = [s for s in langs if s != "disp"]
           print(f"langs={','.join(langs)}")
           print(f"has_disp={'true' if 'disp' in langs else 'false'}")
+          print(f"has_lean4={'true' if 'lean4' in langs else 'false'}")
           PY
 
       - name: Install benchmark toolchains
@@ -130,9 +131,11 @@ jobs:
             clang \
             curl \
             gcc \
+            golang-go \
             ldc \
             lld \
             nodejs \
+            ocaml \
             python-is-python3 \
             python3 \
             strace \
@@ -174,6 +177,13 @@ jobs:
           echo "/usr/local/zig" >> "$GITHUB_PATH"
           export PATH="/usr/local/zig:$PATH"
 
+          if [ "${{ steps.target.outputs.has_lean4 }}" = "true" ] && ! command -v lean >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain stable --no-modify-path
+            echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.elan/bin:$PATH"
+          fi
+
           echo "=== Detected Toolchains ==="
           python --version
           gcc --version | head -n 1
@@ -182,7 +192,10 @@ jobs:
           rustc --version
           zig version
           ldc2 --version | head -n 1
+          go version
+          ocamlopt -version
           node --version
+          if command -v lean >/dev/null 2>&1; then lean --version; fi
 
       - name: Bootstrap Disp native compiler (x86_64)
         if: matrix.arch == 'x86_64' && steps.target.outputs.has_disp == 'true'
@@ -214,6 +227,7 @@ jobs:
             --blocks "$BLOCKS" \
             --rounds "$ROUNDS" \
             --compile-rounds 1 \
+            --timeout 120 \
             --scale-sizes "$SCALE_SIZES"
 
       - name: Upload benchmark shard (${{ matrix.arch }})

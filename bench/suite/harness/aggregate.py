@@ -831,10 +831,10 @@ def _select_suite_cell(
     bkd: str,
     prof: str,
 ) -> dict[str, Any] | None:
-    """Lookup strict-algo cell, plus explicit verified-track lookup for Disp opt when strict-algo is absent."""
+    """Lookup strict-algo cell, plus explicit verified-track fallback for T4 opt when strict-algo is absent."""
     hit = store.get((task, lang, bkd, prof, "strict-algo"))
-    if hit is None and lang == "disp" and bkd == "disp" and prof == "opt":
-        hit = store.get((task, "disp", "disp", "verified", "verified"))
+    if hit is None and lang in ("disp", "lean4") and prof == "opt":
+        hit = store.get((task, lang, bkd, "verified", "verified"))
     return hit
 
 
@@ -1075,7 +1075,8 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
     p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
     p_jit: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    p_scale: dict[tuple[str, int, str, str, str], dict[str, Any]] = {}
+    p_scale_by_task: dict[str, dict[tuple[str, int, str, str, str], dict[str, Any]]] = defaultdict(dict)
+    stress_task_ids = {t.id for t in all_tasks.values() if t.kind == "compile-stress"} or {"scale_funcs"}
     rt_by_machine: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
     wf_rt_by_machine: dict[str, dict[str, float]] = defaultdict(dict)
     matching_recorded_ats: list[str] = []
@@ -1090,8 +1091,8 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         kind = str(c["kind"])
         phase = str(c["phase"])
         wl = c.get("workload")
-        if mach == primary_raw and task == "scale_funcs" and kind == "compile" and c.get("scale_n") is not None:
-            p_scale[(phase, int(c["scale_n"]), lang, bkd, prof)] = c
+        if mach == primary_raw and task in stress_task_ids and kind == "compile" and c.get("scale_n") is not None:
+            p_scale_by_task[task][(phase, int(c["scale_n"]), lang, bkd, prof)] = c
             if c.get("recorded_at"):
                 matching_recorded_ats.append(str(c["recorded_at"]))
             continue
@@ -1109,7 +1110,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
                 rt_by_machine[(mach, task, lang, bkd, prof)] = c
             if mach == primary_raw:
                 p_rt[(task, lang, bkd, prof, track)] = c
-        elif mach == primary_raw and kind == "compile" and phase == "cold-build" and task != "scale_funcs" and track in ("strict-algo", "verified"):
+        elif mach == primary_raw and kind == "compile" and phase == "cold-build" and task not in stress_task_ids and track in ("strict-algo", "verified"):
             p_comp[(task, lang, bkd, prof, track)] = c
         elif mach == primary_raw and kind == "jit_iter" and track == "strict-algo":
             p_jit[(task, lang, bkd, prof)] = c
@@ -1121,7 +1122,9 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
 
     backend_order = [
         ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("rust", "rustc"),
-        ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("disp", "disp"), ("node", "node"),
+        ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("go", "go"),
+        ("ocaml", "ocamlopt"), ("ocaml", "ocamlc"), ("lean4", "lean"),
+        ("disp", "disp"), ("node", "node"),
     ]
     present_backends = sorted({(l, b) for _, l, b, _, _ in p_rt})
     ordered_backends = [b for b in backend_order if b in present_backends] + [
@@ -1154,7 +1157,9 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
         ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit
     )
-    scale_sizes, scale_rows = _build_suite_scale(p_scale, all_langs)
+    scale_sizes, scale_rows = _build_suite_scale(p_scale_by_task.get("scale_funcs", {}), all_langs)
+    scale_gen_sizes, scale_gen_rows = _build_suite_scale(p_scale_by_task.get("scale_generics", {}), all_langs)
+    scale_typ_sizes, scale_typ_rows = _build_suite_scale(p_scale_by_task.get("scale_types", {}), all_langs)
 
     # Cross-arch Rust/GCC comparison strictly via each machine's validated GCC -O2 comparison record.
     arch_machines = [
@@ -1225,14 +1230,22 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
                 }
             )
 
+    active_stress = [
+        t for t, rows in (
+            ("scale_funcs", scale_rows),
+            ("scale_generics", scale_gen_rows),
+            ("scale_types", scale_typ_rows),
+        )
+        if rows
+    ]
     task_coverage = [
         {
             "id": t,
             "name": all_tasks[t].name if t in all_tasks else t,
-            "category": all_tasks[t].category if t in all_tasks else ("compile-stress" if t == "scale_funcs" else "numeric"),
-            "kind": all_tasks[t].kind if t in all_tasks else ("compile" if t == "scale_funcs" else "runtime"),
+            "category": all_tasks[t].category if t in all_tasks else ("compile-stress" if t in stress_task_ids else "numeric"),
+            "kind": all_tasks[t].kind if t in all_tasks else ("compile" if t in stress_task_ids else "runtime"),
         }
-        for t in ordered_tasks + (["scale_funcs"] if scale_rows else [])
+        for t in ordered_tasks + active_stress
     ]
 
     props_measured = [
@@ -1240,10 +1253,11 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
         "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
     ]
-    if scale_rows or any(p["medianCompileMs"] is not None for p in pareto_raw):
+    if scale_rows or scale_gen_rows or scale_typ_rows or any(p["medianCompileMs"] is not None for p in pareto_raw):
+        stress_lbl = ", ".join(active_stress) if active_stress else "scale_funcs"
         props_measured.insert(
             1,
-            "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs)",
+            f"Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on {stress_lbl})",
         )
     if any(sc.get("pmu_hw_ok") for sc in scorecard):
         props_measured.append(
@@ -1254,7 +1268,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     if rank_corrs:
         props_measured.append("Cross-machine rank correlation (Spearman ρ, Kendall τ, shared-cell counts)")
 
-    return {
+    payload: dict[str, Any] = {
         "schema": "bench-suite-status-v1",
         "workload": chosen_workload or "unknown",
         "generatedAt": merged["generated_at"],
@@ -1286,6 +1300,11 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
             "rows": scale_rows,
         },
     }
+    if scale_gen_rows:
+        payload["scaleGenerics"] = {"sizes": scale_gen_sizes, "rows": scale_gen_rows}
+    if scale_typ_rows:
+        payload["scaleTypes"] = {"sizes": scale_typ_sizes, "rows": scale_typ_rows}
+    return payload
 
 
 def _positive_finite(v: Any) -> bool:

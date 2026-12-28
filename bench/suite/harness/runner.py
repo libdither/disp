@@ -845,7 +845,7 @@ class OracleCache:
 
     def __init__(self) -> None:
         self._runtime: dict[tuple[str, str], tuple[str | None, bytes | None]] = {}
-        self._scale: dict[tuple[str, int, str], bytes | None] = {}
+        self._scale: dict[tuple[str, str, int, str], bytes | None] = {}
 
     def _run_oracle(self, oracle_path: Path, args: list[str], stdin_path: Path | None = None) -> bytes | None:
         if not oracle_path.is_file():
@@ -916,7 +916,7 @@ class OracleCache:
     ) -> bool:
         if not actual_path.is_file():
             return False
-        key = (seed_arg, funcs, edit)
+        key = (task.id, seed_arg, funcs, edit)
         if key not in self._scale:
             self._scale[key] = self._run_oracle(
                 task.oracle_path, ["run", seed_arg, "--funcs", str(funcs), "--edit", edit]
@@ -1627,7 +1627,7 @@ def _run_scale_funcs_task(
         manifest_cells.setdefault(
             cell.cell_id,
             {
-                "source_file": _source_file_rel(cell.lang.stress_emitter) if cell.lang.stress_emitter else None,
+                "source_file": _source_file_rel(cell.lang.emitter_for(task.id)) if cell.lang.emitter_for(task.id) else None,
                 "source_sha256": None,
                 "gz_bytes": None,
                 "loc": None,
@@ -1665,15 +1665,16 @@ def _run_scale_funcs_task(
                 for rnd in range(c_rounds):
                     perm = _fisher_yates(sched_base, rng)
                     for order_idx, (cell, is_twin) in enumerate(perm):
-                        assert cell.lang.stress_emitter is not None
-                        t_dir = campaign_tmp / f"sf_{phase}_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
+                        emitter = cell.lang.emitter_for(task.id)
+                        assert emitter is not None
+                        t_dir = campaign_tmp / f"sf_{task.id}_{phase}_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
                         try:
                             work_dir = t_dir / "work"
                             bld_dir = t_dir / "build"
                             work_dir.mkdir(parents=True, exist_ok=True)
                             bld_dir.mkdir(parents=True, exist_ok=True)
                             em = _emit_scale_sources(
-                                cell.lang.stress_emitter, scale_n, n_modules, work_dir, "none"
+                                emitter, scale_n, n_modules, work_dir, "none"
                             )
                             entry = Path(em["entry"])
                             srcs = [Path(s) for s in em["sources"]]
@@ -1758,7 +1759,7 @@ def _run_scale_funcs_task(
                                         )
                                         if not ok:
                                             print(
-                                                f"[runner] WARN scale_funcs cold verify failed for {cell.cell_id} N={scale_n}",
+                                                f"[runner] WARN {task.id} cold verify failed for {cell.cell_id} N={scale_n}",
                                                 file=sys.stderr,
                                             )
                             row = _make_trial_row(
@@ -1799,8 +1800,9 @@ def _run_scale_funcs_task(
             for rnd in range(c_rounds):
                 perm = _fisher_yates(incr_sched, rng)
                 for order_idx, (cell, is_twin) in enumerate(perm):
-                    assert cell.lang.stress_emitter is not None
-                    t_dir = campaign_tmp / f"sf_incr_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
+                    emitter = cell.lang.emitter_for(task.id)
+                    assert emitter is not None
+                    t_dir = campaign_tmp / f"sf_{task.id}_incr_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
                     try:
                         work_dir = t_dir / "work"
                         bld_dir = t_dir / "build"
@@ -1808,7 +1810,7 @@ def _run_scale_funcs_task(
                         bld_dir.mkdir(parents=True, exist_ok=True)
 
                         em0 = _emit_scale_sources(
-                            cell.lang.stress_emitter, scale_n, n_modules, work_dir, "none"
+                            emitter, scale_n, n_modules, work_dir, "none"
                         )
                         entry = Path(em0["entry"])
                         srcs = [Path(s) for s in em0["sources"]]
@@ -1850,7 +1852,7 @@ def _run_scale_funcs_task(
                         )
                         if prime.get("exit_code") != 0:
                             print(
-                                f"[runner] WARN scale_funcs prime build failed for {cell.cell_id} N={scale_n} (rc={prime.get('exit_code')})",
+                                f"[runner] WARN {task.id} prime build failed for {cell.cell_id} N={scale_n} (rc={prime.get('exit_code')})",
                                 file=sys.stderr,
                             )
                             continue
@@ -1874,7 +1876,7 @@ def _run_scale_funcs_task(
                                 return True
                             snap = _snapshot_file_state(srcs)
                             em_r = _emit_scale_sources(
-                                cell.lang.stress_emitter, scale_n, n_modules, work_dir, "none"
+                                emitter, scale_n, n_modules, work_dir, "none"
                             )
                             entry = Path(em_r["entry"])
                             srcs = [Path(s) for s in em_r["sources"]]
@@ -1930,7 +1932,7 @@ def _run_scale_funcs_task(
                                     continue
                                 snap = _snapshot_file_state(srcs)
                                 em_e = _emit_scale_sources(
-                                    cell.lang.stress_emitter, scale_n, n_modules, work_dir, edit_mode
+                                    emitter, scale_n, n_modules, work_dir, edit_mode
                                 )
                                 entry = Path(em_e["entry"])
                                 srcs = [Path(s) for s in em_e["sources"]]
@@ -2330,7 +2332,7 @@ def main(argv: list[str] | None = None) -> int:
             if task.kind != "compile-stress":
                 continue
             for (lang_id, backend_id), (lang, backend, tc_bin) in sorted(probed_backends.items()):
-                if lang.stress_emitter is None:
+                if lang.emitter_for(task.id) is None:
                     continue
                 for prof_name in profiles_filter:
                     prof = backend.profiles.get(prof_name)

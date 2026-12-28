@@ -14,9 +14,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     gcc \
     git \
+    golang-go \
     ldc \
     lld \
     nodejs \
+    ocaml \
     python-is-python3 \
     python3 \
     strace \
