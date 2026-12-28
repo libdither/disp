@@ -1392,9 +1392,9 @@ def summarize_campaign(
             "source_file": meta.get("source_file"),
             "source_sha256": size_meta.get("source_sha256", meta.get("source_sha256")),
             "binary_sha256": size_meta.get("binary_sha256", meta.get("binary_sha256")),
-            "stdout_sha256": meta.get("stdout_sha256"),
+            "stdout_sha256": size_meta.get("stdout_sha256") if scale_n is not None else meta.get("stdout_sha256"),
             "stdin_sha256": meta.get("stdin_sha256"),
-            "sample_output": meta.get("sample_output"),
+            "sample_output": size_meta.get("sample_output") if scale_n is not None else meta.get("sample_output"),
             "verified": meta.get("verified"),
             "badges": meta.get("badges", []),
         }

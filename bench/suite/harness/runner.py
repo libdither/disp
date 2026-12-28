@@ -1671,7 +1671,7 @@ def _run_scale_funcs_task(
                 src_dir=w_d,
                 disp_bin=caps.disp_bin,
             )
-            _invoke_measure(
+            p_res = _invoke_measure(
                 measure_bin,
                 p_cmd,
                 caps=caps,
@@ -1683,7 +1683,13 @@ def _run_scale_funcs_task(
                 allow_pmu=False,
                 capture_telemetry=False,
             )
-            primed_global_caches.add(pkey)
+            if p_res.get("exit_code") == 0:
+                primed_global_caches.add(pkey)
+            else:
+                print(
+                    f"[runner] WARN global cache prime failed for {pkey} (rc={p_res.get('exit_code')})",
+                    file=sys.stderr,
+                )
         finally:
             shutil.rmtree(p_dir, ignore_errors=True)
 
@@ -1821,8 +1827,18 @@ def _run_scale_funcs_task(
                                     )
                                     if chk_out.is_file():
                                         chk_data = chk_out.read_bytes()
-                                        manifest_cells[cell.cell_id]["stdout_sha256"] = sha256_bytes(chk_data)
-                                        manifest_cells[cell.cell_id]["sample_output"] = _format_sample_output(chk_data)
+                                        out_sha = sha256_bytes(chk_data)
+                                        out_sample = _format_sample_output(chk_data)
+                                        manifest_cells[cell.cell_id].setdefault("by_scale_n", {}).setdefault(
+                                            str(scale_n), {}
+                                        ).update(
+                                            {
+                                                "stdout_sha256": out_sha,
+                                                "sample_output": out_sample,
+                                            }
+                                        )
+                                        manifest_cells[cell.cell_id]["stdout_sha256"] = out_sha
+                                        manifest_cells[cell.cell_id]["sample_output"] = out_sample
                                     ok = (rm.get("exit_code") == 0) and oracle.verify_scale(
                                         task, seed_arg, scale_n, "none", chk_out
                                     )
@@ -2581,6 +2597,7 @@ def main(argv: list[str] | None = None) -> int:
         "config": {
             "blocks": args.blocks,
             "rounds_per_block": args.rounds,
+            "compile_rounds": args.compile_rounds or args.rounds,
             "warmups": args.warmups,
             "workload_profile": args.workload,
             "pin_cpus": pin_cpus or None,

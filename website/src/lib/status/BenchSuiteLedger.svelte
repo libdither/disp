@@ -111,6 +111,7 @@
   export interface SuiteScaleBlock {
     sizes: number[]
     minTrials?: number | null
+    metric?: 'cpu_ms' | 'wall_ms'
     rows: SuiteScaleRow[]
   }
 
@@ -708,11 +709,11 @@
     {/if}
     <div id="panel-scale-suite" role={scaleSuites.length > 1 ? 'tabpanel' : undefined} aria-labelledby={scaleSuites.length > 1 ? `scale-tab-${activeScale.id}` : undefined}>
     <p class="run-note">
-      Parametric multi-module compile-stress benchmark (<code>{activeScale.taskId}</code>, N={curScale.sizes.join(', ')}, {activeScale.desc}{#if curScale.minTrials != null}; {curScale.minTrials === 1 ? '1 trial/cell (indicative)' : `median of ≥${curScale.minTrials} trials/cell`}{/if}). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).{#if primaryCard && primaryCard.noiseVerdict !== 'CLEAN'}{' '}Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong> on runtime A/A checks (compile-stress runs without A/A control), so close N={curScale.sizes.join(' vs N=')} points can still reflect concurrent host load.{/if}
+      Parametric multi-module compile-stress benchmark (<code>{activeScale.taskId}</code>, N={curScale.sizes.join(', ')}, {activeScale.desc}{#if curScale.minTrials != null}; {curScale.minTrials === 1 ? '1 trial/cell (indicative)' : `median of ≥${curScale.minTrials} trials/cell`}{/if}). Stacked bars compare log-scale {curScale.metric === 'cpu_ms' ? 'compile CPU time (user + sys, invariant to shared-host preemption)' : 'compile wall latency'}: cold build (top) vs. single-file incremental leaf edits (bottom). Incremental drivers using wrapper scripts (e.g. TCC) include driver startup overhead.{#if curScale.metric !== 'cpu_ms' && primaryCard && primaryCard.noiseVerdict !== 'CLEAN'}{' '}Note: <code>{suite.primaryMachine}</code> was rated <strong>{primaryCard.noiseVerdict}</strong> on runtime A/A checks (compile-stress runs without A/A control), so close N={curScale.sizes.join(' vs N=')} points can still reflect concurrent host load.{/if}
     </p>
     <div class="scale-leg mono muted">
-      <span><i class="leg-dot" style="background:var(--accent)"></i> Cold build (backend color)</span>
-      <span><i class="leg-dot" style="background:var(--fg-muted)"></i> Incr-Leaf edit</span>
+      <span><i class="leg-dot" style="background:var(--accent)"></i> Cold build {curScale.metric === 'cpu_ms' ? 'CPU' : ''} (backend color)</span>
+      <span><i class="leg-dot" style="background:var(--fg-muted)"></i> Incr-Leaf edit {curScale.metric === 'cpu_ms' ? 'CPU' : ''}</span>
     </div>
     <div class="tbl-wrap">
       <table class="data-tbl">

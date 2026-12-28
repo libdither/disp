@@ -18,7 +18,7 @@ Each benchmark measurement is keyed by `task:lang:backend:profile:track`:
 
 ### 4 Compilation Scenarios
 
-1. **Cold build (`cold-build` / `cold-disk`)** — fresh isolated `{build_dir}` per trial with compiler caches disabled; measures full from-scratch compile wall time, CPU time, peak RSS, hardware counters, and output binary size.
+1. **Cold build (`cold-build` / `cold-disk`)** — fresh isolated application `{build_dir}` per trial with local caches disabled (global toolchain caches such as `GOCACHE` and `ZIG_GLOBAL_CACHE_DIR` are primed outside measurement so cold builds time application compilation rather than one-time stdlib builds); measures full from-scratch compile wall time, CPU time, peak RSS, hardware counters, and output binary size.
 2. **Incremental edits (`incr-unchanged`, `incr-leaf`, `incr-shared`, `bad-edit`)** — reuses `{build_dir}` across controlled single-file edits (no-op, leaf function edit, shared helper edit, and intentional compile error) to measure incremental rebuild and error-reporting latency.
 3. **Check-only (`check`)** — syntax/type checking without codegen (e.g. `gcc -fsyntax-only`, `rustc --emit=metadata`, `zig ast-check`).
 4. **Parametric compile-stress (`scale_funcs`, `scale_generics`, `scale_types`)** — each language's `[stress_emitters]` generators emit `N` functions, generic/functor/typeclass instantiations, or chained nominal types (plus kernel-checked proof leaves on T4 `disp` and `lean4`) across `M` modules into an exact 64-bit wrapping checksum (defeating dead-code elimination) to measure `µs/unit`, `LOC/s`, bytes/unit, and scaling exponent `O(N^alpha)`.

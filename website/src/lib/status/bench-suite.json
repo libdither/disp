@@ -1,7 +1,7 @@
 {
   "schema": "bench-suite-status-v1",
   "workload": "bench",
-  "generatedAt": "2026-12-28T19:55:58.468222+00:00",
+  "generatedAt": "2026-12-28T20:20:12.993995+00:00",
   "latestRecordedAt": "2026-12-28T18:33:41Z",
   "gitRev": "b3862584c7a6b8f4087ec21db4bace7e8b6c7725",
   "totalTrials": 14618,
@@ -3623,6 +3623,7 @@
       128
     ],
     "minTrials": 3,
+    "metric": "cpu_ms",
     "rows": [
       {
         "label": "TCC (opt)",
@@ -3631,17 +3632,17 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 32.8,
-            "incrUnchangedMs": 207.3,
-            "incrLeafMs": 340.9,
-            "incrSharedMs": 177.7,
+            "coldMs": 14.3,
+            "incrUnchangedMs": 127.4,
+            "incrLeafMs": 133.9,
+            "incrSharedMs": 124.2,
             "n": 3
           },
           "128": {
-            "coldMs": 24.8,
-            "incrUnchangedMs": 119.1,
-            "incrLeafMs": 132.4,
-            "incrSharedMs": 158.2,
+            "coldMs": 11.9,
+            "incrUnchangedMs": 95.6,
+            "incrLeafMs": 95.0,
+            "incrSharedMs": 130.9,
             "n": 3
           }
         }
@@ -3653,39 +3654,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 31.0,
-            "incrUnchangedMs": 150.0,
-            "incrLeafMs": 139.2,
-            "incrSharedMs": 162.9,
-            "n": 3
-          },
-          "128": {
-            "coldMs": 30.2,
+            "coldMs": 13.3,
             "incrUnchangedMs": 101.7,
-            "incrLeafMs": 140.1,
-            "incrSharedMs": 237.3,
-            "n": 3
-          }
-        }
-      },
-      {
-        "label": "OCaml (ocamlc) (dev)",
-        "lang": "ocaml",
-        "backend": "ocamlc",
-        "profile": "dev",
-        "sizes": {
-          "32": {
-            "coldMs": 538.4,
-            "incrUnchangedMs": 154.7,
-            "incrLeafMs": 353.0,
-            "incrSharedMs": 319.9,
+            "incrLeafMs": 109.5,
+            "incrSharedMs": 128.3,
             "n": 3
           },
           "128": {
-            "coldMs": 392.2,
-            "incrUnchangedMs": 115.2,
-            "incrLeafMs": 203.6,
-            "incrSharedMs": 213.3,
+            "coldMs": 13.1,
+            "incrUnchangedMs": 99.3,
+            "incrLeafMs": 122.6,
+            "incrSharedMs": 130.5,
             "n": 3
           }
         }
@@ -3697,17 +3676,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 525.7,
-            "incrUnchangedMs": 149.3,
-            "incrLeafMs": 450.8,
-            "incrSharedMs": 772.2,
+            "coldMs": 356.6,
+            "incrUnchangedMs": 120.6,
+            "incrLeafMs": 261.6,
+            "incrSharedMs": 504.5,
             "n": 3
           },
           "128": {
-            "coldMs": 500.0,
-            "incrUnchangedMs": 94.2,
-            "incrLeafMs": 291.4,
-            "incrSharedMs": 671.3,
+            "coldMs": 311.1,
+            "incrUnchangedMs": 91.9,
+            "incrLeafMs": 254.8,
+            "incrSharedMs": 497.9,
             "n": 3
           }
         }
@@ -3719,17 +3698,39 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 382.2,
-            "incrUnchangedMs": 223.5,
-            "incrLeafMs": 235.7,
-            "incrSharedMs": 259.0,
+            "coldMs": 234.9,
+            "incrUnchangedMs": 131.3,
+            "incrLeafMs": 154.4,
+            "incrSharedMs": 148.3,
             "n": 3
           },
           "128": {
-            "coldMs": 561.3,
-            "incrUnchangedMs": 129.0,
-            "incrLeafMs": 168.5,
-            "incrSharedMs": 218.0,
+            "coldMs": 316.8,
+            "incrUnchangedMs": 87.9,
+            "incrLeafMs": 162.7,
+            "incrSharedMs": 177.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlc) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 248.4,
+            "incrUnchangedMs": 107.8,
+            "incrLeafMs": 145.9,
+            "incrSharedMs": 147.0,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 321.9,
+            "incrUnchangedMs": 105.0,
+            "incrLeafMs": 170.7,
+            "incrSharedMs": 157.7,
             "n": 3
           }
         }
@@ -3741,17 +3742,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 348.8,
-            "incrUnchangedMs": 172.6,
-            "incrLeafMs": 530.2,
-            "incrSharedMs": 899.1,
+            "coldMs": 224.5,
+            "incrUnchangedMs": 126.3,
+            "incrLeafMs": 232.2,
+            "incrSharedMs": 450.3,
             "n": 3
           },
           "128": {
-            "coldMs": 642.2,
-            "incrUnchangedMs": 134.5,
-            "incrLeafMs": 260.2,
-            "incrSharedMs": 551.6,
+            "coldMs": 374.1,
+            "incrUnchangedMs": 121.4,
+            "incrLeafMs": 240.9,
+            "incrSharedMs": 524.2,
             "n": 3
           }
         }
@@ -3763,39 +3764,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 469.2,
-            "incrUnchangedMs": 339.6,
-            "incrLeafMs": 639.9,
-            "incrSharedMs": 618.5,
+            "coldMs": 353.7,
+            "incrUnchangedMs": 273.5,
+            "incrLeafMs": 310.4,
+            "incrSharedMs": 301.8,
             "n": 3
           },
           "128": {
-            "coldMs": 693.3,
-            "incrUnchangedMs": 349.9,
-            "incrLeafMs": 343.8,
-            "incrSharedMs": 351.8,
-            "n": 3
-          }
-        }
-      },
-      {
-        "label": "Clang (opt)",
-        "lang": "c",
-        "backend": "clang",
-        "profile": "opt",
-        "sizes": {
-          "32": {
-            "coldMs": 533.6,
-            "incrUnchangedMs": 178.7,
-            "incrLeafMs": 403.7,
-            "incrSharedMs": 922.3,
-            "n": 3
-          },
-          "128": {
-            "coldMs": 867.4,
-            "incrUnchangedMs": 108.9,
-            "incrLeafMs": 329.4,
-            "incrSharedMs": 806.8,
+            "coldMs": 427.7,
+            "incrUnchangedMs": 276.5,
+            "incrLeafMs": 267.2,
+            "incrSharedMs": 292.5,
             "n": 3
           }
         }
@@ -3807,61 +3786,39 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 620.9,
-            "incrUnchangedMs": 357.3,
-            "incrLeafMs": 707.7,
-            "incrSharedMs": 598.7,
+            "coldMs": 513.8,
+            "incrUnchangedMs": 236.3,
+            "incrLeafMs": 488.9,
+            "incrSharedMs": 469.7,
             "n": 3
           },
           "128": {
-            "coldMs": 949.8,
-            "incrUnchangedMs": 384.4,
-            "incrLeafMs": 569.5,
-            "incrSharedMs": 959.2,
+            "coldMs": 503.5,
+            "incrUnchangedMs": 239.6,
+            "incrLeafMs": 511.0,
+            "incrSharedMs": 570.8,
             "n": 3
           }
         }
       },
       {
-        "label": "OCaml (ocamlopt) (dev)",
-        "lang": "ocaml",
-        "backend": "ocamlopt",
-        "profile": "dev",
-        "sizes": {
-          "32": {
-            "coldMs": 894.2,
-            "incrUnchangedMs": 144.2,
-            "incrLeafMs": 758.8,
-            "incrSharedMs": 791.5,
-            "n": 3
-          },
-          "128": {
-            "coldMs": 988.1,
-            "incrUnchangedMs": 112.2,
-            "incrLeafMs": 524.7,
-            "incrSharedMs": 489.0,
-            "n": 3
-          }
-        }
-      },
-      {
-        "label": "OCaml (ocamlopt) (opt)",
-        "lang": "ocaml",
-        "backend": "ocamlopt",
+        "label": "Clang (opt)",
+        "lang": "c",
+        "backend": "clang",
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 916.9,
-            "incrUnchangedMs": 389.9,
-            "incrLeafMs": 1334.4,
-            "incrSharedMs": 790.5,
+            "coldMs": 377.8,
+            "incrUnchangedMs": 119.0,
+            "incrLeafMs": 283.6,
+            "incrSharedMs": 558.6,
             "n": 3
           },
           "128": {
-            "coldMs": 1046.8,
-            "incrUnchangedMs": 110.4,
-            "incrLeafMs": 577.1,
-            "incrSharedMs": 553.6,
+            "coldMs": 532.7,
+            "incrUnchangedMs": 103.9,
+            "incrLeafMs": 296.4,
+            "incrSharedMs": 672.8,
             "n": 3
           }
         }
@@ -3873,61 +3830,61 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 886.9,
-            "incrUnchangedMs": 290.9,
-            "incrLeafMs": 616.0,
-            "incrSharedMs": 751.3,
+            "coldMs": 523.8,
+            "incrUnchangedMs": 207.7,
+            "incrLeafMs": 421.9,
+            "incrSharedMs": 511.3,
             "n": 3
           },
           "128": {
-            "coldMs": 1279.0,
-            "incrUnchangedMs": 226.7,
-            "incrLeafMs": 473.9,
-            "incrSharedMs": 640.7,
+            "coldMs": 669.5,
+            "incrUnchangedMs": 189.0,
+            "incrLeafMs": 405.9,
+            "incrSharedMs": 520.7,
             "n": 3
           }
         }
       },
       {
-        "label": "GCC (opt)",
-        "lang": "c",
-        "backend": "gcc",
-        "profile": "opt",
+        "label": "OCaml (ocamlopt) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 474.1,
-            "incrUnchangedMs": 134.4,
-            "incrLeafMs": 329.2,
-            "incrSharedMs": 763.1,
+            "coldMs": 596.1,
+            "incrUnchangedMs": 117.6,
+            "incrLeafMs": 463.0,
+            "incrSharedMs": 463.4,
             "n": 3
           },
           "128": {
-            "coldMs": 1485.4,
-            "incrUnchangedMs": 132.0,
-            "incrLeafMs": 513.6,
-            "incrSharedMs": 1573.6,
+            "coldMs": 701.3,
+            "incrUnchangedMs": 91.0,
+            "incrLeafMs": 396.7,
+            "incrSharedMs": 418.3,
             "n": 3
           }
         }
       },
       {
-        "label": "rustc (opt)",
-        "lang": "rust",
-        "backend": "rustc",
+        "label": "OCaml (ocamlopt) (opt)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 788.0,
-            "incrUnchangedMs": 321.8,
-            "incrLeafMs": 574.3,
-            "incrSharedMs": 751.6,
+            "coldMs": 583.2,
+            "incrUnchangedMs": 140.4,
+            "incrLeafMs": 522.4,
+            "incrSharedMs": 482.7,
             "n": 3
           },
           "128": {
-            "coldMs": 1565.4,
-            "incrUnchangedMs": 304.4,
-            "incrLeafMs": 845.0,
-            "incrSharedMs": 959.6,
+            "coldMs": 724.9,
+            "incrUnchangedMs": 92.9,
+            "incrLeafMs": 449.5,
+            "incrSharedMs": 427.3,
             "n": 3
           }
         }
@@ -3939,17 +3896,61 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1176.1,
-            "incrUnchangedMs": 593.8,
-            "incrLeafMs": 2383.5,
-            "incrSharedMs": 1883.0,
+            "coldMs": 774.9,
+            "incrUnchangedMs": 122.5,
+            "incrLeafMs": 1008.7,
+            "incrSharedMs": 1120.3,
             "n": 3
           },
           "128": {
-            "coldMs": 1725.0,
-            "incrUnchangedMs": 140.3,
-            "incrLeafMs": 1135.0,
-            "incrSharedMs": 1268.7,
+            "coldMs": 871.4,
+            "incrUnchangedMs": 113.3,
+            "incrLeafMs": 906.0,
+            "incrSharedMs": 1006.3,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "rustc (opt)",
+        "lang": "rust",
+        "backend": "rustc",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 503.2,
+            "incrUnchangedMs": 244.6,
+            "incrLeafMs": 411.0,
+            "incrSharedMs": 480.3,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 1019.2,
+            "incrUnchangedMs": 294.7,
+            "incrLeafMs": 794.3,
+            "incrSharedMs": 889.2,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "GCC (opt)",
+        "lang": "c",
+        "backend": "gcc",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 438.8,
+            "incrUnchangedMs": 94.2,
+            "incrLeafMs": 236.3,
+            "incrSharedMs": 543.8,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 1035.0,
+            "incrUnchangedMs": 110.0,
+            "incrLeafMs": 394.3,
+            "incrSharedMs": 1155.8,
             "n": 3
           }
         }
@@ -3961,17 +3962,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1894.0,
-            "incrUnchangedMs": 182.4,
-            "incrLeafMs": 3086.9,
-            "incrSharedMs": 2974.5,
+            "coldMs": 1200.2,
+            "incrUnchangedMs": 118.7,
+            "incrLeafMs": 1434.9,
+            "incrSharedMs": 1581.3,
             "n": 3
           },
           "128": {
-            "coldMs": 2067.0,
-            "incrUnchangedMs": 161.5,
-            "incrLeafMs": 1890.9,
-            "incrSharedMs": 2164.1,
+            "coldMs": 1193.5,
+            "incrUnchangedMs": 123.8,
+            "incrLeafMs": 1321.8,
+            "incrSharedMs": 1500.0,
             "n": 3
           }
         }
@@ -3983,17 +3984,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 2038.8,
-            "incrUnchangedMs": 2183.5,
-            "incrLeafMs": 2211.0,
-            "incrSharedMs": 2639.6,
+            "coldMs": 1634.9,
+            "incrUnchangedMs": 1449.7,
+            "incrLeafMs": 1536.7,
+            "incrSharedMs": 1657.9,
             "n": 3
           },
           "128": {
-            "coldMs": 2629.0,
-            "incrUnchangedMs": 1513.0,
-            "incrLeafMs": 1607.9,
-            "incrSharedMs": 1848.8,
+            "coldMs": 1658.8,
+            "incrUnchangedMs": 1443.4,
+            "incrLeafMs": 1541.0,
+            "incrSharedMs": 1631.9,
             "n": 3
           }
         }
@@ -4005,17 +4006,17 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 3704.0,
-            "incrUnchangedMs": 205.8,
-            "incrLeafMs": 4177.5,
-            "incrSharedMs": 4780.5,
+            "coldMs": 2776.1,
+            "incrUnchangedMs": 111.6,
+            "incrLeafMs": 2626.3,
+            "incrSharedMs": 2947.4,
             "n": 3
           },
           "128": {
-            "coldMs": 3730.2,
-            "incrUnchangedMs": 137.2,
-            "incrLeafMs": 2956.8,
-            "incrSharedMs": 3607.1,
+            "coldMs": 2896.1,
+            "incrUnchangedMs": 97.8,
+            "incrLeafMs": 2394.5,
+            "incrSharedMs": 2822.7,
             "n": 3
           }
         }
@@ -4027,17 +4028,17 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 2391.3,
-            "incrUnchangedMs": 207.4,
-            "incrLeafMs": 2833.0,
-            "incrSharedMs": 4750.8,
+            "coldMs": 1625.5,
+            "incrUnchangedMs": 117.0,
+            "incrLeafMs": 1697.0,
+            "incrSharedMs": 1978.1,
             "n": 3
           },
           "128": {
-            "coldMs": 4931.7,
-            "incrUnchangedMs": 118.4,
-            "incrLeafMs": 4090.3,
-            "incrSharedMs": 4698.5,
+            "coldMs": 3526.3,
+            "incrUnchangedMs": 110.8,
+            "incrLeafMs": 3817.7,
+            "incrSharedMs": 4417.7,
             "n": 3
           }
         }
@@ -4049,17 +4050,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 5790.9,
-            "incrUnchangedMs": 136.6,
-            "incrLeafMs": 6563.1,
-            "incrSharedMs": 9199.4,
+            "coldMs": 5213.0,
+            "incrUnchangedMs": 99.3,
+            "incrLeafMs": 2992.8,
+            "incrSharedMs": 5185.1,
             "n": 3
           },
           "128": {
-            "coldMs": 12207.0,
-            "incrUnchangedMs": 143.0,
-            "incrLeafMs": 4616.4,
-            "incrSharedMs": 11600.2,
+            "coldMs": 8553.3,
+            "incrUnchangedMs": 107.4,
+            "incrLeafMs": 3559.3,
+            "incrSharedMs": 8304.9,
             "n": 3
           }
         }
@@ -4071,17 +4072,17 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 9781.5,
-            "incrUnchangedMs": 207.2,
-            "incrLeafMs": 7009.4,
-            "incrSharedMs": 7986.2,
+            "coldMs": 6275.6,
+            "incrUnchangedMs": 129.7,
+            "incrLeafMs": 3247.9,
+            "incrSharedMs": 5537.8,
             "n": 3
           },
           "128": {
-            "coldMs": 16449.9,
-            "incrUnchangedMs": 145.9,
-            "incrLeafMs": 6205.6,
-            "incrSharedMs": 16011.6,
+            "coldMs": 11339.3,
+            "incrUnchangedMs": 116.5,
+            "incrLeafMs": 4609.1,
+            "incrSharedMs": 10124.2,
             "n": 3
           }
         }
@@ -4093,17 +4094,17 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 9325.5,
-            "incrUnchangedMs": 8006.8,
-            "incrLeafMs": 8588.8,
-            "incrSharedMs": 11514.3,
+            "coldMs": 8789.1,
+            "incrUnchangedMs": 7590.3,
+            "incrLeafMs": 8116.8,
+            "incrSharedMs": 10012.1,
             "n": 3
           },
           "128": {
-            "coldMs": 27778.0,
-            "incrUnchangedMs": 23151.1,
-            "incrLeafMs": 22384.2,
-            "incrSharedMs": 24283.3,
+            "coldMs": 23763.6,
+            "incrUnchangedMs": 20162.1,
+            "incrLeafMs": 21331.8,
+            "incrSharedMs": 22549.2,
             "n": 3
           }
         }
@@ -4115,17 +4116,17 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 30987.9,
-            "incrUnchangedMs": 31113.2,
-            "incrLeafMs": 32161.7,
-            "incrSharedMs": 31794.0,
+            "coldMs": 23930.4,
+            "incrUnchangedMs": 22757.1,
+            "incrLeafMs": 22819.0,
+            "incrSharedMs": 23469.7,
             "n": 3
           },
           "128": {
-            "coldMs": 39665.1,
-            "incrUnchangedMs": 29933.3,
-            "incrLeafMs": 26275.8,
-            "incrSharedMs": 25482.6,
+            "coldMs": 24916.6,
+            "incrUnchangedMs": 25007.8,
+            "incrLeafMs": 24697.4,
+            "incrSharedMs": 23658.5,
             "n": 3
           }
         }
@@ -4138,6 +4139,7 @@
       64
     ],
     "minTrials": 3,
+    "metric": "cpu_ms",
     "rows": [
       {
         "label": "TCC (dev)",
@@ -4146,17 +4148,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 15.0,
-            "incrUnchangedMs": 170.6,
-            "incrLeafMs": 328.6,
-            "incrSharedMs": 535.2,
+            "coldMs": 9.5,
+            "incrUnchangedMs": 117.4,
+            "incrLeafMs": 121.1,
+            "incrSharedMs": 151.6,
             "n": 3
           },
           "64": {
-            "coldMs": 13.7,
-            "incrUnchangedMs": 132.9,
-            "incrLeafMs": 188.7,
-            "incrSharedMs": 225.7,
+            "coldMs": 12.4,
+            "incrUnchangedMs": 108.2,
+            "incrLeafMs": 100.3,
+            "incrSharedMs": 134.8,
             "n": 3
           }
         }
@@ -4168,17 +4170,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 193.3,
-            "incrUnchangedMs": 297.5,
-            "incrLeafMs": 367.8,
-            "incrSharedMs": 265.2,
+            "coldMs": 180.5,
+            "incrUnchangedMs": 111.4,
+            "incrLeafMs": 145.2,
+            "incrSharedMs": 152.1,
             "n": 3
           },
           "64": {
-            "coldMs": 165.7,
-            "incrUnchangedMs": 279.5,
-            "incrLeafMs": 262.5,
-            "incrSharedMs": 398.5,
+            "coldMs": 160.1,
+            "incrUnchangedMs": 111.0,
+            "incrLeafMs": 153.8,
+            "incrSharedMs": 167.8,
             "n": 3
           }
         }
@@ -4190,17 +4192,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 210.6,
-            "incrUnchangedMs": 210.8,
-            "incrLeafMs": 1264.5,
-            "incrSharedMs": 1216.6,
+            "coldMs": 205.6,
+            "incrUnchangedMs": 114.1,
+            "incrLeafMs": 245.4,
+            "incrSharedMs": 442.0,
             "n": 3
           },
           "64": {
-            "coldMs": 279.9,
-            "incrUnchangedMs": 161.1,
-            "incrLeafMs": 860.9,
-            "incrSharedMs": 1135.5,
+            "coldMs": 239.1,
+            "incrUnchangedMs": 100.7,
+            "incrLeafMs": 275.9,
+            "incrSharedMs": 470.9,
             "n": 3
           }
         }
@@ -4212,17 +4214,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 320.1,
-            "incrUnchangedMs": 239.2,
-            "incrLeafMs": 430.9,
-            "incrSharedMs": 626.6,
+            "coldMs": 290.5,
+            "incrUnchangedMs": 99.8,
+            "incrLeafMs": 268.7,
+            "incrSharedMs": 525.9,
             "n": 3
           },
           "64": {
-            "coldMs": 324.6,
-            "incrUnchangedMs": 184.5,
-            "incrLeafMs": 631.6,
-            "incrSharedMs": 1151.3,
+            "coldMs": 307.6,
+            "incrUnchangedMs": 103.6,
+            "incrLeafMs": 239.7,
+            "incrSharedMs": 537.2,
             "n": 3
           }
         }
@@ -4234,17 +4236,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 255.3,
-            "incrUnchangedMs": 560.8,
-            "incrLeafMs": 750.7,
-            "incrSharedMs": 770.4,
+            "coldMs": 225.9,
+            "incrUnchangedMs": 276.2,
+            "incrLeafMs": 279.6,
+            "incrSharedMs": 306.5,
             "n": 3
           },
           "64": {
-            "coldMs": 420.7,
-            "incrUnchangedMs": 707.8,
-            "incrLeafMs": 877.8,
-            "incrSharedMs": 1055.9,
+            "coldMs": 333.0,
+            "incrUnchangedMs": 296.8,
+            "incrLeafMs": 316.6,
+            "incrSharedMs": 307.6,
             "n": 3
           }
         }
@@ -4256,17 +4258,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1372.0,
-            "incrUnchangedMs": 461.4,
-            "incrLeafMs": 1335.9,
-            "incrSharedMs": 932.3,
+            "coldMs": 668.2,
+            "incrUnchangedMs": 240.0,
+            "incrLeafMs": 492.2,
+            "incrSharedMs": 520.6,
             "n": 3
           },
           "64": {
-            "coldMs": 516.3,
-            "incrUnchangedMs": 705.1,
-            "incrLeafMs": 1009.1,
-            "incrSharedMs": 1137.8,
+            "coldMs": 467.7,
+            "incrUnchangedMs": 238.1,
+            "incrLeafMs": 484.2,
+            "incrSharedMs": 550.5,
             "n": 3
           }
         }
@@ -4278,17 +4280,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 476.7,
-            "incrUnchangedMs": 108.5,
-            "incrLeafMs": 964.3,
-            "incrSharedMs": 750.0,
+            "coldMs": 456.9,
+            "incrUnchangedMs": 91.1,
+            "incrLeafMs": 524.1,
+            "incrSharedMs": 480.1,
             "n": 3
           },
           "64": {
-            "coldMs": 524.4,
-            "incrUnchangedMs": 209.7,
-            "incrLeafMs": 1147.9,
-            "incrSharedMs": 1285.5,
+            "coldMs": 496.6,
+            "incrUnchangedMs": 132.9,
+            "incrLeafMs": 529.8,
+            "incrSharedMs": 459.5,
             "n": 3
           }
         }
@@ -4300,17 +4302,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 769.1,
-            "incrUnchangedMs": 97.7,
-            "incrLeafMs": 1692.6,
-            "incrSharedMs": 1469.9,
+            "coldMs": 736.0,
+            "incrUnchangedMs": 90.5,
+            "incrLeafMs": 947.3,
+            "incrSharedMs": 931.5,
             "n": 3
           },
           "64": {
-            "coldMs": 649.6,
-            "incrUnchangedMs": 139.7,
-            "incrLeafMs": 1295.4,
-            "incrSharedMs": 1453.5,
+            "coldMs": 617.4,
+            "incrUnchangedMs": 110.2,
+            "incrLeafMs": 892.4,
+            "incrSharedMs": 963.3,
             "n": 3
           }
         }
@@ -4322,17 +4324,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1126.6,
-            "incrUnchangedMs": 212.0,
-            "incrLeafMs": 3017.4,
-            "incrSharedMs": 2508.5,
+            "coldMs": 1084.0,
+            "incrUnchangedMs": 129.1,
+            "incrLeafMs": 1405.6,
+            "incrSharedMs": 1413.5,
             "n": 3
           },
           "64": {
-            "coldMs": 1010.7,
-            "incrUnchangedMs": 239.9,
-            "incrLeafMs": 3105.9,
-            "incrSharedMs": 3331.3,
+            "coldMs": 920.8,
+            "incrUnchangedMs": 118.5,
+            "incrLeafMs": 1386.3,
+            "incrSharedMs": 1384.7,
             "n": 3
           }
         }
@@ -4344,17 +4346,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1432.6,
-            "incrUnchangedMs": 2014.9,
-            "incrLeafMs": 1746.7,
-            "incrSharedMs": 1682.7,
+            "coldMs": 1351.2,
+            "incrUnchangedMs": 1567.0,
+            "incrLeafMs": 1581.2,
+            "incrSharedMs": 1553.4,
             "n": 3
           },
           "64": {
-            "coldMs": 1518.4,
-            "incrUnchangedMs": 3749.2,
-            "incrLeafMs": 3883.2,
-            "incrSharedMs": 2492.2,
+            "coldMs": 1431.3,
+            "incrUnchangedMs": 1608.0,
+            "incrLeafMs": 1629.1,
+            "incrSharedMs": 1584.0,
             "n": 3
           }
         }
@@ -4366,17 +4368,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 2598.2,
-            "incrUnchangedMs": 6291.3,
-            "incrLeafMs": 6396.9,
-            "incrSharedMs": 8115.8,
+            "coldMs": 2538.2,
+            "incrUnchangedMs": 2869.3,
+            "incrLeafMs": 3195.0,
+            "incrSharedMs": 3718.3,
             "n": 3
           },
           "64": {
-            "coldMs": 2646.8,
-            "incrUnchangedMs": 4643.6,
-            "incrLeafMs": 5865.1,
-            "incrSharedMs": 11519.5,
+            "coldMs": 2595.8,
+            "incrUnchangedMs": 3645.7,
+            "incrLeafMs": 3830.3,
+            "incrSharedMs": 4731.5,
             "n": 3
           }
         }
@@ -4388,17 +4390,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 5398.1,
-            "incrUnchangedMs": 149.3,
-            "incrLeafMs": 5441.1,
-            "incrSharedMs": 9618.5,
+            "coldMs": 4777.3,
+            "incrUnchangedMs": 103.4,
+            "incrLeafMs": 2837.5,
+            "incrSharedMs": 5011.4,
             "n": 3
           },
           "64": {
-            "coldMs": 5048.8,
-            "incrUnchangedMs": 355.0,
-            "incrLeafMs": 7186.0,
-            "incrSharedMs": 13378.0,
+            "coldMs": 4861.5,
+            "incrUnchangedMs": 143.7,
+            "incrLeafMs": 3480.6,
+            "incrSharedMs": 6353.5,
             "n": 3
           }
         }
@@ -4411,6 +4413,7 @@
       64
     ],
     "minTrials": 3,
+    "metric": "cpu_ms",
     "rows": [
       {
         "label": "TCC (dev)",
@@ -4419,17 +4422,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 30.1,
-            "incrUnchangedMs": 160.6,
-            "incrLeafMs": 243.7,
-            "incrSharedMs": 210.0,
+            "coldMs": 12.9,
+            "incrUnchangedMs": 112.9,
+            "incrLeafMs": 133.6,
+            "incrSharedMs": 148.4,
             "n": 3
           },
           "64": {
-            "coldMs": 26.2,
-            "incrUnchangedMs": 201.9,
-            "incrLeafMs": 168.5,
-            "incrSharedMs": 226.8,
+            "coldMs": 14.7,
+            "incrUnchangedMs": 119.6,
+            "incrLeafMs": 127.3,
+            "incrSharedMs": 148.1,
             "n": 3
           }
         }
@@ -4441,17 +4444,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 438.8,
-            "incrUnchangedMs": 318.3,
-            "incrLeafMs": 244.7,
-            "incrSharedMs": 198.6,
+            "coldMs": 236.4,
+            "incrUnchangedMs": 114.7,
+            "incrLeafMs": 158.1,
+            "incrSharedMs": 153.2,
             "n": 3
           },
           "64": {
-            "coldMs": 464.0,
-            "incrUnchangedMs": 183.9,
-            "incrLeafMs": 362.2,
-            "incrSharedMs": 263.4,
+            "coldMs": 230.0,
+            "incrUnchangedMs": 111.8,
+            "incrLeafMs": 154.4,
+            "incrSharedMs": 159.6,
             "n": 3
           }
         }
@@ -4463,39 +4466,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 400.5,
-            "incrUnchangedMs": 143.5,
-            "incrLeafMs": 258.2,
-            "incrSharedMs": 523.4,
+            "coldMs": 263.9,
+            "incrUnchangedMs": 121.8,
+            "incrLeafMs": 238.3,
+            "incrSharedMs": 439.4,
             "n": 3
           },
           "64": {
-            "coldMs": 510.0,
-            "incrUnchangedMs": 206.3,
-            "incrLeafMs": 458.0,
-            "incrSharedMs": 672.5,
-            "n": 3
-          }
-        }
-      },
-      {
-        "label": "rustc (dev)",
-        "lang": "rust",
-        "backend": "rustc",
-        "profile": "dev",
-        "sizes": {
-          "32": {
-            "coldMs": 698.7,
-            "incrUnchangedMs": 380.1,
-            "incrLeafMs": 398.3,
-            "incrSharedMs": 505.0,
-            "n": 3
-          },
-          "64": {
-            "coldMs": 675.4,
-            "incrUnchangedMs": 436.3,
-            "incrLeafMs": 466.6,
-            "incrSharedMs": 702.1,
+            "coldMs": 282.7,
+            "incrUnchangedMs": 135.7,
+            "incrLeafMs": 254.5,
+            "incrSharedMs": 488.8,
             "n": 3
           }
         }
@@ -4507,39 +4488,39 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 520.4,
-            "incrUnchangedMs": 185.2,
-            "incrLeafMs": 359.4,
-            "incrSharedMs": 910.2,
+            "coldMs": 325.6,
+            "incrUnchangedMs": 119.8,
+            "incrLeafMs": 270.3,
+            "incrSharedMs": 562.2,
             "n": 3
           },
           "64": {
-            "coldMs": 773.8,
-            "incrUnchangedMs": 243.8,
-            "incrLeafMs": 364.1,
-            "incrSharedMs": 1047.9,
+            "coldMs": 371.8,
+            "incrUnchangedMs": 140.6,
+            "incrLeafMs": 320.3,
+            "incrSharedMs": 557.6,
             "n": 3
           }
         }
       },
       {
-        "label": "OCaml (ocamlopt) (dev)",
-        "lang": "ocaml",
-        "backend": "ocamlopt",
+        "label": "rustc (dev)",
+        "lang": "rust",
+        "backend": "rustc",
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1243.4,
-            "incrUnchangedMs": 172.5,
-            "incrLeafMs": 605.4,
-            "incrSharedMs": 805.1,
+            "coldMs": 331.6,
+            "incrUnchangedMs": 305.2,
+            "incrLeafMs": 318.8,
+            "incrSharedMs": 316.7,
             "n": 3
           },
           "64": {
-            "coldMs": 1238.0,
-            "incrUnchangedMs": 227.8,
-            "incrLeafMs": 772.3,
-            "incrSharedMs": 898.8,
+            "coldMs": 406.2,
+            "incrUnchangedMs": 310.1,
+            "incrLeafMs": 330.0,
+            "incrSharedMs": 359.6,
             "n": 3
           }
         }
@@ -4551,17 +4532,39 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 1199.9,
-            "incrUnchangedMs": 309.7,
-            "incrLeafMs": 630.8,
-            "incrSharedMs": 963.1,
+            "coldMs": 520.5,
+            "incrUnchangedMs": 216.3,
+            "incrLeafMs": 494.9,
+            "incrSharedMs": 551.4,
             "n": 3
           },
           "64": {
-            "coldMs": 1780.1,
-            "incrUnchangedMs": 318.1,
-            "incrLeafMs": 813.7,
-            "incrSharedMs": 879.5,
+            "coldMs": 590.9,
+            "incrUnchangedMs": 220.4,
+            "incrLeafMs": 493.1,
+            "incrSharedMs": 598.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlopt) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 609.7,
+            "incrUnchangedMs": 104.2,
+            "incrLeafMs": 430.8,
+            "incrSharedMs": 467.6,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 663.8,
+            "incrUnchangedMs": 135.6,
+            "incrLeafMs": 482.3,
+            "incrSharedMs": 487.8,
             "n": 3
           }
         }
@@ -4573,17 +4576,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 2143.1,
-            "incrUnchangedMs": 235.7,
-            "incrLeafMs": 1854.7,
-            "incrSharedMs": 2072.2,
+            "coldMs": 832.5,
+            "incrUnchangedMs": 143.6,
+            "incrLeafMs": 1139.5,
+            "incrSharedMs": 1156.2,
             "n": 3
           },
           "64": {
-            "coldMs": 1943.2,
-            "incrUnchangedMs": 195.5,
-            "incrLeafMs": 1506.0,
-            "incrSharedMs": 1835.0,
+            "coldMs": 859.9,
+            "incrUnchangedMs": 135.7,
+            "incrLeafMs": 1049.9,
+            "incrSharedMs": 1124.7,
             "n": 3
           }
         }
@@ -4595,17 +4598,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 2476.9,
-            "incrUnchangedMs": 139.8,
-            "incrLeafMs": 2090.3,
-            "incrSharedMs": 2808.4,
+            "coldMs": 1156.5,
+            "incrUnchangedMs": 105.2,
+            "incrLeafMs": 1492.5,
+            "incrSharedMs": 1635.8,
             "n": 3
           },
           "64": {
-            "coldMs": 2423.1,
-            "incrUnchangedMs": 222.8,
-            "incrLeafMs": 2613.0,
-            "incrSharedMs": 2600.8,
+            "coldMs": 1153.2,
+            "incrUnchangedMs": 150.5,
+            "incrLeafMs": 1504.3,
+            "incrSharedMs": 1701.5,
             "n": 3
           }
         }
@@ -4617,17 +4620,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 3361.1,
-            "incrUnchangedMs": 2055.5,
-            "incrLeafMs": 2112.8,
-            "incrSharedMs": 2144.3,
+            "coldMs": 1658.1,
+            "incrUnchangedMs": 1668.1,
+            "incrLeafMs": 1660.2,
+            "incrSharedMs": 1560.8,
             "n": 3
           },
           "64": {
-            "coldMs": 3135.8,
-            "incrUnchangedMs": 2870.9,
-            "incrLeafMs": 2087.3,
-            "incrSharedMs": 2205.3,
+            "coldMs": 1656.3,
+            "incrUnchangedMs": 1785.2,
+            "incrLeafMs": 1674.3,
+            "incrSharedMs": 1792.7,
             "n": 3
           }
         }
@@ -4639,17 +4642,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 10332.5,
-            "incrUnchangedMs": 133.8,
-            "incrLeafMs": 3657.1,
-            "incrSharedMs": 7599.5,
+            "coldMs": 5284.3,
+            "incrUnchangedMs": 118.3,
+            "incrLeafMs": 3120.0,
+            "incrSharedMs": 5499.5,
             "n": 3
           },
           "64": {
-            "coldMs": 11994.2,
-            "incrUnchangedMs": 259.3,
-            "incrLeafMs": 5066.4,
-            "incrSharedMs": 11417.9,
+            "coldMs": 6227.1,
+            "incrUnchangedMs": 134.4,
+            "incrLeafMs": 3631.9,
+            "incrSharedMs": 6823.2,
             "n": 3
           }
         }
@@ -4661,17 +4664,17 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 28413.2,
-            "incrUnchangedMs": 7861.2,
-            "incrLeafMs": 13064.4,
-            "incrSharedMs": 25690.0,
+            "coldMs": 15543.9,
+            "incrUnchangedMs": 4896.2,
+            "incrLeafMs": 8923.0,
+            "incrSharedMs": 16163.1,
             "n": 3
           },
           "64": {
-            "coldMs": 57046.2,
-            "incrUnchangedMs": 7182.6,
-            "incrLeafMs": 23888.8,
-            "incrSharedMs": 40974.9,
+            "coldMs": 27819.7,
+            "incrUnchangedMs": 5847.2,
+            "incrLeafMs": 17283.0,
+            "incrSharedMs": 26807.9,
             "n": 3
           }
         }

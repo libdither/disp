@@ -624,6 +624,7 @@ class TestAggregate(unittest.TestCase):
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
                     "profile": "opt", "track": "strict-algo", "kind": "compile", "phase": "cold-build", "workload": "bench",
                     "verified": True, "median_ms": 5.0,
+                    "gcc_opt_compile_comparison": {"baseline_cell_id": "t1:c:gcc:opt:strict-algo", "baseline_ms": 50.0, "ratio": 0.1},
                 },
                 # Failed verification cell must be excluded completely.
                 {
@@ -1648,20 +1649,23 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             out_dir = root / "merged"
             suite_json = out_dir / "suite.json"
 
-            # Campaign 1: GCC (100ms compile) & Clang (120ms compile, 1.2x GCC) on t1 & t2.
+            # Campaign 1: GCC (100ms compile) & Clang (120ms compile, 1.2x GCC), plus DMD runtime-only paired vs GCC.
             rows_c1 = []
             meta_c1: dict[str, dict] = {}
             for t in ("fannkuchredux", "nbody"):
                 gc_id = f"{t}:c:gcc:opt:strict-algo"
                 cl_id = f"{t}:c:clang:opt:strict-algo"
+                dm_id = f"{t}:d:dmd:opt:strict-algo"
                 meta_c1[gc_id] = {"verified": True}
                 meta_c1[cl_id] = {"verified": True}
+                meta_c1[dm_id] = {"verified": True}
                 for blk in range(2):
                     rows_c1.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=100.0))
                     rows_c1.append(_make_trial(cl_id, t, "c", "clang", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=120.0))
                     for rnd in range(2):
                         rows_c1.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0))
                         rows_c1.append(_make_trial(cl_id, t, "c", "clang", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.5))
+                        rows_c1.append(_make_trial(dm_id, t, "d", "dmd", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=11.0))
             _write_campaign(
                 runs_dir, "host-a", "20261228T010000Z-c1",
                 {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
@@ -1684,25 +1688,59 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 rows_c2, meta_c2, recorded_at="2026-12-28T02:00:00Z", workload="bench",
             )
 
-            # Campaign 3: compile-stress with per-size `by_scale_n` provenance for scale_generics & scale_types.
+            # Campaign 2b (later unpaired compile-only campaign: Clang nbody + DMD both tasks, NO GCC anchor):
+            # Must NOT clobber Clang's paired comparison or let DMD silently enter the paired frontier with raw medians!
+            rows_c2b = []
+            meta_c2b: dict[str, dict] = {}
+            meta_c2b["nbody:c:clang:opt:strict-algo"] = {"verified": True}
+            for blk in range(2):
+                rows_c2b.append(_make_trial("nbody:c:clang:opt:strict-algo", "nbody", "c", "clang", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=50.0))
+            for t in ("fannkuchredux", "nbody"):
+                dm_id = f"{t}:d:dmd:opt:strict-algo"
+                meta_c2b[dm_id] = {"verified": True}
+                for blk in range(2):
+                    rows_c2b.append(_make_trial(dm_id, t, "d", "dmd", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=30.0))
+            _write_campaign(
+                runs_dir, "host-a", "20261228T023000Z-c2b",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_c2b, meta_c2b, recorded_at="2026-12-28T02:30:00Z", workload="bench",
+            )
+
+            # Campaign 3: compile-stress with per-size `by_scale_n` provenance (including stdout_sha256 / sample_output)
+            # on scale_generics, legacy top-level-only output hash on scale_types, and CPU telemetry vs noisy wall time.
             rows_sc = []
             meta_sc: dict[str, dict] = {}
-            for tid, base_ms in (("scale_generics", 50.0), ("scale_types", 70.0)):
+            meta_sc["scale_generics:go:go:dev:strict-algo"] = {
+                "verified": True,
+                "loc": 226,
+                "source_sha256": "sha-32",
+                "binary_bytes": 10000,
+                "stdout_sha256": "out-64",
+                "sample_output": "sample-64",
+                "by_scale_n": {
+                    "32": {"loc": 226, "gz_bytes": 500, "token_count": 900, "source_sha256": "sha-32", "binary_bytes": 10000, "stripped_bytes": 8000, "stdout_sha256": "out-32", "sample_output": "sample-32"},
+                    "64": {"loc": 386, "gz_bytes": 820, "token_count": 1500, "source_sha256": "sha-64", "binary_bytes": 18000, "stripped_bytes": 15000, "stdout_sha256": "out-64", "sample_output": "sample-64"},
+                },
+            }
+            meta_sc["scale_types:go:go:dev:strict-algo"] = {
+                "verified": True,
+                "loc": 200,
+                "stdout_sha256": "legacy-stale-hash",
+                "sample_output": "legacy-stale-sample",
+                "by_scale_n": {
+                    "32": {"loc": 200, "source_sha256": "tsha-32", "binary_bytes": 9000},
+                    "64": {"loc": 360, "source_sha256": "tsha-64", "binary_bytes": 17000},
+                },
+            }
+            for tid, base_cpu_ms in (("scale_generics", 50.0), ("scale_types", 70.0)):
                 cid = f"{tid}:go:go:dev:strict-algo"
-                meta_sc[cid] = {
-                    "verified": True,
-                    "loc": 226,
-                    "source_sha256": "sha-32",
-                    "binary_bytes": 10000,
-                    "by_scale_n": {
-                        "32": {"loc": 226, "gz_bytes": 500, "token_count": 900, "source_sha256": "sha-32", "binary_bytes": 10000, "stripped_bytes": 8000},
-                        "64": {"loc": 386, "gz_bytes": 820, "token_count": 1500, "source_sha256": "sha-64", "binary_bytes": 18000, "stripped_bytes": 15000},
-                    },
-                }
                 for n, mult in ((32, 1.0), (64, 2.0)):
                     for rnd in range(3):
-                        r = _make_trial(cid, tid, "go", "go", "dev", "strict-algo", kind="compile", phase="cold-build", block=0, rnd=rnd, wall_ms=base_ms * mult)
+                        # Wall time artificially inverted by preemption (N=32 500ms > N=64 250ms), while CPU time scales cleanly!
+                        r = _make_trial(cid, tid, "go", "go", "dev", "strict-algo", kind="compile", phase="cold-build", block=0, rnd=rnd, wall_ms=(500.0 if n == 32 else 250.0))
                         r["scale_n"] = n
+                        r["cpu_user_us"] = int(base_cpu_ms * mult * 900)
+                        r["cpu_sys_us"] = int(base_cpu_ms * mult * 100)
                         rows_sc.append(r)
             sc_dir = _write_campaign(
                 runs_dir, "host-a", "20261228T030000Z-scale",
@@ -1715,36 +1753,105 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             self.assertEqual(sc_cells[("scale_generics", 32)]["loc"], 226)
             self.assertEqual(sc_cells[("scale_generics", 32)]["source_sha256"], "sha-32")
             self.assertEqual(sc_cells[("scale_generics", 32)]["binary_bytes"], 10000)
+            self.assertEqual(sc_cells[("scale_generics", 32)]["stdout_sha256"], "out-32")
+            self.assertEqual(sc_cells[("scale_generics", 32)]["sample_output"], "sample-32")
             self.assertEqual(sc_cells[("scale_generics", 64)]["loc"], 386)
             self.assertEqual(sc_cells[("scale_generics", 64)]["source_sha256"], "sha-64")
             self.assertEqual(sc_cells[("scale_generics", 64)]["binary_bytes"], 18000)
+            self.assertEqual(sc_cells[("scale_generics", 64)]["stdout_sha256"], "out-64")
+            self.assertEqual(sc_cells[("scale_generics", 64)]["sample_output"], "sample-64")
+            # Legacy shard without per-size stdout_sha256 leaves it unset (never leaks another size's hash!).
+            self.assertIsNone(sc_cells[("scale_types", 32)]["stdout_sha256"])
+            self.assertIsNone(sc_cells[("scale_types", 32)]["sample_output"])
             self.assertEqual(sc_sum["scale_funcs_fit"]["scale_generics:go:go:dev:strict-algo:cold-build"]["task"], "scale_generics")
             self.assertEqual(sc_sum["scale_funcs_fit"]["scale_types:go:go:dev:strict-algo:cold-build"]["task"], "scale_types")
-
-            # Verify nbody oracle golden vectors at N=58584 and N=136381 (catching FP reassociation / untyped-const drift).
-            nb_oracle = schema.load_all_tasks()["nbody"].oracle_path
-            for n_arg, exp_out in (
-                ("58584", "-0.169075164\n-0.169020074\n"),
-                ("136381", "-0.169075164\n-0.169042490\n"),
-            ):
-                got = subprocess.check_output([sys.executable, str(nb_oracle), "run", n_arg], text=True, timeout=15)
-                self.assertEqual(got, exp_out)
 
             aggregate.aggregate_runs(runs_dir, out_dir, bootstrap_iters=200, export_status_suite=suite_json)
             sd = json.loads(suite_json.read_text())
             pareto_by_id = {p["id"]: p for p in sd["pareto"]}
-            # GCC is 200ms in latest campaign; Clang's same-campaign 1.2x ratio yields 240ms (NOT stale raw 120ms!).
+            # GCC is 200ms; Clang preserves its paired 1.2x ratio (240ms) even after a later unpaired Clang-only compile run!
             self.assertAlmostEqual(pareto_by_id["gcc:opt"]["medianCompileMs"], 200.0, delta=0.5)
             self.assertAlmostEqual(pareto_by_id["clang:opt"]["medianCompileMs"], 240.0, delta=0.5)
             self.assertTrue(pareto_by_id["gcc:opt"]["isParetoOptimal"])
             self.assertFalse(pareto_by_id["clang:opt"]["isParetoOptimal"])
-            # Report HTML preserves task column for scale fits and minTrials is exported.
+            # Unpaired DMD compile never silently falls back to raw 30ms medians or enters the paired frontier!
+            self.assertIsNone(pareto_by_id["dmd:opt"]["medianCompileMs"])
+            self.assertFalse(pareto_by_id["dmd:opt"]["isParetoOptimal"])
+            # Compile scaling uses CPU time (immune to inverted wall-time preemption spikes) and reports metric='cpu_ms'.
             self.assertEqual(sd["scaleGenerics"]["minTrials"], 3)
+            self.assertEqual(sd["scaleGenerics"]["metric"], "cpu_ms")
             self.assertEqual(sd["scaleTypes"]["minTrials"], 3)
+            self.assertEqual(sd["scaleTypes"]["metric"], "cpu_ms")
+            gen_sz = sd["scaleGenerics"]["rows"][0]["sizes"]
+            self.assertAlmostEqual(gen_sz["32"]["coldMs"], 50.0, delta=0.2)
+            self.assertAlmostEqual(gen_sz["64"]["coldMs"], 100.0, delta=0.2)
             html_text = (out_dir / "report.html").read_text()
             self.assertIn("<th>Task</th>", html_text)
+            self.assertIn("Generated Units N", html_text)
             self.assertIn("scale_generics", html_text)
             self.assertIn("scale_types", html_text)
+
+    def test_tier2_nbody_exact_fp_parity_regression(self) -> None:
+        """Guard Go, OCaml, and Lean 4 nbody against FP reassociation and untyped-const drift at N=58584 and N=136381."""
+        import os
+        import shutil
+        nb_oracle = schema.load_all_tasks()["nbody"].oracle_path
+        expected: dict[str, str] = {}
+        for n_arg, exp_out in (
+            ("58584", "-0.169075164\n-0.169020074\n"),
+            ("136381", "-0.169075164\n-0.169042490\n"),
+        ):
+            got = subprocess.check_output([sys.executable, str(nb_oracle), "run", n_arg], text=True, timeout=15)
+            self.assertEqual(got, exp_out)
+            expected[n_arg] = exp_out
+
+        # Static contract checks (always run even without compilers): match oracle left-to-right (dx * mass) * mag.
+        suite_root = Path(__file__).resolve().parents[1]
+        go_src = suite_root / "impls/go/nbody/strict-algo/main.go"
+        ml_src = suite_root / "impls/ocaml/nbody/strict-algo/main.ml"
+        lean_src = suite_root / "impls/lean4/nbody/strict-algo/Main.lean"
+        go_txt = go_src.read_text()
+        ml_txt = ml_src.read_text()
+        lean_txt = lean_src.read_text()
+        self.assertIn("float64(float64(dx*bj.mass) * mag)", go_txt)
+        self.assertNotIn("mass * mag", go_txt)
+        self.assertIn("var (", go_txt)
+        self.assertIn("(dx *. bj.mass) *. mag", ml_txt)
+        self.assertNotIn("mass *. mag", ml_txt)
+        self.assertIn("dx * mj * mag", lean_txt)
+
+        # Executable parity verification on installed toolchains.
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            go_bin = shutil.which("go")
+            if go_bin:
+                out_go = tdir / "nbody_go"
+                env = dict(os.environ)
+                if not env.get("GOCACHE") and not os.access(os.path.expanduser("~"), os.W_OK):
+                    env["GOCACHE"] = str(tdir / "gocache")
+                subprocess.run([go_bin, "build", "-o", str(out_go), str(go_src)], check=True, env=env, timeout=60)
+                for n_arg, exp_out in expected.items():
+                    got = subprocess.check_output([str(out_go), n_arg], text=True, timeout=15)
+                    self.assertEqual(got, exp_out, f"go nbody diverged at N={n_arg}")
+            ocamlc_bin = shutil.which("ocamlc")
+            if ocamlc_bin:
+                ml_copy = tdir / "main.ml"
+                ml_copy.write_text(ml_txt)
+                out_mlc = tdir / "nbody_ocamlc"
+                subprocess.run([ocamlc_bin, "-I", str(tdir), "-o", str(out_mlc), str(ml_copy)], check=True, timeout=60)
+                for n_arg, exp_out in expected.items():
+                    got = subprocess.check_output([str(out_mlc), n_arg], text=True, timeout=15)
+                    self.assertEqual(got, exp_out, f"ocamlc nbody diverged at N={n_arg}")
+            ocamlopt_bin = shutil.which("ocamlopt")
+            if ocamlopt_bin:
+                ml_copy = tdir / "main_opt.ml"
+                ml_copy.write_text(ml_txt)
+                out_mlopt = tdir / "nbody_ocamlopt"
+                r_opt = subprocess.run([ocamlopt_bin, "-O2", "-I", str(tdir), "-o", str(out_mlopt), str(ml_copy)], capture_output=True, text=True, timeout=60)
+                if r_opt.returncode == 0:
+                    for n_arg, exp_out in expected.items():
+                        got = subprocess.check_output([str(out_mlopt), n_arg], text=True, timeout=15)
+                        self.assertEqual(got, exp_out, f"ocamlopt nbody diverged at N={n_arg}")
 
 
 if __name__ == "__main__":
