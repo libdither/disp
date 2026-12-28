@@ -27,6 +27,11 @@ source_extensions = [".c", ".h"]
 nix_shell = "c"               # devShell name in bench/suite/flake.nix
 stress_emitter = "stress_emitter.py"
 
+[stress_emitters]             # per-task compile-stress emitters (falls back to stress_emitter for scale_funcs)
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
 [policy]
 # Regex patterns banned per track (checked line-by-line against non-comment code)
 strict_algo_ban = ["__asm__", "asm\\s*\\(", "immintrin", "omp\\.h", "pthread"]
@@ -122,9 +127,9 @@ jit_harness = false           # true if binary/script supports BENCH_ITERS=<M> i
   - `schema_version`: `1`
   - `campaign_id`, `recorded_at`, `git_rev`, `harness_sha256`, `seed`
   - `machine`: `{slug, hostname, arch, cpu_model, physical_cores, logical_cpus, mem_total_mb, kernel, os_pretty, governor, turbo_enabled, smt_active, perf_event_paranoid, pmu_hw_ok, pmu_reason, env_class}` (`env_class`: `baremetal` | `ci-vm` | `arm64-baremetal` | `laptop`; `pmu_hw_ok` reflects an actual preflight probe of `measure --pmu`, with `pmu_reason` recording `"ok"`, `"disabled"`, or `perf_event_paranoid=...,errno=...`)
-  - `config`: `{blocks, rounds_per_block, warmups, workload_profile, pin_cpus, env_pad_max, disk_cold, mem_max, swap_max, timeout_s, aa_control, jit_iters, pmu_extended, compress_raw, compile_scenarios, scale_sizes}`
+  - `config`: `{blocks, rounds_per_block, compile_rounds, warmups, workload_profile, pin_cpus, env_pad_max, disk_cold, mem_max, swap_max, timeout_s, aa_control, jit_iters, pmu_extended, compress_raw, compile_scenarios, scale_sizes}`
   - `toolchains`: map of `lang:backend -> {version, binary_path, binary_sha256, nix_store_path}`
-  - `cells`: map of `cell_id -> {source_file, source_sha256, gz_bytes, loc, token_count, binary_sha256, binary_bytes, stripped_bytes, verified, stdout_sha256, stdin_sha256, sample_output, badges}` (`source_file` is repo-relative POSIX path or filename; `stdout_sha256`, `stdin_sha256`, and `sample_output` capture block-0 verification provenance, with binary outputs like PBM formatted as `"<N> B"`)
+  - `cells`: map of `cell_id -> {source_file, source_sha256, gz_bytes, loc, token_count, binary_sha256, binary_bytes, stripped_bytes, verified, stdout_sha256, stdin_sha256, sample_output, badges, by_scale_n?}` (`source_file` is repo-relative POSIX path or filename; `stdout_sha256`, `stdin_sha256`, and `sample_output` capture block-0 verification provenance, with binary outputs like PBM formatted as `"<N> B"`; for multi-size compile-stress cells, `by_scale_n` maps `str(scale_n)` to per-size `{source_sha256, gz_bytes, loc, token_count, binary_sha256, binary_bytes, stripped_bytes, stdout_sha256, sample_output}`)
 - `raw.jsonl` or `raw.jsonl.gz` (when `--compress-raw` is passed; tools discover and stream both transparently via `schema.find_raw_jsonl` / `schema.iter_raw_jsonl`): one JSON object per measured trial:
   - `kind`: `"compile"` | `"runtime"` | `"jit_iter"` | `"aa_control"`
   - `phase`: `"cold-build"` | `"cold-disk"` | `"incr-unchanged"` | `"incr-leaf"` | `"incr-shared"` | `"check"` | `"bad-edit"` | `"exec"`

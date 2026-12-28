@@ -1,12 +1,12 @@
 {
   "schema": "bench-suite-status-v1",
   "workload": "bench",
-  "generatedAt": "2026-12-28T11:52:45.988892+00:00",
-  "latestRecordedAt": "2026-12-28T03:45:40Z",
-  "gitRev": "e2f581b9e77b77e3eb8411702f11b77fb6d62b25",
-  "totalTrials": 11148,
+  "generatedAt": "2026-12-28T20:20:12.993995+00:00",
+  "latestRecordedAt": "2026-12-28T18:33:41Z",
+  "gitRev": "b3862584c7a6b8f4087ec21db4bace7e8b6c7725",
+  "totalTrials": 14618,
   "nMachines": 3,
-  "nCampaigns": 7,
+  "nCampaigns": 11,
   "primaryMachine": "baremetal-x86_64",
   "coverage": {
     "tasks": [
@@ -99,6 +99,18 @@
         "name": "scale-funcs",
         "category": "compile-stress",
         "kind": "compile-stress"
+      },
+      {
+        "id": "scale_generics",
+        "name": "scale-generics",
+        "category": "compile-stress",
+        "kind": "compile-stress"
+      },
+      {
+        "id": "scale_types",
+        "name": "scale-types",
+        "category": "compile-stress",
+        "kind": "compile-stress"
       }
     ],
     "backends": [
@@ -166,6 +178,42 @@
         "runtimeKind": "aot"
       },
       {
+        "id": "go",
+        "lang": "go",
+        "backend": "go",
+        "label": "Go",
+        "langLabel": "Go",
+        "safetyTier": 1,
+        "runtimeKind": "aot"
+      },
+      {
+        "id": "ocamlopt",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "label": "OCaml (ocamlopt)",
+        "langLabel": "OCaml",
+        "safetyTier": 2,
+        "runtimeKind": "aot"
+      },
+      {
+        "id": "ocamlc",
+        "lang": "ocaml",
+        "backend": "ocamlc",
+        "label": "OCaml (ocamlc)",
+        "langLabel": "OCaml",
+        "safetyTier": 2,
+        "runtimeKind": "aot"
+      },
+      {
+        "id": "lean",
+        "lang": "lean4",
+        "backend": "lean",
+        "label": "Lean 4",
+        "langLabel": "Lean 4",
+        "safetyTier": 4,
+        "runtimeKind": "aot"
+      },
+      {
         "id": "disp",
         "lang": "disp",
         "backend": "disp",
@@ -202,7 +250,7 @@
     ],
     "propertiesMeasured": [
       "Runtime wall time (CLOCK_MONOTONIC_RAW, RCBD + Mytkowicz BENCH_PAD, same-campaign paired ratios & 95% hierarchical bootstrap CI)",
-      "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs)",
+      "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs, scale_generics, scale_types)",
       "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
       "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
       "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)",
@@ -216,33 +264,33 @@
       "arch": "x86_64",
       "cpuModel": "AMD Ryzen 7 5700G with Radeon Graphics",
       "envClass": "baremetal",
-      "aaHalfWidthPct": 2.304,
+      "aaHalfWidthPct": 2.219,
       "noiseVerdict": "NOISY",
-      "intraCvPct": 13.75,
+      "intraCvPct": 19.13,
       "pmuHwOk": true,
       "pmuMultiplexed": true,
-      "pmuReason": "ok (multiplexed min_cov=0.83)",
-      "ghzCvPct": 2.9,
+      "pmuReason": "ok (multiplexed min_cov=0.66)",
+      "ghzCvPct": 10.0,
       "topFlags": [
         {
           "flag": "pmu-multiplexed",
-          "count": 736
+          "count": 1434
         },
         {
           "flag": "dvfs-jitter",
-          "count": 502
+          "count": 1226
         },
         {
           "flag": "preempted",
-          "count": 365
+          "count": 1010
         },
         {
           "flag": "cpu-underutilized",
-          "count": 131
+          "count": 672
         }
       ],
-      "campaigns": 5,
-      "trials": 5004
+      "campaigns": 8,
+      "trials": 7778
     },
     {
       "machine": "baremetal-aarch64-1",
@@ -282,9 +330,9 @@
       "arch": "aarch64",
       "cpuModel": "aarch64",
       "envClass": "arm64-baremetal",
-      "aaHalfWidthPct": 0.089,
+      "aaHalfWidthPct": 0.222,
       "noiseVerdict": "CLEAN",
-      "intraCvPct": 1.18,
+      "intraCvPct": 1.57,
       "pmuHwOk": false,
       "pmuMultiplexed": false,
       "pmuReason": "perf_event_paranoid=4,errno=13",
@@ -292,23 +340,23 @@
       "topFlags": [
         {
           "flag": "thermal-drift",
-          "count": 224
+          "count": 231
         },
         {
           "flag": "preempted",
-          "count": 162
+          "count": 229
         },
         {
           "flag": "spawn-dominated",
-          "count": 27
+          "count": 31
         },
         {
-          "flag": "env-pad-sensitive",
-          "count": 15
+          "flag": "major-faults",
+          "count": 30
         }
       ],
-      "campaigns": 1,
-      "trials": 3072
+      "campaigns": 2,
+      "trials": 3768
     }
   ],
   "rankCorrelations": [
@@ -316,22 +364,22 @@
       "a": "baremetal-x86_64",
       "b": "baremetal-aarch64-1",
       "nShared": 56,
-      "spearmanRho": 0.9483,
-      "kendallTau": 0.8351
+      "spearmanRho": 0.9498,
+      "kendallTau": 0.8273
     },
     {
       "a": "baremetal-x86_64",
       "b": "baremetal-aarch64-2",
-      "nShared": 56,
-      "spearmanRho": 0.9469,
-      "kendallTau": 0.8286
+      "nShared": 86,
+      "spearmanRho": 0.944,
+      "kendallTau": 0.8118
     },
     {
       "a": "baremetal-aarch64-1",
       "b": "baremetal-aarch64-2",
       "nShared": 114,
-      "spearmanRho": 0.9995,
-      "kendallTau": 0.9907
+      "spearmanRho": 0.9994,
+      "kendallTau": 0.9891
     }
   ],
   "pareto": [
@@ -345,7 +393,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 0.869,
-      "medianCompileMs": 18706.1,
+      "medianCompileMs": 24737.32,
       "medianRssMb": 0.82,
       "isParetoOptimal": true
     },
@@ -359,7 +407,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 4.474,
-      "medianCompileMs": 1383.71,
+      "medianCompileMs": 1857.24,
       "medianRssMb": 3.37,
       "isParetoOptimal": false
     },
@@ -373,7 +421,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.0,
-      "medianCompileMs": 164.48,
+      "medianCompileMs": 216.13,
       "medianRssMb": 2.17,
       "isParetoOptimal": true
     },
@@ -386,9 +434,9 @@
       "safetyTier": 0,
       "nTasks": 14,
       "verifiedTasks": 0,
-      "geomeanRatio": 1.741,
-      "medianCompileMs": 80.59,
-      "medianRssMb": 2.17,
+      "geomeanRatio": 1.845,
+      "medianCompileMs": 127.69,
+      "medianRssMb": 2.22,
       "isParetoOptimal": true
     },
     {
@@ -401,7 +449,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.065,
-      "medianCompileMs": 177.77,
+      "medianCompileMs": 229.34,
       "medianRssMb": 2.17,
       "isParetoOptimal": false
     },
@@ -415,7 +463,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.995,
-      "medianCompileMs": 153.46,
+      "medianCompileMs": 178.66,
       "medianRssMb": 2.17,
       "isParetoOptimal": false
     },
@@ -429,7 +477,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.125,
-      "medianCompileMs": 387.24,
+      "medianCompileMs": 521.09,
       "medianRssMb": 2.04,
       "isParetoOptimal": false
     },
@@ -443,7 +491,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 3.798,
-      "medianCompileMs": 298.52,
+      "medianCompileMs": 366.38,
       "medianRssMb": 2.07,
       "isParetoOptimal": false
     },
@@ -457,7 +505,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.76,
-      "medianCompileMs": 2397.38,
+      "medianCompileMs": 2285.6,
       "medianRssMb": 3.0,
       "isParetoOptimal": false
     },
@@ -471,7 +519,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 3.613,
-      "medianCompileMs": 906.31,
+      "medianCompileMs": 1048.47,
       "medianRssMb": 3.04,
       "isParetoOptimal": false
     },
@@ -485,7 +533,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.9,
-      "medianCompileMs": 7.63,
+      "medianCompileMs": 8.38,
       "medianRssMb": 2.28,
       "isParetoOptimal": true
     },
@@ -499,7 +547,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 1.943,
-      "medianCompileMs": 7.81,
+      "medianCompileMs": 8.94,
       "medianRssMb": 2.28,
       "isParetoOptimal": false
     },
@@ -513,7 +561,7 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 2.158,
-      "medianCompileMs": 1410.28,
+      "medianCompileMs": 1370.2,
       "medianRssMb": 3.13,
       "isParetoOptimal": false
     },
@@ -527,8 +575,120 @@
       "nTasks": 14,
       "verifiedTasks": 0,
       "geomeanRatio": 2.995,
-      "medianCompileMs": 700.02,
+      "medianCompileMs": 789.86,
       "medianRssMb": 3.2,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "go:opt",
+      "lang": "go",
+      "backend": "go",
+      "label": "Go",
+      "mode": "opt",
+      "safetyTier": 1,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.335,
+      "medianCompileMs": 495.52,
+      "medianRssMb": 3.13,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "go:dev",
+      "lang": "go",
+      "backend": "go",
+      "label": "Go (dev)",
+      "mode": "dev",
+      "safetyTier": 1,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.907,
+      "medianCompileMs": 486.0,
+      "medianRssMb": 3.14,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "ocamlopt:opt",
+      "lang": "ocaml",
+      "backend": "ocamlopt",
+      "label": "OCaml (ocamlopt)",
+      "mode": "opt",
+      "safetyTier": 2,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.996,
+      "medianCompileMs": 477.53,
+      "medianRssMb": 4.58,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "ocamlopt:dev",
+      "lang": "ocaml",
+      "backend": "ocamlopt",
+      "label": "OCaml (ocamlopt) (dev)",
+      "mode": "dev",
+      "safetyTier": 2,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.834,
+      "medianCompileMs": 493.53,
+      "medianRssMb": 4.58,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "ocamlc:opt",
+      "lang": "ocaml",
+      "backend": "ocamlc",
+      "label": "OCaml (ocamlc)",
+      "mode": "opt",
+      "safetyTier": 2,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 14.108,
+      "medianCompileMs": 170.38,
+      "medianRssMb": 4.95,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "ocamlc:dev",
+      "lang": "ocaml",
+      "backend": "ocamlc",
+      "label": "OCaml (ocamlc) (dev)",
+      "mode": "dev",
+      "safetyTier": 2,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 13.471,
+      "medianCompileMs": 176.64,
+      "medianRssMb": 4.98,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "lean:opt",
+      "lang": "lean4",
+      "backend": "lean",
+      "label": "Lean 4",
+      "mode": "opt",
+      "safetyTier": 4,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 3.858,
+      "medianCompileMs": 4124.73,
+      "medianRssMb": 7.36,
+      "isParetoOptimal": false
+    },
+    {
+      "id": "lean:dev",
+      "lang": "lean4",
+      "backend": "lean",
+      "label": "Lean 4 (dev)",
+      "mode": "dev",
+      "safetyTier": 4,
+      "nTasks": 14,
+      "verifiedTasks": 0,
+      "geomeanRatio": 30.434,
+      "medianCompileMs": 2922.76,
+      "medianRssMb": 7.34,
       "isParetoOptimal": false
     },
     {
@@ -541,7 +701,7 @@
       "nTasks": 14,
       "verifiedTasks": 1,
       "geomeanRatio": 2.576,
-      "medianCompileMs": 10716.01,
+      "medianCompileMs": 14405.46,
       "medianRssMb": 1.38,
       "isParetoOptimal": false
     },
@@ -579,7 +739,7 @@
       "task": "binarytrees",
       "name": "binary-trees",
       "category": "allocation",
-      "gccMs": 13.745,
+      "gccMs": 23.389,
       "cells": {
         "zig": {
           "ms": 8.213,
@@ -595,14 +755,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 13.745,
+          "ms": 23.389,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 13.74,
-          "compileMs": 226.4,
+          "pairedBaselineMs": 23.39,
+          "compileMs": 221.3,
           "rssMb": 2.67,
           "jitSteadyMs": null,
           "jitClass": null
@@ -672,6 +832,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 11.268,
+          "ratio": 0.482,
+          "ratioCi95": [
+            0.29,
+            0.52
+          ],
+          "pairedBaselineMs": 23.39,
+          "compileMs": 408.6,
+          "rssMb": 6.22,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 6.873,
+          "ratio": 0.294,
+          "ratioCi95": [
+            0.26,
+            0.31
+          ],
+          "pairedBaselineMs": 23.39,
+          "compileMs": 395.4,
+          "rssMb": 5.1,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 23.252,
+          "ratio": 0.994,
+          "ratioCi95": [
+            0.68,
+            1.08
+          ],
+          "pairedBaselineMs": 23.39,
+          "compileMs": 113.0,
+          "rssMb": 5.29,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 11.696,
+          "ratio": 0.5,
+          "ratioCi95": [
+            0.25,
+            0.53
+          ],
+          "pairedBaselineMs": 23.39,
+          "compileMs": 2444.3,
+          "rssMb": 7.24,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 6.242,
           "ratio": 0.434,
@@ -704,7 +916,7 @@
       "task": "helloworld",
       "name": "helloworld",
       "category": "startup",
-      "gccMs": 0.832,
+      "gccMs": 1.05,
       "cells": {
         "zig": {
           "ms": 0.567,
@@ -720,14 +932,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 0.832,
+          "ms": 1.05,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 0.83,
-          "compileMs": 68.9,
+          "pairedBaselineMs": 1.05,
+          "compileMs": 97.5,
           "rssMb": 1.91,
           "jitSteadyMs": null,
           "jitClass": null
@@ -797,6 +1009,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 2.272,
+          "ratio": 2.164,
+          "ratioCi95": [
+            0.91,
+            2.87
+          ],
+          "pairedBaselineMs": 1.05,
+          "compileMs": 412.9,
+          "rssMb": 1.72,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 3.792,
+          "ratio": 3.61,
+          "ratioCi95": [
+            0.55,
+            5.58
+          ],
+          "pairedBaselineMs": 1.05,
+          "compileMs": 329.4,
+          "rssMb": 2.32,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 3.168,
+          "ratio": 3.016,
+          "ratioCi95": [
+            0.5,
+            5.68
+          ],
+          "pairedBaselineMs": 1.05,
+          "compileMs": 165.3,
+          "rssMb": 2.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 5.456,
+          "ratio": 5.194,
+          "ratioCi95": [
+            1.44,
+            8.71
+          ],
+          "pairedBaselineMs": 1.05,
+          "compileMs": 2124.7,
+          "rssMb": 7.29,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 1.298,
           "ratio": 1.605,
@@ -829,7 +1093,7 @@
       "task": "spectralnorm",
       "name": "spectral-norm",
       "category": "numeric",
-      "gccMs": 11.783,
+      "gccMs": 19.444,
       "cells": {
         "zig": {
           "ms": 11.919,
@@ -845,14 +1109,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 11.783,
+          "ms": 19.444,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 11.78,
-          "compileMs": 115.9,
+          "pairedBaselineMs": 19.44,
+          "compileMs": 345.8,
           "rssMb": 2.17,
           "jitSteadyMs": null,
           "jitClass": null
@@ -922,6 +1186,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 36.111,
+          "ratio": 1.857,
+          "ratioCi95": [
+            1.02,
+            3.38
+          ],
+          "pairedBaselineMs": 19.44,
+          "compileMs": 699.1,
+          "rssMb": 2.16,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 78.381,
+          "ratio": 4.031,
+          "ratioCi95": [
+            1.74,
+            6.04
+          ],
+          "pairedBaselineMs": 19.44,
+          "compileMs": 563.1,
+          "rssMb": 4.94,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 898.805,
+          "ratio": 46.225,
+          "ratioCi95": [
+            18.29,
+            67.93
+          ],
+          "pairedBaselineMs": 19.44,
+          "compileMs": 202.6,
+          "rssMb": 4.88,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 24.075,
+          "ratio": 1.238,
+          "ratioCi95": [
+            0.5,
+            2.17
+          ],
+          "pairedBaselineMs": 19.44,
+          "compileMs": 5087.9,
+          "rssMb": 7.33,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 30.457,
           "ratio": 2.721,
@@ -954,7 +1270,7 @@
       "task": "knucleotide",
       "name": "k-nucleotide",
       "category": "text-io",
-      "gccMs": 38.765,
+      "gccMs": 69.322,
       "cells": {
         "zig": {
           "ms": 25.867,
@@ -970,15 +1286,15 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 38.765,
+          "ms": 69.322,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 38.76,
-          "compileMs": 192.9,
-          "rssMb": 17.42,
+          "pairedBaselineMs": 69.32,
+          "compileMs": 276.2,
+          "rssMb": 17.41,
           "jitSteadyMs": null,
           "jitClass": null
         },
@@ -1047,6 +1363,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 27.574,
+          "ratio": 0.398,
+          "ratioCi95": [
+            0.3,
+            0.53
+          ],
+          "pairedBaselineMs": 69.32,
+          "compileMs": 615.2,
+          "rssMb": 8.75,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 66.62,
+          "ratio": 0.961,
+          "ratioCi95": [
+            0.73,
+            1.31
+          ],
+          "pairedBaselineMs": 69.32,
+          "compileMs": 467.2,
+          "rssMb": 11.91,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 368.004,
+          "ratio": 5.309,
+          "ratioCi95": [
+            3.53,
+            6.99
+          ],
+          "pairedBaselineMs": 69.32,
+          "compileMs": 163.3,
+          "rssMb": 11.66,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 513.476,
+          "ratio": 7.407,
+          "ratioCi95": [
+            5.71,
+            9.78
+          ],
+          "pairedBaselineMs": 69.32,
+          "compileMs": 5012.0,
+          "rssMb": 19.41,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 69.997,
           "ratio": 1.67,
@@ -1079,7 +1447,7 @@
       "task": "fannkuchredux",
       "name": "fannkuch-redux",
       "category": "numeric",
-      "gccMs": 15.15,
+      "gccMs": 22.87,
       "cells": {
         "zig": {
           "ms": 12.903,
@@ -1095,14 +1463,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 15.15,
+          "ms": 22.87,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 15.15,
-          "compileMs": 114.8,
+          "pairedBaselineMs": 22.87,
+          "compileMs": 222.5,
           "rssMb": 2.16,
           "jitSteadyMs": null,
           "jitClass": null
@@ -1172,6 +1540,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 31.615,
+          "ratio": 1.382,
+          "ratioCi95": [
+            0.85,
+            2.21
+          ],
+          "pairedBaselineMs": 22.87,
+          "compileMs": 478.1,
+          "rssMb": 2.16,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 27.072,
+          "ratio": 1.184,
+          "ratioCi95": [
+            0.9,
+            1.42
+          ],
+          "pairedBaselineMs": 22.87,
+          "compileMs": 623.9,
+          "rssMb": 2.84,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 744.442,
+          "ratio": 32.551,
+          "ratioCi95": [
+            22.5,
+            43.45
+          ],
+          "pairedBaselineMs": 22.87,
+          "compileMs": 229.6,
+          "rssMb": 2.91,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 323.998,
+          "ratio": 14.167,
+          "ratioCi95": [
+            10.05,
+            16.17
+          ],
+          "pairedBaselineMs": 22.87,
+          "compileMs": 6601.2,
+          "rssMb": 7.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 36.591,
           "ratio": 2.348,
@@ -1204,7 +1624,7 @@
       "task": "lru",
       "name": "lru-cache",
       "category": "realworld",
-      "gccMs": 1.447,
+      "gccMs": 1.797,
       "cells": {
         "zig": {
           "ms": 1.493,
@@ -1220,14 +1640,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 1.447,
+          "ms": 1.797,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 1.45,
-          "compileMs": 117.9,
+          "pairedBaselineMs": 1.8,
+          "compileMs": 141.0,
           "rssMb": 2.16,
           "jitSteadyMs": null,
           "jitClass": null
@@ -1297,6 +1717,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 3.939,
+          "ratio": 2.192,
+          "ratioCi95": [
+            2.0,
+            2.36
+          ],
+          "pairedBaselineMs": 1.8,
+          "compileMs": 461.2,
+          "rssMb": 2.16,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 3.049,
+          "ratio": 1.697,
+          "ratioCi95": [
+            1.29,
+            2.06
+          ],
+          "pairedBaselineMs": 1.8,
+          "compileMs": 475.9,
+          "rssMb": 2.97,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 30.215,
+          "ratio": 16.817,
+          "ratioCi95": [
+            13.0,
+            18.71
+          ],
+          "pairedBaselineMs": 1.8,
+          "compileMs": 168.5,
+          "rssMb": 4.91,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 22.613,
+          "ratio": 12.586,
+          "ratioCi95": [
+            11.34,
+            13.24
+          ],
+          "pairedBaselineMs": 1.8,
+          "compileMs": 4642.8,
+          "rssMb": 7.31,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 4.53,
           "ratio": 2.938,
@@ -1329,7 +1801,7 @@
       "task": "merkletrees",
       "name": "merkle-trees",
       "category": "realworld",
-      "gccMs": 7.022,
+      "gccMs": 4.732,
       "cells": {
         "zig": {
           "ms": 8.587,
@@ -1345,14 +1817,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 7.022,
+          "ms": 4.732,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 7.02,
-          "compileMs": 275.9,
+          "pairedBaselineMs": 4.73,
+          "compileMs": 137.3,
           "rssMb": 5.16,
           "jitSteadyMs": null,
           "jitClass": null
@@ -1422,6 +1894,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 6.499,
+          "ratio": 1.373,
+          "ratioCi95": [
+            1.03,
+            1.53
+          ],
+          "pairedBaselineMs": 4.73,
+          "compileMs": 429.6,
+          "rssMb": 4.16,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 30.763,
+          "ratio": 6.501,
+          "ratioCi95": [
+            4.41,
+            7.15
+          ],
+          "pairedBaselineMs": 4.73,
+          "compileMs": 399.6,
+          "rssMb": 10.98,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 91.384,
+          "ratio": 19.313,
+          "ratioCi95": [
+            16.02,
+            19.88
+          ],
+          "pairedBaselineMs": 4.73,
+          "compileMs": 148.9,
+          "rssMb": 10.91,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 9.474,
+          "ratio": 2.002,
+          "ratioCi95": [
+            1.59,
+            2.09
+          ],
+          "pairedBaselineMs": 4.73,
+          "compileMs": 2814.0,
+          "rssMb": 9.35,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 6.497,
           "ratio": 2.103,
@@ -1454,7 +1978,7 @@
       "task": "nbody",
       "name": "n-body",
       "category": "numeric",
-      "gccMs": 1.424,
+      "gccMs": 2.156,
       "cells": {
         "zig": {
           "ms": 0.847,
@@ -1470,15 +1994,15 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 1.424,
+          "ms": 2.156,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 1.42,
-          "compileMs": 165.7,
-          "rssMb": 2.17,
+          "pairedBaselineMs": 2.16,
+          "compileMs": 387.0,
+          "rssMb": 2.13,
           "jitSteadyMs": null,
           "jitClass": null
         },
@@ -1547,6 +2071,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 5.549,
+          "ratio": 2.574,
+          "ratioCi95": [
+            1.43,
+            6.92
+          ],
+          "pairedBaselineMs": 2.16,
+          "compileMs": 767.9,
+          "rssMb": 2.03,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 5.06,
+          "ratio": 2.347,
+          "ratioCi95": [
+            0.71,
+            4.24
+          ],
+          "pairedBaselineMs": 2.16,
+          "compileMs": 687.4,
+          "rssMb": 2.96,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 63.082,
+          "ratio": 29.264,
+          "ratioCi95": [
+            16.72,
+            61.76
+          ],
+          "pairedBaselineMs": 2.16,
+          "compileMs": 369.8,
+          "rssMb": 4.99,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 20.737,
+          "ratio": 17.223,
+          "ratioCi95": [
+            7.77,
+            19.29
+          ],
+          "pairedBaselineMs": 1.2,
+          "compileMs": 4425.7,
+          "rssMb": 7.37,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 4.039,
           "ratio": 4.13,
@@ -1579,7 +2155,7 @@
       "task": "mandelbrot",
       "name": "mandelbrot",
       "category": "numeric",
-      "gccMs": 8.861,
+      "gccMs": 10.311,
       "cells": {
         "zig": {
           "ms": 9.05,
@@ -1595,14 +2171,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 8.861,
+          "ms": 10.311,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 8.86,
-          "compileMs": 85.8,
+          "pairedBaselineMs": 10.31,
+          "compileMs": 123.4,
           "rssMb": 2.16,
           "jitSteadyMs": null,
           "jitClass": null
@@ -1672,6 +2248,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 13.482,
+          "ratio": 1.308,
+          "ratioCi95": [
+            1.15,
+            1.69
+          ],
+          "pairedBaselineMs": 10.31,
+          "compileMs": 401.4,
+          "rssMb": 2.16,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 22.956,
+          "ratio": 2.226,
+          "ratioCi95": [
+            1.81,
+            2.65
+          ],
+          "pairedBaselineMs": 10.31,
+          "compileMs": 361.0,
+          "rssMb": 4.98,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 365.773,
+          "ratio": 35.476,
+          "ratioCi95": [
+            29.44,
+            45.89
+          ],
+          "pairedBaselineMs": 10.31,
+          "compileMs": 135.2,
+          "rssMb": 5.04,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 16.248,
+          "ratio": 1.576,
+          "ratioCi95": [
+            1.2,
+            2.15
+          ],
+          "pairedBaselineMs": 10.31,
+          "compileMs": 2101.0,
+          "rssMb": 7.31,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 24.434,
           "ratio": 2.442,
@@ -1704,7 +2332,7 @@
       "task": "regexredux",
       "name": "regex-redux",
       "category": "text-io",
-      "gccMs": 7.404,
+      "gccMs": 8.528,
       "cells": {
         "zig": {
           "ms": 8.923,
@@ -1720,15 +2348,15 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 7.404,
+          "ms": 8.528,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 7.4,
-          "compileMs": 310.6,
-          "rssMb": 3.22,
+          "pairedBaselineMs": 8.53,
+          "compileMs": 258.4,
+          "rssMb": 3.21,
           "jitSteadyMs": null,
           "jitClass": null
         },
@@ -1797,6 +2425,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 18.044,
+          "ratio": 2.116,
+          "ratioCi95": [
+            1.82,
+            2.51
+          ],
+          "pairedBaselineMs": 8.53,
+          "compileMs": 530.5,
+          "rssMb": 4.79,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 22.559,
+          "ratio": 2.645,
+          "ratioCi95": [
+            2.21,
+            3.09
+          ],
+          "pairedBaselineMs": 8.53,
+          "compileMs": 542.3,
+          "rssMb": 4.56,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 192.571,
+          "ratio": 22.582,
+          "ratioCi95": [
+            19.31,
+            27.42
+          ],
+          "pairedBaselineMs": 8.53,
+          "compileMs": 150.5,
+          "rssMb": 6.22,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 57.595,
+          "ratio": 6.754,
+          "ratioCi95": [
+            5.22,
+            7.91
+          ],
+          "pairedBaselineMs": 8.53,
+          "compileMs": 4009.0,
+          "rssMb": 11.36,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 30.074,
           "ratio": 4.309,
@@ -1829,7 +2509,7 @@
       "task": "pidigits",
       "name": "pidigits",
       "category": "numeric",
-      "gccMs": 11.418,
+      "gccMs": 25.011,
       "cells": {
         "zig": {
           "ms": 15.558,
@@ -1845,14 +2525,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 11.418,
+          "ms": 25.011,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 11.42,
-          "compileMs": 237.1,
+          "pairedBaselineMs": 25.01,
+          "compileMs": 332.4,
           "rssMb": 2.17,
           "jitSteadyMs": null,
           "jitClass": null
@@ -1922,6 +2602,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 22.414,
+          "ratio": 0.896,
+          "ratioCi95": [
+            0.49,
+            1.1
+          ],
+          "pairedBaselineMs": 25.01,
+          "compileMs": 525.6,
+          "rssMb": 4.11,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 84.934,
+          "ratio": 3.396,
+          "ratioCi95": [
+            1.33,
+            5.47
+          ],
+          "pairedBaselineMs": 25.01,
+          "compileMs": 473.5,
+          "rssMb": 3.01,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 1237.713,
+          "ratio": 49.488,
+          "ratioCi95": [
+            22.2,
+            70.75
+          ],
+          "pairedBaselineMs": 25.01,
+          "compileMs": 160.0,
+          "rssMb": 3.41,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 32.945,
+          "ratio": 1.317,
+          "ratioCi95": [
+            0.55,
+            2.12
+          ],
+          "pairedBaselineMs": 25.01,
+          "compileMs": 3952.7,
+          "rssMb": 7.45,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 164.994,
           "ratio": 13.343,
@@ -1954,7 +2686,7 @@
       "task": "json_serde",
       "name": "json-serde",
       "category": "realworld",
-      "gccMs": 3.866,
+      "gccMs": 9.547,
       "cells": {
         "zig": {
           "ms": 2.366,
@@ -1970,14 +2702,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 3.866,
+          "ms": 9.547,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 3.87,
-          "compileMs": 340.8,
+          "pairedBaselineMs": 9.55,
+          "compileMs": 338.7,
           "rssMb": 4.04,
           "jitSteadyMs": null,
           "jitClass": null
@@ -2047,6 +2779,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 12.589,
+          "ratio": 1.319,
+          "ratioCi95": [
+            0.85,
+            2.43
+          ],
+          "pairedBaselineMs": 9.55,
+          "compileMs": 457.9,
+          "rssMb": 6.54,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 16.547,
+          "ratio": 1.733,
+          "ratioCi95": [
+            1.15,
+            2.22
+          ],
+          "pairedBaselineMs": 9.55,
+          "compileMs": 558.9,
+          "rssMb": 6.64,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 57.493,
+          "ratio": 6.022,
+          "ratioCi95": [
+            3.5,
+            10.46
+          ],
+          "pairedBaselineMs": 9.55,
+          "compileMs": 163.2,
+          "rssMb": 6.36,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 19.458,
+          "ratio": 2.038,
+          "ratioCi95": [
+            1.2,
+            3.24
+          ],
+          "pairedBaselineMs": 9.55,
+          "compileMs": 5141.7,
+          "rssMb": 13.4,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 31.124,
           "ratio": 3.717,
@@ -2079,7 +2863,7 @@
       "task": "fasta",
       "name": "fasta",
       "category": "text-io",
-      "gccMs": 12.57,
+      "gccMs": 13.499,
       "cells": {
         "zig": {
           "ms": 10.114,
@@ -2095,14 +2879,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 12.57,
+          "ms": 13.499,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 12.57,
-          "compileMs": 112.6,
+          "pairedBaselineMs": 13.5,
+          "compileMs": 247.0,
           "rssMb": 2.04,
           "jitSteadyMs": null,
           "jitClass": null
@@ -2172,6 +2956,58 @@
           "jitSteadyMs": null,
           "jitClass": null
         },
+        "go": {
+          "ms": 14.781,
+          "ratio": 1.095,
+          "ratioCi95": [
+            0.99,
+            1.2
+          ],
+          "pairedBaselineMs": 13.5,
+          "compileMs": 591.8,
+          "rssMb": 1.82,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 20.904,
+          "ratio": 1.549,
+          "ratioCi95": [
+            1.44,
+            2.37
+          ],
+          "pairedBaselineMs": 13.5,
+          "compileMs": 469.0,
+          "rssMb": 4.59,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 136.978,
+          "ratio": 10.147,
+          "ratioCi95": [
+            9.68,
+            10.41
+          ],
+          "pairedBaselineMs": 13.5,
+          "compileMs": 182.3,
+          "rssMb": 4.61,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 116.741,
+          "ratio": 8.648,
+          "ratioCi95": [
+            6.88,
+            9.97
+          ],
+          "pairedBaselineMs": 13.5,
+          "compileMs": 5221.1,
+          "rssMb": 7.3,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
         "disp": {
           "ms": 20.844,
           "ratio": 1.635,
@@ -2204,7 +3040,7 @@
       "task": "revcomp",
       "name": "reverse-complement",
       "category": "text-io",
-      "gccMs": 4.789,
+      "gccMs": 5.803,
       "cells": {
         "zig": {
           "ms": 4.631,
@@ -2220,14 +3056,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 4.789,
+          "ms": 5.803,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 4.79,
-          "compileMs": 163.3,
+          "pairedBaselineMs": 5.8,
+          "compileMs": 159.3,
           "rssMb": 2.54,
           "jitSteadyMs": null,
           "jitClass": null
@@ -2294,6 +3130,58 @@
           "pairedBaselineMs": 7.68,
           "compileMs": 552.3,
           "rssMb": 5.33,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "go": {
+          "ms": 11.202,
+          "ratio": 1.93,
+          "ratioCi95": [
+            1.69,
+            1.96
+          ],
+          "pairedBaselineMs": 5.8,
+          "compileMs": 336.2,
+          "rssMb": 5.56,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlopt": {
+          "ms": 13.657,
+          "ratio": 2.353,
+          "ratioCi95": [
+            2.11,
+            2.46
+          ],
+          "pairedBaselineMs": 5.8,
+          "compileMs": 472.4,
+          "rssMb": 3.71,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "ocamlc": {
+          "ms": 130.152,
+          "ratio": 22.427,
+          "ratioCi95": [
+            19.6,
+            22.94
+          ],
+          "pairedBaselineMs": 5.8,
+          "compileMs": 136.3,
+          "rssMb": 3.73,
+          "jitSteadyMs": null,
+          "jitClass": null
+        },
+        "lean": {
+          "ms": 25.907,
+          "ratio": 4.464,
+          "ratioCi95": [
+            2.77,
+            4.59
+          ],
+          "pairedBaselineMs": 5.8,
+          "compileMs": 3981.3,
+          "rssMb": 11.42,
           "jitSteadyMs": null,
           "jitClass": null
         },
@@ -2734,27 +3622,9 @@
       32,
       128
     ],
+    "minTrials": 3,
+    "metric": "cpu_ms",
     "rows": [
-      {
-        "label": "TCC (dev)",
-        "lang": "c",
-        "backend": "tcc",
-        "profile": "dev",
-        "sizes": {
-          "32": {
-            "coldMs": 11.3,
-            "incrUnchangedMs": 66.0,
-            "incrLeafMs": 70.7,
-            "incrSharedMs": 88.3
-          },
-          "128": {
-            "coldMs": 10.0,
-            "incrUnchangedMs": 101.8,
-            "incrLeafMs": 108.3,
-            "incrSharedMs": 119.0
-          }
-        }
-      },
       {
         "label": "TCC (opt)",
         "lang": "c",
@@ -2762,16 +3632,40 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 13.4,
-            "incrUnchangedMs": 67.0,
-            "incrLeafMs": 75.3,
-            "incrSharedMs": 85.8
+            "coldMs": 14.3,
+            "incrUnchangedMs": 127.4,
+            "incrLeafMs": 133.9,
+            "incrSharedMs": 124.2,
+            "n": 3
           },
           "128": {
-            "coldMs": 12.4,
-            "incrUnchangedMs": 72.9,
-            "incrLeafMs": 73.3,
-            "incrSharedMs": 84.8
+            "coldMs": 11.9,
+            "incrUnchangedMs": 95.6,
+            "incrLeafMs": 95.0,
+            "incrSharedMs": 130.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "TCC (dev)",
+        "lang": "c",
+        "backend": "tcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 13.3,
+            "incrUnchangedMs": 101.7,
+            "incrLeafMs": 109.5,
+            "incrSharedMs": 128.3,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 13.1,
+            "incrUnchangedMs": 99.3,
+            "incrLeafMs": 122.6,
+            "incrSharedMs": 130.5,
+            "n": 3
           }
         }
       },
@@ -2782,16 +3676,62 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 291.8,
-            "incrUnchangedMs": 129.6,
-            "incrLeafMs": 315.1,
-            "incrSharedMs": 1351.4
+            "coldMs": 356.6,
+            "incrUnchangedMs": 120.6,
+            "incrLeafMs": 261.6,
+            "incrSharedMs": 504.5,
+            "n": 3
           },
           "128": {
-            "coldMs": 278.6,
-            "incrUnchangedMs": 95.7,
-            "incrLeafMs": 200.9,
-            "incrSharedMs": 432.0
+            "coldMs": 311.1,
+            "incrUnchangedMs": 91.9,
+            "incrLeafMs": 254.8,
+            "incrSharedMs": 497.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlc) (opt)",
+        "lang": "ocaml",
+        "backend": "ocamlc",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 234.9,
+            "incrUnchangedMs": 131.3,
+            "incrLeafMs": 154.4,
+            "incrSharedMs": 148.3,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 316.8,
+            "incrUnchangedMs": 87.9,
+            "incrLeafMs": 162.7,
+            "incrSharedMs": 177.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlc) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 248.4,
+            "incrUnchangedMs": 107.8,
+            "incrLeafMs": 145.9,
+            "incrSharedMs": 147.0,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 321.9,
+            "incrUnchangedMs": 105.0,
+            "incrLeafMs": 170.7,
+            "incrSharedMs": 157.7,
+            "n": 3
           }
         }
       },
@@ -2802,16 +3742,18 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 202.8,
-            "incrUnchangedMs": 67.2,
-            "incrLeafMs": 154.4,
-            "incrSharedMs": 301.1
+            "coldMs": 224.5,
+            "incrUnchangedMs": 126.3,
+            "incrLeafMs": 232.2,
+            "incrSharedMs": 450.3,
+            "n": 3
           },
           "128": {
-            "coldMs": 302.7,
-            "incrUnchangedMs": 84.5,
-            "incrLeafMs": 177.5,
-            "incrSharedMs": 389.4
+            "coldMs": 374.1,
+            "incrUnchangedMs": 121.4,
+            "incrLeafMs": 240.9,
+            "incrSharedMs": 524.2,
+            "n": 3
           }
         }
       },
@@ -2822,16 +3764,40 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 262.7,
-            "incrUnchangedMs": 211.7,
-            "incrLeafMs": 194.6,
-            "incrSharedMs": 212.1
+            "coldMs": 353.7,
+            "incrUnchangedMs": 273.5,
+            "incrLeafMs": 310.4,
+            "incrSharedMs": 301.8,
+            "n": 3
           },
           "128": {
-            "coldMs": 326.0,
-            "incrUnchangedMs": 203.9,
-            "incrLeafMs": 219.3,
-            "incrSharedMs": 229.4
+            "coldMs": 427.7,
+            "incrUnchangedMs": 276.5,
+            "incrLeafMs": 267.2,
+            "incrSharedMs": 292.5,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Go (dev)",
+        "lang": "go",
+        "backend": "go",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 513.8,
+            "incrUnchangedMs": 236.3,
+            "incrLeafMs": 488.9,
+            "incrSharedMs": 469.7,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 503.5,
+            "incrUnchangedMs": 239.6,
+            "incrLeafMs": 511.0,
+            "incrSharedMs": 570.8,
+            "n": 3
           }
         }
       },
@@ -2842,16 +3808,84 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 300.5,
-            "incrUnchangedMs": 82.9,
-            "incrLeafMs": 217.6,
-            "incrSharedMs": 466.5
+            "coldMs": 377.8,
+            "incrUnchangedMs": 119.0,
+            "incrLeafMs": 283.6,
+            "incrSharedMs": 558.6,
+            "n": 3
           },
           "128": {
-            "coldMs": 457.3,
-            "incrUnchangedMs": 77.5,
-            "incrLeafMs": 274.3,
-            "incrSharedMs": 964.0
+            "coldMs": 532.7,
+            "incrUnchangedMs": 103.9,
+            "incrLeafMs": 296.4,
+            "incrSharedMs": 672.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Go (opt)",
+        "lang": "go",
+        "backend": "go",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 523.8,
+            "incrUnchangedMs": 207.7,
+            "incrLeafMs": 421.9,
+            "incrSharedMs": 511.3,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 669.5,
+            "incrUnchangedMs": 189.0,
+            "incrLeafMs": 405.9,
+            "incrSharedMs": 520.7,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlopt) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 596.1,
+            "incrUnchangedMs": 117.6,
+            "incrLeafMs": 463.0,
+            "incrSharedMs": 463.4,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 701.3,
+            "incrUnchangedMs": 91.0,
+            "incrLeafMs": 396.7,
+            "incrSharedMs": 418.3,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlopt) (opt)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 583.2,
+            "incrUnchangedMs": 140.4,
+            "incrLeafMs": 522.4,
+            "incrSharedMs": 482.7,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 724.9,
+            "incrUnchangedMs": 92.9,
+            "incrLeafMs": 449.5,
+            "incrSharedMs": 427.3,
+            "n": 3
           }
         }
       },
@@ -2862,16 +3896,18 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 589.2,
-            "incrUnchangedMs": 72.0,
-            "incrLeafMs": 730.6,
-            "incrSharedMs": 900.3
+            "coldMs": 774.9,
+            "incrUnchangedMs": 122.5,
+            "incrLeafMs": 1008.7,
+            "incrSharedMs": 1120.3,
+            "n": 3
           },
           "128": {
-            "coldMs": 579.6,
-            "incrUnchangedMs": 111.5,
-            "incrLeafMs": 1024.7,
-            "incrSharedMs": 1091.8
+            "coldMs": 871.4,
+            "incrUnchangedMs": 113.3,
+            "incrLeafMs": 906.0,
+            "incrSharedMs": 1006.3,
+            "n": 3
           }
         }
       },
@@ -2882,16 +3918,18 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 382.5,
-            "incrUnchangedMs": 183.4,
-            "incrLeafMs": 291.3,
-            "incrSharedMs": 538.0
+            "coldMs": 503.2,
+            "incrUnchangedMs": 244.6,
+            "incrLeafMs": 411.0,
+            "incrSharedMs": 480.3,
+            "n": 3
           },
           "128": {
-            "coldMs": 646.9,
-            "incrUnchangedMs": 195.7,
-            "incrLeafMs": 500.7,
-            "incrSharedMs": 641.8
+            "coldMs": 1019.2,
+            "incrUnchangedMs": 294.7,
+            "incrLeafMs": 794.3,
+            "incrSharedMs": 889.2,
+            "n": 3
           }
         }
       },
@@ -2902,16 +3940,18 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 350.4,
-            "incrUnchangedMs": 136.4,
-            "incrLeafMs": 300.8,
-            "incrSharedMs": 664.8
+            "coldMs": 438.8,
+            "incrUnchangedMs": 94.2,
+            "incrLeafMs": 236.3,
+            "incrSharedMs": 543.8,
+            "n": 3
           },
           "128": {
-            "coldMs": 666.4,
-            "incrUnchangedMs": 76.6,
-            "incrLeafMs": 252.4,
-            "incrSharedMs": 811.7
+            "coldMs": 1035.0,
+            "incrUnchangedMs": 110.0,
+            "incrLeafMs": 394.3,
+            "incrSharedMs": 1155.8,
+            "n": 3
           }
         }
       },
@@ -2922,36 +3962,18 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 802.5,
-            "incrUnchangedMs": 173.7,
-            "incrLeafMs": 2390.3,
-            "incrSharedMs": 1641.9
+            "coldMs": 1200.2,
+            "incrUnchangedMs": 118.7,
+            "incrLeafMs": 1434.9,
+            "incrSharedMs": 1581.3,
+            "n": 3
           },
           "128": {
-            "coldMs": 785.1,
-            "incrUnchangedMs": 76.6,
-            "incrLeafMs": 942.5,
-            "incrSharedMs": 1156.8
-          }
-        }
-      },
-      {
-        "label": "LDC (opt)",
-        "lang": "d",
-        "backend": "ldc2",
-        "profile": "opt",
-        "sizes": {
-          "32": {
-            "coldMs": 2233.2,
-            "incrUnchangedMs": 190.6,
-            "incrLeafMs": 2729.9,
-            "incrSharedMs": 3150.1
-          },
-          "128": {
-            "coldMs": 2133.1,
-            "incrUnchangedMs": 86.4,
-            "incrLeafMs": 2376.9,
-            "incrSharedMs": 2237.6
+            "coldMs": 1193.5,
+            "incrUnchangedMs": 123.8,
+            "incrLeafMs": 1321.8,
+            "incrSharedMs": 1500.0,
+            "n": 3
           }
         }
       },
@@ -2962,16 +3984,40 @@
         "profile": "dev",
         "sizes": {
           "32": {
-            "coldMs": 6003.3,
-            "incrUnchangedMs": 1191.9,
-            "incrLeafMs": 1257.8,
-            "incrSharedMs": 1250.4
+            "coldMs": 1634.9,
+            "incrUnchangedMs": 1449.7,
+            "incrLeafMs": 1536.7,
+            "incrSharedMs": 1657.9,
+            "n": 3
           },
           "128": {
-            "coldMs": 2144.6,
-            "incrUnchangedMs": 1193.9,
-            "incrLeafMs": 1404.2,
-            "incrSharedMs": 1556.7
+            "coldMs": 1658.8,
+            "incrUnchangedMs": 1443.4,
+            "incrLeafMs": 1541.0,
+            "incrSharedMs": 1631.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "LDC (opt)",
+        "lang": "d",
+        "backend": "ldc2",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 2776.1,
+            "incrUnchangedMs": 111.6,
+            "incrLeafMs": 2626.3,
+            "incrSharedMs": 2947.4,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 2896.1,
+            "incrUnchangedMs": 97.8,
+            "incrLeafMs": 2394.5,
+            "incrSharedMs": 2822.7,
+            "n": 3
           }
         }
       },
@@ -2982,36 +4028,62 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 1165.9,
-            "incrUnchangedMs": 80.9,
-            "incrLeafMs": 1317.5,
-            "incrSharedMs": 1312.9
+            "coldMs": 1625.5,
+            "incrUnchangedMs": 117.0,
+            "incrLeafMs": 1697.0,
+            "incrSharedMs": 1978.1,
+            "n": 3
           },
           "128": {
-            "coldMs": 2421.3,
-            "incrUnchangedMs": 74.7,
-            "incrLeafMs": 2290.2,
-            "incrSharedMs": 3133.6
+            "coldMs": 3526.3,
+            "incrUnchangedMs": 110.8,
+            "incrLeafMs": 3817.7,
+            "incrSharedMs": 4417.7,
+            "n": 3
           }
         }
       },
       {
-        "label": "Zig (opt)",
-        "lang": "zig",
-        "backend": "zig",
+        "label": "Lean 4 (dev)",
+        "lang": "lean4",
+        "backend": "lean",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 5213.0,
+            "incrUnchangedMs": 99.3,
+            "incrLeafMs": 2992.8,
+            "incrSharedMs": 5185.1,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 8553.3,
+            "incrUnchangedMs": 107.4,
+            "incrLeafMs": 3559.3,
+            "incrSharedMs": 8304.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Lean 4 (opt)",
+        "lang": "lean4",
+        "backend": "lean",
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 21062.1,
-            "incrUnchangedMs": 17044.2,
-            "incrLeafMs": 17042.4,
-            "incrSharedMs": 16835.9
+            "coldMs": 6275.6,
+            "incrUnchangedMs": 129.7,
+            "incrLeafMs": 3247.9,
+            "incrSharedMs": 5537.8,
+            "n": 3
           },
           "128": {
-            "coldMs": 17221.5,
-            "incrUnchangedMs": 17930.1,
-            "incrLeafMs": 19467.5,
-            "incrSharedMs": 17686.8
+            "coldMs": 11339.3,
+            "incrUnchangedMs": 116.5,
+            "incrLeafMs": 4609.1,
+            "incrSharedMs": 10124.2,
+            "n": 3
           }
         }
       },
@@ -3022,16 +4094,588 @@
         "profile": "opt",
         "sizes": {
           "32": {
-            "coldMs": 6678.6,
-            "incrUnchangedMs": 6941.4,
-            "incrLeafMs": 8168.3,
-            "incrSharedMs": null
+            "coldMs": 8789.1,
+            "incrUnchangedMs": 7590.3,
+            "incrLeafMs": 8116.8,
+            "incrSharedMs": 10012.1,
+            "n": 3
           },
           "128": {
-            "coldMs": 22972.8,
-            "incrUnchangedMs": 21476.0,
-            "incrLeafMs": 22044.6,
-            "incrSharedMs": null
+            "coldMs": 23763.6,
+            "incrUnchangedMs": 20162.1,
+            "incrLeafMs": 21331.8,
+            "incrSharedMs": 22549.2,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Zig (opt)",
+        "lang": "zig",
+        "backend": "zig",
+        "profile": "opt",
+        "sizes": {
+          "32": {
+            "coldMs": 23930.4,
+            "incrUnchangedMs": 22757.1,
+            "incrLeafMs": 22819.0,
+            "incrSharedMs": 23469.7,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 24916.6,
+            "incrUnchangedMs": 25007.8,
+            "incrLeafMs": 24697.4,
+            "incrSharedMs": 23658.5,
+            "n": 3
+          }
+        }
+      }
+    ]
+  },
+  "scaleGenerics": {
+    "sizes": [
+      32,
+      64
+    ],
+    "minTrials": 3,
+    "metric": "cpu_ms",
+    "rows": [
+      {
+        "label": "TCC (dev)",
+        "lang": "c",
+        "backend": "tcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 9.5,
+            "incrUnchangedMs": 117.4,
+            "incrLeafMs": 121.1,
+            "incrSharedMs": 151.6,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 12.4,
+            "incrUnchangedMs": 108.2,
+            "incrLeafMs": 100.3,
+            "incrSharedMs": 134.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlc) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 180.5,
+            "incrUnchangedMs": 111.4,
+            "incrLeafMs": 145.2,
+            "incrSharedMs": 152.1,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 160.1,
+            "incrUnchangedMs": 111.0,
+            "incrLeafMs": 153.8,
+            "incrSharedMs": 167.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "GCC (dev)",
+        "lang": "c",
+        "backend": "gcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 205.6,
+            "incrUnchangedMs": 114.1,
+            "incrLeafMs": 245.4,
+            "incrSharedMs": 442.0,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 239.1,
+            "incrUnchangedMs": 100.7,
+            "incrLeafMs": 275.9,
+            "incrSharedMs": 470.9,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Clang (dev)",
+        "lang": "c",
+        "backend": "clang",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 290.5,
+            "incrUnchangedMs": 99.8,
+            "incrLeafMs": 268.7,
+            "incrSharedMs": 525.9,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 307.6,
+            "incrUnchangedMs": 103.6,
+            "incrLeafMs": 239.7,
+            "incrSharedMs": 537.2,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "rustc (dev)",
+        "lang": "rust",
+        "backend": "rustc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 225.9,
+            "incrUnchangedMs": 276.2,
+            "incrLeafMs": 279.6,
+            "incrSharedMs": 306.5,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 333.0,
+            "incrUnchangedMs": 296.8,
+            "incrLeafMs": 316.6,
+            "incrSharedMs": 307.6,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Go (dev)",
+        "lang": "go",
+        "backend": "go",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 668.2,
+            "incrUnchangedMs": 240.0,
+            "incrLeafMs": 492.2,
+            "incrSharedMs": 520.6,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 467.7,
+            "incrUnchangedMs": 238.1,
+            "incrLeafMs": 484.2,
+            "incrSharedMs": 550.5,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlopt) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 456.9,
+            "incrUnchangedMs": 91.1,
+            "incrLeafMs": 524.1,
+            "incrSharedMs": 480.1,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 496.6,
+            "incrUnchangedMs": 132.9,
+            "incrLeafMs": 529.8,
+            "incrSharedMs": 459.5,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "DMD (dev)",
+        "lang": "d",
+        "backend": "dmd",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 736.0,
+            "incrUnchangedMs": 90.5,
+            "incrLeafMs": 947.3,
+            "incrSharedMs": 931.5,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 617.4,
+            "incrUnchangedMs": 110.2,
+            "incrLeafMs": 892.4,
+            "incrSharedMs": 963.3,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "LDC (dev)",
+        "lang": "d",
+        "backend": "ldc2",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 1084.0,
+            "incrUnchangedMs": 129.1,
+            "incrLeafMs": 1405.6,
+            "incrSharedMs": 1413.5,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 920.8,
+            "incrUnchangedMs": 118.5,
+            "incrLeafMs": 1386.3,
+            "incrSharedMs": 1384.7,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Zig (dev)",
+        "lang": "zig",
+        "backend": "zig",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 1351.2,
+            "incrUnchangedMs": 1567.0,
+            "incrLeafMs": 1581.2,
+            "incrSharedMs": 1553.4,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 1431.3,
+            "incrUnchangedMs": 1608.0,
+            "incrLeafMs": 1629.1,
+            "incrSharedMs": 1584.0,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Disp Native (dev)",
+        "lang": "disp",
+        "backend": "disp",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 2538.2,
+            "incrUnchangedMs": 2869.3,
+            "incrLeafMs": 3195.0,
+            "incrSharedMs": 3718.3,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 2595.8,
+            "incrUnchangedMs": 3645.7,
+            "incrLeafMs": 3830.3,
+            "incrSharedMs": 4731.5,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Lean 4 (dev)",
+        "lang": "lean4",
+        "backend": "lean",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 4777.3,
+            "incrUnchangedMs": 103.4,
+            "incrLeafMs": 2837.5,
+            "incrSharedMs": 5011.4,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 4861.5,
+            "incrUnchangedMs": 143.7,
+            "incrLeafMs": 3480.6,
+            "incrSharedMs": 6353.5,
+            "n": 3
+          }
+        }
+      }
+    ]
+  },
+  "scaleTypes": {
+    "sizes": [
+      32,
+      64
+    ],
+    "minTrials": 3,
+    "metric": "cpu_ms",
+    "rows": [
+      {
+        "label": "TCC (dev)",
+        "lang": "c",
+        "backend": "tcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 12.9,
+            "incrUnchangedMs": 112.9,
+            "incrLeafMs": 133.6,
+            "incrSharedMs": 148.4,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 14.7,
+            "incrUnchangedMs": 119.6,
+            "incrLeafMs": 127.3,
+            "incrSharedMs": 148.1,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlc) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 236.4,
+            "incrUnchangedMs": 114.7,
+            "incrLeafMs": 158.1,
+            "incrSharedMs": 153.2,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 230.0,
+            "incrUnchangedMs": 111.8,
+            "incrLeafMs": 154.4,
+            "incrSharedMs": 159.6,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "GCC (dev)",
+        "lang": "c",
+        "backend": "gcc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 263.9,
+            "incrUnchangedMs": 121.8,
+            "incrLeafMs": 238.3,
+            "incrSharedMs": 439.4,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 282.7,
+            "incrUnchangedMs": 135.7,
+            "incrLeafMs": 254.5,
+            "incrSharedMs": 488.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Clang (dev)",
+        "lang": "c",
+        "backend": "clang",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 325.6,
+            "incrUnchangedMs": 119.8,
+            "incrLeafMs": 270.3,
+            "incrSharedMs": 562.2,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 371.8,
+            "incrUnchangedMs": 140.6,
+            "incrLeafMs": 320.3,
+            "incrSharedMs": 557.6,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "rustc (dev)",
+        "lang": "rust",
+        "backend": "rustc",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 331.6,
+            "incrUnchangedMs": 305.2,
+            "incrLeafMs": 318.8,
+            "incrSharedMs": 316.7,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 406.2,
+            "incrUnchangedMs": 310.1,
+            "incrLeafMs": 330.0,
+            "incrSharedMs": 359.6,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Go (dev)",
+        "lang": "go",
+        "backend": "go",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 520.5,
+            "incrUnchangedMs": 216.3,
+            "incrLeafMs": 494.9,
+            "incrSharedMs": 551.4,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 590.9,
+            "incrUnchangedMs": 220.4,
+            "incrLeafMs": 493.1,
+            "incrSharedMs": 598.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "OCaml (ocamlopt) (dev)",
+        "lang": "ocaml",
+        "backend": "ocamlopt",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 609.7,
+            "incrUnchangedMs": 104.2,
+            "incrLeafMs": 430.8,
+            "incrSharedMs": 467.6,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 663.8,
+            "incrUnchangedMs": 135.6,
+            "incrLeafMs": 482.3,
+            "incrSharedMs": 487.8,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "DMD (dev)",
+        "lang": "d",
+        "backend": "dmd",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 832.5,
+            "incrUnchangedMs": 143.6,
+            "incrLeafMs": 1139.5,
+            "incrSharedMs": 1156.2,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 859.9,
+            "incrUnchangedMs": 135.7,
+            "incrLeafMs": 1049.9,
+            "incrSharedMs": 1124.7,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "LDC (dev)",
+        "lang": "d",
+        "backend": "ldc2",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 1156.5,
+            "incrUnchangedMs": 105.2,
+            "incrLeafMs": 1492.5,
+            "incrSharedMs": 1635.8,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 1153.2,
+            "incrUnchangedMs": 150.5,
+            "incrLeafMs": 1504.3,
+            "incrSharedMs": 1701.5,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Zig (dev)",
+        "lang": "zig",
+        "backend": "zig",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 1658.1,
+            "incrUnchangedMs": 1668.1,
+            "incrLeafMs": 1660.2,
+            "incrSharedMs": 1560.8,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 1656.3,
+            "incrUnchangedMs": 1785.2,
+            "incrLeafMs": 1674.3,
+            "incrSharedMs": 1792.7,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Lean 4 (dev)",
+        "lang": "lean4",
+        "backend": "lean",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 5284.3,
+            "incrUnchangedMs": 118.3,
+            "incrLeafMs": 3120.0,
+            "incrSharedMs": 5499.5,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 6227.1,
+            "incrUnchangedMs": 134.4,
+            "incrLeafMs": 3631.9,
+            "incrSharedMs": 6823.2,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Disp Native (dev)",
+        "lang": "disp",
+        "backend": "disp",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 15543.9,
+            "incrUnchangedMs": 4896.2,
+            "incrLeafMs": 8923.0,
+            "incrSharedMs": 16163.1,
+            "n": 3
+          },
+          "64": {
+            "coldMs": 27819.7,
+            "incrUnchangedMs": 5847.2,
+            "incrLeafMs": 17283.0,
+            "incrSharedMs": 26807.9,
+            "n": 3
           }
         }
       }

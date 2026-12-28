@@ -238,10 +238,11 @@ def run_gate(
 
     for sr in report.get("scale_funcs_emitter", []):
         verdict = "ACCEPT" if sr["passed"] else "REJECT"
-        target = f"scale_funcs:{sr['lang']}:{sr['backend']}:{sr['profile']} (N={sr['scale_n']})"
+        stask = sr.get("task", "scale_funcs")
+        target = f"{stask}:{sr['lang']}:{sr['backend']}:{sr['profile']} (N={sr['scale_n']})"
         lines.append(f"{target[:48]:48} {'-':>4} {'-':>4} {'-':>4} {'-':>4} {'-':>4} {verdict:>8}")
         for err in sr.get("errors", [])[:3]:
-            lines.append(f"  [scale_funcs] {err}")
+            lines.append(f"  [{stask}] {err}")
 
     if n_checked == 0:
         lines.append("  (no runnable implementations or backends found for this filter)")
