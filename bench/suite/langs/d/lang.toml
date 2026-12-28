@@ -29,6 +29,7 @@ allowed_shared_libs_strict = [
     "libgcc_s\\.so",
     "libphobos",
     "libdruntime",
+    "libz\\.so",
     "ld-linux",
     "linux-vdso",
 ]
@@ -41,6 +42,7 @@ allowed_shared_libs_idiomatic = [
     "libgcc_s\\.so",
     "libphobos",
     "libdruntime",
+    "libz\\.so",
     "ld-linux",
     "linux-vdso",
 ]

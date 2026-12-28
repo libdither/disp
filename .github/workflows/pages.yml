@@ -78,17 +78,38 @@ jobs:
         # deadlines each node internally; this is the outer belt)
         run: timeout 360 npm run dono-stats || echo "stats refresh failed/timed out; committed snapshot stands"
       # Cross-compiler benchmark suite snapshot from the orphan bench-data branch.
-      # Fails SOFT: validates schema before swapping so a missing branch never wedges deploys.
+      # Fails SOFT: bounds fetch time, validates schema + non-downgrade vs committed snapshot.
       - name: Refresh cross-compiler benchmark suite snapshot
         run: |
-          if git fetch --depth 1 origin bench-data:refs/remotes/origin/bench-data 2>/dev/null \
+          if timeout 30 git fetch --depth 1 origin bench-data:refs/remotes/origin/bench-data 2>/dev/null \
             && git show origin/bench-data:merged/status-suite.json > website/src/lib/status/bench-suite.json.tmp 2>/dev/null \
-            && python -c 'import json; d=json.load(open("website/src/lib/status/bench-suite.json.tmp")); assert d.get("schema")=="bench-suite-status-v1" and d.get("runtimeMatrix")'; then
+            && python - <<'PY'
+          import json
+          wl_rank = {"heavy": 3, "bench": 2, "smoke": 1}
+          inc = json.load(open("website/src/lib/status/bench-suite.json.tmp"))
+          cur = json.load(open("website/src/lib/status/bench-suite.json"))
+          assert inc.get("schema") == "bench-suite-status-v1"
+          cov = inc.get("coverage") or {}
+          assert isinstance(cov.get("tasks"), list) and len(cov["tasks"]) > 0
+          assert isinstance(cov.get("backends"), list) and len(cov["backends"]) > 0
+          assert isinstance(inc.get("pareto"), list) and len(inc["pareto"]) > 0
+          assert isinstance(inc.get("machineScorecard"), list) and len(inc["machineScorecard"]) > 0
+          assert isinstance((inc.get("scaleFuncs") or {}).get("rows"), list)
+          rm = inc.get("runtimeMatrix") or []
+          assert isinstance(rm, list) and len(rm) > 0
+          assert all(any(c.get("ratio") is not None for c in (r.get("cells") or {}).values()) for r in rm)
+          cur_cov = cur.get("coverage") or {}
+          assert wl_rank.get(inc.get("workload"), 0) >= wl_rank.get(cur.get("workload"), 0)
+          assert int(inc.get("nMachines") or 0) >= int(cur.get("nMachines") or 0)
+          assert len(cov["backends"]) >= len(cur_cov.get("backends") or [])
+          assert len(rm) >= len(cur.get("runtimeMatrix") or [])
+          PY
+          then
             mv website/src/lib/status/bench-suite.json.tmp website/src/lib/status/bench-suite.json
             echo "Refreshed bench-suite.json from origin/bench-data"
           else
             rm -f website/src/lib/status/bench-suite.json.tmp
-            echo "bench-data snapshot unavailable; committed bench-suite.json stands"
+            echo "bench-data snapshot unavailable or narrower than committed; committed bench-suite.json stands"
           fi
       - id: snapkey
         name: Compute compiler and playground snapshot keys

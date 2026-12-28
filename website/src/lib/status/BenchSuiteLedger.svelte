@@ -20,6 +20,7 @@
     mode: 'opt' | 'dev'
     safetyTier: number | null
     nTasks: number
+    verifiedTasks: number
     geomeanRatio: number
     medianCompileMs: number | null
     medianRssMb: number | null
@@ -29,10 +30,10 @@
   export interface SuiteMatrixCell {
     ms: number
     ratio: number | null
-    ci95Ms: [number, number] | null
+    ratioCi95: [number, number] | null
+    pairedBaselineMs: number | null
     compileMs: number | null
     rssMb: number | null
-    gzBytes: number | null
     jitSteadyMs: number | null
     jitClass: string | null
   }
@@ -41,7 +42,6 @@
     task: string
     name: string
     category: string
-    isClbg: boolean
     gccMs: number | null
     cells: Record<string, SuiteMatrixCell>
   }
@@ -51,8 +51,6 @@
     gccMs: number
     dispMs: number
     timeRatio: number
-    gccInsM: number | null
-    dispInsM: number | null
     insRatio: number | null
     gccCycM: number | null
     dispCycM: number | null
@@ -60,11 +58,12 @@
     dispIpc: number | null
     gccLlcMpki: number | null
     dispLlcMpki: number | null
-    gccBrMissPct: number | null
     dispBrMissPct: number | null
-    gccRssMb: number | null
     dispRssMb: number | null
+    dispPmuCoverage: number | null
+    gccPmuCoverage: number | null
     pmuCoverage: number | null
+    pmuReliable: boolean
     dominantSource: string | null
   }
 
@@ -73,11 +72,11 @@
     arch: string
     cpuModel: string
     envClass: string
-    governor: string | null
     aaHalfWidthPct: number | null
     noiseVerdict: string
     intraCvPct: number | null
     pmuHwOk: boolean | null
+    pmuMultiplexed: boolean
     pmuReason: string | null
     ghzCvPct: number | null
     topFlags: { flag: string; count: number }[]
@@ -110,6 +109,7 @@
 
   export interface BenchSuiteStatusPayload {
     schema: 'bench-suite-status-v1'
+    workload: string
     generatedAt: string
     gitRev: string
     totalTrials: number
@@ -117,7 +117,7 @@
     nCampaigns: number
     primaryMachine: string
     coverage: {
-      tasks: { id: string; name: string; category: string; kind: string; isClbg: boolean }[]
+      tasks: { id: string; name: string; category: string; kind: string }[]
       backends: SuiteBackendMeta[]
       tracks: string[]
       profiles: string[]
@@ -251,6 +251,18 @@
     return mx
   })
 
+  const hasMultiplexedPmu = $derived(suite.pmuDispVsGcc.some(r => !r.pmuReliable))
+  const hasJitBackends = $derived(suite.coverage.backends.some(b => b.runtimeKind === 'jit'))
+
+  function fmtJitNote(cell: SuiteMatrixCell): string | null {
+    if (cell.jitSteadyMs == null && !cell.jitClass) return null
+    if (cell.jitClass === 'steady' && cell.jitSteadyMs != null) return `JIT steady ${fmtMs(cell.jitSteadyMs)}`
+    if (cell.jitClass) {
+      return `V8 JIT (${cell.jitClass}${cell.jitSteadyMs != null ? `: ${fmtMs(cell.jitSteadyMs)}` : ''})`
+    }
+    return null
+  }
+
   function barPct(ms: number | null): number {
     if (ms == null || ms <= 0) return 0
     const lo = Math.log10(4)
@@ -265,7 +277,7 @@
       <Evidence kind="Direct" />
       <strong>Cross-Compiler Suite</strong>
       <span class="mono muted">
-        · {suite.totalTrials.toLocaleString()} trials · {suite.coverage.tasks.length} tasks · {suite.coverage.backends.length} backends · {suite.nMachines} hosts · {suite.generatedAt.slice(0, 10)}
+        · {suite.workload} · {suite.totalTrials.toLocaleString()} trials · {suite.coverage.tasks.length} tasks · {suite.coverage.backends.length} backends · {suite.nMachines} hosts · {suite.generatedAt.slice(0, 10)}
       </span>
     </span>
     <span class="run-links">
@@ -275,38 +287,41 @@
   </div>
 
   <div class="sub-tabs mono" role="tablist" aria-label="Cross-compiler suite sections">
-    <button type="button" role="tab" aria-selected={subTab === 'pareto'} class="stab" class:active={subTab === 'pareto'} onclick={() => (subTab = 'pareto')}>
+    <button type="button" id="stab-pareto" role="tab" aria-controls="panel-pareto" aria-selected={subTab === 'pareto'} class="stab" class:active={subTab === 'pareto'} onclick={() => (subTab = 'pareto')}>
       Pareto &amp; Matrix ({suite.runtimeMatrix.length})
     </button>
-    <button type="button" role="tab" aria-selected={subTab === 'pmu'} class="stab" class:active={subTab === 'pmu'} onclick={() => (subTab = 'pmu')}>
+    <button type="button" id="stab-pmu" role="tab" aria-controls="panel-pmu" aria-selected={subTab === 'pmu'} class="stab" class:active={subTab === 'pmu'} onclick={() => (subTab = 'pmu')}>
       Hardware PMU ({suite.pmuDispVsGcc.length})
     </button>
-    <button type="button" role="tab" aria-selected={subTab === 'arch'} class="stab" class:active={subTab === 'arch'} onclick={() => (subTab = 'arch')}>
+    <button type="button" id="stab-arch" role="tab" aria-controls="panel-arch" aria-selected={subTab === 'arch'} class="stab" class:active={subTab === 'arch'} onclick={() => (subTab = 'arch')}>
       Cross-Arch &amp; Noise ({suite.nMachines})
     </button>
-    <button type="button" role="tab" aria-selected={subTab === 'scale'} class="stab" class:active={subTab === 'scale'} onclick={() => (subTab = 'scale')}>
+    <button type="button" id="stab-scale" role="tab" aria-controls="panel-scale" aria-selected={subTab === 'scale'} class="stab" class:active={subTab === 'scale'} onclick={() => (subTab = 'scale')}>
       Compile Scaling ({suite.scaleFuncs.rows.length})
     </button>
-    <button type="button" role="tab" aria-selected={subTab === 'coverage'} class="stab" class:active={subTab === 'coverage'} onclick={() => (subTab = 'coverage')}>
+    <button type="button" id="stab-coverage" role="tab" aria-controls="panel-coverage" aria-selected={subTab === 'coverage'} class="stab" class:active={subTab === 'coverage'} onclick={() => (subTab = 'coverage')}>
       Coverage &amp; Metrics
     </button>
   </div>
 
   {#if subTab === 'pareto'}
+    <div id="panel-pareto" role="tabpanel" aria-labelledby="stab-pareto" class="tab-panel">
     <div class="chart-box">
       <div class="chart-head">
         <div>
-          <div class="chart-title">Cold Compile Time vs. {suite.runtimeMatrix.length}-Task Geomean Runtime ({suite.primaryMachine})</div>
-          <div class="chart-sub">Log-log trade-off vs. single-threaded GCC -O2 (1.00×). Dashed green curve marks the Pareto frontier; hollow rings show unoptimized dev profiles.</div>
+          <div class="chart-title">Cold Compile Time vs. {suite.runtimeMatrix.length}-Task Geomean Runtime ({suite.primaryMachine}, {suite.workload})</div>
+          <div class="chart-sub">
+            Same-campaign paired ratios vs. single-threaded GCC -O2 (1.00×; Disp covers 13 strict-algo + verified helloworld). Dashed green curve = full-suite Pareto frontier; hollow rings = dev profiles.{hasJitBackends ? ' Node.js (V8) is JIT-only (no AOT compile time; shown in matrix below).' : ''}
+          </div>
         </div>
         {#if hoveredPareto}
           <div class="hover-pill mono">
-            <strong>{hoveredPareto.label}</strong>: {hoveredPareto.geomeanRatio.toFixed(2)}× GCC · compile {fmtMs(hoveredPareto.medianCompileMs)} · RSS {hoveredPareto.medianRssMb ?? '—'} MB
+            <strong>{hoveredPareto.label}</strong>: {hoveredPareto.geomeanRatio.toFixed(2)}× GCC ({hoveredPareto.nTasks} tasks) · compile {fmtMs(hoveredPareto.medianCompileMs)} · RSS {hoveredPareto.medianRssMb ?? '—'} MB
           </div>
         {/if}
       </div>
       {#if paretoPts.length > 0}
-        <svg viewBox={`0 0 ${PW} ${PH}`} class="pareto-svg" role="img" aria-label="Compile time versus runtime Pareto scatter plot">
+        <svg viewBox={`0 0 ${PW} ${PH}`} class="pareto-svg" role="figure" aria-label="Compile time versus runtime Pareto scatter plot">
           {#each [10, 100, 1000, 10000] as xv}
             {@const x = px(xv)}
             {#if x >= PAD.l && x <= PW - PAD.r}
@@ -356,10 +371,15 @@
               stroke={col}
               stroke-width={isOpt ? 1.5 : 2}
               class="pt-dot"
-              role="graphics-symbol"
-              aria-label={`${p.label}: ${p.geomeanRatio}x GCC, compile ${fmtMs(p.medianCompileMs)}`}
+              role="button"
+              tabindex="0"
+              aria-label={`${p.label}: ${p.geomeanRatio}x GCC (${p.nTasks} tasks), compile ${fmtMs(p.medianCompileMs)}, RSS ${p.medianRssMb ?? '—'} MB`}
               onmouseenter={() => (hoveredPareto = p)}
               onmouseleave={() => (hoveredPareto = null)}
+              onfocus={() => (hoveredPareto = p)}
+              onblur={() => (hoveredPareto = null)}
+              onclick={() => (hoveredPareto = hoveredPareto?.id === p.id ? null : p)}
+              onkeydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hoveredPareto = hoveredPareto?.id === p.id ? null : p } }}
             />
             {#if isOpt || ['gcc', 'zig', 'rustc'].includes(p.backend)}
               <text
@@ -376,12 +396,13 @@
     </div>
 
     <div class="matrix-head">
-      <span class="chart-title">Per-Task Runtime Ratio Matrix vs. GCC -O2 (strict-algo / verified, opt profiles)</span>
+      <span class="chart-title">Per-Task Same-Campaign Paired Ratio Matrix vs. GCC -O2 (opt profiles; hover or focus cell for compile/RSS)</span>
       {#if hoveredMatrix}
+        {@const jitNote = fmtJitNote(hoveredMatrix.cell)}
         <span class="hover-pill mono">
-          <strong>{hoveredMatrix.task} · {hoveredMatrix.backend}</strong>: {fmtMs(hoveredMatrix.cell.ms)} ({hoveredMatrix.cell.ratio?.toFixed(2) ?? '—'}×)
-          · compile {fmtMs(hoveredMatrix.cell.compileMs)} · RSS {hoveredMatrix.cell.rssMb ?? '—'} MB
-          {#if hoveredMatrix.cell.jitSteadyMs != null} · JIT steady {fmtMs(hoveredMatrix.cell.jitSteadyMs)}{/if}
+          <strong>{hoveredMatrix.task} · {hoveredMatrix.backend}</strong>: {fmtMs(hoveredMatrix.cell.ms)}
+          ({hoveredMatrix.cell.ratio?.toFixed(2) ?? '—'}×{#if hoveredMatrix.cell.ratioCi95} [{hoveredMatrix.cell.ratioCi95[0]}–{hoveredMatrix.cell.ratioCi95[1]}×]{/if}{#if hoveredMatrix.cell.pairedBaselineMs != null} vs {fmtMs(hoveredMatrix.cell.pairedBaselineMs)} GCC{/if})
+          · compile {fmtMs(hoveredMatrix.cell.compileMs)} · RSS {hoveredMatrix.cell.rssMb ?? '—'} MB{#if jitNote} · {jitNote}{/if}
         </span>
       {/if}
     </div>
@@ -405,15 +426,18 @@
               <td class="r mono muted">{row.gccMs != null ? row.gccMs.toFixed(1) : '—'}</td>
               {#each suite.coverage.backends as bk (bk.id)}
                 {@const cell = row.cells[bk.id]}
-                <td
-                  class="r mono"
-                  onmouseenter={() => (hoveredMatrix = cell ? { task: row.task, backend: bk.label, cell } : null)}
-                  onmouseleave={() => (hoveredMatrix = null)}
-                >
+                <td class="r mono">
                   {#if cell && cell.ratio != null}
-                    <span class={`ratio-chip ${ratioTone(cell.ratio)}`}>
+                    <button
+                      type="button"
+                      class={`ratio-chip ratio-btn ${ratioTone(cell.ratio)}`}
+                      onmouseenter={() => (hoveredMatrix = { task: row.task, backend: bk.label, cell })}
+                      onmouseleave={() => (hoveredMatrix = null)}
+                      onfocus={() => (hoveredMatrix = { task: row.task, backend: bk.label, cell })}
+                      onblur={() => (hoveredMatrix = null)}
+                    >
                       {cell.ratio < 10 ? cell.ratio.toFixed(2) : cell.ratio.toFixed(1)}×
-                    </span>
+                    </button>
                   {:else}
                     <span class="muted">—</span>
                   {/if}
@@ -424,11 +448,18 @@
         </tbody>
       </table>
     </div>
+    </div>
 
   {:else if subTab === 'pmu'}
+    <div id="panel-pmu" role="tabpanel" aria-labelledby="stab-pmu" class="tab-panel">
     <p class="run-note">
-      Linux <code>perf_event_open</code> userspace counters on <code>{suite.primaryMachine}</code>. High IPC with low LLC MPKI isolates runtime gaps to retired instruction count; elevated LLC MPKI and RSS flag allocation or buffering bottlenecks.
+      Linux <code>perf_event_open</code> userspace counters on <code>{suite.primaryMachine}</code> paired with Disp's same-campaign GCC -O2 anchor.
     </p>
+    {#if hasMultiplexedPmu}
+      <div class="pmu-warn mono">
+        Warning: PMU coverage is below 90% on flagged rows (hardware counter multiplexing active). Multiplexed counts, IPC, and MPKI are dimmed and approximate (~); runtime ms and RSS are unaffected.
+      </div>
+    {/if}
     <div class="tbl-wrap">
       <table class="data-tbl suite-tbl">
         <thead>
@@ -437,29 +468,34 @@
             <th class="r">Disp ms</th>
             <th class="r">GCC ms</th>
             <th class="r">Time ×</th>
+            <th class="r">PMU Cov</th>
             <th class="r">Insns ×</th>
+            <th class="r">Cycles (D/C M)</th>
             <th class="r">Disp IPC</th>
             <th class="r">GCC IPC</th>
-            <th class="r">Disp LLC MPKI</th>
-            <th class="r">GCC LLC MPKI</th>
-            <th class="r">Disp BrMiss</th>
+            <th class="r">Disp LLC</th>
+            <th class="r">GCC LLC</th>
+            <th class="r">BrMiss</th>
             <th class="r">Disp RSS</th>
             <th>Dominant Noise</th>
           </tr>
         </thead>
         <tbody>
           {#each suite.pmuDispVsGcc as r (r.task)}
-            <tr>
+            {@const approx = !r.pmuReliable}
+            <tr class:pmu-dim={approx}>
               <td class="mono bold">{r.task}</td>
               <td class="r mono">{r.dispMs.toFixed(2)}</td>
               <td class="r mono muted">{r.gccMs.toFixed(2)}</td>
               <td class="r mono bold"><span class={`ratio-chip ${ratioTone(r.timeRatio)}`}>{r.timeRatio.toFixed(2)}×</span></td>
-              <td class="r mono">{r.insRatio != null ? `${r.insRatio.toFixed(2)}×` : '—'}</td>
-              <td class="r mono" class:ok={(r.dispIpc ?? 0) >= (r.gccIpc ?? 0)}>{r.dispIpc?.toFixed(2) ?? '—'}</td>
-              <td class="r mono muted">{r.gccIpc?.toFixed(2) ?? '—'}</td>
-              <td class="r mono">{r.dispLlcMpki?.toFixed(2) ?? '—'}</td>
-              <td class="r mono muted">{r.gccLlcMpki?.toFixed(2) ?? '—'}</td>
-              <td class="r mono">{r.dispBrMissPct != null ? `${r.dispBrMissPct.toFixed(2)}%` : '—'}</td>
+              <td class="r mono" class:warn-txt={approx}>{r.pmuCoverage != null ? `${Math.round(r.pmuCoverage * 100)}%` : '—'}</td>
+              <td class="r mono" class:muted={approx}>{r.insRatio != null ? `${approx ? '~' : ''}${r.insRatio.toFixed(2)}×` : '—'}</td>
+              <td class="r mono" class:muted={approx}>{r.dispCycM != null && r.gccCycM != null ? `${approx ? '~' : ''}${r.dispCycM.toFixed(1)}/${r.gccCycM.toFixed(1)}` : '—'}</td>
+              <td class="r mono" class:ok={!approx && (r.dispIpc ?? 0) >= (r.gccIpc ?? 0)} class:muted={approx}>{r.dispIpc != null ? `${approx ? '~' : ''}${r.dispIpc.toFixed(2)}` : '—'}</td>
+              <td class="r mono muted">{r.gccIpc != null ? `${approx ? '~' : ''}${r.gccIpc.toFixed(2)}` : '—'}</td>
+              <td class="r mono" class:muted={approx}>{r.dispLlcMpki != null ? `${approx ? '~' : ''}${r.dispLlcMpki.toFixed(2)}` : '—'}</td>
+              <td class="r mono muted">{r.gccLlcMpki != null ? `${approx ? '~' : ''}${r.gccLlcMpki.toFixed(2)}` : '—'}</td>
+              <td class="r mono" class:muted={approx}>{r.dispBrMissPct != null ? `${approx ? '~' : ''}${r.dispBrMissPct.toFixed(2)}%` : '—'}</td>
               <td class="r mono">{r.dispRssMb != null ? `${r.dispRssMb.toFixed(1)} MB` : '—'}</td>
               <td class="mono muted">{r.dominantSource ?? '—'}</td>
             </tr>
@@ -467,8 +503,10 @@
         </tbody>
       </table>
     </div>
+    </div>
 
   {:else if subTab === 'arch'}
+    <div id="panel-arch" role="tabpanel" aria-labelledby="stab-arch" class="tab-panel">
     <div class="sc-grid">
       {#each suite.machineScorecard as mc (mc.machine)}
         <div class="sc-card">
@@ -481,7 +519,7 @@
           <div class="sc-cpu muted">{mc.arch} · {mc.cpuModel}</div>
           <div class="sc-kv mono"><span>A/A Noise Floor</span><span>{mc.aaHalfWidthPct != null ? `±${mc.aaHalfWidthPct}%` : '—'}</span></div>
           <div class="sc-kv mono"><span>Intra-Block CV</span><span>{mc.intraCvPct != null ? `${mc.intraCvPct}%` : '—'}</span></div>
-          <div class="sc-kv mono"><span>HW PMU</span><span>{mc.pmuHwOk ? 'active' : (mc.pmuReason ?? 'unavailable')}</span></div>
+          <div class="sc-kv mono"><span>HW PMU</span><span>{mc.pmuHwOk ? (mc.pmuMultiplexed ? 'active (multiplexed)' : 'active') : (mc.pmuReason ?? 'unavailable')}</span></div>
           <div class="sc-kv mono"><span>Eff. GHz CV</span><span>{mc.ghzCvPct != null ? `${mc.ghzCvPct}%` : 'n/a'}</span></div>
           <div class="sc-kv mono"><span>Trials</span><span>{mc.trials.toLocaleString()} ({mc.campaigns} shards)</span></div>
           {#if mc.topFlags.length > 0}
@@ -499,6 +537,7 @@
           <thead>
             <tr>
               <th>Machine Pair</th>
+              <th class="r">Shared Cells</th>
               <th class="r">Spearman ρ</th>
               <th class="r">Kendall τ</th>
             </tr>
@@ -507,6 +546,7 @@
             {#each suite.rankCorrelations as rc (`${rc.a}-${rc.b}`)}
               <tr>
                 <td class="mono">{rc.a} vs {rc.b}</td>
+                <td class="r mono muted">{rc.nShared ?? '—'}</td>
                 <td class="r mono bold ok">{rc.spearmanRho?.toFixed(4) ?? '—'}</td>
                 <td class="r mono">{rc.kendallTau?.toFixed(4) ?? '—'}</td>
               </tr>
@@ -550,11 +590,17 @@
         </table>
       </div>
     {/if}
+    </div>
 
   {:else if subTab === 'scale'}
+    <div id="panel-scale" role="tabpanel" aria-labelledby="stab-scale" class="tab-panel">
     <p class="run-note">
-      Parametric multi-module compile-stress benchmark (<code>scale_funcs</code>, N={suite.scaleFuncs.sizes.join(', ')} chained functions defeating DCE). Bars show log-scale compile latency for cold builds vs. single-file incremental leaf edits.
+      Parametric multi-module compile-stress benchmark (<code>scale_funcs</code>, N={suite.scaleFuncs.sizes.join(', ')} chained functions defeating DCE). Stacked bars compare log-scale cold build latency (top) vs. single-file incremental leaf edits (bottom).
     </p>
+    <div class="scale-leg mono muted">
+      <span><i class="leg-dot" style="background:var(--accent)"></i> Cold build (backend color)</span>
+      <span><i class="leg-dot" style="background:var(--fg-muted)"></i> Incr-Leaf edit</span>
+    </div>
     <div class="tbl-wrap">
       <table class="data-tbl">
         <thead>
@@ -567,7 +613,7 @@
               {@const maxSz = suite.scaleFuncs.sizes[suite.scaleFuncs.sizes.length - 1]}
               <th class="r">Incr-Leaf N={maxSz}</th>
               <th class="r">Incr-Unchanged N={maxSz}</th>
-              <th style="width:28%">Cold N={maxSz} (log)</th>
+              <th style="width:28%">Cold vs Incr-Leaf N={maxSz} (log)</th>
             {/if}
           </tr>
         </thead>
@@ -584,11 +630,21 @@
                 <td class="r mono">{fmtMs(maxEntry?.incrLeafMs)}</td>
                 <td class="r mono muted">{fmtMs(maxEntry?.incrUnchangedMs)}</td>
                 <td>
-                  <div class="bar-track">
-                    <div
-                      class="bar-fill"
-                      style={`width:${barPct(maxEntry?.coldMs ?? null)}%;background:${BACKEND_COLOR[row.backend] ?? 'var(--accent)'}`}
-                    ></div>
+                  <div class="bar-pair">
+                    <div class="bar-track" title={`Cold: ${fmtMs(maxEntry?.coldMs)}`}>
+                      <div
+                        class="bar-fill"
+                        style={`width:${barPct(maxEntry?.coldMs ?? null)}%;background:${BACKEND_COLOR[row.backend] ?? 'var(--accent)'}`}
+                      ></div>
+                    </div>
+                    {#if maxEntry?.incrLeafMs != null}
+                      <div class="bar-track bar-sub" title={`Incr-Leaf: ${fmtMs(maxEntry?.incrLeafMs)}`}>
+                        <div
+                          class="bar-fill bar-leaf"
+                          style={`width:${barPct(maxEntry?.incrLeafMs ?? null)}%`}
+                        ></div>
+                      </div>
+                    {/if}
                   </div>
                 </td>
               {/if}
@@ -597,8 +653,10 @@
         </tbody>
       </table>
     </div>
+    </div>
 
   {:else}
+    <div id="panel-coverage" role="tabpanel" aria-labelledby="stab-coverage" class="tab-panel">
     <div class="cov-grid">
       <div class="sc-card">
         <div class="sc-head"><span class="mono bold">Benchmarks ({suite.coverage.tasks.length})</span></div>
@@ -624,6 +682,7 @@
           <li>{prop}</li>
         {/each}
       </ul>
+    </div>
     </div>
   {/if}
 </div>
@@ -683,10 +742,27 @@
   .cat-col { font-size: 0.67rem; }
 
   .ratio-chip { display: inline-block; padding: 0.08rem 0.34rem; font-weight: 600; min-width: 3.1rem; text-align: center; }
-  .tone-fast { background: color-mix(in oklab, var(--ok) 20%, transparent); color: var(--ok); }
+  .ratio-btn { border: none; font: inherit; cursor: pointer; }
+  .ratio-btn:focus-visible, .pt-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .tab-panel { display: flex; flex-direction: column; gap: 0.45rem; }
+  .tone-fast { background: color-mix(in oklab, var(--ok) 20%, transparent); color: color-mix(in oklab, var(--ok) 72%, var(--fg)); }
   .tone-par { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--fg); }
-  .tone-mid { background: color-mix(in oklab, var(--warn) 18%, transparent); color: var(--warn); }
-  .tone-slow { background: color-mix(in oklab, var(--err, #ef4444) 20%, transparent); color: var(--err, #ef4444); }
+  .tone-mid { background: color-mix(in oklab, var(--warn) 16%, transparent); color: color-mix(in oklab, var(--warn) 55%, var(--fg)); }
+  .tone-slow { background: color-mix(in oklab, var(--err, #ef4444) 18%, transparent); color: color-mix(in oklab, var(--err, #ef4444) 72%, var(--fg)); }
+  .pmu-warn {
+    font-size: 0.7rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid color-mix(in oklab, var(--warn) 55%, var(--border));
+    background: color-mix(in oklab, var(--warn) 12%, var(--bg-elev));
+    color: color-mix(in oklab, var(--warn) 50%, var(--fg));
+  }
+  .warn-txt { color: color-mix(in oklab, var(--warn) 52%, var(--fg)); font-weight: 600; }
+  .pmu-dim { background: color-mix(in oklab, var(--bg) 35%, transparent); }
+  .scale-leg { display: flex; gap: 1rem; font-size: 0.68rem; align-items: center; }
+  .leg-dot { display: inline-block; width: 9px; height: 6px; vertical-align: middle; margin-right: 0.28rem; }
+  .bar-pair { display: flex; flex-direction: column; gap: 2px; }
+  .bar-sub { height: 5px; }
+  .bar-leaf { background: var(--fg-muted); opacity: 0.75; }
 
   .sc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.55rem; }
   .cov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.55rem; }
@@ -698,9 +774,9 @@
   .sc-flags { font-size: 0.65rem; margin-top: 0.35rem; line-height: 1.4; }
 
   .verdict-tag { font-size: 0.64rem; font-weight: 700; padding: 0.08rem 0.36rem; border: 1px solid var(--border); }
-  .v-clean { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 45%, transparent); }
-  .v-mod { color: var(--warn); border-color: color-mix(in oklab, var(--warn) 45%, transparent); }
-  .v-noisy { color: var(--err, #ef4444); border-color: color-mix(in oklab, var(--err, #ef4444) 45%, transparent); }
+  .v-clean { color: color-mix(in oklab, var(--ok) 72%, var(--fg)); border-color: color-mix(in oklab, var(--ok) 45%, transparent); }
+  .v-mod { color: color-mix(in oklab, var(--warn) 55%, var(--fg)); border-color: color-mix(in oklab, var(--warn) 45%, transparent); }
+  .v-noisy { color: color-mix(in oklab, var(--err, #ef4444) 72%, var(--fg)); border-color: color-mix(in oklab, var(--err, #ef4444) 45%, transparent); }
 
   .bar-track { width: 100%; height: 9px; background: var(--bg); border: 1px solid var(--border); }
   .bar-fill { height: 100%; opacity: 0.85; }

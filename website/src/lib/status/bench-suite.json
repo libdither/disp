@@ -1,6 +1,7 @@
 {
   "schema": "bench-suite-status-v1",
-  "generatedAt": "2026-12-28T03:59:39.692582+00:00",
+  "workload": "bench",
+  "generatedAt": "2026-12-28T04:37:58.675875+00:00",
   "gitRev": "e2f581b9e77b77e3eb8411702f11b77fb6d62b25",
   "totalTrials": 11148,
   "nMachines": 3,
@@ -12,106 +13,91 @@
         "id": "binarytrees",
         "name": "binary-trees",
         "category": "allocation",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "helloworld",
         "name": "helloworld",
         "category": "startup",
-        "kind": "runtime",
-        "isClbg": false
+        "kind": "runtime"
       },
       {
         "id": "spectralnorm",
         "name": "spectral-norm",
         "category": "numeric",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "knucleotide",
         "name": "k-nucleotide",
         "category": "text-io",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "fannkuchredux",
         "name": "fannkuch-redux",
         "category": "numeric",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "lru",
         "name": "lru-cache",
         "category": "realworld",
-        "kind": "runtime",
-        "isClbg": false
+        "kind": "runtime"
       },
       {
         "id": "merkletrees",
         "name": "merkle-trees",
         "category": "realworld",
-        "kind": "runtime",
-        "isClbg": false
+        "kind": "runtime"
       },
       {
         "id": "nbody",
         "name": "n-body",
         "category": "numeric",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "mandelbrot",
         "name": "mandelbrot",
         "category": "numeric",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "regexredux",
         "name": "regex-redux",
         "category": "text-io",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "pidigits",
         "name": "pidigits",
         "category": "numeric",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "json_serde",
         "name": "json-serde",
         "category": "realworld",
-        "kind": "runtime",
-        "isClbg": false
+        "kind": "runtime"
       },
       {
         "id": "fasta",
         "name": "fasta",
         "category": "text-io",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "revcomp",
         "name": "reverse-complement",
         "category": "text-io",
-        "kind": "runtime",
-        "isClbg": true
+        "kind": "runtime"
       },
       {
         "id": "scale_funcs",
         "name": "scale-funcs",
         "category": "compile-stress",
-        "kind": "compile-stress",
-        "isClbg": false
+        "kind": "compile-stress"
       }
     ],
     "backends": [
@@ -214,13 +200,13 @@
       128
     ],
     "propertiesMeasured": [
-      "Runtime wall time (CLOCK_MONOTONIC_RAW, RCBD + Mytkowicz BENCH_PAD, 95% hierarchical bootstrap CI)",
+      "Runtime wall time (CLOCK_MONOTONIC_RAW, RCBD + Mytkowicz BENCH_PAD, same-campaign paired ratios & 95% hierarchical bootstrap CI)",
       "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs)",
       "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
-      "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)",
       "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
-      "V8 JIT multi-iteration changepoint steady-state vs. cold CLI startup",
-      "Cross-machine rank correlation (Spearman \u03c1, Kendall \u03c4) across x86_64 and ARM64 replicates"
+      "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)",
+      "V8 JIT multi-iteration changepoint classification vs. cold CLI startup",
+      "Cross-machine rank correlation (Spearman \u03c1, Kendall \u03c4, shared-cell counts)"
     ]
   },
   "machineScorecard": [
@@ -229,11 +215,11 @@
       "arch": "x86_64",
       "cpuModel": "AMD Ryzen 7 5700G with Radeon Graphics",
       "envClass": "baremetal",
-      "governor": "powersave",
       "aaHalfWidthPct": 2.304,
       "noiseVerdict": "NOISY",
       "intraCvPct": 13.75,
       "pmuHwOk": true,
+      "pmuMultiplexed": true,
       "pmuReason": "ok (multiplexed min_cov=0.83)",
       "ghzCvPct": 2.9,
       "topFlags": [
@@ -262,11 +248,11 @@
       "arch": "aarch64",
       "cpuModel": "Cortex-X925",
       "envClass": "arm64-baremetal",
-      "governor": "performance",
       "aaHalfWidthPct": 0.117,
       "noiseVerdict": "CLEAN",
       "intraCvPct": 1.16,
       "pmuHwOk": false,
+      "pmuMultiplexed": false,
       "pmuReason": "perf_event_paranoid=4,errno=13",
       "ghzCvPct": null,
       "topFlags": [
@@ -295,11 +281,11 @@
       "arch": "aarch64",
       "cpuModel": "aarch64",
       "envClass": "arm64-baremetal",
-      "governor": "performance",
       "aaHalfWidthPct": 0.089,
       "noiseVerdict": "CLEAN",
       "intraCvPct": 1.18,
       "pmuHwOk": false,
+      "pmuMultiplexed": false,
       "pmuReason": "perf_event_paranoid=4,errno=13",
       "ghzCvPct": null,
       "topFlags": [
@@ -328,21 +314,21 @@
     {
       "a": "baremetal-x86_64",
       "b": "baremetal-aarch64-1",
-      "nShared": null,
+      "nShared": 56,
       "spearmanRho": 0.9483,
       "kendallTau": 0.8351
     },
     {
       "a": "baremetal-x86_64",
       "b": "baremetal-aarch64-2",
-      "nShared": null,
+      "nShared": 56,
       "spearmanRho": 0.9469,
       "kendallTau": 0.8286
     },
     {
       "a": "baremetal-aarch64-1",
       "b": "baremetal-aarch64-2",
-      "nShared": null,
+      "nShared": 114,
       "spearmanRho": 0.9995,
       "kendallTau": 0.9907
     }
@@ -356,6 +342,7 @@
       "mode": "opt",
       "safetyTier": 0,
       "nTasks": 14,
+      "verifiedTasks": 0,
       "geomeanRatio": 0.869,
       "medianCompileMs": 18706.1,
       "medianRssMb": 0.82,
@@ -369,6 +356,7 @@
       "mode": "dev",
       "safetyTier": 0,
       "nTasks": 14,
+      "verifiedTasks": 0,
       "geomeanRatio": 4.474,
       "medianCompileMs": 1383.71,
       "medianRssMb": 3.37,
@@ -382,6 +370,7 @@
       "mode": "opt",
       "safetyTier": 0,
       "nTasks": 14,
+      "verifiedTasks": 0,
       "geomeanRatio": 1.0,
       "medianCompileMs": 164.48,
       "medianRssMb": 2.17,
@@ -395,6 +384,7 @@
       "mode": "dev",
       "safetyTier": 0,
       "nTasks": 14,
+      "verifiedTasks": 0,
       "geomeanRatio": 1.741,
       "medianCompileMs": 80.59,
       "medianRssMb": 2.17,
@@ -408,7 +398,8 @@
       "mode": "opt",
       "safetyTier": 0,
       "nTasks": 14,
-      "geomeanRatio": 1.245,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.065,
       "medianCompileMs": 177.77,
       "medianRssMb": 2.17,
       "isParetoOptimal": false
@@ -421,7 +412,8 @@
       "mode": "dev",
       "safetyTier": 0,
       "nTasks": 14,
-      "geomeanRatio": 2.332,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.995,
       "medianCompileMs": 153.46,
       "medianRssMb": 2.17,
       "isParetoOptimal": false
@@ -434,7 +426,8 @@
       "mode": "opt",
       "safetyTier": 3,
       "nTasks": 14,
-      "geomeanRatio": 1.315,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.125,
       "medianCompileMs": 387.24,
       "medianRssMb": 2.04,
       "isParetoOptimal": false
@@ -447,7 +440,8 @@
       "mode": "dev",
       "safetyTier": 3,
       "nTasks": 14,
-      "geomeanRatio": 4.439,
+      "verifiedTasks": 0,
+      "geomeanRatio": 3.798,
       "medianCompileMs": 298.52,
       "medianRssMb": 2.07,
       "isParetoOptimal": false
@@ -460,7 +454,8 @@
       "mode": "opt",
       "safetyTier": 1,
       "nTasks": 14,
-      "geomeanRatio": 2.058,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.76,
       "medianCompileMs": 2397.38,
       "medianRssMb": 3.0,
       "isParetoOptimal": false
@@ -473,7 +468,8 @@
       "mode": "dev",
       "safetyTier": 1,
       "nTasks": 14,
-      "geomeanRatio": 4.223,
+      "verifiedTasks": 0,
+      "geomeanRatio": 3.613,
       "medianCompileMs": 906.31,
       "medianRssMb": 3.04,
       "isParetoOptimal": false
@@ -486,7 +482,8 @@
       "mode": "opt",
       "safetyTier": 0,
       "nTasks": 14,
-      "geomeanRatio": 2.22,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.9,
       "medianCompileMs": 7.63,
       "medianRssMb": 2.28,
       "isParetoOptimal": true
@@ -499,7 +496,8 @@
       "mode": "dev",
       "safetyTier": 0,
       "nTasks": 14,
-      "geomeanRatio": 2.271,
+      "verifiedTasks": 0,
+      "geomeanRatio": 1.943,
       "medianCompileMs": 7.81,
       "medianRssMb": 2.28,
       "isParetoOptimal": false
@@ -512,7 +510,8 @@
       "mode": "opt",
       "safetyTier": 1,
       "nTasks": 14,
-      "geomeanRatio": 2.522,
+      "verifiedTasks": 0,
+      "geomeanRatio": 2.158,
       "medianCompileMs": 1410.28,
       "medianRssMb": 3.13,
       "isParetoOptimal": false
@@ -525,7 +524,8 @@
       "mode": "dev",
       "safetyTier": 1,
       "nTasks": 14,
-      "geomeanRatio": 3.501,
+      "verifiedTasks": 0,
+      "geomeanRatio": 2.995,
       "medianCompileMs": 700.02,
       "medianRssMb": 3.2,
       "isParetoOptimal": false
@@ -538,7 +538,8 @@
       "mode": "opt",
       "safetyTier": 4,
       "nTasks": 14,
-      "geomeanRatio": 2.53,
+      "verifiedTasks": 1,
+      "geomeanRatio": 2.576,
       "medianCompileMs": 10716.01,
       "medianRssMb": 1.38,
       "isParetoOptimal": false
@@ -551,7 +552,8 @@
       "mode": "opt",
       "safetyTier": 1,
       "nTasks": 14,
-      "geomeanRatio": 14.257,
+      "verifiedTasks": 0,
+      "geomeanRatio": 12.198,
       "medianCompileMs": null,
       "medianRssMb": 49.7,
       "isParetoOptimal": false
@@ -564,7 +566,8 @@
       "mode": "dev",
       "safetyTier": 1,
       "nTasks": 14,
-      "geomeanRatio": 32.288,
+      "verifiedTasks": 0,
+      "geomeanRatio": 27.625,
       "medianCompileMs": null,
       "medianRssMb": 41.63,
       "isParetoOptimal": false
@@ -575,123 +578,122 @@
       "task": "binarytrees",
       "name": "binary-trees",
       "category": "allocation",
-      "isClbg": true,
       "gccMs": 13.745,
       "cells": {
         "zig": {
           "ms": 8.213,
           "ratio": 0.598,
-          "ci95Ms": [
-            8.08,
-            10.35
+          "ratioCi95": [
+            0.45,
+            0.73
           ],
+          "pairedBaselineMs": 13.74,
           "compileMs": 16904.3,
           "rssMb": 1.06,
-          "gzBytes": 850,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 13.745,
           "ratio": 1.0,
-          "ci95Ms": [
-            13.34,
-            21.63
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 13.74,
           "compileMs": 226.4,
           "rssMb": 2.67,
-          "gzBytes": 595,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 15.07,
-          "ratio": 1.096,
-          "ci95Ms": [
-            14.37,
-            21.29
+          "ratio": 1.062,
+          "ratioCi95": [
+            0.86,
+            1.42
           ],
+          "pairedBaselineMs": 14.19,
           "compileMs": 125.9,
           "rssMb": 2.66,
-          "gzBytes": 595,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 17.579,
-          "ratio": 1.279,
-          "ci95Ms": [
-            17.12,
-            23.12
+          "ratio": 1.238,
+          "ratioCi95": [
+            0.95,
+            1.54
           ],
+          "pairedBaselineMs": 14.19,
           "compileMs": 398.6,
           "rssMb": 2.43,
-          "gzBytes": 679,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 71.217,
-          "ratio": 5.181,
-          "ci95Ms": [
-            55.56,
-            89.95
+          "ratio": 5.017,
+          "ratioCi95": [
+            3.55,
+            6.54
           ],
+          "pairedBaselineMs": 14.19,
           "compileMs": 1867.2,
           "rssMb": 5.48,
-          "gzBytes": 555,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 17.82,
-          "ratio": 1.296,
-          "ci95Ms": [
-            17.11,
-            19.71
+          "ratio": 1.255,
+          "ratioCi95": [
+            0.95,
+            1.4
           ],
+          "pairedBaselineMs": 14.19,
           "compileMs": 4.7,
           "rssMb": 2.71,
-          "gzBytes": 595,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 41.441,
-          "ratio": 3.015,
-          "ci95Ms": [
-            38.18,
-            48.62
+          "ratio": 2.92,
+          "ratioCi95": [
+            2.22,
+            3.47
           ],
+          "pairedBaselineMs": 14.19,
           "compileMs": 1329.1,
           "rssMb": 8.35,
-          "gzBytes": 555,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 6.242,
-          "ratio": 0.454,
-          "ci95Ms": [
-            4.9,
-            8.24
+          "ratio": 0.434,
+          "ratioCi95": [
+            0.22,
+            0.58
           ],
+          "pairedBaselineMs": 14.4,
           "compileMs": 4922.1,
           "rssMb": 1.12,
-          "gzBytes": 717,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 55.262,
-          "ratio": 4.02,
-          "ci95Ms": [
-            53.34,
-            65.85
+          "ratio": 3.893,
+          "ratioCi95": [
+            3.11,
+            4.39
           ],
+          "pairedBaselineMs": 14.19,
           "compileMs": null,
           "rssMb": 51.25,
-          "gzBytes": 669,
           "jitSteadyMs": 9.26,
           "jitClass": "no-steady-state"
         }
@@ -701,123 +703,122 @@
       "task": "helloworld",
       "name": "helloworld",
       "category": "startup",
-      "isClbg": false,
       "gccMs": 0.832,
       "cells": {
         "zig": {
           "ms": 0.567,
           "ratio": 0.681,
-          "ci95Ms": [
-            0.45,
-            0.6
+          "ratioCi95": [
+            0.62,
+            0.99
           ],
+          "pairedBaselineMs": 0.83,
           "compileMs": 16528.6,
           "rssMb": 0.65,
-          "gzBytes": 163,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 0.832,
           "ratio": 1.0,
-          "ci95Ms": [
-            0.59,
-            0.87
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 0.83,
           "compileMs": 68.9,
           "rssMb": 1.91,
-          "gzBytes": 94,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 0.877,
-          "ratio": 1.054,
-          "ci95Ms": [
-            0.77,
-            1.07
+          "ratio": 1.189,
+          "ratioCi95": [
+            0.98,
+            1.64
           ],
+          "pairedBaselineMs": 0.74,
           "compileMs": 156.1,
           "rssMb": 1.91,
-          "gzBytes": 94,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 0.985,
-          "ratio": 1.183,
-          "ci95Ms": [
-            0.89,
-            1.12
+          "ratio": 1.335,
+          "ratioCi95": [
+            1.15,
+            1.6
           ],
+          "pairedBaselineMs": 0.74,
           "compileMs": 259.0,
           "rssMb": 1.95,
-          "gzBytes": 150,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 1.648,
-          "ratio": 1.981,
-          "ci95Ms": [
-            1.52,
-            1.92
+          "ratio": 2.235,
+          "ratioCi95": [
+            1.82,
+            3.05
           ],
+          "pairedBaselineMs": 0.74,
           "compileMs": 713.6,
           "rssMb": 2.82,
-          "gzBytes": 92,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 0.876,
-          "ratio": 1.053,
-          "ci95Ms": [
-            0.78,
-            0.98
+          "ratio": 1.188,
+          "ratioCi95": [
+            0.94,
+            1.52
           ],
+          "pairedBaselineMs": 0.74,
           "compileMs": 4.6,
           "rssMb": 2.09,
-          "gzBytes": 94,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 1.635,
-          "ratio": 1.965,
-          "ci95Ms": [
-            1.46,
-            1.87
+          "ratio": 2.218,
+          "ratioCi95": [
+            1.7,
+            2.95
           ],
+          "pairedBaselineMs": 0.74,
           "compileMs": 534.4,
           "rssMb": 2.91,
-          "gzBytes": 92,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
-          "ms": 1.371,
-          "ratio": 1.647,
-          "ci95Ms": [
-            1.27,
-            1.52
+          "ms": 1.298,
+          "ratio": 1.605,
+          "ratioCi95": [
+            1.26,
+            1.78
           ],
-          "compileMs": 22948.1,
+          "pairedBaselineMs": 0.81,
+          "compileMs": 23740.7,
           "rssMb": 0.65,
-          "gzBytes": 281,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 43.109,
-          "ratio": 51.809,
-          "ci95Ms": [
-            40.55,
-            49.9
+          "ratio": 58.461,
+          "ratioCi95": [
+            50.19,
+            76.73
           ],
+          "pairedBaselineMs": 0.74,
           "compileMs": null,
           "rssMb": 41.55,
-          "gzBytes": 280,
           "jitSteadyMs": 0.0,
           "jitClass": "no-steady-state"
         }
@@ -827,123 +828,122 @@
       "task": "spectralnorm",
       "name": "spectral-norm",
       "category": "numeric",
-      "isClbg": true,
       "gccMs": 11.783,
       "cells": {
         "zig": {
           "ms": 11.919,
           "ratio": 1.012,
-          "ci95Ms": [
-            11.47,
-            12.41
+          "ratioCi95": [
+            0.76,
+            1.08
           ],
+          "pairedBaselineMs": 11.78,
           "compileMs": 19211.6,
           "rssMb": 0.76,
-          "gzBytes": 692,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 11.783,
           "ratio": 1.0,
-          "ci95Ms": [
-            11.29,
-            15.18
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 11.78,
           "compileMs": 115.9,
           "rssMb": 2.17,
-          "gzBytes": 536,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 18.444,
-          "ratio": 1.565,
-          "ci95Ms": [
-            16.72,
-            30.68
+          "ratio": 1.021,
+          "ratioCi95": [
+            0.89,
+            1.96
           ],
+          "pairedBaselineMs": 18.06,
           "compileMs": 222.8,
           "rssMb": 2.17,
-          "gzBytes": 536,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 18.075,
-          "ratio": 1.534,
-          "ci95Ms": [
-            14.19,
-            20.81
+          "ratio": 1.001,
+          "ratioCi95": [
+            0.69,
+            1.47
           ],
+          "pairedBaselineMs": 18.06,
           "compileMs": 358.3,
           "rssMb": 2.05,
-          "gzBytes": 458,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 16.58,
-          "ratio": 1.407,
-          "ci95Ms": [
-            15.19,
-            18.38
+          "ratio": 0.918,
+          "ratioCi95": [
+            0.77,
+            1.2
           ],
+          "pairedBaselineMs": 18.06,
           "compileMs": 2892.5,
           "rssMb": 2.84,
-          "gzBytes": 493,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 60.973,
-          "ratio": 5.175,
-          "ci95Ms": [
-            52.2,
-            109.63
+          "ratio": 3.377,
+          "ratioCi95": [
+            2.94,
+            5.38
           ],
+          "pairedBaselineMs": 18.06,
           "compileMs": 9.4,
           "rssMb": 2.21,
-          "gzBytes": 536,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 24.055,
-          "ratio": 2.042,
-          "ci95Ms": [
-            20.9,
-            27.07
+          "ratio": 1.332,
+          "ratioCi95": [
+            1.16,
+            1.69
           ],
+          "pairedBaselineMs": 18.06,
           "compileMs": 1689.4,
           "rssMb": 3.04,
-          "gzBytes": 493,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 30.457,
-          "ratio": 2.585,
-          "ci95Ms": [
-            29.89,
-            31.0
+          "ratio": 2.721,
+          "ratioCi95": [
+            2.46,
+            2.76
           ],
+          "pairedBaselineMs": 11.19,
           "compileMs": 8695.8,
           "rssMb": 1.26,
-          "gzBytes": 782,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 120.638,
-          "ratio": 10.238,
-          "ci95Ms": [
-            101.74,
-            133.22
+          "ratio": 6.681,
+          "ratioCi95": [
+            4.98,
+            9.11
           ],
+          "pairedBaselineMs": 18.06,
           "compileMs": null,
           "rssMb": 47.75,
-          "gzBytes": 552,
           "jitSteadyMs": 27.88,
           "jitClass": "steady-state"
         }
@@ -953,123 +953,122 @@
       "task": "knucleotide",
       "name": "k-nucleotide",
       "category": "text-io",
-      "isClbg": true,
       "gccMs": 38.765,
       "cells": {
         "zig": {
           "ms": 25.867,
           "ratio": 0.667,
-          "ci95Ms": [
-            23.58,
-            26.98
+          "ratioCi95": [
+            0.61,
+            0.72
           ],
+          "pairedBaselineMs": 38.76,
           "compileMs": 16700.0,
           "rssMb": 9.76,
-          "gzBytes": 2164,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 38.765,
           "ratio": 1.0,
-          "ci95Ms": [
-            36.76,
-            39.69
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 38.76,
           "compileMs": 192.9,
           "rssMb": 17.42,
-          "gzBytes": 2238,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 89.115,
-          "ratio": 2.299,
-          "ci95Ms": [
-            56.97,
-            100.13
+          "ratio": 1.142,
+          "ratioCi95": [
+            0.71,
+            1.33
           ],
+          "pairedBaselineMs": 78.0,
           "compileMs": 180.1,
           "rssMb": 17.42,
-          "gzBytes": 2238,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 35.932,
-          "ratio": 0.927,
-          "ci95Ms": [
-            29.87,
-            45.63
+          "ratio": 0.461,
+          "ratioCi95": [
+            0.31,
+            0.52
           ],
+          "pairedBaselineMs": 78.0,
           "compileMs": 685.4,
           "rssMb": 8.67,
-          "gzBytes": 1881,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 194.45,
-          "ratio": 5.016,
-          "ci95Ms": [
-            178.5,
-            226.6
+          "ratio": 2.493,
+          "ratioCi95": [
+            1.68,
+            3.01
           ],
+          "pairedBaselineMs": 78.0,
           "compileMs": 2865.6,
           "rssMb": 23.19,
-          "gzBytes": 1874,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 119.564,
-          "ratio": 3.084,
-          "ci95Ms": [
-            98.57,
-            152.25
+          "ratio": 1.533,
+          "ratioCi95": [
+            1.08,
+            1.93
           ],
+          "pairedBaselineMs": 78.0,
           "compileMs": 5.4,
           "rssMb": 17.47,
-          "gzBytes": 2238,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 238.164,
-          "ratio": 6.144,
-          "ci95Ms": [
-            204.91,
-            306.57
+          "ratio": 3.053,
+          "ratioCi95": [
+            1.87,
+            3.44
           ],
+          "pairedBaselineMs": 78.0,
           "compileMs": 1440.9,
           "rssMb": 23.3,
-          "gzBytes": 1874,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 69.997,
-          "ratio": 1.806,
-          "ci95Ms": [
-            67.61,
-            73.48
+          "ratio": 1.67,
+          "ratioCi95": [
+            1.3,
+            1.86
           ],
+          "pairedBaselineMs": 41.91,
           "compileMs": 41161.5,
           "rssMb": 14.05,
-          "gzBytes": 1992,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 149.053,
-          "ratio": 3.845,
-          "ci95Ms": [
-            133.15,
-            181.43
+          "ratio": 1.911,
+          "ratioCi95": [
+            1.19,
+            2.42
           ],
+          "pairedBaselineMs": 78.0,
           "compileMs": null,
           "rssMb": 57.95,
-          "gzBytes": 2123,
           "jitSteadyMs": 29.35,
           "jitClass": "steady-state"
         }
@@ -1079,123 +1078,122 @@
       "task": "fannkuchredux",
       "name": "fannkuch-redux",
       "category": "numeric",
-      "isClbg": true,
       "gccMs": 15.15,
       "cells": {
         "zig": {
           "ms": 12.903,
           "ratio": 0.852,
-          "ci95Ms": [
-            12.79,
-            12.96
+          "ratioCi95": [
+            0.78,
+            0.86
           ],
+          "pairedBaselineMs": 15.15,
           "compileMs": 18264.5,
           "rssMb": 0.68,
-          "gzBytes": 747,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 15.15,
           "ratio": 1.0,
-          "ci95Ms": [
-            15.0,
-            16.59
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 15.15,
           "compileMs": 114.8,
           "rssMb": 2.16,
-          "gzBytes": 574,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 18.881,
-          "ratio": 1.246,
-          "ci95Ms": [
-            17.49,
-            20.62
+          "ratio": 1.103,
+          "ratioCi95": [
+            1.02,
+            1.21
           ],
+          "pairedBaselineMs": 17.11,
           "compileMs": 177.9,
           "rssMb": 2.16,
-          "gzBytes": 574,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 17.18,
-          "ratio": 1.134,
-          "ci95Ms": [
-            16.17,
-            17.86
+          "ratio": 1.004,
+          "ratioCi95": [
+            0.95,
+            1.05
           ],
+          "pairedBaselineMs": 17.11,
           "compileMs": 486.2,
           "rssMb": 2.03,
-          "gzBytes": 560,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 17.774,
-          "ratio": 1.173,
-          "ci95Ms": [
-            16.7,
-            18.97
+          "ratio": 1.039,
+          "ratioCi95": [
+            0.96,
+            1.11
           ],
+          "pairedBaselineMs": 17.11,
           "compileMs": 2195.9,
           "rssMb": 2.85,
-          "gzBytes": 563,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 46.578,
-          "ratio": 3.075,
-          "ci95Ms": [
-            37.88,
-            47.84
+          "ratio": 2.722,
+          "ratioCi95": [
+            2.34,
+            2.81
           ],
+          "pairedBaselineMs": 17.11,
           "compileMs": 11.0,
           "rssMb": 2.21,
-          "gzBytes": 574,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 27.082,
-          "ratio": 1.788,
-          "ci95Ms": [
-            24.14,
-            30.04
+          "ratio": 1.583,
+          "ratioCi95": [
+            1.43,
+            1.74
           ],
+          "pairedBaselineMs": 17.11,
           "compileMs": 1123.1,
           "rssMb": 3.02,
-          "gzBytes": 563,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 36.591,
-          "ratio": 2.415,
-          "ci95Ms": [
-            32.36,
-            51.75
+          "ratio": 2.348,
+          "ratioCi95": [
+            2.08,
+            3.25
           ],
+          "pairedBaselineMs": 15.59,
           "compileMs": 6947.4,
           "rssMb": 1.12,
-          "gzBytes": 991,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 89.499,
-          "ratio": 5.908,
-          "ci95Ms": [
-            66.81,
-            93.33
+          "ratio": 5.231,
+          "ratioCi95": [
+            3.99,
+            5.6
           ],
+          "pairedBaselineMs": 17.11,
           "compileMs": null,
           "rssMb": 46.46,
-          "gzBytes": 663,
           "jitSteadyMs": 17.1,
           "jitClass": "steady-state"
         }
@@ -1205,123 +1203,122 @@
       "task": "lru",
       "name": "lru-cache",
       "category": "realworld",
-      "isClbg": false,
       "gccMs": 1.447,
       "cells": {
         "zig": {
           "ms": 1.493,
           "ratio": 1.032,
-          "ci95Ms": [
-            1.46,
-            1.63
+          "ratioCi95": [
+            0.97,
+            1.13
           ],
+          "pairedBaselineMs": 1.45,
           "compileMs": 18983.7,
           "rssMb": 0.81,
-          "gzBytes": 1340,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 1.447,
           "ratio": 1.0,
-          "ci95Ms": [
-            1.36,
-            1.54
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 1.45,
           "compileMs": 117.9,
           "rssMb": 2.16,
-          "gzBytes": 1150,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 1.961,
-          "ratio": 1.356,
-          "ci95Ms": [
-            1.65,
-            2.3
+          "ratio": 1.122,
+          "ratioCi95": [
+            0.86,
+            1.45
           ],
+          "pairedBaselineMs": 1.75,
           "compileMs": 167.9,
           "rssMb": 2.16,
-          "gzBytes": 1150,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 2.148,
-          "ratio": 1.485,
-          "ci95Ms": [
-            2.04,
-            2.31
+          "ratio": 1.229,
+          "ratioCi95": [
+            1.09,
+            1.5
           ],
+          "pairedBaselineMs": 1.75,
           "compileMs": 352.9,
           "rssMb": 2.04,
-          "gzBytes": 1321,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 3.075,
-          "ratio": 2.125,
-          "ci95Ms": [
-            2.61,
-            3.4
+          "ratio": 1.759,
+          "ratioCi95": [
+            1.46,
+            1.96
           ],
+          "pairedBaselineMs": 1.75,
           "compileMs": 2430.7,
           "rssMb": 2.88,
-          "gzBytes": 1105,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 3.303,
-          "ratio": 2.283,
-          "ci95Ms": [
-            2.82,
-            3.73
+          "ratio": 1.89,
+          "ratioCi95": [
+            1.48,
+            2.21
           ],
+          "pairedBaselineMs": 1.75,
           "compileMs": 7.7,
           "rssMb": 2.21,
-          "gzBytes": 1150,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 3.714,
-          "ratio": 2.568,
-          "ci95Ms": [
-            3.36,
-            4.16
+          "ratio": 2.126,
+          "ratioCi95": [
+            1.83,
+            2.52
           ],
+          "pairedBaselineMs": 1.75,
           "compileMs": 1192.0,
           "rssMb": 2.9,
-          "gzBytes": 1105,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 4.53,
-          "ratio": 3.131,
-          "ci95Ms": [
-            4.15,
-            4.8
+          "ratio": 2.938,
+          "ratioCi95": [
+            2.64,
+            3.21
           ],
+          "pairedBaselineMs": 1.54,
           "compileMs": 5212.4,
           "rssMb": 1.12,
-          "gzBytes": 2069,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 69.683,
-          "ratio": 48.173,
-          "ci95Ms": [
-            67.77,
-            84.12
+          "ratio": 39.878,
+          "ratioCi95": [
+            34.81,
+            47.78
           ],
+          "pairedBaselineMs": 1.75,
           "compileMs": null,
           "rssMb": 50.3,
-          "gzBytes": 1311,
           "jitSteadyMs": 4.9,
           "jitClass": "no-steady-state"
         }
@@ -1331,123 +1328,122 @@
       "task": "merkletrees",
       "name": "merkle-trees",
       "category": "realworld",
-      "isClbg": false,
       "gccMs": 7.022,
       "cells": {
         "zig": {
           "ms": 8.587,
           "ratio": 1.223,
-          "ci95Ms": [
-            7.12,
-            11.35
+          "ratioCi95": [
+            0.94,
+            2.23
           ],
+          "pairedBaselineMs": 7.02,
           "compileMs": 26156.8,
           "rssMb": 3.81,
-          "gzBytes": 888,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 7.022,
           "ratio": 1.0,
-          "ci95Ms": [
-            4.05,
-            8.62
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 7.02,
           "compileMs": 275.9,
           "rssMb": 5.16,
-          "gzBytes": 808,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 3.199,
-          "ratio": 0.456,
-          "ci95Ms": [
-            2.96,
-            4.09
+          "ratio": 0.895,
+          "ratioCi95": [
+            0.66,
+            1.24
           ],
+          "pairedBaselineMs": 3.57,
           "compileMs": 162.7,
           "rssMb": 5.16,
-          "gzBytes": 808,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 10.823,
-          "ratio": 1.541,
-          "ci95Ms": [
-            8.52,
-            13.84
+          "ratio": 3.029,
+          "ratioCi95": [
+            2.23,
+            4.22
           ],
+          "pairedBaselineMs": 3.57,
           "compileMs": 345.0,
           "rssMb": 5.9,
-          "gzBytes": 696,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 3.695,
-          "ratio": 0.526,
-          "ci95Ms": [
-            3.27,
-            4.82
+          "ratio": 1.034,
+          "ratioCi95": [
+            0.81,
+            1.4
           ],
+          "pairedBaselineMs": 3.57,
           "compileMs": 2737.3,
           "rssMb": 4.85,
-          "gzBytes": 745,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 4.23,
-          "ratio": 0.602,
-          "ci95Ms": [
-            3.81,
-            5.15
+          "ratio": 1.184,
+          "ratioCi95": [
+            0.96,
+            1.6
           ],
+          "pairedBaselineMs": 3.57,
           "compileMs": 5.6,
           "rssMb": 5.21,
-          "gzBytes": 808,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 4.591,
-          "ratio": 0.654,
-          "ci95Ms": [
-            4.2,
-            5.32
+          "ratio": 1.285,
+          "ratioCi95": [
+            0.97,
+            1.61
           ],
+          "pairedBaselineMs": 3.57,
           "compileMs": 1626.3,
           "rssMb": 5.03,
-          "gzBytes": 745,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 6.497,
-          "ratio": 0.925,
-          "ci95Ms": [
-            6.2,
-            6.81
+          "ratio": 2.103,
+          "ratioCi95": [
+            1.94,
+            2.23
           ],
+          "pairedBaselineMs": 3.09,
           "compileMs": 4305.4,
           "rssMb": 4.12,
-          "gzBytes": 1503,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 108.855,
-          "ratio": 15.501,
-          "ci95Ms": [
-            98.05,
-            112.49
+          "ratio": 30.464,
+          "ratioCi95": [
+            22.87,
+            36.45
           ],
+          "pairedBaselineMs": 3.57,
           "compileMs": null,
           "rssMb": 69.27,
-          "gzBytes": 1233,
           "jitSteadyMs": 20.46,
           "jitClass": "no-steady-state"
         }
@@ -1457,123 +1453,122 @@
       "task": "nbody",
       "name": "n-body",
       "category": "numeric",
-      "isClbg": true,
       "gccMs": 1.424,
       "cells": {
         "zig": {
           "ms": 0.847,
           "ratio": 0.595,
-          "ci95Ms": [
-            0.71,
-            1.09
+          "ratioCi95": [
+            0.5,
+            0.84
           ],
+          "pairedBaselineMs": 1.42,
           "compileMs": 19862.5,
           "rssMb": 0.65,
-          "gzBytes": 1468,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 1.424,
           "ratio": 1.0,
-          "ci95Ms": [
-            1.11,
-            1.51
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 1.42,
           "compileMs": 165.7,
           "rssMb": 2.17,
-          "gzBytes": 1287,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 1.35,
-          "ratio": 0.948,
-          "ci95Ms": [
-            1.19,
-            1.7
+          "ratio": 0.851,
+          "ratioCi95": [
+            0.77,
+            1.05
           ],
+          "pairedBaselineMs": 1.59,
           "compileMs": 148.1,
           "rssMb": 2.17,
-          "gzBytes": 1287,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 1.843,
-          "ratio": 1.295,
-          "ci95Ms": [
-            1.59,
-            2.09
+          "ratio": 1.162,
+          "ratioCi95": [
+            1.13,
+            1.28
           ],
+          "pairedBaselineMs": 1.59,
           "compileMs": 375.9,
           "rssMb": 2.04,
-          "gzBytes": 1328,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 2.394,
-          "ratio": 1.682,
-          "ci95Ms": [
-            2.26,
-            2.92
+          "ratio": 1.51,
+          "ratioCi95": [
+            1.45,
+            1.82
           ],
+          "pairedBaselineMs": 1.59,
           "compileMs": 2364.1,
           "rssMb": 2.85,
-          "gzBytes": 1277,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 2.371,
-          "ratio": 1.665,
-          "ci95Ms": [
-            2.1,
-            3.79
+          "ratio": 1.495,
+          "ratioCi95": [
+            1.39,
+            2.33
           ],
+          "pairedBaselineMs": 1.59,
           "compileMs": 8.8,
           "rssMb": 2.21,
-          "gzBytes": 1287,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 3.422,
-          "ratio": 2.404,
-          "ci95Ms": [
-            2.88,
-            3.85
+          "ratio": 2.158,
+          "ratioCi95": [
+            1.96,
+            2.55
           ],
+          "pairedBaselineMs": 1.59,
           "compileMs": 1405.4,
           "rssMb": 3.0,
-          "gzBytes": 1277,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 4.039,
-          "ratio": 2.837,
-          "ci95Ms": [
-            3.76,
-            4.32
+          "ratio": 4.13,
+          "ratioCi95": [
+            3.77,
+            4.56
           ],
+          "pairedBaselineMs": 0.98,
           "compileMs": 11597.5,
           "rssMb": 1.27,
-          "gzBytes": 1711,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 80.193,
-          "ratio": 56.323,
-          "ci95Ms": [
-            69.18,
-            90.2
+          "ratio": 50.564,
+          "ratioCi95": [
+            45.88,
+            59.44
           ],
+          "pairedBaselineMs": 1.59,
           "compileMs": null,
           "rssMb": 48.93,
-          "gzBytes": 1496,
           "jitSteadyMs": 0.62,
           "jitClass": "steady-state"
         }
@@ -1583,123 +1578,122 @@
       "task": "mandelbrot",
       "name": "mandelbrot",
       "category": "numeric",
-      "isClbg": true,
       "gccMs": 8.861,
       "cells": {
         "zig": {
           "ms": 9.05,
           "ratio": 1.021,
-          "ci95Ms": [
-            9.01,
-            9.16
+          "ratioCi95": [
+            1.01,
+            1.03
           ],
+          "pairedBaselineMs": 8.86,
           "compileMs": 20002.3,
           "rssMb": 0.83,
-          "gzBytes": 717,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 8.861,
           "ratio": 1.0,
-          "ci95Ms": [
-            8.79,
-            8.95
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 8.86,
           "compileMs": 85.8,
           "rssMb": 2.16,
-          "gzBytes": 487,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 12.433,
-          "ratio": 1.403,
-          "ci95Ms": [
-            10.92,
-            17.84
+          "ratio": 1.159,
+          "ratioCi95": [
+            0.86,
+            1.68
           ],
+          "pairedBaselineMs": 10.73,
           "compileMs": 149.3,
           "rssMb": 2.16,
-          "gzBytes": 487,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 11.863,
-          "ratio": 1.339,
-          "ci95Ms": [
-            11.22,
-            13.0
+          "ratio": 1.106,
+          "ratioCi95": [
+            0.88,
+            1.2
           ],
+          "pairedBaselineMs": 10.73,
           "compileMs": 366.8,
           "rssMb": 1.97,
-          "gzBytes": 591,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 12.043,
-          "ratio": 1.359,
-          "ci95Ms": [
-            11.33,
-            14.01
+          "ratio": 1.122,
+          "ratioCi95": [
+            0.91,
+            1.33
           ],
+          "pairedBaselineMs": 10.73,
           "compileMs": 2109.7,
           "rssMb": 2.91,
-          "gzBytes": 585,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 30.951,
-          "ratio": 3.493,
-          "ci95Ms": [
-            29.26,
-            32.98
+          "ratio": 2.885,
+          "ratioCi95": [
+            2.32,
+            3.02
           ],
+          "pairedBaselineMs": 10.73,
           "compileMs": 5.6,
           "rssMb": 2.21,
-          "gzBytes": 487,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 16.753,
-          "ratio": 1.891,
-          "ci95Ms": [
-            15.49,
-            23.43
+          "ratio": 1.561,
+          "ratioCi95": [
+            1.34,
+            2.2
           ],
+          "pairedBaselineMs": 10.73,
           "compileMs": 1415.2,
           "rssMb": 3.1,
-          "gzBytes": 585,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 24.434,
-          "ratio": 2.758,
-          "ci95Ms": [
-            22.67,
-            26.95
+          "ratio": 2.442,
+          "ratioCi95": [
+            2.3,
+            2.69
           ],
+          "pairedBaselineMs": 10.01,
           "compileMs": 10447.4,
           "rssMb": 1.38,
-          "gzBytes": 892,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 77.955,
-          "ratio": 8.798,
-          "ci95Ms": [
-            68.81,
-            85.84
+          "ratio": 7.266,
+          "ratioCi95": [
+            5.56,
+            7.82
           ],
+          "pairedBaselineMs": 10.73,
           "compileMs": null,
           "rssMb": 47.16,
-          "gzBytes": 702,
           "jitSteadyMs": 11.39,
           "jitClass": "no-steady-state"
         }
@@ -1709,123 +1703,122 @@
       "task": "regexredux",
       "name": "regex-redux",
       "category": "text-io",
-      "isClbg": true,
       "gccMs": 7.404,
       "cells": {
         "zig": {
           "ms": 8.923,
           "ratio": 1.205,
-          "ci95Ms": [
-            8.82,
-            9.76
+          "ratioCi95": [
+            1.07,
+            1.34
           ],
+          "pairedBaselineMs": 7.4,
           "compileMs": 18830.0,
           "rssMb": 2.81,
-          "gzBytes": 2046,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 7.404,
           "ratio": 1.0,
-          "ci95Ms": [
-            7.01,
-            8.56
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 7.4,
           "compileMs": 310.6,
           "rssMb": 3.22,
-          "gzBytes": 1951,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 9.765,
-          "ratio": 1.319,
-          "ci95Ms": [
-            8.6,
-            11.05
+          "ratio": 1.293,
+          "ratioCi95": [
+            1.04,
+            1.36
           ],
+          "pairedBaselineMs": 7.55,
           "compileMs": 337.2,
           "rssMb": 3.22,
-          "gzBytes": 1951,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 10.491,
-          "ratio": 1.417,
-          "ci95Ms": [
-            10.11,
-            11.84
+          "ratio": 1.39,
+          "ratioCi95": [
+            1.1,
+            1.5
           ],
+          "pairedBaselineMs": 7.55,
           "compileMs": 749.6,
           "rssMb": 2.88,
-          "gzBytes": 1782,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 32.228,
-          "ratio": 4.353,
-          "ci95Ms": [
-            24.45,
-            41.13
+          "ratio": 4.269,
+          "ratioCi95": [
+            3.31,
+            4.56
           ],
+          "pairedBaselineMs": 7.55,
           "compileMs": 4399.7,
           "rssMb": 5.38,
-          "gzBytes": 1972,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 15.498,
-          "ratio": 2.093,
-          "ci95Ms": [
-            13.76,
-            18.3
+          "ratio": 2.053,
+          "ratioCi95": [
+            1.55,
+            2.34
           ],
+          "pairedBaselineMs": 7.55,
           "compileMs": 13.9,
           "rssMb": 3.29,
-          "gzBytes": 1951,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 37.038,
-          "ratio": 5.002,
-          "ci95Ms": [
-            20.75,
-            46.55
+          "ratio": 4.906,
+          "ratioCi95": [
+            2.9,
+            5.77
           ],
+          "pairedBaselineMs": 7.55,
           "compileMs": 2149.0,
           "rssMb": 5.54,
-          "gzBytes": 1972,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 30.074,
-          "ratio": 4.062,
-          "ci95Ms": [
-            29.3,
-            30.57
+          "ratio": 4.309,
+          "ratioCi95": [
+            4.1,
+            4.47
           ],
+          "pairedBaselineMs": 6.98,
           "compileMs": 22487.9,
           "rssMb": 2.75,
-          "gzBytes": 1965,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 132.021,
-          "ratio": 17.83,
-          "ci95Ms": [
-            118.43,
-            154.56
+          "ratio": 17.487,
+          "ratioCi95": [
+            13.19,
+            19.74
           ],
+          "pairedBaselineMs": 7.55,
           "compileMs": null,
           "rssMb": 51.51,
-          "gzBytes": 1714,
           "jitSteadyMs": 12.28,
           "jitClass": "steady-state"
         }
@@ -1835,123 +1828,122 @@
       "task": "pidigits",
       "name": "pidigits",
       "category": "numeric",
-      "isClbg": true,
       "gccMs": 11.418,
       "cells": {
         "zig": {
           "ms": 15.558,
           "ratio": 1.363,
-          "ci95Ms": [
-            14.43,
-            22.54
+          "ratioCi95": [
+            1.08,
+            1.96
           ],
+          "pairedBaselineMs": 11.42,
           "compileMs": 19919.7,
           "rssMb": 0.81,
-          "gzBytes": 2407,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 11.418,
           "ratio": 1.0,
-          "ci95Ms": [
-            11.21,
-            15.21
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 11.42,
           "compileMs": 237.1,
           "rssMb": 2.17,
-          "gzBytes": 1932,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 11.408,
-          "ratio": 0.999,
-          "ci95Ms": [
-            10.84,
-            11.99
+          "ratio": 1.002,
+          "ratioCi95": [
+            0.92,
+            1.03
           ],
+          "pairedBaselineMs": 11.39,
           "compileMs": 521.4,
           "rssMb": 2.17,
-          "gzBytes": 1932,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 13.056,
-          "ratio": 1.144,
-          "ci95Ms": [
-            12.75,
-            13.3
+          "ratio": 1.146,
+          "ratioCi95": [
+            0.99,
+            1.18
           ],
+          "pairedBaselineMs": 11.39,
           "compileMs": 1182.5,
           "rssMb": 2.04,
-          "gzBytes": 2042,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 22.385,
-          "ratio": 1.961,
-          "ci95Ms": [
-            21.54,
-            25.34
+          "ratio": 1.965,
+          "ratioCi95": [
+            1.66,
+            2.23
           ],
+          "pairedBaselineMs": 11.39,
           "compileMs": 3495.5,
           "rssMb": 2.99,
-          "gzBytes": 1723,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 53.695,
-          "ratio": 4.703,
-          "ci95Ms": [
-            52.6,
-            55.5
+          "ratio": 4.714,
+          "ratioCi95": [
+            4.14,
+            4.84
           ],
+          "pairedBaselineMs": 11.39,
           "compileMs": 9.3,
           "rssMb": 2.34,
-          "gzBytes": 1932,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 49.122,
-          "ratio": 4.302,
-          "ci95Ms": [
-            48.74,
-            52.83
+          "ratio": 4.312,
+          "ratioCi95": [
+            3.77,
+            4.66
           ],
+          "pairedBaselineMs": 11.39,
           "compileMs": 1619.4,
           "rssMb": 3.15,
-          "gzBytes": 1723,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 164.994,
-          "ratio": 14.451,
-          "ci95Ms": [
-            123.57,
-            233.24
+          "ratio": 13.343,
+          "ratioCi95": [
+            10.82,
+            13.95
           ],
+          "pairedBaselineMs": 12.37,
           "compileMs": 16962.6,
           "rssMb": 1.38,
-          "gzBytes": 1195,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 81.697,
-          "ratio": 7.155,
-          "ci95Ms": [
-            78.04,
-            87.45
+          "ratio": 7.172,
+          "ratioCi95": [
+            6.32,
+            7.61
           ],
+          "pairedBaselineMs": 11.39,
           "compileMs": null,
           "rssMb": 50.75,
-          "gzBytes": 557,
           "jitSteadyMs": 29.45,
           "jitClass": "slowdown"
         }
@@ -1961,123 +1953,122 @@
       "task": "json_serde",
       "name": "json-serde",
       "category": "realworld",
-      "isClbg": false,
       "gccMs": 3.866,
       "cells": {
         "zig": {
           "ms": 2.366,
           "ratio": 0.612,
-          "ci95Ms": [
-            2.3,
-            2.93
+          "ratioCi95": [
+            0.56,
+            0.75
           ],
+          "pairedBaselineMs": 3.87,
           "compileMs": 16591.4,
           "rssMb": 2.01,
-          "gzBytes": 2774,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 3.866,
           "ratio": 1.0,
-          "ci95Ms": [
-            3.71,
-            4.26
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 3.87,
           "compileMs": 340.8,
           "rssMb": 4.04,
-          "gzBytes": 3089,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 7.612,
-          "ratio": 1.969,
-          "ci95Ms": [
-            6.45,
-            12.46
+          "ratio": 1.012,
+          "ratioCi95": [
+            0.75,
+            1.79
           ],
+          "pairedBaselineMs": 7.52,
           "compileMs": 395.3,
           "rssMb": 4.05,
-          "gzBytes": 3089,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 7.898,
-          "ratio": 2.043,
-          "ci95Ms": [
-            4.89,
-            9.82
+          "ratio": 1.05,
+          "ratioCi95": [
+            0.6,
+            1.31
           ],
+          "pairedBaselineMs": 7.52,
           "compileMs": 738.1,
           "rssMb": 3.77,
-          "gzBytes": 2501,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 11.147,
-          "ratio": 2.884,
-          "ci95Ms": [
-            9.05,
-            15.41
+          "ratio": 1.483,
+          "ratioCi95": [
+            1.09,
+            2.2
           ],
+          "pairedBaselineMs": 7.52,
           "compileMs": 2783.5,
           "rssMb": 7.61,
-          "gzBytes": 3034,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 10.272,
-          "ratio": 2.657,
-          "ci95Ms": [
-            8.42,
-            15.39
+          "ratio": 1.366,
+          "ratioCi95": [
+            1.02,
+            2.17
           ],
+          "pairedBaselineMs": 7.52,
           "compileMs": 10.5,
           "rssMb": 4.1,
-          "gzBytes": 3089,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 11.394,
-          "ratio": 2.948,
-          "ci95Ms": [
-            10.67,
-            16.45
+          "ratio": 1.515,
+          "ratioCi95": [
+            1.19,
+            2.21
           ],
+          "pairedBaselineMs": 7.52,
           "compileMs": 1922.6,
           "rssMb": 7.82,
-          "gzBytes": 3034,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 31.124,
-          "ratio": 8.052,
-          "ci95Ms": [
-            28.78,
-            32.72
+          "ratio": 3.717,
+          "ratioCi95": [
+            3.32,
+            4.32
           ],
+          "pairedBaselineMs": 8.37,
           "compileMs": 10984.6,
           "rssMb": 5.9,
-          "gzBytes": 4714,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 143.58,
-          "ratio": 37.143,
-          "ci95Ms": [
-            105.54,
-            198.47
+          "ratio": 19.096,
+          "ratioCi95": [
+            13.09,
+            27.62
           ],
+          "pairedBaselineMs": 7.52,
           "compileMs": null,
           "rssMb": 56.02,
-          "gzBytes": 2995,
           "jitSteadyMs": 5.51,
           "jitClass": "no-steady-state"
         }
@@ -2087,123 +2078,122 @@
       "task": "fasta",
       "name": "fasta",
       "category": "text-io",
-      "isClbg": true,
       "gccMs": 12.57,
       "cells": {
         "zig": {
           "ms": 10.114,
           "ratio": 0.805,
-          "ci95Ms": [
-            10.02,
-            10.3
+          "ratioCi95": [
+            0.8,
+            0.82
           ],
+          "pairedBaselineMs": 12.57,
           "compileMs": 15145.5,
           "rssMb": 0.81,
-          "gzBytes": 1294,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 12.57,
           "ratio": 1.0,
-          "ci95Ms": [
-            12.46,
-            12.67
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 12.57,
           "compileMs": 112.6,
           "rssMb": 2.04,
-          "gzBytes": 1367,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 11.95,
-          "ratio": 0.951,
-          "ci95Ms": [
-            11.35,
-            13.77
+          "ratio": 0.898,
+          "ratioCi95": [
+            0.65,
+            1.02
           ],
+          "pairedBaselineMs": 13.31,
           "compileMs": 177.6,
           "rssMb": 2.04,
-          "gzBytes": 1367,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 12.423,
-          "ratio": 0.988,
-          "ci95Ms": [
-            11.9,
-            15.4
+          "ratio": 0.933,
+          "ratioCi95": [
+            0.71,
+            1.12
           ],
+          "pairedBaselineMs": 13.31,
           "compileMs": 363.0,
           "rssMb": 2.02,
-          "gzBytes": 1388,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 14.23,
-          "ratio": 1.132,
-          "ci95Ms": [
-            13.29,
-            20.53
+          "ratio": 1.069,
+          "ratioCi95": [
+            0.77,
+            1.52
           ],
+          "pairedBaselineMs": 13.31,
           "compileMs": 672.7,
           "rssMb": 3.02,
-          "gzBytes": 1300,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 17.806,
-          "ratio": 1.416,
-          "ci95Ms": [
-            16.53,
-            33.85
+          "ratio": 1.338,
+          "ratioCi95": [
+            1.21,
+            2.13
           ],
+          "pairedBaselineMs": 13.31,
           "compileMs": 5.9,
           "rssMb": 2.21,
-          "gzBytes": 1367,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 15.762,
-          "ratio": 1.254,
-          "ci95Ms": [
-            14.01,
-            18.75
+          "ratio": 1.184,
+          "ratioCi95": [
+            0.94,
+            1.37
           ],
+          "pairedBaselineMs": 13.31,
           "compileMs": 539.7,
           "rssMb": 2.95,
-          "gzBytes": 1300,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 20.844,
-          "ratio": 1.658,
-          "ci95Ms": [
-            19.13,
-            22.64
+          "ratio": 1.635,
+          "ratioCi95": [
+            1.47,
+            1.75
           ],
+          "pairedBaselineMs": 12.75,
           "compileMs": 12128.8,
           "rssMb": 2.25,
-          "gzBytes": 1274,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 96.963,
-          "ratio": 7.714,
-          "ci95Ms": [
-            88.64,
-            130.03
+          "ratio": 7.284,
+          "ratioCi95": [
+            6.81,
+            8.07
           ],
+          "pairedBaselineMs": 13.31,
           "compileMs": null,
           "rssMb": 48.34,
-          "gzBytes": 1344,
           "jitSteadyMs": 15.9,
           "jitClass": "slowdown"
         }
@@ -2213,123 +2203,122 @@
       "task": "revcomp",
       "name": "reverse-complement",
       "category": "text-io",
-      "isClbg": true,
       "gccMs": 4.789,
       "cells": {
         "zig": {
           "ms": 4.631,
           "ratio": 0.967,
-          "ci95Ms": [
-            4.22,
-            5.39
+          "ratioCi95": [
+            0.74,
+            1.35
           ],
+          "pairedBaselineMs": 4.79,
           "compileMs": 18582.2,
           "rssMb": 3.31,
-          "gzBytes": 933,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "gcc": {
           "ms": 4.789,
           "ratio": 1.0,
-          "ci95Ms": [
-            3.61,
-            5.67
+          "ratioCi95": [
+            1.0,
+            1.0
           ],
+          "pairedBaselineMs": 4.79,
           "compileMs": 163.3,
           "rssMb": 2.54,
-          "gzBytes": 1118,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "clang": {
           "ms": 9.798,
-          "ratio": 2.046,
-          "ci95Ms": [
-            6.79,
-            12.36
+          "ratio": 1.276,
+          "ratioCi95": [
+            0.54,
+            1.76
           ],
+          "pairedBaselineMs": 7.68,
           "compileMs": 193.3,
           "rssMb": 2.54,
-          "gzBytes": 1118,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "rustc": {
           "ms": 6.962,
-          "ratio": 1.454,
-          "ci95Ms": [
-            6.06,
-            10.11
+          "ratio": 0.907,
+          "ratioCi95": [
+            0.47,
+            1.44
           ],
+          "pairedBaselineMs": 7.68,
           "compileMs": 402.1,
           "rssMb": 3.38,
-          "gzBytes": 875,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "ldc2": {
           "ms": 19.293,
-          "ratio": 4.029,
-          "ci95Ms": [
-            15.43,
-            20.53
+          "ratio": 2.513,
+          "ratioCi95": [
+            1.12,
+            3.11
           ],
+          "pairedBaselineMs": 7.68,
           "compileMs": 832.0,
           "rssMb": 5.2,
-          "gzBytes": 1143,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "tcc": {
           "ms": 17.048,
-          "ratio": 3.56,
-          "ci95Ms": [
-            12.41,
-            22.9
+          "ratio": 2.221,
+          "ratioCi95": [
+            1.07,
+            3.29
           ],
+          "pairedBaselineMs": 7.68,
           "compileMs": 7.6,
           "rssMb": 2.73,
-          "gzBytes": 1118,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "dmd": {
           "ms": 24.979,
-          "ratio": 5.216,
-          "ci95Ms": [
-            20.96,
-            30.84
+          "ratio": 3.254,
+          "ratioCi95": [
+            1.44,
+            4.39
           ],
+          "pairedBaselineMs": 7.68,
           "compileMs": 552.3,
           "rssMb": 5.33,
-          "gzBytes": 1143,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "disp": {
           "ms": 14.088,
-          "ratio": 2.942,
-          "ci95Ms": [
-            9.81,
-            17.1
+          "ratio": 3.502,
+          "ratioCi95": [
+            2.21,
+            4.2
           ],
+          "pairedBaselineMs": 4.02,
           "compileMs": 8550.4,
           "rssMb": 3.0,
-          "gzBytes": 961,
           "jitSteadyMs": null,
           "jitClass": null
         },
         "node": {
           "ms": 104.719,
-          "ratio": 21.867,
-          "ci95Ms": [
-            63.6,
-            118.14
+          "ratio": 13.641,
+          "ratioCi95": [
+            4.81,
+            17.15
           ],
+          "pairedBaselineMs": 7.68,
           "compileMs": null,
           "rssMb": 49.1,
-          "gzBytes": 876,
           "jitSteadyMs": 3.97,
           "jitClass": "steady-state"
         }
@@ -2339,296 +2328,282 @@
   "pmuDispVsGcc": [
     {
       "task": "binarytrees",
-      "gccMs": 13.74,
+      "gccMs": 14.4,
       "dispMs": 6.24,
-      "timeRatio": 0.45,
-      "gccInsM": 235.73,
-      "dispInsM": 69.33,
+      "timeRatio": 0.43,
       "insRatio": 0.29,
-      "gccCycM": 54.65,
+      "gccCycM": 57.71,
       "dispCycM": 16.9,
-      "gccIpc": 4.27,
+      "gccIpc": 4.11,
       "dispIpc": 4.07,
-      "gccLlcMpki": 0.06,
+      "gccLlcMpki": 0.11,
       "dispLlcMpki": 0.35,
-      "gccBrMissPct": 0.22,
       "dispBrMissPct": 0.25,
-      "gccRssMb": 2.7,
       "dispRssMb": 1.1,
+      "dispPmuCoverage": 0.73,
+      "gccPmuCoverage": 0.78,
       "pmuCoverage": 0.73,
+      "pmuReliable": false,
       "dominantSource": "memory-layout"
     },
     {
       "task": "helloworld",
-      "gccMs": 0.83,
-      "dispMs": 1.37,
-      "timeRatio": 1.65,
-      "gccInsM": 0.2,
-      "dispInsM": 0.32,
-      "insRatio": 1.59,
-      "gccCycM": 0.42,
-      "dispCycM": 1.14,
-      "gccIpc": 0.48,
-      "dispIpc": 0.28,
-      "gccLlcMpki": 35.86,
-      "dispLlcMpki": 38.01,
-      "gccBrMissPct": 7.03,
-      "dispBrMissPct": 3.77,
-      "gccRssMb": 1.9,
+      "gccMs": 0.81,
+      "dispMs": 1.3,
+      "timeRatio": 1.61,
+      "insRatio": 1.44,
+      "gccCycM": 0.4,
+      "dispCycM": 1.03,
+      "gccIpc": 0.49,
+      "dispIpc": 0.29,
+      "gccLlcMpki": 36.22,
+      "dispLlcMpki": 33.35,
+      "dispBrMissPct": 3.81,
       "dispRssMb": 0.6,
-      "pmuCoverage": 0.1,
+      "dispPmuCoverage": 0.12,
+      "gccPmuCoverage": 0.05,
+      "pmuCoverage": 0.05,
+      "pmuReliable": false,
       "dominantSource": "spawn-granularity"
     },
     {
       "task": "spectralnorm",
-      "gccMs": 11.78,
+      "gccMs": 11.19,
       "dispMs": 30.46,
-      "timeRatio": 2.58,
-      "gccInsM": 174.71,
-      "dispInsM": 426.16,
+      "timeRatio": 2.72,
       "insRatio": 2.44,
-      "gccCycM": 48.08,
+      "gccCycM": 46.49,
       "dispCycM": 127.99,
-      "gccIpc": 3.66,
+      "gccIpc": 3.77,
       "dispIpc": 3.33,
-      "gccLlcMpki": 0.02,
+      "gccLlcMpki": 0.01,
       "dispLlcMpki": 0.05,
-      "gccBrMissPct": 0.24,
       "dispBrMissPct": 0.09,
-      "gccRssMb": 2.2,
       "dispRssMb": 1.3,
-      "pmuCoverage": 0.81,
+      "dispPmuCoverage": 0.81,
+      "gccPmuCoverage": 0.78,
+      "pmuCoverage": 0.78,
+      "pmuReliable": false,
       "dominantSource": "mixed-env-noise"
     },
     {
       "task": "knucleotide",
-      "gccMs": 38.76,
+      "gccMs": 41.91,
       "dispMs": 70.0,
-      "timeRatio": 1.81,
-      "gccInsM": 113.78,
-      "dispInsM": 393.26,
-      "insRatio": 3.46,
-      "gccCycM": 91.89,
+      "timeRatio": 1.67,
+      "insRatio": 3.39,
+      "gccCycM": 107.88,
       "dispCycM": 255.76,
-      "gccIpc": 1.29,
+      "gccIpc": 1.08,
       "dispIpc": 1.54,
-      "gccLlcMpki": 6.57,
+      "gccLlcMpki": 6.73,
       "dispLlcMpki": 1.95,
-      "gccBrMissPct": 4.77,
       "dispBrMissPct": 0.6,
-      "gccRssMb": 17.4,
       "dispRssMb": 14.1,
-      "pmuCoverage": 0.82,
+      "dispPmuCoverage": 0.82,
+      "gccPmuCoverage": 0.8,
+      "pmuCoverage": 0.8,
+      "pmuReliable": false,
       "dominantSource": "mixed-env-noise"
     },
     {
       "task": "fannkuchredux",
-      "gccMs": 15.15,
+      "gccMs": 15.59,
       "dispMs": 36.59,
-      "timeRatio": 2.42,
-      "gccInsM": 95.29,
-      "dispInsM": 488.86,
-      "insRatio": 5.13,
-      "gccCycM": 62.99,
+      "timeRatio": 2.35,
+      "insRatio": 5.14,
+      "gccCycM": 63.6,
       "dispCycM": 147.65,
-      "gccIpc": 1.51,
+      "gccIpc": 1.49,
       "dispIpc": 3.3,
       "gccLlcMpki": 0.03,
       "dispLlcMpki": 0.06,
-      "gccBrMissPct": 6.41,
       "dispBrMissPct": 1.64,
-      "gccRssMb": 2.2,
       "dispRssMb": 1.1,
-      "pmuCoverage": 0.81,
+      "dispPmuCoverage": 0.81,
+      "gccPmuCoverage": 0.8,
+      "pmuCoverage": 0.8,
+      "pmuReliable": false,
       "dominantSource": "memory-layout"
     },
     {
       "task": "lru",
-      "gccMs": 1.45,
+      "gccMs": 1.54,
       "dispMs": 4.53,
-      "timeRatio": 3.13,
-      "gccInsM": 3.53,
-      "dispInsM": 37.9,
-      "insRatio": 10.73,
+      "timeRatio": 2.94,
+      "insRatio": 15.89,
       "gccCycM": 3.8,
       "dispCycM": 11.28,
-      "gccIpc": 0.96,
+      "gccIpc": 0.61,
       "dispIpc": 3.3,
-      "gccLlcMpki": 1.23,
+      "gccLlcMpki": 1.53,
       "dispLlcMpki": 0.64,
-      "gccBrMissPct": 14.61,
       "dispBrMissPct": 4.65,
-      "gccRssMb": 2.2,
       "dispRssMb": 1.1,
-      "pmuCoverage": 0.73,
+      "dispPmuCoverage": 0.73,
+      "gccPmuCoverage": 0.14,
+      "pmuCoverage": 0.14,
+      "pmuReliable": false,
       "dominantSource": "memory-layout"
     },
     {
       "task": "merkletrees",
-      "gccMs": 7.02,
+      "gccMs": 3.09,
       "dispMs": 6.5,
-      "timeRatio": 0.93,
-      "gccInsM": 11.19,
-      "dispInsM": 56.58,
-      "insRatio": 5.06,
-      "gccCycM": 4.93,
+      "timeRatio": 2.1,
+      "insRatio": 5.11,
+      "gccCycM": 2.94,
       "dispCycM": 14.64,
-      "gccIpc": 2.31,
+      "gccIpc": 3.72,
       "dispIpc": 3.75,
-      "gccLlcMpki": 0.44,
+      "gccLlcMpki": 0.4,
       "dispLlcMpki": 0.33,
-      "gccBrMissPct": 1.39,
       "dispBrMissPct": 0.53,
-      "gccRssMb": 5.2,
       "dispRssMb": 4.1,
-      "pmuCoverage": 0.74,
+      "dispPmuCoverage": 0.74,
+      "gccPmuCoverage": 0.62,
+      "pmuCoverage": 0.62,
+      "pmuReliable": false,
       "dominantSource": "mixed-env-noise"
     },
     {
       "task": "nbody",
-      "gccMs": 1.42,
+      "gccMs": 0.98,
       "dispMs": 4.04,
-      "timeRatio": 2.84,
-      "gccInsM": 0.28,
-      "dispInsM": 30.48,
-      "insRatio": 108.0,
-      "gccCycM": 2.17,
+      "timeRatio": 4.13,
+      "insRatio": 34.27,
+      "gccCycM": 1.56,
       "dispCycM": 9.33,
-      "gccIpc": 0.15,
+      "gccIpc": 0.49,
       "dispIpc": 3.22,
-      "gccLlcMpki": 18.24,
+      "gccLlcMpki": 12.38,
       "dispLlcMpki": 0.9,
-      "gccBrMissPct": 2.43,
       "dispBrMissPct": 0.45,
-      "gccRssMb": 2.2,
       "dispRssMb": 1.3,
-      "pmuCoverage": 0.68,
+      "dispPmuCoverage": 0.68,
+      "gccPmuCoverage": 0.07,
+      "pmuCoverage": 0.07,
+      "pmuReliable": false,
       "dominantSource": "mixed-env-noise"
     },
     {
       "task": "mandelbrot",
-      "gccMs": 8.86,
+      "gccMs": 10.01,
       "dispMs": 24.43,
-      "timeRatio": 2.76,
-      "gccInsM": 66.52,
-      "dispInsM": 189.57,
-      "insRatio": 2.85,
-      "gccCycM": 36.52,
+      "timeRatio": 2.44,
+      "insRatio": 2.86,
+      "gccCycM": 37.91,
       "dispCycM": 95.0,
-      "gccIpc": 1.82,
+      "gccIpc": 1.75,
       "dispIpc": 1.99,
-      "gccLlcMpki": 0.01,
+      "gccLlcMpki": 0.03,
       "dispLlcMpki": 0.43,
-      "gccBrMissPct": 0.52,
       "dispBrMissPct": 0.56,
-      "gccRssMb": 2.2,
       "dispRssMb": 1.4,
-      "pmuCoverage": 0.8,
+      "dispPmuCoverage": 0.8,
+      "gccPmuCoverage": 0.68,
+      "pmuCoverage": 0.68,
+      "pmuReliable": false,
       "dominantSource": "memory-layout"
     },
     {
       "task": "regexredux",
-      "gccMs": 7.4,
+      "gccMs": 6.98,
       "dispMs": 30.07,
-      "timeRatio": 4.06,
-      "gccInsM": 46.69,
-      "dispInsM": 415.31,
-      "insRatio": 8.89,
-      "gccCycM": 23.42,
+      "timeRatio": 4.31,
+      "insRatio": 9.14,
+      "gccCycM": 23.44,
       "dispCycM": 120.59,
-      "gccIpc": 1.89,
+      "gccIpc": 1.94,
       "dispIpc": 3.47,
-      "gccLlcMpki": 0.14,
+      "gccLlcMpki": 0.15,
       "dispLlcMpki": 0.06,
-      "gccBrMissPct": 4.36,
       "dispBrMissPct": 1.54,
-      "gccRssMb": 3.2,
       "dispRssMb": 2.8,
-      "pmuCoverage": 0.81,
+      "dispPmuCoverage": 0.81,
+      "gccPmuCoverage": 0.73,
+      "pmuCoverage": 0.73,
+      "pmuReliable": false,
       "dominantSource": "os-preemption-or-io"
     },
     {
       "task": "pidigits",
-      "gccMs": 11.42,
+      "gccMs": 12.37,
       "dispMs": 164.99,
-      "timeRatio": 14.45,
-      "gccInsM": 181.01,
-      "dispInsM": 1670.76,
-      "insRatio": 9.23,
-      "gccCycM": 45.78,
+      "timeRatio": 13.34,
+      "insRatio": 9.26,
+      "gccCycM": 49.08,
       "dispCycM": 691.86,
-      "gccIpc": 3.93,
+      "gccIpc": 3.66,
       "dispIpc": 2.47,
-      "gccLlcMpki": 0.05,
+      "gccLlcMpki": 0.07,
       "dispLlcMpki": 0.35,
-      "gccBrMissPct": 0.2,
       "dispBrMissPct": 3.43,
-      "gccRssMb": 2.2,
       "dispRssMb": 1.4,
-      "pmuCoverage": 0.83,
+      "dispPmuCoverage": 0.83,
+      "gccPmuCoverage": 0.8,
+      "pmuCoverage": 0.8,
+      "pmuReliable": false,
       "dominantSource": "memory-layout"
     },
     {
       "task": "json_serde",
-      "gccMs": 3.87,
+      "gccMs": 8.37,
       "dispMs": 31.12,
-      "timeRatio": 8.05,
-      "gccInsM": 37.12,
-      "dispInsM": 150.51,
-      "insRatio": 4.05,
-      "gccCycM": 10.24,
+      "timeRatio": 3.72,
+      "insRatio": 4.51,
+      "gccCycM": 23.56,
       "dispCycM": 97.53,
-      "gccIpc": 3.54,
+      "gccIpc": 1.45,
       "dispIpc": 1.57,
-      "gccLlcMpki": 0.55,
+      "gccLlcMpki": 1.45,
       "dispLlcMpki": 1.99,
-      "gccBrMissPct": 0.24,
       "dispBrMissPct": 0.5,
-      "gccRssMb": 4.0,
       "dispRssMb": 5.9,
-      "pmuCoverage": 0.8,
+      "dispPmuCoverage": 0.8,
+      "gccPmuCoverage": 0.73,
+      "pmuCoverage": 0.73,
+      "pmuReliable": false,
       "dominantSource": "os-preemption-or-io"
     },
     {
       "task": "fasta",
-      "gccMs": 12.57,
+      "gccMs": 12.75,
       "dispMs": 20.84,
-      "timeRatio": 1.66,
-      "gccInsM": 26.55,
-      "dispInsM": 102.61,
-      "insRatio": 3.86,
-      "gccCycM": 52.22,
+      "timeRatio": 1.63,
+      "insRatio": 3.79,
+      "gccCycM": 46.91,
       "dispCycM": 67.26,
-      "gccIpc": 0.51,
+      "gccIpc": 0.58,
       "dispIpc": 1.51,
-      "gccLlcMpki": 0.18,
+      "gccLlcMpki": 1.09,
       "dispLlcMpki": 1.1,
-      "gccBrMissPct": 17.71,
       "dispBrMissPct": 7.22,
-      "gccRssMb": 2.0,
       "dispRssMb": 2.2,
-      "pmuCoverage": 0.78,
+      "dispPmuCoverage": 0.78,
+      "gccPmuCoverage": 0.77,
+      "pmuCoverage": 0.77,
+      "pmuReliable": false,
       "dominantSource": "mixed-env-noise"
     },
     {
       "task": "revcomp",
-      "gccMs": 4.79,
+      "gccMs": 4.02,
       "dispMs": 14.09,
-      "timeRatio": 2.94,
-      "gccInsM": 42.37,
-      "dispInsM": 122.16,
-      "insRatio": 2.88,
-      "gccCycM": 10.59,
+      "timeRatio": 3.5,
+      "insRatio": 2.85,
+      "gccCycM": 8.95,
       "dispCycM": 44.8,
-      "gccIpc": 4.34,
+      "gccIpc": 4.37,
       "dispIpc": 2.73,
       "gccLlcMpki": 0.17,
       "dispLlcMpki": 0.11,
-      "gccBrMissPct": 0.23,
       "dispBrMissPct": 0.15,
-      "gccRssMb": 2.5,
       "dispRssMb": 3.0,
-      "pmuCoverage": 0.78,
+      "dispPmuCoverage": 0.78,
+      "gccPmuCoverage": 0.69,
+      "pmuCoverage": 0.69,
+      "pmuReliable": false,
       "dominantSource": "memory-layout"
     }
   ],
@@ -2642,7 +2617,7 @@
       {
         "task": "binarytrees",
         "ratios": {
-          "baremetal-x86_64": 1.279,
+          "baremetal-x86_64": 1.238,
           "baremetal-aarch64-1": 1.235,
           "baremetal-aarch64-2": 1.227
         }
@@ -2650,7 +2625,7 @@
       {
         "task": "helloworld",
         "ratios": {
-          "baremetal-x86_64": 1.183,
+          "baremetal-x86_64": 1.335,
           "baremetal-aarch64-1": 1.466,
           "baremetal-aarch64-2": 1.478
         }
@@ -2658,7 +2633,7 @@
       {
         "task": "spectralnorm",
         "ratios": {
-          "baremetal-x86_64": 1.534,
+          "baremetal-x86_64": 1.001,
           "baremetal-aarch64-1": 1.007,
           "baremetal-aarch64-2": 1.008
         }
@@ -2666,7 +2641,7 @@
       {
         "task": "knucleotide",
         "ratios": {
-          "baremetal-x86_64": 0.927,
+          "baremetal-x86_64": 0.461,
           "baremetal-aarch64-1": 0.362,
           "baremetal-aarch64-2": 0.347
         }
@@ -2674,7 +2649,7 @@
       {
         "task": "fannkuchredux",
         "ratios": {
-          "baremetal-x86_64": 1.134,
+          "baremetal-x86_64": 1.004,
           "baremetal-aarch64-1": 0.872,
           "baremetal-aarch64-2": 0.875
         }
@@ -2682,7 +2657,7 @@
       {
         "task": "lru",
         "ratios": {
-          "baremetal-x86_64": 1.485,
+          "baremetal-x86_64": 1.229,
           "baremetal-aarch64-1": 1.232,
           "baremetal-aarch64-2": 1.195
         }
@@ -2690,7 +2665,7 @@
       {
         "task": "merkletrees",
         "ratios": {
-          "baremetal-x86_64": 1.541,
+          "baremetal-x86_64": 3.029,
           "baremetal-aarch64-1": 2.697,
           "baremetal-aarch64-2": 2.782
         }
@@ -2698,7 +2673,7 @@
       {
         "task": "nbody",
         "ratios": {
-          "baremetal-x86_64": 1.295,
+          "baremetal-x86_64": 1.162,
           "baremetal-aarch64-1": 1.405,
           "baremetal-aarch64-2": 1.464
         }
@@ -2706,7 +2681,7 @@
       {
         "task": "mandelbrot",
         "ratios": {
-          "baremetal-x86_64": 1.339,
+          "baremetal-x86_64": 1.106,
           "baremetal-aarch64-1": 1.006,
           "baremetal-aarch64-2": 1.001
         }
@@ -2714,7 +2689,7 @@
       {
         "task": "regexredux",
         "ratios": {
-          "baremetal-x86_64": 1.417,
+          "baremetal-x86_64": 1.39,
           "baremetal-aarch64-1": 1.148,
           "baremetal-aarch64-2": 1.142
         }
@@ -2722,7 +2697,7 @@
       {
         "task": "pidigits",
         "ratios": {
-          "baremetal-x86_64": 1.144,
+          "baremetal-x86_64": 1.146,
           "baremetal-aarch64-1": 0.982,
           "baremetal-aarch64-2": 0.98
         }
@@ -2730,7 +2705,7 @@
       {
         "task": "json_serde",
         "ratios": {
-          "baremetal-x86_64": 2.043,
+          "baremetal-x86_64": 1.05,
           "baremetal-aarch64-1": 0.84,
           "baremetal-aarch64-2": 0.837
         }
@@ -2738,7 +2713,7 @@
       {
         "task": "fasta",
         "ratios": {
-          "baremetal-x86_64": 0.988,
+          "baremetal-x86_64": 0.933,
           "baremetal-aarch64-1": 1.034,
           "baremetal-aarch64-2": 1.035
         }
@@ -2746,7 +2721,7 @@
       {
         "task": "revcomp",
         "ratios": {
-          "baremetal-x86_64": 1.454,
+          "baremetal-x86_64": 0.907,
           "baremetal-aarch64-1": 1.167,
           "baremetal-aarch64-2": 1.198
         }

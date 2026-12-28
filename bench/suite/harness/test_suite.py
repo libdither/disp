@@ -528,14 +528,121 @@ class TestAggregate(unittest.TestCase):
             self.assertEqual(bridge["schema"], "bench-suite-status-bridge-v1")
             self.assertTrue(any(r["key"] == "fannkuchredux" and "ratioVsC" in r for r in bridge["records"]))
 
-            # Compact /status/ suite JSON check (including public machine label anonymization)
-            suite_data = json.loads(suite_json.read_text())
+            # Compact /status/ suite JSON check (including strict anonymization & nShared)
+            suite_text = suite_json.read_text()
+            suite_data = json.loads(suite_text)
             self.assertEqual(suite_data["schema"], "bench-suite-status-v1")
+            self.assertIn("workload", suite_data)
             self.assertEqual(suite_data["nMachines"], 3)
             self.assertGreaterEqual(len(suite_data["runtimeMatrix"]), 2)
             self.assertGreaterEqual(len(suite_data["pareto"]), 2)
             self.assertGreaterEqual(len(suite_data["machineScorecard"]), 3)
             self.assertTrue(all("hostname" not in m for m in suite_data["machineScorecard"]))
+            self.assertGreaterEqual(len(suite_data["rankCorrelations"]), 3)
+            self.assertTrue(all(isinstance(rc["nShared"], int) and rc["nShared"] > 0 for rc in suite_data["rankCorrelations"]))
+
+    def test_status_suite_privacy_paired_ratios_and_gating(self) -> None:
+        # 1. Strict host anonymization: arbitrary arm64-*/baremetal-*/ci-* slugs must NOT pass through.
+        labels = aggregate._public_machine_labels(
+            [
+                {"slug": "arm64-secret-host", "arch": "aarch64", "env_class": "arm64-baremetal"},
+                {"slug": "baremetal-my-laptop", "arch": "x86_64", "env_class": "baremetal"},
+                {"slug": "ci-private-box", "arch": "x86_64", "env_class": "baremetal"},
+                {"slug": "github-ci-x86_64", "arch": "x86_64", "env_class": "ci-vm"},
+            ]
+        )
+        self.assertEqual(labels["github-ci-x86_64"], "github-ci-x86_64")
+        self.assertEqual(len(set(labels.values())), 4)
+        joined = " ".join(labels.values())
+        for leaked in ("secret-host", "my-laptop", "private-box"):
+            self.assertNotIn(leaked, joined)
+
+        # 2. Same-campaign paired ratio integrity, failed-cell exclusion, partial Pareto guard, PMU coverage gating.
+        merged_stub = {
+            "generated_at": "2026-12-27T00:00:00+00:00",
+            "n_machines": 1,
+            "n_campaigns": 2,
+            "campaigns": [
+                {"machine_slug": "arm64-secret-host", "campaign_id": "c1", "n_raw_rows": 20, "git_rev": "a" * 40},
+                {"machine_slug": "arm64-secret-host", "campaign_id": "c2", "n_raw_rows": 20, "git_rev": "a" * 40},
+            ],
+            "machine_scorecard": [
+                {
+                    "slug": "arm64-secret-host",
+                    "hostname": "secret-box.local",
+                    "arch": "x86_64",
+                    "cpu_model": "TestCPU",
+                    "env_class": "baremetal",
+                    "aa_half_width_pct": 0.2,
+                    "noise_verdict": "CLEAN",
+                    "median_intra_cv": 0.01,
+                    "pmu_hw_ok": True,
+                    "ambiguity_flag_counts": {"pmu-multiplexed": 2},
+                    "campaigns": 2,
+                }
+            ],
+            "rank_correlation_matrix": {"pairs": {}},
+            "cells": [
+                # Campaign 2 GCC anchor spiked to 50 ms on t1; Disp ran in Campaign 1 paired against 10 ms GCC (ratio=2.0).
+                {
+                    "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "c", "backend": "gcc",
+                    "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
+                    "verified": True, "median_ms": 50.0, "ratio": 1.0, "peak_rss_mb": 2.0,
+                },
+                {
+                    "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t2", "lang": "c", "backend": "gcc",
+                    "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
+                    "verified": True, "median_ms": 10.0, "ratio": 1.0, "peak_rss_mb": 2.0,
+                },
+                {
+                    "machine": "arm64-secret-host", "campaign_id": "c1", "task": "t1", "lang": "disp", "backend": "disp",
+                    "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
+                    "verified": True, "median_ms": 20.0, "ratio": 2.0, "ratio_ci95": [1.9, 2.1], "peak_rss_mb": 1.5,
+                    "paired_baseline_ms": 10.0,
+                    "paired_baseline_pmu": {"instructions": 1e6, "cycles": 5e5, "ipc": 2.0, "cache_mpki": 1.0},
+                    "paired_baseline_pmu_coverage": 0.40,
+                    "pmu_medians": {"instructions": 2e6, "cycles": 8e5, "ipc": 2.5, "cache_mpki": 0.5, "branch_miss_rate_pct": 0.2},
+                    "ambiguity": {"pmu_min_coverage": 0.95, "dominant_source": "balanced"},
+                },
+                # Partial-task fast Zig cell (only t1 of 2 tasks) must NOT become Pareto-optimal!
+                {
+                    "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
+                    "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
+                    "verified": True, "median_ms": 25.0, "ratio": 0.5, "peak_rss_mb": 1.0,
+                },
+                {
+                    "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
+                    "profile": "opt", "track": "strict-algo", "kind": "compile", "phase": "cold-build", "workload": "bench",
+                    "verified": True, "median_ms": 5.0,
+                },
+                # Failed verification cell must be excluded completely.
+                {
+                    "machine": "arm64-secret-host", "campaign_id": "c1", "task": "t2", "lang": "disp", "backend": "disp",
+                    "profile": "opt", "track": "strict-algo", "kind": "runtime", "phase": "exec", "workload": "bench",
+                    "verified": False, "median_ms": 0.1, "ratio": 0.01, "peak_rss_mb": 1.0,
+                },
+            ],
+        }
+        out = aggregate.build_status_suite_summary(merged_stub)
+        blob = json.dumps(out)
+        self.assertNotIn("secret-host", blob)
+        self.assertNotIn("secret-box", blob)
+        self.assertEqual(out["workload"], "bench")
+        t1_row = next(r for r in out["runtimeMatrix"] if r["task"] == "t1")
+        t2_row = next(r for r in out["runtimeMatrix"] if r["task"] == "t2")
+        # Disp keeps paired ratio 2.0 (NOT cross-campaign 20/50 = 0.4), and failed t2 is excluded!
+        self.assertEqual(t1_row["cells"]["disp"]["ratio"], 2.0)
+        self.assertNotIn("disp", t2_row["cells"])
+        # PMU takes min(disp=0.95, gcc=0.40) = 0.40 -> pmuReliable=False and paired GCC ms=10.0!
+        pmu_t1 = out["pmuDispVsGcc"][0]
+        self.assertEqual(pmu_t1["gccMs"], 10.0)
+        self.assertEqual(pmu_t1["timeRatio"], 2.0)
+        self.assertEqual(pmu_t1["pmuCoverage"], 0.4)
+        self.assertFalse(pmu_t1["pmuReliable"])
+        # Partial-task Zig (1 of 2 tasks) must NOT be Pareto-optimal.
+        zig_pt = next(p for p in out["pareto"] if p["id"] == "zig:opt")
+        self.assertEqual(zig_pt["nTasks"], 1)
+        self.assertFalse(zig_pt["isParetoOptimal"])
 
 
 class TestVerify(unittest.TestCase):

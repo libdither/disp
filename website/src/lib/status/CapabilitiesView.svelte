@@ -290,23 +290,32 @@
     const viewParam = sp?.get('view')
     if (viewParam === 'checkers' || viewParam === 'codebase') return
     if (sp) applySearchParams(sp)
-    const hash = window.location.hash
-    if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
-      openLedgerTab = 'elf'
-    } else if (hash === '#bench-suite' || hash === '#disp-suite') {
-      openLedgerTab = 'suite'
-    } else if (hash === '#disp-d5' || hash.startsWith('#cell=disp-d5')) {
-      openLedgerTab = 'proofs'
-    } else if (hash === '#disp-internal') {
-      openLedgerTab = 'runtime'
-    } else if (hash === '#bounds-ref') {
-      openLedgerTab = 'bounds'
+    const syncHash = (scrollToLedger = false) => {
+      const hash = window.location.hash
+      if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
+        openLedgerTab = 'elf'
+      } else if (hash === '#bench-suite' || hash === '#disp-suite') {
+        openLedgerTab = 'suite'
+        if (scrollToLedger) {
+          requestAnimationFrame(() => document.getElementById('disp-ledger')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+        }
+      } else if (hash === '#disp-d5' || hash.startsWith('#cell=disp-d5')) {
+        openLedgerTab = 'proofs'
+      } else if (hash === '#disp-internal') {
+        openLedgerTab = 'runtime'
+      } else if (hash === '#bounds-ref') {
+        openLedgerTab = 'bounds'
+      }
     }
+    syncHash(true)
     urlReady = true
     const onPop = () => applySearchParams(new URLSearchParams(window.location.search))
+    const onHash = () => syncHash(true)
     window.addEventListener('popstate', onPop)
+    window.addEventListener('hashchange', onHash)
     return () => {
       window.removeEventListener('popstate', onPop)
+      window.removeEventListener('hashchange', onHash)
       if (plotAnimRaf) cancelAnimationFrame(plotAnimRaf)
       if (profAnimRaf) cancelAnimationFrame(profAnimRaf)
     }

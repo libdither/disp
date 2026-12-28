@@ -56,6 +56,7 @@
   let BenchSuiteComp = $state<Component<{ suite: BenchSuiteStatusPayload }> | null>(null)
   let loading = $state(false)
   let loadingSuite = $state(false)
+  let suiteError = $state<string | null>(null)
 
   const REPO = 'https://github.com/libdither/disp/blob/main'
 
@@ -74,9 +75,10 @@
     }
   }
 
-  async function ensureSuiteLoaded() {
-    if ((suiteData && BenchSuiteComp) || loadingSuite) return
+  async function ensureSuiteLoaded(force = false) {
+    if ((suiteData && BenchSuiteComp) || loadingSuite || (suiteError && !force)) return
     loadingSuite = true
+    suiteError = null
     try {
       const [compMod, dataMod] = await Promise.all([
         import('$lib/status/BenchSuiteLedger.svelte'),
@@ -84,6 +86,8 @@
       ])
       BenchSuiteComp = compMod.default
       suiteData = dataMod.default as unknown as BenchSuiteStatusPayload
+    } catch (err) {
+      suiteError = err instanceof Error ? err.message : 'Failed to load cross-compiler suite ledger.'
     } finally {
       loadingSuite = false
     }
@@ -128,7 +132,7 @@
         Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? 11}) {openTab === 'elf' ? '▴' : '▾'}
       </button>
       <button type="button" role="tab" aria-selected={openTab === 'suite'} class="mini-btn" class:active={openTab === 'suite'} onclick={() => toggleTab('suite')}>
-        Cross-Compiler Suite (15) {openTab === 'suite' ? '▴' : '▾'}
+        Cross-Compiler Suite{suiteData ? ` (${suiteData.coverage.tasks.length})` : ''} {openTab === 'suite' ? '▴' : '▾'}
       </button>
       <button type="button" role="tab" aria-selected={openTab === 'proofs'} class="mini-btn" class:active={openTab === 'proofs'} onclick={() => toggleTab('proofs')}>
         Formal Proofs ({summary.selfRunCounts.dispD5Pilot}) {openTab === 'proofs' ? '▴' : '▾'}
@@ -144,7 +148,12 @@
 
   {#if openTab}
     <div class="ledger-body" transition:slide={{ duration: 210 }}>
-      {#if (loading && !numbersData && openTab !== 'elf' && openTab !== 'suite') || (openTab === 'suite' && (loadingSuite || !BenchSuiteComp || !suiteData))}
+      {#if openTab === 'suite' && suiteError}
+        <div class="loading-box mono">
+          <span>Could not load Cross-Compiler Suite ({suiteError}).</span>
+          <button type="button" class="mini-btn" style="margin-left:0.5rem" onclick={() => void ensureSuiteLoaded(true)}>Retry</button>
+        </div>
+      {:else if (loading && !numbersData && openTab !== 'elf' && openTab !== 'suite') || (openTab === 'suite' && (loadingSuite || !BenchSuiteComp || !suiteData))}
         <div class="loading-box mono muted">Loading measurement ledger…</div>
       {:else if openTab === 'suite' && BenchSuiteComp && suiteData}
         <BenchSuiteComp suite={suiteData} />

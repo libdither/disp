@@ -558,6 +558,11 @@ def aggregate_runs(
             machine_meta[slug] = camp.get("machine", {"slug": slug})
             cid_camp = camp.get("campaign_id")
             rec_at = camp.get("recorded_at")
+            camp_rt_by_task_cid: dict[tuple[str, str], dict[str, Any]] = {
+                (c["task"], c["cell_id"]): c
+                for c in camp.get("cells", [])
+                if c.get("kind") == "runtime" and c.get("phase") == "exec" and c.get("scale_n") is None
+            }
             for cell in camp.get("cells", []):
                 ck = (cell["cell_id"], cell["kind"], cell["phase"], cell.get("scale_n"))
                 enriched = dict(cell)
@@ -566,6 +571,21 @@ def aggregate_runs(
                 enriched["env_class"] = machine_meta[slug].get("env_class", "unknown")
                 enriched["campaign_id"] = cid_camp
                 enriched["recorded_at"] = rec_at
+                base_cid = cell.get("baseline_cell_id")
+                if (
+                    cell.get("kind") == "runtime"
+                    and cell.get("phase") == "exec"
+                    and cell.get("scale_n") is None
+                    and base_cid
+                ):
+                    base_c = camp_rt_by_task_cid.get((cell["task"], str(base_cid)))
+                    if base_c is not None:
+                        enriched["paired_baseline_ms"] = base_c.get("median_ms")
+                        enriched["paired_baseline_rss_mb"] = base_c.get("peak_rss_mb")
+                        enriched["paired_baseline_pmu"] = base_c.get("pmu_medians")
+                        enriched["paired_baseline_pmu_coverage"] = (base_c.get("ambiguity") or {}).get(
+                            "pmu_min_coverage"
+                        )
                 cmap[ck] = enriched
             for sk, sv in camp.get("scale_funcs_fit", {}).items():
                 scale_acc[sk] = dict(sv, machine=slug, arch=machine_meta[slug].get("arch", "unknown"))
@@ -697,164 +717,120 @@ def build_status_bridge(merged: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+GITHUB_CI_SLUG_RE = re.compile(r"^github-ci-[a-z0-9_-]+$")
+WORKLOAD_RANK = {"heavy": 3, "bench": 2, "smoke": 1}
+ALLOWED_ENV_CLASSES = {"baremetal", "ci-vm", "container", "host"}
+PMU_RELIABLE_MIN_COV = 0.90
+
+
 def _public_machine_labels(scorecard: list[dict[str, Any]]) -> dict[str, str]:
-    """Map raw machine slugs to privacy-safe public labels (preserving github-ci-* slugs)."""
-    counts: dict[str, int] = defaultdict(int)
+    """Map raw machine slugs to unique, privacy-safe public labels (only github-ci-* passes through)."""
     prelim: list[tuple[str, str]] = []
+    counts: dict[str, int] = defaultdict(int)
     for sc in scorecard:
         slug = str(sc.get("slug") or "unknown")
-        if slug.startswith(("github-ci-", "baremetal-", "ci-", "arm64-")):
+        if GITHUB_CI_SLUG_RE.match(slug):
             base = slug
         else:
-            env = str(sc.get("env_class") or "host")
-            arch = str(sc.get("arch") or "unknown")
-            if env == "arm64-baremetal":
-                base = f"baremetal-{arch}"
-            else:
-                base = f"{env}-{arch}"
+            raw_env = str(sc.get("env_class") or "host")
+            env = "baremetal" if raw_env == "arm64-baremetal" else (raw_env if raw_env in ALLOWED_ENV_CLASSES else "host")
+            arch = re.sub(r"[^a-zA-Z0-9_]+", "", str(sc.get("arch") or "unknown")) or "unknown"
+            base = f"{env}-{arch}"
         counts[base] += 1
         prelim.append((slug, base))
     seen: dict[str, int] = defaultdict(int)
+    used: set[str] = set()
     out: dict[str, str] = {}
     for slug, base in prelim:
-        if counts[base] > 1:
-            seen[base] += 1
-            out[slug] = f"{base}-{seen[base]}"
+        if counts[base] == 1 and base not in used:
+            label = base
         else:
-            out[slug] = base
+            seen[base] += 1
+            label = f"{base}-{seen[base]}"
+            while label in used:
+                seen[base] += 1
+                label = f"{base}-{seen[base]}"
+        used.add(label)
+        out[slug] = label
     return out
 
 
-def build_status_suite_summary(
-    merged: dict[str, Any],
-    *,
-    anonymize_hosts: bool = True,
-) -> dict[str, Any]:
-    """Emit compact, public-safe cross-compiler suite payload for website `/status/`."""
-    all_tasks = schema.load_all_tasks()
-    all_langs = schema.load_all_langs()
-    scorecard = merged.get("machine_scorecard") or []
-    slug_map = (
-        _public_machine_labels(scorecard)
-        if anonymize_hosts
-        else {str(sc.get("slug")): str(sc.get("slug")) for sc in scorecard}
-    )
-
-    cells = merged.get("cells") or []
-    campaigns = merged.get("campaigns") or []
-    total_trials = sum(int(c.get("n_raw_rows") or 0) for c in campaigns)
-    trials_by_machine: dict[str, int] = defaultdict(int)
-    for cp in campaigns:
-        trials_by_machine[str(cp.get("machine_slug") or "")] += int(cp.get("n_raw_rows") or 0)
-
-    # Pick primary multi-language machine (most distinct backends with runtime cells, tie-break Disp presence).
-    backends_by_machine: dict[str, set[str]] = defaultdict(set)
+def _choose_suite_workload(cells: list[dict[str, Any]], primary_raw: str) -> str | None:
+    """Select the richest comparable runtime workload on the primary machine."""
+    counts: dict[str | None, int] = defaultdict(int)
     for c in cells:
-        if c.get("kind") == "runtime" and c.get("phase") == "exec":
-            backends_by_machine[str(c["machine"])].add(f"{c['lang']}:{c['backend']}")
-    primary_raw = (
-        max(
-            sorted(backends_by_machine.keys()),
-            key=lambda m: (len(backends_by_machine[m]), "disp:disp" in backends_by_machine[m], trials_by_machine[m]),
-        )
-        if backends_by_machine
-        else (str(scorecard[0]["slug"]) if scorecard else "unknown")
-    )
+        if (
+            c.get("machine") == primary_raw
+            and c.get("kind") == "runtime"
+            and c.get("phase") == "exec"
+            and c.get("verified") is not False
+        ):
+            counts[c.get("workload")] += 1
+    if not counts:
+        return None
+    return max(counts.keys(), key=lambda w: (WORKLOAD_RANK.get(str(w or ""), 0), counts[w]))
 
-    # Latest valid 40-hex git rev from primary machine or any campaign.
-    git_rev = ""
-    for cp in reversed(campaigns):
-        rev = str(cp.get("git_rev") or "")
-        if HEX40_RE.match(rev):
-            git_rev = rev
-            if cp.get("machine_slug") == primary_raw:
-                break
 
-    # Index primary-machine cells.
-    p_rt: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    p_comp: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    p_jit: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    p_scale: dict[tuple[str, int, str, str, str], dict[str, Any]] = {}
-    rt_by_machine: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+def _paired_ratio(cell: dict[str, Any], same_camp_gcc: dict[str, Any] | None = None) -> float | None:
+    """Return same-campaign paired runtime ratio vs GCC baseline (never cross-campaign)."""
+    if cell.get("ratio") is not None:
+        return float(cell["ratio"])
+    if cell.get("backend") == "gcc" and cell.get("profile") == "opt":
+        return 1.0
+    if (
+        same_camp_gcc is not None
+        and cell.get("campaign_id") == same_camp_gcc.get("campaign_id")
+        and cell.get("workload") == same_camp_gcc.get("workload")
+        and same_camp_gcc.get("median_ms")
+        and cell.get("median_ms")
+    ):
+        return float(cell["median_ms"]) / float(same_camp_gcc["median_ms"])
+    return None
 
-    for c in cells:
-        mach = str(c["machine"])
-        task = str(c["task"])
-        lang = str(c["lang"])
-        bkd = str(c["backend"])
-        prof = str(c["profile"])
-        track = str(c.get("track") or "")
-        kind = str(c["kind"])
-        phase = str(c["phase"])
-        if kind == "runtime" and phase == "exec" and track in ("strict-algo", "verified"):
-            rt_by_machine[(mach, task, lang, bkd, prof)] = c
-            if mach == primary_raw:
-                p_rt[(task, lang, bkd, prof)] = c
-        elif mach == primary_raw and kind == "compile" and phase == "cold-build" and task != "scale_funcs" and track in ("strict-algo", "verified"):
-            p_comp[(task, lang, bkd, prof)] = c
-        elif mach == primary_raw and kind == "jit_iter" and track == "strict-algo":
-            p_jit[(task, lang, bkd, prof)] = c
-        elif mach == primary_raw and task == "scale_funcs" and kind == "compile" and c.get("scale_n") is not None:
-            p_scale[(phase, int(c["scale_n"]), lang, bkd, prof)] = c
 
-    def _get_primary(store: dict, task: str, lang: str, bkd: str, prof: str) -> dict[str, Any] | None:
-        hit = store.get((task, lang, bkd, prof))
-        if hit is None and bkd == "disp" and task == "helloworld" and prof == "opt":
-            hit = store.get((task, "disp", "disp", "verified"))
-        return hit
+def _select_suite_cell(
+    store: dict[tuple[str, str, str, str, str], dict[str, Any]],
+    task: str,
+    lang: str,
+    bkd: str,
+    prof: str,
+) -> dict[str, Any] | None:
+    """Lookup strict-algo cell, plus explicit verified-track lookup for Disp opt when strict-algo is absent."""
+    hit = store.get((task, lang, bkd, prof, "strict-algo"))
+    if hit is None and lang == "disp" and bkd == "disp" and prof == "opt":
+        hit = store.get((task, "disp", "disp", "verified", "verified"))
+    return hit
 
-    # Discover backends & tasks in deterministic display order.
-    backend_order = [
-        ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("rust", "rustc"),
-        ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("disp", "disp"), ("node", "node"),
-    ]
-    present_backends = sorted({(str(c["lang"]), str(c["backend"])) for c in cells if c.get("kind") == "runtime"})
-    ordered_backends = [b for b in backend_order if b in present_backends] + [
-        b for b in present_backends if b not in backend_order
-    ]
 
-    backend_meta: list[dict[str, Any]] = []
-    for lang, bkd in ordered_backends:
-        lspec = all_langs.get(lang)
-        bspec = lspec.backends.get(bkd) if lspec else None
-        backend_meta.append(
-            {
-                "id": bkd,
-                "lang": lang,
-                "backend": bkd,
-                "label": bspec.label if bspec else bkd,
-                "langLabel": lspec.label if lspec else lang,
-                "safetyTier": lspec.safety_tier if lspec else None,
-                "runtimeKind": lspec.runtime_kind if lspec else "aot",
-            }
-        )
-
-    preferred_tasks = [
-        "binarytrees", "helloworld", "spectralnorm", "knucleotide", "fannkuchredux",
-        "lru", "merkletrees", "nbody", "mandelbrot", "regexredux",
-        "pidigits", "json_serde", "fasta", "revcomp",
-    ]
-    present_tasks = sorted({t for t, _, _, _ in p_rt})
-    ordered_tasks = [t for t in preferred_tasks if t in present_tasks] + [
-        t for t in present_tasks if t not in preferred_tasks
-    ]
-
-    # 1. Pareto summary across opt + dev profiles on primary machine.
+def _build_suite_pareto(
+    ordered_tasks: list[str],
+    backend_meta: list[dict[str, Any]],
+    p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]],
+    p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]],
+) -> list[dict[str, Any]]:
     pareto_raw: list[dict[str, Any]] = []
+    n_total = len(ordered_tasks)
     for bm in backend_meta:
         lang, bkd = bm["lang"], bm["backend"]
         for mode in ("opt", "dev"):
             ratios: list[float] = []
             comps: list[float] = []
             rss_vals: list[float] = []
+            verified_tasks = 0
             for t in ordered_tasks:
-                gc = p_rt.get((t, "c", "gcc", "opt"))
-                cc = _get_primary(p_rt, t, lang, bkd, mode)
-                if gc and cc and gc.get("median_ms") and cc.get("median_ms"):
-                    ratios.append(float(cc["median_ms"]) / float(gc["median_ms"]))
-                    if cc.get("peak_rss_mb") is not None:
-                        rss_vals.append(float(cc["peak_rss_mb"]))
-                comp = _get_primary(p_comp, t, lang, bkd, mode)
+                gc = p_rt.get((t, "c", "gcc", "opt", "strict-algo"))
+                cc = _select_suite_cell(p_rt, t, lang, bkd, mode)
+                if cc is None:
+                    continue
+                ratio = _paired_ratio(cc, gc)
+                if ratio is None or ratio <= 0.0:
+                    continue
+                ratios.append(ratio)
+                if cc.get("track") == "verified":
+                    verified_tasks += 1
+                if cc.get("peak_rss_mb") is not None:
+                    rss_vals.append(float(cc["peak_rss_mb"]))
+                comp = _select_suite_cell(p_comp, t, lang, bkd, mode)
                 if comp and comp.get("median_ms"):
                     comps.append(float(comp["median_ms"]))
             if not ratios:
@@ -871,6 +847,7 @@ def build_status_suite_summary(
                     "mode": mode,
                     "safetyTier": bm["safetyTier"],
                     "nTasks": len(ratios),
+                    "verifiedTasks": verified_tasks,
                     "geomeanRatio": round(gm, 3),
                     "medianCompileMs": round(med_comp, 2) if med_comp is not None else None,
                     "medianRssMb": round(med_rss, 2) if med_rss is not None else None,
@@ -878,39 +855,52 @@ def build_status_suite_summary(
                 }
             )
 
-    comp_pts = [p for p in pareto_raw if p["medianCompileMs"] is not None]
-    comp_pts.sort(key=lambda p: float(p["medianCompileMs"]))
-    best_gm = float("inf")
-    for p in comp_pts:
-        if float(p["geomeanRatio"]) < best_gm:
-            p["isParetoOptimal"] = True
-            best_gm = float(p["geomeanRatio"])
+    eligible = [p for p in pareto_raw if p["medianCompileMs"] is not None and p["nTasks"] == n_total]
+    frontier_ids = {p["id"] for p in stats.pareto_frontier_2d(eligible, "medianCompileMs", "geomeanRatio")}
+    for p in pareto_raw:
+        p["isParetoOptimal"] = p["id"] in frontier_ids
+    return pareto_raw
 
-    # 2. 14-task runtime ratio matrix (opt profiles on primary machine).
+
+def _build_suite_matrix_and_pmu(
+    ordered_tasks: list[str],
+    backend_meta: list[dict[str, Any]],
+    all_tasks: dict[str, Any],
+    p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]],
+    p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]],
+    p_jit: dict[tuple[str, str, str, str], dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     runtime_matrix: list[dict[str, Any]] = []
+    pmu_disp_vs_gcc: list[dict[str, Any]] = []
+
     for t in ordered_tasks:
-        gc = p_rt.get((t, "c", "gcc", "opt"))
+        gc = p_rt.get((t, "c", "gcc", "opt", "strict-algo"))
         base_ms = float(gc["median_ms"]) if gc and gc.get("median_ms") else None
         t_spec = all_tasks.get(t)
         row_cells: dict[str, dict[str, Any]] = {}
         for bm in backend_meta:
             lang, bkd = bm["lang"], bm["backend"]
-            cc = _get_primary(p_rt, t, lang, bkd, "opt")
+            cc = _select_suite_cell(p_rt, t, lang, bkd, "opt")
             if cc is None or not cc.get("median_ms"):
                 continue
-            comp = _get_primary(p_comp, t, lang, bkd, "opt")
+            comp = _select_suite_cell(p_comp, t, lang, bkd, "opt")
             jit_c = p_jit.get((t, lang, bkd, "opt"))
             jit_w = jit_c.get("jit_warmup") if isinstance(jit_c, dict) else None
-            ms = float(cc["median_ms"])
-            ci95 = cc.get("ci95_ms")
+            ratio = _paired_ratio(cc, gc)
+            r_ci = cc.get("ratio_ci95")
+            paired_base = cc.get("paired_baseline_ms")
             row_cells[bkd] = {
-                "ms": round(ms, 3),
-                "ratio": round(ms / base_ms, 3) if base_ms else None,
-                "ci95Ms": [round(float(ci95[0]), 2), round(float(ci95[1]), 2)] if isinstance(ci95, list) and len(ci95) == 2 else None,
+                "ms": round(float(cc["median_ms"]), 3),
+                "ratio": round(ratio, 3) if ratio is not None else None,
+                "ratioCi95": [round(float(r_ci[0]), 2), round(float(r_ci[1]), 2)]
+                if isinstance(r_ci, list) and len(r_ci) == 2
+                else None,
+                "pairedBaselineMs": round(float(paired_base), 2) if paired_base is not None else None,
                 "compileMs": round(float(comp["median_ms"]), 1) if comp and comp.get("median_ms") else None,
                 "rssMb": round(float(cc["peak_rss_mb"]), 2) if cc.get("peak_rss_mb") is not None else None,
-                "gzBytes": cc.get("gz_bytes"),
-                "jitSteadyMs": round(float(jit_w["steady_median_ms"]), 2) if isinstance(jit_w, dict) and jit_w.get("steady_median_ms") is not None else None,
+                "jitSteadyMs": round(float(jit_w["steady_median_ms"]), 2)
+                if isinstance(jit_w, dict) and jit_w.get("steady_median_ms") is not None
+                else None,
                 "jitClass": jit_w.get("classification") if isinstance(jit_w, dict) else None,
             }
         runtime_matrix.append(
@@ -918,32 +908,43 @@ def build_status_suite_summary(
                 "task": t,
                 "name": t_spec.name if t_spec else t,
                 "category": t_spec.category if t_spec else "numeric",
-                "isClbg": t in CLBG_KEYS,
                 "gccMs": round(base_ms, 3) if base_ms else None,
                 "cells": row_cells,
             }
         )
 
-    # 3. Hardware PMU comparison (Disp vs GCC opt on primary machine).
-    pmu_disp_vs_gcc: list[dict[str, Any]] = []
-    for t in ordered_tasks:
-        gc = p_rt.get((t, "c", "gcc", "opt"))
-        dc = _get_primary(p_rt, t, "disp", "disp", "opt")
-        if not (gc and dc):
+        # Hardware PMU comparison: strictly pair Disp with its own same-campaign GCC anchor.
+        dc = _select_suite_cell(p_rt, t, "disp", "disp", "opt")
+        if dc is None:
             continue
-        gp = gc.get("pmu_medians") or {}
+        same_gc = gc if (gc is not None and gc.get("campaign_id") == dc.get("campaign_id")) else None
+        gcc_ms = dc.get("paired_baseline_ms") if dc.get("paired_baseline_ms") is not None else (
+            same_gc.get("median_ms") if same_gc else None
+        )
+        gp = dc.get("paired_baseline_pmu") if isinstance(dc.get("paired_baseline_pmu"), dict) else (
+            (same_gc.get("pmu_medians") or {}) if same_gc else {}
+        )
+        g_cov = (
+            dc.get("paired_baseline_pmu_coverage")
+            if dc.get("paired_baseline_pmu_coverage") is not None
+            else ((same_gc.get("ambiguity") or {}).get("pmu_min_coverage") if same_gc else None)
+        )
+        if gcc_ms is None:
+            continue
         dp = dc.get("pmu_medians") or {}
         d_amb = dc.get("ambiguity") or {}
+        d_cov = d_amb.get("pmu_min_coverage")
+        cov_vals = [float(v) for v in (d_cov, g_cov) if v is not None]
+        min_cov = min(cov_vals) if cov_vals else None
         g_ins = float(gp.get("instructions") or 0)
         d_ins = float(dp.get("instructions") or 0)
+        t_ratio = _paired_ratio(dc, same_gc) or (float(dc["median_ms"]) / max(1e-9, float(gcc_ms)))
         pmu_disp_vs_gcc.append(
             {
                 "task": t,
-                "gccMs": round(float(gc["median_ms"]), 2),
+                "gccMs": round(float(gcc_ms), 2),
                 "dispMs": round(float(dc["median_ms"]), 2),
-                "timeRatio": round(float(dc["median_ms"]) / max(1e-9, float(gc["median_ms"])), 2),
-                "gccInsM": round(g_ins / 1e6, 2) if g_ins else None,
-                "dispInsM": round(d_ins / 1e6, 2) if d_ins else None,
+                "timeRatio": round(t_ratio, 2),
                 "insRatio": round(d_ins / g_ins, 2) if (g_ins > 0 and d_ins > 0) else None,
                 "gccCycM": round(float(gp["cycles"]) / 1e6, 2) if gp.get("cycles") else None,
                 "dispCycM": round(float(dp["cycles"]) / 1e6, 2) if dp.get("cycles") else None,
@@ -951,77 +952,25 @@ def build_status_suite_summary(
                 "dispIpc": round(float(dp["ipc"]), 2) if dp.get("ipc") is not None else None,
                 "gccLlcMpki": round(float(gp["cache_mpki"]), 2) if gp.get("cache_mpki") is not None else None,
                 "dispLlcMpki": round(float(dp["cache_mpki"]), 2) if dp.get("cache_mpki") is not None else None,
-                "gccBrMissPct": round(float(gp["branch_miss_rate_pct"]), 2) if gp.get("branch_miss_rate_pct") is not None else None,
-                "dispBrMissPct": round(float(dp["branch_miss_rate_pct"]), 2) if dp.get("branch_miss_rate_pct") is not None else None,
-                "gccRssMb": round(float(gc["peak_rss_mb"]), 1) if gc.get("peak_rss_mb") is not None else None,
+                "dispBrMissPct": round(float(dp["branch_miss_rate_pct"]), 2)
+                if dp.get("branch_miss_rate_pct") is not None
+                else None,
                 "dispRssMb": round(float(dc["peak_rss_mb"]), 1) if dc.get("peak_rss_mb") is not None else None,
-                "pmuCoverage": round(float(d_amb["pmu_min_coverage"]), 2) if d_amb.get("pmu_min_coverage") is not None else None,
+                "dispPmuCoverage": round(float(d_cov), 2) if d_cov is not None else None,
+                "gccPmuCoverage": round(float(g_cov), 2) if g_cov is not None else None,
+                "pmuCoverage": round(min_cov, 2) if min_cov is not None else None,
+                "pmuReliable": bool(min_cov is not None and min_cov >= PMU_RELIABLE_MIN_COV),
                 "dominantSource": d_amb.get("dominant_source"),
             }
         )
 
-    # 4. Cross-arch Rust/GCC comparison across all machines that have both.
-    arch_machines = [
-        str(sc["slug"])
-        for sc in scorecard
-        if any((str(sc["slug"]), t, "c", "gcc", "opt") in rt_by_machine and (str(sc["slug"]), t, "rust", "rustc", "opt") in rt_by_machine for t in ordered_tasks)
-    ]
-    cross_arch_rows: list[dict[str, Any]] = []
-    for t in ordered_tasks:
-        ratios_map: dict[str, float] = {}
-        for mslug in arch_machines:
-            g = rt_by_machine.get((mslug, t, "c", "gcc", "opt"))
-            r = rt_by_machine.get((mslug, t, "rust", "rustc", "opt"))
-            if g and r and g.get("median_ms") and r.get("median_ms"):
-                ratios_map[slug_map[mslug]] = round(float(r["median_ms"]) / float(g["median_ms"]), 3)
-        if len(ratios_map) >= 2:
-            cross_arch_rows.append({"task": t, "ratios": ratios_map})
+    return runtime_matrix, pmu_disp_vs_gcc
 
-    # 5. Machine scorecard & rank correlations (privacy-safe public labels).
-    pub_scorecard: list[dict[str, Any]] = []
-    for sc in scorecard:
-        raw_slug = str(sc["slug"])
-        flags = sc.get("ambiguity_flag_counts") or {}
-        top_flags = [
-            {"flag": k, "count": int(v)}
-            for k, v in sorted(flags.items(), key=lambda kv: (-int(kv[1]), kv[0]))[:4]
-        ]
-        pub_scorecard.append(
-            {
-                "machine": slug_map[raw_slug],
-                "arch": sc.get("arch", "unknown"),
-                "cpuModel": sc.get("cpu_model", "unknown"),
-                "envClass": sc.get("env_class", "unknown"),
-                "governor": sc.get("governor"),
-                "aaHalfWidthPct": sc.get("aa_half_width_pct"),
-                "noiseVerdict": sc.get("noise_verdict", "NO_DATA"),
-                "intraCvPct": round(float(sc["median_intra_cv"]) * 100.0, 2) if sc.get("median_intra_cv") is not None else None,
-                "pmuHwOk": sc.get("pmu_hw_ok"),
-                "pmuReason": sc.get("pmu_reason"),
-                "ghzCvPct": round(float(sc["median_ghz_cv"]) * 100.0, 1) if sc.get("median_ghz_cv") is not None else None,
-                "topFlags": top_flags,
-                "campaigns": int(sc.get("campaigns") or 0),
-                "trials": int(trials_by_machine.get(raw_slug, 0)),
-            }
-        )
 
-    rank_corrs: list[dict[str, Any]] = []
-    rc_pairs = (merged.get("rank_correlation_matrix") or {}).get("pairs") or {}
-    for m1 in sorted(rc_pairs.keys()):
-        for m2 in sorted((rc_pairs[m1] or {}).keys()):
-            if m1 < m2:
-                val = rc_pairs[m1][m2] or {}
-                rank_corrs.append(
-                    {
-                        "a": slug_map.get(m1, m1),
-                        "b": slug_map.get(m2, m2),
-                        "nShared": val.get("n_shared"),
-                        "spearmanRho": round(float(val["spearman_rho"]), 4) if val.get("spearman_rho") is not None else None,
-                        "kendallTau": round(float(val["kendall_tau"]), 4) if val.get("kendall_tau") is not None else None,
-                    }
-                )
-
-    # 6. scale_funcs compile scaling rows on primary machine.
+def _build_suite_scale(
+    p_scale: dict[tuple[str, int, str, str, str], dict[str, Any]],
+    all_langs: dict[str, Any],
+) -> tuple[list[int], list[dict[str, Any]]]:
     scale_sizes = sorted({sn for _, sn, _, _, _ in p_scale})
     scale_cfgs = sorted({(l, b, pr) for _, _, l, b, pr in p_scale})
     scale_rows: list[dict[str, Any]] = []
@@ -1041,10 +990,9 @@ def build_status_suite_summary(
                 }
         if sizes_map:
             bspec = all_langs.get(lang).backends.get(bkd) if all_langs.get(lang) else None
-            lbl = f"{bspec.label if bspec else bkd} ({prof})"
             scale_rows.append(
                 {
-                    "label": lbl,
+                    "label": f"{bspec.label if bspec else bkd} ({prof})",
                     "lang": lang,
                     "backend": bkd,
                     "profile": prof,
@@ -1053,28 +1001,212 @@ def build_status_suite_summary(
             )
     scale_rows.sort(
         key=lambda r: (
-            r["sizes"].get(str(scale_sizes[-1]), {}).get("coldMs")
-            if scale_sizes
-            else None
+            r["sizes"].get(str(scale_sizes[-1]), {}).get("coldMs") if scale_sizes else None
         )
         or 1e9
     )
+    return scale_sizes, scale_rows
 
-    task_coverage = []
-    for t in ordered_tasks + (["scale_funcs"] if scale_rows else []):
-        ts = all_tasks.get(t)
-        task_coverage.append(
+
+def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
+    """Emit compact, public-safe cross-compiler suite payload for website `/status/`."""
+    all_tasks = schema.load_all_tasks()
+    all_langs = schema.load_all_langs()
+    scorecard = merged.get("machine_scorecard") or []
+    slug_map = _public_machine_labels(scorecard)
+
+    cells = [c for c in (merged.get("cells") or []) if c.get("verified") is not False]
+    campaigns = merged.get("campaigns") or []
+    total_trials = sum(int(c.get("n_raw_rows") or 0) for c in campaigns)
+    trials_by_machine: dict[str, int] = defaultdict(int)
+    for cp in campaigns:
+        trials_by_machine[str(cp.get("machine_slug") or "")] += int(cp.get("n_raw_rows") or 0)
+
+    # Pick primary multi-language machine (most distinct verified backends, tie-break Disp presence).
+    backends_by_machine: dict[str, set[str]] = defaultdict(set)
+    for c in cells:
+        if c.get("kind") == "runtime" and c.get("phase") == "exec":
+            backends_by_machine[str(c["machine"])].add(f"{c['lang']}:{c['backend']}")
+    primary_raw = (
+        max(
+            sorted(backends_by_machine.keys()),
+            key=lambda m: (len(backends_by_machine[m]), "disp:disp" in backends_by_machine[m], trials_by_machine[m]),
+        )
+        if backends_by_machine
+        else (str(scorecard[0]["slug"]) if scorecard else "unknown")
+    )
+    chosen_workload = _choose_suite_workload(cells, primary_raw)
+
+    git_rev = ""
+    for cp in reversed(campaigns):
+        rev = str(cp.get("git_rev") or "")
+        if HEX40_RE.match(rev):
+            git_rev = rev
+            if cp.get("machine_slug") == primary_raw:
+                break
+
+    p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+    p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+    p_jit: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    p_scale: dict[tuple[str, int, str, str, str], dict[str, Any]] = {}
+    rt_by_machine: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+
+    for c in cells:
+        mach = str(c["machine"])
+        task = str(c["task"])
+        lang = str(c["lang"])
+        bkd = str(c["backend"])
+        prof = str(c["profile"])
+        track = str(c.get("track") or "")
+        kind = str(c["kind"])
+        phase = str(c["phase"])
+        wl = c.get("workload")
+        if mach == primary_raw and task == "scale_funcs" and kind == "compile" and c.get("scale_n") is not None:
+            p_scale[(phase, int(c["scale_n"]), lang, bkd, prof)] = c
+            continue
+        if chosen_workload is not None and wl is not None and wl != chosen_workload:
+            continue
+        if kind == "runtime" and phase == "exec" and track in ("strict-algo", "verified"):
+            if track == "strict-algo":
+                rt_by_machine[(mach, task, lang, bkd, prof)] = c
+            if mach == primary_raw:
+                p_rt[(task, lang, bkd, prof, track)] = c
+        elif mach == primary_raw and kind == "compile" and phase == "cold-build" and task != "scale_funcs" and track in ("strict-algo", "verified"):
+            p_comp[(task, lang, bkd, prof, track)] = c
+        elif mach == primary_raw and kind == "jit_iter" and track == "strict-algo":
+            p_jit[(task, lang, bkd, prof)] = c
+
+    backend_order = [
+        ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("rust", "rustc"),
+        ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("disp", "disp"), ("node", "node"),
+    ]
+    present_backends = sorted({(l, b) for _, l, b, _, _ in p_rt})
+    ordered_backends = [b for b in backend_order if b in present_backends] + [
+        b for b in present_backends if b not in backend_order
+    ]
+    backend_meta = [
+        {
+            "id": bkd,
+            "lang": lang,
+            "backend": bkd,
+            "label": (all_langs[lang].backends[bkd].label if lang in all_langs and bkd in all_langs[lang].backends else bkd),
+            "langLabel": all_langs[lang].label if lang in all_langs else lang,
+            "safetyTier": all_langs[lang].safety_tier if lang in all_langs else None,
+            "runtimeKind": all_langs[lang].runtime_kind if lang in all_langs else "aot",
+        }
+        for lang, bkd in ordered_backends
+    ]
+
+    preferred_tasks = [
+        "binarytrees", "helloworld", "spectralnorm", "knucleotide", "fannkuchredux",
+        "lru", "merkletrees", "nbody", "mandelbrot", "regexredux",
+        "pidigits", "json_serde", "fasta", "revcomp",
+    ]
+    present_tasks = sorted({t for t, _, _, _, _ in p_rt})
+    ordered_tasks = [t for t in preferred_tasks if t in present_tasks] + [
+        t for t in present_tasks if t not in preferred_tasks
+    ]
+
+    pareto_raw = _build_suite_pareto(ordered_tasks, backend_meta, p_rt, p_comp)
+    runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
+        ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit
+    )
+    scale_sizes, scale_rows = _build_suite_scale(p_scale, all_langs)
+
+    # Cross-arch Rust/GCC comparison using each machine's own same-campaign paired ratio.
+    arch_machines = [
+        str(sc["slug"])
+        for sc in scorecard
+        if any((str(sc["slug"]), t, "rust", "rustc", "opt") in rt_by_machine for t in ordered_tasks)
+    ]
+    cross_arch_rows: list[dict[str, Any]] = []
+    for t in ordered_tasks:
+        ratios_map: dict[str, float] = {}
+        for mslug in arch_machines:
+            g = rt_by_machine.get((mslug, t, "c", "gcc", "opt"))
+            r = rt_by_machine.get((mslug, t, "rust", "rustc", "opt"))
+            if r is not None:
+                rv = _paired_ratio(r, g)
+                if rv is not None:
+                    ratios_map[slug_map[mslug]] = round(rv, 3)
+        if len(ratios_map) >= 2:
+            cross_arch_rows.append({"task": t, "ratios": ratios_map})
+
+    pub_scorecard: list[dict[str, Any]] = []
+    for sc in scorecard:
+        raw_slug = str(sc["slug"])
+        flags = sc.get("ambiguity_flag_counts") or {}
+        top_flags = [
+            {"flag": k, "count": int(v)}
+            for k, v in sorted(flags.items(), key=lambda kv: (-int(kv[1]), kv[0]))[:4]
+        ]
+        pub_scorecard.append(
             {
-                "id": t,
-                "name": ts.name if ts else t,
-                "category": ts.category if ts else ("compile-stress" if t == "scale_funcs" else "numeric"),
-                "kind": ts.kind if ts else ("compile" if t == "scale_funcs" else "runtime"),
-                "isClbg": t in CLBG_KEYS,
+                "machine": slug_map[raw_slug],
+                "arch": sc.get("arch", "unknown"),
+                "cpuModel": sc.get("cpu_model", "unknown"),
+                "envClass": sc.get("env_class", "unknown"),
+                "aaHalfWidthPct": sc.get("aa_half_width_pct"),
+                "noiseVerdict": sc.get("noise_verdict", "NO_DATA"),
+                "intraCvPct": round(float(sc["median_intra_cv"]) * 100.0, 2) if sc.get("median_intra_cv") is not None else None,
+                "pmuHwOk": sc.get("pmu_hw_ok"),
+                "pmuMultiplexed": bool(flags.get("pmu-multiplexed")),
+                "pmuReason": sc.get("pmu_reason"),
+                "ghzCvPct": round(float(sc["median_ghz_cv"]) * 100.0, 1) if sc.get("median_ghz_cv") is not None else None,
+                "topFlags": top_flags,
+                "campaigns": int(sc.get("campaigns") or 0),
+                "trials": int(trials_by_machine.get(raw_slug, 0)),
             }
         )
 
+    rank_corrs: list[dict[str, Any]] = []
+    rc_pairs = (merged.get("rank_correlation_matrix") or {}).get("pairs") or {}
+    for m1 in sorted(rc_pairs.keys()):
+        for m2 in sorted((rc_pairs[m1] or {}).keys()):
+            if m1 < m2:
+                val = rc_pairs[m1][m2] or {}
+                rank_corrs.append(
+                    {
+                        "a": slug_map.get(m1, m1),
+                        "b": slug_map.get(m2, m2),
+                        "nShared": val.get("shared_cells"),
+                        "spearmanRho": round(float(val["spearman_rho"]), 4) if val.get("spearman_rho") is not None else None,
+                        "kendallTau": round(float(val["kendall_tau"]), 4) if val.get("kendall_tau") is not None else None,
+                    }
+                )
+
+    task_coverage = [
+        {
+            "id": t,
+            "name": all_tasks[t].name if t in all_tasks else t,
+            "category": all_tasks[t].category if t in all_tasks else ("compile-stress" if t == "scale_funcs" else "numeric"),
+            "kind": all_tasks[t].kind if t in all_tasks else ("compile" if t == "scale_funcs" else "runtime"),
+        }
+        for t in ordered_tasks + (["scale_funcs"] if scale_rows else [])
+    ]
+
+    props_measured = [
+        "Runtime wall time (CLOCK_MONOTONIC_RAW, RCBD + Mytkowicz BENCH_PAD, same-campaign paired ratios & 95% hierarchical bootstrap CI)",
+        "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
+        "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
+    ]
+    if scale_rows or any(p["medianCompileMs"] is not None for p in pareto_raw):
+        props_measured.insert(
+            1,
+            "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs)",
+        )
+    if any(sc.get("pmu_hw_ok") for sc in scorecard):
+        props_measured.append(
+            "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)"
+        )
+    if p_jit:
+        props_measured.append("V8 JIT multi-iteration changepoint classification vs. cold CLI startup")
+    if rank_corrs:
+        props_measured.append("Cross-machine rank correlation (Spearman ρ, Kendall τ, shared-cell counts)")
+
     return {
         "schema": "bench-suite-status-v1",
+        "workload": chosen_workload or "unknown",
         "generatedAt": merged["generated_at"],
         "gitRev": git_rev,
         "totalTrials": total_trials,
@@ -1087,15 +1219,7 @@ def build_status_suite_summary(
             "tracks": sorted({str(c.get("track") or "") for c in cells if c.get("track")}),
             "profiles": sorted({str(c.get("profile") or "") for c in cells if c.get("profile")}),
             "scaleSizes": scale_sizes,
-            "propertiesMeasured": [
-                "Runtime wall time (CLOCK_MONOTONIC_RAW, RCBD + Mytkowicz BENCH_PAD, 95% hierarchical bootstrap CI)",
-                "Cold compile time, check-only latency & incremental rebuilds (unchanged / leaf / shared / bad-edit on scale_funcs)",
-                "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
-                "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)",
-                "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
-                "V8 JIT multi-iteration changepoint steady-state vs. cold CLI startup",
-                "Cross-machine rank correlation (Spearman ρ, Kendall τ) across x86_64 and ARM64 replicates",
-            ],
+            "propertiesMeasured": props_measured,
         },
         "machineScorecard": pub_scorecard,
         "rankCorrelations": rank_corrs,
