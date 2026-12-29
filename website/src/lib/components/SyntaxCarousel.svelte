@@ -1,20 +1,21 @@
 <script lang="ts">
-  // Borderless horizontal carousel version of Playground's `SyntaxWheelChip`:
-  // shares the exact sticky-detent transfer function (`slidePosition`), rubber-band
-  // overscroll (`SLIDE_GIVE`), 240ms cubic-out settle RAF (`finishScrub`), and
-  // continuous `onScrubStart` / `onScrub(g)` / `onScrubEnd(target)` / `onSelect(target)`
-  // protocol so dragging, wheeling, or clicking drives `view-morph.ts` at 60fps.
+  // Borderless circular horizontal carousel version of Playground's `SyntaxWheelChip`:
+  // supports seamless wrap-around dragging, wheeling, clicking, and a repeating
+  // "hold on Disp -> fast-cycle all views -> return to Disp -> long hold" autoplay loop
+  // driving `view-morph.ts` at 60fps.
   import { onDestroy, onMount } from 'svelte'
   import { SYNTAX_VIEWS, SYNTAX_VIEW_ORDER, type SyntaxViewId } from '$lib/editor/syntax-options'
   import SyntaxWheelChip from '$lib/playground/SyntaxWheelChip.svelte'
-  import { SLIDE_GIVE, settleIndex, slidePosition } from './wheel-motion'
 
   interface Props {
     value: SyntaxViewId
     views?: readonly SyntaxViewId[]
     autoplay?: boolean
     showPlay?: boolean
-    autoplayIntervalMs?: number
+    initialHoldMs?: number
+    homeHoldMs?: number
+    stepHoldMs?: number
+    stepMorphMs?: number
     openHref?: string
     openTitle?: string
     onScrubStart?: () => boolean | void
@@ -28,7 +29,10 @@
     views = SYNTAX_VIEW_ORDER,
     autoplay = false,
     showPlay = false,
-    autoplayIntervalMs = 3400,
+    initialHoldMs = 2600,
+    homeHoldMs = 8000,
+    stepHoldMs = 460,
+    stepMorphMs = 340,
     openHref,
     openTitle = 'Open in Playground',
     onScrubStart,
@@ -38,15 +42,20 @@
   }: Props = $props()
 
   const ITEM_W = 84
-  const OVERSCROLL_SCALE = 0.28
   const DRAG_THRESHOLD_PX = 5
+  const REEL_COPIES = [-1, 0, 1] as const
 
   const metaMap = new Map(SYNTAX_VIEWS.map((v) => [v.id, v]))
-  const last = $derived(Math.max(0, views.length - 1))
+  const count = $derived(views.length)
   const currentIdx = $derived(Math.max(0, views.indexOf(value)))
 
-  function clamp(x: number, lo: number, hi: number): number {
-    return Math.max(lo, Math.min(hi, x))
+  function wrapIndex(i: number, n: number): number {
+    if (n <= 0) return 0
+    return ((i % n) + n) % n
+  }
+  function wrapPos(x: number, n: number): number {
+    if (n <= 0) return 0
+    return ((x % n) + n) % n
   }
   function lerp(a: number, b: number, t: number): number {
     return a + (b - a) * t
@@ -69,12 +78,11 @@
     startRaw: number
     moved: boolean
     captured: boolean
-    clickedId: SyntaxViewId | null
+    clickedSlot: number | null
   } | null = null
   let settleRaf = 0
   let wheelTimer: ReturnType<typeof setTimeout> | undefined
   let playing = $state(false)
-  let autoDir: 1 | -1 = 1
   let autoTimer: ReturnType<typeof setTimeout> | undefined
 
   function stopAutoTimer() {
@@ -84,25 +92,26 @@
     }
   }
 
+  function holdAfterLanding(idx: number): number {
+    if (idx === 0) return homeHoldMs
+    if (views[idx] === 'math') return stepHoldMs + 340
+    return stepHoldMs
+  }
+
   function stepAutoplay() {
-    if (!playing || last <= 0) return
+    if (!playing || count <= 1) return
     if (typeof document !== 'undefined' && document.hidden) {
-      scheduleAutoplay(autoplayIntervalMs)
+      scheduleAutoplay(1200)
       return
     }
     if (scrubbing || settleRaf || drag) {
-      scheduleAutoplay(autoplayIntervalMs)
+      scheduleAutoplay(stepHoldMs)
       return
     }
-    let next = currentIdx + autoDir
-    if (next > last || next < 0) {
-      autoDir = autoDir === 1 ? -1 : 1
-      next = clamp(currentIdx + autoDir, 0, last)
-    }
-    if (next !== currentIdx) {
-      animateToIndex(next, 520)
-    }
-    scheduleAutoplay(autoplayIntervalMs)
+    const nextSlot = currentIdx + 1
+    animateToSlot(nextSlot, stepMorphMs, (landedIdx) => {
+      if (playing) scheduleAutoplay(holdAfterLanding(landedIdx))
+    })
   }
 
   function scheduleAutoplay(delayMs: number) {
@@ -117,10 +126,14 @@
     stopAutoTimer()
   }
 
+  export function pause() {
+    pauseAutoplay()
+  }
+
   function takeControl() {
     pauseAutoplay()
     clearTimeout(wheelTimer)
-    if (scrubbing) animateToIndex(settleIndex(scrubG, last), 0)
+    if (scrubbing) animateToSlot(Math.round(scrubG), 0)
   }
 
   function togglePlay() {
@@ -128,27 +141,21 @@
       pauseAutoplay()
     } else {
       playing = true
-      scheduleAutoplay(360)
+      scheduleAutoplay(80)
     }
   }
 
   onMount(() => {
     if (autoplay && !prefersReducedMotion()) {
       playing = true
-      scheduleAutoplay(autoplayIntervalMs)
+      scheduleAutoplay(initialHoldMs)
     }
   })
 
   const displayG = $derived(scrubbing ? scrubG : currentIdx)
   const isContinuous = $derived(scrubbing && Math.abs(displayG - Math.round(displayG)) > 0.06)
-  const visG = $derived(
-    displayG < 0
-      ? displayG * OVERSCROLL_SCALE
-      : displayG > last
-        ? last + (displayG - last) * OVERSCROLL_SCALE
-        : displayG
-  )
-  const reelOffsetPx = $derived(-(visG * ITEM_W + ITEM_W / 2))
+  // 3 copies (`copy = -1, 0, +1`): copy 0 starts at `count * ITEM_W`.
+  const reelOffsetPx = $derived(-((displayG + count) * ITEM_W + ITEM_W / 2))
 
   function stopSettleRaf() {
     if (settleRaf) {
@@ -170,16 +177,28 @@
 
   function applySlide(nextRaw: number) {
     ensureScrubStarted()
-    const clamped = clamp(nextRaw, -SLIDE_GIVE, last + SLIDE_GIVE)
-    rawPos = clamped
-    const g = slidePosition(clamped, last)
-    scrubG = g
-    if (scrubNotified) onScrub?.(g)
+    // Keep position comfortably inside the 3-copy strip (`[-0.5*N, 1.5*N]`) so continuous dragging wraps seamlessly.
+    let pos = nextRaw
+    if (count > 0) {
+      while (pos >= count * 1.5) {
+        pos -= count
+        if (drag) drag.startRaw -= count
+      }
+      while (pos < -count * 0.5) {
+        pos += count
+        if (drag) drag.startRaw += count
+      }
+    }
+    rawPos = pos
+    scrubG = pos
+    if (scrubNotified) onScrub?.(wrapPos(pos, count))
   }
 
-  function animateToIndex(targetIdx: number, durMs: number) {
+  function animateToSlot(targetSlot: number, durMs: number, onDone?: (landedIdx: number) => void) {
     stopSettleRaf()
-    const targetId = views[targetIdx]
+    if (count <= 0) return
+    const landedIdx = wrapIndex(Math.round(targetSlot), count)
+    const targetId = views[landedIdx]
     if (!targetId) return
 
     ensureScrubStarted()
@@ -190,15 +209,18 @@
       settleRaf = 0
       const wasNotified = scrubNotified
       scrubNotified = false
+      scrubG = landedIdx
+      rawPos = landedIdx
       scrubbing = false
       if (wasNotified) onScrubEnd?.(targetId)
       else if (targetId !== value) onSelect(targetId)
+      onDone?.(landedIdx)
     }
 
-    if (dur <= 0 || Math.abs(targetIdx - fromG) < 0.001) {
-      scrubG = targetIdx
-      rawPos = targetIdx
-      if (scrubNotified) onScrub?.(targetIdx)
+    if (dur <= 0 || Math.abs(targetSlot - fromG) < 0.001) {
+      scrubG = landedIdx
+      rawPos = landedIdx
+      if (scrubNotified) onScrub?.(landedIdx)
       commit()
       return
     }
@@ -207,10 +229,10 @@
     const step = (now: number) => {
       const k = Math.min(1, (now - t0) / dur)
       const e = 1 - Math.pow(1 - k, 3)
-      const g = lerp(fromG, targetIdx, e)
+      const g = lerp(fromG, targetSlot, e)
       scrubG = g
       rawPos = g
-      if (scrubNotified) onScrub?.(g)
+      if (scrubNotified) onScrub?.(wrapPos(g, count))
       if (k < 1) {
         settleRaf = requestAnimationFrame(step)
       } else {
@@ -222,8 +244,7 @@
 
   function finishScrub() {
     if (!scrubbing) return
-    const targetIdx = settleIndex(scrubG, last)
-    animateToIndex(targetIdx, 240)
+    animateToSlot(Math.round(scrubG), 240)
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -231,15 +252,15 @@
     pauseAutoplay()
     clearTimeout(wheelTimer)
     stopSettleRaf()
-    const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-syn]')
-    const clickedId = (btn?.dataset.syn as SyntaxViewId | undefined) ?? null
+    const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-slot]')
+    const clickedSlot = btn?.dataset.slot != null ? Number(btn.dataset.slot) : null
     drag = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startRaw: scrubbing ? rawPos : currentIdx,
       moved: false,
       captured: false,
-      clickedId
+      clickedSlot: Number.isFinite(clickedSlot) ? clickedSlot : null
     }
   }
 
@@ -272,12 +293,10 @@
     }
     if (d.moved) {
       finishScrub()
-    } else if (allowClick && d.clickedId) {
-      const targetIdx = views.indexOf(d.clickedId)
-      if (targetIdx >= 0 && d.clickedId !== value) {
-        animateToIndex(targetIdx, 360)
-      } else if (scrubbing) {
-        finishScrub()
+    } else if (allowClick && d.clickedSlot != null) {
+      const clickedIdx = wrapIndex(d.clickedSlot, count)
+      if (clickedIdx !== currentIdx || scrubbing) {
+        animateToSlot(d.clickedSlot, 360)
       }
     } else if (scrubbing) {
       finishScrub()
@@ -299,13 +318,11 @@
     if (e.key === 'ArrowRight') {
       e.preventDefault()
       pauseAutoplay()
-      const next = Math.min(last, currentIdx + 1)
-      if (next !== currentIdx) animateToIndex(next, 320)
+      animateToSlot(currentIdx + 1, 320)
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault()
       pauseAutoplay()
-      const prev = Math.max(0, currentIdx - 1)
-      if (prev !== currentIdx) animateToIndex(prev, 320)
+      animateToSlot(currentIdx - 1, 320)
     }
   }
 
@@ -361,26 +378,31 @@
     <div class="hwheel-slot" class:cont={isContinuous} aria-hidden="true"></div>
     <div
       class="hwheel-reel"
-      class:scrub={scrubbing}
       style="transform: translate3d({reelOffsetPx}px, 0, 0);"
     >
-      {#each views as id, i (id)}
-        {@const m = metaMap.get(id)}
-        {@const isCur = Math.round(clamp(displayG, 0, last)) === i}
-        {@const itemOpacity = Math.max(0.24, 1 - Math.abs(i - displayG) * 0.24)}
-        <button
-          type="button"
-          role="option"
-          aria-selected={id === value}
-          tabindex="-1"
-          class="hwheel-item"
-          class:cur={isCur}
-          data-syn={id}
-          title={m?.summary ?? id}
-          style="width: {ITEM_W}px; opacity: {itemOpacity};"
-        >
-          {m?.label ?? id}
-        </button>
+      {#each REEL_COPIES as copy (copy)}
+        {#each views as id, i (`${copy}:${id}`)}
+          {@const slotIdx = copy * count + i}
+          {@const m = metaMap.get(id)}
+          {@const dist = Math.abs(slotIdx - displayG)}
+          {@const isCur = dist < 0.5}
+          {@const itemOpacity = Math.max(0.22, 1 - dist * 0.24)}
+          <button
+            type="button"
+            role="option"
+            aria-selected={copy === 0 && id === value}
+            aria-hidden={copy !== 0 ? true : undefined}
+            tabindex="-1"
+            class="hwheel-item"
+            class:cur={isCur}
+            data-syn={id}
+            data-slot={slotIdx}
+            title={m?.summary ?? id}
+            style="width: {ITEM_W}px; opacity: {itemOpacity};"
+          >
+            {m?.label ?? id}
+          </button>
+        {/each}
       {/each}
     </div>
   </div>
@@ -511,10 +533,6 @@
     display: flex;
     align-items: center;
     will-change: transform;
-    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .hwheel-reel.scrub {
-    transition: none;
   }
   .hwheel-item {
     flex: 0 0 auto;

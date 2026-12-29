@@ -2,6 +2,7 @@
   import "@fontsource-variable/fraunces";
   import "@fontsource-variable/inter";
   import "@fontsource-variable/jetbrains-mono";
+  import "katex/dist/katex.min.css";
   import "../app.css";
   import "../transitions.css";
   import { onMount, tick } from "svelte";

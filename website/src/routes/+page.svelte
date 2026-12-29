@@ -11,7 +11,14 @@
   import { disp } from "$lib/disp/client.svelte";
   import type { RunOutcome } from "$lib/disp/protocol";
   import Elapsed from "$lib/components/Elapsed.svelte";
-  import { SYNTAX_VIEW_ORDER, tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
+  import {
+    SYNTAX_VIEW_ORDER,
+    classifyEscapeLines,
+    tokenizeEscapeLine,
+    tokenizeViewLine,
+    type SyntaxViewId,
+  } from "$lib/editor/syntax-view";
+  import { renderMathLineHtml } from "$lib/editor/math-katex";
   import {
     createContinuousMorphOverlay,
     measureProjectedViewOffscreen,
@@ -47,6 +54,9 @@
   );
   const activeText = $derived(activePreset.views[activeSyntax]);
   const activeLines = $derived(activeText.split("\n"));
+  const activeEscapes = $derived(
+    activeSyntax === "disp" ? new Map() : classifyEscapeLines(activeLines),
+  );
   const importColumns = $derived(
     Math.max(...Object.values(activePreset.views).map((text) => text.indexOf("\n"))),
   );
@@ -86,6 +96,7 @@
   }
 
   async function run() {
+    carouselRef?.pause();
     if (running) return;
     clearRun();
     const id = runId;
@@ -112,12 +123,14 @@
   }
 
   function toggleBroken() {
+    carouselRef?.pause();
     stopMorph();
     broken = !broken;
     void run();
   }
 
   // ---- Real Playground `view-morph.ts` wiring for 60fps continuous scrubbing ----
+  let carouselRef: { pause(): void } | undefined;
   let codeStageWrapEl: HTMLDivElement | undefined = $state();
   let codeStageEl: HTMLDivElement | undefined = $state();
   let codeLinesEl: HTMLDivElement | undefined = $state();
@@ -206,20 +219,12 @@
 
   function handleSyntaxScrub(g: number) {
     if (!scrubOverlay || scrubSnaps.length === 0) return;
-    const last = scrubSnaps.length - 1;
-    let over = 0;
-    let clamped = g;
-    if (g < 0) {
-      over = g;
-      clamped = 0;
-    } else if (g > last) {
-      over = g - last;
-      clamped = last;
-    }
-    const lo = Math.max(0, Math.min(last, Math.floor(clamped)));
-    const hi = Math.max(0, Math.min(last, Math.ceil(clamped)));
-    const frac = lo === hi ? 0 : clamped - lo;
-    scrubOverlay.renderPair(scrubSnaps[lo], scrubSnaps[hi], frac, over);
+    const n = scrubSnaps.length;
+    const mod = ((g % n) + n) % n;
+    const lo = Math.floor(mod) % n;
+    const hi = (lo + 1) % n;
+    const frac = mod - Math.floor(mod);
+    scrubOverlay.renderPair(scrubSnaps[lo], scrubSnaps[hi], frac, 0);
   }
 
   function handleSyntaxScrubEnd(target: SyntaxViewId) {
@@ -258,6 +263,7 @@
 
   function handlePresetSelect(id: HomepagePresetId) {
     if (id === activePresetId) return;
+    carouselRef?.pause();
     clearRun();
     stopMorph();
     broken = false;
@@ -367,8 +373,9 @@
       <div class="code-naked">
         <div class="carousel-row">
           <SyntaxCarousel
+            bind:this={carouselRef}
             value={activeSyntax}
-            autoplay={false}
+            autoplay={true}
             showPlay={true}
             openHref={playgroundHref}
             openTitle="Open this preset in Playground"
@@ -537,11 +544,13 @@
               style:min-height={measuredMinHeight ? `${measuredMinHeight}px` : undefined}
             >
               {#each activeLines as line, idx (idx)}
-                {@const toks = tokenizeViewLine(line, activeSyntax)}
+                {@const escKind = activeEscapes.get(idx + 1)}
+                {@const katexHtml = activeSyntax === "math" ? renderMathLineHtml(line, Boolean(escKind)) : null}
+                {@const toks = katexHtml ? [] : escKind ? tokenizeEscapeLine(line, escKind) : tokenizeViewLine(line, activeSyntax)}
                 {@const perf = perfByLine.get(idx)}
-                <div class="cline">
+                <div class="cline" class:katex-line={Boolean(katexHtml)}>
                   <span class="cline-src"
-                    >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
+                    >{#if line.length === 0}&nbsp;{:else if katexHtml}<span class="math-katex-line">{@html katexHtml}</span>{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
                             class="svp-tok-{tk.role}">{tk.text}</span
                           >{/if}{/each}{/if}</span
                   >
@@ -1021,6 +1030,10 @@
   .cline {
     height: var(--line-h);
     line-height: var(--line-h);
+  }
+  .cline.katex-line {
+    height: auto;
+    min-height: var(--line-h);
   }
   .perf-row {
     margin-left: auto;

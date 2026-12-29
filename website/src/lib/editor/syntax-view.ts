@@ -2,8 +2,9 @@
 //
 // Canonical source stays Disp (so execution, typechecking, inline values, error spans,
 // and the Tree Inspector never break or get clobbered). This module projects any Disp
-// buffer into Haskell, Rust, Python, Scheme, or Elixir presentation syntax with exact
-// 1-to-1 line mapping (`viewToCanon` / `canonToView`) and lightweight semantic highlighting.
+// buffer into Haskell, Rust, Python, Scheme, Elixir, APL, Shell, Forth, or Math
+// presentation syntax with exact 1-to-1 line mapping (`viewToCanon` / `canonToView`)
+// and lightweight semantic highlighting.
 
 import { parseItems, isListLiteral, type Expr, type Param, type RecMember } from './parse.ts'
 
@@ -12,6 +13,13 @@ export * from './syntax-options'
 
 export type EscapeLineKind = 'single' | 'begin' | 'body' | 'end'
 
+const ESCAPE_SIGIL = '(?:\\/\\/|--|#|;|⍝|%|\\\\(?=\\s))'
+const RE_ESC_BEGIN = new RegExp(`^${ESCAPE_SIGIL}\\s*@disp-begin\\b`)
+const RE_ESC_END = new RegExp(`^${ESCAPE_SIGIL}\\s*@disp-end\\b`)
+const RE_ESC_SINGLE = new RegExp(`^${ESCAPE_SIGIL}\\s*@disp\\b`)
+const RE_TOK_SINGLE = new RegExp(`^(\\s*${ESCAPE_SIGIL}\\s*@disp\\b\\s*)(.*)$`)
+const RE_TOK_BODY = new RegExp(`^(\\s*${ESCAPE_SIGIL} ?)(.*)$`)
+
 /// Classify 1-based line numbers belonging to verbatim `@disp` escape islands (`@disp` or `@disp-begin`..`@disp-end`).
 export function classifyEscapeLines(docLines: string[]): Map<number, EscapeLineKind> {
   const out = new Map<number, EscapeLineKind>()
@@ -19,15 +27,15 @@ export function classifyEscapeLines(docLines: string[]): Map<number, EscapeLineK
   for (let i = 0; i < docLines.length; i++) {
     const t = docLines[i].trimStart()
     const ln = i + 1
-    if (/^(?:\/\/|--|#|;)\s*@disp-begin\b/.test(t)) {
+    if (RE_ESC_BEGIN.test(t)) {
       inBlock = true
       out.set(ln, 'begin')
-    } else if (/^(?:\/\/|--|#|;)\s*@disp-end\b/.test(t)) {
+    } else if (RE_ESC_END.test(t)) {
       out.set(ln, 'end')
       inBlock = false
     } else if (inBlock) {
       out.set(ln, 'body')
-    } else if (/^(?:\/\/|--|#|;)\s*@disp\b/.test(t)) {
+    } else if (RE_ESC_SINGLE.test(t)) {
       out.set(ln, 'single')
     }
   }
@@ -120,10 +128,10 @@ function formatStr(s: string): string {
 
 // ---- Per-language expression formatters -------------------------------------
 
-function fmtParam(p: Param, lang: SyntaxViewId): string {
+function fmtParam(p: Param, lang: SyntaxViewId, bound?: ReadonlySet<string>): string {
   const nm = p.name ?? '_'
   if (!p.type) return nm
-  const ty = fmtExpr(p.type, lang, 0)
+  const ty = fmtExpr(p.type, lang, 0, bound)
   switch (lang) {
     case 'haskell':
       return `(${nm} :: ${ty})`
@@ -134,72 +142,100 @@ function fmtParam(p: Param, lang: SyntaxViewId): string {
       return `(${nm} : ${ty})`
     case 'elixir':
       return `${nm}`
+    case 'forth':
+      return `${nm}:${ty}`
     default:
       return `${nm} : ${ty}`
   }
 }
 
-function fmtPi(params: Param[], body: Expr, lang: SyntaxViewId): string {
-  const ret = fmtExpr(body, lang, 0)
+function fmtPi(params: Param[], body: Expr, lang: SyntaxViewId, bound?: ReadonlySet<string>): string {
+  const ret = fmtExpr(body, lang, 0, bound)
   switch (lang) {
-    case 'compact': {
-      if (params.every((p) => !p.name && p.type)) {
-        const parts = params.map((p) => (p.type!.tag === 'binder' ? `(${fmtExpr(p.type!, lang, 0)})` : fmtExpr(p.type!, lang, 1)))
-        return `${parts.join(' -> ')} -> ${ret}`
-      }
-      return `{${params.map((p) => fmtParam(p, lang)).join(', ')}} -> ${ret}`
-    }
-    case 'dense': {
-      let cur = ret
-      for (let i = params.length - 1; i >= 0; i--) {
-        const p = params[i]
-        const dom = p.type ? fmtExpr(p.type, lang, 0) : 'Tree'
-        cur = p.name ? `^ ${p.name} ${dom} ${cur}` : `-> ${dom} ${cur}`
-      }
-      return cur
-    }
     case 'haskell': {
-      const parts = params.map((p) => (p.name && p.type ? `(${p.name} :: ${fmtExpr(p.type, lang, 0)})` : p.type ? fmtExpr(p.type, lang, 1) : (p.name ?? '_')))
+      const parts = params.map((p) => (p.name && p.type ? `(${p.name} :: ${fmtExpr(p.type, lang, 0, bound)})` : p.type ? fmtExpr(p.type, lang, 1, bound) : (p.name ?? '_')))
       return `${parts.join(' -> ')} -> ${ret}`
     }
     case 'rust': {
-      const parts = params.map((p) => (p.name && p.type ? `${p.name}: ${fmtExpr(p.type, lang, 0)}` : p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? '_')))
+      const parts = params.map((p) => (p.name && p.type ? `${p.name}: ${fmtExpr(p.type, lang, 0, bound)}` : p.type ? fmtExpr(p.type, lang, 0, bound) : (p.name ?? '_')))
       return `fn(${parts.join(', ')}) -> ${ret}`
     }
     case 'python': {
-      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? 'Any')))
+      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 0, bound) : (p.name ?? 'Any')))
       return `Callable[[${parts.join(', ')}], ${ret}]`
     }
     case 'scheme': {
-      const parts = params.map((p) => (p.name && p.type ? `(${p.name} : ${fmtExpr(p.type, lang, 0)})` : p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? '_')))
+      const parts = params.map((p) => (p.name && p.type ? `(${p.name} : ${fmtExpr(p.type, lang, 0, bound)})` : p.type ? fmtExpr(p.type, lang, 0, bound) : (p.name ?? '_')))
       return `(-> ${parts.join(' ')} ${ret})`
     }
     case 'elixir': {
-      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 0) : (p.name ?? '_')))
+      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 0, bound) : (p.name ?? '_')))
       return `(${parts.join(', ')} -> ${ret})`
     }
+    case 'apl': {
+      const parts = params.map((p) => (p.name && p.type ? `(${p.name} : ${fmtExpr(p.type, lang, 0, bound)})` : p.type ? fmtExpr(p.type, lang, 1, bound) : (p.name ?? '_')))
+      return `${parts.join(' → ')} → ${ret}`
+    }
+    case 'shell': {
+      const parts = params.map((p) => (p.name && p.type ? `(${p.name} : ${fmtExpr(p.type, lang, 0, bound)})` : p.type ? fmtExpr(p.type, lang, 1, bound) : (p.name ?? '_')))
+      return `${parts.join(' -> ')} -> ${ret}`
+    }
+    case 'forth': {
+      const parts = params.map((p) => (p.name && p.type ? `${p.name}:${fmtExpr(p.type, lang, 0, bound)}` : p.type ? fmtExpr(p.type, lang, 1, bound) : (p.name ?? '_')))
+      return `( ${parts.join(' ')} -- ${ret} )`
+    }
+    case 'math': {
+      if (params.some((p) => p.name && p.type)) {
+        const binders = params.map((p) => fmtParam(p, lang, bound)).join(', ')
+        return `∀(${binders}), ${ret}`
+      }
+      const parts = params.map((p) => (p.type ? fmtExpr(p.type, lang, 1, bound) : (p.name ?? '_')))
+      return `${parts.join(' → ')} → ${ret}`
+    }
     default:
-      return `{${params.map((p) => fmtParam(p, lang)).join(', ')}} -> ${ret}`
+      return `{${params.map((p) => fmtParam(p, lang, bound)).join(', ')}} -> ${ret}`
   }
 }
 
-function fmtLambda(params: Param[], body: Expr, lang: SyntaxViewId): string {
-  const b = fmtExpr(body, lang, 0)
+function fmtShellReturn(body: Expr, bound: ReadonlySet<string>): string {
+  if (body.tag === 'if') {
+    const c = fmtExpr(body.cond, 'shell', 0, bound)
+    const a = fmtShellReturn(body.thenBody, bound)
+    const b = fmtShellReturn(body.elseBody, bound)
+    return `if ${c}; then ${a}; else ${b}; fi`
+  }
+  if (body.tag === 'app') {
+    return fmtExpr(body, 'shell', 0, bound)
+  }
+  return `echo ${fmtExpr(body, 'shell', 0, bound)}`
+}
+
+function fmtLambda(params: Param[], body: Expr, lang: SyntaxViewId, bound?: ReadonlySet<string>): string {
   const names = params.map((p) => p.name ?? '_')
+  const nextBound = new Set(bound)
+  for (const nm of names) if (nm !== '_') nextBound.add(nm)
+  const b = fmtExpr(body, lang, 0, nextBound)
   switch (lang) {
-    case 'compact':
     case 'haskell':
       return `\\${names.join(' ')} -> ${b}`
-    case 'dense':
-      return `${names.map((n) => `\\ ${n}`).join(' ')} ${b}`
     case 'rust':
-      return `|${params.map((p) => fmtParam(p, lang)).join(', ')}| ${b}`
+      return `|${params.map((p) => fmtParam(p, lang, bound)).join(', ')}| ${b}`
     case 'python':
       return `lambda ${names.join(', ')}: ${b}`
     case 'scheme':
       return `(lambda (${names.join(' ')}) ${b})`
     case 'elixir':
       return `fn ${names.join(', ')} -> ${b} end`
+    case 'apl':
+      return `{${names.join(' ')} ⊢ ${b}}`
+    case 'shell': {
+      const locals = names.map((nm, i) => `${nm}=$${i + 1}`).join(' ')
+      return `{ local ${locals}; ${fmtShellReturn(body, nextBound)}; }`
+    }
+    case 'forth':
+      return `[: ${names.join(' ')} | ${b} ;]`
+    case 'math':
+      return names.length === 1 ? `${names[0]} ↦ ${b}` : `(${names.join(', ')}) ↦ ${b}`
     default:
       return `{${names.join(', ')}} => ${b}`
   }
@@ -231,21 +267,47 @@ const SUGAR_BINOP_MAP: Record<string, string> = {
   '||': '||',
 }
 
-function fmtBinOp(op: string, l: Expr, r: Expr, lang: SyntaxViewId, prec: number): string {
-  if (lang === 'scheme') return `(${op} ${fmtExpr(l, lang, 0)} ${fmtExpr(r, lang, 0)})`
-  if (lang === 'dense') return `${op} ${fmtExpr(l, lang, 0)} ${fmtExpr(r, lang, 0)}`
-  const a = fmtExpr(l, lang, 1)
-  const b = fmtExpr(r, lang, 1)
-  const s = `${a} ${op} ${b}`
-  return prec > 0 ? `(${s})` : s
+const APL_BINOP: Record<string, string> = {
+  '*': '×',
+  '==': '≡',
+  '!=': '≠',
+  '<=': '≤',
+  '>=': '≥',
+  '&&': '∧',
+  '||': '∨',
+  '++': ','
 }
 
-function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
+const MATH_BINOP: Record<string, string> = {
+  '*': '×',
+  '==': '=',
+  '!=': '≠',
+  '<=': '≤',
+  '>=': '≥',
+  '&&': '∧',
+  '||': '∨'
+}
+
+function fmtBinOp(op: string, l: Expr, r: Expr, lang: SyntaxViewId, prec: number, bound?: ReadonlySet<string>): string {
+  if (lang === 'scheme') return `(${op} ${fmtExpr(l, lang, 0, bound)} ${fmtExpr(r, lang, 0, bound)})`
+  if (lang === 'forth') {
+    const fOp = op === '==' ? '=' : op === '!=' ? '<>' : op
+    return `${fmtExpr(l, lang, 1, bound)} ${fmtExpr(r, lang, 1, bound)} ${fOp}`
+  }
+  const shownOp = lang === 'apl' ? (APL_BINOP[op] ?? op) : lang === 'math' ? (MATH_BINOP[op] ?? op) : op
+  const a = fmtExpr(l, lang, 1, bound)
+  const b = fmtExpr(r, lang, 1, bound)
+  const s = lang === 'shell' ? `$((${a} ${shownOp} ${b}))` : `${a} ${shownOp} ${b}`
+  return prec > 0 && lang !== 'shell' ? `(${s})` : s
+}
+
+function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0, bound?: ReadonlySet<string>): string {
   const list = listElements(e)
   if (list) {
-    const inner = list.map((x) => fmtExpr(x, lang, 0))
+    const inner = list.map((x) => fmtExpr(x, lang, 0, bound))
     if (lang === 'scheme') return list.length ? `(list ${inner.join(' ')})` : `'()`
-    if (lang === 'dense') return `[${inner.join(' ')}]`
+    if (lang === 'shell') return `(${inner.join(' ')})`
+    if (lang === 'forth') return `[ ${inner.join(' ')} ]`
     return `[${inner.join(', ')}]`
   }
 
@@ -257,6 +319,7 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
     case 'str':
       return formatStr(e.value)
     case 'var':
+      if (lang === 'shell' && bound?.has(e.name)) return `$${e.name}`
       return e.name
     case 'hole':
       return '_'
@@ -264,76 +327,93 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
       if (lang === 'scheme') return `(use${e.raw ? '_raw' : ''} ${formatStr(e.path)})`
       return `${e.raw ? 'use raw' : 'use'} ${formatStr(e.path)}`
     case 'proj':
-      if (lang === 'scheme') return `(get ${fmtExpr(e.target, lang, 2)} '${e.field})`
-      return `${fmtExpr(e.target, lang, 2)}.${e.field}`
+      if (lang === 'scheme') return `(get ${fmtExpr(e.target, lang, 2, bound)} '${e.field})`
+      return `${fmtExpr(e.target, lang, 2, bound)}.${e.field}`
     case 'try':
-      if (lang === 'scheme') return `(try ${fmtExpr(e.expr, lang, 0)})`
-      return `${fmtExpr(e.expr, lang, 2)}?`
+      if (lang === 'scheme') return `(try ${fmtExpr(e.expr, lang, 0, bound)})`
+      return `${fmtExpr(e.expr, lang, 2, bound)}?`
     case 'index':
-      if (lang === 'haskell') return `${fmtExpr(e.target, lang, 2)} !! ${fmtExpr(e.index, lang, 2)}`
-      if (lang === 'scheme') return `(list-ref ${fmtExpr(e.target, lang, 0)} ${fmtExpr(e.index, lang, 0)})`
-      return `${fmtExpr(e.target, lang, 2)}[${fmtExpr(e.index, lang, 0)}]`
+      if (lang === 'haskell') return `${fmtExpr(e.target, lang, 2, bound)} !! ${fmtExpr(e.index, lang, 2, bound)}`
+      if (lang === 'scheme') return `(list-ref ${fmtExpr(e.target, lang, 0, bound)} ${fmtExpr(e.index, lang, 0, bound)})`
+      return `${fmtExpr(e.target, lang, 2, bound)}[${fmtExpr(e.index, lang, 0, bound)}]`
     case 'ann': {
-      const ex = fmtExpr(e.expr, lang, 0)
-      const ty = fmtExpr(e.type, lang, 0)
+      const ex = fmtExpr(e.expr, lang, 0, bound)
+      const ty = fmtExpr(e.type, lang, 0, bound)
       if (lang === 'haskell') return `(${ex} :: ${ty})`
       if (lang === 'scheme') return `(: ${ex} ${ty})`
       return `(${ex} : ${ty})`
     }
     case 'path': {
-      const l = fmtExpr(e.lhs, lang, 1)
-      const r = fmtExpr(e.rhs, lang, 1)
+      const l = fmtExpr(e.lhs, lang, 1, bound)
+      const r = fmtExpr(e.rhs, lang, 1, bound)
       if (lang === 'scheme') return `(= ${l} ${r})`
+      if (lang === 'apl') return `${l} ≡ ${r}`
+      if (lang === 'forth') return `${l} ${r} =`
+      if (lang === 'math') return `${l} = ${r}`
       return `${l} == ${r}`
     }
     case 'app': {
       const { head, args } = flattenApp(e)
       if (head.tag === 'var' && args.length === 1 && head.name === '@sugar:not') {
-        const inner = fmtExpr(args[0], lang, 2)
-        if (lang === 'scheme') return `(not ${fmtExpr(args[0], lang, 0)})`
-        if (lang === 'dense') return `@ not ${fmtExpr(args[0], lang, 0)}`
-        if (lang === 'rust' || lang === 'compact' || lang === 'disp') return `!${inner}`
+        const inner = fmtExpr(args[0], lang, 2, bound)
+        if (lang === 'scheme') return `(not ${fmtExpr(args[0], lang, 0, bound)})`
+        if (lang === 'apl') return `~${inner}`
+        if (lang === 'forth') return `${inner} invert`
+        if (lang === 'math') return `¬${inner}`
+        if (lang === 'rust' || lang === 'disp' || lang === 'shell') return `!${inner}`
         return `not ${inner}`
+      }
+      if (lang === 'math' && head.tag === 'var' && head.name === 'Refine' && args.length === 2) {
+        const dom = fmtExpr(args[0], lang, 0, bound)
+        const pred = fmtExpr(args[1], lang, 2, bound)
+        return `{x ∈ ${dom} | ${pred}(x)}`
       }
       if (head.tag === 'var' && args.length === 2) {
         const mappedOp = SUGAR_BINOP_MAP[head.name]
         if (mappedOp && !(head.name === 'add' || head.name === 'sub' || head.name === 'mul' || head.name === 'eq')) {
-          return fmtBinOp(mappedOp, args[0], args[1], lang, prec)
+          return fmtBinOp(mappedOp, args[0], args[1], lang, prec, bound)
         }
-        if (mappedOp && (lang === 'scheme' || lang === 'dense')) {
-          return fmtBinOp(mappedOp, args[0], args[1], lang, prec)
+        if (mappedOp && (lang === 'scheme' || lang === 'forth')) {
+          return fmtBinOp(mappedOp, args[0], args[1], lang, prec, bound)
         }
       }
-      if (lang === 'dense') {
-        const prefix = '@ '.repeat(args.length)
-        return `${prefix}${fmtExpr(head, lang, 0)} ${args.map((a) => fmtExpr(a, lang, 0)).join(' ')}`
-      }
-      if (lang === 'haskell' || lang === 'compact') {
-        const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2) : `(${fmtExpr(head, lang, 0)})`
-        const as = args.map((a) => (isAtomExpr(a) || a.tag === 'proj' ? fmtExpr(a, lang, 2) : `(${fmtExpr(a, lang, 0)})`))
+      if (lang === 'haskell' || lang === 'apl') {
+        const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2, bound) : `(${fmtExpr(head, lang, 0, bound)})`
+        const as = args.map((a) => (isAtomExpr(a) || a.tag === 'proj' ? fmtExpr(a, lang, 2, bound) : `(${fmtExpr(a, lang, 0, bound)})`))
         const s = `${h} ${as.join(' ')}`
         return prec > 1 ? `(${s})` : s
       }
-      if (lang === 'scheme') {
-        return `(${[fmtExpr(head, lang, 0), ...args.map((a) => fmtExpr(a, lang, 0))].join(' ')})`
+      if (lang === 'shell') {
+        const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2, bound) : `(${fmtExpr(head, lang, 0, bound)})`
+        const as = args.map((a) => {
+          if (a.tag === 'app') return `"$(${fmtExpr(a, lang, 0, bound)})"`
+          if (a.tag === 'binder' && a.fat) return fmtExpr(a, lang, 0, bound)
+          return isAtomExpr(a) || a.tag === 'proj' ? fmtExpr(a, lang, 2, bound) : `(${fmtExpr(a, lang, 0, bound)})`
+        })
+        const s = `${h} ${as.join(' ')}`
+        return prec > 1 ? `"$(${s})"` : s
       }
-      const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2) : `(${fmtExpr(head, lang, 0)})`
-      return `${h}(${args.map((a) => fmtExpr(a, lang, 0)).join(', ')})`
+      if (lang === 'forth') {
+        const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2, bound) : `{ ${fmtExpr(head, lang, 0, bound)} }`
+        const as = args.map((a) => (a.tag === 'app' ? `{ ${fmtExpr(a, lang, 0, bound)} }` : fmtExpr(a, lang, 1, bound)))
+        return `${as.join(' ')} ${h}`
+      }
+      if (lang === 'scheme') {
+        return `(${[fmtExpr(head, lang, 0, bound), ...args.map((a) => fmtExpr(a, lang, 0, bound))].join(' ')})`
+      }
+      const h = isAtomExpr(head) || head.tag === 'proj' ? fmtExpr(head, lang, 2, bound) : `(${fmtExpr(head, lang, 0, bound)})`
+      return `${h}(${args.map((a) => fmtExpr(a, lang, 0, bound)).join(', ')})`
     }
     case 'binder': {
       const { params, body } = collectBinders(e, Boolean(e.fat))
-      const out = e.fat ? fmtLambda(params, body, lang) : fmtPi(params, body, lang)
-      return prec > 0 && lang !== 'scheme' && lang !== 'dense' ? `(${out})` : out
+      const out = e.fat ? fmtLambda(params, body, lang, bound) : fmtPi(params, body, lang, bound)
+      return prec > 0 && lang !== 'scheme' && lang !== 'forth' ? `(${out})` : out
     }
     case 'if': {
-      const c = fmtExpr(e.cond, lang, 0)
-      const a = fmtExpr(e.thenBody, lang, 0)
-      const b = fmtExpr(e.elseBody, lang, 0)
+      const c = fmtExpr(e.cond, lang, 0, bound)
+      const a = fmtExpr(e.thenBody, lang, 0, bound)
+      const b = fmtExpr(e.elseBody, lang, 0, bound)
       switch (lang) {
-        case 'compact':
-          return `if ${c} ? ${a} : ${b}`
-        case 'dense':
-          return `? ${c} ${a} ${b}`
         case 'haskell':
           return `if ${c} then ${a} else ${b}`
         case 'rust':
@@ -344,43 +424,52 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
           return `(if ${c} ${a} ${b})`
         case 'elixir':
           return `if ${c}, do: ${a}, else: ${b}`
+        case 'apl':
+          return prec > 0 ? `(${c}: ${a} ⋄ ${b})` : `${c}: ${a} ⋄ ${b}`
+        case 'shell':
+          return `if ${c}; then ${a}; else ${b}; fi`
+        case 'forth':
+          return `${c} if ${a} else ${b} then`
+        case 'math':
+          return `(${a} if ${c}, ${b} otherwise)`
         default:
           return `if ${c} then ${a} else ${b}`
       }
     }
     case 'match': {
-      const cond = fmtExpr(e.cond, lang, 0)
+      const cond = fmtExpr(e.cond, lang, 0, bound)
       const arms = e.arms.map((arm) => {
         const pat = arm.binders.length
-          ? lang === 'haskell'
+          ? lang === 'haskell' || lang === 'apl'
             ? `${arm.pat} ${arm.binders.join(' ')}`
             : lang === 'scheme'
               ? `(${arm.pat} ${arm.binders.join(' ')})`
               : `${arm.pat}(${arm.binders.join(', ')})`
           : arm.pat
-        const body = fmtExpr(arm.body, lang, 0)
+        const body = fmtExpr(arm.body, lang, 0, bound)
         switch (lang) {
-          case 'compact':
           case 'haskell':
           case 'elixir':
             return `${pat} -> ${body}`
-          case 'dense':
-            return `${pat} ${body}`
+          case 'apl':
+            return `${pat}: ${body}`
+          case 'math':
+            return `${pat} ↦ ${body}`
           case 'rust':
             return `${pat} => ${body}`
           case 'python':
             return `case ${pat}: ${body}`
           case 'scheme':
             return `[${pat} ${body}]`
+          case 'shell':
+            return `${pat}) ${body} ;;`
+          case 'forth':
+            return `${pat} of ${body} endof`
           default:
             return `${pat} => ${body}`
         }
       })
       switch (lang) {
-        case 'compact':
-          return `match ${cond} { ${arms.join('; ')} }`
-        case 'dense':
-          return `~ ${cond} { ${arms.join('; ')} }`
         case 'haskell':
           return `case ${cond} of { ${arms.join('; ')} }`
         case 'rust':
@@ -391,6 +480,14 @@ function fmtExpr(e: Expr, lang: SyntaxViewId, prec = 0): string {
           return `(match ${cond} ${arms.join(' ')})`
         case 'elixir':
           return `case ${cond} do ${arms.join('; ')} end`
+        case 'apl':
+          return `{${cond} ⊢ ${arms.join(' ⋄ ')}}`
+        case 'shell':
+          return `case ${cond} in ${arms.join(' ')} esac`
+        case 'forth':
+          return `${cond} case ${arms.join(' ')} endcase`
+        case 'math':
+          return `match ${cond} { ${arms.join('; ')} }`
         default:
           return `match ${cond} { ${arms.join('; ')} }`
       }
@@ -435,10 +532,6 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       if (target.tag === 'use') {
         const path = formatStr(target.path)
         switch (lang) {
-          case 'compact':
-            return `open use ${target.raw ? 'raw ' : ''}${path}`
-          case 'dense':
-            return `>${target.raw ? 'raw' : ''} ${path}`
           case 'haskell':
             return `import ${target.raw ? 'raw ' : ''}${path}`
           case 'rust':
@@ -449,6 +542,14 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
             return `(open (use${target.raw ? '_raw' : ''} ${path}))`
           case 'elixir':
             return `import ${path}${target.raw ? ' # raw' : ''}`
+          case 'apl':
+            return `⎕CY ${path}${target.raw ? '  ⍝ raw' : ''}`
+          case 'shell':
+            return `source ${path}${target.raw ? '  # raw' : ''}`
+          case 'forth':
+            return `include ${path}${target.raw ? '  \\ raw' : ''}`
+          case 'math':
+            return `open ${target.raw ? 'raw ' : ''}${path}`
         }
       }
       return lang === 'scheme' ? `(open ${fmtExpr(m.expr, lang, 0)})` : `open ${fmtExpr(m.expr, lang, 0)}`
@@ -459,10 +560,6 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       const l = fmtExpr(rawLhs, lang, 0)
       const r = fmtExpr(m.rhs, lang, 0)
       switch (lang) {
-        case 'compact':
-          return `test ${l} = ${r}`
-        case 'dense':
-          return `! ${l} ${r}`
         case 'haskell':
           return `test ${l} == ${r}`
         case 'rust':
@@ -473,6 +570,17 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
           return `(test ${l} ${r})`
         case 'elixir':
           return `assert ${l} == ${r}`
+        case 'apl':
+          return `⊢ ${l} ≡ ${r}`
+        case 'shell': {
+          const lhsShell = rawLhs.tag === 'app' ? `"$(${l})"` : l
+          const rhsShell = m.rhs.tag === 'app' ? `"$(${r})"` : r
+          return `test ${lhsShell} = ${rhsShell}`
+        }
+        case 'forth':
+          return `T{ ${l} -> ${r} }T`
+        case 'math':
+          return `⊢ ${l} = ${r}`
         default:
           return `test ${l} = ${r}`
       }
@@ -485,10 +593,6 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
       const val = fmtExpr(m.body, lang, 0)
       const ty = m.type ? fmtExpr(m.type, lang, 0) : null
       switch (lang) {
-        case 'compact':
-          return `let ${m.name}${ty ? ` : ${ty}` : ''} := ${val}`
-        case 'dense':
-          return ty ? `: ${m.name} ${ty} ${val}` : `:= ${m.name} ${val}`
         case 'haskell':
           return `${m.name}${ty ? ` :: ${ty}` : ''} = ${val}`
         case 'rust':
@@ -499,6 +603,14 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
           return `(let ((${m.name} ${val})))`
         case 'elixir':
           return `${m.name} = ${val}`
+        case 'apl':
+          return `${m.name}${ty ? ` : ${ty}` : ''} ← ${val}`
+        case 'shell':
+          return `local ${m.name}=${m.body.tag === 'app' ? `$(${val})` : val}`
+        case 'forth':
+          return `${val} value ${m.name}`
+        case 'math':
+          return `let ${m.name}${ty ? ` : ${ty}` : ''} ≜ ${val}`
         default:
           return `let ${m.name} := ${val}`
       }
@@ -526,15 +638,9 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
           type: p.type ?? paramTypes[i] ?? null
         }))
         const retStr = retType ? fmtExpr(retType, lang, 0) : null
-        const b = fmtExpr(body, lang, 0)
+        const bound = new Set(names.filter((nm) => nm !== '_'))
+        const b = fmtExpr(body, lang, 0, bound)
         switch (lang) {
-          case 'compact':
-            return `${isPrivate ? 'let ' : ''}${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} := \\${names.join(' ')} -> ${b}`
-          case 'dense': {
-            const lam = `${names.map((n) => `\\ ${n}`).join(' ')} ${b}`
-            if (ty) return `: ${m.name} ${ty} ${lam}`
-            return `${isPrivate ? ':=' : '='} ${m.name} ${lam}`
-          }
           case 'haskell':
             return ty
               ? `${headPrefix}${m.name} :: ${ty}\n${headPrefix}${m.name} ${names.join(' ')} = ${b}`
@@ -547,15 +653,25 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
             return `(define (${m.name} ${names.join(' ')}) ${b})`
           case 'elixir':
             return `${isPrivate ? 'defp' : 'def'} ${m.name}(${names.join(', ')}), do: ${b}`
+          case 'apl':
+            return `${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} ← {${names.join(' ')} ⊢ ${b}}`
+          case 'shell': {
+            const locals = names.map((nm, i) => `${nm}=$${i + 1}`).join(' ')
+            return `${m.name}() { local ${locals}; ${fmtShellReturn(body, bound)}; }`
+          }
+          case 'forth': {
+            const inSig = typedParams.map((p) => fmtParam(p, lang)).join(' ')
+            const outSig = retStr ? ` ${retStr}` : ''
+            return `: ${m.name} ( ${inSig} --${outSig} )  ${b} ;`
+          }
+          case 'math': {
+            const lam = names.length === 1 ? `${names[0]} ↦ ${b}` : `(${names.join(', ')}) ↦ ${b}`
+            return `${isPrivate ? 'let ' : ''}${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} ≜ ${lam}`
+          }
         }
       }
       const val = fmtExpr(m.value, lang, 0)
       switch (lang) {
-        case 'compact':
-          return `${isPrivate ? 'let ' : ''}${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} := ${val}`
-        case 'dense':
-          if (ty) return `: ${m.name} ${ty} ${val}`
-          return `${isPrivate ? ':=' : '='} ${m.name} ${val}`
         case 'haskell':
           return `${headPrefix}${m.name}${ty ? ` :: ${ty}` : ''} = ${val}`
         case 'rust':
@@ -566,6 +682,14 @@ function fmtMember(m: RecMember, lang: SyntaxViewId): string {
           return ty ? `(define ${m.name} (: ${val} ${ty}))` : `(define ${m.name} ${val})`
         case 'elixir':
           return `${headPrefix}${m.name} = ${val}`
+        case 'apl':
+          return `${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} ← ${val}`
+        case 'shell':
+          return `${isPrivate ? 'local ' : ''}${m.name}=${m.value.tag === 'app' ? `$(${val})` : val}`
+        case 'forth':
+          return `${val} constant ${m.name}`
+        case 'math':
+          return `${isPrivate ? 'let ' : ''}${headPrefix}${m.name}${ty ? ` : ${ty}` : ''} ≜ ${val}`
         default:
           return `${m.name} := ${val}`
       }
@@ -580,13 +704,25 @@ const LANG_KEYWORDS: Record<SyntaxViewId, Set<string>> = {
     'open', 'use', 'raw', 'let', 'rec', 'test', 'if', 'then', 'else', 'match',
     'given', 'export', 'guard', 'record', 'enum', 'impl', 'mutual', 'true', 'false'
   ]),
-  compact: new Set(['open', 'use', 'raw', 'let', 'test', 'if', 'else', 'match', 'given', 'export', 'guard']),
-  dense: new Set(['raw', 'true', 'false']),
   haskell: new Set(['import', 'raw', 'test', 'if', 'then', 'else', 'case', 'of', 'let', 'in', 'where', 'export', 'open']),
   rust: new Set(['use', 'raw', 'pub', 'fn', 'let', 'const', 'if', 'else', 'match', 'assert_eq', 'export', 'open']),
   python: new Set(['from', 'import', 'def', 'return', 'lambda', 'if', 'else', 'assert', 'match', 'case', 'export', 'open']),
   scheme: new Set(['open', 'use', 'use_raw', 'define', 'lambda', 'if', 'match', 'test', 'let', 'list', 'dict', 'record', 'enum', 'export', 'decl', 'get']),
   elixir: new Set(['import', 'def', 'defp', 'fn', 'end', 'do', 'if', 'else', 'case', 'assert', 'export', 'open']),
+  apl: new Set(['⎕CY', 'raw', 'export', 'open']),
+  shell: new Set(['source', 'local', 'if', 'then', 'else', 'fi', 'echo', 'test', 'case', 'in', 'esac', 'export', 'open']),
+  forth: new Set(['include', 'if', 'else', 'then', 'assert', 'constant', 'value', 'invert', 'case', 'of', 'endof', 'endcase', 'export', 'open']),
+  math: new Set(['open', 'raw', 'let', 'if', 'otherwise', 'match', 'export'])
+}
+
+function isCommentStart(line: string, i: number, cmt: string): boolean {
+  if (!line.startsWith(cmt, i)) return false
+  if (cmt === '\\') {
+    const prevOk = i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t'
+    const nextOk = i + 1 >= line.length || line[i + 1] === ' ' || line[i + 1] === '\t'
+    return prevOk && nextOk
+  }
+  return true
 }
 
 export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] {
@@ -598,7 +734,7 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
 
   while (i < n) {
     // Line comment
-    if (line.startsWith(meta.comment, i)) {
+    if (isCommentStart(line, i, meta.comment)) {
       out.push({ role: 'cmt', text: line.slice(i) })
       break
     }
@@ -610,8 +746,13 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
       i = j
       continue
     }
-    // String literal
+    // String literal (including Shell `"$(...)"` command substitutions tokenized cleanly inside)
     if (line[i] === '"') {
+      if (lang === 'shell' && line.startsWith('"$(', i)) {
+        out.push({ role: 'punct', text: '"$(' })
+        i += 3
+        continue
+      }
       let j = i + 1
       while (j < n && line[j] !== '"') {
         if (line[j] === '\\' && j + 1 < n) j++
@@ -619,6 +760,19 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
       }
       if (j < n) j++
       out.push({ role: 'str', text: line.slice(i, j) })
+      i = j
+      continue
+    }
+    if (lang === 'shell' && line.startsWith(')"', i)) {
+      out.push({ role: 'punct', text: ')"' })
+      i += 2
+      continue
+    }
+    // APL system quad command (`⎕CY`)
+    if (lang === 'apl' && line[i] === '⎕') {
+      let j = i + 1
+      while (j < n && /[A-Za-z0-9_]/.test(line[j])) j++
+      out.push({ role: 'kw', text: line.slice(i, j) })
       i = j
       continue
     }
@@ -630,6 +784,12 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
       i = j
       continue
     }
+    // Forth ANS test delimiters `T{` and `}T`
+    if (lang === 'forth' && (line.startsWith('T{', i) || line.startsWith('}T', i))) {
+      out.push({ role: 'kw', text: line.slice(i, i + 2) })
+      i += 2
+      continue
+    }
     // Identifier / keyword / type
     if (/[A-Za-z_]/.test(line[i])) {
       let j = i + 1
@@ -637,22 +797,19 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
       const word = line.slice(i, j)
       // Check if this identifier is a definition head
       const prevNonWs = [...out].reverse().find((t) => t.text.trim().length > 0)
-      const isDenseDef =
-        lang === 'dense' &&
-        prevNonWs?.role === 'op' &&
-        ['=', ':', ':='].includes(prevNonWs.text) &&
-        out.filter((t) => t.text.trim().length > 0).length === 1
       const restTrimmed = line.slice(j).trimStart()
-      const isCompactDef =
-        (lang === 'compact' || lang === 'disp') &&
-        (!prevNonWs || (prevNonWs.role === 'kw' && prevNonWs.text === 'let')) &&
-        (restTrimmed.startsWith(':=') || restTrimmed.startsWith(':'))
+      const isHeadDef =
+        ((lang === 'disp' || lang === 'apl' || lang === 'math') &&
+          (!prevNonWs || (prevNonWs.role === 'kw' && prevNonWs.text === 'let')) &&
+          (restTrimmed.startsWith(':=') || restTrimmed.startsWith(':') || restTrimmed.startsWith('←') || restTrimmed.startsWith('≜'))) ||
+        (lang === 'shell' && !prevNonWs && (restTrimmed.startsWith('()') || restTrimmed.startsWith('='))) ||
+        (lang === 'forth' && prevNonWs?.text === ':' && out.filter((t) => t.text.trim().length > 0).length === 1) ||
+        (lang === 'forth' && prevNonWs?.role === 'kw' && (prevNonWs.text === 'constant' || prevNonWs.text === 'value'))
       const role: ViewTokenRole = kws.has(word)
         ? 'kw'
         : /^[A-Z]/.test(word)
           ? 'type'
-          : isDenseDef ||
-              isCompactDef ||
+          : isHeadDef ||
               (out.length >= 2 && out[out.length - 2].role === 'kw' && ['fn', 'def', 'defp', 'define', 'const'].includes(out[out.length - 2].text))
             ? 'def'
             : 'var'
@@ -662,15 +819,19 @@ export function tokenizeViewLine(line: string, lang: SyntaxViewId): ViewToken[] 
     }
     // Multi-char operators
     const two = line.slice(i, i + 2)
-    if (['->', '=>', '::', ':=', '==', '!=', '<=', '>=', '++', '|>', '<-', '!!'].includes(two)) {
-      out.push({ role: 'op', text: two })
+    if (['->', '=>', '::', ':=', '==', '!=', '<=', '>=', '++', '|>', '<-', '!!', '--', '[:', ';]', '<>'].includes(two)) {
+      out.push({ role: two === '[:' || two === ';]' ? 'punct' : 'op', text: two })
       i += 2
       continue
     }
-    // Punctuation vs operator
+    // Punctuation vs operator (including Unicode APL/Math symbols)
     const ch = line[i]
-    const role: ViewTokenRole = /[()[\]{},;.]/.test(ch) ? 'punct' : 'op'
-    out.push({ role, text: ch })
+    if (ch === '⊢' || ch === '∀') {
+      out.push({ role: 'kw', text: ch })
+    } else {
+      const role: ViewTokenRole = /[()[\]{},;.]/.test(ch) ? 'punct' : 'op'
+      out.push({ role, text: ch })
+    }
     i++
   }
   return out
@@ -683,14 +844,14 @@ export function tokenizeEscapeLine(line: string, kind: EscapeLineKind): ViewToke
     return [{ role: 'cmt', text: line }]
   }
   if (kind === 'single') {
-    const m = line.match(/^(\s*(?:\/\/|--|#|;)\s*@disp\b\s*)(.*)$/)
+    const m = line.match(RE_TOK_SINGLE)
     if (!m) return [{ role: 'cmt', text: line }]
     const out: ViewToken[] = [{ role: 'cmt', text: m[1] }]
     if (m[2].length > 0) out.push(...tokenizeViewLine(m[2], 'disp'))
     return out
   }
   // 'body' line inside `@disp-begin` .. `@disp-end`: strip leading comment sigil + single space
-  const m = line.match(/^(\s*(?:\/\/|--|#|;) ?)(.*)$/)
+  const m = line.match(RE_TOK_BODY)
   if (!m) return tokenizeViewLine(line, 'disp')
   const out: ViewToken[] = [{ role: 'cmt', text: m[1] }]
   if (m[2].length > 0) out.push(...tokenizeViewLine(m[2], 'disp'))
@@ -699,7 +860,7 @@ export function tokenizeEscapeLine(line: string, kind: EscapeLineKind): ViewToke
 
 // ---- Main projector ---------------------------------------------------------
 
-/// Split an unquoted trailing comment starting with `cmt` (`//`, `--`, `#`, `;`) from `line`.
+/// Split an unquoted trailing comment starting with `cmt` (`//`, `--`, `#`, `;`, `⍝`, `\`, `%`) from `line`.
 export function splitTrailingComment(line: string, cmt: string): { code: string; comment: string | null } {
   let inStr = false
   for (let i = 0; i < line.length; i++) {
@@ -708,7 +869,7 @@ export function splitTrailingComment(line: string, cmt: string): { code: string;
       inStr = !inStr
       continue
     }
-    if (!inStr && line.startsWith(cmt, i)) {
+    if (!inStr && isCommentStart(line, i, cmt)) {
       return { code: line.slice(0, i).trimEnd(), comment: line.slice(i) }
     }
   }

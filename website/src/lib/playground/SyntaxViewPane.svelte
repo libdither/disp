@@ -30,6 +30,7 @@
     tokenizeViewLine,
     type SyntaxViewId
   } from '$lib/editor/syntax-view'
+  import { renderMathLineHtml } from '$lib/editor/math-katex'
   import {
     projectDispWithLens,
     putViewToCanonical,
@@ -158,6 +159,57 @@
     }
     return b.finish()
   }
+
+  class MathKatexWidget extends WidgetType {
+    html: string
+    constructor(html: string) {
+      super()
+      this.html = html
+    }
+    override eq(other: MathKatexWidget): boolean {
+      return this.html === other.html
+    }
+    override toDOM(): HTMLElement {
+      const el = document.createElement('span')
+      el.className = 'math-katex-line'
+      el.innerHTML = this.html
+      return el
+    }
+    override ignoreEvent(): boolean {
+      return false
+    }
+  }
+
+  function buildMathKatexDecos(state: EditorState, lang: SyntaxViewId, editingLine: number | null): DecorationSet {
+    if (lang !== 'math') return Decoration.none
+    const b = new RangeSetBuilder<Decoration>()
+    const allLines: string[] = []
+    for (let ln = 1; ln <= state.doc.lines; ln++) allLines.push(state.doc.line(ln).text)
+    const escMap = classifyEscapeLines(allLines)
+    for (let ln = 1; ln <= state.doc.lines; ln++) {
+      if (ln === editingLine) continue
+      const line = state.doc.line(ln)
+      const html = renderMathLineHtml(line.text, escMap.has(ln))
+      if (html && line.from < line.to) {
+        b.add(line.from, line.to, Decoration.replace({ widget: new MathKatexWidget(html) }))
+      }
+    }
+    return b.finish()
+  }
+
+  const mathKatexField = StateField.define<DecorationSet>({
+    create: () => Decoration.none,
+    update(deco, tr) {
+      if (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(setViewLangEffect))) {
+        const lang = tr.state.field(viewLangField)
+        const editingLine =
+          lang === 'math' && cmView?.hasFocus ? tr.state.doc.lineAt(tr.state.selection.main.head).number : null
+        return buildMathKatexDecos(tr.state, lang, editingLine)
+      }
+      return deco
+    },
+    provide: (f) => EditorView.decorations.from(f)
+  })
 
   const tokenHighlightField = StateField.define<DecorationSet>({
     create: () => Decoration.none,
@@ -430,6 +482,7 @@
         ]),
         viewLangField,
         tokenHighlightField,
+        mathKatexField,
         badgesField,
         synWasmAutocompleteExtension(
           () => synEngine,
