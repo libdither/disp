@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { tokenizeViewLine } from '../src/lib/editor/syntax-view.ts'
+import { mathLineToLatex, renderMathLineHtml } from '../src/lib/editor/math-katex.ts'
 import { isWrapReflow, splitCommentToken, tagLineTokens } from '../src/lib/editor/view-morph.ts'
 
 describe('view-morph atomic tokenization and wrap-reflow classification', () => {
@@ -10,6 +11,9 @@ describe('view-morph atomic tokenization and wrap-reflow classification', () => 
       "# `:` is verified by disp's self-hosted kernel for EVERY input, not just tests.",
       '-- Does adding one to any natural number always give a natural number?',
       '; Is 3 a natural number?',
+      '⍝ APL comment line',
+      '\\ Forth comment line',
+      '% Math comment line',
       '  /// doc comment'
     ]) {
       const atoms = splitCommentToken(line)
@@ -18,6 +22,15 @@ describe('view-morph atomic tokenization and wrap-reflow classification', () => 
       assert.ok(sigil, `expected sigil in ${line}`)
       assert.ok(atoms.some((a) => a.kind === 'word'))
     }
+  })
+
+  it('renders Math view code lines to KaTeX HTML while leaving comments and escapes untouched', () => {
+    assert.equal(mathLineToLatex('% A comment'), null)
+    assert.equal(mathLineToLatex('% @disp raw_thing', true), null)
+    const defTex = mathLineToLatex('bool_to_nat : Bool → Nat ≜ b ↦ (1 if b, 0 otherwise)')
+    assert.ok(defTex && defTex.includes('\\begin{cases}') && defTex.includes('\\mathbb{B}') && defTex.includes('\\mathbb{N}'))
+    const html = renderMathLineHtml('bool_to_nat : Bool → Nat ≜ b ↦ (1 if b, 0 otherwise)')
+    assert.ok(html && html.includes('class="katex"'))
   })
 
   it('pairs comment sigils as syntax slots and every comment word as identical atoms across dialects', () => {

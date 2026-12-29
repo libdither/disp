@@ -1,4 +1,14 @@
-export type SyntaxViewId = 'disp' | 'compact' | 'dense' | 'haskell' | 'rust' | 'python' | 'scheme' | 'elixir'
+export type SyntaxViewId =
+  | 'disp'
+  | 'haskell'
+  | 'rust'
+  | 'python'
+  | 'scheme'
+  | 'elixir'
+  | 'apl'
+  | 'shell'
+  | 'forth'
+  | 'math'
 
 export type SyntaxViewGroup = 'dialect' | 'skin'
 
@@ -34,39 +44,6 @@ export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
     ]
   },
   {
-    id: 'compact',
-    label: 'Compact',
-    group: 'dialect',
-    summary: 'Human-terse Disp dialect (same Disp semantics)',
-    comment: '//',
-    ext: 'c.disp',
-    cheatSheet: [
-      { syntax: 'f := v', meaning: 'def' },
-      { syntax: 'f : T := v', meaning: 'typed' },
-      { syntax: '\\x -> b', meaning: 'lambda' },
-      { syntax: 'if c ? t : e', meaning: 'branch' },
-      { syntax: 'f(x)', meaning: 'call' },
-      { syntax: 'test l = r', meaning: 'test' }
-    ]
-  },
-  {
-    id: 'dense',
-    label: 'Dense',
-    group: 'dialect',
-    summary: 'Prefix token-terse Disp dialect for LLMs (same Disp semantics)',
-    comment: '//',
-    ext: 'd.disp',
-    cheatSheet: [
-      { syntax: '= f v', meaning: 'def' },
-      { syntax: ': f T v', meaning: 'typed' },
-      { syntax: '\\ x b', meaning: 'lambda' },
-      { syntax: '? c t e', meaning: 'branch' },
-      { syntax: '@ f x', meaning: 'call' },
-      { syntax: '! l r', meaning: 'test' },
-      { syntax: '>raw "p"', meaning: 'open raw' }
-    ]
-  },
-  {
     id: 'haskell',
     label: 'Haskell',
     group: 'skin',
@@ -79,7 +56,7 @@ export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
       { syntax: '\\x -> b', meaning: 'lambda' },
       { syntax: 'if c then t else e', meaning: 'branch' },
       { syntax: 'f x y', meaning: 'call' },
-      { syntax: 'test l = r', meaning: 'test' }
+      { syntax: 'test l == r', meaning: 'test' }
     ]
   },
   {
@@ -124,7 +101,7 @@ export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
       { syntax: '(lambda (x) b)', meaning: 'lambda' },
       { syntax: '(if c t e)', meaning: 'branch' },
       { syntax: '(f x y)', meaning: 'call' },
-      { syntax: '(check-equal? l r)', meaning: 'test' }
+      { syntax: '(test l r)', meaning: 'test' }
     ]
   },
   {
@@ -138,8 +115,68 @@ export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
       { syntax: 'def f(x), do: b', meaning: 'fn' },
       { syntax: 'fn x -> b end', meaning: 'lambda' },
       { syntax: 'if c, do: t, else: e', meaning: 'branch' },
-      { syntax: 'f.(x, y)', meaning: 'call' },
+      { syntax: 'f(x, y)', meaning: 'call' },
       { syntax: 'assert l == r', meaning: 'test' }
+    ]
+  },
+  {
+    id: 'apl',
+    label: 'APL',
+    group: 'skin',
+    summary: 'Pure Disp expressions in APL-inspired symbolic dfn syntax',
+    comment: '⍝',
+    ext: 'apl',
+    cheatSheet: [
+      { syntax: 'f ← {x ⊢ b}', meaning: 'dfn' },
+      { syntax: 'c: t ⋄ e', meaning: 'guard' },
+      { syntax: 'f x y', meaning: 'apply' },
+      { syntax: '⊢ l ≡ r', meaning: 'assert' },
+      { syntax: '⎕CY "p"', meaning: 'import' }
+    ]
+  },
+  {
+    id: 'shell',
+    label: 'Shell',
+    group: 'skin',
+    summary: 'Pure Disp expressions in POSIX shell script syntax',
+    comment: '#',
+    ext: 'sh',
+    cheatSheet: [
+      { syntax: 'f() { local x=$1; b; }', meaning: 'fn' },
+      { syntax: 'if c; then t; else e; fi', meaning: 'branch' },
+      { syntax: '$(f x y)', meaning: 'call' },
+      { syntax: 'test l = r', meaning: 'test' },
+      { syntax: 'source "p"', meaning: 'import' }
+    ]
+  },
+  {
+    id: 'forth',
+    label: 'Forth',
+    group: 'skin',
+    summary: 'Pure Disp expressions in postfix Forth stack syntax',
+    comment: '\\',
+    ext: 'fs',
+    cheatSheet: [
+      { syntax: ': f ( x -- y ) b ;', meaning: 'word' },
+      { syntax: 'c if t else e then', meaning: 'branch' },
+      { syntax: 'x y f', meaning: 'postfix' },
+      { syntax: 'T{ l -> r }T', meaning: 'test' },
+      { syntax: 'include "p"', meaning: 'import' }
+    ]
+  },
+  {
+    id: 'math',
+    label: 'Math',
+    group: 'skin',
+    summary: 'Pure Disp expressions rendered as typeset mathematical notation (KaTeX)',
+    comment: '%',
+    ext: 'tex',
+    cheatSheet: [
+      { syntax: 'f : A → B ≜ x ↦ b', meaning: 'def' },
+      { syntax: '(t if c, e otherwise)', meaning: 'cases' },
+      { syntax: '{x ∈ T | P(x)}', meaning: 'refine' },
+      { syntax: '⊢ l = r', meaning: 'theorem' },
+      { syntax: 'open "p"', meaning: 'import' }
     ]
   }
 ]
@@ -147,14 +184,16 @@ export const SYNTAX_VIEWS: SyntaxViewMeta[] = [
 export const DISP_DIALECT_VIEWS: SyntaxViewMeta[] = SYNTAX_VIEWS.filter((v) => v.group === 'dialect')
 export const FAMILIAR_SKIN_VIEWS: SyntaxViewMeta[] = SYNTAX_VIEWS.filter((v) => v.group === 'skin')
 
-/** Views ordered along a density/idiom continuum: ultra-dense -> compact -> Disp -> skins. */
+/** Views starting from canonical Disp and sweeping through distinct syntactic paradigms. */
 export const SYNTAX_VIEW_ORDER: readonly SyntaxViewId[] = [
-  'dense',
-  'compact',
   'disp',
   'haskell',
   'rust',
   'python',
   'scheme',
-  'elixir'
+  'elixir',
+  'apl',
+  'shell',
+  'forth',
+  'math'
 ]
