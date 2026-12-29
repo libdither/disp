@@ -28,7 +28,7 @@ open use raw "lib/io.disp"
 open use raw "lib/wasm/u64.disp"
 open use raw "lib/x86/isa.disp"
 open use raw "lib/x86/emit.disp"
-open use raw "lib/x86/verify.disp"
+open use raw "lib/x86/decode.disp"
 open use raw "lib/legacy_compiler/flywheel/elf_audit.disp"
 
 let emit := {code} => {
@@ -44,7 +44,7 @@ open use "lib/wire/synth_cert.disp"
 open use raw "lib/raw_util.disp"
 open use raw "lib/io.disp"
 open use raw "lib/x86/emit.disp"
-open use raw "lib/x86/verify.disp"
+open use raw "lib/x86/decode.disp"
 open use raw "lib/legacy_compiler/flywheel/elf_audit.disp"
 
 let emit_opt := {opt} =>

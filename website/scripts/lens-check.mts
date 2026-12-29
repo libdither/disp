@@ -275,38 +275,68 @@ assert(
   `transpileExprWithSyn dense -> disp produces valid Disp (got '${backToDisp.ok ? backToDisp.text : backToDisp.error}')`
 )
 
-// Compact & Dense BiSyn view edits preserve comments, typed sigs, and `@disp` islands verbatim
-const cmpProj = projectDispWithLens(SAMPLE, 'compact', engine, synEngine)
+// APL, Shell, Forth, and Math views project cleanly and round-trip edits while preserving untouched items & `@disp` islands
+const aplProj = projectDispWithLens(SAMPLE, 'apl', engine, synEngine)
 assert(
-  cmpProj.text.includes('not := \\b -> if b ? false : true'),
-  `Compact view projects \`not\` cleanly (got '${cmpProj.text.split('\n').find((l) => l.includes('not :='))}')`
+  aplProj.text.includes('not ← {b ⊢ b: false ⋄ true}'),
+  `APL view projects \`not\` cleanly (got '${aplProj.text.split('\n').find((l) => l.includes('not'))}')`
 )
-const cmpEdited = cmpProj.text.replace('swap := \\f a b -> f b a', 'swap := \\f a b -> f a b')
-const cmpPut = putViewToCanonical(SAMPLE, cmpEdited, 'compact', engine, cmpProj.spans, synEngine)
+const aplEdited = aplProj.text.replace('swap ← {f a b ⊢ f b a}', 'swap ← {f a b ⊢ f a b}')
+const aplPut = putViewToCanonical(SAMPLE, aplEdited, 'apl', engine, aplProj.spans, synEngine)
 assert(
-  cmpPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
-    cmpPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
-    cmpPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
-    cmpPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
-  'Compact view edit patches swap while preserving untouched lines and @disp island'
-)
-
-const dnsProj = projectDispWithLens(SAMPLE, 'dense', engine, synEngine)
-assert(
-  dnsProj.text.includes('= not \\ b ? b false true'),
-  `Dense view projects \`not\` cleanly (got '${dnsProj.text.split('\n').find((l) => l.includes('= not'))}')`
-)
-const dnsEdited = dnsProj.text.replace('= swap \\ f \\ a \\ b @ @ f b a', '= swap \\ f \\ a \\ b @ @ f a b')
-const dnsPut = putViewToCanonical(SAMPLE, dnsEdited, 'dense', engine, dnsProj.spans, synEngine)
-assert(
-  dnsPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
-    dnsPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
-    dnsPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
-    dnsPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
-  'Dense view edit patches swap while preserving untouched lines, types, and @disp island'
+  aplPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    aplPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    aplPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    aplPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'APL view edit patches swap while preserving untouched lines and @disp island'
 )
 
-// Binary operator projection & round-trip across ALL 7 external views (no `@sugar:*` leaks!)
+const shProj = projectDispWithLens(SAMPLE, 'shell', engine, synEngine)
+assert(
+  shProj.text.includes('not() { local b=$1; if $b; then echo false; else echo true; fi; }'),
+  `Shell view projects \`not\` cleanly (got '${shProj.text.split('\n').find((l) => l.includes('not'))}')`
+)
+const shEdited = shProj.text.replace('swap() { local f=$1 a=$2 b=$3; $f $b $a; }', 'swap() { local f=$1 a=$2 b=$3; $f $a $b; }')
+const shPut = putViewToCanonical(SAMPLE, shEdited, 'shell', engine, shProj.spans, synEngine)
+assert(
+  shPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    shPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    shPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    shPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Shell view edit patches swap while preserving untouched lines and @disp island'
+)
+
+const forthProj = projectDispWithLens(SAMPLE, 'forth', engine, synEngine)
+assert(
+  forthProj.text.includes(': not ( b -- )  b if false else true then ;'),
+  `Forth view projects \`not\` cleanly (got '${forthProj.text.split('\n').find((l) => l.includes('not'))}')`
+)
+const forthEdited = forthProj.text.replace(': swap ( f a b -- )  b a f ;', ': swap ( f a b -- )  a b f ;')
+const forthPut = putViewToCanonical(SAMPLE, forthEdited, 'forth', engine, forthProj.spans, synEngine)
+assert(
+  forthPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    forthPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    forthPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    forthPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Forth view edit patches swap while preserving untouched lines and @disp island'
+)
+
+const mathProj = projectDispWithLens(SAMPLE, 'math', engine, synEngine)
+assert(
+  mathProj.text.includes('not ≜ b ↦ (false if b, true otherwise)'),
+  `Math view projects \`not\` cleanly (got '${mathProj.text.split('\n').find((l) => l.includes('not'))}')`
+)
+const mathEdited = mathProj.text.replace('swap ≜ (f, a, b) ↦ f(b, a)', 'swap ≜ (f, a, b) ↦ f(a, b)')
+const mathPut = putViewToCanonical(SAMPLE, mathEdited, 'math', engine, mathProj.spans, synEngine)
+assert(
+  mathPut.nextDispSource.includes('// Header comment — must survive untouched!') &&
+    mathPut.nextDispSource.includes('apply_twice : (Nat -> Nat) -> Nat -> Nat := {f, x} => f(f(x))') &&
+    mathPut.nextDispSource.includes('swap := {f, a, b} => f(a, b)') &&
+    mathPut.nextDispSource.includes('raw {\n  secret_helper := {z} => z\n}'),
+  'Math view edit patches swap while preserving untouched lines, types, and @disp island'
+)
+
+// Binary operator projection & round-trip across ALL external views (no `@sugar:*` leaks!)
 const BINOP_DISP = `// Arithmetic & equality ops
 inc := {x} => x + 1
 zero_or_inc := {x} => if (x == 0) { 1 } else { x |> inc }

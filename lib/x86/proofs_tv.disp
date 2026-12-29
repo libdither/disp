@@ -10,6 +10,7 @@ open use raw "isa.disp"
 open use raw "eval.disp"
 open use raw "emit.disp"
 open use raw "../legacy_compiler/fo_x86.disp"
+open use raw "decode.disp"
 open use raw "verify.disp"
 
 let TV_PROOF_FUEL := 32768

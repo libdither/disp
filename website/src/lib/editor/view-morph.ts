@@ -12,6 +12,7 @@ import {
   type ViewToken,
   type ViewTokenRole
 } from './syntax-view.ts'
+import { renderMathLineHtml } from './math-katex.ts'
 import type { ProjectedItemSpan } from './bidirectional-lens.ts'
 
 export { SYNTAX_VIEW_ORDER } from './syntax-options'
@@ -25,6 +26,8 @@ export interface MorphTokenRect {
   /** 0-based visual sub-row within its logical line (0 unless the line soft-wrapped). */
   wrapRow: number
   text: string
+  /** Optional pre-rendered HTML (used for KaTeX lines in the `math` view). */
+  html?: string
   role: ViewTokenRole
   /** Coordinates relative to the editor content origin (gutter-aligned). */
   left: number
@@ -84,7 +87,7 @@ function normLinkedToken(text: string): string {
 }
 
 function stripCommentSigil(text: string): string {
-  return text.replace(/^(?:\/\/\/?|--|#|;)\s*/, '').trim()
+  return text.replace(/^(?:\/\/\/?|--|#|;|⍝|%|\\(?=\s|$))\s*/, '').trim()
 }
 
 export interface CommentAtom {
@@ -93,12 +96,12 @@ export interface CommentAtom {
   body: string
 }
 
-/// Split a whole-line comment into its sigil (`//`, `--`, `#`, `;`), whitespace, and per-word atoms
+/// Split a whole-line comment into its sigil (`//`, `--`, `#`, `;`, `⍝`, `\`, `%`), whitespace, and per-word atoms
 /// whose concatenation equals `text` byte-for-byte so comments glide word-by-word instead of
 /// cross-dissolving as multi-line boxes.
 export function splitCommentToken(text: string): CommentAtom[] {
   const body = stripCommentSigil(text.trim())
-  const m = text.match(/^(\s*)(\/\/\/?|--|#|;)(.*)$/)
+  const m = text.match(/^(\s*)(\/\/\/?|--|#|;|⍝|%|\\(?=\s|$))(.*)$/)
   const out: CommentAtom[] = []
   let rest = text
   if (m) {
@@ -144,17 +147,18 @@ export function tagLineTokens(
     firstTxt === 'import' ||
     firstTxt === 'from' ||
     firstTxt === 'use' ||
-    firstTxt === '>raw' ||
-    (firstTxt === '>' && secondTxt === 'raw') ||
+    firstTxt === '⎕CY' ||
+    firstTxt === 'source' ||
+    firstTxt === 'include' ||
     (lang === 'scheme' && secondTxt === 'open')
   const isTestLine =
     firstTxt === 'test' ||
     firstTxt === 'assert' ||
     firstTxt === 'assert_eq' ||
-    (lang === 'dense' && firstTxt === '!') ||
+    firstTxt === '⊢' ||
+    firstTxt === 'T{' ||
     (lang === 'scheme' && (secondTxt === 'test' || secondTxt === 'check-equal?'))
   const hasFatArrow = nonWs.some((t) => t.text.trim() === '=>')
-  const hasCompactQuestion = lang === 'compact' && nonWs.some((t) => t.text.trim() === '?')
   let sawDefOp = false
   let sawTestEq = false
   let sawIf = false
@@ -221,8 +225,9 @@ export function tagLineTokens(
         trimmed === 'import' ||
         trimmed === 'from' ||
         trimmed === 'use' ||
-        trimmed === '>raw' ||
-        (lang === 'dense' && trimmed === '>')
+        trimmed === '⎕CY' ||
+        trimmed === 'source' ||
+        trimmed === 'include'
       ) {
         out.push({ tok, key: nextKey(`${itemKey}|syn:open`), isSyntaxSlot: true, lineKey: codeLineKey })
         continue
@@ -239,12 +244,13 @@ export function tagLineTokens(
         trimmed === 'assert' ||
         trimmed === 'assert_eq' ||
         trimmed === 'check-equal?' ||
-        (lang === 'dense' && trimmed === '!')
+        trimmed === '⊢' ||
+        trimmed === 'T{'
       ) {
         out.push({ tok, key: nextKey(`${itemKey}|syn:test`), isSyntaxSlot: true, lineKey: codeLineKey })
         continue
       }
-      if (!sawTestEq && (trimmed === '=' || trimmed === '==' || (lang === 'rust' && trimmed === ','))) {
+      if (!sawTestEq && (trimmed === '=' || trimmed === '==' || trimmed === '≡' || (lang === 'forth' && trimmed === '->') || (lang === 'rust' && trimmed === ','))) {
         sawTestEq = true
         out.push({ tok, key: nextKey(`${itemKey}|syn:test_eq`), isSyntaxSlot: true, lineKey: codeLineKey })
         continue
@@ -256,15 +262,18 @@ export function tagLineTokens(
       if (
         trimmed === ':=' ||
         trimmed === ':=>' ||
-        (trimmed === '=' && (lang === 'haskell' || lang === 'dense' || lang === 'rust' || lang === 'python' || lang === 'elixir')) ||
+        trimmed === '←' ||
+        trimmed === '≜' ||
+        (trimmed === ':' && lang === 'forth' && idx === 0) ||
+        (trimmed === '=' && (lang === 'haskell' || lang === 'rust' || lang === 'python' || lang === 'elixir' || lang === 'shell')) ||
         (trimmed === 'fn' && lang === 'rust' && idx < 4) ||
-        ((trimmed === 'def' || trimmed === 'defp' || trimmed === 'define') && idx < 4)
+        ((trimmed === 'def' || trimmed === 'defp' || trimmed === 'define' || trimmed === 'constant') && idx < 4)
       ) {
         sawDefOp = true
         out.push({ tok, key: nextKey(`${itemKey}|syn:def`), isSyntaxSlot: true, lineKey: codeLineKey })
         continue
       }
-      if (trimmed === '::' || (trimmed === ':' && (lang === 'disp' || lang === 'compact' || lang === 'dense'))) {
+      if (trimmed === '::' || (trimmed === ':' && (lang === 'disp' || lang === 'apl' || lang === 'math'))) {
         out.push({ tok, key: nextKey(`${itemKey}|syn:type_op`), isSyntaxSlot: true, lineKey: codeLineKey })
         continue
       }
@@ -275,7 +284,7 @@ export function tagLineTokens(
       out.push({ tok, key: nextKey(`${itemKey}|syn:data`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
-    if (trimmed === 'match' || (trimmed === 'case' && lang === 'haskell')) {
+    if (trimmed === 'match' || (trimmed === 'case' && (lang === 'haskell' || lang === 'shell' || lang === 'forth'))) {
       out.push({ tok, key: nextKey(`${itemKey}|syn:match`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
@@ -284,9 +293,10 @@ export function tagLineTokens(
     if (
       trimmed === '\\' ||
       trimmed === 'lambda' ||
+      trimmed === '[:' ||
       (trimmed === 'fn' && lang === 'elixir' && sawDefOp) ||
       (trimmed === '|' && lang === 'rust' && !sawLambda) ||
-      (trimmed === '{' && lang === 'disp' && hasFatArrow && !sawLambda)
+      (trimmed === '{' && (lang === 'disp' || lang === 'apl') && (hasFatArrow || lang === 'apl') && !sawLambda)
     ) {
       sawLambda = true
       out.push({ tok, key: nextKey(`${itemKey}|syn:lam_open`), isSyntaxSlot: true, lineKey: codeLineKey })
@@ -294,39 +304,47 @@ export function tagLineTokens(
     }
     if (
       trimmed === '=>' ||
+      trimmed === '↦' ||
+      (trimmed === '⊢' && lang === 'apl' && sawLambda) ||
       (trimmed === '->' && sawLambda) ||
       (trimmed === ':' && lang === 'python' && sawLambda) ||
-      (trimmed === '|' && lang === 'rust' && sawLambda)
+      (trimmed === '|' && (lang === 'rust' || lang === 'forth') && sawLambda)
     ) {
       sawLambda = false
       out.push({ tok, key: nextKey(`${itemKey}|syn:lam_sep`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
 
-    // Type arrow `->`
-    if (trimmed === '->') {
+    // Type arrow `->` / `→` / `--`
+    if (trimmed === '->' || trimmed === '→' || (lang === 'forth' && trimmed === '--')) {
       out.push({ tok, key: nextKey(`${itemKey}|syn:arrow`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
 
-    // Branch (`if` / `?`, `then` / `?` / `do:`, `else` / `:`)
-    if (trimmed === 'if' || (lang === 'dense' && trimmed === '?')) {
+    // Branch (`if` / `then` / `else` / `⋄`)
+    if (trimmed === 'if') {
       sawIf = true
       out.push({ tok, key: nextKey(`${itemKey}|syn:if`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
-    if (sawIf && (trimmed === 'then' || (lang === 'compact' && trimmed === '?') || (lang === 'elixir' && trimmed === 'do'))) {
+    if (sawIf && (trimmed === 'then' || (lang === 'elixir' && trimmed === 'do'))) {
       out.push({ tok, key: nextKey(`${itemKey}|syn:then`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
-    if (trimmed === 'else' || (hasCompactQuestion && trimmed === ':')) {
+    if (trimmed === 'else' || trimmed === '⋄' || (lang === 'math' && trimmed === 'otherwise')) {
       out.push({ tok, key: nextKey(`${itemKey}|syn:else`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
 
     // Shared binary / arithmetic operators
-    if (['+', '-', '*', '==', '!=', '<', '<=', '>', '>=', '++'].includes(trimmed)) {
-      out.push({ tok, key: nextKey(`${itemKey}|syn:op:${trimmed}`), isSyntaxSlot: true, lineKey: codeLineKey })
+    if (['+', '-', '*', '×', '==', '≡', '!=', '≠', '<', '<=', '≤', '>', '>=', '≥', '++'].includes(trimmed)) {
+      const normOp =
+        trimmed === '×' ? '*' :
+        trimmed === '≡' ? '==' :
+        trimmed === '≠' ? '!=' :
+        trimmed === '≤' ? '<=' :
+        trimmed === '≥' ? '>=' : trimmed
+      out.push({ tok, key: nextKey(`${itemKey}|syn:op:${normOp}`), isSyntaxSlot: true, lineKey: codeLineKey })
       continue
     }
 
@@ -596,6 +614,7 @@ export function measureProjectedViewOffscreen(
     isSyntaxSlot: boolean
     lineKey: string
     role: ViewTokenRole
+    html?: string
   }
   const pending: PendingSpan[] = []
 
@@ -609,6 +628,17 @@ export function measureProjectedViewOffscreen(
     row.style.lineHeight = lineHeight
     const { itemKey, localLine } = canonLineInfo(spans, lnNo)
     const escKind = escMap.get(lnNo)
+    const katexHtml = lang === 'math' ? renderMathLineHtml(lineText, Boolean(escKind)) : null
+    if (katexHtml) {
+      row.style.height = 'auto'
+      const sp = document.createElement('span')
+      sp.className = 'math-katex-line'
+      sp.innerHTML = katexHtml
+      row.appendChild(sp)
+      pending.push({ el: sp, row, key: null, isSyntaxSlot: false, lineKey: `${itemKey}:${localLine}`, role: 'var', html: katexHtml })
+      probe.appendChild(row)
+      continue
+    }
     const rawToks = escKind ? tokenizeEscapeLine(lineText, escKind) : tokenizeViewLine(lineText, lang)
     const tagged = tagLineTokens(rawToks, lang, itemKey, occCount, localLine)
     if (lineText.length === 0) {
@@ -648,6 +678,25 @@ export function measureProjectedViewOffscreen(
       if (rowTop === undefined) {
         rowTop = p.row.getBoundingClientRect().top
         rowTopCache.set(p.row, rowTop)
+      }
+      if (p.html) {
+        const r = p.el.getBoundingClientRect()
+        if (r.width > 0 || r.height > 0) {
+          tokens.push({
+            key: p.key,
+            isSyntaxSlot: false,
+            lineKey: p.lineKey,
+            wrapRow: 0,
+            text: p.el.textContent ?? '',
+            html: p.html,
+            role: p.role,
+            left: r.left - pr.left,
+            top: r.top - pr.top,
+            width: r.width,
+            height: r.height
+          })
+        }
+        continue
       }
       const segs = measureSpanLineRects(p.el, pr, rowTop, parsedLh)
       for (let s = 0; s < segs.length; s++) {
@@ -974,7 +1023,13 @@ export function createContinuousMorphOverlay(
         const bStyle = styleOf(tk.role)
         const el = makeBaseSpan(tk.role)
         el.dataset.morphKind = 'in'
-        el.textContent = tk.text
+        if (tk.html) {
+          el.className = 'math-katex-line'
+          el.style.whiteSpace = 'nowrap'
+          el.innerHTML = tk.html
+        } else {
+          el.textContent = tk.text
+        }
         el.style.color = bStyle.color
         overlay.appendChild(el)
         nodes.push({
@@ -1004,7 +1059,13 @@ export function createContinuousMorphOverlay(
       const aStyle = styleOf(tk.role)
       const el = makeBaseSpan(tk.role)
       el.dataset.morphKind = 'out'
-      el.textContent = tk.text
+      if (tk.html) {
+        el.className = 'math-katex-line'
+        el.style.whiteSpace = 'nowrap'
+        el.innerHTML = tk.html
+      } else {
+        el.textContent = tk.text
+      }
       el.style.color = aStyle.color
       overlay.appendChild(el)
       nodes.push({

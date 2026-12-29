@@ -9,7 +9,7 @@ open use raw "../wasm/u64.disp"
 open use raw "../x86/isa.disp"
 open use raw "../x86/eval.disp"
 open use raw "../x86/emit.disp"
-open use raw "../x86/verify.disp"
+open use raw "../x86/decode.disp"
 open use raw "x86_state.disp"
 
 let u := U64.of_nat
