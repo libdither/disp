@@ -1,0 +1,8 @@
+entry = "main.lua"
+sources = ["main.lua"]
+tracks = ["tuned"]
+variant = "clbg-lua-3"
+badges = []
+backends = ["lua"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-lua-3.html

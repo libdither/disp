@@ -1,0 +1,8 @@
+entry = "Main.hs"
+sources = ["Main.hs"]
+tracks = ["tuned"]
+variant = "clbg-ghc-1"
+badges = []
+backends = ["ghc"]
+profiles = ["opt"]
+# origin: benchmarksgame:binarytrees-ghc-1.html

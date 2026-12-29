@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "plb-5"
+badges = []
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: plb:fasta/5.cs

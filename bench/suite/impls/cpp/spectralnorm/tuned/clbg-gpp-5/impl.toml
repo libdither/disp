@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-5"
+badges = ["par", "simd"]
+backends = ["gpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-fopenmp", "-march=native"]
+# origin: benchmarksgame:spectralnorm-gpp-5.html

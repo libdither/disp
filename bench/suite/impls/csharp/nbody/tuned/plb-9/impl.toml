@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "plb-9"
+badges = []
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: plb:nbody/9.cs

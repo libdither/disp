@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-1"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:pidigits-ruby-1.html

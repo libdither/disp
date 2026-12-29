@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "clbg-csharpaot-3"
+badges = []
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: benchmarksgame:mandelbrot-csharpaot-3.html

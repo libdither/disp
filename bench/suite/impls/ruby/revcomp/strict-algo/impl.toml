@@ -1,0 +1,4 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["strict-algo"]
+badges = []

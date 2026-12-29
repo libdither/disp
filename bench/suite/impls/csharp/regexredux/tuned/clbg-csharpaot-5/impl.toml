@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "clbg-csharpaot-5"
+badges = ["par"]
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: benchmarksgame:regexredux-csharpaot-5.html

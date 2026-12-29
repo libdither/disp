@@ -1,0 +1,8 @@
+entry = "Main.hs"
+sources = ["Main.hs"]
+tracks = ["tuned"]
+variant = "clbg-ghc-3"
+badges = []
+backends = ["ghc"]
+profiles = ["opt"]
+# origin: benchmarksgame:pidigits-ghc-3.html

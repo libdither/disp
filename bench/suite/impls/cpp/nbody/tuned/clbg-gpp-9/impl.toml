@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-9"
+badges = []
+backends = ["gpp", "clangpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer"]
+# origin: benchmarksgame:nbody-gpp-9.html

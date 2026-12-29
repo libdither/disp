@@ -284,21 +284,41 @@ def check_elf_needed(binary: Path, allowed_patterns: list[str]) -> tuple[list[st
 def analyze_strace_log(trace_text: str) -> tuple[int, list[str]]:
     """Parse strace log for execve/socket/connect violations.
 
+    Allows benign local runtime startup probes (AF_UNIX socket creation and
+    connect to /var/run/nscd/socket or lttng-ust-sock-*) and NixOS's single
+    wrapper-to-dotnet execve handoff. Rejects all AF_INET/AF_INET6 sockets,
+    non-allowlisted AF_UNIX connects, and unexpected subprocess execve calls.
+
     Returns (execve_count, violations).
     """
     execve_count = 0
+    first_exec_nix_dotnet_wrapper = False
     violations: list[str] = []
     for line in trace_text.splitlines():
-        m = STRACE_SYSCALL_RE.match(line.strip())
+        s = line.strip()
+        m = STRACE_SYSCALL_RE.match(s)
         if not m:
             continue
         sc = m.group(1)
         if sc == "execve":
             execve_count += 1
-            if execve_count > 1:
-                violations.append(f"unexpected subprocess execve (#{execve_count}): {line.strip()[:120]}")
-        else:
-            violations.append(f"forbidden network/socket syscall '{sc}': {line.strip()[:120]}")
+            if execve_count == 1:
+                if "/nix/store/" in s and "dotnet" in s and "/bin/dotnet" in s:
+                    first_exec_nix_dotnet_wrapper = True
+            elif execve_count == 2 and first_exec_nix_dotnet_wrapper and "/share/dotnet/dotnet" in s:
+                continue
+            else:
+                violations.append(f"unexpected subprocess execve (#{execve_count}): {s[:120]}")
+        elif sc == "socket":
+            if "socket(AF_UNIX," in s:
+                continue
+            violations.append(f"forbidden network/socket syscall '{sc}': {s[:120]}")
+        elif sc == "connect":
+            if "sa_family=AF_UNIX" in s and (
+                "/var/run/nscd/socket" in s or "lttng-ust-sock-" in s
+            ):
+                continue
+            violations.append(f"forbidden network/socket syscall '{sc}': {s[:120]}")
     return execve_count, violations
 
 
@@ -775,10 +795,11 @@ def verify_scale_funcs_emitter(
 
             edit_ok = True
             edit_err = ""
+            run_env_scale = _expand_env(dict(profile.env), build_dir=build_dir, src_dir=root, disp_bin=disp_bin)
             for v in vecs:
                 arg, stdin_b, exp_sha, exp_b = _decode_vector(v)
                 ok, out_b, err = execute_vector(
-                    rcmd, arg, stdin_b, cwd=root, mem_max=mem_max, timeout_s=timeout_s, extra_env=profile.env
+                    rcmd, arg, stdin_b, cwd=root, mem_max=mem_max, timeout_s=timeout_s, extra_env=run_env_scale
                 )
                 if not ok:
                     edit_ok = False

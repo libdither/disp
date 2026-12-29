@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: plb:binarytrees/1.cs

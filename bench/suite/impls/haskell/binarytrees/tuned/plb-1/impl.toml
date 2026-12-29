@@ -1,0 +1,8 @@
+entry = "Main.hs"
+sources = ["Main.hs"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["ghc"]
+profiles = ["opt"]
+# origin: plb:binarytrees/1.hs

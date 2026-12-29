@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-1"
+badges = []
+backends = ["gpp", "clangpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer"]
+# origin: benchmarksgame:revcomp-gpp-1.html

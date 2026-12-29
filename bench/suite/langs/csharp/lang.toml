@@ -1,0 +1,144 @@
+id = "csharp"
+label = "C#"
+family = "compiled-gc"
+safety_tier = 2
+runtime_kind = "jit"
+source_extensions = [".cs"]
+nix_shell = "csharp"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bunsafe\\b",
+    "\\bfixed\\s*\\(",
+    "Marshal\\.",
+    "DllImport",
+    "LibraryImport",
+    "System\\.Runtime\\.Intrinsics",
+    "System\\.Numerics\\.Vector",
+    "Parallel\\.For",
+    "Task\\.Run",
+    "new\\s+Thread\\b",
+    "ThreadPool\\.",
+    "Process\\.Start",
+    "System\\.Text\\.Json",
+]
+idiomatic_safe_ban = [
+    "\\bunsafe\\b",
+    "\\bfixed\\s*\\(",
+    "Marshal\\.",
+    "DllImport",
+    "LibraryImport",
+    "Process\\.Start",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.dotnet]
+label = ".NET (C#)"
+binary = "dotnet"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["dotnet", "--version"]
+cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+incr_cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+
+[backends.dotnet.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dotnet.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "dotnet",
+    "exec",
+    "--runtimeconfig", "{repo_root}/bench/suite/langs/csharp/net8.runtimeconfig.json",
+    "{build_dir}/app.dll",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dotnet.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "dotnet",
+    "exec",
+    "--runtimeconfig", "{repo_root}/bench/suite/langs/csharp/net8.runtimeconfig.json",
+    "{build_dir}/app.dll",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }

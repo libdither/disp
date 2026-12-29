@@ -1,0 +1,8 @@
+entry = "main.jl"
+sources = ["main.jl"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = ["par"]
+backends = ["julia"]
+profiles = ["opt"]
+# origin: plb:fannkuch-redux/2.jl

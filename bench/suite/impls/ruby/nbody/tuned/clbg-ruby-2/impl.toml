@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-2"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:nbody-ruby-2.html

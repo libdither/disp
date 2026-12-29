@@ -1,0 +1,8 @@
+entry = "Main.java"
+sources = ["Main.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-8"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:mandelbrot-javavm-8.html

@@ -1313,10 +1313,13 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     )
 
     backend_order = [
-        ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("rust", "rustc"),
-        ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("go", "go"),
-        ("ocaml", "ocamlopt"), ("ocaml", "ocamlc"), ("lean4", "lean"),
-        ("disp", "disp"), ("node", "node"),
+        ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("cpp", "gpp"), ("cpp", "clangpp"),
+        ("rust", "rustc"), ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("go", "go"),
+        ("csharp", "dotnet"), ("java", "jdk"), ("haskell", "ghc"),
+        ("ocaml", "ocamlopt"), ("ocaml", "ocamlc"), ("julia", "julia"),
+        ("lean4", "lean"), ("disp", "disp"),
+        ("lua", "luajit"), ("node", "node"), ("python", "pypy"),
+        ("ruby", "ruby"), ("lua", "lua"), ("python", "cpython"),
     ]
     present_backends = sorted({(l, b) for _, l, b, _, _ in p_rt})
     ordered_backends = [b for b in backend_order if b in present_backends] + [

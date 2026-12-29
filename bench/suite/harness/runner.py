@@ -1770,24 +1770,37 @@ def _run_scale_funcs_task(
         s for s in ("incr-unchanged", "incr-leaf", "incr-shared", "bad-edit") if s in compile_scenarios
     ]
 
-    # A. Cold compile / check / cold-disk scenarios.
+    # Interleave cold and incremental trials inside each (block, round) so shared-host
+    # load/thermal drift affects cold and incremental builds symmetrically.
+    unified_sched: list[tuple[str, int, ScaleCell, bool]] = []
     for phase in cold_phases:
         eligible = check_cells if phase == "check" else build_cells
         if not eligible:
             continue
-
-        sched_base: list[tuple[int, ScaleCell, bool]] = [(sn, c, False) for sn in scale_sizes for c in eligible]
+        for sn in scale_sizes:
+            for c in eligible:
+                unified_sched.append((phase, sn, c, False))
         if args.aa_control:
-            sched_base.append((scale_sizes[0], eligible[0], True))
+            unified_sched.append((phase, scale_sizes[0], eligible[0], True))
+    if incr_phases and build_cells:
+        for sn in scale_sizes:
+            for c in build_cells:
+                unified_sched.append(("incr", sn, c, False))
+        if args.aa_control:
+            unified_sched.append(("incr", scale_sizes[0], build_cells[0], True))
+    if not unified_sched:
+        return
 
-        c_rounds = args.compile_rounds or args.rounds
-        for block in range(args.blocks):
-            env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-            for rnd in range(c_rounds):
-                perm = _fisher_yates(sched_base, rng)
-                for order_idx, (scale_n, cell, is_twin) in enumerate(perm):
-                    emitter = cell.lang.emitter_for(task.id)
-                    assert emitter is not None
+    c_rounds = args.compile_rounds or args.rounds
+    for block in range(args.blocks):
+        env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
+        for rnd in range(c_rounds):
+            perm = _fisher_yates(unified_sched, rng)
+            for order_idx, (mode, scale_n, cell, is_twin) in enumerate(perm):
+                emitter = cell.lang.emitter_for(task.id)
+                assert emitter is not None
+                if mode != "incr":
+                    phase = mode
                     t_dir = campaign_tmp / f"sf_{task.id}_{phase}_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
                     try:
                         work_dir = t_dir / "work"
@@ -1921,24 +1934,10 @@ def _run_scale_funcs_task(
                         write_row(row)
                     finally:
                         shutil.rmtree(t_dir, ignore_errors=True)
+                    continue
 
-    # B. Incremental scenarios: prime once into {build_dir} with incr_cache_env, then
-    # measure incr-unchanged, incr-leaf, incr-shared, bad-edit with clean base restoration.
-    if not incr_phases or not build_cells:
-        return
-
-    incr_sched: list[tuple[int, ScaleCell, bool]] = [(sn, c, False) for sn in scale_sizes for c in build_cells]
-    if args.aa_control:
-        incr_sched.append((scale_sizes[0], build_cells[0], True))
-
-    c_rounds = args.compile_rounds or args.rounds
-    for block in range(args.blocks):
-        env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-        for rnd in range(c_rounds):
-            perm = _fisher_yates(incr_sched, rng)
-            for order_idx, (scale_n, cell, is_twin) in enumerate(perm):
-                emitter = cell.lang.emitter_for(task.id)
-                assert emitter is not None
+                # Incremental scenarios: prime once into {build_dir} with incr_cache_env, then
+                # measure incr-unchanged, incr-leaf, incr-shared, bad-edit with clean base restoration.
                 t_dir = campaign_tmp / f"sf_{task.id}_incr_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
                 try:
                     work_dir = t_dir / "work"

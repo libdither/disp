@@ -1,0 +1,130 @@
+id = "java"
+label = "Java"
+family = "jit"
+safety_tier = 2
+runtime_kind = "jit"
+source_extensions = [".java"]
+nix_shell = "java"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "sun\\.misc\\.Unsafe",
+    "jdk\\.internal\\.misc\\.Unsafe",
+    "java\\.lang\\.foreign",
+    "System\\.load\\b",
+    "System\\.loadLibrary\\b",
+    "\\bnative\\s+",
+    "Runtime\\.getRuntime\\(\\)\\.exec",
+    "ProcessBuilder",
+    "new\\s+Thread\\b",
+    "ExecutorService",
+    "ForkJoinPool",
+    "parallelStream",
+    "CompletableFuture",
+    "jdk\\.incubator\\.vector",
+]
+idiomatic_safe_ban = [
+    "sun\\.misc\\.Unsafe",
+    "jdk\\.internal\\.misc\\.Unsafe",
+    "java\\.lang\\.foreign",
+    "System\\.load\\b",
+    "System\\.loadLibrary\\b",
+    "\\bnative\\s+",
+    "Runtime\\.getRuntime\\(\\)\\.exec",
+    "ProcessBuilder",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.jdk]
+label = "OpenJDK"
+binary = "javac"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["javac", "-version"]
+cache_env = {}
+
+[backends.jdk.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.jdk.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+run_cmd = ["java", "-jar", "{out}"]
+
+[backends.jdk.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["java", "-jar", "{out}"]

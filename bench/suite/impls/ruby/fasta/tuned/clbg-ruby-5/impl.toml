@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-5"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-ruby-5.html

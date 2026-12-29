@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = []
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: plb:coro-prime-sieve/2.cs

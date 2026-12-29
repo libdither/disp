@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-5"
+badges = ["ffi:gmp"]
+backends = ["gpp", "clangpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-lgmp"]
+# origin: benchmarksgame:pidigits-gpp-5.html

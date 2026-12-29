@@ -1,0 +1,4 @@
+entry = "main.lua"
+tracks = ["strict-algo"]
+badges = []
+jit_harness = true

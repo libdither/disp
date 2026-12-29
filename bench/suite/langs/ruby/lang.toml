@@ -1,0 +1,53 @@
+id = "ruby"
+label = "Ruby"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".rb"]
+nix_shell = "ruby"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "Fiddle",
+    "FFI",
+    "system\\(",
+    "Process\\.spawn",
+    "Thread\\.new",
+    "Ractor",
+]
+idiomatic_safe_ban = [
+    "Fiddle",
+    "FFI",
+    "system\\(",
+    "Process\\.spawn",
+    "Thread\\.new",
+    "Ractor",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.ruby]
+label = "Ruby (YJIT)"
+binary = "ruby"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["ruby", "--version"]
+cache_env = {}
+
+[backends.ruby.profiles.check]
+kind = "check"
+build_cmd = ["ruby", "-c", "{src}"]
+multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do ruby -c \"$f\" >/dev/null || exit 1; done", "--", "{srcs}"]
+
+[backends.ruby.profiles.dev]
+kind = "interp"
+run_cmd = ["ruby", "{src}"]
+
+[backends.ruby.profiles.opt]
+kind = "interp"
+run_cmd = ["ruby", "--yjit", "{src}"]
