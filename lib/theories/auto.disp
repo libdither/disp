@@ -445,7 +445,8 @@ raw let split_symbol := {row, go, go_cut, depth, fl, ctx, goal, x} => {
 	if (split_valid) {
 		split(ProofOp.Pure_SplitValid(fl))
 	} else if let Stem((u, P)) = hyp {
-		let d := if (P == v_conc(Bool)) { depth } else { nat_pred(depth) }
+		// A pair has one shape, so opening it is not a branch and never uses up the last level of depth.
+		let d := if (P == v_conc(Bool) || depth == 1 && is_stem(sigma_parts(P))) { depth } else { nat_pred(depth) }
 		refine_pred_hyp(row, go, go_cut, u, P, depth, fl, ctx, {c} => go(d, c, goal))
 	} else if let Stem((u, P)) = find_hyp(ctx, fl, x, true) {
 		refine_pred_hyp(row, go, go_cut, u, P, depth, fl, ctx, {c} => go(depth, c, goal))
@@ -560,6 +561,83 @@ raw let split_equality := {row, go, go_cut, depth, fl, ctx, goal, lhs, rhs} => {
 	} else if let Stem(pf) = decide_pair(row, go, go_cut, depth, fl, ctx, goal, a, b) { t(pf) }
 	else if (row_has(row, Cap.Intensional)) { branches(ProofOp.Intensional_SplitEq(a, b), a, b) }
 	else { t }
+}
+
+/// Another argument `y` of a cached call `f(y)` that could still turn out equal to `x`.
+raw let rec undecided_twin := {env, memo, f, x} =>
+	if let Fork(entry, rest) = memo {
+		let (key, _) := entry.snd
+		if (OpEnv.is_l_memo(entry) && check_eq_go(env, key.fst, f) == EQ_YES &&
+			check_eq_go(env, key.snd, x) == EQ_UNK) { t(key.snd) }
+		else { undecided_twin(env, rest, f, x) }
+	} else { t }
+
+raw let rec has_domain := {env, facts, f, A} =>
+	if let Fork((tag, p), rest) = facts {
+		if (tag == ENV_PI && p.fst == f) { let sig := p.snd; check_eq_go(env, sig.fst, A) == EQ_YES }
+		else { has_domain(env, rest, f, A) }
+	} else { false }
+
+/// Does a function of this signature eventually return an equation? A result that is still stuck may do so.
+raw let rec returns_equation := {ctx, fl, sig, left} => {
+	let u := v_sym(ctx.next)
+	let next := Ctx.new(ctx.env, succ(ctx.next))
+	if let Stem(R) = eval_fam(ctx.env, fl, sig.snd, u) {
+		if let Stem(inner) = inspect_family(next, 0, R) {
+			not(is_zero(left)) && returns_equation(next, fl, inner, nat_pred(left))
+		} else {
+			let learned := Ty.assume_val(Ctx.new(next.env, succ(next.next)), R, v_sym(next.next))
+			learned.subst != ctx.env.subst
+		}
+	} else { true }
+}
+
+/// Is this fact a local assumption `h : A -> ... Eq(l, r)`?
+raw let gives_equation := {ctx, fl, tag, p} => tag == ENV_PI && v_is_sym(p.fst) && returns_equation(ctx, fl, p.snd, 4)
+
+/// Apply an equation hypothesis `h : A -> ... Eq(l, r)` to the argument of a cached call with a `wanted` result.
+/// `None` means that no equation applies here.
+raw let rec instance_at := {go, depth, fl, ctx, goal, wanted, h, sig, memo} =>
+	if let Fork(entry, rest) = memo {
+		let env := ctx.env
+		let (key, u) := entry.snd
+		let (f, x0) := key
+		let x := Env.resolve(env, x0)
+		let hit := if (OpEnv.is_l_memo(entry) && wanted(u) && has_domain(env, env.facts, Env.resolve(env, f), sig.fst) &&
+			not(is_stem(env_lookup_memo(env.memo, env, h, x)))) {
+			if let Stem(T) = eval_fam(env, fl, sig.snd, x) {
+				t(emit_app(go, {c} => go(depth, c, goal), depth, fl, ctx, h, sig, x, T))
+			} else { t }
+		} else { t }
+		if (is_stem(hit)) { hit } else { instance_at(go, depth, fl, ctx, goal, wanted, h, sig, rest) }
+	} else { t }
+
+raw let rec use_equations := {go, depth, fl, ctx, goal, wanted, facts} =>
+	if let Fork((tag, p), rest) = facts {
+		let hit := if (gives_equation(ctx, fl, tag, p)) {
+			instance_at(go, depth, fl, ctx, goal, wanted, p.fst, p.snd, ctx.env.memo)
+		} else { t }
+		if (is_stem(hit)) { hit } else { use_equations(go, depth, fl, ctx, goal, wanted, rest) }
+	} else { t }
+
+/// The kernel caches `f(x)` and `f(y)` separately and never merges them later.
+/// Decide `x == y` before the second call, so the equal branch reuses the first result.
+raw let decide_twin := {row, go, go_cut, depth, fl, ctx, goal, f, x} =>
+	if let Stem(y) = undecided_twin(ctx.env, ctx.env.memo, f, x) {
+		decide_pair(row, go, go_cut, depth, fl, ctx, goal, Env.deep_val(ctx.env, x), Env.deep_val(ctx.env, y))
+	} else { t }
+
+/// Learn an equation before the stuck call `f(x)`: from a hypothesis, or by deciding whether an earlier call was the same.
+/// Using a hypothesis loses nothing, so its answer is final. Trying both ways would double the work at every step.
+raw let learn_equation := {row, go, go_cut, depth, fl, ctx, goal, f, x} => {
+	let compares := v_is_eq1(f)
+	let wanted := {u} => compares || Env.resolve(ctx.env, v_sym(u)) == x
+	if let Stem(answer) = use_equations(go, depth, fl, ctx, goal, wanted, ctx.env.facts) { t(answer) }
+	else if (compares) { t }
+	else {
+		let decided := decide_twin(row, go, go_cut, depth, fl, ctx, goal, f, x)
+		if (is_stem(decided)) { t(decided) } else { t }
+	}
 }
 
 /// Split a recursive input before abstracting its indexed domain with Pi.App.
@@ -1185,13 +1263,20 @@ raw let try_erased_target := {row, go, go_cut, depth, fl, ctx, goal, T, v} =>
 		})
 	}
 
-raw let check_value := {share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, goal, T, v} => {
+// Search options: `(share formations, use equations)`.
+raw let plain_search := (false, false)
+raw let sharing_search := (true, false)
+raw let equation_search := (false, true)
+raw let shares_formations := {opts} => opts.fst
+raw let uses_equations := {opts} => opts.snd
+
+raw let check_value := {opts, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, goal, T, v} => {
 	let known := Env.has_type(ctx.env, v, T)
 	let transfer := known && row_has(row, Cap.Univ)
 	if (transfer && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, T))) {
 		t(ProofOp.Univ_Transfer(fl, env_lookup_tagged(ctx.env.facts, ENV_UNIV, T).fst))
 	} else if (known && decides(ctx, T, fl)) { t(ProofOp.Pure_Check(fl)) }
-	else if (share && transfer && v_is_conc(T) && is_fix_val(T)) {
+	else if (shares_formations(opts) && transfer && v_is_conc(T) && is_fix_val(T)) {
 		t(ProofOp.Univ_Transfer(fl, 0).with_k(T))
 	} else if (transfer && (is_fix_val(T) || is_stem(sigma_parts(T)) || is_stem(inspect_family(ctx, 2, T)))) {
 		find_transfer(descend, choices, fl, init_d, ctx, T, 0)
@@ -1393,7 +1478,7 @@ raw let rec find_closed_witness := {ctx, targets, conc_args, pi_facts, pi_cap, e
 
 /// Transfer a verified `Pi` type onto an evaluated closed value `V = fn(arg)` via `Pure_Cut` + `Pi_App`,
 /// avoiding exponential symbolic unfolding of `V` when congruence suffices.
-raw let try_witness_closed_value := {synth, share, row, fl, init_d, depth, choices, ctx, m, levels} =>
+raw let try_witness_closed_value := {synth, opts, row, fl, init_d, depth, choices, ctx, m, levels} =>
 	if (not(row_has(row, Cap.Pi) && row_has(row, Cap.Univ)) || is_zero(levels) || not(nat_le(memo_window, fl))) { t }
 	else {
 		let conc_args := rev_vals(collect_conc_typed(ctx.env.facts, 32, []), [])
@@ -1410,7 +1495,7 @@ raw let try_witness_closed_value := {synth, share, row, fl, init_d, depth, choic
 				let c1 := ctx.with_env(Ty.assume_val(ctx, v_conc(cut_T), v_conc(cut_v)))
 				let lv_spec := if (nat_lt(16, levels)) { 16 } else { nat_pred(levels) }
 				let ch_spec := if (nat_lt(4, choices)) { 4 } else { choices }
-				let run_spec := {c, g} => synth(share, row, witness_fuel, init_d, depth, c, g, [], lv_spec, ch_spec, t)
+				let run_spec := {c, g} => synth(opts, row, witness_fuel, init_d, depth, c, g, [], lv_spec, ch_spec, t)
 				if let Stem(pf_arg) = run_spec(c1, goal_call(sig.fst, arg)) {
 					let c2 := Ctx.new(Ops.call_env(c1, fn, arg, B), succ(c1.next))
 					let sig_eq := (v_conc(Unit), v_conc(cut_fam))
@@ -1436,11 +1521,11 @@ raw let try_witness_closed_value := {synth, share, row, fl, init_d, depth, choic
 		}
 	}
 
-raw let try_share_goal := {synth, share, row, fl, init_d, depth, choices, ctx, m, levels} =>
+raw let try_share_goal := {synth, opts, row, fl, init_d, depth, choices, ctx, m, levels} =>
 	if (nat_le(memo_window, fl)) {
 		if let Stem((left, c2, op)) = shared_call(ctx, memo_window, fl, m, [], []) {
 			let c3 := c2.with_env(c2.env.push_fact(("MemoShared", t, t)))
-			if let Stem(pf) = synth(share, row, left, init_d, depth, c3, Goal.Eff(m), [],
+			if let Stem(pf) = synth(opts, row, left, init_d, depth, c3, Goal.Eff(m), [],
 				nat_pred(levels), choices, t) {
 				t(op.with_k(pf))
 			} else { t }
@@ -1448,12 +1533,12 @@ raw let try_share_goal := {synth, share, row, fl, init_d, depth, choices, ctx, m
 	} else { t }
 
 raw let advance_burst := {
-	synth, share, row, fl, init_d, depth, choices, can_ind, run_mode, ctx, m, levels, steps0, cur0
+	synth, opts, row, fl, init_d, depth, choices, can_ind, run_mode, ctx, m, levels, steps0, cur0
 } =>
 	if (not(nat_le(memo_window, fl) && is_burst_hit_at(can_ind, share_burst, fl, steps0, cur0))) { (t, (steps0, cur0)) }
 	else {
 		let w0 := if (any_sym_univ(ctx.env.facts) && not(env_has_pair(ctx.env.facts, "MemoShared", t, t))) {
-			try_witness_closed_value(synth, share, row, fl, init_d, depth, choices, ctx, m, levels)
+			try_witness_closed_value(synth, opts, row, fl, init_d, depth, choices, ctx, m, levels)
 		} else { t }
 		if (is_stem(w0)) { (w0, (steps0, cur0)) }
 		else { (t, continue_to(run_mode, row, fl, ctx, steps0, cur0)) }
@@ -1462,20 +1547,23 @@ raw let advance_burst := {
 // A failed argument proof can request the same application again. Backtrack
 // when the goal and all its premises already occur on this search path.
 // `pre` carries `Some((run_mode, steps, cur))` from `peel_calls` to avoid re-running the tail.
-raw let rec synth_goal_go := {share, row, fl, init_d, depth, ctx, goal, path, levels, choices, pre} =>
+raw let rec synth_goal_go := {opts, row, fl, init_d, depth, ctx, goal, path, levels, choices, pre} =>
 	if (is_zero(levels) || is_zero(fl) || row_has(path, (ctx, goal))) { t }
 	else if (ctx.env.pruned) { t(ProofOp.Pure_Check(0)) }
 	else {
 		let ancestors := cons((ctx, goal), path)
 		// A fresh symbol rules out cycles with every earlier context.
 		let descend := {left, d, c, g} =>
-			synth_goal_go(share, row, fl, init_d, d, c, g,
+			synth_goal_go(opts, row, fl, init_d, d, c, g,
 				if (ctx.next == c.next) { ancestors } else { [] }, nat_pred(levels), left, t)
 		let go := descend(choices)
 		let choice := if (is_zero(choices)) { t } else { t(descend(nat_pred(choices))) }
 		let stuck := {g, f, x, st} =>
-			if let Stem(branch) = choice { handle_stuck(branch, branch(init_d), row, depth, fl, ctx, g, f, x, st) }
-			else { t }
+			if let Stem(branch) = choice {
+				let learned := if (uses_equations(opts)) { learn_equation(row, branch, branch(init_d), depth, fl, ctx, g, f, x) } else { t }
+				if let Stem(answer) = learned { answer }
+				else { handle_stuck(branch, branch(init_d), row, depth, fl, ctx, g, f, x, st) }
+			} else { t }
 		if let Goal.Eff(m) = goal {
 			let pending := if let Mach.MRun(_, _, st) = m { not(is_nil(st)) } else { false }
 			let app := if (not(is_stem(pre)) && pending && row_has(row, Cap.Pi) &&
@@ -1493,7 +1581,7 @@ raw let rec synth_goal_go := {share, row, fl, init_d, depth, ctx, goal, path, le
 						let (s0, c0) := run_initial_burst(can_ind, rm, row, fl, ctx, m)
 						(rm, s0, c0)
 					} else { (true, 0, m) }
-				let (shared0, after0) := advance_burst(synth_goal_go, share, row, fl, init_d, depth, choices,
+				let (shared0, after0) := advance_burst(synth_goal_go, opts, row, fl, init_d, depth, choices,
 					can_ind, rmode0, ctx, m, levels, steps0, cur0)
 				if (is_stem(shared0)) { shared0 }
 				else {
@@ -1501,10 +1589,10 @@ raw let rec synth_goal_go := {share, row, fl, init_d, depth, ctx, goal, path, le
 					let next := Goal.Eff(m_resume(cur))
 					match cur {
 						Mach.MStuck(f, x, st) => {
-							let (rem_levels, c, calls, t_steps, t_cur) :=
-								peel_calls(t, can_ind, rmode0, row, fl, levels, ctx, steps, cur, [])
+							let (rem_levels, c, calls, t_steps, t_cur) := if (uses_equations(opts)) { (levels, ctx, nil, steps, cur) }
+								else { peel_calls(t, can_ind, rmode0, row, fl, levels, ctx, steps, cur, []) }
 							if let Fork((_, _, _, start), _) = calls {
-								let end := synth_goal_go(share, row, fl, init_d, depth, c, Goal.Eff(start), [],
+								let end := synth_goal_go(opts, row, fl, init_d, depth, c, Goal.Eff(start), [],
 									rem_levels, choices, t((rmode0, t_steps, t_cur)))
 								wrap_calls(calls, end)
 							} else { with_step_goal(steps, stuck(next, f, x, st)) }
@@ -1515,10 +1603,10 @@ raw let rec synth_goal_go := {share, row, fl, init_d, depth, ctx, goal, path, le
 							// Try a single Check for closed leaf witnesses and pairs before searching for a formation proof.
 							let proof := if (v_is_conc(T) && v_is_conc(v) && (v == v_leaf || is_stem(sigma_parts(T))) &&
 								Ops.close(ctx, next, fl)) { t(ProofOp.Pure_Check(fl)) }
-							else { check_value(share, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next, T, v) }
+							else { check_value(opts, row, go, choice, descend, choices, stuck, init_d, depth, fl, ctx, next, T, v) }
 							with_step_goal(steps, proof)
 						} else if (can_ind && nat_le(memo_window, fl)) {
-							try_share_goal(synth_goal_go, share, row, fl, init_d, depth, choices, ctx, m, levels)
+							try_share_goal(synth_goal_go, opts, row, fl, init_d, depth, choices, ctx, m, levels)
 						} else { t },
 						_ => t,
 					}
@@ -1527,14 +1615,14 @@ raw let rec synth_goal_go := {share, row, fl, init_d, depth, ctx, goal, path, le
 		} else { synth_effect(row, go, choice, stuck, init_d, depth, fl, ctx, goal, goal) }
 	}
 
-raw let synth_goal := {share, row, fl, init_d, depth, ctx, goal, path, levels, choices} =>
-	synth_goal_go(share, row, fl, init_d, depth, ctx, goal, path, levels, choices, t)
+raw let synth_goal := {opts, row, fl, init_d, depth, ctx, goal, path, levels, choices} =>
+	synth_goal_go(opts, row, fl, init_d, depth, ctx, goal, path, levels, choices, t)
 
 /// Fuel bounds each evaluation. Levels count proof descent. Choices bound
 /// speculative searches along a path (stuck goals, applications, induction
 /// prefixes and universe guesses). Independent siblings use the same allowance.
 raw auto_cert_limits := {row, depth, fuel, levels, choices, ctx, goal} =>
-	synth_goal(false, row, fuel, depth, depth, ctx, goal, [], levels, choices)
+	synth_goal(plain_search, row, fuel, depth, depth, ctx, goal, [], levels, choices)
 
 /// Apply a known Pi signature and continue under its fresh memoized result.
 raw apply_lemma := {row, depth, fuel, ctx, f, sig, x, cont} => {
@@ -1578,19 +1666,43 @@ raw let rec cut_formations := {prove, types, pf} =>
 		} else { t }
 	} else { t(pf) }
 
+/// Does this claim have an equation inside a premise? `premise` says whether `T` itself is one.
+/// Every input is tried as a leaf, so nothing gets stuck, but an equation on another branch is missed.
+/// Running out of steps counts as yes.
+raw let rec assumes_equation := {premise, left, fl, T} => {
+	let pi := inspect_family(Ctx.new(empty_env, 0), 0, T)
+	if let Stem((A, fam)) = if (is_stem(pi)) { pi } else { sigma_parts(T) } {
+		is_zero(left) || assumes_equation(premise || is_stem(pi), nat_pred(left), fl, A) ||
+			if let Stem(R) = eval_fam(empty_env, fl, fam, v_leaf) { assumes_equation(premise, nat_pred(left), fl, R) } else { true }
+	} else if (premise) {
+		match m_steps_env_go(64, empty_env, true, Mach.MRun(T, v_sym(0), nil)) {
+			Mach.MStuck(q, _, st) => is_nil(st) && v_is_eq1(q),
+			// An equation can already be false on these inputs.
+			Mach.MDone(r) => r == v_conc(false),
+			_ => true,
+		}
+	} else { false }
+}
+
 /// A closed proof starts with the same fresh variable number as its declaration.
 /// Open or higher-universe formations can still use ordinary local search.
 /// Proof search with explicit formation-sharing toggle (`share_form = true` matches `auto_cert_env`).
+/// If the first pass fails and the claim assumes an equation, a second pass uses it.
+/// Most claims that get there are false, so that pass is kept short.
 raw auto_cert_env_with := {share_form, row, depth, fuel, env, T, v} => {
-	let solve := {share, e, ty, x} => synth_goal(share, row, fuel, depth, depth, Ctx.new(e, 0),
-		goal_call(v_conc(ty), v_conc(x)), [], fuel, fuel)
-	if (not(share_form) || not(row_has(row, Cap.Univ))) { solve(false, env, T, v) }
-	else if let Stem(pf) = solve(true, env, T, v) {
-		let prove := {X} => solve(false, empty_env, Type_0, X)
-		let (proof, types) := collect_formations(pf, [])
-		let shared := cut_formations(prove, types, proof)
-		if (is_stem(shared)) { shared } else { solve(false, env, T, v) }
-	} else { t }
+	let search := {levels, choices, opts, e, ty, x} => synth_goal(opts, row, fuel, depth, depth, Ctx.new(e, 0),
+		goal_call(v_conc(ty), v_conc(x)), [], levels, choices)
+	let solve := search(fuel, fuel)
+	let first := if (not(share_form) || not(row_has(row, Cap.Univ))) { solve(plain_search, env, T, v) }
+		else if let Stem(pf) = solve(sharing_search, env, T, v) {
+			let prove := {X} => solve(plain_search, empty_env, Type_0, X)
+			let (proof, types) := collect_formations(pf, [])
+			let shared := cut_formations(prove, types, proof)
+			if (is_stem(shared)) { shared } else { solve(plain_search, env, T, v) }
+		} else { t }
+	if (is_stem(first)) { first }
+	else if (assumes_equation(false, 32, fuel, v_conc(T))) { search(64, 16, equation_search, env, T, v) }
+	else { t }
 }
 
 raw auto_cert_env := auto_cert_env_with(true)

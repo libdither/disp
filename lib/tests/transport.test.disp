@@ -1,0 +1,36 @@
+// One-shot open representation transport (`lib/transport.disp`) tests
+open use "../surface.disp"
+open use "../eq.disp"
+open use "../resources.disp"
+open use "../transport.disp"
+
+// Bool <-> Bit01 whole `BoolAlgF` record transported in one `Transport.coe_inv` call
+Bit01 := Data({n} =>
+	if (is_leaf(n)) { true }
+	else if (is_fork(n)) { if (is_leaf(n.fst)) { is_leaf(n.snd) } else { false } }
+	else { false })
+bool_to_bit := {b} => if (b) { 1 } else { 0 }
+bit_to_bool := {n} => not(is_zero(n))
+bool_bit_equiv := (
+	bool_to_bit,
+	bit_to_bool, {b} => if (b) { qed } else { qed }, {n} => if (is_zero(n)) { qed } else { qed })
+bit_alg := (1, {n} => if (is_zero(n)) { 1 } else { 0 }, {a, b} => if (is_zero(a)) { 0 } else { b })
+bool_alg := Transport.coe_inv(BoolAlgF, BoolAlgF.tr, Bool, Bit01, bool_bit_equiv, bit_alg)
+bool_alg_ops := bool_alg.snd
+
+test bool_alg.fst = true
+test bool_alg_ops.fst(true) = false
+test bool_alg_ops.fst(false) = true
+test bool_alg_ops.snd(true, true) = true
+test bool_alg_ops.snd(true, false) = false
+test bool_alg_ops.snd(false, true) = false
+
+// Bool <-> Bool (not-involution) whole `MonoidRecF` transported in one `Transport.coe` call (De Morgan dual!)
+and_monoid := (true, {a, b} => a && b)
+or_monoid := Transport.coe(MonoidRecF, MonoidRecF.tr, Bool, Bool, bool_not_equiv, and_monoid)
+
+test or_monoid.fst = false
+test or_monoid.snd(false, false) = false
+test or_monoid.snd(false, true) = true
+test or_monoid.snd(true, false) = true
+test or_monoid.snd(true, true) = true

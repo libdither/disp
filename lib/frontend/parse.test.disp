@@ -174,6 +174,45 @@ test parse_disp_surface(pretty_front_items(proved.snd)) = proved
 test parse_disp_source("x : T := t by").fst = "Err"
 test parse_disp_source("x : Bool := a <-> b <-> c").fst = "Err"
 
+// `keeps` groups a law with the declarations that must have it. The declarations stay ordinary.
+let kept := parse_disp_surface("f : A -> B keeps R => S := g
+let rec h : A -> B -> C keeps R => S(x) => T := g by p
+k : A -> B keeps R => S :=> {x} => y
+keeps (R => ({a, b} => T)) {
+	f : A -> B := g
+	let rec h : A -> B := k by p
+	k : A -> B :=> {x} => y
+}
+impl N { keeps (R => S) { f : A -> B := g; h : A -> B := k } }
+keeps := t
+keeps : T := t")
+test kept.fst = "Ok"
+test parse_disp_surface(pretty_front_items(kept.snd)) = kept
+let plain := parse_disp_surface("f : A -> B := g")
+let law := [("Var", "R"), ("Var", "S")]
+test parse_disp_surface("f : A -> B keeps R => S := g") = ("Ok", [("Keeps", (law, plain.snd))])
+test parse_disp_surface("keeps (R => S) { f : A -> B := g }") = ("Ok", [("Keeps", (law, plain.snd))])
+test parse_disp_source("impl N { f : A -> B keeps R => S := g }") = ("Ok", [("ItemGroup", [("Keeps", (law, ([], parse_disp_source("N.f : A -> B := g").snd)))])])
+let refused := {src} => { let r := parse_disp_source(src); r.fst == "Err" }
+test refused("f : A -> B keeps R := g") = true
+test refused("f : A -> B keeps R => S => T := g") = true
+test refused("f : {x : A} -> B keeps R => S := g") = true
+test refused("f :: A -> B keeps R => S := g") = true
+test refused("f keeps R => S := g") = true
+test refused("raw f : A -> B keeps R => S := g") = true
+test refused("raw { impl N { f : A -> B keeps R => S := g } }") = true
+test refused("mutual { f : A -> B keeps R => S := g }") = true
+test refused("guard(k) f : A -> B keeps R => S := g") = true
+test refused("f := { let h : A -> B keeps R => S := g; h }") = true
+// Nothing unchecked can hide in a block.
+test refused("keeps (R => S) { f := g }") = true
+test refused("keeps (R => S) { f :: A -> B := g }") = true
+test refused("keeps (R => S) { f : A -> B := g; raw h := g }") = true
+test refused("keeps (R => S) { f : A -> B := g; open h }") = true
+test refused("keeps (R => S) { f : A := g }") = true
+test refused("keeps (R => S) { f : A -> B keeps R => S := g }") = true
+test refused("keeps (R => S) { }") = true
+
 // U64 & F64 literals, `/`, `%`, `+.`/`-.`/`*.`/`/.`/`<.`/`<=.`/`>.`/`>=.`, unary `-`/`-.`
 let num_ops := parse_disp_surface("a := 42u + 0xffu * 3u / 2u % 5u
 b := -1.5 +. 4.84143144246472090e+00 *. 1e-9 -. -. x /. 0.5

@@ -144,7 +144,7 @@ a `raw`, `mutual`, or `impl` block).
 #rule(
   "program & item",
   "program ::= (item SEMI)*
-item    ::= rawItem | mutualBlock | implBlock | dataDecl | recordDecl
+item    ::= rawItem | keepsBlock | mutualBlock | implBlock | dataDecl | recordDecl
           | openItem | exportItem | testItem | givenItem
           | guardDef | letDef | defItem",
   "open use \"lib/surface.disp\"
@@ -160,7 +160,7 @@ test add_one(2) = 3",
 letDef     ::= \"let\" \"rec\"? declName declRhs
 guardDef   ::= \"guard\" \"(\" expr \")\" \"rec\"? declName declRhs
 declName   ::= IDENT (\".\" IDENT)*
-declRhs    ::= ((\":\" | \"::\") expr)? (\":=\" | \":=>\") expr (\"by\" expr)?",
+declRhs    ::= (\":\" expr (\"keeps\" law)? | \"::\" expr)? (\":=\" | \":=>\") expr (\"by\" expr)?",
   "open use \"lib/surface.disp\"
 open use raw \"core/kernel.disp\"
 open use raw \"lib/nat.disp\"
@@ -186,6 +186,19 @@ Nat.double :: {n : Nat} -> Nat :=> n + n",
 }
 raw helper :: {x : Tree} -> Tree :=> x",
   note: [Marks items for `use raw` loading and suppresses `Opaque` wrapping on checked `Eq`/`SimSquare` definitions during desugaring. Under a checked load, `module.disp` splices `RawBlock` items into the module stream and elaborates them in the active mode. Prefix `raw` triggers only when the next token is not `:`, `::`, `:=`, `:=>`, `=`, `(`, `.`, `,`, `;`, or `}`.],
+)
+
+#rule(
+  "keeps (laws about functions)",
+  "law        ::= expr (\"=>\" expr)+          // one relation per argument, then one for the result
+keepsBlock ::= \"keeps\" \"(\" law \")\" \"{\" ((defItem | letDef) SEMI)* (defItem | letDef) SEMI? \"}\"",
+  "open use \"lib/surface.disp\"
+open use \"lib/keeps.disp\"
+bump : Pair(Nat, Nat) -> Nat keeps Low(Nat, Nat) => Eq := {p} => succ(p.fst)
+keeps (Low(Nat, Nat) => Eq) {
+  public : Pair(Nat, Nat) -> Nat := {p} => p.fst
+}",
+  note: [`f : A -> B keeps R => S := v` means `f : A -> B := v` followed by a theorem `f_keeps : Keeps(A, B, R, S, f)`, for which `Keeps.propose` suggests a proof. The function does not change. The theorem says that inputs related by `R` give outputs related by `S`, and an unproved theorem rejects the module. Each further argument takes its own relation. The relations are read before `f` is declared, or where the block starts, and the theorem is about exactly the value that was declared. So redefining a name, even `Keeps`, cannot change a law. A guard that drops the function or its theorem is an error. `f` needs a checked, plain arrow type. In a `keeps` block every declaration must have the law, and anything else in the block is a parse error. `keeps` is refused on `raw`, `mutual`, guarded and block-local declarations. It stays an ordinary identifier elsewhere. See `lib/keeps.disp` for the relations and `test/keeps.cases` for accepted and rejected laws.],
 )
 
 #rule(

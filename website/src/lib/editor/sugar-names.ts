@@ -32,7 +32,6 @@ export type SugarName =
   | "Either"        // `A + B` sum type former (dispatches to `enum_merge` on schemas)
   | "enum_merge"    // `s1 + s2` enum/effect schema merge target
   | "as"            // inline `(e : T)` verified type ascription combinator
-  | "type_world"    // world sub-universe restricting legal type annotations in this scope
   | "seed_mod_root"      // pinned check_mod for linked module certificates
   | "seed_import_gen"    // untrusted search with selected dependencies
   | "seed_eff_root"      // pinned `T_0` algebraic-effect verifier (`check_module_eff`) in `core/kernel.lock.json`

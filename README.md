@@ -372,10 +372,11 @@ lib/                              -- the language and compiler, written in Disp
   syntax/                         --   multi-syntax parsers, CSTs, and dialect definitions
   search/, legacy_compiler/       --   scoring, verified representation swaps, and legacy FO_IR / flywheel modules
   virtual_double/                 --   virtual double category relational proof combinators
+  keeps.disp                      --   laws about plain functions (`f : A -> B keeps R => S := v`), such as non-interference
   prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
   surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards
   theories/                       --   untrusted proof search (`auto.disp`), tactics, and embedded type theories
-  presheaf/, worlds/              --   presheaf toposes (incl. cubical Kan) and contextual type worlds
+  presheaf/                       --   presheaf toposes (incl. cubical Kan)
   tests/                          --   core/library test suites and `by_example.test.disp`
 
 examples/                         -- runnable examples and multi-syntax demos

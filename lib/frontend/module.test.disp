@@ -141,3 +141,8 @@ let diam_pay2 := diam_s2.snd
 let diam_done := front_run_local(front_supply_module(diam_pay2.snd, "left.disp", diam_left).snd)
 test diam_done.fst = "Done"
 test art_rec_meta(diam_done.snd) = [(diam_tag, "v2"), (diam_tag, "v1")]
+
+// The theorem of a `keeps` law is exactly the library's `Keeps(A, B, R, S, f)`.
+let module := use raw "module.disp"
+let law_lib := use "../keeps.disp"
+test module.law_of(["A"], ["R", "S"])("f") = law_lib.Keeps("A", "B", "R", "S", "f")

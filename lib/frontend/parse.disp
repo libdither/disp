@@ -409,40 +409,94 @@ raw let rec p_list_elems_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	}
 }
 
-raw let p_binding_rhs := {p_e, nm, is_rec, toks} => ({
+raw let rec arrow_count := {ty} => if (ty.fst == "Arrow") { let (_, b) := ty.snd; succ(arrow_count(b)) } else { 0 }
+
+/// Why a function of type `ty` cannot have a law with these relations, if it cannot.
+raw let law_error := {ty, rels} =>
+	if (raw_len(rels) < 2) { t("keeps needs a law of the form R => S") }
+	else if (arrow_count(ty) < nat_pred(raw_len(rels))) {
+		t("keeps needs a plain function type A -> B with one relation per argument")
+	} else { t }
+
+/// A checked type with its law's relations, or none.
+raw let p_checked_type := {p_e, p_law, toks} => {
+	let (ty, rem) := p_e(toks)?
+	if (is_kw(rem, "keeps")) {
+		let (rels, rem2) := p_law(rem.tail)?
+		let bad := law_error(ty, rels)
+		if (is_stem(bad)) { p_err(bad.fst) } else { p_ok((ty, rels), rem2) }
+	} else { p_ok((ty, []), rem) }
+}
+
+raw let p_binding_rhs := {p_e, p_law, nm, is_rec, toks} => ({
 	is_doc <- maybe_sym("::")
 	is_chk <- if (is_doc) { pure(false) } else { maybe_sym(":") }
-	opt_ty <- if (is_doc || is_chk) {
+	(opt_ty, rels) <- if (is_doc) {
 		ty_e <- p_e
-		pure(t(ty_e))
-	} else { pure(t) }
+		pure((t(ty_e), []))
+	} else if (is_chk) {
+		(ty_e, law) <- {tk} => p_checked_type(p_e, p_law, tk)
+		pure((t(ty_e), law))
+	} else { pure((t, [])) }
 	is_arrow <- maybe_sym(":=>")
 	if (is_arrow) { pure(":=>") } else { sym(":=") }
 	raw_val <- p_e
 	// An unchecked `::` type rides as `pair(t, ty)` (not a stem), kept for picking fields by type.
 	let chk_ty := if (is_chk) { opt_ty } else if (is_doc) { (t, opt_ty.fst) } else { t }
 	if (is_arrow) {
-		pure((chk_ty, ("ArrowDef", (is_rec, (is_chk, (opt_ty, raw_val))))))
+		pure((rels, chk_ty, ("ArrowDef", (is_rec, (is_chk, (opt_ty, raw_val))))))
 	} else if (is_rec) {
-		pure((chk_ty, ("Rec", (nm, raw_val))))
+		pure((rels, chk_ty, ("Rec", (nm, raw_val))))
 	} else {
-		pure((chk_ty, raw_val))
+		pure((rels, chk_ty, raw_val))
 	}
 })(toks)
 
 // Only a checked declaration may attach a proof. A following declaration
 // named `by` starts its own item.
-raw let p_decl_rhs := {p_e, nm, is_rec, toks} => ({
-	(ty, value) <- p_binding_rhs(p_e, nm, is_rec)
+raw let p_decl_rhs := {p_e, p_law, nm, is_rec, toks} => ({
+	(rels, ty, value) <- p_binding_rhs(p_e, p_law, nm, is_rec)
 	rest <- get_toks
 	let next := rest.tail
 	let decl := is_sym(next, ":") || is_sym(next, "::") || is_sym(next, ":=") || is_sym(next, ":=>")
 	if (is_stem(ty) && is_kw(rest, "by") && not(decl)) {
 		eat
 		proof <- p_e
-		pure((ty, ("Proven", (value, proof))))
-	} else { pure((ty, value)) }
+		pure((rels, ty, ("Proven", (value, proof))))
+	} else { pure((rels, ty, value)) }
 })(toks)
+
+/// A declaration with a law is a `Keeps` item: the relations, then the declarations that must have the law.
+raw let with_law := {rels, item} => if (rels.is_nil) { item } else { ("Keeps", (rels, [item])) }
+
+raw let rec any_keeps := {items} =>
+	if (items.is_nil) { false }
+	else {
+		let (tag, pay) := items.head
+		let here :=
+			if (tag == "Keeps") { true }
+			else if (tag == "ImplBlock") { any_keeps(pay.snd) }
+			else if (tag == "RawBlock" || tag == "ItemGroup" || tag == "MutualBlock") { any_keeps(pay) }
+			else { false }
+		here || any_keeps(items.tail)
+	}
+
+/// A raw or mutual block cannot check a law, so refuse one instead of dropping it.
+raw let refuse_keeps := {items, toks} =>
+	if (any_keeps(items)) { p_err("keeps needs a checked declaration outside raw and mutual blocks") }
+	else { p_ok(items, toks) }
+
+/// Why a `keeps (R => S) { ... }` block cannot check one of its declarations, if it cannot.
+raw let rec block_error := {rels, items} =>
+	if (items.is_nil) { t }
+	else {
+		let (tag, pay) := items.head
+		if (tag == "Def" || tag == "Let") {
+			let (_, (opt_ty, _)) := pay
+			let bad := if (is_stem(opt_ty)) { law_error(opt_ty.fst, rels) } else { t("every declaration in a keeps block needs a checked type") }
+			if (is_stem(bad)) { bad } else { block_error(rels, items.tail) }
+		} else { t("a keeps block holds only checked function declarations without a law of their own") }
+	}
 
 raw let p_param_one := {p_e, toks} => ({
 	nm <- ident
@@ -676,6 +730,14 @@ raw mutual {
 	let p_sum_variants  := ({tk} => p_sum_variant_one(p_comma_exprs, p_params, p_sum_type_expr, tk)).sep_until_sym(skip_sep, ">")
 	let p_match_arms    := ({tk} => p_match_arm_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
 
+	/// The relations of a `keeps` law, separated by `=>`.
+	let p_law := {
+		rel <- p_expr
+		has_more <- maybe_sym("=>")
+		more <- if (has_more) { p_law } else { pure([]) }
+		pure([rel, ...more])
+	}
+
 	let p_if_let := {
 		pat <- parse_pat
 		sym("=")
@@ -823,7 +885,8 @@ raw mutual {
 				pure(("LetTup", (nms, (v_e, b_e))))
 			} else {
 				nm <- ident
-				(ty, v_e) <- p_binding_rhs(p_expr, nm, is_rec)
+				(rels, ty, v_e) <- p_binding_rhs(p_expr, p_law, nm, is_rec)
+				_ <- if (rels.is_nil) { pure(t) } else { fail("keeps belongs on a module declaration, not a local let") }
 				skip_semi
 				b_e <- p_block
 				if (is_leaf(ty)) { pure(("Let", (nm, (v_e, b_e)))) }
@@ -879,16 +942,30 @@ raw mutual {
 			eat; eat
 			its <- p_items
 			sym("}")
+			_ <- {tk} => refuse_keeps(its, tk)
 			pure(("RawBlock", its))
 		} else if (is_kw(toks, "raw") && is_raw_decl_next(toks.tail)) {
 			eat
 			it <- p_item
+			_ <- {tk} => refuse_keeps([it], tk)
 			pure(("RawBlock", [it]))
 		} else if (is_kw(toks, "mutual") && is_sym(toks.tail, "{")) {
 			eat; eat
 			ms <- p_items
 			sym("}")
+			_ <- {tk} => refuse_keeps(ms, tk)
 			pure(("MutualBlock", ms))
+		} else if (is_kw(toks, "keeps") && is_sym(toks.tail, "(")) {
+			eat; eat
+			rels <- p_law
+			sym(")")
+			sym("{")
+			its <- p_items
+			sym("}")
+			let bad := block_error(rels, its)
+			if (its.is_nil) { fail("empty keeps block") }
+			else if (is_stem(bad)) { fail(bad.fst) }
+			else { pure(("Keeps", (rels, its))) }
 		} else if (is_kw(toks, "open") && is_kw(toks.tail, "given") && is_sym(toks.tail.tail, "{")) {
 			eat; eat; eat
 			gs <- p_given_entries
@@ -955,19 +1032,20 @@ raw mutual {
 			sym(")")
 			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
-			(opt_ty, val_e) <- p_decl_rhs(p_expr, nm, is_rec)
-			pure(("GuardDef", (g_e, (nm, (opt_ty, val_e)))))
+			(rels, opt_ty, val_e) <- p_decl_rhs(p_expr, p_law, nm, is_rec)
+			if (rels.is_nil) { pure(("GuardDef", (g_e, (nm, (opt_ty, val_e))))) }
+			else { fail("keeps needs a plain definition, not a guarded one") }
 		} else if (is_kw(toks, "let") && (is_kw(toks.tail, "rec") || peek_k(toks.tail) == "id")) {
 			eat
 			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
-			(opt_ty, val_e) <- p_decl_rhs(p_expr, nm, is_rec)
-			pure(("Let", (nm, (opt_ty, val_e))))
+			(rels, opt_ty, val_e) <- p_decl_rhs(p_expr, p_law, nm, is_rec)
+			pure(with_law(rels, ("Let", (nm, (opt_ty, val_e)))))
 		} else {
 			is_rec <- maybe_kw("rec")
 			nm <- read_decl_name
-			(opt_ty, val_e) <- p_decl_rhs(p_expr, nm, is_rec)
-			pure(("Def", (nm, (opt_ty, val_e))))
+			(rels, opt_ty, val_e) <- p_decl_rhs(p_expr, p_law, nm, is_rec)
+			pure(with_law(rels, ("Def", (nm, (opt_ty, val_e)))))
 		}
 	}
 

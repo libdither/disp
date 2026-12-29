@@ -447,9 +447,12 @@ by `lib/surface.disp`):
   non-interference, 1-Lipschitz causal transducers, linear/separation logic, and De Morgan
   (`cubical_kan`) and Cartesian (`kan_core`/`cart_ua`) cubical `Kan` operations directly on
   top of `core/kernel.disp`.
-- *Contextual worlds & toy theories:* `lib/worlds/{data,level0,metered,pure,sierpinski}.disp`
-  and `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics
-  and world discipline.
+- *Toy theories:* `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics.
+- *Laws about functions:* `lib/keeps.disp` states extra properties, such as "the public output does not depend on
+  the secret input", as ordinary theorems about an unchanged function. `Keeps(A, B, R, S, f)` says that `f` sends
+  `R`-related inputs to `S`-related outputs. The declaration form `f : A -> B keeps R => S := v` states the law and
+  asks `lib/theories/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
+  other proof, and the module is rejected if it fails. Nothing here restricts code that states no law.
 - *Declaration guards, VDC proof combinators & verified `.opt.disp` rewrites:* `lib/guards.disp`
   provides relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`),
   and `lib/virtual_double/` supplies reusable relational simulation cells (`RelCell`, `RelPaste`,

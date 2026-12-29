@@ -244,6 +244,8 @@ raw let rec inl_collect_items := {src, toks, env, items, acc_rev} =>
 		if (tag == "RawBlock" || tag == "ItemGroup") {
 			let sub := inl_collect_items(src, toks, env, pay, [])
 			inl_collect_items(src, toks, env, items.tail, raw_append(raw_rev(sub), acc_rev))
+		} else if (tag == "Keeps") {
+			inl_collect_items(src, toks, env, raw_append(pay.snd, items.tail), acc_rev)
 		} else if (tag == "Def" || tag == "Let") {
 			let (nm, tv) := pay
 			let (opt_ty, val_e) := tv

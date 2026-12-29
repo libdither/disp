@@ -1,9 +1,10 @@
 open use "../surface.disp"
 
 /// Each pair of inputs related by R yields outputs related by S.
+/// `seq` delays both calls until the inputs are known to be related, so equal inputs share one result.
 RelCell : {A : Type_0, B : Type_0, C : Type_0, D : Type_0,
 	R : A -> B -> Type_0, S : C -> D -> Type_0, f : A -> C, g : B -> D} -> Type_0 :=>
-	{a : A, b : B} -> R(a, b) -> S(f(a), g(b))
+	{a : A, b : B, r : R(a, b)} -> S(f(seq(r, a)), g(seq(r, b)))
 
 /// Stack two cells. The lower cell consumes the upper cell's witness.
 RelPaste : {A : Type_0, B : Type_0, C : Type_0, D : Type_0, E : Type_0, F : Type_0,

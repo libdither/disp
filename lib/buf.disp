@@ -1,11 +1,12 @@
-// Pure flat 64-bit word & byte buffers (`WordBuf`) with certified linear-memory lowering.
+// Pure flat 64-bit word & byte buffers (`WordBuf`) with checked in-place lowering.
 // lint-allow-file(no-tree-type, no-bare-leaf)
 // Pure Disp semantics: `(len_words : U64, trie)` where `trie` is a sparse 4-way LSB-first
 // `U64 -> U64` radix trie defaulting unset words to `U64.zero`, with little-endian byte
 // indexing matching x86-64 hardware bit-for-bit. Out-of-bounds reads return `U64.zero` and
 // out-of-bounds writes leave the buffer unchanged.
-// When used single-threadedly inside `WordBuf.with_zeros`, `core_extract.disp` + `Fo.verify_core_mod`
-// certify linearity and lower operations directly to unboxed x86-64 `U64Mem*` / `U64Byte*` ops.
+// Inside `WordBuf.with_zeros`, `core_extract.disp` lowers operations directly to unboxed x86-64 `U64Mem*` / `U64Byte*`
+// ops, and `Fo.verify_core_mod` checks that only the newest buffer is ever used. `virtual_double/inplace.disp` proves
+// that a model of this check is enough, for one buffer and straight-line word operations. Its tests compare the two.
 // Raw module (no kernel): open it with `open use raw "buf.disp"`.
 raw open use raw "prelude.disp"
 raw open use raw "wasm/u64.disp"

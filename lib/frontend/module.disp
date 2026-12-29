@@ -14,6 +14,7 @@ raw open use raw "fields.disp"
 raw open use raw "expr.disp"
 raw open use raw "parse.disp"
 raw open use raw "state.disp"
+raw let kernel := use "../../core/kernel.disp"
 
 // ---- 1. Pure expression & record-value helpers in the current `FrontState`
 
@@ -901,6 +902,17 @@ raw let rec extract_rec_fields_layout := {rec_meta, e0} => {
 	}
 }
 
+/// The claim queued for `nm` since `before`, if there is one.
+raw let new_claim := {before, fs, nm} => {
+	let pending := fs_pending_verifs(fs)
+	if (pending == before || not(is_fork(pending))) { t }
+	else {
+		let ((label, claim), _) := pending.head
+		let name := if let Stem((proven, _)) = label { proven } else { label }
+		if (name == nm || name == (t("Let"), nm)) { t(claim) } else { t }
+	}
+}
+
 raw let commit_value := {fs, nm, ty, rhs, private, guard_opt, rest} => {
 	let explicit := rhs.fst == "Proven"
 	let (val_e, proof_e) := if (explicit) { rhs.snd } else { (rhs, t) }
@@ -931,17 +943,84 @@ raw let commit_value := {fs, nm, ty, rhs, private, guard_opt, rest} => {
 		if (not(by_proof) || step.fst != "EmitItem") { step }
 		else {
 			let (em, new_fs) := step.snd
-			let pending := fs_pending_verifs(new_fs)
-			let (top_entry, top_deps) := pending.head
-			let label := top_entry.fst
-			if (pending == fs_pending_verifs(fs) || (label != nm && label != (t("Let"), nm))) {
+			if (not(is_stem(new_claim(fs_pending_verifs(fs), new_fs, nm)))) {
 				step_failed(err_in_def(nm, "by requires a checked binding"))
 			} else {
-				let entry := (t((label, pf_val)), top_entry.snd)
+				let pending := fs_pending_verifs(new_fs)
+				let (top_entry, top_deps) := pending.head
+				let entry := (t((top_entry.fst, pf_val)), top_entry.snd)
 				step_emit_item(em, fs_set(new_fs, 6, cons((entry, top_deps), pending.tail)))
 			}
 		}
 	}
+}
+
+// `f : A -> B keeps R => S := v` declares `f`, then a theorem `f_keeps` about exactly that value.
+// The theorem is built from values before `f` is bound, not from syntax, so no name in scope can change what it says.
+
+/// Evaluate every expression in the current scope.
+raw let rec eval_all := {fs, es, reads} =>
+	if (es.is_nil) { ("Ok", [], reads) }
+	else {
+		let (v, deps) := eval_expr_in(fs, es.head)?
+		let (vs, all) := eval_all(fs, es.tail, st_append(deps, reads))?
+		("Ok", cons(v, vs), all)
+	}
+
+/// The argument types of `A -> B -> ...` that a law has relations for.
+raw let rec law_domains := {ty, rels} =>
+	if (rels.tail.is_nil) { [] } else { let (A, B) := ty.snd; cons(A, law_domains(B, rels.tail)) }
+
+/// `seq` from `lib/surface_core.disp`: wait for the first value, return the second.
+raw let law_seq := {a, b} => (a, b).snd
+
+/// `{a : A, b : A, r : R(a, b)} -> S(f(seq(r, a)), g(seq(r, b)))`, with one such group per argument.
+raw let rec law_term := {doms, rels, f, g} => {
+	let call := {h, x, y} => cir_app(cir_app(h, x), y)
+	if (doms.is_nil) { call(cir_lit(rels.head), f, g) }
+	else {
+		// Not spellings, so they cannot capture anything.
+		let (a, b, r) := ((doms, 0), (doms, 1), (doms, 2))
+		let after := {x} => call(cir_lit(law_seq), cir_var(r), cir_var(x))
+		let pi := {x, A, body} => call(cir_lit(kernel.Pi), A, cir_lam(x, body))
+		let body := law_term(doms.tail, rels.tail, cir_app(f, after(a)), cir_app(g, after(b)))
+		let dom := cir_lit(doms.head)
+		pi(a, dom, pi(b, dom, pi(r, call(cir_lit(rels.head), cir_var(a), cir_var(b)), body)))
+	}
+}
+
+/// The law as a function of `f`. With one argument, `law_of([A], [R, S])(f)` is the same tree as `Keeps(A, B, R, S, f)`.
+raw law_of := {doms, rels} => cir_core_to_tree(cir_lam("f", law_term(doms, rels, cir_var("f"), cir_var("f"))))
+
+/// Fix the law of the first declaration, then queue that declaration, its theorem, and the others.
+raw let start_law := {fs, pay, rest} => {
+	let (rels, (reads, items)) := pay
+	let (item, more) := (items.head, items.tail)
+	let (_, (_, (ty, _))) := item
+	let (rel_vs, reads1) := eval_all(fs, rels, reads)?
+	let (doms, reads2) := eval_all(fs, law_domains(ty.fst, rels), reads1)?
+	let law := law_of(doms, rel_vs)
+	let (proof, reads3) := eval_expr_in(fs, ("App", (("Field", (("Var", "Keeps"), "propose")), ("Lit", law(t)))))?
+	let theorem := ("Law", (item, law, proof, st_append(reads3, reads2), fs_pending_verifs(fs)))
+	let later := if (more.is_nil) { rest } else { cons(("Keeps", (rel_vs.map({v} => ("Lit", v)), (reads1, more))), rest) }
+	("Ok", cons(item, cons(theorem, later)))
+}
+
+/// Declare the theorem about the value that was just bound. A guard may not drop either claim.
+raw let commit_law := {fs, theorem, rest} => {
+	let ((tag, (nm, _)), law, proof, reads, before) := theorem
+	let law_nm := raw_append(nm, "_keeps")
+	if let Stem((f, _)) = new_claim(before, fs, nm) {
+		let claim := law(f)
+		let step := commit_decl(fs, law_nm, t(("Lit", claim)), proof, t, t, t, tag == "Let", t, cons(dep_read_bind(nm, f), reads), rest)
+		if (step.fst != "EmitItem") { step }
+		else {
+			let (_, next) := step.snd
+			let queued := if let Stem((_, T)) = new_claim(fs_pending_verifs(fs), next, law_nm) { T == claim } else { false }
+			if (queued) { step }
+			else { step_failed(err_in_def(law_nm, "a guard dropped this law before it was checked")) }
+		}
+	} else { step_failed(err_in_def(nm, "keeps requires a checked binding")) }
 }
 
 raw let rec guard_requests := {ds, bound} =>
@@ -1080,6 +1159,7 @@ raw let rec items_has_exports := {items} =>
 		let (tag, pay) := items.head
 		if (tag == "Def" || tag == "GuardDef" || tag == "Export") { true }
 		else if (tag == "RawBlock" || tag == "ItemGroup") { items_has_exports(pay) || items_has_exports(items.tail) }
+		else if (tag == "Keeps") { let (_, (_, its)) := pay; items_has_exports(its) || items_has_exports(items.tail) }
 		else { items_has_exports(items.tail) }
 	}
 
@@ -1262,6 +1342,12 @@ raw front_step :: {fs : Tree} -> Tree :=>
 				let items1 := st_append(pay, rest)
 				let fs1 := fs_set(fs, 5, items1)
 				step_emit_item(("ItemGroup", t), fs1)
+			} else if (tag == "Keeps") {
+				let started := start_law(fs, pay, rest)
+				if (started.fst == "Ok") { step_emit_item(("Keeps", t), fs_set(fs, 5, started.snd)) }
+				else { step_failed(raw_append("in keeps: ", started.snd)) }
+			} else if (tag == "Law") {
+				commit_law(fs, pay, rest)
 			} else if (tag == "RestoreRaw") {
 				let fs1 := fs_set(fs_set(fs, 4, pay), 5, rest)
 				step_emit_item(("RestoreRaw", pay), fs1)
