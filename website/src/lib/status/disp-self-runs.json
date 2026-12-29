@@ -1,6 +1,6 @@
 {
   "recordedAt": "2026-12-11T18:42:49.979Z",
-  "note": "Archived Wasm pilots and proof pilot metadata. Native timings and startup now come from static/benchmarks/native.json.",
+  "note": "Archived Wasm pilots and proof pilot metadata. Native timings, ELF64 sizes, and startup come directly from bench-suite.json.",
   "dispClbg": [
     {
       "key": "binarytrees",

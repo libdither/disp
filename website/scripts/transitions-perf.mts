@@ -391,19 +391,19 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
       }
 
       if (hop.label === 'Play -> Status') {
-        const chart = page.getByRole('img', { name: 'Overall Capabilities vs. Safety Tier' })
+        const chart = page.getByRole('img', { name: 'Performance vs. Code Size' })
         const box = await chart.boundingBox()
         const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
         recordCheck(`${name}: Status shows the whole chart on arrival`, fits && !!box && box.y >= 0 && box.y + box.height <= viewport.height)
 
         if (isMobile) {
-          const point = page.locator('.pt-g[aria-label="Inspect Go"] circle')
+          const point = page.locator('.pt-g[aria-label="Inspect OCaml"] circle')
           await point.tap()
           const picker = page.getByRole('dialog', { name: /Nearby languages/ })
-          await picker.getByRole('button', { name: /^Crystal / }).tap()
+          await picker.getByRole('button', { name: /^Lua \/ LuaJIT / }).tap()
           await picker.waitFor({ state: 'hidden' })
           recordCheck('Mobile: A tap can select a neighboring language',
-            (await page.locator('.focus-bar strong').innerText()) === 'Crystal' && new URL(page.url()).searchParams.get('lang') === 'crystal')
+            (await page.locator('.focus-bar strong').innerText()) === 'Lua / LuaJIT' && new URL(page.url()).searchParams.get('lang') === 'lua')
         }
 
         const edit = page.getByRole('button', { name: 'Edit axes' })
@@ -426,7 +426,7 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         const filteredUrl = page.url()
         const params = new URL(filteredUrl).searchParams
         recordCheck(`${name}: Status link keeps custom axes and filters`,
-          params.get('tier') === '2' && params.get('hide') === 'scripting' && params.get('x') === 'safety,webTail')
+          params.get('tier') === '2' && params.get('hide') === 'scripting' && params.get('x') === 'size,webTail')
         await page.goBack()
         await page.waitForURL(customUrl)
         recordCheck(`${name}: Back restores the previous filters`,
