@@ -1,0 +1,15 @@
+id = "scale_types"
+name = "scale-types"
+category = "compile-stress"
+kind = "compile-stress"
+compare_mode = "exact"
+default_arg = "1"
+
+[workloads]
+smoke = { arg = "1", scale_n = 32, scale_m = 4 }
+bench = { arg = "1", scale_n = 128, scale_m = 4 }
+heavy = { arg = "1", scale_n = 512, scale_m = 4 }
+
+[scaling]
+args = ["1", "7", "42"]
+min_output_distinct = 3

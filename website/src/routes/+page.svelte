@@ -157,7 +157,8 @@
     const wrapW = Math.round(
       (codeStageWrapEl ?? codeLinesEl).getBoundingClientRect().width,
     );
-    const key = `${activePreset.id}:${broken ? 1 : 0}:${perfByLine.size > 0 ? 1 : 0}:${wrapW}:${fontsEpoch}`;
+    const fontSize = getComputedStyle(codeLinesEl).fontSize;
+    const key = `${activePreset.id}:${broken ? 1 : 0}:${perfByLine.size > 0 ? 1 : 0}:${wrapW}:${fontSize}:${fontsEpoch}`;
     if (
       cachedSnapsKey === key &&
       cachedSnaps.length === SYNTAX_VIEW_ORDER.length
@@ -181,11 +182,20 @@
   }
 
   onMount(() => {
+    let roRaf = 0;
     let ro: ResizeObserver | undefined;
     if (codeStageWrapEl && typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver((entries) => {
-        const w = Math.round(entries[0]?.contentRect.width ?? 0);
-        if (w > 0 && w !== stageWrapWidth) stageWrapWidth = w;
+      // Defer offscreen re-measurement past ResizeObserver delivery so Chromium finishes
+      // propagating media/container font-size changes to `.cline-src` before forced layout.
+      ro = new ResizeObserver(() => {
+        if (roRaf) return;
+        roRaf = requestAnimationFrame(() => {
+          roRaf = 0;
+          const w = Math.round(
+            codeStageWrapEl?.getBoundingClientRect().width ?? 0,
+          );
+          if (w > 0 && w !== stageWrapWidth) stageWrapWidth = w;
+        });
       });
       ro.observe(codeStageWrapEl);
     }
@@ -194,7 +204,10 @@
         fontsEpoch++;
       });
     }
-    return () => ro?.disconnect();
+    return () => {
+      cancelAnimationFrame(roRaf);
+      ro?.disconnect();
+    };
   });
 
   $effect(() => {
@@ -1021,7 +1034,7 @@
   }
   .code-lines {
     font-family: inherit;
-    font-size: inherit;
+    font-size: var(--code-size);
     line-height: var(--line-h);
     color: var(--hl-var);
     white-space: pre;
@@ -1029,11 +1042,16 @@
   }
   .cline {
     height: var(--line-h);
+    font-size: var(--code-size);
     line-height: var(--line-h);
   }
   .cline.katex-line {
     height: auto;
     min-height: var(--line-h);
+  }
+  .cline-src,
+  .cline-src > span {
+    font-size: var(--code-size);
   }
   .perf-row {
     margin-left: auto;

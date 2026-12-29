@@ -7,6 +7,11 @@ source_extensions = [".mjs", ".js"]
 nix_shell = "node"
 stress_emitter = "stress_emitter.py"
 
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
 [policy]
 strict_algo_ban = ["child_process", "worker_threads", "WebAssembly", "require\\s*\\(\\s*['\"]fs", "node:ffi"]
 idiomatic_safe_ban = ["child_process", "worker_threads", "WebAssembly", "require\\s*\\(\\s*['\"]fs", "node:ffi"]

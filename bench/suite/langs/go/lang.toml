@@ -1,0 +1,173 @@
+id = "go"
+label = "Go"
+family = "systems-gc"
+safety_tier = 1
+runtime_kind = "aot"
+source_extensions = [".go"]
+nix_shell = "go"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\"unsafe\"",
+    "import\\s+\"C\"",
+    "\\bgo\\s+func\\b",
+    "\\bgo\\s+[A-Za-z_]",
+    "runtime\\.GOMAXPROCS",
+    "syscall\\.",
+    "os/exec",
+]
+idiomatic_safe_ban = [
+    "\"unsafe\"",
+    "import\\s+\"C\"",
+    "syscall\\.",
+    "os/exec",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.go]
+label = "Go"
+binary = "go"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["go", "version"]
+cache_env = { CGO_ENABLED = "0", GOCACHE = "{global_cache_dir}/go", GOPATH = "{build_dir}/gopath", GOMODCACHE = "{build_dir}/gomodcache" }
+incr_cache_env = { CGO_ENABLED = "0", GOCACHE = "{global_cache_dir}/go", GOPATH = "{build_dir}/gopath", GOMODCACHE = "{build_dir}/gomodcache" }
+
+[backends.go.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+
+[backends.go.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gcflags=-N -l",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gcflags=-N -l",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gcflags=-N -l",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.go.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.go.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--ldflags=-s -w",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--ldflags=-s -w",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--ldflags=-s -w",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]

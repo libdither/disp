@@ -1,0 +1,5 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false

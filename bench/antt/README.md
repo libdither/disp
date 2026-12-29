@@ -66,7 +66,7 @@ After the [search changes](../../lib/theories/auto.disp) all four checked succes
 The altered roots failed at the intended claims. Replaying the three real conversion certificates
 against the altered equalities also failed.
 
-These are medians over four alternating pairs on a shared Ryzen 7 5700G, with one core of execution,
+These are medians over four alternating pairs on a shared Ryzen 7 5700G (pre-Wave-2A baseline, recorded before later cold-proof optimizations cut `TreeConv 15` to ~4.2 s and `NatConv 1,000` to ~7.9 s; see [`CONTINUOUS_RSI.md`](../../CONTINUOUS_RSI.md)), with one core of execution,
 2,400 MiB RAM and 192 MiB swap for the enclosing scope. All 80 processes succeeded. AnTT used a release
 build with LTO off, 16 codegen units and [one checker thread][measure] (`check --no-cache --timings -j 1`).
 Disp used a self-built compiler, `test --verify --profile`, the default proof policy and no disk cache.

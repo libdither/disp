@@ -86,7 +86,8 @@ jobs:
             && python bench/suite/harness/aggregate.py --check-upgrade \
               website/src/lib/status/bench-suite.json.tmp website/src/lib/status/bench-suite.json; then
             mv website/src/lib/status/bench-suite.json.tmp website/src/lib/status/bench-suite.json
-            echo "Refreshed bench-suite.json from origin/bench-data"
+            (cd website && npm run lang-benchmarks -- --offline)
+            echo "Refreshed bench-suite.json and rebuilt lang-hypervolume.json from origin/bench-data"
           else
             rm -f website/src/lib/status/bench-suite.json.tmp
             echo "bench-data snapshot unavailable, stale, or narrower than committed; committed bench-suite.json stands"

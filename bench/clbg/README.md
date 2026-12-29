@@ -10,7 +10,8 @@ Every task exports:
 Run and verify all 10 tasks against [`games.json`](games.json) (all 10 complete `--profile=small` sub-second using certified unboxed `U64`/`F64` XMM, multi-buffer linear memory, and scratch-arena lowering):
 
 ```bash
-python scripts/bench-clbg.py bin/disp-native --profile=small --reps 5
-python scripts/bench-clbg.py bin/disp-native --only mandelbrot nbody spectralnorm --reps 5
-python scripts/bench-clbg.py bin/disp-native --status-artifact=website/static/benchmarks/native.json
+DISP="$(bin/disp --compiler-path)"
+python scripts/bench-clbg.py "$DISP" --profile=small --reps 5
+python scripts/bench-clbg.py "$DISP" --only mandelbrot nbody spectralnorm --reps 5
+python scripts/bench-clbg.py "$DISP" --status-artifact=website/static/benchmarks/native.json
 ```

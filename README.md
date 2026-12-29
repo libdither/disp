@@ -260,7 +260,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 - **Direct Lean 4 and Rocq 9 soundness proofs:** Soundness is proved directly on the compiled binary trees of `core/kernel.disp`, `core/min_kernel.disp`, and `core/power_kernels.disp` (pinned in `core/*.lock.json` and exported by [`core/export.py`](core/export.py) and [`core/export_min.py`](core/export_min.py)) in both **Lean 4** ([`core/lean/`](core/lean/)) and **Rocq 9** ([`core/rocq/`](core/rocq/)), with zero `sorry`/`Admitted` and zero custom axioms (`./core/verify.sh --strict`, `./core/verify_min.sh --strict`, `./core/verify_ext.sh --strict`).
 - **Native codegen & hardware targets:** Pure-Disp x86-64 lowering ([`lib/x86/`](lib/x86/)) compiles all 10 [Computer Language Benchmarks Game](bench/clbg/README.md) tasks from ordinary Disp. Checked lowering and proof suites also cover [AArch64](lib/aarch64/), [WebAssembly](lib/wasm/), and [Vulkan SPIR-V GPU](lib/gpu/).
 - **Multi-syntax modules:** A `#syntax` header selects the parser per file, and modules import across syntaxes (for example, [`examples/stage2-syntax/demo_ml.disp`](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML syntax).
-- **Verified optimizations & opt-in self-evolution:** `*.opt.disp` overlays swap slow reference definitions for faster implementations only when backed by a kernel-checked equivalence proof, supported by reusable relational proof combinators ([`lib/virtual_double/`](lib/virtual_double/)). Opt-in self-evolution (`disp evolve`, [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md), [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md)) searches over implementations and proof policies with held-out timing gates and automatic rollback.
+- **Verified optimizations & opt-in self-evolution:** `*.opt.disp` overlays swap slow reference definitions for faster implementations only when backed by a kernel-checked equivalence proof, supported by reusable relational proof combinators ([`lib/virtual_double/`](lib/virtual_double/)). Opt-in self-evolution (`disp evolve`, [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md)) searches over implementations and proof policies with held-out timing gates and automatic rollback.
 - **Browser playground:** [disp-lang.net](https://disp-lang.net) ([`website/`](website/)) runs a packed Disp frontend on a WebAssembly tree evaluator, with TypeScript handling the editor UI and browser adapters.
 
 *What remains unproven:* The substrate, self-hosted compiler, verified kernels, and checked native lowerings are built. Whether autonomous library learning and search priors can generalize to unseen optimization problems and beat fixed heuristics once search costs are paid is still an open empirical bet (see [`FOUNDATIONS.md`](FOUNDATIONS.md)).
@@ -271,7 +271,7 @@ To try Disp immediately without installing anything, open the [online playground
 
 ### Local build
 
-Local native builds target **Linux x86-64** and require Bash, Rust/Cargo, GNU coreutils, findutils, and `flock`. The first invocation builds and caches the native compiler (a few minutes); subsequent runs reuse it while compiler inputs match. Running `nix-shell` ([`shell.nix`](shell.nix)) also supplies Python, Wasmtime, Lean 4, and Rocq 9.
+Local native builds target **Linux x86-64** and require Bash, Rust/Cargo, GNU coreutils, findutils, and `flock`. By default `scripts/bootstrap.sh` downloads a matching prebuilt `seed-latest` binary from GitHub Releases (falling back to Stage-0 Rust `disp-boot` if offline or with `--from-stage0`, which takes a few minutes); subsequent runs reuse the cached compiler while inputs match. Running `nix-shell` ([`shell.nix`](shell.nix)) also supplies Python, Wasmtime, Lean 4, and Rocq 9.
 
 ```shell
 bin/disp --help
@@ -301,7 +301,7 @@ scripts/verify-proofs.sh
 python core/chk/test.py
 ```
 
-See [`test/MIGRATION.md`](test/MIGRATION.md) for suite coverage and [`.github/workflows/test.yml`](.github/workflows/test.yml) for the full CI matrix.
+See [`scripts/native-check.py`](scripts/native-check.py) and [`.github/workflows/test.yml`](.github/workflows/test.yml) for suite coverage and the full CI matrix.
 
 ## Documentation
 
@@ -324,10 +324,10 @@ Suggested reading order:
 | [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) | Kernel semantics, termination, checked imports, rewrite guards, 10 extension tiers, and Lean/Rocq proof scope. |
 | [`SYNTAX.typ`](SYNTAX.typ) | Authoritative surface grammar and AST specification. |
 | [`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md) | Minimal trusted kernel (`M_sym`), certified transfer chains, and verified checker refinement. |
-| [`OPTIMIZATION_PLAN.md`](OPTIMIZATION_PLAN.md) | Measured verification costs, incremental checking, and verified optimization work. |
 | [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md) | Architecture and trust boundaries for continuous verified self-improvement. |
+| [`core/chk/README.md`](core/chk/README.md) | Standalone C11 certificate checkers (`.dcert` v1 format, trust boundary, and mutation tests). |
 | [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) | Claims as bounded witness/challenge tests over trees and compositional lenses. |
-| [`EVALUATOR.md`](EVALUATOR.md) | Historical notes on the retired TypeScript host and its five evaluator backends. |
+| [`research/LOB_AND_CURRY.md`](research/LOB_AND_CURRY.md) | Curry's paradox vs. Löb's theorem and why Disp's soundness floor lives outside the language. |
 
 ### Core and type-system source
 
@@ -370,7 +370,7 @@ lib/                              -- the language and compiler, written in Disp
   x86/, aarch64/, wasm/, gpu/     --   native x86-64, AArch64, WebAssembly, and Vulkan SPIR-V backends & proofs
   wire/, stage/                   --   wire-graph IR, bit/word proofs, and staged native kernels
   syntax/                         --   multi-syntax parsers, CSTs, and dialect definitions
-  flywheel/, search/              --   compiler self-evolution, scoring, and verified representation swaps
+  search/, legacy_compiler/       --   scoring, verified representation swaps, and legacy FO_IR / flywheel modules
   virtual_double/                 --   virtual double category relational proof combinators
   prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
   surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards

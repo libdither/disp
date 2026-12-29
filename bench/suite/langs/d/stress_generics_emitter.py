@@ -1,0 +1,142 @@
+#!/usr/bin/env python
+"""Parametric multi-module D generator for tasks/scale_generics."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+M64 = 0xFFFFFFFFFFFFFFFF
+STEP_C_NORMAL = 0x94D049BB133111EB
+STEP_C_SHARED = 0x2545F4914F6CDD1D
+SALT_MUL = 0x9E3779B97F4A7C15
+SALT_ADD = 0xBF58476D1CE4E5B9
+
+
+def write_if_changed(path: Path, content: str) -> bool:
+    if path.exists():
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return False
+        except OSError:
+            pass
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def count_loc(texts: list[str]) -> int:
+    return sum(1 for t in texts for ln in t.splitlines() if ln.strip())
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Emit D scale_generics benchmark sources")
+    ap.add_argument("--funcs", type=int, required=True)
+    ap.add_argument("--modules", type=int, default=4)
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    args = ap.parse_args()
+
+    n = max(1, args.funcs)
+    m = max(1, args.modules)
+    out_dir = Path(args.out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for old in out_dir.glob("mod_*.d"):
+        try:
+            idx = int(old.stem.split("_", 1)[1])
+            if idx >= m:
+                old.unlink()
+        except (ValueError, OSError):
+            pass
+
+    shared_c = STEP_C_SHARED if args.edit == "shared" else STEP_C_NORMAL
+
+    all_texts: list[str] = []
+    d_paths: list[Path] = []
+
+    for mod_idx in range(m):
+        start = (mod_idx * n) // m
+        end = ((mod_idx + 1) * n) // m
+        lines = [f"module mod_{mod_idx};", ""]
+        if mod_idx == 0:
+            lines.extend([
+                f"enum ulong STEP_SHARED_CONST = 0x{shared_c:016x}UL;",
+                "",
+                "ulong step(T)(ulong acc) @safe pure nothrow @nogc {",
+                "    pragma(inline, false);",
+                "    ulong s = T.salt();",
+                "    ulong a = (acc ^ (acc >> 13)) + s + STEP_SHARED_CONST;",
+                "    ulong b = (a ^ (a << 7)) * (s | 1UL);",
+                "    return b ^ (b >> 17);",
+                "}",
+                "",
+            ])
+        elif args.edit == "bad" and mod_idx == m - 1:
+            lines.extend(["import mod_0 : step;", ""])
+
+        for i in range(start, end):
+            extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
+            salt = (i * SALT_MUL + SALT_ADD + extra) & M64
+            lines.extend([
+                f"struct Tag_{i} {{",
+                "    static ulong salt() @safe pure nothrow @nogc {",
+                f"        return 0x{salt:016x}UL;",
+                "    }",
+                "}",
+                "",
+            ])
+
+        if args.edit == "bad" and mod_idx == m - 1:
+            lines.extend([
+                "struct BadTag {}",
+                "ulong broken_generic_edit(ulong acc) @safe {",
+                "    return step!BadTag(acc);",
+                "}",
+                "",
+            ])
+
+        mod_text = "\n".join(lines)
+        mod_path = out_dir / f"mod_{mod_idx}.d"
+        write_if_changed(mod_path, mod_text)
+        all_texts.append(mod_text)
+        d_paths.append(mod_path)
+
+    main_lines = [
+        "import std.conv : to;",
+        "import std.stdio : writefln;",
+    ]
+    for mod_idx in range(m):
+        main_lines.append(f"import mod_{mod_idx};")
+    main_lines.extend([
+        "",
+        "void main(string[] args) @safe {",
+        "    ulong acc = (args.length > 1 && args[1].length > 0) ? to!ulong(args[1]) : 1UL;",
+    ])
+    for i in range(n):
+        main_lines.append(f"    acc = step!(Tag_{i})(acc) ^ ((acc << 1) + {i}UL);")
+    main_lines.extend([
+        '    writefln("%016x", acc);',
+        "}",
+        "",
+    ])
+    main_text = "\n".join(main_lines)
+    main_path = out_dir / "main.d"
+    write_if_changed(main_path, main_text)
+    all_texts.append(main_text)
+    d_paths.append(main_path)
+
+    d_paths.sort()
+    manifest = {
+        "entry": str(main_path),
+        "sources": [str(p) for p in d_paths],
+        "funcs": n,
+        "modules": m,
+        "loc": count_loc(all_texts),
+    }
+    print(json.dumps(manifest))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
