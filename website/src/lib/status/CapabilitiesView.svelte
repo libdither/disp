@@ -21,10 +21,14 @@
     DEFAULT_X_SET,
     DEFAULT_Y_SET,
     METRIC_DEFS,
+    applyZoomWindow,
+    autoFitDomain,
     buildAxisSpec,
     detectParetoPair,
     evalAxisSet,
     mapAxisCoord,
+    niceLinearTicks,
+    niceLogTicks,
     parseMetricList,
     readLangMetric,
     sameMetricSet,
@@ -578,24 +582,6 @@
     return out
   }
 
-  function niceLogTicks(min: number, max: number): number[] {
-    const lo = Math.max(1e-6, min)
-    const hi = Math.max(lo * 1.5, max)
-    const e0 = Math.floor(Math.log10(lo))
-    const e1 = Math.ceil(Math.log10(hi))
-    const out: number[] = []
-    for (let e = e0; e <= e1; e++) {
-      const base10 = Math.pow(10, e)
-      for (const m of [1, 2, 5]) {
-        const v = +(m * base10).toPrecision(2)
-        if (v >= lo * 1.01 && v <= hi * 0.99) out.push(v)
-      }
-    }
-    if (out.length <= 6) return out
-    const step = Math.ceil(out.length / 6)
-    return out.filter((_, i) => i % step === 0)
-  }
-
   // Per-benchmark raw curves when a single benchmark is selected
   const singleBmData = $derived.by(() => {
     const bm = activeBenchmark
@@ -651,41 +637,152 @@
     }
 
     const curves = new Map<string, [number, number][]>()
-    let minX = Infinity
-    let maxX = -Infinity
-    let minY = Infinity
-    let maxY = -Infinity
+    const allXs: number[] = []
+    const allYs: number[] = []
 
     for (const [lid, pts] of rawByLang.entries()) {
       const frontier = mode === 'd2-web' ? paretoMinXMaxYPts(pts) : paretoMinPts(pts)
       if (frontier.length === 0) continue
       curves.set(lid, frontier)
       for (const [x, y] of frontier) {
-        if (x < minX) minX = x
-        if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
+        allXs.push(x)
+        allYs.push(y)
       }
     }
-    if (!Number.isFinite(minX)) return null
-    return {
-      mode,
-      curves,
-      xMin: Math.max(0.2, minX * 0.8),
-      xMax: maxX * 1.25,
-      yMin: Math.max(0.05, minY * 0.8),
-      yMax: maxY * 1.35,
-    }
+    if (allXs.length === 0) return null
+    const [xMin, xMax] = autoFitDomain(allXs, 'log', 0.2, 1000, [0.2, 1e9], 0.08)
+    const [yMin, yMax] = autoFitDomain(allYs, 'log', 0.05, 1000, [0.05, 1e9], 0.1)
+    return { mode, curves, xMin, xMax, yMin, yMax }
   })
 
-  // Unified 2D axis frame metadata (covers single-benchmark AND any composed Y-set vs X-set!)
-  const plot2dMeta = $derived.by(() => {
+  // ── Per-Language 2D Raw Curves, Auto-Fitted Domains & Interactive Zoom/Pan ──
+  interface RawCurve2D {
+    lang: HvLangRow
+    rawPts: [number, number][]
+    isKey: boolean
+    score: number | null
+  }
+  interface Curve2D {
+    lang: HvLangRow
+    pts: { x: number; y: number }[]
+    isKey: boolean
+    score: number | null
+  }
+  interface ZoomWindow {
+    x0: number
+    x1: number
+    y0: number
+    y1: number
+  }
+
+  const MIN_ZOOM_SPAN = 0.04
+  let zoomView = $state<ZoomWindow | null>(null)
+  let svg2dEl = $state<SVGSVGElement | null>(null)
+  let brushRect = $state<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  let panActive = $state(false)
+  let suppressPlotAnim = false
+  let justDragged2d = false
+  let drag2d: {
+    mode: 'brush' | 'pan'
+    pointerId: number
+    startClientX: number
+    startClientY: number
+    startSvgX: number
+    startSvgY: number
+    startView: ZoomWindow
+    moved: boolean
+  } | null = null
+  let touchGesture2d:
+    | { kind: 'pinch'; startDist: number; startMid: { x: number; y: number }; startView: ZoomWindow }
+    | { kind: 'pan'; startClientX: number; startClientY: number; startView: ZoomWindow; moved: boolean }
+    | null = null
+
+  const zoomContextKey = $derived(
+    `${plotMode}|${activeBenchmarkId}|${singleBmAxis}|${chartX.join(',')}|${chartY.join(',')}`,
+  )
+  let lastZoomContextKey = ''
+  $effect(() => {
+    const k = zoomContextKey
+    if (lastZoomContextKey && k !== lastZoomContextKey && zoomView) {
+      suppressPlotAnim = true
+      zoomView = null
+    }
+    lastZoomContextKey = k
+  })
+
+  const composedEvalByLang = $derived.by(() => {
+    const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
+    for (const l of allLangs) {
+      map.set(l.id, {
+        x: evalAxisSet(chartX, l, strictSafe, requireFullCov, warmJit),
+        y: evalAxisSet(chartY, l, strictSafe, requireFullCov, warmJit),
+      })
+    }
+    return map
+  })
+
+  const rawCurves2d = $derived.by<RawCurve2D[]>(() => {
+    const bm = activeBenchmark
+    const sb = singleBmData
+    if (bm && !sb && bm.domain !== 'd5') return []
+    if (bm && sb) {
+      const out: RawCurve2D[] = []
+      for (const l of visibleLangs) {
+        const rawPts = sb.curves.get(l.id)
+        if (!rawPts || rawPts.length === 0) continue
+        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+        if (showTopOnly && !isKey) continue
+        out.push({ lang: l, rawPts, isKey, score: effTask(l, bm.id)?.hv ?? null })
+      }
+      return out
+    }
+
+    const out: RawCurve2D[] = []
+    const pair = paretoPair
+    for (const l of visibleLangs) {
+      const ev = composedEvalByLang.get(l.id)
+      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+      if (showTopOnly && !isKey) continue
+
+      let rawPts: [number, number][] = []
+      const psPts = warmJit && l.d1?.frontierPSWarm?.length ? l.d1.frontierPSWarm : l.d1?.frontierPS
+      const ssPts = warmJit && l.d1?.frontierSSWarm?.length ? l.d1.frontierSSWarm : l.d1?.frontierSS
+      const smPts = warmJit && l.d1?.frontierSMWarm?.length ? l.d1.frontierSMWarm : l.d1?.frontierSM
+      if (pair.kind === 'suite-ps' && psPts && psPts.length > 0) {
+        rawPts = pair.swapped ? psPts.map(([a, b]) => [b, a]) : psPts
+      } else if (pair.kind === 'clbg-ss' && ssPts && ssPts.length > 0) {
+        rawPts = pair.swapped ? ssPts.map(([a, b]) => [b, a]) : ssPts
+      } else if (pair.kind === 'clbg-sm' && smPts && smPts.length > 0) {
+        rawPts = pair.swapped ? smPts.map(([a, b]) => [b, a]) : smPts
+      } else if (pair.kind === 'suite-sc' && l.frontierSC && l.frontierSC.length > 0) {
+        rawPts = pair.swapped ? l.frontierSC.map(([a, b]) => [b, a]) : l.frontierSC
+      } else if (pair.kind === 'tfb-web' && l.d2 && l.d2.frontierWeb.length > 0) {
+        rawPts = pair.swapped ? l.d2.frontierWeb.map(([a, b]) => [b, a]) : l.d2.frontierWeb
+      } else if (ev?.x && ev?.y) {
+        rawPts = [[ev.x.val, ev.y.val]]
+      }
+      if (rawPts.length === 0) continue
+
+      const score =
+        effRankSort === 'y'
+          ? (ev?.y?.norm ?? null)
+          : effRankSort === 'x'
+            ? (ev?.x?.norm ?? null)
+            : ev?.x && ev?.y
+              ? +((ev.x.norm + ev.y.norm) / 2).toFixed(1)
+              : null
+
+      out.push({ lang: l, rawPts, isKey, score: bm ? (effTask(l, bm.id)?.hv ?? null) : score })
+    }
+    return out
+  })
+
+  // Base (unzoomed) 2D frame with domains auto-fitted tightly to visible points
+  const basePlot2d = $derived.by(() => {
     const bm = activeBenchmark
     const sb = singleBmData
     if (bm && sb) {
-      const xTicks = niceLogTicks(sb.xMin, sb.xMax)
-      const yTicks = niceLogTicks(sb.yMin, sb.yMax)
-      const fmtSecAxis = (v: number) => (v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`)
+      const fmtSecAxis = (v: number) => (v < 0.1 ? `${v.toFixed(3)}s` : v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`)
       const fmtMsAxis = (v: number) => (v < 1 ? `${v.toFixed(1)}ms` : v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}s`)
       const fmtMbAxis = (v: number) => (v < 10 ? `${v.toFixed(1)}MB` : `${Math.round(v)}MB`)
       const fmtRpsAxis = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`)
@@ -718,8 +815,8 @@
         xMax: sb.xMax,
         yMin: sb.yMin,
         yMax: sb.yMax,
-        xTicks,
-        yTicks,
+        baseXTicks: null as number[] | null,
+        baseYTicks: null as number[] | null,
         yBetterHigh: isWeb,
         fmtX: isSS ? (v: number) => `${Math.round(v)}B` : (isWeb || isD6) ? fmtMsAxis : fmtMbAxis,
         fmtY: isSS || sb.mode === 'd1-sm' ? fmtSecAxis : isWeb ? fmtRpsAxis : fmtMsAxis,
@@ -732,8 +829,34 @@
     const ys = ySpec
     const showTcbLine = chartX.length === 1 && chartX[0] === 'tcbLoc' && chartY.length === 1 && chartY[0] === 'proofs'
     const note = bm?.summary ?? activePreset?.note ?? (ys.isIndex || xs.isIndex
-      ? 'Each index averages the available scores out of 100.'
+      ? 'Each index combines the available scores out of 100.'
       : `Each point represents a language${paretoPair.kind ? ' and lines connect its best trade-offs' : ''}.`)
+
+    // Exclude hover-only sidebar additions when showTopOnly is on so hovering never shifts axes
+    const stableCurves = showTopOnly
+      ? rawCurves2d.filter(c => c.lang.isDisp || KEY_CURVES.has(c.lang.id))
+      : rawCurves2d
+    const domainCurves = stableCurves.length > 0 ? stableCurves : rawCurves2d
+    const rawXs = domainCurves.flatMap(c => c.rawPts.map(p => p[0]))
+    const rawYs = domainCurves.flatMap(c => c.rawPts.map(p => p[1]))
+    if (showTcbLine && dispTodayRow?.d5.tcbLoc) rawXs.push(dispTodayRow.d5.tcbLoc)
+
+    const [fitXMin, fitXMax] = autoFitDomain(
+      rawXs,
+      xs.scale,
+      xs.min,
+      xs.max,
+      xs.scale === 'linear' ? [0, 100] : undefined,
+      0.08,
+    )
+    const [fitYMin, fitYMax] = autoFitDomain(
+      rawYs,
+      ys.scale,
+      ys.min,
+      ys.max,
+      ys.scale === 'linear' ? [0, 100] : undefined,
+      0.09,
+    )
 
     return {
       title: bm?.name ?? `${ys.title} vs. ${xs.title}`,
@@ -744,18 +867,46 @@
       idealText: xs.betterHigh ? 'BETTER ↗' : '↖ BETTER',
       xScale: xs.scale,
       yScale: ys.scale,
-      xMin: xs.min,
-      xMax: xs.max,
-      yMin: ys.min,
-      yMax: ys.max,
-      xTicks: xs.ticks,
-      yTicks: ys.ticks,
+      xMin: fitXMin,
+      xMax: fitXMax,
+      yMin: fitYMin,
+      yMax: fitYMax,
+      baseXTicks: xs.scale === 'tier' ? xs.ticks : null,
+      baseYTicks: ys.scale === 'tier' ? ys.ticks : null,
       yBetterHigh: ys.betterHigh,
       fmtX: xs.fmtTick,
       fmtY: ys.fmtTick,
       xPadInset: xs.scale === 'tier' ? (phone.current ? 16 : 36) : 0,
       showDispTcbLine: showTcbLine,
     }
+  })
+
+  const canZoom2d = $derived(basePlot2d.xScale !== 'tier' || basePlot2d.yScale !== 'tier')
+
+  // Active 2D frame after applying the user's zoom/pan window
+  const plot2dMeta = $derived.by(() => {
+    const b = basePlot2d
+    const z = zoomView
+    const [xMin, xMax] = z ? applyZoomWindow(b.xMin, b.xMax, b.xScale, z.x0, z.x1) : [b.xMin, b.xMax]
+    const [yMin, yMax] = z ? applyZoomWindow(b.yMin, b.yMax, b.yScale, z.y0, z.y1) : [b.yMin, b.yMax]
+    const xTicks =
+      b.baseXTicks ??
+      (b.xScale === 'log'
+        ? niceLogTicks(xMin, xMax, phone.current ? 5 : 6)
+        : niceLinearTicks(xMin, xMax, phone.current ? 4 : 6))
+    const yTicks =
+      b.baseYTicks ??
+      (b.yScale === 'log'
+        ? niceLogTicks(yMin, yMax, 5)
+        : niceLinearTicks(yMin, yMax, 5))
+    return { ...b, xMin, xMax, yMin, yMax, xTicks, yTicks }
+  })
+
+  const zoomFactor2d = $derived.by(() => {
+    if (!zoomView) return 1
+    const zx = basePlot2d.xScale === 'tier' ? 1 : 1 / Math.max(0.01, zoomView.x1 - zoomView.x0)
+    const zy = basePlot2d.yScale === 'tier' ? 1 : 1 / Math.max(0.01, zoomView.y1 - zoomView.y0)
+    return Math.max(zx, zy)
   })
 
   function axisCaption(label: string, spec: ReturnType<typeof buildAxisSpec>) {
@@ -772,21 +923,9 @@
       PAD2.l + m.xPadInset,
       W2 - PAD2.r - m.xPadInset,
       false,
+      false,
     )
   }
-
-  const visibleXTicks = $derived.by(() => {
-    const { xTicks, fmtX, xScale } = plot2dMeta
-    if (!phone.current || xScale === 'tier') return xTicks
-    let edge = -Infinity
-    return xTicks.filter(t => {
-      const half = fmtX(t).length * 3.5
-      const x = px2X(t)
-      if (x - half < edge) return false
-      edge = x + half + 4
-      return true
-    })
-  })
 
   function px2Y(val: number): number {
     const m = plot2dMeta
@@ -796,96 +935,325 @@
       PAD2.t,
       H2 - PAD2.b,
       true,
+      false,
     )
   }
 
-  // ── Per-Language 2D Evaluation & Curves ────────────────────────────────────
-  interface Curve2D {
-    lang: HvLangRow
-    pts: { x: number; y: number }[]
-    isKey: boolean
-    score: number | null
+  const visibleXTicks = $derived.by(() => {
+    const { xTicks, fmtX, xScale } = plot2dMeta
+    if (xScale === 'tier') return xTicks
+    let edge = -Infinity
+    const cw = phone.current ? 3.8 : 3.2
+    const gap = phone.current ? 6 : 10
+    return xTicks.filter(t => {
+      const x = px2X(t)
+      if (x < PAD2.l - 2 || x > W2 - PAD2.r + 2) return false
+      const half = fmtX(t).length * cw
+      if (x - half < edge) return false
+      edge = x + half + gap
+      return true
+    })
+  })
+
+  const visibleYTicks = $derived.by(() => {
+    const { yTicks, yScale } = plot2dMeta
+    if (yScale === 'tier') return yTicks
+    const kept: { t: number; y: number }[] = []
+    for (const t of yTicks) {
+      const y = px2Y(t)
+      if (y < PAD2.t - 2 || y > H2 - PAD2.b + 2) continue
+      if (kept.some(k => Math.abs(k.y - y) < 14)) continue
+      kept.push({ t, y })
+    }
+    return kept.map(k => k.t)
+  })
+
+  // ── 2D Zoom & Pan Helpers ──────────────────────────────────────────────────
+  function clampZoomWindow(w: ZoomWindow): ZoomWindow | null {
+    let { x0, x1, y0, y1 } = w
+    if (basePlot2d.xScale === 'tier') {
+      x0 = 0
+      x1 = 1
+    } else {
+      const sx = Math.max(MIN_ZOOM_SPAN, Math.min(1, x1 - x0))
+      x0 = Math.max(0, Math.min(1 - sx, x0))
+      x1 = x0 + sx
+    }
+    if (basePlot2d.yScale === 'tier') {
+      y0 = 0
+      y1 = 1
+    } else {
+      const sy = Math.max(MIN_ZOOM_SPAN, Math.min(1, y1 - y0))
+      y0 = Math.max(0, Math.min(1 - sy, y0))
+      y1 = y0 + sy
+    }
+    if (x1 - x0 > 0.995 && y1 - y0 > 0.995) return null
+    return { x0, x1, y0, y1 }
   }
 
-  const composedEvalByLang = $derived.by(() => {
-    const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
-    for (const l of allLangs) {
-      map.set(l.id, {
-        x: evalAxisSet(chartX, l, strictSafe, requireFullCov, warmJit),
-        y: evalAxisSet(chartY, l, strictSafe, requireFullCov, warmJit),
+  function clientToSvg2d(clientX: number, clientY: number): { x: number; y: number } | null {
+    if (!svg2dEl) return null
+    const rect = svg2dEl.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return {
+      x: ((clientX - rect.left) / rect.width) * W2,
+      y: ((clientY - rect.top) / rect.height) * H2,
+    }
+  }
+
+  function zoom2dAt(factor: number, svgX?: number, svgY?: number) {
+    if (!canZoom2d) return
+    const cur = zoomView ?? { x0: 0, x1: 1, y0: 0, y1: 1 }
+    const xLo = PAD2.l + plot2dMeta.xPadInset
+    const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
+    const yLo = PAD2.t
+    const yHi = H2 - PAD2.b
+    const fx = svgX != null ? Math.max(0, Math.min(1, (svgX - xLo) / Math.max(1, xHi - xLo))) : 0.5
+    const fyScreen = svgY != null ? Math.max(0, Math.min(1, (svgY - yLo) / Math.max(1, yHi - yLo))) : 0.5
+    const fy = plot2dMeta.yBetterHigh ? 1 - fyScreen : fyScreen
+
+    const ax = cur.x0 + fx * (cur.x1 - cur.x0)
+    const ay = cur.y0 + fy * (cur.y1 - cur.y0)
+    const nxSpan = basePlot2d.xScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.x1 - cur.x0) * factor))
+    const nySpan = basePlot2d.yScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.y1 - cur.y0) * factor))
+    const nx0 = basePlot2d.xScale === 'tier' ? 0 : ax - fx * nxSpan
+    const ny0 = basePlot2d.yScale === 'tier' ? 0 : ay - fy * nySpan
+    suppressPlotAnim = true
+    zoomView = clampZoomWindow({ x0: nx0, x1: nx0 + nxSpan, y0: ny0, y1: ny0 + nySpan })
+  }
+
+  function zoom2dBy(factor: number) {
+    zoom2dAt(factor)
+  }
+
+  function resetZoom2d() {
+    if (!zoomView) return
+    suppressPlotAnim = true
+    zoomView = null
+  }
+
+  function pan2dFrom(startView: ZoomWindow, dxSvg: number, dySvg: number) {
+    const plotW = Math.max(1, W2 - PAD2.r - PAD2.l - 2 * plot2dMeta.xPadInset)
+    const plotH = Math.max(1, H2 - PAD2.b - PAD2.t)
+    const dxData = -(dxSvg / plotW) * (startView.x1 - startView.x0)
+    const dyScreen = -(dySvg / plotH)
+    const dyData = (plot2dMeta.yBetterHigh ? -dyScreen : dyScreen) * (startView.y1 - startView.y0)
+    suppressPlotAnim = true
+    zoomView = clampZoomWindow({
+      x0: startView.x0 + dxData,
+      x1: startView.x1 + dxData,
+      y0: startView.y0 + dyData,
+      y1: startView.y1 + dyData,
+    })
+  }
+
+  function on2dPointerDown(ev: PointerEvent) {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0 || !canZoom2d) return
+    const pt = clientToSvg2d(ev.clientX, ev.clientY)
+    if (!pt) return
+    if (pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
+    const mode: 'brush' | 'pan' = zoomView && !ev.shiftKey ? 'pan' : 'brush'
+    drag2d = {
+      mode,
+      pointerId: ev.pointerId,
+      startClientX: ev.clientX,
+      startClientY: ev.clientY,
+      startSvgX: pt.x,
+      startSvgY: pt.y,
+      startView: zoomView ? { ...zoomView } : { x0: 0, x1: 1, y0: 0, y1: 1 },
+      moved: false,
+    }
+  }
+
+  function on2dPointerMove(ev: PointerEvent) {
+    if (!drag2d || ev.pointerId !== drag2d.pointerId) return
+    const dist = Math.hypot(ev.clientX - drag2d.startClientX, ev.clientY - drag2d.startClientY)
+    if (!drag2d.moved) {
+      if (dist < 5) return
+      drag2d.moved = true
+      try { svg2dEl?.setPointerCapture(ev.pointerId) } catch { /* ignore */ }
+    }
+    const pt = clientToSvg2d(ev.clientX, ev.clientY)
+    if (!pt) return
+    if (drag2d.mode === 'pan') {
+      panActive = true
+      pan2dFrom(drag2d.startView, pt.x - drag2d.startSvgX, pt.y - drag2d.startSvgY)
+    } else {
+      const cx = Math.max(PAD2.l, Math.min(W2 - PAD2.r, pt.x))
+      const cy = Math.max(PAD2.t, Math.min(H2 - PAD2.b, pt.y))
+      brushRect = { x0: drag2d.startSvgX, y0: drag2d.startSvgY, x1: cx, y1: cy }
+    }
+  }
+
+  function on2dPointerUp(ev: PointerEvent) {
+    if (!drag2d || ev.pointerId !== drag2d.pointerId) return
+    const d = drag2d
+    drag2d = null
+    panActive = false
+    if (svg2dEl?.hasPointerCapture(ev.pointerId)) {
+      try { svg2dEl.releasePointerCapture(ev.pointerId) } catch { /* ignore */ }
+    }
+    const br = brushRect
+    brushRect = null
+    if (!d.moved) return
+    justDragged2d = true
+    setTimeout(() => { justDragged2d = false }, 50)
+    if (d.mode === 'brush' && br) {
+      const bw = Math.abs(br.x1 - br.x0)
+      const bh = Math.abs(br.y1 - br.y0)
+      if (bw < 10 && bh < 10) return
+      const xLo = PAD2.l + plot2dMeta.xPadInset
+      const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
+      const yLo = PAD2.t
+      const yHi = H2 - PAD2.b
+      const plotW = Math.max(1, xHi - xLo)
+      const plotH = Math.max(1, yHi - yLo)
+      const fx0 = Math.max(0, Math.min(1, (Math.min(br.x0, br.x1) - xLo) / plotW))
+      const fx1 = Math.max(0, Math.min(1, (Math.max(br.x0, br.x1) - xLo) / plotW))
+      const fyS0 = Math.max(0, Math.min(1, (Math.min(br.y0, br.y1) - yLo) / plotH))
+      const fyS1 = Math.max(0, Math.min(1, (Math.max(br.y0, br.y1) - yLo) / plotH))
+      const fy0 = plot2dMeta.yBetterHigh ? 1 - fyS1 : fyS0
+      const fy1 = plot2dMeta.yBetterHigh ? 1 - fyS0 : fyS1
+      const sv = d.startView
+      const nx0 = sv.x0 + fx0 * (sv.x1 - sv.x0)
+      const nx1 = sv.x0 + fx1 * (sv.x1 - sv.x0)
+      const ny0 = sv.y0 + fy0 * (sv.y1 - sv.y0)
+      const ny1 = sv.y0 + fy1 * (sv.y1 - sv.y0)
+      suppressPlotAnim = true
+      zoomView = clampZoomWindow({
+        x0: bw >= 10 ? nx0 : sv.x0,
+        x1: bw >= 10 ? nx1 : sv.x1,
+        y0: bh >= 10 ? ny0 : sv.y0,
+        y1: bh >= 10 ? ny1 : sv.y1,
       })
     }
-    return map
+  }
+
+  function on2dDblClick(ev: MouseEvent) {
+    if (!canZoom2d) return
+    const pt = clientToSvg2d(ev.clientX, ev.clientY)
+    if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
+    zoom2dAt(ev.shiftKey ? 2 : 0.5, pt.x, pt.y)
+  }
+
+  $effect(() => {
+    const el = svg2dEl
+    if (!el) return
+    const onWheel = (ev: WheelEvent) => {
+      if (!canZoom2d || (!ev.ctrlKey && !ev.metaKey)) return
+      const pt = clientToSvg2d(ev.clientX, ev.clientY)
+      if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
+      ev.preventDefault()
+      const factor = Math.max(0.75, Math.min(1.35, Math.exp(ev.deltaY * 0.004)))
+      zoom2dAt(factor, pt.x, pt.y)
+    }
+    const onTouchStart = (ev: TouchEvent) => {
+      if (!canZoom2d) return
+      if (ev.touches.length === 2) {
+        const a = ev.touches[0]!
+        const b = ev.touches[1]!
+        const mid = clientToSvg2d((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
+        const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+        if (mid && dist > 10) {
+          ev.preventDefault()
+          touchGesture2d = {
+            kind: 'pinch',
+            startDist: dist,
+            startMid: mid,
+            startView: zoomView ? { ...zoomView } : { x0: 0, x1: 1, y0: 0, y1: 1 },
+          }
+        }
+      } else if (ev.touches.length === 1 && zoomView) {
+        const t = ev.touches[0]!
+        touchGesture2d = {
+          kind: 'pan',
+          startClientX: t.clientX,
+          startClientY: t.clientY,
+          startView: { ...zoomView },
+          moved: false,
+        }
+      }
+    }
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!touchGesture2d) return
+      if (touchGesture2d.kind === 'pinch' && ev.touches.length === 2) {
+        ev.preventDefault()
+        const a = ev.touches[0]!
+        const b = ev.touches[1]!
+        const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+        if (dist < 10) return
+        const factor = touchGesture2d.startDist / dist
+        const sv = touchGesture2d.startView
+        const xLo = PAD2.l + plot2dMeta.xPadInset
+        const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
+        const yLo = PAD2.t
+        const yHi = H2 - PAD2.b
+        const fx = Math.max(0, Math.min(1, (touchGesture2d.startMid.x - xLo) / Math.max(1, xHi - xLo)))
+        const fyS = Math.max(0, Math.min(1, (touchGesture2d.startMid.y - yLo) / Math.max(1, yHi - yLo)))
+        const fy = plot2dMeta.yBetterHigh ? 1 - fyS : fyS
+        const ax = sv.x0 + fx * (sv.x1 - sv.x0)
+        const ay = sv.y0 + fy * (sv.y1 - sv.y0)
+        const nxSpan = basePlot2d.xScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.x1 - sv.x0) * factor))
+        const nySpan = basePlot2d.yScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.y1 - sv.y0) * factor))
+        suppressPlotAnim = true
+        zoomView = clampZoomWindow({
+          x0: basePlot2d.xScale === 'tier' ? 0 : ax - fx * nxSpan,
+          x1: basePlot2d.xScale === 'tier' ? 1 : ax - fx * nxSpan + nxSpan,
+          y0: basePlot2d.yScale === 'tier' ? 0 : ay - fy * nySpan,
+          y1: basePlot2d.yScale === 'tier' ? 1 : ay - fy * nySpan + nySpan,
+        })
+        justDragged2d = true
+      } else if (touchGesture2d.kind === 'pan' && ev.touches.length === 1) {
+        const t = ev.touches[0]!
+        const rect = el.getBoundingClientRect()
+        if (!touchGesture2d.moved && Math.hypot(t.clientX - touchGesture2d.startClientX, t.clientY - touchGesture2d.startClientY) < 6) return
+        touchGesture2d.moved = true
+        ev.preventDefault()
+        const dxSvg = ((t.clientX - touchGesture2d.startClientX) / Math.max(1, rect.width)) * W2
+        const dySvg = ((t.clientY - touchGesture2d.startClientY) / Math.max(1, rect.height)) * H2
+        pan2dFrom(touchGesture2d.startView, dxSvg, dySvg)
+        justDragged2d = true
+      }
+    }
+    const onTouchEnd = () => {
+      if (touchGesture2d && (touchGesture2d.kind === 'pinch' || touchGesture2d.moved)) {
+        setTimeout(() => { justDragged2d = false }, 60)
+      }
+      touchGesture2d = null
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && zoomView && !codeModalTarget && !nearby.length) {
+        resetZoom2d()
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('touchstart', onTouchStart, { passive: false })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', onTouchEnd)
+    el.addEventListener('touchcancel', onTouchEnd)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+      window.removeEventListener('keydown', onKeyDown)
+    }
   })
 
   const curves2d = $derived.by<Curve2D[]>(() => {
-    const bm = activeBenchmark
-    const sb = singleBmData
-    if (bm && !sb && bm.domain !== 'd5') return []
-    if (bm && sb) {
-      const out: Curve2D[] = []
-      for (const l of visibleLangs) {
-        const rawPts = sb.curves.get(l.id)
-        if (!rawPts || rawPts.length === 0) continue
-        const te = effTask(l, bm.id)
-        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
-        if (showTopOnly && !isKey) continue
-        out.push({
-          lang: l,
-          pts: rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
-          isKey,
-          score: te?.hv ?? null,
-        })
-      }
-      return out.sort((a, b) => {
-        const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : a.isKey ? 1 : 0
-        const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : b.isKey ? 1 : 0
-        return pa - pb
-      })
-    }
-
     const out: Curve2D[] = []
     const tierBuckets: Curve2D[][] = [[], [], [], [], []]
-    const pair = paretoPair
-
-    for (const l of visibleLangs) {
-      const ev = composedEvalByLang.get(l.id)
-      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
-      if (showTopOnly && !isKey) continue
-
-      let rawPts: [number, number][] = []
-      const ssPts = warmJit && l.d1?.frontierSSWarm?.length ? l.d1.frontierSSWarm : l.d1?.frontierSS
-      const smPts = warmJit && l.d1?.frontierSMWarm?.length ? l.d1.frontierSMWarm : l.d1?.frontierSM
-      if (pair.kind === 'clbg-ss' && ssPts && ssPts.length > 0) {
-        rawPts = pair.swapped ? ssPts.map(([a, b]) => [b, a]) : ssPts
-      } else if (pair.kind === 'clbg-sm' && smPts && smPts.length > 0) {
-        rawPts = pair.swapped ? smPts.map(([a, b]) => [b, a]) : smPts
-      } else if (pair.kind === 'suite-sc' && l.frontierSC && l.frontierSC.length > 0) {
-        rawPts = pair.swapped ? l.frontierSC.map(([a, b]) => [b, a]) : l.frontierSC
-      } else if (pair.kind === 'tfb-web' && l.d2 && l.d2.frontierWeb.length > 0) {
-        rawPts = pair.swapped ? l.d2.frontierWeb.map(([a, b]) => [b, a]) : l.d2.frontierWeb
-      } else if (ev?.x && ev?.y) {
-        rawPts = [[ev.x.val, ev.y.val]]
-      }
-      if (rawPts.length === 0) continue
-
-      const score =
-        effRankSort === 'y'
-          ? (ev?.y?.norm ?? null)
-          : effRankSort === 'x'
-            ? (ev?.x?.norm ?? null)
-            : ev?.x && ev?.y
-              ? +((ev.x.norm + ev.y.norm) / 2).toFixed(1)
-              : null
-
+    for (const rc of rawCurves2d) {
       const rec: Curve2D = {
-        lang: l,
-        pts: rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
-        isKey,
-        score: bm ? (effTask(l, bm.id)?.hv ?? null) : score,
+        lang: rc.lang,
+        pts: rc.rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
+        isKey: rc.isKey,
+        score: rc.score,
       }
       out.push(rec)
-      if (plot2dMeta.xScale === 'tier') tierBuckets[l.tier]?.push(rec)
+      if (plot2dMeta.xScale === 'tier') tierBuckets[rc.lang.tier]?.push(rec)
     }
 
     // Spread points gently within each Safety Tier column so dots never stack invisibly
@@ -916,12 +1284,15 @@
   const labelOffsets2d = $derived.by(() => {
     const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
     const placed: { x: number; y: number; w: number }[] = []
-    const dots = curves2d.flatMap(c => c.pts.length > 1 ? [c.pts[0]!, c.pts.at(-1)!] : c.pts)
+    const inView = (p: { x: number; y: number }) =>
+      p.x >= PAD2.l - 2 && p.x <= W2 - PAD2.r + 2 && p.y >= PAD2.t - 2 && p.y <= H2 - PAD2.b + 2
+    const dots = curves2d.flatMap(c => c.pts).filter(inView)
+    const zoomed = zoomView != null
     const prio = [...curves2d]
-      .filter(c => c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
+      .filter(c => zoomed || c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
       .sort((a, b) => {
-        const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : 1
-        const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : 1
+        const pa = a.lang.id === pinnedLang?.id ? 5 : a.lang.id === hoveredLang?.id ? 4 : a.lang.isDisp ? 3 : a.isKey ? 2 : 1
+        const pb = b.lang.id === pinnedLang?.id ? 5 : b.lang.id === hoveredLang?.id ? 4 : b.lang.isDisp ? 3 : b.isKey ? 2 : 1
         return pb - pa || (b.score ?? 0) - (a.score ?? 0)
       })
     const tries: [number, number, 'start' | 'end'][] = [
@@ -935,10 +1306,25 @@
       [-8, -22, 'end'],
     ]
     for (const c of prio) {
-      const pt = c.pts[c.pts.length - 1]!
+      // Anchor to the last vertex inside the active viewport so zoomed clusters stay labeled
+      let pt: { x: number; y: number } | undefined
+      let ptIdx = -1
+      for (let i = c.pts.length - 1; i >= 0; i--) {
+        if (inView(c.pts[i]!)) {
+          pt = c.pts[i]!
+          ptIdx = i
+          break
+        }
+      }
+      if (!pt) continue
+      const hasLeftTail = ptIdx > 0 && c.pts[ptIdx - 1]!.x < pt.x - 4
       const estW = phone.current ? plotName(c.lang).length * 7 : (c.lang.label.length + 6) * 6
       const preferEnd = pt.x > W2 - 150 || c.lang.id === 'disp-today'
-      const ordered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
+      const baseOrdered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
+      // Avoid placing a left-extending inline label straight across its own incoming Pareto line
+      const ordered = hasLeftTail
+        ? [...baseOrdered.filter(t => !(t[2] === 'end' && Math.abs(t[1] - 3.5) < 1)), ...baseOrdered.filter(t => t[2] === 'end' && Math.abs(t[1] - 3.5) < 1)]
+        : baseOrdered
       const mustShow = c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id
       let pick: [number, number, 'start' | 'end'] | null = null
       let fallback = ordered[0]!
@@ -1046,7 +1432,9 @@
       typeof window === 'undefined' ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-    if (!prevPlotGeomKey || modeNow !== '2d' || reducedMotion) {
+    const skipAnim = suppressPlotAnim
+    suppressPlotAnim = false
+    if (!prevPlotGeomKey || modeNow !== '2d' || reducedMotion || skipAnim) {
       if (plotAnimRaf) {
         cancelAnimationFrame(plotAnimRaf)
         plotAnimRaf = 0
@@ -1466,6 +1854,10 @@
       ev.stopPropagation()
       return
     }
+    if ((plotMode === '2d' || activeBenchmark) && justDragged2d) {
+      ev.stopPropagation()
+      return
+    }
     if (!phone.current && !('pointerType' in ev && ev.pointerType === 'touch')) return
     const traces = plotMode === 'profile' ? displayProfileTraces
       : plotMode === '3d' ? points3d.map(p => ({ lang: p.lang, segments: [[p]] }))
@@ -1854,7 +2246,7 @@
     <div class="guide-box">
       <div>
         <div class="kicker">Reading the charts</div>
-        <p><strong>Scatter</strong> compares two axes. Choose a comparison or edit the axes. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
+        <p><strong>Scatter</strong> compares two axes, auto-fitted to visible points. Drag a box, double-click, or pinch/Ctrl+scroll to zoom; drag to pan when zoomed, and press <kbd>Esc</kbd> to reset. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
         <p><strong>Profile</strong> compares each metric on a 0–100 scale. Drag the axes or use the arrows to reorder them.</p>
         <p><strong>3D</strong> compares speed, memory and code size. Choose an individual benchmark to see its scatter plot.</p>
         <p>Averages use available scores. In Filters, toggle <em>Local bench/suite languages only</em> or <em>Require all metrics</em> to compare strictly complete results.</p>
@@ -1911,6 +2303,34 @@
             {/if}
           </div>
           <div class="plot-actions">
+            {#if (plotMode === '2d' || activeBenchmark) && canZoom2d}
+              <div class="zoom-controls mono" role="group" aria-label="Chart zoom">
+                <button
+                  type="button"
+                  class="mini-btn"
+                  aria-label="Zoom out"
+                  title="Zoom out (Shift+double-click or Ctrl+scroll)"
+                  disabled={!zoomView}
+                  onclick={() => zoom2dBy(1.5)}
+                >−</button>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  aria-label="Zoom in"
+                  title="Zoom in (drag a box, double-click, or Ctrl+scroll)"
+                  onclick={() => zoom2dBy(1 / 1.5)}
+                >+</button>
+                {#if zoomView}
+                  <button
+                    type="button"
+                    class="mini-btn zoom-reset"
+                    aria-label="Reset zoom"
+                    title="Reset zoom (Esc)"
+                    onclick={resetZoom2d}
+                  >{zoomFactor2d.toFixed(1)}× ↺</button>
+                {/if}
+              </div>
+            {/if}
             {#if hasAnyWarmJit}
               <div class="jit-switch mono" role="group" aria-label="Execution mode for JIT runtimes">
                 <button
@@ -1944,8 +2364,30 @@
       </div>
 
       {#if plotMode === '2d' || activeBenchmark}
-        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={plot2dMeta.title}>
-          {#each plot2dMeta.yTicks as t}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <svg
+          bind:this={svg2dEl}
+          class="plot-svg plot-2d"
+          class:zoomable={canZoom2d}
+          class:zoomed={!!zoomView}
+          class:panning={panActive}
+          class:brushing={!!brushRect}
+          onclickcapture={inspectTap}
+          onpointerdown={on2dPointerDown}
+          onpointermove={on2dPointerMove}
+          onpointerup={on2dPointerUp}
+          onpointercancel={on2dPointerUp}
+          ondblclick={on2dDblClick}
+          viewBox={`0 0 ${W2} ${H2}`}
+          role="img"
+          aria-label={plot2dMeta.title}
+        >
+          <defs>
+            <clipPath id="plot-2d-clip">
+              <rect x={PAD2.l - 6} y={PAD2.t - 6} width={W2 - PAD2.l - PAD2.r + 12} height={H2 - PAD2.t - PAD2.b + 12} />
+            </clipPath>
+          </defs>
+          {#each visibleYTicks as t}
             {@const y = px2Y(t)}
             <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
             <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.yScale === 'tier' ? `T${t}` : plot2dMeta.fmtY(t)}</text>
@@ -1966,74 +2408,87 @@
             class="ax-ideal"
           >{plot2dMeta.idealText}</text>
 
-          {#if plot2dMeta.showDispTcbLine && dispTodayRow?.d5.tcbLoc}
-            {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
-            <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
-            <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
-              Disp · {dispTodayRow.d5.tcbLoc} LOC (pilot only)
-            </text>
-          {/if}
-
           {#if !displayCurves2d.length}
             <text x={W2 / 2} y={H2 / 2} text-anchor="middle" class="pt-lbl bold">
               {variantsLoading ? 'Loading results…' : 'No matching data for these axes and filters'}
             </text>
           {/if}
-          {#each displayCurves2d as c (c.lang.id)}
-            {@const col = familyColor(c.lang.family)}
-            {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
-            {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
-            {@const active = isPin || isHov}
-            {@const baseOpacity = active ? 1 : c.lang.isDisp ? 0.96 : c.isKey ? 0.68 : 0.24}
-            {@const opacity = baseOpacity * c.alpha}
-            <g
-              class="pt-g"
-              class:exiting={c.exiting}
-              role="button"
-              tabindex={c.exiting ? -1 : 0}
-              aria-label={`Inspect ${c.lang.label}`}
-              {opacity}
-              onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
-              onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
-              onclick={() => { if (!c.exiting) pinLanguage(c.lang.id) }}
-              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
-            >
-              {#if c.pts.length > 1}
-                <polyline
-                  points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
-                  fill="none"
-                  stroke={col}
-                  stroke-width={active ? 2.6 : c.lang.isDisp ? 2.1 : 1.35}
-                  stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              {/if}
-              {#each c.pts as p, pi}
-                {@const isEnd = pi === 0 || pi === c.pts.length - 1}
-                {#if c.lang.isDisp}
-                  <rect
-                    x={p.x - (active ? 5 : 4.2)}
-                    y={p.y - (active ? 5 : 4.2)}
-                    width={active ? 10 : 8.4}
-                    height={active ? 10 : 8.4}
-                    fill={c.lang.isIdeal ? 'var(--bg)' : col}
-                    stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
-                    stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
-                  />
-                {:else if isEnd || (active && !animCurves)}
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={active ? 4.5 : isEnd ? 3.4 : 2.3}
-                    fill={col}
-                    stroke={isPin ? 'var(--fg)' : 'none'}
-                    stroke-width={isPin ? 1.7 : 0}
+
+          <g clip-path="url(#plot-2d-clip)">
+            {#if plot2dMeta.showDispTcbLine && dispTodayRow?.d5.tcbLoc}
+              {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
+              <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
+              <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
+                Disp · {dispTodayRow.d5.tcbLoc} LOC (pilot only)
+              </text>
+            {/if}
+
+            {#each displayCurves2d as c (c.lang.id)}
+              {@const col = familyColor(c.lang.family)}
+              {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
+              {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
+              {@const active = isPin || isHov}
+              {@const baseOpacity = active ? 1 : c.lang.isDisp ? 0.96 : c.isKey ? 0.68 : zoomView ? 0.48 : 0.28}
+              {@const opacity = baseOpacity * c.alpha}
+              <g
+                class="pt-g"
+                class:exiting={c.exiting}
+                role="button"
+                tabindex={c.exiting ? -1 : 0}
+                aria-label={`Inspect ${c.lang.label}`}
+                {opacity}
+                onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
+                onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
+                onclick={() => { if (!c.exiting && !justDragged2d) pinLanguage(c.lang.id) }}
+                onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
+              >
+                {#if c.pts.length > 1}
+                  <polyline
+                    points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                    fill="none"
+                    stroke={col}
+                    stroke-width={active ? 2.6 : c.lang.isDisp ? 2.1 : 1.35}
+                    stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
                   />
                 {/if}
-              {/each}
-            </g>
-          {/each}
+                {#each c.pts as p, pi}
+                  {@const isEnd = pi === 0 || pi === c.pts.length - 1}
+                  {#if c.lang.isDisp}
+                    <rect
+                      x={p.x - (active ? 5 : 4.2)}
+                      y={p.y - (active ? 5 : 4.2)}
+                      width={active ? 10 : 8.4}
+                      height={active ? 10 : 8.4}
+                      fill={c.lang.isIdeal ? 'var(--bg)' : col}
+                      stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
+                      stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
+                    />
+                  {:else if isEnd || ((active || zoomView) && !animCurves)}
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={active ? 4.5 : isEnd ? 3.4 : 2.3}
+                      fill={col}
+                      stroke={isPin ? 'var(--fg)' : 'none'}
+                      stroke-width={isPin ? 1.7 : 0}
+                    />
+                  {/if}
+                {/each}
+              </g>
+            {/each}
+          </g>
+
+          {#if brushRect}
+            <rect
+              class="zoom-brush"
+              x={Math.min(brushRect.x0, brushRect.x1)}
+              y={Math.min(brushRect.y0, brushRect.y1)}
+              width={Math.abs(brushRect.x1 - brushRect.x0)}
+              height={Math.abs(brushRect.y1 - brushRect.y0)}
+            />
+          {/if}
 
           <g class="plot-labels">
             {#each displayLabels2d as lb (lb.lang.id)}
@@ -2045,7 +2500,7 @@
                 class="pt-lbl"
                 class:bold={lb.lang.isDisp || active}
                 class:disp-lbl={lb.lang.isDisp}
-                opacity={(active || lb.lang.isDisp ? 1 : lb.isKey ? 0.85 : 0.4) * lb.alpha}
+                opacity={(active || lb.lang.isDisp ? 1 : lb.isKey || zoomView ? 0.85 : 0.4) * lb.alpha}
               >
                 {plotName(lb.lang)}{!phone.current && lb.score != null ? ` (${lb.score.toFixed(0)})` : ''}
               </text>
@@ -2776,8 +3231,10 @@
   }
   .plot-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem 0.55rem; align-items: center; }
   .plot-actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-  .jit-switch { display: inline-flex; gap: 0; }
-  .jit-switch .mini-btn + .mini-btn { margin-left: -1px; }
+  .jit-switch, .zoom-controls { display: inline-flex; gap: 0; }
+  .jit-switch .mini-btn + .mini-btn, .zoom-controls .mini-btn + .mini-btn { margin-left: -1px; }
+  .zoom-controls .mini-btn { min-width: 1.4rem; text-align: center; }
+  .zoom-controls .zoom-reset { color: var(--accent-2); border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
   .plot-title { min-height: 24px; font-size: 0.98rem; letter-spacing: -0.02em; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint {
     font-size: 0.79rem;
@@ -2801,6 +3258,12 @@
   .mini-btn.active { color: var(--fg); border-color: var(--accent); font-weight: 600; }
 
   .plot-svg { display: block; width: 100%; height: auto; -webkit-tap-highlight-color: transparent; }
+  .plot-2d { touch-action: pan-y; user-select: none; }
+  .plot-2d.zoomable { cursor: crosshair; }
+  .plot-2d.zoomed { touch-action: none; cursor: grab; }
+  .plot-2d.panning { cursor: grabbing; }
+  .plot-2d.brushing { cursor: crosshair; }
+  .zoom-brush { fill: color-mix(in oklab, var(--accent) 14%, transparent); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
   .plot-3d { max-height: 415px; cursor: grab; touch-action: none; user-select: none; }
   .plot-3d.grabbing { cursor: grabbing; }
   .gridline { stroke: var(--border); stroke-dasharray: 3 4; }

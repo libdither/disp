@@ -397,7 +397,7 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         recordCheck(`${name}: Status shows the whole chart on arrival`, fits && !!box && box.y >= 0 && box.y + box.height <= viewport.height)
 
         if (isMobile) {
-          const point = page.locator('.pt-g[aria-label="Inspect OCaml"] circle')
+          const point = page.locator('.pt-g[aria-label="Inspect OCaml"] circle').first()
           await point.tap()
           const picker = page.getByRole('dialog', { name: /Nearby languages/ })
           await picker.getByRole('button', { name: /^Lua \/ LuaJIT / }).tap()

@@ -714,6 +714,28 @@ function loadLocalSuite() {
     return out
   }
 
+  // Startup & paired compile lookups per (langId, backend, profile) for co-measured Performance frontiers
+  const hwSubsAll = extractSubs("helloworld")
+  const hwStartByLbp = new Map<string, number>()
+  const hwStartByLb = new Map<string, number>()
+  const hwStartByLang = new Map<string, number>()
+  for (const s of hwSubsAll) {
+    hwStartByLbp.set(`${s.langId}:${s.backend}:${s.profile}`, s.effMs)
+    const lbk = `${s.langId}:${s.backend}`
+    if (!hwStartByLb.has(lbk) || s.effMs < hwStartByLb.get(lbk)!) hwStartByLb.set(lbk, s.effMs)
+    const prev = hwStartByLang.get(s.langId)
+    if (prev == null || s.effMs < prev) hwStartByLang.set(s.langId, s.effMs)
+  }
+  hwStartByLang.set("disp-ideal", 0.5)
+
+  const paretoCompByLbp = new Map<string, number>()
+  for (const p of suiteJson.pareto) {
+    const lid = suiteLangToCanonical.get(p.lang)
+    if (lid && p.medianCompileMs != null && p.medianCompileMs > 0) {
+      paretoCompByLbp.set(`${lid}:${p.backend}:${p.mode}`, p.medianCompileMs)
+    }
+  }
+
   // ── D1: Numeric & Systems (10 tasks) ───────────────────────────────────────
   const d1SubsByLangTask = new Map<string, Map<string, LocalSub[]>>()
   const d1BestSecByTask = new Map<string, number>()
@@ -875,7 +897,35 @@ function loadLocalSuite() {
     }
 
     const lambdas = [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1]
-    const buildFrontiers = (useWarm: boolean): { ss: [number, number][]; sm: [number, number][] } => {
+    const psLambdas = [0, 0.05, 0.12, 0.22, 0.35, 0.5, 0.65, 0.8, 0.92, 1]
+    const subPerfScore = (s: LocalSub, tBest: number, useWarm: boolean): number => {
+      const sec = useWarm ? s.warmElapsedSec : s.elapsedSec
+      const spdN = normMinLog(Math.max(1.0, sec / tBest), 1, 100) * 100
+      const memN = normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
+      const stMs =
+        hwStartByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ??
+        hwStartByLb.get(`${s.langId}:${s.backend}`) ??
+        hwStartByLang.get(s.langId) ??
+        null
+      const stN = stMs != null ? normMinLog(stMs, D4_TIME_LO, D4_TIME_HI) * 100 : null
+      let compMs = s.compileMs ?? paretoCompByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ?? null
+      if (compMs == null) {
+        // Non-AOT runtime: price JIT warmup overhead (cold - steady) or cold startup latency.
+        const jitDelta = s.jitSteadyMs != null ? Math.max(0, s.effMs - s.jitSteadyMs) : 0
+        compMs = Math.max(stMs ?? 10, jitDelta)
+      }
+      const cmpN = normMinLog(compMs, COMP_LO, COMP_HI) * 100
+      const parts: [number, number][] = [
+        [spdN, 0.5],
+        [memN, 0.2],
+        ...(stN != null ? [[stN, 0.15] as [number, number]] : []),
+        [cmpN, 0.15],
+      ]
+      const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
+      return parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
+    }
+
+    const buildFrontiers = (useWarm: boolean): { ss: [number, number][]; sm: [number, number][]; ps: [number, number][] } => {
       const rawSS: [number, number][] = []
       const rawSM: [number, number][] = []
       for (const lam of lambdas) {
@@ -914,10 +964,38 @@ function loadLocalSuite() {
         rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
         rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
       }
-      return { ss: paretoMin2d(rawSS), sm: paretoMin2d(rawSM) }
+      const rawPS: [number, number][] = []
+      for (const lam of psLambdas) {
+        const psGzs: number[] = []
+        const psPerfs: number[] = []
+        for (const t of activeD1Tasks) {
+          const subs = byTask.get(t.key)!
+          const tBest = d1BestSecByTask.get(t.key)!
+          let bestSub = subs[0]!
+          let bestPerf = subPerfScore(bestSub, tBest, useWarm)
+          let bestObj = Infinity
+          for (const s of subs) {
+            const p = subPerfScore(s, tBest, useWarm)
+            const gzBad = Math.log10(Math.max(100, s.gzBytes) / 100) / Math.log10(40)
+            const obj = lam * ((100 - p) / 100) + (1 - lam) * gzBad
+            if (obj < bestObj) {
+              bestObj = obj
+              bestSub = s
+              bestPerf = p
+            }
+          }
+          psGzs.push(bestSub.gzBytes)
+          psPerfs.push(bestPerf)
+        }
+        const avgPerf = psPerfs.reduce((a, b) => a + b, 0) / psPerfs.length
+        rawPS.push([Math.round(geoMean(psGzs)), +avgPerf.toFixed(1)])
+      }
+      return { ss: paretoMin2d(rawSS), sm: paretoMin2d(rawSM), ps: paretoMinXMaxY(rawPS) }
     }
     const coldFront = buildFrontiers(false)
     const warmFront = hasJit ? buildFrontiers(true) : null
+    const bestPerfCold = coldFront.ps.length > 0 ? coldFront.ps[coldFront.ps.length - 1]![1] : undefined
+    const bestPerfWarm = warmFront && warmFront.ps.length > 0 ? warmFront.ps[warmFront.ps.length - 1]![1] : undefined
 
     const mean = (xs: number[]) => +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)
     return {
@@ -932,12 +1010,16 @@ function loadLocalSuite() {
         geoMemMb: +geoMean(fastestMems).toFixed(1),
         frontierSS: coldFront.ss,
         frontierSM: coldFront.sm,
+        frontierPS: coldFront.ps,
+        ...(bestPerfCold != null ? { bestPerf: bestPerfCold } : {}),
         ...(hasJit && warmFront
           ? {
               warmFastestSpeed: +geoMean(warmFastestSpeeds).toFixed(2),
               warmHv: mean(taskWarmHvs),
               frontierSSWarm: warmFront.ss,
               frontierSMWarm: warmFront.sm,
+              frontierPSWarm: warmFront.ps,
+              ...(bestPerfWarm != null ? { bestPerfWarm } : {}),
             }
           : {}),
       },
@@ -1619,12 +1701,26 @@ function loadLocalSuite() {
     })
   }
 
+  const jitOverheadByLang = new Map<string, number>()
+  for (const [langId, byTask] of d1SubsByLangTask.entries()) {
+    if (langId === "disp-ideal" || compileByLang.has(langId)) continue
+    const stMs = hwStartByLang.get(langId) ?? 10
+    const deltas: number[] = []
+    for (const subs of byTask.values()) {
+      for (const s of subs) {
+        if (s.jitSteadyMs != null) deltas.push(Math.max(stMs, s.effMs - s.jitSteadyMs))
+      }
+    }
+    jitOverheadByLang.set(langId, +(deltas.length > 0 ? geoMean(deltas) : stMs).toFixed(1))
+  }
+
   return {
     scoreLangD1,
     scoreLangD3,
     scoreLangD4,
     scoreLangD6,
     compileByLang,
+    jitOverheadByLang,
     localMeasuredLangs,
     bestTimeByTask: Object.fromEntries(activeD1Tasks.map(t => [t.key, +(d1BestSecByTask.get(t.key) ?? 0).toFixed(4)])),
     d3BestMs: Object.fromEntries(activeD3Specs.map(s => [s.key, +(d3BestMsByTask.get(s.key) ?? 0).toFixed(2)])),
@@ -2364,6 +2460,7 @@ async function main() {
       isIdeal: Boolean(meta.isIdeal),
       localMeasured: localPack.localMeasuredLangs.has(meta.id),
       compileMs: compInfo?.compileMs ?? null,
+      ...(localPack.jitOverheadByLang.has(meta.id) ? { jitOverheadMs: localPack.jitOverheadByLang.get(meta.id) } : {}),
       ...(compInfo?.frontierSC ? { frontierSC: compInfo.frontierSC } : {}),
       execDomsCount: execVals.length,
       execHv,
