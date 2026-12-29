@@ -7,7 +7,7 @@ raw open use raw "../x86/isa.disp"
 raw open use raw "../x86/eval.disp"
 raw open use raw "x86_state.disp"
 raw open use raw "../x86/emit.disp"
-raw open use raw "../x86/verify.disp"
+raw open use raw "../x86/decode.disp"
 
 /// The caller supplies valid, non-wrapping byte ranges outside the private stack.
 raw export Record.new("MemRange", {base : Nat, off : Nat, len : Nat, writable : Bool})

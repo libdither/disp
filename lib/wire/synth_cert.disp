@@ -128,7 +128,7 @@ admit_candidate : Any := {s, e} =>
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../x86/isa.disp"
 raw open use raw "../x86/emit.disp"
-raw open use raw "../x86/verify.disp"
+raw open use raw "../x86/decode.disp"
 open use raw "../gpu/ir.disp"
 open use raw "../gpu/surface.disp"
 

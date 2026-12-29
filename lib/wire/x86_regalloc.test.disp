@@ -6,7 +6,7 @@ open use raw "../../core/eff.disp"
 open use raw "../x86/isa.disp"
 open use raw "../x86/eval.disp"
 open use raw "../x86/emit.disp"
-open use raw "../x86/verify.disp"
+open use raw "../x86/decode.disp"
 open use raw "x86_state.disp"
 open use raw "x86_regalloc.disp"
 
