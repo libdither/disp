@@ -1,0 +1,57 @@
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+open use "lib/keeps.disp"
+// Laws written and combined by hand.
+PN : Type_0 := Pair(Nat, Nat)
+Lo : Rel(PN) := Low(Nat, Nat)
+bump : PN -> PN := {p} => (succ(p.fst), Nat.add(p.fst, p.snd))
+bump_low : Keeps(PN, PN, Lo, Lo, bump) := {_a, _b, _r} => qed
+twice_low : Keeps(PN, PN, Lo, Lo, {p} => bump(bump(p))) := Keeps.comp(PN, PN, PN, Lo, Lo, Lo, bump, bump, bump_low, bump_low)
+chain : {f : PN -> PN, g : PN -> PN} -> Keeps(PN, PN, Lo, Lo, f) -> Keeps(PN, PN, Lo, Lo, g) -> Keeps(PN, PN, Lo, Lo, {p} => g(f(p))) :=
+	{f, g, kf, kg, a, b, r} => kg(f(a), f(b), kf(a, b, r))
+eq_law : {A : Type_0, B : Type_0, f : A -> B} -> Keeps(A, B, Eq, Eq, f) := {_A, _B, _f, _a, _b, _e} => qed
+bump_eq : Keeps(PN, PN, Eq, Lo, bump) := Keeps.weaken(PN, PN, Lo, Eq, Lo, Lo, bump, {_a, _b, _e} => qed, {_c, _d, r} => r, bump_low)
+Zero : Rel(Nat) := SameBy(Nat, Bool, is_zero)
+succ_eq : Keeps(Nat, Nat, Eq, Eq, succ) := {_a, _b, _e} => qed
+succ_zero : Keeps(Nat, Nat, Zero, Zero, succ) := {_a, _b, _e} => qed
+succ_both : Keeps(Nat, Nat, RelAnd(Nat, Eq, Zero), RelAnd(Nat, Eq, Zero), succ) := Keeps.both(Nat, Nat, Eq, Zero, Eq, Zero, succ, succ_eq, succ_zero)
+bump2 : PN -> PN := {p} => (Nat.add(1, p.fst), Nat.add(p.fst, p.snd))
+bump2_low : Keeps(PN, PN, Lo, Lo, bump2) := Keeps.rewrite(PN, PN, Lo, Lo, bump, bump2, {_p} => qed, bump_low)
+leak : PN -> PN := {p} => (p.snd, 0)
+not_low : Keeps(PN, PN, Lo, Lo, leak) -> Empty := Keeps.refute(PN, PN, Lo, Lo, leak, (0, 0), (0, 1), qed, {e} => e)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+open use "lib/keeps.disp"
+// Every relation can fail, so a law that uses it says something.
+low_fails : Low(Nat, Nat, (0, 0), (1, 0)) -> Empty := {e} => e
+same_by_fails : SameBy(Nat, Bool, is_zero, 0, 1) -> Empty := {e} => e
+under_fails : Under(Nat, Nat, Eq, {n} => n, succ) -> Empty := {r} => r(0)
+pointwise_fails : Pointwise(Nat, Nat, {n} => n, succ) -> Empty := {r} => r(0)
+and_fails : RelAnd(Nat, SameBy(Nat, Bool, is_zero), Eq, 1, 2) -> Empty := {r} => r.snd
+sides_fails : Sides(Nat, Nat, Eq, Eq, (0, 0), (0, 1)) -> Empty := {r} => r.snd
+agree_fails : Agree(Nat, 1, {_i} => 0, {_i} => 1) -> Empty := {r} => r(0, qed)
+agree_stops : Agree(Nat, 1, {_i} => 0, {i} => i) := {i, lt} => if (is_zero(i)) { qed } else { lt }
+guarded_fails : Guarded(Nat, {s} => s) -> Empty := {g} => g(0, {_i} => 0, {_i} => 1, {_i, lt} => lt, 0, qed)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/nat.disp"
+open use "lib/keeps.disp"
+// A guarded equation has one solution.
+count_up : (Nat -> Nat) -> Nat -> Nat := {s, i} => if (is_zero(i)) { 0 } else { succ(s(nat_pred(i))) }
+count_up_guarded : Guarded(Nat, count_up) := {_n, _s, _u, r, i, lt} => if (is_zero(i)) { qed } else { seq(r(nat_pred(i), lt), qed) }
+one_solution : {s : Nat -> Nat} -> ({i : Nat} -> Eq(count_up(s, i), s(i))) -> {n : Nat} -> Agree(Nat, n, s, {i} => i) :=
+	{s, es, n} => Guarded.agree(n, Nat, count_up, s, {i} => i, count_up_guarded, es, {_i} => qed)
+
+/// accept
+open use "lib/surface.disp"
+open use "lib/std.disp"
+open use "lib/keeps.disp"
+// Proposed proofs for library functions, including one by induction on the list.
+map_law : Keeps(List(Any), (Any -> Any) -> List(Any), Eq, Respects(Any -> Any, List(Any), Pointwise(Any, Any), Eq), List.map) :=
+	Keeps.auto(List(Any), (Any -> Any) -> List(Any), Eq, Respects(Any -> Any, List(Any), Pointwise(Any, Any), Eq))
+add_law : Keeps(Nat, Nat -> Nat, Eq, Respects(Nat, Nat, Eq, Eq), Nat.add) := Keeps.auto(Nat, Nat -> Nat, Eq, Respects(Nat, Nat, Eq, Eq))
+

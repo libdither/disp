@@ -1,0 +1,102 @@
+// Relational laws about plain functions: related inputs give related outputs.
+// A law is a separate theorem. The function is unchanged, and it may have any number of laws.
+open use "surface.disp"
+open use "nat.disp"
+open use "virtual_double/cell.disp"
+
+/// A relation on one type.
+Rel : Type_0 -> Type_1 := {A} => A -> A -> Type_0
+
+/// `f` and `g` send R-related inputs to S-related outputs. This is itself a relation, so laws nest for more arguments.
+Respects : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B)} -> Rel(A -> B) :=>
+	{f, g} => RelCell(A, A, B, B, R, S, f, g)
+
+/// `f` keeps the law `R => S`.
+Keeps : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B)} -> (A -> B) -> Type_0 :=>
+	{f} => RelCell(A, A, B, B, R, S, f, f)
+
+// ---- Relations ----
+
+/// Equal after applying `view`.
+SameBy : {A : Type_0, B : Type_0} -> (A -> B) -> Rel(A) :=> {view, a, b} => Eq(view(a), view(b))
+
+/// Equal public (first) parts. The secret (second) parts may differ.
+Low : {P : Type_0, S : Type_0} -> Rel(Pair(P, S)) :=> {a, b} => Eq(a.fst, b.fst)
+
+/// S-related at every argument.
+Under : {A : Type_0, B : Type_0, S : Rel(B)} -> Rel(A -> B) :=> {f, g} => {x : A} -> S(f(x), g(x))
+
+/// Equal at every argument.
+Pointwise : {A : Type_0, B : Type_0} -> Rel(A -> B) :=> {f, g} => {x : A} -> Eq(f(x), g(x))
+
+/// Related by both relations.
+RelAnd : {A : Type_0, R : Rel(A), S : Rel(A)} -> Rel(A) :=> {a, b} => Pair(R(a, b), S(a, b))
+
+/// Related part by part.
+Sides : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B)} -> Rel(Pair(A, B)) :=>
+	{a, b} => Pair(R(a.fst, b.fst), S(a.snd, b.snd))
+
+/// Equal at every index below `n`.
+Agree : {A : Type_0} -> Nat -> Rel(Nat -> A) :=>
+	{n, s, u} => {i : Nat} -> Eq(Nat.lt(i, n), true) -> Eq(s(i), u(i))
+
+/// Inputs that agree up to `n` give outputs that agree one step further.
+Guarded : {A : Type_0} -> ((Nat -> A) -> Nat -> A) -> Type_0 :=>
+	{F} => {n : Nat} -> Keeps(Nat -> A, Nat -> A, Agree(A, n), Agree(A, succ(n)), F)
+
+// ---- Laws ----
+
+impl Keeps {
+	id : {A : Type_0, R : Rel(A)} -> Keeps(A, A, R, R, {x} => x) :=> {_a, _b, r} => r
+
+	/// The delayed calls in `RelCell` do not change what a law says: it converts to the plain statement and back.
+	to_plain : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B), f : A -> B} ->
+		Keeps(A, B, R, S, f) -> {a : A, b : A} -> R(a, b) -> S(f(a), f(b)) :=> {k, a, b, r} => k(a, b, r)
+
+	of_plain : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B), f : A -> B} ->
+		({a : A, b : A} -> R(a, b) -> S(f(a), f(b))) -> Keeps(A, B, R, S, f) :=> {k, a, b, r} => k(a, b, r)
+
+	/// Run `f`, then `g`.
+	comp : {A : Type_0, B : Type_0, C : Type_0, R : Rel(A), S : Rel(B), T : Rel(C), f : A -> B, g : B -> C} ->
+		Keeps(A, B, R, S, f) -> Keeps(B, C, S, T, g) -> Keeps(A, C, R, T, {x} => g(f(x))) :=>
+		RelPaste(A, A, B, B, C, C, R, S, T, f, f, g, g)
+
+	/// Assume more about the inputs and promise less about the outputs.
+	weaken : {A : Type_0, B : Type_0, R : Rel(A), R1 : Rel(A), S : Rel(B), S1 : Rel(B), f : A -> B} ->
+		({a : A, b : A} -> R1(a, b) -> R(a, b)) -> ({c : B, d : B} -> S(c, d) -> S1(c, d)) ->
+		Keeps(A, B, R, S, f) -> Keeps(A, B, R1, S1, f) :=>
+		{less, more, k, a, b, r} => more(f(a), f(b), k(a, b, less(a, b, r)))
+
+	both : {A : Type_0, B : Type_0, R : Rel(A), R1 : Rel(A), S : Rel(B), S1 : Rel(B), f : A -> B} ->
+		Keeps(A, B, R, S, f) -> Keeps(A, B, R1, S1, f) -> Keeps(A, B, RelAnd(A, R, R1), RelAnd(B, S, S1), f) :=>
+		{k, k1, a, b, r} => seq(r.fst, seq(r.snd, (k(a, b, r.fst), k1(a, b, r.snd))))
+
+	/// A law moves to any function with the same outputs, such as a faster version.
+	rewrite : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B), f : A -> B, g : A -> B} ->
+		Pointwise(A, B, f, g) -> Keeps(A, B, R, S, f) -> Keeps(A, B, R, S, g) :=>
+		{e, k, a, b, r} => seq(e(a), seq(e(b), k(a, b, r)))
+
+	/// One related pair with unrelated outputs disproves a law.
+	refute : {A : Type_0, B : Type_0, R : Rel(A), S : Rel(B), f : A -> B, a : A, b : A} ->
+		R(a, b) -> (S(f(a), f(b)) -> Empty) -> Keeps(A, B, R, S, f) -> Empty :=>
+		{r, no, k} => no(k(a, b, r))
+}
+
+impl Guarded {
+	let elab_settings := cons(("seed_depth", 10), elab_settings)
+
+	/// Two solutions of a guarded equation agree up to every bound.
+	rec agree : {n : Nat, A : Type_0, F : (Nat -> A) -> Nat -> A, s : Nat -> A, u : Nat -> A} -> Guarded(A, F) ->
+		({i : Nat} -> Eq(F(s, i), s(i))) -> ({i : Nat} -> Eq(F(u, i), u(i))) -> Agree(A, n, s, u) :=
+		{n} => if (is_zero(n)) { {_A, _F, _s, _u, _g, _es, _eu, i, lt} => if (is_zero(i)) { lt } else { lt } }
+		else { {A, F, s, u, g, es, eu, i, lt} =>
+			seq(es(i), seq(eu(i), g(nat_pred(n), s, u, agree(nat_pred(n), A, F, s, u, g, es, eu), i, lt))) }
+}
+
+raw open use raw "theories/keeps_auto.disp"
+
+/// Untrusted proposal for a proof of a law, given its type. The `keeps` syntax uses it, and the module check decides.
+raw Keeps.propose := propose_law
+
+/// Untrusted proposal for a proof of `Keeps(A, B, R, S, f)`.
+raw Keeps.auto := {A, _B, R, S} => Keeps.propose({a : A, b : A, _r : R(a, b)} -> S(t, t))

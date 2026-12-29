@@ -1,0 +1,64 @@
+// Untrusted proof proposals for relational laws (`lib/keeps.disp`).
+// A proposal is only a guess. The module check accepts it or rejects the declaration.
+raw open use raw "../surface.disp"
+raw open use raw "../../core/sym_machine.disp"
+raw open use "../../core/kernel.disp"
+
+raw let pi_parts := {T} =>
+	if let Stem(F) = T.snd {
+		let (head, _) := T
+		let (_, (_, boxed)) := head.fst
+		let D := boxed.fst
+		if (T == Pi(D, F)) { t((D, F)) } else { t }
+	} else { t }
+
+/// Is this type built like `Nat` or `List`: a leaf, or a fork that ends in a smaller value?
+raw let is_chain := {D} => D(t) == true && D(t(t)) == false && not(D == Unit)
+
+/// Does a value of this type end in an equation? An equation holds only a leaf.
+raw let rec returns_eq := {T} =>
+	if let Stem((_, F)) = pi_parts(T) { returns_eq(F(t)) }
+	else { T(t) == true && T(t(t)) == false && T(t(t, t)) == false }
+
+/// Does this claim start with two equal inputs, `{a : D, b : D} -> Eq(a, b) -> ...`?
+raw let equal_pair := {D, F} =>
+	if let Stem((D2, G)) = pi_parts(F(0)) {
+		if let Stem((R, H)) = pi_parts(G(1)) {
+			if (D == D2 && R == Eq(0, 1)) { t(H) } else { t }
+		} else { t }
+	} else { t }
+
+raw let rec apply_all := {hs, app} => if (hs.is_nil) { [] } else { cons(app(hs.head), apply_all(hs.tail, app)) }
+raw let rec use_all := {hs} => if (hs.is_nil) { qed } else { seq(hs.head, use_all(hs.tail)) }
+
+/// Does this claim assume something about functions? Without that, equal inputs already give one result.
+raw let rec has_law := {T} =>
+	if let Stem((D, F)) = pi_parts(T) { is_stem(pi_parts(D)) && returns_eq(D) || has_law(F(t)) } else { false }
+
+/// Equations inside a pair teach the checker nothing until the pair is opened, so open every part.
+raw let rec open_parts := {T, x, pf} =>
+	if let Stem((A, F)) = sigma_parts(v_conc(T)) {
+		open_parts(v_conc_val(A), x.fst, open_parts(delayed(v_conc_val(F), t), x.snd, pf))
+	} else if (returns_eq(T) && not(is_stem(pi_parts(T)))) { seq(x, pf) }
+	else { pf }
+
+/// Propose a proof of `T` from its shape, by induction on every number and list it ranges over.
+/// `hs` holds the induction hypotheses, applied to the inputs seen so far.
+raw let rec propose := {T} =>
+	if let Stem((D, F)) = pi_parts(T) {
+		let pair := equal_pair(D, F)
+		let (rest, app, skip) := if let Stem(H) = pair {
+			(propose(H(t)), {x, h} => h(x, x, qed), {pf} => {_b, _r} => pf)
+		} else { (propose(F(t)), {x, h} => h(x), {pf} => pf) }
+		if (is_chain(D) && has_law(T)) {
+			{hs} => fix({self, x} =>
+				if (is_leaf(x)) { skip(rest(apply_all(hs, app(x)))) }
+				else { skip(rest(cons(app(x.snd, self), apply_all(hs, app(x))))) })
+		} else { {hs, x} => open_parts(D, x, skip(rest(apply_all(hs, app(x))))) }
+	} else if let Stem((A, F)) = sigma_parts(v_conc(T)) {
+		let (left, right) := (propose(v_conc_val(A)), propose(delayed(v_conc_val(F), t)))
+		{hs} => (left(hs), right(hs))
+	} else { use_all }
+
+/// Propose a proof of a law from its type. The function itself does not matter.
+raw propose_law := {T} => propose(T)([])
