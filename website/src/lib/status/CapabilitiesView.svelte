@@ -139,6 +139,7 @@
   // Filter state
   let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
   let strictSafe = $state(false)
+  let warmJit = $state(false)
   let showIdeal = $state(false)
   let requireFullCov = $state(false)
   let showTopOnly = $state(false)
@@ -213,6 +214,7 @@
     const hidden = sp.get('hide')?.split(',') ?? []
     minTier = TIER_LEVELS.find(t => String(t) === sp.get('tier')) ?? 0
     strictSafe = filters.includes('safe')
+    warmJit = sp.get('jit') === 'warm'
     showIdeal = filters.includes('target')
     requireFullCov = filters.includes('full')
     showTopOnly = filters.includes('key')
@@ -269,6 +271,7 @@
     const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key', localOnly && 'local']
     param('tier', minTier > 0 && String(minTier))
     param('filters', filters.filter(Boolean).join(','))
+    param('jit', warmJit && 'warm')
     param('hide', FAMILIES.filter(f => !enabledFams[f.id]).map(f => f.id).join(','))
     param('lang', pinnedLangId !== defaultLanguage && pinnedLangId)
     param('bm', activeBenchmarkId)
@@ -476,10 +479,13 @@
   // ── Effective Language Helpers & Filtering ─────────────────────────────────
   const effD3 = (l: HvLangRow) => (strictSafe ? l.d3Safe : l.d3)
   const effExec = (l: HvLangRow) => (strictSafe ? l.execSafeHv : l.execHv)
-  const effQuality = (l: HvLangRow, q: QualityId): QualityScore =>
-    (strictSafe && l.qualitiesSafe?.[q]) || l.qualities[q]
+  const effQuality = (l: HvLangRow, q: QualityId): QualityScore => {
+    if (q === 'speed' && warmJit && l.warmSpeed) return l.warmSpeed
+    return (strictSafe && l.qualitiesSafe?.[q]) || l.qualities[q]
+  }
   const effTask = (l: HvLangRow, bmId: string): TaskEntry | null =>
     (strictSafe && l.tasksSafe?.[bmId]) || l.tasks[bmId] || null
+  const hasAnyWarmJit = $derived(allLangs.some(l => Boolean(l.warmSpeed)))
 
   const activeFiltersCount = $derived.by(() => {
     let n = minTier > 0 ? 1 : 0
@@ -615,12 +621,14 @@
         if (!visibleSet.has(v.langId)) continue
         if (strictSafe && v.safe === false) continue
         let pt: [number, number] | null = null
-        if (mode === 'd1-ss' && v.gzBytes != null && v.elapsedSec != null) pt = [v.gzBytes, v.elapsedSec]
-        else if (mode === 'd1-sm' && v.memMb != null && v.elapsedSec != null) pt = [Math.max(0.5, v.memMb), v.elapsedSec]
+        const effSec = warmJit && v.warmElapsedSec != null ? v.warmElapsedSec : v.elapsedSec
+        const effMs = warmJit && v.warmTimeMs != null ? v.warmTimeMs : v.timeMs
+        if (mode === 'd1-ss' && v.gzBytes != null && effSec != null) pt = [v.gzBytes, effSec]
+        else if (mode === 'd1-sm' && v.memMb != null && effSec != null) pt = [Math.max(0.5, v.memMb), effSec]
         else if (mode === 'd2-web' && v.latMaxMs != null && v.rps != null) pt = [Math.max(0.2, v.latMaxMs), v.rps]
         else if (mode === 'd6-loc' && v.coldMs != null && v.incrLeafMs != null) pt = [Math.max(1, v.coldMs), Math.max(1, v.incrLeafMs)]
-        else if ((mode === 'd3-sm' || mode === 'd4-start') && v.memMb != null && v.timeMs != null) {
-          pt = [Math.max(0.2, v.memMb), Math.max(0.2, v.timeMs)]
+        else if ((mode === 'd3-sm' || mode === 'd4-start') && v.memMb != null && effMs != null) {
+          pt = [Math.max(0.2, v.memMb), Math.max(0.2, effMs)]
         }
         if (!pt) continue
         const arr = rawByLang.get(v.langId) ?? []
@@ -803,8 +811,8 @@
     const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
     for (const l of allLangs) {
       map.set(l.id, {
-        x: evalAxisSet(chartX, l, strictSafe, requireFullCov),
-        y: evalAxisSet(chartY, l, strictSafe, requireFullCov),
+        x: evalAxisSet(chartX, l, strictSafe, requireFullCov, warmJit),
+        y: evalAxisSet(chartY, l, strictSafe, requireFullCov, warmJit),
       })
     }
     return map
@@ -846,10 +854,12 @@
       if (showTopOnly && !isKey) continue
 
       let rawPts: [number, number][] = []
-      if (pair.kind === 'clbg-ss' && l.d1 && l.d1.frontierSS.length > 0) {
-        rawPts = pair.swapped ? l.d1.frontierSS.map(([a, b]) => [b, a]) : l.d1.frontierSS
-      } else if (pair.kind === 'clbg-sm' && l.d1 && l.d1.frontierSM.length > 0) {
-        rawPts = pair.swapped ? l.d1.frontierSM.map(([a, b]) => [b, a]) : l.d1.frontierSM
+      const ssPts = warmJit && l.d1?.frontierSSWarm?.length ? l.d1.frontierSSWarm : l.d1?.frontierSS
+      const smPts = warmJit && l.d1?.frontierSMWarm?.length ? l.d1.frontierSMWarm : l.d1?.frontierSM
+      if (pair.kind === 'clbg-ss' && ssPts && ssPts.length > 0) {
+        rawPts = pair.swapped ? ssPts.map(([a, b]) => [b, a]) : ssPts
+      } else if (pair.kind === 'clbg-sm' && smPts && smPts.length > 0) {
+        rawPts = pair.swapped ? smPts.map(([a, b]) => [b, a]) : smPts
       } else if (pair.kind === 'suite-sc' && l.frontierSC && l.frontierSC.length > 0) {
         rawPts = pair.swapped ? l.frontierSC.map(([a, b]) => [b, a]) : l.frontierSC
       } else if (pair.kind === 'tfb-web' && l.d2 && l.d2.frontierWeb.length > 0) {
@@ -1239,7 +1249,7 @@
       let sum = 0
       let count = 0
       for (const mid of profileOrder) {
-        const cell = readLangMetric(l, mid, strictSafe)
+        const cell = readLangMetric(l, mid, strictSafe, warmJit)
         if (cell.norm != null) {
           const def = METRIC_DEFS[mid]
           curSeg.push({
@@ -1398,14 +1408,16 @@
     const set = new Set<string>()
     for (const a of d1CubeLangs) {
       const ad = a.d1!
+      const aSpd = warmJit && ad.warmFastestSpeed != null ? ad.warmFastestSpeed : ad.fastestSpeed
       const dominated = d1CubeLangs.some(b => {
         if (b.id === a.id || b.isIdeal) return false
         const bd = b.d1!
+        const bSpd = warmJit && bd.warmFastestSpeed != null ? bd.warmFastestSpeed : bd.fastestSpeed
         return (
           bd.fastestGz <= ad.fastestGz &&
           bd.geoMemMb <= ad.geoMemMb &&
-          bd.fastestSpeed <= ad.fastestSpeed &&
-          (bd.fastestGz < ad.fastestGz || bd.geoMemMb < ad.geoMemMb || bd.fastestSpeed < ad.fastestSpeed)
+          bSpd <= aSpd &&
+          (bd.fastestGz < ad.fastestGz || bd.geoMemMb < ad.geoMemMb || bSpd < aSpd)
         )
       })
       if (!dominated) set.add(a.id)
@@ -1416,9 +1428,10 @@
     d1CubeLangs
       .map(l => {
         const d1 = l.d1!
+        const spd = warmJit && d1.warmFastestSpeed != null ? d1.warmFastestSpeed : d1.fastestSpeed
         const u = normLogCube(d1.fastestGz, 220, 2600)
         const v = normLogCube(d1.geoMemMb, 0.5, 600)
-        const w = -normLogCube(d1.fastestSpeed, 1, 80)
+        const w = -normLogCube(spd, 1, 80)
         const pt = proj3d(u, v, w)
         const floor = proj3d(u, v, -1)
         return { lang: l, pareto3d: pareto3dIds.has(l.id), x: pt.x, y: pt.y, depth: pt.depth, fx: floor.x, fy: floor.y }
@@ -1497,7 +1510,7 @@
       let sum = 0
       let cnt = 0
       for (const mid of profileOrder) {
-        const c = readLangMetric(l, mid, strictSafe)
+        const c = readLangMetric(l, mid, strictSafe, warmJit)
         if (c.norm != null) {
           sum += c.norm
           cnt++
@@ -1518,12 +1531,14 @@
 
     if (plotMode === '3d') {
       if (!l.d1) return { lang: l, primary: '—', sub: 'no local Numeric data', barPct: 0, sortKey: null }
+      const hv3 = warmJit && l.d1.warmHv != null ? l.d1.warmHv : l.d1.hv
+      const spd3 = warmJit && l.d1.warmFastestSpeed != null ? l.d1.warmFastestSpeed : l.d1.fastestSpeed
       return {
         lang: l,
-        primary: l.d1.hv.toFixed(1),
-        sub: `${l.d1.fastestSpeed.toFixed(2)}× · ${Math.round(l.d1.geoMemMb)} MB · ${Math.round(l.d1.fastestGz)} B`,
-        barPct: l.d1.hv,
-        sortKey: l.d1.hv,
+        primary: hv3.toFixed(1),
+        sub: `${spd3.toFixed(2)}× · ${Math.round(l.d1.geoMemMb)} MB · ${Math.round(l.d1.fastestGz)} B`,
+        barPct: hv3,
+        sortKey: hv3,
       }
     }
 
@@ -1577,7 +1592,7 @@
       : ranking && effRankSort === 'y' ? ySet
       : ranking && effRankSort === 'x' ? xSet
       : [...ySet, ...xSet]
-    const available = metrics.filter(id => id !== 'safety' && readLangMetric(lang, id, strictSafe).norm != null)
+    const available = metrics.filter(id => id !== 'safety' && readLangMetric(lang, id, strictSafe, warmJit).norm != null)
     if (!available.length) return null
     return 'Direct'
   }
@@ -1620,7 +1635,7 @@
     if (plotMode === 'profile') {
       return profileOrder
         .map(mid => {
-          const c = readLangMetric(l, mid, strictSafe)
+          const c = readLangMetric(l, mid, strictSafe, warmJit)
           return c.raw != null ? `${METRIC_DEFS[mid].short} ${METRIC_DEFS[mid].fmt(c.raw)}` : null
         })
         .filter(Boolean)
@@ -1848,9 +1863,10 @@
         <div class="kicker">BENCHMARKS → METRICS</div>
         <ul class="map-list">
           <li><strong>Numeric loops</strong> (Local suite · 10 tasks) → <code>Speed · Memory · Code Size · Compile</code></li>
-          <li><strong>Dynamic &amp; parsing</strong> (Local suite · 3 tasks) → <code>Speed · Memory · Compile</code></li>
+          <li><strong>Dynamic &amp; parsing</strong> (Local suite · 4 tasks) → <code>Speed · Memory · Compile</code></li>
           <li><strong>Cold Startup</strong> (Local suite · helloworld) → <code>Startup · Idle RAM</code></li>
           <li><strong>Change Locality (D6)</strong> (Local suite · 3 scaling suites) → <code>Leaf Edit · Cold Build</code></li>
+          <li><strong>JIT Mode</strong> (Cold CLI vs. Warm JIT) → <code>Fresh process vs. in-process steady-state (BENCH_ITERS=10)</code></li>
           <li><strong>Web I/O</strong> (TechEmpower R23 · 3 tasks) → <code>Web RPS · Web Tail</code></li>
           <li><strong>Formal Proofs</strong> (Vericoding + TCB) → <code>Proofs · Kernel LOC</code></li>
         </ul>
@@ -1894,15 +1910,35 @@
               Speed, memory and code size
             {/if}
           </div>
-          <ComparisonLink getLink={comparisonLink} />
+          <div class="plot-actions">
+            {#if hasAnyWarmJit}
+              <div class="jit-switch mono" role="group" aria-label="Execution mode for JIT runtimes">
+                <button
+                  type="button"
+                  class="mini-btn"
+                  class:active={!warmJit}
+                  title="Fresh CLI process execution including startup and JIT compilation"
+                  onclick={() => { if (warmJit) { warmJit = false; pushUrlState() } }}
+                >Cold CLI</button>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  class:active={warmJit}
+                  title="In-process steady-state medians (BENCH_ITERS=10) for JIT runtimes; AOT languages unchanged"
+                  onclick={() => { if (!warmJit) { warmJit = true; pushUrlState() } }}
+                >Warm JIT</button>
+              </div>
+            {/if}
+            <ComparisonLink getLink={comparisonLink} />
+          </div>
         </div>
         <div class="plot-hint">
           {#if plotMode === '2d' || activeBenchmark}
-            {plot2dMeta.why}
+            {plot2dMeta.why}{#if warmJit && hasAnyWarmJit}{' '}Showing warmed steady-state JIT speeds (AOT languages unchanged).{/if}
           {:else if plotMode === 'profile'}
-            Higher scores are better. Select a language to see its measurements.
+            Higher scores are better. Select a language to see its measurements.{#if warmJit && hasAnyWarmJit}{' '}Speed axis uses warmed JIT steady-state medians.{/if}
           {:else}
-            Drag to rotate. Each point combines results from 10 numeric benchmarks.
+            Drag to rotate. Each point combines results from 10 numeric benchmarks.{#if warmJit && hasAnyWarmJit}{' '}Speed uses warmed JIT steady-state medians.{/if}
           {/if}
         </div>
       </div>
@@ -2340,6 +2376,7 @@
       {variantsLoading}
       {dispTodayRow}
       {strictSafe}
+      {warmJit}
       onSelectBenchmark={pickBenchmark}
       onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={id => (hoveredLangId = id)}
@@ -2737,7 +2774,10 @@
     margin-bottom: 0.32rem;
     min-height: 48px;
   }
-  .plot-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem; align-items: start; }
+  .plot-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem 0.55rem; align-items: center; }
+  .plot-actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+  .jit-switch { display: inline-flex; gap: 0; }
+  .jit-switch .mini-btn + .mini-btn { margin-left: -1px; }
   .plot-title { min-height: 24px; font-size: 0.98rem; letter-spacing: -0.02em; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint {
     font-size: 0.79rem;

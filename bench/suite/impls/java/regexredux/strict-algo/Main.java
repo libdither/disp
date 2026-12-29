@@ -263,8 +263,7 @@ public final class Main {
         }
     }
 
-    public static void main(String[] args) throws IOException {
-        byte[] raw = System.in.readAllBytes();
+    private static String solve(byte[] raw) {
         int ilen = raw.length;
         ByteBuf stripped = stripHeadersAndNewlines(raw);
         int clen = stripped.len;
@@ -287,6 +286,27 @@ public final class Main {
             sb.append(VARIANT_NAMES[i]).append(' ').append(counts[i]).append('\n');
         }
         sb.append('\n').append(ilen).append('\n').append(clen).append('\n').append(flen).append('\n');
-        System.out.print(sb.toString());
+        return sb.toString();
+    }
+
+    public static void main(String[] args) throws IOException {
+        byte[] raw = System.in.readAllBytes();
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(raw);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(raw));
+        }
     }
 }

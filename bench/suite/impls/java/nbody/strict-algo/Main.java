@@ -79,16 +79,7 @@ public final class Main {
         }
     }
 
-    public static void main(String[] args) {
-        int n = 1000;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 0) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static String solve(int n) {
         Body[] bodies = new Body[] {
             new Body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, SOLAR_MASS),
             new Body(
@@ -130,10 +121,40 @@ public final class Main {
         };
 
         offsetMomentum(bodies);
-        System.out.printf(Locale.ROOT, "%.9f\n", energy(bodies));
+        double e0 = energy(bodies);
         for (int i = 0; i < n; i++) {
             advance(bodies, 0.01);
         }
-        System.out.printf(Locale.ROOT, "%.9f\n", energy(bodies));
+        double e1 = energy(bodies);
+        return String.format(Locale.ROOT, "%.9f\n%.9f\n", e0, e1);
+    }
+
+    public static void main(String[] args) {
+        int n = 1000;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 0) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(n));
+        }
     }
 }

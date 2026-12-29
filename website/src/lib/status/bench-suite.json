@@ -1,12 +1,12 @@
 {
   "schema": "bench-suite-status-v1",
   "workload": "bench",
-  "generatedAt": "2026-12-29T02:54:51.326556+00:00",
-  "latestRecordedAt": "2026-12-29T02:39:53Z",
-  "gitRev": "474219c60d5eae0c11088edfd785aad229613a52",
-  "totalTrials": 20128,
+  "generatedAt": "2026-12-29T07:30:10.273006+00:00",
+  "latestRecordedAt": "2026-12-29T07:07:48Z",
+  "gitRev": "17f4f06cea8e267bc859d5b8af720da0c7d4c7f2",
+  "totalTrials": 23848,
   "nMachines": 3,
-  "nCampaigns": 17,
+  "nCampaigns": 24,
   "primaryMachine": "baremetal-x86_64",
   "coverage": {
     "tasks": [
@@ -360,7 +360,7 @@
       "Peak RSS (wait4) & cgroup v2 memory.peak + binary / gzipped source size",
       "Ambiguity budget (embedded A/A twin noise floor, DVFS effective GHz CV, OS preemptions, CPU/wall ratio, thermal drift, hypervisor steal)",
       "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)",
-      "V8 JIT multi-iteration changepoint classification vs. cold CLI startup",
+      "JIT steady-state multi-iteration changepoint classification (JVM, .NET, V8, Julia, PyPy, LuaJIT, YJIT) vs. cold CLI startup",
       "Cross-machine rank correlation (Spearman \u03c1, Kendall \u03c4, shared-cell counts)"
     ]
   },
@@ -370,33 +370,33 @@
       "arch": "x86_64",
       "cpuModel": "AMD Ryzen 7 5700G with Radeon Graphics",
       "envClass": "baremetal",
-      "aaHalfWidthPct": 6.488,
+      "aaHalfWidthPct": 12.647,
       "noiseVerdict": "NOISY",
-      "intraCvPct": 19.25,
+      "intraCvPct": 19.51,
       "pmuHwOk": true,
       "pmuMultiplexed": true,
-      "pmuReason": "ok (multiplexed min_cov=0.81)",
+      "pmuReason": "ok (multiplexed min_cov=0.83)",
       "ghzCvPct": 6.6,
       "topFlags": [
         {
           "flag": "pmu-multiplexed",
-          "count": 2783
+          "count": 3292
         },
         {
           "flag": "dvfs-jitter",
-          "count": 2294
+          "count": 2763
         },
         {
           "flag": "preempted",
-          "count": 1860
+          "count": 2093
         },
         {
-          "flag": "cpu-underutilized",
-          "count": 1119
+          "flag": "thermal-drift",
+          "count": 1542
         }
       ],
-      "campaigns": 14,
-      "trials": 13288
+      "campaigns": 21,
+      "trials": 17008
     },
     {
       "machine": "baremetal-aarch64-1",
@@ -470,15 +470,15 @@
       "a": "baremetal-x86_64",
       "b": "baremetal-aarch64-1",
       "nShared": 56,
-      "spearmanRho": 0.9483,
-      "kendallTau": 0.8325
+      "spearmanRho": 0.9505,
+      "kendallTau": 0.8351
     },
     {
       "a": "baremetal-x86_64",
       "b": "baremetal-aarch64-2",
       "nShared": 86,
-      "spearmanRho": 0.9194,
-      "kendallTau": 0.7822
+      "spearmanRho": 0.92,
+      "kendallTau": 0.78
     },
     {
       "a": "baremetal-aarch64-1",
@@ -499,7 +499,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 0.881,
-      "medianCompileMs": 23671.06,
+      "medianCompileMs": 25782.73,
       "medianRssMb": 0.83,
       "isParetoOptimal": true
     },
@@ -513,7 +513,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 4.458,
-      "medianCompileMs": 1793.17,
+      "medianCompileMs": 1953.14,
       "medianRssMb": 3.33,
       "isParetoOptimal": false
     },
@@ -527,7 +527,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.0,
-      "medianCompileMs": 201.51,
+      "medianCompileMs": 219.49,
       "medianRssMb": 2.17,
       "isParetoOptimal": true
     },
@@ -541,7 +541,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.703,
-      "medianCompileMs": 118.7,
+      "medianCompileMs": 129.29,
       "medianRssMb": 2.17,
       "isParetoOptimal": true
     },
@@ -555,7 +555,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.078,
-      "medianCompileMs": 217.55,
+      "medianCompileMs": 236.95,
       "medianRssMb": 2.17,
       "isParetoOptimal": false
     },
@@ -569,7 +569,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.912,
-      "medianCompileMs": 171.92,
+      "medianCompileMs": 187.25,
       "medianRssMb": 2.17,
       "isParetoOptimal": false
     },
@@ -583,7 +583,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.225,
-      "medianCompileMs": 756.26,
+      "medianCompileMs": 823.73,
       "medianRssMb": 3.64,
       "isParetoOptimal": false
     },
@@ -597,7 +597,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 4.125,
-      "medianCompileMs": 615.62,
+      "medianCompileMs": 670.54,
       "medianRssMb": 3.65,
       "isParetoOptimal": false
     },
@@ -611,7 +611,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.274,
-      "medianCompileMs": 810.97,
+      "medianCompileMs": 883.31,
       "medianRssMb": 3.82,
       "isParetoOptimal": false
     },
@@ -625,7 +625,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 4.517,
-      "medianCompileMs": 741.71,
+      "medianCompileMs": 807.88,
       "medianRssMb": 3.82,
       "isParetoOptimal": false
     },
@@ -639,7 +639,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.101,
-      "medianCompileMs": 499.2,
+      "medianCompileMs": 543.73,
       "medianRssMb": 2.04,
       "isParetoOptimal": false
     },
@@ -653,7 +653,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 3.693,
-      "medianCompileMs": 351.22,
+      "medianCompileMs": 382.55,
       "medianRssMb": 2.07,
       "isParetoOptimal": false
     },
@@ -667,7 +667,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.67,
-      "medianCompileMs": 2155.97,
+      "medianCompileMs": 2348.31,
       "medianRssMb": 2.99,
       "isParetoOptimal": false
     },
@@ -681,7 +681,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 3.391,
-      "medianCompileMs": 997.21,
+      "medianCompileMs": 1086.17,
       "medianRssMb": 3.06,
       "isParetoOptimal": false
     },
@@ -695,7 +695,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.853,
-      "medianCompileMs": 8.71,
+      "medianCompileMs": 9.49,
       "medianRssMb": 2.21,
       "isParetoOptimal": true
     },
@@ -709,7 +709,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.944,
-      "medianCompileMs": 8.69,
+      "medianCompileMs": 9.47,
       "medianRssMb": 2.21,
       "isParetoOptimal": true
     },
@@ -723,7 +723,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 2.016,
-      "medianCompileMs": 1291.79,
+      "medianCompileMs": 1407.03,
       "medianRssMb": 3.1,
       "isParetoOptimal": false
     },
@@ -737,7 +737,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 2.766,
-      "medianCompileMs": 757.05,
+      "medianCompileMs": 824.59,
       "medianRssMb": 3.17,
       "isParetoOptimal": false
     },
@@ -751,7 +751,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.182,
-      "medianCompileMs": 407.83,
+      "medianCompileMs": 444.22,
       "medianRssMb": 2.16,
       "isParetoOptimal": false
     },
@@ -765,7 +765,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.926,
-      "medianCompileMs": 472.66,
+      "medianCompileMs": 514.82,
       "medianRssMb": 2.16,
       "isParetoOptimal": false
     },
@@ -779,7 +779,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 10.088,
-      "medianCompileMs": 1196.09,
+      "medianCompileMs": 1302.79,
       "medianRssMb": 24.84,
       "isParetoOptimal": false
     },
@@ -793,7 +793,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 10.707,
-      "medianCompileMs": 1308.04,
+      "medianCompileMs": 1424.72,
       "medianRssMb": 23.71,
       "isParetoOptimal": false
     },
@@ -807,7 +807,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 21.258,
-      "medianCompileMs": 1594.3,
+      "medianCompileMs": 1736.53,
       "medianRssMb": 49.45,
       "isParetoOptimal": false
     },
@@ -821,7 +821,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 22.115,
-      "medianCompileMs": 1568.86,
+      "medianCompileMs": 1708.82,
       "medianRssMb": 49.38,
       "isParetoOptimal": false
     },
@@ -835,7 +835,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 3.191,
-      "medianCompileMs": 1617.23,
+      "medianCompileMs": 1761.5,
       "medianRssMb": 8.24,
       "isParetoOptimal": false
     },
@@ -849,7 +849,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 39.736,
-      "medianCompileMs": 1089.16,
+      "medianCompileMs": 1186.33,
       "medianRssMb": 10.94,
       "isParetoOptimal": false
     },
@@ -863,7 +863,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 2.083,
-      "medianCompileMs": 454.56,
+      "medianCompileMs": 495.11,
       "medianRssMb": 4.56,
       "isParetoOptimal": false
     },
@@ -877,7 +877,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 1.868,
-      "medianCompileMs": 460.61,
+      "medianCompileMs": 501.7,
       "medianRssMb": 4.56,
       "isParetoOptimal": false
     },
@@ -891,7 +891,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 13.849,
-      "medianCompileMs": 163.74,
+      "medianCompileMs": 178.35,
       "medianRssMb": 4.91,
       "isParetoOptimal": false
     },
@@ -905,7 +905,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 12.876,
-      "medianCompileMs": 163.44,
+      "medianCompileMs": 178.03,
       "medianRssMb": 4.91,
       "isParetoOptimal": false
     },
@@ -932,9 +932,9 @@
       "safetyTier": 4,
       "nTasks": 15,
       "verifiedTasks": 0,
-      "geomeanRatio": 3.911,
-      "medianCompileMs": 3924.88,
-      "medianRssMb": 7.37,
+      "geomeanRatio": 4.251,
+      "medianCompileMs": 4162.91,
+      "medianRssMb": 11.95,
       "isParetoOptimal": false
     },
     {
@@ -947,7 +947,7 @@
       "nTasks": 15,
       "verifiedTasks": 0,
       "geomeanRatio": 32.136,
-      "medianCompileMs": 2832.54,
+      "medianCompileMs": 3085.23,
       "medianRssMb": 7.35,
       "isParetoOptimal": false
     },
@@ -960,8 +960,8 @@
       "safetyTier": 4,
       "nTasks": 15,
       "verifiedTasks": 1,
-      "geomeanRatio": 2.599,
-      "medianCompileMs": 12678.29,
+      "geomeanRatio": 2.728,
+      "medianCompileMs": 13559.76,
       "medianRssMb": 1.38,
       "isParetoOptimal": false
     },
@@ -975,7 +975,7 @@
       "nTasks": 1,
       "verifiedTasks": 0,
       "geomeanRatio": 5.32,
-      "medianCompileMs": 3129.4,
+      "medianCompileMs": 3408.57,
       "medianRssMb": 1.38,
       "isParetoOptimal": false
     },
@@ -1097,7 +1097,7 @@
       "task": "binarytrees",
       "name": "binary-trees",
       "category": "allocation",
-      "gccMs": 15.082,
+      "gccMs": 28.244,
       "cells": {
         "zig": {
           "ms": 8.213,
@@ -1119,14 +1119,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 15.082,
+          "ms": 28.244,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 15.08,
-          "compileMs": 186.4,
+          "pairedBaselineMs": 28.24,
+          "compileMs": 267.1,
           "rssMb": 2.67,
           "gzBytes": 595,
           "loc": 57,
@@ -1305,8 +1305,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/binarytrees/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.57,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 82.16,
@@ -1324,8 +1324,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/binarytrees/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 4.21,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 2.766,
@@ -1400,22 +1400,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/binarytrees/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 7.52,
+          "jitClass": "no-steady-state"
         },
         "lean": {
-          "ms": 11.696,
-          "ratio": 0.5,
+          "ms": 16.724,
+          "ratio": 0.592,
           "ratioCi95": [
-            0.25,
-            0.53
+            0.52,
+            0.81
           ],
-          "pairedBaselineMs": 23.39,
-          "compileMs": 2444.3,
-          "rssMb": 7.24,
+          "pairedBaselineMs": 28.24,
+          "compileMs": 2994.0,
+          "rssMb": 11.87,
           "gzBytes": 528,
           "loc": 32,
-          "binaryBytes": 2844504,
+          "binaryBytes": 2126504,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/binarytrees/strict-algo/Main.lean",
@@ -1423,14 +1423,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 6.242,
-          "ratio": 0.434,
+          "ms": 8.585,
+          "ratio": 0.304,
           "ratioCi95": [
-            0.22,
-            0.58
+            0.26,
+            0.35
           ],
-          "pairedBaselineMs": 14.4,
-          "compileMs": 4922.1,
+          "pairedBaselineMs": 28.24,
+          "compileMs": 5628.9,
           "rssMb": 1.12,
           "gzBytes": 717,
           "loc": 48,
@@ -1457,8 +1457,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/binarytrees/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 26.95,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 55.262,
@@ -1476,7 +1476,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/binarytrees/strict-algo/main.mjs",
-          "jitSteadyMs": 9.26,
+          "jitSteadyMs": 9.83,
           "jitClass": "no-steady-state"
         },
         "pypy": {
@@ -1495,8 +1495,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/binarytrees/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 5.15,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 140.196,
@@ -1514,8 +1514,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/binarytrees/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 152.89,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 81.236,
@@ -1557,6 +1557,31 @@
         }
       },
       "variants": [
+        {
+          "id": "binarytrees:zig:zig:opt:tuned:par",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par",
+            "unsafe"
+          ],
+          "ms": 3.623,
+          "ratio": 0.128,
+          "ratioCi95": [
+            0.1,
+            0.16
+          ],
+          "compileMs": 20435.3,
+          "rssMb": 1.93,
+          "gzBytes": 1181,
+          "loc": 99,
+          "binaryBytes": 616808,
+          "sourceFile": "bench/suite/impls/zig/binarytrees/tuned/par/main.zig"
+        },
         {
           "id": "binarytrees:haskell:ghc:opt:strict-algo",
           "lang": "haskell",
@@ -1623,6 +1648,28 @@
           "sourceFile": "bench/suite/impls/ocaml/binarytrees/tuned/plb-1s/main.ml"
         },
         {
+          "id": "binarytrees:disp:disp:opt:tuned:fast",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 7.383,
+          "ratio": 0.261,
+          "ratioCi95": [
+            0.23,
+            0.39
+          ],
+          "compileMs": 7681.2,
+          "rssMb": 1.25,
+          "gzBytes": 1252,
+          "loc": 106,
+          "binaryBytes": 105116,
+          "sourceFile": "bench/suite/impls/disp/binarytrees/tuned/fast/main.disp"
+        },
+        {
           "id": "binarytrees:ocaml:ocamlopt:opt:tuned:clbg-ocaml-5",
           "lang": "ocaml",
           "backend": "ocamlopt",
@@ -1687,6 +1734,49 @@
           "sourceFile": "bench/suite/impls/ocaml/binarytrees/strict-algo/main.ml"
         },
         {
+          "id": "binarytrees:disp:disp:opt:tuned:compact",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 8.494,
+          "ratio": 0.301,
+          "ratioCi95": [
+            0.23,
+            0.33
+          ],
+          "compileMs": 4959.3,
+          "rssMb": 1.12,
+          "gzBytes": 570,
+          "loc": 29,
+          "binaryBytes": 83010,
+          "sourceFile": "bench/suite/impls/disp/binarytrees/tuned/compact/main.disp"
+        },
+        {
+          "id": "binarytrees:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 8.585,
+          "ratio": 0.304,
+          "ratioCi95": [
+            0.26,
+            0.35
+          ],
+          "compileMs": 5628.9,
+          "rssMb": 1.12,
+          "gzBytes": 717,
+          "loc": 48,
+          "binaryBytes": 83881,
+          "sourceFile": "bench/clbg/binarytrees.disp"
+        },
+        {
           "id": "binarytrees:go:go:opt:strict-algo",
           "lang": "go",
           "backend": "go",
@@ -1706,6 +1796,28 @@
           "loc": 72,
           "binaryBytes": 1544184,
           "sourceFile": "bench/suite/impls/go/binarytrees/strict-algo/main.go"
+        },
+        {
+          "id": "binarytrees:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 10.986,
+          "ratio": 0.389,
+          "ratioCi95": [
+            0.31,
+            0.47
+          ],
+          "compileMs": 24516.1,
+          "rssMb": 1.05,
+          "gzBytes": 703,
+          "loc": 36,
+          "binaryBytes": 613736,
+          "sourceFile": "bench/suite/impls/zig/binarytrees/tuned/compact/main.zig"
         },
         {
           "id": "binarytrees:cpp:clangpp:opt:tuned:clbg-gpp-5",
@@ -1756,46 +1868,28 @@
           "sourceFile": "bench/suite/impls/cpp/binarytrees/tuned/clbg-gpp-5/main.cpp"
         },
         {
-          "id": "binarytrees:disp:disp:opt:strict-algo",
-          "lang": "disp",
-          "backend": "disp",
-          "backendLabel": "Disp Native",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 6.242,
-          "ratio": 0.434,
-          "ratioCi95": [
-            0.22,
-            0.58
-          ],
-          "compileMs": 4922.1,
-          "rssMb": 1.12,
-          "gzBytes": 717,
-          "loc": 48,
-          "binaryBytes": 83881,
-          "sourceFile": "bench/clbg/binarytrees.disp"
-        },
-        {
-          "id": "binarytrees:lean4:lean:opt:strict-algo",
+          "id": "binarytrees:lean4:lean:opt:tuned:par",
           "lang": "lean4",
           "backend": "lean",
           "backendLabel": "Lean 4",
           "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 11.696,
-          "ratio": 0.5,
-          "ratioCi95": [
-            0.25,
-            0.53
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par"
           ],
-          "compileMs": 2444.3,
-          "rssMb": 7.24,
-          "gzBytes": 528,
-          "loc": 32,
-          "binaryBytes": 2844504,
-          "sourceFile": "bench/suite/impls/lean4/binarytrees/strict-algo/Main.lean"
+          "ms": 15.137,
+          "ratio": 0.536,
+          "ratioCi95": [
+            0.37,
+            0.72
+          ],
+          "compileMs": 3875.8,
+          "rssMb": 13.98,
+          "gzBytes": 806,
+          "loc": 49,
+          "binaryBytes": 2134696,
+          "sourceFile": "bench/suite/impls/lean4/binarytrees/tuned/par/Main.lean"
         },
         {
           "id": "binarytrees:c:clang:opt:tuned:clbg-clang-1",
@@ -1818,6 +1912,49 @@
           "loc": 98,
           "binaryBytes": 14312,
           "sourceFile": "bench/suite/impls/c/binarytrees/tuned/clbg-clang-1/main.c"
+        },
+        {
+          "id": "binarytrees:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 16.701,
+          "ratio": 0.591,
+          "ratioCi95": [
+            0.43,
+            0.79
+          ],
+          "compileMs": 3035.2,
+          "rssMb": 11.84,
+          "gzBytes": 415,
+          "loc": 20,
+          "binaryBytes": 2126504,
+          "sourceFile": "bench/suite/impls/lean4/binarytrees/tuned/compact/Main.lean"
+        },
+        {
+          "id": "binarytrees:lean4:lean:opt:strict-algo",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 16.724,
+          "ratio": 0.592,
+          "ratioCi95": [
+            0.52,
+            0.81
+          ],
+          "compileMs": 2994.0,
+          "rssMb": 11.87,
+          "gzBytes": 528,
+          "loc": 32,
+          "binaryBytes": 2126504,
+          "sourceFile": "bench/suite/impls/lean4/binarytrees/strict-algo/Main.lean"
         },
         {
           "id": "binarytrees:zig:zig:opt:strict-algo",
@@ -2111,13 +2248,13 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 15.082,
+          "ms": 28.244,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 186.4,
+          "compileMs": 267.1,
           "rssMb": 2.67,
           "gzBytes": 595,
           "loc": 57,
@@ -2553,7 +2690,9 @@
           "gzBytes": 655,
           "loc": 59,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/binarytrees/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/binarytrees/strict-algo/main.lua",
+          "jitSteadyMs": 26.951,
+          "jitClass": "steady-state"
         },
         {
           "id": "binarytrees:d:dmd:opt:strict-algo",
@@ -2637,7 +2776,9 @@
           "gzBytes": 669,
           "loc": 53,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/binarytrees/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/binarytrees/strict-algo/main.mjs",
+          "jitSteadyMs": 9.828,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "binarytrees:csharp:dotnet:opt:tuned:clbg-csharpaot-2",
@@ -2706,7 +2847,9 @@
           "gzBytes": 697,
           "loc": 59,
           "binaryBytes": 4608,
-          "sourceFile": "bench/suite/impls/csharp/binarytrees/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/binarytrees/strict-algo/Program.cs",
+          "jitSteadyMs": 11.573,
+          "jitClass": "steady-state"
         },
         {
           "id": "binarytrees:csharp:dotnet:opt:tuned:plb-1",
@@ -2966,7 +3109,9 @@
           "gzBytes": 647,
           "loc": 51,
           "binaryBytes": 2480,
-          "sourceFile": "bench/suite/impls/java/binarytrees/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/binarytrees/strict-algo/Main.java",
+          "jitSteadyMs": 4.205,
+          "jitClass": "steady-state"
         },
         {
           "id": "binarytrees:ruby:ruby:opt:tuned:clbg-ruby-5",
@@ -3250,7 +3395,9 @@
           "gzBytes": 506,
           "loc": 32,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/binarytrees/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/binarytrees/strict-algo/main.py",
+          "jitSteadyMs": 5.151,
+          "jitClass": "steady-state"
         },
         {
           "id": "binarytrees:ruby:ruby:opt:strict-algo",
@@ -3271,7 +3418,9 @@
           "gzBytes": 522,
           "loc": 42,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/binarytrees/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/binarytrees/strict-algo/main.rb",
+          "jitSteadyMs": 152.891,
+          "jitClass": "steady-state"
         },
         {
           "id": "binarytrees:python:pypy:opt:tuned:clbg-python3-2",
@@ -3425,7 +3574,9 @@
           "gzBytes": 645,
           "loc": 56,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/binarytrees/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/binarytrees/strict-algo/main.jl",
+          "jitSteadyMs": 7.52,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "binarytrees:python:pypy:opt:tuned:clbg-python3-1",
@@ -4713,7 +4864,9 @@
           "gzBytes": 280,
           "loc": 17,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/helloworld/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/helloworld/strict-algo/main.mjs",
+          "jitSteadyMs": 0.0,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "helloworld:csharp:dotnet:dev:strict-algo",
@@ -4889,7 +5042,7 @@
       "task": "spectralnorm",
       "name": "spectral-norm",
       "category": "numeric",
-      "gccMs": 11.809,
+      "gccMs": 15.419,
       "cells": {
         "zig": {
           "ms": 11.919,
@@ -4911,14 +5064,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 11.809,
+          "ms": 15.419,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 11.81,
-          "compileMs": 259.0,
+          "pairedBaselineMs": 15.42,
+          "compileMs": 163.1,
           "rssMb": 2.17,
           "gzBytes": 536,
           "loc": 65,
@@ -5097,8 +5250,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/spectralnorm/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 16.34,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 138.01,
@@ -5116,8 +5269,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/spectralnorm/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.56,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 17.676,
@@ -5192,22 +5345,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/spectralnorm/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.09,
+          "jitClass": "steady-state"
         },
         "lean": {
-          "ms": 24.075,
-          "ratio": 1.238,
+          "ms": 23.238,
+          "ratio": 1.507,
           "ratioCi95": [
-            0.5,
-            2.17
+            1.48,
+            2.16
           ],
-          "pairedBaselineMs": 19.44,
-          "compileMs": 5087.9,
-          "rssMb": 7.33,
+          "pairedBaselineMs": 15.42,
+          "compileMs": 3608.7,
+          "rssMb": 11.98,
           "gzBytes": 1089,
           "loc": 90,
-          "binaryBytes": 2873176,
+          "binaryBytes": 2159272,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/spectralnorm/strict-algo/Main.lean",
@@ -5215,14 +5368,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 30.457,
-          "ratio": 2.721,
+          "ms": 44.397,
+          "ratio": 2.879,
           "ratioCi95": [
-            2.46,
-            2.76
+            2.8,
+            3.41
           ],
-          "pairedBaselineMs": 11.19,
-          "compileMs": 8695.8,
+          "pairedBaselineMs": 15.42,
+          "compileMs": 19221.8,
           "rssMb": 1.26,
           "gzBytes": 782,
           "loc": 65,
@@ -5249,8 +5402,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/spectralnorm/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 12.9,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 120.638,
@@ -5268,7 +5421,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/spectralnorm/strict-algo/main.mjs",
-          "jitSteadyMs": 27.88,
+          "jitSteadyMs": 20.68,
           "jitClass": "steady-state"
         },
         "pypy": {
@@ -5287,8 +5440,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/spectralnorm/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 24.88,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 859.049,
@@ -5306,8 +5459,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/spectralnorm/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 284.1,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 255.832,
@@ -5394,6 +5547,30 @@
           "sourceFile": "bench/suite/impls/rust/spectralnorm/tuned/plb-2/main.rs"
         },
         {
+          "id": "spectralnorm:lean4:lean:opt:tuned:par",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par"
+          ],
+          "ms": 11.797,
+          "ratio": 0.765,
+          "ratioCi95": [
+            0.71,
+            1.14
+          ],
+          "compileMs": 4880.1,
+          "rssMb": 14.04,
+          "gzBytes": 1219,
+          "loc": 77,
+          "binaryBytes": 2163368,
+          "sourceFile": "bench/suite/impls/lean4/spectralnorm/tuned/par/Main.lean"
+        },
+        {
           "id": "spectralnorm:c:clang:opt:tuned:plb-3",
           "lang": "c",
           "backend": "clang",
@@ -5444,13 +5621,13 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 11.809,
+          "ms": 15.419,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 259.0,
+          "compileMs": 163.1,
           "rssMb": 2.17,
           "gzBytes": 536,
           "loc": 65,
@@ -5696,25 +5873,26 @@
           "sourceFile": "bench/suite/impls/lua/spectralnorm/tuned/plb-1/main.lua"
         },
         {
-          "id": "spectralnorm:lean4:lean:opt:strict-algo",
-          "lang": "lean4",
-          "backend": "lean",
-          "backendLabel": "Lean 4",
+          "id": "spectralnorm:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
           "profile": "opt",
-          "track": "strict-algo",
+          "track": "tuned",
+          "variant": "compact",
           "badges": [],
-          "ms": 24.075,
-          "ratio": 1.238,
+          "ms": 19.29,
+          "ratio": 1.251,
           "ratioCi95": [
-            0.5,
-            2.17
+            1.0,
+            1.28
           ],
-          "compileMs": 5087.9,
-          "rssMb": 7.33,
-          "gzBytes": 1089,
-          "loc": 90,
-          "binaryBytes": 2873176,
-          "sourceFile": "bench/suite/impls/lean4/spectralnorm/strict-algo/Main.lean"
+          "compileMs": 27179.5,
+          "rssMb": 0.75,
+          "gzBytes": 580,
+          "loc": 41,
+          "binaryBytes": 626152,
+          "sourceFile": "bench/suite/impls/zig/spectralnorm/tuned/compact/main.zig"
         },
         {
           "id": "spectralnorm:lua:luajit:opt:strict-algo",
@@ -5735,7 +5913,9 @@
           "gzBytes": 522,
           "loc": 64,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/spectralnorm/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/spectralnorm/strict-algo/main.lua",
+          "jitSteadyMs": 12.896,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:d:dmd:opt:strict-algo",
@@ -5779,6 +5959,27 @@
           "loc": 36,
           "binaryBytes": null,
           "sourceFile": "bench/suite/impls/lua/spectralnorm/tuned/clbg-lua-1/main.lua"
+        },
+        {
+          "id": "spectralnorm:lean4:lean:opt:strict-algo",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 23.238,
+          "ratio": 1.507,
+          "ratioCi95": [
+            1.48,
+            2.16
+          ],
+          "compileMs": 3608.7,
+          "rssMb": 11.98,
+          "gzBytes": 1089,
+          "loc": 90,
+          "binaryBytes": 2159272,
+          "sourceFile": "bench/suite/impls/lean4/spectralnorm/strict-algo/Main.lean"
         },
         {
           "id": "spectralnorm:haskell:ghc:opt:strict-algo",
@@ -5916,6 +6117,28 @@
           "sourceFile": "bench/suite/impls/go/spectralnorm/tuned/clbg-go-8/main.go"
         },
         {
+          "id": "spectralnorm:disp:disp:opt:tuned:fast",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 33.02,
+          "ratio": 2.141,
+          "ratioCi95": [
+            2.09,
+            2.74
+          ],
+          "compileMs": 16568.8,
+          "rssMb": 1.27,
+          "gzBytes": 933,
+          "loc": 78,
+          "binaryBytes": 152737,
+          "sourceFile": "bench/suite/impls/disp/spectralnorm/tuned/fast/main.disp"
+        },
+        {
           "id": "spectralnorm:d:dmd:dev:strict-algo",
           "lang": "d",
           "backend": "dmd",
@@ -5959,27 +6182,6 @@
           "sourceFile": "bench/suite/impls/ocaml/spectralnorm/tuned/plb-2/main.ml"
         },
         {
-          "id": "spectralnorm:disp:disp:opt:strict-algo",
-          "lang": "disp",
-          "backend": "disp",
-          "backendLabel": "Disp Native",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 30.457,
-          "ratio": 2.721,
-          "ratioCi95": [
-            2.46,
-            2.76
-          ],
-          "compileMs": 8695.8,
-          "rssMb": 1.26,
-          "gzBytes": 782,
-          "loc": 65,
-          "binaryBytes": 148816,
-          "sourceFile": "bench/clbg/spectralnorm.disp"
-        },
-        {
           "id": "spectralnorm:ocaml:ocamlopt:opt:tuned:clbg-ocaml-2",
           "lang": "ocaml",
           "backend": "ocamlopt",
@@ -6000,6 +6202,75 @@
           "loc": 37,
           "binaryBytes": 1124496,
           "sourceFile": "bench/suite/impls/ocaml/spectralnorm/tuned/clbg-ocaml-2/main.ml"
+        },
+        {
+          "id": "spectralnorm:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 44.397,
+          "ratio": 2.879,
+          "ratioCi95": [
+            2.8,
+            3.41
+          ],
+          "compileMs": 19221.8,
+          "rssMb": 1.26,
+          "gzBytes": 782,
+          "loc": 65,
+          "binaryBytes": 148816,
+          "sourceFile": "bench/clbg/spectralnorm.disp"
+        },
+        {
+          "id": "spectralnorm:zig:zig:opt:tuned:simd-par",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "simd-par",
+          "badges": [
+            "simd",
+            "par",
+            "unsafe"
+          ],
+          "ms": 44.493,
+          "ratio": 2.886,
+          "ratioCi95": [
+            2.81,
+            3.66
+          ],
+          "compileMs": 29881.7,
+          "rssMb": 2.32,
+          "gzBytes": 1079,
+          "loc": 84,
+          "binaryBytes": 644840,
+          "sourceFile": "bench/suite/impls/zig/spectralnorm/tuned/simd-par/main.zig"
+        },
+        {
+          "id": "spectralnorm:disp:disp:opt:tuned:compact",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 48.609,
+          "ratio": 3.152,
+          "ratioCi95": [
+            2.58,
+            3.17
+          ],
+          "compileMs": 15386.5,
+          "rssMb": 1.26,
+          "gzBytes": 657,
+          "loc": 49,
+          "binaryBytes": 148786,
+          "sourceFile": "bench/suite/impls/disp/spectralnorm/tuned/compact/main.disp"
         },
         {
           "id": "spectralnorm:go:go:dev:strict-algo",
@@ -6188,7 +6459,9 @@
           "gzBytes": 588,
           "loc": 65,
           "binaryBytes": 4608,
-          "sourceFile": "bench/suite/impls/csharp/spectralnorm/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/spectralnorm/strict-algo/Program.cs",
+          "jitSteadyMs": 16.341,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:node:node:opt:tuned:clbg-node-1",
@@ -6261,6 +6534,28 @@
           "sourceFile": "bench/suite/impls/csharp/spectralnorm/tuned/plb-3/Program.cs"
         },
         {
+          "id": "spectralnorm:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 94.652,
+          "ratio": 6.138,
+          "ratioCi95": [
+            5.42,
+            7.06
+          ],
+          "compileMs": 2915.8,
+          "rssMb": 11.88,
+          "gzBytes": 522,
+          "loc": 28,
+          "binaryBytes": 2155176,
+          "sourceFile": "bench/suite/impls/lean4/spectralnorm/tuned/compact/Main.lean"
+        },
+        {
           "id": "spectralnorm:haskell:ghc:opt:tuned:clbg-ghc-2",
           "lang": "haskell",
           "backend": "ghc",
@@ -6323,7 +6618,9 @@
           "gzBytes": 552,
           "loc": 58,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/spectralnorm/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/spectralnorm/strict-algo/main.mjs",
+          "jitSteadyMs": 20.679,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:cpp:clangpp:dev:strict-algo",
@@ -6450,7 +6747,9 @@
           "gzBytes": 439,
           "loc": 42,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/spectralnorm/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/spectralnorm/strict-algo/main.py",
+          "jitSteadyMs": 24.881,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:java:jdk:opt:strict-algo",
@@ -6471,7 +6770,9 @@
           "gzBytes": 580,
           "loc": 56,
           "binaryBytes": 1958,
-          "sourceFile": "bench/suite/impls/java/spectralnorm/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/spectralnorm/strict-algo/Main.java",
+          "jitSteadyMs": 11.561,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:java:jdk:opt:tuned:clbg-javavm-1",
@@ -6740,7 +7041,9 @@
           "gzBytes": 563,
           "loc": 59,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/spectralnorm/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/spectralnorm/strict-algo/main.jl",
+          "jitSteadyMs": 11.089,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:node:node:opt:tuned:plb-6",
@@ -7075,7 +7378,9 @@
           "gzBytes": 383,
           "loc": 55,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/spectralnorm/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/spectralnorm/strict-algo/main.rb",
+          "jitSteadyMs": 284.103,
+          "jitClass": "steady-state"
         },
         {
           "id": "spectralnorm:ruby:ruby:opt:tuned:clbg-ruby-8",
@@ -7423,8 +7728,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/knucleotide/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 15.19,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 250.315,
@@ -7442,8 +7747,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/knucleotide/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 33.8,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 111.246,
@@ -7518,8 +7823,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/knucleotide/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 16.27,
+          "jitClass": "steady-state"
         },
         "lean": {
           "ms": 513.476,
@@ -7575,8 +7880,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/knucleotide/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 101.05,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 149.053,
@@ -7594,8 +7899,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/knucleotide/strict-algo/main.mjs",
-          "jitSteadyMs": 29.35,
-          "jitClass": "steady-state"
+          "jitSteadyMs": 75.5,
+          "jitClass": "no-steady-state"
         },
         "pypy": {
           "ms": 183.477,
@@ -7613,8 +7918,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/knucleotide/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 81.94,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 295.34,
@@ -7632,8 +7937,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/knucleotide/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 259.58,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 176.688,
@@ -8051,7 +8356,9 @@
           "gzBytes": 2110,
           "loc": 240,
           "binaryBytes": 7680,
-          "sourceFile": "bench/suite/impls/csharp/knucleotide/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/knucleotide/strict-algo/Program.cs",
+          "jitSteadyMs": 15.192,
+          "jitClass": "steady-state"
         },
         {
           "id": "knucleotide:node:node:opt:strict-algo",
@@ -8072,7 +8379,9 @@
           "gzBytes": 2123,
           "loc": 228,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/knucleotide/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/knucleotide/strict-algo/main.mjs",
+          "jitSteadyMs": 75.496,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "knucleotide:lua:luajit:opt:strict-algo",
@@ -8093,7 +8402,9 @@
           "gzBytes": 1521,
           "loc": 187,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/knucleotide/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/knucleotide/strict-algo/main.lua",
+          "jitSteadyMs": 101.05,
+          "jitClass": "steady-state"
         },
         {
           "id": "knucleotide:cpp:gpp:dev:strict-algo",
@@ -8261,7 +8572,9 @@
           "gzBytes": 1212,
           "loc": 95,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/knucleotide/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/knucleotide/strict-algo/main.py",
+          "jitSteadyMs": 81.943,
+          "jitClass": "steady-state"
         },
         {
           "id": "knucleotide:d:dmd:dev:strict-algo",
@@ -8387,7 +8700,9 @@
           "gzBytes": 2051,
           "loc": 223,
           "binaryBytes": 7039,
-          "sourceFile": "bench/suite/impls/java/knucleotide/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/knucleotide/strict-algo/Main.java",
+          "jitSteadyMs": 33.799,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "knucleotide:python:cpython:opt:strict-algo",
@@ -8450,7 +8765,9 @@
           "gzBytes": 1112,
           "loc": 132,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/knucleotide/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/knucleotide/strict-algo/main.rb",
+          "jitSteadyMs": 259.578,
+          "jitClass": "steady-state"
         },
         {
           "id": "knucleotide:lean4:lean:opt:strict-algo",
@@ -8537,7 +8854,9 @@
           "gzBytes": 1988,
           "loc": 224,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/knucleotide/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/knucleotide/strict-algo/main.jl",
+          "jitSteadyMs": 16.274,
+          "jitClass": "steady-state"
         },
         {
           "id": "knucleotide:lean4:lean:dev:strict-algo",
@@ -8587,7 +8906,7 @@
       "task": "fannkuchredux",
       "name": "fannkuch-redux",
       "category": "numeric",
-      "gccMs": 17.094,
+      "gccMs": 19.882,
       "cells": {
         "zig": {
           "ms": 12.903,
@@ -8609,14 +8928,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 17.094,
+          "ms": 19.882,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 17.09,
-          "compileMs": 142.3,
+          "pairedBaselineMs": 19.88,
+          "compileMs": 234.5,
           "rssMb": 2.16,
           "gzBytes": 574,
           "loc": 74,
@@ -8795,8 +9114,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/fannkuchredux/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 18.27,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 142.575,
@@ -8814,8 +9133,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/fannkuchredux/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 14.59,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 25.688,
@@ -8890,22 +9209,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/fannkuchredux/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 19.42,
+          "jitClass": "steady-state"
         },
         "lean": {
-          "ms": 323.998,
-          "ratio": 14.167,
+          "ms": 332.667,
+          "ratio": 16.732,
           "ratioCi95": [
-            10.05,
-            16.17
+            8.51,
+            19.07
           ],
-          "pairedBaselineMs": 22.87,
-          "compileMs": 6601.2,
-          "rssMb": 7.35,
+          "pairedBaselineMs": 19.88,
+          "compileMs": 5304.5,
+          "rssMb": 11.95,
           "gzBytes": 663,
           "loc": 64,
-          "binaryBytes": 2889560,
+          "binaryBytes": 2175656,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/fannkuchredux/strict-algo/Main.lean",
@@ -8913,14 +9232,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 36.591,
-          "ratio": 2.348,
+          "ms": 85.466,
+          "ratio": 4.299,
           "ratioCi95": [
-            2.08,
-            3.25
+            2.0,
+            5.5
           ],
-          "pairedBaselineMs": 15.59,
-          "compileMs": 6947.4,
+          "pairedBaselineMs": 19.88,
+          "compileMs": 9955.6,
           "rssMb": 1.12,
           "gzBytes": 991,
           "loc": 90,
@@ -8947,8 +9266,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/fannkuchredux/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 33.1,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 89.499,
@@ -8966,7 +9285,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/fannkuchredux/strict-algo/main.mjs",
-          "jitSteadyMs": 17.1,
+          "jitSteadyMs": 17.48,
           "jitClass": "steady-state"
         },
         "pypy": {
@@ -8985,8 +9304,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/fannkuchredux/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 60.15,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 268.138,
@@ -9004,8 +9323,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/fannkuchredux/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 254.34,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 240.337,
@@ -9170,13 +9489,13 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 17.094,
+          "ms": 19.882,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 142.3,
+          "compileMs": 234.5,
           "rssMb": 2.16,
           "gzBytes": 574,
           "loc": 74,
@@ -9377,6 +9696,31 @@
           "sourceFile": "bench/suite/impls/cpp/fannkuchredux/strict-algo/main.cpp"
         },
         {
+          "id": "fannkuchredux:zig:zig:opt:tuned:par",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par",
+            "unsafe"
+          ],
+          "ms": 22.806,
+          "ratio": 1.147,
+          "ratioCi95": [
+            0.48,
+            2.13
+          ],
+          "compileMs": 30522.4,
+          "rssMb": 2.52,
+          "gzBytes": 1427,
+          "loc": 122,
+          "binaryBytes": 561032,
+          "sourceFile": "bench/suite/impls/zig/fannkuchredux/tuned/par/main.zig"
+        },
+        {
           "id": "fannkuchredux:ocaml:ocamlopt:opt:strict-algo",
           "lang": "ocaml",
           "backend": "ocamlopt",
@@ -9529,6 +9873,28 @@
           "sourceFile": "bench/suite/impls/haskell/fannkuchredux/strict-algo/Main.hs"
         },
         {
+          "id": "fannkuchredux:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 33.064,
+          "ratio": 1.663,
+          "ratioCi95": [
+            0.79,
+            2.46
+          ],
+          "compileMs": 28085.1,
+          "rssMb": 0.65,
+          "gzBytes": 609,
+          "loc": 34,
+          "binaryBytes": 557320,
+          "sourceFile": "bench/suite/impls/zig/fannkuchredux/tuned/compact/main.zig"
+        },
+        {
           "id": "fannkuchredux:ocaml:ocamlopt:opt:tuned:clbg-ocaml-1",
           "lang": "ocaml",
           "backend": "ocamlopt",
@@ -9623,6 +9989,28 @@
           "sourceFile": "bench/suite/impls/go/fannkuchredux/tuned/clbg-go-2/main.go"
         },
         {
+          "id": "fannkuchredux:disp:disp:opt:tuned:fast",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 46.017,
+          "ratio": 2.314,
+          "ratioCi95": [
+            1.32,
+            3.51
+          ],
+          "compileMs": 10226.8,
+          "rssMb": 1.12,
+          "gzBytes": 1361,
+          "loc": 130,
+          "binaryBytes": 110458,
+          "sourceFile": "bench/suite/impls/disp/fannkuchredux/tuned/fast/main.disp"
+        },
+        {
           "id": "fannkuchredux:ocaml:ocamlopt:opt:tuned:clbg-ocaml-2",
           "lang": "ocaml",
           "backend": "ocamlopt",
@@ -9645,27 +10033,6 @@
           "sourceFile": "bench/suite/impls/ocaml/fannkuchredux/tuned/clbg-ocaml-2/main.ml"
         },
         {
-          "id": "fannkuchredux:disp:disp:opt:strict-algo",
-          "lang": "disp",
-          "backend": "disp",
-          "backendLabel": "Disp Native",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 36.591,
-          "ratio": 2.348,
-          "ratioCi95": [
-            2.08,
-            3.25
-          ],
-          "compileMs": 6947.4,
-          "rssMb": 1.12,
-          "gzBytes": 991,
-          "loc": 90,
-          "binaryBytes": 108316,
-          "sourceFile": "bench/clbg/fannkuchredux.disp"
-        },
-        {
           "id": "fannkuchredux:lua:luajit:opt:strict-algo",
           "lang": "lua",
           "backend": "luajit",
@@ -9684,7 +10051,9 @@
           "gzBytes": 672,
           "loc": 81,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/fannkuchredux/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/fannkuchredux/strict-algo/main.lua",
+          "jitSteadyMs": 33.099,
+          "jitClass": "steady-state"
         },
         {
           "id": "fannkuchredux:d:dmd:dev:strict-algo",
@@ -9895,7 +10264,30 @@
           "gzBytes": 647,
           "loc": 71,
           "binaryBytes": 4608,
-          "sourceFile": "bench/suite/impls/csharp/fannkuchredux/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/fannkuchredux/strict-algo/Program.cs",
+          "jitSteadyMs": 18.268,
+          "jitClass": "steady-state"
+        },
+        {
+          "id": "fannkuchredux:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 85.466,
+          "ratio": 4.299,
+          "ratioCi95": [
+            2.0,
+            5.5
+          ],
+          "compileMs": 9955.6,
+          "rssMb": 1.12,
+          "gzBytes": 991,
+          "loc": 90,
+          "binaryBytes": 108316,
+          "sourceFile": "bench/clbg/fannkuchredux.disp"
         },
         {
           "id": "fannkuchredux:node:node:opt:strict-algo",
@@ -9916,7 +10308,9 @@
           "gzBytes": 663,
           "loc": 74,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/fannkuchredux/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/fannkuchredux/strict-algo/main.mjs",
+          "jitSteadyMs": 17.484,
+          "jitClass": "steady-state"
         },
         {
           "id": "fannkuchredux:cpp:gpp:dev:strict-algo",
@@ -10044,7 +10438,33 @@
           "gzBytes": 607,
           "loc": 68,
           "binaryBytes": 1998,
-          "sourceFile": "bench/suite/impls/java/fannkuchredux/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/fannkuchredux/strict-algo/Main.java",
+          "jitSteadyMs": 14.593,
+          "jitClass": "steady-state"
+        },
+        {
+          "id": "fannkuchredux:lean4:lean:opt:tuned:par",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par"
+          ],
+          "ms": 188.154,
+          "ratio": 9.463,
+          "ratioCi95": [
+            3.72,
+            12.91
+          ],
+          "compileMs": 6291.3,
+          "rssMb": 13.89,
+          "gzBytes": 1202,
+          "loc": 111,
+          "binaryBytes": 2179752,
+          "sourceFile": "bench/suite/impls/lean4/fannkuchredux/tuned/par/Main.lean"
         },
         {
           "id": "fannkuchredux:java:jdk:dev:strict-algo",
@@ -10152,7 +10572,9 @@
           "gzBytes": 586,
           "loc": 54,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/fannkuchredux/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/fannkuchredux/strict-algo/main.py",
+          "jitSteadyMs": 60.152,
+          "jitClass": "steady-state"
         },
         {
           "id": "fannkuchredux:python:pypy:opt:tuned:clbg-python3-8",
@@ -10175,27 +10597,6 @@
           "loc": 53,
           "binaryBytes": null,
           "sourceFile": "bench/suite/impls/python/fannkuchredux/tuned/clbg-python3-8/main.py"
-        },
-        {
-          "id": "fannkuchredux:lean4:lean:opt:strict-algo",
-          "lang": "lean4",
-          "backend": "lean",
-          "backendLabel": "Lean 4",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 323.998,
-          "ratio": 14.167,
-          "ratioCi95": [
-            10.05,
-            16.17
-          ],
-          "compileMs": 6601.2,
-          "rssMb": 7.35,
-          "gzBytes": 663,
-          "loc": 64,
-          "binaryBytes": 2889560,
-          "sourceFile": "bench/suite/impls/lean4/fannkuchredux/strict-algo/Main.lean"
         },
         {
           "id": "fannkuchredux:lua:lua:opt:strict-algo",
@@ -10240,6 +10641,27 @@
           "sourceFile": "bench/suite/impls/rust/fannkuchredux/strict-algo/main.rs"
         },
         {
+          "id": "fannkuchredux:lean4:lean:opt:strict-algo",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 332.667,
+          "ratio": 16.732,
+          "ratioCi95": [
+            8.51,
+            19.07
+          ],
+          "compileMs": 5304.5,
+          "rssMb": 11.95,
+          "gzBytes": 663,
+          "loc": 64,
+          "binaryBytes": 2175656,
+          "sourceFile": "bench/suite/impls/lean4/fannkuchredux/strict-algo/Main.lean"
+        },
+        {
           "id": "fannkuchredux:julia:julia:opt:strict-algo",
           "lang": "julia",
           "backend": "julia",
@@ -10258,7 +10680,9 @@
           "gzBytes": 674,
           "loc": 76,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/fannkuchredux/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/fannkuchredux/strict-algo/main.jl",
+          "jitSteadyMs": 19.417,
+          "jitClass": "steady-state"
         },
         {
           "id": "fannkuchredux:ruby:ruby:opt:strict-algo",
@@ -10279,7 +10703,53 @@
           "gzBytes": 566,
           "loc": 71,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/fannkuchredux/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/fannkuchredux/strict-algo/main.rb",
+          "jitSteadyMs": 254.343,
+          "jitClass": "steady-state"
+        },
+        {
+          "id": "fannkuchredux:disp:disp:opt:tuned:compact",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 367.207,
+          "ratio": 18.469,
+          "ratioCi95": [
+            10.04,
+            22.98
+          ],
+          "compileMs": 10989.1,
+          "rssMb": 1.12,
+          "gzBytes": 814,
+          "loc": 60,
+          "binaryBytes": 115384,
+          "sourceFile": "bench/suite/impls/disp/fannkuchredux/tuned/compact/main.disp"
+        },
+        {
+          "id": "fannkuchredux:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 396.823,
+          "ratio": 19.958,
+          "ratioCi95": [
+            8.48,
+            37.65
+          ],
+          "compileMs": 5493.3,
+          "rssMb": 11.89,
+          "gzBytes": 530,
+          "loc": 28,
+          "binaryBytes": 2163368,
+          "sourceFile": "bench/suite/impls/lean4/fannkuchredux/tuned/compact/Main.lean"
         },
         {
           "id": "fannkuchredux:node:node:opt:tuned:clbg-node-5",
@@ -10828,8 +11298,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/lru/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 1.48,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 179.292,
@@ -10847,8 +11317,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/lru/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 7.65,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 9.527,
@@ -10923,8 +11393,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/lru/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 1.13,
+          "jitClass": "steady-state"
         },
         "lean": {
           "ms": 22.613,
@@ -10980,8 +11450,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/lru/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 30.48,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 69.683,
@@ -10999,7 +11469,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/lru/strict-algo/main.mjs",
-          "jitSteadyMs": 4.9,
+          "jitSteadyMs": 4.65,
           "jitClass": "no-steady-state"
         },
         "pypy": {
@@ -11018,8 +11488,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/lru/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 30.86,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 291.468,
@@ -11037,8 +11507,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/lru/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 153.93,
+          "jitClass": "slowdown"
         },
         "lua": {
           "ms": 140.609,
@@ -11666,7 +12136,9 @@
           "gzBytes": 1829,
           "loc": 221,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/lru/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/lru/strict-algo/main.lua",
+          "jitSteadyMs": 30.477,
+          "jitClass": "steady-state"
         },
         {
           "id": "lru:csharp:dotnet:dev:strict-algo",
@@ -11708,7 +12180,9 @@
           "gzBytes": 1206,
           "loc": 131,
           "binaryBytes": 5632,
-          "sourceFile": "bench/suite/impls/csharp/lru/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/lru/strict-algo/Program.cs",
+          "jitSteadyMs": 1.476,
+          "jitClass": "steady-state"
         },
         {
           "id": "lru:node:node:opt:strict-algo",
@@ -11729,7 +12203,9 @@
           "gzBytes": 1311,
           "loc": 141,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/lru/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/lru/strict-algo/main.mjs",
+          "jitSteadyMs": 4.654,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "lru:node:node:dev:strict-algo",
@@ -11813,7 +12289,9 @@
           "gzBytes": 1203,
           "loc": 125,
           "binaryBytes": 3663,
-          "sourceFile": "bench/suite/impls/java/lru/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/lru/strict-algo/Main.java",
+          "jitSteadyMs": 7.647,
+          "jitClass": "steady-state"
         },
         {
           "id": "lru:java:jdk:dev:strict-algo",
@@ -11855,7 +12333,9 @@
           "gzBytes": 934,
           "loc": 107,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/lru/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/lru/strict-algo/main.py",
+          "jitSteadyMs": 30.856,
+          "jitClass": "steady-state"
         },
         {
           "id": "lru:ruby:ruby:dev:strict-algo",
@@ -11939,7 +12419,9 @@
           "gzBytes": 835,
           "loc": 108,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/lru/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/lru/strict-algo/main.rb",
+          "jitSteadyMs": 153.927,
+          "jitClass": "slowdown"
         },
         {
           "id": "lru:julia:julia:opt:strict-algo",
@@ -11960,7 +12442,9 @@
           "gzBytes": 1050,
           "loc": 129,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/lru/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/lru/strict-algo/main.jl",
+          "jitSteadyMs": 1.132,
+          "jitClass": "steady-state"
         }
       ]
     },
@@ -12176,8 +12660,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/merkletrees/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 14.74,
+          "jitClass": "no-steady-state"
         },
         "jdk": {
           "ms": 110.145,
@@ -12195,8 +12679,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/merkletrees/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 5.08,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 8.059,
@@ -12271,8 +12755,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/merkletrees/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 7.28,
+          "jitClass": "steady-state"
         },
         "lean": {
           "ms": 9.474,
@@ -12328,8 +12812,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/merkletrees/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 89.69,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 108.855,
@@ -12347,7 +12831,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/merkletrees/strict-algo/main.mjs",
-          "jitSteadyMs": 20.46,
+          "jitSteadyMs": 26.57,
           "jitClass": "no-steady-state"
         },
         "pypy": {
@@ -12366,8 +12850,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/merkletrees/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 143.12,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 505.677,
@@ -12385,8 +12869,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/merkletrees/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 616.63,
+          "jitClass": "slowdown"
         },
         "lua": {
           "ms": 657.722,
@@ -12993,7 +13477,9 @@
           "gzBytes": 761,
           "loc": 60,
           "binaryBytes": 4608,
-          "sourceFile": "bench/suite/impls/csharp/merkletrees/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/merkletrees/strict-algo/Program.cs",
+          "jitSteadyMs": 14.739,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "merkletrees:ocaml:ocamlc:dev:strict-algo",
@@ -13098,7 +13584,9 @@
           "gzBytes": 1673,
           "loc": 161,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/merkletrees/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/merkletrees/strict-algo/main.lua",
+          "jitSteadyMs": 89.69,
+          "jitClass": "steady-state"
         },
         {
           "id": "merkletrees:node:node:opt:strict-algo",
@@ -13119,7 +13607,9 @@
           "gzBytes": 1233,
           "loc": 117,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/merkletrees/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/merkletrees/strict-algo/main.mjs",
+          "jitSteadyMs": 26.57,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "merkletrees:java:jdk:dev:strict-algo",
@@ -13161,7 +13651,9 @@
           "gzBytes": 726,
           "loc": 60,
           "binaryBytes": 2463,
-          "sourceFile": "bench/suite/impls/java/merkletrees/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/merkletrees/strict-algo/Main.java",
+          "jitSteadyMs": 5.082,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "merkletrees:python:cpython:opt:strict-algo",
@@ -13224,7 +13716,9 @@
           "gzBytes": 618,
           "loc": 40,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/merkletrees/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/merkletrees/strict-algo/main.py",
+          "jitSteadyMs": 143.118,
+          "jitClass": "steady-state"
         },
         {
           "id": "merkletrees:julia:julia:opt:strict-algo",
@@ -13245,7 +13739,9 @@
           "gzBytes": 790,
           "loc": 66,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/merkletrees/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/merkletrees/strict-algo/main.jl",
+          "jitSteadyMs": 7.281,
+          "jitClass": "steady-state"
         },
         {
           "id": "merkletrees:ruby:ruby:opt:strict-algo",
@@ -13266,7 +13762,9 @@
           "gzBytes": 653,
           "loc": 47,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/merkletrees/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/merkletrees/strict-algo/main.rb",
+          "jitSteadyMs": 616.629,
+          "jitClass": "slowdown"
         },
         {
           "id": "merkletrees:ruby:ruby:dev:strict-algo",
@@ -13524,8 +14022,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/coro/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 3.29,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 83.996,
@@ -13543,8 +14041,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/coro/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 6.18,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 26.069,
@@ -13619,8 +14117,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/coro/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 3.65,
+          "jitClass": "steady-state"
         },
         "lean": {
           "ms": 37.752,
@@ -13676,8 +14174,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/coro/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 7.39,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 82.083,
@@ -13695,8 +14193,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/coro/strict-algo/main.mjs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 6.12,
+          "jitClass": "steady-state"
         },
         "pypy": {
           "ms": 116.828,
@@ -13714,8 +14212,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/coro/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.04,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 119.651,
@@ -13733,8 +14231,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/coro/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 80.8,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 38.635,
@@ -14110,7 +14608,9 @@
           "gzBytes": 522,
           "loc": 50,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/coro/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/coro/strict-algo/main.lua",
+          "jitSteadyMs": 7.392,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:go:go:dev:strict-algo",
@@ -14404,7 +14904,9 @@
           "gzBytes": 348,
           "loc": 30,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/coro/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/coro/strict-algo/main.mjs",
+          "jitSteadyMs": 6.118,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:ocaml:ocamlc:opt:strict-algo",
@@ -14467,7 +14969,9 @@
           "gzBytes": 646,
           "loc": 57,
           "binaryBytes": 4608,
-          "sourceFile": "bench/suite/impls/csharp/coro/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/coro/strict-algo/Program.cs",
+          "jitSteadyMs": 3.285,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:haskell:ghc:dev:strict-algo",
@@ -14530,7 +15034,9 @@
           "gzBytes": 623,
           "loc": 54,
           "binaryBytes": 2261,
-          "sourceFile": "bench/suite/impls/java/coro/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/coro/strict-algo/Main.java",
+          "jitSteadyMs": 6.176,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:java:jdk:dev:strict-algo",
@@ -14639,7 +15145,9 @@
           "gzBytes": 466,
           "loc": 39,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/coro/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/coro/strict-algo/main.py",
+          "jitSteadyMs": 11.037,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:ruby:ruby:opt:strict-algo",
@@ -14660,7 +15168,9 @@
           "gzBytes": 407,
           "loc": 42,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/coro/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/coro/strict-algo/main.rb",
+          "jitSteadyMs": 80.798,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:python:cpython:opt:tuned:plb-2",
@@ -14794,7 +15304,9 @@
           "gzBytes": 550,
           "loc": 56,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/coro/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/coro/strict-algo/main.jl",
+          "jitSteadyMs": 3.654,
+          "jitClass": "steady-state"
         },
         {
           "id": "coro:lean4:lean:dev:strict-algo",
@@ -15047,7 +15559,7 @@
       "task": "nbody",
       "name": "n-body",
       "category": "numeric",
-      "gccMs": 0.995,
+      "gccMs": 1.383,
       "cells": {
         "zig": {
           "ms": 0.847,
@@ -15069,14 +15581,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 0.995,
+          "ms": 1.383,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 0.99,
-          "compileMs": 184.7,
+          "pairedBaselineMs": 1.38,
+          "compileMs": 310.1,
           "rssMb": 2.17,
           "gzBytes": 1287,
           "loc": 130,
@@ -15255,8 +15767,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/nbody/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 2.19,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 101.606,
@@ -15274,8 +15786,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/nbody/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 0.5,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 3.75,
@@ -15350,22 +15862,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/nbody/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 0.48,
+          "jitClass": "steady-state"
         },
         "lean": {
-          "ms": 20.737,
-          "ratio": 17.223,
+          "ms": 28.878,
+          "ratio": 20.874,
           "ratioCi95": [
-            7.77,
-            19.29
+            9.2,
+            22.77
           ],
-          "pairedBaselineMs": 1.2,
-          "compileMs": 4425.7,
-          "rssMb": 7.37,
+          "pairedBaselineMs": 1.38,
+          "compileMs": 5059.1,
+          "rssMb": 12.13,
           "gzBytes": 1831,
           "loc": 174,
-          "binaryBytes": 2922328,
+          "binaryBytes": 2204328,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/nbody/strict-algo/Main.lean",
@@ -15373,14 +15885,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 4.039,
-          "ratio": 4.13,
+          "ms": 6.189,
+          "ratio": 4.474,
           "ratioCi95": [
-            3.77,
-            4.56
+            1.88,
+            6.54
           ],
-          "pairedBaselineMs": 0.98,
-          "compileMs": 11597.5,
+          "pairedBaselineMs": 1.38,
+          "compileMs": 18102.3,
           "rssMb": 1.27,
           "gzBytes": 1711,
           "loc": 126,
@@ -15407,8 +15919,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/nbody/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 0.43,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 80.193,
@@ -15426,7 +15938,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/nbody/strict-algo/main.mjs",
-          "jitSteadyMs": 0.62,
+          "jitSteadyMs": 0.7,
           "jitClass": "steady-state"
         },
         "pypy": {
@@ -15445,8 +15957,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/nbody/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 1.21,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 72.737,
@@ -15464,8 +15976,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/nbody/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 41.92,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 11.622,
@@ -15508,6 +16020,28 @@
       },
       "variants": [
         {
+          "id": "nbody:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 0.79,
+          "ratio": 0.571,
+          "ratioCi95": [
+            0.26,
+            0.63
+          ],
+          "compileMs": 28531.3,
+          "rssMb": 0.65,
+          "gzBytes": 1205,
+          "loc": 71,
+          "binaryBytes": 575544,
+          "sourceFile": "bench/suite/impls/zig/nbody/tuned/compact/main.zig"
+        },
+        {
           "id": "nbody:zig:zig:opt:strict-algo",
           "lang": "zig",
           "backend": "zig",
@@ -15527,6 +16061,31 @@
           "loc": 138,
           "binaryBytes": 574392,
           "sourceFile": "bench/suite/impls/zig/nbody/strict-algo/main.zig"
+        },
+        {
+          "id": "nbody:zig:zig:opt:tuned:simd",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "simd",
+          "badges": [
+            "simd",
+            "unsafe"
+          ],
+          "ms": 0.872,
+          "ratio": 0.631,
+          "ratioCi95": [
+            0.3,
+            1.46
+          ],
+          "compileMs": 33454.2,
+          "rssMb": 0.65,
+          "gzBytes": 1590,
+          "loc": 112,
+          "binaryBytes": 574296,
+          "sourceFile": "bench/suite/impls/zig/nbody/tuned/simd/main.zig"
         },
         {
           "id": "nbody:c:clang:opt:strict-algo",
@@ -15557,13 +16116,13 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 0.995,
+          "ms": 1.383,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 184.7,
+          "compileMs": 310.1,
           "rssMb": 2.17,
           "gzBytes": 1287,
           "loc": 130,
@@ -15806,7 +16365,9 @@
           "gzBytes": 1380,
           "loc": 119,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/nbody/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/nbody/strict-algo/main.lua",
+          "jitSteadyMs": 0.433,
+          "jitClass": "steady-state"
         },
         {
           "id": "nbody:c:tcc:dev:strict-algo",
@@ -16636,25 +17197,26 @@
           "sourceFile": "bench/suite/impls/d/nbody/tuned/plb-1/main.d"
         },
         {
-          "id": "nbody:disp:disp:opt:strict-algo",
+          "id": "nbody:disp:disp:opt:tuned:fast",
           "lang": "disp",
           "backend": "disp",
           "backendLabel": "Disp Native",
           "profile": "opt",
-          "track": "strict-algo",
+          "track": "tuned",
+          "variant": "fast",
           "badges": [],
-          "ms": 4.039,
-          "ratio": 4.13,
+          "ms": 5.727,
+          "ratio": 4.14,
           "ratioCi95": [
-            3.77,
-            4.56
+            2.36,
+            4.73
           ],
-          "compileMs": 11597.5,
-          "rssMb": 1.27,
-          "gzBytes": 1711,
-          "loc": 126,
-          "binaryBytes": 163213,
-          "sourceFile": "bench/clbg/nbody.disp"
+          "compileMs": 20820.4,
+          "rssMb": 1.43,
+          "gzBytes": 3134,
+          "loc": 220,
+          "binaryBytes": 210351,
+          "sourceFile": "bench/suite/impls/disp/nbody/tuned/fast/main.disp"
         },
         {
           "id": "nbody:cpp:gpp:opt:tuned:clbg-gpp-3",
@@ -16723,6 +17285,27 @@
           "sourceFile": "bench/suite/impls/haskell/nbody/tuned/clbg-ghc-1/Main.hs"
         },
         {
+          "id": "nbody:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 6.189,
+          "ratio": 4.474,
+          "ratioCi95": [
+            1.88,
+            6.54
+          ],
+          "compileMs": 18102.3,
+          "rssMb": 1.27,
+          "gzBytes": 1711,
+          "loc": 126,
+          "binaryBytes": 163213,
+          "sourceFile": "bench/clbg/nbody.disp"
+        },
+        {
           "id": "nbody:go:go:opt:strict-algo",
           "lang": "go",
           "backend": "go",
@@ -16742,6 +17325,50 @@
           "loc": 126,
           "binaryBytes": 1544216,
           "sourceFile": "bench/suite/impls/go/nbody/strict-algo/main.go"
+        },
+        {
+          "id": "nbody:disp:disp:opt:tuned:compact",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 7.171,
+          "ratio": 5.184,
+          "ratioCi95": [
+            2.03,
+            6.6
+          ],
+          "compileMs": 19206.6,
+          "rssMb": 1.28,
+          "gzBytes": 1488,
+          "loc": 89,
+          "binaryBytes": 178376,
+          "sourceFile": "bench/suite/impls/disp/nbody/tuned/compact/main.disp"
+        },
+        {
+          "id": "nbody:lean4:lean:opt:tuned:fast",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 8.202,
+          "ratio": 5.928,
+          "ratioCi95": [
+            2.91,
+            11.04
+          ],
+          "compileMs": 4611.1,
+          "rssMb": 12.03,
+          "gzBytes": 2560,
+          "loc": 189,
+          "binaryBytes": 2183848,
+          "sourceFile": "bench/suite/impls/lean4/nbody/tuned/fast/Main.lean"
         },
         {
           "id": "nbody:d:dmd:opt:tuned:plb-2",
@@ -16831,6 +17458,28 @@
           "sourceFile": "bench/suite/impls/lua/nbody/tuned/plb-4/main.lua"
         },
         {
+          "id": "nbody:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 18.512,
+          "ratio": 13.381,
+          "ratioCi95": [
+            6.2,
+            17.66
+          ],
+          "compileMs": 4077.1,
+          "rssMb": 12.11,
+          "gzBytes": 1282,
+          "loc": 66,
+          "binaryBytes": 2183848,
+          "sourceFile": "bench/suite/impls/lean4/nbody/tuned/compact/Main.lean"
+        },
+        {
           "id": "nbody:lua:lua:opt:tuned:clbg-lua-1",
           "lang": "lua",
           "backend": "lua",
@@ -16860,17 +17509,17 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 20.737,
-          "ratio": 17.223,
+          "ms": 28.878,
+          "ratio": 20.874,
           "ratioCi95": [
-            7.77,
-            19.29
+            9.2,
+            22.77
           ],
-          "compileMs": 4425.7,
-          "rssMb": 7.37,
+          "compileMs": 5059.1,
+          "rssMb": 12.13,
           "gzBytes": 1831,
           "loc": 174,
-          "binaryBytes": 2922328,
+          "binaryBytes": 2204328,
           "sourceFile": "bench/suite/impls/lean4/nbody/strict-algo/Main.lean"
         },
         {
@@ -16955,7 +17604,9 @@
           "gzBytes": 1383,
           "loc": 131,
           "binaryBytes": 6144,
-          "sourceFile": "bench/suite/impls/csharp/nbody/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/nbody/strict-algo/Program.cs",
+          "jitSteadyMs": 2.191,
+          "jitClass": "steady-state"
         },
         {
           "id": "nbody:python:cpython:opt:strict-algo",
@@ -16997,7 +17648,9 @@
           "gzBytes": 1496,
           "loc": 126,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/nbody/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/nbody/strict-algo/main.mjs",
+          "jitSteadyMs": 0.705,
+          "jitClass": "steady-state"
         },
         {
           "id": "nbody:csharp:dotnet:opt:tuned:clbg-csharpaot-3",
@@ -17193,7 +17846,9 @@
           "gzBytes": 1124,
           "loc": 123,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/nbody/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/nbody/strict-algo/main.rb",
+          "jitSteadyMs": 41.921,
+          "jitClass": "steady-state"
         },
         {
           "id": "nbody:ruby:ruby:dev:strict-algo",
@@ -17323,7 +17978,9 @@
           "gzBytes": 1214,
           "loc": 101,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/nbody/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/nbody/strict-algo/main.py",
+          "jitSteadyMs": 1.21,
+          "jitClass": "steady-state"
         },
         {
           "id": "nbody:java:jdk:opt:strict-algo",
@@ -17344,7 +18001,9 @@
           "gzBytes": 1409,
           "loc": 128,
           "binaryBytes": 3740,
-          "sourceFile": "bench/suite/impls/java/nbody/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/nbody/strict-algo/Main.java",
+          "jitSteadyMs": 0.5,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "nbody:java:jdk:dev:strict-algo",
@@ -17560,7 +18219,9 @@
           "gzBytes": 1454,
           "loc": 127,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/nbody/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/nbody/strict-algo/main.jl",
+          "jitSteadyMs": 0.479,
+          "jitClass": "steady-state"
         },
         {
           "id": "nbody:julia:julia:opt:tuned:clbg-julia-5",
@@ -17634,7 +18295,7 @@
       "task": "mandelbrot",
       "name": "mandelbrot",
       "category": "numeric",
-      "gccMs": 10.249,
+      "gccMs": 11.677,
       "cells": {
         "zig": {
           "ms": 9.05,
@@ -17656,14 +18317,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 10.249,
+          "ms": 11.677,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 10.25,
-          "compileMs": 196.1,
+          "pairedBaselineMs": 11.68,
+          "compileMs": 265.2,
           "rssMb": 2.16,
           "gzBytes": 487,
           "loc": 46,
@@ -17842,8 +18503,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/mandelbrot/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.5,
+          "jitClass": "no-steady-state"
         },
         "jdk": {
           "ms": 125.004,
@@ -17861,8 +18522,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/mandelbrot/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 10.7,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 22.097,
@@ -17937,22 +18598,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/mandelbrot/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 8.56,
+          "jitClass": "slowdown"
         },
         "lean": {
-          "ms": 16.248,
-          "ratio": 1.576,
+          "ms": 22.704,
+          "ratio": 1.944,
           "ratioCi95": [
-            1.2,
-            2.15
+            1.31,
+            2.95
           ],
-          "pairedBaselineMs": 10.31,
-          "compileMs": 2101.0,
-          "rssMb": 7.31,
+          "pairedBaselineMs": 11.68,
+          "compileMs": 3682.3,
+          "rssMb": 11.95,
           "gzBytes": 687,
           "loc": 42,
-          "binaryBytes": 2860888,
+          "binaryBytes": 2146984,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/mandelbrot/strict-algo/Main.lean",
@@ -17960,14 +18621,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 24.434,
-          "ratio": 2.442,
+          "ms": 34.083,
+          "ratio": 2.919,
           "ratioCi95": [
-            2.3,
-            2.69
+            2.01,
+            3.13
           ],
-          "pairedBaselineMs": 10.01,
-          "compileMs": 10447.4,
+          "pairedBaselineMs": 11.68,
+          "compileMs": 18233.0,
           "rssMb": 1.38,
           "gzBytes": 892,
           "loc": 66,
@@ -17994,8 +18655,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/mandelbrot/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 10.72,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 77.955,
@@ -18013,7 +18674,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/mandelbrot/strict-algo/main.mjs",
-          "jitSteadyMs": 11.39,
+          "jitSteadyMs": 13.73,
           "jitClass": "no-steady-state"
         },
         "pypy": {
@@ -18032,8 +18693,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/mandelbrot/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 22.75,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 382.785,
@@ -18051,8 +18712,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/mandelbrot/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 643.89,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 101.129,
@@ -18095,6 +18756,32 @@
       },
       "variants": [
         {
+          "id": "mandelbrot:zig:zig:opt:tuned:simd-par",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "simd-par",
+          "badges": [
+            "simd",
+            "par",
+            "unsafe"
+          ],
+          "ms": 7.099,
+          "ratio": 0.608,
+          "ratioCi95": [
+            0.38,
+            0.86
+          ],
+          "compileMs": 27470.9,
+          "rssMb": 4.56,
+          "gzBytes": 1401,
+          "loc": 95,
+          "binaryBytes": 616168,
+          "sourceFile": "bench/suite/impls/zig/mandelbrot/tuned/simd-par/main.zig"
+        },
+        {
           "id": "mandelbrot:cpp:clangpp:opt:tuned:clbg-gpp-5",
           "lang": "cpp",
           "backend": "clangpp",
@@ -18117,6 +18804,28 @@
           "sourceFile": "bench/suite/impls/cpp/mandelbrot/tuned/clbg-gpp-5/main.cpp"
         },
         {
+          "id": "mandelbrot:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 11.403,
+          "ratio": 0.976,
+          "ratioCi95": [
+            0.62,
+            1.25
+          ],
+          "compileMs": 31620.3,
+          "rssMb": 0.65,
+          "gzBytes": 607,
+          "loc": 39,
+          "binaryBytes": 557336,
+          "sourceFile": "bench/suite/impls/zig/mandelbrot/tuned/compact/main.zig"
+        },
+        {
           "id": "mandelbrot:c:gcc:opt:strict-algo",
           "lang": "c",
           "backend": "gcc",
@@ -18124,13 +18833,13 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 10.249,
+          "ms": 11.677,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 196.1,
+          "compileMs": 265.2,
           "rssMb": 2.16,
           "gzBytes": 487,
           "loc": 46,
@@ -18330,6 +19039,28 @@
           "sourceFile": "bench/suite/impls/cpp/mandelbrot/tuned/clbg-gpp-3/main.cpp"
         },
         {
+          "id": "mandelbrot:disp:disp:opt:tuned:fast",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 14.316,
+          "ratio": 1.226,
+          "ratioCi95": [
+            0.81,
+            1.87
+          ],
+          "compileMs": 32305.9,
+          "rssMb": 1.38,
+          "gzBytes": 1330,
+          "loc": 103,
+          "binaryBytes": 141521,
+          "sourceFile": "bench/suite/impls/disp/mandelbrot/tuned/fast/main.disp"
+        },
+        {
           "id": "mandelbrot:lua:luajit:opt:strict-algo",
           "lang": "lua",
           "backend": "luajit",
@@ -18348,7 +19079,9 @@
           "gzBytes": 715,
           "loc": 71,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/mandelbrot/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/mandelbrot/strict-algo/main.lua",
+          "jitSteadyMs": 10.715,
+          "jitClass": "steady-state"
         },
         {
           "id": "mandelbrot:c:clang:opt:tuned:clbg-clang-2",
@@ -18460,27 +19193,6 @@
           "sourceFile": "bench/suite/impls/d/mandelbrot/strict-algo/main.d"
         },
         {
-          "id": "mandelbrot:lean4:lean:opt:strict-algo",
-          "lang": "lean4",
-          "backend": "lean",
-          "backendLabel": "Lean 4",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 16.248,
-          "ratio": 1.576,
-          "ratioCi95": [
-            1.2,
-            2.15
-          ],
-          "compileMs": 2101.0,
-          "rssMb": 7.31,
-          "gzBytes": 687,
-          "loc": 42,
-          "binaryBytes": 2860888,
-          "sourceFile": "bench/suite/impls/lean4/mandelbrot/strict-algo/Main.lean"
-        },
-        {
           "id": "mandelbrot:ocaml:ocamlopt:opt:tuned:clbg-ocaml-6",
           "lang": "ocaml",
           "backend": "ocamlopt",
@@ -18546,6 +19258,27 @@
           "loc": 55,
           "binaryBytes": 1544184,
           "sourceFile": "bench/suite/impls/go/mandelbrot/strict-algo/main.go"
+        },
+        {
+          "id": "mandelbrot:lean4:lean:opt:strict-algo",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 22.704,
+          "ratio": 1.944,
+          "ratioCi95": [
+            1.31,
+            2.95
+          ],
+          "compileMs": 3682.3,
+          "rssMb": 11.95,
+          "gzBytes": 687,
+          "loc": 42,
+          "binaryBytes": 2146984,
+          "sourceFile": "bench/suite/impls/lean4/mandelbrot/strict-algo/Main.lean"
         },
         {
           "id": "mandelbrot:ocaml:ocamlopt:dev:strict-algo",
@@ -18632,25 +19365,50 @@
           "sourceFile": "bench/suite/impls/haskell/mandelbrot/strict-algo/Main.hs"
         },
         {
-          "id": "mandelbrot:disp:disp:opt:strict-algo",
+          "id": "mandelbrot:disp:disp:opt:tuned:compact",
           "lang": "disp",
           "backend": "disp",
           "backendLabel": "Disp Native",
           "profile": "opt",
-          "track": "strict-algo",
+          "track": "tuned",
+          "variant": "compact",
           "badges": [],
-          "ms": 24.434,
-          "ratio": 2.442,
+          "ms": 29.378,
+          "ratio": 2.516,
           "ratioCi95": [
-            2.3,
-            2.69
+            1.74,
+            2.99
           ],
-          "compileMs": 10447.4,
-          "rssMb": 1.38,
-          "gzBytes": 892,
-          "loc": 66,
-          "binaryBytes": 133014,
-          "sourceFile": "bench/clbg/mandelbrot.disp"
+          "compileMs": 16017.7,
+          "rssMb": 1.25,
+          "gzBytes": 688,
+          "loc": 43,
+          "binaryBytes": 124985,
+          "sourceFile": "bench/suite/impls/disp/mandelbrot/tuned/compact/main.disp"
+        },
+        {
+          "id": "mandelbrot:lean4:lean:opt:tuned:par",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par"
+          ],
+          "ms": 30.946,
+          "ratio": 2.65,
+          "ratioCi95": [
+            1.84,
+            3.22
+          ],
+          "compileMs": 4676.6,
+          "rssMb": 13.92,
+          "gzBytes": 1084,
+          "loc": 73,
+          "binaryBytes": 2159272,
+          "sourceFile": "bench/suite/impls/lean4/mandelbrot/tuned/par/Main.lean"
         },
         {
           "id": "mandelbrot:c:gcc:dev:strict-algo",
@@ -18714,6 +19472,27 @@
           "loc": 46,
           "binaryBytes": 6704,
           "sourceFile": "bench/suite/impls/c/mandelbrot/strict-algo/main.c"
+        },
+        {
+          "id": "mandelbrot:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 34.083,
+          "ratio": 2.919,
+          "ratioCi95": [
+            2.01,
+            3.13
+          ],
+          "compileMs": 18233.0,
+          "rssMb": 1.38,
+          "gzBytes": 892,
+          "loc": 66,
+          "binaryBytes": 133014,
+          "sourceFile": "bench/clbg/mandelbrot.disp"
         },
         {
           "id": "mandelbrot:c:tcc:dev:strict-algo",
@@ -18881,7 +19660,9 @@
           "gzBytes": 725,
           "loc": 60,
           "binaryBytes": 4608,
-          "sourceFile": "bench/suite/impls/csharp/mandelbrot/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/mandelbrot/strict-algo/Program.cs",
+          "jitSteadyMs": 11.498,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "mandelbrot:csharp:dotnet:opt:tuned:clbg-csharpaot-3",
@@ -18924,7 +19705,9 @@
           "gzBytes": 702,
           "loc": 62,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/mandelbrot/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/mandelbrot/strict-algo/main.mjs",
+          "jitSteadyMs": 13.733,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "mandelbrot:csharp:dotnet:dev:strict-algo",
@@ -19074,7 +19857,9 @@
           "gzBytes": 687,
           "loc": 54,
           "binaryBytes": 2217,
-          "sourceFile": "bench/suite/impls/java/mandelbrot/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/mandelbrot/strict-algo/Main.java",
+          "jitSteadyMs": 10.696,
+          "jitClass": "steady-state"
         },
         {
           "id": "mandelbrot:node:node:opt:tuned:clbg-node-1",
@@ -19117,7 +19902,9 @@
           "gzBytes": 552,
           "loc": 43,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/mandelbrot/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/mandelbrot/strict-algo/main.py",
+          "jitSteadyMs": 22.746,
+          "jitClass": "steady-state"
         },
         {
           "id": "mandelbrot:java:jdk:opt:tuned:clbg-javavm-1",
@@ -19270,7 +20057,9 @@
           "gzBytes": 710,
           "loc": 70,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/mandelbrot/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/mandelbrot/strict-algo/main.jl",
+          "jitSteadyMs": 8.564,
+          "jitClass": "slowdown"
         },
         {
           "id": "mandelbrot:lean4:lean:dev:strict-algo",
@@ -19376,7 +20165,9 @@
           "gzBytes": 504,
           "loc": 48,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/mandelbrot/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/mandelbrot/strict-algo/main.rb",
+          "jitSteadyMs": 643.889,
+          "jitClass": "steady-state"
         },
         {
           "id": "mandelbrot:ruby:ruby:opt:tuned:clbg-ruby-8",
@@ -19551,6 +20342,28 @@
           "loc": 53,
           "binaryBytes": 2305768,
           "sourceFile": "bench/suite/impls/haskell/mandelbrot/strict-algo/Main.hs"
+        },
+        {
+          "id": "mandelbrot:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 788.267,
+          "ratio": 67.504,
+          "ratioCi95": [
+            39.77,
+            73.67
+          ],
+          "compileMs": 4012.2,
+          "rssMb": 11.96,
+          "gzBytes": 499,
+          "loc": 22,
+          "binaryBytes": 2159272,
+          "sourceFile": "bench/suite/impls/lean4/mandelbrot/tuned/compact/Main.lean"
         },
         {
           "id": "mandelbrot:python:pypy:opt:tuned:clbg-python3-2",
@@ -19812,8 +20625,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/regexredux/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 12.82,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 142.661,
@@ -19831,8 +20644,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/regexredux/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 18.59,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 20.35,
@@ -19907,8 +20720,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/regexredux/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 10.79,
+          "jitClass": "steady-state"
         },
         "lean": {
           "ms": 57.595,
@@ -19964,8 +20777,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/regexredux/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 174.28,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 132.021,
@@ -19983,7 +20796,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/regexredux/strict-algo/main.mjs",
-          "jitSteadyMs": 12.28,
+          "jitSteadyMs": 18.05,
           "jitClass": "steady-state"
         },
         "pypy": {
@@ -20002,8 +20815,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/regexredux/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 27.22,
+          "jitClass": "no-steady-state"
         },
         "ruby": {
           "ms": 238.576,
@@ -20021,8 +20834,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/regexredux/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 260.57,
+          "jitClass": "no-steady-state"
         },
         "lua": {
           "ms": 124.236,
@@ -20658,7 +21471,9 @@
           "gzBytes": 2129,
           "loc": 315,
           "binaryBytes": 8192,
-          "sourceFile": "bench/suite/impls/csharp/regexredux/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/regexredux/strict-algo/Program.cs",
+          "jitSteadyMs": 12.821,
+          "jitClass": "steady-state"
         },
         {
           "id": "regexredux:d:ldc2:dev:strict-algo",
@@ -20721,7 +21536,9 @@
           "gzBytes": 1056,
           "loc": 110,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/regexredux/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/regexredux/strict-algo/main.lua",
+          "jitSteadyMs": 174.276,
+          "jitClass": "steady-state"
         },
         {
           "id": "regexredux:csharp:dotnet:opt:tuned:clbg-csharpaot-5",
@@ -20833,7 +21650,9 @@
           "gzBytes": 1714,
           "loc": 256,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/regexredux/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/regexredux/strict-algo/main.mjs",
+          "jitSteadyMs": 18.055,
+          "jitClass": "steady-state"
         },
         {
           "id": "regexredux:java:jdk:opt:strict-algo",
@@ -20854,7 +21673,9 @@
           "gzBytes": 2083,
           "loc": 265,
           "binaryBytes": 6100,
-          "sourceFile": "bench/suite/impls/java/regexredux/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/regexredux/strict-algo/Main.java",
+          "jitSteadyMs": 18.592,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "regexredux:java:jdk:dev:strict-algo",
@@ -20944,7 +21765,9 @@
           "gzBytes": 1696,
           "loc": 240,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/regexredux/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/regexredux/strict-algo/main.py",
+          "jitSteadyMs": 27.224,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "regexredux:ocaml:ocamlc:opt:strict-algo",
@@ -21074,7 +21897,9 @@
           "gzBytes": 1622,
           "loc": 255,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/regexredux/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/regexredux/strict-algo/main.rb",
+          "jitSteadyMs": 260.567,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "regexredux:ruby:ruby:dev:strict-algo",
@@ -21162,7 +21987,9 @@
           "gzBytes": 1724,
           "loc": 272,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/regexredux/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/regexredux/strict-algo/main.jl",
+          "jitSteadyMs": 10.792,
+          "jitClass": "steady-state"
         },
         {
           "id": "regexredux:julia:julia:opt:tuned:clbg-julia-4",
@@ -21581,8 +22408,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/pidigits/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 42.69,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 245.727,
@@ -21600,8 +22427,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/pidigits/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 79.3,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 23.193,
@@ -21676,8 +22503,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/pidigits/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 17.22,
+          "jitClass": "steady-state"
         },
         "lean": {
           "ms": 32.945,
@@ -21733,8 +22560,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/pidigits/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 108.77,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 81.697,
@@ -21752,8 +22579,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/pidigits/strict-algo/main.mjs",
-          "jitSteadyMs": 29.45,
-          "jitClass": "slowdown"
+          "jitSteadyMs": 51.53,
+          "jitClass": "steady-state"
         },
         "pypy": {
           "ms": 143.107,
@@ -21771,8 +22598,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/pidigits/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 36.44,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 100.113,
@@ -21790,8 +22617,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/pidigits/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 59.49,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 927.861,
@@ -22751,7 +23578,9 @@
           "gzBytes": 557,
           "loc": 54,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/pidigits/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/pidigits/strict-algo/main.mjs",
+          "jitSteadyMs": 51.534,
+          "jitClass": "steady-state"
         },
         {
           "id": "pidigits:csharp:dotnet:dev:strict-algo",
@@ -22837,7 +23666,9 @@
           "gzBytes": 714,
           "loc": 60,
           "binaryBytes": 5120,
-          "sourceFile": "bench/suite/impls/csharp/pidigits/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/pidigits/strict-algo/Program.cs",
+          "jitSteadyMs": 42.687,
+          "jitClass": "steady-state"
         },
         {
           "id": "pidigits:d:ldc2:dev:strict-algo",
@@ -22879,7 +23710,9 @@
           "gzBytes": 383,
           "loc": 36,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/pidigits/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/pidigits/strict-algo/main.rb",
+          "jitSteadyMs": 59.488,
+          "jitClass": "steady-state"
         },
         {
           "id": "pidigits:ruby:ruby:dev:strict-algo",
@@ -22921,7 +23754,9 @@
           "gzBytes": 1568,
           "loc": 282,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/pidigits/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/pidigits/strict-algo/main.lua",
+          "jitSteadyMs": 108.77,
+          "jitClass": "steady-state"
         },
         {
           "id": "pidigits:node:node:opt:tuned:clbg-node-2",
@@ -23052,7 +23887,9 @@
           "gzBytes": 438,
           "loc": 40,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/pidigits/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/pidigits/strict-algo/main.py",
+          "jitSteadyMs": 36.443,
+          "jitClass": "steady-state"
         },
         {
           "id": "pidigits:rust:rustc:dev:strict-algo",
@@ -23181,7 +24018,9 @@
           "gzBytes": 815,
           "loc": 68,
           "binaryBytes": 2657,
-          "sourceFile": "bench/suite/impls/java/pidigits/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/pidigits/strict-algo/Main.java",
+          "jitSteadyMs": 79.295,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "pidigits:java:jdk:dev:strict-algo",
@@ -23288,7 +24127,9 @@
           "gzBytes": 1708,
           "loc": 275,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/pidigits/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/pidigits/strict-algo/main.jl",
+          "jitSteadyMs": 17.224,
+          "jitClass": "steady-state"
         },
         {
           "id": "pidigits:julia:julia:opt:tuned:clbg-julia-4",
@@ -23589,8 +24430,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/json_serde/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 12.16,
+          "jitClass": "no-steady-state"
         },
         "jdk": {
           "ms": 227.883,
@@ -23608,8 +24449,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/json_serde/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 12.3,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 26.476,
@@ -23684,8 +24525,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/json_serde/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 6.12,
+          "jitClass": "no-steady-state"
         },
         "lean": {
           "ms": 19.458,
@@ -23741,8 +24582,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/json_serde/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 23.9,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 143.58,
@@ -23760,8 +24601,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/json_serde/strict-algo/main.mjs",
-          "jitSteadyMs": 5.51,
-          "jitClass": "no-steady-state"
+          "jitSteadyMs": 8.51,
+          "jitClass": "steady-state"
         },
         "pypy": {
           "ms": 435.155,
@@ -23779,8 +24620,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/json_serde/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 24.14,
+          "jitClass": "no-steady-state"
         },
         "ruby": {
           "ms": 234.136,
@@ -23798,8 +24639,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/json_serde/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 150.16,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 72.458,
@@ -24280,7 +25121,9 @@
           "gzBytes": 2724,
           "loc": 358,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/json_serde/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/json_serde/strict-algo/main.lua",
+          "jitSteadyMs": 23.898,
+          "jitClass": "steady-state"
         },
         {
           "id": "json_serde:disp:disp:opt:strict-algo",
@@ -24511,7 +25354,9 @@
           "gzBytes": 2876,
           "loc": 439,
           "binaryBytes": 10240,
-          "sourceFile": "bench/suite/impls/csharp/json_serde/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/json_serde/strict-algo/Program.cs",
+          "jitSteadyMs": 12.163,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "json_serde:lean4:lean:dev:strict-algo",
@@ -24574,7 +25419,9 @@
           "gzBytes": 2995,
           "loc": 456,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/json_serde/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/json_serde/strict-algo/main.mjs",
+          "jitSteadyMs": 8.507,
+          "jitClass": "steady-state"
         },
         {
           "id": "json_serde:node:node:dev:strict-algo",
@@ -24616,7 +25463,9 @@
           "gzBytes": 2810,
           "loc": 406,
           "binaryBytes": 11731,
-          "sourceFile": "bench/suite/impls/java/json_serde/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/json_serde/strict-algo/Main.java",
+          "jitSteadyMs": 12.3,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "json_serde:java:jdk:dev:strict-algo",
@@ -24658,7 +25507,9 @@
           "gzBytes": 2294,
           "loc": 339,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/json_serde/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/json_serde/strict-algo/main.rb",
+          "jitSteadyMs": 150.161,
+          "jitClass": "steady-state"
         },
         {
           "id": "json_serde:ruby:ruby:dev:strict-algo",
@@ -24700,7 +25551,9 @@
           "gzBytes": 2457,
           "loc": 298,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/json_serde/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/json_serde/strict-algo/main.py",
+          "jitSteadyMs": 24.144,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "json_serde:julia:julia:opt:strict-algo",
@@ -24721,7 +25574,9 @@
           "gzBytes": 2866,
           "loc": 443,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/json_serde/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/json_serde/strict-algo/main.jl",
+          "jitSteadyMs": 6.124,
+          "jitClass": "no-steady-state"
         }
       ]
     },
@@ -24729,7 +25584,7 @@
       "task": "fasta",
       "name": "fasta",
       "category": "text-io",
-      "gccMs": 15.032,
+      "gccMs": 13.556,
       "cells": {
         "zig": {
           "ms": 10.114,
@@ -24751,14 +25606,14 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 15.032,
+          "ms": 13.556,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 15.03,
-          "compileMs": 221.7,
+          "pairedBaselineMs": 13.56,
+          "compileMs": 184.4,
           "rssMb": 2.04,
           "gzBytes": 1367,
           "loc": 130,
@@ -24937,8 +25792,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/fasta/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.73,
+          "jitClass": "steady-state"
         },
         "jdk": {
           "ms": 114.344,
@@ -24956,8 +25811,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/fasta/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 11.28,
+          "jitClass": "steady-state"
         },
         "ghc": {
           "ms": 149.351,
@@ -25032,22 +25887,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/fasta/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 13.12,
+          "jitClass": "steady-state"
         },
         "lean": {
-          "ms": 116.741,
-          "ratio": 8.648,
+          "ms": 132.444,
+          "ratio": 9.77,
           "ratioCi95": [
-            6.88,
-            9.97
+            5.26,
+            10.6
           ],
-          "pairedBaselineMs": 13.5,
-          "compileMs": 5221.1,
-          "rssMb": 7.3,
+          "pairedBaselineMs": 13.56,
+          "compileMs": 5287.4,
+          "rssMb": 14.05,
           "gzBytes": 1212,
           "loc": 84,
-          "binaryBytes": 2893656,
+          "binaryBytes": 2179752,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/fasta/strict-algo/Main.lean",
@@ -25055,14 +25910,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 20.844,
-          "ratio": 1.635,
+          "ms": 29.764,
+          "ratio": 2.196,
           "ratioCi95": [
-            1.47,
-            1.75
+            1.01,
+            3.42
           ],
-          "pairedBaselineMs": 12.75,
-          "compileMs": 12128.8,
+          "pairedBaselineMs": 13.56,
+          "compileMs": 16355.0,
           "rssMb": 2.25,
           "gzBytes": 1274,
           "loc": 86,
@@ -25089,8 +25944,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/fasta/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 25.42,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 96.963,
@@ -25108,8 +25963,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/fasta/strict-algo/main.mjs",
-          "jitSteadyMs": 15.9,
-          "jitClass": "slowdown"
+          "jitSteadyMs": 14.49,
+          "jitClass": "steady-state"
         },
         "pypy": {
           "ms": 176.791,
@@ -25127,8 +25982,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/fasta/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 67.98,
+          "jitClass": "steady-state"
         },
         "ruby": {
           "ms": 178.58,
@@ -25146,8 +26001,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/fasta/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 156.13,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 64.618,
@@ -25254,6 +26109,30 @@
           "loc": 163,
           "binaryBytes": 14320,
           "sourceFile": "bench/suite/impls/c/fasta/tuned/clbg-clang-2/main.c"
+        },
+        {
+          "id": "fasta:zig:zig:opt:tuned:fast",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [
+            "unsafe"
+          ],
+          "ms": 6.119,
+          "ratio": 0.451,
+          "ratioCi95": [
+            0.33,
+            0.56
+          ],
+          "compileMs": 28432.4,
+          "rssMb": 1.02,
+          "gzBytes": 1726,
+          "loc": 142,
+          "binaryBytes": 559640,
+          "sourceFile": "bench/suite/impls/zig/fasta/tuned/fast/main.zig"
         },
         {
           "id": "fasta:ocaml:ocamlopt:opt:tuned:clbg-ocaml-6",
@@ -25585,6 +26464,28 @@
           "sourceFile": "bench/suite/impls/c/fasta/strict-algo/main.c"
         },
         {
+          "id": "fasta:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 12.301,
+          "ratio": 0.907,
+          "ratioCi95": [
+            0.43,
+            1.24
+          ],
+          "compileMs": 28285.0,
+          "rssMb": 0.65,
+          "gzBytes": 1065,
+          "loc": 61,
+          "binaryBytes": 557912,
+          "sourceFile": "bench/suite/impls/zig/fasta/tuned/compact/main.zig"
+        },
+        {
           "id": "fasta:rust:rustc:opt:strict-algo",
           "lang": "rust",
           "backend": "rustc",
@@ -25655,13 +26556,13 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 15.032,
+          "ms": 13.556,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 221.7,
+          "compileMs": 184.4,
           "rssMb": 2.04,
           "gzBytes": 1367,
           "loc": 130,
@@ -25734,6 +26635,28 @@
           "loc": 189,
           "binaryBytes": 1618136,
           "sourceFile": "bench/suite/impls/go/fasta/tuned/plb-3/main.go"
+        },
+        {
+          "id": "fasta:disp:disp:opt:tuned:fast",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 15.429,
+          "ratio": 1.138,
+          "ratioCi95": [
+            0.64,
+            1.58
+          ],
+          "compileMs": 27019.0,
+          "rssMb": 2.5,
+          "gzBytes": 1952,
+          "loc": 137,
+          "binaryBytes": 132758,
+          "sourceFile": "bench/suite/impls/disp/fasta/tuned/fast/main.disp"
         },
         {
           "id": "fasta:c:gcc:dev:strict-algo",
@@ -26015,27 +26938,6 @@
           "sourceFile": "bench/suite/impls/ocaml/fasta/strict-algo/main.ml"
         },
         {
-          "id": "fasta:disp:disp:opt:strict-algo",
-          "lang": "disp",
-          "backend": "disp",
-          "backendLabel": "Disp Native",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 20.844,
-          "ratio": 1.635,
-          "ratioCi95": [
-            1.47,
-            1.75
-          ],
-          "compileMs": 12128.8,
-          "rssMb": 2.25,
-          "gzBytes": 1274,
-          "loc": 86,
-          "binaryBytes": 120204,
-          "sourceFile": "bench/clbg/fasta.disp"
-        },
-        {
           "id": "fasta:d:ldc2:dev:strict-algo",
           "lang": "d",
           "backend": "ldc2",
@@ -26122,6 +27024,28 @@
           "sourceFile": "bench/suite/impls/c/fasta/tuned/clbg-clang-8/main.c"
         },
         {
+          "id": "fasta:disp:disp:opt:tuned:compact",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 24.645,
+          "ratio": 1.818,
+          "ratioCi95": [
+            0.87,
+            2.14
+          ],
+          "compileMs": 16600.4,
+          "rssMb": 2.25,
+          "gzBytes": 1057,
+          "loc": 51,
+          "binaryBytes": 119945,
+          "sourceFile": "bench/suite/impls/disp/fasta/tuned/compact/main.disp"
+        },
+        {
           "id": "fasta:cpp:clangpp:dev:strict-algo",
           "lang": "cpp",
           "backend": "clangpp",
@@ -26141,6 +27065,28 @@
           "loc": 123,
           "binaryBytes": 30864,
           "sourceFile": "bench/suite/impls/cpp/fasta/strict-algo/main.cpp"
+        },
+        {
+          "id": "fasta:lean4:lean:opt:tuned:fast",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 26.028,
+          "ratio": 1.92,
+          "ratioCi95": [
+            1.59,
+            2.28
+          ],
+          "compileMs": 5844.2,
+          "rssMb": 14.04,
+          "gzBytes": 1566,
+          "loc": 110,
+          "binaryBytes": 2187944,
+          "sourceFile": "bench/suite/impls/lean4/fasta/tuned/fast/Main.lean"
         },
         {
           "id": "fasta:zig:zig:dev:strict-algo",
@@ -26164,6 +27110,27 @@
           "sourceFile": "bench/suite/impls/zig/fasta/strict-algo/main.zig"
         },
         {
+          "id": "fasta:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 29.764,
+          "ratio": 2.196,
+          "ratioCi95": [
+            1.01,
+            3.42
+          ],
+          "compileMs": 16355.0,
+          "rssMb": 2.25,
+          "gzBytes": 1274,
+          "loc": 86,
+          "binaryBytes": 120204,
+          "sourceFile": "bench/clbg/fasta.disp"
+        },
+        {
           "id": "fasta:lua:luajit:opt:strict-algo",
           "lang": "lua",
           "backend": "luajit",
@@ -26182,7 +27149,9 @@
           "gzBytes": 1163,
           "loc": 103,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/fasta/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/fasta/strict-algo/main.lua",
+          "jitSteadyMs": 25.417,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:d:dmd:opt:tuned:plb-1",
@@ -26294,7 +27263,9 @@
           "gzBytes": 1301,
           "loc": 105,
           "binaryBytes": 7168,
-          "sourceFile": "bench/suite/impls/csharp/fasta/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/fasta/strict-algo/Program.cs",
+          "jitSteadyMs": 11.734,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:csharp:dotnet:dev:strict-algo",
@@ -26381,7 +27352,9 @@
           "gzBytes": 1344,
           "loc": 124,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/fasta/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/fasta/strict-algo/main.mjs",
+          "jitSteadyMs": 14.486,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:lua:lua:opt:tuned:clbg-lua-2",
@@ -26450,27 +27423,6 @@
           "sourceFile": "bench/suite/impls/csharp/fasta/tuned/clbg-csharpaot-5/Program.cs"
         },
         {
-          "id": "fasta:lean4:lean:opt:strict-algo",
-          "lang": "lean4",
-          "backend": "lean",
-          "backendLabel": "Lean 4",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 116.741,
-          "ratio": 8.648,
-          "ratioCi95": [
-            6.88,
-            9.97
-          ],
-          "compileMs": 5221.1,
-          "rssMb": 7.3,
-          "gzBytes": 1212,
-          "loc": 84,
-          "binaryBytes": 2893656,
-          "sourceFile": "bench/suite/impls/lean4/fasta/strict-algo/Main.lean"
-        },
-        {
           "id": "fasta:java:jdk:opt:strict-algo",
           "lang": "java",
           "backend": "jdk",
@@ -26489,7 +27441,9 @@
           "gzBytes": 1278,
           "loc": 102,
           "binaryBytes": 3286,
-          "sourceFile": "bench/suite/impls/java/fasta/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/fasta/strict-algo/Main.java",
+          "jitSteadyMs": 11.28,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:java:jdk:dev:strict-algo",
@@ -26511,6 +27465,27 @@
           "loc": 102,
           "binaryBytes": 3937,
           "sourceFile": "bench/suite/impls/java/fasta/strict-algo/Main.java"
+        },
+        {
+          "id": "fasta:lean4:lean:opt:strict-algo",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 132.444,
+          "ratio": 9.77,
+          "ratioCi95": [
+            5.26,
+            10.6
+          ],
+          "compileMs": 5287.4,
+          "rssMb": 14.05,
+          "gzBytes": 1212,
+          "loc": 84,
+          "binaryBytes": 2179752,
+          "sourceFile": "bench/suite/impls/lean4/fasta/strict-algo/Main.lean"
         },
         {
           "id": "fasta:ocaml:ocamlc:opt:strict-algo",
@@ -26553,6 +27528,28 @@
           "loc": 109,
           "binaryBytes": 94167,
           "sourceFile": "bench/suite/impls/ocaml/fasta/strict-algo/main.ml"
+        },
+        {
+          "id": "fasta:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 141.822,
+          "ratio": 10.462,
+          "ratioCi95": [
+            6.38,
+            11.75
+          ],
+          "compileMs": 4461.4,
+          "rssMb": 18.1,
+          "gzBytes": 900,
+          "loc": 39,
+          "binaryBytes": 2171560,
+          "sourceFile": "bench/suite/impls/lean4/fasta/tuned/compact/Main.lean"
         },
         {
           "id": "fasta:lua:lua:opt:tuned:clbg-lua-3",
@@ -26683,7 +27680,9 @@
           "gzBytes": 1193,
           "loc": 101,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/fasta/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/fasta/strict-algo/main.py",
+          "jitSteadyMs": 67.983,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:node:node:opt:tuned:clbg-node-1",
@@ -26726,7 +27725,9 @@
           "gzBytes": 1094,
           "loc": 102,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/fasta/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/fasta/strict-algo/main.rb",
+          "jitSteadyMs": 156.131,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:node:node:dev:strict-algo",
@@ -26943,7 +27944,9 @@
           "gzBytes": 1377,
           "loc": 130,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/fasta/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/fasta/strict-algo/main.jl",
+          "jitSteadyMs": 13.12,
+          "jitClass": "steady-state"
         },
         {
           "id": "fasta:python:pypy:opt:tuned:clbg-python3-1",
@@ -27169,7 +28172,7 @@
       "task": "revcomp",
       "name": "reverse-complement",
       "category": "text-io",
-      "gccMs": 4.075,
+      "gccMs": 7.433,
       "cells": {
         "zig": {
           "ms": 4.631,
@@ -27191,15 +28194,15 @@
           "jitClass": null
         },
         "gcc": {
-          "ms": 4.075,
+          "ms": 7.433,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "pairedBaselineMs": 4.07,
-          "compileMs": 154.3,
-          "rssMb": 2.66,
+          "pairedBaselineMs": 7.43,
+          "compileMs": 198.1,
+          "rssMb": 2.6,
           "gzBytes": 1118,
           "loc": 143,
           "binaryBytes": 14352,
@@ -27377,8 +28380,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/csharp/revcomp/strict-algo/Program.cs",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 4.23,
+          "jitClass": "no-steady-state"
         },
         "jdk": {
           "ms": 123.66,
@@ -27396,8 +28399,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/java/revcomp/strict-algo/Main.java",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 6.68,
+          "jitClass": "no-steady-state"
         },
         "ghc": {
           "ms": 181.663,
@@ -27472,22 +28475,22 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/julia/revcomp/strict-algo/main.jl",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 1.52,
+          "jitClass": "steady-state"
         },
         "lean": {
-          "ms": 25.907,
-          "ratio": 4.464,
+          "ms": 40.264,
+          "ratio": 5.417,
           "ratioCi95": [
-            2.77,
-            4.59
+            3.18,
+            7.07
           ],
-          "pairedBaselineMs": 5.8,
-          "compileMs": 3981.3,
-          "rssMb": 11.42,
+          "pairedBaselineMs": 7.43,
+          "compileMs": 4152.1,
+          "rssMb": 17.95,
           "gzBytes": 1036,
           "loc": 97,
-          "binaryBytes": 2869080,
+          "binaryBytes": 2151080,
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lean4/revcomp/strict-algo/Main.lean",
@@ -27495,14 +28498,14 @@
           "jitClass": null
         },
         "disp": {
-          "ms": 14.088,
-          "ratio": 3.502,
+          "ms": 22.809,
+          "ratio": 3.068,
           "ratioCi95": [
-            2.21,
-            4.2
+            1.56,
+            5.03
           ],
-          "pairedBaselineMs": 4.02,
-          "compileMs": 8550.4,
+          "pairedBaselineMs": 7.43,
+          "compileMs": 13472.2,
           "rssMb": 3.0,
           "gzBytes": 961,
           "loc": 83,
@@ -27529,8 +28532,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/lua/revcomp/strict-algo/main.lua",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 56.36,
+          "jitClass": "steady-state"
         },
         "node": {
           "ms": 104.719,
@@ -27548,7 +28551,7 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/node/revcomp/strict-algo/main.mjs",
-          "jitSteadyMs": 3.97,
+          "jitSteadyMs": 3.71,
           "jitClass": "steady-state"
         },
         "pypy": {
@@ -27567,8 +28570,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/python/revcomp/strict-algo/main.py",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 8.88,
+          "jitClass": "no-steady-state"
         },
         "ruby": {
           "ms": 77.685,
@@ -27586,8 +28589,8 @@
           "track": "strict-algo",
           "badges": [],
           "sourceFile": "bench/suite/impls/ruby/revcomp/strict-algo/main.rb",
-          "jitSteadyMs": null,
-          "jitClass": null
+          "jitSteadyMs": 19.77,
+          "jitClass": "steady-state"
         },
         "lua": {
           "ms": 58.075,
@@ -27630,6 +28633,28 @@
       },
       "variants": [
         {
+          "id": "revcomp:zig:zig:opt:tuned:compact",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 5.111,
+          "ratio": 0.688,
+          "ratioCi95": [
+            0.54,
+            0.82
+          ],
+          "compileMs": 22181.6,
+          "rssMb": 1.8,
+          "gzBytes": 722,
+          "loc": 53,
+          "binaryBytes": 610792,
+          "sourceFile": "bench/suite/impls/zig/revcomp/tuned/compact/main.zig"
+        },
+        {
           "id": "revcomp:c:gcc:opt:tuned:clbg-clang-5",
           "lang": "c",
           "backend": "gcc",
@@ -27650,6 +28675,31 @@
           "loc": 59,
           "binaryBytes": 14360,
           "sourceFile": "bench/suite/impls/c/revcomp/tuned/clbg-clang-5/main.c"
+        },
+        {
+          "id": "revcomp:zig:zig:opt:tuned:fast",
+          "lang": "zig",
+          "backend": "zig",
+          "backendLabel": "Zig",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [
+            "par",
+            "unsafe"
+          ],
+          "ms": 5.886,
+          "ratio": 0.792,
+          "ratioCi95": [
+            0.27,
+            1.22
+          ],
+          "compileMs": 22160.4,
+          "rssMb": 2.81,
+          "gzBytes": 1355,
+          "loc": 121,
+          "binaryBytes": 616936,
+          "sourceFile": "bench/suite/impls/zig/revcomp/tuned/fast/main.zig"
         },
         {
           "id": "revcomp:c:gcc:opt:tuned:clbg-clang-4",
@@ -27767,14 +28817,14 @@
           "profile": "opt",
           "track": "strict-algo",
           "badges": [],
-          "ms": 4.075,
+          "ms": 7.433,
           "ratio": 1.0,
           "ratioCi95": [
             1.0,
             1.0
           ],
-          "compileMs": 154.3,
-          "rssMb": 2.66,
+          "compileMs": 198.1,
+          "rssMb": 2.6,
           "gzBytes": 1118,
           "loc": 143,
           "binaryBytes": 14352,
@@ -28001,6 +29051,28 @@
           "sourceFile": "bench/suite/impls/cpp/revcomp/tuned/clbg-gpp-1/main.cpp"
         },
         {
+          "id": "revcomp:disp:disp:opt:tuned:fast",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "fast",
+          "badges": [],
+          "ms": 15.289,
+          "ratio": 2.057,
+          "ratioCi95": [
+            1.12,
+            6.46
+          ],
+          "compileMs": 25580.8,
+          "rssMb": 3.0,
+          "gzBytes": 1289,
+          "loc": 115,
+          "binaryBytes": 110218,
+          "sourceFile": "bench/suite/impls/disp/revcomp/tuned/fast/main.disp"
+        },
+        {
           "id": "revcomp:c:tcc:opt:strict-algo",
           "lang": "c",
           "backend": "tcc",
@@ -28173,6 +29245,49 @@
           "sourceFile": "bench/suite/impls/d/revcomp/strict-algo/main.d"
         },
         {
+          "id": "revcomp:disp:disp:opt:strict-algo",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 22.809,
+          "ratio": 3.068,
+          "ratioCi95": [
+            1.56,
+            5.03
+          ],
+          "compileMs": 13472.2,
+          "rssMb": 3.0,
+          "gzBytes": 961,
+          "loc": 83,
+          "binaryBytes": 101669,
+          "sourceFile": "bench/clbg/revcomp.disp"
+        },
+        {
+          "id": "revcomp:disp:disp:opt:tuned:compact",
+          "lang": "disp",
+          "backend": "disp",
+          "backendLabel": "Disp Native",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 22.924,
+          "ratio": 3.084,
+          "ratioCi95": [
+            1.71,
+            4.16
+          ],
+          "compileMs": 10341.4,
+          "rssMb": 3.0,
+          "gzBytes": 759,
+          "loc": 53,
+          "binaryBytes": 99131,
+          "sourceFile": "bench/suite/impls/disp/revcomp/tuned/compact/main.disp"
+        },
+        {
           "id": "revcomp:go:go:dev:strict-algo",
           "lang": "go",
           "backend": "go",
@@ -28240,27 +29355,6 @@
           "sourceFile": "bench/suite/impls/d/revcomp/strict-algo/main.d"
         },
         {
-          "id": "revcomp:disp:disp:opt:strict-algo",
-          "lang": "disp",
-          "backend": "disp",
-          "backendLabel": "Disp Native",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 14.088,
-          "ratio": 3.502,
-          "ratioCi95": [
-            2.21,
-            4.2
-          ],
-          "compileMs": 8550.4,
-          "rssMb": 3.0,
-          "gzBytes": 961,
-          "loc": 83,
-          "binaryBytes": 101669,
-          "sourceFile": "bench/clbg/revcomp.disp"
-        },
-        {
           "id": "revcomp:c:gcc:opt:tuned:clbg-clang-7",
           "lang": "c",
           "backend": "gcc",
@@ -28305,27 +29399,6 @@
           "loc": 143,
           "binaryBytes": 14312,
           "sourceFile": "bench/suite/impls/c/revcomp/strict-algo/main.c"
-        },
-        {
-          "id": "revcomp:lean4:lean:opt:strict-algo",
-          "lang": "lean4",
-          "backend": "lean",
-          "backendLabel": "Lean 4",
-          "profile": "opt",
-          "track": "strict-algo",
-          "badges": [],
-          "ms": 25.907,
-          "ratio": 4.464,
-          "ratioCi95": [
-            2.77,
-            4.59
-          ],
-          "compileMs": 3981.3,
-          "rssMb": 11.42,
-          "gzBytes": 1036,
-          "loc": 97,
-          "binaryBytes": 2869080,
-          "sourceFile": "bench/suite/impls/lean4/revcomp/strict-algo/Main.lean"
         },
         {
           "id": "revcomp:cpp:clangpp:opt:tuned:clbg-gpp-5",
@@ -28396,6 +29469,51 @@
           "loc": 360,
           "binaryBytes": 14352,
           "sourceFile": "bench/suite/impls/c/revcomp/tuned/clbg-clang-8/main.c"
+        },
+        {
+          "id": "revcomp:lean4:lean:opt:tuned:par",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "par",
+          "badges": [
+            "par"
+          ],
+          "ms": 39.686,
+          "ratio": 5.339,
+          "ratioCi95": [
+            2.79,
+            13.96
+          ],
+          "compileMs": 4396.5,
+          "rssMb": 19.87,
+          "gzBytes": 946,
+          "loc": 71,
+          "binaryBytes": 2151080,
+          "sourceFile": "bench/suite/impls/lean4/revcomp/tuned/par/Main.lean"
+        },
+        {
+          "id": "revcomp:lean4:lean:opt:strict-algo",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "strict-algo",
+          "badges": [],
+          "ms": 40.264,
+          "ratio": 5.417,
+          "ratioCi95": [
+            3.18,
+            7.07
+          ],
+          "compileMs": 4152.1,
+          "rssMb": 17.95,
+          "gzBytes": 1036,
+          "loc": 97,
+          "binaryBytes": 2151080,
+          "sourceFile": "bench/suite/impls/lean4/revcomp/strict-algo/Main.lean"
         },
         {
           "id": "revcomp:rust:rustc:dev:strict-algo",
@@ -28503,6 +29621,28 @@
           "loc": 86,
           "binaryBytes": 14448,
           "sourceFile": "bench/suite/impls/cpp/revcomp/tuned/clbg-gpp-5/main.cpp"
+        },
+        {
+          "id": "revcomp:lean4:lean:opt:tuned:compact",
+          "lang": "lean4",
+          "backend": "lean",
+          "backendLabel": "Lean 4",
+          "profile": "opt",
+          "track": "tuned",
+          "variant": "compact",
+          "badges": [],
+          "ms": 46.278,
+          "ratio": 6.226,
+          "ratioCi95": [
+            3.4,
+            10.58
+          ],
+          "compileMs": 3982.3,
+          "rssMb": 16.06,
+          "gzBytes": 710,
+          "loc": 41,
+          "binaryBytes": 2142888,
+          "sourceFile": "bench/suite/impls/lean4/revcomp/tuned/compact/Main.lean"
         },
         {
           "id": "revcomp:d:ldc2:dev:strict-algo",
@@ -28807,7 +29947,9 @@
           "gzBytes": 866,
           "loc": 82,
           "binaryBytes": 5120,
-          "sourceFile": "bench/suite/impls/csharp/revcomp/strict-algo/Program.cs"
+          "sourceFile": "bench/suite/impls/csharp/revcomp/strict-algo/Program.cs",
+          "jitSteadyMs": 4.234,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "revcomp:node:node:opt:strict-algo",
@@ -28828,7 +29970,9 @@
           "gzBytes": 876,
           "loc": 76,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/node/revcomp/strict-algo/main.mjs"
+          "sourceFile": "bench/suite/impls/node/revcomp/strict-algo/main.mjs",
+          "jitSteadyMs": 3.706,
+          "jitClass": "steady-state"
         },
         {
           "id": "revcomp:csharp:dotnet:dev:strict-algo",
@@ -28913,7 +30057,9 @@
           "gzBytes": 829,
           "loc": 81,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/lua/revcomp/strict-algo/main.lua"
+          "sourceFile": "bench/suite/impls/lua/revcomp/strict-algo/main.lua",
+          "jitSteadyMs": 56.358,
+          "jitClass": "steady-state"
         },
         {
           "id": "revcomp:csharp:dotnet:opt:tuned:clbg-csharpaot-3",
@@ -29023,7 +30169,9 @@
           "gzBytes": 491,
           "loc": 37,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/ruby/revcomp/strict-algo/main.rb"
+          "sourceFile": "bench/suite/impls/ruby/revcomp/strict-algo/main.rb",
+          "jitSteadyMs": 19.771,
+          "jitClass": "steady-state"
         },
         {
           "id": "revcomp:ruby:ruby:opt:tuned:clbg-ruby-5",
@@ -29173,7 +30321,9 @@
           "gzBytes": 513,
           "loc": 33,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/python/revcomp/strict-algo/main.py"
+          "sourceFile": "bench/suite/impls/python/revcomp/strict-algo/main.py",
+          "jitSteadyMs": 8.881,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "revcomp:java:jdk:dev:strict-algo",
@@ -29215,7 +30365,9 @@
           "gzBytes": 848,
           "loc": 68,
           "binaryBytes": 2063,
-          "sourceFile": "bench/suite/impls/java/revcomp/strict-algo/Main.java"
+          "sourceFile": "bench/suite/impls/java/revcomp/strict-algo/Main.java",
+          "jitSteadyMs": 6.683,
+          "jitClass": "no-steady-state"
         },
         {
           "id": "revcomp:java:jdk:opt:tuned:clbg-javavm-4",
@@ -29325,7 +30477,9 @@
           "gzBytes": 878,
           "loc": 91,
           "binaryBytes": null,
-          "sourceFile": "bench/suite/impls/julia/revcomp/strict-algo/main.jl"
+          "sourceFile": "bench/suite/impls/julia/revcomp/strict-algo/main.jl",
+          "jitSteadyMs": 1.516,
+          "jitClass": "steady-state"
         },
         {
           "id": "revcomp:lean4:lean:dev:strict-algo",
@@ -29397,23 +30551,23 @@
   "pmuDispVsGcc": [
     {
       "task": "binarytrees",
-      "gccMs": 14.4,
-      "dispMs": 6.24,
-      "timeRatio": 0.43,
-      "insRatio": 0.29,
-      "gccCycM": 57.71,
-      "dispCycM": 16.9,
-      "gccIpc": 4.11,
-      "dispIpc": 4.07,
-      "gccLlcMpki": 0.11,
-      "dispLlcMpki": 0.35,
-      "dispBrMissPct": 0.25,
+      "gccMs": 28.24,
+      "dispMs": 8.58,
+      "timeRatio": 0.3,
+      "insRatio": 0.27,
+      "gccCycM": 107.0,
+      "dispCycM": 27.36,
+      "gccIpc": 2.19,
+      "dispIpc": 2.39,
+      "gccLlcMpki": 0.2,
+      "dispLlcMpki": 0.54,
+      "dispBrMissPct": 0.26,
       "dispRssMb": 1.1,
       "dispPmuCoverage": 0.73,
-      "gccPmuCoverage": 0.78,
+      "gccPmuCoverage": 0.79,
       "pmuCoverage": 0.73,
       "pmuReliable": false,
-      "dominantSource": "memory-layout"
+      "dominantSource": "mixed-env-noise"
     },
     {
       "task": "helloworld",
@@ -29437,23 +30591,23 @@
     },
     {
       "task": "spectralnorm",
-      "gccMs": 11.19,
-      "dispMs": 30.46,
-      "timeRatio": 2.72,
-      "insRatio": 2.44,
-      "gccCycM": 46.49,
-      "dispCycM": 127.99,
-      "gccIpc": 3.77,
-      "dispIpc": 3.33,
-      "gccLlcMpki": 0.01,
-      "dispLlcMpki": 0.05,
+      "gccMs": 15.42,
+      "dispMs": 44.4,
+      "timeRatio": 2.88,
+      "insRatio": 2.42,
+      "gccCycM": 61.42,
+      "dispCycM": 178.5,
+      "gccIpc": 2.87,
+      "dispIpc": 2.38,
+      "gccLlcMpki": 0.02,
+      "dispLlcMpki": 0.08,
       "dispBrMissPct": 0.09,
       "dispRssMb": 1.3,
       "dispPmuCoverage": 0.81,
-      "gccPmuCoverage": 0.78,
-      "pmuCoverage": 0.78,
+      "gccPmuCoverage": 0.8,
+      "pmuCoverage": 0.8,
       "pmuReliable": false,
-      "dominantSource": "mixed-env-noise"
+      "dominantSource": "memory-layout"
     },
     {
       "task": "knucleotide",
@@ -29477,23 +30631,23 @@
     },
     {
       "task": "fannkuchredux",
-      "gccMs": 15.59,
-      "dispMs": 36.59,
-      "timeRatio": 2.35,
-      "insRatio": 5.14,
-      "gccCycM": 63.6,
-      "dispCycM": 147.65,
-      "gccIpc": 1.49,
-      "dispIpc": 3.3,
-      "gccLlcMpki": 0.03,
-      "dispLlcMpki": 0.06,
-      "dispBrMissPct": 1.64,
+      "gccMs": 19.88,
+      "dispMs": 85.47,
+      "timeRatio": 4.3,
+      "insRatio": 5.13,
+      "gccCycM": 68.97,
+      "dispCycM": 223.03,
+      "gccIpc": 1.38,
+      "dispIpc": 2.2,
+      "gccLlcMpki": 0.02,
+      "dispLlcMpki": 0.11,
+      "dispBrMissPct": 1.65,
       "dispRssMb": 1.1,
-      "dispPmuCoverage": 0.81,
-      "gccPmuCoverage": 0.8,
-      "pmuCoverage": 0.8,
+      "dispPmuCoverage": 0.8,
+      "gccPmuCoverage": 0.79,
+      "pmuCoverage": 0.79,
       "pmuReliable": false,
-      "dominantSource": "memory-layout"
+      "dominantSource": "os-preemption-or-io"
     },
     {
       "task": "lru",
@@ -29557,43 +30711,43 @@
     },
     {
       "task": "nbody",
-      "gccMs": 0.98,
-      "dispMs": 4.04,
-      "timeRatio": 4.13,
-      "insRatio": 34.27,
-      "gccCycM": 1.56,
-      "dispCycM": 9.33,
-      "gccIpc": 0.49,
-      "dispIpc": 3.22,
-      "gccLlcMpki": 12.38,
-      "dispLlcMpki": 0.9,
-      "dispBrMissPct": 0.45,
+      "gccMs": 1.38,
+      "dispMs": 6.19,
+      "timeRatio": 4.47,
+      "insRatio": 21.65,
+      "gccCycM": 2.02,
+      "dispCycM": 13.93,
+      "gccIpc": 0.65,
+      "dispIpc": 2.31,
+      "gccLlcMpki": 14.46,
+      "dispLlcMpki": 0.93,
+      "dispBrMissPct": 0.48,
       "dispRssMb": 1.3,
-      "dispPmuCoverage": 0.68,
-      "gccPmuCoverage": 0.07,
-      "pmuCoverage": 0.07,
+      "dispPmuCoverage": 0.77,
+      "gccPmuCoverage": 0.09,
+      "pmuCoverage": 0.09,
       "pmuReliable": false,
-      "dominantSource": "mixed-env-noise"
+      "dominantSource": "dvfs-clock-jitter"
     },
     {
       "task": "mandelbrot",
-      "gccMs": 10.01,
-      "dispMs": 24.43,
-      "timeRatio": 2.44,
-      "insRatio": 2.86,
-      "gccCycM": 37.91,
-      "dispCycM": 95.0,
-      "gccIpc": 1.75,
-      "dispIpc": 1.99,
+      "gccMs": 11.68,
+      "dispMs": 34.08,
+      "timeRatio": 2.92,
+      "insRatio": 2.84,
+      "gccCycM": 38.91,
+      "dispCycM": 111.8,
+      "gccIpc": 1.71,
+      "dispIpc": 1.7,
       "gccLlcMpki": 0.03,
-      "dispLlcMpki": 0.43,
+      "dispLlcMpki": 0.52,
       "dispBrMissPct": 0.56,
       "dispRssMb": 1.4,
-      "dispPmuCoverage": 0.8,
-      "gccPmuCoverage": 0.68,
-      "pmuCoverage": 0.68,
+      "dispPmuCoverage": 0.76,
+      "gccPmuCoverage": 0.8,
+      "pmuCoverage": 0.76,
       "pmuReliable": false,
-      "dominantSource": "memory-layout"
+      "dominantSource": "os-preemption-or-io"
     },
     {
       "task": "regexredux",
@@ -29657,43 +30811,43 @@
     },
     {
       "task": "fasta",
-      "gccMs": 12.75,
-      "dispMs": 20.84,
-      "timeRatio": 1.63,
-      "insRatio": 3.79,
-      "gccCycM": 46.91,
-      "dispCycM": 67.26,
+      "gccMs": 13.56,
+      "dispMs": 29.76,
+      "timeRatio": 2.2,
+      "insRatio": 3.65,
+      "gccCycM": 46.57,
+      "dispCycM": 66.51,
       "gccIpc": 0.58,
-      "dispIpc": 1.51,
-      "gccLlcMpki": 1.09,
-      "dispLlcMpki": 1.1,
-      "dispBrMissPct": 7.22,
+      "dispIpc": 1.49,
+      "gccLlcMpki": 0.33,
+      "dispLlcMpki": 0.79,
+      "dispBrMissPct": 6.96,
       "dispRssMb": 2.2,
-      "dispPmuCoverage": 0.78,
+      "dispPmuCoverage": 0.76,
       "gccPmuCoverage": 0.77,
-      "pmuCoverage": 0.77,
+      "pmuCoverage": 0.76,
       "pmuReliable": false,
-      "dominantSource": "mixed-env-noise"
+      "dominantSource": "os-preemption-or-io"
     },
     {
       "task": "revcomp",
-      "gccMs": 4.02,
-      "dispMs": 14.09,
-      "timeRatio": 3.5,
-      "insRatio": 2.85,
-      "gccCycM": 8.95,
-      "dispCycM": 44.8,
-      "gccIpc": 4.37,
-      "dispIpc": 2.73,
-      "gccLlcMpki": 0.17,
-      "dispLlcMpki": 0.11,
+      "gccMs": 7.43,
+      "dispMs": 22.81,
+      "timeRatio": 3.07,
+      "insRatio": 2.95,
+      "gccCycM": 15.79,
+      "dispCycM": 57.96,
+      "gccIpc": 2.59,
+      "dispIpc": 2.12,
+      "gccLlcMpki": 0.28,
+      "dispLlcMpki": 0.16,
       "dispBrMissPct": 0.15,
       "dispRssMb": 3.0,
       "dispPmuCoverage": 0.78,
-      "gccPmuCoverage": 0.69,
-      "pmuCoverage": 0.69,
+      "gccPmuCoverage": 0.7,
+      "pmuCoverage": 0.7,
       "pmuReliable": false,
-      "dominantSource": "memory-layout"
+      "dominantSource": "os-preemption-or-io"
     }
   ],
   "crossArch": {
@@ -30393,6 +31547,28 @@
             "incrUnchangedMs": 93.1,
             "incrLeafMs": 1285.5,
             "incrSharedMs": 1497.1,
+            "n": 3
+          }
+        }
+      },
+      {
+        "label": "Disp Native (dev)",
+        "lang": "disp",
+        "backend": "disp",
+        "profile": "dev",
+        "sizes": {
+          "32": {
+            "coldMs": 1564.1,
+            "incrUnchangedMs": 1591.3,
+            "incrLeafMs": 1894.8,
+            "incrSharedMs": 2536.3,
+            "n": 3
+          },
+          "128": {
+            "coldMs": 2867.2,
+            "incrUnchangedMs": 2509.1,
+            "incrLeafMs": 2927.9,
+            "incrSharedMs": 3978.1,
             "n": 3
           }
         }

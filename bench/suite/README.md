@@ -138,12 +138,11 @@ Combine all local and imported shards under `bench/suite/runs/` into `merged.jso
 python bench/suite/harness/aggregate.py
 ```
 
-To export a `/status`-compatible paired Disp-vs-C `NativeRun` v2 JSON (validated by `website/src/lib/status/native-measurements.ts`), a multi-language bridge JSON, or the compact privacy-safe `/status` Cross-Compiler Suite payload (`bench-suite-status-v1`):
+To export a multi-language bridge JSON or the compact privacy-safe `/status` Cross-Compiler Suite payload (`bench-suite-status-v1`):
 
 ```bash
 python bench/suite/harness/aggregate.py \
   --export-status-json bench/suite/runs/merged/status-bridge.json \
-  --export-status-native bench/suite/runs/merged/native-v2.json \
   --export-status-suite website/src/lib/status/bench-suite.json
 ```
 

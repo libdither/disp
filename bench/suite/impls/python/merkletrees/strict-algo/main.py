@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import sys
+import time
 
 MASK64 = (1 << 64) - 1
 LEAF_SALT = 0x9E3779B97F4A7C15
@@ -49,7 +51,21 @@ def solve(depth: int) -> str:
 
 def main() -> None:
     depth = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].strip() else 10
-    sys.stdout.write(solve(depth))
+    raw_iters = os.environ.get("BENCH_ITERS", "")
+    try:
+        iters = int(raw_iters) if raw_iters else 0
+    except ValueError:
+        iters = 0
+    if iters > 0:
+        out = ""
+        for _ in range(iters):
+            t0 = time.perf_counter_ns()
+            out = solve(depth)
+            dt = time.perf_counter_ns() - t0
+            sys.stderr.write(f"ITER_NS {dt}\n")
+        sys.stdout.write(out)
+    else:
+        sys.stdout.write(solve(depth))
 
 
 if __name__ == "__main__":

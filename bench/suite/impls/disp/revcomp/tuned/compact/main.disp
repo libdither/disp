@@ -1,0 +1,61 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw let eff_bind := IO.bind
+
+raw let rec init_id := {l, i} =>
+	if (U64.eq(i, 256u)) { l } else { let l1 := Array.set8(l, i, i); init_id(l1, i + 1u) }
+
+raw let rec load_pairs := {l, src, dst} =>
+	if (src.is_nil) { l }
+	else {
+		let s := U64.of_nat(src.head); let d := U64.of_nat(dst.head)
+		let l1 := Array.set8(l, s, d)
+		let l2 := Array.set8(l1, s + 32u, d)
+		load_pairs(l2, src.tail, dst.tail)
+	}
+
+raw let rec copy_hdr := {inp, i, end, out, op} =>
+	if (U64.eq(i, end)) { ((i, op), out) }
+	else {
+		let ch := Array.get8(inp, i)
+		let o1 := Array.set8(out, op, ch)
+		if (U64.eq(ch, 10u)) { ((i + 1u, op + 1u), o1) } else { copy_hdr(inp, i + 1u, end, o1, op + 1u) }
+	}
+
+raw let rec find_hdr := {inp, i, end} =>
+	if (U64.eq(i, end) || U64.eq(Array.get8(inp, i), 62u)) { i } else { find_hdr(inp, i + 1u, end) }
+
+raw let rec emit_rev := {inp, lo, i, out, lut, op, c} =>
+	if (U64.eq(i, lo)) { if (U64.is_zero(c)) { (op, out) } else { let o1 := Array.set8(out, op, 10u); (op + 1u, o1) } }
+	else {
+		let i1 := i - 1u; let ch := Array.get8(inp, i1)
+		if (U64.eq(ch, 10u) || U64.eq(ch, 13u)) { emit_rev(inp, lo, i1, out, lut, op, c) }
+		else {
+			let o1 := Array.set8(out, op, Array.get8(lut, ch))
+			if (U64.eq(c + 1u, 60u)) { let o2 := Array.set8(o1, op + 1u, 10u); emit_rev(inp, lo, i1, o2, lut, op + 2u, 0u) }
+			else { emit_rev(inp, lo, i1, o1, lut, op + 1u, c + 1u) }
+		}
+	}
+
+raw let rec sections := {inp, i, end, out, lut, op} =>
+	if (U64.eq(i, end)) { (op, out) }
+	else {
+		let (io1, o1) := copy_hdr(inp, i, end, out, op)
+		let (s0, op1) := io1
+		let s1 := find_hdr(inp, s0, end)
+		let (op2, o2) := emit_rev(inp, s0, s1, o1, lut, op1, 0u)
+		sections(inp, s1, end, o2, lut, op2)
+	}
+
+raw transform_rc := {_, inp, in_len, out} =>
+	Array.with_zeros(32u, {l0} => {
+		let l1 := init_id(l0, 0u)
+		let lut := load_pairs(l1, "ABCDGHKMNRSTUVWY", "TVGHCDMKNYSAABWR")
+		sections(inp, 0u, in_len, out, lut, 0u)
+	})
+
+raw main := IO.pipe_stdin_buf(0u, t, transform_rc)

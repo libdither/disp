@@ -1,0 +1,100 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/f64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let SM := 4.0 *. 3.141592653589793 *. 3.141592653589793
+raw let DY := 365.24
+
+raw let rec load_b := {b, i, xs} =>
+	if (xs.is_nil) { b }
+	else {
+		let (x, y, z, vx, vy, vz, m) := xs.head
+		let b1 := Array.set(b, i, x); let b2 := Array.set(b1, i + 1u, y); let b3 := Array.set(b2, i + 2u, z)
+		let b4 := Array.set(b3, i + 3u, vx *. DY); let b5 := Array.set(b4, i + 4u, vy *. DY); let b6 := Array.set(b5, i + 5u, vz *. DY)
+		let b7 := Array.set(b6, i + 6u, m *. SM)
+		load_b(b7, i + 7u, xs.tail)
+	}
+
+raw let rec mom := {b, i, o, a} =>
+	if (U64.eq(i, 35u)) { a } else { mom(b, i + 7u, o, a +. Array.get(b, i + o) *. Array.get(b, i + 6u)) }
+
+raw let rec step_j := {b, i, j} =>
+	if (U64.eq(j, 35u)) { b }
+	else {
+		let dx := Array.get(b, i) -. Array.get(b, j)
+		let dy := Array.get(b, i + 1u) -. Array.get(b, j + 1u)
+		let dz := Array.get(b, i + 2u) -. Array.get(b, j + 2u)
+		let d2 := dx *. dx +. dy *. dy +. dz *. dz
+		let mag := 0.01 /. (d2 *. F64.sqrt(d2))
+		let mj := Array.get(b, j + 6u) *. mag; let mi := Array.get(b, i + 6u) *. mag
+		let b1 := Array.set(b, i + 3u, Array.get(b, i + 3u) -. dx *. mj)
+		let b2 := Array.set(b1, i + 4u, Array.get(b1, i + 4u) -. dy *. mj)
+		let b3 := Array.set(b2, i + 5u, Array.get(b2, i + 5u) -. dz *. mj)
+		let b4 := Array.set(b3, j + 3u, Array.get(b3, j + 3u) +. dx *. mi)
+		let b5 := Array.set(b4, j + 4u, Array.get(b4, j + 4u) +. dy *. mi)
+		let b6 := Array.set(b5, j + 5u, Array.get(b5, j + 5u) +. dz *. mi)
+		step_j(b6, i, j + 7u)
+	}
+
+raw let rec step_i := {b, i} =>
+	if (U64.eq(i, 28u)) { b } else { let b1 := step_j(b, i, i + 7u); step_i(b1, i + 7u) }
+
+raw let rec drift := {b, i} =>
+	if (U64.eq(i, 35u)) { b }
+	else {
+		let b1 := Array.set(b, i, Array.get(b, i) +. 0.01 *. Array.get(b, i + 3u))
+		let b2 := Array.set(b1, i + 1u, Array.get(b1, i + 1u) +. 0.01 *. Array.get(b1, i + 4u))
+		let b3 := Array.set(b2, i + 2u, Array.get(b2, i + 2u) +. 0.01 *. Array.get(b2, i + 5u))
+		drift(b3, i + 7u)
+	}
+
+raw let rec step_n := {b, k} =>
+	if (U64.is_zero(k)) { b } else { let b1 := step_i(b, 0u); let b2 := drift(b1, 0u); step_n(b2, k - 1u) }
+
+raw let rec pe := {b, i, j, a} =>
+	if (U64.eq(j, 35u)) { a }
+	else {
+		let dx := Array.get(b, i) -. Array.get(b, j)
+		let dy := Array.get(b, i + 1u) -. Array.get(b, j + 1u)
+		let dz := Array.get(b, i + 2u) -. Array.get(b, j + 2u)
+		pe(b, i, j + 7u, a -. Array.get(b, i + 6u) *. Array.get(b, j + 6u) /. F64.sqrt(dx *. dx +. dy *. dy +. dz *. dz))
+	}
+
+raw let rec energy := {b, i, a} =>
+	if (U64.eq(i, 35u)) { a }
+	else {
+		let vx := Array.get(b, i + 3u); let vy := Array.get(b, i + 4u); let vz := Array.get(b, i + 5u)
+		energy(b, i + 7u, pe(b, i, i + 7u, a +. 0.5 *. Array.get(b, i + 6u) *. (vx *. vx +. vy *. vy +. vz *. vz)))
+	}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (e0, e1) := Array.with_zeros(35u, {b} => {
+		let b1 := load_b(b, 7u, [
+			(4.84143144246472090e+00, -1.16032004402742839e+00, -1.03622044471123109e-01, 1.66007664274403694e-03, 7.69901118419740425e-03, -6.90460016972063023e-05, 9.54791938424326609e-04),
+			(8.34336671824457987e+00, 4.12479856412430479e+00, -4.03523417114321381e-01, -2.76742510726862411e-03, 4.99852801234917238e-03, 2.30417297573763929e-05, 2.85885980666130812e-04),
+			(1.28943695621391310e+01, -1.51111514016986312e+01, -2.23307578892655734e-01, 2.96460137564761618e-03, 2.37847173959480950e-03, -2.96589568540237556e-05, 4.36624404335156298e-05),
+			(1.53796971148509165e+01, -2.59193146099879641e+01, 1.79258772950371181e-01, 2.68067772490389322e-03, 1.62824170038242295e-03, -9.51592254519715870e-05, 5.15138902046611451e-05)
+		])
+		let b2 := Array.set(b1, 3u, -.(mom(b1, 7u, 3u, 0.0) /. SM))
+		let b3 := Array.set(b2, 4u, -.(mom(b2, 7u, 4u, 0.0) /. SM))
+		let b4 := Array.set(b3, 5u, -.(mom(b3, 7u, 5u, 0.0) /. SM))
+		let b0 := Array.set(b4, 6u, SM)
+		let e0 := energy(b0, 0u, 0.0)
+		let bf := step_n(b0, n)
+		(e0, energy(bf, 0u, 0.0))
+	})
+	raw_str_concat([Bytes.fmt_f64(e0, 9u), [10], Bytes.fmt_f64(e1, 9u), [10]])
+}
+
+raw main := {
+	args <- IO.args
+	IO.write_bytes(solve(if (args.is_nil) { "1000" } else { args.head }))
+}

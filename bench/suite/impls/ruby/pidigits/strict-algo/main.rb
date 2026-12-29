@@ -39,4 +39,17 @@ def solve(n)
 end
 
 n = (ARGV[0] && !ARGV[0].strip.empty?) ? ARGV[0].to_i : 30
-$stdout.write(solve(n))
+raw_iters = ENV["BENCH_ITERS"]
+iters = raw_iters && !raw_iters.empty? ? (Integer(raw_iters, 10) rescue 0) : 0
+if iters > 0
+  out = nil
+  iters.times do
+    t0 = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
+    out = solve(n)
+    dt = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) - t0
+    $stderr.write("ITER_NS #{dt}\n")
+  end
+  $stdout.write(out)
+else
+  $stdout.write(solve(n))
+end

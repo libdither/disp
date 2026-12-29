@@ -1,23 +1,14 @@
-import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 public final class Main {
-    public static void main(String[] args) throws IOException {
-        int n = 200;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 1) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static byte[] solve(int n) throws IOException {
         int rowBytes = (n + 7) / 8;
         double invN = 2.0 / (double) n;
         byte[] rowBuf = new byte[rowBytes];
 
-        BufferedOutputStream out = new BufferedOutputStream(System.out, 65536);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(n * rowBytes + 32);
         out.write(("P4\n" + n + " " + n + "\n").getBytes(StandardCharsets.US_ASCII));
 
         for (int y = 0; y < n; y++) {
@@ -57,6 +48,37 @@ public final class Main {
             }
             out.write(rowBuf, 0, rowBytes);
         }
-        out.flush();
+        return out.toByteArray();
+    }
+
+    public static void main(String[] args) throws IOException {
+        int n = 200;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 1) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        byte[] out;
+        if (iters > 0) {
+            out = new byte[0];
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+        } else {
+            out = solve(n);
+        }
+        System.out.write(out);
+        System.out.flush();
     }
 }

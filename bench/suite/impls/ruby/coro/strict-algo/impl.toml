@@ -2,3 +2,4 @@ entry = "main.rb"
 sources = ["main.rb"]
 tracks = ["strict-algo"]
 badges = []
+jit_harness = true

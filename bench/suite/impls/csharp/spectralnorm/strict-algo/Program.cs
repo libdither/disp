@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 
 class Program
@@ -41,15 +42,8 @@ class Program
         MulAtv(n, tmp, atav);
     }
 
-    static void Main(string[] args)
+    static string Solve(int n)
     {
-        int n = 100;
-        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
-        {
-            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 1)
-                n = v;
-        }
-
         double[] u = new double[n];
         double[] vArr = new double[n];
         double[] tmp = new double[n];
@@ -69,6 +63,38 @@ class Program
             vv += vArr[i] * vArr[i];
         }
 
-        Console.Write(Math.Sqrt(vBv / vv).ToString("F9", CultureInfo.InvariantCulture) + "\n");
+        return Math.Sqrt(vBv / vv).ToString("F9", CultureInfo.InvariantCulture) + "\n";
+    }
+
+    static void Main(string[] args)
+    {
+        int n = 100;
+        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+        {
+            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 1)
+                n = v;
+        }
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            string result = "";
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+            Console.Write(result);
+        }
+        else
+        {
+            Console.Write(Solve(n));
+        }
     }
 }

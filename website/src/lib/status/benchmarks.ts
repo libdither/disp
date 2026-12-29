@@ -98,6 +98,11 @@ export interface BenchmarkVariantRow {
   tcbLoc?: number
   verifSpeed?: number
   speedRatio?: number
+  jitSteadyMs?: number
+  jitClass?: string
+  warmElapsedSec?: number
+  warmTimeMs?: number
+  warmSpeedRatio?: number
   hv: number | null
   codeUrl?: string
   sourceFile?: string
@@ -164,6 +169,10 @@ export interface D1Stats {
   geoMemMb: number
   frontierSS: [number, number][]
   frontierSM: [number, number][]
+  warmFastestSpeed?: number
+  warmHv?: number
+  frontierSSWarm?: [number, number][]
+  frontierSMWarm?: [number, number][]
 }
 
 export interface D2Stats {
@@ -232,6 +241,8 @@ export interface HvLangRow {
   univSafeHv: number | null
   qualities: Record<QualityId, QualityScore>
   qualitiesSafe?: Partial<Record<QualityId, QualityScore>>
+  warmSpeed?: QualityScore
+  jitMeasured?: boolean
   d1: D1Stats | null
   d2: D2Stats | null
   d3: D3Stats | null
@@ -286,13 +297,30 @@ export interface DispD4Run {
   sourceFile: string
 }
 
-export type DispNativeElfRun = ReturnType<typeof import('./native-measurements.js').summarize>
+export interface DispNativeElfRun {
+  key: string
+  name: string
+  category: string
+  isClbg: boolean
+  sourceFile: string
+  medianMs: number
+  cMedianMs: number | null
+  ratioVsC: number | null
+  ratio95: [number, number] | null
+  compileMs: number | null
+  maxRssMb: number | null
+  dispGzBytes: number | null
+  elfBytes: number | null
+  track: string
+}
 
 export interface DispNativeSummary {
   recordedAt: string
   revision: string
-  machine: import('./native-measurements.js').NativeRun['machine']
-  warmups: number
+  machine: string
+  cpuModel: string
+  workload: string
+  totalTrials: number
   totalCount: number
   clbgCount: number
   clbgGeoRatioVsC: number | null

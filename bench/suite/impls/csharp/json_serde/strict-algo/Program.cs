@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
@@ -435,6 +436,32 @@ class Program
         return h;
     }
 
+    static string Solve(int n)
+    {
+        ByteBuf s = GenerateJSON(n);
+        var p = new Parser(s.Data, s.Len);
+        JVal ast = p.ParseValue();
+        if (ast == null) return null;
+        p.SkipWS();
+        if (p.Pos != s.Len) return null;
+
+        _walkNodes = 0UL;
+        _walkIntSum = 0UL;
+        Walk(ast);
+
+        var s2 = new ByteBuf(s.Len);
+        Serialize(s2, ast);
+        if (!s2.EqualsBytes(s.Data, s.Len)) return null;
+
+        ulong hash = Fnv1a64(s2.Data, s2.Len);
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "{0} {1} {2} {3}\n",
+            s2.Len, _walkNodes, _walkIntSum,
+            hash.ToString("x16", CultureInfo.InvariantCulture)
+        );
+    }
+
     static int Main(string[] args)
     {
         int n = 50;
@@ -444,28 +471,30 @@ class Program
                 n = v;
         }
 
-        ByteBuf s = GenerateJSON(n);
-        var p = new Parser(s.Data, s.Len);
-        JVal ast = p.ParseValue();
-        if (ast == null) return 1;
-        p.SkipWS();
-        if (p.Pos != s.Len) return 1;
-
-        _walkNodes = 0UL;
-        _walkIntSum = 0UL;
-        Walk(ast);
-
-        var s2 = new ByteBuf(s.Len);
-        Serialize(s2, ast);
-        if (!s2.EqualsBytes(s.Data, s.Len)) return 1;
-
-        ulong hash = Fnv1a64(s2.Data, s2.Len);
-        Console.Write(string.Format(
-            CultureInfo.InvariantCulture,
-            "{0} {1} {2} {3}\n",
-            s2.Len, _walkNodes, _walkIntSum,
-            hash.ToString("x16", CultureInfo.InvariantCulture)
-        ));
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        string result;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            result = null;
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                if (result == null) return 1;
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+        }
+        else
+        {
+            result = Solve(n);
+            if (result == null) return 1;
+        }
+        Console.Write(result);
         return 0;
     }
 }

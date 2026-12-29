@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 
 class Program
@@ -89,15 +90,8 @@ class Program
         }
     }
 
-    static void Main(string[] args)
+    static string Solve(ulong n)
     {
-        ulong n = 2000UL;
-        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
-        {
-            if (ulong.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong v))
-                n = v;
-        }
-
         var cache = new LruCache();
         ulong state = 0x123456789ABCDEF0UL;
         ulong checksum = 0xCBF29CE484222325UL;
@@ -133,11 +127,43 @@ class Program
             checksum = (checksum ^ ((cache.Keys[cur] << 32) | cache.Vals[cur])) * FnvPrime;
         }
 
-        Console.Write(string.Format(
+        return string.Format(
             CultureInfo.InvariantCulture,
             "{0} {1} {2} {3} {4}\n",
             hits, misses, evictions, cache.Size,
             checksum.ToString("x16", CultureInfo.InvariantCulture)
-        ));
+        );
+    }
+
+    static void Main(string[] args)
+    {
+        ulong n = 2000UL;
+        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+        {
+            if (ulong.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong v))
+                n = v;
+        }
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            string result = "";
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+            Console.Write(result);
+        }
+        else
+        {
+            Console.Write(Solve(n));
+        }
     }
 }

@@ -1,5 +1,6 @@
-import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.util.Arrays;
 
 public final class Main {
@@ -19,7 +20,7 @@ public final class Main {
         return comp;
     }
 
-    private static void flushRevComp(BufferedOutputStream out, byte[] seq, int len, byte[] comp) throws IOException {
+    private static void flushRevComp(OutputStream out, byte[] seq, int len, byte[] comp) throws IOException {
         if (len == 0) return;
         for (int i = 0, j = len - 1; i <= j; i++, j--) {
             byte bi = seq[i];
@@ -34,10 +35,8 @@ public final class Main {
         }
     }
 
-    public static void main(String[] args) throws IOException {
-        byte[] comp = buildCompTable();
-        byte[] raw = System.in.readAllBytes();
-        BufferedOutputStream out = new BufferedOutputStream(System.out, 65536);
+    private static byte[] solve(byte[] raw, byte[] comp) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(1024, raw.length + 64));
 
         byte[] seq = new byte[Math.max(1024, Math.min(raw.length, 1 << 20))];
         int seqLen = 0;
@@ -69,6 +68,30 @@ public final class Main {
             }
         }
         flushRevComp(out, seq, seqLen, comp);
-        out.flush();
+        return out.toByteArray();
+    }
+
+    public static void main(String[] args) throws IOException {
+        byte[] comp = buildCompTable();
+        byte[] raw = System.in.readAllBytes();
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        byte[] out;
+        if (iters > 0) {
+            out = new byte[0];
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(raw, comp);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+        } else {
+            out = solve(raw, comp);
+        }
+        System.out.write(out);
+        System.out.flush();
     }
 }

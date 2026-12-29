@@ -1,0 +1,7 @@
+entry = "Main.lean"
+sources = ["Main.lean"]
+tracks = ["tuned"]
+variant = "fast"
+badges = []
+backends = ["lean"]
+profiles = ["opt"]

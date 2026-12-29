@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 
@@ -31,15 +32,8 @@ class Program
         return new Node(null, null);
     }
 
-    static void Main(string[] args)
+    static string Solve(int n)
     {
-        int n = 10;
-        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
-        {
-            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 0)
-                n = v;
-        }
-
         const int minDepth = 4;
         int maxDepth = Math.Max(minDepth + 2, n);
         int stretchDepth = maxDepth + 1;
@@ -64,6 +58,38 @@ class Program
 
         sb.Append("long lived tree of depth ").Append(maxDepth)
           .Append("\t check: ").Append(longLivedTree.Check()).Append('\n');
-        Console.Write(sb.ToString());
+        return sb.ToString();
+    }
+
+    static void Main(string[] args)
+    {
+        int n = 10;
+        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+        {
+            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 0)
+                n = v;
+        }
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            string result = "";
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+            Console.Write(result);
+        }
+        else
+        {
+            Console.Write(Solve(n));
+        }
     }
 }

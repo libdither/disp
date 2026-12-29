@@ -80,8 +80,10 @@ export const ALL_METRIC_IDS: MetricId[] = [
 
 export const VALID_METRIC_SET = new Set<string>(ALL_METRIC_IDS)
 
-export const DEFAULT_Y_SET: MetricId[] = ['speed', 'memory', 'size', 'startup', 'webRps']
-export const DEFAULT_X_SET: MetricId[] = ['safety']
+export const PERF_Y_SET: MetricId[] = ['startup', 'compileTime', 'speed', 'memory']
+export const OVERALL_Y_SET: MetricId[] = ['speed', 'memory', 'size', 'startup', 'webRps']
+export const DEFAULT_Y_SET: MetricId[] = PERF_Y_SET
+export const DEFAULT_X_SET: MetricId[] = ['size']
 export const DEFAULT_PROFILE_ORDER: MetricId[] = ['safety', 'speed', 'memory', 'size', 'startup', 'compileTime', 'changeLocality', 'webRps', 'proofs']
 
 export const METRIC_DEFS: Record<MetricId, MetricDef> = {
@@ -245,9 +247,16 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
 
 export const AXIS_PRESETS: AxisPreset[] = [
   {
+    id: 'perf-size',
+    label: 'Perf vs size',
+    y: PERF_Y_SET,
+    x: ['size'],
+    note: 'Performance averages available scores for startup, compile time, speed, and memory (0–100) against compressed code size.',
+  },
+  {
     id: 'overall',
     label: 'Overall vs safety',
-    y: DEFAULT_Y_SET,
+    y: OVERALL_Y_SET,
     x: ['safety'],
     note: 'Overall averages available scores for speed, memory, code size, startup and web throughput.',
   },
@@ -346,11 +355,12 @@ export function readLangMetric(
   l: HvLangRow,
   id: MetricId,
   strictSafe: boolean,
+  warmJit = false,
 ): { raw: number | null; norm: number | null } {
   const q = (qid: keyof HvLangRow['qualities']) => (strictSafe && l.qualitiesSafe?.[qid]) || l.qualities[qid]
   switch (id) {
     case 'speed': {
-      const qs = q('speed')
+      const qs = warmJit && l.warmSpeed ? l.warmSpeed : q('speed')
       return { raw: qs.rawValue, norm: qs.score }
     }
     case 'memory': {
@@ -403,11 +413,12 @@ export function evalAxisSet(
   l: HvLangRow,
   strictSafe: boolean,
   requireAll = false,
+  warmJit = false,
 ): AxisEval | null {
   if (set.length === 0) return null
   if (set.length === 1) {
     const def = METRIC_DEFS[set[0]!]
-    const cell = readLangMetric(l, def.id, strictSafe)
+    const cell = readLangMetric(l, def.id, strictSafe, warmJit)
     if (cell.raw == null) return null
     return {
       val: cell.raw,
@@ -420,7 +431,7 @@ export function evalAxisSet(
   }
   const vals: number[] = []
   for (const id of set) {
-    const cell = readLangMetric(l, id, strictSafe)
+    const cell = readLangMetric(l, id, strictSafe, warmJit)
     if (cell.norm != null) vals.push(cell.norm)
   }
   if (vals.length === 0) return null
@@ -466,12 +477,15 @@ export function buildAxisSpec(set: MetricId[], isX: boolean): AxisSpec {
       isIndex: false,
     }
   }
-  const shortNames =
-    set.length >= 4 && sameMetricSet(set, DEFAULT_Y_SET)
+  const isPerf = sameMetricSet(set, PERF_Y_SET)
+  const isOverall = sameMetricSet(set, OVERALL_Y_SET)
+  const shortNames = isPerf
+    ? 'Performance'
+    : isOverall
       ? 'Overall Capabilities'
       : set.map(id => METRIC_DEFS[id].short).join(' + ')
   return {
-    title: set.length >= 4 && sameMetricSet(set, DEFAULT_Y_SET) ? 'Overall Capabilities' : `${shortNames} Index`,
+    title: isPerf ? 'Performance' : isOverall ? 'Overall Capabilities' : `${shortNames} Index`,
     scale: 'linear',
     min: 0,
     max: 100,

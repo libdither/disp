@@ -401,16 +401,7 @@ public final class Main {
         return h;
     }
 
-    public static void main(String[] args) {
-        int n = 50;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 0) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static String solve(int n) {
         ByteBuf s = generateJSON(n);
         Parser p = new Parser(s.data, s.len);
         JVal ast = p.parseValue();
@@ -433,7 +424,36 @@ public final class Main {
         }
 
         long hash = fnv1a64(s2.data, s2.len);
-        System.out.printf(Locale.ROOT, "%d %d %s %016x\n",
+        return String.format(Locale.ROOT, "%d %d %s %016x\n",
             s2.len, walkNodes, Long.toUnsignedString(walkIntSum), hash);
+    }
+
+    public static void main(String[] args) {
+        int n = 50;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 0) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(n));
+        }
     }
 }

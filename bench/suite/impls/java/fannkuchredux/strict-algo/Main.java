@@ -1,14 +1,5 @@
 public final class Main {
-    public static void main(String[] args) {
-        int n = 7;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 1) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static String solve(int n) {
         int[] perm = new int[n];
         int[] perm1 = new int[n];
         int[] count = new int[n];
@@ -54,8 +45,7 @@ public final class Main {
 
             while (true) {
                 if (r == n) {
-                    System.out.print(checksum + "\nPfannkuchen(" + n + ") = " + maxFlips + "\n");
-                    return;
+                    return checksum + "\nPfannkuchen(" + n + ") = " + maxFlips + "\n";
                 }
                 int perm0 = perm1[0];
                 for (int i = 0; i < r; i++) {
@@ -69,6 +59,35 @@ public final class Main {
                 r++;
             }
             permCount++;
+        }
+    }
+
+    public static void main(String[] args) {
+        int n = 7;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 1) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(n));
         }
     }
 }

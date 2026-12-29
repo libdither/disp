@@ -119,8 +119,8 @@
       langId: 'disp-today',
       langLabel: 'Disp (today)',
       tier: 4,
-      variant: `${r.params} · ${r.elfBytes.toLocaleString()} B ELF64`,
-      metrics: `${r.medianMs.toFixed(2)} ms${r.ratioVsC != null ? ` (${r.ratioVsC < 10 ? r.ratioVsC.toFixed(2) : r.ratioVsC.toFixed(1)}× vs ${r.cEntry ?? 'CLBG gcc'})` : ''} · ${r.maxRssMb.toFixed(2)} MB · ${r.dispGzBytes} B gz`,
+      variant: `${r.track}${r.elfBytes != null ? ` · ${r.elfBytes.toLocaleString()} B ELF64` : ''}`,
+      metrics: `${r.medianMs.toFixed(2)} ms${r.ratioVsC != null ? ` (${r.ratioVsC < 10 ? r.ratioVsC.toFixed(2) : r.ratioVsC.toFixed(1)}× vs GCC -O2)` : ''}${r.maxRssMb != null ? ` · ${r.maxRssMb.toFixed(2)} MB` : ''}${r.dispGzBytes != null ? ` · ${r.dispGzBytes} B gz` : ''}`,
       sourceFile: r.sourceFile,
       codeUrl: `${nativeRepo}/${r.sourceFile}`,
     })
@@ -149,7 +149,7 @@
         Reference Bounds {openTab === 'bounds' ? '▴' : '▾'}
       </button>
       <button type="button" role="tab" aria-selected={openTab === 'elf'} class="mini-btn" class:active={openTab === 'elf'} onclick={() => toggleTab('elf')}>
-        Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? 11}) {openTab === 'elf' ? '▴' : '▾'}
+        Native ELF64 ({summary.selfRunCounts.dispNativeElf ?? native?.totalCount ?? 15}) {openTab === 'elf' ? '▴' : '▾'}
       </button>
     </div>
   </div>
@@ -167,16 +167,16 @@
         <BenchSuiteComp suite={suiteData} />
       {:else if openTab === 'elf' && native}
         <div class="sub-head">
-          <span class="run-heading"><Evidence kind="Direct" /> <strong>Pure Disp vs Official 4-Core CLBG C</strong> · {native.recordedAt.slice(0, 10)}</span>
+          <span class="run-heading"><Evidence kind="Direct" /> <strong>Pure Disp Native x86-64 ELF64 vs. Single-Threaded GCC -O2</strong> · {native.recordedAt.slice(0, 10)}</span>
           <span class="run-links">
-            <a class="ext-link" href={`${nativeRepo}/bench/clbg/README.md`} target="_blank" rel="noreferrer">CLBG docs ↗</a>
-            <a class="ext-link" href={`${nativeRepo}/scripts/bench-clbg.py`} target="_blank" rel="noreferrer">Harness ↗</a>
-            <a class="ext-link" href={`${base}/benchmarks/native.json`} download>Raw samples ↓</a>
+            <a class="ext-link" href={`${nativeRepo}/bench/suite/README.md`} target="_blank" rel="noreferrer">Suite docs ↗</a>
+            <a class="ext-link" href={`${nativeRepo}/bench/suite/harness/runner.py`} target="_blank" rel="noreferrer">Harness ↗</a>
+            <a class="ext-link" href={`${nativeRepo}/bench/clbg/README.md`} target="_blank" rel="noreferrer">CLBG sources ↗</a>
           </span>
         </div>
         <p class="run-note">
-          All {native.totalCount} workloads passed full-output checks. The times are medians.
-          <strong>1×</strong> means equal time. Lower is faster. Select a row for Disp source.
+          All {native.totalCount} workloads passed exact oracle output checks via <code>bench/suite/</code> ({native.workload} workload on <code>{native.machine}</code>).
+          <strong>1×</strong> matches single-threaded GCC -O2. Select any row to inspect Disp source.
         </p>
         <div class="tbl-wrap">
           <table class="data-tbl native">
@@ -184,10 +184,10 @@
               <tr>
                 <th>Benchmark</th>
                 <th class="r">Disp <small>ms</small></th>
-                <th class="r">C <small>ms</small></th>
-                <th class="r">Disp / C <small>95% CI</small></th>
-                <th class="r extra">Disp p90 <small>ms</small></th>
-                <th class="r extra">Peak RSS <small>Disp · MiB</small></th>
+                <th class="r">GCC -O2 <small>ms</small></th>
+                <th class="r">Disp / GCC <small>95% CI</small></th>
+                <th class="r extra">Compile <small>ms</small></th>
+                <th class="r extra">Peak RSS <small>MiB</small></th>
                 <th class="r extra">Code <small>gzip · B</small></th>
                 <th class="r extra">ELF64 <small>bytes</small></th>
               </tr>
@@ -198,42 +198,37 @@
                   class="click-row"
                   role="button"
                   tabindex="0"
-                  title={`${r.params} · Disp ${r.workers}t vs ${r.cEntry ?? 'C'} ${r.cWorkers ?? 1}t · ${r.reps} pairs · ${r.sourceFile}`}
+                  title={`${r.category} · ${r.track} · ${r.sourceFile}`}
                   onclick={() => openDispElfCode(r)}
                   onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openDispElfCode(r) } }}
                 >
-                  <td class="name-link bold">{r.name}<small class="extra">{r.params} · Disp {r.workers}t vs {r.cEntry ?? 'C'} ({r.cWorkers ?? 1}t) · {r.reps} pairs</small></td>
+                  <td class="name-link bold">{r.name}<small class="extra">{r.category} · {r.track}</small></td>
                   <td class="r mono">{r.medianMs.toFixed(2)}</td>
-                  <td class="r mono">{r.cMedianMs?.toFixed(2)}</td>
+                  <td class="r mono">{r.cMedianMs != null ? r.cMedianMs.toFixed(2) : '—'}</td>
                   <td class="r mono bold" class:ok={r.ratio95 && r.ratio95[1] < 1}>
                     {r.ratioVsC != null ? `${r.ratioVsC < 10 ? r.ratioVsC.toFixed(2) : r.ratioVsC.toFixed(1)}×` : '—'}
                     {#if r.ratio95}<small>{r.ratio95[0] < 10 ? r.ratio95[0].toFixed(2) : r.ratio95[0].toFixed(1)}–{r.ratio95[1] < 10 ? r.ratio95[1].toFixed(2) : r.ratio95[1].toFixed(1)}</small>{/if}
                   </td>
-                  <td class="r mono extra">{r.p90Ms.toFixed(2)}</td>
-                  <td class="r mono extra">{r.maxRssMb.toFixed(2)}</td>
-                  <td class="r mono extra">{r.dispGzBytes.toLocaleString()}</td>
-                  <td class="r mono extra">{r.elfBytes.toLocaleString()}</td>
+                  <td class="r mono extra">{r.compileMs != null ? Math.round(r.compileMs).toLocaleString() : '—'}</td>
+                  <td class="r mono extra">{r.maxRssMb != null ? r.maxRssMb.toFixed(2) : '—'}</td>
+                  <td class="r mono extra">{r.dispGzBytes != null ? r.dispGzBytes.toLocaleString() : '—'}</td>
+                  <td class="r mono extra">{r.elfBytes != null ? r.elfBytes.toLocaleString() : '—'}</td>
                 </tr>
               {/each}
             </tbody>
             <tfoot>
               <tr class="summary-row">
-                <td colspan="3">10-task geometric mean</td>
+                <td colspan="3">{native.clbgCount}-task numeric geometric mean</td>
                 <td class="r mono bold">{native.clbgGeoRatioVsC != null ? `${native.clbgGeoRatioVsC < 10 ? native.clbgGeoRatioVsC.toFixed(2) : native.clbgGeoRatioVsC.toFixed(1)}×` : '—'}</td>
-                <td class="extra muted" colspan="4">Excludes helloworld</td>
+                <td class="extra muted" colspan="4">Sourced directly from bench-suite.json (all {native.totalCount} Disp ELF64 binaries)</td>
               </tr>
             </tfoot>
           </table>
         </div>
         <details class="run-notes">
-          <summary>Machine, uncertainty and calibration</summary>
-          <p>{native.machine.cpu} · {native.machine.logicalCpus} logical CPUs (pinned to {native.machine.cThreads ?? 4} physical cores to match CLBG) · {native.machine.system} · {native.machine.compiler} · <code>{native.machine.flags.join(' ')}</code></p>
-          <p>Each workload uses {native.rows.find(r => r.isClbg)?.reps} pairs ({native.rows.find(r => r.category === 'startup')?.reps} for startup)
-            after {native.warmups} warm-up pairs. Pure single-threaded Disp and the pinned official CLBG <code>gcc</code> submission take turns running first in fresh processes on the exact same input and verified identical stdout.
-            The 95% confidence interval uses 2,000 paired bootstrap resamples of the ratio of medians.
-            It describes variation within this run. P90 is the time that 90% of samples finished within.</p>
-          <p>All 10 numeric tasks are pure ordinary Disp (<code>bench/clbg/*.disp</code>, zero manual x86 assembly or staged DSL) compiled via certified unboxed <code>U64</code>/<code>F64</code> lowering with translation-validated <code>@x86</code> views; <code>helloworld</code> uses the kernel-checked IO path.
-            This standalone table preserves exact emitted ELF64 binary sizes and Disp-vs-C ratios from <code>native.json</code>; all cross-language charts above use direct same-hardware measurements from <code>bench/suite/</code> with zero external calibration.</p>
+          <summary>Machine and provenance</summary>
+          <p>{native.cpuModel} · <code>{native.machine}</code> · {native.workload} workload · {native.totalTrials.toLocaleString()} total suite trials across all languages.</p>
+          <p>All {native.totalCount} Disp programs compile directly to standalone x86-64 ELF64 binaries via <code>disp build --mode=io</code> (zero libc runtime dependency) and run interleaved in the same RCBD campaigns against single-threaded GCC -O2 on identical inputs with exact oracle stdout verification.</p>
         </details>
 
       {:else if openTab === 'proofs' && numbersData}

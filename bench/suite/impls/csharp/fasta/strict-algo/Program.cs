@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -81,15 +82,9 @@ class Program
         _seed = s;
     }
 
-    static void Main(string[] args)
+    static byte[] Solve(int n)
     {
-        int n = 1000;
-        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
-        {
-            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 0)
-                n = v;
-        }
-
+        _seed = 42;
         byte[] iubChars = { (byte)'a', (byte)'c', (byte)'g', (byte)'t', (byte)'B', (byte)'D', (byte)'H', (byte)'K', (byte)'M', (byte)'N', (byte)'R', (byte)'S', (byte)'V', (byte)'W', (byte)'Y' };
         double[] iubProbs = {
             0.27, 0.12, 0.12, 0.27,
@@ -107,11 +102,45 @@ class Program
         MakeCumulative(iubProbs);
         MakeCumulative(hsProbs);
 
-        using var stdout = Console.OpenStandardOutput();
-        using var output = new BufferedStream(stdout, 65536);
+        using var output = new MemoryStream(Math.Max(1024, n * 11));
         RepeatFasta(output, ">ONE Homo sapiens alu\n", Alu, 2 * n);
         RandomFasta(output, ">TWO IUB ambiguity codes\n", iubChars, iubProbs, 3 * n);
         RandomFasta(output, ">THREE Homo sapiens frequency\n", hsChars, hsProbs, 5 * n);
-        output.Flush();
+        return output.ToArray();
+    }
+
+    static void Main(string[] args)
+    {
+        int n = 1000;
+        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+        {
+            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 0)
+                n = v;
+        }
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        byte[] result;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            result = Array.Empty<byte>();
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+        }
+        else
+        {
+            result = Solve(n);
+        }
+        using var stdout = Console.OpenStandardOutput();
+        stdout.Write(result, 0, result.Length);
+        stdout.Flush();
     }
 }

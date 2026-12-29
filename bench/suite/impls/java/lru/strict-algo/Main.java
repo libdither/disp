@@ -90,15 +90,7 @@ public final class Main {
         }
     }
 
-    public static void main(String[] args) {
-        long n = 2000L;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                n = Long.parseUnsignedLong(args[0]);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static String solve(long n) {
         LruCache cache = new LruCache();
         long state = 0x123456789ABCDEF0L;
         long checksum = 0xCBF29CE484222325L;
@@ -131,6 +123,34 @@ public final class Main {
             checksum = (checksum ^ packed) * FNV_PRIME;
         }
 
-        System.out.printf(Locale.ROOT, "%d %d %d %d %016x\n", hits, misses, evictions, cache.size, checksum);
+        return String.format(Locale.ROOT, "%d %d %d %d %016x\n", hits, misses, evictions, cache.size, checksum);
+    }
+
+    public static void main(String[] args) {
+        long n = 2000L;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                n = Long.parseUnsignedLong(args[0]);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(n));
+        }
     }
 }

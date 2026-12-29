@@ -16,7 +16,6 @@
 ///   - `website/src/lib/status/status-numbers.json`   (full self-run tables + external snapshots for the Status ledger)
 ///   - `website/src/lib/status/benchmark-variants.json` (per-benchmark variant rows for single-task drilldowns)
 
-import { matchedResults, type NativeRun } from "../src/lib/status/native-measurements.js"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -35,6 +34,8 @@ import type {
   DispD3Run,
   DispD4Run,
   DispD5Theorem,
+  DispNativeElfRun,
+  DispNativeSummary,
   DomainMeta,
   ExternalClbgSnapshotRow,
   ExternalD5SnapshotRow,
@@ -87,6 +88,8 @@ interface SuiteVariant {
   loc: number | null
   binaryBytes: number | null
   sourceFile: string | null
+  jitSteadyMs?: number | null
+  jitClass?: string | null
 }
 
 interface SuiteMatrixRow {
@@ -107,6 +110,8 @@ interface SuiteMatrixRow {
     track?: string
     badges?: string[]
     sourceFile?: string | null
+    jitSteadyMs?: number | null
+    jitClass?: string | null
   }>
   variants?: SuiteVariant[]
 }
@@ -544,11 +549,6 @@ for (const m of LANG_META) {
   if (m.suiteLang) suiteLangToCanonical.set(m.suiteLang, m.id)
 }
 
-// ─── Self-Run Input Loader (retained for Disp Native ELF64 ledger tab) ─────────
-
-const nativeRun = JSON.parse(readFileSync(resolve(HERE, "../static/benchmarks/native.json"), "utf8")) as NativeRun
-const nativeRows = matchedResults(nativeRun)
-
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
 
 async function fetchText(url: string): Promise<string> {
@@ -626,6 +626,10 @@ interface LocalSub {
   safe: boolean
   effMs: number
   elapsedSec: number
+  jitSteadyMs: number | null
+  jitClass: string | null
+  warmMs: number
+  warmElapsedSec: number
   memMb: number
   gzBytes: number
   compileMs: number | null
@@ -664,6 +668,8 @@ function loadLocalSuite() {
               loc: c.loc ?? null,
               binaryBytes: c.binaryBytes ?? null,
               sourceFile: c.sourceFile ?? null,
+              jitSteadyMs: c.jitSteadyMs ?? null,
+              jitClass: c.jitClass ?? null,
             }
           })
     const out: LocalSub[] = []
@@ -672,6 +678,11 @@ function loadLocalSuite() {
       if (!langId) continue
       if (!Number.isFinite(v.ratio) || v.ratio <= 0) continue
       const effMs = gccBaseMs * v.ratio
+      const cellFallback = v.track === "strict-algo" && v.profile === "opt" ? row.cells[v.backend] : undefined
+      const rawJit = v.jitSteadyMs ?? cellFallback?.jitSteadyMs ?? null
+      const jitSteadyMs = typeof rawJit === "number" && Number.isFinite(rawJit) && rawJit > 0 ? rawJit : null
+      const jitClass = jitSteadyMs != null ? (v.jitClass ?? cellFallback?.jitClass ?? null) : null
+      const warmMs = jitSteadyMs ?? effMs
       const memMb = Math.max(0.2, v.rssMb ?? 1.0)
       const gzBytes = Math.max(100, v.gzBytes ?? 400)
       const badges = v.badges ?? []
@@ -689,6 +700,10 @@ function loadLocalSuite() {
         safe,
         effMs,
         elapsedSec: effMs / 1000,
+        jitSteadyMs,
+        jitClass,
+        warmMs,
+        warmElapsedSec: warmMs / 1000,
         memMb,
         gzBytes,
         compileMs: v.compileMs,
@@ -740,6 +755,10 @@ function loadLocalSuite() {
         safe: true,
         effMs: tBest * 1000,
         elapsedSec: tBest,
+        jitSteadyMs: null,
+        jitClass: null,
+        warmMs: tBest * 1000,
+        warmElapsedSec: tBest,
         memMb: 2.0,
         gzBytes: 520,
         compileMs: 150,
@@ -754,20 +773,25 @@ function loadLocalSuite() {
     stats: D1Stats
     taskEntries: Record<string, TaskEntry>
     speedRatios: number[]
+    warmSpeedRatios: number[] | null
     memNorm: number
   } | null {
     const byTask = d1SubsByLangTask.get(langId)
     if (!byTask || byTask.size < activeD1Tasks.length) return null
 
+    const hasJit = activeD1Tasks.some(t => (byTask.get(t.key) ?? []).some(s => s.jitSteadyMs != null))
     const taskHvs: number[] = []
+    const taskWarmHvs: number[] = []
     const taskHv1pts: number[] = []
     const fastestSpeeds: number[] = []
+    const warmFastestSpeeds: number[] = []
     const compactGzs: number[] = []
     const fastestGzs: number[] = []
     const leanestMems: number[] = []
     const fastestMems: number[] = []
     const memNorms: number[] = []
     const speedRatios: number[] = []
+    const warmSpeedRatios: number[] = []
     const taskEntries: Record<string, TaskEntry> = {}
     let totalSubs = 0
 
@@ -784,6 +808,19 @@ function loadLocalSuite() {
       const bestSingle = Math.max(...pts.map(p => rootPct(hv3d([p]), 3)))
       taskHvs.push(taskHv)
       taskHv1pts.push(bestSingle)
+
+      if (hasJit) {
+        const wPts: [number, number, number][] = subs.map(s => [
+          normMinLog(s.warmElapsedSec, tBest, tBest * 100),
+          normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX),
+          normMinLog(s.gzBytes, D1_GZ_MIN, D1_GZ_MAX),
+        ])
+        taskWarmHvs.push(rootPct(hv3d(wPts), 3))
+        const wFastest = subs.reduce((a, b) => (a.warmElapsedSec <= b.warmElapsedSec ? a : b))
+        const wRatio = Math.max(1.0, wFastest.warmElapsedSec / tBest)
+        warmFastestSpeeds.push(wRatio)
+        warmSpeedRatios.push(wRatio)
+      }
 
       const fastest = subs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
       const compact = subs.reduce((a, b) => (a.gzBytes <= b.gzBytes ? a : b))
@@ -838,43 +875,49 @@ function loadLocalSuite() {
     }
 
     const lambdas = [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1]
-    const rawSS: [number, number][] = []
-    const rawSM: [number, number][] = []
-    for (const lam of lambdas) {
-      const ssGzs: number[] = []
-      const ssSpds: number[] = []
-      const smMems: number[] = []
-      const smSpds: number[] = []
-      for (const t of activeD1Tasks) {
-        const subs = byTask.get(t.key)!
-        const tBest = d1BestSecByTask.get(t.key)!
-        let bestSS = subs[0]!
-        let bestSSObj = Infinity
-        let bestSM = subs[0]!
-        let bestSMObj = Infinity
-        for (const s of subs) {
-          const lt = Math.log10(Math.max(1, s.elapsedSec / tBest))
-          const lg = Math.log10(Math.max(100, s.gzBytes) / 100)
-          const lm = Math.log10(Math.max(D1_MEM_FLOOR, s.memMb + D1_MEM_FLOOR) / D1_MEM_FLOOR)
-          const objSS = lam * lt + (1 - lam) * lg * 1.4
-          if (objSS < bestSSObj) {
-            bestSSObj = objSS
-            bestSS = s
+    const buildFrontiers = (useWarm: boolean): { ss: [number, number][]; sm: [number, number][] } => {
+      const rawSS: [number, number][] = []
+      const rawSM: [number, number][] = []
+      for (const lam of lambdas) {
+        const ssGzs: number[] = []
+        const ssSpds: number[] = []
+        const smMems: number[] = []
+        const smSpds: number[] = []
+        for (const t of activeD1Tasks) {
+          const subs = byTask.get(t.key)!
+          const tBest = d1BestSecByTask.get(t.key)!
+          let bestSS = subs[0]!
+          let bestSSObj = Infinity
+          let bestSM = subs[0]!
+          let bestSMObj = Infinity
+          for (const s of subs) {
+            const sec = useWarm ? s.warmElapsedSec : s.elapsedSec
+            const lt = Math.log10(Math.max(1, sec / tBest))
+            const lg = Math.log10(Math.max(100, s.gzBytes) / 100)
+            const lm = Math.log10(Math.max(D1_MEM_FLOOR, s.memMb + D1_MEM_FLOOR) / D1_MEM_FLOOR)
+            const objSS = lam * lt + (1 - lam) * lg * 1.4
+            if (objSS < bestSSObj) {
+              bestSSObj = objSS
+              bestSS = s
+            }
+            const objSM = lam * lt + (1 - lam) * lm * 1.2
+            if (objSM < bestSMObj) {
+              bestSMObj = objSM
+              bestSM = s
+            }
           }
-          const objSM = lam * lt + (1 - lam) * lm * 1.2
-          if (objSM < bestSMObj) {
-            bestSMObj = objSM
-            bestSM = s
-          }
+          ssGzs.push(bestSS.gzBytes)
+          ssSpds.push(Math.max(1.0, (useWarm ? bestSS.warmElapsedSec : bestSS.elapsedSec) / tBest))
+          smMems.push(bestSM.memMb)
+          smSpds.push(Math.max(1.0, (useWarm ? bestSM.warmElapsedSec : bestSM.elapsedSec) / tBest))
         }
-        ssGzs.push(bestSS.gzBytes)
-        ssSpds.push(Math.max(1.0, bestSS.elapsedSec / tBest))
-        smMems.push(bestSM.memMb)
-        smSpds.push(Math.max(1.0, bestSM.elapsedSec / tBest))
+        rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
+        rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
       }
-      rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
-      rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
+      return { ss: paretoMin2d(rawSS), sm: paretoMin2d(rawSM) }
     }
+    const coldFront = buildFrontiers(false)
+    const warmFront = hasJit ? buildFrontiers(true) : null
 
     const mean = (xs: number[]) => +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)
     return {
@@ -887,11 +930,20 @@ function loadLocalSuite() {
         fastestGz: Math.round(geoMean(fastestGzs)),
         leanestMemMb: +geoMean(leanestMems).toFixed(1),
         geoMemMb: +geoMean(fastestMems).toFixed(1),
-        frontierSS: paretoMin2d(rawSS),
-        frontierSM: paretoMin2d(rawSM),
+        frontierSS: coldFront.ss,
+        frontierSM: coldFront.sm,
+        ...(hasJit && warmFront
+          ? {
+              warmFastestSpeed: +geoMean(warmFastestSpeeds).toFixed(2),
+              warmHv: mean(taskWarmHvs),
+              frontierSSWarm: warmFront.ss,
+              frontierSMWarm: warmFront.sm,
+            }
+          : {}),
       },
       taskEntries,
       speedRatios,
+      warmSpeedRatios: hasJit ? warmSpeedRatios : null,
       memNorm: mean(memNorms),
     }
   }
@@ -938,6 +990,14 @@ function loadLocalSuite() {
           ...(s.compileMs != null ? { compileMs: s.compileMs } : {}),
           ...(s.binaryBytes != null ? { binaryBytes: s.binaryBytes } : {}),
           speedRatio: +ratio.toFixed(2),
+          ...(s.jitSteadyMs != null
+            ? {
+                jitSteadyMs: +s.jitSteadyMs.toFixed(2),
+                ...(s.jitClass ? { jitClass: s.jitClass } : {}),
+                warmElapsedSec: +s.warmElapsedSec.toFixed(4),
+                warmSpeedRatio: +Math.max(1.0, s.warmElapsedSec / tBest).toFixed(2),
+              }
+            : {}),
           hv,
           ...(s.sourceFile ? { codeUrl: `${DISP_GITHUB_BLOB}/${s.sourceFile}`, sourceFile: s.sourceFile } : {}),
           provenance: {
@@ -1007,6 +1067,7 @@ function loadLocalSuite() {
     stats: D3Stats
     taskEntries: Record<string, TaskEntry>
     speedRatios: number[]
+    warmSpeedRatios: number[] | null
     memNorm: number
   } | null {
     if (langId === "disp-ideal") {
@@ -1035,16 +1096,23 @@ function loadLocalSuite() {
         stats: { hv: mean(taskHvs), tasksCovered: activeD3Specs.length, unsafePresent: false, geoMemMb: 2.0 },
         taskEntries,
         speedRatios: activeD3Specs.map(() => 1.0),
+        warmSpeedRatios: null,
         memNorm: mean(memNorms),
       }
     }
 
     const byTask = d3SubsByLangTask.get(langId)
     if (!byTask || byTask.size === 0) return null
+    const hasJit = activeD3Specs.some(spec => {
+      const allSubs = byTask.get(spec.key) ?? []
+      const subs = safeOnly ? allSubs.filter(s => s.safe) : allSubs
+      return subs.some(s => s.jitSteadyMs != null)
+    })
     const taskHvs: number[] = []
     const memNorms: number[] = []
     const mems: number[] = []
     const speedRatios: number[] = []
+    const warmSpeedRatios: number[] = []
     const taskEntries: Record<string, TaskEntry> = {}
     let unsafePresent = false
 
@@ -1064,6 +1132,10 @@ function loadLocalSuite() {
       const spd = Math.max(1.0, fastest.effMs / tBest)
       taskHvs.push(hv)
       speedRatios.push(spd)
+      if (hasJit) {
+        const wFastest = subs.reduce((a, b) => (a.warmMs <= b.warmMs ? a : b))
+        warmSpeedRatios.push(Math.max(1.0, wFastest.warmMs / tBest))
+      }
       mems.push(leanest.memMb)
       memNorms.push(normMinLog(leanest.memMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
       taskEntries[`d3:${spec.key}`] = {
@@ -1100,6 +1172,7 @@ function loadLocalSuite() {
       },
       taskEntries,
       speedRatios,
+      warmSpeedRatios: hasJit ? warmSpeedRatios : null,
       memNorm: mean(memNorms),
     }
   }
@@ -1140,6 +1213,14 @@ function loadLocalSuite() {
           gzBytes: s.gzBytes,
           ...(s.compileMs != null ? { compileMs: s.compileMs } : {}),
           speedRatio: +Math.max(1.0, s.effMs / tBest).toFixed(2),
+          ...(s.jitSteadyMs != null
+            ? {
+                jitSteadyMs: +s.jitSteadyMs.toFixed(2),
+                ...(s.jitClass ? { jitClass: s.jitClass } : {}),
+                warmTimeMs: +s.warmMs.toFixed(2),
+                warmSpeedRatio: +Math.max(1.0, s.warmMs / tBest).toFixed(2),
+              }
+            : {}),
           hv,
           ...(s.sourceFile ? { codeUrl: `${DISP_GITHUB_BLOB}/${s.sourceFile}`, sourceFile: s.sourceFile } : {}),
           provenance: {
@@ -1512,6 +1593,32 @@ function loadLocalSuite() {
       ]
     : []
 
+  // Disp Native ELF64 rows sourced directly from bench-suite.json (retiring static/benchmarks/native.json)
+  const d1KeySet = new Set(D1_TASKS.map(t => t.key))
+  const dispNativeRows: DispNativeElfRun[] = []
+  const dispRowOrder = ["helloworld", ...D1_TASKS.map(t => t.key), ...D3_SPECS.map(s => s.key)]
+  for (const key of dispRowOrder) {
+    const row = matrixByTask.get(key)
+    const dc = row?.cells["disp"]
+    if (!row || !dc) continue
+    dispNativeRows.push({
+      key,
+      name: row.name,
+      category: row.category,
+      isClbg: d1KeySet.has(key),
+      sourceFile: dc.sourceFile ?? `bench/suite/impls/disp/${key}/strict-algo/main.disp`,
+      medianMs: +dc.ms.toFixed(3),
+      cMedianMs: dc.pairedBaselineMs ?? row.gccMs ?? null,
+      ratioVsC: dc.ratio != null ? +dc.ratio.toFixed(3) : null,
+      ratio95: dc.ratioCi95 ?? null,
+      compileMs: dc.compileMs ?? null,
+      maxRssMb: dc.rssMb != null ? +dc.rssMb.toFixed(2) : null,
+      dispGzBytes: dc.gzBytes ?? null,
+      elfBytes: dc.binaryBytes ?? null,
+      track: dc.track ?? "strict-algo",
+    })
+  }
+
   return {
     scoreLangD1,
     scoreLangD3,
@@ -1529,6 +1636,8 @@ function loadLocalSuite() {
     dispClbgDetail,
     dispD3Detail,
     dispD4,
+    dispNativeRows,
+    primaryCpuModel: primaryCard?.cpuModel ?? "local bare-metal host",
     suiteNoisy,
     primaryNoiseVerdict: primaryCard?.noiseVerdict ?? "NO_DATA",
   }
@@ -2226,6 +2335,25 @@ async function main() {
       if (Object.keys(safeEntries).length > 0) tasksSafe = safeEntries
     }
 
+    const hasWarmJit = Boolean(d1Res?.warmSpeedRatios || d3Res?.warmSpeedRatios)
+    const warmRatios = hasWarmJit
+      ? [...(d1Res?.warmSpeedRatios ?? d1Res?.speedRatios ?? []), ...(d3Res?.warmSpeedRatios ?? d3Res?.speedRatios ?? [])]
+      : []
+    const warmSpeed: QualityScore | undefined =
+      hasWarmJit && warmRatios.length > 0
+        ? (() => {
+            const gm = geoMean(warmRatios)
+            return {
+              score: +(normMinLog(gm, 1, 100) * 100).toFixed(1),
+              rawValue: +gm.toFixed(2),
+              headline: `${gm < 10 ? gm.toFixed(2) : gm.toFixed(1)}×`,
+              subline: `${warmRatios.length} tasks (JIT steady)`,
+              tasksCount: warmRatios.length,
+              lowerBetter: true,
+            }
+          })()
+        : undefined
+
     return {
       id: meta.id,
       label: meta.label,
@@ -2244,6 +2372,7 @@ async function main() {
       univSafeHv,
       qualities,
       ...(qualitiesSafe ? { qualitiesSafe } : {}),
+      ...(warmSpeed ? { warmSpeed, jitMeasured: true } : {}),
       d1: d1Res?.stats ?? null,
       d2: d2Res?.stats ?? null,
       d3: d3Res?.stats ?? null,
@@ -2406,19 +2535,23 @@ async function main() {
     d6: { coldMs: [D6_COLD_LO, D6_COLD_HI], incrLeafMs: [D6_LEAF_LO, D6_LEAF_HI] },
   }
 
+  const nativeRows = localPack.dispNativeRows
   const nativeClbg = nativeRows.filter(r => r.isClbg)
   const nativeRatios = nativeClbg.map(r => r.ratioVsC).filter((x): x is number => typeof x === "number" && x > 0)
+  const nativeGzs = nativeClbg.map(r => r.dispGzBytes).filter((x): x is number => typeof x === "number" && x > 0)
   const nativeHw = nativeRows.find(r => r.key === "helloworld")
-  const dispNativeSummary = nativeRows.length > 0
+  const dispNativeSummary: DispNativeSummary | undefined = nativeRows.length > 0
     ? {
-        recordedAt: nativeRun.recordedAt,
-        revision: nativeRun.revision,
-        machine: nativeRun.machine,
-        warmups: nativeRun.warmups,
+        recordedAt: suiteJson.latestRecordedAt || suiteJson.generatedAt,
+        revision: suiteJson.gitRev,
+        machine: suiteJson.primaryMachine,
+        cpuModel: localPack.primaryCpuModel,
+        workload: suiteJson.workload,
+        totalTrials: suiteJson.totalTrials,
         totalCount: nativeRows.length,
         clbgCount: nativeClbg.length,
         clbgGeoRatioVsC: nativeRatios.length > 0 ? +geoMean(nativeRatios).toFixed(2) : null,
-        clbgGeoGzBytes: nativeClbg.length > 0 ? Math.round(geoMean(nativeClbg.map(r => r.dispGzBytes))) : 0,
+        clbgGeoGzBytes: nativeGzs.length > 0 ? Math.round(geoMean(nativeGzs)) : 0,
         startupMs: nativeHw ? nativeHw.medianMs : null,
         startupRssMb: nativeHw ? nativeHw.maxRssMb : null,
         rows: nativeRows,
