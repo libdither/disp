@@ -2195,7 +2195,7 @@
               DISP TODAY
               <InfoTip
                 title="How Disp is measured"
-                text="Direct measurements cover code size and startup. Numeric time and RAM are calibrated from alternating local runs against the exact pinned 4-core official CLBG gcc submissions. Mixed scores include both kinds of data. The 10 numeric tasks are pure ordinary Disp (raw mode, certified unboxed U64/F64 x86-64 lowering, zero manual assembly). Startup uses kernel-checked IO."
+                text="All 17 local languages — including Disp — are measured directly on the same bare-metal host via bench/suite/ with same-campaign paired GCC -O2 controls across Numeric (10 tasks), Dynamic (4 tasks), Startup, Compile Time, and Change Locality (D6). No external cross-hardware calibration is used. Disp's numeric and dynamic programs are pure ordinary Disp compiled via certified unboxed U64/F64 lowering; startup uses kernel-checked IO."
               />
             </span>
             {#if evidence && dispRibbonEntry.sortKey != null}<Evidence kind={evidence} />{/if}

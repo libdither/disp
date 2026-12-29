@@ -153,11 +153,10 @@
 
   let { suite }: Props = $props()
 
-  type SubTab = 'pareto' | 'pmu' | 'arch' | 'scale' | 'coverage'
+  type SubTab = 'scale' | 'pmu' | 'arch' | 'matrix' | 'coverage'
   type ScaleSuiteId = 'scaleFuncs' | 'scaleGenerics' | 'scaleTypes'
-  let subTab = $state<SubTab>('pareto')
+  let subTab = $state<SubTab>('scale')
   let scaleSuiteId = $state<ScaleSuiteId>('scaleFuncs')
-  let hoveredPareto = $state<SuiteParetoPoint | null>(null)
   let hoveredMatrix = $state<{ task: string; backend: string; cell: SuiteMatrixCell } | null>(null)
 
   const REPO = 'https://github.com/libdither/disp/blob/main'
@@ -168,14 +167,25 @@
     gcc: 'var(--accent)',
     clang: 'var(--accent-2, #38bdf8)',
     tcc: '#2dd4bf',
+    gpp: '#3b82f6',
+    clangpp: '#60a5fa',
     rustc: '#f97316',
     zig: 'var(--warn)',
     ldc2: '#a78bfa',
     dmd: '#c084fc',
     go: '#06b6d4',
+    dotnet: '#0ea5e9',
+    jdk: '#f59e0b',
+    ghc: '#8b5cf6',
     ocamlopt: '#ec4899',
     ocamlc: '#f472b6',
+    julia: '#a855f7',
     lean: '#e11d48',
+    luajit: '#14b8a6',
+    lua: '#2dd4bf',
+    cpython: '#eab308',
+    pypy: '#ca8a04',
+    ruby: '#dc2626',
     node: 'var(--fg-muted)',
   }
 
@@ -194,72 +204,20 @@
     return 'tone-slow'
   }
 
-  // Log-log Pareto chart geometry
-  const PW = 720
-  const PH = 250
-  const PAD = { l: 54, r: 26, t: 18, b: 36 }
-  const paretoPts = $derived(
-    suite.pareto
-      .filter(p => p.medianCompileMs != null && p.medianCompileMs > 0)
-      .slice()
-      .sort((a, b) => (a.mode === b.mode ? 0 : a.mode === 'dev' ? -1 : 1)),
-  )
-  const paretoBounds = $derived.by(() => {
-    const xs = paretoPts.map(p => p.medianCompileMs!)
-    const ys = paretoPts.map(p => p.geomeanRatio)
-    const xMin = Math.log10(Math.max(4, Math.min(...xs, 8) * 0.65))
-    const xMax = Math.log10(Math.max(...xs, 15000) * 1.65)
-    const yMin = Math.log10(Math.min(...ys, 0.8) * 0.85)
-    const yMax = Math.log10(Math.max(...ys, 4.0) * 1.28)
-    return { xMin, xMax, yMin, yMax }
-  })
-
-  function px(v: number): number {
-    const { xMin, xMax } = paretoBounds
-    return PAD.l + ((Math.log10(Math.max(1, v)) - xMin) / Math.max(0.1, xMax - xMin)) * (PW - PAD.l - PAD.r)
-  }
-  function py(v: number): number {
-    const { yMin, yMax } = paretoBounds
-    return PAD.t + (1 - (Math.log10(Math.max(0.1, v)) - yMin) / Math.max(0.1, yMax - yMin)) * (PH - PAD.t - PAD.b)
-  }
-
-  const frontierPath = $derived.by(() => {
-    const f = paretoPts.filter(p => p.isParetoOptimal).sort((a, b) => a.medianCompileMs! - b.medianCompileMs!)
-    return f.map((p, i) => `${i === 0 ? 'M' : 'L'}${px(p.medianCompileMs!).toFixed(1)},${py(p.geomeanRatio).toFixed(1)}`).join(' ')
-  })
-
-  const devOptPairs = $derived.by(() => {
-    const byId = new Map(paretoPts.map(p => [p.id, p]))
-    const pairs: { bk: string; dev: SuiteParetoPoint; opt: SuiteParetoPoint }[] = []
-    for (const bm of suite.coverage.backends) {
-      const d = byId.get(`${bm.id}:dev`)
-      const o = byId.get(`${bm.id}:opt`)
-      if (d && o) pairs.push({ bk: bm.id, dev: d, opt: o })
-    }
-    return pairs
-  })
-
-  const LABEL_OFFSETS: Record<string, [number, number, 'start' | 'middle' | 'end']> = {
-    'tcc:opt': [0, -11, 'middle'],
-    'gcc:opt': [-9, 13, 'end'],
-    'gcc:dev': [-8, -7, 'end'],
-    'clang:opt': [9, 13, 'start'],
-    'rustc:opt': [8, 4, 'start'],
-    'rustc:dev': [-8, -8, 'end'],
-    'dmd:opt': [-8, 13, 'end'],
-    'ldc2:opt': [8, 4, 'start'],
-    'zig:opt': [-8, -9, 'end'],
-    'zig:dev': [0, -10, 'middle'],
-    'go:opt': [9, -3, 'start'],
-    'ocamlopt:opt': [-9, -8, 'end'],
-    'ocamlc:opt': [8, 4, 'start'],
-    'lean:opt': [8, -7, 'start'],
-    'disp:opt': [-9, 13, 'end'],
-  }
-
   const MATRIX_SHORT_LABEL: Record<string, string> = {
+    gpp: 'G++',
+    clangpp: 'Clang++',
     ocamlopt: 'OCaml',
     ocamlc: 'OCaml-bc',
+    ghc: 'GHC',
+    jdk: 'Java',
+    dotnet: 'C#',
+    cpython: 'CPython',
+    pypy: 'PyPy',
+    ruby: 'Ruby',
+    julia: 'Julia',
+    luajit: 'LuaJIT',
+    lua: 'Lua 5',
     disp: 'Disp',
     node: 'Node',
     lean: 'Lean 4',
@@ -336,8 +294,6 @@
 
   const hasMultiplexedPmu = $derived(suite.pmuDispVsGcc.some(r => r.pmuCoverage != null && !r.pmuReliable))
   const hasUnavailablePmu = $derived(suite.pmuDispVsGcc.some(r => r.pmuCoverage == null))
-  const hasJitBackends = $derived(suite.coverage.backends.some(b => b.runtimeKind === 'jit'))
-  const dispOptPoint = $derived(suite.pareto.find(p => p.id === 'disp:opt') ?? null)
   const primaryCard = $derived(suite.machineScorecard.find(m => m.machine === suite.primaryMachine) ?? null)
 
   function fmtJitNote(cell: SuiteMatrixCell): string | null {
@@ -361,7 +317,7 @@
   <div class="sub-head">
     <span class="run-heading">
       <Evidence kind="Direct" />
-      <strong>Cross-Compiler Suite</strong>
+      <strong>Hardware Telemetry &amp; Cross-Compiler Suite</strong>
       <span class="mono muted">
         · {suite.workload} · {suite.totalTrials.toLocaleString()} trials · {suite.coverage.tasks.length} tasks · {suite.coverage.backends.length} backends · {suite.nMachines} hosts · {suite.generatedAt.slice(0, 10)}
       </span>
@@ -372,9 +328,9 @@
     </span>
   </div>
 
-  <div class="sub-tabs mono" role="tablist" aria-label="Cross-compiler suite sections">
-    <button type="button" id="stab-pareto" role="tab" aria-controls="panel-pareto" aria-selected={subTab === 'pareto'} class="stab" class:active={subTab === 'pareto'} onclick={() => (subTab = 'pareto')}>
-      Pareto &amp; Matrix ({suite.runtimeMatrix.length})
+  <div class="sub-tabs mono" role="tablist" aria-label="Hardware telemetry and cross-compiler suite sections">
+    <button type="button" id="stab-scale" role="tab" aria-controls="panel-scale" aria-selected={subTab === 'scale'} class="stab" class:active={subTab === 'scale'} onclick={() => (subTab = 'scale')}>
+      Compile Scaling ({scaleSuites.length > 1 ? `${scaleSuites.length} suites` : suite.scaleFuncs.rows.length})
     </button>
     <button type="button" id="stab-pmu" role="tab" aria-controls="panel-pmu" aria-selected={subTab === 'pmu'} class="stab" class:active={subTab === 'pmu'} onclick={() => (subTab = 'pmu')}>
       Hardware PMU ({suite.pmuDispVsGcc.length})
@@ -382,105 +338,19 @@
     <button type="button" id="stab-arch" role="tab" aria-controls="panel-arch" aria-selected={subTab === 'arch'} class="stab" class:active={subTab === 'arch'} onclick={() => (subTab = 'arch')}>
       Cross-Arch &amp; Noise ({suite.nMachines})
     </button>
-    <button type="button" id="stab-scale" role="tab" aria-controls="panel-scale" aria-selected={subTab === 'scale'} class="stab" class:active={subTab === 'scale'} onclick={() => (subTab = 'scale')}>
-      Compile Scaling ({scaleSuites.length > 1 ? `${scaleSuites.length} suites` : suite.scaleFuncs.rows.length})
+    <button type="button" id="stab-matrix" role="tab" aria-controls="panel-matrix" aria-selected={subTab === 'matrix'} class="stab" class:active={subTab === 'matrix'} onclick={() => (subTab = 'matrix')}>
+      Paired Matrix ({suite.coverage.backends.length}×{suite.runtimeMatrix.length})
     </button>
     <button type="button" id="stab-coverage" role="tab" aria-controls="panel-coverage" aria-selected={subTab === 'coverage'} class="stab" class:active={subTab === 'coverage'} onclick={() => (subTab = 'coverage')}>
       Coverage &amp; Metrics
     </button>
   </div>
 
-  {#if subTab === 'pareto'}
-    <div id="panel-pareto" role="tabpanel" aria-labelledby="stab-pareto" class="tab-panel">
-    <div class="chart-box">
-      <div class="chart-head">
-        <div>
-          <div class="chart-title">Cold Compile Time vs. {suite.runtimeMatrix.length}-Task Geomean Runtime ({suite.primaryMachine}, {suite.workload})</div>
-          <div class="chart-sub">
-            Same-campaign paired runtime &amp; compile comparisons vs. single-threaded GCC -O2 (1.00×{#if dispOptPoint && dispOptPoint.verifiedTasks > 0}; Disp covers {dispOptPoint.nTasks - dispOptPoint.verifiedTasks} strict-algo + {dispOptPoint.verifiedTasks} verified{/if}). Dashed green curve = full-suite Pareto frontier; hollow rings = dev profiles.{hasJitBackends ? ' Node.js (V8) is JIT-only (no AOT compile time; shown in matrix below).' : ''}
-          </div>
-        </div>
-        {#if hoveredPareto}
-          <div class="hover-pill mono">
-            <strong>{hoveredPareto.label}</strong>: {hoveredPareto.geomeanRatio.toFixed(2)}× GCC ({hoveredPareto.nTasks} tasks) · compile {fmtMs(hoveredPareto.medianCompileMs)} · RSS {hoveredPareto.medianRssMb ?? '—'} MB
-          </div>
-        {/if}
-      </div>
-      {#if paretoPts.length > 0}
-        <svg viewBox={`0 0 ${PW} ${PH}`} class="pareto-svg" role="figure" aria-label="Compile time versus runtime Pareto scatter plot">
-          {#each [10, 100, 1000, 10000] as xv}
-            {@const x = px(xv)}
-            {#if x >= PAD.l && x <= PW - PAD.r}
-              <line x1={x} y1={PAD.t} x2={x} y2={PH - PAD.b} class="grid-ln" />
-              <text x={x} y={PH - PAD.b + 14} text-anchor="middle" class="axis-lbl">{xv >= 1000 ? `${xv / 1000}s` : `${xv}ms`}</text>
-            {/if}
-          {/each}
-          {#each [0.8, 1, 1.5, 2, 3, 5, 10, 20, 30] as yv}
-            {@const y = py(yv)}
-            {#if y >= PAD.t && y <= PH - PAD.b}
-              <line x1={PAD.l} y1={y} x2={PW - PAD.r} y2={y} class="grid-ln" />
-              <text x={PAD.l - 7} y={y + 3.5} text-anchor="end" class="axis-lbl">{yv.toFixed(1)}×</text>
-            {/if}
-          {/each}
-          <line x1={PAD.l} y1={py(1)} x2={PW - PAD.r} y2={py(1)} class="ref-ln" />
-          <line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={PH - PAD.b} class="axis-ln" />
-          <line x1={PAD.l} y1={PH - PAD.b} x2={PW - PAD.r} y2={PH - PAD.b} class="axis-ln" />
-          <text x={(PAD.l + PW - PAD.r) / 2} y={PH - 4} text-anchor="middle" class="axis-lbl">Paired cold compile time (log) — faster iteration ←</text>
-          <text transform="rotate(-90)" x={-(PAD.t + PH - PAD.b) / 2} y={13} text-anchor="middle" class="axis-lbl">Geomean runtime / GCC</text>
-
-          {#each devOptPairs as pair (pair.bk)}
-            <line
-              x1={px(pair.dev.medianCompileMs!)}
-              y1={py(pair.dev.geomeanRatio)}
-              x2={px(pair.opt.medianCompileMs!)}
-              y2={py(pair.opt.geomeanRatio)}
-              stroke={BACKEND_COLOR[pair.bk] ?? 'var(--fg-muted)'}
-              stroke-opacity="0.35"
-              stroke-width="1.4"
-              stroke-dasharray="3 2"
-            />
-          {/each}
-          {#if frontierPath}
-            <path d={frontierPath} fill="none" stroke="var(--ok)" stroke-width="1.8" stroke-dasharray="5 3" stroke-opacity="0.85" />
-          {/if}
-          {#each paretoPts as p (p.id)}
-            {@const cx = px(p.medianCompileMs!)}
-            {@const cy = py(p.geomeanRatio)}
-            {@const col = BACKEND_COLOR[p.backend] ?? 'var(--fg-muted)'}
-            {@const isOpt = p.mode === 'opt'}
-            {@const off = LABEL_OFFSETS[p.id] ?? [8, -6, 'start']}
-            <circle
-              {cx}
-              {cy}
-              r={p.backend === 'disp' ? 6.5 : isOpt ? 5 : 4}
-              fill={isOpt ? col : 'var(--bg)'}
-              stroke={col}
-              stroke-width={isOpt ? 1.5 : 2}
-              class="pt-dot"
-              role="button"
-              tabindex="0"
-              aria-label={`${p.label}: ${p.geomeanRatio}x GCC (${p.nTasks} tasks), compile ${fmtMs(p.medianCompileMs)}, RSS ${p.medianRssMb ?? '—'} MB`}
-              onmouseenter={() => (hoveredPareto = p)}
-              onmouseleave={() => (hoveredPareto = null)}
-              onfocus={() => (hoveredPareto = p)}
-              onblur={() => (hoveredPareto = null)}
-              onclick={() => (hoveredPareto = hoveredPareto?.id === p.id ? null : p)}
-              onkeydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hoveredPareto = hoveredPareto?.id === p.id ? null : p } }}
-            />
-            {#if isOpt || ['gcc', 'zig', 'rustc'].includes(p.backend)}
-              <text
-                x={cx + off[0]}
-                y={cy + off[1]}
-                text-anchor={off[2]}
-                class="pt-lbl"
-                opacity={isOpt ? 1 : 0.72}
-              >{p.label}</text>
-            {/if}
-          {/each}
-        </svg>
-      {/if}
-    </div>
-
+  {#if subTab === 'matrix'}
+    <div id="panel-matrix" role="tabpanel" aria-labelledby="stab-matrix" class="tab-panel">
+    <p class="run-note">
+      Same-campaign paired runtime ratios vs. single-threaded GCC -O2 (1.00×) across all {suite.coverage.backends.length} local backends and {suite.runtimeMatrix.length} runtime tasks on <code>{suite.primaryMachine}</code>. Use the interactive scatter, profile, and per-benchmark drilldowns above for multi-point Pareto frontiers across strict-algo and tuned variants.
+    </p>
     <div class="matrix-head">
       <span class="chart-title">Per-Task Same-Campaign Paired Ratio Matrix vs. GCC -O2 (opt profiles; hover or focus cell for compile/RSS)</span>
       {#if hoveredMatrix}
@@ -822,19 +692,8 @@
   .stab:hover { border-color: var(--border-strong); color: var(--fg); }
   .stab.active { border-color: var(--accent); color: var(--accent); font-weight: 600; background: var(--bg); }
 
-  .chart-box { border: 1px solid var(--border); background: var(--bg-elev); padding: 0.7rem 0.8rem; }
-  .chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.45rem; }
   .chart-title { font-size: 0.77rem; font-weight: 600; color: var(--fg); }
-  .chart-sub { font-size: 0.72rem; color: var(--fg-muted); margin-top: 0.1rem; }
   .hover-pill { font-size: 0.69rem; padding: 0.18rem 0.45rem; border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg); }
-
-  .pareto-svg { width: 100%; height: auto; display: block; overflow: visible; }
-  .grid-ln { stroke: var(--border); stroke-dasharray: 2 3; stroke-width: 1; }
-  .axis-ln { stroke: var(--border-strong); stroke-width: 1; }
-  .ref-ln { stroke: var(--accent); stroke-opacity: 0.4; stroke-width: 1.1; }
-  .axis-lbl { font-size: 10px; fill: var(--fg-faint); font-family: var(--font-mono); }
-  .pt-lbl { font-size: 10px; font-weight: 600; fill: var(--fg); font-family: var(--font-sans, sans-serif); pointer-events: none; }
-  .pt-dot { cursor: pointer; }
 
   .matrix-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-top: 0.2rem; }
   .tbl-wrap { border: 1px solid var(--border); background: var(--bg-elev); overflow-x: auto; }
@@ -858,7 +717,7 @@
 
   .ratio-chip { display: inline-block; padding: 0.08rem 0.34rem; font-weight: 600; min-width: 3.1rem; text-align: center; }
   .ratio-btn { border: none; font: inherit; cursor: pointer; }
-  .ratio-btn:focus-visible, .pt-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ratio-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .tab-panel { display: flex; flex-direction: column; gap: 0.45rem; }
   .tone-fast { background: color-mix(in oklab, var(--ok) 20%, transparent); color: color-mix(in oklab, var(--ok) 72%, var(--fg)); }
   .tone-par { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--fg); }
