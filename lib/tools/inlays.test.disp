@@ -21,3 +21,8 @@ test inlay_text(raw_nth(inls, 1)) = ": Bool"
 test inlay_text(raw_nth(inls, 2)) = ": Option(Nat)"
 test inlay_text(raw_nth(inls, 3)) = ": Pair(Nat, Bool)"
 test inlay_text(raw_nth(inls, 4)) = ": Nat"
+
+// A `keeps` law does not hide the declared type.
+raw let lawful := compute_type_inlays(raw_str_concat(["f : Nat -> Nat keeps Eq => Eq := {n} => n", nl, "let a := f(1)", nl]))
+test raw_len(lawful) = 1
+test inlay_text(raw_nth(lawful, 0)) = ": Nat"

@@ -504,8 +504,9 @@ raw let rec lint_check_items := {supps, file, load_cat, is_test, is_opt, future_
 		lint_check_items(supps, file, load_cat, is_test, is_opt, future_sev, items.tail,
 			if (tag == "RawBlock" || tag == "ItemGroup" || tag == "MutualBlock") {
 				lint_check_items(supps, file, load_cat, is_test, is_opt, future_sev, pay, acc)
-			} else if (tag == "ImplBlock") {
-				lint_check_items(supps, file, load_cat, is_test, is_opt, future_sev, pay.snd, acc)
+			} else if (tag == "ImplBlock" || tag == "Keeps") {
+				let checked := if (tag == "Keeps") { lint_check_expr_list(supps, file, future_sev, 1, 1, pay.fst, acc) } else { acc }
+				lint_check_items(supps, file, load_cat, is_test, is_opt, future_sev, pay.snd, checked)
 			} else if (tag == "GuardDef") {
 				let (_g_e, _nm, _opt_ty, val_e) := pay
 				lint_check_expr(supps, file, future_sev, 1, 1, val_e, acc)

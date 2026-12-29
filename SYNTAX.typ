@@ -138,7 +138,7 @@ test add_one(2) = 3",
 #rule(
   "field",
   "field    ::= (\"guard\" \"(\" expr \")\")? \"rec\"? IDENT annotation? assign expr (\"by\" expr)?
-annotation ::= (\":\" | \"::\") expr
+annotation ::= \"::\" expr | \":\" expr (\"keeps\" law)?
 assign     ::= \":=\" | \":=>\"",
   "open use \"lib/surface.disp\"
 open use raw \"lib/guards.disp\"
@@ -148,6 +148,19 @@ twice :: {n : Nat} -> Nat :=> inc(inc(n))",
   note: [A bare declaration requests an exported binding. The incumbent guard controls a reassignment, including one introduced by opening a module. The checker verifies the value the guard actually installs. See `lib/surface_core.disp` for the request vocabulary and `test/guards.cases` for accepted and rejected requests.
 
   In a checked module, `:` requests verification. A trailing `by` supplies an explicit proof for that request. The `::` form records an unchecked annotation that can guide field resolution. `:=>` binds the leading named parameters of the annotation around the body. With `rec`, the final named group is recursive and earlier groups stay outside the fixed point.],
+)
+
+#rule(
+  "keeps (laws about functions)",
+  "law        ::= expr (\"=>\" expr)+          // one relation per argument, then one for the result
+keepsBlock ::= \"keeps\" \"(\" law \")\" \"{\" ((field | let) SEMI)* (field | let) SEMI? \"}\"",
+  "open use \"lib/surface.disp\"
+open use \"lib/keeps.disp\"
+bump : Pair(Nat, Nat) -> Nat keeps Low(Nat, Nat) => Eq := {p} => succ(p.fst)
+keeps (Low(Nat, Nat) => Eq) {
+  public : Pair(Nat, Nat) -> Nat := {p} => p.fst
+}",
+  note: [`f : A -> B keeps R => S := v` means `f : A -> B := v` followed by a theorem `f_keeps : Keeps(A, B, R, S, f)`, for which `Keeps.propose` suggests a proof. The function does not change. The theorem says that inputs related by `R` give outputs related by `S`, and an unproved theorem rejects the module. Each further argument takes its own relation. The relations are read before `f` is declared, or where the block starts, and the theorem is about exactly the value that was declared. So redefining a name, even `Keeps`, cannot change a law. A guard that drops the function or its theorem is an error. `f` needs a checked, plain arrow type. In a `keeps` block every declaration must have the law, and anything else in the block is a parse error. `keeps` is refused on `raw`, `mutual`, guarded and block-local declarations. It stays an ordinary identifier elsewhere. See `lib/keeps.disp` for the relations and `test/keeps.cases` for accepted and rejected laws.],
 )
 
 #rule(

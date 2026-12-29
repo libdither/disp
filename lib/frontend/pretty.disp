@@ -55,7 +55,7 @@ raw let pretty_pat := {pat} => {
 // ---- 2. Flat mutual-free `FrontSyntax` expression formatter
 // Modes: 0=expr, 1=comma_exprs, 2=rec_fields, 3=params, 4=match_arms,
 //        5=named_fields((fnms, ftys)), 6=sum_variants, 7=pi_group, 8=callee,
-//        9=binding_rhs((pfx, (nm, (opt_ty, val_e))))
+//        9=binding_rhs(((pfx, law), (nm, (opt_ty, val_e)))), 10=law relations
 
 raw let rec pretty_go := {mode, x} =>
 	if (mode == 0) {
@@ -92,7 +92,7 @@ raw let rec pretty_go := {mode, x} =>
 		} else if (tag == "Let") {
 			let (nm, vb) := pay
 			let (v_e, b_e) := vb
-			"{ " ++ pretty_go(9, ("let ", (nm, (t, v_e)))) ++ "; " ++ pretty_go(0, b_e) ++ " }"
+			"{ " ++ pretty_go(9, (("let ", ""), (nm, (t, v_e)))) ++ "; " ++ pretty_go(0, b_e) ++ " }"
 		} else if (tag == "LetPair") {
 			let (ab, vb) := pay
 			let (v_e, b_e) := vb
@@ -238,13 +238,15 @@ raw let rec pretty_go := {mode, x} =>
 			|| tag == "Tuple" || tag == "Record" || tag == "Ann"
 		if (is_atom) { pretty_go(0, x) }
 		else { "(" ++ pretty_go(0, x) ++ ")" }
+	} else if (mode == 10) {
+		let rel := pretty_go(8, x.head)
+		if (x.tail == []) { rel } else { rel ++ " => " ++ pretty_go(10, x.tail) }
 	} else {
-		let (pfx, rest1) := x
-		let (nm, tv) := rest1
+		let ((pfx, law), (nm, tv)) := x
 		let (opt_ty, val_e) := tv
 		if (is_fork(val_e) && val_e.fst == "Proven") {
 			let (inner_val, pf_e) := val_e.snd
-			pretty_go(9, (pfx, (nm, (opt_ty, inner_val)))) ++ " by " ++ pretty_go(0, pf_e)
+			pretty_go(9, ((pfx, law), (nm, (opt_ty, inner_val)))) ++ " by " ++ pretty_go(0, pf_e)
 		} else if (is_fork(val_e) && val_e.fst == "ArrowDef") {
 			let (is_rec, r1) := val_e.snd
 			let (is_chk, r2) := r1
@@ -255,15 +257,15 @@ raw let rec pretty_go := {mode, x} =>
 					let col := if (is_chk) { " : " } else { " :: " }
 					col ++ pretty_go(0, a_opt_ty.fst)
 				} else { "" }
-			pfx ++ rec_s ++ nm ++ ty_s ++ " :=> " ++ pretty_go(0, raw_val)
+			pfx ++ rec_s ++ nm ++ ty_s ++ law ++ " :=> " ++ pretty_go(0, raw_val)
 		} else if (is_fork(val_e) && val_e.fst == "Rec") {
 			let (rnm, rb) := val_e.snd
 			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else if (is_fork(opt_ty)) { " :: " ++ pretty_go(0, opt_ty.snd) } else { "" }
-			if (rnm == nm) { pfx ++ "rec " ++ nm ++ ty_s ++ " := " ++ pretty_go(0, rb) }
-			else { pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e) }
+			if (rnm == nm) { pfx ++ "rec " ++ nm ++ ty_s ++ law ++ " := " ++ pretty_go(0, rb) }
+			else { pfx ++ nm ++ ty_s ++ law ++ " := " ++ pretty_go(0, val_e) }
 		} else {
 			let ty_s := if (is_stem(opt_ty)) { " : " ++ pretty_go(0, opt_ty.fst) } else if (is_fork(opt_ty)) { " :: " ++ pretty_go(0, opt_ty.snd) } else { "" }
-			pfx ++ nm ++ ty_s ++ " := " ++ pretty_go(0, val_e)
+			pfx ++ nm ++ ty_s ++ law ++ " := " ++ pretty_go(0, val_e)
 		}
 	}
 
@@ -309,15 +311,17 @@ raw rec pretty_front_items :: {items : List(Tree)} -> Tree :=>
 				let (g_e, ntv) := pay
 				let (nm, tv) := ntv
 				let (opt_ty, val_e) := tv
-				"guard(" ++ pretty_go(0, g_e) ++ ") " ++ pretty_go(9, ("", (nm, (opt_ty, val_e))))
+				"guard(" ++ pretty_go(0, g_e) ++ ") " ++ pretty_go(9, (("", ""), (nm, (opt_ty, val_e))))
 			} else if (tag == "Let") {
-				let (nm, tv) := pay
-				let (opt_ty, val_e) := tv
-				pretty_go(9, ("let ", (nm, (opt_ty, val_e))))
+				pretty_go(9, (("let ", ""), pay))
 			} else if (tag == "Def") {
-				let (nm, tv) := pay
-				let (opt_ty, val_e) := tv
-				pretty_go(9, ("", (nm, (opt_ty, val_e))))
+				pretty_go(9, (("", ""), pay))
+			} else if (tag == "Keeps") {
+				let (rels, its) := pay
+				let (kind, decl) := its.head
+				let law := pretty_go(10, rels)
+				if (its.tail == []) { pretty_go(9, ((if (kind == "Let") { "let " } else { "" }, " keeps " ++ law), decl)) }
+				else { "keeps (" ++ law ++ ") {" ++ nl ++ pretty_front_items(its) ++ nl ++ "}" }
 			} else { "" }
 		if (items.tail == []) { rendered }
 		else { rendered ++ nl ++ pretty_front_items(items.tail) }

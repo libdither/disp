@@ -1326,6 +1326,9 @@ raw let rec items_may_change_settings := {items} =>
 		}
 		else if (tag == "RawBlock" || tag == "ItemGroup") {
 			items_may_change_settings(pay) || items_may_change_settings(items.tail)
+		} else if (tag == "Keeps") {
+			let (_, (_, its)) := pay
+			items_may_change_settings(its) || items_may_change_settings(items.tail)
 		} else { items_may_change_settings(items.tail) }
 	}
 

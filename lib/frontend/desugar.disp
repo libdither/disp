@@ -126,6 +126,10 @@ raw let rec prefix_impl_items := {ns, items} =>
 		let rest := prefix_impl_items(ns, items.tail)
 		if (tag == "RawBlock") { [("RawBlock", prefix_impl_items(ns, pay)), ...rest] }
 		else if (tag == "ItemGroup") { [("ItemGroup", prefix_impl_items(ns, pay)), ...rest] }
+		else if (tag == "Keeps") {
+			let (rels, (reads, its)) := pay
+			[("Keeps", (rels, (reads, prefix_impl_items(ns, its)))), ...rest]
+		}
 		else if (tag == "Def") {
 			let (nm, tv) := pay
 			let full_nm := ns ++ [46, ...nm]
@@ -628,6 +632,9 @@ raw let rec desugar_front_items_go := {in_raw, in_mut, ns_pfx, items} =>
 				("RawBlock", desugar_front_items_go(true, in_mut, ns_pfx, pay))
 			} else if (tag == "ItemGroup") {
 				("ItemGroup", desugar_front_items_go(in_raw, in_mut, ns_pfx, pay))
+			} else if (tag == "Keeps") {
+				let (rels, its) := pay
+				("Keeps", (desugar_expr_list(rels), ([], desugar_front_items_go(in_raw, in_mut, ns_pfx, its))))
 			} else if (tag == "MutualBlock") {
 				desugar_mutual_items(desugar_front_items_go(in_raw, true, ns_pfx, pay))
 			} else if (tag == "ImplBlock") {

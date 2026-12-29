@@ -22,6 +22,15 @@ raw let s_bad := raw_str_concat(["foo :: Nat := 1   ", nl, "bar : Bool := not(1 
 raw let ds_bad := lint_source(s_bad, "lib/bad.disp", "checked")
 test nat_le(4, lint_count_sevs(ds_bad).fst) = true
 
+// A banned type is still found under a `keeps` law,
+raw let s_law := raw_str_concat(["foo : Tree -> Nat keeps Eq => Eq := {x} => 0", nl])
+raw let s_law_ok := raw_str_concat(["foo : Nat -> Nat keeps Eq => Eq := {x} => x", nl])
+// and inside the law itself.
+raw let s_law_rel := raw_str_concat(["foo : Nat -> Nat keeps ({a, b} => not(a == b)) => Eq := {x} => 0", nl])
+test lint_count_sevs(lint_source(s_law, "lib/law.disp", "checked")).fst = 1
+test lint_count_sevs(lint_source(s_law_rel, "lib/law.disp", "checked")).fst = 1
+test lint_source(s_law_ok, "lib/law.disp", "checked") = []
+
 // 4. Suppressions silence flagged diagnostics
 raw let s_silenced := raw_str_concat(["// lint-allow-file(prefer-eq-op, prefer-neq)", nl, "bar : Bool := not(1 == 2)", nl, "baz : Bool := tree_eq(1, 2)", nl])
 test lint_count_sevs(lint_source(s_silenced, "lib/ok.disp", "checked")).fst = 0

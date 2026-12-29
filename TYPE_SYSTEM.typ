@@ -441,6 +441,11 @@ by `lib/surface.disp`):
   transducers, linear/separation logic, and Cartesian cubical `Kan` operations directly on
   top of `core/kernel.disp`.
 - *Toy theories:* `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics.
+- *Laws about functions:* `lib/keeps.disp` states extra properties, such as "the public output does not depend on
+  the secret input", as ordinary theorems about an unchanged function. `Keeps(A, B, R, S, f)` says that `f` sends
+  `R`-related inputs to `S`-related outputs. The declaration form `f : A -> B keeps R => S := v` states the law and
+  asks `lib/theories/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
+  other proof, and the module is rejected if it fails. Nothing here restricts code that states no law.
 - *Declaration guards & verified `.opt.disp` rewrites:* `lib/guards.disp` provides
   relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`);
   verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) and

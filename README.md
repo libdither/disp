@@ -372,7 +372,7 @@ lib/                              -- the language and compiler, written in Disp
   syntax/                         --   multi-syntax parsers, CSTs, and dialect definitions
   flywheel/, search/              --   compiler self-evolution, scoring, and verified representation swaps
   virtual_double/                 --   virtual double category relational proof combinators
-  keeps.disp                      --   laws about plain functions, such as non-interference
+  keeps.disp                      --   laws about plain functions (`f : A -> B keeps R => S := v`), such as non-interference
   prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
   surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards
   theories/                       --   untrusted proof search (`auto.disp`), tactics, and embedded type theories
