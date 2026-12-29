@@ -51,6 +51,12 @@ public final class Main {
         return 1L + lc + rc;
     }
 
+    private static String solve(int depth) {
+        Node root = build(depth, 0L);
+        long verified = verify(root);
+        return String.format(Locale.ROOT, "%016x %d\n", root.hash, verified);
+    }
+
     public static void main(String[] args) {
         int depth = 10;
         if (args.length > 0 && !args[0].isEmpty()) {
@@ -61,8 +67,22 @@ public final class Main {
             }
         }
 
-        Node root = build(depth, 0L);
-        long verified = verify(root);
-        System.out.printf(Locale.ROOT, "%016x %d\n", root.hash, verified);
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(depth);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(depth));
+        }
     }
 }

@@ -1,0 +1,9 @@
+entry = "main.disp"
+sources = ["main.disp"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["disp"]
+profiles = ["opt"]
+is_verified_source = false
+raw_disp_mode = true

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import sys
+import time
 
 BASES = ("A", "C", "G", "T")
 QUERIES = ("GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT")
@@ -115,7 +117,21 @@ def solve(data: bytes) -> str:
 
 def main() -> None:
     data = sys.stdin.buffer.read()
-    sys.stdout.write(solve(data))
+    raw_iters = os.environ.get("BENCH_ITERS", "")
+    try:
+        iters = int(raw_iters) if raw_iters else 0
+    except ValueError:
+        iters = 0
+    if iters > 0:
+        out = ""
+        for _ in range(iters):
+            t0 = time.perf_counter_ns()
+            out = solve(data)
+            dt = time.perf_counter_ns() - t0
+            sys.stderr.write(f"ITER_NS {dt}\n")
+        sys.stdout.write(out)
+    else:
+        sys.stdout.write(solve(data))
 
 
 if __name__ == "__main__":

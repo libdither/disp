@@ -1,0 +1,33 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec mk := {d} => if (U64.is_zero(d)) { t } else { (mk(d - 1u), mk(d - 1u)) }
+raw let rec chk := {tr} => triage(1u, {_} => 1u, {l, r} => 1u + chk(l) + chk(r), tr)
+raw let rec sum := {k, d, a} => if (U64.is_zero(k)) { a } else { sum(k - 1u, d, a + chk(mk(d))) }
+raw let line := {pfx, d, c} => raw_str_concat([pfx, " of depth ", Bytes.u64_to_str(d), [9], " check: ", Bytes.u64_to_str(c), [10]])
+
+raw let rec loop := {d, m, acc} =>
+	if (m < d) { raw_str_concat(raw_rev(acc)) }
+	else {
+		let it := U64.shl(1u, m - d + 4u)
+		loop(d + 2u, m, [line(raw_str_concat([Bytes.u64_to_str(it), [9], " trees"]), d, sum(it, d, 0u)), ...acc])
+	}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let m := if (n < 6u) { 6u } else { n }
+	let sc := chk(mk(m + 1u))
+	let ll := mk(m)
+	raw_str_concat([line("stretch tree", m + 1u, sc), loop(4u, m, []), line("long lived tree", m, chk(ll))])
+}
+
+raw main := {
+	args <- IO.args
+	IO.write_bytes(solve(if (args.is_nil) { "10" } else { args.head }))
+}

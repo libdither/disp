@@ -7,11 +7,9 @@ Every task exports:
 - `main`: a standalone `IO` entry point accepting runtime CLI arguments (`IO.args`) or stdin (`IO.with_stdin_buf` / `IO.pipe_stdin_buf`) and writing exact output bytes (`IO.write_bytes` / `IO.write_buf`).
 - A pure first-order kernel (`solve` for pure tasks, or a certified zero-copy `BufIO` view `fill_pbm` / `fill_fasta` / `transform_rc` / `solve_knuc` / `solve_regex` for buffer-I/O tasks), automatically extracted, certified, x86-optimized, translation-validated, and embedded as a native `@x86` view in `--mode=io`.
 
-Run and verify all 10 tasks against [`games.json`](games.json) (all 10 complete `--profile=small` sub-second using certified unboxed `U64`/`F64` XMM, multi-buffer linear memory, and scratch-arena lowering):
+Run and verify all 10 tasks through the unified multi-language benchmark harness in [`bench/suite/`](../suite/README.md) (which compiles, verifies exact output parity against `games.json` / task oracles, and exports `/status` directly via `bench-suite.json`):
 
 ```bash
-DISP="$(bin/disp --compiler-path)"
-python scripts/bench-clbg.py "$DISP" --profile=small --reps 5
-python scripts/bench-clbg.py "$DISP" --only mandelbrot nbody spectralnorm --reps 5
-python scripts/bench-clbg.py "$DISP" --status-artifact=website/static/benchmarks/native.json
+python bench/suite/harness/verify.py --langs disp --tiers 0,1,2,3
+python bench/suite/harness/runner.py --langs c,disp --backends gcc,disp --profiles opt --workload bench
 ```

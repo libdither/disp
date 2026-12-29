@@ -300,9 +300,9 @@
     if (cell.jitSteadyMs == null && !cell.jitClass) return null
     if (cell.jitClass === 'steady-state' && cell.jitSteadyMs != null) return `JIT steady ${fmtMs(cell.jitSteadyMs)}`
     if (cell.jitClass) {
-      return `V8 JIT (${cell.jitClass}${cell.jitSteadyMs != null ? `: ${fmtMs(cell.jitSteadyMs)}` : ''})`
+      return `JIT (${cell.jitClass}${cell.jitSteadyMs != null ? `: ${fmtMs(cell.jitSteadyMs)}` : ''})`
     }
-    return null
+    return cell.jitSteadyMs != null ? `JIT steady ${fmtMs(cell.jitSteadyMs)}` : null
   }
 
   function barPct(ms: number | null): number {

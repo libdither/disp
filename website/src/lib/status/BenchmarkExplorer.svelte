@@ -21,6 +21,7 @@
     variantsLoading: boolean
     dispTodayRow: HvLangRow | null
     strictSafe: boolean
+    warmJit?: boolean
     onSelectBenchmark: (id: string) => void
     onClearBenchmark: () => void
     onHoverLang: (id: string | null) => void
@@ -37,6 +38,7 @@
     variantsLoading,
     dispTodayRow,
     strictSafe,
+    warmJit = false,
     onSelectBenchmark,
     onClearBenchmark,
     onHoverLang,
@@ -187,11 +189,18 @@
       }
     }
 
+    const effElapsedSec = (r: BenchmarkVariantRow): number | null =>
+      warmJit && r.warmElapsedSec != null ? r.warmElapsedSec : (r.elapsedSec ?? null)
+    const effTimeMs = (r: BenchmarkVariantRow): number | null =>
+      warmJit && r.warmTimeMs != null ? r.warmTimeMs : (r.timeMs ?? null)
+    const effSpeedRatio = (r: BenchmarkVariantRow): number | null =>
+      warmJit && r.warmSpeedRatio != null ? r.warmSpeedRatio : (r.speedRatio ?? null)
+
     const numVal = (r: BenchmarkVariantRow, col: SortCol): number | null => {
       switch (col) {
-        case 'elapsedSec': return r.elapsedSec ?? null
-        case 'timeMs': return r.timeMs ?? null
-        case 'speedRatio': return r.speedRatio ?? null
+        case 'elapsedSec': return effElapsedSec(r)
+        case 'timeMs': return effTimeMs(r)
+        case 'speedRatio': return effSpeedRatio(r)
         case 'memMb': return r.memMb ?? null
         case 'gzBytes': return r.gzBytes ?? null
         case 'compileMs': return r.compileMs ?? null
@@ -261,7 +270,8 @@
   function formatVariantMetrics(bm: BenchmarkTaskMeta, r: BenchmarkVariantRow): string {
     const parts: string[] = []
     if (bm.domain === 'd1') {
-      if (r.elapsedSec != null) parts.push(fmtSec(r.elapsedSec))
+      const sec = warmJit && r.warmElapsedSec != null ? r.warmElapsedSec : r.elapsedSec
+      if (sec != null) parts.push(`${fmtSec(sec)}${warmJit && r.warmElapsedSec != null ? ' (JIT steady)' : ''}`)
       if (r.memMb != null) parts.push(fmtMb(r.memMb))
       if (r.gzBytes != null) parts.push(`${r.gzBytes.toLocaleString()} B`)
     } else if (bm.domain === 'd2') {
@@ -269,7 +279,8 @@
       if (r.latAvgMs != null) parts.push(`${r.latAvgMs.toFixed(2)} ms avg`)
       if (r.latMaxMs != null) parts.push(`${r.latMaxMs.toFixed(1)} ms max tail`)
     } else if (bm.domain === 'd3' || bm.domain === 'd4') {
-      if (r.timeMs != null) parts.push(fmtMs(r.timeMs))
+      const ms = warmJit && r.warmTimeMs != null ? r.warmTimeMs : r.timeMs
+      if (ms != null) parts.push(`${fmtMs(ms)}${warmJit && r.warmTimeMs != null ? ' (JIT steady)' : ''}`)
       if (r.memMb != null) parts.push(fmtMb(r.memMb))
     } else if (bm.domain === 'd6') {
       if (r.incrLeafMs != null) parts.push(`${fmtMs(r.incrLeafMs)} leaf`)
@@ -496,12 +507,17 @@
                           {#if r.safe === false}
                             <span class="tag unsafe" title="Uses unsafe code or C FFI">unsafe/FFI</span>
                           {/if}
+                          {#if warmJit && r.jitSteadyMs != null}
+                            <span class="tag" title={`Warm JIT steady-state median (${r.jitClass ?? 'steady-state'})`}>JIT steady</span>
+                          {/if}
                           <span class="code-cue" aria-hidden="true">&lt;/&gt;</span>
                         </td>
 
                         {#if bm.domain === 'd1'}
-                          <td class="r mono bold">{r.elapsedSec != null ? fmtSec(r.elapsedSec) : '—'}</td>
-                          <td class="r mono muted">{r.speedRatio != null ? `${r.speedRatio < 10 ? r.speedRatio.toFixed(2) : r.speedRatio.toFixed(1)}×` : '—'}</td>
+                          {@const sec = warmJit && r.warmElapsedSec != null ? r.warmElapsedSec : r.elapsedSec}
+                          {@const ratio = warmJit && r.warmSpeedRatio != null ? r.warmSpeedRatio : r.speedRatio}
+                          <td class="r mono bold">{sec != null ? fmtSec(sec) : '—'}</td>
+                          <td class="r mono muted">{ratio != null ? `${ratio < 10 ? ratio.toFixed(2) : ratio.toFixed(1)}×` : '—'}</td>
                           <td class="r mono">{r.memMb != null ? fmtMb(r.memMb) : '—'}</td>
                           <td class="r mono">{r.gzBytes != null ? `${r.gzBytes.toLocaleString()} B` : '—'}</td>
                           <td class="r mono muted">{r.compileMs != null ? fmtMs(r.compileMs) : '—'}</td>
@@ -510,8 +526,10 @@
                           <td class="r mono">{r.latAvgMs != null ? `${r.latAvgMs.toFixed(2)} ms` : '—'}</td>
                           <td class="r mono">{r.latMaxMs != null ? `${r.latMaxMs.toFixed(1)} ms` : '—'}</td>
                         {:else if bm.domain === 'd3' || bm.domain === 'd4'}
-                          <td class="r mono bold">{r.timeMs != null ? fmtMs(r.timeMs) : '—'}</td>
-                          <td class="r mono muted">{r.speedRatio != null ? `${r.speedRatio < 10 ? r.speedRatio.toFixed(2) : r.speedRatio.toFixed(1)}×` : '—'}</td>
+                          {@const ms = warmJit && r.warmTimeMs != null ? r.warmTimeMs : r.timeMs}
+                          {@const ratio = warmJit && r.warmSpeedRatio != null ? r.warmSpeedRatio : r.speedRatio}
+                          <td class="r mono bold">{ms != null ? fmtMs(ms) : '—'}</td>
+                          <td class="r mono muted">{ratio != null ? `${ratio < 10 ? ratio.toFixed(2) : ratio.toFixed(1)}×` : '—'}</td>
                           <td class="r mono">{r.memMb != null ? fmtMb(r.memMb) : '—'}</td>
                         {:else if bm.domain === 'd6'}
                           <td class="r mono bold">{r.incrLeafMs != null ? fmtMs(r.incrLeafMs) : '—'}</td>

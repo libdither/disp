@@ -3,3 +3,4 @@ sources = ["Program.cs"]
 tracks = ["strict-algo"]
 badges = []
 is_verified_source = false
+jit_harness = true

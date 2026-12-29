@@ -23,16 +23,7 @@ public final class Main {
         return new Node(null, null);
     }
 
-    public static void main(String[] args) {
-        int n = 10;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 0) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static String solve(int n) {
         int minDepth = 4;
         int maxDepth = Math.max(minDepth + 2, n);
         int stretchDepth = maxDepth + 1;
@@ -55,6 +46,35 @@ public final class Main {
 
         sb.append("long lived tree of depth ").append(maxDepth)
           .append("\t check: ").append(longLivedTree.check()).append('\n');
-        System.out.print(sb.toString());
+        return sb.toString();
+    }
+
+    public static void main(String[] args) {
+        int n = 10;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 0) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(n));
+        }
     }
 }

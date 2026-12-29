@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 
 class Program
@@ -45,13 +47,9 @@ class Program
         return ms.ToArray();
     }
 
-    static void Main(string[] args)
+    static byte[] Solve(byte[] raw, byte[] comp)
     {
-        byte[] comp = BuildCompTable();
-        byte[] raw = ReadAllStdin();
-
-        using var stdout = Console.OpenStandardOutput();
-        using var output = new BufferedStream(stdout, 65536);
+        using var output = new MemoryStream(Math.Max(1024, raw.Length + 64));
 
         byte[] seq = new byte[Math.Max(1024, Math.Min(raw.Length, 1 << 20))];
         int seqLen = 0;
@@ -85,6 +83,37 @@ class Program
             }
         }
         FlushRevComp(output, seq, seqLen, comp);
-        output.Flush();
+        return output.ToArray();
+    }
+
+    static void Main(string[] args)
+    {
+        byte[] comp = BuildCompTable();
+        byte[] raw = ReadAllStdin();
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        byte[] result;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            result = Array.Empty<byte>();
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(raw, comp);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+        }
+        else
+        {
+            result = Solve(raw, comp);
+        }
+        using var stdout = Console.OpenStandardOutput();
+        stdout.Write(result, 0, result.Length);
+        stdout.Flush();
     }
 }

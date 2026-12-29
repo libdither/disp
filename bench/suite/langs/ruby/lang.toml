@@ -51,3 +51,4 @@ run_cmd = ["ruby", "{src}"]
 [backends.ruby.profiles.opt]
 kind = "interp"
 run_cmd = ["ruby", "--yjit", "{src}"]
+run_jit_warmup_cmd = ["ruby", "--yjit", "{src}"]

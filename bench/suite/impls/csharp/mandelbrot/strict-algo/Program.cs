@@ -1,25 +1,18 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
 
 class Program
 {
-    static void Main(string[] args)
+    static byte[] Solve(int n)
     {
-        int n = 200;
-        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
-        {
-            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 1)
-                n = v;
-        }
-
         int rowBytes = (n + 7) / 8;
         double invN = 2.0 / (double)n;
         byte[] rowBuf = new byte[rowBytes];
 
-        using var stdout = Console.OpenStandardOutput();
-        using var output = new BufferedStream(stdout, 65536);
+        using var output = new MemoryStream(n * rowBytes + 32);
 
         byte[] header = Encoding.ASCII.GetBytes(string.Format(CultureInfo.InvariantCulture, "P4\n{0} {0}\n", n));
         output.Write(header, 0, header.Length);
@@ -64,6 +57,41 @@ class Program
             }
             output.Write(rowBuf, 0, rowBytes);
         }
-        output.Flush();
+        return output.ToArray();
+    }
+
+    static void Main(string[] args)
+    {
+        int n = 200;
+        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+        {
+            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 1)
+                n = v;
+        }
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        byte[] result;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            result = Array.Empty<byte>();
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+        }
+        else
+        {
+            result = Solve(n);
+        }
+        using var stdout = Console.OpenStandardOutput();
+        stdout.Write(result, 0, result.Length);
+        stdout.Flush();
     }
 }

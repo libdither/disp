@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 
 class Program
@@ -52,6 +53,13 @@ class Program
         return 1UL + lc + rc;
     }
 
+    static string Solve(int depth)
+    {
+        Node root = Build(depth, 0UL);
+        ulong verified = Verify(root);
+        return string.Format(CultureInfo.InvariantCulture, "{0} {1}\n", root.Hash.ToString("x16", CultureInfo.InvariantCulture), verified);
+    }
+
     static void Main(string[] args)
     {
         int depth = 10;
@@ -61,8 +69,26 @@ class Program
                 depth = v;
         }
 
-        Node root = Build(depth, 0UL);
-        ulong verified = Verify(root);
-        Console.Write(string.Format(CultureInfo.InvariantCulture, "{0} {1}\n", root.Hash.ToString("x16", CultureInfo.InvariantCulture), verified));
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            string result = "";
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(depth);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+            Console.Write(result);
+        }
+        else
+        {
+            Console.Write(Solve(depth));
+        }
     }
 }

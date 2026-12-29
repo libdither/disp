@@ -1,5 +1,6 @@
-import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 public final class Main {
@@ -26,7 +27,7 @@ public final class Main {
         probs[probs.length - 1] = 1.0;
     }
 
-    private static void repeatFasta(BufferedOutputStream out, String header, byte[] seq, int count) throws IOException {
+    private static void repeatFasta(OutputStream out, String header, byte[] seq, int count) throws IOException {
         out.write(header.getBytes(StandardCharsets.US_ASCII));
         if (count <= 0) {
             return;
@@ -50,7 +51,7 @@ public final class Main {
         }
     }
 
-    private static void randomFasta(BufferedOutputStream out, String header, byte[] chars, double[] probs, int count) throws IOException {
+    private static void randomFasta(OutputStream out, String header, byte[] chars, double[] probs, int count) throws IOException {
         out.write(header.getBytes(StandardCharsets.US_ASCII));
         if (count <= 0) {
             return;
@@ -76,16 +77,8 @@ public final class Main {
         seed = s;
     }
 
-    public static void main(String[] args) throws IOException {
-        int n = 1000;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 0) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static byte[] solve(int n) throws IOException {
+        seed = 42;
         byte[] iubChars = {'a', 'c', 'g', 't', 'B', 'D', 'H', 'K', 'M', 'N', 'R', 'S', 'V', 'W', 'Y'};
         double[] iubProbs = {
             0.27, 0.12, 0.12, 0.27,
@@ -103,10 +96,41 @@ public final class Main {
         makeCumulative(iubProbs);
         makeCumulative(hsProbs);
 
-        BufferedOutputStream out = new BufferedOutputStream(System.out, 65536);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(1024, n * 11));
         repeatFasta(out, ">ONE Homo sapiens alu\n", ALU, 2 * n);
         randomFasta(out, ">TWO IUB ambiguity codes\n", iubChars, iubProbs, 3 * n);
         randomFasta(out, ">THREE Homo sapiens frequency\n", hsChars, hsProbs, 5 * n);
-        out.flush();
+        return out.toByteArray();
+    }
+
+    public static void main(String[] args) throws IOException {
+        int n = 1000;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 0) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        byte[] out;
+        if (iters > 0) {
+            out = new byte[0];
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+        } else {
+            out = solve(n);
+        }
+        System.out.write(out);
+        System.out.flush();
     }
 }

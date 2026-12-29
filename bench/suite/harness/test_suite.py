@@ -1350,80 +1350,59 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 self.assertTrue(rep["all_passed"], verify.format_report(rep))
                 self.assertEqual(rep["tier4_profile_equiv"][0]["distinct_scaling_outputs"], 3)
 
-    def test_status_native_run_v2_matches_website_validator(self) -> None:
-        canonical = [
-            "helloworld", "fannkuchredux", "pidigits", "mandelbrot", "spectralnorm",
-            "nbody", "fasta", "binarytrees", "revcomp", "knucleotide", "regexredux",
-        ]
-        h64 = "c" * 64
+    def test_jit_steady_state_export_on_cells_and_variants(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             runs_dir = Path(td) / "runs"
-            rows: list[dict] = []
-            cells_meta: dict[str, dict] = {}
-            for t in canonical:
-                d_track = "verified" if t == "helloworld" else "strict-algo"
-                d_prof = "verified" if t == "helloworld" else "opt"
-                d_cid = f"{t}:disp:disp:{d_prof}:{d_track}"
-                c_cid = f"{t}:c:gcc:opt:strict-algo"
-                cells_meta[d_cid] = {
-                    "source_file": f"bench/clbg/{t}.disp" if t != "helloworld" else "lib/bench/helloworld.disp",
-                    "source_sha256": h64,
-                    "binary_sha256": h64,
-                    "stdout_sha256": h64,
-                    "stdin_sha256": h64 if t in ("revcomp", "knucleotide", "regexredux") else None,
-                    "gz_bytes": 400,
-                    "binary_bytes": 65536,
-                    "stripped_bytes": 48000,
-                    "sample_output": "ok",
-                    "verified": True,
-                }
-                cells_meta[c_cid] = {
-                    "source_file": f"bench/suite/impls/c/{t}/strict-algo/main.c",
-                    "source_sha256": h64,
-                    "binary_sha256": h64,
-                    "stdout_sha256": h64,
-                    "stdin_sha256": h64 if t in ("revcomp", "knucleotide", "regexredux") else None,
-                    "gz_bytes": 350,
-                    "binary_bytes": 24000,
-                    "stripped_bytes": 16000,
-                    "sample_output": "ok",
-                    "verified": True,
-                }
-                for blk in range(6):
-                    for rnd in range(5):
-                        rows.append(_make_trial(d_cid, t, "disp", "disp", d_prof, d_track, block=blk, rnd=rnd, wall_ms=5.0))
-                        rows.append(_make_trial(c_cid, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=2.0))
+            out_dir = Path(td) / "merged"
+            suite_out = Path(td) / "bench-suite.json"
+            mach = {"slug": "baremetal-x64", "arch": "x86_64", "cpu_model": "Test CPU", "logical_cpus": 16, "os_pretty": "Linux", "env_class": "baremetal"}
+            c_cid = "nbody:c:gcc:opt:strict-algo"
+            j_cid = "nbody:julia:julia:opt:strict-algo"
+            rt_rows = []
+            for blk in range(2):
+                for rnd in range(3):
+                    rt_rows.append(_make_trial(c_cid, "nbody", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0))
+                    rt_rows.append(_make_trial(j_cid, "nbody", "julia", "julia", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=400.0))
             _write_campaign(
                 runs_dir,
                 "baremetal-x64",
-                "camp-native",
-                {"slug": "baremetal-x64", "arch": "x86_64", "cpu_model": "Test CPU", "logical_cpus": 16, "os_pretty": "Linux", "env_class": "baremetal"},
-                rows,
-                cells_meta,
+                "20260401T000000Z-rt",
+                mach,
+                rt_rows,
+                {
+                    c_cid: {"gz_bytes": 500, "loc": 80, "verified": True},
+                    j_cid: {"gz_bytes": 480, "loc": 75, "verified": True},
+                },
+                recorded_at="2026-04-01T00:00:00+00:00",
             )
-            native_run = aggregate.build_status_native_run(runs_dir, machine_slug="baremetal-x64")
-            self.assertEqual(native_run["version"], 2)
-            self.assertEqual([r["key"] for r in native_run["records"]], canonical)
-            for rec in native_run["records"]:
-                self.assertEqual(len(rec["samples"]), 30)
-                self.assertEqual(len(rec["cSamples"]), 30)
-
-            # Validate directly against website/src/lib/status/native-measurements.ts when Node is available.
-            node_bin = shutil.which("node")
-            ts_mod = schema.REPO_ROOT / "website/src/lib/status/native-measurements.ts"
-            if node_bin and ts_mod.is_file():
-                out_p = Path(td) / "native-v2.json"
-                out_p.write_text(json.dumps(native_run))
-                js = (
-                    f'import {{ readFileSync }} from "node:fs"; '
-                    f'import {{ matchedResults }} from {json.dumps(ts_mod.as_uri())}; '
-                    f'const run = JSON.parse(readFileSync({json.dumps(str(out_p))}, "utf8")); '
-                    f'const res = matchedResults(run); '
-                    f'console.log(res.length, res[0].ratioVsC);'
-                )
-                proc = subprocess.run([node_bin, "--input-type=module", "-e", js], capture_output=True, text=True, timeout=15)
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout.strip(), "11 2.5")
+            # Subsequent JIT-only shard must NOT overwrite paired runtime medians, and must populate jitSteadyMs on both cells and variants.
+            jit_rows = []
+            for inv in range(2):
+                for it in range(10):
+                    wall = 320.0 if it == 0 else 18.0
+                    jit_rows.append(
+                        _make_trial(j_cid, "nbody", "julia", "julia", "opt", "strict-algo", kind="jit_iter", block=inv, rnd=it, wall_ms=wall)
+                    )
+            _write_campaign(
+                runs_dir,
+                "baremetal-x64",
+                "20260402T000000Z-jit",
+                mach,
+                jit_rows,
+                {j_cid: {"gz_bytes": 480, "loc": 75, "verified": True}},
+                recorded_at="2026-04-02T00:00:00+00:00",
+            )
+            aggregate.aggregate_runs(runs_dir, out_dir, force_recompute=True, export_status_suite=suite_out)
+            suite = json.loads(suite_out.read_text())
+            row = next(r for r in suite["runtimeMatrix"] if r["task"] == "nbody")
+            j_cell = row["cells"]["julia"]
+            self.assertAlmostEqual(j_cell["ms"], 400.0, places=1)
+            self.assertAlmostEqual(j_cell["ratio"], 40.0, places=1)
+            self.assertIsNotNone(j_cell["jitSteadyMs"])
+            self.assertAlmostEqual(j_cell["jitSteadyMs"], 18.0, places=1)
+            j_var = next(v for v in row["variants"] if v["id"] == j_cid)
+            self.assertAlmostEqual(j_var["jitSteadyMs"], 18.0, places=1)
+            self.assertEqual(j_var["jitClass"], j_cell["jitClass"])
 
     def test_bench_data_branch_compression_limits_and_scaffolding(self) -> None:
         with tempfile.TemporaryDirectory() as td:

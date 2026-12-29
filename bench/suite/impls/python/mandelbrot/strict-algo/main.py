@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import sys
+import time
 
 
 def solve(n: int) -> bytes:
@@ -46,7 +48,21 @@ def solve(n: int) -> bytes:
 
 def main() -> None:
     n = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].strip() else 200
-    sys.stdout.buffer.write(solve(n))
+    raw_iters = os.environ.get("BENCH_ITERS", "")
+    try:
+        iters = int(raw_iters) if raw_iters else 0
+    except ValueError:
+        iters = 0
+    if iters > 0:
+        out = b""
+        for _ in range(iters):
+            t0 = time.perf_counter_ns()
+            out = solve(n)
+            dt = time.perf_counter_ns() - t0
+            sys.stderr.write(f"ITER_NS {dt}\n")
+        sys.stdout.buffer.write(out)
+    else:
+        sys.stdout.buffer.write(solve(n))
 
 
 if __name__ == "__main__":

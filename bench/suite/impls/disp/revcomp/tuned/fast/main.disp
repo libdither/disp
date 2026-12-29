@@ -1,0 +1,125 @@
+// 4x-unrolled header-scan & line-chunked pure safe Disp CLBG `reverse-complement`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw let eff_bind := IO.bind
+
+raw let set_pair := {lut, lo, hi, dst} => {
+	let lut1 := Array.set8(lut, lo, dst)
+	Array.set8(lut1, hi, dst)
+}
+
+raw let rec init_id := {lut, i} =>
+	if (U64.eq(i, 256u)) { lut }
+	else { let l1 := Array.set8(lut, i, i); init_id(l1, i + 1u) }
+
+raw let init_lut := {lut} => {
+	let l0 := init_id(lut, 0u)
+	let l1 := set_pair(l0, 97u, 65u, 84u)
+	let l2 := set_pair(l1, 116u, 84u, 65u)
+	let l3 := set_pair(l2, 117u, 85u, 65u)
+	let l4 := set_pair(l3, 99u, 67u, 71u)
+	let l5 := set_pair(l4, 103u, 71u, 67u)
+	let l6 := set_pair(l5, 109u, 77u, 75u)
+	let l7 := set_pair(l6, 107u, 75u, 77u)
+	let l8 := set_pair(l7, 114u, 82u, 89u)
+	let l9 := set_pair(l8, 121u, 89u, 82u)
+	let l10 := set_pair(l9, 118u, 86u, 66u)
+	let l11 := set_pair(l10, 98u, 66u, 86u)
+	let l12 := set_pair(l11, 104u, 72u, 68u)
+	let l13 := set_pair(l12, 100u, 68u, 72u)
+	let l14 := set_pair(l13, 119u, 87u, 87u)
+	let l15 := set_pair(l14, 115u, 83u, 83u)
+	set_pair(l15, 110u, 78u, 78u)
+}
+
+raw let rec copy_hdr := {inp, i, end, out, op} =>
+	if (U64.eq(i, end)) { ((i, op), out) }
+	else {
+		let ch := Array.get8(inp, i)
+		let out1 := Array.set8(out, op, ch)
+		if (U64.eq(ch, 10u)) { ((i + 1u, op + 1u), out1) }
+		else { copy_hdr(inp, i + 1u, end, out1, op + 1u) }
+	}
+
+// 4x unrolled scan for next `>` header marker (ASCII 62).
+raw let rec find_next_hdr := {inp, i, end} =>
+	if (i + 4u <= end) {
+		if (U64.eq(Array.get8(inp, i), 62u)) { i }
+		else if (U64.eq(Array.get8(inp, i + 1u), 62u)) { i + 1u }
+		else if (U64.eq(Array.get8(inp, i + 2u), 62u)) { i + 2u }
+		else if (U64.eq(Array.get8(inp, i + 3u), 62u)) { i + 3u }
+		else { find_next_hdr(inp, i + 4u, end) }
+	} else if (U64.eq(i, end) || U64.eq(Array.get8(inp, i), 62u)) { i }
+	else { find_next_hdr(inp, i + 1u, end) }
+
+// Emit up to `rem_col` (<= 60) complemented bytes using 4x unrolling when no newline is in the quad.
+raw let rec emit_rev_line := {inp, start, i, out, lut, op, rem_col} =>
+	if (U64.is_zero(rem_col)) {
+		let out1 := Array.set8(out, op, 10u)
+		((i, op + 1u), out1)
+	} else if (U64.eq(i, start)) {
+		if (U64.eq(rem_col, 60u)) { ((i, op), out) }
+		else {
+			let out1 := Array.set8(out, op, 10u)
+			((i, op + 1u), out1)
+		}
+	} else if (4u <= rem_col && start + 4u <= i) {
+		let c0 := Array.get8(inp, i - 1u)
+		let c1 := Array.get8(inp, i - 2u)
+		let c2 := Array.get8(inp, i - 3u)
+		let c3 := Array.get8(inp, i - 4u)
+		if (13u < c0 && 13u < c1 && 13u < c2 && 13u < c3) {
+			let o1 := Array.set8(out, op, Array.get8(lut, c0))
+			let o2 := Array.set8(o1, op + 1u, Array.get8(lut, c1))
+			let o3 := Array.set8(o2, op + 2u, Array.get8(lut, c2))
+			let o4 := Array.set8(o3, op + 3u, Array.get8(lut, c3))
+			emit_rev_line(inp, start, i - 4u, o4, lut, op + 4u, rem_col - 4u)
+		} else {
+			let i1 := i - 1u
+			if (U64.eq(c0, 10u) || U64.eq(c0, 13u)) {
+				emit_rev_line(inp, start, i1, out, lut, op, rem_col)
+			} else {
+				let o1 := Array.set8(out, op, Array.get8(lut, c0))
+				emit_rev_line(inp, start, i1, o1, lut, op + 1u, rem_col - 1u)
+			}
+		}
+	} else {
+		let i1 := i - 1u
+		let ch := Array.get8(inp, i1)
+		if (U64.eq(ch, 10u) || U64.eq(ch, 13u)) {
+			emit_rev_line(inp, start, i1, out, lut, op, rem_col)
+		} else {
+			let o1 := Array.set8(out, op, Array.get8(lut, ch))
+			emit_rev_line(inp, start, i1, o1, lut, op + 1u, rem_col - 1u)
+		}
+	}
+
+raw let rec emit_rev_sec := {inp, start, i, out, lut, op} =>
+	if (U64.eq(i, start)) { (op, out) }
+	else {
+		let (io1, out1) := emit_rev_line(inp, start, i, out, lut, op, 60u)
+		let (i1, op1) := io1
+		emit_rev_sec(inp, start, i1, out1, lut, op1)
+	}
+
+raw let rec rc_sections := {inp, i, end, out, lut, op} =>
+	if (U64.eq(i, end)) { (op, out) }
+	else {
+		let (io1, out1) := copy_hdr(inp, i, end, out, op)
+		let (seq_start, op1) := io1
+		let sec_end := find_next_hdr(inp, seq_start, end)
+		let (op2, out2) := emit_rev_sec(inp, seq_start, sec_end, out1, lut, op1)
+		rc_sections(inp, sec_end, end, out2, lut, op2)
+	}
+
+raw transform_rc := {_, inp, in_len, out} =>
+	Array.with_zeros(32u, {lut0} => {
+		let lut := init_lut(lut0)
+		rc_sections(inp, 0u, in_len, out, lut, 0u)
+	})
+
+raw main := IO.pipe_stdin_buf(0u, t, transform_rc)

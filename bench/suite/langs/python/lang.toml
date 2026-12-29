@@ -67,3 +67,4 @@ env = { PYTHONPYCACHEPREFIX = "{build_dir}/pycache" }
 [backends.pypy.profiles.opt]
 kind = "interp"
 run_cmd = ["pypy3", "-B", "{src}"]
+run_jit_warmup_cmd = ["pypy3", "-B", "{src}"]

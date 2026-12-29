@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -217,9 +218,8 @@ class Program
         return ht.Get(target);
     }
 
-    static void Main(string[] args)
+    static string Solve(byte[] raw)
     {
-        byte[] raw = ReadAllStdin();
         byte[] seq = ReadSectionThree(raw);
 
         ulong[] c1 = new ulong[4];
@@ -260,6 +260,32 @@ class Program
         {
             sb.AppendFormat(CultureInfo.InvariantCulture, "{0}\t{1}\n", CountPattern(seq, pat), pat);
         }
-        Console.Write(sb.ToString());
+        return sb.ToString();
+    }
+
+    static void Main(string[] args)
+    {
+        byte[] raw = ReadAllStdin();
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            string result = "";
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(raw);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+            Console.Write(result);
+        }
+        else
+        {
+            Console.Write(Solve(raw));
+        }
     }
 }

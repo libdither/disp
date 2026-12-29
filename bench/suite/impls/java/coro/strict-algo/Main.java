@@ -12,17 +12,9 @@ public final class Main {
         }
     }
 
-    public static void main(String[] args) throws IOException {
-        int n = 100;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 0) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
+    private static byte[] solve(int n) {
         if (n <= 0) {
-            return;
+            return new byte[0];
         }
 
         Stage head = null;
@@ -53,8 +45,38 @@ public final class Main {
             cand++;
         }
 
-        BufferedOutputStream out = new BufferedOutputStream(System.out, 65536);
-        out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
-        out.flush();
+        return sb.toString().getBytes(StandardCharsets.US_ASCII);
+    }
+
+    public static void main(String[] args) throws IOException {
+        int n = 100;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 0) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        byte[] out;
+        if (iters > 0) {
+            out = new byte[0];
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+        } else {
+            out = solve(n);
+        }
+        BufferedOutputStream bos = new BufferedOutputStream(System.out, 65536);
+        bos.write(out);
+        bos.flush();
     }
 }

@@ -83,7 +83,6 @@ GLOBAL_FULL_EXACT = frozenset({
 FAST_PYTHON_SCRIPTS = frozenset({
     "scripts/README.md",
     "scripts/awesome-scores.py",
-    "scripts/bench-clbg.py",
     "scripts/bench-kernel.py",
     "scripts/bench-layer2-checker.py",
     "scripts/dev-server.sh",

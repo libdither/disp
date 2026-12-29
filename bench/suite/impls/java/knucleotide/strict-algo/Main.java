@@ -199,8 +199,7 @@ public final class Main {
         return ht.get(target);
     }
 
-    public static void main(String[] args) throws IOException {
-        byte[] raw = System.in.readAllBytes();
+    private static String solve(byte[] raw) {
         byte[] seq = readSectionThree(raw);
 
         long[] c1 = new long[4];
@@ -240,6 +239,27 @@ public final class Main {
         for (String pat : patterns) {
             sb.append(countPattern(seq, pat)).append('\t').append(pat).append('\n');
         }
-        System.out.print(sb.toString());
+        return sb.toString();
+    }
+
+    public static void main(String[] args) throws IOException {
+        byte[] raw = System.in.readAllBytes();
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(raw);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(raw));
+        }
     }
 }

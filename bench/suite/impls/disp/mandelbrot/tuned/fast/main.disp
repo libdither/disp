@@ -1,0 +1,111 @@
+// Cardioid/bulb-accelerated, 2x-unrolled & 8-pixel-chunked pure safe Disp CLBG `mandelbrot`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/f64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+// 2x unrolled escape loop (24 pairs + 1 final check = 49 remaining iterations after zr=cr, zi=ci).
+raw let rec mand_iter2 := {k, cr, ci, zr, zi} => {
+	let tr0 := zr *. zr; let ti0 := zi *. zi
+	if (4.0 <. tr0 +. ti0) { 0u }
+	else if (U64.is_zero(k)) { 1u }
+	else {
+		let zr1 := tr0 -. ti0 +. cr; let zi1 := (zr +. zr) *. zi +. ci
+		let tr1 := zr1 *. zr1; let ti1 := zi1 *. zi1
+		if (4.0 <. tr1 +. ti1) { 0u }
+		else {
+			let zr2 := tr1 -. ti1 +. cr; let zi2 := (zr1 +. zr1) *. zi1 +. ci
+			mand_iter2(k - 1u, cr, ci, zr2, zi2)
+		}
+	}
+}
+
+// Fast-reject on iteration 1, then skip all 49 iterations for interior cardioid/bulb points.
+raw let mand_px := {cr, ci} => {
+	let tr0 := cr *. cr; let ti0 := ci *. ci
+	if (4.0 <. tr0 +. ti0) { 0u }
+	else {
+		let cm := cr -. 0.25
+		let q := cm *. cm +. ti0
+		let cp := cr +. 1.0
+		if (q *. (q +. cm) <. 0.25 *. ti0 || cp *. cp +. ti0 <. 0.0625) { 1u }
+		else {
+			let zr1 := tr0 -. ti0 +. cr; let zi1 := (cr +. cr) *. ci +. ci
+			mand_iter2(24u, cr, ci, zr1, zi1)
+		}
+	}
+}
+
+raw let rec init_cr := {b, cr_off, x, n, inv_n} =>
+	if (U64.eq(x, n)) { b }
+	else {
+		let b1 := Array.set(b, cr_off + x, F64.from_i64(x) *. inv_n -. 1.5)
+		init_cr(b1, cr_off, x + 1u, n, inv_n)
+	}
+
+raw let rec row_tail := {b, cr_off, x, n, ci, acc, cnt, pos} =>
+	if (U64.eq(x, n)) {
+		if (U64.is_zero(cnt)) { (pos, b) }
+		else {
+			let b1 := Array.set8(b, pos, U64.shl(acc, 8u - cnt))
+			(pos + 1u, b1)
+		}
+	} else {
+		let bit := mand_px(Array.get(b, cr_off + x), ci)
+		row_tail(b, cr_off, x + 1u, n, ci, U64.bit_or(U64.shl(acc, 1u), bit), cnt + 1u, pos)
+	}
+
+raw let rec row_fast := {b, cr_off, x, n8, ci, pos} =>
+	if (U64.eq(x, n8)) { (pos, b) }
+	else {
+		let bx := cr_off + x
+		let p0 := mand_px(Array.get(b, bx), ci)
+		let p1 := mand_px(Array.get(b, bx + 1u), ci)
+		let p2 := mand_px(Array.get(b, bx + 2u), ci)
+		let p3 := mand_px(Array.get(b, bx + 3u), ci)
+		let p4 := mand_px(Array.get(b, bx + 4u), ci)
+		let p5 := mand_px(Array.get(b, bx + 5u), ci)
+		let p6 := mand_px(Array.get(b, bx + 6u), ci)
+		let p7 := mand_px(Array.get(b, bx + 7u), ci)
+		let byte := U64.bit_or(
+			U64.bit_or(U64.shl(p0, 7u), U64.shl(p1, 6u)),
+			U64.bit_or(U64.bit_or(U64.shl(p2, 5u), U64.shl(p3, 4u)),
+				U64.bit_or(U64.bit_or(U64.shl(p4, 3u), U64.shl(p5, 2u)),
+					U64.bit_or(U64.shl(p6, 1u), p7))))
+		let b1 := Array.set8(b, pos, byte)
+		row_fast(b1, cr_off, x + 8u, n8, ci, pos + 1u)
+	}
+
+raw let rec col_loop := {b, cr_off, y, n, n8, inv_n, pos} =>
+	if (U64.eq(y, n)) { (pos, b) }
+	else {
+		let ci := F64.from_i64(y) *. inv_n -. 1.0
+		let (pos1, b1) := row_fast(b, cr_off, 0u, n8, ci, pos)
+		let (pos2, b2) := row_tail(b1, cr_off, n8, n, ci, 0u, 0u, pos1)
+		col_loop(b2, cr_off, y + 1u, n, n8, inv_n, pos2)
+	}
+
+raw fill_pbm := {n, out} => {
+	let inv_n := 2.0 /. F64.from_i64(n)
+	let pbm_bytes := n * ((n + 7u) / 8u)
+	let cr_off := (pbm_bytes + 40u) / 8u
+	let n8 := U64.shl(U64.shr_u(n, 3u), 3u)
+	let ns := Bytes.u64_to_str(n)
+	let hdr := raw_str_concat(["P4", [10], ns, " ", ns, [10]])
+	let (pos0, b0) := Bytes.write_str(out, 0u, hdr)
+	let b1 := init_cr(b0, cr_off, 0u, n, inv_n)
+	col_loop(b1, cr_off, 0u, n, n8, inv_n, pos0)
+}
+
+raw main := {
+	args <- IO.args
+	let n := Bytes.parse_u64(if (args.is_nil) { "200" } else { args.head })
+	let pbm_words := U64.shr_u(n * U64.shr_u(n + 7u, 3u) + 40u, 3u)
+	IO.write_buf(pbm_words + n + 4u, n, fill_pbm)
+}

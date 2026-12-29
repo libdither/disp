@@ -360,7 +360,7 @@ class TestRealRepoGraph(unittest.TestCase):
         self.assertFalse(r_push_doc["code"])
         self.assertFalse(r_push_doc["website"])
 
-        r_push_web = ca.analyze_changes(["website/static/benchmarks/native.json"], event_name="push", repo_root=ROOT, graph=g)
+        r_push_web = ca.analyze_changes(["website/src/lib/status/bench-suite.json"], event_name="push", repo_root=ROOT, graph=g)
         self.assertEqual(r_push_web["mode"], "none")
         self.assertFalse(r_push_web["code"])
         self.assertTrue(r_push_web["website"])

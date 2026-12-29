@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T02:54:52.515Z",
+  "generatedAt": "2026-12-29T07:30:19.540Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -165,7 +165,7 @@
       "dims": 3,
       "axes": "Wall Time × Peak RSS × Gzipped Code Size (same hardware)",
       "plain": "10 CPU & memory algorithms run locally through bench/suite (bench workload, 17 languages, paired against GCC -O2 on baremetal-x86_64).",
-      "source": "Local bench/suite (17 languages · bench · 20,128 suite trials)",
+      "source": "Local bench/suite (17 languages · bench · 23,848 suite trials)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -245,7 +245,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/binarytrees/task.toml",
-      "baselineLabel": "Best: 2.97 ms (bench)",
+      "baselineLabel": "Best: 3.62 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -255,27 +255,27 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "haskell",
-          "langLabel": "Haskell (GHC)",
-          "valueDisplay": "3.00 ms",
-          "variant": "GHC · opt (strict-algo)"
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "3.60 ms",
+          "variant": "Zig · par (tuned)"
         },
         {
           "category": "Leanest RAM",
           "langId": "zig",
           "langLabel": "Zig",
           "valueDisplay": "1.1 MB",
-          "variant": "Zig · opt (strict-algo)"
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
-          "langId": "ocaml",
-          "langLabel": "OCaml",
-          "valueDisplay": "443 B",
-          "variant": "OCaml (ocamlopt) · opt (strict-algo)"
+          "langId": "lean4",
+          "langLabel": "Lean 4",
+          "valueDisplay": "415 B",
+          "variant": "Lean 4 · compact (tuned)"
         }
       ],
-      "variantCount": 87,
+      "variantCount": 93,
       "langCount": 17
     },
     {
@@ -298,7 +298,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/fannkuchredux/task.toml",
-      "baselineLabel": "Best: 14.1 ms (bench)",
+      "baselineLabel": "Best: 16.4 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -310,7 +310,7 @@
           "category": "Fastest",
           "langId": "go",
           "langLabel": "Go",
-          "valueDisplay": "14.1 ms",
+          "valueDisplay": "16.4 ms",
           "variant": "Go · clbg-go-1 (tuned)"
         },
         {
@@ -318,7 +318,7 @@
           "langId": "zig",
           "langLabel": "Zig",
           "valueDisplay": "0.7 MB",
-          "variant": "Zig · opt (strict-algo)"
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
@@ -328,7 +328,7 @@
           "variant": "Go · opt (strict-algo)"
         }
       ],
-      "variantCount": 72,
+      "variantCount": 78,
       "langCount": 17
     },
     {
@@ -351,7 +351,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/fasta/task.toml",
-      "baselineLabel": "Best: 4.58 ms (bench)",
+      "baselineLabel": "Best: 4.13 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -363,15 +363,15 @@
           "category": "Fastest",
           "langId": "c",
           "langLabel": "C (gcc/clang/tcc)",
-          "valueDisplay": "4.60 ms",
+          "valueDisplay": "4.10 ms",
           "variant": "GCC · clbg-clang-2 (tuned)"
         },
         {
           "category": "Leanest RAM",
           "langId": "zig",
           "langLabel": "Zig",
-          "valueDisplay": "0.8 MB",
-          "variant": "Zig · opt (strict-algo)"
+          "valueDisplay": "0.7 MB",
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
@@ -381,7 +381,7 @@
           "variant": "Ruby (YJIT) · clbg-ruby-2 (tuned)"
         }
       ],
-      "variantCount": 91,
+      "variantCount": 97,
       "langCount": 17
     },
     {
@@ -457,7 +457,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/mandelbrot/task.toml",
-      "baselineLabel": "Best: 9.96 ms (bench)",
+      "baselineLabel": "Best: 7.10 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -467,17 +467,17 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "cpp",
-          "langLabel": "C++ (g++)",
-          "valueDisplay": "10.0 ms",
-          "variant": "Clang++ · clbg-gpp-5 (tuned)"
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "7.10 ms",
+          "variant": "Zig · simd-par (tuned)"
         },
         {
           "category": "Leanest RAM",
           "langId": "zig",
           "langLabel": "Zig",
-          "valueDisplay": "0.8 MB",
-          "variant": "Zig · opt (strict-algo)"
+          "valueDisplay": "0.7 MB",
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
@@ -487,7 +487,7 @@
           "variant": "PyPy · clbg-python3-3 (tuned)"
         }
       ],
-      "variantCount": 70,
+      "variantCount": 76,
       "langCount": 17
     },
     {
@@ -510,7 +510,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/nbody/task.toml",
-      "baselineLabel": "Best: 0.59 ms (bench)",
+      "baselineLabel": "Best: 0.79 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -522,15 +522,15 @@
           "category": "Fastest",
           "langId": "zig",
           "langLabel": "Zig",
-          "valueDisplay": "0.60 ms",
-          "variant": "Zig · opt (strict-algo)"
+          "valueDisplay": "0.80 ms",
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Leanest RAM",
           "langId": "zig",
           "langLabel": "Zig",
           "valueDisplay": "0.7 MB",
-          "variant": "Zig · opt (strict-algo)"
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
@@ -540,7 +540,7 @@
           "variant": "Ruby (YJIT) · opt (strict-algo)"
         }
       ],
-      "variantCount": 98,
+      "variantCount": 104,
       "langCount": 17
     },
     {
@@ -669,7 +669,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/revcomp/task.toml",
-      "baselineLabel": "Best: 2.87 ms (bench)",
+      "baselineLabel": "Best: 5.11 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -679,17 +679,17 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "c",
-          "langLabel": "C (gcc/clang/tcc)",
-          "valueDisplay": "2.90 ms",
-          "variant": "GCC · clbg-clang-5 (tuned)"
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "5.10 ms",
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Leanest RAM",
-          "langId": "c",
-          "langLabel": "C (gcc/clang/tcc)",
-          "valueDisplay": "2.5 MB",
-          "variant": "Clang · opt (strict-algo)"
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "1.8 MB",
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
@@ -699,7 +699,7 @@
           "variant": "Ruby (YJIT) · clbg-ruby-5 (tuned)"
         }
       ],
-      "variantCount": 81,
+      "variantCount": 87,
       "langCount": 17
     },
     {
@@ -722,7 +722,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/spectralnorm/task.toml",
-      "baselineLabel": "Best: 6.40 ms (bench)",
+      "baselineLabel": "Best: 8.36 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -734,7 +734,7 @@
           "category": "Fastest",
           "langId": "c",
           "langLabel": "C (gcc/clang/tcc)",
-          "valueDisplay": "6.40 ms",
+          "valueDisplay": "8.40 ms",
           "variant": "GCC · plb-3 (tuned)"
         },
         {
@@ -742,7 +742,7 @@
           "langId": "zig",
           "langLabel": "Zig",
           "valueDisplay": "0.8 MB",
-          "variant": "Zig · opt (strict-algo)"
+          "variant": "Zig · compact (tuned)"
         },
         {
           "category": "Shortest Code",
@@ -752,7 +752,7 @@
           "variant": "Ruby (YJIT) · dev (strict-algo)"
         }
       ],
-      "variantCount": 85,
+      "variantCount": 91,
       "langCount": 17
     },
     {
@@ -1179,7 +1179,7 @@
           "variant": "TCC (opt) · N=128"
         }
       ],
-      "variantCount": 33,
+      "variantCount": 34,
       "langCount": 12
     },
     {
@@ -1275,16 +1275,16 @@
       "gzMaxB": 4000,
       "timeSpanX": 100,
       "taskBestSec": {
-        "binarytrees": 0.003,
-        "fannkuchredux": 0.0141,
-        "fasta": 0.0046,
+        "binarytrees": 0.0036,
+        "fannkuchredux": 0.0164,
+        "fasta": 0.0041,
         "knucleotide": 0.0336,
-        "mandelbrot": 0.01,
-        "nbody": 0.0006,
+        "mandelbrot": 0.0071,
+        "nbody": 0.0008,
         "pidigits": 0.0058,
         "regexredux": 0.0105,
-        "revcomp": 0.0029,
-        "spectralnorm": 0.0064
+        "revcomp": 0.0051,
+        "spectralnorm": 0.0084
       }
     },
     "d2": {
@@ -1353,10 +1353,10 @@
   "suiteMeta": {
     "primaryMachine": "baremetal-x86_64",
     "workload": "bench",
-    "totalTrials": 20128,
+    "totalTrials": 23848,
     "nMachines": 3,
     "noiseVerdict": "NOISY",
-    "recordedAt": "2026-12-29T02:39:53Z",
+    "recordedAt": "2026-12-29T07:07:48Z",
     "localLangCount": 17
   },
   "sources": [
@@ -1367,7 +1367,7 @@
     },
     {
       "domain": "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)",
-      "name": "Local bench/suite (17 languages, 20,128 trials)",
+      "name": "Local bench/suite (17 languages, 23,848 trials)",
       "url": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -1396,39 +1396,39 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 201.5,
+      "compileMs": 219.5,
       "frontierSC": [
         [
-          8.7,
+          9.5,
           2.1
         ],
         [
-          118.7,
+          129.3,
           1.93
         ],
         [
-          201.5,
+          219.5,
           1.14
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 83.5,
-      "execSafeHv": 83.5,
-      "univHv": 69.6,
-      "univSafeHv": 69.6,
+      "execHv": 83.4,
+      "execSafeHv": 83.4,
+      "univHv": 69.5,
+      "univSafeHv": 69.5,
       "qualities": {
         "balance": {
-          "score": 83.5,
-          "rawValue": 83.5,
-          "headline": "83.5",
+          "score": 83.4,
+          "rawValue": 83.4,
+          "headline": "83.4",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 95.2,
-          "rawValue": 1.25,
-          "headline": "1.25×",
+          "score": 93.7,
+          "rawValue": 1.34,
+          "headline": "1.34×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -1450,9 +1450,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 62.5,
-          "rawValue": 201.5,
-          "headline": "202 ms",
+          "score": 61.4,
+          "rawValue": 219.5,
+          "headline": "220 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -1491,10 +1491,10 @@
         }
       },
       "d1": {
-        "hv": 70.3,
-        "hv1pt": 69.2,
+        "hv": 69.7,
+        "hv1pt": 68.5,
         "subs": 101,
-        "fastestSpeed": 1.3,
+        "fastestSpeed": 1.43,
         "compactGz": 882,
         "fastestGz": 987,
         "leanestMemMb": 2.9,
@@ -1502,29 +1502,29 @@
         "frontierSS": [
           [
             882,
-            1.74
+            1.92
           ],
           [
             895,
-            1.61
+            1.77
           ],
           [
             947,
-            1.37
+            1.51
           ],
           [
             987,
-            1.3
+            1.43
           ]
         ],
         "frontierSM": [
           [
             2.9,
-            1.76
+            1.94
           ],
           [
             3,
-            1.3
+            1.43
           ]
         ]
       },
@@ -1587,11 +1587,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 71.9,
-          "primaryVal": 0.0084,
-          "primaryDisplay": "8.43 ms",
-          "secondaryDisplay": "2.84× · 2.8 MB · 902 B",
-          "speedRatio": 2.84,
+          "hv": 68.8,
+          "primaryVal": 0.0158,
+          "primaryDisplay": "15.8 ms",
+          "secondaryDisplay": "4.37× · 2.8 MB · 902 B",
+          "speedRatio": 4.37,
           "memMb": 2.8,
           "gzBytes": 902,
           "compileMs": 224.9,
@@ -1608,13 +1608,13 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 78.9,
-          "primaryVal": 0.0171,
-          "primaryDisplay": "17.1 ms",
+          "primaryVal": 0.0199,
+          "primaryDisplay": "19.9 ms",
           "secondaryDisplay": "1.21× · 2.2 MB · 574 B",
           "speedRatio": 1.21,
           "memMb": 2.2,
           "gzBytes": 574,
-          "compileMs": 142.3,
+          "compileMs": 234.5,
           "variant": "GCC (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -1628,8 +1628,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 65.7,
-          "primaryVal": 0.0046,
-          "primaryDisplay": "4.58 ms",
+          "primaryVal": 0.0041,
+          "primaryDisplay": "4.13 ms",
           "secondaryDisplay": "1.00× · 2.0 MB · 1996 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -1667,14 +1667,14 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 82,
-          "primaryVal": 0.0102,
-          "primaryDisplay": "10.2 ms",
-          "secondaryDisplay": "1.03× · 2.2 MB · 487 B",
-          "speedRatio": 1.03,
+          "hv": 79.1,
+          "primaryVal": 0.0117,
+          "primaryDisplay": "11.7 ms",
+          "secondaryDisplay": "1.64× · 2.2 MB · 487 B",
+          "speedRatio": 1.64,
           "memMb": 2.2,
           "gzBytes": 487,
-          "compileMs": 196.1,
+          "compileMs": 265.2,
           "variant": "GCC (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -1687,11 +1687,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 65.1,
-          "primaryVal": 0.0008,
-          "primaryDisplay": "0.85 ms",
-          "secondaryDisplay": "1.43× · 2.2 MB · 1287 B",
-          "speedRatio": 1.43,
+          "hv": 64.9,
+          "primaryVal": 0.0012,
+          "primaryDisplay": "1.18 ms",
+          "secondaryDisplay": "1.49× · 2.2 MB · 1287 B",
+          "speedRatio": 1.49,
           "memMb": 2.2,
           "gzBytes": 1287,
           "compileMs": 148.1,
@@ -1747,11 +1747,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 75.6,
-          "primaryVal": 0.0029,
-          "primaryDisplay": "2.87 ms",
-          "secondaryDisplay": "1.00× · 2.9 MB · 767 B",
-          "speedRatio": 1,
+          "hv": 75.5,
+          "primaryVal": 0.0052,
+          "primaryDisplay": "5.23 ms",
+          "secondaryDisplay": "1.02× · 2.9 MB · 767 B",
+          "speedRatio": 1.02,
           "memMb": 2.9,
           "gzBytes": 767,
           "compileMs": 327.3,
@@ -1768,8 +1768,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 81.8,
-          "primaryVal": 0.0064,
-          "primaryDisplay": "6.40 ms",
+          "primaryVal": 0.0084,
+          "primaryDisplay": "8.36 ms",
           "secondaryDisplay": "1.00× · 2.2 MB · 601 B",
           "speedRatio": 1,
           "memMb": 2.2,
@@ -1990,35 +1990,35 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 756.3,
+      "compileMs": 823.7,
       "frontierSC": [
         [
-          615.6,
+          670.5,
           4.68
         ],
         [
-          756.3,
+          823.7,
           1.39
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 74.9,
-      "execSafeHv": 74.9,
-      "univHv": 62.4,
-      "univSafeHv": 62.4,
+      "execHv": 74.8,
+      "execSafeHv": 74.8,
+      "univHv": 62.3,
+      "univSafeHv": 62.3,
       "qualities": {
         "balance": {
-          "score": 74.9,
-          "rawValue": 74.9,
-          "headline": "74.9",
+          "score": 74.8,
+          "rawValue": 74.8,
+          "headline": "74.8",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 89.3,
-          "rawValue": 1.64,
-          "headline": "1.64×",
+          "score": 87.8,
+          "rawValue": 1.76,
+          "headline": "1.76×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -2040,9 +2040,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 46,
-          "rawValue": 756.3,
-          "headline": "756 ms",
+          "score": 44.9,
+          "rawValue": 823.7,
+          "headline": "824 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -2081,10 +2081,10 @@
         }
       },
       "d1": {
-        "hv": 68.7,
-        "hv1pt": 67.8,
+        "hv": 68,
+        "hv1pt": 67.1,
         "subs": 75,
-        "fastestSpeed": 1.66,
+        "fastestSpeed": 1.82,
         "compactGz": 893,
         "fastestGz": 1012,
         "leanestMemMb": 4.5,
@@ -2092,29 +2092,29 @@
         "frontierSS": [
           [
             893,
-            1.99
+            2.19
           ],
           [
             913,
-            1.87
+            2.06
           ],
           [
             976,
-            1.68
+            1.85
           ],
           [
             1012,
-            1.66
+            1.82
           ]
         ],
         "frontierSM": [
           [
             4.5,
-            2.58
+            2.84
           ],
           [
             4.7,
-            1.66
+            1.82
           ]
         ]
       },
@@ -2193,11 +2193,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 72.8,
-          "primaryVal": 0.006,
-          "primaryDisplay": "5.99 ms",
-          "secondaryDisplay": "2.02× · 4.8 MB · 1116 B",
-          "speedRatio": 2.02,
+          "hv": 69.7,
+          "primaryVal": 0.0112,
+          "primaryDisplay": "11.2 ms",
+          "secondaryDisplay": "3.10× · 4.8 MB · 1116 B",
+          "speedRatio": 3.1,
           "memMb": 4.8,
           "gzBytes": 1116,
           "compileMs": 1396.7,
@@ -2214,8 +2214,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 77.6,
-          "primaryVal": 0.0182,
-          "primaryDisplay": "18.2 ms",
+          "primaryVal": 0.0211,
+          "primaryDisplay": "21.1 ms",
           "secondaryDisplay": "1.29× · 3.6 MB · 595 B",
           "speedRatio": 1.29,
           "memMb": 3.6,
@@ -2234,8 +2234,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 63.1,
-          "primaryVal": 0.0109,
-          "primaryDisplay": "10.9 ms",
+          "primaryVal": 0.0098,
+          "primaryDisplay": "9.80 ms",
           "secondaryDisplay": "2.37× · 3.7 MB · 1213 B",
           "speedRatio": 2.37,
           "memMb": 3.7,
@@ -2273,11 +2273,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 79.1,
-          "primaryVal": 0.01,
-          "primaryDisplay": "9.96 ms",
-          "secondaryDisplay": "1.00× · 3.8 MB · 853 B",
-          "speedRatio": 1,
+          "hv": 76.3,
+          "primaryVal": 0.0114,
+          "primaryDisplay": "11.4 ms",
+          "secondaryDisplay": "1.60× · 3.8 MB · 853 B",
+          "speedRatio": 1.6,
           "memMb": 3.8,
           "gzBytes": 853,
           "compileMs": 723.6,
@@ -2293,11 +2293,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 60.9,
-          "primaryVal": 0.0017,
-          "primaryDisplay": "1.65 ms",
-          "secondaryDisplay": "2.79× · 3.7 MB · 1300 B",
-          "speedRatio": 2.79,
+          "hv": 60.7,
+          "primaryVal": 0.0023,
+          "primaryDisplay": "2.30 ms",
+          "secondaryDisplay": "2.91× · 3.7 MB · 1300 B",
+          "speedRatio": 2.91,
           "memMb": 3.7,
           "gzBytes": 1300,
           "compileMs": 509.7,
@@ -2353,11 +2353,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 72.6,
-          "primaryVal": 0.0042,
-          "primaryDisplay": "4.24 ms",
-          "secondaryDisplay": "1.48× · 3.9 MB · 947 B",
-          "speedRatio": 1.48,
+          "hv": 72.4,
+          "primaryVal": 0.0077,
+          "primaryDisplay": "7.74 ms",
+          "secondaryDisplay": "1.51× · 3.9 MB · 947 B",
+          "speedRatio": 1.51,
           "memMb": 3.9,
           "gzBytes": 947,
           "compileMs": 826,
@@ -2374,8 +2374,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 76.2,
-          "primaryVal": 0.0127,
-          "primaryDisplay": "12.7 ms",
+          "primaryVal": 0.0166,
+          "primaryDisplay": "16.6 ms",
           "secondaryDisplay": "1.98× · 3.6 MB · 536 B",
           "speedRatio": 1.98,
           "memMb": 3.6,
@@ -2596,59 +2596,59 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 23671.1,
+      "compileMs": 25782.7,
       "frontierSC": [
         [
-          1793.2,
+          1953.1,
           5.06
         ],
         [
-          23671.1,
+          25782.7,
           1
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 65.3,
-      "execSafeHv": 65.3,
-      "univHv": 54.4,
-      "univSafeHv": 54.4,
+      "execHv": 65.9,
+      "execSafeHv": 65.9,
+      "univHv": 54.9,
+      "univSafeHv": 54.9,
       "qualities": {
         "balance": {
-          "score": 65.3,
-          "rawValue": 65.3,
-          "headline": "65.3",
+          "score": 65.9,
+          "rawValue": 65.9,
+          "headline": "65.9",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 90.6,
-          "rawValue": 1.54,
-          "headline": "1.54×",
+          "score": 93.8,
+          "rawValue": 1.33,
+          "headline": "1.33×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 96.2,
-          "rawValue": 1.3,
-          "headline": "1.3 MB",
+          "score": 96.3,
+          "rawValue": 1.2,
+          "headline": "1.2 MB",
           "subline": "Numeric · 0.7 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 32.8,
-          "rawValue": 1195,
-          "headline": "1195 B",
-          "subline": "same as fastest",
+          "score": 36.5,
+          "rawValue": 1041,
+          "headline": "1041 B",
+          "subline": "fastest: 1299 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 3,
-          "rawValue": 23671.1,
-          "headline": "23.67 s",
+          "score": 1.9,
+          "rawValue": 25782.7,
+          "headline": "25.78 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -2687,24 +2687,44 @@
         }
       },
       "d1": {
-        "hv": 64.5,
-        "hv1pt": 64.5,
-        "subs": 20,
-        "fastestSpeed": 1.66,
-        "compactGz": 1195,
-        "fastestGz": 1195,
-        "leanestMemMb": 1.3,
-        "geoMemMb": 1.3,
+        "hv": 67.5,
+        "hv1pt": 66.2,
+        "subs": 34,
+        "fastestSpeed": 1.35,
+        "compactGz": 1041,
+        "fastestGz": 1299,
+        "leanestMemMb": 1.2,
+        "geoMemMb": 1.6,
         "frontierSS": [
           [
+            1041,
+            1.86
+          ],
+          [
+            1119,
+            1.55
+          ],
+          [
             1195,
-            1.66
+            1.42
+          ],
+          [
+            1299,
+            1.35
           ]
         ],
         "frontierSM": [
           [
+            1.2,
+            1.86
+          ],
+          [
             1.3,
-            1.66
+            1.42
+          ],
+          [
+            1.6,
+            1.35
           ]
         ]
       },
@@ -2771,29 +2791,29 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 68,
-          "primaryVal": 0.009,
-          "primaryDisplay": "9.02 ms",
-          "secondaryDisplay": "3.04× · 1.1 MB · 850 B",
-          "speedRatio": 3.04,
-          "memMb": 1.1,
-          "gzBytes": 850,
-          "compileMs": 16904.3,
-          "variant": "Zig (opt, strict-algo)",
+          "hv": 75.5,
+          "primaryVal": 0.0036,
+          "primaryDisplay": "3.62 ms",
+          "secondaryDisplay": "1.00× · 1.9 MB · 1181 B",
+          "speedRatio": 1,
+          "memMb": 1.9,
+          "gzBytes": 1181,
+          "compileMs": 20435.3,
+          "variant": "Zig · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Zig · strict-algo",
-            "cellId": "binarytrees:zig:zig:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/zig/binarytrees/strict-algo/main.zig"
+            "label": "Zig · tuned",
+            "cellId": "binarytrees:zig:zig:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/zig/binarytrees/tuned/par/main.zig"
           },
-          "compactGzBytes": 850
+          "compactGzBytes": 703
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 76.5,
-          "primaryVal": 0.0146,
-          "primaryDisplay": "14.6 ms",
+          "hv": 79.1,
+          "primaryVal": 0.0169,
+          "primaryDisplay": "16.9 ms",
           "secondaryDisplay": "1.03× · 0.7 MB · 747 B",
           "speedRatio": 1.03,
           "memMb": 0.7,
@@ -2807,27 +2827,27 @@
             "cellId": "fannkuchredux:zig:zig:opt:strict-algo",
             "sourceFile": "bench/suite/impls/zig/fannkuchredux/strict-algo/main.zig"
           },
-          "compactGzBytes": 747
+          "compactGzBytes": 609
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 62,
-          "primaryVal": 0.0121,
-          "primaryDisplay": "12.1 ms",
-          "secondaryDisplay": "2.64× · 0.8 MB · 1294 B",
-          "speedRatio": 2.64,
-          "memMb": 0.8,
-          "gzBytes": 1294,
-          "compileMs": 15145.5,
-          "variant": "Zig (opt, strict-algo)",
+          "hv": 67.5,
+          "primaryVal": 0.0061,
+          "primaryDisplay": "6.11 ms",
+          "secondaryDisplay": "1.48× · 1.0 MB · 1726 B",
+          "speedRatio": 1.48,
+          "memMb": 1,
+          "gzBytes": 1726,
+          "compileMs": 28432.4,
+          "variant": "Zig · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Zig · strict-algo",
-            "cellId": "fasta:zig:zig:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/zig/fasta/strict-algo/main.zig"
+            "label": "Zig · tuned",
+            "cellId": "fasta:zig:zig:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/zig/fasta/tuned/fast/main.zig"
           },
-          "compactGzBytes": 1294
+          "compactGzBytes": 1065
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -2851,43 +2871,43 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 77,
-          "primaryVal": 0.0105,
-          "primaryDisplay": "10.5 ms",
-          "secondaryDisplay": "1.05× · 0.8 MB · 717 B",
-          "speedRatio": 1.05,
-          "memMb": 0.8,
-          "gzBytes": 717,
-          "compileMs": 20002.3,
-          "variant": "Zig (opt, strict-algo)",
+          "hv": 78.4,
+          "primaryVal": 0.0071,
+          "primaryDisplay": "7.10 ms",
+          "secondaryDisplay": "1.00× · 4.6 MB · 1401 B",
+          "speedRatio": 1,
+          "memMb": 4.6,
+          "gzBytes": 1401,
+          "compileMs": 27470.9,
+          "variant": "Zig · simd-par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Zig · strict-algo",
-            "cellId": "mandelbrot:zig:zig:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/zig/mandelbrot/strict-algo/main.zig"
+            "label": "Zig · tuned",
+            "cellId": "mandelbrot:zig:zig:opt:tuned:simd-par",
+            "sourceFile": "bench/suite/impls/zig/mandelbrot/tuned/simd-par/main.zig"
           },
-          "compactGzBytes": 717
+          "compactGzBytes": 607
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 64.6,
-          "primaryVal": 0.0006,
-          "primaryDisplay": "0.59 ms",
-          "secondaryDisplay": "1.00× · 0.7 MB · 1468 B",
+          "hv": 68.6,
+          "primaryVal": 0.0008,
+          "primaryDisplay": "0.79 ms",
+          "secondaryDisplay": "1.00× · 0.7 MB · 1205 B",
           "speedRatio": 1,
           "memMb": 0.7,
-          "gzBytes": 1468,
-          "compileMs": 19862.5,
-          "variant": "Zig (opt, strict-algo)",
+          "gzBytes": 1205,
+          "compileMs": 28531.3,
+          "variant": "Zig · compact (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Zig · strict-algo",
-            "cellId": "nbody:zig:zig:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/zig/nbody/strict-algo/main.zig"
+            "label": "Zig · tuned",
+            "cellId": "nbody:zig:zig:opt:tuned:compact",
+            "sourceFile": "bench/suite/impls/zig/nbody/tuned/compact/main.zig"
           },
-          "compactGzBytes": 1468
+          "compactGzBytes": 1205
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
@@ -2931,29 +2951,29 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 70.6,
-          "primaryVal": 0.0039,
-          "primaryDisplay": "3.94 ms",
-          "secondaryDisplay": "1.37× · 3.3 MB · 933 B",
-          "speedRatio": 1.37,
-          "memMb": 3.3,
-          "gzBytes": 933,
-          "compileMs": 18582.2,
-          "variant": "Zig (opt, strict-algo)",
+          "hv": 76.8,
+          "primaryVal": 0.0051,
+          "primaryDisplay": "5.11 ms",
+          "secondaryDisplay": "1.00× · 1.8 MB · 722 B",
+          "speedRatio": 1,
+          "memMb": 1.8,
+          "gzBytes": 722,
+          "compileMs": 22181.6,
+          "variant": "Zig · compact (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Zig · strict-algo",
-            "cellId": "revcomp:zig:zig:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/zig/revcomp/strict-algo/main.zig"
+            "label": "Zig · tuned",
+            "cellId": "revcomp:zig:zig:opt:tuned:compact",
+            "sourceFile": "bench/suite/impls/zig/revcomp/tuned/compact/main.zig"
           },
-          "compactGzBytes": 933
+          "compactGzBytes": 722
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 74.1,
-          "primaryVal": 0.012,
-          "primaryDisplay": "12.0 ms",
+          "hv": 76.4,
+          "primaryVal": 0.0156,
+          "primaryDisplay": "15.6 ms",
           "secondaryDisplay": "1.87× · 0.8 MB · 692 B",
           "speedRatio": 1.87,
           "memMb": 0.8,
@@ -2967,7 +2987,7 @@
             "cellId": "spectralnorm:zig:zig:opt:strict-algo",
             "sourceFile": "bench/suite/impls/zig/spectralnorm/strict-algo/main.zig"
           },
-          "compactGzBytes": 692
+          "compactGzBytes": 580
         },
         "d2:json": {
           "benchmarkId": "d2:json",
@@ -3174,35 +3194,35 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 499.2,
+      "compileMs": 543.7,
       "frontierSC": [
         [
-          351.2,
+          382.6,
           4.19
         ],
         [
-          499.2,
+          543.7,
           1.25
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 77.9,
-      "execSafeHv": 77.9,
-      "univHv": 64.9,
-      "univSafeHv": 64.9,
+      "execHv": 77.8,
+      "execSafeHv": 77.8,
+      "univHv": 64.8,
+      "univSafeHv": 64.8,
       "qualities": {
         "balance": {
-          "score": 77.9,
-          "rawValue": 77.9,
-          "headline": "77.9",
+          "score": 77.8,
+          "rawValue": 77.8,
+          "headline": "77.8",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 90.4,
-          "rawValue": 1.56,
-          "headline": "1.56×",
+          "score": 88.9,
+          "rawValue": 1.67,
+          "headline": "1.67×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -3224,9 +3244,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 51.2,
-          "rawValue": 499.2,
-          "headline": "499 ms",
+          "score": 50.1,
+          "rawValue": 543.7,
+          "headline": "544 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -3265,10 +3285,10 @@
         }
       },
       "d1": {
-        "hv": 69.1,
-        "hv1pt": 68.7,
+        "hv": 68.5,
+        "hv1pt": 68.1,
         "subs": 36,
-        "fastestSpeed": 1.47,
+        "fastestSpeed": 1.62,
         "compactGz": 940,
         "fastestGz": 1085,
         "leanestMemMb": 2.6,
@@ -3276,29 +3296,29 @@
         "frontierSS": [
           [
             940,
-            1.64
+            1.8
           ],
           [
             945,
-            1.58
+            1.74
           ],
           [
             975,
-            1.49
+            1.64
           ],
           [
             980,
-            1.48
+            1.63
           ],
           [
             1085,
-            1.47
+            1.62
           ]
         ],
         "frontierSM": [
           [
             2.6,
-            1.47
+            1.62
           ]
         ]
       },
@@ -3377,11 +3397,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 70,
-          "primaryVal": 0.0124,
-          "primaryDisplay": "12.4 ms",
-          "secondaryDisplay": "4.17× · 2.4 MB · 601 B",
-          "speedRatio": 4.17,
+          "hv": 66.7,
+          "primaryVal": 0.0232,
+          "primaryDisplay": "23.2 ms",
+          "secondaryDisplay": "6.42× · 2.4 MB · 601 B",
+          "speedRatio": 6.42,
           "memMb": 2.4,
           "gzBytes": 601,
           "compileMs": 563,
@@ -3398,8 +3418,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 79.4,
-          "primaryVal": 0.0162,
-          "primaryDisplay": "16.2 ms",
+          "primaryVal": 0.0188,
+          "primaryDisplay": "18.8 ms",
           "secondaryDisplay": "1.15× · 2.0 MB · 1549 B",
           "speedRatio": 1.15,
           "memMb": 2,
@@ -3418,8 +3438,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 69.4,
-          "primaryVal": 0.0054,
-          "primaryDisplay": "5.35 ms",
+          "primaryVal": 0.0048,
+          "primaryDisplay": "4.83 ms",
           "secondaryDisplay": "1.17× · 2.0 MB · 1422 B",
           "speedRatio": 1.17,
           "memMb": 2,
@@ -3457,11 +3477,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 78.9,
-          "primaryVal": 0.0113,
-          "primaryDisplay": "11.3 ms",
-          "secondaryDisplay": "1.14× · 2.0 MB · 591 B",
-          "speedRatio": 1.14,
+          "hv": 76,
+          "primaryVal": 0.0129,
+          "primaryDisplay": "12.9 ms",
+          "secondaryDisplay": "1.82× · 2.0 MB · 591 B",
+          "speedRatio": 1.82,
           "memMb": 2,
           "gzBytes": 591,
           "compileMs": 366.8,
@@ -3477,11 +3497,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 62.9,
-          "primaryVal": 0.0012,
-          "primaryDisplay": "1.16 ms",
-          "secondaryDisplay": "1.95× · 2.0 MB · 1328 B",
-          "speedRatio": 1.95,
+          "hv": 62.7,
+          "primaryVal": 0.0016,
+          "primaryDisplay": "1.61 ms",
+          "secondaryDisplay": "2.04× · 2.0 MB · 1328 B",
+          "speedRatio": 2.04,
           "memMb": 2,
           "gzBytes": 1328,
           "compileMs": 375.9,
@@ -3537,11 +3557,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 72,
-          "primaryVal": 0.0037,
-          "primaryDisplay": "3.70 ms",
-          "secondaryDisplay": "1.29× · 3.4 MB · 875 B",
-          "speedRatio": 1.29,
+          "hv": 71.9,
+          "primaryVal": 0.0067,
+          "primaryDisplay": "6.74 ms",
+          "secondaryDisplay": "1.32× · 3.4 MB · 875 B",
+          "speedRatio": 1.32,
           "memMb": 3.4,
           "gzBytes": 875,
           "compileMs": 402.1,
@@ -3558,8 +3578,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 81.4,
-          "primaryVal": 0.0083,
-          "primaryDisplay": "8.29 ms",
+          "primaryVal": 0.0108,
+          "primaryDisplay": "10.8 ms",
           "secondaryDisplay": "1.30× · 2.0 MB · 481 B",
           "speedRatio": 1.3,
           "memMb": 2,
@@ -3780,31 +3800,31 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 407.8,
+      "compileMs": 444.2,
       "frontierSC": [
         [
-          407.8,
+          444.2,
           1.34
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 74.6,
-      "execSafeHv": 74.6,
-      "univHv": 62.2,
-      "univSafeHv": 62.2,
+      "execHv": 74.5,
+      "execSafeHv": 74.5,
+      "univHv": 62.1,
+      "univSafeHv": 62.1,
       "qualities": {
         "balance": {
-          "score": 74.6,
-          "rawValue": 74.6,
-          "headline": "74.6",
+          "score": 74.5,
+          "rawValue": 74.5,
+          "headline": "74.5",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 88.7,
-          "rawValue": 1.68,
-          "headline": "1.68×",
+          "score": 87.2,
+          "rawValue": 1.81,
+          "headline": "1.81×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -3826,9 +3846,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 53.7,
-          "rawValue": 407.8,
-          "headline": "408 ms",
+          "score": 52.6,
+          "rawValue": 444.2,
+          "headline": "444 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -3867,10 +3887,10 @@
         }
       },
       "d1": {
-        "hv": 71.1,
-        "hv1pt": 70,
+        "hv": 70.5,
+        "hv1pt": 69.4,
         "subs": 49,
-        "fastestSpeed": 1.63,
+        "fastestSpeed": 1.8,
         "compactGz": 772,
         "fastestGz": 977,
         "leanestMemMb": 3.1,
@@ -3878,33 +3898,33 @@
         "frontierSS": [
           [
             772,
-            2.77
+            3.05
           ],
           [
             843,
-            1.73
+            1.91
           ],
           [
             851,
-            1.67
+            1.84
           ],
           [
             862,
-            1.65
+            1.81
           ],
           [
             977,
-            1.63
+            1.8
           ]
         ],
         "frontierSM": [
           [
             3.1,
-            1.65
+            1.82
           ],
           [
             3.2,
-            1.63
+            1.8
           ]
         ]
       },
@@ -3975,11 +3995,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 73.2,
-          "primaryVal": 0.0057,
-          "primaryDisplay": "5.75 ms",
-          "secondaryDisplay": "1.93× · 6.0 MB · 735 B",
-          "speedRatio": 1.93,
+          "hv": 70.4,
+          "primaryVal": 0.0108,
+          "primaryDisplay": "10.8 ms",
+          "secondaryDisplay": "2.98× · 6.0 MB · 735 B",
+          "speedRatio": 2.98,
           "memMb": 6,
           "gzBytes": 735,
           "compileMs": 470.4,
@@ -3996,8 +4016,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 81.5,
-          "primaryVal": 0.0141,
-          "primaryDisplay": "14.1 ms",
+          "primaryVal": 0.0164,
+          "primaryDisplay": "16.4 ms",
           "secondaryDisplay": "1.00× · 2.6 MB · 1148 B",
           "speedRatio": 1,
           "memMb": 2.6,
@@ -4016,8 +4036,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 64.6,
-          "primaryVal": 0.0114,
-          "primaryDisplay": "11.4 ms",
+          "primaryVal": 0.0103,
+          "primaryDisplay": "10.3 ms",
           "secondaryDisplay": "2.48× · 1.9 MB · 1126 B",
           "speedRatio": 2.48,
           "memMb": 1.9,
@@ -4055,11 +4075,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 77.8,
-          "primaryVal": 0.0152,
-          "primaryDisplay": "15.2 ms",
-          "secondaryDisplay": "1.53× · 2.0 MB · 644 B",
-          "speedRatio": 1.53,
+          "hv": 74.7,
+          "primaryVal": 0.0173,
+          "primaryDisplay": "17.3 ms",
+          "secondaryDisplay": "2.44× · 2.0 MB · 644 B",
+          "speedRatio": 2.44,
           "memMb": 2,
           "gzBytes": 644,
           "compileMs": 613.6,
@@ -4075,11 +4095,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 59.9,
-          "primaryVal": 0.0022,
-          "primaryDisplay": "2.25 ms",
-          "secondaryDisplay": "3.79× · 2.0 MB · 1388 B",
-          "speedRatio": 3.79,
+          "hv": 59.6,
+          "primaryVal": 0.0031,
+          "primaryDisplay": "3.12 ms",
+          "secondaryDisplay": "3.95× · 2.0 MB · 1388 B",
+          "speedRatio": 3.95,
           "memMb": 2,
           "gzBytes": 1388,
           "compileMs": 658.1,
@@ -4135,11 +4155,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 74.9,
-          "primaryVal": 0.004,
-          "primaryDisplay": "3.95 ms",
-          "secondaryDisplay": "1.38× · 3.0 MB · 812 B",
-          "speedRatio": 1.38,
+          "hv": 74.8,
+          "primaryVal": 0.0072,
+          "primaryDisplay": "7.21 ms",
+          "secondaryDisplay": "1.41× · 3.0 MB · 812 B",
+          "speedRatio": 1.41,
           "memMb": 3,
           "gzBytes": 812,
           "compileMs": 1069.8,
@@ -4156,8 +4176,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 79.7,
-          "primaryVal": 0.0121,
-          "primaryDisplay": "12.1 ms",
+          "primaryVal": 0.0158,
+          "primaryDisplay": "15.8 ms",
           "secondaryDisplay": "1.89× · 2.8 MB · 666 B",
           "speedRatio": 1.89,
           "memMb": 2.8,
@@ -4378,31 +4398,31 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 1196.1,
+      "compileMs": 1302.8,
       "frontierSC": [
         [
-          1196.1,
+          1302.8,
           11.45
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 50.7,
-      "execSafeHv": 50.7,
-      "univHv": 42.3,
-      "univSafeHv": 42.3,
+      "execHv": 50.5,
+      "execSafeHv": 50.5,
+      "univHv": 42.1,
+      "univSafeHv": 42.1,
       "qualities": {
         "balance": {
-          "score": 50.7,
-          "rawValue": 50.7,
-          "headline": "50.7",
+          "score": 50.5,
+          "rawValue": 50.5,
+          "headline": "50.5",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 41.9,
-          "rawValue": 14.55,
-          "headline": "14.5×",
+          "score": 40.4,
+          "rawValue": 15.59,
+          "headline": "15.6×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -4424,9 +4444,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 40.2,
-          "rawValue": 1196.1,
-          "headline": "1.20 s",
+          "score": 39.2,
+          "rawValue": 1302.8,
+          "headline": "1.30 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -4464,11 +4484,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 84.7,
+        "rawValue": 2.02,
+        "headline": "2.02×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 50.8,
-        "hv1pt": 50.2,
+        "hv": 49.8,
+        "hv1pt": 49.2,
         "subs": 40,
-        "fastestSpeed": 12.4,
+        "fastestSpeed": 13.65,
         "compactGz": 874,
         "fastestGz": 1078,
         "leanestMemMb": 26.4,
@@ -4476,33 +4505,55 @@
         "frontierSS": [
           [
             874,
-            13.58
+            14.95
           ],
           [
             986,
-            12.66
+            13.94
           ],
           [
             1078,
-            12.4
+            13.65
           ]
         ],
         "frontierSM": [
           [
             26.4,
-            14.42
+            15.88
           ],
           [
             26.6,
-            12.94
+            14.25
           ],
           [
             26.7,
-            12.66
+            13.94
           ],
           [
             27,
-            12.4
+            13.65
+          ]
+        ],
+        "warmFastestSpeed": 1.95,
+        "warmHv": 63.1,
+        "frontierSSWarm": [
+          [
+            874,
+            2.8
+          ],
+          [
+            996,
+            1.95
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            26.4,
+            9.72
+          ],
+          [
+            26.9,
+            1.95
           ]
         ]
       },
@@ -4577,11 +4628,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 50,
-          "primaryVal": 0.0592,
-          "primaryDisplay": "59.2 ms",
-          "secondaryDisplay": "19.9× · 34 MB · 883 B",
-          "speedRatio": 19.91,
+          "hv": 45.1,
+          "primaryVal": 0.1108,
+          "primaryDisplay": "111 ms",
+          "secondaryDisplay": "30.6× · 34 MB · 883 B",
+          "speedRatio": 30.65,
           "memMb": 33.8,
           "gzBytes": 883,
           "compileMs": 1194.9,
@@ -4598,8 +4649,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 63.7,
-          "primaryVal": 0.0705,
-          "primaryDisplay": "70.5 ms",
+          "primaryVal": 0.0821,
+          "primaryDisplay": "82.1 ms",
           "secondaryDisplay": "5.01× · 24 MB · 647 B",
           "speedRatio": 5.01,
           "memMb": 24.5,
@@ -4618,8 +4669,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 46.3,
-          "primaryVal": 0.0705,
-          "primaryDisplay": "70.5 ms",
+          "primaryVal": 0.0636,
+          "primaryDisplay": "63.6 ms",
           "secondaryDisplay": "15.4× · 24 MB · 1301 B",
           "speedRatio": 15.37,
           "memMb": 23.8,
@@ -4657,11 +4708,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 60.6,
-          "primaryVal": 0.0636,
-          "primaryDisplay": "63.6 ms",
-          "secondaryDisplay": "6.39× · 25 MB · 725 B",
-          "speedRatio": 6.39,
+          "hv": 56.9,
+          "primaryVal": 0.0725,
+          "primaryDisplay": "72.5 ms",
+          "secondaryDisplay": "10.2× · 25 MB · 725 B",
+          "speedRatio": 10.21,
           "memMb": 24.6,
           "gzBytes": 725,
           "compileMs": 834.1,
@@ -4677,11 +4728,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 27.3,
-          "primaryVal": 0.0395,
-          "primaryDisplay": "39.5 ms",
-          "secondaryDisplay": "66.8× · 24 MB · 1383 B",
-          "speedRatio": 66.78,
+          "hv": 26.3,
+          "primaryVal": 0.055,
+          "primaryDisplay": "55.0 ms",
+          "secondaryDisplay": "69.6× · 24 MB · 1383 B",
+          "speedRatio": 69.59,
           "memMb": 23.6,
           "gzBytes": 1383,
           "compileMs": 920.3,
@@ -4737,11 +4788,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 49.7,
-          "primaryVal": 0.0503,
-          "primaryDisplay": "50.3 ms",
-          "secondaryDisplay": "17.5× · 25 MB · 1250 B",
-          "speedRatio": 17.54,
+          "hv": 49.5,
+          "primaryVal": 0.0918,
+          "primaryDisplay": "91.8 ms",
+          "secondaryDisplay": "17.9× · 25 MB · 1250 B",
+          "speedRatio": 17.95,
           "memMb": 25,
           "gzBytes": 1250,
           "compileMs": 1033.8,
@@ -4758,8 +4809,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 58.9,
-          "primaryVal": 0.0669,
-          "primaryDisplay": "66.9 ms",
+          "primaryVal": 0.0874,
+          "primaryDisplay": "87.4 ms",
           "secondaryDisplay": "10.5× · 24 MB · 588 B",
           "speedRatio": 10.45,
           "memMb": 23.7,
@@ -4980,35 +5031,35 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 1594.3,
+      "compileMs": 1736.5,
       "frontierSC": [
         [
-          1568.9,
+          1708.8,
           25.1
         ],
         [
-          1594.3,
+          1736.5,
           24.13
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 43.7,
-      "execSafeHv": 43.7,
-      "univHv": 36.4,
-      "univSafeHv": 36.4,
+      "execHv": 43.5,
+      "execSafeHv": 43.5,
+      "univHv": 36.3,
+      "univSafeHv": 36.3,
       "qualities": {
         "balance": {
-          "score": 43.7,
-          "rawValue": 43.7,
-          "headline": "43.7",
+          "score": 43.5,
+          "rawValue": 43.5,
+          "headline": "43.5",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 24.6,
-          "rawValue": 32.15,
-          "headline": "32.1×",
+          "score": 23.1,
+          "rawValue": 34.44,
+          "headline": "34.4×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -5030,9 +5081,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 36.7,
-          "rawValue": 1594.3,
-          "headline": "1.59 s",
+          "score": 35.6,
+          "rawValue": 1736.5,
+          "headline": "1.74 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -5070,11 +5121,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 85.6,
+        "rawValue": 1.94,
+        "headline": "1.94×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 39.2,
-        "hv1pt": 38.5,
+        "hv": 38.1,
+        "hv1pt": 37.4,
         "subs": 44,
-        "fastestSpeed": 27.01,
+        "fastestSpeed": 29.74,
         "compactGz": 866,
         "fastestGz": 1017,
         "leanestMemMb": 51.2,
@@ -5082,33 +5142,59 @@
         "frontierSS": [
           [
             866,
-            36.7
+            40.41
           ],
           [
             876,
-            32.87
+            36.19
           ],
           [
             887,
-            31.96
+            35.19
           ],
           [
             970,
-            27.94
+            30.77
           ],
           [
             1017,
-            27.01
+            29.74
           ]
         ],
         "frontierSM": [
           [
             51.2,
-            27.91
+            30.73
           ],
           [
             51.3,
-            27.01
+            29.74
+          ]
+        ],
+        "warmFastestSpeed": 1.71,
+        "warmHv": 60.3,
+        "frontierSSWarm": [
+          [
+            866,
+            8.78
+          ],
+          [
+            899,
+            2.49
+          ],
+          [
+            982,
+            1.71
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            51.2,
+            6.69
+          ],
+          [
+            51.8,
+            1.71
           ]
         ]
       },
@@ -5175,11 +5261,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 44.5,
-          "primaryVal": 0.0881,
-          "primaryDisplay": "88.1 ms",
-          "secondaryDisplay": "29.6× · 55 MB · 647 B",
-          "speedRatio": 29.65,
+          "hv": 38.5,
+          "primaryVal": 0.165,
+          "primaryDisplay": "165 ms",
+          "secondaryDisplay": "45.6× · 55 MB · 647 B",
+          "speedRatio": 45.63,
           "memMb": 55.2,
           "gzBytes": 647,
           "compileMs": 1172.1,
@@ -5196,8 +5282,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 55.3,
-          "primaryVal": 0.1573,
-          "primaryDisplay": "157 ms",
+          "primaryVal": 0.183,
+          "primaryDisplay": "183 ms",
           "secondaryDisplay": "11.2× · 49 MB · 607 B",
           "speedRatio": 11.17,
           "memMb": 49.5,
@@ -5216,8 +5302,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 38.5,
-          "primaryVal": 0.1368,
-          "primaryDisplay": "137 ms",
+          "primaryVal": 0.1234,
+          "primaryDisplay": "123 ms",
           "secondaryDisplay": "29.8× · 49 MB · 1278 B",
           "speedRatio": 29.85,
           "memMb": 48.5,
@@ -5255,11 +5341,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 53.8,
-          "primaryVal": 0.1318,
-          "primaryDisplay": "132 ms",
-          "secondaryDisplay": "13.2× · 49 MB · 687 B",
-          "speedRatio": 13.23,
+          "hv": 49.2,
+          "primaryVal": 0.1502,
+          "primaryDisplay": "150 ms",
+          "secondaryDisplay": "21.1× · 49 MB · 687 B",
+          "speedRatio": 21.15,
           "memMb": 48.9,
           "gzBytes": 687,
           "compileMs": 1280,
@@ -5276,10 +5362,10 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 0,
-          "primaryVal": 0.0937,
-          "primaryDisplay": "93.7 ms",
-          "secondaryDisplay": "158.3× · 48 MB · 1409 B",
-          "speedRatio": 158.29,
+          "primaryVal": 0.1303,
+          "primaryDisplay": "130 ms",
+          "secondaryDisplay": "164.9× · 48 MB · 1409 B",
+          "speedRatio": 164.94,
           "memMb": 48.1,
           "gzBytes": 1409,
           "compileMs": 1312.1,
@@ -5335,11 +5421,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 40.7,
-          "primaryVal": 0.0981,
-          "primaryDisplay": "98.1 ms",
-          "secondaryDisplay": "34.2× · 48 MB · 1202 B",
-          "speedRatio": 34.19,
+          "hv": 40.4,
+          "primaryVal": 0.1789,
+          "primaryDisplay": "179 ms",
+          "secondaryDisplay": "35.0× · 48 MB · 1202 B",
+          "speedRatio": 34.98,
           "memMb": 48.2,
           "gzBytes": 1202,
           "compileMs": 1166.7,
@@ -5356,8 +5442,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 49.5,
-          "primaryVal": 0.1394,
-          "primaryDisplay": "139 ms",
+          "primaryVal": 0.182,
+          "primaryDisplay": "182 ms",
           "secondaryDisplay": "21.8× · 48 MB · 580 B",
           "speedRatio": 21.78,
           "memMb": 48.3,
@@ -5742,39 +5828,39 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 454.6,
+      "compileMs": 495.1,
       "frontierSC": [
         [
-          163.4,
+          178,
           14.62
         ],
         [
-          454.6,
+          495.1,
           2.36
         ],
         [
-          460.6,
+          501.7,
           2.12
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 66.5,
-      "execSafeHv": 66.5,
-      "univHv": 55.4,
-      "univSafeHv": 55.4,
+      "execHv": 66.4,
+      "execSafeHv": 66.4,
+      "univHv": 55.3,
+      "univSafeHv": 55.3,
       "qualities": {
         "balance": {
-          "score": 66.5,
-          "rawValue": 66.5,
-          "headline": "66.5",
+          "score": 66.4,
+          "rawValue": 66.4,
+          "headline": "66.4",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 77.9,
-          "rawValue": 2.76,
-          "headline": "2.76×",
+          "score": 76.4,
+          "rawValue": 2.96,
+          "headline": "2.96×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -5796,9 +5882,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 52.3,
-          "rawValue": 454.6,
-          "headline": "455 ms",
+          "score": 51.3,
+          "rawValue": 495.1,
+          "headline": "495 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -5837,10 +5923,10 @@
         }
       },
       "d1": {
-        "hv": 66.4,
-        "hv1pt": 65.4,
+        "hv": 65.8,
+        "hv1pt": 64.8,
         "subs": 56,
-        "fastestSpeed": 2.57,
+        "fastestSpeed": 2.83,
         "compactGz": 861,
         "fastestGz": 1037,
         "leanestMemMb": 4,
@@ -5848,33 +5934,33 @@
         "frontierSS": [
           [
             861,
-            3.14
+            3.46
           ],
           [
             885,
-            2.82
+            3.1
           ],
           [
             933,
-            2.64
+            2.91
           ],
           [
             970,
-            2.59
+            2.86
           ],
           [
             1037,
-            2.57
+            2.83
           ]
         ],
         "frontierSM": [
           [
             4,
-            4.17
+            4.59
           ],
           [
             4.1,
-            2.57
+            2.83
           ]
         ]
       },
@@ -5932,11 +6018,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 81,
-          "primaryVal": 0.0037,
-          "primaryDisplay": "3.66 ms",
-          "secondaryDisplay": "1.23× · 5.1 MB · 657 B",
-          "speedRatio": 1.23,
+          "hv": 78.2,
+          "primaryVal": 0.0069,
+          "primaryDisplay": "6.86 ms",
+          "secondaryDisplay": "1.90× · 5.1 MB · 657 B",
+          "speedRatio": 1.9,
           "memMb": 5.1,
           "gzBytes": 657,
           "compileMs": 624.4,
@@ -5953,8 +6039,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 77.1,
-          "primaryVal": 0.0202,
-          "primaryDisplay": "20.2 ms",
+          "primaryVal": 0.0235,
+          "primaryDisplay": "23.5 ms",
           "secondaryDisplay": "1.44× · 2.8 MB · 598 B",
           "speedRatio": 1.44,
           "memMb": 2.8,
@@ -5973,8 +6059,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 64.7,
-          "primaryVal": 0.0079,
-          "primaryDisplay": "7.89 ms",
+          "primaryVal": 0.0071,
+          "primaryDisplay": "7.12 ms",
           "secondaryDisplay": "1.72× · 3.3 MB · 1489 B",
           "speedRatio": 1.72,
           "memMb": 3.3,
@@ -6012,11 +6098,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 77.2,
-          "primaryVal": 0.0162,
-          "primaryDisplay": "16.2 ms",
-          "secondaryDisplay": "1.63× · 2.8 MB · 701 B",
-          "speedRatio": 1.63,
+          "hv": 74.1,
+          "primaryVal": 0.0185,
+          "primaryDisplay": "18.5 ms",
+          "secondaryDisplay": "2.61× · 2.8 MB · 701 B",
+          "speedRatio": 2.61,
           "memMb": 2.8,
           "gzBytes": 701,
           "compileMs": 701.5,
@@ -6032,11 +6118,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 60,
-          "primaryVal": 0.0023,
-          "primaryDisplay": "2.34 ms",
-          "secondaryDisplay": "3.94× · 3.0 MB · 1231 B",
-          "speedRatio": 3.94,
+          "hv": 59.7,
+          "primaryVal": 0.0032,
+          "primaryDisplay": "3.25 ms",
+          "secondaryDisplay": "4.11× · 3.0 MB · 1231 B",
+          "speedRatio": 4.11,
           "memMb": 3,
           "gzBytes": 1231,
           "compileMs": 687.4,
@@ -6092,11 +6178,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 72.8,
-          "primaryVal": 0.0094,
-          "primaryDisplay": "9.37 ms",
-          "secondaryDisplay": "3.27× · 3.7 MB · 1012 B",
-          "speedRatio": 3.27,
+          "hv": 72.7,
+          "primaryVal": 0.0171,
+          "primaryDisplay": "17.1 ms",
+          "secondaryDisplay": "3.34× · 3.7 MB · 1012 B",
+          "speedRatio": 3.34,
           "memMb": 3.7,
           "gzBytes": 1012,
           "compileMs": 620.1,
@@ -6113,8 +6199,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 72.6,
-          "primaryVal": 0.0316,
-          "primaryDisplay": "31.6 ms",
+          "primaryVal": 0.0413,
+          "primaryDisplay": "41.3 ms",
           "secondaryDisplay": "4.94× · 5.1 MB · 515 B",
           "speedRatio": 4.94,
           "memMb": 5.1,
@@ -6319,35 +6405,35 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 1617.2,
+      "compileMs": 1761.5,
       "frontierSC": [
         [
-          1089.2,
+          1186.3,
           45.1
         ],
         [
-          1617.2,
+          1761.5,
           3.62
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 56,
-      "execSafeHv": 56,
-      "univHv": 46.7,
-      "univSafeHv": 46.7,
+      "execHv": 55.8,
+      "execSafeHv": 55.8,
+      "univHv": 46.5,
+      "univSafeHv": 46.5,
       "qualities": {
         "balance": {
-          "score": 56,
-          "rawValue": 56,
-          "headline": "56.0",
+          "score": 55.8,
+          "rawValue": 55.8,
+          "headline": "55.8",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 65.4,
-          "rawValue": 4.92,
-          "headline": "4.92×",
+          "score": 63.9,
+          "rawValue": 5.27,
+          "headline": "5.27×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -6369,9 +6455,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 36.5,
-          "rawValue": 1617.2,
-          "headline": "1.62 s",
+          "score": 35.4,
+          "rawValue": 1761.5,
+          "headline": "1.76 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -6410,10 +6496,10 @@
         }
       },
       "d1": {
-        "hv": 57.1,
-        "hv1pt": 56.6,
+        "hv": 56.5,
+        "hv1pt": 55.9,
         "subs": 30,
-        "fastestSpeed": 4.72,
+        "fastestSpeed": 5.2,
         "compactGz": 1000,
         "fastestGz": 1069,
         "leanestMemMb": 11.3,
@@ -6421,21 +6507,21 @@
         "frontierSS": [
           [
             1000,
-            6.26
+            6.9
           ],
           [
             1029,
-            5.43
+            5.99
           ],
           [
             1069,
-            4.72
+            5.2
           ]
         ],
         "frontierSM": [
           [
             11.3,
-            4.72
+            5.2
           ]
         ]
       },
@@ -6498,11 +6584,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 78.7,
-          "primaryVal": 0.003,
-          "primaryDisplay": "2.97 ms",
-          "secondaryDisplay": "1.00× · 5.3 MB · 588 B",
-          "speedRatio": 1,
+          "hv": 76.2,
+          "primaryVal": 0.0056,
+          "primaryDisplay": "5.56 ms",
+          "secondaryDisplay": "1.54× · 5.3 MB · 588 B",
+          "speedRatio": 1.54,
           "memMb": 5.3,
           "gzBytes": 588,
           "compileMs": 774.2,
@@ -6519,8 +6605,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 71.4,
-          "primaryVal": 0.0283,
-          "primaryDisplay": "28.3 ms",
+          "primaryVal": 0.033,
+          "primaryDisplay": "33.0 ms",
           "secondaryDisplay": "2.01× · 5.4 MB · 880 B",
           "speedRatio": 2.01,
           "memMb": 5.4,
@@ -6539,8 +6625,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 46.8,
-          "primaryVal": 0.0668,
-          "primaryDisplay": "66.8 ms",
+          "primaryVal": 0.0603,
+          "primaryDisplay": "60.3 ms",
           "secondaryDisplay": "14.6× · 12 MB · 1431 B",
           "speedRatio": 14.58,
           "memMb": 11.8,
@@ -6578,11 +6664,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 68.6,
-          "primaryVal": 0.0245,
-          "primaryDisplay": "24.5 ms",
-          "secondaryDisplay": "2.46× · 7.1 MB · 800 B",
-          "speedRatio": 2.46,
+          "hv": 65.6,
+          "primaryVal": 0.0279,
+          "primaryDisplay": "27.9 ms",
+          "secondaryDisplay": "3.93× · 7.1 MB · 800 B",
+          "speedRatio": 3.93,
           "memMb": 7.1,
           "gzBytes": 800,
           "compileMs": 929.7,
@@ -6598,11 +6684,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 51.9,
-          "primaryVal": 0.0035,
-          "primaryDisplay": "3.46 ms",
-          "secondaryDisplay": "5.84× · 5.4 MB · 1643 B",
-          "speedRatio": 5.84,
+          "hv": 51.6,
+          "primaryVal": 0.0048,
+          "primaryDisplay": "4.81 ms",
+          "secondaryDisplay": "6.09× · 5.4 MB · 1643 B",
+          "speedRatio": 6.09,
           "memMb": 5.4,
           "gzBytes": 1643,
           "compileMs": 1647.9,
@@ -6658,11 +6744,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 27.2,
-          "primaryVal": 0.1984,
-          "primaryDisplay": "198 ms",
-          "secondaryDisplay": "69.2× · 71 MB · 931 B",
-          "speedRatio": 69.16,
+          "hv": 26.6,
+          "primaryVal": 0.3619,
+          "primaryDisplay": "362 ms",
+          "secondaryDisplay": "70.8× · 71 MB · 931 B",
+          "speedRatio": 70.77,
           "memMb": 70.9,
           "gzBytes": 931,
           "compileMs": 1872,
@@ -6679,8 +6765,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 72.3,
-          "primaryVal": 0.0179,
-          "primaryDisplay": "17.9 ms",
+          "primaryVal": 0.0233,
+          "primaryDisplay": "23.3 ms",
           "secondaryDisplay": "2.79× · 5.4 MB · 742 B",
           "speedRatio": 2.79,
           "memMb": 5.4,
@@ -7688,39 +7774,39 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 2156,
+      "compileMs": 2348.3,
       "frontierSC": [
         [
-          757,
+          824.6,
           3.14
         ],
         [
-          1291.8,
+          1407,
           2.29
         ],
         [
-          2156,
+          2348.3,
           1.9
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 58.7,
-      "execSafeHv": 58.7,
-      "univHv": 48.9,
-      "univSafeHv": 48.9,
+      "execHv": 58.6,
+      "execSafeHv": 58.6,
+      "univHv": 48.8,
+      "univSafeHv": 48.8,
       "qualities": {
         "balance": {
-          "score": 58.7,
-          "rawValue": 58.7,
-          "headline": "58.7",
+          "score": 58.6,
+          "rawValue": 58.6,
+          "headline": "58.6",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 80.4,
-          "rawValue": 2.47,
-          "headline": "2.47×",
+          "score": 78.9,
+          "rawValue": 2.65,
+          "headline": "2.65×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -7742,9 +7828,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 32.9,
-          "rawValue": 2156,
-          "headline": "2.16 s",
+          "score": 31.8,
+          "rawValue": 2348.3,
+          "headline": "2.35 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -7783,10 +7869,10 @@
         }
       },
       "d1": {
-        "hv": 65.3,
-        "hv1pt": 64.4,
+        "hv": 64.5,
+        "hv1pt": 63.7,
         "subs": 52,
-        "fastestSpeed": 2.93,
+        "fastestSpeed": 3.22,
         "compactGz": 861,
         "fastestGz": 997,
         "leanestMemMb": 4.3,
@@ -7794,33 +7880,33 @@
         "frontierSS": [
           [
             861,
-            3.94
+            4.34
           ],
           [
             865,
-            3.42
+            3.77
           ],
           [
             871,
-            3.24
+            3.57
           ],
           [
             997,
-            2.93
+            3.22
           ]
         ],
         "frontierSM": [
           [
             4.3,
-            3.33
+            3.67
           ],
           [
             4.5,
-            3.16
+            3.48
           ],
           [
             5,
-            2.93
+            3.22
           ]
         ]
       },
@@ -7883,11 +7969,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 64.9,
-          "primaryVal": 0.0207,
-          "primaryDisplay": "20.7 ms",
-          "secondaryDisplay": "6.97× · 29 MB · 576 B",
-          "speedRatio": 6.97,
+          "hv": 60.9,
+          "primaryVal": 0.0388,
+          "primaryDisplay": "38.8 ms",
+          "secondaryDisplay": "10.7× · 29 MB · 576 B",
+          "speedRatio": 10.73,
           "memMb": 28.7,
           "gzBytes": 576,
           "compileMs": 3388.8,
@@ -7904,8 +7990,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 78.7,
-          "primaryVal": 0.0178,
-          "primaryDisplay": "17.8 ms",
+          "primaryVal": 0.0207,
+          "primaryDisplay": "20.7 ms",
           "secondaryDisplay": "1.26× · 2.9 MB · 563 B",
           "speedRatio": 1.26,
           "memMb": 2.9,
@@ -7924,8 +8010,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 65.3,
-          "primaryVal": 0.0099,
-          "primaryDisplay": "9.89 ms",
+          "primaryVal": 0.0089,
+          "primaryDisplay": "8.92 ms",
           "secondaryDisplay": "2.16× · 2.8 MB · 1116 B",
           "speedRatio": 2.16,
           "memMb": 2.8,
@@ -7963,11 +8049,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 78.7,
-          "primaryVal": 0.0115,
-          "primaryDisplay": "11.5 ms",
-          "secondaryDisplay": "1.15× · 2.9 MB · 585 B",
-          "speedRatio": 1.15,
+          "hv": 75.8,
+          "primaryVal": 0.0131,
+          "primaryDisplay": "13.1 ms",
+          "secondaryDisplay": "1.85× · 2.9 MB · 585 B",
+          "speedRatio": 1.85,
           "memMb": 2.9,
           "gzBytes": 585,
           "compileMs": 2109.7,
@@ -7983,11 +8069,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 62.6,
-          "primaryVal": 0.0015,
-          "primaryDisplay": "1.50 ms",
-          "secondaryDisplay": "2.54× · 2.9 MB · 1277 B",
-          "speedRatio": 2.54,
+          "hv": 62.3,
+          "primaryVal": 0.0021,
+          "primaryDisplay": "2.09 ms",
+          "secondaryDisplay": "2.64× · 2.9 MB · 1277 B",
+          "speedRatio": 2.64,
           "memMb": 2.9,
           "gzBytes": 1277,
           "compileMs": 2364.1,
@@ -8043,11 +8129,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 61.3,
-          "primaryVal": 0.0102,
-          "primaryDisplay": "10.2 ms",
-          "secondaryDisplay": "3.57× · 5.2 MB · 1143 B",
-          "speedRatio": 3.57,
+          "hv": 61.2,
+          "primaryVal": 0.0187,
+          "primaryDisplay": "18.7 ms",
+          "secondaryDisplay": "3.65× · 5.2 MB · 1143 B",
+          "speedRatio": 3.65,
           "memMb": 5.2,
           "gzBytes": 1143,
           "compileMs": 832,
@@ -8064,8 +8150,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 79,
-          "primaryVal": 0.0108,
-          "primaryDisplay": "10.8 ms",
+          "primaryVal": 0.0142,
+          "primaryDisplay": "14.2 ms",
           "secondaryDisplay": "1.69× · 2.8 MB · 493 B",
           "speedRatio": 1.69,
           "memMb": 2.8,
@@ -8288,23 +8374,23 @@
       "localMeasured": true,
       "compileMs": null,
       "execDomsCount": 4,
-      "execHv": 18.3,
-      "execSafeHv": 18.3,
-      "univHv": 15.3,
-      "univSafeHv": 15.3,
+      "execHv": 17.9,
+      "execSafeHv": 17.9,
+      "univHv": 14.9,
+      "univSafeHv": 14.9,
       "qualities": {
         "balance": {
-          "score": 18.3,
-          "rawValue": 18.3,
-          "headline": "18.3",
+          "score": 17.9,
+          "rawValue": 17.9,
+          "headline": "17.9",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 4.9,
-          "rawValue": 79.92,
-          "headline": "79.9×",
+          "score": 3.4,
+          "rawValue": 85.62,
+          "headline": "85.6×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -8364,11 +8450,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 91.5,
+        "rawValue": 1.48,
+        "headline": "1.48×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 21.8,
-        "hv1pt": 21.7,
+        "hv": 20.3,
+        "hv1pt": 20.2,
         "subs": 27,
-        "fastestSpeed": 64.74,
+        "fastestSpeed": 71.3,
         "compactGz": 786,
         "fastestGz": 914,
         "leanestMemMb": 183.8,
@@ -8376,33 +8471,63 @@
         "frontierSS": [
           [
             786,
-            95.75
+            105.45
           ],
           [
             792,
-            83.08
+            91.49
           ],
           [
             801,
-            76.54
+            84.29
           ],
           [
             828,
-            70
+            77.08
           ],
           [
             868,
-            66.03
+            72.71
           ],
           [
             914,
-            64.74
+            71.3
           ]
         ],
         "frontierSM": [
           [
             183.8,
-            64.74
+            71.3
+          ]
+        ],
+        "warmFastestSpeed": 1.44,
+        "warmHv": 52.8,
+        "frontierSSWarm": [
+          [
+            786,
+            17.09
+          ],
+          [
+            801,
+            5.23
+          ],
+          [
+            843,
+            3.22
+          ],
+          [
+            1060,
+            1.44
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            183.8,
+            2.78
+          ],
+          [
+            185.8,
+            1.44
           ]
         ]
       },
@@ -8450,11 +8575,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 9.5,
-          "primaryVal": 0.2919,
-          "primaryDisplay": "292 ms",
-          "secondaryDisplay": "98.3× · 183 MB · 645 B",
-          "speedRatio": 98.25,
+          "hv": 0,
+          "primaryVal": 0.5467,
+          "primaryDisplay": "547 ms",
+          "secondaryDisplay": "151.2× · 183 MB · 645 B",
+          "speedRatio": 151.22,
           "memMb": 183.2,
           "gzBytes": 645,
           "variant": "Julia (opt, strict-algo)",
@@ -8470,8 +8595,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 42.5,
-          "primaryVal": 0.2903,
-          "primaryDisplay": "290 ms",
+          "primaryVal": 0.3377,
+          "primaryDisplay": "338 ms",
           "secondaryDisplay": "20.6× · 174 MB · 674 B",
           "speedRatio": 20.61,
           "memMb": 174.3,
@@ -8489,8 +8614,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 5.9,
-          "primaryVal": 0.4552,
-          "primaryDisplay": "455 ms",
+          "primaryVal": 0.4105,
+          "primaryDisplay": "411 ms",
           "secondaryDisplay": "99.3× · 180 MB · 1377 B",
           "speedRatio": 99.29,
           "memMb": 179.7,
@@ -8526,11 +8651,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 39,
-          "primaryVal": 0.2824,
-          "primaryDisplay": "282 ms",
-          "secondaryDisplay": "28.3× · 174 MB · 710 B",
-          "speedRatio": 28.35,
+          "hv": 33.4,
+          "primaryVal": 0.3217,
+          "primaryDisplay": "322 ms",
+          "secondaryDisplay": "45.3× · 174 MB · 710 B",
+          "speedRatio": 45.32,
           "memMb": 173.8,
           "gzBytes": 710,
           "variant": "Julia (opt, strict-algo)",
@@ -8546,10 +8671,10 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 0,
-          "primaryVal": 0.2526,
-          "primaryDisplay": "253 ms",
-          "secondaryDisplay": "426.7× · 179 MB · 1454 B",
-          "speedRatio": 426.7,
+          "primaryVal": 0.3511,
+          "primaryDisplay": "351 ms",
+          "secondaryDisplay": "444.6× · 179 MB · 1454 B",
+          "speedRatio": 444.64,
           "memMb": 178.6,
           "gzBytes": 1454,
           "variant": "Julia (opt, strict-algo)",
@@ -8603,10 +8728,10 @@
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
           "hv": 0,
-          "primaryVal": 0.2943,
-          "primaryDisplay": "294 ms",
-          "secondaryDisplay": "102.6× · 178 MB · 878 B",
-          "speedRatio": 102.58,
+          "primaryVal": 0.5368,
+          "primaryDisplay": "537 ms",
+          "secondaryDisplay": "105.0× · 178 MB · 878 B",
+          "speedRatio": 104.96,
           "memMb": 178.3,
           "gzBytes": 878,
           "variant": "Julia (opt, strict-algo)",
@@ -8622,8 +8747,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 35.1,
-          "primaryVal": 0.2844,
-          "primaryDisplay": "284 ms",
+          "primaryVal": 0.3713,
+          "primaryDisplay": "371 ms",
           "secondaryDisplay": "44.4× · 174 MB · 563 B",
           "speedRatio": 44.43,
           "memMb": 174.1,
@@ -8953,23 +9078,23 @@
       "localMeasured": true,
       "compileMs": null,
       "execDomsCount": 4,
-      "execHv": 50.2,
-      "execSafeHv": 50.2,
-      "univHv": 41.8,
-      "univSafeHv": 41.8,
+      "execHv": 50,
+      "execSafeHv": 50,
+      "univHv": 41.7,
+      "univSafeHv": 41.7,
       "qualities": {
         "balance": {
-          "score": 50.2,
-          "rawValue": 50.2,
-          "headline": "50.2",
+          "score": 50,
+          "rawValue": 50,
+          "headline": "50.0",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 39.7,
-          "rawValue": 16.06,
-          "headline": "16.1×",
+          "score": 38.2,
+          "rawValue": 17.2,
+          "headline": "17.2×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -9029,11 +9154,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 81.2,
+        "rawValue": 2.38,
+        "headline": "2.38×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 49.8,
-        "hv1pt": 49,
+        "hv": 48.8,
+        "hv1pt": 48.1,
         "subs": 41,
-        "fastestSpeed": 12.54,
+        "fastestSpeed": 13.81,
         "compactGz": 773,
         "fastestGz": 839,
         "leanestMemMb": 42.5,
@@ -9041,41 +9175,75 @@
         "frontierSS": [
           [
             773,
-            15.42
+            16.98
           ],
           [
             774,
-            15.02
+            16.54
           ],
           [
             775,
-            14.96
+            16.47
           ],
           [
             816,
-            13.13
+            14.46
           ],
           [
             839,
-            12.54
+            13.81
           ]
         ],
         "frontierSM": [
           [
             42.5,
-            41.73
+            45.96
           ],
           [
             45.8,
-            17.43
+            19.2
           ],
           [
             48.4,
-            12.82
+            14.12
           ],
           [
             49.3,
-            12.54
+            13.81
+          ]
+        ],
+        "warmFastestSpeed": 2.1,
+        "warmHv": 61.5,
+        "frontierSSWarm": [
+          [
+            773,
+            9.77
+          ],
+          [
+            782,
+            5.46
+          ],
+          [
+            871,
+            2.4
+          ],
+          [
+            952,
+            2.1
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            42.5,
+            45.96
+          ],
+          [
+            49,
+            2.24
+          ],
+          [
+            49.8,
+            2.1
           ]
         ]
       },
@@ -9131,11 +9299,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 57.5,
-          "primaryVal": 0.0272,
-          "primaryDisplay": "27.2 ms",
-          "secondaryDisplay": "9.15× · 52 MB · 593 B",
-          "speedRatio": 9.15,
+          "hv": 53.7,
+          "primaryVal": 0.0509,
+          "primaryDisplay": "50.9 ms",
+          "secondaryDisplay": "14.1× · 52 MB · 593 B",
+          "speedRatio": 14.08,
           "memMb": 51.8,
           "gzBytes": 593,
           "variant": "Node.js (V8) · plb-1 (tuned)",
@@ -9151,8 +9319,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 59.2,
-          "primaryVal": 0.0894,
-          "primaryDisplay": "89.4 ms",
+          "primaryVal": 0.104,
+          "primaryDisplay": "104 ms",
           "secondaryDisplay": "6.35× · 46 MB · 663 B",
           "speedRatio": 6.35,
           "memMb": 46.5,
@@ -9170,8 +9338,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 43,
-          "primaryVal": 0.1095,
-          "primaryDisplay": "109 ms",
+          "primaryVal": 0.0987,
+          "primaryDisplay": "98.7 ms",
           "secondaryDisplay": "23.9× · 48 MB · 1344 B",
           "speedRatio": 23.88,
           "memMb": 48.3,
@@ -9207,11 +9375,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 59.6,
-          "primaryVal": 0.0745,
-          "primaryDisplay": "74.5 ms",
-          "secondaryDisplay": "7.48× · 47 MB · 702 B",
-          "speedRatio": 7.48,
+          "hv": 55.5,
+          "primaryVal": 0.0848,
+          "primaryDisplay": "84.8 ms",
+          "secondaryDisplay": "12.0× · 47 MB · 702 B",
+          "speedRatio": 11.95,
           "memMb": 47.2,
           "gzBytes": 702,
           "variant": "Node.js (V8) (opt, strict-algo)",
@@ -9226,11 +9394,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 18.7,
-          "primaryVal": 0.0503,
-          "primaryDisplay": "50.3 ms",
-          "secondaryDisplay": "85.0× · 49 MB · 1496 B",
-          "speedRatio": 84.98,
+          "hv": 17,
+          "primaryVal": 0.0699,
+          "primaryDisplay": "69.9 ms",
+          "secondaryDisplay": "88.6× · 49 MB · 1496 B",
+          "speedRatio": 88.55,
           "memMb": 48.9,
           "gzBytes": 1496,
           "variant": "Node.js (V8) (opt, strict-algo)",
@@ -9283,11 +9451,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 47.1,
-          "primaryVal": 0.0556,
-          "primaryDisplay": "55.6 ms",
-          "secondaryDisplay": "19.4× · 49 MB · 876 B",
-          "speedRatio": 19.38,
+          "hv": 46.9,
+          "primaryVal": 0.1014,
+          "primaryDisplay": "101 ms",
+          "secondaryDisplay": "19.8× · 49 MB · 876 B",
+          "speedRatio": 19.83,
           "memMb": 49.1,
           "gzBytes": 876,
           "variant": "Node.js (V8) (opt, strict-algo)",
@@ -9303,8 +9471,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 59.1,
-          "primaryVal": 0.0671,
-          "primaryDisplay": "67.1 ms",
+          "primaryVal": 0.0876,
+          "primaryDisplay": "87.6 ms",
           "secondaryDisplay": "10.5× · 50 MB · 431 B",
           "speedRatio": 10.49,
           "memMb": 49.7,
@@ -9654,23 +9822,23 @@
       "localMeasured": true,
       "compileMs": null,
       "execDomsCount": 4,
-      "execHv": 69.8,
-      "execSafeHv": 69.8,
-      "univHv": 58.2,
-      "univSafeHv": 58.2,
+      "execHv": 69.6,
+      "execSafeHv": 69.6,
+      "univHv": 58,
+      "univSafeHv": 58,
       "qualities": {
         "balance": {
-          "score": 69.8,
-          "rawValue": 69.8,
-          "headline": "69.8",
+          "score": 69.6,
+          "rawValue": 69.6,
+          "headline": "69.6",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 58.2,
-          "rawValue": 6.87,
-          "headline": "6.87×",
+          "score": 56.7,
+          "rawValue": 7.36,
+          "headline": "7.36×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -9730,11 +9898,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 63.7,
+        "rawValue": 5.33,
+        "headline": "5.33×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 61.8,
-        "hv1pt": 61.5,
+        "hv": 61,
+        "hv1pt": 60.7,
         "subs": 48,
-        "fastestSpeed": 5.62,
+        "fastestSpeed": 6.19,
         "compactGz": 840,
         "fastestGz": 852,
         "leanestMemMb": 4.3,
@@ -9742,37 +9919,83 @@
         "frontierSS": [
           [
             840,
-            6.59
+            7.25
           ],
           [
             841,
-            5.85
+            6.45
           ],
           [
             845,
-            5.66
+            6.23
           ],
           [
             852,
-            5.62
+            6.19
           ]
         ],
         "frontierSM": [
           [
             4.3,
-            18.64
+            20.53
           ],
           [
             4.5,
-            6.46
+            7.11
           ],
           [
             4.8,
-            5.76
+            6.34
           ],
           [
             5,
-            5.62
+            6.19
+          ]
+        ],
+        "warmFastestSpeed": 4.22,
+        "warmHv": 63.5,
+        "frontierSSWarm": [
+          [
+            840,
+            6.53
+          ],
+          [
+            845,
+            4.92
+          ],
+          [
+            866,
+            4.51
+          ],
+          [
+            894,
+            4.32
+          ],
+          [
+            932,
+            4.22
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            4.3,
+            19.12
+          ],
+          [
+            4.6,
+            4.94
+          ],
+          [
+            4.9,
+            4.31
+          ],
+          [
+            5,
+            4.25
+          ],
+          [
+            5.1,
+            4.22
           ]
         ]
       },
@@ -9820,11 +10043,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 62.4,
-          "primaryVal": 0.0347,
-          "primaryDisplay": "34.7 ms",
-          "secondaryDisplay": "11.7× · 6.5 MB · 509 B",
-          "speedRatio": 11.69,
+          "hv": 57.8,
+          "primaryVal": 0.065,
+          "primaryDisplay": "65.0 ms",
+          "secondaryDisplay": "18.0× · 6.5 MB · 509 B",
+          "speedRatio": 17.99,
           "memMb": 6.5,
           "gzBytes": 509,
           "variant": "LuaJIT · clbg-lua-2 (tuned)",
@@ -9840,8 +10063,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 71.1,
-          "primaryVal": 0.0407,
-          "primaryDisplay": "40.7 ms",
+          "primaryVal": 0.0473,
+          "primaryDisplay": "47.3 ms",
           "secondaryDisplay": "2.89× · 2.9 MB · 672 B",
           "speedRatio": 2.89,
           "memMb": 2.9,
@@ -9859,8 +10082,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 56.2,
-          "primaryVal": 0.0348,
-          "primaryDisplay": "34.8 ms",
+          "primaryVal": 0.0314,
+          "primaryDisplay": "31.4 ms",
           "secondaryDisplay": "7.59× · 6.4 MB · 1163 B",
           "speedRatio": 7.59,
           "memMb": 6.4,
@@ -9896,11 +10119,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 81.4,
-          "primaryVal": 0.0118,
-          "primaryDisplay": "11.8 ms",
-          "secondaryDisplay": "1.18× · 2.8 MB · 472 B",
-          "speedRatio": 1.18,
+          "hv": 78.4,
+          "primaryVal": 0.0134,
+          "primaryDisplay": "13.4 ms",
+          "secondaryDisplay": "1.89× · 2.8 MB · 472 B",
+          "speedRatio": 1.89,
           "memMb": 2.8,
           "gzBytes": 472,
           "variant": "LuaJIT · clbg-lua-2 (tuned)",
@@ -9915,11 +10138,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 60.6,
-          "primaryVal": 0.0017,
-          "primaryDisplay": "1.71 ms",
-          "secondaryDisplay": "2.89× · 2.9 MB · 1380 B",
-          "speedRatio": 2.89,
+          "hv": 60.4,
+          "primaryVal": 0.0024,
+          "primaryDisplay": "2.38 ms",
+          "secondaryDisplay": "3.01× · 2.9 MB · 1380 B",
+          "speedRatio": 3.01,
           "memMb": 2.9,
           "gzBytes": 1380,
           "variant": "LuaJIT (opt, strict-algo)",
@@ -9972,11 +10195,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 62.1,
-          "primaryVal": 0.0249,
-          "primaryDisplay": "24.9 ms",
-          "secondaryDisplay": "8.66× · 6.1 MB · 743 B",
-          "speedRatio": 8.66,
+          "hv": 61.9,
+          "primaryVal": 0.0453,
+          "primaryDisplay": "45.3 ms",
+          "secondaryDisplay": "8.86× · 6.1 MB · 743 B",
+          "speedRatio": 8.86,
           "memMb": 6.1,
           "gzBytes": 743,
           "variant": "LuaJIT · clbg-lua-4 (tuned)",
@@ -9992,8 +10215,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 78.8,
-          "primaryVal": 0.0142,
-          "primaryDisplay": "14.2 ms",
+          "primaryVal": 0.0185,
+          "primaryDisplay": "18.5 ms",
           "secondaryDisplay": "2.21× · 2.9 MB · 417 B",
           "speedRatio": 2.21,
           "memMb": 2.9,
@@ -10503,23 +10726,23 @@
       "localMeasured": true,
       "compileMs": null,
       "execDomsCount": 4,
-      "execHv": 50.7,
-      "execSafeHv": 50.7,
-      "univHv": 42.3,
-      "univSafeHv": 42.3,
+      "execHv": 50.4,
+      "execSafeHv": 50.4,
+      "univHv": 42,
+      "univSafeHv": 42,
       "qualities": {
         "balance": {
-          "score": 50.7,
-          "rawValue": 50.7,
-          "headline": "50.7",
+          "score": 50.4,
+          "rawValue": 50.4,
+          "headline": "50.4",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 29.9,
-          "rawValue": 25.23,
-          "headline": "25.2×",
+          "score": 28.4,
+          "rawValue": 27.03,
+          "headline": "27.0×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -10579,11 +10802,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 67,
+        "rawValue": 4.58,
+        "headline": "4.58×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 49.2,
-        "hv1pt": 47.3,
+        "hv": 47.8,
+        "hv1pt": 46,
         "subs": 65,
-        "fastestSpeed": 19.61,
+        "fastestSpeed": 21.6,
         "compactGz": 637,
         "fastestGz": 815,
         "leanestMemMb": 13.5,
@@ -10591,45 +10823,87 @@
         "frontierSS": [
           [
             637,
-            26.6
+            29.3
           ],
           [
             671,
-            22.88
+            25.2
           ],
           [
             738,
-            20.05
+            22.08
           ],
           [
             756,
-            19.82
+            21.83
           ],
           [
             815,
-            19.61
+            21.6
           ]
         ],
         "frontierSM": [
           [
             13.5,
-            34.92
+            38.45
           ],
           [
             16.4,
-            26.75
+            29.46
           ],
           [
             23,
-            21.77
+            23.97
           ],
           [
             30.3,
-            19.93
+            21.95
           ],
           [
             35.5,
-            19.61
+            21.6
+          ]
+        ],
+        "warmFastestSpeed": 3.12,
+        "warmHv": 61.8,
+        "frontierSSWarm": [
+          [
+            637,
+            18.97
+          ],
+          [
+            655,
+            5.22
+          ],
+          [
+            671,
+            4.41
+          ],
+          [
+            738,
+            3.12
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            13.5,
+            38.45
+          ],
+          [
+            18.9,
+            16.91
+          ],
+          [
+            50,
+            3.63
+          ],
+          [
+            58.7,
+            3.22
+          ],
+          [
+            69.6,
+            3.12
           ]
         ]
       },
@@ -10693,11 +10967,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 52.6,
-          "primaryVal": 0.0772,
-          "primaryDisplay": "77.2 ms",
-          "secondaryDisplay": "26.0× · 12 MB · 593 B",
-          "speedRatio": 25.99,
+          "hv": 46.3,
+          "primaryVal": 0.1446,
+          "primaryDisplay": "145 ms",
+          "secondaryDisplay": "40.0× · 12 MB · 593 B",
+          "speedRatio": 40,
           "memMb": 12.3,
           "gzBytes": 593,
           "variant": "CPython · plb-1 (tuned)",
@@ -10713,8 +10987,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 55.5,
-          "primaryVal": 0.2049,
-          "primaryDisplay": "205 ms",
+          "primaryVal": 0.2383,
+          "primaryDisplay": "238 ms",
           "secondaryDisplay": "14.5× · 65 MB · 586 B",
           "speedRatio": 14.54,
           "memMb": 65.5,
@@ -10732,8 +11006,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 36,
-          "primaryVal": 0.2116,
-          "primaryDisplay": "212 ms",
+          "primaryVal": 0.1908,
+          "primaryDisplay": "191 ms",
           "secondaryDisplay": "46.1× · 71 MB · 1193 B",
           "speedRatio": 46.14,
           "memMb": 70.8,
@@ -10769,11 +11043,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 55.9,
-          "primaryVal": 0.1458,
-          "primaryDisplay": "146 ms",
-          "secondaryDisplay": "14.6× · 65 MB · 552 B",
-          "speedRatio": 14.63,
+          "hv": 49.7,
+          "primaryVal": 0.1661,
+          "primaryDisplay": "166 ms",
+          "secondaryDisplay": "23.4× · 65 MB · 552 B",
+          "speedRatio": 23.39,
           "memMb": 65.2,
           "gzBytes": 552,
           "variant": "PyPy (opt, strict-algo)",
@@ -10788,11 +11062,11 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 23.3,
-          "primaryVal": 0.0482,
-          "primaryDisplay": "48.2 ms",
-          "secondaryDisplay": "81.5× · 12 MB · 1214 B",
-          "speedRatio": 81.5,
+          "hv": 21.6,
+          "primaryVal": 0.0671,
+          "primaryDisplay": "67.1 ms",
+          "secondaryDisplay": "84.9× · 12 MB · 1214 B",
+          "speedRatio": 84.92,
           "memMb": 12.1,
           "gzBytes": 1214,
           "variant": "CPython (opt, strict-algo)",
@@ -10845,11 +11119,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 62,
-          "primaryVal": 0.0307,
-          "primaryDisplay": "30.7 ms",
-          "secondaryDisplay": "10.7× · 15 MB · 931 B",
-          "speedRatio": 10.72,
+          "hv": 61.7,
+          "primaryVal": 0.0561,
+          "primaryDisplay": "56.1 ms",
+          "secondaryDisplay": "11.0× · 15 MB · 931 B",
+          "speedRatio": 10.97,
           "memMb": 14.6,
           "gzBytes": 931,
           "variant": "CPython · clbg-python3-6 (tuned)",
@@ -10865,8 +11139,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 51.6,
-          "primaryVal": 0.1254,
-          "primaryDisplay": "125 ms",
+          "primaryVal": 0.1638,
+          "primaryDisplay": "164 ms",
           "secondaryDisplay": "19.6× · 65 MB · 439 B",
           "speedRatio": 19.6,
           "memMb": 64.8,
@@ -11036,23 +11310,23 @@
       "localMeasured": true,
       "compileMs": null,
       "execDomsCount": 4,
-      "execHv": 43.5,
-      "execSafeHv": 43.5,
-      "univHv": 36.3,
-      "univSafeHv": 36.3,
+      "execHv": 43.1,
+      "execSafeHv": 43.1,
+      "univHv": 35.9,
+      "univSafeHv": 35.9,
       "qualities": {
         "balance": {
-          "score": 43.5,
-          "rawValue": 43.5,
-          "headline": "43.5",
+          "score": 43.1,
+          "rawValue": 43.1,
+          "headline": "43.1",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 17.5,
-          "rawValue": 44.75,
-          "headline": "44.7×",
+          "score": 16,
+          "rawValue": 47.94,
+          "headline": "47.9×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -11112,11 +11386,20 @@
           "lowerBetter": false
         }
       },
+      "warmSpeed": {
+        "score": 26.5,
+        "rawValue": 29.48,
+        "headline": "29.5×",
+        "subline": "14 tasks (JIT steady)",
+        "tasksCount": 14,
+        "lowerBetter": true
+      },
+      "jitMeasured": true,
       "d1": {
-        "hv": 42.1,
-        "hv1pt": 41.5,
+        "hv": 40.3,
+        "hv1pt": 39.7,
         "subs": 44,
-        "fastestSpeed": 34.15,
+        "fastestSpeed": 37.61,
         "compactGz": 581,
         "fastestGz": 811,
         "leanestMemMb": 16.2,
@@ -11124,45 +11407,91 @@
         "frontierSS": [
           [
             581,
-            41.71
+            45.94
           ],
           [
             597,
-            36.25
+            39.92
           ],
           [
             611,
-            35.46
+            39.05
           ],
           [
             631,
-            34.87
+            38.4
           ],
           [
             811,
-            34.15
+            37.61
           ]
         ],
         "frontierSM": [
           [
             16.2,
-            51.31
+            56.51
           ],
           [
             16.4,
-            36.42
+            40.11
           ],
           [
             16.6,
-            34.32
+            37.79
           ],
           [
             16.7,
-            34.17
+            37.63
           ],
           [
             16.9,
-            34.15
+            37.61
+          ]
+        ],
+        "warmFastestSpeed": 21.44,
+        "warmHv": 50,
+        "frontierSSWarm": [
+          [
+            581,
+            31.37
+          ],
+          [
+            610,
+            22.78
+          ],
+          [
+            614,
+            22.34
+          ],
+          [
+            628,
+            21.86
+          ],
+          [
+            648,
+            21.49
+          ],
+          [
+            704,
+            21.44
+          ]
+        ],
+        "frontierSMWarm": [
+          [
+            16.2,
+            56.51
+          ],
+          [
+            16.8,
+            21.75
+          ],
+          [
+            16.9,
+            21.49
+          ],
+          [
+            17.1,
+            21.44
           ]
         ]
       },
@@ -11218,11 +11547,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 49.8,
-          "primaryVal": 0.0889,
-          "primaryDisplay": "88.9 ms",
-          "secondaryDisplay": "29.9× · 14 MB · 1194 B",
-          "speedRatio": 29.92,
+          "hv": 42.7,
+          "primaryVal": 0.1665,
+          "primaryDisplay": "166 ms",
+          "secondaryDisplay": "46.0× · 14 MB · 1194 B",
+          "speedRatio": 46.05,
           "memMb": 13.9,
           "gzBytes": 1194,
           "variant": "Ruby (YJIT) · clbg-ruby-5 (tuned)",
@@ -11238,8 +11567,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 53.8,
-          "primaryVal": 0.2959,
-          "primaryDisplay": "296 ms",
+          "primaryVal": 0.3442,
+          "primaryDisplay": "344 ms",
           "secondaryDisplay": "21.0× · 14 MB · 566 B",
           "speedRatio": 21.01,
           "memMb": 13.5,
@@ -11257,8 +11586,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 37.3,
-          "primaryVal": 0.2078,
-          "primaryDisplay": "208 ms",
+          "primaryVal": 0.1874,
+          "primaryDisplay": "187 ms",
           "secondaryDisplay": "45.3× · 14 MB · 1094 B",
           "speedRatio": 45.32,
           "memMb": 14.4,
@@ -11294,11 +11623,11 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 45,
-          "primaryVal": 0.4227,
-          "primaryDisplay": "423 ms",
-          "secondaryDisplay": "42.4× · 14 MB · 1142 B",
-          "speedRatio": 42.43,
+          "hv": 34.5,
+          "primaryVal": 0.4816,
+          "primaryDisplay": "482 ms",
+          "secondaryDisplay": "67.8× · 14 MB · 1142 B",
+          "speedRatio": 67.84,
           "memMb": 14.3,
           "gzBytes": 1142,
           "variant": "Ruby (YJIT) · clbg-ruby-2 (tuned)",
@@ -11314,10 +11643,10 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 0,
-          "primaryVal": 0.067,
-          "primaryDisplay": "67.0 ms",
-          "secondaryDisplay": "113.1× · 14 MB · 1389 B",
-          "speedRatio": 113.1,
+          "primaryVal": 0.0931,
+          "primaryDisplay": "93.1 ms",
+          "secondaryDisplay": "117.9× · 14 MB · 1389 B",
+          "speedRatio": 117.86,
           "memMb": 13.5,
           "gzBytes": 1389,
           "variant": "Ruby (YJIT) · clbg-ruby-2 (tuned)",
@@ -11370,11 +11699,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 54.4,
-          "primaryVal": 0.0725,
-          "primaryDisplay": "72.5 ms",
-          "secondaryDisplay": "25.3× · 16 MB · 687 B",
-          "speedRatio": 25.29,
+          "hv": 54.1,
+          "primaryVal": 0.1323,
+          "primaryDisplay": "132 ms",
+          "secondaryDisplay": "25.9× · 16 MB · 687 B",
+          "speedRatio": 25.88,
           "memMb": 15.5,
           "gzBytes": 687,
           "variant": "Ruby (YJIT) · clbg-ruby-4 (tuned)",
@@ -11390,8 +11719,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 25.1,
-          "primaryVal": 0.5601,
-          "primaryDisplay": "560 ms",
+          "primaryVal": 0.7313,
+          "primaryDisplay": "731 ms",
           "secondaryDisplay": "87.5× · 13 MB · 398 B",
           "speedRatio": 87.51,
           "memMb": 13.4,
@@ -11785,35 +12114,35 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 3924.9,
+      "compileMs": 4162.9,
       "frontierSC": [
         [
-          2832.5,
+          3085.2,
           36.48
         ],
         [
-          3924.9,
-          4.44
+          4162.9,
+          4.83
         ]
       ],
       "execDomsCount": 4,
-      "execHv": 52,
-      "execSafeHv": 52,
-      "univHv": 51.2,
-      "univSafeHv": 51.2,
+      "execHv": 52.7,
+      "execSafeHv": 52.7,
+      "univHv": 51.8,
+      "univSafeHv": 51.8,
       "qualities": {
         "balance": {
-          "score": 52,
-          "rawValue": 52,
-          "headline": "52.0",
+          "score": 52.7,
+          "rawValue": 52.7,
+          "headline": "52.7",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 59.1,
-          "rawValue": 6.59,
-          "headline": "6.59×",
+          "score": 62.2,
+          "rawValue": 5.7,
+          "headline": "5.70×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -11827,17 +12156,17 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 37.1,
-          "rawValue": 1017,
-          "headline": "1017 B",
-          "subline": "same as fastest",
+          "score": 44,
+          "rawValue": 788,
+          "headline": "788 B",
+          "subline": "fastest: 1197 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 25.4,
-          "rawValue": 3924.9,
-          "headline": "3.92 s",
+          "score": 24.7,
+          "rawValue": 4162.9,
+          "headline": "4.16 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -11875,24 +12204,64 @@
         }
       },
       "d1": {
-        "hv": 56.3,
-        "hv1pt": 56.3,
-        "subs": 20,
-        "fastestSpeed": 7.18,
-        "compactGz": 1017,
-        "fastestGz": 1017,
+        "hv": 59,
+        "hv1pt": 56.8,
+        "subs": 34,
+        "fastestSpeed": 5.86,
+        "compactGz": 788,
+        "fastestGz": 1197,
         "leanestMemMb": 8.8,
-        "geoMemMb": 8.8,
+        "geoMemMb": 13.3,
         "frontierSS": [
           [
-            1017,
-            7.18
+            788,
+            14.61
+          ],
+          [
+            814,
+            10.24
+          ],
+          [
+            936,
+            7.02
+          ],
+          [
+            1089,
+            6.01
+          ],
+          [
+            1120,
+            5.92
+          ],
+          [
+            1197,
+            5.86
           ]
         ],
         "frontierSM": [
           [
             8.8,
-            7.18
+            60.09
+          ],
+          [
+            11.9,
+            8.16
+          ],
+          [
+            12.9,
+            6.01
+          ],
+          [
+            13,
+            5.92
+          ],
+          [
+            13.2,
+            5.87
+          ],
+          [
+            13.3,
+            5.86
           ]
         ]
       },
@@ -11942,63 +12311,63 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 73.8,
-          "primaryVal": 0.0075,
-          "primaryDisplay": "7.54 ms",
-          "secondaryDisplay": "2.54× · 7.2 MB · 528 B",
-          "speedRatio": 2.54,
-          "memMb": 7.2,
-          "gzBytes": 528,
-          "compileMs": 2444.3,
-          "variant": "Lean 4 (opt, strict-algo)",
+          "hv": 72.1,
+          "primaryVal": 0.0151,
+          "primaryDisplay": "15.1 ms",
+          "secondaryDisplay": "4.19× · 14 MB · 806 B",
+          "speedRatio": 4.19,
+          "memMb": 14,
+          "gzBytes": 806,
+          "compileMs": 3875.8,
+          "variant": "Lean 4 · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Lean 4 · strict-algo",
-            "cellId": "binarytrees:lean4:lean:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/lean4/binarytrees/strict-algo/Main.lean"
+            "label": "Lean 4 · tuned",
+            "cellId": "binarytrees:lean4:lean:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/lean4/binarytrees/tuned/par/Main.lean"
           },
-          "compactGzBytes": 528
+          "compactGzBytes": 415
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 55.5,
-          "primaryVal": 0.2422,
-          "primaryDisplay": "242 ms",
-          "secondaryDisplay": "17.2× · 7.3 MB · 663 B",
-          "speedRatio": 17.19,
-          "memMb": 7.3,
-          "gzBytes": 663,
-          "compileMs": 6601.2,
-          "variant": "Lean 4 (opt, strict-algo)",
+          "hv": 58.4,
+          "primaryVal": 0.1881,
+          "primaryDisplay": "188 ms",
+          "secondaryDisplay": "11.5× · 14 MB · 1202 B",
+          "speedRatio": 11.48,
+          "memMb": 13.9,
+          "gzBytes": 1202,
+          "compileMs": 6291.3,
+          "variant": "Lean 4 · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Lean 4 · strict-algo",
-            "cellId": "fannkuchredux:lean4:lean:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/lean4/fannkuchredux/strict-algo/Main.lean"
+            "label": "Lean 4 · tuned",
+            "cellId": "fannkuchredux:lean4:lean:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/lean4/fannkuchredux/tuned/par/Main.lean"
           },
-          "compactGzBytes": 663
+          "compactGzBytes": 530
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 43.3,
-          "primaryVal": 0.13,
-          "primaryDisplay": "130 ms",
-          "secondaryDisplay": "28.4× · 7.3 MB · 1212 B",
-          "speedRatio": 28.35,
-          "memMb": 7.3,
-          "gzBytes": 1212,
-          "compileMs": 5221.1,
-          "variant": "Lean 4 (opt, strict-algo)",
+          "hv": 54.5,
+          "primaryVal": 0.026,
+          "primaryDisplay": "26.0 ms",
+          "secondaryDisplay": "6.30× · 14 MB · 1566 B",
+          "speedRatio": 6.3,
+          "memMb": 14,
+          "gzBytes": 1566,
+          "compileMs": 5844.2,
+          "variant": "Lean 4 · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Lean 4 · strict-algo",
-            "cellId": "fasta:lean4:lean:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/lean4/fasta/strict-algo/Main.lean"
+            "label": "Lean 4 · tuned",
+            "cellId": "fasta:lean4:lean:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/lean4/fasta/tuned/fast/Main.lean"
           },
-          "compactGzBytes": 1212
+          "compactGzBytes": 900
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -12022,14 +12391,14 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 73.2,
-          "primaryVal": 0.0162,
-          "primaryDisplay": "16.2 ms",
-          "secondaryDisplay": "1.62× · 7.3 MB · 687 B",
-          "speedRatio": 1.62,
-          "memMb": 7.3,
+          "hv": 68.2,
+          "primaryVal": 0.0227,
+          "primaryDisplay": "22.7 ms",
+          "secondaryDisplay": "3.20× · 12 MB · 687 B",
+          "speedRatio": 3.2,
+          "memMb": 11.9,
           "gzBytes": 687,
-          "compileMs": 2101,
+          "compileMs": 3682.3,
           "variant": "Lean 4 (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -12038,27 +12407,27 @@
             "cellId": "mandelbrot:lean4:lean:opt:strict-algo",
             "sourceFile": "bench/suite/impls/lean4/mandelbrot/strict-algo/Main.lean"
           },
-          "compactGzBytes": 687
+          "compactGzBytes": 499
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 37.4,
-          "primaryVal": 0.0171,
-          "primaryDisplay": "17.1 ms",
-          "secondaryDisplay": "28.9× · 7.4 MB · 1831 B",
-          "speedRatio": 28.95,
-          "memMb": 7.4,
-          "gzBytes": 1831,
-          "compileMs": 4425.7,
-          "variant": "Lean 4 (opt, strict-algo)",
+          "hv": 47,
+          "primaryVal": 0.0082,
+          "primaryDisplay": "8.20 ms",
+          "secondaryDisplay": "10.4× · 12 MB · 2560 B",
+          "speedRatio": 10.38,
+          "memMb": 12,
+          "gzBytes": 2560,
+          "compileMs": 4611.1,
+          "variant": "Lean 4 · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Lean 4 · strict-algo",
-            "cellId": "nbody:lean4:lean:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/lean4/nbody/strict-algo/Main.lean"
+            "label": "Lean 4 · tuned",
+            "cellId": "nbody:lean4:lean:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/lean4/nbody/tuned/fast/Main.lean"
           },
-          "compactGzBytes": 1831
+          "compactGzBytes": 1282
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
@@ -12102,43 +12471,43 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 57.9,
-          "primaryVal": 0.0182,
-          "primaryDisplay": "18.2 ms",
-          "secondaryDisplay": "6.34× · 11 MB · 1036 B",
-          "speedRatio": 6.34,
-          "memMb": 11.4,
-          "gzBytes": 1036,
-          "compileMs": 3981.3,
-          "variant": "Lean 4 (opt, strict-algo)",
+          "hv": 60.2,
+          "primaryVal": 0.0397,
+          "primaryDisplay": "39.7 ms",
+          "secondaryDisplay": "7.76× · 20 MB · 946 B",
+          "speedRatio": 7.76,
+          "memMb": 19.9,
+          "gzBytes": 946,
+          "compileMs": 4396.5,
+          "variant": "Lean 4 · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Lean 4 · strict-algo",
-            "cellId": "revcomp:lean4:lean:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/lean4/revcomp/strict-algo/Main.lean"
+            "label": "Lean 4 · tuned",
+            "cellId": "revcomp:lean4:lean:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/lean4/revcomp/tuned/par/Main.lean"
           },
-          "compactGzBytes": 1036
+          "compactGzBytes": 710
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 64.3,
-          "primaryVal": 0.0146,
-          "primaryDisplay": "14.6 ms",
-          "secondaryDisplay": "2.28× · 7.3 MB · 1089 B",
-          "speedRatio": 2.28,
-          "memMb": 7.3,
-          "gzBytes": 1089,
-          "compileMs": 5087.9,
-          "variant": "Lean 4 (opt, strict-algo)",
+          "hv": 71.5,
+          "primaryVal": 0.0118,
+          "primaryDisplay": "11.8 ms",
+          "secondaryDisplay": "1.41× · 14 MB · 1219 B",
+          "speedRatio": 1.41,
+          "memMb": 14,
+          "gzBytes": 1219,
+          "compileMs": 4880.1,
+          "variant": "Lean 4 · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Lean 4 · strict-algo",
-            "cellId": "spectralnorm:lean4:lean:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/lean4/spectralnorm/strict-algo/Main.lean"
+            "label": "Lean 4 · tuned",
+            "cellId": "spectralnorm:lean4:lean:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/lean4/spectralnorm/tuned/par/Main.lean"
           },
-          "compactGzBytes": 1089
+          "compactGzBytes": 522
         },
         "d3:lru": {
           "benchmarkId": "d3:lru",
@@ -12312,41 +12681,41 @@
       "isDisp": true,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 12678.3,
+      "compileMs": 13559.8,
       "frontierSC": [
         [
-          3129.4,
+          3408.6,
           6.04
         ],
         [
-          12678.3,
-          2.95
+          13559.8,
+          3.1
         ]
       ],
       "execDomsCount": 4,
-      "execHv": 59.7,
-      "execSafeHv": 59.7,
+      "execHv": 62.1,
+      "execSafeHv": 62.1,
       "univHv": null,
       "univSafeHv": null,
       "qualities": {
         "balance": {
-          "score": 59.7,
-          "rawValue": 59.7,
-          "headline": "59.7",
+          "score": 62.1,
+          "rawValue": 62.1,
+          "headline": "62.1",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 66.7,
-          "rawValue": 4.63,
-          "headline": "4.63×",
+          "score": 68.9,
+          "rawValue": 4.19,
+          "headline": "4.19×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 95.1,
+          "score": 95.2,
           "rawValue": 2,
           "headline": "2.0 MB",
           "subline": "Numeric · 0.7 MB idle",
@@ -12354,26 +12723,26 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 33.3,
-          "rawValue": 1171,
-          "headline": "1171 B",
-          "subline": "same as fastest",
+          "score": 37.2,
+          "rawValue": 1016,
+          "headline": "1016 B",
+          "subline": "fastest: 1546 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 10.8,
-          "rawValue": 12678.3,
-          "headline": "12.68 s",
+          "score": 9.9,
+          "rawValue": 13559.8,
+          "headline": "13.56 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
         },
         "locality": {
-          "score": 6.9,
-          "rawValue": 11219.1,
-          "headline": "11.22 s",
-          "subline": "11.97 s cold · 3 suites · NOISY",
+          "score": 14.5,
+          "rawValue": 5787.2,
+          "headline": "5.79 s",
+          "subline": "5.92 s cold · 3 suites · NOISY",
           "tasksCount": 3,
           "lowerBetter": true
         },
@@ -12402,24 +12771,44 @@
         }
       },
       "d1": {
-        "hv": 58.4,
-        "hv1pt": 58.4,
-        "subs": 10,
-        "fastestSpeed": 4.97,
-        "compactGz": 1171,
-        "fastestGz": 1171,
+        "hv": 60.7,
+        "hv1pt": 59.1,
+        "subs": 24,
+        "fastestSpeed": 4.33,
+        "compactGz": 1016,
+        "fastestGz": 1546,
         "leanestMemMb": 2,
-        "geoMemMb": 2,
+        "geoMemMb": 2.1,
         "frontierSS": [
           [
-            1171,
-            4.97
+            1016,
+            6.74
+          ],
+          [
+            1036,
+            5.83
+          ],
+          [
+            1070,
+            5.48
+          ],
+          [
+            1345,
+            4.43
+          ],
+          [
+            1546,
+            4.33
           ]
         ],
         "frontierSM": [
           [
             2,
-            4.97
+            4.37
+          ],
+          [
+            2.1,
+            4.33
           ]
         ]
       },
@@ -12454,11 +12843,11 @@
         "src": "751-LOC kernel proved in Lean 4 & Rocq 9; 12/12 VerifyThis/Vericoding-style pilot theorems pass. 12,504-spec automated Vericoding suite not yet run (kept unmeasured, not conflated with pilot)."
       },
       "d6": {
-        "hv": 6.9,
+        "hv": 14.5,
         "suitesCovered": 3,
-        "coldMs": 11972.3,
-        "incrLeafMs": 11219.1,
-        "localityRatio": 0.94,
+        "coldMs": 5916,
+        "incrLeafMs": 5787.2,
+        "localityRatio": 0.98,
         "metric": "cpu_ms",
         "minTrials": 3,
         "noisy": true,
@@ -12466,69 +12855,73 @@
           [
             2595.8,
             3830.3
+          ],
+          [
+            2867.2,
+            2927.9
           ]
         ]
       },
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 72.5,
-          "primaryVal": 0.0065,
-          "primaryDisplay": "6.55 ms",
-          "secondaryDisplay": "2.20× · 1.1 MB · 717 B",
-          "speedRatio": 2.2,
-          "memMb": 1.1,
-          "gzBytes": 717,
-          "compileMs": 4922.1,
-          "variant": "Disp Native (opt, strict-algo)",
+          "hv": 75.7,
+          "primaryVal": 0.0074,
+          "primaryDisplay": "7.37 ms",
+          "secondaryDisplay": "2.04× · 1.3 MB · 1252 B",
+          "speedRatio": 2.04,
+          "memMb": 1.3,
+          "gzBytes": 1252,
+          "compileMs": 7681.2,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "binarytrees:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/binarytrees.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "binarytrees:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/binarytrees/tuned/fast/main.disp"
           },
-          "compactGzBytes": 717
+          "compactGzBytes": 570
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 66,
-          "primaryVal": 0.0401,
-          "primaryDisplay": "40.1 ms",
-          "secondaryDisplay": "2.85× · 1.1 MB · 991 B",
-          "speedRatio": 2.85,
+          "hv": 66.6,
+          "primaryVal": 0.046,
+          "primaryDisplay": "46.0 ms",
+          "secondaryDisplay": "2.81× · 1.1 MB · 1361 B",
+          "speedRatio": 2.81,
           "memMb": 1.1,
-          "gzBytes": 991,
-          "compileMs": 6947.4,
-          "variant": "Disp Native (opt, strict-algo)",
+          "gzBytes": 1361,
+          "compileMs": 10226.8,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "fannkuchredux:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/fannkuchredux.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "fannkuchredux:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/fannkuchredux/tuned/fast/main.disp"
           },
-          "compactGzBytes": 991
+          "compactGzBytes": 814
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 57.6,
-          "primaryVal": 0.0246,
-          "primaryDisplay": "24.6 ms",
-          "secondaryDisplay": "5.36× · 2.3 MB · 1274 B",
-          "speedRatio": 5.36,
-          "memMb": 2.3,
-          "gzBytes": 1274,
-          "compileMs": 12128.8,
-          "variant": "Disp Native (opt, strict-algo)",
+          "hv": 61.6,
+          "primaryVal": 0.0154,
+          "primaryDisplay": "15.4 ms",
+          "secondaryDisplay": "3.73× · 2.5 MB · 1952 B",
+          "speedRatio": 3.73,
+          "memMb": 2.5,
+          "gzBytes": 1952,
+          "compileMs": 27019,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "fasta:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/fasta.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "fasta:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/fasta/tuned/fast/main.disp"
           },
-          "compactGzBytes": 1274
+          "compactGzBytes": 1057
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -12552,43 +12945,43 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 68.4,
-          "primaryVal": 0.025,
-          "primaryDisplay": "25.0 ms",
-          "secondaryDisplay": "2.51× · 1.4 MB · 892 B",
-          "speedRatio": 2.51,
+          "hv": 71.8,
+          "primaryVal": 0.0143,
+          "primaryDisplay": "14.3 ms",
+          "secondaryDisplay": "2.02× · 1.4 MB · 1330 B",
+          "speedRatio": 2.02,
           "memMb": 1.4,
-          "gzBytes": 892,
-          "compileMs": 10447.4,
-          "variant": "Disp Native (opt, strict-algo)",
+          "gzBytes": 1330,
+          "compileMs": 32305.9,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "mandelbrot:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/mandelbrot.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "mandelbrot:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/mandelbrot/tuned/fast/main.disp"
           },
-          "compactGzBytes": 892
+          "compactGzBytes": 688
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 50.8,
-          "primaryVal": 0.0041,
-          "primaryDisplay": "4.11 ms",
-          "secondaryDisplay": "6.94× · 1.3 MB · 1711 B",
-          "speedRatio": 6.94,
-          "memMb": 1.3,
-          "gzBytes": 1711,
-          "compileMs": 11597.5,
-          "variant": "Disp Native (opt, strict-algo)",
+          "hv": 52.6,
+          "primaryVal": 0.0057,
+          "primaryDisplay": "5.73 ms",
+          "secondaryDisplay": "7.25× · 1.4 MB · 3134 B",
+          "speedRatio": 7.25,
+          "memMb": 1.4,
+          "gzBytes": 3134,
+          "compileMs": 20820.4,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "nbody:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/nbody.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "nbody:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/nbody/tuned/fast/main.disp"
           },
-          "compactGzBytes": 1711
+          "compactGzBytes": 1488
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
@@ -12632,43 +13025,43 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 62.4,
-          "primaryVal": 0.0143,
-          "primaryDisplay": "14.3 ms",
-          "secondaryDisplay": "4.97× · 3.0 MB · 961 B",
-          "speedRatio": 4.97,
+          "hv": 68.3,
+          "primaryVal": 0.0153,
+          "primaryDisplay": "15.3 ms",
+          "secondaryDisplay": "2.99× · 3.0 MB · 1289 B",
+          "speedRatio": 2.99,
           "memMb": 3,
-          "gzBytes": 961,
-          "compileMs": 8550.4,
-          "variant": "Disp Native (opt, strict-algo)",
+          "gzBytes": 1289,
+          "compileMs": 25580.8,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "revcomp:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/revcomp.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "revcomp:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/revcomp/tuned/fast/main.disp"
           },
-          "compactGzBytes": 961
+          "compactGzBytes": 759
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 65.6,
-          "primaryVal": 0.0321,
-          "primaryDisplay": "32.1 ms",
-          "secondaryDisplay": "5.02× · 1.3 MB · 782 B",
-          "speedRatio": 5.02,
+          "hv": 69.2,
+          "primaryVal": 0.033,
+          "primaryDisplay": "33.0 ms",
+          "secondaryDisplay": "3.95× · 1.3 MB · 933 B",
+          "speedRatio": 3.95,
           "memMb": 1.3,
-          "gzBytes": 782,
-          "compileMs": 8695.8,
-          "variant": "Disp Native (opt, strict-algo)",
+          "gzBytes": 933,
+          "compileMs": 16568.8,
+          "variant": "Disp Native · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native · strict-algo",
-            "cellId": "spectralnorm:disp:disp:opt:strict-algo",
-            "sourceFile": "bench/clbg/spectralnorm.disp"
+            "label": "Disp Native · tuned",
+            "cellId": "spectralnorm:disp:disp:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/disp/spectralnorm/tuned/fast/main.disp"
           },
-          "compactGzBytes": 782
+          "compactGzBytes": 657
         },
         "d3:lru": {
           "benchmarkId": "d3:lru",
@@ -12785,17 +13178,17 @@
         },
         "d6:scale_funcs": {
           "benchmarkId": "d6:scale_funcs",
-          "hv": 0,
-          "primaryVal": 21331.8,
-          "primaryDisplay": "21.33 s leaf",
-          "secondaryDisplay": "23.76 s cold · 0.90× · NOISY host",
-          "coldMs": 23763.6,
-          "incrLeafMs": 21331.8,
-          "variant": "Disp Native (opt)",
+          "hv": 22.8,
+          "primaryVal": 2927.9,
+          "primaryDisplay": "2.93 s leaf",
+          "secondaryDisplay": "2.87 s cold · 1.02× · NOISY host",
+          "coldMs": 2867.2,
+          "incrLeafMs": 2927.9,
+          "variant": "Disp Native (dev)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Disp Native (opt) (CPU ms)",
+            "label": "Disp Native (dev) (CPU ms)",
             "cellId": "d6:scale_funcs:disp-today"
           }
         },
@@ -13008,8 +13401,8 @@
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
           "hv": 81.4,
-          "primaryVal": 0.003,
-          "primaryDisplay": "2.97 ms goal",
+          "primaryVal": 0.0036,
+          "primaryDisplay": "3.62 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13024,8 +13417,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 81.4,
-          "primaryVal": 0.0141,
-          "primaryDisplay": "14.1 ms goal",
+          "primaryVal": 0.0164,
+          "primaryDisplay": "16.4 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13040,8 +13433,8 @@
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
           "hv": 81.4,
-          "primaryVal": 0.0046,
-          "primaryDisplay": "4.58 ms goal",
+          "primaryVal": 0.0041,
+          "primaryDisplay": "4.13 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13072,8 +13465,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 81.4,
-          "primaryVal": 0.01,
-          "primaryDisplay": "9.96 ms goal",
+          "primaryVal": 0.0071,
+          "primaryDisplay": "7.10 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13088,8 +13481,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 81.4,
-          "primaryVal": 0.0006,
-          "primaryDisplay": "0.59 ms goal",
+          "primaryVal": 0.0008,
+          "primaryDisplay": "0.79 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13136,8 +13529,8 @@
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
           "hv": 81.4,
-          "primaryVal": 0.0029,
-          "primaryDisplay": "2.87 ms goal",
+          "primaryVal": 0.0051,
+          "primaryDisplay": "5.11 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13152,8 +13545,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 81.4,
-          "primaryVal": 0.0064,
-          "primaryDisplay": "6.40 ms goal",
+          "primaryVal": 0.0084,
+          "primaryDisplay": "8.36 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -13308,376 +13701,306 @@
     "dispD3": 4,
     "dispD4": 1,
     "dispD5Pilot": 12,
-    "dispNativeElf": 11
+    "dispNativeElf": 15
   },
   "dispNativeSummary": {
-    "recordedAt": "2026-12-28T03:04:09.608315Z",
-    "revision": "e2f581b9e77b77e3eb8411702f11b77fb6d62b25",
-    "machine": {
-      "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
-      "logicalCpus": 16,
-      "cThreads": 4,
-      "system": "linux x64 6.18",
-      "compiler": "GCC 16.2.0",
-      "flags": [
-        "-O3",
-        "-march=native",
-        "-fomit-frame-pointer",
-        "-std=gnu17",
-        "-fopenmp",
-        "-ffp-contract=off",
-        "-lm"
-      ],
-      "node": "v24.22.2"
-    },
-    "warmups": 2,
-    "totalCount": 11,
+    "recordedAt": "2026-12-29T07:07:48Z",
+    "revision": "17f4f06cea8e267bc859d5b8af720da0c7d4c7f2",
+    "machine": "baremetal-x86_64",
+    "cpuModel": "AMD Ryzen 7 5700G with Radeon Graphics",
+    "workload": "bench",
+    "totalTrials": 23848,
+    "totalCount": 15,
     "clbgCount": 10,
-    "clbgGeoRatioVsC": 4.34,
+    "clbgGeoRatioVsC": 2.82,
     "clbgGeoGzBytes": 1171,
-    "startupMs": 0.839,
-    "startupRssMb": 1.77,
+    "startupMs": 1.298,
+    "startupRssMb": 0.65,
     "rows": [
       {
         "key": "helloworld",
         "name": "helloworld",
         "category": "startup",
         "isClbg": false,
-        "workers": 1,
-        "cWorkers": 1,
-        "cEntry": "helloworld-c",
-        "sourceFile": "lib/bench/helloworld.disp",
-        "params": "fresh process",
-        "cliArg": "",
+        "sourceFile": "bench/helloworld.disp",
+        "medianMs": 1.298,
+        "cMedianMs": 0.81,
+        "ratioVsC": 1.605,
+        "ratio95": [
+          1.26,
+          1.78
+        ],
+        "compileMs": 23740.7,
+        "maxRssMb": 0.65,
         "dispGzBytes": 281,
         "elfBytes": 62247,
-        "sampleOutput": "Hello world!",
-        "reps": 100,
-        "verified": true,
-        "medianMs": 0.839,
-        "minMs": 0.736,
-        "p90Ms": 0.964,
-        "maxRssKb": 1808,
-        "maxRssMb": 1.77,
-        "cMedianMs": 0.489,
-        "cMinMs": 0.401,
-        "cP90Ms": 0.6,
-        "cMaxRssMb": 1.77,
-        "ratioVsC": 1.7157,
-        "ratio95": [
-          1.602,
-          1.81
-        ]
-      },
-      {
-        "key": "fannkuchredux",
-        "name": "fannkuch-redux",
-        "category": "numeric",
-        "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "fannkuchredux-gcc-6",
-        "sourceFile": "bench/clbg/fannkuchredux.disp",
-        "params": "N=9 (362k perms)",
-        "cliArg": "9",
-        "dispGzBytes": 991,
-        "elfBytes": 108316,
-        "sampleOutput": "8629\nPfannkuchen(9) = 30",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 31.19,
-        "minMs": 30.383,
-        "p90Ms": 32.255,
-        "maxRssKb": 1808,
-        "maxRssMb": 1.77,
-        "cMedianMs": 2.2975,
-        "cMinMs": 1.693,
-        "cP90Ms": 3.204,
-        "cMaxRssMb": 2.63,
-        "ratioVsC": 13.5756,
-        "ratio95": [
-          12.176,
-          14.353
-        ]
-      },
-      {
-        "key": "pidigits",
-        "name": "pidigits",
-        "category": "numeric",
-        "isClbg": true,
-        "workers": 1,
-        "cWorkers": 1,
-        "cEntry": "pidigits-gcc-2",
-        "sourceFile": "bench/clbg/pidigits.disp",
-        "params": "150 digits",
-        "cliArg": "150",
-        "dispGzBytes": 1195,
-        "elfBytes": 136644,
-        "sampleOutput": "231 B · 458d511ae7b5",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 4.426,
-        "minMs": 3.759,
-        "p90Ms": 4.964,
-        "maxRssKb": 1752,
-        "maxRssMb": 1.71,
-        "cMedianMs": 1.0355,
-        "cMinMs": 0.743,
-        "cP90Ms": 1.246,
-        "cMaxRssMb": 2.23,
-        "ratioVsC": 4.2743,
-        "ratio95": [
-          3.896,
-          4.639
-        ]
-      },
-      {
-        "key": "mandelbrot",
-        "name": "mandelbrot",
-        "category": "numeric",
-        "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "mandelbrot-gcc-6",
-        "sourceFile": "bench/clbg/mandelbrot.disp",
-        "params": "1600×1600 PBM",
-        "cliArg": "1600",
-        "dispGzBytes": 892,
-        "elfBytes": 133014,
-        "sampleOutput": "320013 B · b170aab43769",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 290.6765,
-        "minMs": 284.815,
-        "p90Ms": 299.426,
-        "maxRssKb": 1792,
-        "maxRssMb": 1.75,
-        "cMedianMs": 7.7295,
-        "cMinMs": 6.987,
-        "cP90Ms": 13.535,
-        "cMaxRssMb": 2.68,
-        "ratioVsC": 37.6061,
-        "ratio95": [
-          28.726,
-          38.858
-        ]
-      },
-      {
-        "key": "spectralnorm",
-        "name": "spectral-norm",
-        "category": "numeric",
-        "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "spectralnorm-gcc-6",
-        "sourceFile": "bench/clbg/spectralnorm.disp",
-        "params": "N=200 (10 iterations)",
-        "cliArg": "200",
-        "dispGzBytes": 782,
-        "elfBytes": 148816,
-        "sampleOutput": "1.274223601",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 6.8255,
-        "minMs": 6.244,
-        "p90Ms": 7.41,
-        "maxRssKb": 1752,
-        "maxRssMb": 1.71,
-        "cMedianMs": 1.8895,
-        "cMinMs": 1.329,
-        "cP90Ms": 2.576,
-        "cMaxRssMb": 2.53,
-        "ratioVsC": 3.6123,
-        "ratio95": [
-          3.305,
-          3.96
-        ]
-      },
-      {
-        "key": "nbody",
-        "name": "n-body",
-        "category": "numeric",
-        "isClbg": true,
-        "workers": 1,
-        "cWorkers": 1,
-        "cEntry": "nbody-gcc-9",
-        "sourceFile": "bench/clbg/nbody.disp",
-        "params": "5,000 steps",
-        "cliArg": "5000",
-        "dispGzBytes": 1711,
-        "elfBytes": 163213,
-        "sampleOutput": "-0.169075164\n-0.169020000",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 3.8905,
-        "minMs": 3.245,
-        "p90Ms": 4.674,
-        "maxRssKb": 1944,
-        "maxRssMb": 1.9,
-        "cMedianMs": 1.0165,
-        "cMinMs": 0.74,
-        "cP90Ms": 1.23,
-        "cMaxRssMb": 2.44,
-        "ratioVsC": 3.8273,
-        "ratio95": [
-          3.446,
-          4.467
-        ]
-      },
-      {
-        "key": "fasta",
-        "name": "fasta",
-        "category": "text-io",
-        "isClbg": true,
-        "workers": 1,
-        "cWorkers": 1,
-        "cEntry": "fasta-gcc-3",
-        "sourceFile": "bench/clbg/fasta.disp",
-        "params": "N=50,000 (510 KB)",
-        "cliArg": "50000",
-        "dispGzBytes": 1274,
-        "elfBytes": 120204,
-        "sampleOutput": "508411 B · 6b40f3470384",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 7.976,
-        "minMs": 6.996,
-        "p90Ms": 10.146,
-        "maxRssKb": 1944,
-        "maxRssMb": 1.9,
-        "cMedianMs": 2.547,
-        "cMinMs": 2.213,
-        "cP90Ms": 2.941,
-        "cMaxRssMb": 2.31,
-        "ratioVsC": 3.1315,
-        "ratio95": [
-          3.024,
-          3.334
-        ]
+        "track": "verified"
       },
       {
         "key": "binarytrees",
         "name": "binary-trees",
         "category": "allocation",
         "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "binarytrees-gcc-2",
         "sourceFile": "bench/clbg/binarytrees.disp",
-        "params": "depth=12",
-        "cliArg": "12",
+        "medianMs": 8.585,
+        "cMedianMs": 28.24,
+        "ratioVsC": 0.304,
+        "ratio95": [
+          0.26,
+          0.35
+        ],
+        "compileMs": 5628.9,
+        "maxRssMb": 1.12,
         "dispGzBytes": 717,
         "elfBytes": 83881,
-        "sampleOutput": "267 B · ce89644f86dd",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 4.9845,
-        "minMs": 4.368,
-        "p90Ms": 5.671,
-        "maxRssKb": 1880,
-        "maxRssMb": 1.84,
-        "cMedianMs": 2.521,
-        "cMinMs": 1.993,
-        "cP90Ms": 3.065,
-        "cMaxRssMb": 2.62,
-        "ratioVsC": 1.9772,
-        "ratio95": [
-          1.773,
-          2.197
-        ]
+        "track": "strict-algo"
       },
       {
-        "key": "revcomp",
-        "name": "reverse-complement",
+        "key": "fannkuchredux",
+        "name": "fannkuch-redux",
+        "category": "numeric",
+        "isClbg": true,
+        "sourceFile": "bench/clbg/fannkuchredux.disp",
+        "medianMs": 85.466,
+        "cMedianMs": 19.88,
+        "ratioVsC": 4.299,
+        "ratio95": [
+          2,
+          5.5
+        ],
+        "compileMs": 9955.6,
+        "maxRssMb": 1.12,
+        "dispGzBytes": 991,
+        "elfBytes": 108316,
+        "track": "strict-algo"
+      },
+      {
+        "key": "fasta",
+        "name": "fasta",
         "category": "text-io",
         "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "revcomp-gcc-7",
-        "sourceFile": "bench/clbg/revcomp.disp",
-        "params": "1.02 MB FASTA",
-        "cliArg": "",
-        "dispGzBytes": 961,
-        "elfBytes": 101669,
-        "sampleOutput": "1016745 B · b424e32cea5b",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 10.036,
-        "minMs": 8.972,
-        "p90Ms": 12.591,
-        "maxRssKb": 3072,
-        "maxRssMb": 3,
-        "cMedianMs": 8.375,
-        "cMinMs": 6.896,
-        "cP90Ms": 10.367,
-        "cMaxRssMb": 4.89,
-        "ratioVsC": 1.1983,
+        "sourceFile": "bench/clbg/fasta.disp",
+        "medianMs": 29.764,
+        "cMedianMs": 13.56,
+        "ratioVsC": 2.196,
         "ratio95": [
-          1.114,
-          1.259
-        ]
+          1.01,
+          3.42
+        ],
+        "compileMs": 16355,
+        "maxRssMb": 2.25,
+        "dispGzBytes": 1274,
+        "elfBytes": 120204,
+        "track": "strict-algo"
       },
       {
         "key": "knucleotide",
         "name": "k-nucleotide",
         "category": "text-io",
         "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "knucleotide-gcc-1",
         "sourceFile": "bench/clbg/knucleotide.disp",
-        "params": "102 KB FASTA (50k bp)",
-        "cliArg": "",
+        "medianMs": 69.997,
+        "cMedianMs": 41.91,
+        "ratioVsC": 1.67,
+        "ratio95": [
+          1.3,
+          1.86
+        ],
+        "compileMs": 41161.5,
+        "maxRssMb": 14.05,
         "dispGzBytes": 1992,
         "elfBytes": 199682,
-        "sampleOutput": "245 B · efb8b49cf22e",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 15.25,
-        "minMs": 10.935,
-        "p90Ms": 17.713,
-        "maxRssKb": 4664,
-        "maxRssMb": 4.55,
-        "cMedianMs": 3.742,
-        "cMinMs": 3.002,
-        "cP90Ms": 4.664,
-        "cMaxRssMb": 4.3,
-        "ratioVsC": 4.0754,
+        "track": "strict-algo"
+      },
+      {
+        "key": "mandelbrot",
+        "name": "mandelbrot",
+        "category": "numeric",
+        "isClbg": true,
+        "sourceFile": "bench/clbg/mandelbrot.disp",
+        "medianMs": 34.083,
+        "cMedianMs": 11.68,
+        "ratioVsC": 2.919,
         "ratio95": [
-          3.767,
-          4.358
-        ]
+          2.01,
+          3.13
+        ],
+        "compileMs": 18233,
+        "maxRssMb": 1.38,
+        "dispGzBytes": 892,
+        "elfBytes": 133014,
+        "track": "strict-algo"
+      },
+      {
+        "key": "nbody",
+        "name": "n-body",
+        "category": "numeric",
+        "isClbg": true,
+        "sourceFile": "bench/clbg/nbody.disp",
+        "medianMs": 6.189,
+        "cMedianMs": 1.38,
+        "ratioVsC": 4.474,
+        "ratio95": [
+          1.88,
+          6.54
+        ],
+        "compileMs": 18102.3,
+        "maxRssMb": 1.27,
+        "dispGzBytes": 1711,
+        "elfBytes": 163213,
+        "track": "strict-algo"
+      },
+      {
+        "key": "pidigits",
+        "name": "pidigits",
+        "category": "numeric",
+        "isClbg": true,
+        "sourceFile": "bench/clbg/pidigits.disp",
+        "medianMs": 164.994,
+        "cMedianMs": 12.37,
+        "ratioVsC": 13.343,
+        "ratio95": [
+          10.82,
+          13.95
+        ],
+        "compileMs": 16962.6,
+        "maxRssMb": 1.38,
+        "dispGzBytes": 1195,
+        "elfBytes": 136644,
+        "track": "strict-algo"
       },
       {
         "key": "regexredux",
         "name": "regex-redux",
         "category": "text-io",
         "isClbg": true,
-        "workers": 1,
-        "cWorkers": 4,
-        "cEntry": "regexredux-gcc-5",
         "sourceFile": "bench/clbg/regexredux.disp",
-        "params": "254 KB FASTA (9 patterns, 5 subs)",
-        "cliArg": "",
+        "medianMs": 30.074,
+        "cMedianMs": 6.98,
+        "ratioVsC": 4.309,
+        "ratio95": [
+          4.1,
+          4.47
+        ],
+        "compileMs": 22487.9,
+        "maxRssMb": 2.75,
         "dispGzBytes": 1965,
         "elfBytes": 134484,
-        "sampleOutput": "270 B · db25d840231a",
-        "reps": 30,
-        "verified": true,
-        "medianMs": 16.7055,
-        "minMs": 15.46,
-        "p90Ms": 22.034,
-        "maxRssKb": 2048,
-        "maxRssMb": 2,
-        "cMedianMs": 6.3895,
-        "cMinMs": 4.76,
-        "cP90Ms": 9.292,
-        "cMaxRssMb": 3.8,
-        "ratioVsC": 2.6145,
+        "track": "strict-algo"
+      },
+      {
+        "key": "revcomp",
+        "name": "reverse-complement",
+        "category": "text-io",
+        "isClbg": true,
+        "sourceFile": "bench/clbg/revcomp.disp",
+        "medianMs": 22.809,
+        "cMedianMs": 7.43,
+        "ratioVsC": 3.068,
         "ratio95": [
-          2.368,
-          2.779
-        ]
+          1.56,
+          5.03
+        ],
+        "compileMs": 13472.2,
+        "maxRssMb": 3,
+        "dispGzBytes": 961,
+        "elfBytes": 101669,
+        "track": "strict-algo"
+      },
+      {
+        "key": "spectralnorm",
+        "name": "spectral-norm",
+        "category": "numeric",
+        "isClbg": true,
+        "sourceFile": "bench/clbg/spectralnorm.disp",
+        "medianMs": 44.397,
+        "cMedianMs": 15.42,
+        "ratioVsC": 2.879,
+        "ratio95": [
+          2.8,
+          3.41
+        ],
+        "compileMs": 19221.8,
+        "maxRssMb": 1.26,
+        "dispGzBytes": 782,
+        "elfBytes": 148816,
+        "track": "strict-algo"
+      },
+      {
+        "key": "lru",
+        "name": "lru-cache",
+        "category": "realworld",
+        "isClbg": false,
+        "sourceFile": "bench/suite/impls/disp/lru/strict-algo/main.disp",
+        "medianMs": 4.53,
+        "cMedianMs": 1.54,
+        "ratioVsC": 2.938,
+        "ratio95": [
+          2.64,
+          3.21
+        ],
+        "compileMs": 5212.4,
+        "maxRssMb": 1.12,
+        "dispGzBytes": 2069,
+        "elfBytes": 104644,
+        "track": "strict-algo"
+      },
+      {
+        "key": "merkletrees",
+        "name": "merkle-trees",
+        "category": "realworld",
+        "isClbg": false,
+        "sourceFile": "bench/suite/impls/disp/merkletrees/strict-algo/main.disp",
+        "medianMs": 6.497,
+        "cMedianMs": 3.09,
+        "ratioVsC": 2.103,
+        "ratio95": [
+          1.94,
+          2.23
+        ],
+        "compileMs": 4305.4,
+        "maxRssMb": 4.12,
+        "dispGzBytes": 1503,
+        "elfBytes": 98795,
+        "track": "strict-algo"
+      },
+      {
+        "key": "coro",
+        "name": "coro-prime-sieve",
+        "category": "realworld",
+        "isClbg": false,
+        "sourceFile": "bench/suite/impls/disp/coro/strict-algo/main.disp",
+        "medianMs": 23.455,
+        "cMedianMs": 7.96,
+        "ratioVsC": 2.947,
+        "ratio95": [
+          2.06,
+          6.42
+        ],
+        "compileMs": 5584.9,
+        "maxRssMb": 1.38,
+        "dispGzBytes": 923,
+        "elfBytes": 90630,
+        "track": "strict-algo"
+      },
+      {
+        "key": "json_serde",
+        "name": "json-serde",
+        "category": "realworld",
+        "isClbg": false,
+        "sourceFile": "bench/suite/impls/disp/json_serde/strict-algo/main.disp",
+        "medianMs": 31.124,
+        "cMedianMs": 8.37,
+        "ratioVsC": 3.717,
+        "ratio95": [
+          3.32,
+          4.32
+        ],
+        "compileMs": 10984.6,
+        "maxRssMb": 5.9,
+        "dispGzBytes": 4714,
+        "elfBytes": 156344,
+        "track": "strict-algo"
       }
     ]
   }

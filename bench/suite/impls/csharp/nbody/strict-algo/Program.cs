@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 
 class Program
@@ -80,15 +81,8 @@ class Program
         }
     }
 
-    static void Main(string[] args)
+    static string Solve(int n)
     {
-        int n = 1000;
-        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
-        {
-            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 0)
-                n = v;
-        }
-
         Body[] bodies = new Body[]
         {
             new Body { Mass = SolarMass },
@@ -131,11 +125,45 @@ class Program
         };
 
         OffsetMomentum(bodies);
-        Console.Write(Energy(bodies).ToString("F9", CultureInfo.InvariantCulture) + "\n");
+        double e0 = Energy(bodies);
         for (int i = 0; i < n; i++)
         {
             Advance(bodies, 0.01);
         }
-        Console.Write(Energy(bodies).ToString("F9", CultureInfo.InvariantCulture) + "\n");
+        double e1 = Energy(bodies);
+        return e0.ToString("F9", CultureInfo.InvariantCulture) + "\n"
+             + e1.ToString("F9", CultureInfo.InvariantCulture) + "\n";
+    }
+
+    static void Main(string[] args)
+    {
+        int n = 1000;
+        if (args.Length > 0 && !string.IsNullOrEmpty(args[0]))
+        {
+            if (int.TryParse(args[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) && v >= 0)
+                n = v;
+        }
+
+        int iters = 0;
+        string rawIters = Environment.GetEnvironmentVariable("BENCH_ITERS");
+        if (!string.IsNullOrEmpty(rawIters) && int.TryParse(rawIters.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) && parsed > 0)
+            iters = parsed;
+        if (iters > 0)
+        {
+            double nsPerTick = 1e9 / Stopwatch.Frequency;
+            string result = "";
+            for (int iter = 0; iter < iters; iter++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                result = Solve(n);
+                long dt = (long)((Stopwatch.GetTimestamp() - t0) * nsPerTick);
+                Console.Error.Write("ITER_NS " + dt.ToString(CultureInfo.InvariantCulture) + "\n");
+            }
+            Console.Write(result);
+        }
+        else
+        {
+            Console.Write(Solve(n));
+        }
     }
 }

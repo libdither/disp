@@ -31,16 +31,7 @@ public final class Main {
         mulAtv(n, tmp, atav);
     }
 
-    public static void main(String[] args) {
-        int n = 100;
-        if (args.length > 0 && !args[0].isEmpty()) {
-            try {
-                int v = Integer.parseInt(args[0]);
-                if (v >= 1) n = v;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-
+    private static String solve(int n) {
         double[] u = new double[n];
         double[] v = new double[n];
         double[] tmp = new double[n];
@@ -60,6 +51,35 @@ public final class Main {
             vv += v[i] * v[i];
         }
 
-        System.out.printf(Locale.ROOT, "%.9f\n", Math.sqrt(vBv / vv));
+        return String.format(Locale.ROOT, "%.9f\n", Math.sqrt(vBv / vv));
+    }
+
+    public static void main(String[] args) {
+        int n = 100;
+        if (args.length > 0 && !args[0].isEmpty()) {
+            try {
+                int v = Integer.parseInt(args[0]);
+                if (v >= 1) n = v;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+
+        int iters = 0;
+        String rawIters = System.getenv("BENCH_ITERS");
+        if (rawIters != null && !rawIters.isEmpty()) {
+            try { iters = Integer.parseInt(rawIters.trim()); } catch (NumberFormatException ignored) {}
+        }
+        if (iters > 0) {
+            String out = "";
+            for (int iter = 0; iter < iters; iter++) {
+                long t0 = System.nanoTime();
+                out = solve(n);
+                long dt = System.nanoTime() - t0;
+                System.err.println("ITER_NS " + dt);
+            }
+            System.out.print(out);
+        } else {
+            System.out.print(solve(n));
+        }
     }
 }
