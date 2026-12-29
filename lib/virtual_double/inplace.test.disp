@@ -1,0 +1,93 @@
+// The proof in `inplace.disp` is about any buffer. Here it meets the real `WordBuf` and the compiler's own check
+// (`Fo.verify_core_mod`) on programs of up to four steps: every order of reads and writes and every version they can use.
+// The index is always 0, and the written values are fixed.
+// lint-allow-file(no-tree-type, no-raw-tag-pair)
+open use "../surface.disp"
+open use "../raw_util.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../buf.disp"
+open use "../legacy_compiler/fo_compiler.disp"
+open use "inplace.disp"
+
+// ---- Small programs ----
+
+let step := {write, version, val} => (write, version, ("Const", U64.zero), ("Const", U64.of_nat(val)))
+
+let rec put_all := {op, programs, more} => if (is_leaf(programs)) { more } else { [[op, ...programs.fst], ...put_all(op, programs.snd, more)] }
+
+/// Programs of `len` steps where each step may use any of the `count` versions made so far.
+let rec programs := {len, count} =>
+	if (is_zero(len)) { [[]] }
+	else {
+		let after_write := programs(nat_pred(len), succ(count))
+		let after_read := programs(nat_pred(len), count)
+		let rec each := {version} =>
+			if (version == count) { [] }
+			else { put_all(step(true, version, len), after_write, put_all(step(false, version, 0), after_read, each(succ(version)))) }
+		each(0)
+	}
+let small := raw_append(programs(1, 1), raw_append(programs(2, 1), raw_append(programs(3, 1), programs(4, 1))))
+test raw_len(small) = 184
+
+let rec all := {p, xs} => if (is_leaf(xs)) { true } else if (p(xs.fst)) { all(p, xs.snd) } else { false }
+
+// ---- The real operations ----
+
+let word_of := {code, _} => code.snd
+let pure := {ops} => WordBuf.with_zeros(U64.one, {b} => run_pure(ops, t, t, (WordBuf.set, WordBuf.get, word_of), b, [], []))
+let in_place := {ops} => WordBuf.with_zeros(U64.one, {b} => run_memory(ops, t, t, (WordBuf.set, WordBuf.get, word_of), b, []))
+test all({ops} => not(single_use(ops)) || pure(ops) == in_place(ops), small) = true
+
+// Without the check the two differ: reading the old version after a write sees the new value in place.
+let stale := [step(true, 0, 7), step(false, 1, 0)]
+test single_use(stale) = false
+test pure(stale).snd = [U64.zero]
+test in_place(stale).snd = [U64.of_nat(7)]
+test in_place_if_safe((false, stale)) = (false, stale)
+test in_place_if_safe((false, [step(true, 0, 7), step(false, 0, 0)])).fst = true
+
+// ---- The compiler's own check ----
+
+let call2 := {f, a, b} => Core.app(Core.app(f, a), b)
+let bind := {name, value, body} => Core.app(Core.lam(name, body), value)
+
+/// The same program as compiler input. Every version has a name, and the result is the list of reads.
+let rec source := {ops, versions, reads, n} =>
+	if (is_leaf(ops)) { reads }
+	else {
+		let (write, version, ix, val) := ops.fst
+		let b := raw_nth(versions, version)
+		if (write) {
+			bind(("b", n), Core.app(call2(Core.lit(WordBuf.set), b, Core.lit(ix.snd)), Core.lit(val.snd)),
+				source(ops.snd, [Core.var(("b", n)), ...versions], reads, succ(n)))
+		} else {
+			bind(("r", n), call2(Core.lit(WordBuf.get), b, Core.lit(ix.snd)),
+				source(ops.snd, versions, call2(Core.lit(pair), Core.var(("r", n)), reads), succ(n)))
+		}
+	}
+let source_of := {ops} => call2(Core.lit(WordBuf.with_zeros), Core.lit(U64.one),
+	Core.lam(("b", 0), source(ops, [Core.var(("b", 0))], Core.lit(t), 1)))
+
+let rec eval := {e, env} => {
+	let (tag, arg) := e
+	if (tag == "CLit") { arg }
+	else if (tag == "CVar") { raw_assoc_lookup(env, arg).fst }
+	else if (tag == "CApp") { eval(arg.fst, env)(eval(arg.snd, env)) }
+	else { {x} => eval(arg.snd, [(arg.fst, x), ...env]) }
+}
+test all({ops} => eval(source_of(ops), []) == pure(ops).snd, small) = true
+
+/// The in-place code: one memory in slot 1. It has nowhere to say which version a step wanted.
+let rec lowered := {ops, reads, n} =>
+	if (is_leaf(ops)) { reads }
+	else {
+		let (write, _, ix, val) := ops.fst
+		if (write) { ("U64MemStore", ("U64Var", 1), ("U64WordDecode", ix), ("U64WordDecode", val), lowered(ops.snd, reads, n)) }
+		else { ("Let", n, ("U64Word", ("U64MemLoad", ("U64Var", 1), ("U64WordDecode", ix))), lowered(ops.snd, ("Fork", ("Var", n), reads), succ(n))) }
+	}
+let compiler_accepts := {ops} => {
+	let body := ("U64MemInit", 1, ("U64WordDecode", ("Const", U64.one)), lowered(ops, ("Leaf", t), 2))
+	Fo.verify_core_mod([], [], [], ("None", t), [("Top", Core.lam("x", source_of(ops)), ("None", t))], ("FoMod", [Fo.fn(1, 6, body)], 0))
+}
+test compiler_accepts(stale) = false
+test all({ops} => compiler_accepts(ops) == single_use(ops), small) = true

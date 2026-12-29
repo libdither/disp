@@ -1,0 +1,97 @@
+// When may a buffer be updated in place? The pure `WordBuf` keeps every old version. Real memory keeps only the newest.
+// `single_use` checks that a program never touches an old version. `inplace_reflect` proves the check is enough.
+// This is a model: one buffer and a straight line of word reads and writes. `inplace.test.disp` compares `single_use`
+// with the compiler's own check for every order of up to four reads and writes and every version they can use, always at
+// index 0 and with fixed values. Branches, several buffers, byte access and the x86 code are outside the proof.
+// The compiler's tests and the x86 validator (`x86/verify.disp`) cover those.
+open use "../surface.disp"
+open use "../nat.disp"
+open use "cell.disp"
+open use "reflect.disp"
+
+/// One step on a buffer: write or read, which version it uses (0 is the newest), and codes for the index and value.
+BufOp : Type_0 := Record { write : Bool, version : Nat, ix : Tree, val : Tree }
+
+/// A program and how to run it: in place on one memory, or purely with every version kept.
+BufCode : Type_0 := Record { in_place : Bool, ops : List(BufOp) }
+
+/// Every step uses the newest version, so no step can see that an old one was overwritten.
+rec single_use : List(BufOp) -> Bool := {ops} =>
+	if (is_leaf(ops)) { true }
+	else { let (_, version, _, _) := ops.fst; if (is_zero(version)) { single_use(ops.snd) } else { false } }
+
+/// Buffer operations. `word` reads an index or value code, given the values read so far.
+BufApi : Type_0 -> Type_0 -> Type_0 := {B, W} => Record {
+	set : B -> W -> W -> B
+	get : B -> W -> W
+	word : Tree -> List(W) -> W
+}
+
+/// Version `n` of a buffer, counting back from `newest`. Past the end it is the oldest.
+rec version_at : {n : Nat, B : Type_0} -> B -> List(B) -> B := {n} =>
+	if (is_zero(n)) { {_B, newest, _old} => newest }
+	else { {B, newest, old} => if (is_leaf(old)) { newest } else { version_at(nat_pred(n), B, old.fst, old.snd) } }
+
+/// Pure meaning: a write makes a new version, and the old ones stay readable.
+rec run_pure : {ops : List(BufOp), B : Type_0, W : Type_0} -> BufApi(B, W) -> B -> List(B) -> List(W) -> Pair(B, List(W)) :=
+	{ops} =>
+		if (is_leaf(ops)) { {_B, _W, _api, newest, _old, out} => (newest, out) }
+		else { {B, W, api, newest, old, out} => {
+			let (write, version, ix, val) := ops.fst
+			let (set, get, word) := api
+			let b := version_at(version, B, newest, old)
+			if (write) { run_pure(ops.snd, B, W, api, set(b, word(ix, out), word(val, out)), cons(newest, old), out) }
+			else { run_pure(ops.snd, B, W, api, newest, old, cons(get(b, word(ix, out)), out)) }
+		} }
+
+/// In-place meaning: one memory. A write replaces it, and every step sees only what is there now.
+rec run_memory : {ops : List(BufOp), B : Type_0, W : Type_0} -> BufApi(B, W) -> B -> List(W) -> Pair(B, List(W)) :=
+	{ops} =>
+		if (is_leaf(ops)) { {_B, _W, _api, mem, out} => (mem, out) }
+		else { {B, W, api, mem, out} => {
+			let (write, _, ix, val) := ops.fst
+			let (set, get, word) := api
+			if (write) { run_memory(ops.snd, B, W, api, set(mem, word(ix, out), word(val, out)), out) }
+			else { run_memory(ops.snd, B, W, api, mem, cons(get(mem, word(ix, out)), out)) }
+		} }
+
+/// A single-use program gives the same buffer and the same reads in place as it does purely.
+rec inplace_ok : {ops : List(BufOp)} -> Eq(single_use(ops), true) ->
+	{B : Type_0, W : Type_0, api : BufApi(B, W), mem : B, old : List(B), out : List(W)} ->
+	Eq(run_pure(ops, B, W, api, mem, old, out), run_memory(ops, B, W, api, mem, out)) := {ops} =>
+		if (is_leaf(ops)) { {_ok, _B, _W, _api, _mem, _old, _out} => qed }
+		else { {ok, B, W, api, mem, old, out} => {
+			let (write, version, ix, val) := ops.fst
+			let (set, get, word) := api
+			if (is_zero(version)) {
+				if (write) { inplace_ok(ops.snd, ok, B, W, api, set(mem, word(ix, out), word(val, out)), cons(mem, old), out) }
+				else { inplace_ok(ops.snd, ok, B, W, api, mem, old, cons(get(mem, word(ix, out)), out)) }
+			} else { ok }
+		} }
+
+run_code : {B : Type_0, W : Type_0} -> BufApi(B, W) -> BufCode -> B -> Pair(B, List(W)) :=> {api, code, mem} =>
+	if (code.fst) { run_memory(code.snd, B, W, api, mem, []) } else { run_pure(code.snd, B, W, api, mem, [], []) }
+
+/// May the pure program `c1` be replaced by the in-place program `c2`?
+inplace_valid : BufCode -> BufCode -> Bool := {c1, c2} =>
+	if (c1.fst) { false } else if (c2.fst) { if (c1.snd == c2.snd) { single_use(c2.snd) } else { false } } else { false }
+
+/// The check is sound: an accepted in-place program behaves like the pure one on every buffer.
+inplace_reflect : {B : Type_0, W : Type_0, api : BufApi(B, W)} ->
+	ReflectSpec(B, BufCode, B, Pair(B, List(W)), {mem} => mem, run_code(B, W, api), inplace_valid) :=
+	{B, W, api, c1, c2, ok, mem} =>
+		if (c1.fst) { ok }
+		else if (c2.fst) {
+			if (c1.snd == c2.snd) { seq(inplace_ok(c2.snd, ok, B, W, api, mem, [], []), qed) } else { ok }
+		} else { ok }
+
+/// Run a pure program in place when the check allows it. Every other program is unchanged.
+in_place_if_safe : BufCode -> BufCode := try_pass(BufCode, inplace_valid, {code} => (true, code.snd))
+
+in_place_if_safe_ok : {B : Type_0, W : Type_0, api : BufApi(B, W)} ->
+	RelCell(BufCode, BufCode, BufCode, BufCode,
+		SimRel(B, BufCode, B, Pair(B, List(W)), {mem} => mem, run_code(B, W, api)),
+		SimRel(B, BufCode, B, Pair(B, List(W)), {mem} => mem, run_code(B, W, api)),
+		{code} => code, in_place_if_safe) := {B, W, api} =>
+	try_pass_relcell(B, BufCode, B, Pair(B, List(W)), {mem} => mem, run_code(B, W, api), inplace_valid,
+		inplace_reflect(B, W, api), {code} => (true, code.snd))
