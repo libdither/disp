@@ -1,0 +1,8 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["tuned"]
+variant = "clbg-go-1"
+badges = ["par"]
+backends = ["go"]
+profiles = ["opt"]
+# origin: benchmarksgame:spectralnorm-go-1.html

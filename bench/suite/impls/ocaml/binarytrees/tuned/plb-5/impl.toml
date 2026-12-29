@@ -1,0 +1,8 @@
+entry = "main.ml"
+sources = ["main.ml"]
+tracks = ["tuned"]
+variant = "plb-5"
+badges = []
+backends = ["ocamlopt"]
+profiles = ["opt"]
+# origin: plb:binarytrees/5.ml

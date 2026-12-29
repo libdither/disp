@@ -1,0 +1,15 @@
+id = "coro"
+name = "coro-prime-sieve"
+category = "realworld"
+kind = "runtime"
+compare_mode = "exact"
+default_arg = "100"
+
+[workloads]
+smoke = { arg = "100", expected_sha256 = "5991e67de21b5e0aac4191be06e69b5e32e8431858a108c4029906aaa96a1371" }
+bench = { arg = "2000", expected_sha256 = "82ebdf5360544acf007b3cd57a9bf95b75de4fe467085288e212ea035781d367" }
+heavy = { arg = "4000" }
+
+[scaling]
+args = ["50", "100", "200"]
+min_output_distinct = 3

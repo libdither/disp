@@ -1,0 +1,8 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "plb-3"
+badges = []
+backends = ["gcc", "clang"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/3.c

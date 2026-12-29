@@ -1,0 +1,8 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = []
+backends = ["rustc"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/2.rs

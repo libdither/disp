@@ -1,0 +1,9 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "clbg-clang-2"
+badges = ["ffi:gmp"]
+backends = ["clang", "gcc"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-lgmp"]
+# origin: benchmarksgame:pidigits-clang-2.html

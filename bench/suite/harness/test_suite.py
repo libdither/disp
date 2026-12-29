@@ -22,12 +22,13 @@ if __package__ in (None, ""):
         sys.path.insert(0, str(_HARNESS_DIR))
     import aggregate  # type: ignore[import-not-found]
     import remote  # type: ignore[import-not-found]
+    import runner  # type: ignore[import-not-found]
     import schema  # type: ignore[import-not-found]
     import stats  # type: ignore[import-not-found]
     import swarm  # type: ignore[import-not-found]
     import verify  # type: ignore[import-not-found]
 else:
-    from . import aggregate, remote, schema, stats, swarm, verify
+    from . import aggregate, remote, runner, schema, stats, swarm, verify
 
 
 def _write_campaign(
@@ -624,6 +625,7 @@ class TestAggregate(unittest.TestCase):
                     "machine": "arm64-secret-host", "campaign_id": "c2", "task": "t1", "lang": "zig", "backend": "zig",
                     "profile": "opt", "track": "strict-algo", "kind": "compile", "phase": "cold-build", "workload": "bench",
                     "verified": True, "median_ms": 5.0,
+                    "gcc_opt_compile_comparison": {"baseline_cell_id": "t1:c:gcc:opt:strict-algo", "baseline_ms": 50.0, "ratio": 0.1},
                 },
                 # Failed verification cell must be excluded completely.
                 {
@@ -1469,6 +1471,611 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             # Tiny max_file_bytes limit rejects oversized shards.
             with self.assertRaises(remote.ShardValidationError):
                 remote.import_shard_dir(plain_shard, runs_dir=root / "tiny_runs", compress=True, max_file_bytes=32)
+
+    def test_tier2_langs_and_compile_stress_tasks_contract(self) -> None:
+        all_langs = schema.load_all_langs()
+        all_tasks = schema.load_all_tasks()
+
+        expected_langs = {"c", "rust", "zig", "d", "node", "disp", "go", "ocaml", "lean4"}
+        self.assertTrue(expected_langs.issubset(set(all_langs.keys())))
+
+        stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
+        for tid in stress_tasks:
+            self.assertIn(tid, all_tasks)
+            t = all_tasks[tid]
+            self.assertEqual(t.kind, "compile-stress")
+            outs = set()
+            for edit in ("none", "leaf", "shared"):
+                proc = subprocess.run(
+                    [sys.executable, str(t.oracle_path), "run", "1", "--funcs", "16", "--edit", edit],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                outs.add(proc.stdout.strip())
+            self.assertEqual(len(outs), 3, f"{tid} oracle edits did not produce 3 distinct checksums")
+
+        for lid in sorted(expected_langs):
+            lspec = all_langs[lid]
+            for tid in stress_tasks:
+                em = lspec.emitter_for(tid)
+                self.assertIsNotNone(em, f"{lid} missing emitter for {tid}")
+                self.assertTrue(em.is_file(), f"{lid} emitter path does not exist: {em}")
+
+        runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime"}
+        self.assertGreaterEqual(len(runtime_tasks), 15)
+        self.assertIn("coro", runtime_tasks)
+        all_impls = schema.discover_impls()
+        for lid in ("go", "ocaml", "lean4"):
+            strict_tasks = {im.task for im in all_impls if im.lang == lid and im.track == "strict-algo"}
+            self.assertEqual(strict_tasks, runtime_tasks, f"{lid} missing strict-algo tasks")
+        for lid in sorted(expected_langs):
+            self.assertTrue(
+                any(im.lang == lid and im.task == "coro" and im.track == "strict-algo" for im in all_impls),
+                f"{lid} missing strict-algo coro impl",
+            )
+        lean_verified = [im for im in all_impls if im.lang == "lean4" and im.track == "verified"]
+        self.assertTrue(any(im.task == "helloworld" and im.is_verified_source for im in lean_verified))
+
+        # Verify stats.fit_scale_funcs separates fit keys across all compile-stress tasks.
+        fake_cells = []
+        for tid, base in (("scale_funcs", 10.0), ("scale_generics", 20.0), ("scale_types", 30.0)):
+            for n, ms in ((32, base), (128, base * 4.0)):
+                fake_cells.append({
+                    "kind": "compile",
+                    "phase": "cold-build",
+                    "task": tid,
+                    "lang": "go",
+                    "backend": "go",
+                    "profile": "dev",
+                    "track": "strict-algo",
+                    "scale_n": n,
+                    "median_ms": ms,
+                })
+        fits = stats.fit_scale_funcs(fake_cells)
+        expected_keys = (
+            "go:go:dev:strict-algo:cold-build",
+            "scale_generics:go:go:dev:strict-algo:cold-build",
+            "scale_types:go:go:dev:strict-algo:cold-build",
+        )
+        for key in expected_keys:
+            self.assertIn(key, fits)
+            self.assertAlmostEqual(fits[key]["alpha"], 1.0, places=3)
+
+        # Verify OracleCache.verify_scale keys by task.id (never collides across stress tasks).
+        import runner  # type: ignore[import-not-found]
+        oc = runner.OracleCache()
+        with tempfile.TemporaryDirectory() as td:
+            for tid in stress_tasks:
+                t = all_tasks[tid]
+                for edit in ("none", "leaf", "shared"):
+                    exp = subprocess.check_output(
+                        [sys.executable, str(t.oracle_path), "run", "1", "--funcs", "16", "--edit", edit],
+                        timeout=15,
+                    )
+                    out_f = Path(td) / f"{tid}_{edit}.out"
+                    out_f.write_bytes(exp)
+                    self.assertTrue(oc.verify_scale(t, "1", 16, edit, out_f), f"OracleCache failed for {tid}:{edit}")
+            # Cross-task output must fail verification.
+            sf_out = Path(td) / "scale_funcs_none.out"
+            self.assertFalse(oc.verify_scale(all_tasks["scale_generics"], "1", 16, "none", sf_out))
+            self.assertFalse(oc.verify_scale(all_tasks["scale_types"], "1", 16, "none", sf_out))
+
+        # Verify check_suite_upgrade catches lost scaleGenerics / scaleTypes / incrLeafMs / host count.
+        base = {
+            "schema": "bench-suite-status-v1",
+            "workload": "bench",
+            "latestRecordedAt": "2026-12-28T05:00:00Z",
+            "coverage": {"tasks": [{"id": "nbody"}], "backends": [{"id": "gcc"}]},
+            "machineScorecard": [{"machine": "baremetal-x86_64"}, {"machine": "baremetal-aarch64"}],
+            "runtimeMatrix": [{"task": "nbody", "cells": {"gcc": {"ratio": 1.0}}}],
+            "pareto": [{"id": "gcc:opt", "geomeanRatio": 1.0}],
+            "pmuDispVsGcc": [],
+            "crossArch": {"machines": [], "rows": []},
+            "rankCorrelations": [],
+            "scaleFuncs": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 100.0, "incrLeafMs": 50.0, "incrSharedMs": 90.0}}}]},
+            "scaleGenerics": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 110.0, "incrLeafMs": 55.0, "incrSharedMs": 95.0}}}]},
+            "scaleTypes": {"sizes": [32], "rows": [{"backend": "gcc", "profile": "dev", "sizes": {"32": {"coldMs": 120.0, "incrLeafMs": 60.0, "incrSharedMs": 100.0}}}]},
+        }
+        ok, reasons = aggregate.check_suite_upgrade(base, base)
+        self.assertTrue(ok, reasons)
+
+        drop_gen = json.loads(json.dumps(base))
+        drop_gen.pop("scaleGenerics")
+        ok_g, reasons_g = aggregate.check_suite_upgrade(drop_gen, base)
+        self.assertFalse(ok_g)
+        self.assertTrue(any("scaleGenerics" in r for r in reasons_g))
+
+        drop_leaf = json.loads(json.dumps(base))
+        drop_leaf["scaleTypes"]["rows"][0]["sizes"]["32"]["incrLeafMs"] = None
+        ok_l, reasons_l = aggregate.check_suite_upgrade(drop_leaf, base)
+        self.assertFalse(ok_l)
+        self.assertTrue(any("scaleTypes incrLeaf" in r for r in reasons_l))
+
+        drop_shared = json.loads(json.dumps(base))
+        drop_shared["scaleGenerics"]["rows"][0]["sizes"]["32"]["incrSharedMs"] = None
+        ok_s, reasons_s = aggregate.check_suite_upgrade(drop_shared, base)
+        self.assertFalse(ok_s)
+        self.assertTrue(any("scaleGenerics incrShared" in r for r in reasons_s))
+
+        drop_host = json.loads(json.dumps(base))
+        drop_host["machineScorecard"] = drop_host["machineScorecard"][:1]
+        ok_h, reasons_h = aggregate.check_suite_upgrade(drop_host, base)
+        self.assertFalse(ok_h)
+        self.assertTrue(any("host count" in r for r in reasons_h))
+
+    def test_all_stress_emitters_single_file_leaf_edit(self) -> None:
+        """Every stress emitter (9 langs x 3 suites) must modify exactly 1 file on --edit leaf."""
+        all_langs = schema.load_all_langs()
+        stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
+        for lid, lspec in sorted(all_langs.items()):
+            for tid in stress_tasks:
+                em = lspec.emitter_for(tid)
+                self.assertIsNotNone(em, f"missing emitter {lid}:{tid}")
+                with tempfile.TemporaryDirectory() as td:
+                    out_dir = Path(td)
+                    p0 = subprocess.run(
+                        [sys.executable, str(em), "--funcs", "16", "--modules", "4", "--out-dir", str(out_dir), "--edit", "none"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(p0.returncode, 0, f"{lid}:{tid} none failed: {p0.stderr}")
+                    before = {
+                        str(p.relative_to(out_dir)): p.read_bytes()
+                        for p in sorted(out_dir.rglob("*")) if p.is_file()
+                    }
+                    self.assertGreaterEqual(len(before), 2, f"{lid}:{tid} emitted too few files")
+                    p1 = subprocess.run(
+                        [sys.executable, str(em), "--funcs", "16", "--modules", "4", "--out-dir", str(out_dir), "--edit", "leaf"],
+                        capture_output=True, text=True, timeout=15,
+                    )
+                    self.assertEqual(p1.returncode, 0, f"{lid}:{tid} leaf failed: {p1.stderr}")
+                    after = {
+                        str(p.relative_to(out_dir)): p.read_bytes()
+                        for p in sorted(out_dir.rglob("*")) if p.is_file()
+                    }
+                    self.assertEqual(set(before.keys()), set(after.keys()), f"{lid}:{tid} file set changed on leaf edit")
+                    changed = [k for k in before if before[k] != after[k]]
+                    self.assertEqual(
+                        len(changed), 1,
+                        f"{lid}:{tid} --edit leaf modified {len(changed)} files ({changed}), expected exactly 1",
+                    )
+
+    def test_scale_by_scale_n_provenance_global_cache_and_pareto_compile_pairing(self) -> None:
+        """Per-size metadata survives multi-size stress runs, global caches are detected, and Pareto compile pairs within campaign."""
+        import runner  # type: ignore[import-not-found]
+        all_langs = schema.load_all_langs()
+        self.assertTrue(runner._uses_global_cache(all_langs["go"].backends["go"], all_langs["go"].backends["go"].profiles["opt"]))
+        self.assertTrue(runner._uses_global_cache(all_langs["zig"].backends["zig"], all_langs["zig"].backends["zig"].profiles["dev"]))
+        self.assertFalse(runner._uses_global_cache(all_langs["c"].backends["gcc"], all_langs["c"].backends["gcc"].profiles["opt"]))
+        self.assertFalse(runner._uses_global_cache(all_langs["rust"].backends["rustc"], all_langs["rust"].backends["rustc"].profiles["opt"]))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runs_dir = root / "runs"
+            out_dir = root / "merged"
+            suite_json = out_dir / "suite.json"
+
+            # Campaign 1: GCC (100ms compile) & Clang (120ms compile, 1.2x GCC), plus DMD runtime-only paired vs GCC.
+            rows_c1 = []
+            meta_c1: dict[str, dict] = {}
+            for t in ("fannkuchredux", "nbody"):
+                gc_id = f"{t}:c:gcc:opt:strict-algo"
+                cl_id = f"{t}:c:clang:opt:strict-algo"
+                dm_id = f"{t}:d:dmd:opt:strict-algo"
+                meta_c1[gc_id] = {"verified": True}
+                meta_c1[cl_id] = {"verified": True}
+                meta_c1[dm_id] = {"verified": True}
+                for blk in range(2):
+                    rows_c1.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=100.0))
+                    rows_c1.append(_make_trial(cl_id, t, "c", "clang", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=120.0))
+                    for rnd in range(2):
+                        rows_c1.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0))
+                        rows_c1.append(_make_trial(cl_id, t, "c", "clang", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.5))
+                        rows_c1.append(_make_trial(dm_id, t, "d", "dmd", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=11.0))
+            _write_campaign(
+                runs_dir, "host-a", "20261228T010000Z-c1",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_c1, meta_c1, recorded_at="2026-12-28T01:00:00Z", workload="bench",
+            )
+
+            # Campaign 2 (later, loaded host): GCC compiles at 200ms (2x slower), Clang not re-measured.
+            rows_c2 = []
+            meta_c2: dict[str, dict] = {}
+            for t in ("fannkuchredux", "nbody"):
+                gc_id = f"{t}:c:gcc:opt:strict-algo"
+                meta_c2[gc_id] = {"verified": True}
+                for blk in range(2):
+                    rows_c2.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=200.0))
+                    for rnd in range(2):
+                        rows_c2.append(_make_trial(gc_id, t, "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0))
+            _write_campaign(
+                runs_dir, "host-a", "20261228T020000Z-c2",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_c2, meta_c2, recorded_at="2026-12-28T02:00:00Z", workload="bench",
+            )
+
+            # Campaign 2b (later unpaired compile-only campaign: Clang nbody + DMD both tasks, NO GCC anchor):
+            # Must NOT clobber Clang's paired comparison or let DMD silently enter the paired frontier with raw medians!
+            rows_c2b = []
+            meta_c2b: dict[str, dict] = {}
+            meta_c2b["nbody:c:clang:opt:strict-algo"] = {"verified": True}
+            for blk in range(2):
+                rows_c2b.append(_make_trial("nbody:c:clang:opt:strict-algo", "nbody", "c", "clang", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=50.0))
+            for t in ("fannkuchredux", "nbody"):
+                dm_id = f"{t}:d:dmd:opt:strict-algo"
+                meta_c2b[dm_id] = {"verified": True}
+                for blk in range(2):
+                    rows_c2b.append(_make_trial(dm_id, t, "d", "dmd", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=30.0))
+            _write_campaign(
+                runs_dir, "host-a", "20261228T023000Z-c2b",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_c2b, meta_c2b, recorded_at="2026-12-28T02:30:00Z", workload="bench",
+            )
+
+            # Campaign 3: compile-stress with per-size `by_scale_n` provenance (including stdout_sha256 / sample_output)
+            # on scale_generics, legacy top-level-only output hash on scale_types, and CPU telemetry vs noisy wall time.
+            rows_sc = []
+            meta_sc: dict[str, dict] = {}
+            meta_sc["scale_generics:go:go:dev:strict-algo"] = {
+                "verified": True,
+                "loc": 226,
+                "source_sha256": "sha-32",
+                "binary_bytes": 10000,
+                "stdout_sha256": "out-64",
+                "sample_output": "sample-64",
+                "by_scale_n": {
+                    "32": {"loc": 226, "gz_bytes": 500, "token_count": 900, "source_sha256": "sha-32", "binary_bytes": 10000, "stripped_bytes": 8000, "stdout_sha256": "out-32", "sample_output": "sample-32"},
+                    "64": {"loc": 386, "gz_bytes": 820, "token_count": 1500, "source_sha256": "sha-64", "binary_bytes": 18000, "stripped_bytes": 15000, "stdout_sha256": "out-64", "sample_output": "sample-64"},
+                },
+            }
+            meta_sc["scale_types:go:go:dev:strict-algo"] = {
+                "verified": True,
+                "loc": 200,
+                "stdout_sha256": "legacy-stale-hash",
+                "sample_output": "legacy-stale-sample",
+                "by_scale_n": {
+                    "32": {"loc": 200, "source_sha256": "tsha-32", "binary_bytes": 9000},
+                    "64": {"loc": 360, "source_sha256": "tsha-64", "binary_bytes": 17000},
+                },
+            }
+            for tid, base_cpu_ms in (("scale_generics", 50.0), ("scale_types", 70.0)):
+                cid = f"{tid}:go:go:dev:strict-algo"
+                for n, mult in ((32, 1.0), (64, 2.0)):
+                    for rnd in range(3):
+                        # Wall time artificially inverted by preemption (N=32 500ms > N=64 250ms), while CPU time scales cleanly!
+                        r = _make_trial(cid, tid, "go", "go", "dev", "strict-algo", kind="compile", phase="cold-build", block=0, rnd=rnd, wall_ms=(500.0 if n == 32 else 250.0))
+                        r["scale_n"] = n
+                        r["cpu_user_us"] = int(base_cpu_ms * mult * 900)
+                        r["cpu_sys_us"] = int(base_cpu_ms * mult * 100)
+                        rows_sc.append(r)
+            sc_dir = _write_campaign(
+                runs_dir, "host-a", "20261228T030000Z-scale",
+                {"slug": "host-a", "arch": "x86_64", "env_class": "baremetal"},
+                rows_sc, meta_sc, recorded_at="2026-12-28T03:00:00Z", workload="bench",
+            )
+            stats.summarize_campaign(sc_dir, bootstrap_iters=200)
+            sc_sum = json.loads((sc_dir / "summary.json").read_text())
+            sc_cells = {(c["task"], c["scale_n"]): c for c in sc_sum["cells"]}
+            self.assertEqual(sc_cells[("scale_generics", 32)]["loc"], 226)
+            self.assertEqual(sc_cells[("scale_generics", 32)]["source_sha256"], "sha-32")
+            self.assertEqual(sc_cells[("scale_generics", 32)]["binary_bytes"], 10000)
+            self.assertEqual(sc_cells[("scale_generics", 32)]["stdout_sha256"], "out-32")
+            self.assertEqual(sc_cells[("scale_generics", 32)]["sample_output"], "sample-32")
+            self.assertEqual(sc_cells[("scale_generics", 64)]["loc"], 386)
+            self.assertEqual(sc_cells[("scale_generics", 64)]["source_sha256"], "sha-64")
+            self.assertEqual(sc_cells[("scale_generics", 64)]["binary_bytes"], 18000)
+            self.assertEqual(sc_cells[("scale_generics", 64)]["stdout_sha256"], "out-64")
+            self.assertEqual(sc_cells[("scale_generics", 64)]["sample_output"], "sample-64")
+            # Legacy shard without per-size stdout_sha256 leaves it unset (never leaks another size's hash!).
+            self.assertIsNone(sc_cells[("scale_types", 32)]["stdout_sha256"])
+            self.assertIsNone(sc_cells[("scale_types", 32)]["sample_output"])
+            self.assertEqual(sc_sum["scale_funcs_fit"]["scale_generics:go:go:dev:strict-algo:cold-build"]["task"], "scale_generics")
+            self.assertEqual(sc_sum["scale_funcs_fit"]["scale_types:go:go:dev:strict-algo:cold-build"]["task"], "scale_types")
+
+            aggregate.aggregate_runs(runs_dir, out_dir, bootstrap_iters=200, export_status_suite=suite_json)
+            sd = json.loads(suite_json.read_text())
+            pareto_by_id = {p["id"]: p for p in sd["pareto"]}
+            # GCC is 200ms; Clang preserves its paired 1.2x ratio (240ms) even after a later unpaired Clang-only compile run!
+            self.assertAlmostEqual(pareto_by_id["gcc:opt"]["medianCompileMs"], 200.0, delta=0.5)
+            self.assertAlmostEqual(pareto_by_id["clang:opt"]["medianCompileMs"], 240.0, delta=0.5)
+            self.assertTrue(pareto_by_id["gcc:opt"]["isParetoOptimal"])
+            self.assertFalse(pareto_by_id["clang:opt"]["isParetoOptimal"])
+            # Unpaired DMD compile never silently falls back to raw 30ms medians or enters the paired frontier!
+            self.assertIsNone(pareto_by_id["dmd:opt"]["medianCompileMs"])
+            self.assertFalse(pareto_by_id["dmd:opt"]["isParetoOptimal"])
+            # Compile scaling uses CPU time (less sensitive to shared-host preemption spikes than wall time) and reports metric='cpu_ms'.
+            self.assertEqual(sd["scaleGenerics"]["minTrials"], 3)
+            self.assertEqual(sd["scaleGenerics"]["metric"], "cpu_ms")
+            self.assertEqual(sd["scaleTypes"]["minTrials"], 3)
+            self.assertEqual(sd["scaleTypes"]["metric"], "cpu_ms")
+            # Runtime matrix exports per-cell source size/track metadata and all verified runtime variants.
+            m0 = sd["runtimeMatrix"][0]
+            self.assertIn("track", m0["cells"]["gcc"])
+            self.assertIn("gzBytes", m0["cells"]["gcc"])
+            self.assertTrue(any(v["backend"] == "gcc" and v["profile"] == "opt" for v in m0["variants"]))
+            gen_sz = sd["scaleGenerics"]["rows"][0]["sizes"]
+            self.assertAlmostEqual(gen_sz["32"]["coldMs"], 50.0, delta=0.2)
+            self.assertAlmostEqual(gen_sz["64"]["coldMs"], 100.0, delta=0.2)
+            html_text = (out_dir / "report.html").read_text()
+            self.assertIn("<th>Task</th>", html_text)
+            self.assertIn("Generated Units N", html_text)
+            self.assertIn("scale_generics", html_text)
+            self.assertIn("scale_types", html_text)
+
+    def test_tier2_nbody_exact_fp_parity_regression(self) -> None:
+        """Guard Go, OCaml, and Lean 4 nbody against FP reassociation and untyped-const drift at N=58584 and N=136381."""
+        import os
+        import shutil
+        nb_oracle = schema.load_all_tasks()["nbody"].oracle_path
+        expected: dict[str, str] = {}
+        for n_arg, exp_out in (
+            ("58584", "-0.169075164\n-0.169020074\n"),
+            ("136381", "-0.169075164\n-0.169042490\n"),
+        ):
+            got = subprocess.check_output([sys.executable, str(nb_oracle), "run", n_arg], text=True, timeout=60)
+            self.assertEqual(got, exp_out)
+            expected[n_arg] = exp_out
+
+        # Static contract checks (always run even without compilers): match oracle left-to-right (dx * mass) * mag.
+        suite_root = Path(__file__).resolve().parents[1]
+        go_src = suite_root / "impls/go/nbody/strict-algo/main.go"
+        ml_src = suite_root / "impls/ocaml/nbody/strict-algo/main.ml"
+        lean_src = suite_root / "impls/lean4/nbody/strict-algo/Main.lean"
+        go_txt = go_src.read_text()
+        ml_txt = ml_src.read_text()
+        lean_txt = lean_src.read_text()
+        self.assertIn("float64(float64(dx*bj.mass) * mag)", go_txt)
+        self.assertNotIn("mass * mag", go_txt)
+        self.assertIn("var (", go_txt)
+        self.assertIn("(dx *. bj.mass) *. mag", ml_txt)
+        self.assertNotIn("mass *. mag", ml_txt)
+        self.assertIn("dx * mj * mag", lean_txt)
+
+        # Executable parity verification: select installed backends, then require every selected build to succeed.
+        with tempfile.TemporaryDirectory() as td:
+            tdir = Path(td)
+            go_bin = shutil.which("go")
+            ocamlc_bin = shutil.which("ocamlc")
+            ocamlopt_bin = shutil.which("ocamlopt")
+
+            selected: list[tuple[str, list[str], Path, dict[str, str] | None]] = []
+            if go_bin:
+                out_go = tdir / "nbody_go"
+                env = dict(os.environ)
+                if not env.get("GOCACHE") and not os.access(os.path.expanduser("~"), os.W_OK):
+                    env["GOCACHE"] = str(tdir / "gocache")
+                selected.append(("go", [go_bin, "build", "-o", str(out_go), str(go_src)], out_go, env))
+            if ocamlc_bin:
+                ml_copy = tdir / "main.ml"
+                ml_copy.write_text(ml_txt)
+                out_mlc = tdir / "nbody_ocamlc"
+                selected.append(("ocamlc", [ocamlc_bin, "-I", str(tdir), "-o", str(out_mlc), str(ml_copy)], out_mlc, None))
+            if ocamlopt_bin:
+                ml_copy = tdir / "main_opt.ml"
+                ml_copy.write_text(ml_txt)
+                out_mlopt = tdir / "nbody_ocamlopt"
+                selected.append(("ocamlopt", [ocamlopt_bin, "-O2", "-I", str(tdir), "-o", str(out_mlopt), str(ml_copy)], out_mlopt, None))
+
+            for label, build_cmd, bin_path, env in selected:
+                subprocess.run(build_cmd, check=True, env=env, timeout=60)
+                for n_arg, exp_out in expected.items():
+                    got = subprocess.check_output([str(bin_path), n_arg], text=True, timeout=60)
+                    self.assertEqual(got, exp_out, f"{label} nbody diverged at N={n_arg}")
+
+
+class TestMultiVariantAndCache(unittest.TestCase):
+    def test_discover_impls_multi_variant_and_cell_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            canon = root / "c" / "nbody" / "strict-algo"
+            canon.mkdir(parents=True)
+            (canon / "main.c").write_text("int main(){return 0;}\n")
+            (canon / "impl.toml").write_text('entry = "main.c"\nbadges = []\n')
+
+            v1 = root / "c" / "nbody" / "tuned" / "gcc-2"
+            v1.mkdir(parents=True)
+            (v1 / "main.c").write_text("int main(){return 0;}\n")
+            (v1 / "impl.toml").write_text(
+                'entry = "main.c"\nbadges = ["simd"]\nbackends = ["gcc"]\nprofiles = ["opt"]\n'
+            )
+
+            v2 = root / "c" / "nbody" / "tuned" / "gcc-6"
+            v2.mkdir(parents=True)
+            (v2 / "main.c").write_text("int main(){return 1-1;}\n")
+            (v2 / "impl.toml").write_text('entry = "main.c"\nbadges = ["par", "simd"]\n')
+
+            orig_dir = schema.IMPLS_DIR
+            try:
+                schema.IMPLS_DIR = root
+                found = schema.discover_impls(langs=["c"], tasks=["nbody"])
+            finally:
+                schema.IMPLS_DIR = orig_dir
+
+            self.assertEqual(len(found), 3)
+            by_var = {(i.track, i.variant): i for i in found}
+            self.assertIn(("strict-algo", ""), by_var)
+            self.assertIn(("tuned", "gcc-2"), by_var)
+            self.assertIn(("tuned", "gcc-6"), by_var)
+            self.assertEqual(by_var[("tuned", "gcc-2")].backends, ["gcc"])
+            self.assertEqual(by_var[("tuned", "gcc-2")].profiles, ["opt"])
+            self.assertEqual(
+                schema.make_cell_id("nbody", "c", "gcc", "opt", "strict-algo"),
+                "nbody:c:gcc:opt:strict-algo",
+            )
+            self.assertEqual(
+                schema.make_cell_id("nbody", "c", "gcc", "opt", "tuned", "gcc-2"),
+                "nbody:c:gcc:opt:tuned:gcc-2",
+            )
+            self.assertTrue(runner._has_parallel_badge(by_var[("tuned", "gcc-6")]))
+            self.assertFalse(runner._has_parallel_badge(by_var[("tuned", "gcc-2")]))
+
+    def test_multi_variant_aggregation_non_collision_and_skip_cached(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runs_dir = root / "runs"
+            shard = runs_dir / "test-host" / "20260401T000000Z-bench-11111111"
+            shard.mkdir(parents=True)
+
+            base_cid = "nbody:c:gcc:opt:strict-algo"
+            v1_cid = "nbody:c:gcc:opt:tuned:gcc-2"
+            v2_cid = "nbody:c:gcc:opt:tuned:gcc-6"
+
+            rows = []
+            for blk in range(2):
+                for rnd in range(3):
+                    for cid, trk, var, ns in (
+                        (base_cid, "strict-algo", "", 10_000_000),
+                        (v1_cid, "tuned", "gcc-2", 6_000_000),
+                        (v2_cid, "tuned", "gcc-6", 4_000_000),
+                    ):
+                        rows.append(
+                            {
+                                "kind": "runtime",
+                                "phase": "exec",
+                                "cell_id": cid,
+                                "task": "nbody",
+                                "lang": "c",
+                                "backend": "gcc",
+                                "profile": "opt",
+                                "track": trk,
+                                **({"variant": var} if var else {}),
+                                "workload": "bench",
+                                "scale_n": None,
+                                "block": blk,
+                                "round": rnd,
+                                "order_in_round": 0,
+                                "env_pad_bytes": 0,
+                                "is_aa_twin": False,
+                                "wall_ns": ns,
+                                "peak_rss_kib": 2048,
+                                "exit_code": 0,
+                            }
+                        )
+            (shard / "raw.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            manifest = {
+                "schema_version": 1,
+                "campaign_id": shard.name,
+                "recorded_at": "2026-04-01T00:00:00Z",
+                "git_rev": "1" * 40,
+                "harness_sha256": "abc123",
+                "machine": {"slug": "test-host", "arch": "x86_64", "env_class": "baremetal"},
+                "config": {"workload_profile": "bench"},
+                "toolchains": {"c:gcc": {"binary_sha256": "tc-gcc-sha"}},
+                "cells": {
+                    base_cid: {"source_sha256": "src-base", "gz_bytes": 500, "verified": True, "badges": []},
+                    v1_cid: {"source_sha256": "src-v1", "gz_bytes": 700, "verified": True, "badges": ["simd"], "variant": "gcc-2"},
+                    v2_cid: {"source_sha256": "src-v2", "gz_bytes": 1100, "verified": True, "badges": ["par", "simd"], "variant": "gcc-6"},
+                },
+            }
+            (shard / "manifest.json").write_text(json.dumps(manifest))
+
+            out_dir = root / "merged"
+            suite_out = root / "suite.json"
+            aggregate.aggregate_runs(
+                runs_dir, out_dir, force_recompute=True, bootstrap_iters=100, export_status_suite=suite_out
+            )
+            suite_data = json.loads(suite_out.read_text())
+            self.assertEqual(len(suite_data["runtimeMatrix"]), 1)
+            variants = suite_data["runtimeMatrix"][0]["variants"]
+            self.assertEqual({v["id"] for v in variants}, {base_cid, v1_cid, v2_cid})
+            by_id = {v["id"]: v for v in variants}
+            self.assertEqual(by_id[v1_cid]["variant"], "gcc-2")
+            self.assertEqual(by_id[v2_cid]["variant"], "gcc-6")
+            self.assertAlmostEqual(by_id[v1_cid]["ratio"], 0.6, places=2)
+            self.assertAlmostEqual(by_id[v2_cid]["ratio"], 0.4, places=2)
+
+            # Verify content-addressed cache loader indexes verified cells and honors harness hash.
+            cached = runner._load_verified_cache(runs_dir / "test-host", workload="bench")
+            self.assertIn((base_cid, "src-base", "tc-gcc-sha"), cached)
+            self.assertIn((v1_cid, "src-v1", "tc-gcc-sha"), cached)
+            self.assertNotIn((v1_cid, "src-v1-modified", "tc-gcc-sha"), cached)
+            cached_strict_miss = runner._load_verified_cache(
+                runs_dir / "test-host", workload="bench", harness_sha256="different"
+            )
+            self.assertEqual(len(cached_strict_miss), 0)
+
+    def test_skip_cached_dry_run_retains_gcc_baseline_when_peer_uncached(self) -> None:
+        """--skip-cached must retain c:gcc:opt:strict-algo whenever any cell for that task is uncached."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache_dir = root / "cache"
+            shard = cache_dir / "20260401T000000Z-smoke-11111111"
+            shard.mkdir(parents=True)
+
+            all_langs = schema.load_all_langs()
+            gcc_info = schema.probe_backend(all_langs["c"], all_langs["c"].backends["gcc"])
+            if gcc_info is None:
+                self.skipTest("gcc not available on PATH")
+            c_impl = schema.discover_impls(langs=["c"], tasks=["helloworld"], tracks=["strict-algo"])[0]
+            gcc_src_sha = schema.sha256_files(c_impl.sources)
+            gcc_tc_sha = gcc_info["binary_sha256"]
+
+            # Seed cache with verified c:gcc:opt:strict-algo ONLY (c:gcc:dev:strict-algo stays uncached).
+            base_cid = "helloworld:c:gcc:opt:strict-algo"
+            dev_cid = "helloworld:c:gcc:dev:strict-algo"
+            manifest = {
+                "schema_version": 1,
+                "config": {"workload_profile": "smoke"},
+                "toolchains": {"c:gcc": {"binary_sha256": gcc_tc_sha}},
+                "cells": {
+                    base_cid: {"source_sha256": gcc_src_sha, "verified": True},
+                },
+            }
+            (shard / "manifest.json").write_text(json.dumps(manifest))
+
+            # 1) When dev is uncached, opt baseline MUST stay scheduled alongside dev.
+            proc1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(schema.SUITE_ROOT / "harness" / "runner.py"),
+                    "--langs", "c",
+                    "--backends", "gcc",
+                    "--tasks", "helloworld",
+                    "--tracks", "strict-algo",
+                    "--profiles", "dev,opt",
+                    "--workload", "smoke",
+                    "--skip-cached",
+                    "--cache-dir", str(cache_dir),
+                    "--no-pmu",
+                    "--dry-run",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            plan1 = json.loads(proc1.stdout)
+            self.assertIn(dev_cid, plan1["runtime_cells"]["helloworld"])
+            self.assertIn(base_cid, plan1["runtime_cells"]["helloworld"])
+
+            # 2) When BOTH dev and opt are cached, the entire task is skipped.
+            manifest["cells"][dev_cid] = {"source_sha256": gcc_src_sha, "verified": True}
+            (shard / "manifest.json").write_text(json.dumps(manifest))
+            proc2 = subprocess.run(
+                [
+                    sys.executable,
+                    str(schema.SUITE_ROOT / "harness" / "runner.py"),
+                    "--langs", "c",
+                    "--backends", "gcc",
+                    "--tasks", "helloworld",
+                    "--tracks", "strict-algo",
+                    "--profiles", "dev,opt",
+                    "--workload", "smoke",
+                    "--skip-cached",
+                    "--cache-dir", str(cache_dir),
+                    "--no-pmu",
+                    "--dry-run",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            plan2 = json.loads(proc2.stdout)
+            self.assertNotIn("helloworld", plan2["runtime_cells"])
+            self.assertIn(base_cid, plan2["cached_skipped"])
+            self.assertIn(dev_cid, plan2["cached_skipped"])
 
 
 if __name__ == "__main__":

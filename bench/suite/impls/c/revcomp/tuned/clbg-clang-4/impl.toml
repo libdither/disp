@@ -1,0 +1,9 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "clbg-clang-4"
+badges = []
+backends = ["clang", "gcc"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer"]
+# origin: benchmarksgame:revcomp-clang-4.html

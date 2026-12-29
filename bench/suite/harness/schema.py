@@ -23,6 +23,7 @@ RUNS_DIR = SUITE_ROOT / "runs"
 
 VALID_PROFILES = ("check", "dev", "opt", "max", "verified", "unsafe")
 VALID_TRACKS = ("strict-algo", "idiomatic-safe", "verified", "tuned")
+VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 
 @dataclass
@@ -72,6 +73,15 @@ class LangSpec:
     stress_emitter: Path | None
     policy: PolicySpec
     backends: dict[str, BackendSpec]
+    stress_emitters: dict[str, Path] = field(default_factory=dict)
+
+    def emitter_for(self, task_id: str) -> Path | None:
+        p = self.stress_emitters.get(task_id)
+        if p is not None and p.exists():
+            return p
+        if task_id == "scale_funcs" and self.stress_emitter is not None and self.stress_emitter.exists():
+            return self.stress_emitter
+        return None
 
 
 @dataclass
@@ -113,8 +123,11 @@ class ImplSpec:
     root_dir: Path
     entry: Path
     sources: list[Path]
+    variant: str = ""
     badges: list[str] = field(default_factory=list)
     extra_flags: list[str] = field(default_factory=list)
+    backends: list[str] = field(default_factory=list)
+    profiles: list[str] = field(default_factory=list)
     jit_harness: bool = False
     is_verified_source: bool = False
     raw_disp_mode: bool = True
@@ -155,7 +168,9 @@ def source_metrics(paths: list[Path]) -> dict[str, int]:
     }
 
 
-def make_cell_id(task: str, lang: str, backend: str, profile: str, track: str) -> str:
+def make_cell_id(task: str, lang: str, backend: str, profile: str, track: str, variant: str = "") -> str:
+    if variant:
+        return f"{task}:{lang}:{backend}:{profile}:{track}:{variant}"
     return f"{task}:{lang}:{backend}:{profile}:{track}"
 
 
@@ -196,6 +211,13 @@ def load_lang(lang_dir: Path) -> LangSpec:
         )
     emitter_rel = data.get("stress_emitter")
     emitter = (lang_dir / emitter_rel) if emitter_rel else None
+    emitters_map: dict[str, Path] = {}
+    if emitter and emitter.exists():
+        emitters_map["scale_funcs"] = emitter
+    for tk, rel in (data.get("stress_emitters") or {}).items():
+        ep = lang_dir / str(rel)
+        if ep.exists():
+            emitters_map[str(tk)] = ep
     return LangSpec(
         id=data["id"],
         label=data.get("label", data["id"]),
@@ -208,6 +230,7 @@ def load_lang(lang_dir: Path) -> LangSpec:
         stress_emitter=emitter if (emitter and emitter.exists()) else None,
         policy=policy,
         backends=backends,
+        stress_emitters=emitters_map,
     )
 
 
@@ -269,7 +292,7 @@ def load_all_tasks() -> dict[str, TaskSpec]:
     return out
 
 
-def load_impl(impl_dir: Path, lang: str, task: str, track: str) -> ImplSpec:
+def load_impl(impl_dir: Path, lang: str, task: str, track: str, variant: str = "") -> ImplSpec:
     data = tomllib.loads((impl_dir / "impl.toml").read_text())
     if "source_ref" in data:
         entry = (impl_dir / data["source_ref"]).resolve()
@@ -280,6 +303,9 @@ def load_impl(impl_dir: Path, lang: str, task: str, track: str) -> ImplSpec:
             sources = [(impl_dir / s).resolve() for s in data["sources"]]
         else:
             sources = [entry]
+    v_slug = str(data.get("variant") or variant or "").strip()
+    if v_slug and not VARIANT_RE.match(v_slug):
+        raise ValueError(f"invalid variant slug {v_slug!r} in {impl_dir / 'impl.toml'}")
     return ImplSpec(
         lang=lang,
         task=task,
@@ -287,8 +313,11 @@ def load_impl(impl_dir: Path, lang: str, task: str, track: str) -> ImplSpec:
         root_dir=impl_dir,
         entry=entry,
         sources=sources,
+        variant=v_slug,
         badges=list(data.get("badges", [])),
         extra_flags=list(data.get("extra_flags", [])),
+        backends=list(data.get("backends", [])),
+        profiles=list(data.get("profiles", [])),
         jit_harness=bool(data.get("jit_harness", False)),
         is_verified_source=bool(data.get("is_verified_source", track == "verified")),
         raw_disp_mode=bool(data.get("raw_disp_mode", track != "verified")),
@@ -314,6 +343,9 @@ def discover_impls(
                     continue
                 if (track_d / "impl.toml").exists():
                     out.append(load_impl(track_d, lang_d.name, task_d.name, track_d.name))
+                for var_d in sorted(track_d.iterdir()):
+                    if var_d.is_dir() and (var_d / "impl.toml").exists():
+                        out.append(load_impl(var_d, lang_d.name, task_d.name, track_d.name, variant=var_d.name))
     return out
 
 

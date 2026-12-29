@@ -1,0 +1,8 @@
+entry = "main.cjs"
+sources = ["main.cjs"]
+tracks = ["tuned"]
+variant = "clbg-node-5"
+badges = ["par"]
+backends = ["node"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-node-5.html

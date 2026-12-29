@@ -2,6 +2,7 @@
   import { base } from '$app/paths'
 
   const REPO = 'https://github.com/libdither/disp/tree/main'
+  const REPO_BLOB = 'https://github.com/libdither/disp/blob/main'
   const PREVIOUS = 'https://github.com/libdither/disp/tree/1bbdb10a26ccbe8139cf775ac71e9de96da1590f'
   const repoPage = (path: string) => `${base}/repo/${path}`
   const shot = (name: string) => `${base}/evaluators/${name}.png`
@@ -188,7 +189,14 @@
 
 <div class="container page">
   <h1>Evaluators</h1>
-  <p class="lede">Anything that can reduce a tree can run disp, so it's cheap to try very different machines. Each one tests an idea.</p>
+  <p class="lede">
+    Anything that can reduce a tree can run disp, so it's cheap to try very different machines.
+    Each one tests an idea — see
+    <a href="{REPO_BLOB}/SUBSTRATE_GOALS.md" target="_blank" rel="noopener">SUBSTRATE_GOALS.md</a>
+    for the reversible/local substrate checks and
+    <a href="{REPO_BLOB}/research/LINEAR_EFFECT_WIRING.md" target="_blank" rel="noopener">LINEAR_EFFECT_WIRING.md</a>
+    for the Wire-Tree Studio design.
+  </p>
 
   <h2>Watch them run</h2>
   <div class="grid">

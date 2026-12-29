@@ -1,0 +1,8 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = ["par"]
+backends = ["go"]
+profiles = ["opt"]
+# origin: plb:binarytrees/2.go

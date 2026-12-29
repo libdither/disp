@@ -744,6 +744,25 @@ pre {
   }
 }
 
+/* KaTeX math syntax-view rendering (homepage, morph overlay, and Playground live preview) */
+.math-katex-line {
+  display: inline-block;
+  vertical-align: baseline;
+  color: var(--hl-var, var(--fg));
+}
+.math-katex-line .katex {
+  font-size: 1.08em;
+  line-height: 1.35;
+}
+.math-katex-line .svp-tok-kw { color: var(--hl-kw); font-weight: 600; }
+.math-katex-line .svp-tok-def { color: var(--hl-fn); font-weight: 600; }
+.math-katex-line .svp-tok-type { color: var(--hl-type); }
+.math-katex-line .svp-tok-num { color: var(--hl-number); }
+.math-katex-line .svp-tok-str { color: var(--hl-string); }
+.math-katex-line .svp-tok-op { color: var(--hl-op); }
+.math-katex-line .svp-tok-punct { color: var(--hl-punct); }
+.math-katex-line .svp-tok-cmt { color: var(--hl-comment); font-style: italic; }
+
 /* reduced motion: kill decorative animation */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

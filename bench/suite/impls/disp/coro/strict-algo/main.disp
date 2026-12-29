@@ -1,0 +1,70 @@
+// Pure ordinary Disp D3 `coro` (McIlroy daisy-chained prime filter pipeline over certified `WordBuf`)
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_TEN := U64.of_nat(10)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_to_line_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0\n" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_line_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let u64_line := {v} => u64_to_line_go(v, [10])
+
+// Flat linked filter-stage pool in `WordBuf`:
+//   stage `id >= 1` at `2 * id`: (prime, next_id), with 0 = end of chain.
+raw let rec check_chain := {b, cur, cand} =>
+	if (U64.is_zero(cur)) { U_ONE }
+	else {
+		let off := U64.shl(cur, U_ONE)
+		let p := WordBuf.get(b, off)
+		if (U64.is_zero(U64.rem_u(cand, p))) { U_ZERO }
+		else { check_chain(b, WordBuf.get(b, U64.inc(off)), cand) }
+	}
+
+raw let rec sieve_loop := {b, head, tail, found, n, cand, out_rev} =>
+	if (U64.le_u(n, found)) { raw_str_concat(raw_rev(out_rev)) }
+	else if (U64.is_zero(check_chain(b, head, cand))) {
+		sieve_loop(b, head, tail, found, n, U64.inc(cand), out_rev)
+	} else {
+		let id := U64.inc(found)
+		let off := U64.shl(id, U_ONE)
+		let b1 := WordBuf.set(b, off, cand)
+		let b2 := WordBuf.set(b1, U64.inc(off), U_ZERO)
+		let b3 :=
+			if (U64.is_zero(tail)) { b2 }
+			else { WordBuf.set(b2, U64.inc(U64.shl(tail, U_ONE)), id) }
+		let head1 := if (U64.is_zero(tail)) { id } else { head }
+		sieve_loop(b3, head1, id, id, n, U64.inc(cand), [u64_line(cand), ...out_rev])
+	}
+
+raw solve := {arg} => {
+	let n := parse_u64(arg, U_ZERO)
+	if (U64.is_zero(n)) { "" }
+	else {
+		let pool_words := U64.shl(U64.add(n, U_TWO), U_ONE)
+		WordBuf.with_zeros(pool_words, {b} =>
+			sieve_loop(b, U_ZERO, U_ZERO, U_ZERO, n, U_TWO, [])
+		)
+	}
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "100" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

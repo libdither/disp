@@ -1,0 +1,8 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["tuned"]
+variant = "plb-4-m"
+badges = ["par"]
+backends = ["go"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/4-m.go

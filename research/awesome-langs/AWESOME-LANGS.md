@@ -25,18 +25,18 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 
 | Project | G1 | G2 | G3 | G4 | G5 | Closest to disp on |
 |---|:--:|:--:|:--:|:--:|:--:|---|
-| *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 90% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
-| *disp today* | ✅ 100% | ✅ 90% | ◐ 70% | ◐ 50% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `aa6874fe850e` |
+| *disp theoretical* | ✅ 100% | ✅ 100% | ✅ 100% | ✅ 100% | ✅ 85% | not built: [what the design's arguments reach](_AXES.md#where-disp-could-get-in-theory) |
+| *disp today* | ✅ 100% | ✅ 90% | ✅ 80% | ◐ 50% | ◐ 68% | [what the repo has](_AXES.md#where-disp-is-today) as of `9a8739711377` |
 | [**HVM4 / Interaction Calculus**](hvm4.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 55% | ✗ 18% | the *search substrate*: label-coordinated duplication and superposition, shipped but dormant |
 | [**Bend 2 / BendTT / BendRT**](bend2.md) | ✗ 0% | ◐ 72% | ◐ 40% | ◐ 55% | ◐ 35% | the shipped *law / proof / gate* loop, and consistency from affinity instead of universes |
 | [**Vine / Ivy / IVM**](vine.md) | ✗ 17% | ✗ 0% | ✗ 0% | ◐ 35% | ✗ 0% | the *net runtime* disp's Rust net evaluator was modelled on; copying done by code, so one copier is enough |
-| [**Metamath Zero**](metamath-zero.md) | ◐ 67% | ◐ 35% | **✅ 100%** | ◐ 50% | ✗ 0% | the *kernel* + hardware model + self-verification |
+| [**Metamath Zero**](metamath-zero.md) | ◐ 67% | ◐ 35% | ✅ 100% | ◐ 50% | ✗ 0% | the *kernel* + hardware model + self-verification |
 | [**Verus**](verus.md) | ✗ 0% | ◐ 50% | ✗ 0% | ◐ 70% | ◐ 52% | *delivered outcomes* — verified fast systems code from specs |
 | [**Rattle / AnTT**](rattle.md) | ✅ 83% | ✅ 100% | ◐ 30% | ✅ 85% | ◐ 42% | cubical proofs of systems code, including handwritten vector instructions in a linked executable |
 | [**F\* / Low\* / Pulse**](fstar-lowstar-pulse.md) | ◐ 67% | ✅ 90% | ✗ 20% | ✅ 85% | ✗ 0% | the *shipping baseline*: dependent spec → verified fast C |
 | [**Lean 4**](lean4.md) | ✅ 100% | ✅ 90% | ✅ 80% | ◐ 35% | ◐ 35% | *spec power* + where the AI provers live |
 | [**Nova**](nova.md) | ✗ 0% | ✅ 82% | ✅ 90% | ✗ 0% | ✗ 0% | the *equality* answer + certificate/kernel split |
-| [**Blight**](blight.md) | ✗ 17% | ✅ 82% | **✅ 100%** | ✗ 0% | ✗ 0% | the *kernel architecture*, independently reinvented |
+| [**Blight**](blight.md) | ✗ 17% | ✅ 82% | ✅ 100% | ✗ 0% | ✗ 0% | the *kernel architecture*, independently reinvented |
 | [**Soma**](soma.md) | ✗ 0% | ◐ 45% | ✗ 0% | ◐ 55% | ✗ 0% | same four ingredients, assembled for speed |
 | [**fiat-crypto + CryptOpt + Jasmin**](fiat-crypto-cryptopt-jasmin.md) | ✅ 100% | ✅ 90% | ✅ 80% | ✅ 85% | ◐ 70% | the *whole endgame*, at 1/1000th scope |
 | [**Velvet / Loom / WybeCoder**](velvet-loom-wybecoder.md) | ✅ 100% | ✅ 90% | ✅ 80% | ✗ 0% | ◐ 35% | the *agentic proof loop*, with numbers |
@@ -45,7 +45,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Dedukti / Lambdapi**](dedukti-lambdapi.md) | ◐ 33% | ✅ 90% | ◐ 60% | ✗ 0% | ◐ 35% | *types as library files* over one small checker, and rewrite rules as overlays without a license |
 | [**Andromeda 2**](andromeda.md) | ◐ 50% | ✅ 82% | ◐ 70% | ✗ 0% | ✗ 0% | the *LCF nucleus* for dependent theories, and an equality checker built from user rules |
 | [**Idris 2 / QTT**](idris2-qtt.md) | ✅ 83% | ✅ 90% | ✗ 20% | ◐ 35% | ✗ 0% | the *grading* formalism disp's cost ledger uses |
-| [**CakeML + Pancake**](cakeml-pancake.md) | ✗ 0% | ◐ 50% | **✅ 100%** | ✅ 85% | ✗ 0% | verified *all the way to the binary* |
+| [**CakeML + Pancake**](cakeml-pancake.md) | ✗ 0% | ◐ 50% | ✅ 100% | ✅ 85% | ✗ 0% | verified *all the way to the binary* |
 | [**ATS3 / Xanadu**](ats-xanadu.md) | ◐ 33% | ✅ 80% | ✗ 20% | ◐ 55% | ✗ 0% | the 25-year prior attempt at G2+G4 |
 | [**Vow**](vow.md) | ✗ 17% | ◐ 40% | ✗ 0% | ◐ 55% | ◐ 35% | the *agent-facing interface* |
 | [**Dafny**](dafny.md) | ✗ 0% | ◐ 50% | ✗ 0% | ✗ 15% | ◐ 35% | calibration: what AI writes best |
@@ -57,7 +57,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Acorn**](acorn.md) | ✗ 0% | ◐ 35% | ✗ 20% | ✗ 0% | ◐ 42% | *local* neural proposer in the loop |
 | [**Salt**](salt.md) | ✗ 0% | ◐ 40% | ✗ 0% | ◐ 35%ᶜ | ✗ 0% | proof-coverage as a continuous signal |
 | [**Telomare** (Stand-In Language)](telomare.md) | ✗ 17% | ✗ 22% | ✗ 0% | ✗ 15%ᵗ | ✗ 0% | the *static cost bound*: totality by inferred iteration counts, `--certificate`/`--meter` |
-| [**Stellogen**](stellogen.md) | ✅ 100% | ✗ 22% | ◐ 40% | ✗ 0% | ✗ 0% | *types as user-space test suites*; the usine/usage split `CHECK.disp` re-derives, with the same function-type gap |
+| [**Stellogen**](stellogen.md) | ✅ 100% | ✗ 22% | ◐ 40% | ✗ 0% | ✗ 0% | *types as user-space test suites*; the usine/usage split disp's early claim prototype re-derived, with the same function-type gap |
 | [**Nock / Hoon**](nock-hoon.md) | ✅ 100% | ✗ 0% | ◐ 40% | ◐ 35% | ✗ 0% | the *substrate*: a frozen reflective combinator VM whose jets are `.opt.disp` overlays without licenses |
 | [**Thermite**](thermite.md) | ✗ 0% | ◐ 50% | ◐ 50% | ◐ 70% | ◐ 42% | the *enumerated trust ledger* and the CI-budgeted generated skill — two of this survey's steal items, shipped |
 | [**Blood**](blood.md) | ◐ 50% | ✗ 22% | ✗ 0% | ◐ 70% | ✗ 8% | *first-class runtime cost values* (`std.perf`, `@budget`) plus a content-addressed incremental verdict cache and static `needs`/`provide` effects |
@@ -75,7 +75,7 @@ assembly that beats compilers, and a search scored by that checker and measured 
 straight-line code only. Nobody's search writes its own score functions yet, and nobody has aimed an optimizer at its own full codebase end-to-end.
 
 disp's theoretical row is not comparable to the others: it is what the design's arguments say
-disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 751-line algebraic-effect core kernel (`core/kernel.disp`, plus 10 verified extension power tiers in `core/power_kernels.disp`) mechanically proved sound in Lean 4 & Rocq 9, a zero-TS self-hosted native ELF64 compiler (`disp-native`, with 10 CLBG binaries from the hand-written `raw` x86-64 DSL running at `0.65×–2.89×` matched `gcc -O3` at reduced inputs, while general Disp compiles first-order boxed trees only), certified pure-Disp x86-64 translation validation (`lib/x86/verify.disp`), a SPIR-V 1.3 Vulkan GPU backend, and a pure-Disp flywheel (`lib/flywheel/`) that profiles and self-optimizes the compiler itself.
+disp could reach, while the others show what ships. Compare them with the *disp today* row instead: a 749-line minimal flat-store kernel (`core/min_kernel.disp`) and 766-line production algebraic-effect kernel (`core/kernel.disp`, plus 10 verified extension power tiers in `core/power_kernels.disp`) mechanically proved sound in Lean 4 & Rocq 9 and re-checked by two standalone C11 checkers (`core/chk/`), a zero-TS self-hosted native ELF64 compiler (all 10 CLBG benchmarks in `bench/clbg/` compiled from ordinary pure Disp via `disp build --mode=io`, alongside AArch64 W^X JIT, while general higher-order boxed Disp is still not C/Rust systems-class), certified pure-Disp x86-64 translation validation (`lib/x86/verify.disp`), a SPIR-V 1.3 Vulkan GPU backend, and pure-Disp search/flywheel loops (`lib/search/`, `lib/legacy_compiler/flywheel/`) that profile and self-optimize the compiler itself.
 
 disp's bet is about the route: a substrate with no quotation layer, so the optimizer reads the same
 thing that runs, with nothing trusted to connect the two. Lean and Rocq meet the goal's substrate
@@ -95,13 +95,14 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
   in axiom-free libraries (`lib/eq.disp`, `lib/per.disp`, `lib/presheaf/`, `lib/groupoid_s1.disp`)
   without a primitive cubical interval or general Kan `comp`. Dedukti and Andromeda let the user add equality rules: Dedukti assumes
   they are confluent and terminating, Andromeda admits only the shapes its checker can use soundly.
-- **G3 (trust):** MM0, Blight and CakeML lead with tiny audited cores and independent second checkers, which disp's
-  design doesn't have even in theory; Nova, Lean and
-  Rocq match the architecture. Dedukti has independent checkers and exists to re-check other
-  provers. disp's 751-line algebraic-effect core (`core/kernel.disp`, 1,375 non-test LOC across core files, plus 221-line
-  `core/power_kernels.disp`) is mechanically proved sound in both Lean 4 (`core/lean/`) and Rocq 9 (`core/rocq/`) with zero
-  `sorry`/`Admitted`, and certifies `.opt.disp`/certified guards, the pure-Disp x86-64 translation validator (`lib/x86/verify.disp`),
-  `FO_IR -> WTModule` lowering, GPU/SPIR-V 1.3 certificates (`lib/gpu/proofs.disp`), and derived recursive equations.
+- **G3 (trust):** MM0, Blight and CakeML lead with tiny audited cores and independent second checkers; Nova, Lean and
+  Rocq match the architecture, and Dedukti exists to re-check other provers. disp's minimal 749-line flat-store core
+  (`core/min_kernel.disp`) and 766-line production core (`core/kernel.disp`, 1,365 non-test LOC across active core files,
+  plus 221-line `core/power_kernels.disp`) are mechanically proved sound in both Lean 4 (`core/lean/`) and Rocq 9
+  (`core/rocq/`) with zero `sorry`/`Admitted`, independently re-checked by two standalone C11 checkers in `core/chk/`
+  (`ref_eval.c` and `disp_chk.c`), and certify `.opt.disp`/certified guards, VDC frontend optimizations, the pure-Disp
+  x86-64 translation validator (`lib/x86/verify.disp`), `FO_IR -> WTModule` lowering, GPU/SPIR-V 1.3 certificates
+  (`lib/gpu/proofs.disp`), and derived recursive equations.
 - **G4 (execution):** Verus/Rust ≈ Mojo ≈ Vx ≈ ATS ≈ Soma ≈ Bend 2 on raw speed; CakeML, MM0 and the
   Jasmin/bedrock2 line have the verified path to the machine, Low* a model of C, and Vx a declared
   model of the memory hierarchy that its type checker reads and prices transfers with: a model of
@@ -117,10 +118,11 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
   Telomare only print cost beside the run.
 - **G5 (search):** CryptOpt (randomized, certified) and Verus+IDS (neural, with cost in the loop)
   lead externally; HVM4's superposition enumeration ships for values only and is dormant, and Bend 2's search is
-  a commercial LLM outside the language. disp's pure-Disp flywheel (`lib/flywheel/`, zero TypeScript, built via
-  `self-build --with-optimizer`) pairs x86 tactic search, derived recursive equations (`lib/flywheel/derive/`),
-  compiler slot search (`memo`/`x86`), and optional replay-verified LLM proposals with kernel/translation-validator/ELF-audit
-  certification, measured hardware cycles/wall time, self-optimizing compiler generations, and policy transfer.
+  a commercial LLM outside the language. disp's pure-Disp search & flywheel (`lib/search/opt_loop.disp`,
+  `lib/legacy_compiler/flywheel/`, zero TypeScript, built via `self-build --with-optimizer`) pairs x86 tactic search,
+  derived recursive equations (`lib/legacy_compiler/flywheel/derive/`), compiler slot search (`memo`/`x86`), and
+  optional replay-verified LLM proposals with kernel/translation-validator/ELF-audit certification, measured hardware
+  cycles/wall time, self-optimizing compiler generations, and policy transfer.
 
 ### The four results that most change the picture
 
@@ -148,7 +150,7 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 
 1. **Evaluate egg/e-graphs before building more bespoke rewrite machinery** for Q1.
    ROVER-style certificate emission (replayed by a kernel) is disp's §12
-   architecture, already working. → `../OPTIMIZER.typ` (the e-graph/ic-net analysis lives there now)
+   architecture, already working. → `../../archive/docs/interaction-net-superposition-optimizer.typ` (the archived e-graph/ic-net analysis)
 2. **Soma's flat/heap tiering.** Duplication of flat values is a free register copy;
    only heap types pay for SUP/ERA. Directly attacks disp's measured no-memo tax.
    → `soma.md`
@@ -157,9 +159,9 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
    today, though the repo has sat "before launch" since May 2026 and its own company
    shipped Bend 2 on a runtime without nets. → `hvm4.md`
 4. **A benchmark.** DafnyBench took Dafny from 68%→96% in a year by making progress
-   measurable. disp's optimizer claim is currently unfalsifiable. Bend 2 ships its
-   arena as a directory of tiered law-proving tasks. → `dafny.md`,
-   `velvet-loom-wybecoder.md`, `bend2.md`
+   measurable. disp now has initial suites (`bench/suite/`, `bench/antt/`, `bench/assoc/`, `bench/proposals/`),
+   but still needs a broader synthesis arena like Bend 2's tiered law-proving directory to test generalization.
+   → `dafny.md`, `velvet-loom-wybecoder.md`, `bend2.md`
 5. **Structured, machine-readable checker output** (Vow's JSON-for-agents) plus a
    **fallback ladder** (Velvet: SMT → tactics → property testing). `Ok false` gives
    a proposer nothing. Thermite ships both, with every degrade a named outcome; Bend 2
@@ -183,8 +185,9 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
     named (budget exhausted vs. input nothing bounds) and the analysis cached in a
     compile-once artifact. → `telomare.md`
 12. **A spec-level conformance vector file for the substrate** (Nock's `norm/tests.json`: 63
-    vectors including crash cases). disp's five evaluators agree with each other, but no
-    third party can run a vector file against a new backend. → `nock-hoon.md`
+    vectors including crash cases). disp cross-checks its Rust bootstrapper, native ELF runtime,
+    and standalone C checkers, but no third party can yet run a standalone substrate vector file
+    against a fresh backend. → `nock-hoon.md`
 13. **The jet failure catalogue as a checklist for `.opt.disp` overlays:** registration by
     side effect, matching on intensional identity, silent loss under hint drift, mismatches
     visible only in traces, no differential check in production. → `nock-hoon.md`

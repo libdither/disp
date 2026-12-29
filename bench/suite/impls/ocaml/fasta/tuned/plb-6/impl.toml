@@ -1,0 +1,8 @@
+entry = "main.ml"
+sources = ["main.ml"]
+tracks = ["tuned"]
+variant = "plb-6"
+badges = []
+backends = ["ocamlopt"]
+profiles = ["opt"]
+# origin: plb:fasta/6.ml

@@ -29,6 +29,8 @@
             clang
             tinycc
             binutils
+            gmp
+            pcre2
           ];
 
           rustPkgs = with pkgs; [
@@ -46,6 +48,18 @@
             nodejs
           ];
 
+          goPkgs = with pkgs; [
+            go
+          ];
+
+          ocamlPkgs = with pkgs; [
+            ocaml
+          ];
+
+          lean4Pkgs = with pkgs; [
+            lean4
+          ];
+
           mkBenchShell = name: packages:
             pkgs.mkShell {
               inherit name packages;
@@ -58,6 +72,9 @@
           zig = mkBenchShell "disp-bench-zig" zigPkgs;
           d = mkBenchShell "disp-bench-d" dPkgs;
           node = mkBenchShell "disp-bench-node" nodePkgs;
+          go = mkBenchShell "disp-bench-go" goPkgs;
+          ocaml = mkBenchShell "disp-bench-ocaml" ocamlPkgs;
+          lean4 = mkBenchShell "disp-bench-lean4" lean4Pkgs;
           default = mkBenchShell "disp-bench-default" (
             pkgs.lib.unique (
               harnessPkgs
@@ -66,6 +83,9 @@
               ++ zigPkgs
               ++ dPkgs
               ++ nodePkgs
+              ++ goPkgs
+              ++ ocamlPkgs
+              ++ lean4Pkgs
             )
           );
         }

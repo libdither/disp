@@ -1,0 +1,8 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["node"]
+profiles = ["opt"]
+# origin: plb:coro-prime-sieve/1.js

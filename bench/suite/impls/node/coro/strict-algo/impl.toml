@@ -1,0 +1,4 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["strict-algo"]
+badges = []

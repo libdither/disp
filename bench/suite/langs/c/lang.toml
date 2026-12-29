@@ -7,6 +7,11 @@ source_extensions = [".c", ".h"]
 nix_shell = "c"
 stress_emitter = "stress_emitter.py"
 
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
 [policy]
 strict_algo_ban = [
     "__asm__",
@@ -80,8 +85,8 @@ run_cmd = ["{out}"]
 
 [backends.gcc.profiles.opt]
 kind = "compile"
-build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
-multi_build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/c/incr_build.py",
@@ -97,8 +102,8 @@ run_cmd = ["{out}"]
 
 [backends.gcc.profiles.max]
 kind = "compile"
-build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
-multi_build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/c/incr_build.py",
@@ -171,8 +176,8 @@ run_cmd = ["{out}"]
 
 [backends.clang.profiles.opt]
 kind = "compile"
-build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
-multi_build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/c/incr_build.py",
@@ -188,8 +193,8 @@ run_cmd = ["{out}"]
 
 [backends.clang.profiles.max]
 kind = "compile"
-build_cmd = ["clang", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
-multi_build_cmd = ["clang", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm"]
+build_cmd = ["clang", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["clang", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
 incr_build_cmd = [
     "python",
     "{repo_root}/bench/suite/langs/c/incr_build.py",

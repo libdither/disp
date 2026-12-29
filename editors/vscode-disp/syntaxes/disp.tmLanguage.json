@@ -33,9 +33,20 @@
       ]
     },
     "strings": {
-      "name": "string.quoted.double.disp",
-      "begin": "\"",
-      "end": "\""
+      "patterns": [
+        {
+          "name": "string.quoted.double.disp",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.disp", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.disp",
+          "match": "'(?:\\\\.|[^'\\\\])'"
+        }
+      ]
     },
     "doc-annotation": {
       "comment": "Doc annotation `:: T` (SYNTAX.typ § field): parsed but never resolved or verified — NOT live code. The whole region takes a comment.block.documentation base, so every default theme dims it as one block with zero customization (the not-live signal). Inner tokens additionally carry documentation.*-prefixed variant scopes that default themes do not match — they inherit the dim — but which users can target for dimmed-yet-differentiated rendering (README § Doc annotations: the live palette at ~55% opacity). The region ends just before the assignment (`:=` or `:=>`), which returns to live coloring. Known limit: a named-arg default (`{y : B := d}`) inside a doc annotation ends the region early at its inner `:=`.",
@@ -64,6 +75,14 @@
       "comment": "Module system. `use`/`open` are true keywords; `raw` (only after `use`) and `given` (only after `open`) are identifiers the parser recognizes structurally, so they are highlighted positionally, never as bare words.",
       "patterns": [
         {
+          "name": "meta.preprocessor.syntax.disp",
+          "match": "^\\s*(#syntax)\\s+(\"[^\"]*\")",
+          "captures": {
+            "1": { "name": "keyword.other.directive.disp" },
+            "2": { "name": "string.quoted.double.disp" }
+          }
+        },
+        {
           "match": "(?<![A-Za-z0-9_'])(open)\\s+(given)(?![A-Za-z0-9_'])",
           "captures": {
             "1": { "name": "keyword.other.import.disp" },
@@ -79,7 +98,11 @@
         },
         {
           "name": "keyword.other.import.disp",
-          "match": "(?<![A-Za-z0-9_'])open(?![A-Za-z0-9_'])"
+          "match": "(?<![A-Za-z0-9_'])(open|export)(?![A-Za-z0-9_'])"
+        },
+        {
+          "name": "storage.modifier.raw.disp",
+          "match": "(^|(?<=[{,;]))\\s*(raw)(?=\\s+(?:rec|let|data|record|impl|mutual|\\{|[A-Za-z_]))"
         }
       ]
     },
@@ -111,11 +134,28 @@
           }
         },
         {
-          "comment": "record NAME :: {f : T, …} -> R — a parser keyword: it declares the constructor NAME and one accessor per field",
-          "match": "^\\s*(record)(?![A-Za-z0-9_'])\\s+([A-Za-z_][A-Za-z0-9_']*)\\s*(?=:)",
+          "comment": "data NAME / impl NAME / mutual — top-level structural forms",
+          "match": "^\\s*(?:(raw)\\s+)?(data|impl)(?![A-Za-z0-9_'])\\s+([A-Za-z_][A-Za-z0-9_'.]*)",
           "captures": {
-            "1": { "name": "storage.type.declaration.disp" },
-            "2": { "name": "entity.name.type.disp" }
+            "1": { "name": "storage.modifier.raw.disp" },
+            "2": { "name": "storage.type.declaration.disp" },
+            "3": { "name": "entity.name.type.disp" }
+          }
+        },
+        {
+          "match": "^\\s*(?:(raw)\\s+)?(mutual)(?![A-Za-z0-9_'])",
+          "captures": {
+            "1": { "name": "storage.modifier.raw.disp" },
+            "2": { "name": "storage.type.declaration.disp" }
+          }
+        },
+        {
+          "comment": "record NAME :: {f : T, …} -> R — a parser keyword: it declares the constructor NAME and one accessor per field",
+          "match": "^\\s*(?:(raw)\\s+)?(record)(?![A-Za-z0-9_'])\\s+([A-Za-z_][A-Za-z0-9_']*)\\s*(?=:)",
+          "captures": {
+            "1": { "name": "storage.modifier.raw.disp" },
+            "2": { "name": "storage.type.declaration.disp" },
+            "3": { "name": "entity.name.type.disp" }
           }
         },
         {
@@ -151,8 +191,8 @@
       ]
     },
     "binders": {
-      "comment": "Lambda binder `{a, b, c} -> body` — a comma list of plain names directly before an arrow. Names get parameter scope (the Rust-like light blue); annotated braces (`{A : Type}`) contain ':' so they fall through to the member/type rules.",
-      "match": "(\\{)\\s*([A-Za-z_][A-Za-z0-9_']*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_']*)*)\\s*(\\})(?=\\s*(?:->|→))",
+      "comment": "Lambda binder `{a, b, c} => body` (or arrow binder `{a, b, c} ->`) — a comma list of plain names directly before an arrow.",
+      "match": "(\\{)\\s*([A-Za-z_][A-Za-z0-9_']*(?:\\s*,\\s*[A-Za-z_][A-Za-z0-9_']*)*)\\s*(\\})(?=\\s*(?:=>|->|→))",
       "captures": {
         "2": {
           "patterns": [
@@ -164,7 +204,7 @@
     },
     "applications": {
       "comment": "Function-position identifiers, the Rust-like call-site yellow: an identifier glued to '(' or followed by a named-argument record. The exclusion list keeps keywords and decorator heads out.",
-      "match": "(?<![A-Za-z0-9_'.])()(?!(?:match|if|then|else|use|open|let|rec|sig|base|given|guard|test|true|false|t)(?![A-Za-z0-9_']))([a-z_][A-Za-z0-9_']*)(?=\\(|\\s*\\{[^}]*:=)",
+      "match": "(?<![A-Za-z0-9_'.])()(?!(?:match|if|else|by|use|open|export|raw|data|record|impl|mutual|let|rec|sig|base|given|guard|test|true|false|t)(?![A-Za-z0-9_']))([a-z_][A-Za-z0-9_']*)(?=\\(|\\s*\\{[^}]*:=)",
       "captures": {
         "1": {
           "patterns": [
@@ -177,12 +217,12 @@
     },
     "keywords": {
       "name": "keyword.control.disp",
-      "match": "(?<![A-Za-z0-9_'])(match|if|then|else)(?![A-Za-z0-9_'])"
+      "match": "(?<![A-Za-z0-9_'])(match|if|else|by)(?![A-Za-z0-9_'])"
     },
     "guard-policies": {
-      "comment": "std/relation guard policies — colored only inside a guard head (included from the declarations rule), plain values elsewhere",
+      "comment": "lib/guards.disp policies — colored only inside a guard head (included from the declarations rule), plain values elsewhere",
       "name": "storage.modifier.policy.disp",
-      "match": "(?<![A-Za-z0-9_'])(freeze|license_guard)(?![A-Za-z0-9_'])"
+      "match": "(?<![A-Za-z0-9_'])(freeze|equiv_guard|fn_equiv_guard|rel_guard|path_guard|iso_guard)(?![A-Za-z0-9_'])"
     },
     "constants": {
       "patterns": [
@@ -202,7 +242,7 @@
     },
     "numbers": {
       "name": "constant.numeric.disp",
-      "match": "(?<![A-Za-z0-9_'])[0-9]+(?![A-Za-z0-9_'])"
+      "match": "(?<![A-Za-z0-9_'])(?:0x[0-9a-fA-F]+u|[0-9]+\\.[0-9]+(?:[eE][+-]?[0-9]+)?|[0-9]+[eE][+-]?[0-9]+|[0-9]+u?)(?![A-Za-z0-9_'])"
     },
     "projection": {
       "match": "(\\.)\\s*([A-Za-z_][A-Za-z0-9_']*)",
@@ -215,10 +255,11 @@
       "patterns": [
         { "name": "keyword.operator.define.bind.disp", "match": ":=>" },
         { "name": "keyword.operator.define.disp", "match": ":=" },
-        { "name": "keyword.operator.comparison.disp", "match": "==" },
-        { "name": "keyword.operator.logical.disp", "match": "&&|\\|\\|" },
-        { "name": "keyword.operator.arrow.disp", "match": "->|→|=>" },
-        { "name": "keyword.operator.disp", "match": ":|=" }
+        { "name": "keyword.operator.comparison.disp", "match": "==|!=|<=\\.|>=\\.|<\\.|>\\.|<=|>=|<|>" },
+        { "name": "keyword.operator.logical.disp", "match": "&&|\\|\\||!" },
+        { "name": "keyword.operator.arrow.disp", "match": "<->|<-|->|→|=>|\\|>" },
+        { "name": "keyword.operator.arithmetic.disp", "match": "\\+\\+|\\+\\.|-\\.|\\*\\.|/\\.|\\+|-|\\*|/|%" },
+        { "name": "keyword.operator.disp", "match": "\\.\\.\\.|\\||\\?|:|=" }
       ]
     },
     "types": {

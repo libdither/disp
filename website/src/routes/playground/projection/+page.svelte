@@ -26,7 +26,6 @@
   import { eolSlotExtension, wrapEolSlot } from '$lib/editor/disp-language'
   import { editorDiagExtensions, setEditorDiags, type EditorDiag } from '$lib/playground/editor-ext'
   import {
-    DISP_DIALECT_VIEWS,
     FAMILIAR_SKIN_VIEWS,
     SYNTAX_VIEWS,
     classifyEscapeLines,
@@ -149,11 +148,11 @@ test swap({x, y} => x, 1, 2) = 2
 `
     },
     {
-      id: 'compact-dense',
-      label: 'Compact & Dense BiSyn',
-      blurb: 'Switch between Compact (\\x -> ..., if c ? a : b) and LLM-Dense prefix (? c a b, @ f x, ! lhs rhs) — both powered by syn_engine.wasm BiSyn!',
-      defaultView: 'compact',
-      source: `// Reversible BiSyn compression views (Compact & LLM-Dense)
+      id: 'paradigms',
+      label: 'APL · Shell · Forth · Math',
+      blurb: 'Project one Disp program across symbolic APL, POSIX Shell, postfix Forth, and KaTeX-rendered Math — and edit directly in any view.',
+      defaultView: 'apl',
+      source: `// One Disp program viewed across wildly different paradigms
 open use raw "../prelude.disp"
 
 inc := {x} => x + 1
@@ -168,7 +167,6 @@ test apply_twice(succ, 3) = 5
     }
   ]
 
-  const DIALECT_OPTIONS = DISP_DIALECT_VIEWS.filter((v) => v.id !== 'disp')
   const SKIN_OPTIONS = FAMILIAR_SKIN_VIEWS
   const PROJECTION_VIEW_ORDER: readonly SyntaxViewId[] = SYNTAX_VIEW_ORDER.filter((v) => v !== 'disp')
 
@@ -207,7 +205,7 @@ test apply_twice(succ, 3) = 5
 
   const activeShowcase = $derived(SHOWCASES.find((s) => s.id === showcaseId) ?? SHOWCASES[0])
   const viewMeta = $derived(SYNTAX_VIEWS.find((v) => v.id === viewId) ?? SYNTAX_VIEWS[1])
-  const showLegend = $derived(legendOverride ?? (viewId === 'compact' || viewId === 'dense'))
+  const showLegend = $derived(legendOverride ?? (viewId === 'apl' || viewId === 'forth' || viewId === 'math'))
   const passCount = $derived(outcome?.tests.filter((t) => t.pass).length ?? 0)
   const failCount = $derived(outcome?.tests.filter((t) => !t.pass).length ?? 0)
 
@@ -759,22 +757,7 @@ test apply_twice(succ, 3) = 5
       </div>
       <div class="wb-view-groups" role="tablist" aria-label="Target representation">
         <div class="wb-group">
-          <span class="wb-group-lbl" title="Same Disp semantics in compact or token-dense form">Dialects</span>
-          {#each DIALECT_OPTIONS as v (v.id)}
-            <button
-              role="tab"
-              class="wb-chip lang"
-              class:on={v.id === viewId}
-              aria-selected={v.id === viewId}
-              title={v.summary}
-              onclick={() => (viewId = v.id)}
-            >
-              {v.label}
-            </button>
-          {/each}
-        </div>
-        <div class="wb-group">
-          <span class="wb-group-lbl" title="Pure Disp expressions in familiar language syntax">Skins</span>
+          <span class="wb-group-lbl" title="Pure Disp expressions in familiar language syntax">Views</span>
           {#each SKIN_OPTIONS as v (v.id)}
             <button
               role="tab"

@@ -1,0 +1,8 @@
+entry = "main.d"
+sources = ["main.d"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = ["par"]
+backends = ["ldc2", "dmd"]
+profiles = ["opt"]
+# origin: plb:coro-prime-sieve/2.d

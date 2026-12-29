@@ -1,0 +1,229 @@
+id = "lean4"
+label = "Lean 4"
+family = "verified"
+safety_tier = 4
+runtime_kind = "aot"
+source_extensions = [".lean"]
+nix_shell = "lean4"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bsorry\\b",
+    "\\baxiom\\b",
+    "\\bnative_decide\\b",
+    "@\\[extern\\b",
+    "@\\[implemented_by\\b",
+    "\\bunsafe\\b",
+    "Task\\.spawn",
+    "IO\\.Process",
+]
+idiomatic_safe_ban = [
+    "\\bsorry\\b",
+    "\\baxiom\\b",
+    "\\bnative_decide\\b",
+    "@\\[extern\\b",
+    "@\\[implemented_by\\b",
+    "\\bunsafe\\b",
+    "IO\\.Process",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libdl\\.so",
+    "libgcc_s\\.so",
+    "libpthread\\.so",
+    "libstdc\\+\\+\\.so",
+    "libgmp\\.so",
+    "libuv\\.so",
+    "libssl\\.so",
+    "libcrypto\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libdl\\.so",
+    "libgcc_s\\.so",
+    "libpthread\\.so",
+    "libstdc\\+\\+\\.so",
+    "libgmp\\.so",
+    "libuv\\.so",
+    "libssl\\.so",
+    "libcrypto\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.lean]
+label = "Lean 4"
+binary = "lean"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["lean", "--version"]
+cache_env = {}
+
+[backends.lean.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--", "{srcs}",
+]
+
+[backends.lean.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O0",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O0",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O0",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.lean.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O2",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O2",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O2",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.lean.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O3",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O3",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O3",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.lean.profiles.verified]
+kind = "compile"
+requires_verified_source = true
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--verified",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O2",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--verified",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O2",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/lean4/build_lean.py",
+    "--verified",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--copt=-O2",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]

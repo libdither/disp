@@ -1,7 +1,7 @@
 // CodeMirror 6 grammar-derived autocomplete powered natively by Disp's `syn_engine.wasm`
-// (`vm_complete_at` from `lib/syntax/vm.disp`). Works identically across all 8 views
-// (`disp`, `compact`, `dense`, `haskell`, `rust`, `python`, `scheme`, `elixir`) with zero
-// per-language completion logic.
+// (`vm_complete_at` from `lib/syntax/vm.disp`). Works across all BiSyn-backed views
+// (`disp`, `haskell`, `rust`, `python`, `scheme`, `elixir`) with zero per-language
+// completion logic.
 
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
 import type { Extension } from '@codemirror/state'
@@ -11,21 +11,12 @@ import type { SyntaxViewId } from './syntax-view.ts'
 const TOKEN_PLACEHOLDERS = new Set(['<ident>', '<number>', '<string>', '<op>'])
 
 /// Extract the right-hand expression prefix on the current line when editing inside a binding
-/// (e.g. `not := {b} => if b ` -> `if b `, `= not ? b ` -> `? b `), falling back to the item slot.
-function extractCompletionSlice(lineBeforeCursor: string, viewId: SyntaxViewId): { slot: 'expr' | 'item'; prefix: string } {
+/// (e.g. `not := {b} => if b ` -> `if b `), falling back to the item slot.
+function extractCompletionSlice(lineBeforeCursor: string, _viewId: SyntaxViewId): { slot: 'expr' | 'item'; prefix: string } {
   const trimmed = lineBeforeCursor.trimStart()
   if (trimmed.length === 0) return { slot: 'item', prefix: '' }
 
-  // Dense item headers (`= name <expr>`, `: name T <expr>`, `! <expr> <expr>`)
-  if (viewId === 'dense') {
-    const mDef = trimmed.match(/^=\s+[A-Za-z_][A-Za-z0-9_]*\s+(.*)$/)
-    if (mDef) return { slot: 'expr', prefix: mDef[1] }
-    const mTest = trimmed.match(/^!\s+(.*)$/)
-    if (mTest) return { slot: 'expr', prefix: mTest[1] }
-    return { slot: 'item', prefix: trimmed }
-  }
-
-  // Common RHS separators across Disp / Compact / Haskell / Rust / Python / Elixir
+  // Common RHS separators across Disp / Haskell / Rust / Python / Elixir
   const rhsPatterns = [
     /^[^]*?:=\s*(.*)$/,
     /^[^]*?,\s*do:\s*(.*)$/,

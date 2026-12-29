@@ -54,25 +54,33 @@ test("publishes only a complete matched suite, in canonical order", () => {
   assert.throws(() => matchedResults(run))
 })
 
-test("the published native ledger and startup value come from the same raw pairs", () => {
+test("the published status summaries come directly from bench-suite.json with zero external CLBG/PLB calibration", () => {
   const website = (file: string) => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"))
   const run: NativeRun = website("static/benchmarks/native.json")
   const expected = matchedResults(run)
   const summary = website("src/lib/status/lang-hypervolume.json")
   const ledger = website("src/lib/status/status-numbers.json")
+  const suite = website("src/lib/status/bench-suite.json")
   assert.deepEqual(summary.dispNativeSummary.rows, expected)
   assert.equal(summary.dispNativeSummary.revision, run.revision)
   assert.deepEqual(ledger.dispNativeElf, expected)
-  assert.equal(ledger.dispD4[0].startupMs, expected.find(r => r.key === "helloworld")!.medianMs)
+  assert.deepEqual(ledger.external.clbg, [])
+  assert.deepEqual(ledger.external.plb, [])
   const variants = website("src/lib/status/benchmark-variants.json").byBenchmark
+  const matrixByTask = new Map<string, { gccMs: number; cells: Record<string, { ratio: number; gzBytes: number }> }>(
+    suite.runtimeMatrix.map((r: { task: string; gccMs: number; cells: Record<string, { ratio: number; gzBytes: number }> }) => [r.task, r]),
+  )
   for (const r of expected.filter(r => r.isClbg)) {
-    const entries: { id: string, langId: string, elapsedSec: number, calibrated?: boolean, gzBytes: number }[] = variants["d1:" + r.key]
-    const m = r.cEntry?.match(/-(gcc|clang)-(\d+)$/)
-    const anchor = (m && entries.find(v => v.id === `c:${m[1]}:${m[2]}`)) ??
-      entries.filter(v => v.langId === "c").reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
+    const m = matrixByTask.get(r.key)!
+    const dispCell = m.cells["disp"]!
+    const entries: { id: string; langId: string; elapsedSec: number; calibrated?: boolean; gzBytes: number }[] = variants["d1:" + r.key]
     const disp = entries.find(v => v.langId === "disp-today")!
-    assert.equal(disp.calibrated, true)
-    assert.ok(Math.abs(disp.elapsedSec - Math.max(0.01, anchor.elapsedSec * r.ratioVsC!)) < 0.05)
-    assert.equal(disp.gzBytes, r.dispGzBytes)
+    assert.equal(disp.calibrated, false)
+    assert.ok(Math.abs(disp.elapsedSec - (m.gccMs * dispCell.ratio) / 1000) < 0.002)
+    assert.equal(disp.gzBytes, dispCell.gzBytes)
   }
+  const dispLang = summary.languages.find((l: { id: string }) => l.id === "disp-today")!
+  assert.ok(dispLang.d1 && dispLang.d3 && dispLang.d4 && dispLang.d6, "Disp has direct D1, D3, D4, and D6 stats")
+  assert.ok(dispLang.compileMs > 0, "Disp has direct paired compileMs")
+  assert.equal(ledger.dispD4[0].startupMs, dispLang.d4.startupMs)
 })

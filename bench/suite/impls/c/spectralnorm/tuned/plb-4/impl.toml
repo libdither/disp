@@ -1,0 +1,9 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "plb-4"
+badges = ["par", "simd"]
+backends = ["gcc"]
+profiles = ["opt"]
+extra_flags = ["-fopenmp"]
+# origin: plb:spectral-norm/4.c

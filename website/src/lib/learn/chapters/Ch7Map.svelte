@@ -11,8 +11,9 @@
 
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
-    Everything else in the repository builds on the same 751-line verified core
-    (<code>core/kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
+    Everything else in the repository builds on the same 766-line verified core
+    (<code>core/kernel.disp</code>, alongside the 749-line minimal reference kernel
+    <code>core/min_kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">
     <thead>
@@ -85,8 +86,10 @@
   <Deep title="Bonus: refutation, CEGIS search, and why soundness is anchored externally">
     <p>
       Before proving an optimization equivalent, you can also <em>search</em> for counterexamples
-      over every binary tree (<code>lib/claim.disp</code>, <code>lib/trees.disp</code>). All four
-      modules support checked <code>open use</code> as well as fast raw bootstrap imports; this
+      over every binary tree (<code>lib/claim.disp</code>, <code>lib/trees.disp</code>; design notes
+      in <a href="https://github.com/libdither/disp/blob/main/research/CLAIMS_OVER_TREES.md" target="_blank" rel="noopener">CLAIMS_OVER_TREES.md</a>,
+      full walkthrough in <a href="https://github.com/libdither/disp/blob/main/GRADUAL.disp" target="_blank" rel="noopener">GRADUAL.disp</a>).
+      All four modules support checked <code>open use</code> as well as fast raw bootstrap imports; this
       demo loads them raw so it runs instantaneously in the browser:
     </p>
     <Code
@@ -103,9 +106,11 @@
     <p>
       Why anchor kernel soundness externally in Lean 4 and Rocq 9 instead of proving the checker
       sound inside itself? By <strong>Löb's theorem</strong>, no consistent checker can prove its
-      own soundness (<code>research/LOB_AND_CURRY.md</code>). Exporting the exact binary trees of
-      <code>core/kernel.disp</code> into <code>core/lean/</code> and <code>core/rocq/</code>
-      (<code>./core/verify.sh --strict</code>) gives the external anchor directly.
+      own soundness (<a href="https://github.com/libdither/disp/blob/main/research/LOB_AND_CURRY.md" target="_blank" rel="noopener">research/LOB_AND_CURRY.md</a>).
+      Exporting the exact binary trees of <code>core/kernel.disp</code> and
+      <code>core/min_kernel.disp</code> into <code>core/lean/</code> and <code>core/rocq/</code>
+      (<code>./core/verify.sh --strict</code>, <code>./core/verify_min.sh --strict</code>) gives the
+      external anchor directly.
     </p>
   </Deep>
 
@@ -126,10 +131,11 @@
       specs automatically.
     </li>
     <li>
-      <strong>Closing the remaining verification &amp; equality gaps:</strong> adding a second
-      independent accepting checker, verifying lowering past <code>WTModule</code> into native
-      machine code, and deciding whether to add a primitive cubical interval beyond library-encoded
-      observational/setoid paths.
+      <strong>Closing the remaining verification &amp; equality gaps:</strong> extending standalone C11
+      re-checking (<a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a>)
+      and Layer 2 refinement proofs to cover the full production frontend, verifying native ELF64
+      linking and runtime beyond individual lowered views, and deciding whether to add a primitive
+      cubical interval beyond library-encoded observational/setoid paths.
     </li>
     <li>
       <strong>Shrinking the Rust bootstrap.</strong> The first build still uses a second
@@ -173,10 +179,19 @@
     <p>
       <strong>Hands-on exercises:</strong> <a href="{base}/playground/?lesson=t1-leaf">Playground Guide</a> (Track 1: raw trees → algorithms; Track 2: type theory → verified rewrites).<br />
       <strong>Core specs &amp; proofs:</strong>
-      <a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a> &amp;
-      <a href="https://github.com/libdither/disp/blob/main/core/lean/Spec.lean" target="_blank" rel="noopener">core/lean/Spec.lean</a> (verified core),
       <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">SYNTAX.pdf</a> (grammar),
-      <a href="https://github.com/libdither/disp/blob/main/FOUNDATIONS.md" target="_blank" rel="noopener">FOUNDATIONS.md</a> (historical lineage &amp; open questions).<br />
+      <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a> (type system &amp; 10-tier extensions),
+      <a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a> &amp;
+      <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a> (verified cores),
+      <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a> (standalone C11 checkers),
+      <a href="https://github.com/libdither/disp/blob/main/core/lean/Spec.lean" target="_blank" rel="noopener">core/lean/Spec.lean</a>.<br />
+      <strong>Design &amp; research:</strong>
+      <a href="https://github.com/libdither/disp/blob/main/FOUNDATIONS.md" target="_blank" rel="noopener">FOUNDATIONS.md</a> (lineage &amp; open bets),
+      <a href="https://github.com/libdither/disp/blob/main/TYPE_SYSTEM_GOALS.md" target="_blank" rel="noopener">TYPE_SYSTEM_GOALS.md</a> (five design checks),
+      <a href="{base}/docs/research/THE_NATURE_OF_ABSTRACTION.pdf" data-sveltekit-reload target="_blank" rel="noopener">The Nature of Abstraction (PDF)</a>,
+      <a href="https://github.com/libdither/disp/blob/main/research/LOB_AND_CURRY.md" target="_blank" rel="noopener">LOB_AND_CURRY.md</a>,
+      <a href="https://github.com/libdither/disp/blob/main/research/CLAIMS_OVER_TREES.md" target="_blank" rel="noopener">CLAIMS_OVER_TREES.md</a>,
+      <a href="https://github.com/libdither/disp/blob/main/GRADUAL.disp" target="_blank" rel="noopener">GRADUAL.disp</a>.<br />
       <strong>Status, evaluators &amp; comparisons:</strong>
       <a href="{base}/status/">Status &amp; Benchmarks</a> ·
       <a href="{base}/evaluators/">Evaluators</a> ·

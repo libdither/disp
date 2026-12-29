@@ -148,8 +148,8 @@ def strip_comments(text: str, ext: str = "") -> str:
             i += 1
             continue
 
-        # Handle string literals (skip single-quote in Rust/OCaml where 'a is a lifetime/type var).
-        if ch == '"' or (ch == "'" and ext_l not in (".rs", ".ml", ".mli", ".fs", ".hs", ".disp")):
+        # Handle string literals (skip single-quote in Rust/OCaml/Lean where 'a or x' is not a string).
+        if ch == '"' or (ch == "'" and ext_l not in (".rs", ".ml", ".mli", ".fs", ".hs", ".disp", ".lean")):
             in_str = ch
             out.append(ch)
             i += 1
@@ -158,6 +158,12 @@ def strip_comments(text: str, ext: str = "") -> str:
         if use_c and ch == "/" and nxt == "*":
             in_block = True
             block_end = "*/"
+            i += 2
+            continue
+
+        if ext_l == ".lean" and ch == "/" and nxt == "-":
+            in_block = True
+            block_end = "-/"
             i += 2
             continue
 
@@ -618,8 +624,9 @@ def verify_scale_funcs_emitter(
     mem_max: str,
     timeout_s: int,
 ) -> dict[str, Any]:
-    """Verify stress_emitter.py across edit=none, leaf, shared, and bad."""
+    """Verify a compile-stress emitter across edit=none, leaf, shared, and bad."""
     res: dict[str, Any] = {
+        "task": scale_task.id,
         "lang": lang.id,
         "backend": backend.id,
         "profile": profile.name,
@@ -628,23 +635,24 @@ def verify_scale_funcs_emitter(
         "edits": {},
         "errors": [],
     }
-    if lang.stress_emitter is None or not lang.stress_emitter.exists():
+    emitter = lang.emitter_for(scale_task.id)
+    if emitter is None or not emitter.exists():
         res["passed"] = False
-        res["errors"].append("missing stress_emitter.py")
+        res["errors"].append(f"missing emitter for {scale_task.id}")
         return res
 
-    with tempfile.TemporaryDirectory(prefix=f"bench_scale_{lang.id}_") as td:
+    with tempfile.TemporaryDirectory(prefix=f"bench_{scale_task.id}_{lang.id}_") as td:
         root = Path(td)
         src_dir = root / "src"
         build_dir = root / "build"
         src_dir.mkdir()
         build_dir.mkdir()
-        out_path = build_dir / f"scale_funcs_{lang.id}_{backend.id}.bin"
+        out_path = build_dir / f"{scale_task.id}_{lang.id}_{backend.id}.bin"
 
         for edit in ("none", "leaf", "shared", "bad"):
             emit_cmd = [
                 sys.executable,
-                str(lang.stress_emitter),
+                str(emitter),
                 "--funcs",
                 str(scale_n),
                 "--modules",
@@ -948,6 +956,8 @@ def _run_verification_inner(
         for b_id, b_spec in lang.backends.items():
             if backends and b_id not in backends:
                 continue
+            if impl.backends and b_id not in impl.backends:
+                continue
             if available_backends.get((lang.id, b_id)) is None:
                 continue
             work_items.append((impl, lang, task, b_id, b_spec))
@@ -964,6 +974,8 @@ def _run_verification_inner(
         sel_profiles: list[schema.ProfileSpec] = []
         for p_name, p_spec in b_spec.profiles.items():
             if profiles and p_name not in profiles:
+                continue
+            if impl.profiles and p_name not in impl.profiles:
                 continue
             if p_spec.kind == "check":
                 continue
@@ -986,7 +998,7 @@ def _run_verification_inner(
             sel_profiles = [chosen] if chosen else sel_profiles[:1]
 
         for p_spec in sel_profiles:
-            cid = schema.make_cell_id(task.id, lang.id, b_id, p_spec.name, impl.track)
+            cid = schema.make_cell_id(task.id, lang.id, b_id, p_spec.name, impl.track, impl.variant)
             entry: dict[str, Any] = {
                 "cell_id": cid,
                 "task": task.id,
@@ -994,6 +1006,7 @@ def _run_verification_inner(
                 "backend": b_id,
                 "profile": p_spec.name,
                 "track": impl.track,
+                **({"variant": impl.variant} if impl.variant else {}),
                 "tiers": {},
                 "warnings": [],
                 "passed": True,
@@ -1287,41 +1300,46 @@ def _run_verification_inner(
                 "mismatches": mismatches,
             }
 
-    # scale_funcs emitter verification.
+    # Compile-stress emitter verification (scale_funcs, scale_generics, scale_types, ...).
     scale_reports: list[dict[str, Any]] = []
-    scale_task = all_tasks.get("scale_funcs")
-    if scale_task is not None and (tasks is None or "scale_funcs" in tasks):
-        scale_items: list[tuple[schema.LangSpec, schema.BackendSpec, schema.ProfileSpec]] = []
-        for l_id, l_spec in sorted(all_langs.items()):
-            if langs and l_id not in langs:
-                continue
-            if l_spec.stress_emitter is None:
-                continue
-            for b_id, b_spec in sorted(l_spec.backends.items()):
-                if backends and b_id not in backends:
+    stress_tasks = [
+        t_spec
+        for _, t_spec in sorted(all_tasks.items())
+        if t_spec.kind == "compile-stress" and (tasks is None or t_spec.id in tasks)
+    ]
+    if stress_tasks:
+        scale_items: list[tuple[schema.TaskSpec, schema.LangSpec, schema.BackendSpec, schema.ProfileSpec]] = []
+        for s_task in stress_tasks:
+            for l_id, l_spec in sorted(all_langs.items()):
+                if langs and l_id not in langs:
                     continue
-                if available_backends.get((l_id, b_id)) is None:
+                if l_spec.emitter_for(s_task.id) is None:
                     continue
-                # Pick dev profile (fastest compile) or first runnable profile.
-                p_spec = None
-                for pn in (profiles or ["dev", "opt", "max"]):
-                    cand = b_spec.profiles.get(pn)
-                    if cand and cand.kind != "check":
-                        p_spec = cand
-                        break
-                if p_spec is None:
-                    continue
-                scale_items.append((l_spec, b_spec, p_spec))
+                for b_id, b_spec in sorted(l_spec.backends.items()):
+                    if backends and b_id not in backends:
+                        continue
+                    if available_backends.get((l_id, b_id)) is None:
+                        continue
+                    # Pick dev profile (fastest compile) or first runnable profile.
+                    p_spec = None
+                    for pn in (profiles or ["dev", "opt", "max"]):
+                        cand = b_spec.profiles.get(pn)
+                        if cand and cand.kind != "check":
+                            p_spec = cand
+                            break
+                    if p_spec is None:
+                        continue
+                    scale_items.append((s_task, l_spec, b_spec, p_spec))
 
         def _run_scale_item(
-            s_item: tuple[schema.LangSpec, schema.BackendSpec, schema.ProfileSpec],
+            s_item: tuple[schema.TaskSpec, schema.LangSpec, schema.BackendSpec, schema.ProfileSpec],
         ) -> dict[str, Any]:
-            l_spec, b_spec, p_spec = s_item
+            s_task, l_spec, b_spec, p_spec = s_item
             return verify_scale_funcs_emitter(
                 l_spec,
                 b_spec,
                 p_spec,
-                scale_task,
+                s_task,
                 scale_n=scale_n,
                 disp_bin=disp_bin,
                 mem_max=mem_max,
@@ -1402,13 +1420,14 @@ def format_report(report: dict[str, Any]) -> str:
                 lines.append(f"    [T4 FAIL] {err}")
 
     if report["scale_funcs_emitter"]:
-        lines.append("\nscale_funcs Emitter Verification:")
+        lines.append("\nCompile-Stress Emitter Verification:")
         for sr in report["scale_funcs_emitter"]:
             st = "PASS" if sr["passed"] else "FAIL"
             edits = " ".join(
                 f"{k}={'OK' if v.get('passed') else 'FAIL'}" for k, v in sr["edits"].items()
             )
-            lines.append(f"  {sr['lang']}:{sr['backend']}:{sr['profile']} (N={sr['scale_n']})  {edits}  {st}")
+            stask = sr.get("task", "scale_funcs")
+            lines.append(f"  {stask}:{sr['lang']}:{sr['backend']}:{sr['profile']} (N={sr['scale_n']})  {edits}  {st}")
             for err in sr["errors"][:4]:
                 lines.append(f"    [FAIL] {err}")
 

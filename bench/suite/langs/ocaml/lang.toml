@@ -1,0 +1,252 @@
+id = "ocaml"
+label = "OCaml"
+family = "functional"
+safety_tier = 2
+runtime_kind = "aot"
+source_extensions = [".ml", ".mli"]
+nix_shell = "ocaml"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "Obj\\.magic",
+    "Obj\\.repr",
+    "Obj\\.obj",
+    "\\bDomain\\.",
+    "\\bThread\\.",
+    "\\bexternal\\s+",
+    "unsafe_get",
+    "unsafe_set",
+    "unsafe_blit",
+    "unsafe_fill",
+    "Sys\\.command",
+    "Unix\\.system",
+    "Unix\\.create_process",
+]
+idiomatic_safe_ban = [
+    "Obj\\.magic",
+    "Obj\\.repr",
+    "Obj\\.obj",
+    "\\bexternal\\s+",
+    "unsafe_get",
+    "unsafe_set",
+    "Sys\\.command",
+    "Unix\\.system",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.ocamlopt]
+label = "OCaml (ocamlopt)"
+binary = "ocamlopt"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["ocamlopt", "-version"]
+cache_env = {}
+
+[backends.ocamlopt.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.ocamlopt.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-inline 0",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-inline 0",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-inline 0",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ocamlopt.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O2",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O2",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O2",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ocamlopt.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -inline 100 -nodynlink",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -inline 100 -nodynlink",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlopt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -inline 100 -nodynlink",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ocamlc]
+label = "OCaml (ocamlc)"
+binary = "ocamlc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["ocamlc", "-version"]
+cache_env = {}
+
+[backends.ocamlc.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlc",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlc",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlc",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ocamlc.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlc",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlc",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "ocamlc",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]

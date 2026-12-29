@@ -40,7 +40,9 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's trusted core (<a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a>,
-    751 lines) is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
+    766 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
+    749 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
+    is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
     <strong>it runs your program on symbolic unknowns and checks an explicit effect-tree proof.</strong>
   </p>
 
@@ -54,7 +56,7 @@
   <TraceWidget
     title="Inside one typecheck"
     codeTitle="bool_to_nat : Bool -> Nat"
-    intro="An untrusted cert-generator proposes proof ops; the 751-line verified core replays them on a symbolic tree machine."
+    intro="An untrusted cert-generator proposes proof ops; the 766-line verified core replays them on a symbolic tree machine."
     frames={checkFrames}
   />
   <p>
@@ -80,29 +82,35 @@
     </li>
   </ul>
   <p>
-    The proof verifier itself is built from five composable algebraic-effect handlers
-    (<code>h_pure</code>, <code>h_pi</code>, <code>h_univ</code>, <code>h_ind</code>,
-    <code>h_w</code>) over a flat 15-op <code>ProofOp</code> union. Stacking subsets of handlers
-    gives explicit capability rows (<code>ROW_PURE</code>, <code>ROW_BASE</code>,
-    <code>ROW_IND</code>, <code>ROW_FULL</code>) so a module can opt into only the logical strength
-    it needs.
+    The proof verifier itself is built from eight composable algebraic-effect families
+    (<code>PureOp</code>, <code>PiOp</code>, <code>UnivOp</code>, <code>IndOp</code>,
+    <code>WOp</code>, <code>TreeRecOp</code>, <code>WRecOp</code>, and opt-in
+    <code>IntensionalOp</code>) over a 19-op <code>ProofOp</code> union. Stacking subsets of
+    handlers gives explicit capability rows (<code>ROW_PURE</code>, <code>ROW_BASE</code>,
+    <code>ROW_DATA</code>, <code>ROW_IND</code>, <code>ROW_FULL</code>, <code>ROW_ELIM</code>,
+    <code>ROW_HYBRID</code>, <code>ROW_INTENSIONAL</code>) so a module can opt into only the
+    logical strength it needs.
   </p>
-  <Deep title="How the 751-line core stays sound (and how it is proved)">
+  <Deep title="How the 766-line core stays sound (and how it is proved)">
     <p>
       Inside <code>core/sym_machine.disp</code>, concrete values are unforgeable stems
-      <code>t(x)</code> while symbolic expressions use numeral-tagged <code>Val</code> variants
-      (<code>VStem</code>, <code>VFork</code>, <code>VSym</code>, <code>VCall</code>). User
+      <code>t(x)</code> while symbolic expressions use tagged <code>Val</code> variants
+      (<code>VStem</code>, <code>VFork</code>, <code>VSym</code>, <code>VEq1</code>). User
       combinators can never forge a <code>Val.VSym</code> handle or bypass the symbolic machine's
-      16 context layers (<code>LPred</code>, <code>LEq</code>, <code>LSubst</code>,
-      <code>LPi</code>, <code>LRec</code>, <code>LUniv</code>, <code>LAbs</code>, <code>LW</code>,
-      …).
+      environment views (<code>LSubst</code>, <code>LMemo</code>, <code>LPred</code>,
+      <code>LEq</code>, <code>LNeq</code>, <code>LPi</code>, <code>LUniv</code>,
+      <code>LRec</code>, <code>LW</code>, <code>LTyped</code>, <code>LValid</code>).
     </p>
     <p>
       The core engine is op-agnostic and enforces one iron rule: <code>eff_pure(_)</code>
       <strong>never closes a goal</strong>. Every branch must terminate in a verified handler rule.
       Soundness is proved directly on the <strong>actual exported binary trees</strong> of
-      <code>core/kernel.disp</code> (1,596 lines across <code>core/*.disp</code>, hash-pinned in
-      <code>core/kernel.lock.json</code>) in two independent proof assistants:
+      <code>core/kernel.disp</code> (1,365 lines across active <code>core/*.disp</code>, hash-pinned
+      in <code>core/kernel.lock.json</code>) and the standalone minimal reference kernel
+      <code>core/min_kernel.disp</code> (819 lines with <code>primitives.disp</code>, re-checked by
+      two standalone C11 checkers in
+      <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a>)
+      in two independent proof assistants:
     </p>
     <ul>
       <li>
@@ -129,7 +137,7 @@
         <tr><td>Set theory</td><td>a set</td><td>primitive membership <span class="math">v ∈ T</span></td></tr>
         <tr><td>Martin-Löf (Lean, Rocq, Agda)</td><td>a syntactic type</td><td>a derivation <span class="math">Γ ⊢ v : T</span> in a host-language kernel</td></tr>
         <tr><td>NuPRL</td><td>a predicate over untyped λ-terms</td><td>tactics over opaque λ-terms (observed only by running)</td></tr>
-        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 751-line Lean/Rocq-verified core inside disp</td></tr>
+        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 766-line Lean/Rocq-verified core inside disp</td></tr>
       </tbody>
     </table>
     <p>

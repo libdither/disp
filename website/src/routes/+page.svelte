@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { flushSync, onDestroy, onMount } from "svelte";
   import type { PageProps } from "./$types";
   import { base } from "$app/paths";
   import TreeRules from "$lib/components/TreeRules.svelte";
@@ -11,7 +11,14 @@
   import { disp } from "$lib/disp/client.svelte";
   import type { RunOutcome } from "$lib/disp/protocol";
   import Elapsed from "$lib/components/Elapsed.svelte";
-  import { SYNTAX_VIEW_ORDER, tokenizeViewLine, type SyntaxViewId } from "$lib/editor/syntax-view";
+  import {
+    SYNTAX_VIEW_ORDER,
+    classifyEscapeLines,
+    tokenizeEscapeLine,
+    tokenizeViewLine,
+    type SyntaxViewId,
+  } from "$lib/editor/syntax-view";
+  import { renderMathLineHtml } from "$lib/editor/math-katex";
   import {
     createContinuousMorphOverlay,
     measureProjectedViewOffscreen,
@@ -47,6 +54,9 @@
   );
   const activeText = $derived(activePreset.views[activeSyntax]);
   const activeLines = $derived(activeText.split("\n"));
+  const activeEscapes = $derived(
+    activeSyntax === "disp" ? new Map() : classifyEscapeLines(activeLines),
+  );
   const importColumns = $derived(
     Math.max(...Object.values(activePreset.views).map((text) => text.indexOf("\n"))),
   );
@@ -86,6 +96,7 @@
   }
 
   async function run() {
+    carouselRef?.pause();
     if (running) return;
     clearRun();
     const id = runId;
@@ -112,18 +123,26 @@
   }
 
   function toggleBroken() {
+    carouselRef?.pause();
     stopMorph();
     broken = !broken;
     void run();
   }
 
   // ---- Real Playground `view-morph.ts` wiring for 60fps continuous scrubbing ----
+  let carouselRef: { pause(): void } | undefined;
+  let codeStageWrapEl: HTMLDivElement | undefined = $state();
   let codeStageEl: HTMLDivElement | undefined = $state();
   let codeLinesEl: HTMLDivElement | undefined = $state();
 
   let scrubOverlay: ContinuousMorphOverlay | null = null;
   let scrubSnaps: ViewMorphSnapshot[] = [];
   let cancelMorph: (() => void) | null = null;
+  let cachedSnaps: ViewMorphSnapshot[] = [];
+  let cachedSnapsKey = "";
+  let measuredMinHeight = $state<number | null>(null);
+  let stageWrapWidth = $state(0);
+  let fontsEpoch = $state(0);
 
   function stopMorph() {
     cancelMorph?.();
@@ -133,44 +152,98 @@
     scrubSnaps = [];
   }
 
+  function measureAllViews(): ViewMorphSnapshot[] {
+    if (!codeLinesEl) return [];
+    const wrapW = Math.round(
+      (codeStageWrapEl ?? codeLinesEl).getBoundingClientRect().width,
+    );
+    const fontSize = getComputedStyle(codeLinesEl).fontSize;
+    const key = `${activePreset.id}:${broken ? 1 : 0}:${perfByLine.size > 0 ? 1 : 0}:${wrapW}:${fontSize}:${fontsEpoch}`;
+    if (
+      cachedSnapsKey === key &&
+      cachedSnaps.length === SYNTAX_VIEW_ORDER.length
+    ) {
+      return cachedSnaps;
+    }
+    const snaps = SYNTAX_VIEW_ORDER.map((syn) =>
+      measureProjectedViewOffscreen(
+        codeLinesEl!,
+        syn,
+        activePreset.views[syn],
+        activePreset.spans[syn],
+      ),
+    );
+    cachedSnaps = snaps;
+    cachedSnapsKey = key;
+    measuredMinHeight = Math.ceil(
+      Math.max(...snaps.map((s) => s.contentHeight)),
+    );
+    return snaps;
+  }
+
+  onMount(() => {
+    let roRaf = 0;
+    let ro: ResizeObserver | undefined;
+    if (codeStageWrapEl && typeof ResizeObserver !== "undefined") {
+      // Defer offscreen re-measurement past ResizeObserver delivery so Chromium finishes
+      // propagating media/container font-size changes to `.cline-src` before forced layout.
+      ro = new ResizeObserver(() => {
+        if (roRaf) return;
+        roRaf = requestAnimationFrame(() => {
+          roRaf = 0;
+          const w = Math.round(
+            codeStageWrapEl?.getBoundingClientRect().width ?? 0,
+          );
+          if (w > 0 && w !== stageWrapWidth) stageWrapWidth = w;
+        });
+      });
+      ro.observe(codeStageWrapEl);
+    }
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        fontsEpoch++;
+      });
+    }
+    return () => {
+      cancelAnimationFrame(roRaf);
+      ro?.disconnect();
+    };
+  });
+
+  $effect(() => {
+    // Recompute the wrapped max-height envelope whenever preset, wrapping mode, width, or fonts settle.
+    void activePreset;
+    void broken;
+    void perfByLine.size;
+    void stageWrapWidth;
+    void fontsEpoch;
+    if (!codeLinesEl) return;
+    measureAllViews();
+  });
+
   function handleSyntaxScrubStart(): boolean {
     if (!codeStageEl || !codeLinesEl) return false;
     stopMorph();
-    const snaps: ViewMorphSnapshot[] = [];
-    for (const syn of SYNTAX_VIEW_ORDER) {
-      snaps.push(
-        measureProjectedViewOffscreen(
-          codeLinesEl,
-          syn,
-          activePreset.views[syn],
-        ),
-      );
-    }
-    scrubSnaps = snaps;
+    scrubSnaps = measureAllViews();
+    if (scrubSnaps.length === 0) return false;
     scrubOverlay = createContinuousMorphOverlay(codeLinesEl, codeStageEl);
     return true;
   }
 
   function handleSyntaxScrub(g: number) {
     if (!scrubOverlay || scrubSnaps.length === 0) return;
-    const last = scrubSnaps.length - 1;
-    let over = 0;
-    let clamped = g;
-    if (g < 0) {
-      over = g;
-      clamped = 0;
-    } else if (g > last) {
-      over = g - last;
-      clamped = last;
-    }
-    const lo = Math.max(0, Math.min(last, Math.floor(clamped)));
-    const hi = Math.max(0, Math.min(last, Math.ceil(clamped)));
-    const frac = lo === hi ? 0 : clamped - lo;
-    scrubOverlay.renderPair(scrubSnaps[lo], scrubSnaps[hi], frac, over);
+    const n = scrubSnaps.length;
+    const mod = ((g % n) + n) % n;
+    const lo = Math.floor(mod) % n;
+    const hi = (lo + 1) % n;
+    const frac = mod - Math.floor(mod);
+    scrubOverlay.renderPair(scrubSnaps[lo], scrubSnaps[hi], frac, 0);
   }
 
   function handleSyntaxScrubEnd(target: SyntaxViewId) {
-    activeSyntax = target;
+    flushSync(() => {
+      activeSyntax = target;
+    });
     scrubOverlay?.destroy();
     scrubOverlay = null;
     scrubSnaps = [];
@@ -184,22 +257,26 @@
       return;
     }
     stopMorph();
-    const before = measureProjectedViewOffscreen(
-      codeLinesEl,
-      activeSyntax,
-      activePreset.views[activeSyntax],
-    );
-    const after = measureProjectedViewOffscreen(
-      codeLinesEl,
-      next,
-      activePreset.views[next],
-    );
-    activeSyntax = next;
-    cancelMorph = playDomViewMorph(codeLinesEl, codeStageEl, before, after, 420);
+    const snaps = measureAllViews();
+    const before = snaps[SYNTAX_VIEW_ORDER.indexOf(activeSyntax)];
+    const after = snaps[SYNTAX_VIEW_ORDER.indexOf(next)];
+    flushSync(() => {
+      activeSyntax = next;
+    });
+    if (before && after) {
+      cancelMorph = playDomViewMorph(
+        codeLinesEl,
+        codeStageEl,
+        before,
+        after,
+        420,
+      );
+    }
   }
 
   function handlePresetSelect(id: HomepagePresetId) {
     if (id === activePresetId) return;
+    carouselRef?.pause();
     clearRun();
     stopMorph();
     broken = false;
@@ -309,8 +386,9 @@
       <div class="code-naked">
         <div class="carousel-row">
           <SyntaxCarousel
+            bind:this={carouselRef}
             value={activeSyntax}
-            autoplay={false}
+            autoplay={true}
             showPlay={true}
             openHref={playgroundHref}
             openTitle="Open this preset in Playground"
@@ -466,20 +544,26 @@
           {/if}
         </div>
 
-        <div class="code-stage-wrap">
+        <div class="code-stage-wrap" bind:this={codeStageWrapEl}>
           <div
             class="code-stage"
             class:annotated={perfByLine.size > 0}
             bind:this={codeStageEl}
             style="min-height: calc({presetMaxLines} * var(--line-h) + 10px);"
           >
-            <div class="code-lines" bind:this={codeLinesEl}>
+            <div
+              class="code-lines"
+              bind:this={codeLinesEl}
+              style:min-height={measuredMinHeight ? `${measuredMinHeight}px` : undefined}
+            >
               {#each activeLines as line, idx (idx)}
-                {@const toks = tokenizeViewLine(line, activeSyntax)}
+                {@const escKind = activeEscapes.get(idx + 1)}
+                {@const katexHtml = activeSyntax === "math" ? renderMathLineHtml(line, Boolean(escKind)) : null}
+                {@const toks = katexHtml ? [] : escKind ? tokenizeEscapeLine(line, escKind) : tokenizeViewLine(line, activeSyntax)}
                 {@const perf = perfByLine.get(idx)}
-                <div class="cline">
+                <div class="cline" class:katex-line={Boolean(katexHtml)}>
                   <span class="cline-src"
-                    >{#if line.length === 0}&nbsp;{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
+                    >{#if line.length === 0}&nbsp;{:else if katexHtml}<span class="math-katex-line">{@html katexHtml}</span>{:else}{#each toks as tk, j (j)}{#if tk.role === "var"}{tk.text}{:else}<span
                             class="svp-tok-{tk.role}">{tk.text}</span
                           >{/if}{/each}{/if}</span
                   >
@@ -950,7 +1034,7 @@
   }
   .code-lines {
     font-family: inherit;
-    font-size: inherit;
+    font-size: var(--code-size);
     line-height: var(--line-h);
     color: var(--hl-var);
     white-space: pre;
@@ -958,7 +1042,16 @@
   }
   .cline {
     height: var(--line-h);
+    font-size: var(--code-size);
     line-height: var(--line-h);
+  }
+  .cline.katex-line {
+    height: auto;
+    min-height: var(--line-h);
+  }
+  .cline-src,
+  .cline-src > span {
+    font-size: var(--code-size);
   }
   .perf-row {
     margin-left: auto;

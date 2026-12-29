@@ -1,0 +1,8 @@
+entry = "main.cjs"
+sources = ["main.cjs"]
+tracks = ["tuned"]
+variant = "clbg-node-6"
+badges = ["par"]
+backends = ["node"]
+profiles = ["opt"]
+# origin: benchmarksgame:binarytrees-node-6.html

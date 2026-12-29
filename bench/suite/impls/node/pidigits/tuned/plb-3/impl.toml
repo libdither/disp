@@ -1,0 +1,8 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["tuned"]
+variant = "plb-3"
+badges = []
+backends = ["node"]
+profiles = ["opt"]
+# origin: plb:pidigits/3.js

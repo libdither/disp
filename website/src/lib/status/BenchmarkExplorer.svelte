@@ -50,6 +50,7 @@
   let suiteFilter = $state<'all' | DomainId>('all')
   let showAllVariants = $state(true)
   let localSafeOnly = $state(false)
+  let trackFilter = $state<string>('all')
   let query = $state('')
 
   type SortCol =
@@ -60,6 +61,9 @@
     | 'speedRatio'
     | 'memMb'
     | 'gzBytes'
+    | 'compileMs'
+    | 'coldMs'
+    | 'incrLeafMs'
     | 'rps'
     | 'latAvgMs'
     | 'latMaxMs'
@@ -75,6 +79,7 @@
     const bm = activeBenchmark
     if (!bm) return
     query = ''
+    trackFilter = 'all'
     localSafeOnly = strictSafe
     if (suiteFilter !== 'all' && suiteFilter !== bm.domain) {
       suiteFilter = bm.domain
@@ -87,6 +92,9 @@
       sortDir = -1
     } else if (bm.domain === 'd3' || bm.domain === 'd4') {
       sortCol = 'timeMs'
+      sortDir = 1
+    } else if (bm.domain === 'd6') {
+      sortCol = 'incrLeafMs'
       sortDir = 1
     } else {
       sortCol = 'passPct'
@@ -155,6 +163,7 @@
   })
 
   const hasUnsafeVariants = $derived(Boolean(variants?.some(v => v.safe === false)))
+  const availableTracks = $derived(Array.from(new Set((variants ?? []).map(v => v.track).filter((x): x is string => Boolean(x)))).sort())
 
   const filteredAndSortedVariants = $derived.by(() => {
     const src = variants ?? []
@@ -162,15 +171,16 @@
     const effSafe = strictSafe || localSafeOnly
     let list = src.filter(r => {
       if (effSafe && r.safe === false) return false
+      if (trackFilter !== 'all' && r.track !== trackFilter) return false
       if (!showAllVariants && !r.isBestForLang) return false
       if (q && !r.langLabel.toLowerCase().includes(q) && !r.variant.toLowerCase().includes(q)) return false
       return true
     })
 
-    if (!showAllVariants && effSafe) {
+    if (!showAllVariants && (effSafe || trackFilter !== 'all')) {
       const seen = new Set(list.map(r => r.langId))
       for (const r of src) {
-        if (r.safe === false || seen.has(r.langId)) continue
+        if ((effSafe && r.safe === false) || (trackFilter !== 'all' && r.track !== trackFilter) || seen.has(r.langId)) continue
         if (q && !r.langLabel.toLowerCase().includes(q) && !r.variant.toLowerCase().includes(q)) continue
         list.push(r)
         seen.add(r.langId)
@@ -184,6 +194,9 @@
         case 'speedRatio': return r.speedRatio ?? null
         case 'memMb': return r.memMb ?? null
         case 'gzBytes': return r.gzBytes ?? null
+        case 'compileMs': return r.compileMs ?? null
+        case 'coldMs': return r.coldMs ?? null
+        case 'incrLeafMs': return r.incrLeafMs ?? null
         case 'rps': return r.rps ?? null
         case 'latAvgMs': return r.latAvgMs ?? null
         case 'latMaxMs': return r.latMaxMs ?? null
@@ -210,6 +223,8 @@
   const uniqueLangCount = $derived(new Set((variants ?? []).map(v => v.langId)).size)
 
   function fmtSec(s: number): string {
+    if (s < 0.1) return `${(s * 1000).toFixed(1)} ms`
+    if (s < 1) return `${Math.round(s * 1000)} ms`
     return s < 10 ? `${s.toFixed(2)} s` : `${s.toFixed(1)} s`
   }
 
@@ -256,6 +271,9 @@
     } else if (bm.domain === 'd3' || bm.domain === 'd4') {
       if (r.timeMs != null) parts.push(fmtMs(r.timeMs))
       if (r.memMb != null) parts.push(fmtMb(r.memMb))
+    } else if (bm.domain === 'd6') {
+      if (r.incrLeafMs != null) parts.push(`${fmtMs(r.incrLeafMs)} leaf`)
+      if (r.coldMs != null) parts.push(`${fmtMs(r.coldMs)} cold`)
     } else {
       if (r.passPct != null) parts.push(`${r.passPct.toFixed(1)}%`)
       if (r.tcbLoc != null) parts.push(`${fmtLoc(r.tcbLoc)} LOC`)
@@ -289,7 +307,7 @@
       <button type="button" role="tab" aria-selected={suiteFilter === 'all'} class="mini-btn" class:active={suiteFilter === 'all'} onclick={() => (suiteFilter = 'all')}>
         All ({suiteCounts.all ?? 0})
       </button>
-      {#each (['d1', 'd2', 'd3', 'd4', 'd5'] as DomainId[]) as did}
+      {#each (['d1', 'd2', 'd3', 'd4', 'd5', 'd6'] as DomainId[]) as did}
         <button type="button" role="tab" aria-selected={suiteFilter === did} class="mini-btn" class:active={suiteFilter === did} onclick={() => (suiteFilter = did)}>
           {domainById.get(did)?.short ?? did} ({suiteCounts[did] ?? 0})
         </button>
@@ -390,6 +408,15 @@
                 bind:value={query}
               />
 
+              {#if availableTracks.length > 1}
+                <div class="mode-switch" role="group" aria-label="Track filter">
+                  <button type="button" class="mini-btn" class:active={trackFilter === 'all'} onclick={() => (trackFilter = 'all')}>All tracks</button>
+                  {#each availableTracks as tr}
+                    <button type="button" class="mini-btn" class:active={trackFilter === tr} onclick={() => (trackFilter = tr)}>{tr}</button>
+                  {/each}
+                </div>
+              {/if}
+
               {#if hasUnsafeVariants}
                 <label class="safe-chk mono">
                   <input type="checkbox" bind:checked={localSafeOnly} disabled={strictSafe} />
@@ -418,6 +445,7 @@
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('speedRatio', 1)}>Slowdown{sortArrow('speedRatio')}</button></th>
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('memMb', 1)}>Memory{sortArrow('memMb')}</button></th>
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('gzBytes', 1)}>Code Size{sortArrow('gzBytes')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('compileMs', 1)}>Compile{sortArrow('compileMs')}</button></th>
                       {:else if bm.domain === 'd2'}
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('rps', -1)}>Throughput{sortArrow('rps')}</button></th>
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('latAvgMs', 1)}>Avg Lat{sortArrow('latAvgMs')}</button></th>
@@ -426,6 +454,9 @@
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('timeMs', 1)}>Time{sortArrow('timeMs')}</button></th>
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('speedRatio', 1)}>Slowdown{sortArrow('speedRatio')}</button></th>
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('memMb', 1)}>Memory{sortArrow('memMb')}</button></th>
+                      {:else if bm.domain === 'd6'}
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('incrLeafMs', 1)}>Leaf Edit CPU{sortArrow('incrLeafMs')}</button></th>
+                        <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('coldMs', 1)}>Cold Build CPU{sortArrow('coldMs')}</button></th>
                       {:else}
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('passPct', -1)}>Pass Rate{sortArrow('passPct')}</button></th>
                         <th class="r sortable"><button type="button" class="sort-btn" onclick={() => setSort('tcbLoc', 1)}>Kernel LOC{sortArrow('tcbLoc')}</button></th>
@@ -473,6 +504,7 @@
                           <td class="r mono muted">{r.speedRatio != null ? `${r.speedRatio < 10 ? r.speedRatio.toFixed(2) : r.speedRatio.toFixed(1)}×` : '—'}</td>
                           <td class="r mono">{r.memMb != null ? fmtMb(r.memMb) : '—'}</td>
                           <td class="r mono">{r.gzBytes != null ? `${r.gzBytes.toLocaleString()} B` : '—'}</td>
+                          <td class="r mono muted">{r.compileMs != null ? fmtMs(r.compileMs) : '—'}</td>
                         {:else if bm.domain === 'd2'}
                           <td class="r mono bold">{r.rps != null ? fmtRps(r.rps) : '—'}</td>
                           <td class="r mono">{r.latAvgMs != null ? `${r.latAvgMs.toFixed(2)} ms` : '—'}</td>
@@ -481,6 +513,9 @@
                           <td class="r mono bold">{r.timeMs != null ? fmtMs(r.timeMs) : '—'}</td>
                           <td class="r mono muted">{r.speedRatio != null ? `${r.speedRatio < 10 ? r.speedRatio.toFixed(2) : r.speedRatio.toFixed(1)}×` : '—'}</td>
                           <td class="r mono">{r.memMb != null ? fmtMb(r.memMb) : '—'}</td>
+                        {:else if bm.domain === 'd6'}
+                          <td class="r mono bold">{r.incrLeafMs != null ? fmtMs(r.incrLeafMs) : '—'}</td>
+                          <td class="r mono">{r.coldMs != null ? fmtMs(r.coldMs) : '—'}</td>
                         {:else}
                           <td class="r mono bold">{r.passPct != null ? `${r.passPct.toFixed(1)}%` : '12/12 pilot'}</td>
                           <td class="r mono">{r.tcbLoc != null ? `${fmtLoc(r.tcbLoc)} LOC` : '—'}</td>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Component } from 'svelte'
   import { onMount } from 'svelte'
+  import { base } from '$app/paths'
   import {
     layoutTrustPoset,
     type TrustNodeIn,
@@ -253,8 +254,10 @@
       </button>
     </div>
     {#if gData}
-      <span class="mono muted" style="font-size:0.72rem">
-        {soundCheckers.length} kernels · {bareAnchorCheckers.length}+{axiomAnchorCheckers.length} anchors · {rejectedCheckers.length} refuted
+      <span class="mono muted" style="font-size:0.72rem;display:inline-flex;gap:0.65rem;align-items:center;flex-wrap:wrap">
+        <span>{soundCheckers.length} kernels · {bareAnchorCheckers.length}+{axiomAnchorCheckers.length} anchors · {rejectedCheckers.length} refuted</span>
+        <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>
+        <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">C checkers</a>
       </span>
     {/if}
   </div>

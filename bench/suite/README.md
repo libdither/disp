@@ -1,6 +1,6 @@
 # Disp Cross-Language Benchmark Suite (`bench/suite/`)
 
-Cross-language compiler and runtime benchmark harness for Disp and comparison languages (C, Rust, Zig, D, Node.js, and future plugins). Every manifest and shard follows the v1 schema in [SCHEMA.md](SCHEMA.md).
+Cross-language compiler and runtime benchmark harness for Disp and comparison languages (C, Rust, Zig, D, Go, OCaml, Lean 4, Node.js, and future plugins). Every manifest and shard follows the v1 schema in [SCHEMA.md](SCHEMA.md).
 
 ## Architecture Overview
 
@@ -10,18 +10,18 @@ Each benchmark measurement is keyed by `task:lang:backend:profile:track`:
 
 | Axis | Meaning | Examples |
 | --- | --- | --- |
-| `task` | Problem spec + deterministic oracle (`tasks/<task>/`) | `helloworld`, all 10 CLBG tasks (`fannkuchredux`, `binarytrees`, `mandelbrot`, `nbody`, `spectralnorm`, `fasta`, `revcomp`, `knucleotide`, `regexredux`, `pidigits`), 3 real-world D3 tasks (`lru`, `merkletrees`, `json_serde`), and `scale_funcs` |
-| `lang` | Language plugin & safety tier (`T0` manual/UB to `T4` formally verified) | `disp`, `c`, `rust`, `zig`, `d`, `node` |
-| `backend` | Concrete compiler or runtime from `langs/<lang>/lang.toml` | `disp`, `gcc`, `clang`, `tcc`, `rustc`, `zig`, `ldc2`, `dmd`, `node` |
+| `task` | Problem spec + deterministic oracle (`tasks/<task>/`) | `helloworld`, all 10 CLBG tasks (`fannkuchredux`, `binarytrees`, `mandelbrot`, `nbody`, `spectralnorm`, `fasta`, `revcomp`, `knucleotide`, `regexredux`, `pidigits`), 3 real-world D3 tasks (`lru`, `merkletrees`, `json_serde`), and 3 compile-stress tasks (`scale_funcs`, `scale_generics`, `scale_types`) |
+| `lang` | Language plugin & safety tier (`T0` manual/UB to `T4` formally verified) | `disp`, `c`, `rust`, `zig`, `d`, `go`, `ocaml`, `lean4`, `node` |
+| `backend` | Concrete compiler or runtime from `langs/<lang>/lang.toml` | `disp`, `gcc`, `clang`, `tcc`, `rustc`, `zig`, `ldc2`, `dmd`, `go`, `ocamlopt`, `ocamlc`, `lean`, `node` |
 | `profile` | Build/execution mode | `check`, `dev`, `opt`, `max`, `verified`, `unsafe` |
 | `track` | Fairness and constraint tier | `strict-algo`, `idiomatic-safe`, `verified`, `tuned` |
 
 ### 4 Compilation Scenarios
 
-1. **Cold build (`cold-build` / `cold-disk`)** — fresh isolated `{build_dir}` per trial with compiler caches disabled; measures full from-scratch compile wall time, CPU time, peak RSS, hardware counters, and output binary size.
+1. **Cold build (`cold-build` / `cold-disk`)** — fresh isolated application `{build_dir}` per trial with local caches disabled (global toolchain caches such as `GOCACHE` and `ZIG_GLOBAL_CACHE_DIR` are primed outside measurement so cold builds time application compilation rather than one-time stdlib builds); measures full from-scratch compile wall time, CPU time, peak RSS, hardware counters, and output binary size.
 2. **Incremental edits (`incr-unchanged`, `incr-leaf`, `incr-shared`, `bad-edit`)** — reuses `{build_dir}` across controlled single-file edits (no-op, leaf function edit, shared helper edit, and intentional compile error) to measure incremental rebuild and error-reporting latency.
 3. **Check-only (`check`)** — syntax/type checking without codegen (e.g. `gcc -fsyntax-only`, `rustc --emit=metadata`, `zig ast-check`).
-4. **Parametric compile-stress (`scale_funcs`)** — each language's `stress_emitter.py` generates `N` functions across `M` modules chained into an exact 64-bit wrapping checksum (defeating dead-code elimination) to measure `µs/function`, `LOC/s`, bytes/function, and scaling exponent `O(N^alpha)`.
+4. **Parametric compile-stress (`scale_funcs`, `scale_generics`, `scale_types`)** — each language's `[stress_emitters]` generators emit `N` functions, generic/functor/typeclass instantiations, or chained nominal types (plus kernel-checked proof leaves on T4 `disp` and `lean4`) across `M` modules into an exact 64-bit wrapping checksum (defeating dead-code elimination) to measure `µs/unit`, `LOC/s`, bytes/unit, and scaling exponent `O(N^alpha)`.
 
 ### 4 Constraint Tracks
 
@@ -58,10 +58,10 @@ Before benchmarking, `bench/suite/harness/verify.py` gates every implementation 
 [flake.nix](flake.nix) provides reproducible toolchains for both `x86_64-linux` and `aarch64-linux` (DMD is included on `x86_64-linux` only; LDC is included on both):
 
 ```bash
-# Enter the full toolchain shell (harness + C + Rust + Zig + D + Node)
+# Enter the full toolchain shell (harness + C + Rust + Zig + D + Go + OCaml + Lean 4 + Node)
 nix develop ./bench/suite
 
-# Or pick a single modular shell: harness | c | rust | zig | d | node
+# Or pick a single modular shell: harness | c | rust | zig | d | go | ocaml | lean4 | node
 nix develop ./bench/suite#c
 nix develop ./bench/suite#rust
 
@@ -78,7 +78,7 @@ nix flake check --no-write-lock-file --override-input nixpkgs flake:nixpkgs ./be
 
 ### OCI Container (Optional, Podman or Docker)
 
-[Dockerfile](Dockerfile) builds a multi-arch (`amd64` + `arm64`) Ubuntu 24.04 image with Python, GCC, Clang, TCC, LDC, Node.js, Rust (`rustup` minimal stable), Zig (arch-aware tarball), and harness tools (`binutils`, `strace`, `util-linux`) running as a non-root `bench` user at `/workspace`:
+[Dockerfile](Dockerfile) builds a multi-arch (`amd64` + `arm64`) Ubuntu 24.04 image with Python, GCC, Clang, TCC, LDC, Go, OCaml, Node.js, Rust (`rustup` minimal stable), Zig (arch-aware tarball), and harness tools (`binutils`, `strace`, `util-linux`) running as a non-root `bench` user at `/workspace`:
 
 ```bash
 # Build with podman (or replace `podman` with `docker`)
@@ -117,7 +117,7 @@ python bench/suite/harness/remote.py run <remote-host> --workload bench --compre
 
 [.github/workflows/bench-suite.yml](../../.github/workflows/bench-suite.yml) runs weekly (Sunday 08:00 UTC) and on manual `workflow_dispatch` across `ubuntu-latest` (`x86_64`) and `ubuntu-24.04-arm` (`aarch64`).
 
-- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,node,disp`), `blocks` (default `2`), `rounds` (default `5`, with `--compile-rounds 1`), `profiles` (default `check,dev,opt,verified`; `verify.py` always checks all profiles including `max` LTO), `tracks` (default `strict-algo,verified`), `scale_sizes` (default `32,128`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
+- Inputs: `workload` (`smoke`/`bench`/`heavy`), `langs` (default `c,rust,zig,d,go,ocaml,node,disp`), `blocks` (default `2`), `rounds` (default `5`, with `--compile-rounds 1`), `profiles` (default `check,dev,opt,verified`; `verify.py` always checks all profiles including `max` LTO), `tracks` (default `strict-algo,verified`), `scale_sizes` (default `32,64`), `run_disp` (default `true`, x86_64 only), `publish_data` (default `true`).
 - Each arch job runs `verify.py --jobs 4` and `runner.py --machine-slug github-ci-<arch> --allow-noisy --compress-raw`, uploading `bench-shard-<arch>`.
 - The `aggregate` job checks out (or initializes) the orphan `bench-data` branch (keeping `main` history lean without Git LFS), imports the new compressed shards via `remote.py import --compress --max-file-bytes 2097152`, regenerates `merged/merged.json` + `merged/report.html` across all accumulated historical shards, uploads the report artifact, and commits the update to `bench-data`.
 - External contributors can submit shards from their own hardware via a PR targeting `bench-data` adding only `runs/<machine_slug>/<campaign_id>/{manifest.json,raw.jsonl.gz,summary.json}`; the branch's `.github/workflows/validate-shard.yml` validates append-only paths, the 2 MiB file limit, gzip compression, SCHEMA v1 compliance, and clean aggregation using `main`'s trusted harness.
@@ -162,8 +162,8 @@ The suite is plugin-driven so new languages can be added in parallel without tou
    ```
    This packages `spec.md`, `lang.toml`, track rules, and ONLY `--split public` vectors into a single worker brief (holdout and fuzz vectors stay sealed).
 3. **Implement the plugin files** (workers can write tasks in parallel with disjoint paths):
-   - `bench/suite/langs/<lang>/lang.toml` — language metadata (`safety_tier`, `nix_shell`), track policy bans, and compiler backend profiles (`check`, `dev`, `opt`, `max`).
-   - `bench/suite/langs/<lang>/stress_emitter.py` — parametric `scale_funcs` generator supporting `--funcs`, `--modules`, `--out-dir`, and `--edit none|leaf|shared|bad`.
+   - `bench/suite/langs/<lang>/lang.toml` — language metadata (`safety_tier`, `nix_shell`), track policy bans, `[stress_emitters]` (`scale_funcs`, `scale_generics`, `scale_types`), and compiler backend profiles (`check`, `dev`, `opt`, `max`).
+   - `bench/suite/langs/<lang>/stress_*emitter.py` — parametric compile-stress generators (`stress_emitter.py`, `stress_generics_emitter.py`, `stress_types_emitter.py`) supporting `--funcs`, `--modules`, `--out-dir`, and `--edit none|leaf|shared|bad`.
    - `bench/suite/impls/<lang>/<task>/<track>/impl.toml` + source files for each runtime task.
 4. **Run the swarm gate** to verify all 4 tiers and `scale_funcs` edit modes before landing:
    ```bash

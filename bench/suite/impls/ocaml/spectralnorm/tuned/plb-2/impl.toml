@@ -1,0 +1,8 @@
+entry = "main.ml"
+sources = ["main.ml"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = []
+backends = ["ocamlopt"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/2.ml

@@ -10,6 +10,8 @@ export type MetricId =
   | 'size'
   | 'startup'
   | 'idleRam'
+  | 'compileTime'
+  | 'changeLocality'
   | 'webRps'
   | 'webTail'
   | 'proofs'
@@ -67,6 +69,8 @@ export const ALL_METRIC_IDS: MetricId[] = [
   'size',
   'startup',
   'idleRam',
+  'compileTime',
+  'changeLocality',
   'webRps',
   'webTail',
   'proofs',
@@ -78,7 +82,7 @@ export const VALID_METRIC_SET = new Set<string>(ALL_METRIC_IDS)
 
 export const DEFAULT_Y_SET: MetricId[] = ['speed', 'memory', 'size', 'startup', 'webRps']
 export const DEFAULT_X_SET: MetricId[] = ['safety']
-export const DEFAULT_PROFILE_ORDER: MetricId[] = ['safety', 'speed', 'memory', 'size', 'startup', 'webRps', 'proofs']
+export const DEFAULT_PROFILE_ORDER: MetricId[] = ['safety', 'speed', 'memory', 'size', 'startup', 'compileTime', 'changeLocality', 'webRps', 'proofs']
 
 export const METRIC_DEFS: Record<MetricId, MetricDef> = {
   speed: {
@@ -145,6 +149,32 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     unitHint: 'lower MB = smaller hello-world idle RSS',
     fmt: v => (v < 10 ? `${v.toFixed(1)} MB` : `${Math.round(v)} MB`),
     fmtTick: v => `${v}MB`,
+  },
+  compileTime: {
+    id: 'compileTime',
+    label: 'Compile Time',
+    short: 'Compile',
+    scale: 'log',
+    min: 5,
+    max: 40_000,
+    lowerBetter: true,
+    ticks: [10, 50, 250, 1_000, 5_000, 25_000],
+    unitHint: 'lower ms = faster cold compilation across 14 local tasks',
+    fmt: v => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(2)} s`),
+    fmtTick: v => (v >= 1000 ? `${v / 1000}s` : `${v}ms`),
+  },
+  changeLocality: {
+    id: 'changeLocality',
+    label: 'Change Locality',
+    short: 'Locality',
+    scale: 'log',
+    min: 5,
+    max: 20_000,
+    lowerBetter: true,
+    ticks: [10, 50, 250, 1_000, 5_000, 15_000],
+    unitHint: 'lower CPU ms = faster single-leaf incremental rebuild (D6)',
+    fmt: v => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(2)} s`),
+    fmtTick: v => (v >= 1000 ? `${v / 1000}s` : `${v}ms`),
   },
   webRps: {
     id: 'webRps',
@@ -240,7 +270,21 @@ export const AXIS_PRESETS: AxisPreset[] = [
     label: 'Startup vs idle RAM',
     y: ['startup'],
     x: ['idleRam'],
-    note: 'Time to start a Hello World program and the memory it uses while idle.',
+    note: 'Time to start a Hello World program and the memory it uses while idle on the local suite.',
+  },
+  {
+    id: 'speed-compile',
+    label: 'Speed vs compile',
+    y: ['speed'],
+    x: ['compileTime'],
+    note: 'Runtime slowdown vs. cold compile time measured on the same machine across 14 local tasks.',
+  },
+  {
+    id: 'compile-locality',
+    label: 'Locality vs compile',
+    y: ['changeLocality'],
+    x: ['compileTime'],
+    note: 'Incremental single-leaf rebuild CPU time (D6) vs. cold compile time across local scaling suites.',
   },
   {
     id: 'web-tail',
@@ -296,6 +340,14 @@ export function readLangMetric(
     case 'idleRam': {
       const v = l.d4?.minRamMb ?? null
       return { raw: v, norm: normMinLog(v, 0.5, 200) }
+    }
+    case 'compileTime': {
+      const v = l.compileMs ?? l.qualities.compile?.rawValue ?? null
+      return { raw: v, norm: normMinLog(v, 10, 30_000) }
+    }
+    case 'changeLocality': {
+      const v = l.d6?.incrLeafMs ?? l.qualities.locality?.rawValue ?? null
+      return { raw: v, norm: normMinLog(v, 10, 10_000) }
     }
     case 'webRps': {
       const v = l.d2?.fortuneRps ?? null
@@ -417,7 +469,7 @@ export function mapAxisCoord(val: number, spec: AxisSpec, loPx: number, hiPx: nu
   return loPx + t * (hiPx - loPx)
 }
 
-export type ParetoPairKind = 'clbg-ss' | 'clbg-sm' | 'tfb-web' | null
+export type ParetoPairKind = 'clbg-ss' | 'clbg-sm' | 'tfb-web' | 'suite-sc' | null
 
 /// Detects when standalone X and Y match a co-measured multi-point Pareto frontier pair
 /// (in either normal or swapped orientation).
@@ -429,6 +481,8 @@ export function detectParetoPair(xSet: MetricId[], ySet: MetricId[]): { kind: Pa
   if (x === 'speed' && y === 'size') return { kind: 'clbg-ss', swapped: true }
   if (x === 'memory' && y === 'speed') return { kind: 'clbg-sm', swapped: false }
   if (x === 'speed' && y === 'memory') return { kind: 'clbg-sm', swapped: true }
+  if (x === 'compileTime' && y === 'speed') return { kind: 'suite-sc', swapped: false }
+  if (x === 'speed' && y === 'compileTime') return { kind: 'suite-sc', swapped: true }
   if (x === 'webTail' && y === 'webRps') return { kind: 'tfb-web', swapped: false }
   if (x === 'webRps' && y === 'webTail') return { kind: 'tfb-web', swapped: true }
   return { kind: null, swapped: false }

@@ -1,0 +1,8 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = ["par"]
+backends = ["go"]
+profiles = ["opt"]
+# origin: plb:coro-prime-sieve/1.go

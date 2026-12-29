@@ -1,0 +1,8 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["tuned"]
+variant = "plb-6"
+badges = []
+backends = ["rustc"]
+profiles = ["opt"]
+# origin: plb:fasta/6.rs

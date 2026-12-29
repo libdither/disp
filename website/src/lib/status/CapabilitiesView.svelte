@@ -142,6 +142,7 @@
   let showIdeal = $state(false)
   let requireFullCov = $state(false)
   let showTopOnly = $state(false)
+  let localOnly = $state(false)
   let enabledFams = $state<Record<FamilyId, boolean>>({
     disp: true,
     verified: true,
@@ -157,6 +158,7 @@
     showIdeal = false
     requireFullCov = false
     showTopOnly = false
+    localOnly = false
     for (const f of FAMILIES) enabledFams[f.id] = true
     pushUrlState()
   }
@@ -214,6 +216,7 @@
     showIdeal = filters.includes('target')
     requireFullCov = filters.includes('full')
     showTopOnly = filters.includes('key')
+    localOnly = filters.includes('local')
     for (const f of FAMILIES) enabledFams[f.id] = !hidden.includes(f.id)
     const rank = sp.get('rank')
     rankSortMode = rank === 'x' || rank === 'y' || rank === 'combined' ? rank : 'auto'
@@ -263,7 +266,7 @@
       else sp.delete(key)
     }
 
-    const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key']
+    const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key', localOnly && 'local']
     param('tier', minTier > 0 && String(minTier))
     param('filters', filters.filter(Boolean).join(','))
     param('hide', FAMILIES.filter(f => !enabledFams[f.id]).map(f => f.id).join(','))
@@ -484,6 +487,7 @@
     if (strictSafe) n++
     if (requireFullCov) n++
     if (showTopOnly) n++
+    if (localOnly) n++
     n += Object.values(enabledFams).filter(v => !v).length
     return n
   })
@@ -491,6 +495,7 @@
   const visibleLangs = $derived.by(() =>
     allLangs.filter(l => {
       if (!showIdeal && l.isIdeal) return false
+      if (localOnly && !l.localMeasured && !l.isIdeal) return false
       if (l.tier < minTier) return false
       if (!enabledFams[l.family]) return false
       return true
@@ -500,7 +505,7 @@
   const dispTodayRow = $derived(allLangs.find(l => l.id === 'disp-today') ?? null)
   const dispIdealRow = $derived(allLangs.find(l => l.id === 'disp-ideal') ?? null)
 
-  const domainOrder: DomainId[] = ['d1', 'd2', 'd3', 'd4', 'd5']
+  const domainOrder: DomainId[] = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']
   const benchmarkOptions = $derived([
     { id: '', label: plotMode === '3d' ? 'Numeric suite' : 'All benchmarks' },
     ...domainOrder.flatMap(group => {
@@ -589,7 +594,7 @@
   const singleBmData = $derived.by(() => {
     const bm = activeBenchmark
     if (!bm || bm.domain === 'd5') return null
-    const mode: 'd1-ss' | 'd1-sm' | 'd2-web' | 'd3-sm' | 'd4-start' =
+    const mode: 'd1-ss' | 'd1-sm' | 'd2-web' | 'd3-sm' | 'd4-start' | 'd6-loc' =
       bm.domain === 'd1'
         ? singleBmAxis === 'sm'
           ? 'd1-sm'
@@ -598,7 +603,9 @@
           ? 'd2-web'
           : bm.domain === 'd4'
             ? 'd4-start'
-            : 'd3-sm'
+            : bm.domain === 'd6'
+              ? 'd6-loc'
+              : 'd3-sm'
 
     const visibleSet = new Map(visibleLangs.map(l => [l.id, l]))
     const rawByLang = new Map<string, [number, number][]>()
@@ -611,6 +618,7 @@
         if (mode === 'd1-ss' && v.gzBytes != null && v.elapsedSec != null) pt = [v.gzBytes, v.elapsedSec]
         else if (mode === 'd1-sm' && v.memMb != null && v.elapsedSec != null) pt = [Math.max(0.5, v.memMb), v.elapsedSec]
         else if (mode === 'd2-web' && v.latMaxMs != null && v.rps != null) pt = [Math.max(0.2, v.latMaxMs), v.rps]
+        else if (mode === 'd6-loc' && v.coldMs != null && v.incrLeafMs != null) pt = [Math.max(1, v.coldMs), Math.max(1, v.incrLeafMs)]
         else if ((mode === 'd3-sm' || mode === 'd4-start') && v.memMb != null && v.timeMs != null) {
           pt = [Math.max(0.2, v.memMb), Math.max(0.2, v.timeMs)]
         }
@@ -629,6 +637,7 @@
       if (mode === 'd1-ss' && te.gzBytes != null) pt = [te.gzBytes, te.primaryVal]
       else if (mode === 'd1-sm' && te.memMb != null) pt = [Math.max(0.5, te.memMb), te.primaryVal]
       else if (mode === 'd2-web' && te.latMaxMs != null) pt = [Math.max(0.2, te.latMaxMs), te.primaryVal]
+      else if (mode === 'd6-loc' && te.coldMs != null && te.incrLeafMs != null) pt = [Math.max(1, te.coldMs), Math.max(1, te.incrLeafMs)]
       else if ((mode === 'd3-sm' || mode === 'd4-start') && te.memMb != null) pt = [Math.max(0.2, te.memMb), Math.max(0.2, te.primaryVal)]
       if (pt) rawByLang.set(l.id, [pt])
     }
@@ -675,21 +684,26 @@
       const varNote = activeVariants ? `${activeVariants.length} variants across ${sb.curves.size} languages` : `${sb.curves.size} languages`
       const isWeb = sb.mode === 'd2-web'
       const isSS = sb.mode === 'd1-ss'
+      const isD6 = sb.mode === 'd6-loc'
       return {
         title: isSS
           ? `${bm.name} · Wall Time vs. Code Size`
           : isWeb
             ? `${bm.name} · Throughput vs. Max Tail Latency`
-            : `${bm.name} · ${bm.domain === 'd4' ? 'Cold Startup vs. Idle RAM' : 'Wall Time vs. Memory'}`,
+            : isD6
+              ? `${bm.name} · Leaf Edit vs. Cold Build`
+              : `${bm.name} · ${bm.domain === 'd4' ? 'Cold Startup vs. Idle RAM' : 'Wall Time vs. Memory'}`,
         why: `${bm.summary} (${varNote}).`,
         xLabel: isSS
           ? 'GZIPPED CODE SIZE (B, LOG · SHORTER LEFT) →'
           : isWeb
             ? 'MAX TAIL LATENCY (MS, LOG · TIGHTER LEFT) →'
-            : 'PEAK MEMORY (MB, LOG · LEANER LEFT) →',
-        yLabel: isWeb ? 'THROUGHPUT (REQ/S, LOG · HIGHER UP) →' : 'WALL TIME (LOG · FASTER UP) →',
+            : isD6
+              ? 'COLD BUILD CPU TIME (MS, LOG · FASTER LEFT) →'
+              : 'PEAK MEMORY (MB, LOG · LEANER LEFT) →',
+        yLabel: isWeb ? 'THROUGHPUT (REQ/S, LOG · HIGHER UP) →' : isD6 ? 'LEAF EDIT CPU TIME (MS, LOG · FASTER UP) →' : 'WALL TIME (LOG · FASTER UP) →',
         idealRight: false,
-        idealText: isSS ? '↖ FASTEST + SHORTEST' : isWeb ? '↖ HIGH RPS + TIGHT TAIL' : '↖ FASTEST + LEANEST RAM',
+        idealText: isSS ? '↖ FASTEST + SHORTEST' : isWeb ? '↖ HIGH RPS + TIGHT TAIL' : isD6 ? '↖ FASTEST COLD + LEAF' : '↖ FASTEST + LEANEST RAM',
         xScale: 'log' as const,
         yScale: 'log' as const,
         xMin: sb.xMin,
@@ -699,7 +713,7 @@
         xTicks,
         yTicks,
         yBetterHigh: isWeb,
-        fmtX: isSS ? (v: number) => `${Math.round(v)}B` : isWeb ? fmtMsAxis : fmtMbAxis,
+        fmtX: isSS ? (v: number) => `${Math.round(v)}B` : (isWeb || isD6) ? fmtMsAxis : fmtMbAxis,
         fmtY: isSS || sb.mode === 'd1-sm' ? fmtSecAxis : isWeb ? fmtRpsAxis : fmtMsAxis,
         xPadInset: 0,
         showDispTcbLine: false,
@@ -836,6 +850,8 @@
         rawPts = pair.swapped ? l.d1.frontierSS.map(([a, b]) => [b, a]) : l.d1.frontierSS
       } else if (pair.kind === 'clbg-sm' && l.d1 && l.d1.frontierSM.length > 0) {
         rawPts = pair.swapped ? l.d1.frontierSM.map(([a, b]) => [b, a]) : l.d1.frontierSM
+      } else if (pair.kind === 'suite-sc' && l.frontierSC && l.frontierSC.length > 0) {
+        rawPts = pair.swapped ? l.frontierSC.map(([a, b]) => [b, a]) : l.frontierSC
       } else if (pair.kind === 'tfb-web' && l.d2 && l.d2.frontierWeb.length > 0) {
         rawPts = pair.swapped ? l.d2.frontierWeb.map(([a, b]) => [b, a]) : l.d2.frontierWeb
       } else if (ev?.x && ev?.y) {
@@ -1501,7 +1517,7 @@
     }
 
     if (plotMode === '3d') {
-      if (!l.d1) return { lang: l, primary: '—', sub: 'no Numeric CLBG data', barPct: 0, sortKey: null }
+      if (!l.d1) return { lang: l, primary: '—', sub: 'no local Numeric data', barPct: 0, sortKey: null }
       return {
         lang: l,
         primary: l.d1.hv.toFixed(1),
@@ -1556,19 +1572,14 @@
       const task = effTask(lang, activeBenchmark.id)
       return task ? (task.calibrated ? 'Calibrated' : 'Direct') : null
     }
-    if (plotMode === '3d') return 'Mixed'
+    if (plotMode === '3d') return 'Direct'
     const metrics = plotMode === 'profile' ? profileOrder
       : ranking && effRankSort === 'y' ? ySet
       : ranking && effRankSort === 'x' ? xSet
       : [...ySet, ...xSet]
     const available = metrics.filter(id => id !== 'safety' && readLangMetric(lang, id, strictSafe).norm != null)
-    const calibrated = available.filter(id => id === 'speed' || id === 'memory')
     if (!available.length) return null
-    if (!calibrated.length) return 'Direct'
-    // Normalized memory includes the direct idle RSS score. The physical axis uses only numeric MB.
-    const memoryIndex = [xSet, ySet].some(axis => axis.length > 1 && axis.includes('memory'))
-    if (metrics.includes('memory') && (plotMode === 'profile' || memoryIndex || (ranking && effRankSort === 'combined'))) return 'Mixed'
-    return calibrated.length === available.length ? 'Calibrated' : 'Mixed'
+    return 'Direct'
   }
 
   const rankedEntries = $derived.by<RankedEntry[]>(() =>
@@ -1597,7 +1608,7 @@
     if (!activeBenchmark && plotMode === '2d' && (ySet.includes('proofs') || xSet.includes('proofs') || xSet.includes('tcbLoc') || ySet.includes('tcbLoc'))) {
       return { tab: 'proofs', label: '12 proofs ⊞' }
     }
-    return { tab: 'elf', label: 'Raw data ↓' }
+    return { tab: 'suite', label: 'Suite data ↓' }
   })
 
   function focusReadout(l: HvLangRow): string {
@@ -1624,7 +1635,7 @@
   }
 
   // ── Master Scorecard State & Helpers ───────────────────────────────────────
-  type ScorecardSortCol = 'balance' | 'speed' | 'memory' | 'conciseness' | 'startup' | 'web' | 'trust' | 'label'
+  type ScorecardSortCol = 'balance' | 'speed' | 'memory' | 'conciseness' | 'compile' | 'locality' | 'startup' | 'web' | 'trust' | 'label'
   let scorecardSortCol = $state<ScorecardSortCol>('balance')
   let scorecardSortDir = $state<1 | -1>(-1)
   let scorecardMode = $state<'units' | 'scores'>('units')
@@ -1814,6 +1825,7 @@
           {/each}
         </div>
         <div class="filter-group options">
+          <label><input type="checkbox" bind:checked={localOnly} />Local bench/suite languages only (same hardware)</label>
           <label><input type="checkbox" bind:checked={showIdeal} />Show Disp’s target</label>
           <label><input type="checkbox" bind:checked={requireFullCov} />Require all metrics in an average</label>
           <label><input type="checkbox" bind:checked={strictSafe} />Exclude unsafe and FFI runs in Dynamic</label>
@@ -1830,14 +1842,15 @@
         <p><strong>Scatter</strong> compares two axes. Choose a comparison or edit the axes. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
         <p><strong>Profile</strong> compares each metric on a 0–100 scale. Drag the axes or use the arrows to reorder them.</p>
         <p><strong>3D</strong> compares speed, memory and code size. Choose an individual benchmark to see its scatter plot.</p>
-        <p>Averages use available scores. In Filters, require all metrics to compare only complete results.</p>
+        <p>Averages use available scores. In Filters, toggle <em>Local bench/suite languages only</em> or <em>Require all metrics</em> to compare strictly complete results.</p>
       </div>
       <div>
         <div class="kicker">BENCHMARKS → METRICS</div>
         <ul class="map-list">
-          <li><strong>Numeric loops</strong> (CLBG · 10 tasks) → <code>Speed · Memory · Code Size</code></li>
-          <li><strong>Dynamic &amp; parsing</strong> (PLB · 4 tasks) → <code>Speed · Memory</code></li>
-          <li><strong>Cold Startup</strong> (PLB · helloworld) → <code>Startup · Idle RAM</code></li>
+          <li><strong>Numeric loops</strong> (Local suite · 10 tasks) → <code>Speed · Memory · Code Size · Compile</code></li>
+          <li><strong>Dynamic &amp; parsing</strong> (Local suite · 3 tasks) → <code>Speed · Memory · Compile</code></li>
+          <li><strong>Cold Startup</strong> (Local suite · helloworld) → <code>Startup · Idle RAM</code></li>
+          <li><strong>Change Locality (D6)</strong> (Local suite · 3 scaling suites) → <code>Leaf Edit · Cold Build</code></li>
           <li><strong>Web I/O</strong> (TechEmpower R23 · 3 tasks) → <code>Web RPS · Web Tail</code></li>
           <li><strong>Formal Proofs</strong> (Vericoding + TCB) → <code>Proofs · Kernel LOC</code></li>
         </ul>
@@ -1849,9 +1862,7 @@
             <li><span class="tmark" class:t4={lvl === 4}>T{lvl}</span> {TIER_EXPLAINERS[lvl].desc}</li>
           {/each}
         </ul>
-        <p><Evidence kind="Direct" /> Startup, idle RAM and source size come from local runs. T4 describes Disp’s kernel. The 10 numeric tasks are pure ordinary Disp compiled in <code>raw</code> mode via certified unboxed <code>U64</code>/<code>F64</code> lowering (zero manual assembly).</p>
-        <p><Evidence kind="Calibrated" /> Numeric time and RAM use local Disp-to-C ratios to estimate Benchmarks Game results.</p>
-        <p><Evidence kind="Mixed" /> combines both. Memory scores include idle RAM.</p>
+        <p><Evidence kind="Direct" /> All Numeric, Dynamic, Startup, Compile Time, and Change Locality measurements run directly on the same bare-metal host via <code>bench/suite/</code> with paired GCC -O2 controls (zero cross-hardware calibration). T4 describes Disp’s 751-LOC proved kernel.</p>
         <p><Evidence kind="Projected" /> shows the Disp goal as a hollow point. It never affects rankings.</p>
       </div>
     </div>
@@ -1923,7 +1934,7 @@
             {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
             <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
             <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
-              Disp · 471 LOC (pilot only)
+              Disp · {dispTodayRow.d5.tcbLoc} LOC (pilot only)
             </text>
           {/if}
 
@@ -2341,7 +2352,7 @@
     {#if showScorecard}
       <div class="sec-block scorecard-block" class:cv-visible={openLedgerTab !== null || pendingLedgerScroll || pendingSuiteReadyScroll}>
         <div class="sec-head">
-          <span>MEASUREMENT SCORECARD · 6 PHYSICAL QUANTITIES (CLICK ANY ROW TO HIGHLIGHT ON PLOT)</span>
+          <span>MEASUREMENT SCORECARD · 8 PHYSICAL QUANTITIES (CLICK ANY ROW TO HIGHLIGHT ON PLOT)</span>
           <div class="sc-head-right">
             <span class="mono muted">{scorecardLangs.length} languages</span>
             <div class="mode-switch" role="group" aria-label="Scorecard cell display">
@@ -2371,6 +2382,14 @@
                   Code Size
                   <InfoTip title="Code Size (gzipped B)" text={qualityById.get('conciseness')?.why ?? ''} />
                 </th>
+                <th class="r" onclick={() => setScorecardSort('compile')}>
+                  Compile
+                  <InfoTip title="Cold Compile Time (ms)" text={qualityById.get('compile')?.why ?? ''} />
+                </th>
+                <th class="r" onclick={() => setScorecardSort('locality')}>
+                  Locality
+                  <InfoTip title="Change Locality · D6 (Leaf Edit CPU ms)" text={qualityById.get('locality')?.why ?? ''} />
+                </th>
                 <th class="r" onclick={() => setScorecardSort('startup')}>
                   Startup
                   <InfoTip title="Cold Startup (ms)" text={qualityById.get('startup')?.why ?? ''} />
@@ -2385,7 +2404,7 @@
                 </th>
                 <th class="r" onclick={() => setScorecardSort('balance')}>
                   Balance
-                  <InfoTip align="right" title="Overall Balance (0–100)" text="Mean 0–100 trade-off balance score across measured execution suites (higher = closer to ideal across coupled dimensions)." />
+                  <InfoTip align="right" title="Overall Balance (0–100)" text="Mean 0–100 trade-off balance score across measured suites (higher = closer to ideal across coupled dimensions)." />
                 </th>
               </tr>
             </thead>
@@ -2394,6 +2413,8 @@
                 {@const qSpd = effQuality(l, 'speed')}
                 {@const qMem = effQuality(l, 'memory')}
                 {@const qSz = effQuality(l, 'conciseness')}
+                {@const qCmp = effQuality(l, 'compile')}
+                {@const qLoc = effQuality(l, 'locality')}
                 {@const qSt = effQuality(l, 'startup')}
                 {@const qWeb = effQuality(l, 'web')}
                 {@const qTr = effQuality(l, 'trust')}
@@ -2416,31 +2437,45 @@
                   <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
                   <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
                     {#if l.isDisp && !l.isIdeal && qSpd.score != null}
-                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'speed')}</button>
-                      <div><Evidence kind="Calibrated" /></div>
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'speed')}</button>
+                      <div><Evidence kind="Direct" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'speed')}{#if d3?.unsafePresent}<span class="audit-star" title={strictSafe ? 'Unsafe/FFI entries excluded' : 'Includes unsafe/FFI entry in Dynamic; toggle Strict safe in Filters to audit'}>*</span>{/if}
                     {/if}
                   </td>
                   <td class="r mono" data-heat={heatLevel(qMem.score)} title={scorecardCellTitle(l, 'memory')}>
                     {#if l.isDisp && !l.isIdeal && qMem.score != null}
-                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'memory')}</button>
-                      <div><Evidence kind={scorecardMode === 'scores' ? 'Mixed' : 'Calibrated'} /></div>
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'memory')}</button>
+                      <div><Evidence kind="Direct" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'memory')}
                     {/if}
                   </td>
                   <td class="r mono" data-heat={heatLevel(qSz.score)} title={scorecardCellTitle(l, 'conciseness')}>
                     {#if l.isDisp && !l.isIdeal && qSz.score != null}
-                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'conciseness')}</button>
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'conciseness')}</button>
                       <div><Evidence kind="Direct" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'conciseness')}
                     {/if}
                   </td>
+                  <td class="r mono" data-heat={heatLevel(qCmp.score)} title={scorecardCellTitle(l, 'compile')}>
+                    {#if l.isDisp && !l.isIdeal && qCmp.score != null}
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'compile')}</button>
+                    {:else}
+                      {scorecardCellDisplay(l, 'compile')}
+                    {/if}
+                  </td>
+                  <td class="r mono" data-heat={heatLevel(qLoc.score)} title={scorecardCellTitle(l, 'locality')}>
+                    {#if l.isDisp && !l.isIdeal && qLoc.score != null}
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'locality')}</button>
+                    {:else}
+                      {scorecardCellDisplay(l, 'locality')}
+                    {/if}
+                  </td>
                   <td class="r mono" data-heat={heatLevel(qSt.score)} title={scorecardCellTitle(l, 'startup')}>
                     {#if l.isDisp && !l.isIdeal && qSt.score != null}
-                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('elf') }}>{scorecardCellDisplay(l, 'startup')}</button>
+                      <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'startup')}</button>
                       <div><Evidence kind="Direct" /></div>
                     {:else}
                       {scorecardCellDisplay(l, 'startup')}
@@ -2464,12 +2499,12 @@
                       <span class="muted">{scorecardCellDisplay(l, 'trust')}</span>
                     {/if}
                   </td>
-                  <td class="r mono bold" title={`${l.execDomsCount}/4 execution suites measured`}>
+                  <td class="r mono bold" title={`${l.execDomsCount}/5 suites measured`}>
                     {fmtHv(qBal.score)}
-                    {#if l.execDomsCount > 0 && l.execDomsCount < 4}
-                      <span class="cov-sup muted">{l.execDomsCount}/4</span>
+                    {#if l.execDomsCount > 0 && l.execDomsCount < 5}
+                      <span class="cov-sup muted">{l.execDomsCount}/5</span>
                     {/if}
-                    {#if l.isDisp && !l.isIdeal}<div><Evidence kind="Mixed" /></div>{/if}
+                    {#if l.isDisp && !l.isIdeal}<div><Evidence kind="Direct" /></div>{/if}
                   </td>
                 </tr>
               {/each}
@@ -2478,7 +2513,7 @@
         </div>
         <div class="matrix-foot">
           Cell tint shows each measurement's <strong>0–100</strong> normalized score (darker green = closer to ideal); hover any cell for sub-details or flip to <strong>0–100 scores</strong>.
-          <code>—</code> = unmeasured in that external corpus; <code>*</code> = includes an <code>unsafe</code>/FFI Dynamic entry.
+          <code>—</code> = unmeasured in that domain; D1/D3/D4/D6 and Compile Time run locally via <code>bench/suite/</code> on one host (D2 Web &amp; D5 Proofs are external domains).
         </div>
       </div>
 
