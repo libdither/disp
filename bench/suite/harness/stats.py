@@ -1341,8 +1341,11 @@ def summarize_campaign(
         noise = compute_noise_decomposition(rows)
         pmu_medians = _summarize_pmu(rows)
         track = sample0.get("track") or (cell_id.split(":")[4] if cell_id.count(":") >= 4 else "")
+        variant = sample0.get("variant") or (cell_id.split(":")[5] if cell_id.count(":") >= 5 else "")
         ambiguity = compute_ambiguity_budget(rows, track, med_ms, noise, pmu_medians)
         meta = manifest_cells.get(cell_id, {})
+        if not variant:
+            variant = str(meta.get("variant") or "")
 
         size_meta = (
             (meta.get("by_scale_n") or {}).get(str(scale_n))
@@ -1356,6 +1359,7 @@ def summarize_campaign(
             "backend": sample0.get("backend") or (cell_id.split(":")[2] if cell_id.count(":") >= 4 else ""),
             "profile": sample0.get("profile") or (cell_id.split(":")[3] if cell_id.count(":") >= 4 else ""),
             "track": track,
+            **({"variant": variant} if variant else {}),
             "workload": sample0.get("workload"),
             "kind": kind,
             "phase": phase,
@@ -1432,7 +1436,9 @@ def summarize_campaign(
                 c["ratio"] = round(ratio, 5) if ratio is not None else None
                 c["ratio_ci95"] = [round(ratio_ci[0], 5), round(ratio_ci[1], 5)] if ratio_ci else None
             if c["ratio"] is not None and c["ratio"] > 0.0 and draws and scale_n is None:
-                cfg_key = f"{c['lang']}:{c['backend']}:{c['profile']}:{c['track']}"
+                cfg_key = f"{c['lang']}:{c['backend']}:{c['profile']}:{c['track']}" + (
+                    f":{c['variant']}" if c.get("variant") else ""
+                )
                 if kind == "runtime" and phase == "exec":
                     runtime_ratio_draws[cfg_key].append((task, float(c["ratio"]), draws))
                 elif kind == "compile" and phase == "cold-build":

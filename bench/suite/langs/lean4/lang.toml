@@ -41,6 +41,8 @@ allowed_shared_libs_strict = [
     "libstdc\\+\\+\\.so",
     "libgmp\\.so",
     "libuv\\.so",
+    "libssl\\.so",
+    "libcrypto\\.so",
     "ld-linux",
     "linux-vdso",
 ]
@@ -53,6 +55,8 @@ allowed_shared_libs_idiomatic = [
     "libstdc\\+\\+\\.so",
     "libgmp\\.so",
     "libuv\\.so",
+    "libssl\\.so",
+    "libcrypto\\.so",
     "ld-linux",
     "linux-vdso",
 ]

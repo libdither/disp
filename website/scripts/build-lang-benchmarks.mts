@@ -76,6 +76,7 @@ interface SuiteVariant {
   backendLabel: string
   profile: string
   track: string
+  variant?: string
   badges: string[]
   ms: number
   ratio: number
@@ -331,6 +332,14 @@ function fmtLoc(loc: number): string {
 
 // ─── Declarative Quality & Domain Registries ─────────────────────────────────
 
+const suiteD1Count = ["binarytrees", "fannkuchredux", "fasta", "knucleotide", "mandelbrot", "nbody", "pidigits", "regexredux", "revcomp", "spectralnorm"].filter(
+  k => suiteJson.runtimeMatrix.some(r => r.task === k),
+).length
+const suiteD3Count = ["lru", "merkletrees", "coro", "json_serde"].filter(
+  k => suiteJson.runtimeMatrix.some(r => r.task === k),
+).length
+const suiteRtCount = suiteJson.runtimeMatrix.length
+
 const QUALITIES: QualityDef[] = [
   {
     id: "balance",
@@ -358,11 +367,11 @@ const QUALITIES: QualityDef[] = [
     explainer:
       "Geometric mean slowdown relative to the fastest language on every measured task across local Numeric (10 tasks) and Dynamic & parsing (3–4 tasks), computed from same-campaign paired ratios on identical hardware.",
     defaultPlot: "speed-all",
-    feeds: "Local bench/suite Numeric (10 tasks) + Dynamic & parsing (3 tasks)",
+    feeds: `Local bench/suite Numeric (${suiteD1Count} tasks) + Dynamic & parsing (${suiteD3Count} tasks)`,
     scopes: [
-      { id: "all", label: "All (13)", domains: ["d1", "d3"], note: "Geometric mean across all locally measured Numeric + Dynamic tasks on the same host." },
-      { id: "d1", label: "Numeric (10)", domains: ["d1"], note: "10 CPU/memory tasks run locally through bench/suite with identical inputs and oracle checks." },
-      { id: "d3", label: "Dynamic (3)", domains: ["d3"], note: "Pointer/allocator/parser tasks (LRU, Merkle trees, JSON) run locally through bench/suite." },
+      { id: "all", label: `All (${suiteD1Count + suiteD3Count})`, domains: ["d1", "d3"], note: "Geometric mean across all locally measured Numeric + Dynamic tasks on the same host." },
+      { id: "d1", label: `Numeric (${suiteD1Count})`, domains: ["d1"], note: `${suiteD1Count} CPU/memory tasks run locally through bench/suite with identical inputs and oracle checks.` },
+      { id: "d3", label: `Dynamic (${suiteD3Count})`, domains: ["d3"], note: "Pointer/allocator/coroutine/parser tasks (LRU, Merkle trees, Coroutine sieve, JSON) run locally through bench/suite." },
     ],
   },
   {
@@ -377,7 +386,7 @@ const QUALITIES: QualityDef[] = [
     explainer:
       "Geometric mean of leanest peak RSS across local Numeric, Dynamic, and Startup workloads. Normalized scores use offsets of 16 MB (Numeric) and 8 MB (Dynamic) to avoid tiny-process noise.",
     defaultPlot: "d1-sm",
-    feeds: "Local bench/suite Numeric (10) + Dynamic (3) + Startup RSS (1)",
+    feeds: `Local bench/suite Numeric (${suiteD1Count}) + Dynamic (${suiteD3Count}) + Startup RSS (1)`,
   },
   {
     id: "conciseness",
@@ -399,13 +408,13 @@ const QUALITIES: QualityDef[] = [
     short: "Compile",
     question: "Which compilers build native code fastest for the runtime speed they deliver?",
     why: "Fast runtime is much less useful if every build takes half a minute. Co-measuring cold compilation alongside execution exposes the real compiler-vs-runtime Pareto frontier.",
-    measures: "Paired cold compile latency (ms, 10 ms – 30 s log box; lower is better) across the 14 local runtime tasks.",
+    measures: `Paired cold compile latency (ms, 10 ms – 30 s log box; lower is better) across the ${suiteRtCount} local runtime tasks.`,
     coMeasured: "Paired against GCC -O2 in the same campaign alongside runtime speed and RSS.",
     unitHint: "lower ms = faster cold compilation",
     explainer:
-      "Geometric mean cold compile time (paired against GCC -O2 on the primary machine) across the 14 local runtime tasks.",
+      `Geometric mean cold compile time (paired against GCC -O2 on the primary machine) across the ${suiteRtCount} local runtime tasks.`,
     defaultPlot: "speed-compile",
-    feeds: "Local bench/suite cold compile times across 14 tasks",
+    feeds: `Local bench/suite cold compile times across ${suiteRtCount} tasks`,
   },
   {
     id: "locality",
@@ -513,7 +522,7 @@ const LANG_META: LangMeta[] = [
     label: "Disp (today)",
     family: "disp",
     tier: 4,
-    tierNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (3), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware`,
+    tierNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (${suiteD1Count}), Dynamic (${suiteD3Count}), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware`,
     suiteLang: "disp",
     isDisp: true,
     isIdeal: false,
@@ -612,6 +621,7 @@ interface LocalSub {
   backendLabel: string
   profile: string
   track: string
+  variant?: string
   badges: string[]
   safe: boolean
   effMs: number
@@ -674,6 +684,7 @@ function loadLocalSuite() {
         backendLabel: v.backendLabel,
         profile: v.profile,
         track: v.track,
+        ...(v.variant ? { variant: v.variant } : {}),
         badges,
         safe,
         effMs,
@@ -800,7 +811,9 @@ function loadLocalSuite() {
           provenance: { kind: "local", label: "Unmeasured goal target", cellId: `disp-ideal:d1:${t.key}` },
         }
       } else {
-        const varLabel = `${fastest.backendLabel} (${fastest.profile}, ${fastest.track})`
+        const varLabel = fastest.variant
+          ? `${fastest.backendLabel} · ${fastest.variant} (${fastest.track})`
+          : `${fastest.backendLabel} (${fastest.profile}, ${fastest.track})`
         taskEntries[`d1:${t.key}`] = {
           benchmarkId: `d1:${t.key}`,
           hv: taskHv,
@@ -912,7 +925,9 @@ function loadLocalSuite() {
           tier: meta.tier,
           ...(meta.isDisp ? { isDisp: true } : {}),
           ...(s === bestSub ? { isBestForLang: true } : {}),
-          variant: `${s.backendLabel} · ${s.profile} (${s.track})`,
+          variant: s.variant
+            ? `${s.backendLabel} · ${s.variant} (${s.track})`
+            : `${s.backendLabel} · ${s.profile} (${s.track})`,
           track: s.track,
           ...(s.badges.length > 0 ? { badges: s.badges } : {}),
           safe: s.safe,
@@ -1061,7 +1076,9 @@ function loadLocalSuite() {
         memMb: +fastest.memMb.toFixed(2),
         gzBytes: fastest.gzBytes,
         compileMs: fastest.compileMs ?? undefined,
-        variant: `${fastest.backendLabel} (${fastest.profile}, ${fastest.track})`,
+        variant: fastest.variant
+          ? `${fastest.backendLabel} · ${fastest.variant} (${fastest.track})`
+          : `${fastest.backendLabel} (${fastest.profile}, ${fastest.track})`,
         safe: fastest.safe,
         calibrated: false,
         provenance: {
@@ -1111,7 +1128,9 @@ function loadLocalSuite() {
           tier: meta.tier,
           ...(meta.isDisp ? { isDisp: true } : {}),
           ...(s === bestSub ? { isBestForLang: true } : {}),
-          variant: `${s.backendLabel} · ${s.profile} (${s.track})`,
+          variant: s.variant
+            ? `${s.backendLabel} · ${s.variant} (${s.track})`
+            : `${s.backendLabel} · ${s.profile} (${s.track})`,
           track: s.track,
           ...(s.badges.length > 0 ? { badges: s.badges } : {}),
           safe: s.safe,

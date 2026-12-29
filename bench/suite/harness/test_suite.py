@@ -22,12 +22,13 @@ if __package__ in (None, ""):
         sys.path.insert(0, str(_HARNESS_DIR))
     import aggregate  # type: ignore[import-not-found]
     import remote  # type: ignore[import-not-found]
+    import runner  # type: ignore[import-not-found]
     import schema  # type: ignore[import-not-found]
     import stats  # type: ignore[import-not-found]
     import swarm  # type: ignore[import-not-found]
     import verify  # type: ignore[import-not-found]
 else:
-    from . import aggregate, remote, schema, stats, swarm, verify
+    from . import aggregate, remote, runner, schema, stats, swarm, verify
 
 
 def _write_campaign(
@@ -1503,11 +1504,17 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 self.assertTrue(em.is_file(), f"{lid} emitter path does not exist: {em}")
 
         runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime"}
-        self.assertEqual(len(runtime_tasks), 14)
+        self.assertGreaterEqual(len(runtime_tasks), 15)
+        self.assertIn("coro", runtime_tasks)
         all_impls = schema.discover_impls()
         for lid in ("go", "ocaml", "lean4"):
             strict_tasks = {im.task for im in all_impls if im.lang == lid and im.track == "strict-algo"}
             self.assertEqual(strict_tasks, runtime_tasks, f"{lid} missing strict-algo tasks")
+        for lid in sorted(expected_langs):
+            self.assertTrue(
+                any(im.lang == lid and im.task == "coro" and im.track == "strict-algo" for im in all_impls),
+                f"{lid} missing strict-algo coro impl",
+            )
         lean_verified = [im for im in all_impls if im.lang == "lean4" and im.track == "verified"]
         self.assertTrue(any(im.task == "helloworld" and im.is_verified_source for im in lean_verified))
 
@@ -1855,6 +1862,220 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 for n_arg, exp_out in expected.items():
                     got = subprocess.check_output([str(bin_path), n_arg], text=True, timeout=60)
                     self.assertEqual(got, exp_out, f"{label} nbody diverged at N={n_arg}")
+
+
+class TestMultiVariantAndCache(unittest.TestCase):
+    def test_discover_impls_multi_variant_and_cell_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            canon = root / "c" / "nbody" / "strict-algo"
+            canon.mkdir(parents=True)
+            (canon / "main.c").write_text("int main(){return 0;}\n")
+            (canon / "impl.toml").write_text('entry = "main.c"\nbadges = []\n')
+
+            v1 = root / "c" / "nbody" / "tuned" / "gcc-2"
+            v1.mkdir(parents=True)
+            (v1 / "main.c").write_text("int main(){return 0;}\n")
+            (v1 / "impl.toml").write_text(
+                'entry = "main.c"\nbadges = ["simd"]\nbackends = ["gcc"]\nprofiles = ["opt"]\n'
+            )
+
+            v2 = root / "c" / "nbody" / "tuned" / "gcc-6"
+            v2.mkdir(parents=True)
+            (v2 / "main.c").write_text("int main(){return 1-1;}\n")
+            (v2 / "impl.toml").write_text('entry = "main.c"\nbadges = ["par", "simd"]\n')
+
+            orig_dir = schema.IMPLS_DIR
+            try:
+                schema.IMPLS_DIR = root
+                found = schema.discover_impls(langs=["c"], tasks=["nbody"])
+            finally:
+                schema.IMPLS_DIR = orig_dir
+
+            self.assertEqual(len(found), 3)
+            by_var = {(i.track, i.variant): i for i in found}
+            self.assertIn(("strict-algo", ""), by_var)
+            self.assertIn(("tuned", "gcc-2"), by_var)
+            self.assertIn(("tuned", "gcc-6"), by_var)
+            self.assertEqual(by_var[("tuned", "gcc-2")].backends, ["gcc"])
+            self.assertEqual(by_var[("tuned", "gcc-2")].profiles, ["opt"])
+            self.assertEqual(
+                schema.make_cell_id("nbody", "c", "gcc", "opt", "strict-algo"),
+                "nbody:c:gcc:opt:strict-algo",
+            )
+            self.assertEqual(
+                schema.make_cell_id("nbody", "c", "gcc", "opt", "tuned", "gcc-2"),
+                "nbody:c:gcc:opt:tuned:gcc-2",
+            )
+            self.assertTrue(runner._has_parallel_badge(by_var[("tuned", "gcc-6")]))
+            self.assertFalse(runner._has_parallel_badge(by_var[("tuned", "gcc-2")]))
+
+    def test_multi_variant_aggregation_non_collision_and_skip_cached(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            runs_dir = root / "runs"
+            shard = runs_dir / "test-host" / "20260401T000000Z-bench-11111111"
+            shard.mkdir(parents=True)
+
+            base_cid = "nbody:c:gcc:opt:strict-algo"
+            v1_cid = "nbody:c:gcc:opt:tuned:gcc-2"
+            v2_cid = "nbody:c:gcc:opt:tuned:gcc-6"
+
+            rows = []
+            for blk in range(2):
+                for rnd in range(3):
+                    for cid, trk, var, ns in (
+                        (base_cid, "strict-algo", "", 10_000_000),
+                        (v1_cid, "tuned", "gcc-2", 6_000_000),
+                        (v2_cid, "tuned", "gcc-6", 4_000_000),
+                    ):
+                        rows.append(
+                            {
+                                "kind": "runtime",
+                                "phase": "exec",
+                                "cell_id": cid,
+                                "task": "nbody",
+                                "lang": "c",
+                                "backend": "gcc",
+                                "profile": "opt",
+                                "track": trk,
+                                **({"variant": var} if var else {}),
+                                "workload": "bench",
+                                "scale_n": None,
+                                "block": blk,
+                                "round": rnd,
+                                "order_in_round": 0,
+                                "env_pad_bytes": 0,
+                                "is_aa_twin": False,
+                                "wall_ns": ns,
+                                "peak_rss_kib": 2048,
+                                "exit_code": 0,
+                            }
+                        )
+            (shard / "raw.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            manifest = {
+                "schema_version": 1,
+                "campaign_id": shard.name,
+                "recorded_at": "2026-04-01T00:00:00Z",
+                "git_rev": "1" * 40,
+                "harness_sha256": "abc123",
+                "machine": {"slug": "test-host", "arch": "x86_64", "env_class": "baremetal"},
+                "config": {"workload_profile": "bench"},
+                "toolchains": {"c:gcc": {"binary_sha256": "tc-gcc-sha"}},
+                "cells": {
+                    base_cid: {"source_sha256": "src-base", "gz_bytes": 500, "verified": True, "badges": []},
+                    v1_cid: {"source_sha256": "src-v1", "gz_bytes": 700, "verified": True, "badges": ["simd"], "variant": "gcc-2"},
+                    v2_cid: {"source_sha256": "src-v2", "gz_bytes": 1100, "verified": True, "badges": ["par", "simd"], "variant": "gcc-6"},
+                },
+            }
+            (shard / "manifest.json").write_text(json.dumps(manifest))
+
+            out_dir = root / "merged"
+            suite_out = root / "suite.json"
+            aggregate.aggregate_runs(
+                runs_dir, out_dir, force_recompute=True, bootstrap_iters=100, export_status_suite=suite_out
+            )
+            suite_data = json.loads(suite_out.read_text())
+            self.assertEqual(len(suite_data["runtimeMatrix"]), 1)
+            variants = suite_data["runtimeMatrix"][0]["variants"]
+            self.assertEqual({v["id"] for v in variants}, {base_cid, v1_cid, v2_cid})
+            by_id = {v["id"]: v for v in variants}
+            self.assertEqual(by_id[v1_cid]["variant"], "gcc-2")
+            self.assertEqual(by_id[v2_cid]["variant"], "gcc-6")
+            self.assertAlmostEqual(by_id[v1_cid]["ratio"], 0.6, places=2)
+            self.assertAlmostEqual(by_id[v2_cid]["ratio"], 0.4, places=2)
+
+            # Verify content-addressed cache loader indexes verified cells and honors harness hash.
+            cached = runner._load_verified_cache(runs_dir / "test-host", workload="bench")
+            self.assertIn((base_cid, "src-base", "tc-gcc-sha"), cached)
+            self.assertIn((v1_cid, "src-v1", "tc-gcc-sha"), cached)
+            self.assertNotIn((v1_cid, "src-v1-modified", "tc-gcc-sha"), cached)
+            cached_strict_miss = runner._load_verified_cache(
+                runs_dir / "test-host", workload="bench", harness_sha256="different"
+            )
+            self.assertEqual(len(cached_strict_miss), 0)
+
+    def test_skip_cached_dry_run_retains_gcc_baseline_when_peer_uncached(self) -> None:
+        """--skip-cached must retain c:gcc:opt:strict-algo whenever any cell for that task is uncached."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cache_dir = root / "cache"
+            shard = cache_dir / "20260401T000000Z-smoke-11111111"
+            shard.mkdir(parents=True)
+
+            all_langs = schema.load_all_langs()
+            gcc_info = schema.probe_backend(all_langs["c"], all_langs["c"].backends["gcc"])
+            if gcc_info is None:
+                self.skipTest("gcc not available on PATH")
+            c_impl = schema.discover_impls(langs=["c"], tasks=["helloworld"], tracks=["strict-algo"])[0]
+            gcc_src_sha = schema.sha256_files(c_impl.sources)
+            gcc_tc_sha = gcc_info["binary_sha256"]
+
+            # Seed cache with verified c:gcc:opt:strict-algo ONLY (c:gcc:dev:strict-algo stays uncached).
+            base_cid = "helloworld:c:gcc:opt:strict-algo"
+            dev_cid = "helloworld:c:gcc:dev:strict-algo"
+            manifest = {
+                "schema_version": 1,
+                "config": {"workload_profile": "smoke"},
+                "toolchains": {"c:gcc": {"binary_sha256": gcc_tc_sha}},
+                "cells": {
+                    base_cid: {"source_sha256": gcc_src_sha, "verified": True},
+                },
+            }
+            (shard / "manifest.json").write_text(json.dumps(manifest))
+
+            # 1) When dev is uncached, opt baseline MUST stay scheduled alongside dev.
+            proc1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(schema.SUITE_ROOT / "harness" / "runner.py"),
+                    "--langs", "c",
+                    "--backends", "gcc",
+                    "--tasks", "helloworld",
+                    "--tracks", "strict-algo",
+                    "--profiles", "dev,opt",
+                    "--workload", "smoke",
+                    "--skip-cached",
+                    "--cache-dir", str(cache_dir),
+                    "--no-pmu",
+                    "--dry-run",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            plan1 = json.loads(proc1.stdout)
+            self.assertIn(dev_cid, plan1["runtime_cells"]["helloworld"])
+            self.assertIn(base_cid, plan1["runtime_cells"]["helloworld"])
+
+            # 2) When BOTH dev and opt are cached, the entire task is skipped.
+            manifest["cells"][dev_cid] = {"source_sha256": gcc_src_sha, "verified": True}
+            (shard / "manifest.json").write_text(json.dumps(manifest))
+            proc2 = subprocess.run(
+                [
+                    sys.executable,
+                    str(schema.SUITE_ROOT / "harness" / "runner.py"),
+                    "--langs", "c",
+                    "--backends", "gcc",
+                    "--tasks", "helloworld",
+                    "--tracks", "strict-algo",
+                    "--profiles", "dev,opt",
+                    "--workload", "smoke",
+                    "--skip-cached",
+                    "--cache-dir", str(cache_dir),
+                    "--no-pmu",
+                    "--dry-run",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            plan2 = json.loads(proc2.stdout)
+            self.assertNotIn("helloworld", plan2["runtime_cells"])
+            self.assertIn(base_cid, plan2["cached_skipped"])
+            self.assertIn(dev_cid, plan2["cached_skipped"])
 
 
 if __name__ == "__main__":

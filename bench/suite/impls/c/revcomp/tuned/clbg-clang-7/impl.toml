@@ -1,0 +1,9 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "clbg-clang-7"
+badges = ["par", "simd"]
+backends = ["clang", "gcc"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-pthread", "-march=native"]
+# origin: benchmarksgame:revcomp-clang-7.html

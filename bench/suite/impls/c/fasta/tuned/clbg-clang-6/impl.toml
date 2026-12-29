@@ -1,0 +1,9 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "clbg-clang-6"
+badges = ["par"]
+backends = ["gcc"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-fopenmp"]
+# origin: benchmarksgame:fasta-clang-6.html

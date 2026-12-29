@@ -1018,6 +1018,7 @@ def _build_suite_matrix_and_pmu(
         src_v = _rel_source_file(vc.get("source_file") or (vcomp.get("source_file") if vcomp else None))
         lang_v = str(vc.get("lang") or "")
         bkd_v = str(vc.get("backend") or "")
+        var_v = str(vc.get("variant") or (cid.split(":")[5] if cid.count(":") >= 5 else ""))
         variants_by_task[t_id].append(
             {
                 "id": cid,
@@ -1026,6 +1027,7 @@ def _build_suite_matrix_and_pmu(
                 "backendLabel": backend_labels.get((lang_v, bkd_v), bkd_v),
                 "profile": str(vc.get("profile") or "opt"),
                 "track": str(vc.get("track") or "strict-algo"),
+                **({"variant": var_v} if var_v else {}),
                 "badges": list(vc.get("badges") or []),
                 "ms": round(float(vc["median_ms"]), 3),
                 "ratio": round(float(vcmp["ratio"]), 3),
@@ -1335,7 +1337,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
 
     preferred_tasks = [
         "binarytrees", "helloworld", "spectralnorm", "knucleotide", "fannkuchredux",
-        "lru", "merkletrees", "nbody", "mandelbrot", "regexredux",
+        "lru", "merkletrees", "coro", "nbody", "mandelbrot", "regexredux",
         "pidigits", "json_serde", "fasta", "revcomp",
     ]
     present_tasks = sorted({t for t, _, _, _, _ in p_rt})

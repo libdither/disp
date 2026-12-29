@@ -1,0 +1,8 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = ["par"]
+backends = ["node"]
+profiles = ["opt"]
+# origin: plb:binarytrees/1.js

@@ -40,13 +40,13 @@ run_cmd = ["{out}"]
 
 [backends.rustc.profiles.opt]
 kind = "compile"
-build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "{out}", "{src}"]
-multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-o", "{out}", "{src}"]
+build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "{extra_flags}", "-o", "{out}", "{src}"]
+multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "{extra_flags}", "-o", "{out}", "{src}"]
 incr_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-C", "incremental={build_dir}/incr", "-o", "{out}", "{src}"]
 run_cmd = ["{out}"]
 
 [backends.rustc.profiles.max]
 kind = "compile"
-build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "-o", "{out}", "{src}"]
-multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "-o", "{out}", "{src}"]
+build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "{extra_flags}", "-o", "{out}", "{src}"]
+multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "{extra_flags}", "-o", "{out}", "{src}"]
 run_cmd = ["{out}"]

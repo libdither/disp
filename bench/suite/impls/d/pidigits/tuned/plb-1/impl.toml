@@ -1,0 +1,8 @@
+entry = "main.d"
+sources = ["main.d"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["ldc2", "dmd"]
+profiles = ["opt"]
+# origin: plb:pidigits/1.d

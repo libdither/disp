@@ -29,6 +29,8 @@
             clang
             tinycc
             binutils
+            gmp
+            pcre2
           ];
 
           rustPkgs = with pkgs; [

@@ -1,0 +1,9 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["tuned"]
+variant = "clbg-clang-1"
+badges = []
+backends = ["clang", "gcc"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer"]
+# origin: benchmarksgame:nbody-clang-1.html

@@ -3,7 +3,7 @@ label = "JavaScript (Node/V8)"
 family = "jit"
 safety_tier = 1
 runtime_kind = "jit"
-source_extensions = [".mjs", ".js"]
+source_extensions = [".mjs", ".cjs", ".js"]
 nix_shell = "node"
 stress_emitter = "stress_emitter.py"
 

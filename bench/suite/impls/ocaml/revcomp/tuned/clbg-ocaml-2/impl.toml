@@ -1,0 +1,8 @@
+entry = "main.ml"
+sources = ["main.ml"]
+tracks = ["tuned"]
+variant = "clbg-ocaml-2"
+badges = []
+backends = ["ocamlopt"]
+profiles = ["opt"]
+# origin: benchmarksgame:revcomp-ocaml-2.html

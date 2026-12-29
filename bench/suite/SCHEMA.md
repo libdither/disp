@@ -7,13 +7,15 @@ ARM64 workstations, GitHub CI), and the aggregator stay strictly decoupled.
 ## 1. Cell Identity
 
 A benchmark cell is uniquely keyed by:
-`cell_id = f"{task}:{lang}:{backend}:{profile}:{track}"`
+`cell_id = f"{task}:{lang}:{backend}:{profile}:{track}"` (canonical single-variant), or
+`cell_id = f"{task}:{lang}:{backend}:{profile}:{track}:{variant}"` (multi-variant `tuned` submission under `impls/<lang>/<task>/<track>/<variant>/`).
 
 - `task`: directory under `tasks/<task>/`
 - `lang`: directory under `langs/<lang>/`
 - `backend`: compiler/runtime backend declared in `langs/<lang>/lang.toml`
 - `profile`: one of `check`, `dev`, `opt`, `max`, `verified`, `unsafe`
 - `track`: one of `strict-algo`, `idiomatic-safe`, `verified`, `tuned`
+- `variant` (optional): slug matching `^[a-z0-9][a-z0-9._-]*$` identifying one submission among multiple `tuned` variants (e.g. `clbg-gcc-6`, `plb-1`)
 
 ## 2. Language Manifest (`langs/<lang>/lang.toml`)
 
@@ -114,14 +116,18 @@ Every `tasks/<task>/oracle.py` exposes a uniform CLI:
 - `python oracle.py run <arg>` -> writes exact expected stdout bytes (reads stdin if applicable)
 - `python oracle.py vectors --split public|holdout|fuzz [--seed 42] [--count 50]` -> prints JSON list of `{"arg": str, "stdin_b64": str, "expected_sha256": str, "expected_b64": str | null, "desc": str}`
 
-## 4. Implementation Manifest (`impls/<lang>/<task>/<track>/impl.toml`)
+## 4. Implementation Manifest (`impls/<lang>/<task>/<track>/[variant/]impl.toml`)
 
 ```toml
 entry = "main.c"              # relative to impl dir (or omit when source_ref is set)
 # source_ref = "../../../../../../bench/clbg/fannkuchredux.disp"  # optional pointer to canonical repo source
 sources = ["main.c"]          # optional list if multi-file
 tracks = ["strict-algo"]      # track(s) this implementation satisfies
-badges = []                   # e.g. ["par:4", "simd", "unsafe", "ffi:gmp"] (must be empty for strict-algo)
+# variant = "clbg-gcc-6"      # optional slug (defaults to parent dir name under <track>/<variant>/)
+badges = []                   # e.g. ["par", "simd", "unsafe", "ffi:gmp"] (must be empty for strict-algo)
+# backends = ["gcc", "clang"] # optional backend allowlist for compiler-specific tuned submissions
+# profiles = ["opt"]          # optional profile allowlist (e.g. opt-only for tuned variants)
+# extra_flags = ["-fopenmp"]  # optional build flags (expanded only for non-strict-algo tracks)
 jit_harness = false           # true if binary/script supports BENCH_ITERS=<M> in-process timing protocol
 # is_verified_source = true   # optional: marks verified-source Disp impls for `requires_verified_source` profiles
 # raw_disp_mode = false       # optional: marks raw (unverified) Disp impls

@@ -1,0 +1,8 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["tuned"]
+variant = "clbg-rust-3"
+badges = []
+backends = ["rustc"]
+profiles = ["opt"]
+# origin: benchmarksgame:nbody-rust-3.html

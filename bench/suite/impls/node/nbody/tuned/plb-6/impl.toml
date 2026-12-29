@@ -1,0 +1,8 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["tuned"]
+variant = "plb-6"
+badges = []
+backends = ["node"]
+profiles = ["opt"]
+# origin: plb:nbody/6.js
