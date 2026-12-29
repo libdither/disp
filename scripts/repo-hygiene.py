@@ -6,6 +6,7 @@ Fails if:
 2. Any committed `.pdf` has a tracked sibling `.typ` source.
 3. Any tracked file exceeds `MAX_TRACKED_BYTES` (2 MiB) unless allowlisted.
 4. Any local link or `#anchor` in active guides or plans is broken.
+5. Any file under `lib/wire/` or `lib/compiler/` transitively imports `lib/legacy_compiler/`.
 """
 
 from pathlib import Path
@@ -23,6 +24,7 @@ ACTIVE_DOCS = [
     "TYPE_SYSTEM_GOALS.md",
     "SUBSTRATE_GOALS.md",
     "CATEGORICAL_SOUNDNESS_PLAN.md",
+    "COMPILER_PLAN.md",
     "CONTINUOUS_RSI.md",
     "FOUNDATIONS.md",
     "REVIEW_RUBRIC.md",
@@ -41,10 +43,31 @@ ACTIVE_DOCS = [
     "research/SIGNAL_FABRIC.md",
 ]
 
+LEGACY = "lib/legacy_compiler/"
+LEGACY_FREE = ("lib/wire/", "lib/compiler/")
+
 
 def git_lines(*args: str) -> list[str]:
     out = subprocess.check_output(["git", *args], cwd=ROOT, text=True)
     return [line for line in out.splitlines() if line]
+
+
+def import_closure(root: str, sources: list[str]) -> list[str] | None:
+    """Files reachable from `root`, or None when an import cannot be followed."""
+    run = subprocess.run(["awk", "-f", "scripts/compiler-inputs.awk", root], cwd=ROOT, text=True,
+                         input="\n".join(sources) + "\n", capture_output=True)
+    return run.stdout.split("\0")[:-1] if run.returncode == 0 else None
+
+
+def legacy_import_errors(sources: list[str]) -> list[str]:
+    errors = []
+    for root in (s for s in sources if s.startswith(LEGACY_FREE)):
+        closure = import_closure(root, sources)
+        if closure is None:
+            errors.append(f"cannot resolve the imports of {root}")
+        else:
+            errors.extend(f"{root} transitively imports {dep}" for dep in closure if dep.startswith(LEGACY))
+    return errors
 
 
 def heading_slugs(path: Path) -> set[str]:
@@ -123,6 +146,9 @@ def main() -> int:
                     slugs = slug_cache.setdefault(tp, heading_slugs(tp))
                     if frag not in slugs:
                         errors.append(f"{rel}:{lineno}: broken markdown anchor {url}")
+
+    sources = git_lines("ls-files", "--cached", "--others", "--exclude-standard", "*.disp")
+    errors.extend(legacy_import_errors([s for s in sources if (ROOT / s).is_file()]))
 
     if errors:
         for err in errors:
