@@ -1,0 +1,52 @@
+id = "julia"
+label = "Julia"
+family = "jit"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".jl"]
+nix_shell = "julia"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = ["ccall", "llvmcall", "@simd", "@inbounds", "Threads\\.", "Distributed", "Base\\.run"]
+idiomatic_safe_ban = ["ccall", "llvmcall", "@simd", "@inbounds", "Threads\\.", "Distributed", "Base\\.run"]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.julia]
+label = "Julia"
+binary = "julia"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["julia", "--version"]
+cache_env = { JULIA_DEPOT_PATH = "{global_cache_dir}/julia", JULIA_NUM_THREADS = "1" }
+
+[backends.julia.profiles.check]
+kind = "check"
+build_cmd = [
+  "julia",
+  "--startup-file=no",
+  "-e",
+  "haserr(x) = x isa Expr && (x.head === :error || x.head === :incomplete || any(haserr, x.args)); for f in ARGS; haserr(Meta.parseall(read(f, String))) && error(\"syntax error in \" * f); end",
+  "--",
+  "{src}",
+]
+multi_build_cmd = [
+  "julia",
+  "--startup-file=no",
+  "-e",
+  "haserr(x) = x isa Expr && (x.head === :error || x.head === :incomplete || any(haserr, x.args)); for f in ARGS; haserr(Meta.parseall(read(f, String))) && error(\"syntax error in \" * f); end",
+  "--",
+  "{srcs}",
+]
+env = { JULIA_DEPOT_PATH = "{global_cache_dir}/julia", JULIA_NUM_THREADS = "1" }
+
+[backends.julia.profiles.opt]
+kind = "interp"
+run_cmd = ["julia", "--startup-file=no", "-O2", "{src}"]
+run_jit_warmup_cmd = ["julia", "--startup-file=no", "-O2", "{src}"]
+env = { JULIA_DEPOT_PATH = "{global_cache_dir}/julia", JULIA_NUM_THREADS = "1" }

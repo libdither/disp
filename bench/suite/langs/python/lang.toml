@@ -1,0 +1,69 @@
+id = "python"
+label = "Python 3"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "interp"
+source_extensions = [".py"]
+nix_shell = "python"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "ctypes",
+    "cffi",
+    "subprocess",
+    "multiprocessing",
+    "os\\.system",
+    "numpy",
+    "gmpy2",
+]
+idiomatic_safe_ban = [
+    "ctypes",
+    "cffi",
+    "subprocess",
+    "multiprocessing",
+    "os\\.system",
+    "numpy",
+    "gmpy2",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.cpython]
+label = "CPython"
+binary = "python3"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["python3", "--version"]
+cache_env = {}
+
+[backends.cpython.profiles.check]
+kind = "check"
+build_cmd = ["python3", "-m", "py_compile", "{src}"]
+multi_build_cmd = ["python3", "-m", "py_compile", "{srcs}"]
+env = { PYTHONPYCACHEPREFIX = "{build_dir}/pycache" }
+
+[backends.cpython.profiles.opt]
+kind = "interp"
+run_cmd = ["python3", "-B", "{src}"]
+
+[backends.pypy]
+label = "PyPy"
+binary = "pypy3"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["pypy3", "--version"]
+cache_env = {}
+
+[backends.pypy.profiles.check]
+kind = "check"
+build_cmd = ["pypy3", "-m", "py_compile", "{src}"]
+multi_build_cmd = ["pypy3", "-m", "py_compile", "{srcs}"]
+env = { PYTHONPYCACHEPREFIX = "{build_dir}/pycache" }
+
+[backends.pypy.profiles.opt]
+kind = "interp"
+run_cmd = ["pypy3", "-B", "{src}"]

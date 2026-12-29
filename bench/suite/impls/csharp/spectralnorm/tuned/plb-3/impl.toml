@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "plb-3"
+badges = ["par"]
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/3.cs

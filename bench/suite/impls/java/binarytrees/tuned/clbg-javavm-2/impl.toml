@@ -1,0 +1,8 @@
+entry = "binarytrees.java"
+sources = ["binarytrees.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-2"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:binarytrees-javavm-2.html

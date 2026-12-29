@@ -1,0 +1,5 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false

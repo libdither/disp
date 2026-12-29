@@ -1,0 +1,8 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["cpython", "pypy"]
+profiles = ["opt"]
+# origin: plb:fasta/1.py

@@ -1,0 +1,8 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["tuned"]
+variant = "plb-4"
+badges = []
+backends = ["cpython", "pypy"]
+profiles = ["opt"]
+# origin: plb:pidigits/4.py

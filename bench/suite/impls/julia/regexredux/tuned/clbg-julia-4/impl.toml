@@ -1,0 +1,8 @@
+entry = "main.jl"
+sources = ["main.jl"]
+tracks = ["tuned"]
+variant = "clbg-julia-4"
+badges = ["ffi:pcre2", "unsafe"]
+backends = ["julia"]
+profiles = ["opt"]
+# origin: benchmarksgame:regexredux-julia-4.html

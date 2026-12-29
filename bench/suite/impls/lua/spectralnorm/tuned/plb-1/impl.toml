@@ -1,0 +1,8 @@
+entry = "main.lua"
+sources = ["main.lua"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["luajit", "lua"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/1.lua

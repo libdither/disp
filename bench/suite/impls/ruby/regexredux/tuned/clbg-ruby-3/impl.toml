@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-3"
+badges = ["par"]
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:regexredux-ruby-3.html

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-29T01:15:13.537Z",
-  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (9 languages, 16,130 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
+  "generatedAt": "2026-12-29T02:54:52.515Z",
+  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (17 languages, 20,128 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
       "memFloorMb": 16,
@@ -9,16 +9,16 @@
       "gzMaxB": 4000,
       "timeSpanX": 100,
       "taskBestSec": {
-        "binarytrees": 0.0111,
-        "fannkuchredux": 0.0208,
-        "fasta": 0.0109,
-        "knucleotide": 0.0276,
-        "mandelbrot": 0.0137,
-        "nbody": 0.0008,
-        "pidigits": 0.0071,
-        "regexredux": 0.023,
-        "revcomp": 0.009,
-        "spectralnorm": 0.0138
+        "binarytrees": 0.003,
+        "fannkuchredux": 0.0141,
+        "fasta": 0.0046,
+        "knucleotide": 0.0336,
+        "mandelbrot": 0.01,
+        "nbody": 0.0006,
+        "pidigits": 0.0058,
+        "regexredux": 0.0105,
+        "revcomp": 0.0029,
+        "spectralnorm": 0.0064
       }
     },
     "d2": {
@@ -42,10 +42,10 @@
       "memMaxMb": 800,
       "timeSpanX": 100,
       "taskBestMs": {
-        "lru": 1.8,
-        "merkletrees": 4.24,
-        "coro": 4.43,
-        "json_serde": 5.84
+        "lru": 2.29,
+        "merkletrees": 2.77,
+        "coro": 2.21,
+        "json_serde": 4.12
       },
       "plbNodeMs": {}
     },
@@ -302,10 +302,10 @@
     {
       "key": "helloworld",
       "mode": "x86-64 ELF64 (bench/suite verified)",
-      "startupMs": 1.69,
+      "startupMs": 1.05,
       "minRamMb": 0.65,
       "sourceFile": "bench/helloworld.disp",
-      "note": "Direct local bench/suite measurement on baremetal-x86_64 (16,130 total suite trials)."
+      "note": "Direct local bench/suite measurement on baremetal-x86_64 (20,128 total suite trials)."
     }
   ],
   "dispNativeElf": [

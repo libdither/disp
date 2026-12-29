@@ -1,0 +1,8 @@
+entry = "main.lua"
+sources = ["main.lua"]
+tracks = ["tuned"]
+variant = "clbg-lua-4"
+badges = []
+backends = ["luajit", "lua"]
+profiles = ["opt"]
+# origin: benchmarksgame:revcomp-lua-4.html

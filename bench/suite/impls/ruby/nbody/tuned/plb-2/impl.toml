@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: plb:nbody/2.rb

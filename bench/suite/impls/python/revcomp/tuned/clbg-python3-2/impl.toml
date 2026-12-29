@@ -1,0 +1,8 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["tuned"]
+variant = "clbg-python3-2"
+badges = []
+backends = ["cpython", "pypy"]
+profiles = ["opt"]
+# origin: benchmarksgame:revcomp-python3-2.html

@@ -1,0 +1,8 @@
+entry = "fannkuchredux.java"
+sources = ["fannkuchredux.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-2"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:fannkuchredux-javavm-2.html

@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "plb-4"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/4.rb

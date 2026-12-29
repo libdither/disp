@@ -1,0 +1,8 @@
+entry = "regexredux.java"
+sources = ["regexredux.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-3"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:regexredux-javavm-3.html

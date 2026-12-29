@@ -1,0 +1,5 @@
+entry = "Main.java"
+sources = ["Main.java"]
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false

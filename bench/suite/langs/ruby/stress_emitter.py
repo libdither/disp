@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Parametric compile-stress emitter for Ruby (`scale_funcs`)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+U64_MASK = (1 << 64) - 1
+
+
+def write_if_changed(path: Path, content: str) -> None:
+    if path.exists():
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return
+        except OSError:
+            pass
+    path.write_text(content, encoding="utf-8")
+
+
+def partition_funcs(num_funcs: int, num_modules: int) -> list[list[int]]:
+    buckets: list[list[int]] = [[] for _ in range(num_modules)]
+    if num_funcs <= 0:
+        return buckets
+    for i in range(num_funcs):
+        if num_funcs >= num_modules:
+            m = (i * num_modules) // num_funcs
+        elif i == num_funcs - 1:
+            m = num_modules - 1
+        else:
+            m = i
+        buckets[m].append(i)
+    return buckets
+
+
+def emit_fn(i: int, edit: str, num_funcs: int) -> list[str]:
+    extra = 1 if (edit == "leaf" and i == num_funcs - 1) else 0
+    k0 = (i * 17 + 3 + extra) & U64_MASK
+    k1 = (i * 31 + 7) & U64_MASK
+    k2 = (i * 13 + 5) & U64_MASK
+    k3 = (i * 29 + 11) & U64_MASK
+    return [
+        f"def fn_{i}(x)",
+        f"  v0 = shared_mix(x, {k0})",
+        f"  v1 = ((v0 ^ (v0 >> 11)) + {k1}) & M64",
+        "  if (v1 & 1) == 0",
+        f"    v2 = (((v1 + {k2}) & M64) ^ ((v1 << 5) & M64)) & M64",
+        "  else",
+        f"    v2 = ((v1 ^ {k3}) + (v1 >> 3)) & M64",
+        "  end",
+        "  (v2 ^ (v2 >> 19)) & M64",
+        "end",
+    ]
+
+
+def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
+    mix_c = "0xbf58476d1ce4e5b9" if edit == "shared" else "0x9e3779b97f4a7c15"
+    lines = [
+        "# frozen_string_literal: true",
+        "",
+        "M64 = 0xFFFFFFFFFFFFFFFF",
+        f"MIX_C = {mix_c}",
+        "",
+        "def shared_mix(x, k)",
+        "  a = ((x ^ (x >> 13)) + k + MIX_C) & M64",
+        "  b = ((a ^ ((a << 7) & M64)) + ((k * 3 + 1) & M64)) & M64",
+        "  (b ^ (b >> 17)) & M64",
+        "end",
+        "",
+    ]
+    for i in func_ids:
+        lines.extend(emit_fn(i, edit, num_funcs))
+        lines.append("")
+    if edit == "bad" and num_modules == 1:
+        lines.append("__bad_edit_syntax_error = (1 +")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str) -> str:
+    lines = [
+        "# frozen_string_literal: true",
+        "",
+        'require_relative "mod_0"',
+        "",
+    ]
+    for i in func_ids:
+        lines.extend(emit_fn(i, edit, num_funcs))
+        lines.append("")
+    if not func_ids:
+        lines.append(f"MOD_{mod_idx}_MARKER = 1")
+        lines.append("")
+    if edit == "bad" and mod_idx == num_modules - 1:
+        lines.append("__bad_edit_syntax_error = (1 +")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def emit_main(num_modules: int, num_funcs: int) -> str:
+    lines = ["# frozen_string_literal: true", ""]
+    for m_idx in range(num_modules):
+        lines.append(f'require_relative "mod_{m_idx}"')
+    lines.extend([
+        "",
+        "def solve(seed)",
+        "  acc = seed & M64",
+    ])
+    for i in range(num_funcs):
+        lines.append(
+            f"  acc = (fn_{i}(acc) ^ ((((acc << 1) & M64) + {i}) & M64)) & M64"
+        )
+    lines.extend([
+        '  format("%016x\\n", acc)',
+        "end",
+        "",
+        "seed = (ARGV[0] && !ARGV[0].empty?) ? ARGV[0].to_i : 1",
+        "$stdout.write(solve(seed))",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Emit Ruby scale_funcs compile-stress benchmark")
+    parser.add_argument("--funcs", type=int, required=True, help="Number of generated functions N")
+    parser.add_argument("--modules", type=int, required=True, help="Number of modules M")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
+    parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+    args = parser.parse_args()
+
+    num_funcs = max(1, args.funcs)
+    num_modules = max(1, args.modules)
+    out_dir = args.out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    buckets = partition_funcs(num_funcs, num_modules)
+    sources: list[Path] = []
+    total_loc = 0
+
+    for m_idx in range(num_modules):
+        path = out_dir / f"mod_{m_idx}.rb"
+        if m_idx == 0:
+            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit)
+        else:
+            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit)
+        write_if_changed(path, content)
+        sources.append(path)
+        total_loc += sum(1 for ln in content.splitlines() if ln.strip())
+
+    entry = out_dir / "main.rb"
+    main_content = emit_main(num_modules, num_funcs)
+    write_if_changed(entry, main_content)
+    sources.append(entry)
+    total_loc += sum(1 for ln in main_content.splitlines() if ln.strip())
+
+    manifest = {
+        "entry": str(entry),
+        "sources": [str(p) for p in sources],
+        "funcs": num_funcs,
+        "modules": num_modules,
+        "loc": total_loc,
+    }
+    print(json.dumps(manifest))
+
+
+if __name__ == "__main__":
+    main()

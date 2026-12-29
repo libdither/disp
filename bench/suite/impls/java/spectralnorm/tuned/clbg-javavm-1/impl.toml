@@ -1,0 +1,8 @@
+entry = "spectralnorm.java"
+sources = ["spectralnorm.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-1"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:spectralnorm-javavm-1.html

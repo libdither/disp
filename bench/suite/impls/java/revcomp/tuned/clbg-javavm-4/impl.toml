@@ -1,0 +1,8 @@
+entry = "revcomp.java"
+sources = ["revcomp.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-4"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:revcomp-javavm-4.html

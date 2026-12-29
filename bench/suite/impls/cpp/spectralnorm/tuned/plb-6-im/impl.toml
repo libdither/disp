@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "plb-6-im"
+badges = ["par", "simd"]
+backends = ["gpp"]
+profiles = ["opt"]
+extra_flags = ["-fopenmp", "-march=native"]
+# origin: plb:spectral-norm/6-im.cpp

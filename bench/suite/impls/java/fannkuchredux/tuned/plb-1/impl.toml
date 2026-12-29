@@ -1,0 +1,8 @@
+entry = "Main.java"
+sources = ["Main.java"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: plb:fannkuch-redux/1.java

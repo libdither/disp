@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-8"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:fannkuchredux-ruby-8.html

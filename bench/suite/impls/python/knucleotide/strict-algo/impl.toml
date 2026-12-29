@@ -1,0 +1,4 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["strict-algo"]
+badges = []
