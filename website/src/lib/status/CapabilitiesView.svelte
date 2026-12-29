@@ -1923,7 +1923,7 @@
             {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
             <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
             <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
-              Disp · 471 LOC (pilot only)
+              Disp · {dispTodayRow.d5.tcbLoc} LOC (pilot only)
             </text>
           {/if}
 

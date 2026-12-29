@@ -302,7 +302,7 @@
       "elfBytes": 62247,
       "dispGzBytes": 281,
       "sourceFile": "lib/bench/helloworld.disp",
-      "note": "Median of 100 fresh processes, peak RSS from wait4. Checked hello world, compiled by bin/disp-native."
+      "note": "Median of 100 fresh processes, peak RSS from wait4. Checked hello world, compiled by disp build --mode=io."
     }
   ],
   "dispNativeElf": [

@@ -1,6 +1,6 @@
 # Boxed Wire-Tree Studio — Review Rubric
 
-Quality rubric for iterating the interactive **Boxed Wire-Tree Calculus** player & visual creation editor (`research/linear-effect-wiring/`), benchmarked against Disp's tree playground (`website/src/lib/playground/RUBRIC.md`), `research/linear-ic-net/player/`, and `research/spacetime-wiring/index.html`.
+Quality rubric for iterating the interactive **Boxed Wire-Tree Calculus** player & visual creation editor (`research/linear-effect-wiring/`), benchmarked against Disp's tree playground (`website/src/lib/playground/RUBRIC.md`), `archive/research/linear-ic-net/player/`, and `archive/research/spacetime-wiring/index.html`.
 
 Target bar: **overall weighted score >= 9.0 / 10**, **every category >= 8.5 / 10**, and **zero hard fails**.
 
@@ -68,11 +68,11 @@ Target bar: **overall weighted score >= 9.0 / 10**, **every category >= 8.5 / 10
 - `.opt.disp` Override Workbench lets users attach/toggle native or algorithmic overrides on a `Box`, compare observed and generated test cases with explicit coverage counts, and compare Spec vs. Override costs.
 
 ### 4. Preset Breadth & Semantic Authenticity (weight 14)
-- All 7 categories (~17+ presets) present, rich, and **100% genuine** — executed by the real closed 8-constructor Wire-Tree engine (`Leaf`, `Unleaf`, `Pair`, `Unpair`, `Switch`, `Loop`, `Box`, `Forget`), NEVER hard-coded shortcut outputs disguised as graph runs.
+- All 7 categories (25 presets) present, rich, and **100% genuine** — executed by the real closed 8-constructor Wire-Tree engine (`Leaf`, `Unleaf`, `Pair`, `Unpair`, `Switch`, `Loop`, `Box`, `Forget`), NEVER hard-coded shortcut outputs disguised as graph runs.
 - `check.mjs` verifies linearity, outputs, exact heat counts, `dagger` roundtrip, `graphToTree`/`treeToGraph`, `printDisp`/`parseDisp`, `boxSelection`/`inlineBox`, and reported matches for the supplied override cases.
 
 ### 5. Visual Design, Dual Theme & Layout (weight 10)
-- Crisp Disp visual language (inspired by `linear-ic-net/player`, `spacetime-wiring`, and `/playground/`) in **both Dark and Light themes**.
+- Crisp Disp visual language (inspired by `archive/research/linear-ic-net/player/`, `archive/research/spacetime-wiring/index.html`, and `/playground/`) in **both Dark and Light themes**.
 - Clean visual hierarchy, zero clipped text or overlapping SVG boxes/labels at 1440×900 and 1080×800, clear iconography and labels, welcoming first-5-minutes onboarding without clutter.
 
 ### 6. Robustness, Accessibility & Mobile (weight 8)

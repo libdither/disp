@@ -71,14 +71,18 @@ run_cmd = ["{out}"]
 - `{srcs}`: expanded as multiple argv items (all source files in sorted order) when written as a standalone token `"{srcs}"`
 - `{out}`: output binary/artifact path inside the build temp directory
 - `{build_dir}`: isolated build/cache directory (fresh per cold trial; persistent across incremental edits)
+- `{global_cache_dir}`: shared cross-trial compiler cache directory (e.g. Zig global cache)
 - `{repo_root}`: repository root path
 - `{disp_bin}`: resolved Disp native compiler path (for `disp` backend)
 - `{extra_flags}`: optional impl-specific flags (expanded only if allowed by track)
 
-### Incremental & Multi-Module Support
-Backends may optionally specify:
+### Incremental, Interpreter & Verification Support
+Backends and profiles may optionally specify:
 - `multi_build_cmd`: command used when a task or `scale_funcs` has multiple source files (defaults to `build_cmd` with `{srcs}`).
 - `incr_build_cmd`: command used for incremental builds keeping `{build_dir}` intact (defaults to `multi_build_cmd` / `build_cmd`).
+- `incr_cache_env`: environment overrides applied only to incremental builds (e.g. enabling module/artifact caches).
+- `kind = "interp"`: profile kind for interpreted runtimes (e.g. Node) alongside `"check"` and `"compile"`.
+- `requires_verified_source = true`: profile guard requiring implementations to declare `is_verified_source = true` (used by Disp's `verified` profile).
 - `run_jit_warmup_cmd`: optional in-process multi-iteration command for JIT steady-state analysis (receives `{iters}` and `{task_args}`).
 
 ## 3. Task Spec (`tasks/<task>/task.toml`)
@@ -114,11 +118,13 @@ Every `tasks/<task>/oracle.py` exposes a uniform CLI:
 
 ```toml
 entry = "main.c"              # relative to impl dir (or omit when source_ref is set)
-# source_ref = "../../../../bench/clbg/fannkuchredux.disp"  # optional pointer to canonical repo source
+# source_ref = "../../../../../../bench/clbg/fannkuchredux.disp"  # optional pointer to canonical repo source
 sources = ["main.c"]          # optional list if multi-file
 tracks = ["strict-algo"]      # track(s) this implementation satisfies
 badges = []                   # e.g. ["par:4", "simd", "unsafe", "ffi:gmp"] (must be empty for strict-algo)
 jit_harness = false           # true if binary/script supports BENCH_ITERS=<M> in-process timing protocol
+# is_verified_source = true   # optional: marks verified-source Disp impls for `requires_verified_source` profiles
+# raw_disp_mode = false       # optional: marks raw (unverified) Disp impls
 ```
 
 ## 5. Run Shard Format (`runs/<machine_slug>/<campaign_id>/`)

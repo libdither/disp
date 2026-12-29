@@ -4,9 +4,9 @@
 //
 // In CI (or with STRICT_PDFS=1), missing `typst` or any compile error fails
 // the build. Locally without `typst`, falls back to any committed sibling .pdf
-// (such as SYNTAX.pdf) with a warning so `npm run dev` stays usable.
+// with a warning so `npm run dev` stays usable.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -32,10 +32,20 @@ if (!hasTypst && strict) {
 }
 
 const expected = new Set<string>()
+const manifest: { path: string; source: string; title: string }[] = []
 let compiled = 0
 let cached = 0
 let copied = 0
 let missing = 0
+
+function extractTitle(typPath: string, rel: string): string {
+  const srcText = readFileSync(typPath, 'utf8')
+  const docTitle = srcText.match(/#set\s+document\([^)]*title\s*:\s*"([^"]+)"/)?.[1]?.trim()
+  if (docTitle) return docTitle
+  const alignTitle = srcText.match(/#align\(center[^)]*\)\[([^\]]+)\]/)?.[1]?.trim()
+  if (alignTitle) return alignTitle
+  return rel.split('/').pop()!.replace(/\.typ$/, '')
+}
 
 for (const rel of sources) {
   const src = join(root, rel)
@@ -43,6 +53,7 @@ for (const rel of sources) {
   const dst = join(outDir, pdfRel)
   expected.add(dst)
   mkdirSync(dirname(dst), { recursive: true })
+  manifest.push({ path: pdfRel, source: rel, title: extractTitle(src, rel) })
 
   const srcMtime = statSync(src).mtimeMs
   if (!force && existsSync(dst) && statSync(dst).mtimeMs >= srcMtime) {
@@ -67,6 +78,11 @@ for (const rel of sources) {
     }
   }
 }
+
+const manifestDst = join(outDir, 'docs.json')
+expected.add(manifestDst)
+mkdirSync(outDir, { recursive: true })
+writeFileSync(manifestDst, JSON.stringify(manifest, null, 1))
 
 // Remove stale PDFs whose .typ source no longer exists
 function prune(dir: string): void {

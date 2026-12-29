@@ -5,10 +5,13 @@ this note: one built on type codes, and one with explicit domains and tags insid
 machine. Each version removed something the checker had to be told; this one follows that
 pattern to its end.
 
-Every code block is real disp. In order, the blocks form one file that was run raw against
-`lib/prelude.disp`, `lib/list.disp`, `lib/machine.disp`, `lib/verdict.disp`,
-`lib/stream.disp`, `lib/tests/fixtures.disp` and `IDEAS.disp`, and all 25 pins pass in
-about 2.5 seconds.
+Every code block in §§2–6 reflects the pre-namespace October 2026 `lib/` API (before
+`Machine.*`, `Stream.*`, `Items.*`, `Verdict.*`, `Claim.*`, and `Lens.*` namespacing); in
+order, those blocks originally ran raw against `lib/prelude.disp`, `lib/list.disp`,
+`lib/machine.disp`, `lib/verdict.disp`, `lib/stream.disp`, `lib/tests/fixtures.disp`, and
+`IDEAS.disp`, passing all 25 pins in about 2.5 seconds. For the live, CI-verified runnable
+stream/verdict walkthrough, see `GRADUAL.disp`; for current `lib/claim.disp` tests, see
+`lib/domain.test.disp`, `lib/tests/by_example.test.disp`, and `lib/tests/growth.test.disp`.
 
 ## 1. The answer
 
@@ -365,9 +368,10 @@ eventually refuted with a concrete counterexample.
 
 Proving a checker sound is one case per checker rule (the "fundamental lemma"): each rule
 preserves the meaning. A checker's derivations are trees, so this is a claim over trees,
-proved by induction on derivations. It bottoms out in the run lemma (TYPES.html §9: a
-symbolic run that never looks at a placeholder answers the same way for every tree in its
-place), proved once by hand. Cyclic proofs, where a hypothesis is used again further down,
+proved by induction on derivations. It bottoms out in the run lemma (originally written up in
+the retired `TYPES.html` §9: a symbolic run that never looks at a placeholder answers the same
+way for every tree in its place), proved once by hand. Cyclic proofs, where a hypothesis is used
+again further down,
 are sound when every infinite path makes progress, the "global trace condition"
 ([Berardi & Tatsuta, p. 10](https://arxiv.org/pdf/1712.09603#page=10)).
 
@@ -379,9 +383,9 @@ untouched underneath, proves the run never ends. An earlier version of this note
 ## 8. Where it would land, and decisions
 
 - `within` and `accepts` belong beside `lib/machine.disp`; the quantifiers (`every`,
-  `some`, `every_task`) in a stream-layer module. Part 2 of `archive/STREAM_TYPES_PLAN.md` (spaces,
-  telescopes, environments) is not needed. Part 3's symbolic machine is the fused observer
-  above with placeholders in place of trees.
+  `some`, `every_task`) in a stream-layer module. Part 2 of the retired `STREAM_TYPES_PLAN.md`
+  (spaces, telescopes, environments) is not needed. Part 3's symbolic machine is the fused
+  observer above with placeholders in place of trees.
 - **Decisions.** Which prior over trees weighted sums should use (geometric weights by
   enumeration position is the natural default). Whether the machine should expose
   single-rule steps for external observers (`m_step` bundles several rule applications;
@@ -390,59 +394,62 @@ untouched underneath, proves the run never ends. An earlier version of this note
   whether specs ask for total correctness by default, which in this form means asking for a
   witness: a step bound or a measure.
 
-## 9. Landed: claims as games, checkers as lenses (2026-10-06)
+## 9. Landed: claims as games, checkers as lenses (2026-10-06; updated for current `lib/claim.disp`)
 
-`lib/claim.disp` is §1 with the quantifier prefix fixed to one shape, and
-`lib/tests/claim.test.disp` runs everything below.
+`lib/claim.disp` is §1 with the quantifier prefix fixed to one shape. The original October 2026
+`lib/tests/claim.test.disp` suite has since been retired; `lib/claim.disp` is now exercised in
+`lib/domain.test.disp`, `lib/tests/by_example.test.disp`, and `lib/tests/growth.test.disp`,
+while production certificate checking has moved into `core/kernel.disp` (and the minimal
+reference kernel `core/min_kernel.disp`, verified externally in Lean 4 and Rocq 9).
 
-A claim is `{witness, challenge} => Bool`, and it holds when some witness passes every
-challenge. Every prefix of §3 has this shape once witnesses may be functions, which they
-are, since programs are trees: "for every x some budget n" becomes "some bound function,
-for every x". That is Gödel's Dialectica form, and it is what §4's "a step bound removes a
-quantifier" was doing. `honest` searches a source of challenges for one the witness fails
-and can only refute; `over` runs a listed source and can run out, which is the only way
-search proves anything.
+A `Claim` is `{witness, challenge} => Bool` (`Tree -> Tree -> Bool`), and it holds when some
+witness passes every challenge. Every prefix of §3 has this shape once witnesses may be
+functions, which they are, since programs are trees: "for every x some budget n" becomes "some
+bound function, for every x". That is Gödel's Dialectica form, and it is what §4's "a step bound
+removes a quantifier" was doing. `Claim.honest` searches a source of challenges for one the
+witness fails and can only refute; `Claim.over` runs a listed source and can run out, which is
+the only way search proves anything.
 
-A checker, a typing rule or an optimization is a LENS between claims: witnesses go
-forward, challenges come back (`lens fwd back`). Its law, `lens_holds`, says that a
-witness passing the pulled-back challenge is carried to a witness passing the challenge;
-read backwards, every counterexample to the target claim pulls back to a counterexample
-to the source claim. The law is itself a claim, so the honest check refutes a wrong lens
-with a concrete tree. This is the morphism of
+A checker, a typing rule or an optimization is a `Lens` between claims: witnesses go forward,
+challenges come back (`Lens.new(fwd, back)`, also aliased as `lens`). Its law, `Lens.holds`,
+says that a witness passing the pulled-back challenge is carried to a witness passing the
+challenge; read backwards, every counterexample to the target claim pulls back to a
+counterexample to the source claim. The law is itself a `Claim`, so `Claim.honest` refutes a
+wrong lens with a concrete tree. Lenses compose via `Lens.then_lens`. This is the morphism of
 [de Paiva's Dialectica categories](https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-213.pdf#page=1),
 and it is what §7's "agreement with the honest run" becomes once the shortcut has to say
 how it agrees.
 
-Consequences, each pinned in the test root:
+Consequences:
 
-- **A member of a function type is a lens.** `implies A B` tests a pair (f, F) at a
-  challenge (u, y): if u passes the challenge `F u y` of A, then `f u` passes y at B. F
-  says which point of the argument the result relied on, so a higher-order claim is tested
-  at one point of its argument and becomes refutable by search (`{g} => g` at
-  (Nat -> Nat) -> Nat is refuted at g = succ with the challenge 3). §6's origins are how
-  F would be computed instead of written: the points at which a run applied its argument.
-- **The rule lenses.** `certify` reads a finite symbolic claim as a certificate of the
-  honest one. The rules it rests on are the trusted part: a finite cover (`over` exhausts
-  a list), a case split (the confirmer's `table`, with `case_of` as the back map), a
-  generic run (the confirmer's `run`, sound by the run lemma), induction (`step_with_ih`:
-  the back map also returns the predecessor, and the law `ind_holds` assumes the claim
-  there) and composition (`lens_then`). `id` and `shift` are certified equal at
-  Nat -> Nat, two different doubling programs (`dbl_step`, `dbl_step_add`) are certified equal by induction, and both
-  verdicts agree with the confirmer's search. A wrong pair is refuted at the ground case;
-  a pair that needs induction, or two non-total functions, leave the certificate
-  unsettled and the claim open.
-- **Counterexamples are prices** *(draft: an analogy the tests do not pin)*. `cegis` keeps the challenges that refuted earlier
-  candidates and tries them first on later ones: the kept set is the binding constraints,
-  which is [counterexample-guided synthesis](https://people.csail.mit.edu/asolar/papers/Solar-Lezama09.pdf#page=8),
+- **A member of a function type is a lens.** `Claim.implies(A, B)` tests a lens `(f, F)` at a
+  `CallChallenge` `(u, y)`: if `u` passes the challenge `F(u, y)` of `A`, then `f(u)` passes
+  `y` at `B`. `F` says which point of the argument the result relied on, so a higher-order claim
+  is tested at one point of its argument and becomes refutable by search (`{g} => g` at
+  `(Nat -> Nat) -> Nat` is refuted at `g = succ` with the challenge `3`). §6's origins are how
+  `F` would be computed instead of written: the points at which a run applied its argument.
+- **Certificate checking (historical 5-rule sketch vs. `core/kernel.disp`).** In the October
+  2026 prototype (`certify`, originally in the since-retired `lib/rules.disp` and
+  `lib/tests/claim.test.disp`), five rule lenses — finite cover (`Claim.over` exhausts a list),
+  case split, generic run (sound by the run lemma), induction (`step_with_ih` / `ind_holds`),
+  and composition (`Lens.then_lens`) — certified `id` vs `shift` and two doubling programs
+  (`dbl_step`, `dbl_step_add`). Today, certificate checking lives in `core/kernel.disp` (and
+  `core/min_kernel.disp`) rather than `lib/claim.disp`; its `Frame`/`Req` proof-tree transitions
+  preserve the same forward-context / backward-obligation Dialectica-lens structure (see
+  `CATEGORICAL_SOUNDNESS_PLAN.md` §3.2), with soundness proved externally in Lean 4 and Rocq 9.
+- **Counterexamples are prices** *(draft: an analogy the tests do not pin)*. `Claim.cegis` keeps
+  the challenges that refuted earlier candidates and tries them first on later ones: the kept set
+  is the binding constraints, which is
+  [counterexample-guided synthesis](https://people.csail.mit.edu/asolar/papers/Solar-Lezama09.pdf#page=8),
   and the backward pass of a learner (the
-  [request function](https://arxiv.org/pdf/1711.10455#page=4); in
-  `~/Projects/libdither/learner-theory`, a stage sends goods forward and gets prices back)
-  has the same shape. The strands reducer's want bit (`evaluators/rust-ic-strands`) is the
+  [request function](https://arxiv.org/pdf/1711.10455#page=4); in learner-theory / compositional
+  game theory, a stage sends goods forward and gets prices back)
+  has the same shape. The archived strands reducer's want bit (`archive/evaluators/rust-ic-strands`) is the
   same backward wire at run time: only demanded consumers fire, and the one speculation is
   the S rule starting its second half early.
 
-What stays open: the lens laws are for-all claims, so trust stops at the five rules,
-proved by hand; a true claim with no computable witness stays open forever; transport
-along an equality is licensed only for claims that never inspect the tree being swapped;
-and the backward maps are hand-written here, so deriving them from a run's origins (§6)
-is the next step.
+What stays open: for the claim/lens layer, lens laws remain for-all claims (which is why
+production certificate soundness is anchored externally in `core/lean/` and `core/rocq/`); a
+true claim with no computable witness stays open forever; transport along an equality is
+licensed only for claims that never inspect the tree being swapped; and backward maps in
+`lib/claim.disp` are hand-written, so deriving them from a run's origins (§6) remains open.

@@ -193,6 +193,7 @@
           <a href="#{link.id}" class:active={activeId === link.id} onpointerdown={mountAllChapters} onclick={visit}>{link.title}</a>
         {/each}
         <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">Syntax reference (PDF)</a>
+        <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">Type system spec (PDF)</a>
       </div>
       <span class="side-title">Contents</span>
       <ol>

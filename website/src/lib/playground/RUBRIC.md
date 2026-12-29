@@ -7,8 +7,8 @@ scores can be compared.
 
 ## Setup
 
-- The page: http://functor.ts.zyancraft.net:5174/playground/ (dev server, serves the main checkout; `scripts/dev-server.sh` starts it).
-- Filmstrips of the tree viewer: `npm run film -- <name> <line-regex> [steps] [times ms] [program file] [parallel|dark|play]`
+- The page: `http://127.0.0.1:5174/playground/` (local Vite dev server; `scripts/dev-server.sh` prints the active URL or `npm --prefix website run dev` starts one).
+- Filmstrips of the tree viewer: `npm run film -- <name> <line-regex> [steps] [times ms] [program file] [try,parallel,dark,slow,play]`
   from `website/`. Every step gets one row of shots taken during its animation (default 0, 120, 240, 380, 620 ms),
   written to `$FILM_OUT` (default `/tmp/playground-film`). It also prints each step's caption and any console errors.
   With no program file it loads `swap := {f, x, y} => f(y, x)`. The line can be anywhere in the program.
@@ -35,9 +35,9 @@ Run all of them every round. Light theme at 1500×1000 unless stated otherwise.
 | A | First visit | Fresh storage, so the welcome card shows. Read it and the default program as a newcomer would. |
 | B | Binders, one at a time | `swap` in the film script, 6 steps: S split, eta, K. |
 | C | Binders in parallel | The same with `parallel`. |
-| D | S and K from the default program | Cursor on `S := {f, g, x} => f(x, g(x))`, then `K2 := {x, y} => x`. |
-| E | A long run | The test `add(2, 3) = 5`. Use Play, change the speed, drag the timeline, jump between the binder and run phases. |
-| F | Held applications | The test `wait(and, true, false) = false`. |
+| D | S and K from Walkthrough | Load the `Walkthrough` example (`examples/walkthrough.disp`), then put cursor on `S := {f, g, x} => f(x, g(x))` and `K2 := {x, _y} => x`. |
+| E | A long run | In `Walkthrough`, click the test `add(2, 3) = 5`. Use Play, change the speed, drag the timeline, jump between the binder and run phases. |
+| F | Held applications | In `Walkthrough`, click the test `wait(and, true, false) = false`. |
 | G | Interruptions | Press → five times fast, press ← halfway through an animation, click a ringed node, and move the cursor to another definition while playing. |
 | H | Styles and themes | Pause in the middle of E and switch through every tree style (tree, moss, garden, quiet, ink, bold) in light and dark. |
 | I | Phone | 420×860: the Outline / Code / Tree tabs, and stepping a tree. |
@@ -86,7 +86,7 @@ and the outline. Does what the editor says agree with the tree panel?
 
 ### 4. Visual design and layout (weight 12)
 
-Hierarchy, density, alignment, typography and colour across the five tree styles and both themes. Does the page match
+Hierarchy, density, alignment, typography and colour across the six tree styles and both themes. Does the page match
 the rest of the site? Are the empty states ("Put your cursor on a definition") useful? Is the toolbar's icon row
 understandable without hovering over each icon?
 

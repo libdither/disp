@@ -37,11 +37,13 @@
 #v(1em)
 
 #note[
-  *Entry points.* The core lock in `core/kernel.lock.json` pins `check_cert`
+  *Entry points.* The production lock in `core/kernel.lock.json` pins `check_cert`
   from `core/kernel.disp`. Start there to follow a checked import.
-  `check_eff` checks one claim with a supplied handler. The ten optional
-  extension tiers in `core/power_kernels.disp` have a separate root,
-  `check_power`, pinned by `core/power_kernels.lock.json`.
+  `check_eff` checks one claim with a supplied handler. A standalone minimal
+  flat-store reference kernel (`M_sym`) lives in `core/min_kernel.disp` (pinned
+  by `core/min_kernel.lock.json`), backed by two standalone C11 checkers in
+  `core/chk/`. The ten optional extension tiers in `core/power_kernels.disp`
+  have a separate root, `check_power`, pinned by `core/power_kernels.lock.json`.
 ]
 
 = From an annotation to a checked claim
@@ -129,8 +131,10 @@ sharing that invariant.
 For the same history of correctly routed writes, `store_observations` in
 Proofs establishes agreement on the flag, tagged lookup, exact membership,
 head and deep substitution, and memo lookup with a common equality context.
-This leaves agreement of all checker verdicts open. Each specialization has
-its own exported checker and soundness check.
+`core/lean/Equivalence.lean` and `core/rocq/Equivalence.v` (`Paired.store_replay`
+and `Paired.flat_transfer`, checked via `./core/verify.sh --paired --strict`)
+lift this to full verdict agreement between the exported `SixBucketStore` and
+`FlatStore` checkers.
 
 === When a hypothesis permits inspection
 
@@ -432,22 +436,28 @@ by `lib/surface.disp`):
 - *Untrusted proof synthesis:* `lib/theories/auto.disp` (`auto_cert_module_imports`, `auto_cert_module_row`, `synth_goal`)
   searches for `ProofOp` certificates, and `lib/theories/tactics.disp` provides
   manual proof combinators (`reify_eff`, `ind_app`, `memo_eval`).
-- *Observational equality & presheaf libraries:* `lib/surface_core.disp` defines `Equiv` and
-  type-directed `Path`. It recognizes constructor trees directly, giving pointwise paths on
-  `Pi`, componentwise paths on `Sigma` and `Equiv` on `Universe` with a natural level.
-  Other types use `Eq`. Classification never applies a candidate type to a test value.
-  `lib/presheaf.disp` and `lib/presheaf/{trees,setoid,sierpinski,metric,kripke,linear,sep,cubical,cubical_kan,cubical_s1}.disp`
-  build guarded recursion (Löb induction), setoids, non-interference, 1-Lipschitz causal
-  transducers, linear/separation logic, and Cartesian cubical `Kan` operations directly on
+- *Observational equality, erased quantification & presheaf libraries:* `lib/surface_core.disp`
+  defines `Equiv`, `ErasedForall`/`ErasedPi`, and type-directed `Path`. It recognizes
+  constructor trees directly, giving pointwise paths on `Pi`, componentwise paths on
+  `Sigma` and `Equiv` on `Universe` with a natural level. Other types use `Eq`.
+  Classification never applies a candidate type to a test value.
+  `lib/presheaf.disp`, `lib/per.disp`, and
+  `lib/presheaf/{trees,setoid,enriched,sierpinski,metric,kripke,linear,sep,cubical,cubical_kan,kan_core,cart_ua,glue_core,cubical_s1}.disp`
+  build guarded recursion (Löb induction), setoids, partial PERs, enriched presheaves,
+  non-interference, 1-Lipschitz causal transducers, linear/separation logic, and De Morgan
+  (`cubical_kan`) and Cartesian (`kan_core`/`cart_ua`) cubical `Kan` operations directly on
   top of `core/kernel.disp`.
 - *Contextual worlds & toy theories:* `lib/worlds/{data,level0,metered,pure,sierpinski}.disp`
   and `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics
   and world discipline.
-- *Declaration guards & verified `.opt.disp` rewrites:* `lib/guards.disp` provides
-  relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`);
-  verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`) and
-  whole-library refinements (`lib/search/refine.disp`, `lib/wasm/proofs.disp`) swap fast
-  implementations in place once `check_cert` accepts the rewrite and its dependencies.
+- *Declaration guards, VDC proof combinators & verified `.opt.disp` rewrites:* `lib/guards.disp`
+  provides relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`),
+  and `lib/virtual_double/` supplies reusable relational simulation cells (`RelCell`, `RelPaste`,
+  `ObserveCell`, `ScanCell`, `HashMap`, `MemoCell`, `ReprCell`, `DedupCell`).
+  Verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`,
+  `lib/frontend/*.opt.disp`) and whole-library refinements (`lib/search/refine.disp`,
+  `lib/wasm/proofs.disp`) swap fast implementations in place once `check_cert` accepts
+  the rewrite and its dependencies.
 
 = Soundness in Lean 4 and Rocq 9
 
@@ -455,21 +465,27 @@ by `lib/surface.disp`):
 
 `check_eff_sound` covers a single claim under a handler produced by the
 row dispatcher. `check_cert_sound` covers the pinned closed checker.
-Both conclude `SemInhabits`. For every interpretation of the supplied type
-at a universe level, the value belongs to that interpretation. Establishing
-that the type has such an interpretation is a separate formation obligation.
+Both conclude `SemInhabits`. `Realizability.lean` and `Realizability.v`
+(`ReflectivePCA`, `Formed`, `Realizes`, `exact_iff`, `RealizabilitySpec`)
+separate type formation from membership so vacuous interpretations are
+explicitly ruled out.
 
 `cert_walk_ok` uses a common upper bound on the height of the finite
 certificate tree, including dependencies. It establishes the invariant of
 the environment built from the checked imports. `check_cert_entries_sound`
 then gives semantic membership for each claim of a correctly packed product.
+`TransferCore` / `Transfer` / `MinTransfer` prove `CertifiedChecker`,
+`certified_transfer`, and transitive `certified_chain`, while `Witness` /
+`MinWitness` independently verify 2-hop `EvalsTo` acceptance witness chains
+so untrusted faster Layer 2 checkers can be certified inside Disp without
+expanding the Lean 4 or Rocq 9 proof base (see `CATEGORICAL_SOUNDNESS_PLAN.md`).
 
 The theorems concern the exported trees under Tree Calculus evaluation.
 The frontend's mapping from source to claims, native compiler, evaluator,
 arena, cache and hardware are outside this proof. A caller must establish
 that the checked type and value correspond to the intended claim.
-For the planned graph compiler, `OPTIMIZATION_PLAN.md` describes the
-additional representation and translation proofs.
+Native lowering and binary-extraction proofs live separately in `lib/x86/`,
+`lib/wasm/`, `lib/gpu/`, and `lib/wire/` (see `CONTINUOUS_RSI.md`).
 
 == Reproducing the checks
 
@@ -484,7 +500,17 @@ additional representation and translation proofs.
    - Both builds also audit `check_cert_entries_sound`, `reject_rogue_univ`,
      `reject_curry_type` and `reject_curry_inhabitant`. The strict scripts
      inspect Lean's axiom reports and Rocq's global assumptions.
-2. *Extension soundness (`./core/verify_ext.sh --strict`):*
+2. *Minimal reference kernel & standalone C checkers (`./core/verify_min.sh --strict`, `python core/chk/test.py`):*
+   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (749 LOC + 70 LOC `core/primitives.disp`,
+     pinned in `core/min_kernel.lock.json` via `core/export_min.py`) drops bucket specialization
+     and eliminable ops (`PureOp.StepGoal`, `IndOp.MemoEval`) to shrink the audited Layer 1 TCB
+     by 40%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
+     `MinTransfer`, and a 2-hop `MinWitness` chain with zero `sorry`/`Admitted`.
+   - *Standalone C11 checkers:* `core/chk/ref_eval.c` (~70 LOC, runs the locked `min_kernel`
+     `check_cert` tree) and `core/chk/disp_chk.c` (~950 LOC, directly implements the 17 rules in C)
+     re-check `.dcert` certificates with zero Disp tools (`core/chk/README.md`; verified by
+     `python core/chk/test.py`).
+3. *Extension soundness (`./core/verify_ext.sh --strict`):*
    - *Export and runtime.* `./core/verify_ext.sh --export` checks `core/power_kernels.lock.json`.
      `./core/verify_ext.sh --test` runs `core/power_kernels.test.disp` across all 10 tiers.
    - *Lean 4 (`core/lean/{ExtTree,ExtLift,ExtSpec,ExtProofs}.lean`) & Rocq 9
@@ -493,11 +519,12 @@ additional representation and translation proofs.
      all 10 tiers (`H_FULL ⊊ H_SUPER ⊊ ... ⊊ H_VOPENKA`), and relative soundness
      (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
      Lean 4 and 22/22 `Closed under the global context` in Rocq 9.
-3. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
-   `core/export.py` reconstructs and hashes the trees, checks the committed
-   locks and generates the proof inputs. `scripts/verify-proofs.sh` runs both
-   strict checks. For the flat specialization, `core/flat.sh` exports a
-   separate copy and checks the core proofs with that layout.
+4. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
+   `core/export.py` and `core/export_min.py` reconstruct and hash the trees, check the
+   committed locks and generate the proof inputs. `scripts/verify-proofs.sh` runs core and
+   extension strict checks; run `./core/verify_min.sh --strict`, `./core/verify.sh --paired --strict`,
+   `./core/flat.sh`, and `python core/chk/test.py` for minimal-kernel, paired-store, flat-store,
+   and C-checker verification.
 
 == Regression coverage and cost
 
@@ -515,9 +542,10 @@ additional representation and translation proofs.
   in `lib/x86/elf64.disp` keeps weak cache entries only while their dynamic
   handles survive collection. The bootstrap tests in `boot/disp-boot/src/lib.rs`
   check reuse of a shared dependency before and after eviction.
-- To compare recursion profiles, the bootstrap test `recursor_profiles`
-  starts with fresh memoization per case, records search work and packed
-  proof size, and checks replay. `bench/recursors.disp` measures execution
-  of the programs themselves. For cold import costs, `scripts/bench-kernel.py`
-  reports CPU time, elapsed time and peak memory in fresh processes.
-  Keep the compiler and library on the same store specialization.
+- To compare recursion and store-refinement profiles, the bootstrap tests
+  `recursor_profiles` and `refinement_profiles` start with fresh memoization
+  per case, record search work and packed proof size, and check replay.
+  `bench/recursors.disp` measures execution of the programs themselves. For
+  cold import costs, `scripts/bench-kernel.py` reports CPU time, elapsed time
+  and peak memory in fresh processes. Keep the compiler and library on the
+  same store specialization.
