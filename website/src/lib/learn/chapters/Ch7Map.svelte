@@ -34,7 +34,7 @@
         <td><strong>Resources, worlds &amp; equality</strong></td>
         <td>
           <code>lib/resources.disp</code> (bounded-cost and pre/post stateful protocols),
-          <code>lib/worlds.disp</code> (decidable equality &amp; finite worlds),
+          <code>lib/worlds.disp</code> (decidable equality &amp; finite types),
           <code>lib/guarded.disp</code> (guarded recursion), and <code>lib/eq.disp</code> /
           <code>lib/cubical.disp</code> / <code>lib/theories/cubical.disp</code> (Leibniz
           <code>Id</code>, observational <code>ObsPath</code> / <code>PathFn</code>, setoids,
