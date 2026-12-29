@@ -1,9 +1,9 @@
 /// Shared types and declarative metadata for `/status` and `/status/numbers`.
 
 export type FamilyId = 'disp' | 'verified' | 'systems' | 'functional' | 'compiled-gc' | 'jit' | 'scripting'
-export type DomainId = 'd1' | 'd2' | 'd3' | 'd4' | 'd5'
-export type QualityId = 'balance' | 'speed' | 'memory' | 'conciseness' | 'web' | 'startup' | 'trust'
-export type FrontierPlotId = 'overall' | 'speed-all' | 'd1-ss' | 'd1-sm' | 'd3-sm' | 'd2-web' | 'd4-start' | 'd5-ver'
+export type DomainId = 'd1' | 'd2' | 'd3' | 'd4' | 'd5' | 'd6'
+export type QualityId = 'balance' | 'speed' | 'memory' | 'conciseness' | 'compile' | 'locality' | 'web' | 'startup' | 'trust'
+export type FrontierPlotId = 'overall' | 'speed-all' | 'd1-ss' | 'd1-sm' | 'd3-sm' | 'd2-web' | 'd4-start' | 'd5-ver' | 'speed-compile' | 'd6-loc'
 
 export type EvidenceRef =
   | {
@@ -79,12 +79,18 @@ export interface BenchmarkVariantRow {
   isDisp?: boolean
   isBestForLang?: boolean
   variant: string
+  track?: string
+  badges?: string[]
   safe?: boolean
   calibrated?: boolean
   elapsedSec?: number
   timeMs?: number
   memMb?: number
   gzBytes?: number
+  compileMs?: number
+  coldMs?: number
+  incrLeafMs?: number
+  binaryBytes?: number
   rps?: number
   latAvgMs?: number
   latMaxMs?: number
@@ -133,6 +139,9 @@ export interface TaskEntry {
   speedRatio?: number
   memMb?: number
   gzBytes?: number
+  compileMs?: number
+  coldMs?: number
+  incrLeafMs?: number
   latAvgMs?: number
   latMaxMs?: number
   tcbLoc?: number
@@ -193,6 +202,18 @@ export interface D5Stats {
   src: string
 }
 
+export interface D6Stats {
+  hv: number
+  suitesCovered: number
+  coldMs: number
+  incrLeafMs: number
+  localityRatio: number
+  metric: 'cpu_ms' | 'wall_ms'
+  minTrials: number | null
+  noisy: boolean
+  frontierCL: [number, number][]
+}
+
 export interface HvLangRow {
   id: string
   label: string
@@ -201,6 +222,9 @@ export interface HvLangRow {
   tierNote: string
   isDisp: boolean
   isIdeal: boolean
+  localMeasured?: boolean
+  compileMs?: number | null
+  frontierSC?: [number, number][]
   execDomsCount: number
   execHv: number | null
   execSafeHv: number | null
@@ -214,6 +238,7 @@ export interface HvLangRow {
   d3Safe: D3Stats | null
   d4: D4Stats | null
   d5: D5Stats
+  d6?: D6Stats | null
   tasks: Record<string, TaskEntry>
   tasksSafe?: Record<string, TaskEntry>
 }
@@ -301,6 +326,16 @@ export interface StatusSummaryPayload {
     d3: { memFloorMb: number; memMaxMb: number; timeSpanX: number; taskBestMs: Record<string, number>; plbNodeMs: Record<string, number> }
     d4: { startupMs: [number, number]; minRamMb: [number, number] }
     d5: { passPct: [number, number]; tcbLoc: [number, number]; verifSpeed: [number, number] }
+    d6?: { coldMs: [number, number]; incrLeafMs: [number, number] }
+  }
+  suiteMeta?: {
+    primaryMachine: string
+    workload: string
+    totalTrials: number
+    nMachines: number
+    noiseVerdict: string
+    recordedAt: string
+    localLangCount: number
   }
   sources: { domain: string; name: string; url: string }[]
   languages: HvLangRow[]

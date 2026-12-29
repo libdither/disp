@@ -972,6 +972,19 @@ def _build_suite_pareto(
     return pareto_raw
 
 
+def _rel_source_file(raw: Any) -> str | None:
+    if not raw:
+        return None
+    s = str(raw).replace("\\", "/")
+    for prefix in ("bench/", "lib/", "examples/"):
+        if s.startswith(prefix):
+            return s
+        idx = s.find("/" + prefix)
+        if idx >= 0:
+            return s[idx + 1 :]
+    return None
+
+
 def _build_suite_matrix_and_pmu(
     ordered_tasks: list[str],
     backend_meta: list[dict[str, Any]],
@@ -979,9 +992,54 @@ def _build_suite_matrix_and_pmu(
     p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]],
     p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]],
     p_jit: dict[tuple[str, str, str, str], dict[str, Any]],
+    p_all_rt: list[dict[str, Any]] | None = None,
+    p_all_comp: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     runtime_matrix: list[dict[str, Any]] = []
     pmu_disp_vs_gcc: list[dict[str, Any]] = []
+    backend_labels = {(bm["lang"], bm["backend"]): bm["label"] for bm in backend_meta}
+    variants_by_task: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    comp_by_cid = p_all_comp or {}
+    for vc in p_all_rt or []:
+        t_id = str(vc.get("task") or "")
+        if not t_id or not vc.get("median_ms"):
+            continue
+        vcmp = _gcc_comparison(vc)
+        if vcmp is None:
+            continue
+        cid = str(vc.get("cell_id") or "")
+        vcomp = comp_by_cid.get(cid)
+        vr_ci = vcmp.get("ratio_ci95")
+        gz_v = vc.get("gz_bytes") or (vcomp.get("gz_bytes") if vcomp else None)
+        loc_v = vc.get("loc") or (vcomp.get("loc") if vcomp else None)
+        bin_v = vc.get("stripped_bytes") or vc.get("binary_bytes") or (
+            (vcomp.get("stripped_bytes") or vcomp.get("binary_bytes")) if vcomp else None
+        )
+        src_v = _rel_source_file(vc.get("source_file") or (vcomp.get("source_file") if vcomp else None))
+        lang_v = str(vc.get("lang") or "")
+        bkd_v = str(vc.get("backend") or "")
+        variants_by_task[t_id].append(
+            {
+                "id": cid,
+                "lang": lang_v,
+                "backend": bkd_v,
+                "backendLabel": backend_labels.get((lang_v, bkd_v), bkd_v),
+                "profile": str(vc.get("profile") or "opt"),
+                "track": str(vc.get("track") or "strict-algo"),
+                "badges": list(vc.get("badges") or []),
+                "ms": round(float(vc["median_ms"]), 3),
+                "ratio": round(float(vcmp["ratio"]), 3),
+                "ratioCi95": [round(float(vr_ci[0]), 2), round(float(vr_ci[1]), 2)]
+                if isinstance(vr_ci, list) and len(vr_ci) == 2
+                else None,
+                "compileMs": round(float(vcomp["median_ms"]), 1) if vcomp and vcomp.get("median_ms") else None,
+                "rssMb": round(float(vc["peak_rss_mb"]), 2) if vc.get("peak_rss_mb") is not None else None,
+                "gzBytes": int(gz_v) if gz_v is not None else None,
+                "loc": int(loc_v) if loc_v is not None else None,
+                "binaryBytes": int(bin_v) if bin_v is not None else None,
+                "sourceFile": src_v,
+            }
+        )
 
     for t in ordered_tasks:
         gc = p_rt.get((t, "c", "gcc", "opt", "strict-algo"))
@@ -999,6 +1057,12 @@ def _build_suite_matrix_and_pmu(
             cmp = _gcc_comparison(cc)
             r_ci = cmp.get("ratio_ci95") if cmp else None
             paired_base = cmp.get("baseline_ms") if cmp else None
+            gz_b = cc.get("gz_bytes") or (comp.get("gz_bytes") if comp else None)
+            loc_n = cc.get("loc") or (comp.get("loc") if comp else None)
+            bin_b = cc.get("stripped_bytes") or cc.get("binary_bytes") or (
+                (comp.get("stripped_bytes") or comp.get("binary_bytes")) if comp else None
+            )
+            src_f = _rel_source_file(cc.get("source_file") or (comp.get("source_file") if comp else None))
             row_cells[bkd] = {
                 "ms": round(float(cc["median_ms"]), 3),
                 "ratio": round(float(cmp["ratio"]), 3) if cmp else None,
@@ -1008,11 +1072,18 @@ def _build_suite_matrix_and_pmu(
                 "pairedBaselineMs": round(float(paired_base), 2) if paired_base is not None else None,
                 "compileMs": round(float(comp["median_ms"]), 1) if comp and comp.get("median_ms") else None,
                 "rssMb": round(float(cc["peak_rss_mb"]), 2) if cc.get("peak_rss_mb") is not None else None,
+                "gzBytes": int(gz_b) if gz_b is not None else None,
+                "loc": int(loc_n) if loc_n is not None else None,
+                "binaryBytes": int(bin_b) if bin_b is not None else None,
+                "track": str(cc.get("track") or "strict-algo"),
+                "badges": list(cc.get("badges") or []),
+                "sourceFile": src_f,
                 "jitSteadyMs": round(float(jit_w["steady_median_ms"]), 2)
                 if isinstance(jit_w, dict) and jit_w.get("steady_median_ms") is not None
                 else None,
                 "jitClass": jit_w.get("classification") if isinstance(jit_w, dict) else None,
             }
+        t_variants = sorted(variants_by_task.get(t, []), key=lambda v: (v["ratio"], v["id"]))
         runtime_matrix.append(
             {
                 "task": t,
@@ -1020,6 +1091,7 @@ def _build_suite_matrix_and_pmu(
                 "category": t_spec.category if t_spec else "numeric",
                 "gccMs": round(base_ms, 3) if base_ms else None,
                 "cells": row_cells,
+                "variants": t_variants,
             }
         )
 
@@ -1163,6 +1235,8 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
     p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
     p_comp_paired: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
+    p_all_rt: list[dict[str, Any]] = []
+    p_all_comp: dict[str, dict[str, Any]] = {}
     p_jit: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     p_scale_by_task: dict[str, dict[tuple[str, int, str, str, str], dict[str, Any]]] = defaultdict(dict)
     stress_task_ids = {t.id for t in all_tasks.values() if t.kind == "compile-stress"} or {"scale_funcs"}
@@ -1194,16 +1268,21 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
                 wf_rt_by_machine[mach][str(c.get("cell_id") or f"{task}:{lang}:{bkd}:{prof}:{track}")] = float(
                     c["median_ms"]
                 )
+            if mach == primary_raw and task not in stress_task_ids:
+                p_all_rt.append(c)
         if kind == "runtime" and phase == "exec" and track in ("strict-algo", "verified"):
             if track == "strict-algo":
                 rt_by_machine[(mach, task, lang, bkd, prof)] = c
             if mach == primary_raw:
                 p_rt[(task, lang, bkd, prof, track)] = c
-        elif mach == primary_raw and kind == "compile" and phase == "cold-build" and task not in stress_task_ids and track in ("strict-algo", "verified"):
-            p_comp[(task, lang, bkd, prof, track)] = c
-            ccmp = c.get("gcc_opt_compile_comparison")
-            if isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
-                p_comp_paired[(task, lang, bkd, prof, track)] = c
+        elif mach == primary_raw and kind == "compile" and phase == "cold-build" and task not in stress_task_ids:
+            if c.get("cell_id"):
+                p_all_comp[str(c["cell_id"])] = c
+            if track in ("strict-algo", "verified"):
+                p_comp[(task, lang, bkd, prof, track)] = c
+                ccmp = c.get("gcc_opt_compile_comparison")
+                if isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
+                    p_comp_paired[(task, lang, bkd, prof, track)] = c
         elif mach == primary_raw and kind == "jit_iter" and track == "strict-algo":
             p_jit[(task, lang, bkd, prof)] = c
 
@@ -1266,7 +1345,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
 
     pareto_raw = _build_suite_pareto(ordered_tasks, backend_meta, p_rt, p_comp_paired)
     runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
-        ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit
+        ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit, p_all_rt, p_all_comp
     )
     scale_sizes, scale_rows, scale_min_n, scale_metric = _build_suite_scale(p_scale_by_task.get("scale_funcs", {}), all_langs)
     scale_gen_sizes, scale_gen_rows, scale_gen_min_n, scale_gen_metric = _build_suite_scale(p_scale_by_task.get("scale_generics", {}), all_langs)

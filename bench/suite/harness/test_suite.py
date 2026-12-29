@@ -1777,11 +1777,16 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
             # Unpaired DMD compile never silently falls back to raw 30ms medians or enters the paired frontier!
             self.assertIsNone(pareto_by_id["dmd:opt"]["medianCompileMs"])
             self.assertFalse(pareto_by_id["dmd:opt"]["isParetoOptimal"])
-            # Compile scaling uses CPU time (immune to inverted wall-time preemption spikes) and reports metric='cpu_ms'.
+            # Compile scaling uses CPU time (less sensitive to shared-host preemption spikes than wall time) and reports metric='cpu_ms'.
             self.assertEqual(sd["scaleGenerics"]["minTrials"], 3)
             self.assertEqual(sd["scaleGenerics"]["metric"], "cpu_ms")
             self.assertEqual(sd["scaleTypes"]["minTrials"], 3)
             self.assertEqual(sd["scaleTypes"]["metric"], "cpu_ms")
+            # Runtime matrix exports per-cell source size/track metadata and all verified runtime variants.
+            m0 = sd["runtimeMatrix"][0]
+            self.assertIn("track", m0["cells"]["gcc"])
+            self.assertIn("gzBytes", m0["cells"]["gcc"])
+            self.assertTrue(any(v["backend"] == "gcc" and v["profile"] == "opt" for v in m0["variants"]))
             gen_sz = sd["scaleGenerics"]["rows"][0]["sizes"]
             self.assertAlmostEqual(gen_sz["32"]["coldMs"], 50.0, delta=0.2)
             self.assertAlmostEqual(gen_sz["64"]["coldMs"], 100.0, delta=0.2)
