@@ -169,6 +169,10 @@ export interface D1Stats {
   geoMemMb: number
   frontierSS: [number, number][]
   frontierSM: [number, number][]
+  frontierPS?: [number, number][]
+  frontierPSWarm?: [number, number][]
+  bestPerf?: number
+  bestPerfWarm?: number
   warmFastestSpeed?: number
   warmHv?: number
   frontierSSWarm?: [number, number][]
@@ -233,6 +237,7 @@ export interface HvLangRow {
   isIdeal: boolean
   localMeasured?: boolean
   compileMs?: number | null
+  jitOverheadMs?: number | null
   frontierSC?: [number, number][]
   execDomsCount: number
   execHv: number | null

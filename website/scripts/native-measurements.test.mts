@@ -1,11 +1,22 @@
 import { existsSync, readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { AXIS_PRESETS, DEFAULT_X_SET, DEFAULT_Y_SET, PERF_Y_SET, buildAxisSpec } from "../src/lib/status/axis-composer.js"
+import {
+  AXIS_PRESETS,
+  DEFAULT_X_SET,
+  DEFAULT_Y_SET,
+  PERF_Y_SET,
+  applyZoomWindow,
+  autoFitDomain,
+  buildAxisSpec,
+  detectParetoPair,
+  niceLinearTicks,
+  niceLogTicks,
+} from "../src/lib/status/axis-composer.js"
 
 const website = (file: string) => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"))
 
-test("default /status plot is Performance (startup + compile + speed + memory) vs Code Size", () => {
+test("default /status plot is Performance (startup + compile + speed + memory) vs Code Size with Pareto pairing", () => {
   assert.deepEqual(DEFAULT_Y_SET, ["startup", "compileTime", "speed", "memory"])
   assert.deepEqual(DEFAULT_X_SET, ["size"])
   assert.equal(AXIS_PRESETS[0]?.id, "perf-size")
@@ -13,6 +24,29 @@ test("default /status plot is Performance (startup + compile + speed + memory) v
   assert.deepEqual(AXIS_PRESETS[0]?.x, ["size"])
   assert.equal(buildAxisSpec(DEFAULT_Y_SET, false).title, "Performance")
   assert.equal(buildAxisSpec(DEFAULT_X_SET, true).title, "Code Size")
+  assert.deepEqual(detectParetoPair(["size"], PERF_Y_SET), { kind: "suite-ps", swapped: false })
+  assert.deepEqual(detectParetoPair(PERF_Y_SET, ["size"]), { kind: "suite-ps", swapped: true })
+})
+
+test("autoFitDomain, applyZoomWindow, and adaptive tick generators tighten plot real estate", () => {
+  const [xLo, xHi] = autoFitDomain([520, 1546], "log", 200, 3000, undefined, 0.08)
+  assert.ok(xLo > 400 && xLo < 520, `tightened log min ${xLo}`)
+  assert.ok(xHi > 1546 && xHi < 1900, `tightened log max ${xHi}`)
+
+  const [yLo, yHi] = autoFitDomain([22.8, 94.4], "linear", 0, 100, [0, 100], 0.09)
+  assert.ok(yLo >= 10 && yLo <= 20, `tightened linear min ${yLo}`)
+  assert.equal(yHi, 100)
+
+  const [zLo, zHi] = applyZoomWindow(xLo, xHi, "log", 0.25, 0.75)
+  assert.ok(zLo > xLo && zHi < xHi)
+  assert.ok(Math.abs(Math.log10(zLo * zHi) - Math.log10(xLo * xHi)) < 1e-6, "centered log zoom preserves geometric center")
+
+  const tightTicks = niceLogTicks(520, 1150, 6)
+  assert.ok(tightTicks.length >= 3, `sub-decade log span has >=3 ticks, got ${tightTicks}`)
+  assert.ok(tightTicks.every(t => t > 520 && t < 1150))
+
+  const linTicks = niceLinearTicks(60, 88, 5)
+  assert.ok(linTicks.length >= 4 && linTicks.every(t => t >= 60 && t <= 88))
 })
 
 test("legacy native.json and scripts/bench-clbg.py are retired and status summaries come directly from bench-suite.json", () => {
@@ -67,5 +101,19 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
   for (const wl of warmLangs) {
     assert.equal(wl.jitMeasured, true)
     assert.ok(wl.warmSpeed.rawValue > 0 && wl.warmSpeed.score >= 0 && wl.warmSpeed.score <= 100)
+    assert.ok(wl.d1?.frontierPSWarm && wl.d1.frontierPSWarm.length >= 2, `${wl.id} has multi-point warm perf frontier`)
+  }
+
+  // Every local bench/suite language has a monotonic multi-point weighted Performance Pareto curve
+  const localLangs = summary.languages.filter((l: { localMeasured?: boolean; isIdeal?: boolean }) => l.localMeasured && !l.isIdeal)
+  assert.ok(localLangs.length >= 17, `expected >= 17 local languages, got ${localLangs.length}`)
+  for (const ll of localLangs) {
+    const pts: [number, number][] = ll.d1?.frontierPS ?? []
+    assert.ok(pts.length >= 2, `${ll.id} has multi-point frontierPS (got ${pts.length})`)
+    for (let i = 1; i < pts.length; i++) {
+      assert.ok(pts[i]![0] > pts[i - 1]![0], `${ll.id} frontierPS strictly increases in code size`)
+      assert.ok(pts[i]![1] > pts[i - 1]![1], `${ll.id} frontierPS strictly increases in Performance`)
+    }
+    assert.equal(ll.d1.bestPerf, pts.at(-1)![1], `${ll.id} bestPerf matches top of frontierPS`)
   }
 })

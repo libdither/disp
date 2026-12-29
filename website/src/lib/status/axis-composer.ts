@@ -98,7 +98,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [1, 3, 10, 30, 100, 300],
     unitHint: 'lower × = faster (1.00× = fastest per task)',
     fmt: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)}×`,
-    fmtTick: v => `${v}×`,
+    fmtTick: v => `${v < 10 && !Number.isInteger(v) ? +v.toFixed(2) : Math.round(v)}×`,
   },
   memory: {
     id: 'memory',
@@ -111,7 +111,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [0.5, 2, 8, 32, 125, 500],
     unitHint: 'lower MB = leaner working-set RAM',
     fmt: v => (v < 10 ? `${v.toFixed(1)} MB` : `${Math.round(v)} MB`),
-    fmtTick: v => `${v}MB`,
+    fmtTick: v => `${v < 10 && !Number.isInteger(v) ? +v.toFixed(1) : Math.round(v)}MB`,
   },
   size: {
     id: 'size',
@@ -124,7 +124,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [250, 500, 1000, 2000],
     unitHint: 'lower B = shorter gzipped source',
     fmt: v => `${Math.round(v)} B`,
-    fmtTick: v => `${v}B`,
+    fmtTick: v => `${Math.round(v)}B`,
   },
   startup: {
     id: 'startup',
@@ -137,7 +137,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [0.5, 1, 2, 5, 15, 50, 200],
     unitHint: 'lower ms = faster cold process boot',
     fmt: v => (v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`),
-    fmtTick: v => `${v}ms`,
+    fmtTick: v => `${v < 10 && !Number.isInteger(v) ? +v.toFixed(1) : Math.round(v)}ms`,
   },
   idleRam: {
     id: 'idleRam',
@@ -150,7 +150,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [0.5, 1, 2, 5, 15, 50, 150],
     unitHint: 'lower MB = smaller hello-world idle RSS',
     fmt: v => (v < 10 ? `${v.toFixed(1)} MB` : `${Math.round(v)} MB`),
-    fmtTick: v => `${v}MB`,
+    fmtTick: v => `${v < 10 && !Number.isInteger(v) ? +v.toFixed(1) : Math.round(v)}MB`,
   },
   compileTime: {
     id: 'compileTime',
@@ -163,7 +163,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [10, 50, 250, 1_000, 5_000, 25_000],
     unitHint: 'lower ms = faster cold compilation across 15 local runtime tasks',
     fmt: v => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(2)} s`),
-    fmtTick: v => (v >= 1000 ? `${v / 1000}s` : `${v}ms`),
+    fmtTick: v => (v >= 1000 ? `${+(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`),
   },
   changeLocality: {
     id: 'changeLocality',
@@ -176,7 +176,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [10, 50, 250, 1_000, 5_000, 15_000],
     unitHint: 'lower CPU ms = faster single-leaf incremental rebuild (D6)',
     fmt: v => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(2)} s`),
-    fmtTick: v => (v >= 1000 ? `${v / 1000}s` : `${v}ms`),
+    fmtTick: v => (v >= 1000 ? `${+(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`),
   },
   webRps: {
     id: 'webRps',
@@ -189,7 +189,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [10_000, 50_000, 200_000, 600_000, 2_000_000],
     unitHint: 'higher req/s = faster TechEmpower HTTP throughput',
     fmt: v => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(2)}M/s` : `${Math.round(v / 1000)}k/s`),
-    fmtTick: v => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`),
+    fmtTick: v => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`),
   },
   webTail: {
     id: 'webTail',
@@ -202,7 +202,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [3, 6, 15, 40, 100, 250],
     unitHint: 'lower ms = tighter worst-case max latency',
     fmt: v => (v < 10 ? `${v.toFixed(2)} ms` : `${v.toFixed(1)} ms`),
-    fmtTick: v => `${v}ms`,
+    fmtTick: v => `${v < 10 && !Number.isInteger(v) ? +v.toFixed(1) : Math.round(v)}ms`,
   },
   proofs: {
     id: 'proofs',
@@ -215,7 +215,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [0, 25, 50, 75, 100],
     unitHint: 'higher % = broader automated Vericoding proof reach',
     fmt: v => `${v.toFixed(1)}%`,
-    fmtTick: v => `${v}%`,
+    fmtTick: v => `${+v.toFixed(1)}%`,
   },
   tcbLoc: {
     id: 'tcbLoc',
@@ -228,7 +228,7 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     ticks: [471, 6_000, 50_000, 500_000],
     unitHint: 'lower LOC = smaller auditable trusted verification kernel',
     fmt: v => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`),
-    fmtTick: v => (v >= 1_000 ? `${Math.round(v / 1000)}k` : `${v}`),
+    fmtTick: v => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${+(v / 1000).toFixed(v < 10_000 ? 1 : 0)}k` : `${Math.round(v)}`),
   },
   safety: {
     id: 'safety',
@@ -251,7 +251,7 @@ export const AXIS_PRESETS: AxisPreset[] = [
     label: 'Perf vs size',
     y: PERF_Y_SET,
     x: ['size'],
-    note: 'Performance averages available scores for startup, compile time, speed, and memory (0–100) against compressed code size.',
+    note: 'Lines connect each language’s best trade-offs between Performance (50% speed · 20% RAM · 15% startup · 15% compile/JIT) and compressed code size.',
   },
   {
     id: 'overall',
@@ -429,6 +429,42 @@ export function evalAxisSet(
       covTotal: 1,
     }
   }
+  if (sameMetricSet(set, PERF_Y_SET)) {
+    // Co-measured weighted Performance composite (50% speed, 20% RAM, 15% startup, 15% compile/JIT)
+    const precomputed = warmJit && l.d1?.bestPerfWarm != null ? l.d1.bestPerfWarm : l.d1?.bestPerf
+    if (precomputed != null) {
+      return {
+        val: precomputed,
+        norm: precomputed,
+        text: precomputed.toFixed(1),
+        isIndex: true,
+        covCount: 4,
+        covTotal: 4,
+      }
+    }
+    const spd = readLangMetric(l, 'speed', strictSafe, warmJit).norm
+    const mem = readLangMetric(l, 'memory', strictSafe, warmJit).norm
+    const st = readLangMetric(l, 'startup', strictSafe, warmJit).norm
+    const cmp = readLangMetric(l, 'compileTime', strictSafe, warmJit).norm ??
+      (l.jitOverheadMs != null ? normMinLog(l.jitOverheadMs, 10, 30_000) : null)
+    const parts: [number, number][] = []
+    if (spd != null) parts.push([spd, 0.5])
+    if (mem != null) parts.push([mem, 0.2])
+    if (st != null) parts.push([st, 0.15])
+    if (cmp != null) parts.push([cmp, 0.15])
+    if (parts.length === 0) return null
+    if (requireAll && parts.length < 4) return null
+    const wSum = parts.reduce((s, [, w]) => s + w, 0)
+    const avg = parts.reduce((s, [v, w]) => s + v * w, 0) / wSum
+    return {
+      val: +avg.toFixed(1),
+      norm: +avg.toFixed(1),
+      text: avg.toFixed(1),
+      isIndex: true,
+      covCount: parts.length,
+      covTotal: 4,
+    }
+  }
   const vals: number[] = []
   for (const id of set) {
     const cell = readLangMetric(l, id, strictSafe, warmJit)
@@ -497,13 +533,24 @@ export function buildAxisSpec(set: MetricId[], isX: boolean): AxisSpec {
   }
 }
 
-export function mapAxisCoord(val: number, spec: AxisSpec, loPx: number, hiPx: number, isY: boolean): number {
+export function mapAxisCoord(
+  val: number,
+  spec: AxisSpec,
+  loPx: number,
+  hiPx: number,
+  isY: boolean,
+  clamp = true,
+): number {
   let t: number
   if (spec.scale === 'log') {
-    const clamped = Math.max(spec.min, Math.min(spec.max, val))
-    t = (Math.log10(clamped) - Math.log10(spec.min)) / (Math.log10(spec.max) - Math.log10(spec.min))
+    const lo = Math.max(1e-9, spec.min)
+    const hi = Math.max(lo * 1.0001, spec.max)
+    const v = clamp ? Math.max(lo, Math.min(hi, val)) : Math.max(1e-9, val)
+    t = (Math.log10(v) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))
   } else {
-    t = Math.max(0, Math.min(1, (val - spec.min) / (spec.max - spec.min)))
+    const span = spec.max - spec.min || 1
+    const raw = (val - spec.min) / span
+    t = clamp ? Math.max(0, Math.min(1, raw)) : raw
   }
   if (isY) {
     return spec.betterHigh ? hiPx - t * (hiPx - loPx) : loPx + t * (hiPx - loPx)
@@ -511,11 +558,114 @@ export function mapAxisCoord(val: number, spec: AxisSpec, loPx: number, hiPx: nu
   return loPx + t * (hiPx - loPx)
 }
 
-export type ParetoPairKind = 'clbg-ss' | 'clbg-sm' | 'tfb-web' | 'suite-sc' | null
+export function niceLinearTicks(min: number, max: number, targetCount = 5): number[] {
+  const span = max - min
+  if (!Number.isFinite(span) || span <= 0) return [min]
+  const rawStep = span / Math.max(2, targetCount)
+  const mag = Math.pow(10, Math.floor(Math.log10(rawStep)))
+  const norm = rawStep / mag
+  const step = (norm <= 1.2 ? 1 : norm <= 2.2 ? 2 : norm <= 3.5 ? 2.5 : norm <= 7 ? 5 : 10) * mag
+  const first = Math.ceil(min / step - 1e-9) * step
+  const out: number[] = []
+  for (let v = first; v <= max + step * 1e-6 && out.length < 16; v += step) {
+    const rounded = +v.toFixed(6)
+    if (rounded >= min - 1e-9 && rounded <= max + 1e-9) out.push(rounded)
+  }
+  return out.length > 0 ? out : [+min.toFixed(1), +max.toFixed(1)]
+}
 
-/// Detects when standalone X and Y match a co-measured multi-point Pareto frontier pair
+export function niceLogTicks(min: number, max: number, targetCount = 6): number[] {
+  const lo = Math.max(1e-6, min)
+  const hi = Math.max(lo * 1.05, max)
+  const span = Math.log10(hi) - Math.log10(lo)
+  if (span < 0.35) {
+    return niceLinearTicks(lo, hi, Math.min(5, targetCount)).filter(v => v >= lo * 1.001 && v <= hi * 0.999)
+  }
+  const mults = span < 0.75 ? [1, 1.5, 2, 3, 4, 5, 6, 8] : span < 1.7 ? [1, 2, 3, 5] : [1, 2, 5]
+  const e0 = Math.floor(Math.log10(lo))
+  const e1 = Math.ceil(Math.log10(hi))
+  const out: number[] = []
+  for (let e = e0; e <= e1; e++) {
+    const base10 = Math.pow(10, e)
+    for (const m of mults) {
+      const v = +(m * base10).toPrecision(3)
+      if (v >= lo * 1.005 && v <= hi * 0.995) out.push(v)
+    }
+  }
+  if (out.length <= targetCount) return out
+  const stride = Math.ceil(out.length / targetCount)
+  return out.filter((_, i) => i % stride === 0)
+}
+
+export function autoFitDomain(
+  vals: number[],
+  scale: 'log' | 'linear' | 'tier',
+  fallbackMin: number,
+  fallbackMax: number,
+  clampBounds?: [number, number],
+  padFrac = 0.11,
+): [number, number] {
+  if (scale === 'tier') return [fallbackMin, fallbackMax]
+  const clean = vals.filter(v => Number.isFinite(v) && (scale !== 'log' || v > 0))
+  if (clean.length === 0) return [fallbackMin, fallbackMax]
+  const dMin = Math.min(...clean)
+  const dMax = Math.max(...clean)
+  if (scale === 'log') {
+    const l0 = Math.log10(dMin)
+    const l1 = Math.log10(dMax)
+    const span = l1 - l0
+    const pad = span < 1e-6 ? 0.18 : Math.max(0.045, span * padFrac)
+    let lo = Math.pow(10, l0 - pad)
+    let hi = Math.pow(10, l1 + pad)
+    if (clampBounds) {
+      lo = Math.max(clampBounds[0], lo)
+      hi = Math.min(clampBounds[1], hi)
+    }
+    return [lo, Math.max(lo * 1.1, hi)]
+  }
+  const span = dMax - dMin
+  const pad = span < 1e-6 ? 8 : Math.max(3, span * padFrac)
+  let lo = dMin - pad
+  let hi = dMax + pad
+  const snap = span > 25 ? 5 : span > 8 ? 2 : 1
+  lo = Math.floor(lo / snap) * snap
+  hi = Math.ceil(hi / snap) * snap
+  if (clampBounds) {
+    lo = Math.max(clampBounds[0], lo)
+    hi = Math.min(clampBounds[1], hi)
+  }
+  return [lo, Math.max(lo + 1, hi)]
+}
+
+export function applyZoomWindow(
+  min: number,
+  max: number,
+  scale: 'log' | 'linear' | 'tier',
+  t0: number,
+  t1: number,
+): [number, number] {
+  if (scale === 'tier') return [min, max]
+  const a = Math.max(0, Math.min(1, t0))
+  const b = Math.max(a + 1e-4, Math.min(1, t1))
+  if (scale === 'log') {
+    const l0 = Math.log10(Math.max(1e-9, min))
+    const l1 = Math.log10(Math.max(1e-9, max))
+    return [Math.pow(10, l0 + a * (l1 - l0)), Math.pow(10, l0 + b * (l1 - l0))]
+  }
+  return [min + a * (max - min), min + b * (max - min)]
+}
+
+export type ParetoPairKind = 'suite-ps' | 'clbg-ss' | 'clbg-sm' | 'tfb-web' | 'suite-sc' | null
+
+/// Detects when X and Y match a co-measured multi-point Pareto frontier pair
 /// (in either normal or swapped orientation).
 export function detectParetoPair(xSet: MetricId[], ySet: MetricId[]): { kind: ParetoPairKind; swapped: boolean } {
+  if (xSet.length === 1 && xSet[0] === 'size' && sameMetricSet(ySet, PERF_Y_SET)) {
+    return { kind: 'suite-ps', swapped: false }
+  }
+  if (ySet.length === 1 && ySet[0] === 'size' && sameMetricSet(xSet, PERF_Y_SET)) {
+    return { kind: 'suite-ps', swapped: true }
+  }
   if (xSet.length !== 1 || ySet.length !== 1) return { kind: null, swapped: false }
   const x = xSet[0]!
   const y = ySet[0]!
