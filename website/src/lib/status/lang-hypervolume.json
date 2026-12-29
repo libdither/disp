@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T00:11:35.782Z",
+  "generatedAt": "2026-12-29T01:15:13.537Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -35,11 +35,11 @@
       "unitHint": "lower × = faster (1.00× = fastest language per task)",
       "explainer": "Geometric mean slowdown relative to the fastest language on every measured task across local Numeric (10 tasks) and Dynamic & parsing (3–4 tasks), computed from same-campaign paired ratios on identical hardware.",
       "defaultPlot": "speed-all",
-      "feeds": "Local bench/suite Numeric (10 tasks) + Dynamic & parsing (3 tasks)",
+      "feeds": "Local bench/suite Numeric (10 tasks) + Dynamic & parsing (4 tasks)",
       "scopes": [
         {
           "id": "all",
-          "label": "All (13)",
+          "label": "All (14)",
           "domains": [
             "d1",
             "d3"
@@ -56,11 +56,11 @@
         },
         {
           "id": "d3",
-          "label": "Dynamic (3)",
+          "label": "Dynamic (4)",
           "domains": [
             "d3"
           ],
-          "note": "Pointer/allocator/parser tasks (LRU, Merkle trees, JSON) run locally through bench/suite."
+          "note": "Pointer/allocator/coroutine/parser tasks (LRU, Merkle trees, Coroutine sieve, JSON) run locally through bench/suite."
         }
       ]
     },
@@ -75,7 +75,7 @@
       "unitHint": "lower MB = leaner working-set RAM",
       "explainer": "Geometric mean of leanest peak RSS across local Numeric, Dynamic, and Startup workloads. Normalized scores use offsets of 16 MB (Numeric) and 8 MB (Dynamic) to avoid tiny-process noise.",
       "defaultPlot": "d1-sm",
-      "feeds": "Local bench/suite Numeric (10) + Dynamic (3) + Startup RSS (1)"
+      "feeds": "Local bench/suite Numeric (10) + Dynamic (4) + Startup RSS (1)"
     },
     {
       "id": "conciseness",
@@ -96,12 +96,12 @@
       "short": "Compile",
       "question": "Which compilers build native code fastest for the runtime speed they deliver?",
       "why": "Fast runtime is much less useful if every build takes half a minute. Co-measuring cold compilation alongside execution exposes the real compiler-vs-runtime Pareto frontier.",
-      "measures": "Paired cold compile latency (ms, 10 ms – 30 s log box; lower is better) across the 14 local runtime tasks.",
+      "measures": "Paired cold compile latency (ms, 10 ms – 30 s log box; lower is better) across the 15 local runtime tasks.",
       "coMeasured": "Paired against GCC -O2 in the same campaign alongside runtime speed and RSS.",
       "unitHint": "lower ms = faster cold compilation",
-      "explainer": "Geometric mean cold compile time (paired against GCC -O2 on the primary machine) across the 14 local runtime tasks.",
+      "explainer": "Geometric mean cold compile time (paired against GCC -O2 on the primary machine) across the 15 local runtime tasks.",
       "defaultPlot": "speed-compile",
-      "feeds": "Local bench/suite cold compile times across 14 tasks"
+      "feeds": "Local bench/suite cold compile times across 15 tasks"
     },
     {
       "id": "locality",
@@ -165,7 +165,7 @@
       "dims": 3,
       "axes": "Wall Time × Peak RSS × Gzipped Code Size (same hardware)",
       "plain": "10 CPU & memory algorithms run locally through bench/suite (bench workload, 9 languages, paired against GCC -O2 on baremetal-x86_64).",
-      "source": "Local bench/suite (9 languages · bench · 14,618 suite trials)",
+      "source": "Local bench/suite (9 languages · bench · 16,130 suite trials)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -187,7 +187,7 @@
       "dims": 2,
       "axes": "Wall Time × Peak RSS (same hardware, safe/no-FFI audited)",
       "plain": "Pointer-heavy data structures and JSON parsing (LRU, Merkle trees, JSON) measured locally through bench/suite.",
-      "source": "Local bench/suite (3 dynamic tasks · 9 languages)",
+      "source": "Local bench/suite (4 dynamic tasks · 9 languages)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -245,7 +245,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/binarytrees/task.toml",
-      "baselineLabel": "Best: 6.88 ms (bench)",
+      "baselineLabel": "Best: 11.1 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -257,8 +257,8 @@
           "category": "Fastest",
           "langId": "ocaml",
           "langLabel": "OCaml",
-          "valueDisplay": "6.90 ms",
-          "variant": "OCaml (ocamlopt) · opt (strict-algo)"
+          "valueDisplay": "11.1 ms",
+          "variant": "OCaml (ocamlopt) · plb-5 (tuned)"
         },
         {
           "category": "Leanest RAM",
@@ -275,7 +275,7 @@
           "variant": "OCaml (ocamlopt) · opt (strict-algo)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 43,
       "langCount": 9
     },
     {
@@ -298,7 +298,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/fannkuchredux/task.toml",
-      "baselineLabel": "Best: 19.5 ms (bench)",
+      "baselineLabel": "Best: 20.8 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -308,10 +308,10 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "zig",
-          "langLabel": "Zig",
-          "valueDisplay": "19.5 ms",
-          "variant": "Zig · opt (strict-algo)"
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "20.8 ms",
+          "variant": "Go · clbg-go-1 (tuned)"
         },
         {
           "category": "Leanest RAM",
@@ -328,7 +328,7 @@
           "variant": "Go · opt (strict-algo)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 41,
       "langCount": 9
     },
     {
@@ -361,10 +361,10 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "zig",
-          "langLabel": "Zig",
+          "langId": "c",
+          "langLabel": "C (gcc/clang/tcc)",
           "valueDisplay": "10.9 ms",
-          "variant": "Zig · opt (strict-algo)"
+          "variant": "GCC · clbg-clang-2 (tuned)"
         },
         {
           "category": "Leanest RAM",
@@ -375,13 +375,13 @@
         },
         {
           "category": "Shortest Code",
-          "langId": "go",
-          "langLabel": "Go",
-          "valueDisplay": "1126 B",
-          "variant": "Go · opt (strict-algo)"
+          "langId": "javascript",
+          "langLabel": "JavaScript (V8)",
+          "valueDisplay": "911 B",
+          "variant": "Node.js (V8) · clbg-node-1 (tuned)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 48,
       "langCount": 9
     },
     {
@@ -457,7 +457,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/mandelbrot/task.toml",
-      "baselineLabel": "Best: 10.3 ms (bench)",
+      "baselineLabel": "Best: 13.7 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -469,7 +469,7 @@
           "category": "Fastest",
           "langId": "c",
           "langLabel": "C (gcc/clang/tcc)",
-          "valueDisplay": "10.3 ms",
+          "valueDisplay": "13.7 ms",
           "variant": "GCC · opt (strict-algo)"
         },
         {
@@ -487,7 +487,7 @@
           "variant": "GCC · opt (strict-algo)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 31,
       "langCount": 9
     },
     {
@@ -510,7 +510,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/nbody/task.toml",
-      "baselineLabel": "Best: 1.28 ms (bench)",
+      "baselineLabel": "Best: 0.84 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -522,7 +522,7 @@
           "category": "Fastest",
           "langId": "zig",
           "langLabel": "Zig",
-          "valueDisplay": "1.30 ms",
+          "valueDisplay": "0.80 ms",
           "variant": "Zig · opt (strict-algo)"
         },
         {
@@ -534,13 +534,13 @@
         },
         {
           "category": "Shortest Code",
-          "langId": "ocaml",
-          "langLabel": "OCaml",
-          "valueDisplay": "1231 B",
-          "variant": "OCaml (ocamlopt) · opt (strict-algo)"
+          "langId": "d",
+          "langLabel": "D (LDC/DMD)",
+          "valueDisplay": "1230 B",
+          "variant": "DMD · plb-1 (tuned)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 49,
       "langCount": 9
     },
     {
@@ -563,7 +563,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/pidigits/task.toml",
-      "baselineLabel": "Best: 18.8 ms (bench)",
+      "baselineLabel": "Best: 7.10 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -573,10 +573,10 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "go",
-          "langLabel": "Go",
-          "valueDisplay": "18.8 ms",
-          "variant": "Go · dev (strict-algo)"
+          "langId": "c",
+          "langLabel": "C (gcc/clang/tcc)",
+          "valueDisplay": "7.10 ms",
+          "variant": "Clang · clbg-clang-2 (tuned)"
         },
         {
           "category": "Leanest RAM",
@@ -587,13 +587,13 @@
         },
         {
           "category": "Shortest Code",
-          "langId": "lean4",
-          "langLabel": "Lean 4",
-          "valueDisplay": "542 B",
-          "variant": "Lean 4 · opt (strict-algo)"
+          "langId": "d",
+          "langLabel": "D (LDC/DMD)",
+          "valueDisplay": "447 B",
+          "variant": "LDC · plb-1 (tuned)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 37,
       "langCount": 9
     },
     {
@@ -616,7 +616,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/regexredux/task.toml",
-      "baselineLabel": "Best: 8.53 ms (bench)",
+      "baselineLabel": "Best: 23.0 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -626,10 +626,10 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "c",
-          "langLabel": "C (gcc/clang/tcc)",
-          "valueDisplay": "8.50 ms",
-          "variant": "GCC · opt (strict-algo)"
+          "langId": "go",
+          "langLabel": "Go",
+          "valueDisplay": "23.0 ms",
+          "variant": "Go · opt (strict-algo)"
         },
         {
           "category": "Leanest RAM",
@@ -640,13 +640,13 @@
         },
         {
           "category": "Shortest Code",
-          "langId": "go",
-          "langLabel": "Go",
-          "valueDisplay": "1588 B",
-          "variant": "Go · opt (strict-algo)"
+          "langId": "javascript",
+          "langLabel": "JavaScript (V8)",
+          "valueDisplay": "699 B",
+          "variant": "Node.js (V8) · clbg-node-4 (tuned)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 30,
       "langCount": 9
     },
     {
@@ -669,7 +669,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/revcomp/task.toml",
-      "baselineLabel": "Best: 5.26 ms (bench)",
+      "baselineLabel": "Best: 8.98 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -679,27 +679,27 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "rust",
-          "langLabel": "Rust",
-          "valueDisplay": "5.30 ms",
-          "variant": "rustc · opt (strict-algo)"
+          "langId": "c",
+          "langLabel": "C (gcc/clang/tcc)",
+          "valueDisplay": "9.00 ms",
+          "variant": "GCC · clbg-clang-5 (tuned)"
         },
         {
           "category": "Leanest RAM",
           "langId": "c",
           "langLabel": "C (gcc/clang/tcc)",
           "valueDisplay": "2.5 MB",
-          "variant": "GCC · opt (strict-algo)"
+          "variant": "Clang · opt (strict-algo)"
         },
         {
           "category": "Shortest Code",
-          "langId": "go",
-          "langLabel": "Go",
-          "valueDisplay": "685 B",
-          "variant": "Go · opt (strict-algo)"
+          "langId": "ocaml",
+          "langLabel": "OCaml",
+          "valueDisplay": "522 B",
+          "variant": "OCaml (ocamlopt) · clbg-ocaml-2 (tuned)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 37,
       "langCount": 9
     },
     {
@@ -722,7 +722,7 @@
         "Compile"
       ],
       "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/spectralnorm/task.toml",
-      "baselineLabel": "Best: 17.8 ms (bench)",
+      "baselineLabel": "Best: 13.8 ms (bench)",
       "primaryMetric": {
         "key": "elapsedSec",
         "label": "Wall Time",
@@ -732,10 +732,10 @@
       "winners": [
         {
           "category": "Fastest",
-          "langId": "d",
-          "langLabel": "D (LDC/DMD)",
-          "valueDisplay": "17.8 ms",
-          "variant": "LDC · opt (strict-algo)"
+          "langId": "c",
+          "langLabel": "C (gcc/clang/tcc)",
+          "valueDisplay": "13.8 ms",
+          "variant": "GCC · plb-3 (tuned)"
         },
         {
           "category": "Leanest RAM",
@@ -752,7 +752,7 @@
           "variant": "OCaml (ocamlopt) · dev (strict-algo)"
         }
       ],
-      "variantCount": 25,
+      "variantCount": 44,
       "langCount": 9
     },
     {
@@ -967,6 +967,50 @@
         }
       ],
       "variantCount": 25,
+      "langCount": 9
+    },
+    {
+      "id": "d3:coro",
+      "domain": "d3",
+      "key": "coro",
+      "name": "Coroutine Prime Sieve",
+      "summary": "McIlroy daisy-chained coroutine/generator filter pipeline producing prime numbers.",
+      "qualities": [
+        "balance",
+        "speed",
+        "memory",
+        "compile"
+      ],
+      "measuredDims": [
+        "Speed",
+        "Memory",
+        "Compile"
+      ],
+      "externalUrl": "https://github.com/libdither/disp/blob/main/bench/suite/tasks/coro/task.toml",
+      "baselineLabel": "Best: 4.43 ms (bench)",
+      "primaryMetric": {
+        "key": "ms",
+        "label": "Wall Time",
+        "unit": "ms",
+        "lowerBetter": true
+      },
+      "winners": [
+        {
+          "category": "Fastest",
+          "langId": "c",
+          "langLabel": "C (gcc/clang/tcc)",
+          "valueDisplay": "4.43 ms",
+          "variant": "GCC · dev (strict-algo)"
+        },
+        {
+          "category": "Leanest RAM",
+          "langId": "zig",
+          "langLabel": "Zig",
+          "valueDisplay": "0.8 MB",
+          "variant": "Zig · opt (strict-algo)"
+        }
+      ],
+      "variantCount": 32,
       "langCount": 9
     },
     {
@@ -1231,16 +1275,16 @@
       "gzMaxB": 4000,
       "timeSpanX": 100,
       "taskBestSec": {
-        "binarytrees": 0.0069,
-        "fannkuchredux": 0.0195,
+        "binarytrees": 0.0111,
+        "fannkuchredux": 0.0208,
         "fasta": 0.0109,
         "knucleotide": 0.0276,
-        "mandelbrot": 0.0103,
-        "nbody": 0.0013,
-        "pidigits": 0.0188,
-        "regexredux": 0.0085,
-        "revcomp": 0.0053,
-        "spectralnorm": 0.0178
+        "mandelbrot": 0.0137,
+        "nbody": 0.0008,
+        "pidigits": 0.0071,
+        "regexredux": 0.023,
+        "revcomp": 0.009,
+        "spectralnorm": 0.0138
       }
     },
     "d2": {
@@ -1266,6 +1310,7 @@
       "taskBestMs": {
         "lru": 1.8,
         "merkletrees": 4.24,
+        "coro": 4.43,
         "json_serde": 5.84
       },
       "plbNodeMs": {}
@@ -1308,10 +1353,10 @@
   "suiteMeta": {
     "primaryMachine": "baremetal-x86_64",
     "workload": "bench",
-    "totalTrials": 14618,
+    "totalTrials": 16130,
     "nMachines": 3,
     "noiseVerdict": "NOISY",
-    "recordedAt": "2026-12-28T18:33:41Z",
+    "recordedAt": "2026-12-29T01:04:50Z",
     "localLangCount": 9
   },
   "sources": [
@@ -1322,7 +1367,7 @@
     },
     {
       "domain": "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)",
-      "name": "Local bench/suite (9 languages, 14,618 trials)",
+      "name": "Local bench/suite (9 languages, 16,130 trials)",
       "url": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -1351,45 +1396,45 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 216.1,
+      "compileMs": 277.2,
       "frontierSC": [
         [
-          8.4,
-          2.19
+          12,
+          2.1
         ],
         [
-          127.7,
-          2.12
+          163.3,
+          1.93
         ],
         [
-          216.1,
-          1.15
+          277.2,
+          1.14
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 82.1,
-      "execSafeHv": 82.1,
-      "univHv": 68.4,
-      "univSafeHv": 68.4,
+      "execHv": 82.9,
+      "execSafeHv": 82.9,
+      "univHv": 69.1,
+      "univSafeHv": 69.1,
       "qualities": {
         "balance": {
-          "score": 82.1,
-          "rawValue": 82.1,
-          "headline": "82.1",
+          "score": 82.9,
+          "rawValue": 82.9,
+          "headline": "82.9",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 93.8,
-          "rawValue": 1.33,
-          "headline": "1.33×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 95.6,
+          "rawValue": 1.23,
+          "headline": "1.23×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 88.3,
+          "score": 88.6,
           "rawValue": 2.9,
           "headline": "2.9 MB",
           "subline": "Numeric · 1.9 MB idle",
@@ -1397,17 +1442,17 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 36.5,
-          "rawValue": 1040,
-          "headline": "1040 B",
-          "subline": "same as fastest",
+          "score": 41,
+          "rawValue": 882,
+          "headline": "882 B",
+          "subline": "fastest: 987 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 61.6,
-          "rawValue": 216.1,
-          "headline": "216 ms",
+          "score": 58.5,
+          "rawValue": 277.2,
+          "headline": "277 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -1446,24 +1491,40 @@
         }
       },
       "d1": {
-        "hv": 67.3,
-        "hv1pt": 67.3,
-        "subs": 60,
-        "fastestSpeed": 1.38,
-        "compactGz": 1040,
-        "fastestGz": 1040,
+        "hv": 70.5,
+        "hv1pt": 69.4,
+        "subs": 101,
+        "fastestSpeed": 1.27,
+        "compactGz": 882,
+        "fastestGz": 987,
         "leanestMemMb": 2.9,
-        "geoMemMb": 2.9,
+        "geoMemMb": 3,
         "frontierSS": [
           [
-            1040,
-            1.38
+            882,
+            1.7
+          ],
+          [
+            895,
+            1.57
+          ],
+          [
+            947,
+            1.34
+          ],
+          [
+            987,
+            1.27
           ]
         ],
         "frontierSM": [
           [
             2.9,
-            1.38
+            1.7
+          ],
+          [
+            3,
+            1.27
           ]
         ]
       },
@@ -1482,16 +1543,16 @@
         ]
       },
       "d3": {
-        "hv": 94,
-        "tasksCovered": 3,
+        "hv": 94.9,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3.6
+        "geoMemMb": 3.1
       },
       "d3Safe": {
-        "hv": 94,
-        "tasksCovered": 3,
+        "hv": 94.9,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3.6
+        "geoMemMb": 3.1
       },
       "d4": {
         "hv": 83.2,
@@ -1526,34 +1587,34 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 71.6,
-          "primaryVal": 0.0234,
-          "primaryDisplay": "23.4 ms",
-          "secondaryDisplay": "3.40× · 2.7 MB · 595 B",
-          "speedRatio": 3.4,
-          "memMb": 2.7,
-          "gzBytes": 595,
-          "compileMs": 221.3,
-          "variant": "GCC (opt, strict-algo)",
+          "hv": 73.4,
+          "primaryVal": 0.0256,
+          "primaryDisplay": "25.6 ms",
+          "secondaryDisplay": "2.30× · 2.8 MB · 902 B",
+          "speedRatio": 2.3,
+          "memMb": 2.8,
+          "gzBytes": 902,
+          "compileMs": 224.9,
+          "variant": "Clang · clbg-clang-1 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "GCC · strict-algo",
-            "cellId": "binarytrees:c:gcc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/c/binarytrees/strict-algo/main.c"
+            "label": "Clang · tuned",
+            "cellId": "binarytrees:c:clang:opt:tuned:clbg-clang-1",
+            "sourceFile": "bench/suite/impls/c/binarytrees/tuned/clbg-clang-1/main.c"
           },
           "compactGzBytes": 595
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 79.1,
-          "primaryVal": 0.0229,
-          "primaryDisplay": "22.9 ms",
-          "secondaryDisplay": "1.17× · 2.2 MB · 574 B",
-          "speedRatio": 1.17,
+          "hv": 78.9,
+          "primaryVal": 0.0253,
+          "primaryDisplay": "25.3 ms",
+          "secondaryDisplay": "1.21× · 2.2 MB · 574 B",
+          "speedRatio": 1.21,
           "memMb": 2.2,
           "gzBytes": 574,
-          "compileMs": 222.5,
+          "compileMs": 172,
           "variant": "GCC (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -1566,23 +1627,23 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 65.2,
-          "primaryVal": 0.0121,
-          "primaryDisplay": "12.1 ms",
-          "secondaryDisplay": "1.12× · 2.0 MB · 1367 B",
-          "speedRatio": 1.12,
+          "hv": 65.7,
+          "primaryVal": 0.0109,
+          "primaryDisplay": "10.9 ms",
+          "secondaryDisplay": "1.00× · 2.0 MB · 1996 B",
+          "speedRatio": 1,
           "memMb": 2,
-          "gzBytes": 1367,
-          "compileMs": 177.6,
-          "variant": "Clang (opt, strict-algo)",
+          "gzBytes": 1996,
+          "compileMs": 298.1,
+          "variant": "GCC · clbg-clang-2 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Clang · strict-algo",
-            "cellId": "fasta:c:clang:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/c/fasta/strict-algo/main.c"
+            "label": "GCC · tuned",
+            "cellId": "fasta:c:gcc:opt:tuned:clbg-clang-2",
+            "sourceFile": "bench/suite/impls/c/fasta/tuned/clbg-clang-2/main.c"
           },
-          "compactGzBytes": 1367
+          "compactGzBytes": 1203
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -1607,13 +1668,13 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 82.2,
-          "primaryVal": 0.0103,
-          "primaryDisplay": "10.3 ms",
+          "primaryVal": 0.0137,
+          "primaryDisplay": "13.7 ms",
           "secondaryDisplay": "1.00× · 2.2 MB · 487 B",
           "speedRatio": 1,
           "memMb": 2.2,
           "gzBytes": 487,
-          "compileMs": 123.4,
+          "compileMs": 268.7,
           "variant": "GCC (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -1627,8 +1688,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 65.1,
-          "primaryVal": 0.0018,
-          "primaryDisplay": "1.83 ms",
+          "primaryVal": 0.0012,
+          "primaryDisplay": "1.21 ms",
           "secondaryDisplay": "1.43× · 2.2 MB · 1287 B",
           "speedRatio": 1.43,
           "memMb": 2.2,
@@ -1646,34 +1707,34 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 56.5,
-          "primaryVal": 0.025,
-          "primaryDisplay": "25.0 ms",
-          "secondaryDisplay": "1.33× · 2.2 MB · 1932 B",
-          "speedRatio": 1.33,
-          "memMb": 2.2,
-          "gzBytes": 1932,
-          "compileMs": 332.4,
-          "variant": "GCC (opt, strict-algo)",
+          "hv": 77.6,
+          "primaryVal": 0.0071,
+          "primaryDisplay": "7.10 ms",
+          "secondaryDisplay": "1.00× · 2.5 MB · 676 B",
+          "speedRatio": 1,
+          "memMb": 2.5,
+          "gzBytes": 676,
+          "compileMs": 306.1,
+          "variant": "Clang · clbg-clang-2 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "GCC · strict-algo",
-            "cellId": "pidigits:c:gcc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/c/pidigits/strict-algo/main.c"
+            "label": "Clang · tuned",
+            "cellId": "pidigits:c:clang:opt:tuned:clbg-clang-2",
+            "sourceFile": "bench/suite/impls/c/pidigits/tuned/clbg-clang-2/main.c"
           },
-          "compactGzBytes": 1932
+          "compactGzBytes": 676
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 57.2,
-          "primaryVal": 0.0085,
-          "primaryDisplay": "8.53 ms",
-          "secondaryDisplay": "1.00× · 3.2 MB · 1951 B",
-          "speedRatio": 1,
+          "hv": 57,
+          "primaryVal": 0.0243,
+          "primaryDisplay": "24.3 ms",
+          "secondaryDisplay": "1.05× · 3.2 MB · 1951 B",
+          "speedRatio": 1.05,
           "memMb": 3.2,
           "gzBytes": 1951,
-          "compileMs": 258.4,
+          "compileMs": 629.8,
           "variant": "GCC (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -1686,43 +1747,43 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 68.9,
-          "primaryVal": 0.0058,
-          "primaryDisplay": "5.80 ms",
-          "secondaryDisplay": "1.10× · 2.5 MB · 1118 B",
-          "speedRatio": 1.1,
-          "memMb": 2.5,
-          "gzBytes": 1118,
-          "compileMs": 159.3,
-          "variant": "GCC (opt, strict-algo)",
+          "hv": 75.6,
+          "primaryVal": 0.009,
+          "primaryDisplay": "8.98 ms",
+          "secondaryDisplay": "1.00× · 2.9 MB · 767 B",
+          "speedRatio": 1,
+          "memMb": 2.9,
+          "gzBytes": 767,
+          "compileMs": 327.3,
+          "variant": "GCC · clbg-clang-5 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "GCC · strict-algo",
-            "cellId": "revcomp:c:gcc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/c/revcomp/strict-algo/main.c"
+            "label": "GCC · tuned",
+            "cellId": "revcomp:c:gcc:opt:tuned:clbg-clang-5",
+            "sourceFile": "bench/suite/impls/c/revcomp/tuned/clbg-clang-5/main.c"
           },
-          "compactGzBytes": 1118
+          "compactGzBytes": 767
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 80.4,
-          "primaryVal": 0.0194,
-          "primaryDisplay": "19.4 ms",
-          "secondaryDisplay": "1.09× · 2.2 MB · 536 B",
-          "speedRatio": 1.09,
+          "hv": 81.8,
+          "primaryVal": 0.0138,
+          "primaryDisplay": "13.8 ms",
+          "secondaryDisplay": "1.00× · 2.2 MB · 601 B",
+          "speedRatio": 1,
           "memMb": 2.2,
-          "gzBytes": 536,
-          "compileMs": 345.8,
-          "variant": "GCC (opt, strict-algo)",
+          "gzBytes": 601,
+          "compileMs": 365.2,
+          "variant": "GCC · plb-3 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "GCC · strict-algo",
-            "cellId": "spectralnorm:c:gcc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/c/spectralnorm/strict-algo/main.c"
+            "label": "GCC · tuned",
+            "cellId": "spectralnorm:c:gcc:opt:tuned:plb-3",
+            "sourceFile": "bench/suite/impls/c/spectralnorm/tuned/plb-3/main.c"
           },
-          "compactGzBytes": 536
+          "compactGzBytes": 489
         },
         "d2:json": {
           "benchmarkId": "d2:json",
@@ -1810,6 +1871,26 @@
             "label": "Clang · strict-algo",
             "cellId": "merkletrees:c:clang:opt:strict-algo",
             "sourceFile": "bench/suite/impls/c/merkletrees/strict-algo/main.c"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 97.4,
+          "primaryVal": 4.43,
+          "primaryDisplay": "4.43 ms",
+          "secondaryDisplay": "1.00× · 2.2 MB",
+          "speedRatio": 1,
+          "memMb": 2.16,
+          "gzBytes": 425,
+          "compileMs": 112.4,
+          "variant": "GCC (dev, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "GCC · strict-algo",
+            "cellId": "coro:c:gcc:dev:strict-algo",
+            "sourceFile": "bench/suite/impls/c/coro/strict-algo/main.c"
           }
         },
         "d3:json_serde": {
@@ -2073,41 +2154,41 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 24737.3,
+      "compileMs": 32558.6,
       "frontierSC": [
         [
-          1857.2,
-          5.15
+          2466.4,
+          5.06
         ],
         [
-          24737.3,
+          32558.6,
           1
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 65.3,
-      "execSafeHv": 65.3,
-      "univHv": 54.4,
-      "univSafeHv": 54.4,
+      "execHv": 64.8,
+      "execSafeHv": 64.8,
+      "univHv": 54,
+      "univSafeHv": 54,
       "qualities": {
         "balance": {
-          "score": 65.3,
-          "rawValue": 65.3,
-          "headline": "65.3",
+          "score": 64.8,
+          "rawValue": 64.8,
+          "headline": "64.8",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 95.8,
-          "rawValue": 1.22,
-          "headline": "1.22×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 90.9,
+          "rawValue": 1.52,
+          "headline": "1.52×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 96,
+          "score": 96.2,
           "rawValue": 1.3,
           "headline": "1.3 MB",
           "subline": "Numeric · 0.7 MB idle",
@@ -2123,9 +2204,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 2.4,
-          "rawValue": 24737.3,
-          "headline": "24.74 s",
+          "score": 0,
+          "rawValue": 32558.6,
+          "headline": "32.56 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -2164,10 +2245,10 @@
         }
       },
       "d1": {
-        "hv": 66,
-        "hv1pt": 66,
+        "hv": 64.7,
+        "hv1pt": 64.7,
         "subs": 20,
-        "fastestSpeed": 1.24,
+        "fastestSpeed": 1.62,
         "compactGz": 1195,
         "fastestGz": 1195,
         "leanestMemMb": 1.3,
@@ -2175,13 +2256,13 @@
         "frontierSS": [
           [
             1195,
-            1.24
+            1.62
           ]
         ],
         "frontierSM": [
           [
             1.3,
-            1.24
+            1.62
           ]
         ]
       },
@@ -2200,16 +2281,16 @@
         ]
       },
       "d3": {
-        "hv": 96.2,
-        "tasksCovered": 3,
+        "hv": 95,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 1.8
+        "geoMemMb": 1.5
       },
       "d3Safe": {
-        "hv": 96.2,
-        "tasksCovered": 3,
+        "hv": 95,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 1.8
+        "geoMemMb": 1.5
       },
       "d4": {
         "hv": 95.2,
@@ -2248,11 +2329,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 70.5,
-          "primaryVal": 0.014,
-          "primaryDisplay": "14.0 ms",
-          "secondaryDisplay": "2.03× · 1.1 MB · 850 B",
-          "speedRatio": 2.03,
+          "hv": 69.3,
+          "primaryVal": 0.0274,
+          "primaryDisplay": "27.4 ms",
+          "secondaryDisplay": "2.46× · 1.1 MB · 850 B",
+          "speedRatio": 2.46,
           "memMb": 1.1,
           "gzBytes": 850,
           "compileMs": 16904.3,
@@ -2268,11 +2349,11 @@
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 76.7,
-          "primaryVal": 0.0195,
-          "primaryDisplay": "19.5 ms",
-          "secondaryDisplay": "1.00× · 0.7 MB · 747 B",
-          "speedRatio": 1,
+          "hv": 76.5,
+          "primaryVal": 0.0215,
+          "primaryDisplay": "21.5 ms",
+          "secondaryDisplay": "1.03× · 0.7 MB · 747 B",
+          "speedRatio": 1.03,
           "memMb": 0.7,
           "gzBytes": 747,
           "compileMs": 18264.5,
@@ -2288,11 +2369,11 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 67.1,
-          "primaryVal": 0.0109,
-          "primaryDisplay": "10.9 ms",
-          "secondaryDisplay": "1.00× · 0.8 MB · 1294 B",
-          "speedRatio": 1,
+          "hv": 62,
+          "primaryVal": 0.0287,
+          "primaryDisplay": "28.7 ms",
+          "secondaryDisplay": "2.64× · 0.8 MB · 1294 B",
+          "speedRatio": 2.64,
           "memMb": 0.8,
           "gzBytes": 1294,
           "compileMs": 15145.5,
@@ -2329,8 +2410,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 77.1,
-          "primaryVal": 0.0105,
-          "primaryDisplay": "10.5 ms",
+          "primaryVal": 0.014,
+          "primaryDisplay": "14.0 ms",
           "secondaryDisplay": "1.02× · 0.8 MB · 717 B",
           "speedRatio": 1.02,
           "memMb": 0.8,
@@ -2349,8 +2430,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 64.6,
-          "primaryVal": 0.0013,
-          "primaryDisplay": "1.28 ms",
+          "primaryVal": 0.0008,
+          "primaryDisplay": "0.84 ms",
           "secondaryDisplay": "1.00× · 0.7 MB · 1468 B",
           "speedRatio": 1,
           "memMb": 0.7,
@@ -2368,11 +2449,11 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 49.1,
-          "primaryVal": 0.0341,
-          "primaryDisplay": "34.1 ms",
-          "secondaryDisplay": "1.81× · 0.8 MB · 2407 B",
-          "speedRatio": 1.81,
+          "hv": 46.5,
+          "primaryVal": 0.024,
+          "primaryDisplay": "24.0 ms",
+          "secondaryDisplay": "3.37× · 0.8 MB · 2407 B",
+          "speedRatio": 3.37,
           "memMb": 0.8,
           "gzBytes": 2407,
           "compileMs": 19919.7,
@@ -2388,11 +2469,11 @@
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 55.2,
-          "primaryVal": 0.0103,
-          "primaryDisplay": "10.3 ms",
-          "secondaryDisplay": "1.21× · 2.8 MB · 2046 B",
-          "speedRatio": 1.21,
+          "hv": 55,
+          "primaryVal": 0.0292,
+          "primaryDisplay": "29.2 ms",
+          "secondaryDisplay": "1.27× · 2.8 MB · 2046 B",
+          "speedRatio": 1.27,
           "memMb": 2.8,
           "gzBytes": 2046,
           "compileMs": 18830,
@@ -2408,11 +2489,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 72,
-          "primaryVal": 0.0056,
-          "primaryDisplay": "5.61 ms",
-          "secondaryDisplay": "1.07× · 3.3 MB · 933 B",
-          "speedRatio": 1.07,
+          "hv": 70.6,
+          "primaryVal": 0.0123,
+          "primaryDisplay": "12.3 ms",
+          "secondaryDisplay": "1.37× · 3.3 MB · 933 B",
+          "speedRatio": 1.37,
           "memMb": 3.3,
           "gzBytes": 933,
           "compileMs": 18582.2,
@@ -2428,11 +2509,11 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 77.2,
-          "primaryVal": 0.0197,
-          "primaryDisplay": "19.7 ms",
-          "secondaryDisplay": "1.10× · 0.8 MB · 692 B",
-          "speedRatio": 1.1,
+          "hv": 74.1,
+          "primaryVal": 0.0257,
+          "primaryDisplay": "25.7 ms",
+          "secondaryDisplay": "1.87× · 0.8 MB · 692 B",
+          "speedRatio": 1.87,
           "memMb": 0.8,
           "gzBytes": 692,
           "compileMs": 19211.6,
@@ -2534,6 +2615,26 @@
             "sourceFile": "bench/suite/impls/zig/merkletrees/strict-algo/main.zig"
           }
         },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 91.6,
+          "primaryVal": 8.55,
+          "primaryDisplay": "8.55 ms",
+          "secondaryDisplay": "1.93× · 0.8 MB",
+          "speedRatio": 1.93,
+          "memMb": 0.83,
+          "gzBytes": 621,
+          "compileMs": 33636.4,
+          "variant": "Zig (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Zig · strict-algo",
+            "cellId": "coro:zig:zig:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/zig/coro/strict-algo/main.zig"
+          }
+        },
         "d3:json_serde": {
           "benchmarkId": "d3:json_serde",
           "hv": 97.5,
@@ -2631,41 +2732,41 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 521.1,
+      "compileMs": 686.6,
       "frontierSC": [
         [
-          366.4,
-          4.37
+          483.1,
+          4.19
         ],
         [
-          521.1,
-          1.29
+          686.6,
+          1.25
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 76.8,
-      "execSafeHv": 76.8,
-      "univHv": 64,
-      "univSafeHv": 64,
+      "execHv": 77.3,
+      "execSafeHv": 77.3,
+      "univHv": 64.4,
+      "univSafeHv": 64.4,
       "qualities": {
         "balance": {
-          "score": 76.8,
-          "rawValue": 76.8,
-          "headline": "76.8",
+          "score": 77.3,
+          "rawValue": 77.3,
+          "headline": "77.3",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 90.9,
-          "rawValue": 1.52,
-          "headline": "1.52×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 90.8,
+          "rawValue": 1.53,
+          "headline": "1.53×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 88.4,
+          "score": 88.7,
           "rawValue": 2.6,
           "headline": "2.6 MB",
           "subline": "Numeric · 1.9 MB idle",
@@ -2673,17 +2774,17 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 37.2,
-          "rawValue": 1013,
-          "headline": "1013 B",
-          "subline": "same as fastest",
+          "score": 39.3,
+          "rawValue": 940,
+          "headline": "940 B",
+          "subline": "fastest: 1085 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 50.6,
-          "rawValue": 521.1,
-          "headline": "521 ms",
+          "score": 47.2,
+          "rawValue": 686.6,
+          "headline": "687 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -2722,24 +2823,40 @@
         }
       },
       "d1": {
-        "hv": 67.9,
-        "hv1pt": 67.9,
-        "subs": 20,
-        "fastestSpeed": 1.42,
-        "compactGz": 1013,
-        "fastestGz": 1013,
+        "hv": 69.3,
+        "hv1pt": 68.9,
+        "subs": 36,
+        "fastestSpeed": 1.43,
+        "compactGz": 940,
+        "fastestGz": 1085,
         "leanestMemMb": 2.6,
         "geoMemMb": 2.6,
         "frontierSS": [
           [
-            1013,
-            1.42
+            940,
+            1.6
+          ],
+          [
+            945,
+            1.54
+          ],
+          [
+            975,
+            1.45
+          ],
+          [
+            980,
+            1.44
+          ],
+          [
+            1085,
+            1.43
           ]
         ],
         "frontierSM": [
           [
             2.6,
-            1.42
+            1.43
           ]
         ]
       },
@@ -2770,16 +2887,16 @@
         ]
       },
       "d3": {
-        "hv": 88.5,
-        "tasksCovered": 3,
+        "hv": 89.8,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3.6
+        "geoMemMb": 3.1
       },
       "d3Safe": {
-        "hv": 88.5,
-        "tasksCovered": 3,
+        "hv": 89.8,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3.6
+        "geoMemMb": 3.1
       },
       "d4": {
         "hv": 81.7,
@@ -2818,63 +2935,63 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 68.4,
-          "primaryVal": 0.029,
-          "primaryDisplay": "29.0 ms",
-          "secondaryDisplay": "4.21× · 2.4 MB · 679 B",
-          "speedRatio": 4.21,
+          "hv": 71.6,
+          "primaryVal": 0.0376,
+          "primaryDisplay": "37.6 ms",
+          "secondaryDisplay": "3.38× · 2.4 MB · 601 B",
+          "speedRatio": 3.38,
           "memMb": 2.4,
-          "gzBytes": 679,
-          "compileMs": 398.6,
-          "variant": "rustc (opt, strict-algo)",
+          "gzBytes": 601,
+          "compileMs": 563,
+          "variant": "rustc · plb-5 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "rustc · strict-algo",
-            "cellId": "binarytrees:rust:rustc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/rust/binarytrees/strict-algo/main.rs"
+            "label": "rustc · tuned",
+            "cellId": "binarytrees:rust:rustc:opt:tuned:plb-5",
+            "sourceFile": "bench/suite/impls/rust/binarytrees/tuned/plb-5/main.rs"
           },
-          "compactGzBytes": 679
+          "compactGzBytes": 601
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 79.4,
-          "primaryVal": 0.023,
-          "primaryDisplay": "23.0 ms",
-          "secondaryDisplay": "1.18× · 2.0 MB · 560 B",
-          "speedRatio": 1.18,
+          "primaryVal": 0.0239,
+          "primaryDisplay": "23.9 ms",
+          "secondaryDisplay": "1.15× · 2.0 MB · 1549 B",
+          "speedRatio": 1.15,
           "memMb": 2,
-          "gzBytes": 560,
-          "compileMs": 486.2,
-          "variant": "rustc (opt, strict-algo)",
+          "gzBytes": 1549,
+          "compileMs": 756.5,
+          "variant": "rustc · plb-3-i (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "rustc · strict-algo",
-            "cellId": "fannkuchredux:rust:rustc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/rust/fannkuchredux/strict-algo/main.rs"
+            "label": "rustc · tuned",
+            "cellId": "fannkuchredux:rust:rustc:opt:tuned:plb-3-i",
+            "sourceFile": "bench/suite/impls/rust/fannkuchredux/tuned/plb-3-i/main.rs"
           },
           "compactGzBytes": 560
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 64.7,
-          "primaryVal": 0.0126,
-          "primaryDisplay": "12.6 ms",
-          "secondaryDisplay": "1.16× · 2.0 MB · 1388 B",
-          "speedRatio": 1.16,
+          "hv": 69.4,
+          "primaryVal": 0.0127,
+          "primaryDisplay": "12.7 ms",
+          "secondaryDisplay": "1.17× · 2.0 MB · 1422 B",
+          "speedRatio": 1.17,
           "memMb": 2,
-          "gzBytes": 1388,
-          "compileMs": 363,
-          "variant": "rustc (opt, strict-algo)",
+          "gzBytes": 1422,
+          "compileMs": 954,
+          "variant": "rustc · plb-6 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "rustc · strict-algo",
-            "cellId": "fasta:rust:rustc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/rust/fasta/strict-algo/main.rs"
+            "label": "rustc · tuned",
+            "cellId": "fasta:rust:rustc:opt:tuned:plb-6",
+            "sourceFile": "bench/suite/impls/rust/fasta/tuned/plb-6/main.rs"
           },
-          "compactGzBytes": 1388
+          "compactGzBytes": 1035
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -2899,8 +3016,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 79.1,
-          "primaryVal": 0.0114,
-          "primaryDisplay": "11.4 ms",
+          "primaryVal": 0.0152,
+          "primaryDisplay": "15.2 ms",
           "secondaryDisplay": "1.11× · 2.0 MB · 591 B",
           "speedRatio": 1.11,
           "memMb": 2,
@@ -2919,8 +3036,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 62.9,
-          "primaryVal": 0.0025,
-          "primaryDisplay": "2.51 ms",
+          "primaryVal": 0.0016,
+          "primaryDisplay": "1.65 ms",
           "secondaryDisplay": "1.95× · 2.0 MB · 1328 B",
           "speedRatio": 1.95,
           "memMb": 2,
@@ -2938,31 +3055,31 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 54.4,
-          "primaryVal": 0.0287,
-          "primaryDisplay": "28.7 ms",
-          "secondaryDisplay": "1.52× · 2.0 MB · 2042 B",
-          "speedRatio": 1.52,
-          "memMb": 2,
-          "gzBytes": 2042,
-          "compileMs": 1182.5,
-          "variant": "rustc (opt, strict-algo)",
+          "hv": 62.9,
+          "primaryVal": 0.0094,
+          "primaryDisplay": "9.42 ms",
+          "secondaryDisplay": "1.33× · 2.3 MB · 1537 B",
+          "speedRatio": 1.33,
+          "memMb": 2.3,
+          "gzBytes": 1537,
+          "compileMs": 1147.8,
+          "variant": "rustc · clbg-rust-3 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "rustc · strict-algo",
-            "cellId": "pidigits:rust:rustc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/rust/pidigits/strict-algo/main.rs"
+            "label": "rustc · tuned",
+            "cellId": "pidigits:rust:rustc:opt:tuned:clbg-rust-3",
+            "sourceFile": "bench/suite/impls/rust/pidigits/tuned/clbg-rust-3/main.rs"
           },
-          "compactGzBytes": 2042
+          "compactGzBytes": 1465
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 58.1,
-          "primaryVal": 0.0119,
-          "primaryDisplay": "11.9 ms",
-          "secondaryDisplay": "1.39× · 2.9 MB · 1782 B",
-          "speedRatio": 1.39,
+          "hv": 57.9,
+          "primaryVal": 0.0337,
+          "primaryDisplay": "33.7 ms",
+          "secondaryDisplay": "1.47× · 2.9 MB · 1782 B",
+          "speedRatio": 1.47,
           "memMb": 2.9,
           "gzBytes": 1782,
           "compileMs": 749.6,
@@ -2978,11 +3095,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 73.4,
-          "primaryVal": 0.0053,
-          "primaryDisplay": "5.26 ms",
-          "secondaryDisplay": "1.00× · 3.4 MB · 875 B",
-          "speedRatio": 1,
+          "hv": 72,
+          "primaryVal": 0.0116,
+          "primaryDisplay": "11.6 ms",
+          "secondaryDisplay": "1.29× · 3.4 MB · 875 B",
+          "speedRatio": 1.29,
           "memMb": 3.4,
           "gzBytes": 875,
           "compileMs": 402.1,
@@ -2998,21 +3115,21 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 82.5,
-          "primaryVal": 0.0195,
-          "primaryDisplay": "19.5 ms",
-          "secondaryDisplay": "1.09× · 2.0 MB · 458 B",
-          "speedRatio": 1.09,
+          "hv": 81.4,
+          "primaryVal": 0.0178,
+          "primaryDisplay": "17.8 ms",
+          "secondaryDisplay": "1.30× · 2.0 MB · 481 B",
+          "speedRatio": 1.3,
           "memMb": 2,
-          "gzBytes": 458,
-          "compileMs": 358.3,
-          "variant": "rustc (opt, strict-algo)",
+          "gzBytes": 481,
+          "compileMs": 659.7,
+          "variant": "rustc · plb-2 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "rustc · strict-algo",
-            "cellId": "spectralnorm:rust:rustc:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/rust/spectralnorm/strict-algo/main.rs"
+            "label": "rustc · tuned",
+            "cellId": "spectralnorm:rust:rustc:opt:tuned:plb-2",
+            "sourceFile": "bench/suite/impls/rust/spectralnorm/tuned/plb-2/main.rs"
           },
           "compactGzBytes": 458
         },
@@ -3102,6 +3219,26 @@
             "label": "rustc · strict-algo",
             "cellId": "merkletrees:rust:rustc:opt:strict-algo",
             "sourceFile": "bench/suite/impls/rust/merkletrees/strict-algo/main.rs"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 93.4,
+          "primaryVal": 6.46,
+          "primaryDisplay": "6.46 ms",
+          "secondaryDisplay": "1.46× · 2.0 MB",
+          "speedRatio": 1.46,
+          "memMb": 2.03,
+          "gzBytes": 506,
+          "compileMs": 720.7,
+          "variant": "rustc (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "rustc · strict-algo",
+            "cellId": "coro:rust:rustc:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/rust/coro/strict-algo/main.rs"
           }
         },
         "d3:json_serde": {
@@ -3201,59 +3338,55 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 495.5,
+      "compileMs": 561,
       "frontierSC": [
         [
-          486,
-          2.19
-        ],
-        [
-          495.5,
-          1.54
+          561,
+          1.34
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 73.5,
-      "execSafeHv": 73.5,
-      "univHv": 61.3,
-      "univSafeHv": 61.3,
+      "execHv": 74,
+      "execSafeHv": 74,
+      "univHv": 61.7,
+      "univSafeHv": 61.7,
       "qualities": {
         "balance": {
-          "score": 73.5,
-          "rawValue": 73.5,
-          "headline": "73.5",
+          "score": 74,
+          "rawValue": 74,
+          "headline": "74.0",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 88,
-          "rawValue": 1.74,
-          "headline": "1.74×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 89,
+          "rawValue": 1.66,
+          "headline": "1.66×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 88.5,
-          "rawValue": 3.4,
-          "headline": "3.4 MB",
+          "score": 89.1,
+          "rawValue": 3.1,
+          "headline": "3.1 MB",
           "subline": "Numeric · 1.7 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 42.6,
-          "rawValue": 832,
-          "headline": "832 B",
-          "subline": "same as fastest",
+          "score": 44.6,
+          "rawValue": 772,
+          "headline": "772 B",
+          "subline": "fastest: 977 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 51.3,
-          "rawValue": 495.5,
-          "headline": "496 ms",
+          "score": 49.7,
+          "rawValue": 561,
+          "headline": "561 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -3292,24 +3425,48 @@
         }
       },
       "d1": {
-        "hv": 70.3,
-        "hv1pt": 70.3,
-        "subs": 20,
-        "fastestSpeed": 1.69,
-        "compactGz": 832,
-        "fastestGz": 832,
-        "leanestMemMb": 3.4,
-        "geoMemMb": 3.4,
+        "hv": 71.2,
+        "hv1pt": 70.2,
+        "subs": 49,
+        "fastestSpeed": 1.59,
+        "compactGz": 772,
+        "fastestGz": 977,
+        "leanestMemMb": 3.1,
+        "geoMemMb": 3.3,
         "frontierSS": [
           [
-            832,
+            772,
+            2.7
+          ],
+          [
+            843,
             1.69
+          ],
+          [
+            851,
+            1.63
+          ],
+          [
+            862,
+            1.61
+          ],
+          [
+            977,
+            1.59
           ]
         ],
         "frontierSM": [
           [
-            3.4,
-            1.69
+            3.1,
+            1.61
+          ],
+          [
+            3.2,
+            1.6
+          ],
+          [
+            3.3,
+            1.59
           ]
         ]
       },
@@ -3332,16 +3489,16 @@
         ]
       },
       "d3": {
-        "hv": 88.2,
-        "tasksCovered": 3,
+        "hv": 89.5,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3.9
+        "geoMemMb": 3.2
       },
       "d3Safe": {
-        "hv": 88.2,
-        "tasksCovered": 3,
+        "hv": 89.5,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3.9
+        "geoMemMb": 3.2
       },
       "d4": {
         "hv": 78.7,
@@ -3380,14 +3537,14 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 72.5,
-          "primaryVal": 0.0113,
-          "primaryDisplay": "11.3 ms",
-          "secondaryDisplay": "1.64× · 6.2 MB · 735 B",
-          "speedRatio": 1.64,
-          "memMb": 6.2,
+          "hv": 74.5,
+          "primaryVal": 0.0174,
+          "primaryDisplay": "17.4 ms",
+          "secondaryDisplay": "1.57× · 6.0 MB · 735 B",
+          "speedRatio": 1.57,
+          "memMb": 6,
           "gzBytes": 735,
-          "compileMs": 408.6,
+          "compileMs": 470.4,
           "variant": "Go (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -3396,38 +3553,38 @@
             "cellId": "binarytrees:go:go:opt:strict-algo",
             "sourceFile": "bench/suite/impls/go/binarytrees/strict-algo/main.go"
           },
-          "compactGzBytes": 735
+          "compactGzBytes": 634
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 78.6,
-          "primaryVal": 0.0316,
-          "primaryDisplay": "31.6 ms",
-          "secondaryDisplay": "1.62× · 2.2 MB · 510 B",
-          "speedRatio": 1.62,
-          "memMb": 2.2,
-          "gzBytes": 510,
-          "compileMs": 478.1,
-          "variant": "Go (opt, strict-algo)",
+          "hv": 81.5,
+          "primaryVal": 0.0208,
+          "primaryDisplay": "20.8 ms",
+          "secondaryDisplay": "1.00× · 2.6 MB · 1148 B",
+          "speedRatio": 1,
+          "memMb": 2.6,
+          "gzBytes": 1148,
+          "compileMs": 643.8,
+          "variant": "Go · clbg-go-1 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Go · strict-algo",
-            "cellId": "fannkuchredux:go:go:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/go/fannkuchredux/strict-algo/main.go"
+            "label": "Go · tuned",
+            "cellId": "fannkuchredux:go:go:opt:tuned:clbg-go-1",
+            "sourceFile": "bench/suite/impls/go/fannkuchredux/tuned/clbg-go-1/main.go"
           },
           "compactGzBytes": 510
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 67.9,
-          "primaryVal": 0.0148,
-          "primaryDisplay": "14.8 ms",
-          "secondaryDisplay": "1.36× · 1.8 MB · 1126 B",
-          "speedRatio": 1.36,
-          "memMb": 1.8,
+          "hv": 64.6,
+          "primaryVal": 0.027,
+          "primaryDisplay": "27.0 ms",
+          "secondaryDisplay": "2.48× · 1.9 MB · 1126 B",
+          "speedRatio": 2.48,
+          "memMb": 1.9,
           "gzBytes": 1126,
-          "compileMs": 591.8,
+          "compileMs": 515.5,
           "variant": "Go (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -3460,51 +3617,51 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 78.7,
-          "primaryVal": 0.0135,
-          "primaryDisplay": "13.5 ms",
-          "secondaryDisplay": "1.31× · 2.2 MB · 561 B",
-          "speedRatio": 1.31,
-          "memMb": 2.2,
-          "gzBytes": 561,
-          "compileMs": 401.4,
-          "variant": "Go (opt, strict-algo)",
+          "hv": 77.9,
+          "primaryVal": 0.0204,
+          "primaryDisplay": "20.4 ms",
+          "secondaryDisplay": "1.49× · 2.0 MB · 644 B",
+          "speedRatio": 1.49,
+          "memMb": 2,
+          "gzBytes": 644,
+          "compileMs": 613.6,
+          "variant": "Go · clbg-go-8 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Go · strict-algo",
-            "cellId": "mandelbrot:go:go:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/go/mandelbrot/strict-algo/main.go"
+            "label": "Go · tuned",
+            "cellId": "mandelbrot:go:go:opt:tuned:clbg-go-8",
+            "sourceFile": "bench/suite/impls/go/mandelbrot/tuned/clbg-go-8/main.go"
           },
           "compactGzBytes": 561
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 59.2,
-          "primaryVal": 0.0055,
-          "primaryDisplay": "5.55 ms",
-          "secondaryDisplay": "4.33× · 2.0 MB · 1263 B",
-          "speedRatio": 4.33,
+          "hv": 59.9,
+          "primaryVal": 0.0032,
+          "primaryDisplay": "3.20 ms",
+          "secondaryDisplay": "3.79× · 2.0 MB · 1388 B",
+          "speedRatio": 3.79,
           "memMb": 2,
-          "gzBytes": 1263,
-          "compileMs": 767.9,
-          "variant": "Go (opt, strict-algo)",
+          "gzBytes": 1388,
+          "compileMs": 658.1,
+          "variant": "Go · clbg-go-2 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Go · strict-algo",
-            "cellId": "nbody:go:go:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/go/nbody/strict-algo/main.go"
+            "label": "Go · tuned",
+            "cellId": "nbody:go:go:opt:tuned:clbg-go-2",
+            "sourceFile": "bench/suite/impls/go/nbody/tuned/clbg-go-2/main.go"
           },
           "compactGzBytes": 1263
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 78.3,
-          "primaryVal": 0.0188,
-          "primaryDisplay": "18.8 ms",
-          "secondaryDisplay": "1.00× · 4.1 MB · 620 B",
-          "speedRatio": 1,
+          "hv": 74.6,
+          "primaryVal": 0.0132,
+          "primaryDisplay": "13.2 ms",
+          "secondaryDisplay": "1.86× · 4.1 MB · 620 B",
+          "speedRatio": 1.86,
           "memMb": 4.1,
           "gzBytes": 620,
           "compileMs": 507.6,
@@ -3520,14 +3677,14 @@
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 58.3,
-          "primaryVal": 0.018,
-          "primaryDisplay": "18.0 ms",
-          "secondaryDisplay": "2.12× · 4.8 MB · 1588 B",
-          "speedRatio": 2.12,
+          "hv": 65.9,
+          "primaryVal": 0.023,
+          "primaryDisplay": "23.0 ms",
+          "secondaryDisplay": "1.00× · 4.8 MB · 1588 B",
+          "speedRatio": 1,
           "memMb": 4.8,
           "gzBytes": 1588,
-          "compileMs": 530.5,
+          "compileMs": 759,
           "variant": "Go (opt, strict-algo)",
           "calibrated": false,
           "provenance": {
@@ -3536,47 +3693,47 @@
             "cellId": "regexredux:go:go:opt:strict-algo",
             "sourceFile": "bench/suite/impls/go/regexredux/strict-algo/main.go"
           },
-          "compactGzBytes": 1588
+          "compactGzBytes": 910
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 72,
-          "primaryVal": 0.0112,
-          "primaryDisplay": "11.2 ms",
-          "secondaryDisplay": "2.13× · 5.6 MB · 685 B",
-          "speedRatio": 2.13,
-          "memMb": 5.6,
-          "gzBytes": 685,
-          "compileMs": 336.2,
-          "variant": "Go (opt, strict-algo)",
+          "hv": 74.9,
+          "primaryVal": 0.0124,
+          "primaryDisplay": "12.4 ms",
+          "secondaryDisplay": "1.38× · 3.0 MB · 812 B",
+          "speedRatio": 1.38,
+          "memMb": 3,
+          "gzBytes": 812,
+          "compileMs": 1069.8,
+          "variant": "Go · clbg-go-2 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Go · strict-algo",
-            "cellId": "revcomp:go:go:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/go/revcomp/strict-algo/main.go"
+            "label": "Go · tuned",
+            "cellId": "revcomp:go:go:opt:tuned:clbg-go-2",
+            "sourceFile": "bench/suite/impls/go/revcomp/tuned/clbg-go-2/main.go"
           },
           "compactGzBytes": 685
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 78.7,
-          "primaryVal": 0.0361,
-          "primaryDisplay": "36.1 ms",
-          "secondaryDisplay": "2.02× · 2.2 MB · 449 B",
-          "speedRatio": 2.02,
-          "memMb": 2.2,
-          "gzBytes": 449,
-          "compileMs": 699.1,
-          "variant": "Go (opt, strict-algo)",
+          "hv": 79.7,
+          "primaryVal": 0.0261,
+          "primaryDisplay": "26.1 ms",
+          "secondaryDisplay": "1.89× · 2.8 MB · 666 B",
+          "speedRatio": 1.89,
+          "memMb": 2.8,
+          "gzBytes": 666,
+          "compileMs": 449.7,
+          "variant": "Go · plb-4-m (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Go · strict-algo",
-            "cellId": "spectralnorm:go:go:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/go/spectralnorm/strict-algo/main.go"
+            "label": "Go · tuned",
+            "cellId": "spectralnorm:go:go:opt:tuned:plb-4-m",
+            "sourceFile": "bench/suite/impls/go/spectralnorm/tuned/plb-4-m/main.go"
           },
-          "compactGzBytes": 449
+          "compactGzBytes": 432
         },
         "d2:json": {
           "benchmarkId": "d2:json",
@@ -3664,6 +3821,26 @@
             "label": "Go · strict-algo",
             "cellId": "merkletrees:go:go:opt:strict-algo",
             "sourceFile": "bench/suite/impls/go/merkletrees/strict-algo/main.go"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 93.1,
+          "primaryVal": 6.72,
+          "primaryDisplay": "6.72 ms",
+          "secondaryDisplay": "1.52× · 1.9 MB",
+          "speedRatio": 1.52,
+          "memMb": 1.88,
+          "gzBytes": 460,
+          "compileMs": 498.8,
+          "variant": "Go (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Go · strict-algo",
+            "cellId": "coro:go:go:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/go/coro/strict-algo/main.go"
           }
         },
         "d3:json_serde": {
@@ -4255,67 +4432,63 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 477.5,
+      "compileMs": 625.2,
       "frontierSC": [
         [
-          170.4,
-          16.23
+          224.8,
+          14.62
         ],
         [
-          176.6,
-          15.5
+          625.2,
+          2.36
         ],
         [
-          477.5,
-          2.3
-        ],
-        [
-          493.5,
-          2.11
+          633.6,
+          2.12
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 66,
-      "execSafeHv": 66,
-      "univHv": 55,
-      "univSafeHv": 55,
+      "execHv": 65.9,
+      "execSafeHv": 65.9,
+      "univHv": 54.9,
+      "univSafeHv": 54.9,
       "qualities": {
         "balance": {
-          "score": 66,
-          "rawValue": 66,
-          "headline": "66.0",
+          "score": 65.9,
+          "rawValue": 65.9,
+          "headline": "65.9",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 80.3,
-          "rawValue": 2.47,
-          "headline": "2.47×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 78.3,
+          "rawValue": 2.72,
+          "headline": "2.72×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 85.4,
-          "rawValue": 4.4,
-          "headline": "4.4 MB",
+          "score": 85.9,
+          "rawValue": 4,
+          "headline": "4.0 MB",
           "subline": "Numeric · 2.3 MB idle",
           "tasksCount": 3,
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 39.8,
-          "rawValue": 920,
-          "headline": "920 B",
-          "subline": "same as fastest",
+          "score": 41.6,
+          "rawValue": 861,
+          "headline": "861 B",
+          "subline": "fastest: 1037 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 51.7,
-          "rawValue": 477.5,
-          "headline": "478 ms",
+          "score": 48.3,
+          "rawValue": 625.2,
+          "headline": "625 ms",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -4354,24 +4527,44 @@
         }
       },
       "d1": {
-        "hv": 66.3,
-        "hv1pt": 66.3,
-        "subs": 40,
-        "fastestSpeed": 2.33,
-        "compactGz": 920,
-        "fastestGz": 920,
-        "leanestMemMb": 4.4,
-        "geoMemMb": 4.4,
+        "hv": 66.6,
+        "hv1pt": 65.6,
+        "subs": 56,
+        "fastestSpeed": 2.51,
+        "compactGz": 861,
+        "fastestGz": 1037,
+        "leanestMemMb": 4,
+        "geoMemMb": 4.1,
         "frontierSS": [
           [
-            920,
-            2.33
+            861,
+            3.07
+          ],
+          [
+            885,
+            2.75
+          ],
+          [
+            933,
+            2.58
+          ],
+          [
+            970,
+            2.53
+          ],
+          [
+            1037,
+            2.51
           ]
         ],
         "frontierSM": [
           [
-            4.4,
-            2.33
+            4,
+            4.07
+          ],
+          [
+            4.1,
+            2.51
           ]
         ]
       },
@@ -4385,16 +4578,16 @@
         "frontierWeb": []
       },
       "d3": {
-        "hv": 81.2,
-        "tasksCovered": 3,
+        "hv": 80.7,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 5.9
+        "geoMemMb": 5.2
       },
       "d3Safe": {
-        "hv": 81.2,
-        "tasksCovered": 3,
+        "hv": 80.7,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 5.9
+        "geoMemMb": 5.2
       },
       "d4": {
         "hv": 79.2,
@@ -4429,31 +4622,31 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 82.5,
-          "primaryVal": 0.0069,
-          "primaryDisplay": "6.88 ms",
-          "secondaryDisplay": "1.00× · 5.1 MB · 443 B",
+          "hv": 82.3,
+          "primaryVal": 0.0111,
+          "primaryDisplay": "11.1 ms",
+          "secondaryDisplay": "1.00× · 5.1 MB · 657 B",
           "speedRatio": 1,
           "memMb": 5.1,
-          "gzBytes": 443,
-          "compileMs": 395.4,
-          "variant": "OCaml (ocamlopt) (opt, strict-algo)",
+          "gzBytes": 657,
+          "compileMs": 624.4,
+          "variant": "OCaml (ocamlopt) · plb-5 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "OCaml (ocamlopt) · strict-algo",
-            "cellId": "binarytrees:ocaml:ocamlopt:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/ocaml/binarytrees/strict-algo/main.ml"
+            "label": "OCaml (ocamlopt) · tuned",
+            "cellId": "binarytrees:ocaml:ocamlopt:opt:tuned:plb-5",
+            "sourceFile": "bench/suite/impls/ocaml/binarytrees/tuned/plb-5/main.ml"
           },
           "compactGzBytes": 443
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 77.3,
-          "primaryVal": 0.0271,
-          "primaryDisplay": "27.1 ms",
-          "secondaryDisplay": "1.39× · 2.8 MB · 598 B",
-          "speedRatio": 1.39,
+          "hv": 77.1,
+          "primaryVal": 0.0299,
+          "primaryDisplay": "29.9 ms",
+          "secondaryDisplay": "1.44× · 2.8 MB · 598 B",
+          "speedRatio": 1.44,
           "memMb": 2.8,
           "gzBytes": 598,
           "compileMs": 623.9,
@@ -4469,21 +4662,21 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 65.1,
-          "primaryVal": 0.0209,
-          "primaryDisplay": "20.9 ms",
-          "secondaryDisplay": "1.92× · 4.6 MB · 1139 B",
-          "speedRatio": 1.92,
-          "memMb": 4.6,
-          "gzBytes": 1139,
-          "compileMs": 469,
-          "variant": "OCaml (ocamlopt) (opt, strict-algo)",
+          "hv": 64.7,
+          "primaryVal": 0.0187,
+          "primaryDisplay": "18.7 ms",
+          "secondaryDisplay": "1.72× · 3.3 MB · 1489 B",
+          "speedRatio": 1.72,
+          "memMb": 3.3,
+          "gzBytes": 1489,
+          "compileMs": 539.6,
+          "variant": "OCaml (ocamlopt) · clbg-ocaml-6 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "OCaml (ocamlopt) · strict-algo",
-            "cellId": "fasta:ocaml:ocamlopt:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/ocaml/fasta/strict-algo/main.ml"
+            "label": "OCaml (ocamlopt) · tuned",
+            "cellId": "fasta:ocaml:ocamlopt:opt:tuned:clbg-ocaml-6",
+            "sourceFile": "bench/suite/impls/ocaml/fasta/tuned/clbg-ocaml-6/main.ml"
           },
           "compactGzBytes": 1139
         },
@@ -4509,29 +4702,29 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 75,
-          "primaryVal": 0.0228,
-          "primaryDisplay": "22.8 ms",
-          "secondaryDisplay": "2.21× · 5.0 MB · 543 B",
-          "speedRatio": 2.21,
-          "memMb": 5,
-          "gzBytes": 543,
-          "compileMs": 434,
-          "variant": "OCaml (ocamlopt) (dev, strict-algo)",
+          "hv": 77.4,
+          "primaryVal": 0.0217,
+          "primaryDisplay": "21.7 ms",
+          "secondaryDisplay": "1.58× · 2.8 MB · 701 B",
+          "speedRatio": 1.58,
+          "memMb": 2.8,
+          "gzBytes": 701,
+          "compileMs": 701.5,
+          "variant": "OCaml (ocamlopt) · clbg-ocaml-6 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "OCaml (ocamlopt) · strict-algo",
-            "cellId": "mandelbrot:ocaml:ocamlopt:dev:strict-algo",
-            "sourceFile": "bench/suite/impls/ocaml/mandelbrot/strict-algo/main.ml"
+            "label": "OCaml (ocamlopt) · tuned",
+            "cellId": "mandelbrot:ocaml:ocamlopt:opt:tuned:clbg-ocaml-6",
+            "sourceFile": "bench/suite/impls/ocaml/mandelbrot/tuned/clbg-ocaml-6/main.ml"
           },
           "compactGzBytes": 543
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 60,
-          "primaryVal": 0.0051,
-          "primaryDisplay": "5.06 ms",
+          "primaryVal": 0.0033,
+          "primaryDisplay": "3.33 ms",
           "secondaryDisplay": "3.94× · 3.0 MB · 1231 B",
           "speedRatio": 3.94,
           "memMb": 3,
@@ -4549,11 +4742,11 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 51.6,
-          "primaryVal": 0.0849,
-          "primaryDisplay": "84.9 ms",
-          "secondaryDisplay": "4.51× · 3.0 MB · 1831 B",
-          "speedRatio": 4.51,
+          "hv": 47.9,
+          "primaryVal": 0.0597,
+          "primaryDisplay": "59.7 ms",
+          "secondaryDisplay": "8.41× · 3.0 MB · 1831 B",
+          "speedRatio": 8.41,
           "memMb": 3,
           "gzBytes": 1831,
           "compileMs": 473.5,
@@ -4569,11 +4762,11 @@
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 56.8,
-          "primaryVal": 0.0226,
-          "primaryDisplay": "22.6 ms",
-          "secondaryDisplay": "2.64× · 4.6 MB · 1616 B",
-          "speedRatio": 2.64,
+          "hv": 56.5,
+          "primaryVal": 0.0642,
+          "primaryDisplay": "64.2 ms",
+          "secondaryDisplay": "2.79× · 4.6 MB · 1616 B",
+          "speedRatio": 2.79,
           "memMb": 4.6,
           "gzBytes": 1616,
           "compileMs": 542.3,
@@ -4589,11 +4782,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 65.7,
-          "primaryVal": 0.0133,
-          "primaryDisplay": "13.3 ms",
-          "secondaryDisplay": "2.54× · 3.7 MB · 1012 B",
-          "speedRatio": 2.54,
+          "hv": 72.8,
+          "primaryVal": 0.0293,
+          "primaryDisplay": "29.3 ms",
+          "secondaryDisplay": "3.27× · 3.7 MB · 1012 B",
+          "speedRatio": 3.27,
           "memMb": 3.7,
           "gzBytes": 1012,
           "compileMs": 620.1,
@@ -4605,25 +4798,25 @@
             "cellId": "revcomp:ocaml:ocamlopt:dev:strict-algo",
             "sourceFile": "bench/suite/impls/ocaml/revcomp/strict-algo/main.ml"
           },
-          "compactGzBytes": 1012
+          "compactGzBytes": 522
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 74.7,
-          "primaryVal": 0.0708,
-          "primaryDisplay": "70.8 ms",
-          "secondaryDisplay": "3.96× · 4.9 MB · 391 B",
-          "speedRatio": 3.96,
-          "memMb": 4.9,
-          "gzBytes": 391,
-          "compileMs": 585.6,
-          "variant": "OCaml (ocamlopt) (dev, strict-algo)",
+          "hv": 72.6,
+          "primaryVal": 0.068,
+          "primaryDisplay": "68.0 ms",
+          "secondaryDisplay": "4.94× · 5.1 MB · 515 B",
+          "speedRatio": 4.94,
+          "memMb": 5.1,
+          "gzBytes": 515,
+          "compileMs": 620.6,
+          "variant": "OCaml (ocamlopt) · plb-2 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "OCaml (ocamlopt) · strict-algo",
-            "cellId": "spectralnorm:ocaml:ocamlopt:dev:strict-algo",
-            "sourceFile": "bench/suite/impls/ocaml/spectralnorm/strict-algo/main.ml"
+            "label": "OCaml (ocamlopt) · tuned",
+            "cellId": "spectralnorm:ocaml:ocamlopt:opt:tuned:plb-2",
+            "sourceFile": "bench/suite/impls/ocaml/spectralnorm/tuned/plb-2/main.ml"
           },
           "compactGzBytes": 391
         },
@@ -4697,6 +4890,26 @@
             "label": "OCaml (ocamlopt) · strict-algo",
             "cellId": "merkletrees:ocaml:ocamlopt:opt:strict-algo",
             "sourceFile": "bench/suite/impls/ocaml/merkletrees/strict-algo/main.ml"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 79.2,
+          "primaryVal": 19.18,
+          "primaryDisplay": "19.2 ms",
+          "secondaryDisplay": "4.33× · 3.5 MB",
+          "speedRatio": 4.33,
+          "memMb": 3.5,
+          "gzBytes": 443,
+          "compileMs": 461.5,
+          "variant": "OCaml (ocamlopt) (dev, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "OCaml (ocamlopt) · strict-algo",
+            "cellId": "coro:ocaml:ocamlopt:dev:strict-algo",
+            "sourceFile": "bench/suite/impls/ocaml/coro/strict-algo/main.ml"
           }
         },
         "d3:json_serde": {
@@ -5743,45 +5956,45 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 2285.6,
+      "compileMs": 2965.4,
       "frontierSC": [
         [
-          789.9,
-          3.45
+          1041.3,
+          3.14
         ],
         [
-          1370.2,
-          2.48
+          1776.8,
+          2.29
         ],
         [
-          2285.6,
-          2.03
+          2965.4,
+          1.9
         ]
       ],
       "execDomsCount": 5,
-      "execHv": 57.7,
-      "execSafeHv": 57.7,
-      "univHv": 48.1,
-      "univSafeHv": 48.1,
+      "execHv": 58.1,
+      "execSafeHv": 58.1,
+      "univHv": 48.4,
+      "univSafeHv": 48.4,
       "qualities": {
         "balance": {
-          "score": 57.7,
-          "rawValue": 57.7,
-          "headline": "57.7",
+          "score": 58.1,
+          "rawValue": 58.1,
+          "headline": "58.1",
           "subline": "5/5 suites",
           "tasksCount": 5,
           "lowerBetter": false
         },
         "speed": {
-          "score": 82.2,
-          "rawValue": 2.27,
-          "headline": "2.27×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 80.7,
+          "rawValue": 2.43,
+          "headline": "2.43×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 84.7,
+          "score": 85,
           "rawValue": 4.3,
           "headline": "4.3 MB",
           "subline": "Numeric · 2.9 MB idle",
@@ -5789,17 +6002,17 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 37.3,
-          "rawValue": 1009,
-          "headline": "1009 B",
-          "subline": "same as fastest",
+          "score": 41.6,
+          "rawValue": 861,
+          "headline": "861 B",
+          "subline": "fastest: 997 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
         "compile": {
-          "score": 32.2,
-          "rawValue": 2285.6,
-          "headline": "2.29 s",
+          "score": 28.9,
+          "rawValue": 2965.4,
+          "headline": "2.97 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -5838,28 +6051,44 @@
         }
       },
       "d1": {
-        "hv": 64.4,
-        "hv1pt": 64.4,
-        "subs": 40,
-        "fastestSpeed": 2.48,
-        "compactGz": 1009,
-        "fastestGz": 1009,
+        "hv": 65.4,
+        "hv1pt": 64.6,
+        "subs": 52,
+        "fastestSpeed": 2.86,
+        "compactGz": 861,
+        "fastestGz": 997,
         "leanestMemMb": 4.3,
-        "geoMemMb": 4.5,
+        "geoMemMb": 5,
         "frontierSS": [
           [
-            1009,
-            2.48
+            861,
+            3.85
+          ],
+          [
+            865,
+            3.34
+          ],
+          [
+            871,
+            3.17
+          ],
+          [
+            997,
+            2.86
           ]
         ],
         "frontierSM": [
           [
             4.3,
-            2.62
+            3.25
           ],
           [
             4.5,
-            2.48
+            3.08
+          ],
+          [
+            5,
+            2.86
           ]
         ]
       },
@@ -5878,16 +6107,16 @@
         ]
       },
       "d3": {
-        "hv": 89,
-        "tasksCovered": 3,
+        "hv": 90,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 4.7
+        "geoMemMb": 4.2
       },
       "d3Safe": {
-        "hv": 89,
-        "tasksCovered": 3,
+        "hv": 90,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 4.7
+        "geoMemMb": 4.2
       },
       "d4": {
         "hv": 74.1,
@@ -5922,31 +6151,31 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 63,
-          "primaryVal": 0.0683,
-          "primaryDisplay": "68.3 ms",
-          "secondaryDisplay": "9.93× · 8.3 MB · 555 B",
-          "speedRatio": 9.93,
-          "memMb": 8.3,
-          "gzBytes": 555,
-          "compileMs": 1329.1,
-          "variant": "DMD (opt, strict-algo)",
+          "hv": 66.6,
+          "primaryVal": 0.0628,
+          "primaryDisplay": "62.8 ms",
+          "secondaryDisplay": "5.65× · 29 MB · 576 B",
+          "speedRatio": 5.65,
+          "memMb": 28.7,
+          "gzBytes": 576,
+          "compileMs": 3388.8,
+          "variant": "LDC · plb-1 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "DMD · strict-algo",
-            "cellId": "binarytrees:d:dmd:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/d/binarytrees/strict-algo/main.d"
+            "label": "LDC · tuned",
+            "cellId": "binarytrees:d:ldc2:opt:tuned:plb-1",
+            "sourceFile": "bench/suite/impls/d/binarytrees/tuned/plb-1/main.d"
           },
           "compactGzBytes": 555
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 78.9,
-          "primaryVal": 0.0238,
-          "primaryDisplay": "23.8 ms",
-          "secondaryDisplay": "1.22× · 2.9 MB · 563 B",
-          "speedRatio": 1.22,
+          "hv": 78.7,
+          "primaryVal": 0.0262,
+          "primaryDisplay": "26.2 ms",
+          "secondaryDisplay": "1.26× · 2.9 MB · 563 B",
+          "speedRatio": 1.26,
           "memMb": 2.9,
           "gzBytes": 563,
           "compileMs": 2195.9,
@@ -5962,23 +6191,23 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 65.1,
-          "primaryVal": 0.0144,
-          "primaryDisplay": "14.4 ms",
-          "secondaryDisplay": "1.33× · 3.0 MB · 1300 B",
-          "speedRatio": 1.33,
-          "memMb": 3,
-          "gzBytes": 1300,
-          "compileMs": 672.7,
-          "variant": "LDC (opt, strict-algo)",
+          "hv": 65.3,
+          "primaryVal": 0.0235,
+          "primaryDisplay": "23.5 ms",
+          "secondaryDisplay": "2.16× · 2.8 MB · 1116 B",
+          "speedRatio": 2.16,
+          "memMb": 2.8,
+          "gzBytes": 1116,
+          "compileMs": 2151.1,
+          "variant": "LDC · plb-1 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "LDC · strict-algo",
-            "cellId": "fasta:d:ldc2:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/d/fasta/strict-algo/main.d"
+            "label": "LDC · tuned",
+            "cellId": "fasta:d:ldc2:opt:tuned:plb-1",
+            "sourceFile": "bench/suite/impls/d/fasta/tuned/plb-1/main.d"
           },
-          "compactGzBytes": 1300
+          "compactGzBytes": 1116
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -6003,8 +6232,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 78.8,
-          "primaryVal": 0.0116,
-          "primaryDisplay": "11.6 ms",
+          "primaryVal": 0.0154,
+          "primaryDisplay": "15.4 ms",
           "secondaryDisplay": "1.12× · 2.9 MB · 585 B",
           "speedRatio": 1.12,
           "memMb": 2.9,
@@ -6022,9 +6251,9 @@
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
-          "hv": 62,
-          "primaryVal": 0.0033,
-          "primaryDisplay": "3.26 ms",
+          "hv": 62.6,
+          "primaryVal": 0.0021,
+          "primaryDisplay": "2.14 ms",
           "secondaryDisplay": "2.54× · 2.9 MB · 1277 B",
           "speedRatio": 2.54,
           "memMb": 2.9,
@@ -6038,15 +6267,15 @@
             "cellId": "nbody:d:ldc2:opt:strict-algo",
             "sourceFile": "bench/suite/impls/d/nbody/strict-algo/main.d"
           },
-          "compactGzBytes": 1277
+          "compactGzBytes": 1230
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 55.8,
-          "primaryVal": 0.0491,
-          "primaryDisplay": "49.1 ms",
-          "secondaryDisplay": "2.61× · 3.0 MB · 1723 B",
-          "speedRatio": 2.61,
+          "hv": 66.1,
+          "primaryVal": 0.0345,
+          "primaryDisplay": "34.5 ms",
+          "secondaryDisplay": "4.86× · 3.0 MB · 1723 B",
+          "speedRatio": 4.86,
           "memMb": 3,
           "gzBytes": 1723,
           "compileMs": 3495.5,
@@ -6058,15 +6287,15 @@
             "cellId": "pidigits:d:ldc2:opt:strict-algo",
             "sourceFile": "bench/suite/impls/d/pidigits/strict-algo/main.d"
           },
-          "compactGzBytes": 1723
+          "compactGzBytes": 447
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 49.7,
-          "primaryVal": 0.0364,
-          "primaryDisplay": "36.4 ms",
-          "secondaryDisplay": "4.27× · 5.4 MB · 1972 B",
-          "speedRatio": 4.27,
+          "hv": 49.5,
+          "primaryVal": 0.1036,
+          "primaryDisplay": "104 ms",
+          "secondaryDisplay": "4.50× · 5.4 MB · 1972 B",
+          "speedRatio": 4.5,
           "memMb": 5.4,
           "gzBytes": 1972,
           "compileMs": 4399.7,
@@ -6082,11 +6311,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 62.9,
-          "primaryVal": 0.0146,
-          "primaryDisplay": "14.6 ms",
-          "secondaryDisplay": "2.77× · 5.2 MB · 1143 B",
-          "speedRatio": 2.77,
+          "hv": 61.3,
+          "primaryVal": 0.032,
+          "primaryDisplay": "32.0 ms",
+          "secondaryDisplay": "3.57× · 5.2 MB · 1143 B",
+          "speedRatio": 3.57,
           "memMb": 5.2,
           "gzBytes": 1143,
           "compileMs": 832,
@@ -6102,11 +6331,11 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 81.8,
-          "primaryVal": 0.0178,
-          "primaryDisplay": "17.8 ms",
-          "secondaryDisplay": "1.00× · 2.8 MB · 493 B",
-          "speedRatio": 1,
+          "hv": 79,
+          "primaryVal": 0.0233,
+          "primaryDisplay": "23.3 ms",
+          "secondaryDisplay": "1.69× · 2.8 MB · 493 B",
+          "speedRatio": 1.69,
           "memMb": 2.8,
           "gzBytes": 493,
           "compileMs": 2892.5,
@@ -6118,7 +6347,7 @@
             "cellId": "spectralnorm:d:ldc2:opt:strict-algo",
             "sourceFile": "bench/suite/impls/d/spectralnorm/strict-algo/main.d"
           },
-          "compactGzBytes": 493
+          "compactGzBytes": 475
         },
         "d2:json": {
           "benchmarkId": "d2:json",
@@ -6206,6 +6435,26 @@
             "label": "LDC · strict-algo",
             "cellId": "merkletrees:d:ldc2:opt:strict-algo",
             "sourceFile": "bench/suite/impls/d/merkletrees/strict-algo/main.d"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 92.9,
+          "primaryVal": 6.18,
+          "primaryDisplay": "6.18 ms",
+          "secondaryDisplay": "1.40× · 3.1 MB",
+          "speedRatio": 1.4,
+          "memMb": 3.06,
+          "gzBytes": 479,
+          "compileMs": 1490.7,
+          "variant": "DMD (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "DMD · strict-algo",
+            "cellId": "coro:d:dmd:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/d/coro/strict-algo/main.d"
           }
         },
         "d3:json_serde": {
@@ -6627,29 +6876,29 @@
       "localMeasured": true,
       "compileMs": null,
       "execDomsCount": 4,
-      "execHv": 48.5,
-      "execSafeHv": 48.5,
-      "univHv": 40.4,
-      "univSafeHv": 40.4,
+      "execHv": 49.5,
+      "execSafeHv": 49.5,
+      "univHv": 41.3,
+      "univSafeHv": 41.3,
       "qualities": {
         "balance": {
-          "score": 48.5,
-          "rawValue": 48.5,
-          "headline": "48.5",
+          "score": 49.5,
+          "rawValue": 49.5,
+          "headline": "49.5",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 41.5,
-          "rawValue": 14.8,
-          "headline": "14.8×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 40.1,
+          "rawValue": 15.79,
+          "headline": "15.8×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 51.5,
+          "score": 51.9,
           "rawValue": 42.5,
           "headline": "43 MB",
           "subline": "Numeric · 42 MB idle",
@@ -6657,10 +6906,10 @@
           "lowerBetter": true
         },
         "conciseness": {
-          "score": 38.9,
-          "rawValue": 952,
-          "headline": "952 B",
-          "subline": "same as fastest",
+          "score": 44.6,
+          "rawValue": 773,
+          "headline": "773 B",
+          "subline": "fastest: 839 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
@@ -6704,36 +6953,52 @@
         }
       },
       "d1": {
-        "hv": 48.6,
-        "hv1pt": 48.4,
-        "subs": 20,
-        "fastestSpeed": 11.45,
-        "compactGz": 952,
-        "fastestGz": 952,
+        "hv": 49.9,
+        "hv1pt": 49.2,
+        "subs": 41,
+        "fastestSpeed": 12.25,
+        "compactGz": 773,
+        "fastestGz": 839,
         "leanestMemMb": 42.5,
-        "geoMemMb": 49,
+        "geoMemMb": 49.3,
         "frontierSS": [
           [
-            952,
-            11.45
+            773,
+            15.06
+          ],
+          [
+            774,
+            14.66
+          ],
+          [
+            775,
+            14.6
+          ],
+          [
+            816,
+            12.82
+          ],
+          [
+            839,
+            12.25
           ]
         ],
         "frontierSM": [
           [
             42.5,
-            31.26
+            40.75
           ],
           [
-            45,
-            15.02
+            45.8,
+            17.02
           ],
           [
-            47.1,
-            12.38
+            48.4,
+            12.52
           ],
           [
-            49,
-            11.45
+            49.3,
+            12.25
           ]
         ]
       },
@@ -6760,16 +7025,16 @@
         ]
       },
       "d3": {
-        "hv": 35.7,
-        "tasksCovered": 3,
+        "hv": 38.5,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 51.4
+        "geoMemMb": 48.2
       },
       "d3Safe": {
-        "hv": 35.7,
-        "tasksCovered": 3,
+        "hv": 38.5,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 51.4
+        "geoMemMb": 48.2
       },
       "d4": {
         "hv": 28.2,
@@ -6789,30 +7054,30 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 53.1,
-          "primaryVal": 0.0911,
-          "primaryDisplay": "91.1 ms",
-          "secondaryDisplay": "13.2× · 51 MB · 669 B",
-          "speedRatio": 13.24,
-          "memMb": 51.3,
-          "gzBytes": 669,
-          "variant": "Node.js (V8) (opt, strict-algo)",
+          "hv": 59.2,
+          "primaryVal": 0.0824,
+          "primaryDisplay": "82.4 ms",
+          "secondaryDisplay": "7.42× · 52 MB · 593 B",
+          "speedRatio": 7.42,
+          "memMb": 51.8,
+          "gzBytes": 593,
+          "variant": "Node.js (V8) · plb-1 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Node.js (V8) · strict-algo",
-            "cellId": "binarytrees:node:node:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/node/binarytrees/strict-algo/main.mjs"
+            "label": "Node.js (V8) · tuned",
+            "cellId": "binarytrees:node:node:opt:tuned:plb-1",
+            "sourceFile": "bench/suite/impls/node/binarytrees/tuned/plb-1/main.mjs"
           },
-          "compactGzBytes": 669
+          "compactGzBytes": 577
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 59.4,
-          "primaryVal": 0.1196,
-          "primaryDisplay": "120 ms",
-          "secondaryDisplay": "6.14× · 46 MB · 663 B",
-          "speedRatio": 6.14,
+          "hv": 59.2,
+          "primaryVal": 0.1321,
+          "primaryDisplay": "132 ms",
+          "secondaryDisplay": "6.35× · 46 MB · 663 B",
+          "speedRatio": 6.35,
           "memMb": 46.5,
           "gzBytes": 663,
           "variant": "Node.js (V8) (opt, strict-algo)",
@@ -6827,11 +7092,11 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 47.9,
-          "primaryVal": 0.0983,
-          "primaryDisplay": "98.3 ms",
-          "secondaryDisplay": "9.05× · 48 MB · 1344 B",
-          "speedRatio": 9.05,
+          "hv": 43,
+          "primaryVal": 0.26,
+          "primaryDisplay": "260 ms",
+          "secondaryDisplay": "23.9× · 48 MB · 1344 B",
+          "speedRatio": 23.88,
           "memMb": 48.3,
           "gzBytes": 1344,
           "variant": "Node.js (V8) (opt, strict-algo)",
@@ -6842,7 +7107,7 @@
             "cellId": "fasta:node:node:opt:strict-algo",
             "sourceFile": "bench/suite/impls/node/fasta/strict-algo/main.mjs"
           },
-          "compactGzBytes": 1344
+          "compactGzBytes": 911
         },
         "d1:knucleotide": {
           "benchmarkId": "d1:knucleotide",
@@ -6865,9 +7130,9 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 57.5,
-          "primaryVal": 0.0749,
-          "primaryDisplay": "74.9 ms",
+          "hv": 59.8,
+          "primaryVal": 0.0996,
+          "primaryDisplay": "99.6 ms",
           "secondaryDisplay": "7.27× · 47 MB · 702 B",
           "speedRatio": 7.27,
           "memMb": 47.2,
@@ -6880,13 +7145,13 @@
             "cellId": "mandelbrot:node:node:opt:strict-algo",
             "sourceFile": "bench/suite/impls/node/mandelbrot/strict-algo/main.mjs"
           },
-          "compactGzBytes": 702
+          "compactGzBytes": 528
         },
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 18.7,
-          "primaryVal": 0.109,
-          "primaryDisplay": "109 ms",
+          "primaryVal": 0.0717,
+          "primaryDisplay": "71.7 ms",
           "secondaryDisplay": "85.0× · 49 MB · 1496 B",
           "speedRatio": 84.98,
           "memMb": 48.9,
@@ -6899,15 +7164,15 @@
             "cellId": "nbody:node:node:opt:strict-algo",
             "sourceFile": "bench/suite/impls/node/nbody/strict-algo/main.mjs"
           },
-          "compactGzBytes": 1496
+          "compactGzBytes": 1347
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 58.3,
-          "primaryVal": 0.1747,
-          "primaryDisplay": "175 ms",
-          "secondaryDisplay": "9.27× · 43 MB · 557 B",
-          "speedRatio": 9.27,
+          "hv": 52.7,
+          "primaryVal": 0.1228,
+          "primaryDisplay": "123 ms",
+          "secondaryDisplay": "17.3× · 43 MB · 557 B",
+          "speedRatio": 17.29,
           "memMb": 43,
           "gzBytes": 557,
           "variant": "Node.js (V8) (dev, strict-algo)",
@@ -6918,34 +7183,34 @@
             "cellId": "pidigits:node:node:dev:strict-algo",
             "sourceFile": "bench/suite/impls/node/pidigits/strict-algo/main.mjs"
           },
-          "compactGzBytes": 557
+          "compactGzBytes": 551
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 39.5,
-          "primaryVal": 0.1491,
+          "hv": 58,
+          "primaryVal": 0.1493,
           "primaryDisplay": "149 ms",
-          "secondaryDisplay": "17.5× · 52 MB · 1714 B",
-          "speedRatio": 17.49,
-          "memMb": 51.5,
-          "gzBytes": 1714,
-          "variant": "Node.js (V8) (opt, strict-algo)",
+          "secondaryDisplay": "6.49× · 52 MB · 699 B",
+          "speedRatio": 6.49,
+          "memMb": 51.6,
+          "gzBytes": 699,
+          "variant": "Node.js (V8) · clbg-node-4 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Node.js (V8) · strict-algo",
-            "cellId": "regexredux:node:node:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/node/regexredux/strict-algo/main.mjs"
+            "label": "Node.js (V8) · tuned",
+            "cellId": "regexredux:node:node:opt:tuned:clbg-node-4",
+            "sourceFile": "bench/suite/impls/node/regexredux/tuned/clbg-node-4/main.cjs"
           },
-          "compactGzBytes": 1714
+          "compactGzBytes": 699
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 49.4,
-          "primaryVal": 0.0792,
-          "primaryDisplay": "79.2 ms",
-          "secondaryDisplay": "15.0× · 49 MB · 876 B",
-          "speedRatio": 15.04,
+          "hv": 47.1,
+          "primaryVal": 0.1739,
+          "primaryDisplay": "174 ms",
+          "secondaryDisplay": "19.4× · 49 MB · 876 B",
+          "speedRatio": 19.38,
           "memMb": 49.1,
           "gzBytes": 876,
           "variant": "Node.js (V8) (opt, strict-algo)",
@@ -6960,22 +7225,22 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 59.9,
-          "primaryVal": 0.1299,
-          "primaryDisplay": "130 ms",
-          "secondaryDisplay": "7.28× · 48 MB · 552 B",
-          "speedRatio": 7.28,
-          "memMb": 47.8,
-          "gzBytes": 552,
-          "variant": "Node.js (V8) (opt, strict-algo)",
+          "hv": 59.1,
+          "primaryVal": 0.1445,
+          "primaryDisplay": "145 ms",
+          "secondaryDisplay": "10.5× · 50 MB · 431 B",
+          "speedRatio": 10.49,
+          "memMb": 49.7,
+          "gzBytes": 431,
+          "variant": "Node.js (V8) · clbg-node-1 (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Node.js (V8) · strict-algo",
-            "cellId": "spectralnorm:node:node:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/node/spectralnorm/strict-algo/main.mjs"
+            "label": "Node.js (V8) · tuned",
+            "cellId": "spectralnorm:node:node:opt:tuned:clbg-node-1",
+            "sourceFile": "bench/suite/impls/node/spectralnorm/tuned/clbg-node-1/main.mjs"
           },
-          "compactGzBytes": 552
+          "compactGzBytes": 431
         },
         "d2:json": {
           "benchmarkId": "d2:json",
@@ -7061,6 +7326,25 @@
             "label": "Node.js (V8) · strict-algo",
             "cellId": "merkletrees:node:node:opt:strict-algo",
             "sourceFile": "bench/suite/impls/node/merkletrees/strict-algo/main.mjs"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 46.9,
+          "primaryVal": 82.09,
+          "primaryDisplay": "82.1 ms",
+          "secondaryDisplay": "18.6× · 47 MB",
+          "speedRatio": 18.55,
+          "memMb": 47.29,
+          "gzBytes": 348,
+          "variant": "Node.js (V8) (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Node.js (V8) · strict-algo",
+            "cellId": "coro:node:node:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/node/coro/strict-algo/main.mjs"
           }
         },
         "d3:json_serde": {
@@ -8361,41 +8645,41 @@
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 4124.7,
+      "compileMs": 5398.5,
       "frontierSC": [
         [
-          2922.8,
-          35.02
+          3896.1,
+          36.48
         ],
         [
-          4124.7,
+          5398.5,
           4.44
         ]
       ],
       "execDomsCount": 4,
-      "execHv": 52.4,
-      "execSafeHv": 52.4,
-      "univHv": 51.5,
-      "univSafeHv": 51.5,
+      "execHv": 51.3,
+      "execSafeHv": 51.3,
+      "univHv": 50.6,
+      "univSafeHv": 50.6,
       "qualities": {
         "balance": {
-          "score": 52.4,
-          "rawValue": 52.4,
-          "headline": "52.4",
+          "score": 51.3,
+          "rawValue": 51.3,
+          "headline": "51.3",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 64.3,
-          "rawValue": 5.17,
-          "headline": "5.17×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 59.4,
+          "rawValue": 6.48,
+          "headline": "6.48×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 76,
+          "score": 75.7,
           "rawValue": 8.8,
           "headline": "8.8 MB",
           "subline": "Numeric · 7.3 MB idle",
@@ -8411,9 +8695,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 24.8,
-          "rawValue": 4124.7,
-          "headline": "4.12 s",
+          "score": 21.4,
+          "rawValue": 5398.5,
+          "headline": "5.40 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -8451,10 +8735,10 @@
         }
       },
       "d1": {
-        "hv": 58.5,
-        "hv1pt": 58.5,
+        "hv": 56.5,
+        "hv1pt": 56.5,
         "subs": 20,
-        "fastestSpeed": 5.38,
+        "fastestSpeed": 7.01,
         "compactGz": 1017,
         "fastestGz": 1017,
         "leanestMemMb": 8.8,
@@ -8462,28 +8746,28 @@
         "frontierSS": [
           [
             1017,
-            5.38
+            7.01
           ]
         ],
         "frontierSM": [
           [
             8.8,
-            5.38
+            7.01
           ]
         ]
       },
       "d2": null,
       "d3": {
-        "hv": 73.8,
-        "tasksCovered": 3,
+        "hv": 71.5,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 9.7
+        "geoMemMb": 10.6
       },
       "d3Safe": {
-        "hv": 73.8,
-        "tasksCovered": 3,
+        "hv": 71.5,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 9.7
+        "geoMemMb": 10.6
       },
       "d4": {
         "hv": 60.1,
@@ -8518,11 +8802,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 76.4,
-          "primaryVal": 0.0117,
-          "primaryDisplay": "11.7 ms",
-          "secondaryDisplay": "1.70× · 7.2 MB · 528 B",
-          "speedRatio": 1.7,
+          "hv": 75.2,
+          "primaryVal": 0.0229,
+          "primaryDisplay": "22.9 ms",
+          "secondaryDisplay": "2.06× · 7.2 MB · 528 B",
+          "speedRatio": 2.06,
           "memMb": 7.2,
           "gzBytes": 528,
           "compileMs": 2444.3,
@@ -8538,11 +8822,11 @@
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 55.9,
-          "primaryVal": 0.324,
-          "primaryDisplay": "324 ms",
-          "secondaryDisplay": "16.6× · 7.3 MB · 663 B",
-          "speedRatio": 16.63,
+          "hv": 55.5,
+          "primaryVal": 0.3577,
+          "primaryDisplay": "358 ms",
+          "secondaryDisplay": "17.2× · 7.3 MB · 663 B",
+          "speedRatio": 17.19,
           "memMb": 7.3,
           "gzBytes": 663,
           "compileMs": 6601.2,
@@ -8558,11 +8842,11 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 52.4,
-          "primaryVal": 0.1167,
-          "primaryDisplay": "117 ms",
-          "secondaryDisplay": "10.7× · 7.3 MB · 1212 B",
-          "speedRatio": 10.74,
+          "hv": 43.3,
+          "primaryVal": 0.3087,
+          "primaryDisplay": "309 ms",
+          "secondaryDisplay": "28.4× · 7.3 MB · 1212 B",
+          "speedRatio": 28.35,
           "memMb": 7.3,
           "gzBytes": 1212,
           "compileMs": 5221.1,
@@ -8599,8 +8883,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 73.4,
-          "primaryVal": 0.0163,
-          "primaryDisplay": "16.3 ms",
+          "primaryVal": 0.0216,
+          "primaryDisplay": "21.6 ms",
           "secondaryDisplay": "1.58× · 7.3 MB · 687 B",
           "speedRatio": 1.58,
           "memMb": 7.3,
@@ -8619,8 +8903,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 37.4,
-          "primaryVal": 0.0371,
-          "primaryDisplay": "37.1 ms",
+          "primaryVal": 0.0244,
+          "primaryDisplay": "24.4 ms",
           "secondaryDisplay": "28.9× · 7.4 MB · 1831 B",
           "speedRatio": 28.95,
           "memMb": 7.4,
@@ -8638,11 +8922,11 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 75.9,
-          "primaryVal": 0.0329,
-          "primaryDisplay": "32.9 ms",
-          "secondaryDisplay": "1.75× · 7.5 MB · 542 B",
-          "speedRatio": 1.75,
+          "hv": 71.8,
+          "primaryVal": 0.0232,
+          "primaryDisplay": "23.2 ms",
+          "secondaryDisplay": "3.26× · 7.5 MB · 542 B",
+          "speedRatio": 3.26,
           "memMb": 7.5,
           "gzBytes": 542,
           "compileMs": 3952.7,
@@ -8658,11 +8942,11 @@
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 47.4,
-          "primaryVal": 0.0576,
-          "primaryDisplay": "57.6 ms",
-          "secondaryDisplay": "6.75× · 11 MB · 1867 B",
-          "speedRatio": 6.75,
+          "hv": 47.1,
+          "primaryVal": 0.1638,
+          "primaryDisplay": "164 ms",
+          "secondaryDisplay": "7.12× · 11 MB · 1867 B",
+          "speedRatio": 7.12,
           "memMb": 11.4,
           "gzBytes": 1867,
           "compileMs": 4009,
@@ -8678,11 +8962,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 59.6,
-          "primaryVal": 0.0259,
-          "primaryDisplay": "25.9 ms",
-          "secondaryDisplay": "4.92× · 11 MB · 1036 B",
-          "speedRatio": 4.92,
+          "hv": 57.9,
+          "primaryVal": 0.0569,
+          "primaryDisplay": "56.9 ms",
+          "secondaryDisplay": "6.34× · 11 MB · 1036 B",
+          "speedRatio": 6.34,
           "memMb": 11.4,
           "gzBytes": 1036,
           "compileMs": 3981.3,
@@ -8698,11 +8982,11 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 67.2,
-          "primaryVal": 0.0241,
-          "primaryDisplay": "24.1 ms",
-          "secondaryDisplay": "1.35× · 7.3 MB · 1089 B",
-          "speedRatio": 1.35,
+          "hv": 64.3,
+          "primaryVal": 0.0315,
+          "primaryDisplay": "31.5 ms",
+          "secondaryDisplay": "2.28× · 7.3 MB · 1089 B",
+          "speedRatio": 2.28,
           "memMb": 7.3,
           "gzBytes": 1089,
           "compileMs": 5087.9,
@@ -8754,6 +9038,26 @@
             "label": "Lean 4 · strict-algo",
             "cellId": "merkletrees:lean4:lean:opt:strict-algo",
             "sourceFile": "bench/suite/impls/lean4/merkletrees/strict-algo/Main.lean"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 64.6,
+          "primaryVal": 37.75,
+          "primaryDisplay": "37.7 ms",
+          "secondaryDisplay": "8.53× · 14 MB",
+          "speedRatio": 8.53,
+          "memMb": 14,
+          "gzBytes": 501,
+          "compileMs": 5156.3,
+          "variant": "Lean 4 (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Lean 4 · strict-algo",
+            "cellId": "coro:lean4:lean:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/lean4/coro/strict-algo/Main.lean"
           }
         },
         "d3:json_serde": {
@@ -8864,41 +9168,45 @@
       "label": "Disp (today)",
       "family": "disp",
       "tier": 4,
-      "tierNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (3), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware",
+      "tierNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (4), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware",
       "isDisp": true,
       "isIdeal": false,
       "localMeasured": true,
-      "compileMs": 14405.5,
+      "compileMs": 17438.5,
       "frontierSC": [
         [
-          14405.5,
-          2.96
+          4304.4,
+          6.04
+        ],
+        [
+          17438.5,
+          2.95
         ]
       ],
       "execDomsCount": 4,
-      "execHv": 59.5,
-      "execSafeHv": 59.5,
+      "execHv": 58.8,
+      "execSafeHv": 58.8,
       "univHv": null,
       "univSafeHv": null,
       "qualities": {
         "balance": {
-          "score": 59.5,
-          "rawValue": 59.5,
-          "headline": "59.5",
+          "score": 58.8,
+          "rawValue": 58.8,
+          "headline": "58.8",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 71.8,
-          "rawValue": 3.67,
-          "headline": "3.67×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "score": 67.1,
+          "rawValue": 4.55,
+          "headline": "4.55×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
-          "score": 94.7,
+          "score": 95.1,
           "rawValue": 2,
           "headline": "2.0 MB",
           "subline": "Numeric · 0.7 MB idle",
@@ -8914,9 +9222,9 @@
           "lowerBetter": true
         },
         "compile": {
-          "score": 9.2,
-          "rawValue": 14405.5,
-          "headline": "14.41 s",
+          "score": 6.8,
+          "rawValue": 17438.5,
+          "headline": "17.44 s",
           "subline": "14 local tasks (paired)",
           "tasksCount": 14,
           "lowerBetter": true
@@ -8954,10 +9262,10 @@
         }
       },
       "d1": {
-        "hv": 60.5,
-        "hv1pt": 60.5,
+        "hv": 58.6,
+        "hv1pt": 58.6,
         "subs": 10,
-        "fastestSpeed": 3.72,
+        "fastestSpeed": 4.85,
         "compactGz": 1171,
         "fastestGz": 1171,
         "leanestMemMb": 2,
@@ -8965,28 +9273,28 @@
         "frontierSS": [
           [
             1171,
-            3.72
+            4.85
           ]
         ],
         "frontierSM": [
           [
             2,
-            3.72
+            4.85
           ]
         ]
       },
       "d2": null,
       "d3": {
-        "hv": 81.9,
-        "tasksCovered": 3,
+        "hv": 81,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3
+        "geoMemMb": 2.5
       },
       "d3Safe": {
-        "hv": 81.9,
-        "tasksCovered": 3,
+        "hv": 81,
+        "tasksCovered": 4,
         "unsafePresent": false,
-        "geoMemMb": 3
+        "geoMemMb": 2.5
       },
       "d4": {
         "hv": 88.8,
@@ -9024,11 +9332,11 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 74.9,
-          "primaryVal": 0.0102,
-          "primaryDisplay": "10.2 ms",
-          "secondaryDisplay": "1.48× · 1.1 MB · 717 B",
-          "speedRatio": 1.48,
+          "hv": 73.8,
+          "primaryVal": 0.0198,
+          "primaryDisplay": "19.8 ms",
+          "secondaryDisplay": "1.79× · 1.1 MB · 717 B",
+          "speedRatio": 1.79,
           "memMb": 1.1,
           "gzBytes": 717,
           "compileMs": 4922.1,
@@ -9044,11 +9352,11 @@
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 66.2,
-          "primaryVal": 0.0537,
-          "primaryDisplay": "53.7 ms",
-          "secondaryDisplay": "2.76× · 1.1 MB · 991 B",
-          "speedRatio": 2.76,
+          "hv": 66,
+          "primaryVal": 0.0593,
+          "primaryDisplay": "59.3 ms",
+          "secondaryDisplay": "2.85× · 1.1 MB · 991 B",
+          "speedRatio": 2.85,
           "memMb": 1.1,
           "gzBytes": 991,
           "compileMs": 6947.4,
@@ -9064,11 +9372,11 @@
         },
         "d1:fasta": {
           "benchmarkId": "d1:fasta",
-          "hv": 63.4,
-          "primaryVal": 0.0221,
-          "primaryDisplay": "22.1 ms",
-          "secondaryDisplay": "2.03× · 2.3 MB · 1274 B",
-          "speedRatio": 2.03,
+          "hv": 57.6,
+          "primaryVal": 0.0584,
+          "primaryDisplay": "58.4 ms",
+          "secondaryDisplay": "5.36× · 2.3 MB · 1274 B",
+          "speedRatio": 5.36,
           "memMb": 2.3,
           "gzBytes": 1274,
           "compileMs": 12128.8,
@@ -9105,8 +9413,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 68.5,
-          "primaryVal": 0.0252,
-          "primaryDisplay": "25.2 ms",
+          "primaryVal": 0.0335,
+          "primaryDisplay": "33.5 ms",
           "secondaryDisplay": "2.44× · 1.4 MB · 892 B",
           "speedRatio": 2.44,
           "memMb": 1.4,
@@ -9125,8 +9433,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 50.8,
-          "primaryVal": 0.0089,
-          "primaryDisplay": "8.90 ms",
+          "primaryVal": 0.0059,
+          "primaryDisplay": "5.86 ms",
           "secondaryDisplay": "6.94× · 1.3 MB · 1711 B",
           "speedRatio": 6.94,
           "memMb": 1.3,
@@ -9144,11 +9452,11 @@
         },
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
-          "hv": 49.4,
-          "primaryVal": 0.3337,
-          "primaryDisplay": "334 ms",
-          "secondaryDisplay": "17.7× · 1.4 MB · 1195 B",
-          "speedRatio": 17.72,
+          "hv": 42.6,
+          "primaryVal": 0.2346,
+          "primaryDisplay": "235 ms",
+          "secondaryDisplay": "33.0× · 1.4 MB · 1195 B",
+          "speedRatio": 33.03,
           "memMb": 1.4,
           "gzBytes": 1195,
           "compileMs": 16962.6,
@@ -9164,11 +9472,11 @@
         },
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
-          "hv": 50.3,
-          "primaryVal": 0.0367,
-          "primaryDisplay": "36.7 ms",
-          "secondaryDisplay": "4.31× · 2.8 MB · 1965 B",
-          "speedRatio": 4.31,
+          "hv": 50,
+          "primaryVal": 0.1045,
+          "primaryDisplay": "105 ms",
+          "secondaryDisplay": "4.55× · 2.8 MB · 1965 B",
+          "speedRatio": 4.55,
           "memMb": 2.8,
           "gzBytes": 1965,
           "compileMs": 22487.9,
@@ -9184,11 +9492,11 @@
         },
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
-          "hv": 64.1,
-          "primaryVal": 0.0203,
-          "primaryDisplay": "20.3 ms",
-          "secondaryDisplay": "3.86× · 3.0 MB · 961 B",
-          "speedRatio": 3.86,
+          "hv": 62.4,
+          "primaryVal": 0.0447,
+          "primaryDisplay": "44.7 ms",
+          "secondaryDisplay": "4.97× · 3.0 MB · 961 B",
+          "speedRatio": 4.97,
           "memMb": 3,
           "gzBytes": 961,
           "compileMs": 8550.4,
@@ -9204,11 +9512,11 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 69.3,
-          "primaryVal": 0.0529,
-          "primaryDisplay": "52.9 ms",
-          "secondaryDisplay": "2.96× · 1.3 MB · 782 B",
-          "speedRatio": 2.96,
+          "hv": 65.6,
+          "primaryVal": 0.0692,
+          "primaryDisplay": "69.2 ms",
+          "secondaryDisplay": "5.02× · 1.3 MB · 782 B",
+          "speedRatio": 5.02,
           "memMb": 1.3,
           "gzBytes": 782,
           "compileMs": 8695.8,
@@ -9260,6 +9568,26 @@
             "label": "Disp Native · strict-algo",
             "cellId": "merkletrees:disp:disp:opt:strict-algo",
             "sourceFile": "bench/suite/impls/disp/merkletrees/strict-algo/main.disp"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 78.5,
+          "primaryVal": 23.46,
+          "primaryDisplay": "23.5 ms",
+          "secondaryDisplay": "5.30× · 1.4 MB",
+          "speedRatio": 5.3,
+          "memMb": 1.38,
+          "gzBytes": 923,
+          "compileMs": 5584.9,
+          "variant": "Disp Native (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Disp Native · strict-algo",
+            "cellId": "coro:disp:disp:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/disp/coro/strict-algo/main.disp"
           }
         },
         "d3:json_serde": {
@@ -9399,8 +9727,8 @@
           "score": 100,
           "rawValue": 1,
           "headline": "1.00×",
-          "subline": "13 local tasks",
-          "tasksCount": 13,
+          "subline": "14 local tasks",
+          "tasksCount": 14,
           "lowerBetter": true
         },
         "memory": {
@@ -9498,13 +9826,13 @@
       },
       "d3": {
         "hv": 97.5,
-        "tasksCovered": 3,
+        "tasksCovered": 4,
         "unsafePresent": false,
         "geoMemMb": 2
       },
       "d3Safe": {
         "hv": 97.5,
-        "tasksCovered": 3,
+        "tasksCovered": 4,
         "unsafePresent": false,
         "geoMemMb": 2
       },
@@ -9540,8 +9868,8 @@
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
           "hv": 81.4,
-          "primaryVal": 0.0069,
-          "primaryDisplay": "6.88 ms goal",
+          "primaryVal": 0.0111,
+          "primaryDisplay": "11.1 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9556,8 +9884,8 @@
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
           "hv": 81.4,
-          "primaryVal": 0.0195,
-          "primaryDisplay": "19.5 ms goal",
+          "primaryVal": 0.0208,
+          "primaryDisplay": "20.8 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9604,8 +9932,8 @@
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
           "hv": 81.4,
-          "primaryVal": 0.0103,
-          "primaryDisplay": "10.3 ms goal",
+          "primaryVal": 0.0137,
+          "primaryDisplay": "13.7 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9620,8 +9948,8 @@
         "d1:nbody": {
           "benchmarkId": "d1:nbody",
           "hv": 81.4,
-          "primaryVal": 0.0013,
-          "primaryDisplay": "1.28 ms goal",
+          "primaryVal": 0.0008,
+          "primaryDisplay": "0.84 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9636,8 +9964,8 @@
         "d1:pidigits": {
           "benchmarkId": "d1:pidigits",
           "hv": 81.4,
-          "primaryVal": 0.0188,
-          "primaryDisplay": "18.8 ms goal",
+          "primaryVal": 0.0071,
+          "primaryDisplay": "7.10 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9652,8 +9980,8 @@
         "d1:regexredux": {
           "benchmarkId": "d1:regexredux",
           "hv": 81.4,
-          "primaryVal": 0.0085,
-          "primaryDisplay": "8.53 ms goal",
+          "primaryVal": 0.023,
+          "primaryDisplay": "23.0 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9668,8 +9996,8 @@
         "d1:revcomp": {
           "benchmarkId": "d1:revcomp",
           "hv": 81.4,
-          "primaryVal": 0.0053,
-          "primaryDisplay": "5.26 ms goal",
+          "primaryVal": 0.009,
+          "primaryDisplay": "8.98 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9684,8 +10012,8 @@
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
           "hv": 81.4,
-          "primaryVal": 0.0178,
-          "primaryDisplay": "17.8 ms goal",
+          "primaryVal": 0.0138,
+          "primaryDisplay": "13.8 ms goal",
           "secondaryDisplay": "1.00× target · 520 B",
           "speedRatio": 1,
           "memMb": 2,
@@ -9770,6 +10098,21 @@
             "kind": "local",
             "label": "Unmeasured goal target",
             "cellId": "disp-ideal:d3:merkletrees"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 97.5,
+          "primaryVal": 4.4,
+          "primaryDisplay": "4.43 ms goal",
+          "secondaryDisplay": "1.00× target · 2.0 MB",
+          "speedRatio": 1,
+          "memMb": 2,
+          "variant": "Goal target (unmeasured)",
+          "provenance": {
+            "kind": "local",
+            "label": "Unmeasured goal target",
+            "cellId": "disp-ideal:d3:coro"
           }
         },
         "d3:json_serde": {

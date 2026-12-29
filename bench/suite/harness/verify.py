@@ -956,6 +956,8 @@ def _run_verification_inner(
         for b_id, b_spec in lang.backends.items():
             if backends and b_id not in backends:
                 continue
+            if impl.backends and b_id not in impl.backends:
+                continue
             if available_backends.get((lang.id, b_id)) is None:
                 continue
             work_items.append((impl, lang, task, b_id, b_spec))
@@ -972,6 +974,8 @@ def _run_verification_inner(
         sel_profiles: list[schema.ProfileSpec] = []
         for p_name, p_spec in b_spec.profiles.items():
             if profiles and p_name not in profiles:
+                continue
+            if impl.profiles and p_name not in impl.profiles:
                 continue
             if p_spec.kind == "check":
                 continue
@@ -994,7 +998,7 @@ def _run_verification_inner(
             sel_profiles = [chosen] if chosen else sel_profiles[:1]
 
         for p_spec in sel_profiles:
-            cid = schema.make_cell_id(task.id, lang.id, b_id, p_spec.name, impl.track)
+            cid = schema.make_cell_id(task.id, lang.id, b_id, p_spec.name, impl.track, impl.variant)
             entry: dict[str, Any] = {
                 "cell_id": cid,
                 "task": task.id,
@@ -1002,6 +1006,7 @@ def _run_verification_inner(
                 "backend": b_id,
                 "profile": p_spec.name,
                 "track": impl.track,
+                **({"variant": impl.variant} if impl.variant else {}),
                 "tiers": {},
                 "warnings": [],
                 "passed": True,

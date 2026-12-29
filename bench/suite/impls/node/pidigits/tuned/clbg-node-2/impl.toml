@@ -1,0 +1,8 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["tuned"]
+variant = "clbg-node-2"
+badges = []
+backends = ["node"]
+profiles = ["opt"]
+# origin: benchmarksgame:pidigits-node-2.html

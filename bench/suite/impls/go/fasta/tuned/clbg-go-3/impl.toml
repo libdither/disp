@@ -1,0 +1,8 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["tuned"]
+variant = "clbg-go-3"
+badges = ["par"]
+backends = ["go"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-go-3.html

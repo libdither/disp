@@ -1,0 +1,8 @@
+entry = "main.cjs"
+sources = ["main.cjs"]
+tracks = ["tuned"]
+variant = "clbg-node-3"
+badges = ["par"]
+backends = ["node"]
+profiles = ["opt"]
+# origin: benchmarksgame:regexredux-node-3.html

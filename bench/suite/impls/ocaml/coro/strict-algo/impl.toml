@@ -1,0 +1,4 @@
+entry = "main.ml"
+sources = ["main.ml"]
+tracks = ["strict-algo"]
+badges = []

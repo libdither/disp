@@ -1,0 +1,8 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["tuned"]
+variant = "clbg-go-6"
+badges = ["par"]
+backends = ["go"]
+profiles = ["opt"]
+# origin: benchmarksgame:revcomp-go-6.html

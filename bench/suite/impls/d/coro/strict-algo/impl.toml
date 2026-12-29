@@ -1,0 +1,4 @@
+entry = "main.d"
+sources = ["main.d"]
+tracks = ["strict-algo"]
+badges = []

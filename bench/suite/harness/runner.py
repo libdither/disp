@@ -620,6 +620,7 @@ def _invoke_measure(
     cwd: Path | None = None,
     fadvise_paths: list[Path] | None = None,
     allow_pmu: bool = True,
+    allow_pin: bool = True,
     capture_telemetry: bool = True,
 ) -> dict[str, Any]:
     m_cmd: list[str] = [str(measure_bin), "--pad", str(env_pad)]
@@ -648,7 +649,7 @@ def _invoke_measure(
     m_cmd.extend(cmd)
 
     inner: list[str] = m_cmd
-    if caps.pin_cpus and caps.taskset_path:
+    if allow_pin and caps.pin_cpus and caps.taskset_path:
         inner = [caps.taskset_path, "-c", caps.pin_cpus, *inner]
 
     if caps.use_systemd:
@@ -784,6 +785,7 @@ def _make_trial_row(
     backend: str,
     profile: str,
     track: str,
+    variant: str = "",
     workload: str,
     scale_n: int | None,
     block: int,
@@ -811,6 +813,7 @@ def _make_trial_row(
         "backend": backend,
         "profile": profile,
         "track": track,
+        **({"variant": variant} if variant else {}),
         "workload": workload,
         "scale_n": scale_n,
         "block": block,
@@ -1070,6 +1073,45 @@ def _allowed_extra_flags(impl: ImplSpec) -> list[str]:
     return list(impl.extra_flags)
 
 
+def _has_parallel_badge(impl: ImplSpec) -> bool:
+    return impl.track == "tuned" and any(b == "par" or b.startswith("par:") for b in impl.badges)
+
+
+def _load_verified_cache(
+    cache_dir: Path,
+    *,
+    workload: str,
+    harness_sha256: str | None = None,
+) -> set[tuple[str, str, str]]:
+    """Index verified cells from prior shards by (cell_id, source_sha256, toolchain_binary_sha256)."""
+    cached: set[tuple[str, str, str]] = set()
+    if not cache_dir.exists():
+        return cached
+    for mf_path in sorted(cache_dir.rglob("manifest.json")):
+        try:
+            mf = json.loads(mf_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        cfg = mf.get("config") or {}
+        if cfg.get("workload_profile") != workload:
+            continue
+        if harness_sha256 is not None and mf.get("harness_sha256") != harness_sha256:
+            continue
+        toolchains = mf.get("toolchains") or {}
+        for cid, meta in (mf.get("cells") or {}).items():
+            if not isinstance(meta, dict) or meta.get("verified") is not True:
+                continue
+            src_sha = meta.get("source_sha256")
+            if not src_sha:
+                continue
+            parts = cid.split(":")
+            tc_sha = ""
+            if len(parts) >= 3:
+                tc_sha = str((toolchains.get(f"{parts[1]}:{parts[2]}") or {}).get("binary_sha256") or "")
+            cached.add((cid, str(src_sha), tc_sha))
+    return cached
+
+
 def _run_runtime_task(
     task: TaskSpec,
     cells: list[RuntimeCell],
@@ -1112,6 +1154,7 @@ def _run_runtime_task(
                 "stdin_sha256": stdin_sha256,
                 "sample_output": None,
                 "badges": list(cell.impl.badges),
+                **({"variant": cell.impl.variant} if cell.impl.variant else {}),
             },
         )
         if stdin_sha256 is not None:
@@ -1260,6 +1303,7 @@ def _run_runtime_task(
                                     backend=cell.backend.id,
                                     profile=cell.profile.name,
                                     track=cell.impl.track,
+                                    variant=cell.impl.variant,
                                     workload=workload.name,
                                     scale_n=None,
                                     block=block,
@@ -1405,7 +1449,7 @@ def _run_runtime_task(
 
                 # Per-block warmups.
                 for _ in range(args.warmups):
-                    for _cell, r_cmd, run_env, cwd_d in prepared:
+                    for cell, r_cmd, run_env, cwd_d in prepared:
                         _invoke_measure(
                             measure_bin,
                             r_cmd,
@@ -1418,6 +1462,7 @@ def _run_runtime_task(
                             stdin_path=stdin_path,
                             cwd=cwd_d,
                             allow_pmu=False,
+                            allow_pin=not _has_parallel_badge(cell.impl),
                             capture_telemetry=False,
                         )
 
@@ -1441,6 +1486,7 @@ def _run_runtime_task(
                             env_pad=env_pad,
                             stdin_path=stdin_path,
                             cwd=cwd_d,
+                            allow_pin=not _has_parallel_badge(cell.impl),
                         )
                         row = _make_trial_row(
                             kind="aa_control" if is_twin else "runtime",
@@ -1451,6 +1497,7 @@ def _run_runtime_task(
                             backend=cell.backend.id,
                             profile=cell.profile.name,
                             track=cell.impl.track,
+                            variant=cell.impl.variant,
                             workload=workload.name,
                             scale_n=None,
                             block=block,
@@ -1580,6 +1627,7 @@ def _run_runtime_task(
                             backend=cell.backend.id,
                             profile=cell.profile.name,
                             track=cell.impl.track,
+                            variant=cell.impl.variant,
                             workload=workload.name,
                             scale_n=None,
                             block=inv,
@@ -2211,6 +2259,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write gzip-compressed raw.jsonl.gz instead of plain raw.jsonl",
     )
+    ap.add_argument(
+        "--skip-cached",
+        action="store_true",
+        help="Skip runtime cells whose verified (cell_id, source_sha256, toolchain_sha256, workload) already exist in prior shards while keeping GCC -O2 baseline paired per active task",
+    )
+    ap.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=None,
+        help="Override prior-shard directory consulted by --skip-cached (defaults to runs/<machine_slug>)",
+    )
+    ap.add_argument(
+        "--strict-harness-cache",
+        action="store_true",
+        help="With --skip-cached, also require matching harness_sha256",
+    )
     return ap
 
 
@@ -2395,17 +2459,21 @@ def main(argv: list[str] | None = None) -> int:
             if lang is None:
                 continue
             for backend in lang.backends.values():
+                if impl.backends and backend.id not in impl.backends:
+                    continue
                 key = (lang.id, backend.id)
                 if key not in probed_backends:
                     continue
                 _, _, tc_bin = probed_backends[key]
                 for prof_name in profiles_filter:
+                    if impl.profiles and prof_name not in impl.profiles:
+                        continue
                     prof = backend.profiles.get(prof_name)
                     if prof is None:
                         continue
                     if prof.requires_verified_source and not impl.is_verified_source:
                         continue
-                    cid = make_cell_id(task.id, lang.id, backend.id, prof.name, impl.track)
+                    cid = make_cell_id(task.id, lang.id, backend.id, prof.name, impl.track, impl.variant)
                     runtime_cells_by_task.setdefault(task.id, []).append(
                         RuntimeCell(
                             cell_id=cid,
@@ -2417,6 +2485,43 @@ def main(argv: list[str] | None = None) -> int:
                             toolchain_bin=tc_bin,
                         )
                     )
+
+        cached_skipped: list[str] = []
+        if args.skip_cached and runtime_cells_by_task:
+            cache_dir = (args.cache_dir or (RUNS_DIR / machine["slug"])).resolve()
+            h_sha = _compute_harness_sha256() if args.strict_harness_cache else None
+            cached_keys = _load_verified_cache(cache_dir, workload=args.workload, harness_sha256=h_sha)
+            filtered_rt: dict[str, list[RuntimeCell]] = {}
+            for tid, cells in runtime_cells_by_task.items():
+                base_cid = make_cell_id(tid, "c", "gcc", "opt", "strict-algo")
+                uncached: list[RuntimeCell] = []
+                skipped_here: list[str] = []
+                base_cell: RuntimeCell | None = None
+                for c in cells:
+                    if c.cell_id == base_cid:
+                        base_cell = c
+                    tc_sha = str((toolchains_manifest.get(f"{c.lang.id}:{c.backend.id}") or {}).get("binary_sha256") or "")
+                    ckey = (c.cell_id, sha256_files(c.impl.sources), tc_sha)
+                    if ckey in cached_keys:
+                        skipped_here.append(c.cell_id)
+                    else:
+                        uncached.append(c)
+                if not uncached:
+                    cached_skipped.extend(skipped_here)
+                    continue
+                # Preserve mandatory same-campaign GCC -O2 baseline whenever any cell runs for this task.
+                kept = list(uncached)
+                if base_cell is not None and all(c.cell_id != base_cid for c in kept):
+                    kept.insert(0, base_cell)
+                    skipped_here = [cid for cid in skipped_here if cid != base_cid]
+                cached_skipped.extend(skipped_here)
+                filtered_rt[tid] = kept
+            runtime_cells_by_task = filtered_rt
+            if cached_skipped:
+                print(
+                    f"[runner] --skip-cached skipped {len(cached_skipped)} unchanged verified cell(s) from {cache_dir}",
+                    file=sys.stderr,
+                )
 
         scale_cells_by_task: dict[str, list[ScaleCell]] = {}
         scale_track = "strict-algo" if "strict-algo" in tracks_filter else tracks_filter[0]
@@ -2485,6 +2590,7 @@ def main(argv: list[str] | None = None) -> int:
                 "scale_cells": {
                     tid: [c.cell_id for c in cs] for tid, cs in sorted(scale_cells_by_task.items())
                 },
+                **({"cached_skipped": sorted(cached_skipped)} if args.skip_cached else {}),
             }
             print(json.dumps(plan, indent=2))
             return 0

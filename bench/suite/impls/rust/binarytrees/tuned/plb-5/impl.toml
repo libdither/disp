@@ -1,0 +1,8 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["tuned"]
+variant = "plb-5"
+badges = []
+backends = ["rustc"]
+profiles = ["opt"]
+# origin: plb:binarytrees/5.rs

@@ -1,0 +1,8 @@
+entry = "main.ml"
+sources = ["main.ml"]
+tracks = ["tuned"]
+variant = "clbg-ocaml-1"
+badges = []
+backends = ["ocamlopt"]
+profiles = ["opt"]
+# origin: benchmarksgame:fannkuchredux-ocaml-1.html

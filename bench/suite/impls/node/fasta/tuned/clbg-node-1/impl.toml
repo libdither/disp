@@ -1,0 +1,8 @@
+entry = "main.mjs"
+sources = ["main.mjs"]
+tracks = ["tuned"]
+variant = "clbg-node-1"
+badges = []
+backends = ["node"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-node-1.html

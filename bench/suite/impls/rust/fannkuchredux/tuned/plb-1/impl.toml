@@ -1,0 +1,8 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["rustc"]
+profiles = ["opt"]
+# origin: plb:fannkuch-redux/1.rs
