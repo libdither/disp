@@ -1,0 +1,74 @@
+// What a target must supply to have its compiled code trusted: one fact per instruction form, over its table `tg`. The four
+// laws that `check_spec.disp` asks for follow, for any table. `U` is what the facts want to know about a usable register.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use "../wire/block.disp"
+raw open use "tags.disp"
+raw open use "table.disp"
+raw open use "select.disp"
+raw open use "exits.disp"
+raw open use "check_spec.disp"
+open use "fits_cases.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+raw let _folded := [row, field, under, listed, among, reg, usable, goal, cond_goal, mov_of, imm_of, cmp_of, cmp_imm_of, jmp_of, jcc_of, ret_of, look, value, moves, run, When, fits, writes, compares, branches, skip, code_at, tg_of, code_of, prog_of]
+
+// ---- 1. The facts
+/// Instruction i sets register d to x.
+raw Performs := {alu : Alu, H : Hold, d : Tree} => {i : Tree, x : Tree} => {rest : Tree, r : Tree, w : Tree, K : H(rest, ((d, value(x, look(r), alu)), r), w)} -> H((i, rest), r, w)
+/// Instruction i compares register l with operand b, for a conditional jump that follows.
+raw Tests := {tg : Tree, prog : Tree, alu : Alu, H : Hold, l : Tree} => {b : Tree, i : Tree} =>
+	{cc : Tree, to : Tree, more : Tree, r : Tree, w : Tree, K : When(alu((op_is, cc), look(r, l), value(b, look(r), alu)), H(skip(to, prog), r, w), H(more, r, w))} -> H((i, (jcc_of(tg, cc, to), more)), r, w)
+raw MovR := {tg : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {d : Tree, g : U(d)} -> MovCase(tg, d, U, Performs(alu, H, d))
+raw ImmR := {tg : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {d : Tree, g : U(d)} -> ImmCase(tg, d, Performs(alu, H, d))
+/// Operation k by instruction op, for two registers, a register and a literal, and a constant shift.
+raw RegR := {tg : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {k : Tree, op : Tree} =>
+	{d : Tree, g : U(d), arg : Tree, s : Tree, gs : U(s)} -> Performs(alu, H, d)((op, (reg(tg, d), reg(tg, s))), ((k, arg), (t(d), t(s))))
+raw LitR := {tg : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {k : Tree, op : Tree} =>
+	{d : Tree, g : U(d), arg : Tree, n : Tree} -> Performs(alu, H, d)((op, (reg(tg, d), n)), ((k, arg), (t(d), ((op_lit, n), (t, t)))))
+raw ShiftR := {tg : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {k : Tree, op : Tree} =>
+	{d : Tree, g : U(d), arg : Tree} -> Performs(alu, H, d)((op, (reg(tg, d), arg)), ((k, arg), (t(d), t)))
+/// A fact P about every row of table xs, enough for what R says of the row's instruction.
+raw Rows := {xs : Tree, R : Tree -> Tree -> Type_0} => Sigma(Tree -> Tree -> Type_0, {P} => Pair(All(xs, P), {k : Tree, op : Tree, p : P(k, op)} -> R(k, op)))
+raw CmpR := {tg : Tree, prog : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {l : Tree, g : U(l)} -> CompareCase(tg, l, U, Tests(tg, prog, alu, H, l))
+raw CmpLitR := {tg : Tree, prog : Tree, U : Tree -> Type_0, alu : Alu, H : Hold} => {l : Tree, g : U(l)} -> CompareLitCase(tg, l, Tests(tg, prog, alu, H, l))
+raw GotoR := {tg : Tree, prog : Tree, H : Hold} => {to : Tree, rest : Tree, r : Tree, w : Tree, K : H(skip(to, prog), r, w)} -> H((jmp_of(tg, to), rest), r, w)
+/// Results leave in register 0.
+raw LeaveR := {tg : Tree, H : Hold} => {rest : Tree, r : Tree} -> H((ret_of(tg), rest), r, t(look(r, 0)))
+
+// ---- 2. What an accepted instruction does
+raw WriteFrom := {tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), alu : Alu, H : Hold, mv : MovR(tg, U, alu, H), im : ImmR(tg, U, alu, H),
+	xs : Rows(field(tg, two), RegR(tg, U, alu, H)), ys : Rows(field(tg, lit), LitR(tg, U, alu, H)), zs : Rows(field(tg, shift), ShiftR(tg, U, alu, H)), i : Tree, d : Tree, x : Tree, f : Yes(fits(tg, i, (d, x)))} -> Performs(alu, H, d)(i, x)
+write_from : WriteFrom := {tg, U, up, alu, H, mv, im, xs, ys, zs, i, d, x, f} => {
+	let p := fits_write(d, tg, U, up, i, x, f)
+	writes_is(x, tg, U, up, d, i, p.snd, Performs(alu, H, d), mv(d, p.fst), im(d, p.fst),
+		{k, arg, a, s, g, i, l} => by_table(field(tg, two), k, i, a, (reg(tg, d), reg(tg, s)), t(d), l, xs.fst, xs.snd.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, t(s)))), {op, q} => xs.snd.snd(k, op, q, d, p.fst, arg, s, g)),
+		{k, arg, a, n, i, l} => by_table(field(tg, lit), k, i, a, (reg(tg, d), n), t(d), l, ys.fst, ys.snd.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, ((op_lit, n), (t, t))))), {op, q} => ys.snd.snd(k, op, q, d, p.fst, arg, n)),
+		{k, arg, a, i, l} => by_table(field(tg, shift), k, i, a, (reg(tg, d), arg), t(d), l, zs.fst, zs.snd.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, t))), {op, q} => zs.snd.snd(k, op, q, d, p.fst, arg)))
+}
+/// Instructions i and j run a branch on c.
+raw let Decides := {prog : Tree, alu : Alu, H : Hold, i : Tree} => {c : Tree, j : Tree} =>
+	{more : Tree, r : Tree, w : Tree, K : When(value(c, look(r), alu), H(skip(cond_goal(j), prog), r, w), H(more, r, w))} -> H((i, (j, more)), r, w)
+raw BranchFrom := {tg : Tree, prog : Tree, U : Tree -> Type_0, up : Usable(tg, U), alu : Alu, H : Hold, cr : CmpR(tg, prog, U, alu, H), cl : CmpLitR(tg, prog, U, alu, H), i : Tree, j : Tree, c : Tree, f : Yes(fits(tg, (i, j), t((t, c))))} -> Decides(prog, alu, H, i)(c, j)
+branch_from : BranchFrom := {tg, prog, U, up, alu, H, cr, cl, i, j, c, f} =>
+	branches_is(c, tg, U, up, i, j, fits_branch(c, tg, i, j, f), Decides(prog, alu, H, i), {cc, l, g, b, m} =>
+		compares_is(b, tg, U, up, l, i, m, Tests(tg, prog, alu, H, l), cr(l, g), cl(l, g))(cc, cond_goal(j)))
+raw JumpFrom := {tg : Tree, prog : Tree, H : Hold, go : GotoR(tg, prog, H), i : Tree, rest : Tree, r : Tree, w : Tree, f : Yes(fits(tg, i, t)), K : H(skip(goal(i), prog), r, w)} -> H((i, rest), r, w)
+jump_from : JumpFrom := {tg, _prog, H, go, i, rest, r, w, f, K} => fits_jump(i, tg, f, {i} => H((i, rest), r, w), go(goal(i), rest, r, w, K))
+raw ReturnFrom := {tg : Tree, alu : Alu, H : Hold, lv : LeaveR(tg, H), i : Tree, rest : Tree, r : Tree, x : Tree, f : Yes(fits(tg, i, t(t(x))))} -> H((i, rest), r, t(value(x, look(r), alu)))
+return_from : ReturnFrom := {tg, alu, H, lv, i, rest, r, x, f} => fits_return(x, tg, i, f, {x, i} => H((i, rest), r, t(value(x, look(r), alu))), lv(rest, r))
+
+// ---- 3. The laws
+raw let CodeIsT := {n : Tree, u : Tree, G : Tree -> Type_0, g : G(code_at(n, u))} -> G(skip(n, prog_of(u)))
+let code_is : CodeIsT := {n} => if let Fork(_z, _j) = n { {_u, _G, g} => g } else if let Stem(_j) = n { {_u, _G, g} => g } else { {_u, _G, g} => g }
+raw WritesOk := {u : Tree, U : Tree -> Type_0, up : Usable(tg_of(u), U), alu : Alu, H : Hold, mv : MovR(tg_of(u), U, alu, H), im : ImmR(tg_of(u), U, alu, H),
+	xs : Rows(field(tg_of(u), two), RegR(tg_of(u), U, alu, H)), ys : Rows(field(tg_of(u), lit), LitR(tg_of(u), U, alu, H)), zs : Rows(field(tg_of(u), shift), ShiftR(tg_of(u), U, alu, H))} -> Open({k} => OpR(k, alu, u, H))
+writes_ok : WritesOk := {u, U, up, alu, H, mv, im, xs, ys, zs, k} => if (is_leaf(k)) { {_o, i, d, x, rest, r, w, f} => write_from(tg_of(u), U, up, alu, H, mv, im, xs, ys, zs, i, d, x, f, rest, r, w) } else { {o} => o }
+raw JumpsOk := {u : Tree, H : Hold, go : GotoR(tg_of(u), prog_of(u), H)} -> Open({k} => JmpR(k, u, H))
+jumps_ok : JumpsOk := {u, H, go, k} => if (is_leaf(k)) { {_o, i, rest, r, w, f, K} =>
+	jump_from(tg_of(u), prog_of(u), H, go, i, rest, r, w, f, code_is(goal(i), u, {c} => H(c, r, w), K)) } else { {o} => o }
+raw BranchesOk := {u : Tree, U : Tree -> Type_0, up : Usable(tg_of(u), U), alu : Alu, H : Hold, cr : CmpR(tg_of(u), prog_of(u), U, alu, H), cl : CmpLitR(tg_of(u), prog_of(u), U, alu, H)} -> Open({k} => BrR(k, alu, u, H))
+branches_ok : BranchesOk := {u, U, up, alu, H, cr, cl, k} => if (is_leaf(k)) { {_o, i, j, c, more, r, w, f, K} =>
+	branch_from(tg_of(u), prog_of(u), U, up, alu, H, cr, cl, i, j, c, f, more, r, w, code_is(cond_goal(j), u, {a} => When(value(c, look(r), alu), H(a, r, w), H(more, r, w)), K)) } else { {o} => o }
+raw ReturnsOk := {u : Tree, alu : Alu, H : Hold, lv : LeaveR(tg_of(u), H)} -> Open({k} => RetR(k, alu, u, H))
+returns_ok : ReturnsOk := {u, alu, H, lv, k} => if (is_leaf(k)) { {_o, i, rest, r, x, f} => return_from(tg_of(u), alu, H, lv, i, rest, r, x, f) } else { {o} => o }

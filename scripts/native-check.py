@@ -16,7 +16,7 @@ def check(exe, args, reject=None, expected_exit=1, **env):
     start = time.monotonic()
     command = ["test", "--profile", *args[1:]] if args[0] == "test" else args
     result = subprocess.run([exe, *command], env=dict(os.environ, DISP_ROOT=str(ROOT), **env),
-                            cwd=ROOT, text=True, capture_output=True, timeout=1200)
+                            cwd=ROOT, text=True, capture_output=True, timeout=3600)
     elapsed = time.monotonic() - start
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     print(f"{' '.join(map(str, args))} {elapsed:.2f}s, child peak so far {rss / 1024:.0f} MiB", flush=True)
@@ -151,7 +151,7 @@ esac
 # Approximate seconds on the reference machine. These weights only schedule work.
 # New suites are always discovered. A single long proof gets a shard to itself.
 WEIGHTS = {
-    "tests/bridge_ua_binnat": 1042, "search/repr_binnat": 746, "tests/cart_s1": 620,
+    "compiler/compile_ok": 2500, "tests/bridge_ua_binnat": 1042, "search/repr_binnat": 746, "tests/cart_s1": 620,
     "tests/presheaf_ext": 597, "x86/proofs": 416, "x86/proofs_opt": 412, "x86/proofs_fo": 402,
     "x86/proofs_pcm": 387, "tests/cart_glue": 360, "tests/presheaf": 333,
     "tests/cubical": 296, "tests/groupoid": 255, "gpu/proofs": 250, "wasm/proofs_loops": 246,

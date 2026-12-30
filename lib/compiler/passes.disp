@@ -1,0 +1,69 @@
+// Passes from word programs to word programs. A pass is untrusted: `try_pass` keeps its result only if every
+// block has the same symbolic exit as before, and otherwise returns the program it was given.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../wire/any_op.disp"
+raw open use "../wire/block_sym.disp"
+raw open use raw "../wire/block_check.disp"
+raw open use raw "lower.disp"
+
+/// The passes. `Flip` is wrong on purpose (it turns additions into subtractions) and tests the rollback.
+raw export Enum.idx("PassId", < Tidy, Share, Flip >)
+
+raw let rec find := {xs, k} => if let Fork(h, rest) = xs { if (h.fst == k) { h.snd } else { find(rest, k) } } else { t }
+raw let rec subst := {x, names} =>
+	if let Fork(o, q) = x { (o, (subst(q.fst, names), subst(q.snd, names))) } else if let Stem(id) = x { find(names, id) } else { t }
+raw let rec subst_binds := {bs, names} =>
+	if let Fork(h, rest) = bs { cons((h.fst, subst(h.snd, names)), subst_binds(rest, names)) } else { [] }
+/// Rebuild a body with fresh dense IDs, dropping copies and unused values; with `share`, also repeated operations.
+raw let rec rebuild := {b, names, seen, next, share} =>
+	if let Fork(h, q) = b {
+		if let Fork(d, x) = h {
+			let y := subst(x, names)
+			let old := if (share) { find(seen, y) } else { t }
+			if let Stem(_id) = y { rebuild(q, cons((d, y), names), seen, next, share) }
+			else if (not(body_uses(q, d))) { rebuild(q, names, seen, next, share) }
+			else if (not(is_leaf(old))) { rebuild(q, cons((d, old), names), seen, next, share) }
+			else { ((next, y), rebuild(q, cons((d, t(next)), names), cons((y, t(next)), seen), succ(next), share)) }
+		} else if let Stem(c) = h {
+			(t(subst(c, names)), (rebuild(q.fst, names, seen, next, share), rebuild(q.snd, names, seen, next, share)))
+		} else { b }
+	} else if let Stem(e) = b {
+		if let Fork(l, bs) = e { t((l, subst_binds(bs, names))) } else if let Stem(x) = e { t(t(subst(x, names))) } else { b }
+	} else { b }
+raw let rec flip := {b} =>
+	if let Fork(h, q) = b {
+		if let Fork(d, x) = h { ((d, if (x.fst == AnyOp.Add) { (AnyOp.Sub, x.snd) } else { x }), flip(q)) }
+		else { (h, (flip(q.fst), flip(q.snd))) }
+	} else { b }
+
+raw let rec params := {n} => if (is_zero(n)) { [] } else { let k := nat_pred(n); cons((k, t(k)), params(k)) }
+raw let pass_body := {id, arity, b} =>
+	if (id == PassId.Tidy) { rebuild(b, params(arity), [], arity, false) }
+	else if (id == PassId.Share) { rebuild(b, params(arity), [], arity, true) }
+	else { flip(b) }
+raw rec run_pass := {ps, id} =>
+	if let Fork(p, rest) = ps {
+		let (l, (loop, (arity, b))) := p
+		cons((l, (loop, (arity, pass_body(id, arity, b)))), run_pass(rest, id))
+	} else { [] }
+
+/// Same labels and parameters, and block by block the same symbolic exit.
+raw rec same_exits := {ps, qs} =>
+	if let Fork(p, ps2) = ps { if let Fork(q, qs2) = qs {
+		let (l, (loop, (arity, b))) := p
+		let (l2, (loop2, (arity2, b2))) := q
+		if ((l, (loop, (arity, sym_exec(b, t, true)))) == (l2, (loop2, (arity2, sym_exec(b2, t, true))))) { same_exits(ps2, qs2) } else { false }
+	} else { false } } else { is_leaf(qs) }
+
+/// Run one pass and keep the result only if it checks.
+raw try_pass := {id, ps} => {
+	let qs := run_pass(ps, id)
+	if (well_formed(qs, source_stage)) { if (same_exits(ps, qs)) { qs } else { ps } } else { ps }
+}
+/// Run passes without checking them.
+raw rec apply_passes := {ids, ps} => if let Fork(id, rest) = ids { apply_passes(rest, run_pass(ps, id)) } else { ps }
+/// Run passes, rolling back each one that does not check.
+raw rec run_passes := {ids, ps} => if let Fork(id, rest) = ids { run_passes(rest, try_pass(id, ps)) } else { ps }

@@ -1,0 +1,34 @@
+// Constructor tags of the operations and instructions the compiler builds. A value is written (tag, payload), so the
+// compiler and its checker call no constructor and extract to first-order native code.
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../wire/any_op.disp"
+
+raw x_mov_imm : Tree := XInstr.MovImm(t, t).fst
+raw x_mov : Tree := XInstr.MovReg(t, t).fst
+raw x_add : Tree := XInstr.Add(t, t).fst
+raw x_sub : Tree := XInstr.Sub(t, t).fst
+raw x_mul : Tree := XInstr.IMul(t, t).fst
+raw x_and : Tree := XInstr.And(t, t).fst
+raw x_or : Tree := XInstr.Or(t, t).fst
+raw x_xor : Tree := XInstr.Xor(t, t).fst
+raw x_add_imm : Tree := XInstr.AddImm32(t, t).fst
+raw x_sub_imm : Tree := XInstr.SubImm32(t, t).fst
+raw x_shl : Tree := XInstr.ShlImm(t, t).fst
+raw x_shr : Tree := XInstr.ShrImm(t, t).fst
+raw x_cmp : Tree := XInstr.Cmp(t, t).fst
+raw x_cmp_imm : Tree := XInstr.CmpImm32(t, t).fst
+raw x_jmp : Tree := XInstr.Jmp(t).fst
+raw x_jcc : Tree := XInstr.Jcc(t, t).fst
+raw op_imm : Tree := AnyOp.Imm(t).fst
+raw op_lit : Tree := AnyOp.Lit(t).fst
+raw op_add : Tree := AnyOp.Add.fst
+raw op_sub : Tree := AnyOp.Sub.fst
+raw op_mul : Tree := AnyOp.Mul.fst
+raw op_and : Tree := AnyOp.And.fst
+raw op_or : Tree := AnyOp.Or.fst
+raw op_xor : Tree := AnyOp.Xor.fst
+raw op_shl : Tree := AnyOp.Shl(t).fst
+raw op_shr : Tree := AnyOp.Shr(t).fst
+raw op_is : Tree := AnyOp.Is(t).fst

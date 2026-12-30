@@ -1,0 +1,21 @@
+// The compiler driver: untrusted passes and lowering, then one check of the code against the program that came in.
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../enum.disp"
+raw open use raw "lower.disp"
+raw open use raw "check.disp"
+raw open use raw "passes.disp"
+
+/// Lower `qs` to Stem((code, hints)) and check the code against `ps`. A leaf means `qs` is unsupported or the check failed.
+raw let checked := {ps, qs} => {
+	if let Stem(out) = lower(qs) { if (x86_checks(ps, entry_map(ps.head.snd.snd.fst), out)) { t(out) } else { t } } else { t }
+}
+raw compile := {ps} => checked(ps, ps)
+
+/// Optimize and compile. Passes keep every block's symbolic exit, so the one check of the code against `ps` covers them
+/// too. If it fails, check pass by pass, which rolls back only the wrong ones.
+raw build := {ids, ps} => {
+	let r := checked(ps, apply_passes(ids, ps))
+	if (is_leaf(r)) { compile(run_passes(ids, ps)) } else { r }
+}

@@ -167,10 +167,10 @@ raw impl U64 {
 
 // ---- Multiply mod 2^64: walk b's bits low to high carrying pair(acc, a << position);
 // a zero block of b only shifts a past it, and once a has shifted out nothing more is added.
-raw let rec bits_mul_go :: {d : Nat, z : Word, b : Word, st : Pair(U64, U64)} -> Pair(U64, U64) :=>
+raw let rec bits_mul_go :: {b : Word, z : Word, d : Nat, st : Pair(U64, U64)} -> Pair(U64, U64) :=>
 	if (st.snd == U64.zero) { st }
 	else if (b == z) { (st.fst, bits_shift_up(d, z, st.snd).fst) }
-	else if (is_fork(b)) { bits_mul_go(succ(d), z.fst, b.snd, bits_mul_go(succ(d), z.fst, b.fst, st)) }
+	else if (is_fork(b)) { bits_mul_go(b.snd, z.fst, succ(d), bits_mul_go(b.fst, z.fst, succ(d), st)) }
 	else { (U64.add(st.fst, st.snd), bits_shift_up(d, false, st.snd).fst) }
 
 // ---- Divide: long division over a's bits high to low with remainder r < b. Returns the
@@ -188,7 +188,7 @@ raw let rec bits_div_go :: {b : U64, z : Word, a : Word, r : U64} -> Pair(Word, 
 	}
 
 raw impl U64 {
-	mul :: {a : U64, b : U64} -> U64 :=> bits_mul_go(zero, U64.zero, b, (U64.zero, a)).fst
+	mul :: {a : U64, b : U64} -> U64 :=> bits_mul_go(b, U64.zero, zero, (U64.zero, a)).fst
 	/// pair(a / b, a % b); b must be nonzero (b = 0 gives pair(U64.max, a))
 	divmod_u :: {a : U64, b : U64} -> Pair(U64, U64) :=> bits_div_go(b, U64.zero, a, U64.zero)
 	div_u :: {a : U64, b : U64} -> U64 :=> U64.divmod_u(a, b).fst

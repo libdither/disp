@@ -1,0 +1,182 @@
+// Lowering of word blocks (`../wire/block.disp`) to register blocks and x86-64 code. Nothing here is trusted:
+// `check.disp` accepts or rejects the result. A leaf means the program is outside the supported shapes.
+//
+// Register maps are fixed at a block's first reference, so a forward edge needs no moves and a later edge
+// (a join or a back edge) gets a parallel copy before its jump. Branch arms cannot hold copies.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../x86/isa.disp"
+raw open use "select.disp"
+raw open use raw "x86.disp"
+
+/// The usable registers, and the argument registers RDI, RSI, RDX, RCX, by encoding.
+raw let pool := [0, 1, 2, 6, 7, 8, 9, 10, 11]
+raw let abi := [(0, t(7)), (1, t(6)), (2, t(2)), (3, t(1))]
+raw rec prefix := {n, xs} => if (is_zero(n)) { [] } else if let Fork(x, rest) = xs { cons(x, prefix(nat_pred(n), rest)) } else { [] }
+/// Parameter map of the entry block: the SysV argument registers.
+raw entry_map := {arity} => prefix(arity, abi)
+
+// ---- 1. Register locations: a list of (value ID, Stem(register))
+
+raw let rec assoc := {xs, k} => if let Fork(h, rest) = xs { if (h.fst == k) { t(h.snd) } else { assoc(rest, k) } } else { t }
+raw let reg_at := {loc, id} => if let Stem(r) = assoc(loc, id) { r } else { t }
+raw let rec taken := {loc, r} => if let Fork(h, rest) = loc { if (h.snd == t(r)) { true } else { taken(rest, r) } } else { false }
+raw let rec spare := {regs, loc} => if let Fork(r, rest) = regs { if (taken(loc, r)) { spare(rest, loc) } else { t(r) } } else { t }
+
+raw let rec uses := {x, id} =>
+	if let Fork(_o, q) = x { if (uses(q.fst, id)) { true } else { uses(q.snd, id) } } else { x == t(id) }
+raw let rec binds_use := {bs, id} => if let Fork(h, rest) = bs { if (uses(h.snd, id)) { true } else { binds_use(rest, id) } } else { false }
+/// Does body b mention value `id`?
+raw rec body_uses := {b, id} =>
+	if let Fork(h, q) = b {
+		if let Fork(_d, x) = h { if (uses(x, id)) { true } else { body_uses(q, id) } }
+		else if let Stem(c) = h { if (uses(c, id)) { true } else if (body_uses(q.fst, id)) { true } else { body_uses(q.snd, id) } }
+		else { body_uses(q, id) }
+	} else if let Stem(e) = b {
+		if let Fork(_l, bs) = e { binds_use(bs, id) } else if let Stem(x) = e { uses(x, id) } else { false }
+	} else { false }
+raw let rec live := {loc, b} =>
+	if let Fork(h, rest) = loc { let more := live(rest, b); if (body_uses(b, h.fst)) { cons(h, more) } else { more } } else { [] }
+
+// ---- 2. Edges
+
+raw let rec reads := {ms, r} => if let Fork(m, rest) = ms { if (m.snd == r) { true } else { reads(rest, r) } } else { false }
+raw let rec ready := {ms, all} => if let Fork(m, rest) = ms { if (reads(all, m.fst)) { ready(rest, all) } else { t(m) } } else { t }
+raw let rec drop_move := {ms, m} => if let Fork(h, rest) = ms { if (h == m) { rest } else { cons(h, drop_move(rest, m)) } } else { [] }
+raw let rec rename := {ms, r, tmp} =>
+	if let Fork(h, rest) = ms { cons((h.fst, if (h.snd == r) { tmp } else { h.snd }), rename(rest, r, tmp)) } else { [] }
+/// Write out a parallel copy [(target, source)] before `tail`, breaking cycles through register `tmp`.
+raw let rec copies := {ms, tmp, tail} =>
+	if (ms.is_nil) { tail }
+	else if let Stem(m) = ready(ms, ms) { ((m.fst, t(m.snd)), copies(drop_move(ms, m), tmp, tail)) }
+	else { let s := ms.head.snd; ((tmp, t(s)), copies(rename(ms, s, tmp), tmp, tail)) }
+
+/// The register bound to each parameter of an edge.
+raw let rec sources := {bs, loc} =>
+	if let Fork(h, rest) = bs {
+		if let Stem(id) = h.snd { if let Stem(r) = reg_at(loc, id) { if let Stem(more) = sources(rest, loc) { t(cons((h.fst, r), more)) } else { t } } else { t } } else { t }
+	} else { t([]) }
+raw let rec moves_to := {srcs, map} =>
+	if let Fork(h, rest) = srcs {
+		let more := moves_to(rest, map)
+		if let Stem(r) = reg_at(map, h.fst) { if (r == h.snd) { more } else { cons((r, h.snd), more) } } else { more }
+	} else { [] }
+/// First reference: keep each value where it is; a value bound twice gets a second register.
+raw let rec place := {srcs, map, loc} =>
+	if let Fork(h, rest) = srcs {
+		let r := if (taken(map, h.snd)) { spare(pool, append(map, loc)) } else { t(h.snd) }
+		if (is_leaf(r)) { t } else { place(rest, append(map, [(h.fst, r)]), loc) }
+	} else { t(map) }
+/// Moves, target map and extended maps of the edge to block l.
+raw let edge := {l, bs, loc, maps} =>
+	if let Stem(srcs) = sources(bs, loc) {
+		if let Stem(map) = assoc(maps, l) { t((moves_to(srcs, map), (map, maps))) }
+		else if let Stem(map) = place(srcs, [], loc) { t((moves_to(srcs, map), (map, cons((l, map), maps)))) }
+		else { t }
+	} else { t }
+
+// ---- 3. Bodies. A result is Stem((register body, maps))
+
+raw let jump_to := {l, map, next} => if (l == next) { t((l, map)) } else { (t, t((l, map))) }
+raw let done := t(t(t(0)))
+raw let before := {steps, r} => if let Stem(q) = r { t((append(steps, q.fst), q.snd)) } else { t }
+
+/// A branch arm: an edge without moves, or a value already in RAX.
+raw let arm := {e, loc, maps, jump} =>
+	if let Stem(q) = e {
+		if let Fork(l, bs) = q {
+			if let Stem((ms, (map, maps2))) = edge(l, bs, loc, maps) { if (ms.is_nil) { t((jump(l, map), maps2)) } else { t } } else { t }
+		} else if let Stem(x) = q { if let Stem(id) = x { if (reg_at(loc, id) == t(0)) { t((done, maps)) } else { t } } else { t } } else { t }
+	} else { t }
+
+raw let operand := {b, loc} =>
+	if let Stem(id) = b { let r := reg_at(loc, id); if (is_leaf(r)) { t } else { t(r) } } else { t(b) }
+
+raw let rec body := {b, loc, maps, next} =>
+	if let Fork(h, q) = b {
+		if let Fork(d, x) = h {
+			let after := live(loc, q)
+			if (not(body_uses(q, d))) { body(q, after, maps, next) }
+			else if let Stem(s) = x {
+				let r := reg_at(loc, s)
+				if (is_leaf(r)) { t } else { body(q, cons((d, r), after), maps, next) }
+			} else {
+				let (o, (a, y)) := x
+				if (o.fst == 0) {
+					if let Stem(r) = spare(pool, after) { before([(r, (o, (t, t)))], body(q, cons((d, t(r)), after), maps, next)) } else { t }
+				} else if let Stem(ra) = operand(a, loc) { if let Stem(rb) = operand(y, loc) {
+					if let Stem(r) = ra {
+						if (taken(after, r)) {
+							if let Stem(f) = spare(pool, loc) { before([(f, ra), (f, (o, (t(f), rb)))], body(q, cons((d, t(f)), after), maps, next)) } else { t }
+						} else { before([(r, (o, (ra, rb)))], body(q, cons((d, ra), after), maps, next)) }
+					} else { t }
+				} else { t } } else { t }
+			}
+		} else if let Stem(c) = h {
+			let (o, (a, y)) := c
+			if let Stem(ra) = operand(a, loc) { if let Stem(rb) = operand(y, loc) {
+				if let Stem((yes, maps1)) = arm(q.fst, loc, maps, {l, map} => t((l, map))) {
+					if let Stem((no, maps2)) = arm(q.snd, loc, maps1, {l, map} => jump_to(l, map, next)) { t(((t((o, (ra, rb))), (yes, no)), maps2)) } else { t }
+				} else { t }
+			} else { t } } else { t }
+		} else { t }
+	} else if let Stem(e) = b {
+		if let Fork(l, bs) = e {
+			if let Stem((ms, (map, maps2))) = edge(l, bs, loc, maps) {
+				let tmp := spare(pool, append(map, loc))
+				t((copies(ms, if let Stem(r) = tmp { r } else { 0 }, jump_to(l, map, next)), maps2))
+			} else { t }
+		} else if let Stem(x) = e { if let Stem(id) = x { if let Stem(r) = reg_at(loc, id) {
+			t((copies(if (r == 0) { [] } else { [(0, r)] }, t, done), maps))
+		} else { t } } else { t } } else { t }
+	} else { t }
+
+raw let rec blocks := {ps, maps, acc} =>
+	if let Fork(p, rest) = ps {
+		let (l, (_loop, (_arity, b))) := p
+		if let Stem(map) = assoc(maps, l) {
+			if let Stem((m, maps2)) = body(b, map, maps, succ(l)) { blocks(rest, maps2, cons((l, m), acc)) } else { t }
+		} else { t }
+	} else { t((reverse(acc), maps)) }
+
+// ---- 4. Code
+
+raw let rec size := {m} =>
+	if let Fork(h, q) = m { if let Stem(_c) = h { succ(succ(size(q.snd))) } else { succ(size(q)) } }
+	else if let Stem(e) = m { if let Fork(_l, _bs) = e { 0 } else { 1 } } else { 0 }
+raw let rec offsets := {ms, at_} =>
+	if let Fork(h, rest) = ms { cons((h.fst, at_), offsets(rest, raw_nat_add(at_, size(h.snd)))) } else { [] }
+
+raw let write := {d, x} =>
+	if let Stem(s) = x { mov_of(x86, d, s) }
+	else {
+		let ((k, arg), (_a, b)) := x
+		if let Stem(s) = b { (two_tag(x86, k), (reg(x86, d), reg(x86, s))) }
+		else if let Fork(lit, _z) = b { (lit_tag(x86, k), (reg(x86, d), lit.snd)) }
+		else if (is_leaf(k)) { imm_of(x86, d, arg) }
+		else { (shift_tag(x86, k), (reg(x86, d), arg)) }
+	}
+raw let compare := {l, b} => if let Stem(s) = b { cmp_of(x86, l, s) } else { cmp_imm_of(x86, l, b.fst.snd) }
+raw let offset := {e, pcs} => if let Stem(q) = e { if let Stem(pc) = assoc(pcs, q.fst) { pc } else { 0 } } else { 0 }
+
+raw let rec emit := {m, pcs, tail} =>
+	if let Fork(h, q) = m {
+		if let Fork(d, x) = h { cons(write(d, x), emit(q, pcs, tail)) }
+		else if let Stem(c) = h {
+			let (o, (a, b)) := c
+			if let Stem(l) = a { cons(compare(l, b), cons(jcc_of(x86, o.snd, offset(q.fst, pcs)), emit(q.snd, pcs, tail))) } else { tail }
+		} else { cons(jmp_of(x86, offset(q, pcs)), tail) }
+	} else if let Stem(e) = m { if let Fork(_l, _bs) = e { tail } else { cons(XInstr.Ret, tail) } } else { tail }
+raw let rec assemble := {ms, pcs} => if let Fork(h, rest) = ms { emit(h.snd, pcs, assemble(rest, pcs)) } else { [] }
+
+/// Compile a program [(label, (loop flag, (arity, body)))] to Stem((code, (register blocks, (maps, entry offsets)))).
+raw lower :=  {p} => {
+	let (l, (_loop, (arity, _b))) := p.head
+	if let Stem((ms, maps)) = blocks(p, [(l, entry_map(arity))], []) {
+		let pcs := offsets(ms, 0)
+		t((assemble(ms, pcs), (ms, (maps, pcs))))
+	} else { t }
+}

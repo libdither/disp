@@ -1,0 +1,58 @@
+// Word programs used by the tests: [(label, (loop flag, (arity, body)))], see `../wire/block_check.disp`.
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../wire/any_op.disp"
+
+raw op := {o, a, b} => (o, (a, b))
+raw v := {id} => t(id)
+raw lit := {n} => op(AnyOp.Lit(n), t, t)
+raw const := {n} => op(AnyOp.Imm(U64.of_nat(n)), t, t)
+raw goto := {l, bs} => t((l, bs))
+raw ret := {id} => t(t(v(id)))
+raw choose := {cc, a, b, yes, no} => (t(op(AnyOp.Is(cc), a, b)), (yes, no))
+
+/// a + b + c + d.
+raw sum4 := [(0, (false, (4, ((4, op(AnyOp.Add, v(0), v(1))), ((5, op(AnyOp.Add, v(4), v(2))), ((6, op(AnyOp.Add, v(5), v(3))), ret(6)))))))]
+
+/// acc = 0; while n != 0 { acc = if n is even { acc + (n << 2) } else { (acc ^ n) >> 1 }; n = n - 1 }; acc
+raw mix_loop := [
+	(0, (false, (1, ((1, const(0)), goto(1, [(0, v(0)), (1, v(1))]))))),
+	(1, (true, (2, choose(Cond.E, v(0), lit(0), goto(5, [(0, v(1))]), goto(2, [(0, v(0)), (1, v(1))]))))),
+	(2, (false, (2, ((2, const(1)), ((3, op(AnyOp.And, v(2), v(0))), choose(Cond.E, v(3), lit(0), goto(4, [(0, v(0)), (1, v(1))]), goto(3, [(0, v(0)), (1, v(1))]))))))),
+	(3, (false, (2, ((2, op(AnyOp.Xor, v(1), v(0))), ((3, op(AnyOp.Shr(1), v(2), t)), ((4, op(AnyOp.Sub, v(0), lit(1))), goto(1, [(0, v(4)), (1, v(3))]))))))),
+	(4, (false, (2, ((2, op(AnyOp.Shl(2), v(0), t)), ((3, op(AnyOp.Add, v(1), v(2))), ((4, op(AnyOp.Sub, v(0), lit(1))), goto(1, [(0, v(4)), (1, v(3))]))))))),
+	(5, (false, (1, ret(0))))
+]
+
+/// (a, b) swapped n times around a loop, then a - b: the back edge is a register cycle.
+raw swap_loop := [
+	(0, (false, (3, goto(1, [(0, v(0)), (1, v(1)), (2, v(2))])))),
+	(1, (true, (3, choose(Cond.E, v(2), lit(0), goto(3, [(0, v(0)), (1, v(1))]), goto(2, [(0, v(0)), (1, v(1)), (2, v(2))]))))),
+	(2, (false, (3, ((3, op(AnyOp.Sub, v(2), lit(1))), goto(1, [(0, v(1)), (1, v(0)), (2, v(3))]))))),
+	(3, (false, (2, ((2, op(AnyOp.Sub, v(0), v(1))), ret(2)))))
+]
+
+/// x = a * b + (a * b >> 3), with a repeated product, a copy and an unused value.
+raw redundant := [(0, (false, (2,
+	((2, op(AnyOp.Mul, v(0), v(1))), ((3, op(AnyOp.Mul, v(0), v(1))), ((4, v(3)), ((5, op(AnyOp.Xor, v(0), v(1))), ((6, op(AnyOp.Shr(3), v(4), t)), ((7, op(AnyOp.Add, v(2), v(6))), ret(7)))))))))
+)]
+
+/// `mix_loop` run k times in a row over ever new counters, as 5 * k + 1 blocks: a larger program with many joins.
+raw let rec mix_from := {k, l} =>
+	if (is_zero(k)) { [(l, (false, (2, ret(1))))] }
+	else {
+		let at_ := {i} => raw_nat_add(l, i)
+		let loop := goto(at_(1), [(0, v(4)), (1, v(3))])
+		append([
+			(l, (false, (2, ((2, const(7)), ((3, op(AnyOp.And, v(1), v(2))), ((4, op(AnyOp.Xor, v(0), v(1))), ((5, op(AnyOp.Add, v(4), v(3))), goto(at_(1), [(0, v(3)), (1, v(5))])))))))),
+			(at_(1), (true, (2, choose(Cond.E, v(0), lit(0), goto(at_(5), [(0, v(0)), (1, v(1))]), goto(at_(2), [(0, v(0)), (1, v(1))]))))),
+			(at_(2), (false, (2, ((2, const(1)), ((3, op(AnyOp.And, v(2), v(0))), choose(Cond.E, v(3), lit(0), goto(at_(4), [(0, v(0)), (1, v(1))]), goto(at_(3), [(0, v(0)), (1, v(1))]))))))),
+			(at_(3), (false, (2, ((2, op(AnyOp.Xor, v(1), v(0))), ((3, op(AnyOp.Shr(1), v(2), t)), ((4, op(AnyOp.Sub, v(0), lit(1))), loop)))))),
+			(at_(4), (false, (2, ((2, op(AnyOp.Shl(2), v(0), t)), ((3, op(AnyOp.Add, v(1), v(2))), ((4, op(AnyOp.Sub, v(0), lit(1))), loop))))))
+		], mix_from(nat_pred(k), at_(5)))
+	}
+raw mix_chain := {k} => mix_from(k, 0)

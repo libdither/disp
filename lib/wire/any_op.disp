@@ -1,0 +1,22 @@
+// The closed operation set of the structured block IR, tagged by dialect.
+// A stage mask is a sum of dialect bits: WORD = 1, CTL = 2, MACH = 4, X86 = 8.
+raw open use raw "../prelude.disp"
+raw open use raw "../enum.disp"
+raw open use raw "../x86/isa.disp"
+
+raw export Enum.idx("AnyOp", <
+	Imm : [U64], Lit : [Nat], Add, Sub, Mul, And, Or, Xor, Shl : [Nat], Shr : [Nat], Is : [Cond],
+	Bind, Choose, Goto, Return,
+	Jump,
+	Machine : [XInstr]
+>)
+
+raw export Enum.idx("Dialect", < Word, Ctl, Mach, X86 >)
+
+raw impl AnyOp {
+	/// The dialect an operation belongs to.
+	dialect :: {op : AnyOp} -> Dialect :=> {
+		let i := op.fst
+		if (nat_lt(i, 11)) { Dialect.Word } else if (nat_lt(i, 15)) { Dialect.Ctl } else if (i == 15) { Dialect.Mach } else { Dialect.X86 }
+	}
+}

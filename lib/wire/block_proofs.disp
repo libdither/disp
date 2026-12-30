@@ -1,0 +1,66 @@
+// A body and its symbolic exit run alike, so equal exits prove a rewrite or a register allocation.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use "block.disp"
+raw open use "block_sym.disp"
+let elab_settings := [("seed_depth", 8), ...elab_settings]
+
+/// `base` holds what a symbolic read finds below the bindings: nothing, or the entry value itself.
+let BaseOk := {alu : Alu, w : Look, o : Bool, base : Tree} => {k : Tree} -> Eq(look(base, k), value(if (o) { t(k) } else { t }, w, alu))
+let ReadOk := {alu : Alu, w : Look, o : Bool, base : Tree, Z : BaseOk(alu, w, o, base), s : Tree, k : Tree} -> Eq(look(moves(s, w, alu, base), k), value(read(s, k, o), w, alu))
+let ValOk := {alu : Alu, w : Look, o : Bool, base : Tree} => {s : Tree, x : Tree} -> Eq(value(x, look(moves(s, w, alu, base)), alu), value(sym(x, s, o), w, alu))
+let MovOk := {alu : Alu, w : Look, o : Bool, base : Tree} => {s : Tree, bs : Tree} -> Eq(moves(bs, look(moves(s, w, alu, base)), alu, t), moves(sym_moves(bs, s, o), w, alu, t))
+let ExecOk := {alu : Alu, w : Look, o : Bool, base : Tree, V : ValOk(alu, w, o, base), M : MovOk(alu, w, o, base), next : Next, b : Tree, s : Tree} ->
+	Eq(exec(b, moves(s, w, alu, base), alu, next), take(sym_exec(b, s, o), w, alu, next))
+
+/// Reading a bound environment is evaluating the symbolic read.
+read_ok : ReadOk := {alu, w, o, base, Z} => {
+	let rec go : {s : Tree, k : Tree} -> Eq(look(moves(s, w, alu, base), k), value(read(s, k, o), w, alu)) := {s, k} =>
+		if let Fork(h, rest) = s { if let Fork(p, x) = h { if (k == p) { qed } else { go(rest, k) } } else { Z(k) } } else { Z(k) }
+	go
+}
+
+/// Evaluating an operand is evaluating its substituted form.
+let ValWith := {alu : Alu, R : ReadOk, w : Look, o : Bool, base : Tree, Z : BaseOk(alu, w, o, base)} -> ValOk(alu, w, o, base)
+val_ok : ValWith := {alu, R, w, o, base, Z, s} => {
+	let rec go : {x : Tree} -> Eq(value(x, look(moves(s, w, alu, base)), alu), value(sym(x, s, o), w, alu)) := {x} =>
+		if let Fork(o2, q) = x { if let Fork(a, b) = q { seq(go(a), seq(go(b), qed)) } else { qed } }
+		else if let Stem(k) = x { R(alu, w, o, base, Z, s, k) } else { qed }
+	go
+}
+
+/// The same for a parallel copy.
+mov_ok : {alu : Alu, w : Look, o : Bool, base : Tree, V : ValOk(alu, w, o, base)} -> MovOk(alu, w, o, base) := {alu, w, o, base, V, s} => {
+	let rec go : {bs : Tree} -> Eq(moves(bs, look(moves(s, w, alu, base)), alu, t), moves(sym_moves(bs, s, o), w, alu, t)) := {bs} =>
+		if let Fork(h, rest) = bs { if let Fork(p, x) = h { seq(V(s, x), seq(go(rest), qed)) } else { qed } } else { qed }
+	go
+}
+
+/// Running a body is running its symbolic exit.
+exec_ok : ExecOk := {alu, w, o, base, V, M, next} => {
+	let rec go : {b : Tree, s : Tree} -> Eq(exec(b, moves(s, w, alu, base), alu, next), take(sym_exec(b, s, o), w, alu, next)) := {b, s} =>
+		if let Fork(h, q) = b {
+			if let Fork(i, x) = h { seq(V(s, x), go(q, ((i, sym(x, s, o)), s))) }
+			else if let Stem(c) = h { if let Fork(yes, no) = q {
+				seq(V(s, c), if (is_leaf(value(sym(c, s, o), w, alu))) { go(yes, s) } else { go(no, s) })
+			} else { qed } } else { go(q, s) }
+		} else if let Stem(e) = b {
+			if let Fork(l, bs) = e { seq(M(s, bs), qed) } else if let Stem(x) = e { seq(V(s, x), qed) } else { qed }
+		} else { qed }
+	go
+}
+
+/// Equal symbolic exits run alike.
+let ValFrom := {alu : Alu, w : Look, o : Bool, base : Tree, Z : BaseOk(alu, w, o, base)} -> ValOk(alu, w, o, base)
+let MovFrom := {alu : Alu, w : Look, o : Bool, base : Tree, V : ValOk(alu, w, o, base)} -> MovOk(alu, w, o, base)
+let BlockWith := {alu : Alu, X : ExecOk, V : ValFrom, M : MovFrom, r : Tree, next : Next, b1 : Tree, map : Tree, b2 : Tree, h : Eq(sym_exec(b1, map, false), sym_exec(b2, t, true))} ->
+	Eq(exec(b1, moves(map, look(r), alu, t), alu, next), exec(b2, r, alu, next))
+block_with : BlockWith := {alu, X, V, M, r, next, b1, map, b2, h} => {
+	let v1 := V(alu, look(r), false, t, {_k} => qed)
+	let v2 := V(alu, look(r), true, r, {_k} => qed)
+	seq(h, seq(X(alu, look(r), false, t, v1, M(alu, look(r), false, t, v1), next, b1, map), seq(X(alu, look(r), true, r, v2, M(alu, look(r), true, r, v2), next, b2, t), qed)))
+}
+// The pieces put together. Proof search uses the type of a proved lemma only where `as(T, lemma)` is applied to a variable;
+// a lemma passed on by itself is proved again. So lemmas are handed over as `{a} => as(T, lemma)(a)`.
+vals_ok : ValFrom := {alu, w, o, base, Z} => as(ValWith, val_ok)(alu, {a} => as(ReadOk, read_ok)(a), w, o, base, Z)
+block_ok : BlockOk := {alu, r, next, b1, map, b2, h} => as(BlockWith, block_with)(alu, {a} => as(ExecOk, exec_ok)(a), {a} => as(ValFrom, vals_ok)(a), {a} => as(MovFrom, mov_ok)(a), r, next, b1, map, b2, h)

@@ -1,0 +1,34 @@
+// How runs of a word program and of x86-64 code end, as outcomes of `../wire/refines.disp`.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../x86/isa.disp"
+raw open use "../wire/refines.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+/// How a source run ends: with a value or, as far as n blocks show, not at all. Word programs have no visible IO.
+raw source_out := {w} => if let Stem(v) = w { returned(v, t) } else { diverged(t) }
+/// How a machine run ends. A fault is no outcome, so it refines nothing.
+raw x86_out := {s} => if let Fork(tag, p) = s { if (tag == "Done") { returned(p, t) } else if (tag == "Fuel") { diverged(t) } else { t } } else { t }
+/// The machine returns the source value and leaves memory as it was.
+raw keeps := {mem : Tree} => {v : Tree, p : Tree} => Eq((v, mem), p)
+raw same_io := {a : Tree, b : Tree} => Eq(a, b)
+/// Status s of the machine refines outcome w of the source, whose run may go on forever.
+raw Refined := {mem : Tree, w : Tree} => {s : Tree} => Refines(keeps(mem), same_io, true, false, source_out(w), x86_out(s))
+/// The same for a source run that returned.
+raw Exact := {mem : Tree, w : Tree} => {s : Tree} => ExactRefines(keeps(mem), same_io, source_out(w), x86_out(s))
+raw returns := {w} => if let Stem(_v) = w { true } else { false }
+/// `out(n)` is the status after n steps: `Fuel` at first, and `Done` with whatever value the source returned at some point.
+raw Reached := {out : Tree -> Tree, mem : Tree, w : Tree} => {v : Tree, e : Eq(w, t(v))} -> Sigma(Tree, {n} => Eq(out(n), XStatus.Done(v, mem)))
+raw Some := {out : Tree -> Tree, P : Tree -> Type_0} => Sigma(Tree, {n} => Sigma(Tree, {s} => Pair(Eq(out(n), s), P(s))))
+raw RefinedT := {out : Tree -> Tree, z : Eq(out(0), XStatus.Fuel), mem : Tree, w : Tree, D : Reached(out, mem, w)} -> Some(out, Refined(mem, w))
+refined : RefinedT := {_out, z, mem, w} =>
+	if let Stem(v) = w { {D} => { let p := D(v, qed)
+		(p.fst, (XStatus.Done(v, mem), (p.snd, (qed, qed)))) } }
+	else if let Fork(_a, _b) = w { {_D} => (0, (XStatus.Fuel, (z, qed))) } else { {_D} => (0, (XStatus.Fuel, (z, qed))) }
+/// For a source run that returned, refining is refining exactly.
+raw let ExactT := {mem : Tree, w : Tree, r : Eq(returns(w), true), s : Tree, h : Refined(mem, w)(s)} -> Exact(mem, w)(s)
+let exact : ExactT := {_mem, w} => if let Stem(_v) = w { {_r, _s, h} => h } else if let Fork(_a, _b) = w { {r, _s, _h} => r } else { {r, _s, _h} => r }
+raw let WeakenT := {out : Tree -> Tree, P : Tree -> Type_0, Q : Tree -> Type_0, f : {s : Tree} -> P(s) -> Q(s), S : Some(out, P)} -> Some(out, Q)
+let weaken : WeakenT := {_out, _P, _Q, f, S} => (S.fst, (S.snd.fst, (S.snd.snd.fst, f(S.snd.fst, S.snd.snd.snd))))
+raw SharpenT := {out : Tree -> Tree, mem : Tree, w : Tree, r : Eq(returns(w), true), S : Some(out, Refined(mem, w))} -> Some(out, Exact(mem, w))
+sharpen : SharpenT := {out, mem, w, r, S} => weaken(out, Refined(mem, w), Exact(mem, w), exact(mem, w, r), S)

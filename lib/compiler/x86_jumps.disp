@@ -1,0 +1,82 @@
+// The step laws that `target.disp` asks of a target's comparisons, jumps and returns, for x86-64, on any machine that
+// performs the program.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "tags.disp"
+raw open use raw "x86.disp"
+raw open use "select.disp"
+raw open use "../wire/block.disp"
+raw open use "exits.disp"
+raw open use "check_spec.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+open use "x86_steps.disp"
+open use "x86_acts.disp"
+open use "x86_reach.disp"
+open use "fits_cases.disp"
+open use "target.disp"
+let elab_settings := [("seed_depth", 24), ...elab_settings]
+raw let _names := [word, decode_total, ops_total, is_reg, reg, look, value, When, skip, count, get_total, set_total, code_total, holds_total, nat_word, run_total]
+raw let _code := as(Fn1, Reg.code)
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _holds := as(Fn2, x86_cond_holds)
+
+/// What is known of a conditional jump to `yes`, for each value c of its condition b.
+raw Jumps := {f : Tree -> Step, alu : AluTotal, rs : Tree, fl : Tree, mem : Tree, pc : Tree, yes : Tree, b : Tree} =>
+	{c : Tree, e : Eq(b, c)} -> Eq(f(pc, alu, now(rs, fl, mem, pc)), (true, now(rs, fl, mem, if (c) { yes } else { succ(count(pc, 0)) })))
+/// After it the run goes on at one of two places. The case split on the condition stays inside the law of the jump.
+raw ForkT := {b : Tree, Y : Type_0, N : Type_0, K : When(b, Y, N), f : Tree -> Step, alu : AluTotal, rs : Tree, fl : Tree, mem : Tree, pc : Tree, yes : Tree, out : Tree, J : Jumps(f, alu, rs, fl, mem, pc, yes, b),
+	y : Y -> Halts(f, alu, now(rs, fl, mem, yes), out), n : N -> Halts(f, alu, now(rs, fl, mem, succ(count(pc, 0))), out)} -> Halts(f, alu, now(rs, fl, mem, pc), out)
+forked : ForkT := {b} =>
+	if (is_leaf(b)) { {_Y, _N, K, f, alu, rs, fl, mem, pc, yes, out, J, y, _n} => once(f, alu, rs, fl, mem, pc, rs, fl, yes, J(b, qed), out, y(K)) }
+	else { {_Y, _N, K, f, alu, rs, fl, mem, pc, _yes, out, J, _y, n} => once(f, alu, rs, fl, mem, pc, rs, fl, succ(count(pc, 0)), J(b, qed), out, n(K)) }
+raw JumpsT := {f : Tree -> Step, alu : AluTotal, prog : Tree, holds : Fn2, S : JccOps(f, alu, prog, holds), cc : Tree, to : Tree, more : Tree, pc : Tree, p : Eq(skip(pc, prog), ((x_jcc, (cc, to)), more)), rs : Tree, fl : Tree, mem : Tree} -> Jumps(f, alu, rs, fl, mem, pc, to, holds(cc, fl))
+jumps : JumpsT := {f, alu, prog, _holds, S, cc, to, more, pc, p, rs, fl, mem, _c, e} => seq(e, S(cc, to, more, pc, p, rs, fl, mem))
+/// The conditional jump after a comparison that left flags fl.
+raw JccR := {f : Tree -> Step, alu : AluTotal, prog : Tree, holds : Fn2, S : JccOps(f, alu, prog, holds), cc : Tree, to : Tree, more : Tree, r : Tree, w : Tree, fl : Tree,
+	K : When(holds(cc, fl), Reach(f, alu, prog)(skip(to, prog), r, w), Reach(f, alu, prog)(more, r, w)), v : Tree, e : Eq(w, t(v)), pc : Tree, p : Eq(skip(pc, prog), ((x_jcc, (cc, to)), more)), rs : Tree, A : Agree(rs, r), mem : Tree} ->
+	Halts(f, alu, now(rs, fl, mem, pc), XStatus.Done(v, mem))
+jcc_r : JccR := {f, alu, prog, holds, S, cc, to, more, r, w, fl, K, v, e, pc, p, rs, A, mem} => {
+	let next := succ(count(pc, 0))
+	let run := Reach(f, alu, prog)
+	forked(holds(cc, fl), run(skip(to, prog), r, w), run(more, r, w), K, f, alu, rs, fl, mem, pc, to, XStatus.Done(v, mem),
+		jumps(f, alu, prog, holds, S, cc, to, more, pc, p, rs, fl, mem),
+		{K} => K(v, e, to, qed, rs, A, fl, mem), {K} => K(v, e, next, skip_next(pc, prog, (x_jcc, (cc, to)), more, p), rs, A, fl, mem))
+}
+/// Instruction i compares x with y, and a conditional jump follows.
+raw BranchT := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, flags : Fn2, holds : Fn2, E : CondOps(ops, flags, holds), J : JccOps(f, alu, prog, holds), i : Tree, x : Tree, y : Tree, r : Tree,
+	C : {rest : Tree, pc : Tree, h : Eq(skip(pc, prog), (i, rest)), rs : Tree, A : Agree(rs, r), fl : Tree, mem : Tree} -> Eq(f(pc, alu, now(rs, fl, mem, pc)), (true, now(rs, flags(x, y), mem, succ(count(pc, 0))))),
+	cc : Tree, to : Tree, more : Tree, w : Tree, K : When(ops((op_is, cc), x, y), Reach(f, alu, prog)(skip(to, prog), r, w), Reach(f, alu, prog)(more, r, w))} -> Reach(f, alu, prog)((i, ((x_jcc, (cc, to)), more)), r, w)
+branch : BranchT := {f, alu, prog, _ops, flags, holds, E, J, i, x, y, r, C, cc, to, more, w, K, v, e, pc, p, rs, A, fl, mem} => {
+	let j := (x_jcc, (cc, to))
+	let fl2 := flags(x, y)
+	let pc2 := succ(count(pc, 0))
+	once(f, alu, rs, fl, mem, pc, rs, fl2, pc2, C((j, more), pc, p, rs, A, fl, mem), XStatus.Done(v, mem),
+		jcc_r(f, alu, prog, holds, J, cc, to, more, r, w, fl2, seq(E(cc, x, y), K), v, e, pc2, skip_next(pc, prog, i, (j, more), p), rs, A, mem))
+}
+raw CmpX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, flags : Fn2, holds : Fn2, E : CondOps(ops, flags, holds), J : JccOps(f, alu, prog, holds), S : CmpOps(f, alu, prog, flags)} -> CmpR(x86, prog, IsReg, ops, Reach(f, alu, prog))
+cmp_r : CmpX := {f, alu, prog, ops, flags, holds, E, J, S, l, g, s, gs, cc, to, more, r, w, K} =>
+	branch(f, alu, prog, ops, flags, holds, E, J, (x_cmp, (reg(x86, l), reg(x86, s))), look(r, l), look(r, s), r,
+		{rest, pc, h, rs, A, fl, mem} => seq(reg_code(l, g), seq(reg_code(s, gs), seq(A(l, g), seq(A(s, gs), S(reg(x86, l), reg(x86, s), rest, pc, h, rs, fl, mem))))), cc, to, more, w, K)
+raw CmpLitX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, flags : Fn2, holds : Fn2, E : CondOps(ops, flags, holds), J : JccOps(f, alu, prog, holds), S : CmpLitOps(f, alu, prog, ops, flags)} -> CmpLitR(x86, prog, IsReg, ops, Reach(f, alu, prog))
+cmp_lit_r : CmpLitX := {f, alu, prog, ops, flags, holds, E, J, S, l, g, n, cc, to, more, r, w, K} =>
+	branch(f, alu, prog, ops, flags, holds, E, J, (x_cmp_imm, (reg(x86, l), n)), look(r, l), ops((op_lit, n), t, t), r,
+		{rest, pc, h, rs, A, fl, mem} => seq(reg_code(l, g), seq(A(l, g), S(reg(x86, l), n, rest, pc, h, rs, fl, mem))), cc, to, more, w, K)
+/// Both together.
+raw BrX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, flags : Fn2, holds : Fn2, E : CondOps(ops, flags, holds), J : JccOps(f, alu, prog, holds), S : CmpOps(f, alu, prog, flags), L : CmpLitOps(f, alu, prog, ops, flags),
+	src : Tree, hints : Tree} -> Open({k} => BrR(k, ops, unit(src, prog, hints), Reach(f, alu, prog)))
+br_r : BrX := {f, alu, prog, ops, flags, holds, E, J, S, L, src, hints} =>
+	branches_ok(unit(src, prog, hints), IsReg, to_reg, ops, Reach(f, alu, prog), cmp_r(f, alu, prog, ops, flags, holds, E, J, S), cmp_lit_r(f, alu, prog, ops, flags, holds, E, J, L))
+raw GotoX := {f : Tree -> Step, alu : AluTotal, prog : Tree, S : JmpAct(f, alu, prog)} -> GotoR(x86, prog, Reach(f, alu, prog))
+goto_r : GotoX := {f, alu, prog, S, to, rest, _r, _w, K, v, e, pc, p, rs, A, fl, mem} =>
+	once(f, alu, rs, fl, mem, pc, rs, fl, to, S(to, rest, pc, p, rs, fl, mem), XStatus.Done(v, mem), K(v, e, to, qed, rs, A, fl, mem))
+/// A returned value can be replaced by an equal one.
+raw let SameT := {a : Tree, v : Tree, e : Eq(t(a), t(v)), G : Tree -> Type_0, g : G(a)} -> G(v)
+let same : SameT := {a, v} => if (a == v) { {_e, _G, g} => g } else { {e, _G, _g} => e }
+raw LeaveX := {f : Tree -> Step, alu : AluTotal, prog : Tree, S : RetAct(f, alu, prog)} -> LeaveR(x86, Reach(f, alu, prog))
+leave_r : LeaveX := {f, alu, prog, S, rest, r, v, e, pc, p, rs, A, fl, mem} =>
+	same(look(r, 0), v, e, {v} => Halts(f, alu, now(rs, fl, mem, pc), XStatus.Done(v, mem)), (succ(0), seq(S(rest, pc, p, rs, fl, mem), seq(A(0, qed), qed))))
