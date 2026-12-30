@@ -455,8 +455,27 @@ raw let select_extra_cert := {allowed, init_deps, pool, T, v, pf, pf_row} =>
 	if let Stem((c, _src)) = select_extra_cert_with("default", t, t, allowed, init_deps, pool, T, v, pf, pf_row) { t(c) }
 	else { t }
 
+/// Longer lists of facts, for when the mandatory reads are not enough. Most often only the types that the claim mentions are
+/// missing. The facts below the reads are checked with them anyway. Shrinking a list would replay the proof many times.
+raw let longer_deps := {deps, pf_row, pool, T} => {
+	let with := {certs} => {
+		let new := exclude_certs(filter_fitting(edges_union_row(deps, pf_row), certs), deps)
+		if (new.is_nil) { [] } else { [raw_append(deps, new)] }
+	}
+	let types := filter_certs(pool, {c} => Cert.ty(c) == Type_0 && occurs(Cert.val(c), T))
+	raw_append(with(types), with(expand_pool_deps(deps, [])))
+}
+
+/// The certificate with the first of these lists of facts that the proof passes with.
+raw let rec first_atomic := {allowed, T, v, pf, pf_row, lists} =>
+	if (lists.is_nil) { t }
+	else {
+		let cert := try_atomic(allowed, T, v, pf, pf_row, lists.head)
+		if (is_stem(cert)) { cert } else { first_atomic(allowed, T, v, pf, pf_row, lists.tail) }
+	}
+
 /// Build and verify an atomic `Cert` for `(T, v)` with proof `pf`.
-/// Keeps all mandatory `direct` reads and pulls only minimal weakest-row extra certs from `pool`.
+/// Keeps all mandatory `direct` reads and pulls only minimal weakest-row extra certs from `pool`, if longer lists do not work.
 raw let certify_entry := {allowed, direct, pool, T, v, pf} => {
 	let pf_row := proof_row(pf)
 	let base_row := edges_union_row(direct, pf_row)
@@ -467,6 +486,7 @@ raw let certify_entry := {allowed, direct, pool, T, v, pf} => {
 			else { match_pi_deps(reqs, assume_certs(direct, empty_env), pool, []) }
 		let init_deps := raw_append(extra_pi, direct)
 		if let Stem(cert) = try_atomic(allowed, T, v, pf, pf_row, init_deps) { t(cert) }
+		else if let Stem(cert) = first_atomic(allowed, T, v, pf, pf_row, longer_deps(init_deps, pf_row, pool, T)) { t(cert) }
 		else if let Stem(cert) = select_extra_cert(allowed, init_deps, pool, T, v, pf, pf_row) {
 			if (check_cert(cert) == true) { t(cert) } else { t }
 		} else { t }
@@ -542,6 +562,37 @@ raw let checkpoint := {v} => IO.bind(IO.gc_tick, {_} => IO.pure(v))
 raw let checkpoint_cert := {c} =>
 	if (is_fork(c)) { IO.bind(IO.gc_tick, {_} => IO.pure(c)) } else { IO.pure(c) }
 
+/// `certs` and everything they depend on, each once and before what it depends on.
+raw let rec with_deps := {certs, seen} =>
+	if (certs.is_nil) { seen }
+	else {
+		let c := certs.head
+		with_deps(certs.tail, if (raw_mem(seen, c)) { seen } else { cons(c, with_deps(Cert.deps(c), seen)) })
+	}
+
+/// `edges_all_valid`, with a tick before each certificate. Run it before anything that uses the imports: each one is then
+/// replayed in a step of its own, and `ROOT_MEMO` keeps the result.
+raw let edges_all_valid_io := {allowed, edges} => {
+	let rec valid := {certs} =>
+		if (certs.is_nil) { IO.pure(true) }
+		else {
+			c <- checkpoint_cert(certs.head)
+			if (row_subset(Cert.row(c), allowed) && check_cert(c) == true) { valid(certs.tail) } else { IO.pure(false) }
+		}
+	valid(raw_rev(with_deps(edges, [])))
+}
+
+/// `first_atomic`, with a tick before each check.
+raw let rec first_atomic_io := {allowed, T, v, pf, pf_row, lists} =>
+	if (lists.is_nil) { IO.pure(t) }
+	else {
+		ok <- if let Stem(c0) = make_atomic(allowed, T, v, pf, pf_row, lists.head) {
+			c <- checkpoint_cert(c0)
+			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
+		} else { IO.pure(t) }
+		if (is_stem(ok)) { IO.pure(ok) } else { first_atomic_io(allowed, T, v, pf, pf_row, lists.tail) }
+	}
+
 /// Verify one atomic `Cert` in `IO`, lazily expanding `fit_edges` only when `direct` does not suffice,
 /// and reporting `(cert_opt, t_init, t_done, used_extra, fit_opt_next, direct_only)`.
 raw let certify_entry_profiled_io := {extra_mode, stage_certs_opt, allowed, direct, mod_edges, done_rev, fit_opt, T, v, pf, profile} => {
@@ -560,11 +611,7 @@ raw let certify_entry_profiled_io := {extra_mode, stage_certs_opt, allowed, dire
 		let extra_pi := if (not(need_pi_pool)) { [] }
 			else { match_pi_deps(reqs, direct_env, raw_append(fit1.fst, done_rev), []) }
 		let init_deps := raw_append(extra_pi, direct)
-		let init_opt := make_atomic(allowed, T, v, pf, pf_row, init_deps)
-		init_ok <- if let Stem(c0) = init_opt {
-			c <- checkpoint_cert(c0)
-			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
-		} else { IO.pure(t) }
+		init_ok <- first_atomic_io(allowed, T, v, pf, pf_row, [init_deps])
 		t_init <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
 		// A pool lookup that found nothing can still change after an edit.
 		if (is_stem(init_ok)) { IO.pure((init_ok, t_init, t_init, 0, fit1, not(need_pi_pool))) }
@@ -573,7 +620,12 @@ raw let certify_entry_profiled_io := {extra_mode, stage_certs_opt, allowed, dire
 				else { t(expand_pool_deps(filter_fitting(allowed, mod_edges), [])) }
 			let pool := raw_append(fit2.fst, done_rev)
 			let mod_local := t(raw_append(mod_edges, done_rev))
-			if let Stem((c1, src_tag)) = select_extra_cert_with(extra_mode, stage_certs_opt, mod_local, allowed, init_deps, pool, T, v, pf, pf_row) {
+			let longer := if (extra_mode == "default") { longer_deps(init_deps, pf_row, pool, T) } else { [] }
+			longer_ok <- first_atomic_io(allowed, T, v, pf, pf_row, longer)
+			if (is_stem(longer_ok)) {
+				t_done <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
+				IO.pure((longer_ok, t_init, t_done, 2, fit2, false))
+			} else if let Stem((c1, src_tag)) = select_extra_cert_with(extra_mode, stage_certs_opt, mod_local, allowed, init_deps, pool, T, v, pf, pf_row) {
 				c <- checkpoint_cert(c1)
 				let final_ok := if (check_cert(c) == true) { t(c) } else { t }
 				t_done <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
@@ -597,12 +649,9 @@ raw let certify_entry_io := {allowed, direct, pool, T, v, pf} => {
 		let extra_pi := if (reqs.is_nil) { [] }
 			else { match_pi_deps(reqs, assume_certs(direct, empty_env), pool, []) }
 		let init_deps := raw_append(extra_pi, direct)
-		let init_opt := make_atomic(allowed, T, v, pf, pf_row, init_deps)
-		init_ok <- if let Stem(c0) = init_opt {
-			c <- checkpoint_cert(c0)
-			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
-		} else { IO.pure(t) }
-		if (is_stem(init_ok)) { IO.pure(init_ok) }
+		init_ok <- first_atomic_io(allowed, T, v, pf, pf_row, [init_deps])
+		longer_ok <- if (is_stem(init_ok)) { IO.pure(init_ok) } else { first_atomic_io(allowed, T, v, pf, pf_row, longer_deps(init_deps, pf_row, pool, T)) }
+		if (is_stem(longer_ok)) { IO.pure(longer_ok) }
 		else if let Stem(c1) = select_extra_cert(allowed, init_deps, pool, T, v, pf, pf_row) {
 			c <- checkpoint_cert(c1)
 			IO.pure(if (check_cert(c) == true) { t(c) } else { t })
@@ -911,10 +960,8 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 	}
 	let finish_io := {proposed} => {
 		verified <- if let Stem((claims, proofs)) = proposed {
-			certs_o <- verify_entries_io(row, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, [], 0)
-			if let Stem(certs) = certs_o {
-				IO.pure(if (edges_all_valid(row, mod_edges)) { t(certs) } else { t })
-			} else { IO.pure(t) }
+			edges_ok <- edges_all_valid_io(row, mod_edges)
+			if (edges_ok) { verify_entries_io(row, mod_edges, fit_edges, claims, proofs, dep_lists, has_per_entry, [], 0) } else { IO.pure(t) }
 		} else { IO.pure(t) }
 		if let Stem(certs) = verified { IO.pure(("Ok", certs)) }
 		else {
@@ -1062,10 +1109,15 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 				let old := if let Stem(xs) = raw_assoc_lookup(previous.fst, key) { xs } else { [] }
 				reuse_prefix(entries, dep_lists, old, [], [], 0, [], eligible)
 			} else { (entries, dep_lists, [], [], 0, t, eligible) }
-			result <- verify_policy_entries_io(
-				cur_path, pol_res.snd, row, depth, fuel, mod_edges, search_edges,
-				todo, pending, has_per_entry, prior_rev, done_rev, prefix_len, t, t, profile, revision, resumable
-			)
+			te0 <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
+			edges_ok <- edges_all_valid_io(row, mod_edges)
+			te1 <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
+			result <- if (edges_ok) {
+				verify_policy_entries_io(
+					cur_path, pol_res.snd, row, depth, fuel, mod_edges, search_edges,
+					todo, pending, has_per_entry, prior_rev, done_rev, prefix_len, t, t, profile, revision, resumable
+				)
+			} else { IO.pure(("Err", t)) }
 			let diagnose := {resume} => {
 				let (claims, deps, prior, done, n) := if let Stem(ctx) = resume { ctx } else { (entries, dep_lists, [], [], 0) }
 				let fit_edges := expand_pool_deps(search_edges, [])
@@ -1076,10 +1128,7 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 			if (result.fst != "Ok") { diagnose(result.snd) }
 			else {
 				let (certs, next) := result.snd
-				te0 <- if (profile) { IO.monotonic_ns } else { IO.pure("") }
-				let edges_ok := edges_all_valid(row, mod_edges)
-				_ <- if (profile && edges_ok) {
-					te1 <- IO.monotonic_ns
+				_ <- if (profile) {
 					_ <- if (is_stem(previous)) {
 						let (hits, prefix) := if let Stem((_, _, h, p, _)) = next { (h, p) } else { (0, 0) }
 						let total := raw_len(certs)
@@ -1093,10 +1142,8 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 						raw_nat_to_str(raw_len(mod_edges))
 					]))
 				} else { IO.pure(t) }
-				if (edges_ok) {
-					let saved := if let Stem((_, rev, _)) = next { [(key, raw_rev(rev))] } else { [] }
-					IO.pure(("Ok", certs, saved))
-				} else { diagnose(t) }
+				let saved := if let Stem((_, rev, _)) = next { [(key, raw_rev(rev))] } else { [] }
+				IO.pure(("Ok", certs, saved))
 			}
 		}
 	}
