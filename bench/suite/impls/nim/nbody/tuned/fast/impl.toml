@@ -1,0 +1,7 @@
+entry = "main.nim"
+sources = ["main.nim"]
+tracks = ["tuned"]
+variant = "fast"
+badges = []
+backends = ["nim"]
+profiles = ["opt"]

@@ -1,0 +1,7 @@
+entry = "main.swift"
+sources = ["main.swift"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["swiftc"]
+profiles = ["opt"]
