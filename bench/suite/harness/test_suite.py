@@ -2057,5 +2057,168 @@ class TestMultiVariantAndCache(unittest.TestCase):
             self.assertIn(dev_cid, plan2["cached_skipped"])
 
 
+class TestStage0SwarmInfra(unittest.TestCase):
+    def test_all_langs_pass_manifest_and_assurance_gate(self) -> None:
+        import gate  # type: ignore[import-not-found]
+
+        rep = gate.check_manifests(None, None)
+        self.assertTrue(rep["passed"], rep["errors"])
+        self.assertGreaterEqual(len(rep["checked_langs"]), 17)
+
+    def test_runner_reliability_helpers(self) -> None:
+        caps = runner.HostCaps(
+            machine={},
+            load1=0.2,
+            temp_sensor=None,
+            temp_c=None,
+            freq_sensor=None,
+            throttle_sensor=None,
+            taskset_path=None,
+            pin_cpus="",
+            pin0_cpu=0,
+            use_systemd=False,
+            systemd_no_expand=False,
+            use_pmu=True,
+            use_pmu_extended=False,
+            pmu_mode="split",
+            strip_path=None,
+            disp_bin=None,
+        )
+        self.assertEqual(runner._pmu_group_for_round(caps, 0), "core4")
+        self.assertEqual(runner._pmu_group_for_round(caps, 1), "aux4")
+        self.assertEqual(runner._pmu_group_for_round(caps, 2), "core4")
+
+        caps.pmu_mode = "legacy6"
+        self.assertEqual(runner._pmu_group_for_round(caps, 1), "core6")
+
+        # Tight samples do not need extra rounds; noisy samples do.
+        self.assertFalse(runner._block_needs_more_rounds({"a": [1000, 1002, 999, 1001, 1000]}, 2.0))
+        self.assertTrue(runner._block_needs_more_rounds({"a": [1000, 1450, 820, 1300, 900]}, 2.0))
+
+        # JIT tail CV distinguishes converged vs still-warming series.
+        converged = runner._jit_tail_cv_pct([5000, 2200, 1100, 1010, 1005, 1002, 1004, 1001])
+        warming = runner._jit_tail_cv_pct([5000, 4000, 3000, 2200, 1800, 1400, 1100, 900])
+        self.assertIsNotNone(converged)
+        self.assertIsNotNone(warming)
+        assert converged is not None and warming is not None
+        self.assertLess(converged, 1.0)
+        self.assertGreater(warming, 10.0)
+
+    def test_measure_non_multiplexed_pmu_groups(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="bench_pmu4_") as td:
+            mbin = runner._compile_measure_helper(Path(td))
+            for grp, req_key, null_key in (
+                ("core4", "cache_misses", "cache_references"),
+                ("aux4", "cache_references", "cache_misses"),
+            ):
+                proc = subprocess.run(
+                    [str(mbin), "--pmu-group", grp, "--", sys.executable, "-c", "sum(i*i for i in range(50000))"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=30,
+                )
+                data = json.loads(proc.stdout.strip().splitlines()[-1])
+                self.assertEqual(data["exit_code"], 0)
+                pmu = data["pmu"]
+                self.assertIsNone(pmu[null_key])
+                if pmu["pmu_hw_active"] > 0:
+                    self.assertEqual(pmu["pmu_hw_active"], 4)
+                    self.assertIsNotNone(pmu[req_key])
+                    self.assertGreaterEqual(pmu["pmu_min_coverage"], 0.99)
+
+    def test_tier5_sanitizer_catches_seeded_ub_and_passes_clean_c(self) -> None:
+        c_lang = schema.load_lang(schema.LANGS_DIR / "c")
+        gcc_b = c_lang.backends["gcc"]
+        opt_p = gcc_b.profiles["opt"]
+        if schema.probe_backend(c_lang, gcc_b) is None:
+            self.skipTest("gcc not available")
+
+        # 1. Clean C helloworld passes Tier 5 sanitizer build + execution.
+        rep_clean = verify.run_verification(
+            langs=["c"],
+            backends=["gcc"],
+            tasks=["helloworld"],
+            tracks=["strict-algo"],
+            profiles=["opt"],
+            tiers={1, 5},
+            fuzz_count=2,
+        )
+        self.assertTrue(rep_clean["all_passed"], rep_clean)
+        t5 = rep_clean["results"][0]["tiers"]["5"]
+        self.assertTrue(t5["applicable"])
+        self.assertTrue(t5["passed"])
+
+        # 2. Seeded signed-overflow UB C program is caught by Tier 5 ASan+UBSan.
+        with tempfile.TemporaryDirectory(prefix="bench_ub_seed_") as td:
+            wd = Path(td)
+            src = wd / "main.c"
+            src.write_text(
+                "#include <limits.h>\n#include <stdio.h>\n"
+                "int main(void) { volatile int x = INT_MAX; int y = x + 1; printf(\"%d\\n\", y); return 0; }\n"
+            )
+            fake_impl = schema.ImplSpec(
+                lang="c", task="helloworld", track="strict-algo", root_dir=wd, entry=src, sources=[src]
+            )
+            applicable, ok_b, _, rcmd, renv, berr = verify.build_sanitizer_impl(
+                c_lang, gcc_b, opt_p, fake_impl, wd / "run", disp_bin=None, mem_max="1G", timeout_s=30
+            )
+            self.assertTrue(applicable)
+            self.assertTrue(ok_b, berr)
+            ok_run, _, err_run = verify.execute_vector(
+                rcmd, "", b"", cwd=wd / "run", mem_max="1G", timeout_s=15, extra_env=renv
+            )
+            self.assertFalse(ok_run, "UBSan must abort on signed integer overflow")
+            self.assertIn("78", err_run)
+
+    def test_queue_host_gating_and_exclusive_lock(self) -> None:
+        import fcntl
+        import measure_queue as bq  # type: ignore[import-not-found]
+
+        ok, reasons = bq.check_host_ready(
+            {"load1": 0.4, "mem_avail_mb": 8192, "governor": "performance"},
+            max_load=1.0,
+            min_free_mem_mb=2048,
+            allow_powersave=False,
+        )
+        self.assertTrue(ok, reasons)
+
+        ok_bad, reasons_bad = bq.check_host_ready(
+            {"load1": 3.5, "mem_avail_mb": 512, "governor": "powersave"},
+            max_load=1.0,
+            min_free_mem_mb=2048,
+            allow_powersave=False,
+        )
+        self.assertFalse(ok_bad)
+        self.assertEqual(len(reasons_bad), 3)
+
+        with tempfile.TemporaryDirectory(prefix="bench_queue_lock_") as td:
+            lp = Path(td) / "m.lock"
+            logp = Path(td) / "q.jsonl"
+            with lp.open("a+") as fh:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    rc = bq.run_serialized(
+                        [sys.executable, "-c", "print('hi')"],
+                        lock_path=lp,
+                        log_path=logp,
+                        allow_noisy=True,
+                        nonblocking_lock=True,
+                    )
+                    self.assertEqual(rc, 3)
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+            rc_ok = bq.run_serialized(
+                [sys.executable, "-c", "print('hi')"],
+                lock_path=lp,
+                log_path=logp,
+                allow_noisy=True,
+                nonblocking_lock=True,
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue(logp.is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

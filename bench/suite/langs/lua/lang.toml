@@ -50,3 +50,22 @@ multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do luac -p \"$f\" || exit 1; do
 [backends.lua.profiles.opt]
 kind = "interp"
 run_cmd = ["lua", "{src}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.luajit.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 95000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.lua.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 30000
+speculative_jit = false
+known_miscompile_class = "minimal"

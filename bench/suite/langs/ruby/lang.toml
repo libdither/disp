@@ -52,3 +52,16 @@ run_cmd = ["ruby", "{src}"]
 kind = "interp"
 run_cmd = ["ruby", "--yjit", "{src}"]
 run_jit_warmup_cmd = ["ruby", "--yjit", "{src}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "arbitrary-precision"
+race_freedom = "gc-safe-races"
+
+[backends.ruby.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 420000
+speculative_jit = true
+known_miscompile_class = "moderate"

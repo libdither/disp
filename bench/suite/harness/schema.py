@@ -27,17 +27,37 @@ VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 
 @dataclass
+class LangAssurance:
+    memory_model: str = "manual-ub"        # manual-ub | manual-checked | gc | ownership-affine | verified-kernel
+    type_soundness: str = "weak-static"    # dynamic | weak-static | sound-static | dependent-verified
+    null_safety: str = "nullable-ub"       # nullable-ub | nullable-runtime | option-typed
+    int_overflow: str = "signed-ub"        # signed-ub | wrapping | checked-trap | arbitrary-precision
+    race_freedom: str = "unchecked"        # unchecked | gc-safe-races | static-send-sync | pure-or-verified
+
+
+@dataclass
+class BackendAssurance:
+    compiler_verified: str = "mature-audited"  # mechanized | small-kernel | mature-audited | experimental-or-jit
+    tcb_loc: int = 1_000_000
+    speculative_jit: bool = False
+    known_miscompile_class: str = "low"        # verified | minimal | low | moderate | elevated
+
+
+@dataclass
 class ProfileSpec:
     name: str
     kind: str  # "check" | "compile" | "interp"
     build_cmd: list[str] = field(default_factory=list)
     multi_build_cmd: list[str] = field(default_factory=list)
     incr_build_cmd: list[str] = field(default_factory=list)
+    sanitizer_build_cmd: list[str] = field(default_factory=list)
     run_cmd: list[str] = field(default_factory=list)
     run_jit_warmup_cmd: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     unsafe: bool = False
     requires_verified_source: bool = False
+    ub_checks_enabled: str = "partial"  # none | partial | full
+    aggressive_opt: bool = False
 
 
 @dataclass
@@ -50,6 +70,7 @@ class BackendSpec:
     cache_env: dict[str, str] = field(default_factory=dict)
     incr_cache_env: dict[str, str] = field(default_factory=dict)
     profiles: dict[str, ProfileSpec] = field(default_factory=dict)
+    assurance: BackendAssurance = field(default_factory=BackendAssurance)
 
 
 @dataclass
@@ -74,6 +95,7 @@ class LangSpec:
     policy: PolicySpec
     backends: dict[str, BackendSpec]
     stress_emitters: dict[str, Path] = field(default_factory=dict)
+    assurance: LangAssurance = field(default_factory=LangAssurance)
 
     def emitter_for(self, task_id: str) -> Path | None:
         p = self.stress_emitters.get(task_id)
@@ -183,21 +205,40 @@ def load_lang(lang_dir: Path) -> LangSpec:
         allowed_shared_libs_strict=list(pol_raw.get("allowed_shared_libs_strict", [])),
         allowed_shared_libs_idiomatic=list(pol_raw.get("allowed_shared_libs_idiomatic", [])),
     )
+    lang_assur_raw = data.get("assurance") or {}
+    lang_assurance = LangAssurance(
+        memory_model=str(lang_assur_raw.get("memory_model", "manual-ub")),
+        type_soundness=str(lang_assur_raw.get("type_soundness", "weak-static")),
+        null_safety=str(lang_assur_raw.get("null_safety", "nullable-ub")),
+        int_overflow=str(lang_assur_raw.get("int_overflow", "signed-ub")),
+        race_freedom=str(lang_assur_raw.get("race_freedom", "unchecked")),
+    )
     backends: dict[str, BackendSpec] = {}
     for b_id, b_raw in data.get("backends", {}).items():
+        b_assur_raw = b_raw.get("assurance") or {}
+        b_assurance = BackendAssurance(
+            compiler_verified=str(b_assur_raw.get("compiler_verified", "mature-audited")),
+            tcb_loc=int(b_assur_raw.get("tcb_loc", 1_000_000)),
+            speculative_jit=bool(b_assur_raw.get("speculative_jit", False)),
+            known_miscompile_class=str(b_assur_raw.get("known_miscompile_class", "low")),
+        )
         profiles: dict[str, ProfileSpec] = {}
         for p_id, p_raw in b_raw.get("profiles", {}).items():
+            default_ub = "none" if (p_id == "unsafe" or lang_assurance.memory_model == "manual-ub") else "partial"
             profiles[p_id] = ProfileSpec(
                 name=p_id,
                 kind=p_raw.get("kind", "compile"),
                 build_cmd=list(p_raw.get("build_cmd", [])),
                 multi_build_cmd=list(p_raw.get("multi_build_cmd", [])),
                 incr_build_cmd=list(p_raw.get("incr_build_cmd", [])),
+                sanitizer_build_cmd=list(p_raw.get("sanitizer_build_cmd", [])),
                 run_cmd=list(p_raw.get("run_cmd", [])),
                 run_jit_warmup_cmd=list(p_raw.get("run_jit_warmup_cmd", [])),
                 env=dict(p_raw.get("env", {})),
                 unsafe=bool(p_raw.get("unsafe", p_id == "unsafe")),
                 requires_verified_source=bool(p_raw.get("requires_verified_source", False)),
+                ub_checks_enabled=str(p_raw.get("ub_checks_enabled", default_ub)),
+                aggressive_opt=bool(p_raw.get("aggressive_opt", p_id in ("max", "unsafe"))),
             )
         backends[b_id] = BackendSpec(
             id=b_id,
@@ -208,6 +249,7 @@ def load_lang(lang_dir: Path) -> LangSpec:
             cache_env=dict(b_raw.get("cache_env", {})),
             incr_cache_env=dict(b_raw.get("incr_cache_env", {})),
             profiles=profiles,
+            assurance=b_assurance,
         )
     emitter_rel = data.get("stress_emitter")
     emitter = (lang_dir / emitter_rel) if emitter_rel else None
@@ -231,6 +273,7 @@ def load_lang(lang_dir: Path) -> LangSpec:
         policy=policy,
         backends=backends,
         stress_emitters=emitters_map,
+        assurance=lang_assurance,
     )
 
 

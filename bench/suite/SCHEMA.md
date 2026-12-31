@@ -23,11 +23,17 @@ A benchmark cell is uniquely keyed by:
 id = "c"
 label = "C"
 family = "systems"            # disp | verified | systems | functional | compiled-gc | jit | scripting
-safety_tier = 0               # 0..4 (T0=manual/UB, T1=mem-safe dyn, T2=static safe, T3=zero-gc safe, T4=verified)
 runtime_kind = "aot"          # aot | jit | interp
 source_extensions = [".c", ".h"]
-nix_shell = "c"               # devShell name in bench/suite/flake.nix
+nix_shell = "c"               # auto-discovered from langs/<lang>/shell.nix by flake.nix
 stress_emitter = "stress_emitter.py"
+
+[assurance]
+memory_model = "manual-ub"          # manual-ub | manual-checked | gc | ownership-affine | verified-kernel
+type_soundness = "weak-static"      # dynamic | weak-static | sound-static | dependent-verified
+null_safety = "nullable-ub"         # nullable-ub | nullable-runtime | option-typed
+int_overflow = "signed-ub"          # signed-ub | wrapping | checked-trap | arbitrary-precision
+race_freedom = "unchecked"          # unchecked | gc-safe-races | static-send-sync | pure-or-verified
 
 [stress_emitters]             # per-task compile-stress emitters (falls back to stress_emitter for scale_funcs)
 scale_funcs = "stress_emitter.py"
@@ -47,6 +53,12 @@ arches = ["x86_64", "aarch64"]
 version_cmd = ["gcc", "--version"]
 cache_env = { CCACHE_DISABLE = "1" }
 
+[backends.gcc.assurance]
+compiler_verified = "mature-audited"  # mechanized | small-kernel | mature-audited | experimental-or-jit
+tcb_loc = 2500000
+speculative_jit = false
+known_miscompile_class = "low"        # verified | minimal | low | moderate | elevated
+
 [backends.gcc.profiles.check]
 kind = "check"
 build_cmd = ["gcc", "-fsyntax-only", "-std=gnu17", "{src}"]
@@ -58,14 +70,24 @@ run_cmd = ["{out}"]
 
 [backends.gcc.profiles.opt]
 kind = "compile"
+sanitizer_build_cmd = ["gcc", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
 run_cmd = ["{out}"]
 
 [backends.gcc.profiles.max]
 kind = "compile"
+aggressive_opt = true
 build_cmd = ["gcc", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm"]
 run_cmd = ["{out}"]
 ```
+
+### Pluggable Per-Language Nix Shells (`langs/<lang>/shell.nix`)
+Each language directory provides a self-contained `shell.nix` returning `{ pkgs, isX86 }: [...]`.
+`bench/suite/flake.nix` auto-discovers every `langs/<lang>/shell.nix` and merges `harnessPkgs` into each per-language devShell so parallel onboarding and compiler workers never edit `flake.nix`.
+
+### Worker Acceptance Gate & Serialized Measurement Queue
+- `python bench/suite/harness/gate.py --lang <L>`: validates manifests/assurance metadata, `shell.nix`, zero-trust Tiers 0–5 (including Tier 5 dynamic ASan+UBSan and single-file leaf-edit isolation), `BENCH_ITERS` JIT protocol, and optional git ownership prefixes.
+- `python bench/suite/harness/measure_queue.py --max-load 1.0 --wait-quiet-s 600 -- python bench/suite/harness/runner.py ...`: serializes timed campaigns via `flock` and waits for a quiet host with sufficient free RAM.
 
 ### Template Placeholders for `build_cmd` / `run_cmd` / `multi_build_cmd`
 - `{src}`: primary source file path (entry file)
@@ -139,7 +161,7 @@ jit_harness = false           # true if binary/script supports BENCH_ITERS=<M> i
   - `schema_version`: `1`
   - `campaign_id`, `recorded_at`, `git_rev`, `harness_sha256`, `seed`
   - `machine`: `{slug, hostname, arch, cpu_model, physical_cores, logical_cpus, mem_total_mb, kernel, os_pretty, governor, turbo_enabled, smt_active, perf_event_paranoid, pmu_hw_ok, pmu_reason, env_class}` (`env_class`: `baremetal` | `ci-vm` | `arm64-baremetal` | `laptop`; `pmu_hw_ok` reflects an actual preflight probe of `measure --pmu`, with `pmu_reason` recording `"ok"`, `"disabled"`, or `perf_event_paranoid=...,errno=...`)
-  - `config`: `{blocks, rounds_per_block, compile_rounds?, warmups, workload_profile, pin_cpus, env_pad_max, disk_cold, mem_max, swap_max, timeout_s, aa_control, jit_iters, pmu_extended, compress_raw, compile_scenarios, scale_sizes}` (`compile_rounds` is optional on older shards)
+  - `config`: `{blocks, rounds_per_block, compile_rounds?, warmups, workload_profile, pin_cpus, env_pad_max, disk_cold, mem_max, swap_max, timeout_s, aa_control, jit_iters, jit_max_iters?, target_ci_pct?, max_rounds?, wait_quiet_s?, pmu_mode?, pmu_extended, compress_raw, compile_scenarios, scale_sizes}` (`compile_rounds`, `jit_max_iters`, `target_ci_pct`, `max_rounds`, `wait_quiet_s`, `pmu_mode` are optional on older shards)
   - `toolchains`: map of `lang:backend -> {version, binary_path, binary_sha256, nix_store_path}`
   - `cells`: map of `cell_id -> {source_file, source_sha256, gz_bytes, loc, token_count, binary_sha256, binary_bytes, stripped_bytes, verified, stdout_sha256, stdin_sha256, sample_output, badges, by_scale_n?}` (`source_file` is repo-relative POSIX path or filename; `stdout_sha256`, `stdin_sha256`, and `sample_output` capture block-0 verification provenance, with binary outputs like PBM formatted as `"<N> B"`; for multi-size compile-stress cells, `by_scale_n` maps `str(scale_n)` to per-size `{source_sha256, gz_bytes, loc, token_count, binary_sha256?, binary_bytes?, stripped_bytes?, stdout_sha256?, sample_output?}` where binary/output fields are present when a runnable binary was built or executed)
 - `raw.jsonl` or `raw.jsonl.gz` (when `--compress-raw` is passed; tools discover and stream both transparently via `schema.find_raw_jsonl` / `schema.iter_raw_jsonl`): one JSON object per measured trial:

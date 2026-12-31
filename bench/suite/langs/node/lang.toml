@@ -43,3 +43,16 @@ run_jit_warmup_cmd = ["node", "{src}"]
 kind = "interp"
 run_cmd = ["node", "--no-lazy", "{src}"]
 run_jit_warmup_cmd = ["node", "--no-lazy", "{src}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.node.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2200000
+speculative_jit = true
+known_miscompile_class = "moderate"

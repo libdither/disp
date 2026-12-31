@@ -84,6 +84,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.gcc.profiles.opt]
+sanitizer_build_cmd = ["gcc", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 kind = "compile"
 build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 multi_build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
@@ -175,6 +176,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.clang.profiles.opt]
+sanitizer_build_cmd = ["clang", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 kind = "compile"
 build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 multi_build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
@@ -264,3 +266,28 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "manual-ub"
+type_soundness = "weak-static"
+null_safety = "nullable-ub"
+int_overflow = "signed-ub"
+race_freedom = "unchecked"
+
+[backends.gcc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 2500000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.clang.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3200000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.tcc.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 65000
+speculative_jit = false
+known_miscompile_class = "elevated"

@@ -597,6 +597,80 @@ def build_impl(
     return True, out_path, run_cmd, run_env, ""
 
 
+SANITIZER_ENV = {
+    "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1:exitcode=77:abort_on_error=0",
+    "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1:exitcode=78",
+}
+
+
+def build_sanitizer_impl(
+    lang: schema.LangSpec,
+    backend: schema.BackendSpec,
+    profile: schema.ProfileSpec,
+    impl: schema.ImplSpec,
+    work_dir: Path,
+    *,
+    disp_bin: Path | None,
+    mem_max: str,
+    timeout_s: int,
+) -> tuple[bool, bool, Path, list[str], dict[str, str], str]:
+    """Build an implementation with sanitizers (ASan+UBSan or ReleaseSafe) if declared.
+
+    Returns (applicable, ok, out_path, run_cmd, run_env, error_msg).
+    """
+    san_template = profile.sanitizer_build_cmd
+    if not san_template:
+        opt_p = backend.profiles.get("opt")
+        if opt_p is not None:
+            san_template = opt_p.sanitizer_build_cmd
+    if not san_template:
+        return False, True, work_dir, [], {}, ""
+
+    src_dir = work_dir / "src"
+    build_dir = work_dir / "build"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    staged_entry, staged_sources, effective_src_dir = _stage_sources(impl, src_dir)
+    out_path = build_dir / f"{impl.task}_{lang.id}_{backend.id}_{profile.name}.san.bin"
+
+    extra_flags = impl.extra_flags if impl.track == "tuned" else []
+    raw_env = dict(backend.cache_env)
+    raw_env.update(profile.env)
+    build_env = _expand_env(raw_env, build_dir=build_dir, src_dir=effective_src_dir, disp_bin=disp_bin)
+
+    cmd = schema.expand_template(
+        san_template,
+        src=staged_entry,
+        srcs=staged_sources,
+        src_dir=effective_src_dir,
+        out=out_path,
+        build_dir=build_dir,
+        disp_bin=disp_bin,
+        extra_flags=extra_flags,
+    )
+    try:
+        proc = run_capped(cmd, cwd=work_dir, mem_max=mem_max, timeout_s=timeout_s, extra_env=build_env)
+    except subprocess.TimeoutExpired:
+        return True, False, out_path, [], build_env, f"sanitizer build timed out after {timeout_s}s"
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout).decode("utf-8", errors="replace").strip()
+        return True, False, out_path, [], build_env, f"sanitizer build exited {proc.returncode}: {err[:240]}"
+
+    run_template = profile.run_cmd or ["{out}"]
+    run_cmd = schema.expand_template(
+        run_template,
+        src=staged_entry,
+        srcs=staged_sources,
+        src_dir=effective_src_dir,
+        out=out_path,
+        build_dir=build_dir,
+        disp_bin=disp_bin,
+        extra_flags=extra_flags,
+    )
+    run_env = _expand_env(dict(profile.env), build_dir=build_dir, src_dir=effective_src_dir, disp_bin=disp_bin)
+    run_env.update(SANITIZER_ENV)
+    return True, True, out_path, run_cmd, run_env, ""
+
+
 def execute_vector(
     run_cmd: list[str],
     arg: str,
@@ -669,6 +743,7 @@ def verify_scale_funcs_emitter(
         build_dir.mkdir()
         out_path = build_dir / f"{scale_task.id}_{lang.id}_{backend.id}.bin"
 
+        none_hashes: dict[str, str] = {}
         for edit in ("none", "leaf", "shared", "bad"):
             emit_cmd = [
                 sys.executable,
@@ -700,6 +775,25 @@ def verify_scale_funcs_emitter(
                 res["errors"].append(msg)
                 res["passed"] = False
                 continue
+
+            # Verify single-file edit isolation: edit=leaf must change exactly 1 file vs edit=none.
+            cur_hashes = {
+                str(p.relative_to(src_dir) if p.is_relative_to(src_dir) else p.name): schema.sha256_file(p)
+                for p in sources
+                if p.is_file()
+            }
+            if edit == "none":
+                none_hashes = cur_hashes
+            elif edit == "leaf" and none_hashes:
+                changed = sorted(
+                    k for k in set(none_hashes) | set(cur_hashes) if none_hashes.get(k) != cur_hashes.get(k)
+                )
+                if len(changed) != 1:
+                    msg = f"edit=leaf modified {len(changed)} file(s) ({', '.join(changed)}), expected exactly 1"
+                    res["edits"][edit] = {"passed": False, "error": msg, "changed_files": changed}
+                    res["errors"].append(msg)
+                    res["passed"] = False
+                    continue
 
             raw_env = dict(backend.cache_env)
             raw_env.update(profile.env)
@@ -1192,6 +1286,68 @@ def _run_verification_inner(
                     if t3_errors:
                         entry["passed"] = False
 
+                # Tier 5: Dynamic Sanitizer & UB Audit (ASan+UBSan / ReleaseSafe).
+                if 5 in active_tiers:
+                    san_dir = work_dir / "san"
+                    san_dir.mkdir(parents=True, exist_ok=True)
+                    applicable, san_ok, _, san_rcmd, san_renv, san_err = build_sanitizer_impl(
+                        lang,
+                        b_spec,
+                        p_spec,
+                        impl,
+                        san_dir,
+                        disp_bin=disp_bin,
+                        mem_max=mem_max,
+                        timeout_s=timeout_s,
+                    )
+                    if not applicable:
+                        entry["tiers"]["5"] = {
+                            "applicable": False,
+                            "passed": True,
+                            "vectors_checked": 0,
+                            "findings": [],
+                            "errors": [],
+                        }
+                    elif not san_ok:
+                        entry["tiers"]["5"] = {
+                            "applicable": True,
+                            "passed": False,
+                            "vectors_checked": 0,
+                            "findings": [san_err],
+                            "errors": [san_err],
+                        }
+                        entry["passed"] = False
+                    else:
+                        t5_errors: list[str] = []
+                        t5_findings: list[str] = []
+                        san_vecs = (
+                            list(get_vectors(task, "public"))[:4]
+                            + list(get_vectors(task, "holdout"))[:4]
+                            + list(get_vectors(task, "fuzz"))[:4]
+                        )
+                        for si, v in enumerate(san_vecs):
+                            arg, stdin_b, exp_sha, exp_b = _decode_vector(v)
+                            ok, out_b, err = execute_vector(
+                                san_rcmd, arg, stdin_b, cwd=san_dir, mem_max=mem_max, timeout_s=timeout_s, extra_env=san_renv
+                            )
+                            if not ok:
+                                msg = f"san[{si}]({v.get('desc', arg)}): {err}"
+                                t5_errors.append(msg)
+                                t5_findings.append(msg)
+                                continue
+                            matched, msg = compare_output(out_b, exp_sha, exp_b, task.compare_mode, task.float_rtol)
+                            if not matched:
+                                t5_errors.append(f"san[{si}]({v.get('desc', arg)}): {msg}")
+                        entry["tiers"]["5"] = {
+                            "applicable": True,
+                            "passed": len(t5_errors) == 0,
+                            "vectors_checked": len(san_vecs),
+                            "findings": t5_findings,
+                            "errors": t5_errors,
+                        }
+                        if t5_errors:
+                            entry["passed"] = False
+
             local_results.append(entry)
 
         # Tier 4: Cross-Profile Equivalence & Anti-Shortcut Scaling per (task, lang, backend, track).
@@ -1399,18 +1555,21 @@ def _run_verification_inner(
 
 def format_report(report: dict[str, Any]) -> str:
     lines: list[str] = []
-    hdr = f"{'CELL':46} {'T0':>4} {'T1':>4} {'T2':>4} {'T3':>4} {'STATUS':>8}"
+    hdr = f"{'CELL':46} {'T0':>4} {'T1':>4} {'T2':>4} {'T3':>4} {'T5':>4} {'STATUS':>8}"
     lines.append(hdr)
     lines.append("-" * len(hdr))
     for r in report["results"]:
         def _st(t: str) -> str:
             if t not in r["tiers"]:
                 return "-"
-            return "PASS" if r["tiers"][t]["passed"] else "FAIL"
+            td = r["tiers"][t]
+            if td.get("applicable") is False:
+                return "n/a"
+            return "PASS" if td["passed"] else "FAIL"
 
         status = "PASS" if r["passed"] else "FAIL"
         lines.append(
-            f"{r['cell_id'][:46]:46} {_st('0'):>4} {_st('1'):>4} {_st('2'):>4} {_st('3'):>4} {status:>8}"
+            f"{r['cell_id'][:46]:46} {_st('0'):>4} {_st('1'):>4} {_st('2'):>4} {_st('3'):>4} {_st('5'):>4} {status:>8}"
         )
         if r.get("build_error"):
             lines.append(f"  build_error: {r['build_error']}")
@@ -1463,7 +1622,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tasks", help="Comma-separated task IDs")
     ap.add_argument("--tracks", help="Comma-separated tracks")
     ap.add_argument("--profiles", help="Comma-separated profiles")
-    ap.add_argument("--tiers", default="0,1,2,3,4", help="Comma-separated tiers to run (default: 0,1,2,3,4)")
+    ap.add_argument("--tiers", default="0,1,2,3,4", help="Comma-separated tiers to run (0..5; 5=ASan+UBSan, default: 0,1,2,3,4)")
+    ap.add_argument("--sanitizers", action="store_true", help="Include Tier 5 dynamic ASan+UBSan/ReleaseSafe UB audit")
     ap.add_argument("--fuzz-seed", type=int, default=42)
     ap.add_argument("--fuzz-count", type=int, default=12)
     ap.add_argument("--scale-n", type=int, default=64)
@@ -1475,6 +1635,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     tiers = {int(x.strip()) for x in args.tiers.split(",") if x.strip()}
+    if args.sanitizers:
+        tiers.add(5)
     report = run_verification(
         langs=parse_csv_arg(args.langs),
         backends=parse_csv_arg(args.backends),

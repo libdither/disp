@@ -199,3 +199,16 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "pure-or-verified"
+
+[backends.ghc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 750000
+speculative_jit = false
+known_miscompile_class = "low"

@@ -148,3 +148,16 @@ run_jit_warmup_cmd = [
     "{build_dir}/app.dll",
 ]
 env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.dotnet.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2500000
+speculative_jit = true
+known_miscompile_class = "moderate"

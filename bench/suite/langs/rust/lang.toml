@@ -32,6 +32,7 @@ build_cmd = ["rustc", "--edition=2021", "--emit=metadata", "--out-dir", "{build_
 multi_build_cmd = ["rustc", "--edition=2021", "--emit=metadata", "--out-dir", "{build_dir}", "{src}"]
 
 [backends.rustc.profiles.dev]
+ub_checks_enabled = "full"
 kind = "compile"
 build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=0", "-o", "{out}", "{src}"]
 multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=0", "-o", "{out}", "{src}"]
@@ -39,6 +40,7 @@ incr_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=0", "-C", "increme
 run_cmd = ["{out}"]
 
 [backends.rustc.profiles.opt]
+ub_checks_enabled = "partial"
 kind = "compile"
 build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "{extra_flags}", "-o", "{out}", "{src}"]
 multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "{extra_flags}", "-o", "{out}", "{src}"]
@@ -46,7 +48,21 @@ incr_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=2", "-C", "increme
 run_cmd = ["{out}"]
 
 [backends.rustc.profiles.max]
+ub_checks_enabled = "partial"
 kind = "compile"
 build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "{extra_flags}", "-o", "{out}", "{src}"]
 multi_build_cmd = ["rustc", "--edition=2021", "-C", "opt-level=3", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "target-cpu=native", "{extra_flags}", "-o", "{out}", "{src}"]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "ownership-affine"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "static-send-sync"
+
+[backends.rustc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3700000
+speculative_jit = false
+known_miscompile_class = "low"

@@ -193,6 +193,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.lean.profiles.verified]
+ub_checks_enabled = "full"
 kind = "compile"
 requires_verified_source = true
 build_cmd = [
@@ -227,3 +228,16 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "arbitrary-precision"
+race_freedom = "pure-or-verified"
+
+[backends.lean.assurance]
+compiler_verified = "small-kernel"
+tcb_loc = 6000
+speculative_jit = false
+known_miscompile_class = "minimal"
