@@ -1,0 +1,37 @@
+{
+  "case_id": "sha256:c:clang:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 55,
+      "summary": "strtoull(argv[1], NULL, 10) accepts empty/non-numeric strings as 0 and wraps negative strings modulo 2^64 (triggering a ~2^64-block loop) rather than validating positive N."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 66,
+      "summary": "n * 8192 wraps uint64_t for n >= 2^51 (inherent to FIPS 180-4's 64-bit bit-length field)."
+    }
+  ],
+  "rationale": "All 64 FIPS 180-4 round constants, initial hash words, message schedule expansion, compression rounds, bit-rotations (all shifts strictly in 1..31), and padding block layout are exact in unsigned 32-bit arithmetic. Only CLI validation on non-positive or malformed N is missing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "a1a83915b0adedf7f45fd3290bfe2a3c3ac7a33d51b6efaae02be4f555cf2745"
+}

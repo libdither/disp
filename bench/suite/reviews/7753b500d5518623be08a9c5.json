@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:rust:rustc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 31,
+      "summary": "Passing an empty string argv[1] panics in .parse().unwrap() rather than defaulting to 20, and N = 0 is accepted without rejecting non-positive input."
+    }
+  ],
+  "rationale": "Safe Rust bitmask DPLL, wrapping 64-bit LCG generation, and FNV-1a hashing match the specification and oracle with zero unsafe code or overflow hazards. Only empty/zero CLI argument handling is minor.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "f914f74100aa7c081b1f7b677d156f583e3a1e1cded3372b6331aa8867fb7bb7"
+}

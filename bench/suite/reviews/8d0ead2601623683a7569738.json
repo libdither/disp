@@ -1,0 +1,24 @@
+{
+  "case_id": "sha256:go:gccgo:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The final loop iteration uses a fresh zeroed schedule for the padding block, including both length words. The generator, rotations, rounds and feed-forward operate on uint32 values. For the declared 64-bit targets, 16*N fits int throughout the SHA-256 length domain.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "d95432167013dcdb6714cfbae2c53d123f695e2a42ffa898b9a2e4dce75d6632"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:rust:rustc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 73,
+      "summary": "N = 0 is not rejected at line 56 and panics with an index-out-of-bounds error at dist[0] = 0 (empty argv[1] also panics on .parse().unwrap())."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 83,
+      "summary": "d + weight (and 3 * n at line 66) uses unchecked release wrapping arithmetic, though unreachable at any practical N."
+    }
+  ],
+  "rationale": "Xorshift64 graph construction, iterative Tarjan SCC, and BinaryHeap<Reverse<...>> Dijkstra match the specification and oracle cleanly with zero unsafe code. Only N = 0 / empty-arg panics and theoretical huge-N arithmetic wrapping exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "7ff56c6b05acc44b9beb96eef7cd789a57d22b855a3d0a3dbfdaad8dd9dac8c9"
+}

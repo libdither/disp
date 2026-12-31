@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:disp:disp:opt:strict-algo",
+  "p_defect": 0.38,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.15,
+    "memory_ub": 0.14,
+    "numeric_overflow_fp": 0.35,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 177,
+      "summary": "Heap keys pack dist into the upper 32 bits (U64.shl(dist, U_32)) and vertex offset v = (id+1)<<3 into the lower 32 bits (unpacked at lines 189-190); any shortest-path distance >= 2^32 silently truncates modulo 2^32, breaking heap order and causing the 64-bit check at line 194 to drop reachable vertices, and N >= 2^29 overflows the 32-bit vertex offset."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 209,
+      "summary": "When N = 0 (e.g. empty or '0' argument via unvalidated parse_u64 at lines 22-24), the allocated buffer has words = 10 (line 205), so writing vertex(0)+6 = 14 at line 209 and reading it at line 194 accesses out of bounds of the WordBuf."
+    }
+  ],
+  "rationale": "Xorshift64 generation and iterative Tarjan (using FINISHED = 2^64-1 as sentinel) are algorithmically sound, but Dijkstra packs 64-bit distances and shifted vertex offsets into 32-bit halves of a single U64 heap key, which silently corrupts distances >= 2^32 and N >= 2^29. Additionally, unvalidated N = 0 triggers out-of-bounds WordBuf offsets during Dijkstra initialization.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "0cbe103cf8f35b886543509c0e6306438b14f1ccdfb297819ebb169e84e967f8"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:node:bun:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 85,
+      "summary": "Dijkstra stores distances in a Float64Array, which loses integer precision if any shortest-path distance exceeds 2^53 (Number.MAX_SAFE_INTEGER), and Tarjan/Heap use 32-bit signed Int32Array/bit-shifts (lines 7, 31-34) capping vertex/heap sizes at 2^31-1."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 110,
+      "summary": "parseInt(arg, 10) does not reject non-positive or NaN N (N=0 produces 0 reachable without error; negative N throws RangeError)."
+    }
+  ],
+  "rationale": "Xorshift64 edge generation, iterative Tarjan, and binary min-heap Dijkstra match the specification and oracle accurately for all practical N. The main latent limitations are Float64 distance precision above 2^53 and unvalidated CLI parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "ed51ee329cec87bbc16ed14c6ff78cc0238c0554412519988ba23c0809e43f8a"
+}

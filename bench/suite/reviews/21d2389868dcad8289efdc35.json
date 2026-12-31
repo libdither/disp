@@ -1,0 +1,31 @@
+{
+  "case_id": "vm_interp:node:bun:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 112,
+      "summary": "parseInt(arg, 10) does not validate positive N: negative N wraps via BigInt.asUintN(64, a - b) into ~2^64 iterations (effective hang), and NaN throws RangeError at BigInt(n) (line 47)."
+    }
+  ],
+  "rationale": "All 26 instructions, stack/call-stack transitions, and 64-bit unsigned BigInt modular operations match the spec and oracle exactly. Only missing validation on non-positive or non-numeric CLI arguments presents a minor edge-case issue.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "715ce590d190f5c11dcdb0328f88706a5c9dfc3bc840d1f87ea8203fb1e4a13e"
+}

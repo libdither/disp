@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:disp:disp:verified:verified",
+  "p_defect": 0.62,
+  "confidence": 0.88,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.06,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.78
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 218,
+      "summary": "Complete disconnect between proofs and execution: none of the kernel-checked `List(Nat)` functions or 12 theorems (lines 25-134) are called by or linked via refinement to the untyped (`let`/`: Any`) `Array`/`U64` runtime driver (`flip_pp`, `count_flips`, `advance`, `fk_loop`, `solve_fannkuch : Any`, lines 138-237)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 131,
+      "summary": "Even in the disconnected `List(Nat)` spec, `T_flip_split_invol` only states `rev(rev(pre)) ++ suf = pre ++ suf` rather than `flip_prefix(flip_prefix(p, k), k) = p`, and permutation generation (`advance`), `count_flips` termination/correctness, and array bounds are completely unproved."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 234,
+      "summary": "Checksum accumulators `pos`/`neg` (lines 210-211) and `Bytes.i64_to_str(U64.sub(pos, neg))` use wrapping 64-bit arithmetic, which would overflow for `N >= 20` (computationally unreachable)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "While `args.head.is_nil` guards `\"\"`, whitespace-padded arguments (e.g. `\" 7\"`) are passed directly to `Bytes.parse_u64` (line 219), which subtracts ASCII 48 without digit validation."
+    }
+  ],
+  "rationale": "The imperative `Array`/`U64` runtime driver faithfully implements the CLBG fannkuch-redux permutation schedule and scalar-`q0` flip optimization. On the verified track, however, it has a severe proof-completeness gap: the entire runtime driver is unverified (`let`/`: Any`) and completely disconnected from the dead-code `List(Nat)` reversal lemmas.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "8ecb84f7347493c4714ae78394b76d516d9500412455e06b8720dadf26008d7e"
+}

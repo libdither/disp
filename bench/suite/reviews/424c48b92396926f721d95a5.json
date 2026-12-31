@@ -1,0 +1,24 @@
+{
+  "case_id": "dpll_sat:python:cpython:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Within the clause mask, XOR with the variables mask complements the truth and polarity mismatch bits. The search propagates to stability and tests for None explicitly, retaining an all-false model. Duplicate draws advance the masked generator and hashing uses 30 ordered bytes per successful formula.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "060400225281d3f25e11a106e0a7967c3299122d146b623162e5bdeab4c0a029"
+}

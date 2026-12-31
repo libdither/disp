@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:disp:disp:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 20,
+      "summary": "parse_u64 does not validate ASCII digits or reject empty/zero arguments (empty string parses as 0 instead of defaulting to 20, and non-digit bytes corrupt N via raw_nat_sub)."
+    }
+  ],
+  "rationale": "The Disp implementation faithfully implements bitmask DPLL with fixed-point unit propagation, chronological backtracking, LCG clause generation, and 64-bit FNV-1a hashing within a 261-word WordBuf without out-of-bounds accesses. Only CLI argument parsing lacks validation for empty or non-numeric strings.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "20a5ec722d59e63e244d67baf51bac0dc299839fb272b2dc2974326929ff945a"
+}

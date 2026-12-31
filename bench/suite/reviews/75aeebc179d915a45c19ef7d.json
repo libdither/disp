@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:lean4:lean:verified:verified",
+  "p_defect": 0.24,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.24
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 86,
+      "summary": "sumTreesLoop_eq proves the total for a supplied k and d. No theorem verifies that depthLoop enumerates exactly the required depths, supplies the right k, or emits the prescribed sequence of lines."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 95,
+      "summary": "String.toNat? rejects a leading plus and falls back to 10. For example, the oracle accepts +7 as 7 if signed decimal spellings are admitted."
+    }
+  ],
+  "rationale": "The count, depth and repeated sum theorems cover the actual executed functions. Counts use Nat, and the proofs quantify over every UInt32 tag, so tag wrap does not affect the totals. The remaining exposure is the argument and output driver.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "9c4fb9f828b70739697c2cd36dec259a9382606d82555ea08e1284f37400b21b"
+}

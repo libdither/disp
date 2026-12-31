@@ -1,0 +1,37 @@
+{
+  "case_id": "sha256:node:bun:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 87,
+      "summary": "Bit length n * 8192 is computed in IEEE-754 float64 Number (lines 87-88), losing precision for n > 2^40 (before SHA-256's 2^51 64-bit limit)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 123,
+      "summary": "parseInt(arg, 10) does not reject negative or NaN N, causing the block loop to execute 0 times and emit the raw initial SHA-256 IV."
+    }
+  ],
+  "rationale": "All 64 K constants, initial H words, and 32-bit modular operations via Uint32Array and >>> 0 are mathematically exact (signed 32-bit bitwise intermediates stay well within exact float64 integer range and wrap modulo 2^32 on ToUint32 conversion). Only bit-length float64 precision above 2^40 and unvalidated CLI inputs pose minor edge-case risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "df3fdee07afe9e71dc754a0d542ce45c50ed7398a9f165eee6018ae9d09bec8b"
+}

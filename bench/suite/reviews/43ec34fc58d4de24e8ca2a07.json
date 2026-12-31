@@ -1,0 +1,31 @@
+{
+  "case_id": "http_loopback:go:gccgo:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.015,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 108,
+      "summary": "servers.Go requires a WaitGroup method absent from the specified gccgo library. The same unavailable method is used for clients at line 115, so this shard pairing cannot build."
+    }
+  ],
+  "rationale": "The shard requests gccgo, whose installed 16.2 libgo WaitGroup exports Add, Done and Wait but lacks Go. The implementation manifest selects the standard Go backend only. With a supporting modern Go toolchain, separate connections and strided sample slots keep worker writes disjoint.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "c5e6a1de1315d88fdf8055fdf1c60720d21494265838d47e6a192caae3bb64d3"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "vm_interp:c:clang:opt:strict-algo",
+  "p_defect": 0.54,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.39,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.54,
+    "edge_cases": 0.53,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 41,
+      "summary": "The uint64_t counter wraps at N=768614336404564651. The required 24*N+4 is 18446744073709551628, but the displayed count becomes 12."
+    }
+  ],
+  "rationale": "The program reaches at most three data entries and one return address, and the stack operations are sequenced. Unsigned word arithmetic gives the required Fibonacci and hash wraparound. The independent decimal instruction total has a finite width beyond which it diverges.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "20aa0a34bf19ee013651e49fb43c966f581522699c09201b6ac42c8a3e4ebcd5"
+}

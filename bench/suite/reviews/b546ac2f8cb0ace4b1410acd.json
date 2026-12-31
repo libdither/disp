@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:c:clang:opt:strict-algo",
+  "p_defect": 0.84,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.32,
+    "memory_ub": 0.82,
+    "numeric_overflow_fp": 0.84,
+    "edge_cases": 0.84,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 35,
+      "summary": "atoi has undefined behavior for a result outside int range. For example, N=2147483648 can become negative and skip every formula on a 32-bit int target."
+    }
+  ],
+  "rationale": "The 30-bit masks keep models distinct from the conflict sentinel, and propagation reaches a fixed point before each false-first decision. The unchecked conversion of the formula count can fail before the first draw on a positive argument outside int range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "a7d1ffba5bdf7a7c5235f170cb9d1207985a3f02dd33df86c4359426734e4394"
+}

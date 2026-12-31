@@ -1,0 +1,37 @@
+{
+  "case_id": "vm_interp:c:clang:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 34,
+      "summary": "strtoull(argv[1], NULL, 10) wraps negative inputs modulo 2^64 (causing an effectively infinite loop) and parses empty/non-numeric strings as 0."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 44,
+      "summary": "Stack, return-stack, local-slot, and bytecode accesses lack runtime bounds checks (safe for the fixed hardcoded program whose max stack/call depths are 3 and 1)."
+    }
+  ],
+  "rationale": "All 26 bytecode instructions, operand pop order for SUB/MOD, and unsigned 64-bit modular arithmetic match the spec and oracle exactly, with fixed stack depths bounded well inside stack[8] and calls[8]. Only CLI input validation on negative or malformed N is absent.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "20aa0a34bf19ee013651e49fb43c966f581522699c09201b6ac42c8a3e4ebcd5"
+}

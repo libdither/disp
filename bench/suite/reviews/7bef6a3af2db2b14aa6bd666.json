@@ -1,0 +1,31 @@
+{
+  "case_id": "http_loopback:python:cpython:opt:strict-algo",
+  "p_defect": 0.46,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.45,
+    "concurrency_determinism": 0.46,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 68,
+      "summary": "If a later connect or accept fails after a server starts, earlier clients remain open in the clients list. Executor shutdown waits for those servers blocked in readline at line 30, before any client job can close the sockets."
+    }
+  ],
+  "rationale": "On success, the eight pool slots suffice for both sides, every response is checked before sampling and the temporary file is replaced atomically. A partial connection setup failure can leave server workers waiting indefinitely while the executor shuts down.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "5fdb480419fa3cb70668f5affedab588384cb305ad0e425bbdc6f5651558291e"
+}

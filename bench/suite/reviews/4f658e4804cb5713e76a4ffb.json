@@ -1,0 +1,31 @@
+{
+  "case_id": "sha256:go:gccgo:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "uint64(n) * 8192 wraps for n >= 2^51 (inherent to FIPS 180-4's 64-bit bit-length field)."
+    }
+  ],
+  "rationale": "Validates positive N and implements FIPS 180-4 SHA-256 directly using exact constants, unsigned 32-bit wrapping arithmetic, and proper padding block encoding. No semantic or memory issues were found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "d95432167013dcdb6714cfbae2c53d123f695e2a42ffa898b9a2e4dce75d6632"
+}

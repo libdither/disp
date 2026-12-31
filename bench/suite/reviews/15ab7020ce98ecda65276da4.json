@@ -1,0 +1,24 @@
+{
+  "case_id": "graph_scc:go:gccgo:opt:strict-algo",
+  "p_defect": 0.013,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The three uint64 draws occur in source, destination and weight order. Explicit frames advance their cursors before descent and only active back edges lower discovery links. Heap removal handles a singleton, stale entries are skipped and the sum wraps in uint64.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "779682a4be6fbc450ccd1e923d17dec8dff02d1e28f354e057aff972563583c7"
+}

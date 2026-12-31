@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:disp:disp:opt:strict-algo",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.32,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "Decimal accumulation wraps without checking the input range. N=18446744073709551616 becomes zero, producing two zero counts and the initial hash."
+    }
+  ],
+  "rationale": "The 261 words hold the generator state and 130 mask pairs without overlap. The all-ones conflict marker cannot equal a 30-bit model, and the hash consumes all 30 bits in order. The only identified divergence requires a count beyond the U64 input range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "20a5ec722d59e63e244d67baf51bac0dc299839fb272b2dc2974326929ff945a"
+}

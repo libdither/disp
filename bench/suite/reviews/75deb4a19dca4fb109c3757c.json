@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:rust:rustc:opt:strict-algo",
+  "p_defect": 0.89,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.72,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.89,
+    "edge_cases": 0.86,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 18,
+      "summary": "The clock and index/low element types default to i32. At the 2147483648th discovery the optimized build wraps to a negative index, invalidating signed low-link comparisons."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 80,
+      "summary": "reachable starts as an unconstrained integer at line 75 and defaults to i32. More than 2147483647 reachable vertices wrap the printed count in this profile."
+    }
+  ],
+  "rationale": "The frame and heap logic handle repeated edges and self-loops correctly. Rust infers i32 for the unconstrained discovery clock and reachable count even though the graph size is usize. Large graphs can therefore lose the ordering of discovery times or print a negative count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "7ff56c6b05acc44b9beb96eef7cd789a57d22b855a3d0a3dbfdaad8dd9dac8c9"
+}
