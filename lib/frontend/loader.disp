@@ -455,6 +455,17 @@ raw let select_extra_cert := {allowed, init_deps, pool, T, v, pf, pf_row} =>
 	if let Stem((c, _src)) = select_extra_cert_with("default", t, t, allowed, init_deps, pool, T, v, pf, pf_row) { t(c) }
 	else { t }
 
+raw let rec collect_type0_vals := {pool, acc} =>
+	if (pool.is_nil) { acc }
+	else {
+		let c := pool.head
+		let next := if (Cert.ty(c) == Type_0) {
+			let v := Cert.val(c)
+			if (raw_mem(acc, v)) { acc } else { cons(v, acc) }
+		} else { acc }
+		collect_type0_vals(pool.tail, next)
+	}
+
 /// Longer lists of facts, for when the mandatory reads are not enough. Most often only the types that the claim mentions are
 /// missing. The facts below the reads are checked with them anyway. Shrinking a list would replay the proof many times.
 raw let longer_deps := {deps, pf_row, pool, T} => {
@@ -462,7 +473,9 @@ raw let longer_deps := {deps, pf_row, pool, T} => {
 		let new := exclude_certs(filter_fitting(edges_union_row(deps, pf_row), certs), deps)
 		if (new.is_nil) { [] } else { [raw_append(deps, new)] }
 	}
-	let types := filter_certs(pool, {c} => Cert.ty(c) == Type_0 && occurs(Cert.val(c), T))
+	let tvals := collect_type0_vals(pool, [])
+	let occ_t := occurring_in(tvals, T)
+	let types := filter_certs(pool, {c} => Cert.ty(c) == Type_0 && raw_mem(occ_t, Cert.val(c)))
 	raw_append(with(types), with(expand_pool_deps(deps, [])))
 }
 
@@ -516,7 +529,81 @@ raw let rec verify_entries_go := {allowed, mod_edges, fit_edges, claims, proofs,
 		} else { t }
 	}
 
-raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, prior, done_rev, done_len, errors} =>
+raw let rec unref_spare := {n, x} =>
+	if (is_zero(n)) { 0 }
+	else if let Fork(l, r) = x { unref_spare(unref_spare(nat_pred(n), l), r) }
+	else if let Stem(c) = x { unref_spare(nat_pred(n), c) }
+	else { nat_pred(n) }
+
+raw let rec unref_makes_types := {n, ty} =>
+	if (is_zero(n)) { false }
+	else if let Stem((_, fam)) = inspect_family(Ctx.new(empty_env, 0), 0, ty) {
+		v_k_shaped(fam) && unref_makes_types(nat_pred(n), v_right(fam))
+	} else { is_stem(inspect_family(Ctx.new(empty_env, 0), 1, ty)) }
+
+raw let rec collect_unref_owners := {allowed, in_scope, refs, acc} =>
+	if (refs.is_nil) { acc }
+	else {
+		let (raw_owner, ref) := refs.head
+		let owner := if (is_stem(raw_owner)) { raw_owner.fst } else { raw_owner }
+		let ok := is_fork(ref) && is_fork(ref.snd) && is_fork(ref.snd.snd) && is_fork(ref.snd.snd.snd) &&
+			is_fork(owner) &&
+			row_subset(Cert.row(ref), allowed) &&
+			not(raw_mem(in_scope, ref)) &&
+			is_stem(inspect_family(Ctx.new(empty_env, 0), 0, v_conc(Cert.ty(ref)))) &&
+			not(unref_makes_types(8, v_conc(Cert.ty(ref))))
+		let next := if (ok && not(raw_mem(acc, owner))) { cons(owner, acc) } else { acc }
+		collect_unref_owners(allowed, in_scope, refs.tail, next)
+	}
+
+raw let rec collect_unref_checked := {allowed, in_scope, checked, acc} =>
+	if (checked.is_nil) { acc }
+	else {
+		let (val, refs) := checked.head
+		let next := if (is_leaf(val) || not(is_zero(unref_spare(32, val)))) { acc }
+			else {
+				let owners := collect_unref_owners(allowed, in_scope, refs, [])
+				if (owners.is_nil) { acc } else { cons((val, owners), acc) }
+			}
+		collect_unref_checked(allowed, in_scope, checked.tail, next)
+	}
+
+raw let rec fst_list := {xs} =>
+	if (xs.is_nil) { [] } else { cons(xs.head.fst, fst_list(xs.tail)) }
+
+raw let rec owners_for_vals := {pairs, hits, acc} =>
+	if (pairs.is_nil) { acc }
+	else {
+		let (val, owners) := pairs.head
+		let next := if (raw_mem(hits, val)) {
+			let rec add_all := {os, dst} =>
+				if (os.is_nil) { dst }
+				else if (raw_mem(dst, os.head)) { add_all(os.tail, dst) }
+				else { add_all(os.tail, cons(os.head, dst)) }
+			add_all(owners, acc)
+		} else { acc }
+		owners_for_vals(pairs.tail, hits, next)
+	}
+
+raw let rec join_names := {xs, limit} =>
+	if (xs.is_nil) { "" }
+	else if (is_zero(limit)) { "..." }
+	else if (xs.tail.is_nil) { xs.head }
+	else { raw_str_concat([xs.head, ", ", join_names(xs.tail, nat_pred(limit))]) }
+
+raw let missing_names_hint := {allowed, mod_edges, checked, tv} => {
+	let in_scope := expand_pool_deps(mod_edges, [])
+	let unref := collect_unref_checked(allowed, in_scope, checked, [])
+	if (unref.is_nil) { "" }
+	else {
+		let hits := occurring_in(fst_list(unref), tv)
+		let names := raw_rev(owners_for_vals(unref, hits, []))
+		if (names.is_nil) { "" }
+		else { raw_str_concat([" (missing typing facts in scope — add to _names: ", join_names(names, 8), ")"]) }
+	}
+}
+
+raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, checked, generate, entries, dep_lists, has_per_entry, prior, done_rev, done_len, errors} =>
 	if (entries.is_nil) {
 		if (errors.is_nil) {
 			if (not(edges_all_valid(allowed, mod_edges))) { "imported capability exceeds module row" }
@@ -545,11 +632,12 @@ raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entrie
 			let next_prior := if (errors.is_nil) { cons(fact, prior) } else { prior }
 			let next_done := if (errors.is_nil) { cons(cert, done_rev) } else { done_rev }
 			let next_len := if (errors.is_nil) { succ(done_len) } else { done_len }
-			diagnose_entries(allowed, mod_edges, fit_edges, generate, entries.tail, next_deps, has_per_entry, next_prior, next_done, next_len, errors)
+			diagnose_entries(allowed, mod_edges, fit_edges, checked, generate, entries.tail, next_deps, has_per_entry, next_prior, next_done, next_len, errors)
 		} else {
 			let sep := if (errors.is_nil) { "" } else { ", " }
-			let msg := raw_str_concat([errors, sep, explain_failure(entry)])
-			diagnose_entries(allowed, mod_edges, fit_edges, generate, entries.tail, next_deps, has_per_entry, prior, done_rev, done_len, msg)
+			let hint := if (checked.is_nil) { "" } else { missing_names_hint(allowed, mod_edges, checked, tv) }
+			let msg := raw_str_concat([errors, sep, explain_failure(entry), hint])
+			diagnose_entries(allowed, mod_edges, fit_edges, checked, generate, entries.tail, next_deps, has_per_entry, prior, done_rev, done_len, msg)
 		}
 	}
 
@@ -557,10 +645,14 @@ raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, generate, entrie
 // compiler to compute the following expression while building the effect.
 raw let checkpoint := {v} => IO.bind(IO.gc_tick, {_} => IO.pure(v))
 
+// Pin the closed `cert_walk(t)` handle in the live/permanent heap so Cheney GC keeps every
+// `(cert_walk(t), dep) -> true` entry in `ROOT_MEMO` and keeps its ID below `OFF_RESUME_TOP`.
+raw let cert_walk_pinned := cert_walk(t)
+
 // Force the certificate handle to WHNF before ticking so its ID stays below
 // `OFF_RESUME_TOP` and `cert_walk(t, c)` can enter `ROOT_MEMO` on first replay.
 raw let checkpoint_cert := {c} =>
-	if (is_fork(c)) { IO.bind(IO.gc_tick, {_} => IO.pure(c)) } else { IO.pure(c) }
+	if (is_fork(c) && not(is_leaf(cert_walk_pinned))) { IO.bind(IO.gc_tick, {_} => IO.pure(c)) } else { IO.pure(c) }
 
 /// `certs` and everything they depend on, each once and before what it depends on.
 raw let rec with_deps := {certs, seen} =>
@@ -944,7 +1036,7 @@ raw let rec verify_entries_io := {allowed, mod_edges, fit_edges, claims, proofs,
 	}
 
 /// The IO loader can collect search temporaries before replay.
-raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, entries} => {
+raw let prepare_entries := {row, mod_edges, checked, dep_lists, has_per_entry, generate, entries} => {
 	let fit_edges := expand_pool_deps(filter_fitting(row, mod_edges), [])
 	let finish := {proposed} => {
 		let verified := if let Stem((claims, proofs)) = proposed {
@@ -954,7 +1046,7 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 		} else { t }
 		if let Stem(certs) = verified { ("Ok", certs) }
 		else {
-			let msg := diagnose_entries(row, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
+			let msg := diagnose_entries(row, mod_edges, fit_edges, checked, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
 			("Err", raw_str_concat(["kernel verification failed: ", msg]))
 		}
 	}
@@ -965,7 +1057,7 @@ raw let prepare_entries := {row, mod_edges, dep_lists, has_per_entry, generate, 
 		} else { IO.pure(t) }
 		if let Stem(certs) = verified { IO.pure(("Ok", certs)) }
 		else {
-			let msg := diagnose_entries(row, mod_edges, fit_edges, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
+			let msg := diagnose_entries(row, mod_edges, fit_edges, checked, generate, entries, dep_lists, has_per_entry, [], [], 0, "")
 			IO.pure(("Err", raw_str_concat(["kernel verification failed: ", msg])))
 		}
 	}
@@ -1047,7 +1139,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 				let search_edges := filter_fitting(row, mod_edges)
 				let gen := if (is_stem(mod_root) && is_stem(search)) { search.fst(row, depth, fuel, search_edges) }
 					else { {_prior, es_in} => scg.fst(row, depth, fuel, es_in) }
-				prepare_entries(row, mod_edges, dep_lists, has_per_entry, gen, entries)
+				prepare_entries(row, mod_edges, fs_checked(next_st), dep_lists, has_per_entry, gen, entries)
 			}
 		} else if (is_stem(raw_assoc_lookup(es, "seed_handler_stack"))) {
 			("Err", "unverified checker provenance: seed_handler_stack is unsupported, use seed_row")
@@ -1058,7 +1150,7 @@ raw let prepare_batch := {batch, next_st, pins} => {
 		}
 	} else {
 		let fuel := 16384
-		prepare_entries(ROW_PURE, mod_edges, dep_lists, has_per_entry, {_prior, es_in} => t(cli_pure_proofs(fuel, es_in)), entries)
+		prepare_entries(ROW_PURE, mod_edges, fs_checked(next_st), dep_lists, has_per_entry, {_prior, es_in} => t(cli_pure_proofs(fuel, es_in)), entries)
 	}
 }
 
@@ -1122,7 +1214,19 @@ raw let verify_batch_stream_io := {cur_path, batch, next_st, pins, profile, poli
 				let (claims, deps, prior, done, n) := if let Stem(ctx) = resume { ctx } else { (entries, dep_lists, [], [], 0) }
 				let fit_edges := expand_pool_deps(search_edges, [])
 				let gen := auto_cert_module_imports(row, depth, fuel, search_edges)
-				let msg := diagnose_entries(row, mod_edges, fit_edges, gen, claims, deps, has_per_entry, prior, done, n, "")
+				let msg := if (is_stem(resume) && not(claims.is_nil)) {
+					let failed := claims.head
+					let hint := if (fs_checked(next_st).is_nil) { "" }
+						else { missing_names_hint(row, mod_edges, fs_checked(next_st), failed.snd) }
+					let first_msg := raw_str_concat([explain_failure(failed), hint])
+					if (claims.tail.is_nil) { first_msg }
+					else {
+						let rest_deps := if (is_fork(deps)) { deps.tail } else { [] }
+						diagnose_entries(row, mod_edges, fit_edges, fs_checked(next_st), gen, claims.tail, rest_deps, has_per_entry, prior, done, n, first_msg)
+					}
+				} else {
+					diagnose_entries(row, mod_edges, fit_edges, fs_checked(next_st), gen, claims, deps, has_per_entry, prior, done, n, "")
+				}
 				IO.pure(("Err", raw_str_concat(["kernel verification failed: ", msg])))
 			}
 			if (result.fst != "Ok") { diagnose(result.snd) }

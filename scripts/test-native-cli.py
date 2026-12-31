@@ -227,6 +227,20 @@ test original.copy = copy
     write("caller.disp", good + "bad : Empty := t\n")
     run("--verify", "caller.disp", code=1, error="kernel verification failed: bad")
 
+    # Missing `_names` entries must fail fast with a hint naming the omitted typed helper.
+    write("opaque_lib.disp", '''raw open use raw "lib/prelude.disp"
+raw open use raw "lib/nat.disp"
+raw rec opaque_id := {n} => if (is_zero(n)) { 0 } else { succ(opaque_id(nat_pred(n))) }
+opaque_id_tot : Nat -> Nat := opaque_id
+''')
+    write("missing_names.disp", '''raw open use raw "lib/prelude.disp"
+raw open use raw "lib/nat.disp"
+raw open use "opaque_lib.disp"
+bad_opaque : {n : Nat} -> Eq(opaque_id(n), opaque_id(n)) := {_n} => qed
+''')
+    run("--verify", "missing_names.disp", code=1,
+        error="kernel verification failed: bad_opaque (missing typing facts in scope — add to _names: opaque_id_tot)")
+
     # Resuming after a verified prefix and diagnosing from scratch must agree.
     errors = "left_bad : Empty := t\nkeep : Nat := x\nright_bad : Empty := t\n"
     prefix = 'open use raw "lib/theories/tactics.disp"\nlet x : Nat := 16\n'
