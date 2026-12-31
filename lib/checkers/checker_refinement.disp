@@ -5,17 +5,13 @@ let elab_settings := cons(("seed_depth", 10), elab_settings)
 open use "../../core/primitives.disp"
 open use "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
+open use "../theory/checker.disp"
 
-// ---- Combinator encoding matching core/lean/TransferCore.lean `refinesType` bit-for-bit ----
-
-let tS := {a, b} => t(t(a), b)
-let refines_rhs := {M, D, sc} =>
-	tS(compose(Pair, compose(Data, delayed(compose(M, D)))),
-	   compose(Data, delayed(tS(sc, D))))
-let refines_fam := {M, F, D, sc} =>
-	tS(compose(Pi, compose(Data, delayed(F))),
-	   compose(t(t), refines_rhs(M, D, sc)))
-RefinesType := {M, F, D, sc} => Pi(Tree, refines_fam(M, F, D, sc))
+// Re-export `RefinesType` from `lib/theory/checker.disp` (matches `TransferCore.refinesType` bit-for-bit).
+/// Canonical relative-soundness type matching `TransferCore.refinesType` bit-for-bit.
+RefinesType := RefinesType
+/// Typed total alias for structural tree equality `tree_eq`.
+tree_eq_tot : Tree -> Tree -> Bool := tree_eq
 
 /// Check whether `node` has a valid 5-field certificate fork spine `(row, deps, ty, val, pf)`.
 is_cert_node : Tree -> Bool := {node} =>
@@ -24,19 +20,6 @@ is_cert_node : Tree -> Bool := {node} =>
 			if let Fork(_ty, r3) = r2 { is_fork(r3) } else { false }
 		} else { false }
 	} else { false }
-
-e2d : {P : Tree -> Tree, x : Tree} -> Eq(P(x), true) -> Data(delayed(P, x)) :=
-	{P, x, e} => seq(P(x), seq(e, t))
-e2d_tS : {sc : Tree -> Tree -> Bool, D : Tree -> Tree, c : Tree} ->
-	Eq(sc(c, D(c)), true) -> Data(delayed(tS(sc, D), c)) :=
-	{sc, D, c, e} => {
-		let d := D(c)
-		seq(sc(c, d), seq(e, t))
-	}
-compose_tot : (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree := compose
-tS_tot : (Tree -> Tree -> Bool) -> (Tree -> Tree) -> Tree -> Bool := tS
-id_tot : Tree -> Tree := id_comb
-tree_eq_tot : Tree -> Tree -> Bool := tree_eq
 
 // ---- Row subset & transitive dependency-row check (matches TransferCore.certRowsOk 1:1) ----
 

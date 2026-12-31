@@ -21,6 +21,7 @@ open use "../../core/kernel.disp"
 open use "trie_memo_checker.disp"
 open use "trie_fast_ops.disp"
 open use "engine_refinement.disp"
+open use "../theory/checker.disp"
 open use "checker_refinement.disp"
 
 raw let Min := use raw "../../core/min_kernel.disp"

@@ -1,14 +1,81 @@
-// Verified certificate checkers as `Theory` models, with transitive `CertifiedTransfer` as `TheoryMap`.
+// Verified certificate checkers as `Theory` models, anchored on the canonical `RefinesType`
+// transfer encoding (`TransferCore.refinesType` in Lean 4 and Rocq 9), with transitive transfer as `TheoryMap`.
 open use "../surface.disp"
+open use "../../core/primitives.disp"
+open use "../../core/eff.disp"
 open use "core.disp"
 raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
 
-/// A checker takes a certificate `Tree` and returns a verdict in the carrier.
-CheckSig : Sig := (Tree, {_c} => Unit)
+// ---- 1. Canonical Lean/Rocq-matching transfer encoding (`TransferCore.refinesType`) ----
+
+/// S combinator used to encode dependent families in `RefinesType`.
+tS := {a, b} => t(t(a), b)
+let refines_rhs := {M, D, sc} =>
+	tS(compose(Pair, compose(Data, delayed(compose(M, D)))),
+	   compose(Data, delayed(tS(sc, D))))
+let refines_fam := {M, F, D, sc} =>
+	tS(compose(Pi, compose(Data, delayed(F))),
+	   compose(t(t), refines_rhs(M, D, sc)))
+
+/// Canonical relative-soundness type matching `TransferCore.refinesType` bit-for-bit.
+RefinesType := {M, F, D, sc} => Pi(Tree, refines_fam(M, F, D, sc))
+
+/// Lift a boolean equality `Eq(P(x), true)` into `Data(delayed(P, x))`.
+e2d : {P : Tree -> Tree, x : Tree} -> Eq(P(x), true) -> Data(delayed(P, x)) :=
+	{P, x, e} => seq(P(x), seq(e, t))
+
+/// Lift a claim-preservation equality `Eq(sc(c, D(c)), true)` into `Data(delayed(tS(sc, D), c))`.
+e2d_tS : {sc : Tree -> Tree -> Bool, D : Tree -> Tree, c : Tree} ->
+	Eq(sc(c, D(c)), true) -> Data(delayed(tS(sc, D), c)) :=
+	{sc, D, c, e} => {
+		let d := D(c)
+		seq(sc(c, d), seq(e, t))
+	}
+
+/// Typed total aliases for the combinators used inside `RefinesType`.
+compose_tot : (Tree -> Tree) -> (Tree -> Tree) -> Tree -> Tree := compose
+/// Typed total alias for composing a boolean checker with a translator.
+compose_bool : (Tree -> Bool) -> (Tree -> Tree) -> Tree -> Bool := compose
+/// Typed total alias for the `S` combinator used in `RefinesType`.
+tS_tot : (Tree -> Tree -> Bool) -> (Tree -> Tree) -> Tree -> Bool := tS
+/// Typed total alias for the identity combinator `id_comb`.
+id_tot : Tree -> Tree := id_comb
+
+/// Lift a boolean predicate equality `Eq(P(x), true)` into `Data(delayed(P, x))`.
+e2d_bool : {P : Tree -> Bool, x : Tree} -> Eq(P(x), true) -> Data(delayed(P, x)) :=
+	{P, x, e} => seq(P(x), seq(e, t))
+
+/// Extract a boolean equality `Eq(P(x), true)` from `Data(delayed(P, x))`.
+d2e : {P : Tree -> Bool, x : Tree} -> Data(delayed(P, x)) -> Eq(P(x), true) :=
+	{P, x, u} => if (P(x)) { t } else { seq(u, t) }
+
+// ---- 2. Surface relative-soundness forms and verified bridges to `RefinesType` ----
+
+/// Identity-translator relative soundness: every certificate accepted by `F` is accepted by `M`.
+RefinesId : {M : Tree -> Bool, F : Tree -> Bool} -> Type_0 :=>
+	{c : Tree} -> Eq(F(c), true) -> Eq(M(c), true)
 
 /// Every certificate accepted by `F` translates via `D` to one accepted by `M` with the same claim.
 CheckerRefines : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, D : Tree -> Tree} -> Type_0 :=>
 	{c : Tree} -> Eq(F(c), true) -> Pair(Eq(M(D(c)), true), Eq(same(c, D(c)), true))
+
+/// Lift identity-translator soundness (`RefinesId`) to `CheckerRefines` with trivial claim preservation.
+checker_refines_of_id : {M : Tree -> Bool, F : Tree -> Bool} ->
+	RefinesId(M, F) -> CheckerRefines(M, {_a, _b} => true, F, {c} => c) :=
+	{_M, _F, h, c, ok} => (h(c, ok), t)
+
+/// Convert surface `CheckerRefines` into the canonical Lean/Rocq-matching `RefinesType`.
+checker_refines_to_transfer : {M : Tree -> Bool, sc : Tree -> Tree -> Bool, F : Tree -> Bool, D : Tree -> Tree} ->
+	CheckerRefines(M, sc, F, D) -> RefinesType(M, F, D, sc) :=
+	{M, sc, F, D, h, c, u} => {
+		let (hm, hsc) := h(c, d2e(F, c, u))
+		(e2d_bool(compose_bool(M, D), c, hm), e2d_tS(sc, D, c, hsc))
+	}
+
+// ---- 3. Verified checkers as `Theory` models and transitive transfer as `TheoryMap` ----
+
+/// A checker takes a certificate `Tree` and returns a verdict in the carrier.
+CheckSig : Sig := (Tree, {_c} => Unit)
 
 /// Soundness of a checker relative to a reference checker `M` and claim-preservation relation `same`.
 /// Soundness-only: does not require the checker to accept any certificate.
@@ -27,6 +94,25 @@ checker_mod : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, 
 	{c, _k} => F(c),
 	({b} => b, true, D, sound)
 )
+
+/// Run a `CheckerTh` model on a certificate to get its boolean verdict.
+checker_run : {M : Tree -> Bool, sc : Tree -> Tree -> Bool, C : Type_0, m : ModOn(CheckerTh(M, sc), C)} -> Tree -> Bool :=> {c} => {
+	let (alg, accept, top, _, _) := m
+	accept(alg(c, {_u} => top))
+}
+
+/// Extract the certificate translator from a `CheckerTh` model.
+checker_trans : {M : Tree -> Bool, sc : Tree -> Tree -> Bool, C : Type_0, m : ModOn(CheckerTh(M, sc), C)} -> Tree -> Tree :=> {
+	let (_, _, _, trans, _) := m
+	trans
+}
+
+/// Extract the `CheckerRefines` witness of any `CheckerTh` model on `(checker_run, checker_trans)`.
+checker_mod_refines : {M : Tree -> Bool, sc : Tree -> Tree -> Bool, C : Type_0, m : ModOn(CheckerTh(M, sc), C)} ->
+	CheckerRefines(M, sc, checker_run(M, sc, C, m), checker_trans(M, sc, C, m)) :=> {c, ok} => {
+	let (_, _, _, _, sound) := m
+	sound(c, ok)
+}
 
 /// Any reference checker `M` models its own `CheckerTh(M, same)` when `same` is reflexive.
 self_checker : {M : Tree -> Bool, same : Tree -> Tree -> Bool, refl : {c : Tree} -> Eq(same(c, c), true)} -> ModOn(CheckerTh(M, same), Bool) :=>

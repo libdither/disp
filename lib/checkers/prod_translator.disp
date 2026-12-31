@@ -6,6 +6,7 @@ let elab_settings := cons(("seed_depth", 10), elab_settings)
 open use "../../core/primitives.disp"
 open use "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
+open use "../theory/checker.disp"
 open use "checker_refinement.disp"
 
 let Min := use raw "../../core/min_kernel.disp"
