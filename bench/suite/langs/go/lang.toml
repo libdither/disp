@@ -171,3 +171,16 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.go.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 400000
+speculative_jit = false
+known_miscompile_class = "low"

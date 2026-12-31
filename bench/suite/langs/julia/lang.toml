@@ -50,3 +50,16 @@ kind = "interp"
 run_cmd = ["julia", "--startup-file=no", "-O2", "{src}"]
 run_jit_warmup_cmd = ["julia", "--startup-file=no", "-O2", "{src}"]
 env = { JULIA_DEPOT_PATH = "{global_cache_dir}/julia", JULIA_NUM_THREADS = "1" }
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.julia.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 3500000
+speculative_jit = true
+known_miscompile_class = "moderate"

@@ -32,26 +32,44 @@ build_cmd = ["zig", "ast-check", "{src}"]
 multi_build_cmd = ["zig", "ast-check", "{src}"]
 
 [backends.zig.profiles.dev]
+ub_checks_enabled = "full"
 kind = "compile"
 build_cmd = ["zig", "build-exe", "-ODebug", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 multi_build_cmd = ["zig", "build-exe", "-ODebug", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 run_cmd = ["{out}"]
 
 [backends.zig.profiles.opt]
+ub_checks_enabled = "full"
+sanitizer_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-cache", "--global-cache-dir", "{global_cache_dir}", "-femit-bin={out}", "{src}"]
 kind = "compile"
 build_cmd = ["zig", "build-exe", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 multi_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 run_cmd = ["{out}"]
 
 [backends.zig.profiles.max]
+ub_checks_enabled = "none"
 kind = "compile"
 build_cmd = ["zig", "build-exe", "-OReleaseSafe", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 multi_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 run_cmd = ["{out}"]
 
 [backends.zig.profiles.unsafe]
+ub_checks_enabled = "none"
 kind = "compile"
 unsafe = true
 build_cmd = ["zig", "build-exe", "-OReleaseFast", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 multi_build_cmd = ["zig", "build-exe", "-OReleaseFast", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "manual-checked"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "unchecked"
+
+[backends.zig.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3600000
+speculative_jit = false
+known_miscompile_class = "moderate"

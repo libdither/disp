@@ -24,143 +24,40 @@
             strace
           ];
 
-          cPkgs = with pkgs; [
-            gcc
-            clang
-            tinycc
-            binutils
-            gmp
-            pcre2
-          ];
-
-          rustPkgs = with pkgs; [
-            rustc
-            cargo
-          ];
-
-          zigPkgs = with pkgs; [
-            zig
-          ];
-
-          dPkgs = [ pkgs.ldc pkgs.lld ] ++ pkgs.lib.optionals isX86 [ pkgs.dmd ];
-
-          nodePkgs = with pkgs; [
-            nodejs
-          ];
-
-          goPkgs = with pkgs; [
-            go
-          ];
-
-          ocamlPkgs = with pkgs; [
-            ocaml
-          ];
-
-          lean4Pkgs = with pkgs; [
-            lean4
-          ];
-
-          cppPkgs = cPkgs;
-
-          pythonPkgs = with pkgs; [
-            python3
-            pypy3
-          ];
-
-          javaPkgs = with pkgs; [
-            jdk
-          ];
-
-          csharpPkgs = with pkgs; [
-            dotnet-sdk
-          ];
-
-          rubyPkgs = with pkgs; [
-            ruby
-          ];
-
-          haskellPkgs = with pkgs; [
-            ghc
-          ];
-
-          juliaPkgs = with pkgs; [
-            julia-bin
-          ];
-
-          luaPkgs = with pkgs; [
-            lua
-            luajit
-          ];
+          # Auto-discover per-language package lists from langs/<lang>/shell.nix
+          # so parallel onboarding/compiler workers never edit this file.
+          langEntries = builtins.readDir ./langs;
+          langNames = builtins.filter
+            (n: langEntries.${n} == "directory" && builtins.pathExists (./langs + "/${n}/shell.nix"))
+            (builtins.attrNames langEntries);
+          langPkgMap = nixpkgs.lib.genAttrs langNames (
+            n: import (./langs + "/${n}/shell.nix") { inherit pkgs isX86; }
+          );
 
           mkBenchShell = name: packages:
             pkgs.mkShell {
               inherit name packages;
             };
+
+          perLangShells = nixpkgs.lib.mapAttrs (
+            n: ps: mkBenchShell "disp-bench-${n}" (pkgs.lib.unique (harnessPkgs ++ ps))
+          ) langPkgMap;
+
+          pkgsFor = names:
+            pkgs.lib.unique (
+              harnessPkgs
+              ++ pkgs.lib.concatLists (map (n: langPkgMap.${n} or []) names)
+            );
+
+          wave1Names = [ "c" "rust" "zig" "d" "node" "go" "ocaml" "lean4" ];
+          wave2Names = [ "cpp" "python" "java" "csharp" "ruby" "haskell" "julia" "lua" ];
         in
-        {
+        perLangShells
+        // {
           harness = mkBenchShell "disp-bench-harness" harnessPkgs;
-          c = mkBenchShell "disp-bench-c" cPkgs;
-          cpp = mkBenchShell "disp-bench-cpp" cppPkgs;
-          rust = mkBenchShell "disp-bench-rust" rustPkgs;
-          zig = mkBenchShell "disp-bench-zig" zigPkgs;
-          d = mkBenchShell "disp-bench-d" dPkgs;
-          node = mkBenchShell "disp-bench-node" nodePkgs;
-          go = mkBenchShell "disp-bench-go" goPkgs;
-          ocaml = mkBenchShell "disp-bench-ocaml" ocamlPkgs;
-          lean4 = mkBenchShell "disp-bench-lean4" lean4Pkgs;
-          python = mkBenchShell "disp-bench-python" pythonPkgs;
-          java = mkBenchShell "disp-bench-java" javaPkgs;
-          csharp = mkBenchShell "disp-bench-csharp" csharpPkgs;
-          ruby = mkBenchShell "disp-bench-ruby" rubyPkgs;
-          haskell = mkBenchShell "disp-bench-haskell" haskellPkgs;
-          julia = mkBenchShell "disp-bench-julia" juliaPkgs;
-          lua = mkBenchShell "disp-bench-lua" luaPkgs;
-          wave2 = mkBenchShell "disp-bench-wave2" (
-            pkgs.lib.unique (
-              harnessPkgs
-              ++ cppPkgs
-              ++ pythonPkgs
-              ++ javaPkgs
-              ++ csharpPkgs
-              ++ rubyPkgs
-              ++ haskellPkgs
-              ++ juliaPkgs
-              ++ luaPkgs
-            )
-          );
-          all = mkBenchShell "disp-bench-all" (
-            pkgs.lib.unique (
-              harnessPkgs
-              ++ cPkgs
-              ++ rustPkgs
-              ++ zigPkgs
-              ++ dPkgs
-              ++ nodePkgs
-              ++ goPkgs
-              ++ ocamlPkgs
-              ++ lean4Pkgs
-              ++ pythonPkgs
-              ++ javaPkgs
-              ++ csharpPkgs
-              ++ rubyPkgs
-              ++ haskellPkgs
-              ++ juliaPkgs
-              ++ luaPkgs
-            )
-          );
-          default = mkBenchShell "disp-bench-default" (
-            pkgs.lib.unique (
-              harnessPkgs
-              ++ cPkgs
-              ++ rustPkgs
-              ++ zigPkgs
-              ++ dPkgs
-              ++ nodePkgs
-              ++ goPkgs
-              ++ ocamlPkgs
-              ++ lean4Pkgs
-            )
-          );
+          wave2 = mkBenchShell "disp-bench-wave2" (pkgsFor wave2Names);
+          all = mkBenchShell "disp-bench-all" (pkgsFor langNames);
+          default = mkBenchShell "disp-bench-default" (pkgsFor wave1Names);
         }
       );
     };

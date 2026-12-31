@@ -90,6 +90,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.gpp.profiles.opt]
+sanitizer_build_cmd = ["g++", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 kind = "compile"
 build_cmd = ["g++", "-O2", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 multi_build_cmd = ["g++", "-O2", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
@@ -181,6 +182,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.clangpp.profiles.opt]
+sanitizer_build_cmd = ["clang++", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 kind = "compile"
 build_cmd = ["clang++", "-O2", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 multi_build_cmd = ["clang++", "-O2", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
@@ -231,3 +233,22 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "manual-ub"
+type_soundness = "weak-static"
+null_safety = "nullable-ub"
+int_overflow = "signed-ub"
+race_freedom = "unchecked"
+
+[backends.gpp.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3000000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.clangpp.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3800000
+speculative_jit = false
+known_miscompile_class = "moderate"
