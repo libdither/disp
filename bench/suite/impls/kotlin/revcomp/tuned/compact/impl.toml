@@ -1,0 +1,7 @@
+entry = "Main.kt"
+sources = ["Main.kt"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["kotlinc"]
+profiles = ["opt"]

@@ -1,0 +1,8 @@
+entry = "main.dart"
+sources = ["main.dart"]
+tracks = ["tuned"]
+variant = "fast"
+badges = []
+backends = ["dart_aot"]
+profiles = ["opt"]
+jit_harness = true

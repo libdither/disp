@@ -1,0 +1,7 @@
+entry = "Main.fs"
+sources = ["Main.fs"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["fsharp"]
+profiles = ["opt"]

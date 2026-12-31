@@ -1,0 +1,8 @@
+entry = "Main.kt"
+sources = ["../../../Benchmark.kt", "Main.kt"]
+tracks = ["tuned"]
+variant = "fast"
+badges = []
+backends = ["kotlinc"]
+profiles = ["opt"]
+jit_harness = true
