@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.1,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.1,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "For N = 10^18 the checked 10 * n overflows a 64-bit Int before reserveCapacity runs."
+    }
+  ],
+  "rationale": "The 287-byte repeat, cumulative comparisons, seed continuity and line endings agree with the oracle. The random recurrence stays small, but the initial size calculation can trap for extreme positive arguments.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "771d0846f5f54ba3141295f43358e0cd093edf2407a4b45e93009497c21a7ad2"
+}

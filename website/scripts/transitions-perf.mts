@@ -391,19 +391,19 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
       }
 
       if (hop.label === 'Play -> Status') {
-        const chart = page.getByRole('img', { name: 'Overall Capabilities vs. Safety Tier' })
+        const chart = page.getByRole('img', { name: 'Performance vs. Code Size' })
         const box = await chart.boundingBox()
         const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
         recordCheck(`${name}: Status shows the whole chart on arrival`, fits && !!box && box.y >= 0 && box.y + box.height <= viewport.height)
 
         if (isMobile) {
-          const point = page.locator('.pt-g[aria-label="Inspect Go"] circle')
+          const point = page.locator('.pt-g[aria-label="Inspect OCaml"] circle').first()
           await point.tap()
           const picker = page.getByRole('dialog', { name: /Nearby languages/ })
-          await picker.getByRole('button', { name: /^Crystal / }).tap()
+          await picker.getByRole('button', { name: /^Lua \/ LuaJIT / }).tap()
           await picker.waitFor({ state: 'hidden' })
           recordCheck('Mobile: A tap can select a neighboring language',
-            (await page.locator('.focus-bar strong').innerText()) === 'Crystal' && new URL(page.url()).searchParams.get('lang') === 'crystal')
+            (await page.locator('.focus-bar strong').innerText()) === 'Lua / LuaJIT' && new URL(page.url()).searchParams.get('lang') === 'lua')
         }
 
         const edit = page.getByRole('button', { name: 'Edit axes' })
@@ -420,20 +420,20 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         const family = page.getByLabel('Scripting', { exact: true })
         await family.uncheck()
         const customUrl = page.url()
-        const safety = page.getByRole('combobox', { name: 'Minimum safety' })
-        await safety.click()
-        await page.getByRole('option', { name: 'Static Safe (T2+)' }).click()
+        const assurance = page.getByRole('combobox', { name: 'Minimum assurance' })
+        await assurance.click()
+        await page.getByRole('option', { name: '60+' }).click()
         const filteredUrl = page.url()
         const params = new URL(filteredUrl).searchParams
         recordCheck(`${name}: Status link keeps custom axes and filters`,
-          params.get('tier') === '2' && params.get('hide') === 'scripting' && params.get('x') === 'safety,webTail')
+          params.get('minAssur') === '60' && params.get('hide') === 'scripting' && params.get('x') === 'size,webTail')
         await page.goBack()
         await page.waitForURL(customUrl)
         recordCheck(`${name}: Back restores the previous filters`,
-          (await safety.getAttribute('data-value')) === '0' && !(await family.isChecked()))
+          (await assurance.getAttribute('data-value')) === '0' && !(await family.isChecked()))
         await page.goForward()
         await page.waitForURL(filteredUrl)
-        recordCheck(`${name}: Forward restores minimum safety`, (await safety.getAttribute('data-value')) === '2')
+        recordCheck(`${name}: Forward restores minimum assurance`, (await assurance.getAttribute('data-value')) === '60')
         await page.getByRole('button', { name: 'Reset', exact: true }).click()
         await page.getByRole('button', { name: 'Filters' }).click()
       }

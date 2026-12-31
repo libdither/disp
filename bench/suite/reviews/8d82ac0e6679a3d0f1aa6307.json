@@ -1,0 +1,49 @@
+{
+  "case_id": "spectralnorm:disp:disp:verified:verified",
+  "p_defect": 0.997,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.96,
+    "edge_cases": 0.85,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.995
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 116,
+      "summary": "The step theorems concern denom_A on Nat. No invariant connects d and step to that function across the raw U64 and F64 operations for the matrix and its transpose."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 114,
+      "summary": "For i = j = 2^31 the exact denominator is 2^63 + 2^32 + 1. F64.from_i64 interprets this word as negative, despite the proved Nat positivity."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 151,
+      "summary": "No theorem covers the floating-point products and summation order, ten iterations, positive final divisor, square root, or printed value. Positivity of individual matrix denominators does not establish positivity of vv."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 168,
+      "summary": "Bytes.fmt_f64 specifies half-up rounding while the oracle uses ties-to-even. A decimal halfway value with an even lower digit would differ, though no reachable tie is established."
+    }
+  ],
+  "rationale": "The machine recurrences appear to follow the intended row and column order for ordinary sizes. The proofs cover only natural-number identities, and signed conversion breaks their positivity conclusion for sufficiently large indices.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "spectralnorm",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "e8d44275a39f19258caf498df26ac9aa7e4056fca32447e3c2469287459b4b48"
+}

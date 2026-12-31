@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:ada:gnat:opt:strict-algo",
+  "p_defect": 0.995,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.994,
+    "edge_cases": 0.88,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 55,
+      "summary": "At N=429,496,730 the last section needs 2,147,483,650 characters. The 5*N expression exceeds Natural and raises Constraint_Error after two valid sections."
+    }
+  ],
+  "rationale": "All 287 ALU bytes, the cumulative thresholds and the continuous seed agree with the oracle. The final section length uses 32-bit arithmetic even though the program streams its output.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "03abcea4affcc458cf0b034868ab3e0044205130d7cbf2e6a4abb44d1a6432c5"
+}

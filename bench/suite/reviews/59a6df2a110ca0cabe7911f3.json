@@ -1,0 +1,24 @@
+{
+  "case_id": "sha256:rust:rustc:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The generator and all addition chains use wrapping u32 arithmetic with the standard constants and rotations. The inclusive block range adds exactly one zero-initialized padding block, and the bit length splits correctly for N below 2^51. Feed-forward processes all eight digest words in order.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "08f1f87a16151944f361ab7eb1ef61700930cc74c106f71640f3bf61d3b8945d"
+}

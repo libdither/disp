@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "7663c33320a318ad8a5cf029",
+  "model_id": "gemini-4-neon",
+  "case_id": "lru:nim:nim:opt:strict-algo",
+  "task": "lru",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8487d445cd2ceb87d105ab8f654c09170cc647f3a960c8c0fe558de6c9b93f29",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The array-backed circular sentinel doubly-linked list and explicit presence bitset provide O(1) LRU operations with safe zero-value handling, 64-bit counters, and exact wrapping uint64 LCG and FNV-1a arithmetic. All boundary cases including N = 0 and capacity-256 evictions match the oracle."
+}

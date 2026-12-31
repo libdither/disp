@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.99,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 24,
+      "summary": "For N=13,421,773, 160*n+64 is 2,147,483,744, exceeding signed default integer. An overflowed negative character length can produce a zero-length buffer."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 70,
+      "summary": "put writes without checking the allocated length. If the overflow at line 24 yields a zero-length buffer, even the first JSON prefix is out of bounds."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "With 31 leading zeros and 10, the 32-character argument stores only the prefix denoting 1."
+    }
+  ],
+  "rationale": "Each item contributes eleven nodes, so the nominal tree capacity covers the generated grammar. The output allocation overflows much earlier than the tree size. Its unchecked substring writes can then exceed the actual allocation before any comparison runs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "fdc5f45796c0f1467b0bcc4481872a40bb8b487d25f565731ceeb1e7d8ad3c6c"
+}

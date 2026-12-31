@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ef1f692eeb7efb88a8d3c94a",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:fsharp:fsharp:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c7cd31c1e48c77abb3b93d020ccd00b3dab59c59c939a9c49d5b1d93e67575b5",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.007,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The third section is trimmed and encoded into bytes, and sorting by negative count then index gives the required tie order. The percentage products use int64 and the longest rolling key needs only 36 bits. Missing dictionary entries return zero even for short sequences."
+}

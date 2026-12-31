@@ -1,0 +1,43 @@
+// The four step laws that `check_spec.disp` asks of a target, for x86-64: every machine that performs a program made of
+// emitted instructions has them, with every ALU. The evaluator `../x86/eval.disp` is such a machine by `fetch` of
+// `x86_steps.disp`.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "x86.disp"
+raw open use "select.disp"
+raw open use "../wire/block.disp"
+raw open use "exits.disp"
+raw open use "check_spec.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+open use "x86_steps.disp"
+open use "x86_acts.disp"
+open use "x86_reach.disp"
+open use "fits_cases.disp"
+open use "target.disp"
+open use "x86_writes.disp"
+open use "x86_jumps.disp"
+let elab_settings := [("seed_depth", 24), ...elab_settings]
+raw let _names := [word, decode_total, ops_total, is_reg, reg, look, value, When, skip, count, get_total, set_total, code_total, holds_total, nat_word, run_total]
+raw let _code := as(Fn1, Reg.code)
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _holds := as(Fn2, x86_cond_holds)
+
+/// A law L of `check_spec.disp` for code `prog`, on every machine f that performs `prog`.
+raw LawFor := {L : Tree -> Alu -> Tree -> Hold -> Type_0} => {f : Tree -> Step, prog : Tree, F : Fetches(f, prog), alu : AluTotal, src : Tree, hints : Tree} -> Open({k} => L(k, word_ops(alu), unit(src, prog, hints), Reach(f, alu, prog)))
+regs : Law({f, alu, prog} => All(reg_table, RegAct(f, alu, prog))) := {f, prog, F, alu} =>
+	[add(f, prog, F, alu), sub(f, prog, F, alu), mul(f, prog, F, alu), and(f, prog, F, alu), or(f, prog, F, alu), xor(f, prog, F, alu)]
+lits : Law({f, alu, prog} => All(lit_table, LitAct(f, alu, prog))) := {f, prog, F, alu} => [add_imm(f, prog, F, alu), sub_imm(f, prog, F, alu)]
+shifts : Law({f, alu, prog} => All(shift_table, ShiftAct(f, alu, prog))) := {f, prog, F, alu} => [shl(f, prog, F, alu), shr(f, prog, F, alu)]
+
+op_law : LawFor(OpR) := {f, prog, F, alu, src, hints} =>
+	op_r(f, alu, prog, word_ops(alu), mov(f, prog, F, alu), imm(f, prog, F, alu), regs(f, prog, F, alu), lits(f, prog, F, alu), shifts(f, prog, F, alu), src, hints)
+jmp_law : LawFor({k, _alu, u, H} => JmpR(k, u, H)) := {f, prog, F, alu, src, hints} =>
+	jumps_ok(unit(src, prog, hints), Reach(f, alu, prog), goto_r(f, alu, prog, jmp(f, prog, F, alu)))
+br_law : LawFor(BrR) := {f, prog, F, alu, src, hints} =>
+	br_r(f, alu, prog, word_ops(alu), XAlu.fl_sub(alu), x86_cond_holds, cond_is(alu), jcc(f, prog, F, alu), cmp(f, prog, F, alu), cmp_imm(f, prog, F, alu), src, hints)
+ret_law : LawFor(RetR) := {f, prog, F, alu, src, hints} =>
+	returns_ok(unit(src, prog, hints), word_ops(alu), Reach(f, alu, prog), leave_r(f, alu, prog, ret(f, prog, F, alu)))

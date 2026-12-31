@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-5"
+badges = ["par"]
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:binarytrees-ruby-5.html

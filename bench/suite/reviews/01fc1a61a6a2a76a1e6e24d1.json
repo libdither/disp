@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:rust:rustc:opt:idiomatic-safe",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Forbids unsafe code and prints the exact 13 bytes via println!(\"Hello world!\"). Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "helloworld",
+  "track": "idiomatic-safe",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "3a658e28f2148af9b7c5e644fd6d3f87307effec050cea7bbd63543776a294e5"
+}

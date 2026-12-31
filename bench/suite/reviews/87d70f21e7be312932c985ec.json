@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.39,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.39,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 108,
+      "summary": "Adding 1024 to the signed input length exceeds i32 above 2147482623 bytes. For example, the specified generator at N=211227792 produces 2147482630 bytes before this extra padding."
+    }
+  ],
+  "rationale": "The complement table covers both cases, header slices preserve line endings and the backward scan wraps correctly at 60 bases. The extra output margin risks overflow only near the input buffer limit, where the runtime may already reject the stream.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "8fc498b014ffc86bcbb89dc3c4118ad6dfb743761e1208aa58e0b7eb76064d8d"
+}

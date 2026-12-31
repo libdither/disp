@@ -1,0 +1,176 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_EIGHT := U64.of_nat(8)
+raw let U_NINE := U64.of_nat(9)
+raw let U_TEN := U64.of_nat(10)
+raw let U_11 := U64.of_nat(11)
+raw let U_15 := U64.of_nat(15)
+raw let U_16 := U64.of_nat(16)
+raw let U_32 := U64.of_nat(32)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let U_7 := U64.of_nat(7)
+raw let U_12 := U64.of_nat(12)
+raw let U_13 := U64.of_nat(13)
+raw let U_14 := U64.of_nat(14)
+raw let U_17 := U64.of_nat(17)
+raw let U_18 := U64.of_nat(18)
+raw let U_19 := U64.of_nat(19)
+raw let U_20 := U64.of_nat(20)
+raw let U_21 := U64.of_nat(21)
+raw let U_22 := U64.of_nat(22)
+raw let U_23 := U64.of_nat(23)
+raw let U_24 := U64.of_nat(24)
+raw let U_25 := U64.of_nat(25)
+raw let U_34 := U64.of_nat(34)
+raw let U_40 := U64.of_nat(40)
+raw let U_48 := U64.of_nat(48)
+raw let U_56 := U64.of_nat(56)
+
+// Instructions occupy words 0..25, locals 32..35, data stack 40..47 and return stack 48..55.
+raw let OP_PUSH := U_ZERO
+raw let OP_ADD := U_ONE
+raw let OP_SUB := U_TWO
+raw let OP_MUL := U_THREE
+raw let OP_MOD := U_FOUR
+raw let OP_XOR := U_FIVE
+raw let OP_DUP := U_SIX
+raw let OP_SWAP := U_7
+raw let OP_LOAD := U_EIGHT
+raw let OP_STORE := U_NINE
+raw let OP_JMP := U_TEN
+raw let OP_JZ := U_11
+raw let OP_CALL := U_12
+raw let OP_RET := U_13
+raw let OP_HALT := U_14
+
+raw let instruction := {op, arg} => U64.bit_or(op, U64.shl(arg, U_FOUR))
+
+raw let program := {b} => {
+	let b1 := WordBuf.set(b, U_ZERO, instruction(OP_LOAD, U_ZERO))
+	let b2 := WordBuf.set(b1, U_ONE, instruction(OP_JZ, U_EIGHT))
+	let b3 := WordBuf.set(b2, U_TWO, instruction(OP_CALL, U_TEN))
+	let b4 := WordBuf.set(b3, U_THREE, instruction(OP_LOAD, U_ZERO))
+	let b5 := WordBuf.set(b4, U_FOUR, instruction(OP_PUSH, U_ONE))
+	let b6 := WordBuf.set(b5, U_FIVE, OP_SUB)
+	let b7 := WordBuf.set(b6, U_SIX, instruction(OP_STORE, U_ZERO))
+	let b8 := WordBuf.set(b7, U_7, instruction(OP_JMP, U_ZERO))
+	let b9 := WordBuf.set(b8, U_EIGHT, instruction(OP_LOAD, U_THREE))
+	let b10 := WordBuf.set(b9, U_NINE, OP_HALT)
+	let b11 := WordBuf.set(b10, U_TEN, instruction(OP_LOAD, U_ONE))
+	let b12 := WordBuf.set(b11, U_11, instruction(OP_LOAD, U_TWO))
+	let b13 := WordBuf.set(b12, U_12, OP_DUP)
+	let b14 := WordBuf.set(b13, U_13, instruction(OP_STORE, U_ONE))
+	let b15 := WordBuf.set(b14, U_14, OP_ADD)
+	let b16 := WordBuf.set(b15, U_15, OP_DUP)
+	let b17 := WordBuf.set(b16, U_16, instruction(OP_STORE, U_TWO))
+	let b18 := WordBuf.set(b17, U_17, instruction(OP_PUSH, u64_hex("fff1")))
+	let b19 := WordBuf.set(b18, U_18, OP_MOD)
+	let b20 := WordBuf.set(b19, U_19, instruction(OP_LOAD, U_THREE))
+	let b21 := WordBuf.set(b20, U_20, instruction(OP_PUSH, u64_hex("f4243")))
+	let b22 := WordBuf.set(b21, U_21, OP_MUL)
+	let b23 := WordBuf.set(b22, U_22, OP_SWAP)
+	let b24 := WordBuf.set(b23, U_23, OP_XOR)
+	let b25 := WordBuf.set(b24, U_24, instruction(OP_STORE, U_THREE))
+	WordBuf.set(b25, U_25, OP_RET)
+}
+
+raw let rec execute := {b, pc, sp, rp, steps} => {
+	let word := WordBuf.get(b, pc)
+	let op := U64.bit_and(word, U_15)
+	let arg := U64.shr_u(word, U_FOUR)
+	let next := U64.inc(pc)
+	let count := U64.inc(steps)
+	let top := U64.sub(sp, U_ONE)
+	if (U64.eq(op, OP_HALT)) {
+		raw_str_concat([u64_to_str_go(count, []), " ", hex16_go(16, WordBuf.get(b, top), []), [10]])
+	} else if (U64.eq(op, OP_JMP)) { execute(b, arg, sp, rp, count) }
+	else if (U64.eq(op, OP_JZ)) {
+		let dest := if (U64.is_zero(WordBuf.get(b, top))) { arg } else { next }
+		execute(b, dest, top, rp, count)
+	} else if (U64.eq(op, OP_CALL)) {
+		execute(WordBuf.set(b, rp, next), arg, sp, U64.inc(rp), count)
+	} else if (U64.eq(op, OP_RET)) {
+		let r := U64.sub(rp, U_ONE)
+		execute(b, WordBuf.get(b, r), sp, r, count)
+	} else if (U64.eq(op, OP_STORE)) {
+		let value := WordBuf.get(b, top)
+		execute(WordBuf.set(b, U64.add(U_32, arg), value), next, top, rp, count)
+	} else if (U64.eq(op, OP_PUSH) || U64.eq(op, OP_LOAD) || U64.eq(op, OP_DUP)) {
+		let value := if (U64.eq(op, OP_PUSH)) { arg }
+			else if (U64.eq(op, OP_LOAD)) { WordBuf.get(b, U64.add(U_32, arg)) }
+			else { WordBuf.get(b, top) }
+		execute(WordBuf.set(b, sp, value), next, U64.inc(sp), rp, count)
+	} else {
+		let lower := U64.sub(sp, U_TWO)
+		let x := WordBuf.get(b, lower)
+		let y := WordBuf.get(b, top)
+		if (U64.eq(op, OP_SWAP)) {
+			let b1 := WordBuf.set(b, top, x)
+			execute(WordBuf.set(b1, lower, y), next, sp, rp, count)
+		} else {
+			let value := if (U64.eq(op, OP_ADD)) { U64.add(x, y) }
+				else if (U64.eq(op, OP_SUB)) { U64.sub(x, y) }
+				else if (U64.eq(op, OP_MUL)) { U64.mul(x, y) }
+				else if (U64.eq(op, OP_MOD)) { U64.rem_u(x, y) }
+				else { U64.bit_xor(x, y) }
+			execute(WordBuf.set(b, lower, value), next, top, rp, count)
+		}
+	}
+}
+
+raw solve := {arg} => {
+	let n := parse_u64(arg, U_ZERO)
+	WordBuf.with_zeros(U_56, {b} => {
+		let b1 := WordBuf.set(program(b), U_32, n)
+		let b2 := WordBuf.set(b1, U_34, U_ONE)
+		execute(b2, U_ZERO, U_40, U_48, U_ZERO)
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "500" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

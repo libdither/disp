@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "85844e430a094243b3405568",
+  "model_id": "gemini-4-neon",
+  "case_id": "nbody:nim:nim:opt:strict-algo",
+  "task": "nbody",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ef4ed938eab692628c832df567b71cee75c81c71c2a8e3b7d738afc2dd5bdca4",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 28 planetary constants, solarMass, momentum offset, symplectic Euler updates, and energy calculations match the oracle's exact IEEE-754 operation order, and --passC:-ffp-contract=off prevents FMA contraction. Both N = 0 and large 64-bit step counts behave identically to the oracle."
+}

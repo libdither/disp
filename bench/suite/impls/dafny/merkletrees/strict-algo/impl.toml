@@ -1,0 +1,4 @@
+entry = "Main.dfy"
+sources = ["Main.dfy"]
+tracks = ["strict-algo"]
+badges = []

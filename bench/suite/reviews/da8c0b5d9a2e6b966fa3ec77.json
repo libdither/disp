@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "da8c0b5d9a2e6b966fa3ec77",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:perl:perl:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "054ae78a876c927543a5362dd6a03d18dae8642c9eaa5f7a87c92e9dcc24fd64",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 5,
+      "summary": "The custom magnitude arrays use 28-bit limbs with base 268435456, whereas the track specifies base 2^32 or a native BigInt."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "Once 2*k+1 exceeds 2^35, a large 28-bit limb times that multiplier plus carry can overflow signed 64-bit Perl integer arithmetic. This requires an extremely large run."
+    }
+  ],
+  "rationale": "The signed accumulator, corrected quotient and remainder test implement the spigot logic for normal inputs. The chosen limb radix violates the strict track's explicit representation requirement."
+}

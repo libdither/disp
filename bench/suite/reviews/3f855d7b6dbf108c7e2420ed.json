@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 376,
+      "summary": "At N=6100000000 the ID sum alone exceeds 64 bits. Masking the list sum discards high bits retained by the Python oracle."
+    }
+  ],
+  "rationale": "The generated ASCII grammar is handled by recursive descent and reverse accumulation preserves key order for the byte comparison. The sum follows the specified unsigned width, which differs from the oracle once the aggregate exceeds it.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "0f9df89dfeb660bd0c577a6054ef54d3d9894365e9a1662a16d0bc3172369c84"
+}

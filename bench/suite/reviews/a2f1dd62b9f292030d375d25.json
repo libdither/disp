@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:scheme:chez:opt:strict-algo",
+  "p_defect": 0.1,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 126,
+      "summary": "parse-jvalue skips 4/5/4 characters for 't'/'f'/'n' without verifying the full 'true'/'false'/'null' spelling or buffer bounds."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 88,
+      "summary": "parse-jvalue calls (string-ref s pos) before verifying pos < len, and parse-jstring (line 57) skips escapes without unescaping/re-escaping."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "build-input-json terminates with (fx= i n), which does not terminate until fixnum overflow if an out-of-contract negative N is passed."
+    }
+  ],
+  "rationale": "JSON generation, AST walk with arbitrary-precision masked 64-bit int_sum, canonical serialization, roundtrip check (exiting 1 on mismatch), and FNV-1a 64-bit hashing match the oracle for all N >= 0. Minor parser shortcuts on keyword validation, EOF checks, and string escapes do not affect the self-generated payload.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "915ee93a337b8b1e127f3553d44891f1954f17f92dd69f8470ca71ebf276f67e"
+}

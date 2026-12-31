@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:julia:julia:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 179,
+      "summary": "When k reaches 2^31, the UInt32 calculation of 2*k+1 wraps to 1. The arbitrary-length denominator and accumulator then receive the wrong multiplier."
+    }
+  ],
+  "rationale": "The two-word quotient estimate is corrected against the full remainder, and comparing remainder plus numerator with the denominator implements the second digit test. The first 1001 digits and padding matched, but the term multiplier is bounded.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "d7e970f60c3b5bd8e8a3d465b10ed3645b2645168b54f39efc77d0d175005e7b"
+}

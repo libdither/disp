@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:java:jdk:opt:strict-algo",
+  "p_defect": 0.115,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.105,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 6,
+      "severity": "low",
+      "summary": "The triangular product uses long. At N=1518500251 the last diagonal has s=3037000500, so s \u00d7 (s+1) exceeds 2^63-1 before halving. This requires an impractically large quadratic run."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 54,
+      "severity": "low",
+      "summary": "The runtime decimal formatter can round near-halfway values differently from Python. No spectral-norm input demonstrating a last-digit difference was found."
+    }
+  ],
+  "rationale": "The two products and dot sums use the specified order, with no contraction and a fixed output locale. The denominator has a finite-width product before division, far beyond the tested range on this host.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "2d4ac852bac8f04996a3af62e27f70aada5a23da334890b2477c2e2208aca646"
+}

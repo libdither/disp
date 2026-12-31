@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e26618d510580abb032d3360",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:elixir:elixir:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7f1775be63b3a91006dd6d0bcf9bc3438e573930749156f2618f99433fc975be",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "For out-of-contract N <= 0, 0..(n - 1) lacks //1 and yields a descending list [0, -1], crashing elem/2 on an empty tuple."
+    }
+  ],
+  "rationale": "Matches the oracle's matrix A(i, j), left-associative IEEE-754 evaluation order, and 10 power iterations, and uses arbitrary-precision integers for k*(k+1) so it never suffers 32-bit denominator overflow at larger N."
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:lean4:lean:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 29,
+      "summary": "total and checkTree use UInt64, which would wrap only for intractable depths N >= 60 (far beyond physical memory)."
+    }
+  ],
+  "rationale": "The implementation allocates genuine recursive inductive Tree nodes (tagged with UInt32 to prevent sharing/CSE), traverses them recursively, keeps longLived live across the depth loop, safely defaults invalid/omitted args to 10, and matches the oracle formatting verbatim.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "b95b9dbd613212cf55c59e0023348d22d53b272ceb195262f652333d1a4d31bd"
+}

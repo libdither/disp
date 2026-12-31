@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The binary line buffer is sliced to the actual final width including its LF. Integer seed updates, floating division and cumulative table order agree with the oracle. The full output matched at N=46656, covering a full generator period in each random section.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "0fd05340d198a9a24c0a041c6dfd5961d03c21609a997b1fabc23573cd551ebf"
+}

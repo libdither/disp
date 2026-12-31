@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:odin:odin:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The loop examines headers only at line starts and checks the end sentinel before indexing. It preserves CRLF in headers, complements both cases and emits the final partial row without an extra blank row. Empty input exits before any data access.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "a06080aa98ee06ca5052a67598d1d21c5a3964e76a9c1c12461d90cecb6e2587"
+}

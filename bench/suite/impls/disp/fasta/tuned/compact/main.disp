@@ -1,0 +1,58 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let ALU := "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+
+raw let pick_iub := {s} =>
+	if (s <= 109175u) { if (s <= 54587u) { if (s <= 37791u) { 97u } else { 99u } } else if (s <= 71383u) { 103u } else { 116u } }
+	else if (s <= 125971u) { if (s <= 117573u) { if (s <= 111974u) { 66u } else if (s <= 114773u) { 68u } else { 72u } } else if (s <= 120372u) { 75u } else if (s <= 123171u) { 77u } else { 78u } }
+	else if (s <= 131569u) { if (s <= 128770u) { 82u } else { 83u } }
+	else if (s <= 134369u) { 86u } else if (s <= 137168u) { 87u } else { 89u }
+
+raw let pick_hs := {s} =>
+	if (s <= 70116u) { if (s <= 42403u) { 97u } else { 99u } } else if (s <= 97766u) { 103u } else { 116u }
+
+raw let rec emit_alu := {b, a0, a1, rem, i, p, c} =>
+	if (U64.is_zero(rem)) { if (U64.is_zero(c)) { (p, b) } else { let b1 := Array.set8(b, p, 10u); (p + 1u, b1) } }
+	else if (U64.eq(i, a1)) { emit_alu(b, a0, a1, rem, a0, p, c) }
+	else {
+		let b1 := Array.set8(b, p, Array.get8(b, i))
+		if (U64.eq(c + 1u, 60u)) { let b2 := Array.set8(b1, p + 1u, 10u); emit_alu(b2, a0, a1, rem - 1u, i + 1u, p + 2u, 0u) }
+		else { emit_alu(b1, a0, a1, rem - 1u, i + 1u, p + 1u, c + 1u) }
+	}
+
+raw let rec emit_rnd := {b, iub, rem, s, p, c} =>
+	if (U64.is_zero(rem)) { if (U64.is_zero(c)) { ((p, s), b) } else { let b1 := Array.set8(b, p, 10u); ((p + 1u, s), b1) } }
+	else {
+		let s1 := (s * 3877u + 29573u) % 139968u
+		let b1 := Array.set8(b, p, if (iub) { pick_iub(s1) } else { pick_hs(s1) })
+		if (U64.eq(c + 1u, 60u)) { let b2 := Array.set8(b1, p + 1u, 10u); emit_rnd(b2, iub, rem - 1u, s1, p + 2u, 0u) }
+		else { emit_rnd(b1, iub, rem - 1u, s1, p + 1u, c + 1u) }
+	}
+
+raw fill_fasta := {n, out} => {
+	let ao := n * 11u + 256u
+	let (ae, b0) := Bytes.write_str(out, ao, ALU)
+	let (p1, b1) := Bytes.write_str(b0, 0u, raw_append(">ONE Homo sapiens alu", [10]))
+	let (p2, b2) := emit_alu(b1, ao, ae, n * 2u, ao, p1, 0u)
+	let (p3, b3) := Bytes.write_str(b2, p2, raw_append(">TWO IUB ambiguity codes", [10]))
+	let (ps4, b4) := emit_rnd(b3, true, n * 3u, 42u, p3, 0u)
+	let (p4, s1) := ps4
+	let (p5, b5) := Bytes.write_str(b4, p4, raw_append(">THREE Homo sapiens frequency", [10]))
+	let (ps6, b6) := emit_rnd(b5, false, n * 5u, s1, p5, 0u)
+	let (p6, _) := ps6
+	(p6, b6)
+}
+
+raw main := {
+	args <- IO.args
+	let n := Bytes.parse_u64(if (args.is_nil) { "1000" } else { args.head })
+	IO.write_buf(U64.shr_u(n * 11u + 600u, 3u), n, fill_fasta)
+}

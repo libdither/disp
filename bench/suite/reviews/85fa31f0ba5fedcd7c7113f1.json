@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "`if (!depth)` recurses infinitely until stack overflow if invoked with a negative or non-integer depth (outside the non-negative integer contract)."
+    }
+  ],
+  "rationale": "The implementation materializes the complete tree before running a separate verification traversal and matches every SplitMix64 constant, 64-bit `BigInt.asUintN` mask, and 64-bit rotation in the oracle. `D = 0` works properly because `\"0\"` is truthy in `argument(10)`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "a12c05573c954d9f29593bbf1473f13e37e7457ff7d5a9516985073b7a4d5373"
+}

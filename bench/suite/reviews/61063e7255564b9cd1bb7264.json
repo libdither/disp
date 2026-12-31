@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:rust:rustc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Safe Box<Node> recursive tree allocation and traversal with #![forbid(unsafe_code)], usize counters, and proper empty-arg handling. Output and behavior match the specification and oracle exactly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "c93443c95375620a65ea8327c42097e0194160d2fcaa3b0ebe47879c7ce01a6b"
+}

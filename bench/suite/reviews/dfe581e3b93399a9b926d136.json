@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:zig:zig:opt:strict-algo",
+  "p_defect": 0.96,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.96,
+    "edge_cases": 0.93,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 279,
+      "summary": "At N=6100000000 the IDs alone sum above 2^64-1. The implementation wraps as a 64-bit sum while Python prints the full value, an ambiguity at enormous sizes."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 54,
+      "summary": "N=2^57 overflows the 64-bit capacity estimate n * 128 before allocation and traps under ReleaseSafe."
+    }
+  ],
+  "rationale": "Source slices outlive the AST walk and the arena owns the nested allocations through serialization. The specified unsigned sum agrees with the unbounded oracle only while it fits in 64 bits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "5889e059b4f5a0fa77846e1dee8c2ab6f75cb1ebb98f8931f376f3a198983cea"
+}

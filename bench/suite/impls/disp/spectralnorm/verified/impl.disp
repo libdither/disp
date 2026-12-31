@@ -1,0 +1,154 @@
+// Formally verified CLBG `spectral-norm` core module (checked by `core/kernel.disp`, zero `raw`).
+open use "lib/surface.disp"
+open use "lib/raw_util.disp"
+open use "lib/wasm/u64.disp"
+open use "lib/f64.disp"
+open use "lib/array.disp"
+open use "lib/bytes.disp"
+
+// ---- Verified triangular index & denominator positivity (`denom_A(i, j) >= 1`) ----
+
+rec add_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+
+rec le_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { true }
+	else if (is_zero(b)) { false }
+	else { le_nat(nat_pred(a), nat_pred(b)) }
+
+/// Triangular number `tri(k) = k * (k + 1) / 2`.
+rec tri : Nat -> Nat := {k} =>
+	if (is_zero(k)) { 0 } else { add_nat(tri(nat_pred(k)), k) }
+
+/// Matrix denominator `denom_A(i, j) = tri(i + j) + i + 1`, so `A(i, j) = 1 / denom_A(i, j)`.
+denom_A : Nat -> Nat -> Nat := {i, j} =>
+	succ(add_nat(tri(add_nat(i, j)), i))
+
+// ---- Kernel-checked formal theorems ----
+
+let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
+rec cert_add_zero_r : T_add_zero_r := {n} =>
+	if (is_zero(n)) { qed } else { cert_add_zero_r(nat_pred(n)) }
+
+let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
+rec cert_add_succ_r : T_add_succ_r := {a, b} =>
+	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
+
+let T_add_comm := {a : Nat, b : Nat} -> Eq(add_nat(a, b), add_nat(b, a))
+rec cert_add_comm : T_add_comm := {a, b} =>
+	if (is_zero(a)) { seq(cert_add_zero_r(b), qed) }
+	else {
+		let a1 := nat_pred(a)
+		seq(cert_add_comm(a1, b), seq(cert_add_succ_r(b, a1), qed))
+	}
+
+let T_add_assoc := {a : Nat, b : Nat, c : Nat} ->
+	Eq(add_nat(add_nat(a, b), c), add_nat(a, add_nat(b, c)))
+rec cert_add_assoc : T_add_assoc := {a, b, c} =>
+	if (is_zero(a)) { qed } else { cert_add_assoc(nat_pred(a), b, c) }
+
+/// No division by zero: `denom_A(i, j)` is always a successor (`>= 1`) for all `i, j : Nat`.
+let T_denom_pos := {i : Nat, j : Nat} -> Eq(is_succ(denom_A(i, j)), true)
+cert_denom_pos : T_denom_pos := {_i, _j} => qed
+
+let T_denom_ge1 := {i : Nat, j : Nat} -> Eq(le_nat(1, denom_A(i, j)), true)
+cert_denom_ge1 : T_denom_ge1 := {_i, _j} => qed
+
+/// Anti-diagonal triangular index symmetry: `tri(i + j) = tri(j + i)` for all `i, j : Nat`.
+let T_tri_symm := {i : Nat, j : Nat} -> Eq(tri(add_nat(i, j)), tri(add_nat(j, i)))
+cert_tri_symm : T_tri_symm := {i, j} => seq(cert_add_comm(i, j), qed)
+
+/// Column recurrence used in `row_sum_A`: `denom_A(i, j + 1) = denom_A(i, j) + (i + j + 1)`.
+let T_denom_col_step := {i : Nat, j : Nat} ->
+	Eq(denom_A(i, succ(j)), add_nat(denom_A(i, j), succ(add_nat(i, j))))
+cert_denom_col_step : T_denom_col_step := {i, j} => {
+	let s := add_nat(i, j)
+	let ts := tri(s)
+	seq(cert_add_succ_r(i, j),
+		seq(cert_add_assoc(ts, succ(s), i),
+			seq(cert_add_comm(succ(s), i),
+				seq(cert_add_assoc(ts, i, succ(s)), qed))))
+}
+
+/// Row recurrence used in `mul_A`: `denom_A(i + 1, j) = denom_A(i, j) + (i + j + 2)`.
+let T_denom_row_step := {i : Nat, j : Nat} ->
+	Eq(denom_A(succ(i), j), add_nat(denom_A(i, j), succ(succ(add_nat(i, j)))))
+cert_denom_row_step : T_denom_row_step := {i, j} => {
+	let s := add_nat(i, j)
+	let ts := tri(s)
+	seq(cert_add_succ_r(add_nat(ts, succ(s)), i),
+		seq(cert_add_assoc(ts, succ(s), i),
+			seq(cert_add_comm(succ(s), i),
+				seq(cert_add_assoc(ts, i, succ(s)),
+					seq(cert_add_succ_r(add_nat(ts, i), succ(s)), qed)))))
+}
+
+// ---- Verified runtime driver executing the proved triangular recurrence ----
+
+let U_ZERO := U64.zero
+let U_ONE := U64.one
+let U_TWO := U64.of_nat(2)
+let U_NINE := U64.of_nat(9)
+let U_TEN := U64.of_nat(10)
+let F_ZERO := F64.zero
+let F_ONE := F64.one
+
+let rec row_sum_A := {src, idx, n, d, step, acc} =>
+	if (U64.eq(idx, n)) { acc }
+	else {
+		let term := F64.mul(F64.div(F_ONE, F64.from_i64(d)), Array.get(src, idx))
+		let acc1 := F64.add(acc, term)
+		row_sum_A(src, U64.inc(idx), n, U64.add(d, step), U64.inc(step), acc1)
+	}
+
+let rec mul_A := {src, dst, i, n, d0, step0} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum_A(src, U_ZERO, n, d0, step0, F_ZERO)
+		let step1 := U64.inc(step0)
+		let dst1 := Array.set(dst, i, s)
+		mul_A(src, dst1, U64.inc(i), n, U64.add(d0, step1), step1)
+	}
+
+let rec mul_At := {src, dst, i, n, d0, step0} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum_A(src, U_ZERO, n, d0, step0, F_ZERO)
+		let dst1 := Array.set(dst, i, s)
+		mul_At(src, dst1, U64.inc(i), n, U64.add(d0, U64.sub(step0, U_ONE)), U64.inc(step0))
+	}
+
+let mul_AtA := {src, dst, tmp, n} => {
+	let tmp1 := mul_A(src, tmp, U_ZERO, n, U_ONE, U_ONE)
+	let dst1 := mul_At(tmp1, dst, U_ZERO, n, U_ONE, U_TWO)
+	(dst1, tmp1)
+}
+
+let rec dot_prod := {a, b, i, n, acc} =>
+	if (U64.eq(i, n)) { acc }
+	else {
+		let prod := F64.mul(Array.get(a, i), Array.get(b, i))
+		dot_prod(a, b, U64.inc(i), n, F64.add(acc, prod))
+	}
+
+let rec pow_iter := {u, v, tmp, k, n} =>
+	if (U64.is_zero(k)) {
+		F64.sqrt(F64.div(dot_prod(u, v, U_ZERO, n, F_ZERO), dot_prod(v, v, U_ZERO, n, F_ZERO)))
+	} else {
+		let (v1, tmp1) := mul_AtA(u, v, tmp, n)
+		let (u1, tmp2) := mul_AtA(v1, u, tmp1, n)
+		pow_iter(u1, v1, tmp2, U64.sub(k, U_ONE), n)
+	}
+
+solve_spectralnorm : Any := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let val := Array.with_zeros(n, {u} =>
+		Array.with_zeros(n, {v} =>
+			Array.with_zeros(n, {tmp} => {
+				let u1 := Array.fill(u, U_ZERO, n, F_ONE)
+				pow_iter(u1, v, tmp, U_TEN, n)
+			})
+		)
+	)
+	raw_append(Bytes.fmt_f64(val, U_NINE), [10])
+}

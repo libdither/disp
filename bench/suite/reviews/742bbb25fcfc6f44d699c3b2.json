@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:odin:odin:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "Return errors from core:math/big operations (lines 21-43) are ignored, so allocation or digit-range failures would silently corrupt state instead of aborting."
+    }
+  ],
+  "rationale": "Follows the exact Gibbons spigot algorithm using Odin's stdlib core:math/big without external FFI, properly destroys big.Ints via defer, and emits exact 10-character space-padded output lines for all N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "9c7a8796ca2c3c67f0aa2b75abf25e4e4067a3c3c0e3a5c265e181b5fcd24a3b"
+}

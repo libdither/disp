@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:ada:gnat:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Pre-scaled planetary constants are bit-identical to the oracle's IEEE-754 doubles, compilation uses -ffp-contract=off, and velocity/energy expressions preserve exact left-associative evaluation order and %.9f output formatting including N=0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "10b459532b7a0c15ec1b1c7d09db873471ee606ea15d2e359f4399ae7489d291"
+}

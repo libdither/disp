@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The XOR masks reverse mutation positions correctly, and the per-pattern endpoints handle overlapping candidates. All eight-base words matched the oracle and the two buffers cover the largest possible two-to-three-byte expansion.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "33e475337c783f4d5f45ea9b9c1d010ad11596608b47e3ca9f7f9996303f6961"
+}

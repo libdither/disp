@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.15,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 6,
+      "summary": "At N=1,518,500,251 the bottom-right entry has s=3,037,000,500. The product s*(s+1) overflows Int64 before division even though the denominator fits."
+    }
+  ],
+  "rationale": "Both orientations use the correct row offset, and the inner loop rounds the reciprocal before multiplication. Widening the indices fixes the 32-bit product, but the product before halving still has a distant signed limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "a146db3e136cd6597b7576077c8d3a8d1cdd8b5b769cb02ab10e30d3e4f0f7ef"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b6680b74b1da1436dd4daf39",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "lru:nim:nim:opt:strict-algo",
+  "task": "lru",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8487d445cd2ceb87d105ab8f654c09170cc647f3a960c8c0fe558de6c9b93f29",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.004,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Both sentinel links start empty and the presence array separates missing keys from stored zeroes. Hits and updates move the key to the head, full inserts remove the tail, and unsigned state and checksum operations wrap in the specified traversal order."
+}

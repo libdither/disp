@@ -1,0 +1,43 @@
+{
+  "case_id": "fasta:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 32,
+      "summary": "At N=429,496,730 the expression 5*n exceeds signed 32-bit range before random_lines is entered. A negative result can skip the last section."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 44,
+      "summary": "Even at N=429,496,729 the last increment advances i from 2,147,483,641 to 2,147,483,701, overflowing the default integer DO variable."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "The 32-character buffer truncates 31 zeros followed by 10 to the value 1, changing every section length."
+    }
+  ],
+  "rationale": "The repeated sequence, seed and cumulative comparisons match the oracle for ordinary lengths. Default-integer products and loop increments can overflow during a large streaming job.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "ec921c20dbdf44bf7c585781d12022f76f3749c25fcc855d26e48cca34fd626b"
+}

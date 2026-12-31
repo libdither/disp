@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a851eef624cb3fd5370e098d",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "json_serde:lua:lua:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "lua",
+  "backend": "lua",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "1f20ab83a0489219f3a30e2b147d4d6c6ba9801dd338bff70534cc9e62010a1b",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The parser stores ordered keys and tagged values, so null and false both survive traversal and serialization. The split sum, base-10000 conversion and nibble XOR table preserve the required integer operations. FNV multiplication includes both the carry and the shifted low word, and the round trip is checked byte for byte."
+}

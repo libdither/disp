@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-5"
+badges = ["par"]
+backends = ["gpp", "clangpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-lpthread"]
+# origin: benchmarksgame:binarytrees-gpp-5.html

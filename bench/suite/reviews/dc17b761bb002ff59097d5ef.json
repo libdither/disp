@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:elixir:elixir:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "`System.get_env(\"BENCH_ITERS\", \"0\")` returns `\"\"` when `BENCH_ITERS` is exported as empty, causing `String.to_integer/1` to raise `ArgumentError`."
+    }
+  ],
+  "rationale": "The Elixir regexredux implementation removes external regex usage in favor of a single-pass 2-bit rolling-window variant table with non-overlap tracking, exact `>.*\\n|\\n` header stripping, built-in Erlang `:binary.replace` multi-pattern literal passes (equal-length patterns with leftmost-first matching), and deterministic `tags`/`bars` linear passes. Aside from the shared `BENCH_ITERS=\"\"` harness edge case, the logic matches the reference oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "elixir",
+  "profile": "opt",
+  "source_sha256": "853429e9d27a6ae323bd5989ed7b4d572c5bf859521f8b3c20cc87fa35177ce1"
+}

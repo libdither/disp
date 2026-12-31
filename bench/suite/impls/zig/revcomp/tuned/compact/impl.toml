@@ -1,0 +1,7 @@
+entry = "main.zig"
+sources = ["main.zig"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["zig"]
+profiles = ["opt"]

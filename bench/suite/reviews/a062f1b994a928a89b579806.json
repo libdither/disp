@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a062f1b994a928a89b579806",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "merkletrees:crystal:crystal:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ff575640c1c0299dce0367224f29755db2c6bff98f8ab00eeff2735c0486f5ed",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.035,
+  "confidence": 0.982,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.034,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 31,
+      "summary": "Depth 63 would require 2^64-1 verified nodes, exceeding Int64 even though the count fits UInt64. Such a tree cannot be materialized on this host."
+    }
+  ],
+  "rationale": "Both children are stored before the parent hash is computed, and verification independently checks both subtrees and the parent. Depth zero gives one verified leaf and the unsigned mix matches the oracle. The signed count has a theoretical limit."
+}

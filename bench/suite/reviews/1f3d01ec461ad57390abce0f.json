@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1f3d01ec461ad57390abce0f",
+  "model_id": "gemini-4-neon",
+  "case_id": "nbody:elixir:elixir:opt:strict-algo",
+  "task": "nbody",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "54c7e0a9c426294cb4d35f575908587bd8b9c4585229fda38116f1c5da9a2a56",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Benchmark.number raises ArgumentError on an empty-string argument instead of falling back to 1000 like the oracle."
+    }
+  ],
+  "rationale": "Uses bit-identical IEEE-754 double constants, identical pair ordering and left-associative floating-point evaluation in kick/advance/energy (no FMA contraction on BEAM), and handles N=0 cleanly via 1..n//1."
+}

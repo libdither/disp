@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:java:jdk:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses stdlib java.math.BigInteger with exact Gibbons spigot steps, 'rem + num >= den' equivalence, exact 10-digit padding, and clean BENCH_ITERS harness. Sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "3f18238fffa0336bb0d0ecf73ebae8eef303970a4896a719ca6bd0d18858397f"
+}

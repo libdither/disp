@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.17,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.17,
+    "edge_cases": 0.17,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 118,
+      "summary": "An unrepresentable nonnegative step count above LLONG_MAX gives undefined behavior in atoll."
+    }
+  ],
+  "rationale": "The pair loop retains the exact left-associated velocity products with FP contraction disabled. At 136381 steps the final energy agrees with the oracle at nine decimals.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "9a2e1b48960ea778afab67080b72bb6c56109d0c2603e5e374abaf9b3ca6b7f4"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.008,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "A decimal argument of 31 zeros followed by 10 is truncated to 1 in the 32-character field and the truncation status is ignored."
+    }
+  ],
+  "rationale": "The unsigned shifts and multiply implement the intended hash, and each parent checks both hashes before verification frees its children. The saved root hash remains valid after deallocation. The fixed input field can alter a small depth.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "cb374831abbf89345425edc2eb4b76da6b23037cd857bffb4412093fb75adbaf"
+}

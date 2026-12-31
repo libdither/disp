@@ -1,0 +1,18 @@
+// One long computation creates more nodes than the runtime's table of shared nodes first holds.
+// Equal trees must still be recognised after that, or finished work is done again.
+// lint-allow-file(no-tree-type)
+raw open use raw "../prelude.disp"
+
+/// 2^k different trees.
+raw rec fill := {k, seed} => if (is_zero(k)) { seed } else { (fill(nat_pred(k), (t, seed)), fill(nat_pred(k), (seed, t))) }
+/// The same call twice, with other work in between: `depth` steps if the second one is recognised, and 2^depth if not.
+raw rec twice := {input} => {
+	let (depth, _) := input
+	if (is_zero(depth)) { t }
+	else {
+		let first := twice((nat_pred(depth), t))
+		let between := fill(14, input)
+		(first, if (is_fork(between)) { twice((nat_pred(depth), t)) } else { t })
+	}
+}
+test is_fork(twice((32, t))) = true

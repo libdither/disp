@@ -1,0 +1,3 @@
+entry = "main.f90"
+tracks = ["strict-algo"]
+badges = []

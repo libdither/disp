@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8ca38de90c94b0f964f2ab56",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:fsharp:fsharp:opt:strict-algo",
+  "task": "nbody",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "05a079e08b90cf2fe6382097d0b9e38cf09de4b29f124f5b21cfa0089823821f",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.28,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.27,
+    "edge_cases": 0.28,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 62,
+      "summary": "The int argument parser on line 21 rejects N=2,147,483,648 even though the step count has no stated upper bound."
+    }
+  ],
+  "rationale": "The planetary constants, momentum offset, pair order and grouping of the force calculation agree with the oracle. Zero iterations preserve the initial energy. The step counter imposes a signed 32-bit input limit."
+}

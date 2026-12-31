@@ -1,0 +1,8 @@
+entry = "main.jl"
+sources = ["main.jl"]
+tracks = ["tuned"]
+variant = "clbg-julia-3"
+badges = ["ffi:gmp"]
+backends = ["julia"]
+profiles = ["opt"]
+# origin: benchmarksgame:pidigits-julia-3.html

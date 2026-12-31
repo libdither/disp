@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:odin:odin:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Every permutation gets a scratch copy and a sign change, including zero-flip cases. The prefix copy shifts toward lower indices, and the counter carry terminates correctly for both N=1 and N=2.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "24de8634e3d1edd44f9dc0f7b1f54add3110eedeedcb14d7f2cb7b4473612ba1"
+}

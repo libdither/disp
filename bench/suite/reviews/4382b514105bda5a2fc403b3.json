@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:dafny:dafny:verified:verified",
+  "p_defect": 0.16,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.14,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 29,
+      "summary": "Passes(prev, x) && x % p != 0 is non-tail-recursive with call depth equal to the number of emitted primes N, risking a runtime StackOverflowException at large N despite formal termination."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 263,
+      "summary": "ParseNatAux stops on the first non-digit character, so leading whitespace in argv[1] yields n=0 (empty output) rather than parsing the integer as Python int(arg) does."
+    }
+  ],
+  "rationale": "The formal proof is exceptionally complete with no axioms, assumes, or decreases *: ValidChain proves every emitted integer is prime and no prime is skipped, EuclidBoundPasses proves termination via Euclid's primorial bound, and unbounded int prevents overflow. The main practical risk is O(N) non-tail recursion depth in Passes causing stack overflow at large N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "coro",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "2ce875b1d64c715da0da6760538fc4cc5610deaa5ac3c9dfcb82d1f523a4f1d2"
+}

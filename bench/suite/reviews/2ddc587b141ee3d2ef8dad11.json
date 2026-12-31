@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 130,
+      "summary": "benchmark.read_stdin stops when is_binary(io:get_chars(\"\", 65536)) is False, silently truncating on {error, Reason} and returning empty <<>> if run without the launcher's binary stdin setup."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 221,
+      "summary": "strip_loop scans to EOF for each '>' lacking a trailing newline, causing O(n^2) worst-case time on pathological unterminated header lines (though preserving oracle semantics)."
+    }
+  ],
+  "rationale": "Header/newline stripping, 9-pattern 8-mer variant counting with per-pattern non-overlapping stops, and all 5 sequential substitution passes match the oracle accurately with short-circuiting bounds checks. The main risk is benchmark.read_stdin silently swallowing I/O errors or non-binary stdin mode.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "f6cdf17a88a0ec5e8f8af6f0c00921cb712ef3d96a18775cce3eaf2ae658f4d2"
+}

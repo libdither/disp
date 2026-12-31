@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Empty argv[1] raises PARSE-ERROR in parse-integer instead of defaulting to 200."
+    }
+  ],
+  "rationale": "Computes exact scalar IEEE-754 double-float Mandelbrot iterations in the oracle's operation order without FMA contraction, packs MSB-first PBM rows with zero-padded trailing bits, and writes raw bytes via a flushed binary fd-stream. All row bytes are overwritten on every iteration.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "1b43c3571747ef0e50a0389a15a93b9d732a2760abe90a783f54fa9851b16690"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The table maps all sixteen upper- and lowercase symbols to the oracle's complements. Header bytes and their original terminators are copied verbatim, while each reversed section skips CR and LF and adds no extra blank line at a multiple of 60. Empty input flushes an empty slice.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "d3d5d55208a9e57bdda315a577b3553fcc074afe9852dca0545d9c96df01eeb7"
+}

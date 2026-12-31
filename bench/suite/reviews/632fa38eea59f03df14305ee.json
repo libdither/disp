@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:go:go:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 22,
+      "severity": "high",
+      "summary": "N=30 needs 4294967295 stretch nodes. The int32 position wraps after slot 2147483647, causing a negative slice index during construction if allocation succeeds."
+    }
+  ],
+  "rationale": "The size formula allocates a real pool and both traversals are recursive. Its 64-bit host length can represent a larger tree than the signed 32-bit slot cursor.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "5f0cc5e0e78af3bd8f91bf2990db5bdf3c9a24df706abf9164eeb05a7b06cd04"
+}

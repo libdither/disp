@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.73,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.72,
+    "edge_cases": 0.71,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 27,
+      "summary": "N=2147483648 is a positive operation count and needs only a fixed-size cache. Parsing it with toInt throws before the first step, and repeat and the statistics are also Int-sized."
+    }
+  ],
+  "rationale": "The access-ordered map moves entries on reads and updates, evicts the eldest key and reverses iteration for the final checksum. The generator and hash use the correct 64-bit operations, but the operation budget has an undocumented 32-bit ceiling.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "a934e106e7336f25d2ce0ae178155c7a5ff5b8d25cada855b5981a18c08e73d3"
+}

@@ -84,6 +84,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.gcc.profiles.opt]
+sanitizer_build_cmd = ["gcc", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 kind = "compile"
 build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 multi_build_cmd = ["gcc", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
@@ -175,6 +176,7 @@ incr_build_cmd = [
 run_cmd = ["{out}"]
 
 [backends.clang.profiles.opt]
+sanitizer_build_cmd = ["clang", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 kind = "compile"
 build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
 multi_build_cmd = ["clang", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
@@ -264,3 +266,71 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[backends.zigcc]
+label = "Zig cc"
+binary = "zig"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["zig", "version"]
+cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+incr_cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+
+[backends.zigcc.profiles.check]
+kind = "check"
+# Zig 0.17 expects an object even for -fsyntax-only. Feed its preprocessed source to its Clang frontend.
+build_cmd = [
+    "bash", "-eo", "pipefail", "-c",
+    'for src do zig cc -E -std=gnu17 "$src" | zig clang -fsyntax-only -std=gnu17 -x cpp-output -; done',
+    "zig-check", "{srcs}",
+]
+
+[backends.zigcc.profiles.dev]
+kind = "compile"
+build_cmd = ["zig", "cc", "-O0", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["zig", "cc", "-O0", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+run_cmd = ["{out}"]
+
+[backends.zigcc.profiles.opt]
+kind = "compile"
+# Zig 0.17 needs a separate address flag and an explicit ASan runtime.
+sanitizer_build_cmd = ["zig", "cc", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fsanitize=address", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lasan", "-lm", "{extra_flags}"]
+build_cmd = ["zig", "cc", "-O2", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["zig", "cc", "-O2", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+run_cmd = ["{out}"]
+
+[backends.zigcc.profiles.max]
+kind = "compile"
+build_cmd = ["zig", "cc", "-O3", "-march=native", "-ffp-contract=off", "-std=gnu17", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["zig", "cc", "-O3", "-march=native", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "manual-ub"
+type_soundness = "weak-static"
+null_safety = "nullable-ub"
+int_overflow = "signed-ub"
+race_freedom = "unchecked"
+
+[backends.gcc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 2500000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.clang.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3200000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.tcc.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 65000
+speculative_jit = false
+known_miscompile_class = "elevated"
+
+[backends.zigcc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3600000
+speculative_jit = false
+known_miscompile_class = "low"

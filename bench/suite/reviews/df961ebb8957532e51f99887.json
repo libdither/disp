@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.45,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.44,
+    "edge_cases": 0.21,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 61,
+      "summary": "13! exceeds 2147483647, so permIdx leaves i32 during N=13. Ordinary two\u2019s-complement wrap preserves its parity, the only property read."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 56,
+      "summary": "Both signed checksum updates use i32 without a range check. Unlike the index, overflow of this accumulator could affect the printed result."
+    }
+  ],
+  "rationale": "The rotations, reversals and alternating signs follow the oracle, including N=1 and N=2. The index has a definite range violation at N=13, though this alone does not establish a wrong checksum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "55752fea063a4a7ee1f97452508a43a42a17f54ce3acad93808ba48bc20d3055"
+}

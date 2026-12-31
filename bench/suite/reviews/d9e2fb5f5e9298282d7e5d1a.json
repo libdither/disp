@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:odin:odin:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 23,
+      "summary": "big.mul returns an error on failed growth. The loop ignores it and other arithmetic errors, allowing later comparisons to use an incomplete state under allocation failure."
+    }
+  ],
+  "rationale": "The signed standard-library integers support the negative accumulator and both divisions are of positive values when reached. The final line is padded correctly. Failures in the growing big integers are not propagated.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "9c7a8796ca2c3c67f0aa2b75abf25e4e4067a3c3c0e3a5c265e181b5fcd24a3b"
+}

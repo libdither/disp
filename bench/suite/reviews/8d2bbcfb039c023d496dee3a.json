@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:python:cpython:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Caching pairs preserves their original order and the updates still multiply displacement by mass first. Initial and final energies matched at zero steps and at the rounding-sensitive 136381-step case.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "23e7308a6857f6f96c65d40c3860b1bc2a3eb4ed09346c4c184e2f91ea4a5723"
+}

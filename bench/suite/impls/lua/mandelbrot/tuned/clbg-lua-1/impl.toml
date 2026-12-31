@@ -1,0 +1,8 @@
+entry = "main.lua"
+sources = ["main.lua"]
+tracks = ["tuned"]
+variant = "clbg-lua-1"
+badges = []
+backends = ["lua"]
+profiles = ["opt"]
+# origin: benchmarksgame:mandelbrot-lua-1.html

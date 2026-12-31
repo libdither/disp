@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:java:jdk:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "'(newSz * 2) / 3' in KmerTable.grow overflows signed int if table size ever reached 2^30 (unreachable under 2 GiB array limit)."
+    }
+  ],
+  "rationale": "Properly masks signed bytes with '& 0xFF', uses unsigned shift '>>>' in hash table probing, computes exact 64-bit half-up percentages, and handles short/empty >THREE sections cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "e83c250d55d9e73ea3aaece6e9e5c71cc3c4da470c9fb2b936fd72a40221862f"
+}

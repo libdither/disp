@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:java:jdk:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "Uses 'probs[j] < r' rather than '<='; exhaustive check over all 139,968 LCG states confirms zero divergence on IUB/HS tables."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 99,
+      "summary": "32-bit int 'n * 11' and '5 * n' (line 102) overflow at N >= 195,225,787 (near the 2 GiB byte[] limit)."
+    }
+  ],
+  "rationale": "Exact ALU sequence, LCG state reset across BENCH_ITERS, cumulative tables, and 60-byte line wrapping match the oracle. No PRNG state hits a cumulative boundary tie.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "c43ac9d50436bd5ffccb549051a9b4242257b1769f93fe438247ceaab754e217"
+}

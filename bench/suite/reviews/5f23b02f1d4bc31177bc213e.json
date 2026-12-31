@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:ada:gnat:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "For N = 0 (outside the N >= 1 contract, though handled by the oracle), Work is an empty array 0 .. -1 and Work (0) raises Constraint_Error."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 9,
+      "summary": "Checksum is a 32-bit signed Integer rather than 64-bit, which overflows (Constraint_Error) at very large N >= 15."
+    }
+  ],
+  "rationale": "The prefix-flip loop, CLBG rotation schedule, overlapping slice copy, and N=1/N=2 edge cases match the specification and oracle accurately. Minor risks are confined to out-of-contract N=0 indexing Work(0) and 32-bit Checksum overflow at unreachable N >= 15.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "203ddcfade1e17f9137a68c467fdb370eed3d6cf3155cc10425054bd485674f6"
+}

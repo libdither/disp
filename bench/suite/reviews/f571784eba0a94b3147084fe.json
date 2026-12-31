@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:julia:julia:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 69,
+      "summary": "write_int! negates Int64 via n = -n; for typemin(Int64) (-2^63), negation overflows back to negative, skipping the digit loop and emitting bare '-'."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 255,
+      "summary": "parse_int! accumulates into signed Int64 without overflow checks, silently wrapping integers >= 2^63."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 224,
+      "summary": "parse_escaped_string! uses parse(Int, ..., base=16) which accepts signs/whitespace in \\uXXXX escapes and does not decode UTF-16 surrogate pairs."
+    }
+  ],
+  "rationale": "Hand-written JSON parser, AST walker (with exact UInt64 int_sum), serializer, roundtrip verifier, and FNV-1a hash are exact for the generated benchmark corpus. Contains minor latent bugs in general Int64 serialization (typemin(Int64)) and \\uXXXX parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "73a024ccd7b82a35aafa23378818b6df42bffd9f2c87f7935b4a78ed7cc5f3bb"
+}

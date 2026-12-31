@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0af3643cab13de6d5b70e2a8",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "merkletrees:php:php:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "51d2062811386744390fa378a60e0126ee0fa7f3da3ba5585b0ac0da38bf3008",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.013,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.012,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The 16-bit partial products and cross terms preserve both carries without floating promotion on 64-bit PHP. The rotated halves cross at the correct bit positions, and a separate traversal checks the stored tree including the single-leaf case."
+}

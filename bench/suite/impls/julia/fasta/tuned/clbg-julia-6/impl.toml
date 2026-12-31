@@ -1,0 +1,8 @@
+entry = "main.jl"
+sources = ["main.jl"]
+tracks = ["tuned"]
+variant = "clbg-julia-6"
+badges = []
+backends = ["julia"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-julia-6.html

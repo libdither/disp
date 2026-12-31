@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.94,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.93,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.9,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 56,
+      "summary": "For >X\\r\\nA\\r\\n the oracle keeps A followed by CR, giving cleaned and final lengths of 2. lineSequence removes both CR bytes and reports 1 for each. A final header lacking LF is also dropped."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 58,
+      "summary": "Lines 58\u201362 run five JVM regex replacements on strings instead of the required ping-pong byte buffers. The tag expression can rescan suffixes on repeated unmatched '<' outside generated FASTA."
+    }
+  ],
+  "rationale": "The rolling count is correct on the generated LF input. Line splitting changes the oracle's byte stream on CRLF or an unterminated header, and the substitution chain does not implement the specified alternating byte buffers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "5871c5681596b109f42ab92532d8b1acaa3ed8a8bbdd4f6e4551bd169cae8a56"
+}

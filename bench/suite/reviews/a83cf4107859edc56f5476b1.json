@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 130,
+      "summary": "benchmark.read_stdin stops whenever is_binary(io:get_chars(\"\", 65536)) is False, silently truncating on {error, Reason} and returning empty <<>> without the launcher's io:setopts([binary, {encoding,latin1}])."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 44,
+      "summary": "benchmark.put_bits discards the return value of file:write(standard_io, b), ignoring stdout write errors."
+    }
+  ],
+  "rationale": "All 16 case-insensitive IUB complement mappings, verbatim header emission, reverse-complement traversal, and 60-byte wrapping match the oracle across CRLF, empty sections, and missing trailing newlines. The main defect risk lies in benchmark.read_stdin/put_bits error handling and binary-mode harness coupling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "69d4e14e4e22428dfc7da5fcbbee5137c41271b1b25aacb9f054a4d64825916f"
+}

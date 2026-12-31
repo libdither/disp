@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.04,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 56,
+      "summary": "Output buffer sizing (n * rowBytes + 32) uses unchecked i32 arithmetic under --no-verify, overflowing signed 32-bit int when N >= 131,072."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "ParseIntAux maps whitespace-only argv[1] to 0 instead of default N=200 (yielding invN = +Infinity on line 46 and outputting 'P4\\n0 0\\n')."
+    }
+  ],
+  "rationale": "Every IEEE-754 double operation, parenthesization, 50-iteration escape check, and MSB-first PBM bit-packing step matches the oracle exactly without FMA contraction. Only minor risks remain at extreme image dimensions (N >= 131,072 overflowing i32 buffer size) or whitespace-only CLI arguments.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "1924a59bebdf8cd1311e94d7c3c4655826da67c01ede9d49e2a39b8d706e88d9"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:lean4:lean:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [],
+  "rationale": "The two-line implementation ignores CLI arguments and writes the exact 13 ASCII bytes \"Hello world!\\n\" via IO.println before exiting 0. No bugs or edge cases exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "a03c552fddb01133dbd707eac0c1b8ab6420d3cd527d2ac9cff8bcd6d8b6a9ff"
+}

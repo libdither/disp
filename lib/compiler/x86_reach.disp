@@ -1,0 +1,89 @@
+// Runs of a machine f that performs the program `prog`. The registers of a run agree with the register map of a block, and a
+// run that starts at some code reaches the outcome of that code.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "x86.disp"
+raw open use raw "table.disp"
+raw open use raw "select.disp"
+raw open use "../wire/block.disp"
+raw open use "exits.disp"
+raw open use "check_spec.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+open use "x86_steps.disp"
+open use "x86_acts.disp"
+let elab_settings := [("seed_depth", 24), ...elab_settings]
+
+// ---- 1. The registers the compiler may use
+/// `usable(x86, k)` under a name of its own: the constant argument is evaluated away, and proof search folds names only.
+raw is_reg : {k : Tree} -> Bool :=> usable(x86, k)
+raw IsReg := {k : Tree} => Eq(is_reg(k), true)
+raw ToRegT := {k : Tree, h : Eq(usable(x86, k), true)} -> IsReg(k)
+to_reg : ToRegT := {_k, h} => h
+/// A property of every usable register.
+raw let AtRegs := {k : Tree, h : IsReg(k), P : Tree -> Type_0, p0 : P(0), p1 : P(1), p2 : P(2), p6 : P(6), p7 : P(7), p8 : P(8), p9 : P(9), p10 : P(10), p11 : P(11)} -> P(k)
+let at_regs : AtRegs := {k, _h, _P, p0, p1, p2, p6, p7, p8, p9, p10, p11} =>
+	if (k == 0) { p0 } else if (k == 1) { p1 } else if (k == 2) { p2 } else if (k == 6) { p6 } else if (k == 7) { p7 }
+	else if (k == 8) { p8 } else if (k == 9) { p9 } else if (k == 10) { p10 } else { p11 }
+
+/// A register ID is the register's number in the machine.
+raw let _names := [look, skip, count, get_total, set_total, code_total, run_total]
+raw let _code := as(Fn1, Reg.code)
+raw let _row := as(Fn3, row)
+raw CodeT := {k : Tree, h : IsReg(k)} -> Eq(Reg.code(reg(x86, k)), k)
+reg_code : CodeT := {k, h} => at_regs(k, h, {k} => Eq(Reg.code(reg(x86, k)), k), qed, qed, qed, qed, qed, qed, qed, qed, qed)
+
+/// Different register IDs are different places in the register file, because they are numbers.
+raw rec number : {k : Tree} -> Bool :=> if let Fork(z, m) = k { if (is_leaf(z)) { number(m) } else { false } } else { is_leaf(k) }
+raw NumberT := {k : Tree, h : IsReg(k)} -> Eq(number(k), true)
+is_number : NumberT := {k, h} => at_regs(k, h, {k} => Eq(number(k), true), qed, qed, qed, qed, qed, qed, qed, qed, qed)
+raw NumbersT := {k : Tree, d : Tree, a : Eq(number(k), true), b : Eq(number(d), true), ne : Eq(k == d, false)} -> Eq(apart(k, d), true)
+rec numbers : NumbersT := {k, d} =>
+	if let Fork(z, m) = k { if (is_leaf(z)) { if let Fork(y, n) = d { if (is_leaf(y)) { numbers(m, n) } else { {_a, b, _ne} => b } } else { {_a, _b, _ne} => qed } } else { {a, _b, _ne} => a } }
+	else if (is_leaf(k)) { if let Fork(_y, _n) = d { {_a, _b, _ne} => qed } else if (is_leaf(d)) { {_a, _b, ne} => ne } else { {_a, b, _ne} => b } }
+	else { {a, _b, _ne} => a }
+
+
+// ---- 2. Register files
+/// Register file rs holds the register map r.
+raw Agree := {rs : Tree, r : Tree} => {k : Tree, h : IsReg(k)} -> Eq(x86_get_at(k)(rs), look(r, k))
+/// Writing a register updates both.
+raw AgreeSetT := {rs : Tree, r : Tree, A : Agree(rs, r), d : Tree, g : IsReg(d), v : Tree} -> Agree(x86_set_at(d)(rs, v), ((d, v), r))
+agree_set : AgreeSetT := {rs, _r, A, d, g, v, k, h} =>
+	if (k == d) { get_same(d, rs, v) } else { seq(get_other(k, d, numbers(k, d, is_number(k, h), is_number(d, g), qed), rs, v), A(k, h)) }
+/// The register map of `first_regs`.
+raw first_map := {a0, a1, a2, a3, len} => { let z := U64.zero
+	[(7, a0), (6, a1), (2, a2), (1, a3), (9, len), (0, z), (8, z), (10, z), (11, z)] }
+raw StartT := {a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, len : Tree} -> Agree(first_regs(a0, a1, a2, a3, len), first_map(a0, a1, a2, a3, len))
+start_agrees : StartT := {a0, a1, a2, a3, len, k, h} =>
+	at_regs(k, h, {k} => Eq(x86_get_at(k)(first_regs(a0, a1, a2, a3, len)), look(first_map(a0, a1, a2, a3, len), k)), qed, qed, qed, qed, qed, qed, qed, qed, qed)
+
+// ---- 3. Runs
+/// With enough fuel, a run from st ends in out.
+raw Halts := {f : Tree -> Step, alu : AluTotal, st : St, out : Tree} => Sigma(Tree, {n} => Eq(x86_run(n, f, alu, st), out))
+/// H of the laws. From registers that agree with r and any index where the code is `is`, a run returns v if w is t(v).
+raw Reach := {f : Tree -> Step, alu : AluTotal, prog : Tree} => {is : Tree, r : Tree, w : Tree} =>
+	{v : Tree, e : Eq(w, t(v)), pc : Tree, p : Eq(skip(pc, prog), is), rs : Tree, A : Agree(rs, r), fl : Tree, mem : Tree} -> Halts(f, alu, now(rs, fl, mem, pc), XStatus.Done(v, mem))
+raw StopsT := {f : Tree -> Step, alu : AluTotal, prog : Tree} -> StopR(Reach(f, alu, prog))
+stops : StopsT := {_f, _alu, _prog, _is, _r, _v, e} => e
+/// One step, then the rest of the run.
+raw OnceT := {f : Tree -> Step, alu : AluTotal, rs : Tree, fl : Tree, mem : Tree, pc : Tree, rs2 : Tree, fl2 : Tree, pc2 : Tree, e : Eq(f(pc, alu, now(rs, fl, mem, pc)), (true, now(rs2, fl2, mem, pc2))), out : Tree, k : Halts(f, alu, now(rs2, fl2, mem, pc2), out)} -> Halts(f, alu, now(rs, fl, mem, pc), out)
+once : OnceT := {_f, _alu, _rs, _fl, _mem, _pc, _rs2, _fl2, _pc2, e, _out, k} => (succ(k.fst), seq(e, k.snd))
+/// From registers that agree with r, instruction i writes x to register d.
+raw Writes := {f : Tree -> Step, alu : AluTotal, prog : Tree, i : Tree, r : Tree, d : Tree, x : Tree} =>
+	{rest : Tree, pc : Tree, h : Eq(skip(pc, prog), (i, rest)), rs : Tree, A : Agree(rs, r), fl : Tree, mem : Tree} -> Sigma(Tree, {fl2} => Eq(f(pc, alu, now(rs, fl, mem, pc)), (true, now(x86_set_at(d)(rs, x), fl2, mem, succ(count(pc, 0))))))
+/// Such an instruction, then the rest of the run.
+raw PutT := {f : Tree -> Step, alu : AluTotal, prog : Tree, i : Tree, r : Tree, d : Tree, g : IsReg(d), x : Tree, W : Writes(f, alu, prog, i, r, d, x), rest : Tree, w : Tree, K : Reach(f, alu, prog)(rest, ((d, x), r), w)} ->
+	Reach(f, alu, prog)((i, rest), r, w)
+put : PutT := {f, alu, prog, i, r, d, g, x, W, rest, _w, K, v, e, pc, p, rs, A, fl, mem} => {
+	let s := W(rest, pc, p, rs, A, fl, mem)
+	let pc2 := succ(count(pc, 0))
+	once(f, alu, rs, fl, mem, pc, x86_set_at(d)(rs, x), s.fst, pc2, s.snd, XStatus.Done(v, mem),
+		K(v, e, pc2, skip_next(pc, prog, i, rest, p), x86_set_at(d)(rs, x), agree_set(rs, r, A, d, g, x), s.fst, mem))
+}
+/// What is checked: body `src`, code `prog` and the hints.
+raw unit := {src, prog, hints} => (x86, (src, (prog, hints)))

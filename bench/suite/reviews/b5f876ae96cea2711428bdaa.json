@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b5f876ae96cea2711428bdaa",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:zig:zig:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7d5af0d07bb17cd4a8c2f33239ce964cc8f6d78d38648234653d58287c88ac90",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Under Zig's strict IEEE-754 float mode and -OReleaseSafe, the 50-iteration loop performs the exact 50 checks on z_1..z_50 matching the Python oracle bit-for-bit. Row length computation is overflow-safe, bit packing pads trailing bits cleanly, and stdout is flushed."
+}

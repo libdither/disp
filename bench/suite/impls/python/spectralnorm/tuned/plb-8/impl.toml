@@ -1,0 +1,8 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["tuned"]
+variant = "plb-8"
+badges = ["par"]
+backends = ["cpython", "pypy"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/8.py

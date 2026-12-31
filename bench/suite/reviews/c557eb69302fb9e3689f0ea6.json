@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.15,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "At i=j=1,518,500,250 the product k*(k+1) exceeds Int64.MaxValue before division by two. The resulting denominator can have the wrong sign."
+    }
+  ],
+  "rationale": "The two matrix applications and dot products retain the oracle's operation order. Int64 handles the former 32-bit boundary, but multiplying before halving can still overflow on extremely large arrays.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "e6b52b7cdc1dcc322fd5dfc3a9f2da138fb9a8cb08b967dbc9edf7d58d404c96"
+}

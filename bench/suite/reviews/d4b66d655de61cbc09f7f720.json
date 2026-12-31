@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.15,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 11,
+      "summary": "Uses Prelude Integer (language-native BigInt, permitted by spec) which GHC's default Linux ghc-bignum backend links against libgmp under the hood, creating mild tension with the 'NEVER libgmp C-FFI in strict-algo' rule."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 53,
+      "summary": "Unchecked 'read s :: Int' throws on empty argv[1]."
+    }
+  ],
+  "rationale": "Spigot math, quotRem + 'r3 + num1 >= den1' check, N=0 handling, and 10-column right-padding match the oracle exactly. Minor tension exists only because GHC's built-in Integer uses GMP internally unless GHC is built with the native bignum backend.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "80c9fe0d6125a2035d190ac5122fe62647d01cc580a8f8eaa2a36f7081646e46"
+}

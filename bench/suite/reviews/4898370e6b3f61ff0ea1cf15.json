@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "Empty argv[1] raises PARSE-ERROR in parse-integer instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Evaluates A(i, j) with overflow-safe generic integer arithmetic for s*(s+1)/2 and executes 10 power iterations of A^T(A u) and A^T(A v) in exact left-to-right IEEE-754 double-float order with separate scratch buffer tmp. Formatting via ~,9f matches the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "a13fc19fea8501a9e3b36b569e0e9fb76a30518a5f3aa72ca97fea087a5d3556"
+}

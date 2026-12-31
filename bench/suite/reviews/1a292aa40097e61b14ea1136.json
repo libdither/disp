@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1a292aa40097e61b14ea1136",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:nim:nim:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "10c24fabc4ec79e0c67f657bc82e59299b423c71349aaf609d3c6042f1fa16e4",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.055,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.054,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "The depth-4 subtotal is 31 times 2^N for N >= 6 and exceeds signed 64-bit range at N=59, assuming the stretch tree can be built."
+    }
+  ],
+  "rationale": "Recursive construction and traversal preserve the complete-tree invariant, including the minimum depth for N=0. The iteration shift and sum use native signed integers, whose limit is far beyond feasible tree sizes on this 64-bit target."
+}

@@ -70,12 +70,67 @@ export interface BenchmarkWinner {
   variant?: string
 }
 
+export type AssuranceEvidenceClass =
+  | 'formal-proof'
+  | 'ai-audited'
+  | 'sanitizer-audited'
+  | 'oracle-verified'
+  | 'prior-only'
+  | 'sanitizer-failed'
+
+export interface AssuranceBreakdown {
+  lang: number
+  compiler: number
+  verification: number
+  aiAudit: number | null
+  raterAgreement: number | null
+}
+
+export interface AssuranceCalibrationModelSummary {
+  brierRaw?: number | null
+  brierCal?: number | null
+  eceCal?: number | null
+  rocAuc?: number | null
+  accuracy?: number | null
+}
+
+export interface AssuranceMeta {
+  modelVersion: string
+  calibrationPresent: boolean
+  nCellsScored: number
+  nAiReviewedCells: number
+  calibration?: {
+    nCases: number
+    panelBrierCal?: number | null
+    panelEceCal?: number | null
+    panelRocAuc?: number | null
+    panelAccuracy?: number | null
+    agreementRate?: number | null
+    meanAbsDisagreement?: number | null
+    models?: Record<string, AssuranceCalibrationModelSummary>
+  } | null
+}
+
+export const ASSURANCE_THRESHOLDS = [0, 50, 60, 70, 90] as const
+export type AssuranceThreshold = (typeof ASSURANCE_THRESHOLDS)[number]
+
+export const ASSURANCE_THRESHOLD_LABELS: Record<AssuranceThreshold, string> = {
+  0: 'Any (0+)',
+  50: '50+',
+  60: '60+',
+  70: '70+',
+  90: '90+',
+}
+
 export interface BenchmarkVariantRow {
   id: string
   langId: string
   langLabel: string
   family: FamilyId
-  tier: 0 | 1 | 2 | 3 | 4
+  assurance: number
+  assuranceLo?: number
+  assuranceHi?: number
+  assuranceClass?: AssuranceEvidenceClass
   isDisp?: boolean
   isBestForLang?: boolean
   variant: string
@@ -98,6 +153,11 @@ export interface BenchmarkVariantRow {
   tcbLoc?: number
   verifSpeed?: number
   speedRatio?: number
+  jitSteadyMs?: number
+  jitClass?: string
+  warmElapsedSec?: number
+  warmTimeMs?: number
+  warmSpeedRatio?: number
   hv: number | null
   codeUrl?: string
   sourceFile?: string
@@ -164,6 +224,16 @@ export interface D1Stats {
   geoMemMb: number
   frontierSS: [number, number][]
   frontierSM: [number, number][]
+  frontierPS?: [number, number][]
+  frontierPSWarm?: [number, number][]
+  frontierPA?: [number, number][]
+  frontierPAWarm?: [number, number][]
+  bestPerf?: number
+  bestPerfWarm?: number
+  warmFastestSpeed?: number
+  warmHv?: number
+  frontierSSWarm?: [number, number][]
+  frontierSMWarm?: [number, number][]
 }
 
 export interface D2Stats {
@@ -218,12 +288,20 @@ export interface HvLangRow {
   id: string
   label: string
   family: FamilyId
-  tier: 0 | 1 | 2 | 3 | 4
-  tierNote: string
+  assurance: number
+  assuranceLo: number
+  assuranceHi: number
+  assuranceRangeLo?: number
+  assuranceRangeHi?: number
+  assuranceClass: AssuranceEvidenceClass
+  assuranceNote: string
+  assuranceBreakdown: AssuranceBreakdown
+  hasFormalVerifier?: boolean
   isDisp: boolean
   isIdeal: boolean
   localMeasured?: boolean
   compileMs?: number | null
+  jitOverheadMs?: number | null
   frontierSC?: [number, number][]
   execDomsCount: number
   execHv: number | null
@@ -232,6 +310,8 @@ export interface HvLangRow {
   univSafeHv: number | null
   qualities: Record<QualityId, QualityScore>
   qualitiesSafe?: Partial<Record<QualityId, QualityScore>>
+  warmSpeed?: QualityScore
+  jitMeasured?: boolean
   d1: D1Stats | null
   d2: D2Stats | null
   d3: D3Stats | null
@@ -286,13 +366,30 @@ export interface DispD4Run {
   sourceFile: string
 }
 
-export type DispNativeElfRun = ReturnType<typeof import('./native-measurements.js').summarize>
+export interface DispNativeElfRun {
+  key: string
+  name: string
+  category: string
+  isClbg: boolean
+  sourceFile: string
+  medianMs: number
+  cMedianMs: number | null
+  ratioVsC: number | null
+  ratio95: [number, number] | null
+  compileMs: number | null
+  maxRssMb: number | null
+  dispGzBytes: number | null
+  elfBytes: number | null
+  track: string
+}
 
 export interface DispNativeSummary {
   recordedAt: string
   revision: string
-  machine: import('./native-measurements.js').NativeRun['machine']
-  warmups: number
+  machine: string
+  cpuModel: string
+  workload: string
+  totalTrials: number
   totalCount: number
   clbgCount: number
   clbgGeoRatioVsC: number | null
@@ -337,6 +434,7 @@ export interface StatusSummaryPayload {
     recordedAt: string
     localLangCount: number
   }
+  assuranceMeta?: AssuranceMeta
   sources: { domain: string; name: string; url: string }[]
   languages: HvLangRow[]
   selfRunCounts: {
@@ -423,34 +521,6 @@ export interface StatusNumbersPayload {
     plb: ExternalPlbSnapshotRow[]
     d5: ExternalD5SnapshotRow[]
   }
-}
-
-export const TIER_EXPLAINERS: Record<0 | 1 | 2 | 3 | 4, { short: string; label: string; desc: string }> = {
-  0: {
-    short: 'T0',
-    label: 'All (T0+)',
-    desc: 'Includes manual memory management with undefined behavior (C, C++, Zig).',
-  },
-  1: {
-    short: 'T1',
-    label: 'Mem-Safe (T1+)',
-    desc: 'Memory-safe languages, including dynamically typed runtimes (Python, JS, Elixir, Julia).',
-  },
-  2: {
-    short: 'T2',
-    label: 'Static Safe (T2+)',
-    desc: 'Memory-safe with static type checking (Go, OCaml, Haskell, Java, C#, Swift, Rust, Disp).',
-  },
-  3: {
-    short: 'T3',
-    label: 'Zero-GC (T3+)',
-    desc: 'Memory-safe without a tracing garbage collector (Rust ownership + Tier-4 verified languages).',
-  },
-  4: {
-    short: 'T4',
-    label: 'Verified (T4)',
-    desc: 'Machine-checked functional correctness proofs checked by a formal kernel or verifier (Dafny, Verus, Lean 4, Disp).',
-  },
 }
 
 /// Canonical URL hash helper for linking directly to the integrated Disp ledger on `/status`.

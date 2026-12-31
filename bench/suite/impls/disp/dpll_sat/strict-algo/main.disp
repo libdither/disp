@@ -1,0 +1,128 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_TEN := U64.of_nat(10)
+raw let U_15 := U64.of_nat(15)
+raw let U_32 := U64.of_nat(32)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let U_30 := U64.of_nat(30)
+raw let U_33 := U64.of_nat(33)
+raw let U_261 := U64.of_nat(261)
+
+raw let NUM_VARS := U_30
+raw let ALL_VARS := U64.sub(U64.shl(U_ONE, NUM_VARS), U_ONE)
+raw let CONFLICT := u64_hex("ffffffffffffffff")
+raw let FORMULA_END := U_261
+raw let LCG_A := parse_u64("6364136223846793005", U_ZERO)
+raw let LCG_C := parse_u64("1442695040888963407", U_ZERO)
+raw let FNV_PRIME := parse_u64("1099511628211", U_ZERO)
+
+// Word 0 holds the stream state. Each clause occupies two masks.
+raw let rec generate := {b, state, pos, left, vars, positive} =>
+	if (U64.eq(pos, FORMULA_END)) { WordBuf.set(b, U_ZERO, state) }
+	else if (U64.is_zero(left)) {
+		let b1 := WordBuf.set(b, pos, vars)
+		let b2 := WordBuf.set(b1, U64.inc(pos), positive)
+		generate(b2, state, U64.add(pos, U_TWO), U_THREE, U_ZERO, U_ZERO)
+	} else {
+		let s := U64.add(U64.mul(state, LCG_A), LCG_C)
+		let bit := U64.shl(U_ONE, U64.rem_u(U64.shr_u(s, U_33), NUM_VARS))
+		if (U64.is_zero(U64.bit_and(bit, vars))) {
+			let p := if (U64.is_zero(U64.bit_and(U64.shr_u(s, U_32), U_ONE))) { positive } else { U64.bit_or(positive, bit) }
+			generate(b, s, pos, U64.sub(left, U_ONE), U64.bit_or(vars, bit), p)
+		} else { generate(b, s, pos, left, vars, positive) }
+	}
+
+raw let rec search := {b, pos, assigned, truth, previous} =>
+	if (U64.eq(pos, FORMULA_END)) {
+		if (not(U64.eq(previous, assigned))) { search(b, U_ONE, assigned, truth, assigned) }
+		else if (U64.eq(assigned, ALL_VARS)) { truth }
+		else {
+			let bit := U64.bit_and(U64.inc(assigned), U64.bit_xor(assigned, ALL_VARS))
+			let next := U64.bit_or(assigned, bit)
+			let model := search(b, U_ONE, next, truth, next)
+			if (U64.eq(model, CONFLICT)) { search(b, U_ONE, next, U64.bit_or(truth, bit), next) }
+			else { model }
+		}
+	} else {
+		let vars := WordBuf.get(b, pos)
+		let positive := WordBuf.get(b, U64.inc(pos))
+		let satisfied := U64.bit_and(U64.bit_and(assigned, vars), U64.bit_xor(vars, U64.bit_xor(truth, positive)))
+		let free := U64.bit_and(vars, U64.bit_xor(assigned, ALL_VARS))
+		let next := U64.add(pos, U_TWO)
+		if (not(U64.is_zero(satisfied))) { search(b, next, assigned, truth, previous) }
+		else if (U64.is_zero(free)) { CONFLICT }
+		else if (U64.is_zero(U64.bit_and(free, U64.sub(free, U_ONE)))) {
+			search(b, next, U64.bit_or(assigned, free), U64.bit_or(truth, U64.bit_and(free, positive)), previous)
+		} else { search(b, next, assigned, truth, previous) }
+	}
+
+raw let rec hash_model := {left, model, h} =>
+	if (U64.is_zero(left)) { h }
+	else {
+		let h1 := U64.mul(U64.bit_xor(h, U64.bit_and(model, U_ONE)), FNV_PRIME)
+		hash_model(U64.sub(left, U_ONE), U64.shr_u(model, U_ONE), h1)
+	}
+
+raw let rec instances := {b, left, sat, unsat, h} =>
+	if (U64.is_zero(left)) {
+		raw_str_concat([u64_to_str_go(sat, []), " ", u64_to_str_go(unsat, []), " ", hex16_go(16, h, []), [10]])
+	} else {
+		let b1 := generate(b, WordBuf.get(b, U_ZERO), U_ONE, U_THREE, U_ZERO, U_ZERO)
+		let model := search(b1, U_ONE, U_ZERO, U_ZERO, U_ZERO)
+		if (U64.eq(model, CONFLICT)) { instances(b1, U64.sub(left, U_ONE), sat, U64.inc(unsat), h) }
+		else { instances(b1, U64.sub(left, U_ONE), U64.inc(sat), unsat, hash_model(NUM_VARS, model, h)) }
+	}
+
+raw solve := {arg} => {
+	let n := parse_u64(arg, U_ZERO)
+	WordBuf.with_zeros(FORMULA_END, {b} => {
+		let b1 := WordBuf.set(b, U_ZERO, u64_hex("123456789abcdef0"))
+		instances(b1, n, U_ZERO, U_ZERO, u64_hex("cbf29ce484222325"))
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "20" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

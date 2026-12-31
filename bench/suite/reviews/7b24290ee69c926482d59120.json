@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.024,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The triangular denominator is computed exactly before conversion to double, and both products sum in ascending index order. Ten alternating updates leave the correct vectors for the final ratio, including the scalar N=1 case.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "a13fc19fea8501a9e3b36b569e0e9fb76a30518a5f3aa72ca97fea087a5d3556"
+}

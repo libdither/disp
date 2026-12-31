@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:julia:julia:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 121,
+      "summary": "Whitespace-only ARGS[1] fails parse(Int, ARGS[1]) instead of defaulting to 2000."
+    }
+  ],
+  "rationale": "Exact native UInt64 LCG and FNV-1a arithmetic with correct array-backed O(1) doubly-linked LRU eviction and MRU promotion. Sound for all N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "75bc69e67db8da1d98b8ee78edb98c2296149609322cdfb1380c4b492553d318"
+}

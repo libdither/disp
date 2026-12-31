@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:lua:luajit:opt:strict-algo",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.31,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 52,
+      "summary": "At N=19, 19! exceeds 2^53. Incrementing perm_count at 2^53 rounds back to itself, so subsequent odd permutations get the wrong sign."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 74,
+      "summary": "A whitespace-only argument reaches floor(nil) and fails. The oracle strips whitespace and uses 7."
+    }
+  ],
+  "rationale": "Rotation and reversal agree at N=1, 2 and 7. The permutation index eventually stops changing in binary64, though reaching that boundary requires an enormous enumeration.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "93917f3b924806b0f739aaaf2aee8ddb639a072fc028514fe758054eedfb1b73"
+}

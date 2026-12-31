@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d7f57a283bfaafdfa4d37072",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:php:php:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "b897f05ccb73ecb8c8772bc1e41c6b2f8b66a4e9fb4a2a2e51e7da5126ba840e",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.019,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.018,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 27,
+      "summary": "A bare-CR header boundary is missed because only LF ends the scan. This differs from splitlines outside the generator's LF format."
+    }
+  ],
+  "rationale": "The translation and reversal match the oracle, and chunk_split adds one LF for every nonempty 60-byte chunk or tail. Empty records retain just their original headers."
+}

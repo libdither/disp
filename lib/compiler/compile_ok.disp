@@ -1,0 +1,122 @@
+// What an accepted compilation means: the x86-64 code, run by the evaluator `../x86/eval.disp`, refines the word program.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use "../wire/block.disp"
+raw open use raw "../wire/block_check.disp"
+raw open use "../wire/refines.disp"
+raw open use "exits.disp"
+raw open use "check.disp"
+raw open use "check_spec.disp"
+open use "run_proofs.disp"
+raw open use raw "x86.disp"
+raw open use raw "lower.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+open use "x86_steps.disp"
+open use "x86_acts.disp"
+open use "x86_reach.disp"
+open use "x86_step_laws.disp"
+raw open use "outcomes.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+raw let _names := [When, OpR, JmpR, BrR, RetR, Checked, word, decode_total, ops_total, look, value, moves, run, skip, count, run_total, init_total, steps_total, dispatch_total, nat_word, holds_total, is_reg, get_total, set_total, code_total, code_checks, plain]
+raw let _len := as(Fn1, raw_len)
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _code := as(Fn1, Reg.code)
+raw let _holds := as(Fn2, x86_cond_holds)
+
+// ---- 1. The two programs
+/// The first n of four argument words, by value ID.
+raw params := {n, a0, a1, a2, a3} => prefix(n, [(0, a0), (1, a1), (2, a2), (3, a3)])
+raw arity := {ps} => {
+	let (_l, (_loop, (a, _b))) := ps.head
+	a
+}
+/// The outcome of n blocks of program `ps` on four argument words, with the machine's own arithmetic.
+raw source := {ps, alu : AluTotal, n, a0, a1, a2, a3} => run(n, bodies(ps), word_ops(alu), 0, params(arity(ps), a0, a1, a2, a3))
+/// The machine before the first instruction.
+raw start := {a0, a1, a2, a3, mem} => now(first_regs(a0, a1, a2, a3, U64.of_nat(raw_len(mem))), Flags.zero, mem, 0)
+/// The status after `fuel` steps of the code on these arguments.
+raw target := {xs : Code, alu : AluTotal, a0, a1, a2, a3, mem} => {fuel} => x86_exec_with(alu, xs, [a0, a1, a2, a3], mem, fuel)
+/// The check of `x86_checks` that code `xs` does what program `ps` says. That `ps` is well formed is not needed.
+raw Accepts := {ps : Tree, xs : Code, hints : Tree} => Yes(code_checks(entry_map(arity(ps)), unit(bodies(ps), plain(xs), hints)))
+
+// ---- 2. Both start alike
+/// The parameters of the entry block are the argument registers.
+raw let ArgsT := {n : Tree, alu : Alu, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, len : Tree} -> Eq(moves(entry_map(n), look(first_map(a0, a1, a2, a3, len)), alu, t), params(n, a0, a1, a2, a3))
+let args_are : ArgsT := {n} => {
+	let same := {_alu, _a0, _a1, _a2, _a3, _len} => qed
+	if (is_zero(n)) { same } else if (is_zero(nat_pred(n))) { same } else if (is_zero(nat_pred(nat_pred(n)))) { same } else if (is_zero(nat_pred(nat_pred(nat_pred(n))))) { same } else { same }
+}
+raw let ExecT := {xs : Code, alu : AluTotal, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree, n : Tree} ->
+	Eq(target(xs, alu, a0, a1, a2, a3, mem)(n), x86_run(n, decoded(xs), alu, start(a0, a1, a2, a3, mem)))
+let exec_is : ExecT := {_xs, _alu, _a0, _a1, _a2, _a3, _mem, _n} => qed
+
+// ---- 3. Accepted code refines its source
+raw let _arity := as(Fn1, arity)
+raw let _prefix := as(Fn2, prefix)
+raw let _bodies := as(Fn1, bodies)
+raw let _returns := as(Fn1, returns)
+/// Accepted code runs like its source on every machine that performs it.
+raw RunsT := {k : Tree, o : When(k, Unit, Empty), f : Tree -> Step, prog : Tree, F : Fetches(f, prog), alu : AluTotal, src : Tree, hints : Tree, entry : Tree, h : Checked(k, entry, unit(src, prog, hints)), n : Tree, r : Tree} ->
+	Reach(f, alu, prog)(prog, r, run(n, src, word_ops(alu), 0, moves(entry, look(r), word_ops(alu), t)))
+runs : RunsT := {k, o, f, prog, F, alu, src, hints, entry, h, n, r} =>
+	accept_parts(word_ops(alu), k, o, Reach(f, alu, prog), unit(src, prog, hints), prog, qed, src, qed, stops(f, alu, prog), op_law(f, prog, F, alu, src, hints, k, o),
+		jmp_law(f, prog, F, alu, src, hints, k, o), br_law(f, prog, F, alu, src, hints, k, o), ret_law(f, prog, F, alu, src, hints, k, o), entry, h, n, r)
+/// So does the evaluator.
+raw ReachesT := {xs : Code, alu : AluTotal, src : Tree, hints : Tree, entry : Tree, h : Yes(code_checks(entry, unit(src, plain(xs), hints))), n : Tree, r : Tree} ->
+	Reach(decoded(xs), alu, plain(xs))(plain(xs), r, run(n, src, word_ops(alu), 0, moves(entry, look(r), word_ops(alu), t)))
+reaches : ReachesT := {xs, alu, src, hints, entry, h, n, r} => runs(t, qed, decoded(xs), plain(xs), fetch(xs), alu, src, hints, entry, h, n, r)
+/// The source does the same from equal values.
+raw SameRunT := {ops : Alu, n : Tree, src : Tree, m : Tree, p : Tree, s : Eq(m, p), v : Tree, e : Eq(run(n, src, ops, 0, p), t(v))} -> Eq(run(n, src, ops, 0, m), t(v))
+let same_run : SameRunT := {_ops, _n, _src, _m, _p, s, _v, e} => seq(s, e)
+/// A run from the first instruction, where the registers agree with r.
+raw RanT := {f : Tree -> Step, prog : Tree, alu : AluTotal, w : Tree, r : Tree, H : Reach(f, alu, prog)(prog, r, w), rs : Tree, A : Agree(rs, r), mem : Tree, v : Tree, e : Eq(w, t(v))} -> Halts(f, alu, now(rs, Flags.zero, mem, 0), XStatus.Done(v, mem))
+let ran : RanT := {_f, _prog, _alu, _w, _r, H, rs, A, mem, v, e} => H(v, e, 0, qed, rs, A, Flags.zero, mem)
+/// Code that halts whenever w is a result refines w.
+raw FinishT := {xs : Code, alu : AluTotal, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree, w : Tree,
+	E : {v : Tree, e : Eq(w, t(v))} -> Halts(decoded(xs), alu, start(a0, a1, a2, a3, mem), XStatus.Done(v, mem))} -> Some(target(xs, alu, a0, a1, a2, a3, mem), Refined(mem, w))
+let finish : FinishT := {xs, alu, a0, a1, a2, a3, mem, w, E} => refined(target(xs, alu, a0, a1, a2, a3, mem), qed, mem, w, {v, e} => {
+	let end := E(v, e)
+	(end.fst, seq(exec_is(xs, alu, a0, a1, a2, a3, mem, end.fst), end.snd))
+})
+/// Code that runs like the source from every register map halts whenever the source returns.
+raw HaltsT := {f : Tree -> Step, prog : Tree, alu : AluTotal, ops : Alu, n : Tree, src : Tree, ar : Tree, R : {map : Tree} -> Reach(f, alu, prog)(prog, map, run(n, src, ops, 0, moves(entry_map(ar), look(map), ops, t))),
+	a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree, v : Tree, e : Eq(run(n, src, ops, 0, params(ar, a0, a1, a2, a3)), t(v))} -> Halts(f, alu, start(a0, a1, a2, a3, mem), XStatus.Done(v, mem))
+let halts : HaltsT := {f, prog, alu, ops, n, src, ar, R, a0, a1, a2, a3, mem, v, e} => {
+	let len := U64.of_nat(raw_len(mem))
+	let map := first_map(a0, a1, a2, a3, len)
+	let from := moves(entry_map(ar), look(map), ops, t)
+	ran(f, prog, alu, run(n, src, ops, 0, from), map, R(map), first_regs(a0, a1, a2, a3, len), start_agrees(a0, a1, a2, a3, len), mem, v, same_run(ops, n, src, from, params(ar, a0, a1, a2, a3), args_are(ar, ops, a0, a1, a2, a3, len), v, e))
+}
+/// Accepted code halts whenever the source returns.
+raw ReturnsT := {src : Tree, ar : Tree, xs : Code, hints : Tree, h : Yes(code_checks(entry_map(ar), unit(src, plain(xs), hints))), alu : AluTotal, n : Tree, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree,
+	v : Tree, e : Eq(run(n, src, word_ops(alu), 0, params(ar, a0, a1, a2, a3)), t(v))} -> Halts(decoded(xs), alu, start(a0, a1, a2, a3, mem), XStatus.Done(v, mem))
+return_halts : ReturnsT := {src, ar, xs, hints, h, alu, n, a0, a1, a2, a3, mem} =>
+	halts(decoded(xs), plain(xs), alu, word_ops(alu), n, src, ar, reaches(xs, alu, src, hints, entry_map(ar), h, n), a0, a1, a2, a3, mem)
+/// For any ALU: whatever the source does in n blocks, some number of steps of the code ends in a status that refines it.
+raw AcceptedT := {ps : Tree, xs : Code, hints : Tree, h : Accepts(ps, xs, hints), alu : AluTotal, n : Tree, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree} ->
+	Some(target(xs, alu, a0, a1, a2, a3, mem), Refined(mem, source(ps, alu, n, a0, a1, a2, a3)))
+accepted : AcceptedT := {ps, xs, hints, h, alu, n, a0, a1, a2, a3, mem} =>
+	finish(xs, alu, a0, a1, a2, a3, mem, source(ps, alu, n, a0, a1, a2, a3), return_halts(bodies(ps), arity(ps), xs, hints, h, alu, n, a0, a1, a2, a3, mem))
+/// If the source returned, the code returns the same value and leaves memory as it was.
+raw ExactlyT := {ps : Tree, xs : Code, hints : Tree, h : Accepts(ps, xs, hints), alu : AluTotal, n : Tree, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree, r : Eq(returns(source(ps, alu, n, a0, a1, a2, a3)), true)} ->
+	Some(target(xs, alu, a0, a1, a2, a3, mem), Exact(mem, source(ps, alu, n, a0, a1, a2, a3)))
+exactly : ExactlyT := {ps, xs, hints, h, alu, n, a0, a1, a2, a3, mem, r} =>
+	sharpen(target(xs, alu, a0, a1, a2, a3, mem), mem, source(ps, alu, n, a0, a1, a2, a3), r, accepted(ps, xs, hints, h, alu, n, a0, a1, a2, a3, mem))
+
+// ---- 4. The same for the evaluator's 64-bit arithmetic
+raw let _u64 := [add_ok, sub_ok, mul_ok, and_total, or_total, xor_total, shl_ok, shr_ok, flags_add_ok, flags_sub_ok, flags_logic_ok]
+raw let _ops64 := as(Alu, ops64)
+raw X86RefinesT := {ps : Tree, xs : Code, hints : Tree, h : Accepts(ps, xs, hints), n : Tree, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree} ->
+	Some({fuel} => x86_exec(xs, [a0, a1, a2, a3], mem, fuel), Refined(mem, source(ps, u64_total, n, a0, a1, a2, a3)))
+x86_refines : X86RefinesT := {ps, xs, hints, h, n, a0, a1, a2, a3, mem} =>
+	accepted(ps, xs, hints, h, u64_total, n, a0, a1, a2, a3, mem)
+raw X86ExactT := {ps : Tree, xs : Code, hints : Tree, h : Accepts(ps, xs, hints), n : Tree, a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree, r : Eq(returns(source(ps, u64_total, n, a0, a1, a2, a3)), true)} ->
+	Some({fuel} => x86_exec(xs, [a0, a1, a2, a3], mem, fuel), Exact(mem, source(ps, u64_total, n, a0, a1, a2, a3)))
+x86_exact : X86ExactT := {ps, xs, hints, h, n, a0, a1, a2, a3, mem, r} =>
+	sharpen({fuel} => x86_exec(xs, [a0, a1, a2, a3], mem, fuel), mem, source(ps, u64_total, n, a0, a1, a2, a3), r, x86_refines(ps, xs, hints, h, n, a0, a1, a2, a3, mem))

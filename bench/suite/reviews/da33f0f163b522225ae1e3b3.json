@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:lean4:lean:opt:strict-algo",
+  "p_defect": 0.039,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.038,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 207,
+      "summary": "For N=6100000000 the ID sum alone exceeds UInt64. The task specifies this width but the Python oracle prints its exact unbounded sum."
+    }
+  ],
+  "rationale": "The parser handles the generated strings and nonnegative numbers, and ordered arrays preserve object field order. The walk excludes keys, and byte equality is checked before the wrapping hash. The only numerical discrepancy identified requires billions of records.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "d1733b078ea7cc680c1a99627935c5dd1fe0f1ed5452437f80912800e248be3b"
+}

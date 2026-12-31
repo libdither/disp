@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Kotlin spectralnorm implementation widens `i.toLong() + j.toLong()` so denominator arithmetic never overflows 32-bit `Int`, matches the oracle's exact IEEE-754 f64 evaluation order `(1.0 / den) * x[j]` without FMA contraction, and formats using `Locale.ROOT`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "240e792a06adc02db61463d7c688a8f4b612904f5ff85d2668f6731f3fc48100"
+}

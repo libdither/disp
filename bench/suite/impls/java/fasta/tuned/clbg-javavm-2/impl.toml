@@ -1,0 +1,8 @@
+entry = "Main.java"
+sources = ["Main.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-2"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-javavm-2.html

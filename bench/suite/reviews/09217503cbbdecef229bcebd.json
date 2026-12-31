@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "`i * 37 + 11` and `i * 17 + 3` use 32-bit `Int` (overflowing at i >= 58,040,099), `nodes` is `Int`, and `sum` on line 86 is signed `Long` printed signed rather than unsigned 64-bit `ULong`; in practice JVM's 2 GiB `String` limit caps N near ~17M before any of these overflow."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 69,
+      "summary": "The specialized `Parser` omits EOF bounds checks in `while (s[pos].isDigit())`, does not verify full `null`/`true`/`false` literals or trailing characters, and handles only unescaped ASCII strings; safe for the self-generated JSON verified by `check(text == source)`."
+    }
+  ],
+  "rationale": "The Kotlin json_serde implementation meets strict-algo with a hand-written recursive-descent parser over insertion-ordered `linkedMapOf`, canonical serialization, byte-for-byte roundtrip assertion, and exact 64-bit unsigned FNV-1a hashing. Using `Int` in item generation and signed `Long` instead of `ULong` for `sum` are low-risk gaps that only trigger beyond JVM string capacity.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "1b678df0f95115a76a7529e3462c0d9b57f37c614f9fa2481d7e25b9e42d6fec"
+}

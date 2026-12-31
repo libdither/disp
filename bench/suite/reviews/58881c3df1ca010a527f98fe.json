@@ -1,0 +1,37 @@
+{
+  "case_id": "merkletrees:d:dmd:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 25,
+      "summary": "Depth 31 needs 2^32-1 nodes, so nextId overflows a signed int and becomes a negative arena index."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 52,
+      "summary": "At depth 63 the shift count reaches the width of ulong, invalidating the capacity calculation."
+    }
+  ],
+  "rationale": "The unsigned mixing and separate verification pass match the oracle. The arena counter is narrower than its allocation size.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "a56bb90c150082617d72855c7a421764757d81dd47f2e18d76c2a1a6a39d499b"
+}

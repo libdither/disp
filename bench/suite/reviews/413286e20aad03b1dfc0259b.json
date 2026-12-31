@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "413286e20aad03b1dfc0259b",
+  "model_id": "gemini-4-neon",
+  "case_id": "regexredux:node:bun:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7684af768894507fc66ed8c1ef6e362fb1de055c8ccd1578de2d0516edda211d",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Header/newline stripping matches Python re.sub(r\">.*\\n|\\n\", \"\"), the 3-bit rolling window counts all 9 variants with non-overlapping nextAllowed tracking, and the 5 ping-pong byte substitution passes match Python's leftmost non-overlapping regex semantics. Buffer sizing (ilen + (ilen >>> 1) + 4) safely covers sub3's 1.5x worst-case growth."
+}

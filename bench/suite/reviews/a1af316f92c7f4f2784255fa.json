@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Binary input makes byte indexes agree with string searches and the restart positions exclude overlaps separately for each variant. The five substitutions preserve case and retain unmatched final delimiters. Tests covering every DNA eight-mer, overlapping matches, CRLF and empty input matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "aaae61a87795fb3ab2effaa3051ea562a59fae73d596988b5fac384870ba7793"
+}

@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-6"
+badges = ["par"]
+backends = ["gpp", "clangpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-pthread"]
+# origin: benchmarksgame:revcomp-gpp-6.html

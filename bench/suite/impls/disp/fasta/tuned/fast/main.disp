@@ -1,0 +1,151 @@
+// Precomputed 139968-byte LUT & 4x-unrolled 60-byte line pure safe Disp CLBG `fasta`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let ALU := raw_str_concat([
+	"GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAG",
+	"GAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGT",
+	"GGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTG",
+	"CAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+])
+
+raw let ALU_HEAD60 := "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGA"
+
+raw let rec fill_bytes := {b, i, end, ch} =>
+	if (end <= i) { b }
+	else { let b1 := Array.set8(b, i, ch); fill_bytes(b1, i + 1u, end, ch) }
+
+// Word-aligned bulk byte fill: ~8x faster LUT construction.
+raw let fill_range8 := {b, lo, hi, ch} => {
+	let lo_al := U64.shl(U64.shr_u(lo + 7u, 3u), 3u)
+	let hi_al := U64.shl(U64.shr_u(hi, 3u), 3u)
+	if (hi_al <= lo_al) { fill_bytes(b, lo, hi, ch) }
+	else {
+		let b1 := fill_bytes(b, lo, lo_al, ch)
+		let c2 := U64.bit_or(ch, U64.shl(ch, 8u))
+		let c4 := U64.bit_or(c2, U64.shl(c2, 16u))
+		let w := U64.bit_or(c4, U64.shl(c4, 32u))
+		let b2 := Array.fill(b1, U64.shr_u(lo_al, 3u), U64.shr_u(hi_al, 3u), w)
+		fill_bytes(b2, hi_al, hi, ch)
+	}
+}
+
+raw let build_iub_lut := {lut} => {
+	let l1 := fill_range8(lut, 0u, 37792u, 97u)
+	let l2 := fill_range8(l1, 37792u, 54588u, 99u)
+	let l3 := fill_range8(l2, 54588u, 71384u, 103u)
+	let l4 := fill_range8(l3, 71384u, 109176u, 116u)
+	let l5 := fill_range8(l4, 109176u, 111975u, 66u)
+	let l6 := fill_range8(l5, 111975u, 114774u, 68u)
+	let l7 := fill_range8(l6, 114774u, 117574u, 72u)
+	let l8 := fill_range8(l7, 117574u, 120373u, 75u)
+	let l9 := fill_range8(l8, 120373u, 123172u, 77u)
+	let l10 := fill_range8(l9, 123172u, 125972u, 78u)
+	let l11 := fill_range8(l10, 125972u, 128771u, 82u)
+	let l12 := fill_range8(l11, 128771u, 131570u, 83u)
+	let l13 := fill_range8(l12, 131570u, 134370u, 86u)
+	let l14 := fill_range8(l13, 134370u, 137169u, 87u)
+	fill_range8(l14, 137169u, 139968u, 89u)
+}
+
+raw let build_hs_lut := {lut} => {
+	let l1 := fill_range8(lut, 0u, 42404u, 97u)
+	let l2 := fill_range8(l1, 42404u, 70117u, 99u)
+	let l3 := fill_range8(l2, 70117u, 97767u, 103u)
+	fill_range8(l3, 97767u, 139968u, 116u)
+}
+
+// 4x unrolled byte copy for a contiguous slice of length `k` (multiple of 4) inside `out`.
+raw let rec copy4 := {b, src, dst, k} =>
+	if (U64.is_zero(k)) { b }
+	else {
+		let b1 := Array.set8(b, dst, Array.get8(b, src))
+		let b2 := Array.set8(b1, dst + 1u, Array.get8(b1, src + 1u))
+		let b3 := Array.set8(b2, dst + 2u, Array.get8(b2, src + 2u))
+		let b4 := Array.set8(b3, dst + 3u, Array.get8(b3, src + 3u))
+		copy4(b4, src + 4u, dst + 4u, k - 4u)
+	}
+
+raw let rec copy1 := {b, src, dst, k} =>
+	if (U64.is_zero(k)) { b }
+	else { let b1 := Array.set8(b, dst, Array.get8(b, src)); copy1(b1, src + 1u, dst + 1u, k - 1u) }
+
+raw let rec emit_alu_lines := {b, alu_off, alu_len, rem, aidx, pos} =>
+	if (U64.is_zero(rem)) { (pos, b) }
+	else if (60u <= rem) {
+		let b1 := copy4(b, alu_off + aidx, pos, 60u)
+		let b2 := Array.set8(b1, pos + 60u, 10u)
+		let na := aidx + 60u
+		let na1 := if (alu_len <= na) { na - alu_len } else { na }
+		emit_alu_lines(b2, alu_off, alu_len, rem - 60u, na1, pos + 61u)
+	} else {
+		let b1 := copy1(b, alu_off + aidx, pos, rem)
+		let b2 := Array.set8(b1, pos + rem, 10u)
+		(pos + rem + 1u, b2)
+	}
+
+// 4x unrolled LUT-backed random line emitter (15 iterations * 4 = 60 chars, zero branch per byte).
+raw let rec emit_lut_line4 := {b, lut, pos, seed, quads} =>
+	if (U64.is_zero(quads)) { let b1 := Array.set8(b, pos, 10u); (seed, b1) }
+	else {
+		let s1 := (seed * 3877u + 29573u) % 139968u
+		let s2 := (s1 * 3877u + 29573u) % 139968u
+		let s3 := (s2 * 3877u + 29573u) % 139968u
+		let s4 := (s3 * 3877u + 29573u) % 139968u
+		let b1 := Array.set8(b, pos, Array.get8(lut, s1))
+		let b2 := Array.set8(b1, pos + 1u, Array.get8(lut, s2))
+		let b3 := Array.set8(b2, pos + 2u, Array.get8(lut, s3))
+		let b4 := Array.set8(b3, pos + 3u, Array.get8(lut, s4))
+		emit_lut_line4(b4, lut, pos + 4u, s4, quads - 1u)
+	}
+
+raw let rec emit_lut_tail := {b, lut, pos, seed, rem} =>
+	if (U64.is_zero(rem)) { let b1 := Array.set8(b, pos, 10u); ((pos + 1u, seed), b1) }
+	else {
+		let s1 := (seed * 3877u + 29573u) % 139968u
+		let b1 := Array.set8(b, pos, Array.get8(lut, s1))
+		emit_lut_tail(b1, lut, pos + 1u, s1, rem - 1u)
+	}
+
+raw let rec emit_lut := {b, lut, rem, seed, pos} =>
+	if (U64.is_zero(rem)) { ((pos, seed), b) }
+	else if (60u <= rem) {
+		let (s1, b1) := emit_lut_line4(b, lut, pos, seed, 15u)
+		emit_lut(b1, lut, rem - 60u, s1, pos + 61u)
+	} else {
+		emit_lut_tail(b, lut, pos, seed, rem)
+	}
+
+raw fill_fasta := {n, out} => {
+	let alu_off := n * 11u + 256u
+	let (alu_end, b0a) := Bytes.write_str(out, alu_off, ALU)
+	let (_, b0) := Bytes.write_str(b0a, alu_end, ALU_HEAD60)
+	let alu_len := alu_end - alu_off
+	let (p1, b1) := Bytes.write_str(b0, 0u, raw_append(">ONE Homo sapiens alu", [10]))
+	let (p2, b2) := emit_alu_lines(b1, alu_off, alu_len, n * 2u, 0u, p1)
+	let (p3, b3) := Bytes.write_str(b2, p2, raw_append(">TWO IUB ambiguity codes", [10]))
+	Array.with_zeros(17500u, {lut0} => {
+		let iub_lut := build_iub_lut(lut0)
+		let (ps4, b4) := emit_lut(b3, iub_lut, n * 3u, 42u, p3)
+		let (p4, s1) := ps4
+		let (p5, b5) := Bytes.write_str(b4, p4, raw_append(">THREE Homo sapiens frequency", [10]))
+		let hs_lut := build_hs_lut(iub_lut)
+		let (ps6, b6) := emit_lut(b5, hs_lut, n * 5u, s1, p5)
+		let (p6, _) := ps6
+		(p6, b6)
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let n := Bytes.parse_u64(if (args.is_nil) { "1000" } else { args.head })
+	let n_words := U64.shr_u(U64.shl(n, 3u) + U64.shl(n, 1u) + n + 700u, 3u)
+	IO.write_buf(n_words, n, fill_fasta)
+}

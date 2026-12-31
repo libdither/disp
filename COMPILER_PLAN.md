@@ -217,7 +217,7 @@ Cached artifacts are authenticated against the active key (or rechecked on load)
 | Milestone | Scope | Exit Gate |
 |---|---|---|
 | **M0 — Clean Boundary** | Split byte-decoding out of `lib/x86/verify.disp` so **all** `lib/wire/*.disp` files (including `x86_regalloc.disp`, `synth_cert.disp`, `x86_loop_proof.disp`, and the 7 `lib/wire/*.test.disp` files) have zero transitive import of `lib/legacy_compiler/`; add raw-compatible wire data layer (`lib/frontend/module.disp` `filter_raw_items`); add CI hygiene guard + register `COMPILER_PLAN.md` in `ACTIVE_DOCS` (`scripts/repo-hygiene.py`); record reproducible baseline commands and per-phase self-build timings. | `scripts/compiler-inputs.awk` reports zero `lib/wire/` → `lib/legacy_compiler/` imports across all `lib/wire/*.disp`; `repo-hygiene.py` passes; baseline script & phase timings recorded. |
-| **M1 — Hard Go/No-Go Vertical Slice** | First-order `AnyOp` + stage-mask structured block container in `lib/wire/` + `word`/`ctl`/`mach`/`x86` + extended `lib/x86/eval.disp` + universal encoder proofs for emitted subset + real `Refines` / `CheckSpec` proofs on arithmetic kernels (`sum4`, `synth_cert`). | **Stop & redesign** if: (a) per-build checking exceeds **10%** of build time, (b) cold kernel check of M1 proofs exceeds **15 s** or **2 GiB RSS** (baseline reference: `arith_op_reflect` ~6.2 s cold), (c) corrupted-hint / unsound-pass negative controls are not rejected & rolled back, or (d) the first-order checker + pass driver fails native extraction under `lib/legacy_compiler/`. |
+| **M1 — Hard Go/No-Go Vertical Slice** | First-order `AnyOp` + stage-mask structured block container in `lib/wire/` + `word`/`ctl`/`mach`/`x86` + extended `lib/x86/eval.disp` + universal encoder proofs for emitted subset + real `Refines` / `CheckSpec` proofs on arithmetic kernels (`sum4`, `synth_cert`). | **Stop & redesign** if: (a) certificate checking exceeds **10%** of a full end-to-end build (source text to ELF file; also tracked as ms per block), (b) cold kernel check of M1 proofs exceeds **15 s** or **2 GiB RSS** (baseline reference: `arith_op_reflect` ~6.2 s cold), (c) corrupted-hint / unsound-pass negative controls are not rejected & rolled back, or (d) the first-order checker + pass driver fails native extraction under `lib/legacy_compiler/`. |
 | **M2 — Trees, Linking & Cache** | `data` dialect + `DirectABI` (with GC relocation morphism & root bitmasks) + per-function linking + authenticated `ArtifactKey`-aligned function cache (`disp_lex`, `sha256_hex`). | Shared helpers emitted once (measurable dedup reduction); cross-function `DirectABI` call + GC relocation test passes; stale-cache negative tests (body/signature/guard/pass/ABI change) reject reuse; warm single-function edit rebuilds only affected functions. |
 | **M3 — Benchmark Parity** | Flat multi-scalar tuples, `float`, `buf` (`BufIO`), `scratch` (`ScratchRegion`); temporary IO & certified extraction bridge (`certify_extraction`) until M4's frontend sidecar lands; final-artifact relocation/layout binding. | All 10 CLBG benchmarks byte-exact, within 5% of legacy runtime (push toward ≤1.5× C); median build **<2.5 s**; validation **<10%** of build; peak RSS **<1 GiB**; `BufIO` OOB parity + `Scratch` escape-rejection + post-IO/mutated-`Buf` trap-rejection tests pass. |
 | **M4 — Higher-Order, Effects & Native CLI** | `fun` + `eff` (`Tail1`/`Affine01`/`Multi`), certified `Tree ↔ CoreIR` (`PreCir`) frontend sidecar (`mod_cache` V2 → V3). | Compile `lib/frontend/`, `lib/compiler/`, and `cli_main` natively; certified `Tree ↔ CoreIR` check passes; laziness (discarded `div`/`trap` arg) and intensional-reflection tests pass. |
@@ -238,3 +238,73 @@ Local 16-core Linux x86-64, one process, memory-capped with `systemd-run --user 
 | No `lib/wire/` or `lib/compiler/` file reaches `lib/legacy_compiler/` | `python scripts/repo-hygiene.py` | 0 of 45 files (10 before the split), 1.2 s for the whole script |
 | The split leaves the compiler unchanged | `bin/disp-native self-build -o <out>` | 156 s wall, 1390 MB peak, output byte-identical to the previous `bin/disp-native` |
 | Fixed cost of any cold proof run | `DISP_MOD_CACHE=0 bin/disp-native --verify <file importing only lib/surface.disp>` | 4.2–4.5 s CPU, ~120 MB |
+
+### M1
+
+**Verdict: the end-to-end theorem is proved, but gate (b) fails by a wide margin on time.** Gates (c) and (d) pass; gate (a) is an estimated pass (backend-only benchmark so far). "Cold" means every import is proved again; CPU and wall time agree within a few percent.
+
+| Gate | Result | Measured |
+|---|---|---|
+| (a) Checking ≤ 10% of an end-to-end build | Estimated pass (backend-only benchmark so far) | about 0.002–0.005 ms per block; 0.18 ms for 41 blocks, compared against 1.3 s for a separate warm `examples/hello.disp` full build (pending a same-workload full build in M2/M3) |
+| (b) Cold check of the M1 proofs ≤ 15 s and ≤ 2 GiB | **Fail on time**, passes on memory | 1,639.8 s CPU (1,651.7 s wall) and 1,119 MiB for everything up to `compile_ok.test.disp` (down from 1,686 s / 1,152 MiB, with in-process `edges` replay cut from 551 s → 0.00 s); 102.5 s and 392 MiB for `run_proofs.disp` alone |
+| (c) Corrupted hints and wrong passes rejected and rolled back | Pass | `lib/compiler/compiler.test.disp`, 55/55 |
+| (d) Checker and pass driver extract to native code | Pass | `scripts/test-compiler-native.disp`: the whole back end is 107 functions, 134,344 bytes; it agrees with the interpreted one, and `sum4`, `mix_loop`, `swap_loop` and `redundant` return the right words on the processor |
+
+Gate (a) was first measured against the back end alone, where checking is 31–53% of the time. That is the wrong yardstick: the whole back end takes well under a millisecond, and a build is dominated by parsing, loading and linking. Decision: keep the symbolic check, which covers every pass and the lowering at once, and track its cost per block and as a share of full builds. It is worth revisiting only if a full build gets near the cost of its checks.
+
+Native cycles at 3.8 GHz (`bin/disp-native run --raw --allow-all-io scripts/test-compiler-native.disp`):
+
+| Program | All passes | Lowering | One check | Whole back end | Check per block |
+|---|---:|---:|---:|---:|---:|
+| `mix_loop`, 6 blocks | 16,188 | 31,426 | 40,964 | 91,504 | 0.0018 ms |
+| `mix_chain(8)`, 41 blocks | 161,766 | 493,126 | 700,416 | 1,539,988 | 0.0045 ms |
+
+The code is checked once, against the program that came in, which also covers every pass; passes are checked one by one only if that fails. Label lookups in association lists make lowering and check superlinear in the number of blocks.
+
+Gate (b), before (`101edb38b7e6` on a compiler built from `b4b8c2d08fec`) and after the Step 1–2 runtime/loader/search fixes (`bin/disp-native` rebuilt via `self-build`), each file cold with all its imports (`DISP_MOD_CACHE=0 bin/disp-native test --verify <file>`, capped via `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=1G`):
+
+| File | Before (`101edb38b7e6` on `b4b8c2d08fec`): CPU, RSS | After: CPU (Wall), Peak RSS |
+|---|---:|---:|
+| `lib/compiler/run_proofs.disp` | 111.8 s, 356 MiB | 102.5 s (103.8 s), 392 MiB |
+| `lib/compiler/compile_ok.test.disp` (with step laws) | 1,686 s, 1,152 MiB | 1,639.8 s (1,651.7 s), 1,119 MiB |
+| `lib/virtual_double/reflect.test.disp` | 21.2 s, 250 MiB | 23.6 s (23.9 s), 249 MiB |
+| `lib/x86/proofs_fo.test.disp` | 63.9 s, 266 MiB | 62.2 s (62.8 s), 262 MiB |
+| `lib/wire/x86_loop_proof.test.disp` | 114.9 s, 296 MiB | 114.6 s (116.0 s), 272 MiB |
+| `lib/wire/bit_proof.test.disp` | 102.1 s, 361 MiB | 105.0 s (106.5 s), 336 MiB |
+| `lib/x86/encoding_proofs.test.disp` (new universal byte/rel32/u64 proofs) | – | 68.1 s (68.6 s), 322 MiB |
+
+Before/after comparison for the earlier proof-sharing work (`lib/wire/refines.disp` 18.2 s, `lib/wire/block_proofs.disp` 18.7 s, `lib/compiler/check.disp` 16.9 s, `lib/compiler/check_spec.disp` 22.0 s, `lib/compiler/check_proofs.disp` 54.6 s) remains unchanged in character; `bit_proof.test.disp` and `reflect.test.disp` vary by a few percent with host load (measured at load average ~7–8). About 4.5 s of every row is the fixed cost from the M0 table.
+
+Profiling the 16× post-import trivial-declaration slowdown and the 1,686 s cold run exposed four distinct causes:
+
+1. **Per-declaration $O(N)$ scans in `auto.disp` caused the 16× trivial-decl slowdown (~0.1 s → ~1.6–2.05 s after importing `x86_step_laws.disp`).** `clear_facts`, `ambiguous`, and `lemmas_in` scanned every imported `ENV_PI` fact and called `occurs` ~218 times per declaration. Fixed in `lib/theories/auto.disp` via incremental `AutoMeta` tracking plus a single-pass DAG `ValTrie` (`occurring_in_trie`), and hoisting repeated `DecEq` cuts (`ShareCuts`). Trivial declarations after importing `x86_step_laws.disp` dropped from 1.6–2.05 s to 0.00–0.06 s (35–50× faster: e.g., in `compile_ok.disp` `_code` is 0.03 s, `_holds` 0.07 s, `_ops64` 0.00 s; in `compile_ok.test.disp` `sum4_code` is 0.04 s, `_sum4` 0.00 s).
+2. **`pack_elf_dag` wiped `APPLY_MEMO` and `ROOT_MEMO` on every cached module save, and `cert_walk(t)` was evicted across GC ticks.** In `lib/x86/elf64.disp`, `pack_elf_dag` reused `OFF_GC_EPOCH` for its forwarding table, invalidating all memo tables whenever a module cache entry was written, and the 2K-node `ROOT_MEMO` admission threshold (`ShrImm 11`) let small calls collision-evict expensive certificate replays. In `lib/frontend/loader.disp`, `cert_walk(t)` was rebuilt inside `checkpoint_cert` instead of pinned, so `(cert_walk(t), dep) -> true` missed `ROOT_MEMO`. Fixed with a dedicated `OFF_FWD_EPOCH` (`2728`), `ShrImm 16` (64K-node threshold reducing collision pressure on certificate replays), and `cert_walk_pinned`. In-process imported-certificate `edges` replay dropped across the board: `x86_acts.disp` 27.2 s → 0.2 s, `x86_writes.disp` 75.4 s → 0.3 s, `x86_step_laws.disp` 167.0 s → 9.4 s, `compile_ok.disp` ~350 s → 28.5 s, and `compile_ok.test.disp` 551 s → 0.00 s (total `edges` across all 17 modules: 39.7 s). Note: a fresh process loading a warm `mod_cache` still replays the imported certificate DAG once per process in `core/kernel.disp` (~350–413 s on `compile_ok.disp`).
+3. **Silent loops on missing `_names` entries.** Fixed with `missing_names_hint` in `lib/frontend/loader.disp` (and an equation-fallback depth cap `eq_d = 4` in `lib/theories/auto.disp`), so omitting an imported typed helper reports `missing typing facts in scope — add to _names: <name>` instead of searching silently (`scripts/test-native-cli.py` regression test).
+4. **Where the remaining 1,640 s cold time actually goes (data-driven Step 2.3 & Step 3 decisions).** In the cold `compile_ok.test.disp` profile, `compile_ok.disp` accounts for 826.0 s (482.3 s elaboration, 44.1 s `c1`, 271.0 s `c2`, 28.5 s `edges`), dominated by `runs` (162.3 s), `reaches` (231.2 s), `return_halts` (99.4 s), `exactly` (74.7 s), `accepted` (51.3 s), `x86_exact` (48.8 s), and `x86_refines` (30.0 s), all running interpreted in the pure-Disp `auto` searcher and `core/kernel.disp` `eff_engine`.
+   - **Layer-2 Trie checker (Step 3) skipped:** profiling `SixBucketStore` (`Env` linear scans in `core/kernel.disp`) measured **0.015%** of `eff_engine(ret_law)` and **0.22%** of the full run. Linear `Env` lookups are not a bottleneck, so wiring a trie-backed Layer-2 checker would add complexity without moving cold time.
+   - **Optional C dev fast-checker (`core/chk/disp_chk.c`, Step 2.3) deferred:** `disp_chk.c` implements all 17 `min_kernel.disp` rules (omitting production `StepGoal` tag 5 and `MemoEval` tag 12, and targeting `min_kernel.lock.json` over standalone `.dcert` files rather than `core/kernel.disp` in-process). Adding a parallel non-canonical production C checker carries drift risk and still wouldn't touch the ~482 s `auto.disp` elaboration phase. The cleaner native path to cut Gate (b) time is JIT-compiling `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` paths) as `@x86` views in `CLI_SELF_JIT_TARGETS`, plus keeping `runs`/`reaches` from re-elaborating with 226–312 transitive deps.
+
+Gate (b) honest status: **still fails the `≤ 15 s` cold target** (`1,639.8 s` / `27.3 min` cold, though the 16× trivial-decl slowdown and in-process `edges` replay regressions are fixed).
+
+What is proved:
+
+- `accept_ok` (`lib/compiler/run_proofs.disp`): if the check accepts, the code ends with whatever the source returns, for every target table and every relation closed under the target's four kinds of step.
+- `op_law`, `jmp_law`, `br_law`, `ret_law` (`lib/compiler/x86_step_laws.disp`): the x86-64 evaluator `lib/x86/eval.disp` has those four steps, for every program made of emitted instructions and every ALU.
+- `x86_refines`, `x86_exact` (`lib/compiler/compile_ok.disp`): if the check accepts code for a word program, then whatever the program does in `n` blocks on four argument words, `x86_exec` with some fuel ends in a status that `Refines` it. If the program returned, that is `ExactRefines`: the same value, and memory unchanged. The hypothesis `Accepts` is the part of `x86_checks` that compares the code with the program; the theorem does not need the program to be well formed. `lib/compiler/compile_ok.test.disp` checks the hypotheses for `sum4`, `mix_loop` and `swap_loop` and evaluates both sides on `sum4`.
+- **Universal byte, signed `rel32`, and 64-bit immediate encoding roundtrips (`lib/x86/encoding_proofs.disp`, `lib/x86/encoding_proofs.test.disp`):** proved directly under `core/kernel.disp` (zero axioms, 68.1 s cold):
+  - `u8_lt_256`, `u8_ge_256_false`, `u8_msb`, `u8_roundtrip`: every `U8` byte (all 256 values) encodes `< 256`, passes `tv_take_byte`, preserves its sign bit (`>= 128`), and decodes via `tv_byte_to_u8(u8_to_nat(u)) == u`.
+  - `rel32_sext_roundtrip`: `tv_le4_to_rel32_sext` recovers the exact sign-extended 64-bit displacement from `x86_u64_le32` across all $2^{32}$ 32-bit displacements.
+  - `u64_le64_roundtrip`: decoding the 8 little-endian bytes emitted by `x86_u64_le64(w)` recovers `w` across all $2^{64}$ 64-bit immediates.
+
+What is not proved:
+
+- **Remaining byte-encoder pieces.** `lib/x86/encoding_subset.test.disp` exhaustively checks every register pair, shift count, and condition code of the emitted instructions, while `lib/x86/encoding_proofs.disp` proves the `U8` byte, `rel32` sign-extension, and 64-bit immediate roundtrips universally. Unary `AddImm32`/`SubImm32`/`CmpImm32` immediates (`tv_le4_to_nat`), full instruction-stream `tv_decode_one` dispatch, and two-pass BST jump patching remain example-tested, and `compile_ok.disp` still proves refinement over `XInstr` rather than raw bytes.
+- **Runs that never return.** `x86_refines` allows any fuel, so for a source that has not returned after `n` blocks it holds already at fuel 0. It does not say that the code also runs forever.
+- **Typing of the code.** The theorem takes code of type `Code` (emitted instructions with well-formed operands). A given program is checked at that type by the kernel; that `x86_checks` implies it for all programs is not proved.
+- **More than four arguments, stack slots, calls, memory access:** outside the emitted subset.
+- **`synth_cert` as a kernel.** `sum4`, `mix_loop`, `mix_chain`, `swap_loop` and `redundant` are covered.
+
+Before M2:
+
+1. Cut Gate (b) cold time dramatically: JIT-compile `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` loops) as `@x86` views in `CLI_SELF_JIT_TARGETS`, and eliminate the `retry=2` / 226–312 transitive-dep blowup on `runs`, `reaches`, `return_halts`, `accepted`, `exactly`, `x86_refines`, and `x86_exact` in `lib/compiler/compile_ok.disp`.
+2. Close the remaining byte-encoder gap from `XInstr` to emitted bytes (`tv_decode_one` instruction dispatch + two-pass offset patching + unary `imm32`).

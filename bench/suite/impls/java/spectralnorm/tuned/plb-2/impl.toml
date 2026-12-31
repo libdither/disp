@@ -1,0 +1,8 @@
+entry = "Main.java"
+sources = ["Main.java"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: plb:spectral-norm/2.java

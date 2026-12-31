@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:ada:gnat:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.9,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 21,
+      "summary": "FASTA with N=212,000,000 contains 2,155,333,411 bytes, exceeding the maximum Natural length of Result before matching starts."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 108,
+      "summary": "Pass 3 expands matching pairs from two bytes to three. Its intermediate Unbounded_String can exceed Natural'Last even when the original input fits."
+    }
+  ],
+  "rationale": "The reverse-strand changes are mirrored correctly and each pattern has its own non-overlap boundary. The sequential substitutions preserve case and require a nonempty interval between bars. The complete input still has a 32-bit string limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "21b26866a4bd164dd88521d3e45e6bb69290a61105805c076fc082f13a464abe"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:dafny:dafny:verified:verified",
+  "p_defect": 0.14,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.13
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 359,
+      "summary": "Get and Put (line 381) verify Valid(), capacity bounds, head placement, and eviction trigger, but omit postconditions proving that untouched keys retain their stored values and relative recency order (and that Put specifically evicts old(tail))."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 411,
+      "summary": "ParseNatAux stops on the first non-digit character, so leading whitespace in argv[1] yields n=0 instead of parsing the integer."
+    }
+  ],
+  "rationale": "The runtime cache logic and bv64 checksum/LCG math match the oracle with no axioms, assumes, or decreases *, and the proof establishes a strong structural bijection (ValidState) between the doubly-linked arrays and ghost order sequence plus acyclic termination of the final traversal. The only notable verified-track gap is that Get/Put/RemoveKey postconditions do not fully specify value-framing for other keys or exact LRU-tail eviction in their contracts.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "lru",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "ed0859cd0333a97a61551bad2768c340845819b57a10d35d34a0bf9bf8748fac"
+}

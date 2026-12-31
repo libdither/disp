@@ -1,0 +1,49 @@
+{
+  "case_id": "fasta:disp:disp:verified:verified",
+  "p_defect": 0.66,
+  "confidence": 0.88,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.14,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.8
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 233,
+      "summary": "The entire runtime generator (`pick_iub`, `pick_hs`, `emit_alu`, `emit_rand`, `fill_fasta : Any`, `fasta_buf_words : Any`, lines 138-248) is untyped/unverified (`let`/`: Any`) and disconnected from the proved `Nat` helpers (`sec1_len` through `col_next`, lines 40-108), none of which are called at runtime."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 132,
+      "summary": "`cert_lcg_step1` and `cert_lcg_step2` (lines 132-136) only verify `lcg_next(seed) < 139968` at two concrete states from seed `42`, rather than universally for all seeds."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 234,
+      "summary": "`fill_fasta` stashes the 287-byte `ALU` inside the tail of `out` at `alu_off = 11*n + 256` inside a `(11*n + 600) >> 3`-word buffer (line 248); neither non-overlap (`p6 <= alu_off`) nor buffer capacity is proved, and `U64.mul(n, U_11)` wraps silently if `n >= 2^64 / 11`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "Passing an empty string `argv[1]` (`\"\"`) is not guarded and parses via `Bytes.parse_u64` to `n = 0` instead of defaulting to `1000` or failing cleanly."
+    }
+  ],
+  "rationale": "The `ALU` sequence, LCG parameters, and binary-tree LUT thresholds match the Python oracle across all 139968 states, and the buffer sizing holds for feasible `N`. On the verified track, however, proof coverage is largely disconnected from execution: the `Nat` wrapping/length theorems are dead code, the LCG modulus check only tests two concrete seed steps, and the in-buffer ALU stashing and output driver are unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "685b7bf27692d7787ceb3486addd6bc59290cfb1554c7999c195530b36734268"
+}

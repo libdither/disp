@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "Joining all items can exceed V8's single-string length limit even with sufficient memory. At six million records the average exceeds 90 ASCII characters, putting the join above the usual 64-bit V8 limit of about 537 million characters."
+    }
+  ],
+  "rationale": "The parser and serializer cover the entire generated grammar, and Map iteration preserves insertion order. Bigint handles both the unsigned sum and the hash, but combining the documents into a single string imposes a runtime limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "e7fdc779960700630c378112fd09ede590909b050a43e3e8f0cf70635f2a7805"
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "912ac3b69edcd843d61d5d28",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:elixir:elixir:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3538b193556039dff6377f9738e454f351bcc97c8621addccbec1389e09b0e9a",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 40,
+      "summary": "For out-of-contract N <= 0, 2.0 / n raises ArithmeticError (for N=0) or 0..(n - 1) produces a descending range (for N < 0)."
+    }
+  ],
+  "rationale": "Matches the oracle's 50-iteration escape check and strict IEEE-754 double evaluation order (no FMA contraction on BEAM), with exact MSB-first bitstring packing and band(-n, 7) zero-padding for non-multiples of 8."
+}

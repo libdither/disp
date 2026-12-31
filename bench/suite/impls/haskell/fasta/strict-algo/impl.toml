@@ -1,0 +1,3 @@
+entry = "Main.hs"
+tracks = ["strict-algo"]
+badges = []

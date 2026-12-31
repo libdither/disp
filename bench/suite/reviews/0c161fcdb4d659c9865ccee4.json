@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The minimum depth, stride and stretch tree match the oracle, including N = 0 and odd depths. Both iteration counts and recursive sums use bigint, and the long-lived tree is checked only after the loop.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "0e3ba5e30dd6a3dac29ef547c9350889f4ee5d2481199bdf373d14008de38bd1"
+}

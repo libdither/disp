@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:julia:julia:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 48,
+      "summary": "Whitespace-only ARGS[1] is non-empty and throws ArgumentError in parse(Int, ARGS[1]) instead of defaulting to 10 like the oracle's arg.strip()."
+    }
+  ],
+  "rationale": "Sound recursive TreeNode allocation and traversal matching exact CLBG formatting and iteration counts. Uses 64-bit Int without closed-form shortcuts; only a minor CLI whitespace-only argument edge case exists.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "fd82c31ecf113d52db9687291f7cebe16ecf9a1d15cfd670491589a799335931"
+}

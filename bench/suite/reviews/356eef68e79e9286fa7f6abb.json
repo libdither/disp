@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "356eef68e79e9286fa7f6abb",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:disp:disp:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6cc08a7280e53e217209736b6476f3c9506a00f61ecb1593d8da093aa925b4ef",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.047,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.041,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 160,
+      "summary": "For 92233259202252 identical bases the U64 numerator 200001 \u00d7 count wraps. The required hash table would already be several petabytes."
+    }
+  ],
+  "rationale": "The five packed query constants match the target strings and the generation bits stay above the 36-bit keys. With at least twice as many slots as bases, probing terminates and ties sort by base order. Percentage overflow would require exceptionally large buffers."
+}

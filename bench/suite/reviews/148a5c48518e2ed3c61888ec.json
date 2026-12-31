@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.15,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 18,
+      "severity": "low",
+      "summary": "The signed checksum has only 32 bits and no range check. Unlike the index, all its bits matter, though no overflowing final checksum was demonstrated."
+    }
+  ],
+  "rationale": "The prefix rotation, reversal bounds and N=1 and N=2 results match the oracle. Permutation-index wrap at 13! preserves parity, so it does not by itself prove a wrong answer.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "8f9997dfe910bca91e99337f35c30f0db4374cae969350b8e5ffca4c19255f17"
+}

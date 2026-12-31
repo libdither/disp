@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 74,
+      "summary": "Unchecked 'read s :: Int' throws if argv[1] is an empty string."
+    }
+  ],
+  "rationale": "Uses Int64 in evalA, unboxed STUArray Doubles with exact oracle summation order and no FMA contraction, and printf '%.9f\\n'. Only minor edge-case gap is empty argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "bd9f9205d135952a2b6384ac5ccc765d6adf73d706616c76bafd76d8c68b978b"
+}

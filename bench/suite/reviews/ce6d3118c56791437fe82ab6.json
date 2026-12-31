@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.032,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "At depth parameter 59 the first aggregate would be 31*2^59, larger than Int64.MaxValue. This requires a stretch tree of depth 60 first."
+    }
+  ],
+  "rationale": "The builder materializes both children and the separate recursive traversal counts each node in Int64. The widened iteration count and sum cover all feasible full trees, including the minimum-depth case.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "ef14263ab2303acf75e84b2a1171e6c83d7478e4c5f11830ebc916d5ba8c2750"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "vm_interp:disp:disp:opt:strict-algo",
+  "p_defect": 0.56,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.39,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.56,
+    "edge_cases": 0.55,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 124,
+      "summary": "U64.inc wraps the exact instruction count at N=768614336404564651, yielding 12 instead of 18446744073709551628."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "N=18446744073709551616 parses as zero. The VM then takes the four-instruction exit path immediately."
+    }
+  ],
+  "rationale": "The four-bit opcodes and operands decode to the specified program, and its two stack regions remain disjoint from the locals. The dispatch counter wraps independently of the intended U64 word operations. The decimal parser also reduces oversized inputs modulo 2^64.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "5f673e6459603cef4012f226c15059fb9c43819e345ff6f7862b0dd62181cffe"
+}

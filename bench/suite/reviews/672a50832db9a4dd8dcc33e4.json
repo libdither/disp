@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:ada:gnat:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.16,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 9,
+      "summary": "Stages is stack-allocated as array (1 .. N) of Filter (8*N bytes), causing stack overflow (Storage_Error) for large N (e.g., N >= 1_048_576 on an 8 MiB stack)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "Candidate counter X is 32-bit Positive, which overflows if the N-th prime exceeds 2^31-1."
+    }
+  ],
+  "rationale": "The linked filter-stage sieve matches McIlroy's algorithm and emits the exact first N primes including N=0 and N=1. However, allocating the N-element Stages array on the stack rather than the heap creates a real stack-overflow hazard at large N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "c4041fe35adc0612f2d297bfbb976d80c06288d767ba7e5d2bc82bc6523a2f23"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "07089b8afa330fcbb99714f9",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:c:clang:opt:idiomatic-safe",
+  "task": "binarytrees",
+  "lang": "c",
+  "backend": "clang",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "0cb6f27eebf3c47d483e40b2ea270758cdb7c3c038d2b5c9804affe6a13f8206",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The size and byte-count guards precede allocation, and each arena bounds its cursor. The work arena resets only after traversal, preserving the long-lived tree in separate storage. The 64-bit counts cover trees that fit the checked pool."
+}

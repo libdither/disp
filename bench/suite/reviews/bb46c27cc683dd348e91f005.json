@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "A 33-digit decimal consisting of 31 zeros and 12 becomes 1 in arg. The program enumerates only the identity permutation."
+    }
+  ],
+  "rationale": "Array section assignment handles the overlapping reversal and rotation correctly. The zero-trip inner loop sets r to 1 for N=1, but argument truncation can also select that case unintentionally.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "422a1ea67639dfc361f9c2ed8cacc65003d44c00e75ac9997bf72d4d400ad893"
+}

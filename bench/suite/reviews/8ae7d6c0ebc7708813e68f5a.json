@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 130,
+      "summary": "benchmark.read_stdin stops whenever is_binary(io:get_chars(\"\", 65536)) is False, silently truncating on {error, Reason} and returning empty <<>> if invoked without the launcher's io:setopts([binary, {encoding,latin1}])."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 238,
+      "summary": "encode_line silently drops non-ACGT bytes inside >THREE whereas the oracle includes them in sequence length (only affects synthetic non-FASTA inputs)."
+    }
+  ],
+  "rationale": "Section extraction, 1-mer/2-mer tuple counters, 2-bit rolling k-mer map counts, sorting via Erlang binary lexicographic '<', and exact half-up integer percentage formatting match the oracle. The main risk is benchmark.read_stdin silently swallowing I/O errors and relying on the external BEAM launcher setting binary stdin mode.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "cc3c767ccfcbb60af4937110c905c8dce821714d1b077d484f58da01a8655808"
+}

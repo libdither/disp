@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.91,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 164,
+      "summary": "The parsed step count is narrowed to signed i32. N=2147483648 cannot be represented, so the conversion can fail or yield a loop bound that skips the simulation."
+    }
+  ],
+  "rationale": "All 28 planetary literals agree with the reference, and the pair updates preserve multiplication and summation order. The fixed-width step bound excludes valid long runs even though the simulation uses constant space.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "a0a810dc787bab2bdc7557896b0768e69fe247ada8946465d072686a98f28346"
+}

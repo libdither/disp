@@ -1,0 +1,55 @@
+{
+  "case_id": "pidigits:dafny:dafny:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 1.0,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 45,
+      "summary": "The digit loop uses decreases *, as do RunSpigot and Main. Verification therefore permits indefinite refinement without emitting the next digit."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 40,
+      "summary": "The invariants constrain counters, positivity and column position but never relate emitted characters to the required spigot sequence. RunSpigot has no output postcondition."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 64,
+      "summary": "The extra d3 > 9 rejection has no proof of unreachability when both quotients agree. The ensuing range assertion follows from the guard alone."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 23,
+      "summary": "DigitToChar guarantees some decimal character without requiring the character for the supplied digit."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "The parser stops at an initial plus. For +1 this emits no line instead of the padded first digit."
+    }
+  ],
+  "rationale": "The arithmetic follows the reference closely and the bounds protect the line buffer. Termination is explicitly waived, and the proof does not establish progress or the identity of emitted digits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "pidigits",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "13296e4fdd7292eb04e403c9fec29ee877ae284854bd40bca39ba4f18003f716"
+}

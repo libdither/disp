@@ -1,0 +1,36 @@
+// Symbolic execution of block bodies (`block.disp`): the exit tree of a body over its entry values.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use "block.disp"
+let elab_settings := [("seed_depth", 8), ...elab_settings]
+
+/// Substitute symbolic values for IDs.
+raw rec sym : {x : Tree, s : Tree, open_ : Bool} -> Tree :=>
+	if let Fork(o, q) = x { if let Fork(a, b) = q { (o, (sym(a, s, open_), sym(b, s, open_))) } else { t } }
+	else if let Stem(k) = x { read(s, k, open_) } else { t }
+
+/// Substitute in a parallel copy.
+raw rec sym_moves : {bs : Tree, s : Tree, open_ : Bool} -> Tree :=>
+	if let Fork(h, rest) = bs { if let Fork(p, x) = h { ((p, sym(x, s, open_)), sym_moves(rest, s, open_)) } else { t } } else { t }
+
+/// A body without its bindings and jump markers; equal exits mean equal behavior (`block_ok`).
+raw rec sym_exec : {b : Tree, s : Tree, open_ : Bool} -> Tree :=>
+	if let Fork(h, q) = b {
+		if let Fork(d, x) = h { sym_exec(q, ((d, sym(x, s, open_)), s), open_) }
+		else if let Stem(c) = h { if let Fork(yes, no) = q { (t(sym(c, s, open_)), (sym_exec(yes, s, open_), sym_exec(no, s, open_))) } else { t } }
+		else { sym_exec(q, s, open_) }
+	} else if let Stem(e) = b {
+		if let Fork(l, bs) = e { t((l, sym_moves(bs, s, open_))) } else if let Stem(x) = e { t(t(sym(x, s, open_))) } else { t }
+	} else { t }
+
+/// Run a symbolic exit on actual entry values.
+raw rec take : {o : Tree, get : Tree -> Tree, alu : Tree -> Tree -> Tree -> Tree, next : Tree -> Tree -> Tree} -> Tree :=>
+	if let Fork(h, q) = o {
+		if let Stem(c) = h { if let Fork(yes, no) = q { if (is_leaf(value(c, get, alu))) { take(yes, get, alu, next) } else { take(no, get, alu, next) } } else { t } } else { t }
+	} else if let Stem(e) = o {
+		if let Fork(l, bs) = e { next(l, moves(bs, get, alu, t)) } else if let Stem(x) = e { t(value(x, get, alu)) } else { t }
+	} else { t }
+
+/// The block contract: `map` says which registers of r hold the parameters of b1.
+raw BlockOk := {alu : Alu, r : Tree, next : Next, b1 : Tree, map : Tree, b2 : Tree, h : Eq(sym_exec(b1, map, false), sym_exec(b2, t, true))} ->
+	Eq(exec(b1, moves(map, look(r), alu, t), alu, next), exec(b2, r, alu, next))

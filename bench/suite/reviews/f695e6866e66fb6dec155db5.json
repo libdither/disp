@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.1,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 132,
+      "summary": "parse-jvalue advances past 'true'/'false'/'null' by fixed offsets (4/5/4) after checking only the first character, without verifying the remaining letters or input bounds."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 94,
+      "summary": "parse-jvalue indexes (char s pos) without first checking (< pos len), so truncated input signals a bounds error instead of a structured parse error."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 58,
+      "summary": "parse-jstring skips backslash-escaped characters without unescaping them and serialize-ast emits raw strings without escaping; sound for the generated ASCII payloads but incomplete as a general JSON string roundtrip."
+    }
+  ],
+  "rationale": "Generation, AST walk with 64-bit unsigned int_sum, canonical serialization, byte-for-byte roundtrip check, and FNV-1a 64-bit hashing match the oracle for all N >= 0. The hand-written parser takes minor validation shortcuts on keyword literals, EOF bounds, and string escapes that cannot trigger on the self-generated payload.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "c7437d7b76723885b61a006ac0b86019b8b4d47fdb213bf62184291539d08666"
+}

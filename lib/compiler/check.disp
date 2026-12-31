@@ -1,0 +1,25 @@
+// Certificate check: does the code implement the program? The hints are the register blocks, the register map of
+// every block and the entry offset of every block. See `check_spec.disp` for what acceptance means.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use "../wire/block.disp"
+raw open use "../wire/block_sym.disp"
+raw open use raw "../wire/block_check.disp"
+raw open use "exits.disp"
+raw open use raw "x86.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+
+/// Block l: the register block computes the same exit as the source, and the code lays the register block out.
+raw rec block_checks : {l : Tree, u : Tree} -> Bool :=>
+	if (sym_exec(look(code_of(u), l), look(maps_of(u), l), false) == sym_exec(look(mach_of(u), l), t, true)) { exits(strip(look(mach_of(u), l), entry_at(l, u), u), u) } else { false }
+raw rec blocks_check : {xs : Tree, u : Tree} -> Bool :=>
+	if let Fork(h, rest) = xs { if let Fork(l, _b) = h { if (block_checks(l, u)) { blocks_check(rest, u) } else { false } } else { true } } else { true }
+
+/// Every block checks, and the entry block starts the code with its parameters in the argument registers.
+raw code_checks : {entry : Tree, u : Tree} -> Bool :=>
+	if ((look(maps_of(u), 0), look(pcs_of(u), 0)) == (entry, 0)) { blocks_check(code_of(u), u) } else { false }
+
+/// Check compiled x86-64 code (code, (register blocks, (register maps, entry offsets))) against a word program.
+raw x86_checks := {ps, entry, out} =>
+	if (well_formed(ps, source_stage)) { code_checks(entry, (x86, (bodies(ps), out))) } else { false }

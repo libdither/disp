@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "Emits `NaN` if invoked with out-of-contract N = 0 (oracle raises ZeroDivisionError); exact for all contract N >= 1."
+    }
+  ],
+  "rationale": "Matrix evaluation `A(i, j)` and `A^T(i, j)`, the 10 power-iteration rounds, and strict IEEE-754 float64 accumulation match the oracle, with an explicit `Number.isSafeInteger` fallback to `BigInt` in `denominator` to prevent precision loss at huge N. `toFixed(9)` agrees with `%.9f` on all finite IEEE-754 doubles.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "21d42e839157982be2607d02ae33e522769bef005a2a49f240b7e7a13c592d4a"
+}

@@ -1,0 +1,140 @@
+// Native end-to-end run of the new compiler: `bin/disp-native run --raw --allow-all-io scripts/test-compiler-native.disp`.
+// It lives here because the legacy compiler builds it, and `lib/compiler/` may not import that one.
+//
+// Extracts the executable checker, pass driver and compiler to first-order x86-64 code. `certify_extraction`
+// requires the extracted code to come from the exact definition tree used by the tests and proofs. The native
+// checker must then agree with the interpreted one on good and corrupted certificates.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params)
+raw open use raw "../lib/prelude.disp"
+raw open use raw "../lib/list.disp"
+raw open use raw "../lib/raw_util.disp"
+raw open use raw "../lib/io.disp"
+raw open use raw "../lib/wasm/u64.disp"
+raw open use raw "../lib/search/trial.disp"
+raw open use raw "../lib/x86/isa.disp"
+raw open use raw "../lib/x86/emit.disp"
+raw open use raw "../lib/wire/block_check.disp"
+raw open use raw "../lib/compiler/passes.disp"
+raw open use raw "../lib/compiler/lower.disp"
+raw open use raw "../lib/compiler/check.disp"
+raw open use raw "../lib/compiler/driver.disp"
+raw open use raw "../lib/compiler/kernels.disp"
+raw open use raw "../lib/frontend/state.disp"
+raw open use raw "../lib/frontend/loader.disp"
+raw open use raw "../lib/legacy_compiler/fo_x86.disp"
+raw open use raw "../lib/legacy_compiler/flywheel/core_extract.disp"
+raw open use raw "../lib/legacy_compiler/flywheel/certified_extract.disp"
+
+raw let eff_bind := IO.bind
+raw let source := raw_str_concat(["raw open use raw ", [34], "lib/compiler/entries.disp", [34], [10]])
+
+raw let extract := {art, nm} => {
+	let hit := raw_assoc_lookup(art_all_bindings(art), nm)
+	if (not(is_stem(hit))) { ("Err", "missing") }
+	else {
+		let ext := core_extract_from_art(art, nm)?
+		let cert := certify_extraction(hit.fst, ext)?
+		let (code, consts) := x86_emit_fo_mod(cert)
+		if (code.is_nil) { ("Err", "emission refused") } else { ("Ok", (hit.fst, cert, code, consts)) }
+	}
+}
+
+raw let fail := {msg} => {
+	_ <- IO.eprint(raw_append("m1_native FAIL: ", msg))
+	IO.exit(1)
+}
+
+/// Does first-order code still apply a function value anywhere?
+raw let rec applies := {fo} => if let Fork(a, b) = fo { if (a == "Apply") { true } else if (applies(a)) { true } else { applies(b) } } else { false }
+
+raw let u64_min := {a, b} => if (U64.lt_u(a, b)) { a } else { b }
+/// Fewest cycles over several native runs, after checking every result.
+raw let rec race := {nm, view, args, want, runs, best} =>
+	if (is_zero(runs)) { IO.pure(best) }
+	else {
+		let (_f, _fo, code, consts) := view
+		r <- IO.bench_x86_tree(code, consts, args)
+		if (r.fst != "Ok") { fail(raw_str_concat([nm, ": ", r.snd])) }
+		else if (r.snd.fst != want) { fail(raw_append(nm, ": native result differs from the interpreted one")) }
+		else { race(nm, view, args, want, nat_pred(runs), u64_min(best, r.snd.snd)) }
+	}
+
+/// Run one native entry on one kernel: the interpreted definition gives the expected result.
+raw let entry := {art, nm, args, want} => {
+	let r := extract(art, nm)
+	if (r.fst != "Ok") { fail(raw_str_concat([nm, ": ", r.snd])) }
+	else {
+		let (_f, cert, code, _consts) := r.snd
+		if (applies(cert)) { fail(raw_append(nm, ": applies function values")) }
+		else {
+			cycles <- race(nm, r.snd, args, want, 9, U64.max)
+			_ <- IO.print(raw_str_concat([nm, ": ", raw_nat_to_str(raw_len(cert.snd.fst)), " functions, ", raw_nat_to_str(raw_len(code)), " bytes, ", Cost.show(cycles), " cycles"]))
+			_ <- IO.gc_tick
+			IO.pure(cycles)
+		}
+	}
+}
+
+/// Compiled kernels on the real processor.
+raw let rec silicon := {cases} =>
+	if (cases.is_nil) { IO.pure(t) }
+	else {
+		let (nm, ps, args, want) := cases.head
+		let built := build([PassId.Tidy, PassId.Share], ps)
+		if (is_leaf(built)) { fail(raw_append(nm, ": did not compile")) }
+		else {
+			let code := x86_emit(built.fst.fst)
+			r <- IO.bench_x86(code, args)
+			if (r.fst != "Ok") { fail(raw_str_concat([nm, ": ", r.snd])) }
+			else if (r.snd.fst != want) { fail(raw_append(nm, ": wrong result on the processor")) }
+			else {
+				_ <- IO.print(raw_str_concat([nm, " on the processor: ok, ", raw_nat_to_str(raw_len(code)), " bytes"]))
+				silicon(cases.tail)
+			}
+		}
+	}
+
+raw let u := U64.of_nat
+
+/// How much of a native build is spent checking the code against the program that came in.
+raw let share := {art, nm, ps, arity} => {
+	let ids := [PassId.Tidy, PassId.Share]
+	let qs := apply_passes(ids, ps)
+	let out := lower(qs)
+	if (is_leaf(out)) { fail(raw_append(nm, ": did not lower")) }
+	else {
+		_ <- IO.print(raw_str_concat(["---- ", nm]))
+		_ <- entry(art, "apply_passes", [ids, ps], qs)
+		_ <- entry(art, "lower", [qs], out)
+		check <- entry(art, "x86_checks", [ps, entry_map(arity), out.fst], true)
+		total <- entry(art, "build", [ids, ps], out)
+		let (pct, _r) := U64.divmod_u(U64.mul(check, u(100)), total)
+		IO.print(raw_str_concat([nm, ": the check is ", Cost.show(pct), "% of a native build"]))
+	}
+}
+
+raw main :: IO(Unit) := {
+	compiled <- cli_compile_source("m1_entries.disp", source, true, [], [], false, [], ([], []), false)
+	if (compiled.fst != "Ok") { fail(raw_append("compile source: ", compiled.snd)) }
+	else {
+		let (art, _cache) := compiled.snd
+		let ps := mix_loop
+		let cert := lower(ps).fst
+		let bad := cons(XInstr.Nop, cert.fst.tail)
+		let ids := [PassId.Tidy, PassId.Share]
+		_ <- entry(art, "well_formed", [ps, source_stage], true)
+		_ <- entry(art, "try_pass", [PassId.Tidy, ps], try_pass(PassId.Tidy, ps))
+		_ <- entry(art, "try_pass", [PassId.Flip, ps], ps)
+		_ <- entry(art, "x86_checks", [ps, entry_map(1), (bad, cert.snd)], false)
+		_ <- entry(art, "same_exits", [ps, run_passes(ids, ps)], true)
+		_ <- share(art, "mix_loop, 6 blocks", ps, 1)
+		_ <- share(art, "mix_chain(8), 41 blocks", mix_chain(8), 2)
+		_ <- silicon([
+			("sum4", sum4, [u(1), u(20), u(300), u(4000)], u(4321)),
+			("mix_loop", mix_loop, [u(5)], u(8)),
+			("swap_loop", swap_loop, [u(4), u(9), u(3)], u(5)),
+			("redundant", redundant, [u(7), u(8)], u(63))
+		])
+		IO.print("m1_native PASS")
+	}
+}

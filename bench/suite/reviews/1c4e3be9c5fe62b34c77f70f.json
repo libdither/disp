@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:node:node:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.11,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "A binary64 step cannot advance by one once it reaches 2^53. Counts above this scale can round at input or fail to terminate even though state and checksum use exact split words."
+    }
+  ],
+  "rationale": "Unsigned normalization and Math.imul preserve both words of the generator and hash. A bitwise XOR deliberately uses the low 32 bits of the step, as required by the value mask. Runs through 100000 operations matched, with only a remote limit on the loop counter.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "ce313e8798cff18b45b8037bf96d2b633c3c3990f31d4679a08641adffd99a89"
+}

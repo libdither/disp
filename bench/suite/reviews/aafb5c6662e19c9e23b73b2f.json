@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:c:gcc:opt:strict-algo",
+  "p_defect": 0.022,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The byte lookup resets on ambiguity symbols and each pattern tracks its own last match endpoint. Both checked buffers accommodate the worst expansion of three bytes per two source bytes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "2d86e490a35001b91b84260febe90eeb6ff98b9a6c824ee88c4f795dee789643"
+}

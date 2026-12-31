@@ -1,0 +1,17 @@
+id = "http_loopback"
+name = "http-loopback"
+category = "network"
+kind = "runtime"
+optional = true
+allow_loopback_sockets = true
+compare_mode = "exact"
+default_arg = "200"
+
+[workloads]
+smoke = { arg = "200", expected_sha256 = "2277d8879c1a5c44572a41f741db46273820e2e0b7df3255686798a7906ebfab" }
+bench = { arg = "4000", expected_sha256 = "e887ce264c9f672dbc8bab37a0b5aaa2f9fab50c9f3a756c49fae08508c1a459" }
+heavy = { arg = "12000" }
+
+[scaling]
+args = ["40", "100", "200"]
+min_output_distinct = 3

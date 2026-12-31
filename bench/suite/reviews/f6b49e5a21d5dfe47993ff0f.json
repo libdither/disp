@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:d:dmd:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 247,
+      "summary": "Header stripping consumes '>' through EOF even when no trailing '\\n' exists, diverging from the oracle's re.sub(r'>.*\\n|\\n', '', text) which leaves an unterminated '>...' tail intact."
+    }
+  ],
+  "rationale": "The @safe rolling 3-bit variant counter (with nextAllowed non-overlapping tracking) and 5 substitution passes (with proper 3/2x buffer sizing and bufA resize before Pass 4) match the oracle on standard FASTA inputs. It diverges slightly on edge inputs containing '>' without a following newline.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "6a303cca6bc38789f5b45f585f9bdbba6b5e3517276787c3bb06742dd6c711ab"
+}

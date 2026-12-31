@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 23,
+      "summary": "`sum` uses 32-bit signed `Int`; this is safe for all computationally feasible N (e.g. N <= 13), though using `Long` would eliminate theoretical overflow at extreme N."
+    }
+  ],
+  "rationale": "The Kotlin fannkuchredux implementation follows the exact CLBG prefix-rotation permutation order, reverses prefixes via `work.reverse(0, work[0] + 1)`, maintains alternating checksum signs, and handles N=1 and N=2 edge cases accurately. No shortcuts or unsafe operations are present.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "355875a72b158d3c620b456d0e1bd0306542a49b5133b0ea593419b525dce7da"
+}

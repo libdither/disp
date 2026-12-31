@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 28,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1], and non-positive N is not rejected (divides 0.0/0.0 to nan)."
+    }
+  ],
+  "rationale": "Exact matrix evaluation and power-iteration loop matching the oracle's IEEE-754 summation order using 63-bit OCaml ints on 64-bit platforms. Minor gap only on empty or out-of-contract N <= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "b6a9ce12dba92de933ec5009470da51bf67bfe004bb5048ca16b681da42b620f"
+}

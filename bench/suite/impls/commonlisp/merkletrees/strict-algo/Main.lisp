@@ -1,0 +1,52 @@
+(defconstant +m64+ #xffffffffffffffff)
+(defconstant +leaf-salt+ #x9e3779b97f4a7c15)
+(defconstant +node-salt+ #xd1b54a32d192ed03)
+
+(defstruct (mnode (:constructor make-mnode (hash left right)))
+  (hash 0 :type (unsigned-byte 64))
+  (left nil :type (or null mnode))
+  (right nil :type (or null mnode)))
+
+(defun mix64 (x)
+  (declare (type (unsigned-byte 64) x))
+  (let* ((a (logand (* (logxor x (ash x -30)) #xbf58476d1ce4e5b9) +m64+))
+         (b (logand (* (logxor a (ash a -27)) #x94d049bb133111eb) +m64+)))
+    (logxor b (ash b -31))))
+
+(defun node-hash (lh rh)
+  (declare (type (unsigned-byte 64) lh rh))
+  (let ((rot (logior (logand (ash rh 17) +m64+) (ash rh -47))))
+    (mix64 (logxor lh rot +node-salt+))))
+
+(defun build-tree (depth idx)
+  (declare (type fixnum depth)
+           (type (unsigned-byte 64) idx))
+  (if (<= depth 0)
+      (make-mnode (mix64 (logxor idx +leaf-salt+)) nil nil)
+      (let* ((l (build-tree (1- depth) (logand (ash idx 1) +m64+)))
+             (r (build-tree (1- depth) (logior (logand (ash idx 1) +m64+) 1))))
+        (make-mnode (node-hash (mnode-hash l) (mnode-hash r)) l r))))
+
+(defun verify-tree (node)
+  (declare (type mnode node))
+  (let ((l (mnode-left node))
+        (r (mnode-right node)))
+    (if (or (null l) (null r))
+        1
+        (let ((lc (verify-tree l))
+              (rc (verify-tree r)))
+          (declare (type (unsigned-byte 64) lc rc))
+          (if (or (zerop lc)
+                  (zerop rc)
+                  (/= (mnode-hash node) (node-hash (mnode-hash l) (mnode-hash r))))
+              0
+              (+ 1 lc rc))))))
+
+(defun main ()
+  (let* ((arg (second sb-ext:*posix-argv*))
+         (depth (if arg (parse-integer arg) 10))
+         (root (build-tree depth 0))
+         (verified (verify-tree root)))
+    (format t "~(~16,'0x~) ~d~%" (mnode-hash root) verified)))
+
+(main)

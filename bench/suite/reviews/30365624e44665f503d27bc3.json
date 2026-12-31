@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 123,
+      "summary": "The unbounded positive operation count is narrowed to i64 before the loop. N=9223372036854775808 is outside that range."
+    }
+  ],
+  "rationale": "The direct table and list updates handle hits, tail eviction and empty insertion consistently. The generator and checksum use wrapping bv64 throughout, and the only range limitation found is an impractically large operation count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "81d3f9ba264e5c31dcfc052878196df8adfb5a8af393d7177659860f209575e1"
+}

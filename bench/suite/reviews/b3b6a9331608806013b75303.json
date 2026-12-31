@@ -1,0 +1,24 @@
+{
+  "case_id": "vm_interp:python:cpython:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The program dispatches all 26 addresses as specified, saves the advanced PC and counts HALT. Python integers preserve the instruction total and the result mask enforces the unsigned stack semantics, including after Fibonacci overflow. The operands of MOD are nonnegative and its divisor is always 65521.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "d438cbaa665b92d67a893bbe771ef7625717cb91b171da17fcee95c4829f4493"
+}

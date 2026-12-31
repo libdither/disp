@@ -1,0 +1,16 @@
+[
+  {
+    "arg": "1",
+    "stdin_b64": "",
+    "expected_sha256": "5300423ce162e58d3ab7cd9636c72ef796b38e866d8fd7b5901eb974d9fad0bd",
+    "expected_b64": null,
+    "desc": "public N=1"
+  },
+  {
+    "arg": "64",
+    "stdin_b64": "",
+    "expected_sha256": "5420e4c3badc3a46c5a0ef415ba64ffd569b3e79ad7b42aec630cee71833981a",
+    "expected_b64": null,
+    "desc": "public N=64"
+  }
+]

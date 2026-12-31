@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.31,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.27,
+    "edge_cases": 0.19,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 60,
+      "summary": "The factors 2, 3 and 5 at lines 56\u201360 still multiply in signed Int64. At N = 5*2^60 all three counts wrap negative under unchecked arithmetic."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 44,
+      "summary": "At N=0 all three emit loops are empty, leaving the headers in the builder and returning no chunks. The oracle emits three headers, though the stated domain starts at 1."
+    }
+  ],
+  "rationale": "The 64-bit loop indices and chunked strings avoid the former section and single-string limits on positive benchmark inputs. The generator carries the seed across sections, but only a nonempty emit loop flushes pending headers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "1799e96212b83eedfe0c8e9db4d265d6099470d003944cdf236368cbb58c1307"
+}

@@ -1,0 +1,71 @@
+id = "lua"
+label = "Lua / LuaJIT"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".lua"]
+nix_shell = "lua"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = ["require\\s*\\(\\s*[\"']ffi", "os\\.execute", "io\\.popen"]
+idiomatic_safe_ban = ["require\\s*\\(\\s*[\"']ffi", "os\\.execute", "io\\.popen"]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.luajit]
+label = "LuaJIT"
+binary = "luajit"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["luajit", "-v"]
+cache_env = {}
+
+[backends.luajit.profiles.check]
+kind = "check"
+build_cmd = ["luajit", "-bl", "{src}", "/dev/null"]
+multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do luajit -bl \"$f\" /dev/null || exit 1; done", "--", "{srcs}"]
+
+[backends.luajit.profiles.opt]
+kind = "interp"
+run_cmd = ["luajit", "{src}"]
+run_jit_warmup_cmd = ["luajit", "{src}", "{task_args}"]
+
+[backends.lua]
+label = "Lua 5"
+binary = "lua"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["lua", "-v"]
+cache_env = {}
+
+[backends.lua.profiles.check]
+kind = "check"
+build_cmd = ["luac", "-p", "{src}"]
+multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do luac -p \"$f\" || exit 1; done", "--", "{srcs}"]
+
+[backends.lua.profiles.opt]
+kind = "interp"
+run_cmd = ["lua", "{src}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.luajit.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 95000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.lua.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 30000
+speculative_jit = false
+known_miscompile_class = "minimal"

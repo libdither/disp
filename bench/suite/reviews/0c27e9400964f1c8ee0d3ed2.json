@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:c:gcc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 38,
+      "summary": "atoi(argv[1]) returns 0 on an empty string argument and exits 1 instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Uses int64_t inside eval_a to avoid 32-bit signed overflow at large N, compiles with -ffp-contract=off for exact IEEE-754 parity with the oracle, and checks/frees all allocations cleanly. Sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "9a8bf1d6ac3c7dac2efa625aff8d070aa8b694f4cf7255c07cccfdbd9d16b205"
+}

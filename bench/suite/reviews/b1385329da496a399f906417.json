@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 1.0,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.012,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 41,
+      "summary": "GET-OUTPUT-STREAM-STRING is applied to OUT created by WITH-OUTPUT-TO-STRING at line 29, an explicitly undefined case in the Common Lisp standard."
+    }
+  ],
+  "rationale": "The linked filters test candidates in the right order, but every run extracts output from an implicit string stream. The Common Lisp HyperSpec explicitly makes this use undefined, even if SBCL happens to print the expected primes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "7164c4b08afcb3c3b1866ba63b062bf42a469933c0fa3db26623e6b89b80c951"
+}

@@ -21,10 +21,14 @@
     DEFAULT_X_SET,
     DEFAULT_Y_SET,
     METRIC_DEFS,
+    applyZoomWindow,
+    autoFitDomain,
     buildAxisSpec,
     detectParetoPair,
     evalAxisSet,
     mapAxisCoord,
+    niceLinearTicks,
+    niceLogTicks,
     parseMetricList,
     readLangMetric,
     sameMetricSet,
@@ -32,7 +36,9 @@
     type PlotViewMode,
   } from '$lib/status/axis-composer'
   import {
-    TIER_EXPLAINERS,
+    ASSURANCE_THRESHOLDS,
+    ASSURANCE_THRESHOLD_LABELS,
+    type AssuranceThreshold,
     type BenchmarkTaskMeta,
     type BenchmarkVariantRow,
     type BenchmarkVariantsPayload,
@@ -76,7 +82,7 @@
 
   const FAMILIES: { id: FamilyId; label: string; color: string }[] = [
     { id: 'disp', label: 'Disp', color: '#10b981' },
-    { id: 'verified', label: 'Tier-4 Provers', color: '#14b8a6' },
+    { id: 'verified', label: 'Formal Provers', color: '#14b8a6' },
     { id: 'systems', label: 'Systems', color: '#3b82f6' },
     { id: 'functional', label: 'Functional', color: '#8b5cf6' },
     { id: 'compiled-gc', label: 'Compiled GC', color: '#06b6d4' },
@@ -84,7 +90,6 @@
     { id: 'scripting', label: 'Scripting', color: '#ec4899' },
   ]
   const familyColor = (fam: string) => FAMILIES.find(f => f.id === fam)?.color ?? '#64748b'
-  const TIER_LEVELS: (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
   const KEY_CURVES = new Set([
     'disp-today', 'disp-ideal', 'nim', 'zig', 'crystal', 'c', 'rust', 'go',
     'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript', 'typescript',
@@ -137,8 +142,9 @@
   let dragOverSlot = $state<'y' | 'x' | null>(null)
 
   // Filter state
-  let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
+  let minAssurance = $state<AssuranceThreshold>(0)
   let strictSafe = $state(false)
+  let warmJit = $state(false)
   let showIdeal = $state(false)
   let requireFullCov = $state(false)
   let showTopOnly = $state(false)
@@ -153,7 +159,7 @@
     scripting: true,
   })
   function resetFilters() {
-    minTier = 0
+    minAssurance = 0
     strictSafe = false
     showIdeal = false
     requireFullCov = false
@@ -211,8 +217,16 @@
   function applySearchParams(sp: URLSearchParams) {
     const filters = sp.get('filters')?.split(',') ?? []
     const hidden = sp.get('hide')?.split(',') ?? []
-    minTier = TIER_LEVELS.find(t => String(t) === sp.get('tier')) ?? 0
+    const minAssurRaw = sp.get('minAssur')
+    if (minAssurRaw != null) {
+      minAssurance = ASSURANCE_THRESHOLDS.find(v => String(v) === minAssurRaw) ?? 0
+    } else {
+      // Back-compat with legacy `?tier=` bookmarks
+      const legacyTier = sp.get('tier')
+      minAssurance = legacyTier === '4' ? 70 : legacyTier === '3' || legacyTier === '2' ? 60 : legacyTier === '1' ? 50 : 0
+    }
     strictSafe = filters.includes('safe')
+    warmJit = sp.get('jit') === 'warm'
     showIdeal = filters.includes('target')
     requireFullCov = filters.includes('full')
     showTopOnly = filters.includes('key')
@@ -241,7 +255,7 @@
       xSet = parseMetricList(sp.get('x'), DEFAULT_X_SET, 1)
       // Keep sets disjoint
       xSet = xSet.filter(id => !ySet.includes(id))
-      if (xSet.length === 0) xSet = [ALL_METRIC_IDS.find(id => !ySet.includes(id)) ?? 'safety']
+      if (xSet.length === 0) xSet = [ALL_METRIC_IDS.find(id => !ySet.includes(id)) ?? 'assurance']
     } else if (!nextBm && plotMode === '2d') {
       // Back-compat with legacy `?m=` links
       const legacyM = sp.get('m')
@@ -267,8 +281,10 @@
     }
 
     const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key', localOnly && 'local']
-    param('tier', minTier > 0 && String(minTier))
+    param('minAssur', minAssurance > 0 && String(minAssurance))
+    sp.delete('tier')
     param('filters', filters.filter(Boolean).join(','))
+    param('jit', warmJit && 'warm')
     param('hide', FAMILIES.filter(f => !enabledFams[f.id]).map(f => f.id).join(','))
     param('lang', pinnedLangId !== defaultLanguage && pinnedLangId)
     param('bm', activeBenchmarkId)
@@ -476,13 +492,16 @@
   // ── Effective Language Helpers & Filtering ─────────────────────────────────
   const effD3 = (l: HvLangRow) => (strictSafe ? l.d3Safe : l.d3)
   const effExec = (l: HvLangRow) => (strictSafe ? l.execSafeHv : l.execHv)
-  const effQuality = (l: HvLangRow, q: QualityId): QualityScore =>
-    (strictSafe && l.qualitiesSafe?.[q]) || l.qualities[q]
+  const effQuality = (l: HvLangRow, q: QualityId): QualityScore => {
+    if (q === 'speed' && warmJit && l.warmSpeed) return l.warmSpeed
+    return (strictSafe && l.qualitiesSafe?.[q]) || l.qualities[q]
+  }
   const effTask = (l: HvLangRow, bmId: string): TaskEntry | null =>
     (strictSafe && l.tasksSafe?.[bmId]) || l.tasks[bmId] || null
+  const hasAnyWarmJit = $derived(allLangs.some(l => Boolean(l.warmSpeed)))
 
   const activeFiltersCount = $derived.by(() => {
-    let n = minTier > 0 ? 1 : 0
+    let n = minAssurance > 0 ? 1 : 0
     if (showIdeal) n++
     if (strictSafe) n++
     if (requireFullCov) n++
@@ -496,7 +515,7 @@
     allLangs.filter(l => {
       if (!showIdeal && l.isIdeal) return false
       if (localOnly && !l.localMeasured && !l.isIdeal) return false
-      if (l.tier < minTier) return false
+      if (l.assurance < minAssurance) return false
       if (!enabledFams[l.family]) return false
       return true
     }),
@@ -532,13 +551,7 @@
   const inactiveProfileMetrics = $derived(ALL_METRIC_IDS.filter(id => !profileOrder.includes(id)))
 
   const effRankSort = $derived<'y' | 'x' | 'combined'>(
-    rankSortMode !== 'auto'
-      ? rankSortMode
-      : xSpec.scale === 'tier'
-        ? 'y'
-        : ySpec.scale === 'tier'
-          ? 'x'
-          : 'combined',
+    rankSortMode !== 'auto' ? rankSortMode : 'combined',
   )
 
   const phone = new MediaQuery('(max-width: 620px)')
@@ -572,24 +585,6 @@
     return out
   }
 
-  function niceLogTicks(min: number, max: number): number[] {
-    const lo = Math.max(1e-6, min)
-    const hi = Math.max(lo * 1.5, max)
-    const e0 = Math.floor(Math.log10(lo))
-    const e1 = Math.ceil(Math.log10(hi))
-    const out: number[] = []
-    for (let e = e0; e <= e1; e++) {
-      const base10 = Math.pow(10, e)
-      for (const m of [1, 2, 5]) {
-        const v = +(m * base10).toPrecision(2)
-        if (v >= lo * 1.01 && v <= hi * 0.99) out.push(v)
-      }
-    }
-    if (out.length <= 6) return out
-    const step = Math.ceil(out.length / 6)
-    return out.filter((_, i) => i % step === 0)
-  }
-
   // Per-benchmark raw curves when a single benchmark is selected
   const singleBmData = $derived.by(() => {
     const bm = activeBenchmark
@@ -615,12 +610,14 @@
         if (!visibleSet.has(v.langId)) continue
         if (strictSafe && v.safe === false) continue
         let pt: [number, number] | null = null
-        if (mode === 'd1-ss' && v.gzBytes != null && v.elapsedSec != null) pt = [v.gzBytes, v.elapsedSec]
-        else if (mode === 'd1-sm' && v.memMb != null && v.elapsedSec != null) pt = [Math.max(0.5, v.memMb), v.elapsedSec]
+        const effSec = warmJit && v.warmElapsedSec != null ? v.warmElapsedSec : v.elapsedSec
+        const effMs = warmJit && v.warmTimeMs != null ? v.warmTimeMs : v.timeMs
+        if (mode === 'd1-ss' && v.gzBytes != null && effSec != null) pt = [v.gzBytes, effSec]
+        else if (mode === 'd1-sm' && v.memMb != null && effSec != null) pt = [Math.max(0.5, v.memMb), effSec]
         else if (mode === 'd2-web' && v.latMaxMs != null && v.rps != null) pt = [Math.max(0.2, v.latMaxMs), v.rps]
         else if (mode === 'd6-loc' && v.coldMs != null && v.incrLeafMs != null) pt = [Math.max(1, v.coldMs), Math.max(1, v.incrLeafMs)]
-        else if ((mode === 'd3-sm' || mode === 'd4-start') && v.memMb != null && v.timeMs != null) {
-          pt = [Math.max(0.2, v.memMb), Math.max(0.2, v.timeMs)]
+        else if ((mode === 'd3-sm' || mode === 'd4-start') && v.memMb != null && effMs != null) {
+          pt = [Math.max(0.2, v.memMb), Math.max(0.2, effMs)]
         }
         if (!pt) continue
         const arr = rawByLang.get(v.langId) ?? []
@@ -643,41 +640,165 @@
     }
 
     const curves = new Map<string, [number, number][]>()
-    let minX = Infinity
-    let maxX = -Infinity
-    let minY = Infinity
-    let maxY = -Infinity
+    const allXs: number[] = []
+    const allYs: number[] = []
 
     for (const [lid, pts] of rawByLang.entries()) {
       const frontier = mode === 'd2-web' ? paretoMinXMaxYPts(pts) : paretoMinPts(pts)
       if (frontier.length === 0) continue
       curves.set(lid, frontier)
       for (const [x, y] of frontier) {
-        if (x < minX) minX = x
-        if (x > maxX) maxX = x
-        if (y < minY) minY = y
-        if (y > maxY) maxY = y
+        allXs.push(x)
+        allYs.push(y)
       }
     }
-    if (!Number.isFinite(minX)) return null
-    return {
-      mode,
-      curves,
-      xMin: Math.max(0.2, minX * 0.8),
-      xMax: maxX * 1.25,
-      yMin: Math.max(0.05, minY * 0.8),
-      yMax: maxY * 1.35,
-    }
+    if (allXs.length === 0) return null
+    const [xMin, xMax] = autoFitDomain(allXs, 'log', 0.2, 1000, [0.2, 1e9], 0.08)
+    const [yMin, yMax] = autoFitDomain(allYs, 'log', 0.05, 1000, [0.05, 1e9], 0.1)
+    return { mode, curves, xMin, xMax, yMin, yMax }
   })
 
-  // Unified 2D axis frame metadata (covers single-benchmark AND any composed Y-set vs X-set!)
-  const plot2dMeta = $derived.by(() => {
+  // ── Per-Language 2D Raw Curves, Auto-Fitted Domains & Interactive Zoom/Pan ──
+  interface RawCurve2D {
+    lang: HvLangRow
+    rawPts: [number, number][]
+    isKey: boolean
+    score: number | null
+  }
+  interface Curve2D {
+    lang: HvLangRow
+    pts: { x: number; y: number }[]
+    ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
+    isKey: boolean
+    score: number | null
+  }
+  interface ZoomWindow {
+    x0: number
+    x1: number
+    y0: number
+    y1: number
+  }
+
+  const MIN_ZOOM_SPAN = 0.04
+  let zoomView = $state<ZoomWindow | null>(null)
+  let svg2dEl = $state<SVGSVGElement | null>(null)
+  let brushRect = $state<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  let panActive = $state(false)
+  let suppressPlotAnim = false
+  let justDragged2d = false
+  let drag2d: {
+    mode: 'brush' | 'pan'
+    pointerId: number
+    startClientX: number
+    startClientY: number
+    startSvgX: number
+    startSvgY: number
+    startView: ZoomWindow
+    moved: boolean
+  } | null = null
+  let touchGesture2d:
+    | { kind: 'pinch'; startDist: number; startMid: { x: number; y: number }; startView: ZoomWindow }
+    | { kind: 'pan'; startClientX: number; startClientY: number; startView: ZoomWindow; moved: boolean }
+    | null = null
+
+  const zoomContextKey = $derived(
+    `${plotMode}|${activeBenchmarkId}|${singleBmAxis}|${chartX.join(',')}|${chartY.join(',')}`,
+  )
+  let lastZoomContextKey = ''
+  $effect(() => {
+    const k = zoomContextKey
+    if (lastZoomContextKey && k !== lastZoomContextKey && zoomView) {
+      suppressPlotAnim = true
+      zoomView = null
+    }
+    lastZoomContextKey = k
+  })
+
+  const composedEvalByLang = $derived.by(() => {
+    const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
+    const pair = paretoPair
+    for (const l of allLangs) {
+      let x = evalAxisSet(chartX, l, strictSafe, requireFullCov, warmJit)
+      let y = evalAxisSet(chartY, l, strictSafe, requireFullCov, warmJit)
+      if (pair.kind === 'suite-pa') {
+        const paPts = warmJit && l.d1?.frontierPAWarm?.length ? l.d1.frontierPAWarm : l.d1?.frontierPA
+        if (paPts && paPts.length > 0) {
+          const topAssur = paPts[paPts.length - 1]![0]
+          const paEval = { val: topAssur, norm: topAssur, text: topAssur.toFixed(1), isIndex: false, covCount: 1, covTotal: 1 }
+          if (pair.swapped) y = paEval
+          else x = paEval
+        }
+      }
+      map.set(l.id, { x, y })
+    }
+    return map
+  })
+
+  const rawCurves2d = $derived.by<RawCurve2D[]>(() => {
+    const bm = activeBenchmark
+    const sb = singleBmData
+    if (bm && !sb && bm.domain !== 'd5') return []
+    if (bm && sb) {
+      const out: RawCurve2D[] = []
+      for (const l of visibleLangs) {
+        const rawPts = sb.curves.get(l.id)
+        if (!rawPts || rawPts.length === 0) continue
+        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+        if (showTopOnly && !isKey) continue
+        out.push({ lang: l, rawPts, isKey, score: effTask(l, bm.id)?.hv ?? null })
+      }
+      return out
+    }
+
+    const out: RawCurve2D[] = []
+    const pair = paretoPair
+    for (const l of visibleLangs) {
+      const ev = composedEvalByLang.get(l.id)
+      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+      if (showTopOnly && !isKey) continue
+
+      let rawPts: [number, number][] = []
+      const psPts = warmJit && l.d1?.frontierPSWarm?.length ? l.d1.frontierPSWarm : l.d1?.frontierPS
+      const paPts = warmJit && l.d1?.frontierPAWarm?.length ? l.d1.frontierPAWarm : l.d1?.frontierPA
+      const ssPts = warmJit && l.d1?.frontierSSWarm?.length ? l.d1.frontierSSWarm : l.d1?.frontierSS
+      const smPts = warmJit && l.d1?.frontierSMWarm?.length ? l.d1.frontierSMWarm : l.d1?.frontierSM
+      if (pair.kind === 'suite-ps' && psPts && psPts.length > 0) {
+        rawPts = pair.swapped ? psPts.map(([a, b]) => [b, a]) : psPts
+      } else if (pair.kind === 'suite-pa' && paPts && paPts.length > 0) {
+        rawPts = pair.swapped ? paPts.map(([a, b]) => [b, a]) : paPts
+      } else if (pair.kind === 'clbg-ss' && ssPts && ssPts.length > 0) {
+        rawPts = pair.swapped ? ssPts.map(([a, b]) => [b, a]) : ssPts
+      } else if (pair.kind === 'clbg-sm' && smPts && smPts.length > 0) {
+        rawPts = pair.swapped ? smPts.map(([a, b]) => [b, a]) : smPts
+      } else if (pair.kind === 'suite-sc' && l.frontierSC && l.frontierSC.length > 0) {
+        rawPts = pair.swapped ? l.frontierSC.map(([a, b]) => [b, a]) : l.frontierSC
+      } else if (pair.kind === 'tfb-web' && l.d2 && l.d2.frontierWeb.length > 0) {
+        rawPts = pair.swapped ? l.d2.frontierWeb.map(([a, b]) => [b, a]) : l.d2.frontierWeb
+      } else if (ev?.x && ev?.y) {
+        rawPts = [[ev.x.val, ev.y.val]]
+      }
+      if (rawPts.length === 0) continue
+
+      const score =
+        effRankSort === 'y'
+          ? (ev?.y?.norm ?? null)
+          : effRankSort === 'x'
+            ? (ev?.x?.norm ?? null)
+            : ev?.x && ev?.y
+              ? +((ev.x.norm + ev.y.norm) / 2).toFixed(1)
+              : null
+
+      out.push({ lang: l, rawPts, isKey, score: bm ? (effTask(l, bm.id)?.hv ?? null) : score })
+    }
+    return out
+  })
+
+  // Base (unzoomed) 2D frame with domains auto-fitted tightly to visible points
+  const basePlot2d = $derived.by(() => {
     const bm = activeBenchmark
     const sb = singleBmData
     if (bm && sb) {
-      const xTicks = niceLogTicks(sb.xMin, sb.xMax)
-      const yTicks = niceLogTicks(sb.yMin, sb.yMax)
-      const fmtSecAxis = (v: number) => (v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`)
+      const fmtSecAxis = (v: number) => (v < 0.1 ? `${v.toFixed(3)}s` : v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`)
       const fmtMsAxis = (v: number) => (v < 1 ? `${v.toFixed(1)}ms` : v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}s`)
       const fmtMbAxis = (v: number) => (v < 10 ? `${v.toFixed(1)}MB` : `${Math.round(v)}MB`)
       const fmtRpsAxis = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`)
@@ -710,8 +831,8 @@
         xMax: sb.xMax,
         yMin: sb.yMin,
         yMax: sb.yMax,
-        xTicks,
-        yTicks,
+        baseXTicks: null as number[] | null,
+        baseYTicks: null as number[] | null,
         yBetterHigh: isWeb,
         fmtX: isSS ? (v: number) => `${Math.round(v)}B` : (isWeb || isD6) ? fmtMsAxis : fmtMbAxis,
         fmtY: isSS || sb.mode === 'd1-sm' ? fmtSecAxis : isWeb ? fmtRpsAxis : fmtMsAxis,
@@ -724,8 +845,50 @@
     const ys = ySpec
     const showTcbLine = chartX.length === 1 && chartX[0] === 'tcbLoc' && chartY.length === 1 && chartY[0] === 'proofs'
     const note = bm?.summary ?? activePreset?.note ?? (ys.isIndex || xs.isIndex
-      ? 'Each index averages the available scores out of 100.'
+      ? 'Each index combines the available scores out of 100.'
       : `Each point represents a language${paretoPair.kind ? ' and lines connect its best trade-offs' : ''}.`)
+
+    // Exclude hover-only sidebar additions when showTopOnly is on so hovering never shifts axes
+    const stableCurves = showTopOnly
+      ? rawCurves2d.filter(c => c.lang.isDisp || KEY_CURVES.has(c.lang.id))
+      : rawCurves2d
+    const domainCurves = stableCurves.length > 0 ? stableCurves : rawCurves2d
+    const rawXs = domainCurves.flatMap(c => c.rawPts.map(p => p[0]))
+    const rawYs = domainCurves.flatMap(c => c.rawPts.map(p => p[1]))
+    const xIsAssur = chartX.length === 1 && chartX[0] === 'assurance'
+    const yIsAssur = chartY.length === 1 && chartY[0] === 'assurance'
+    if (xIsAssur) {
+      for (const c of domainCurves) {
+        const hw = Math.max(0, (c.lang.assuranceHi - c.lang.assuranceLo) / 2)
+        const rx = c.rawPts[c.rawPts.length - 1]?.[0]
+        if (rx != null) rawXs.push(Math.max(0, rx - hw), Math.min(100, rx + hw))
+      }
+    }
+    if (yIsAssur) {
+      for (const c of domainCurves) {
+        const hw = Math.max(0, (c.lang.assuranceHi - c.lang.assuranceLo) / 2)
+        const ry = c.rawPts[c.rawPts.length - 1]?.[1]
+        if (ry != null) rawYs.push(Math.max(0, ry - hw), Math.min(100, ry + hw))
+      }
+    }
+    if (showTcbLine && dispTodayRow?.d5.tcbLoc) rawXs.push(dispTodayRow.d5.tcbLoc)
+
+    const [fitXMin, fitXMax] = autoFitDomain(
+      rawXs,
+      xs.scale,
+      xs.min,
+      xs.max,
+      xs.scale === 'linear' ? [0, 100] : undefined,
+      0.08,
+    )
+    const [fitYMin, fitYMax] = autoFitDomain(
+      rawYs,
+      ys.scale,
+      ys.min,
+      ys.max,
+      ys.scale === 'linear' ? [0, 100] : undefined,
+      0.09,
+    )
 
     return {
       title: bm?.name ?? `${ys.title} vs. ${xs.title}`,
@@ -736,22 +899,49 @@
       idealText: xs.betterHigh ? 'BETTER ↗' : '↖ BETTER',
       xScale: xs.scale,
       yScale: ys.scale,
-      xMin: xs.min,
-      xMax: xs.max,
-      yMin: ys.min,
-      yMax: ys.max,
-      xTicks: xs.ticks,
-      yTicks: ys.ticks,
+      xMin: fitXMin,
+      xMax: fitXMax,
+      yMin: fitYMin,
+      yMax: fitYMax,
+      baseXTicks: null as number[] | null,
+      baseYTicks: null as number[] | null,
       yBetterHigh: ys.betterHigh,
       fmtX: xs.fmtTick,
       fmtY: ys.fmtTick,
-      xPadInset: xs.scale === 'tier' ? (phone.current ? 16 : 36) : 0,
+      xPadInset: 0,
       showDispTcbLine: showTcbLine,
     }
   })
 
+  const canZoom2d = true
+
+  // Active 2D frame after applying the user's zoom/pan window
+  const plot2dMeta = $derived.by(() => {
+    const b = basePlot2d
+    const z = zoomView
+    const [xMin, xMax] = z ? applyZoomWindow(b.xMin, b.xMax, b.xScale, z.x0, z.x1) : [b.xMin, b.xMax]
+    const [yMin, yMax] = z ? applyZoomWindow(b.yMin, b.yMax, b.yScale, z.y0, z.y1) : [b.yMin, b.yMax]
+    const xTicks =
+      b.baseXTicks ??
+      (b.xScale === 'log'
+        ? niceLogTicks(xMin, xMax, phone.current ? 5 : 6)
+        : niceLinearTicks(xMin, xMax, phone.current ? 4 : 6))
+    const yTicks =
+      b.baseYTicks ??
+      (b.yScale === 'log'
+        ? niceLogTicks(yMin, yMax, 5)
+        : niceLinearTicks(yMin, yMax, 5))
+    return { ...b, xMin, xMax, yMin, yMax, xTicks, yTicks }
+  })
+
+  const zoomFactor2d = $derived.by(() => {
+    if (!zoomView) return 1
+    const zx = 1 / Math.max(0.01, zoomView.x1 - zoomView.x0)
+    const zy = 1 / Math.max(0.01, zoomView.y1 - zoomView.y0)
+    return Math.max(zx, zy)
+  })
+
   function axisCaption(label: string, spec: ReturnType<typeof buildAxisSpec>) {
-    if (phone.current && label.startsWith('SAFETY')) return 'SAFETY TIER · T0 MANUAL TO T4 VERIFIED'
     if (spec.isIndex && label.length > 45 && !singleBmData) return 'AVERAGE SCORE (0–100)'
     return label
   }
@@ -764,21 +954,9 @@
       PAD2.l + m.xPadInset,
       W2 - PAD2.r - m.xPadInset,
       false,
+      false,
     )
   }
-
-  const visibleXTicks = $derived.by(() => {
-    const { xTicks, fmtX, xScale } = plot2dMeta
-    if (!phone.current || xScale === 'tier') return xTicks
-    let edge = -Infinity
-    return xTicks.filter(t => {
-      const half = fmtX(t).length * 3.5
-      const x = px2X(t)
-      if (x - half < edge) return false
-      edge = x + half + 4
-      return true
-    })
-  })
 
   function px2Y(val: number): number {
     const m = plot2dMeta
@@ -788,106 +966,331 @@
       PAD2.t,
       H2 - PAD2.b,
       true,
+      false,
     )
   }
 
-  // ── Per-Language 2D Evaluation & Curves ────────────────────────────────────
-  interface Curve2D {
-    lang: HvLangRow
-    pts: { x: number; y: number }[]
-    isKey: boolean
-    score: number | null
+  const visibleXTicks = $derived.by(() => {
+    const { xTicks, fmtX } = plot2dMeta
+    let edge = -Infinity
+    const cw = phone.current ? 3.8 : 3.2
+    const gap = phone.current ? 6 : 10
+    return xTicks.filter(t => {
+      const x = px2X(t)
+      if (x < PAD2.l - 2 || x > W2 - PAD2.r + 2) return false
+      const half = fmtX(t).length * cw
+      if (x - half < edge) return false
+      edge = x + half + gap
+      return true
+    })
+  })
+
+  const visibleYTicks = $derived.by(() => {
+    const { yTicks } = plot2dMeta
+    const kept: { t: number; y: number }[] = []
+    for (const t of yTicks) {
+      const y = px2Y(t)
+      if (y < PAD2.t - 2 || y > H2 - PAD2.b + 2) continue
+      if (kept.some(k => Math.abs(k.y - y) < 14)) continue
+      kept.push({ t, y })
+    }
+    return kept.map(k => k.t)
+  })
+
+  // ── 2D Zoom & Pan Helpers ──────────────────────────────────────────────────
+  function clampZoomWindow(w: ZoomWindow): ZoomWindow | null {
+    let { x0, x1, y0, y1 } = w
+    const sx = Math.max(MIN_ZOOM_SPAN, Math.min(1, x1 - x0))
+    x0 = Math.max(0, Math.min(1 - sx, x0))
+    x1 = x0 + sx
+    const sy = Math.max(MIN_ZOOM_SPAN, Math.min(1, y1 - y0))
+    y0 = Math.max(0, Math.min(1 - sy, y0))
+    y1 = y0 + sy
+    if (x1 - x0 > 0.995 && y1 - y0 > 0.995) return null
+    return { x0, x1, y0, y1 }
   }
 
-  const composedEvalByLang = $derived.by(() => {
-    const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
-    for (const l of allLangs) {
-      map.set(l.id, {
-        x: evalAxisSet(chartX, l, strictSafe, requireFullCov),
-        y: evalAxisSet(chartY, l, strictSafe, requireFullCov),
+  function clientToSvg2d(clientX: number, clientY: number): { x: number; y: number } | null {
+    if (!svg2dEl) return null
+    const rect = svg2dEl.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return {
+      x: ((clientX - rect.left) / rect.width) * W2,
+      y: ((clientY - rect.top) / rect.height) * H2,
+    }
+  }
+
+  function zoom2dAt(factor: number, svgX?: number, svgY?: number) {
+    if (!canZoom2d) return
+    const cur = zoomView ?? { x0: 0, x1: 1, y0: 0, y1: 1 }
+    const xLo = PAD2.l + plot2dMeta.xPadInset
+    const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
+    const yLo = PAD2.t
+    const yHi = H2 - PAD2.b
+    const fx = svgX != null ? Math.max(0, Math.min(1, (svgX - xLo) / Math.max(1, xHi - xLo))) : 0.5
+    const fyScreen = svgY != null ? Math.max(0, Math.min(1, (svgY - yLo) / Math.max(1, yHi - yLo))) : 0.5
+    const fy = plot2dMeta.yBetterHigh ? 1 - fyScreen : fyScreen
+
+    const ax = cur.x0 + fx * (cur.x1 - cur.x0)
+    const ay = cur.y0 + fy * (cur.y1 - cur.y0)
+    const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.x1 - cur.x0) * factor))
+    const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.y1 - cur.y0) * factor))
+    const nx0 = ax - fx * nxSpan
+    const ny0 = ay - fy * nySpan
+    suppressPlotAnim = true
+    zoomView = clampZoomWindow({ x0: nx0, x1: nx0 + nxSpan, y0: ny0, y1: ny0 + nySpan })
+  }
+
+  function zoom2dBy(factor: number) {
+    zoom2dAt(factor)
+  }
+
+  function resetZoom2d() {
+    if (!zoomView) return
+    suppressPlotAnim = true
+    zoomView = null
+  }
+
+  function pan2dFrom(startView: ZoomWindow, dxSvg: number, dySvg: number) {
+    const plotW = Math.max(1, W2 - PAD2.r - PAD2.l - 2 * plot2dMeta.xPadInset)
+    const plotH = Math.max(1, H2 - PAD2.b - PAD2.t)
+    const dxData = -(dxSvg / plotW) * (startView.x1 - startView.x0)
+    const dyScreen = -(dySvg / plotH)
+    const dyData = (plot2dMeta.yBetterHigh ? -dyScreen : dyScreen) * (startView.y1 - startView.y0)
+    suppressPlotAnim = true
+    zoomView = clampZoomWindow({
+      x0: startView.x0 + dxData,
+      x1: startView.x1 + dxData,
+      y0: startView.y0 + dyData,
+      y1: startView.y1 + dyData,
+    })
+  }
+
+  function on2dPointerDown(ev: PointerEvent) {
+    if (ev.pointerType !== 'mouse' || ev.button !== 0 || !canZoom2d) return
+    const pt = clientToSvg2d(ev.clientX, ev.clientY)
+    if (!pt) return
+    if (pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
+    const mode: 'brush' | 'pan' = zoomView && !ev.shiftKey ? 'pan' : 'brush'
+    drag2d = {
+      mode,
+      pointerId: ev.pointerId,
+      startClientX: ev.clientX,
+      startClientY: ev.clientY,
+      startSvgX: pt.x,
+      startSvgY: pt.y,
+      startView: zoomView ? { ...zoomView } : { x0: 0, x1: 1, y0: 0, y1: 1 },
+      moved: false,
+    }
+  }
+
+  function on2dPointerMove(ev: PointerEvent) {
+    if (!drag2d || ev.pointerId !== drag2d.pointerId) return
+    const dist = Math.hypot(ev.clientX - drag2d.startClientX, ev.clientY - drag2d.startClientY)
+    if (!drag2d.moved) {
+      if (dist < 5) return
+      drag2d.moved = true
+      try { svg2dEl?.setPointerCapture(ev.pointerId) } catch { /* ignore */ }
+    }
+    const pt = clientToSvg2d(ev.clientX, ev.clientY)
+    if (!pt) return
+    if (drag2d.mode === 'pan') {
+      panActive = true
+      pan2dFrom(drag2d.startView, pt.x - drag2d.startSvgX, pt.y - drag2d.startSvgY)
+    } else {
+      const cx = Math.max(PAD2.l, Math.min(W2 - PAD2.r, pt.x))
+      const cy = Math.max(PAD2.t, Math.min(H2 - PAD2.b, pt.y))
+      brushRect = { x0: drag2d.startSvgX, y0: drag2d.startSvgY, x1: cx, y1: cy }
+    }
+  }
+
+  function on2dPointerUp(ev: PointerEvent) {
+    if (!drag2d || ev.pointerId !== drag2d.pointerId) return
+    const d = drag2d
+    drag2d = null
+    panActive = false
+    if (svg2dEl?.hasPointerCapture(ev.pointerId)) {
+      try { svg2dEl.releasePointerCapture(ev.pointerId) } catch { /* ignore */ }
+    }
+    const br = brushRect
+    brushRect = null
+    if (!d.moved) return
+    justDragged2d = true
+    setTimeout(() => { justDragged2d = false }, 50)
+    if (d.mode === 'brush' && br) {
+      const bw = Math.abs(br.x1 - br.x0)
+      const bh = Math.abs(br.y1 - br.y0)
+      if (bw < 10 && bh < 10) return
+      const xLo = PAD2.l + plot2dMeta.xPadInset
+      const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
+      const yLo = PAD2.t
+      const yHi = H2 - PAD2.b
+      const plotW = Math.max(1, xHi - xLo)
+      const plotH = Math.max(1, yHi - yLo)
+      const fx0 = Math.max(0, Math.min(1, (Math.min(br.x0, br.x1) - xLo) / plotW))
+      const fx1 = Math.max(0, Math.min(1, (Math.max(br.x0, br.x1) - xLo) / plotW))
+      const fyS0 = Math.max(0, Math.min(1, (Math.min(br.y0, br.y1) - yLo) / plotH))
+      const fyS1 = Math.max(0, Math.min(1, (Math.max(br.y0, br.y1) - yLo) / plotH))
+      const fy0 = plot2dMeta.yBetterHigh ? 1 - fyS1 : fyS0
+      const fy1 = plot2dMeta.yBetterHigh ? 1 - fyS0 : fyS1
+      const sv = d.startView
+      const nx0 = sv.x0 + fx0 * (sv.x1 - sv.x0)
+      const nx1 = sv.x0 + fx1 * (sv.x1 - sv.x0)
+      const ny0 = sv.y0 + fy0 * (sv.y1 - sv.y0)
+      const ny1 = sv.y0 + fy1 * (sv.y1 - sv.y0)
+      suppressPlotAnim = true
+      zoomView = clampZoomWindow({
+        x0: bw >= 10 ? nx0 : sv.x0,
+        x1: bw >= 10 ? nx1 : sv.x1,
+        y0: bh >= 10 ? ny0 : sv.y0,
+        y1: bh >= 10 ? ny1 : sv.y1,
       })
     }
-    return map
+  }
+
+  function on2dDblClick(ev: MouseEvent) {
+    if (!canZoom2d) return
+    const pt = clientToSvg2d(ev.clientX, ev.clientY)
+    if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
+    zoom2dAt(ev.shiftKey ? 2 : 0.5, pt.x, pt.y)
+  }
+
+  $effect(() => {
+    const el = svg2dEl
+    if (!el) return
+    const onWheel = (ev: WheelEvent) => {
+      if (!canZoom2d || (!ev.ctrlKey && !ev.metaKey)) return
+      const pt = clientToSvg2d(ev.clientX, ev.clientY)
+      if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
+      ev.preventDefault()
+      const factor = Math.max(0.75, Math.min(1.35, Math.exp(ev.deltaY * 0.004)))
+      zoom2dAt(factor, pt.x, pt.y)
+    }
+    const onTouchStart = (ev: TouchEvent) => {
+      if (!canZoom2d) return
+      if (ev.touches.length === 2) {
+        const a = ev.touches[0]!
+        const b = ev.touches[1]!
+        const mid = clientToSvg2d((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2)
+        const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+        if (mid && dist > 10) {
+          ev.preventDefault()
+          touchGesture2d = {
+            kind: 'pinch',
+            startDist: dist,
+            startMid: mid,
+            startView: zoomView ? { ...zoomView } : { x0: 0, x1: 1, y0: 0, y1: 1 },
+          }
+        }
+      } else if (ev.touches.length === 1 && zoomView) {
+        const t = ev.touches[0]!
+        touchGesture2d = {
+          kind: 'pan',
+          startClientX: t.clientX,
+          startClientY: t.clientY,
+          startView: { ...zoomView },
+          moved: false,
+        }
+      }
+    }
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!touchGesture2d) return
+      if (touchGesture2d.kind === 'pinch' && ev.touches.length === 2) {
+        ev.preventDefault()
+        const a = ev.touches[0]!
+        const b = ev.touches[1]!
+        const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
+        if (dist < 10) return
+        const factor = touchGesture2d.startDist / dist
+        const sv = touchGesture2d.startView
+        const xLo = PAD2.l + plot2dMeta.xPadInset
+        const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
+        const yLo = PAD2.t
+        const yHi = H2 - PAD2.b
+        const fx = Math.max(0, Math.min(1, (touchGesture2d.startMid.x - xLo) / Math.max(1, xHi - xLo)))
+        const fyS = Math.max(0, Math.min(1, (touchGesture2d.startMid.y - yLo) / Math.max(1, yHi - yLo)))
+        const fy = plot2dMeta.yBetterHigh ? 1 - fyS : fyS
+        const ax = sv.x0 + fx * (sv.x1 - sv.x0)
+        const ay = sv.y0 + fy * (sv.y1 - sv.y0)
+        const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.x1 - sv.x0) * factor))
+        const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.y1 - sv.y0) * factor))
+        suppressPlotAnim = true
+        zoomView = clampZoomWindow({
+          x0: ax - fx * nxSpan,
+          x1: ax - fx * nxSpan + nxSpan,
+          y0: ay - fy * nySpan,
+          y1: ay - fy * nySpan + nySpan,
+        })
+        justDragged2d = true
+      } else if (touchGesture2d.kind === 'pan' && ev.touches.length === 1) {
+        const t = ev.touches[0]!
+        const rect = el.getBoundingClientRect()
+        if (!touchGesture2d.moved && Math.hypot(t.clientX - touchGesture2d.startClientX, t.clientY - touchGesture2d.startClientY) < 6) return
+        touchGesture2d.moved = true
+        ev.preventDefault()
+        const dxSvg = ((t.clientX - touchGesture2d.startClientX) / Math.max(1, rect.width)) * W2
+        const dySvg = ((t.clientY - touchGesture2d.startClientY) / Math.max(1, rect.height)) * H2
+        pan2dFrom(touchGesture2d.startView, dxSvg, dySvg)
+        justDragged2d = true
+      }
+    }
+    const onTouchEnd = () => {
+      if (touchGesture2d && (touchGesture2d.kind === 'pinch' || touchGesture2d.moved)) {
+        setTimeout(() => { justDragged2d = false }, 60)
+      }
+      touchGesture2d = null
+    }
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && zoomView && !codeModalTarget && !nearby.length) {
+        resetZoom2d()
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    el.addEventListener('touchstart', onTouchStart, { passive: false })
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    el.addEventListener('touchend', onTouchEnd)
+    el.addEventListener('touchcancel', onTouchEnd)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('touchstart', onTouchStart)
+      el.removeEventListener('touchmove', onTouchMove)
+      el.removeEventListener('touchend', onTouchEnd)
+      el.removeEventListener('touchcancel', onTouchEnd)
+      window.removeEventListener('keydown', onKeyDown)
+    }
   })
 
   const curves2d = $derived.by<Curve2D[]>(() => {
-    const bm = activeBenchmark
-    const sb = singleBmData
-    if (bm && !sb && bm.domain !== 'd5') return []
-    if (bm && sb) {
-      const out: Curve2D[] = []
-      for (const l of visibleLangs) {
-        const rawPts = sb.curves.get(l.id)
-        if (!rawPts || rawPts.length === 0) continue
-        const te = effTask(l, bm.id)
-        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
-        if (showTopOnly && !isKey) continue
-        out.push({
-          lang: l,
-          pts: rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
-          isKey,
-          score: te?.hv ?? null,
-        })
-      }
-      return out.sort((a, b) => {
-        const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : a.isKey ? 1 : 0
-        const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : b.isKey ? 1 : 0
-        return pa - pb
-      })
-    }
-
     const out: Curve2D[] = []
-    const tierBuckets: Curve2D[][] = [[], [], [], [], []]
-    const pair = paretoPair
-
-    for (const l of visibleLangs) {
-      const ev = composedEvalByLang.get(l.id)
-      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
-      if (showTopOnly && !isKey) continue
-
-      let rawPts: [number, number][] = []
-      if (pair.kind === 'clbg-ss' && l.d1 && l.d1.frontierSS.length > 0) {
-        rawPts = pair.swapped ? l.d1.frontierSS.map(([a, b]) => [b, a]) : l.d1.frontierSS
-      } else if (pair.kind === 'clbg-sm' && l.d1 && l.d1.frontierSM.length > 0) {
-        rawPts = pair.swapped ? l.d1.frontierSM.map(([a, b]) => [b, a]) : l.d1.frontierSM
-      } else if (pair.kind === 'suite-sc' && l.frontierSC && l.frontierSC.length > 0) {
-        rawPts = pair.swapped ? l.frontierSC.map(([a, b]) => [b, a]) : l.frontierSC
-      } else if (pair.kind === 'tfb-web' && l.d2 && l.d2.frontierWeb.length > 0) {
-        rawPts = pair.swapped ? l.d2.frontierWeb.map(([a, b]) => [b, a]) : l.d2.frontierWeb
-      } else if (ev?.x && ev?.y) {
-        rawPts = [[ev.x.val, ev.y.val]]
+    const xIsAssur = !activeBenchmark && chartX.length === 1 && chartX[0] === 'assurance'
+    const yIsAssur = !activeBenchmark && chartY.length === 1 && chartY[0] === 'assurance'
+    for (const rc of rawCurves2d) {
+      const pts = rc.rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) }))
+      let ciBar: Curve2D['ciBar']
+      const lastRaw = rc.rawPts[rc.rawPts.length - 1]
+      const lastPt = pts[pts.length - 1]
+      if (lastRaw && lastPt && (xIsAssur || yIsAssur)) {
+        const hw = Math.max(0, (rc.lang.assuranceHi - rc.lang.assuranceLo) / 2)
+        if (hw > 0.25) {
+          if (xIsAssur) {
+            const lo = Math.abs(lastRaw[0] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceLo : Math.max(0, lastRaw[0] - hw)
+            const hi = Math.abs(lastRaw[0] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceHi : Math.min(100, lastRaw[0] + hw)
+            ciBar = { x1: px2X(lo), y1: lastPt.y, x2: px2X(hi), y2: lastPt.y, horiz: true }
+          } else {
+            const lo = Math.abs(lastRaw[1] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceLo : Math.max(0, lastRaw[1] - hw)
+            const hi = Math.abs(lastRaw[1] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceHi : Math.min(100, lastRaw[1] + hw)
+            ciBar = { x1: lastPt.x, y1: px2Y(lo), x2: lastPt.x, y2: px2Y(hi), horiz: false }
+          }
+        }
       }
-      if (rawPts.length === 0) continue
-
-      const score =
-        effRankSort === 'y'
-          ? (ev?.y?.norm ?? null)
-          : effRankSort === 'x'
-            ? (ev?.x?.norm ?? null)
-            : ev?.x && ev?.y
-              ? +((ev.x.norm + ev.y.norm) / 2).toFixed(1)
-              : null
-
-      const rec: Curve2D = {
-        lang: l,
-        pts: rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
-        isKey,
-        score: bm ? (effTask(l, bm.id)?.hv ?? null) : score,
-      }
-      out.push(rec)
-      if (plot2dMeta.xScale === 'tier') tierBuckets[l.tier]?.push(rec)
-    }
-
-    // Spread points gently within each Safety Tier column so dots never stack invisibly
-    if (plot2dMeta.xScale === 'tier') {
-      for (const bucket of tierBuckets) {
-        bucket.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-        bucket.forEach((rec, i) => {
-          if (bucket.length <= 1) return
-          const offset = ((i % 3) - 1) * 11 + (i % 2 ? 3 : -3)
-          rec.pts = rec.pts.map(p => ({ x: p.x + offset, y: p.y }))
-        })
-      }
+      out.push({
+        lang: rc.lang,
+        pts,
+        ...(ciBar ? { ciBar } : {}),
+        isKey: rc.isKey,
+        score: rc.score,
+      })
     }
 
     return out.sort((a, b) => {
@@ -906,12 +1309,15 @@
   const labelOffsets2d = $derived.by(() => {
     const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
     const placed: { x: number; y: number; w: number }[] = []
-    const dots = curves2d.flatMap(c => c.pts.length > 1 ? [c.pts[0]!, c.pts.at(-1)!] : c.pts)
+    const inView = (p: { x: number; y: number }) =>
+      p.x >= PAD2.l - 2 && p.x <= W2 - PAD2.r + 2 && p.y >= PAD2.t - 2 && p.y <= H2 - PAD2.b + 2
+    const dots = curves2d.flatMap(c => c.pts).filter(inView)
+    const zoomed = zoomView != null
     const prio = [...curves2d]
-      .filter(c => c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
+      .filter(c => zoomed || c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
       .sort((a, b) => {
-        const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : 1
-        const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : 1
+        const pa = a.lang.id === pinnedLang?.id ? 5 : a.lang.id === hoveredLang?.id ? 4 : a.lang.isDisp ? 3 : a.isKey ? 2 : 1
+        const pb = b.lang.id === pinnedLang?.id ? 5 : b.lang.id === hoveredLang?.id ? 4 : b.lang.isDisp ? 3 : b.isKey ? 2 : 1
         return pb - pa || (b.score ?? 0) - (a.score ?? 0)
       })
     const tries: [number, number, 'start' | 'end'][] = [
@@ -925,10 +1331,25 @@
       [-8, -22, 'end'],
     ]
     for (const c of prio) {
-      const pt = c.pts[c.pts.length - 1]!
+      // Anchor to the last vertex inside the active viewport so zoomed clusters stay labeled
+      let pt: { x: number; y: number } | undefined
+      let ptIdx = -1
+      for (let i = c.pts.length - 1; i >= 0; i--) {
+        if (inView(c.pts[i]!)) {
+          pt = c.pts[i]!
+          ptIdx = i
+          break
+        }
+      }
+      if (!pt) continue
+      const hasLeftTail = ptIdx > 0 && c.pts[ptIdx - 1]!.x < pt.x - 4
       const estW = phone.current ? plotName(c.lang).length * 7 : (c.lang.label.length + 6) * 6
       const preferEnd = pt.x > W2 - 150 || c.lang.id === 'disp-today'
-      const ordered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
+      const baseOrdered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
+      // Avoid placing a left-extending inline label straight across its own incoming Pareto line
+      const ordered = hasLeftTail
+        ? [...baseOrdered.filter(t => !(t[2] === 'end' && Math.abs(t[1] - 3.5) < 1)), ...baseOrdered.filter(t => t[2] === 'end' && Math.abs(t[1] - 3.5) < 1)]
+        : baseOrdered
       const mustShow = c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id
       let pick: [number, number, 'start' | 'end'] | null = null
       let fallback = ordered[0]!
@@ -959,6 +1380,7 @@
   interface AnimCurve {
     lang: HvLangRow
     pts: AnimPoint[]
+    ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
     isKey: boolean
     score: number | null
     alpha: number
@@ -1036,7 +1458,9 @@
       typeof window === 'undefined' ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-    if (!prevPlotGeomKey || modeNow !== '2d' || reducedMotion) {
+    const skipAnim = suppressPlotAnim
+    suppressPlotAnim = false
+    if (!prevPlotGeomKey || modeNow !== '2d' || reducedMotion || skipAnim) {
       if (plotAnimRaf) {
         cancelAnimationFrame(plotAnimRaf)
         plotAnimRaf = 0
@@ -1175,7 +1599,7 @@
   })
 
   const displayCurves2d = $derived<AnimCurve[]>(
-    animCurves ?? curves2d.map(c => ({ lang: c.lang, pts: c.pts, isKey: c.isKey, score: c.score, alpha: 1 })),
+    animCurves ?? curves2d.map(c => ({ lang: c.lang, pts: c.pts, ...(c.ciBar ? { ciBar: c.ciBar } : {}), isKey: c.isKey, score: c.score, alpha: 1 })),
   )
   const displayLabels2d = $derived<AnimLabel[]>(
     animLabels ??
@@ -1239,7 +1663,7 @@
       let sum = 0
       let count = 0
       for (const mid of profileOrder) {
-        const cell = readLangMetric(l, mid, strictSafe)
+        const cell = readLangMetric(l, mid, strictSafe, warmJit)
         if (cell.norm != null) {
           const def = METRIC_DEFS[mid]
           curSeg.push({
@@ -1398,14 +1822,16 @@
     const set = new Set<string>()
     for (const a of d1CubeLangs) {
       const ad = a.d1!
+      const aSpd = warmJit && ad.warmFastestSpeed != null ? ad.warmFastestSpeed : ad.fastestSpeed
       const dominated = d1CubeLangs.some(b => {
         if (b.id === a.id || b.isIdeal) return false
         const bd = b.d1!
+        const bSpd = warmJit && bd.warmFastestSpeed != null ? bd.warmFastestSpeed : bd.fastestSpeed
         return (
           bd.fastestGz <= ad.fastestGz &&
           bd.geoMemMb <= ad.geoMemMb &&
-          bd.fastestSpeed <= ad.fastestSpeed &&
-          (bd.fastestGz < ad.fastestGz || bd.geoMemMb < ad.geoMemMb || bd.fastestSpeed < ad.fastestSpeed)
+          bSpd <= aSpd &&
+          (bd.fastestGz < ad.fastestGz || bd.geoMemMb < ad.geoMemMb || bSpd < aSpd)
         )
       })
       if (!dominated) set.add(a.id)
@@ -1416,9 +1842,10 @@
     d1CubeLangs
       .map(l => {
         const d1 = l.d1!
+        const spd = warmJit && d1.warmFastestSpeed != null ? d1.warmFastestSpeed : d1.fastestSpeed
         const u = normLogCube(d1.fastestGz, 220, 2600)
         const v = normLogCube(d1.geoMemMb, 0.5, 600)
-        const w = -normLogCube(d1.fastestSpeed, 1, 80)
+        const w = -normLogCube(spd, 1, 80)
         const pt = proj3d(u, v, w)
         const floor = proj3d(u, v, -1)
         return { lang: l, pareto3d: pareto3dIds.has(l.id), x: pt.x, y: pt.y, depth: pt.depth, fx: floor.x, fy: floor.y }
@@ -1450,6 +1877,10 @@
   function inspectTap(ev: MouseEvent & { currentTarget: SVGSVGElement }) {
     if (!ev.detail) return
     if (plotMode === '3d' && moved3d) {
+      ev.stopPropagation()
+      return
+    }
+    if ((plotMode === '2d' || activeBenchmark) && justDragged2d) {
       ev.stopPropagation()
       return
     }
@@ -1497,7 +1928,7 @@
       let sum = 0
       let cnt = 0
       for (const mid of profileOrder) {
-        const c = readLangMetric(l, mid, strictSafe)
+        const c = readLangMetric(l, mid, strictSafe, warmJit)
         if (c.norm != null) {
           sum += c.norm
           cnt++
@@ -1518,12 +1949,14 @@
 
     if (plotMode === '3d') {
       if (!l.d1) return { lang: l, primary: '—', sub: 'no local Numeric data', barPct: 0, sortKey: null }
+      const hv3 = warmJit && l.d1.warmHv != null ? l.d1.warmHv : l.d1.hv
+      const spd3 = warmJit && l.d1.warmFastestSpeed != null ? l.d1.warmFastestSpeed : l.d1.fastestSpeed
       return {
         lang: l,
-        primary: l.d1.hv.toFixed(1),
-        sub: `${l.d1.fastestSpeed.toFixed(2)}× · ${Math.round(l.d1.geoMemMb)} MB · ${Math.round(l.d1.fastestGz)} B`,
-        barPct: l.d1.hv,
-        sortKey: l.d1.hv,
+        primary: hv3.toFixed(1),
+        sub: `${spd3.toFixed(2)}× · ${Math.round(l.d1.geoMemMb)} MB · ${Math.round(l.d1.fastestGz)} B`,
+        barPct: hv3,
+        sortKey: hv3,
       }
     }
 
@@ -1577,7 +2010,7 @@
       : ranking && effRankSort === 'y' ? ySet
       : ranking && effRankSort === 'x' ? xSet
       : [...ySet, ...xSet]
-    const available = metrics.filter(id => id !== 'safety' && readLangMetric(lang, id, strictSafe).norm != null)
+    const available = metrics.filter(id => id !== 'assurance' && readLangMetric(lang, id, strictSafe, warmJit).norm != null)
     if (!available.length) return null
     return 'Direct'
   }
@@ -1611,6 +2044,19 @@
     return { tab: 'suite', label: 'Suite data ↓' }
   })
 
+  function assuranceTip(l: HvLangRow): string {
+    const b = l.assuranceBreakdown
+    const parts = [
+      `Assurance ${l.assurance.toFixed(1)} [${l.assuranceLo.toFixed(1)}–${l.assuranceHi.toFixed(1)}] (${l.assuranceClass})`,
+      `Lang ${b.lang.toFixed(0)} · Compiler ${b.compiler.toFixed(0)} · Verif ${b.verification.toFixed(0)}${b.aiAudit != null ? ` · AI ${b.aiAudit.toFixed(0)}` : ''}`,
+    ]
+    if (l.assuranceRangeLo != null && l.assuranceRangeHi != null && l.assuranceRangeHi - l.assuranceRangeLo > 1) {
+      parts.push(`Profile span ${l.assuranceRangeLo.toFixed(0)}–${l.assuranceRangeHi.toFixed(0)}`)
+    }
+    if (l.assuranceNote) parts.push(l.assuranceNote)
+    return parts.join(' · ')
+  }
+
   function focusReadout(l: HvLangRow): string {
     if (activeBenchmark) {
       const te = effTask(l, activeBenchmark.id)
@@ -1620,7 +2066,7 @@
     if (plotMode === 'profile') {
       return profileOrder
         .map(mid => {
-          const c = readLangMetric(l, mid, strictSafe)
+          const c = readLangMetric(l, mid, strictSafe, warmJit)
           return c.raw != null ? `${METRIC_DEFS[mid].short} ${METRIC_DEFS[mid].fmt(c.raw)}` : null
         })
         .filter(Boolean)
@@ -1631,11 +2077,14 @@
     const parts: string[] = []
     if (ev?.y) parts.push(`${ySpec.title} ${ev.y.text}`)
     if (ev?.x) parts.push(`${xSpec.title} ${ev.x.text}`)
-    return parts.join(' · ') || l.tierNote
+    if ((chartX.includes('assurance') || chartY.includes('assurance')) && l.assuranceLo != null && l.assuranceHi != null) {
+      parts.push(`[${l.assuranceLo.toFixed(1)}–${l.assuranceHi.toFixed(1)}]`)
+    }
+    return parts.join(' · ') || l.assuranceNote
   }
 
   // ── Master Scorecard State & Helpers ───────────────────────────────────────
-  type ScorecardSortCol = 'balance' | 'speed' | 'memory' | 'conciseness' | 'compile' | 'locality' | 'startup' | 'web' | 'trust' | 'label'
+  type ScorecardSortCol = 'balance' | 'assurance' | 'speed' | 'memory' | 'conciseness' | 'compile' | 'locality' | 'startup' | 'web' | 'trust' | 'label'
   let scorecardSortCol = $state<ScorecardSortCol>('balance')
   let scorecardSortDir = $state<1 | -1>(-1)
   let scorecardMode = $state<'units' | 'scores'>('units')
@@ -1652,6 +2101,10 @@
     [...visibleLangs].sort((a, b) => {
       if (a.isIdeal !== b.isIdeal) return a.isIdeal ? 1 : -1
       if (scorecardSortCol === 'label') return a.label.localeCompare(b.label) * scorecardSortDir
+      if (scorecardSortCol === 'assurance') {
+        if (a.assurance !== b.assurance) return (a.assurance - b.assurance) * scorecardSortDir
+        return (effExec(b) ?? -1) - (effExec(a) ?? -1)
+      }
       const qa = effQuality(a, scorecardSortCol)
       const qb = effQuality(b, scorecardSortCol)
       const av = qa.score
@@ -1812,10 +2265,10 @@
     {:else if drawer === 'filters'}
       <div class="drawer" onchange={pushUrlState}>
         <div class="drawer-footer">
-          <label>Minimum safety
-            <WheelPicker ariaLabel="Minimum safety" value={minTier}
-              items={TIER_LEVELS.map(id => ({ id, label: TIER_EXPLAINERS[id].label }))}
-              onSelect={id => { minTier = id; pushUrlState() }} />
+          <label>Minimum assurance
+            <WheelPicker ariaLabel="Minimum assurance" value={minAssurance}
+              items={ASSURANCE_THRESHOLDS.map(id => ({ id, label: ASSURANCE_THRESHOLD_LABELS[id] }))}
+              onSelect={id => { minAssurance = id; pushUrlState() }} />
           </label>
           <button type="button" class="action" disabled={!activeFiltersCount} onclick={resetFilters}>Reset</button>
         </div>
@@ -1839,7 +2292,7 @@
     <div class="guide-box">
       <div>
         <div class="kicker">Reading the charts</div>
-        <p><strong>Scatter</strong> compares two axes. Choose a comparison or edit the axes. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
+        <p><strong>Scatter</strong> compares two axes, auto-fitted to visible points. Drag a box, double-click, or pinch/Ctrl+scroll to zoom; drag to pan when zoomed, and press <kbd>Esc</kbd> to reset. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
         <p><strong>Profile</strong> compares each metric on a 0–100 scale. Drag the axes or use the arrows to reorder them.</p>
         <p><strong>3D</strong> compares speed, memory and code size. Choose an individual benchmark to see its scatter plot.</p>
         <p>Averages use available scores. In Filters, toggle <em>Local bench/suite languages only</em> or <em>Require all metrics</em> to compare strictly complete results.</p>
@@ -1848,21 +2301,25 @@
         <div class="kicker">BENCHMARKS → METRICS</div>
         <ul class="map-list">
           <li><strong>Numeric loops</strong> (Local suite · 10 tasks) → <code>Speed · Memory · Code Size · Compile</code></li>
-          <li><strong>Dynamic &amp; parsing</strong> (Local suite · 3 tasks) → <code>Speed · Memory · Compile</code></li>
+          <li><strong>Dynamic &amp; parsing</strong> (Local suite · 4 tasks) → <code>Speed · Memory · Compile</code></li>
           <li><strong>Cold Startup</strong> (Local suite · helloworld) → <code>Startup · Idle RAM</code></li>
           <li><strong>Change Locality (D6)</strong> (Local suite · 3 scaling suites) → <code>Leaf Edit · Cold Build</code></li>
+          <li><strong>JIT Mode</strong> (Cold CLI vs. Warm JIT) → <code>Fresh process vs. in-process steady-state (BENCH_ITERS=10)</code></li>
           <li><strong>Web I/O</strong> (TechEmpower R23 · 3 tasks) → <code>Web RPS · Web Tail</code></li>
           <li><strong>Formal Proofs</strong> (Vericoding + TCB) → <code>Proofs · Kernel LOC</code></li>
         </ul>
       </div>
       <div>
-        <div class="kicker">SAFETY TIERS (T0–T4) &amp; DISP DATA</div>
-        <ul class="tier-legend">
-          {#each TIER_LEVELS as lvl}
-            <li><span class="tmark" class:t4={lvl === 4}>T{lvl}</span> {TIER_EXPLAINERS[lvl].desc}</li>
-          {/each}
+        <div class="kicker">CONTINUOUS ASSURANCE (0–100) &amp; DISP DATA</div>
+        <ul class="assur-legend">
+          <li><strong>Language &amp; profile safety</strong> — memory model, type soundness, null/overflow &amp; race checks, unsafe/FFI flags.</li>
+          <li><strong>Compiler &amp; TCB</strong> — verification status, known miscompile class, and log trusted-codebase size (751 LOC Disp vs. 6k Lean 4 vs. 500k+ Z3/LLVM).</li>
+          <li><strong>Deterministic &amp; formal checks</strong> — oracle parity, dynamic ASan+UBSan / ReleaseSafe audits, and machine-checked proofs.</li>
+          <li>
+            <strong>Calibrated AI audit</strong> — dual frontier reviewers (Astra + Neon){#if summary.assuranceMeta?.calibration} calibrated blind on {summary.assuranceMeta.calibration.nCases} cases (panel ROC-AUC {summary.assuranceMeta.calibration.panelRocAuc?.toFixed(2) ?? '—'}, Brier {summary.assuranceMeta.calibration.panelBrierCal?.toFixed(3) ?? '—'}, {Math.round((summary.assuranceMeta.calibration.agreementRate ?? 0) * 100)}% agreement){/if}. Whiskers show credible intervals.
+          </li>
         </ul>
-        <p><Evidence kind="Direct" /> All Numeric, Dynamic, Startup, Compile Time, and Change Locality measurements run directly on the same bare-metal host via <code>bench/suite/</code> with paired GCC -O2 controls (zero cross-hardware calibration). T4 describes Disp’s 751-LOC proved kernel.</p>
+        <p><Evidence kind="Direct" /> All Numeric, Dynamic, Startup, Compile Time, and Change Locality measurements run directly on the same bare-metal host via <code>bench/suite/</code> with paired GCC -O2 controls.</p>
         <p><Evidence kind="Projected" /> shows the Disp goal as a hollow point. It never affects rankings.</p>
       </div>
     </div>
@@ -1894,30 +2351,100 @@
               Speed, memory and code size
             {/if}
           </div>
-          <ComparisonLink getLink={comparisonLink} />
+          <div class="plot-actions">
+            {#if (plotMode === '2d' || activeBenchmark) && canZoom2d}
+              <div class="zoom-controls mono" role="group" aria-label="Chart zoom">
+                <button
+                  type="button"
+                  class="mini-btn"
+                  aria-label="Zoom out"
+                  title="Zoom out (Shift+double-click or Ctrl+scroll)"
+                  disabled={!zoomView}
+                  onclick={() => zoom2dBy(1.5)}
+                >−</button>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  aria-label="Zoom in"
+                  title="Zoom in (drag a box, double-click, or Ctrl+scroll)"
+                  onclick={() => zoom2dBy(1 / 1.5)}
+                >+</button>
+                {#if zoomView}
+                  <button
+                    type="button"
+                    class="mini-btn zoom-reset"
+                    aria-label="Reset zoom"
+                    title="Reset zoom (Esc)"
+                    onclick={resetZoom2d}
+                  >{zoomFactor2d.toFixed(1)}× ↺</button>
+                {/if}
+              </div>
+            {/if}
+            {#if hasAnyWarmJit}
+              <div class="jit-switch mono" role="group" aria-label="Execution mode for JIT runtimes">
+                <button
+                  type="button"
+                  class="mini-btn"
+                  class:active={!warmJit}
+                  title="Fresh CLI process execution including startup and JIT compilation"
+                  onclick={() => { if (warmJit) { warmJit = false; pushUrlState() } }}
+                >Cold CLI</button>
+                <button
+                  type="button"
+                  class="mini-btn"
+                  class:active={warmJit}
+                  title="In-process steady-state medians (BENCH_ITERS=10) for JIT runtimes; AOT languages unchanged"
+                  onclick={() => { if (!warmJit) { warmJit = true; pushUrlState() } }}
+                >Warm JIT</button>
+              </div>
+            {/if}
+            <ComparisonLink getLink={comparisonLink} />
+          </div>
         </div>
         <div class="plot-hint">
           {#if plotMode === '2d' || activeBenchmark}
-            {plot2dMeta.why}
+            {plot2dMeta.why}{#if warmJit && hasAnyWarmJit}{' '}Showing warmed steady-state JIT speeds (AOT languages unchanged).{/if}
           {:else if plotMode === 'profile'}
-            Higher scores are better. Select a language to see its measurements.
+            Higher scores are better. Select a language to see its measurements.{#if warmJit && hasAnyWarmJit}{' '}Speed axis uses warmed JIT steady-state medians.{/if}
           {:else}
-            Drag to rotate. Each point combines results from 10 numeric benchmarks.
+            Drag to rotate. Each point combines results from 10 numeric benchmarks.{#if warmJit && hasAnyWarmJit}{' '}Speed uses warmed JIT steady-state medians.{/if}
           {/if}
         </div>
       </div>
 
       {#if plotMode === '2d' || activeBenchmark}
-        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label={plot2dMeta.title}>
-          {#each plot2dMeta.yTicks as t}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <svg
+          bind:this={svg2dEl}
+          class="plot-svg plot-2d"
+          class:zoomable={canZoom2d}
+          class:zoomed={!!zoomView}
+          class:panning={panActive}
+          class:brushing={!!brushRect}
+          onclickcapture={inspectTap}
+          onpointerdown={on2dPointerDown}
+          onpointermove={on2dPointerMove}
+          onpointerup={on2dPointerUp}
+          onpointercancel={on2dPointerUp}
+          ondblclick={on2dDblClick}
+          viewBox={`0 0 ${W2} ${H2}`}
+          role="img"
+          aria-label={plot2dMeta.title}
+        >
+          <defs>
+            <clipPath id="plot-2d-clip">
+              <rect x={PAD2.l - 6} y={PAD2.t - 6} width={W2 - PAD2.l - PAD2.r + 12} height={H2 - PAD2.t - PAD2.b + 12} />
+            </clipPath>
+          </defs>
+          {#each visibleYTicks as t}
             {@const y = px2Y(t)}
             <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
-            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.yScale === 'tier' ? `T${t}` : plot2dMeta.fmtY(t)}</text>
+            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.fmtY(t)}</text>
           {/each}
           {#each visibleXTicks as t}
             {@const x = px2X(t)}
             <line x1={x} y1={PAD2.t} x2={x} y2={H2 - PAD2.b} class="gridline" />
-            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{phone.current && plot2dMeta.xScale === 'tier' ? `T${t}` : plot2dMeta.fmtX(t)}</text>
+            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{plot2dMeta.fmtX(t)}</text>
           {/each}
 
           <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.xLabel, xSpec)}</text>
@@ -1930,74 +2457,100 @@
             class="ax-ideal"
           >{plot2dMeta.idealText}</text>
 
-          {#if plot2dMeta.showDispTcbLine && dispTodayRow?.d5.tcbLoc}
-            {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
-            <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
-            <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
-              Disp · {dispTodayRow.d5.tcbLoc} LOC (pilot only)
-            </text>
-          {/if}
-
           {#if !displayCurves2d.length}
             <text x={W2 / 2} y={H2 / 2} text-anchor="middle" class="pt-lbl bold">
               {variantsLoading ? 'Loading results…' : 'No matching data for these axes and filters'}
             </text>
           {/if}
-          {#each displayCurves2d as c (c.lang.id)}
-            {@const col = familyColor(c.lang.family)}
-            {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
-            {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
-            {@const active = isPin || isHov}
-            {@const baseOpacity = active ? 1 : c.lang.isDisp ? 0.96 : c.isKey ? 0.68 : 0.24}
-            {@const opacity = baseOpacity * c.alpha}
-            <g
-              class="pt-g"
-              class:exiting={c.exiting}
-              role="button"
-              tabindex={c.exiting ? -1 : 0}
-              aria-label={`Inspect ${c.lang.label}`}
-              {opacity}
-              onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
-              onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
-              onclick={() => { if (!c.exiting) pinLanguage(c.lang.id) }}
-              onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
-            >
-              {#if c.pts.length > 1}
-                <polyline
-                  points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
-                  fill="none"
-                  stroke={col}
-                  stroke-width={active ? 2.6 : c.lang.isDisp ? 2.1 : 1.35}
-                  stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              {/if}
-              {#each c.pts as p, pi}
-                {@const isEnd = pi === 0 || pi === c.pts.length - 1}
-                {#if c.lang.isDisp}
-                  <rect
-                    x={p.x - (active ? 5 : 4.2)}
-                    y={p.y - (active ? 5 : 4.2)}
-                    width={active ? 10 : 8.4}
-                    height={active ? 10 : 8.4}
-                    fill={c.lang.isIdeal ? 'var(--bg)' : col}
-                    stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
-                    stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
-                  />
-                {:else if isEnd || (active && !animCurves)}
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={active ? 4.5 : isEnd ? 3.4 : 2.3}
-                    fill={col}
-                    stroke={isPin ? 'var(--fg)' : 'none'}
-                    stroke-width={isPin ? 1.7 : 0}
+
+          <g clip-path="url(#plot-2d-clip)">
+            {#if plot2dMeta.showDispTcbLine && dispTodayRow?.d5.tcbLoc}
+              {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
+              <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
+              <text x={xDisp + 6} y={H2 - PAD2.b - 18} class="ax-ideal">
+                Disp · {dispTodayRow.d5.tcbLoc} LOC (pilot only)
+              </text>
+            {/if}
+
+            {#each displayCurves2d as c (c.lang.id)}
+              {@const col = familyColor(c.lang.family)}
+              {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
+              {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
+              {@const active = isPin || isHov}
+              {@const baseOpacity = active ? 1 : c.lang.isDisp ? 0.96 : c.isKey ? 0.68 : zoomView ? 0.48 : 0.28}
+              {@const opacity = baseOpacity * c.alpha}
+              <g
+                class="pt-g"
+                class:exiting={c.exiting}
+                role="button"
+                tabindex={c.exiting ? -1 : 0}
+                aria-label={`Inspect ${c.lang.label}`}
+                {opacity}
+                onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
+                onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
+                onclick={() => { if (!c.exiting && !justDragged2d) pinLanguage(c.lang.id) }}
+                onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
+              >
+                {#if c.ciBar && !animCurves}
+                  {@const cb = c.ciBar}
+                  <g class="ci-whisker" opacity={active ? 0.85 : c.lang.isDisp ? 0.65 : 0.38}>
+                    <line x1={cb.x1} y1={cb.y1} x2={cb.x2} y2={cb.y2} stroke={col} stroke-width={active ? 1.5 : 1.1} />
+                    {#if cb.horiz}
+                      <line x1={cb.x1} y1={cb.y1 - 2.6} x2={cb.x1} y2={cb.y1 + 2.6} stroke={col} stroke-width="1" />
+                      <line x1={cb.x2} y1={cb.y2 - 2.6} x2={cb.x2} y2={cb.y2 + 2.6} stroke={col} stroke-width="1" />
+                    {:else}
+                      <line x1={cb.x1 - 2.6} y1={cb.y1} x2={cb.x1 + 2.6} y2={cb.y1} stroke={col} stroke-width="1" />
+                      <line x1={cb.x2 - 2.6} y1={cb.y2} x2={cb.x2 + 2.6} y2={cb.y2} stroke={col} stroke-width="1" />
+                    {/if}
+                  </g>
+                {/if}
+                {#if c.pts.length > 1}
+                  <polyline
+                    points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                    fill="none"
+                    stroke={col}
+                    stroke-width={active ? 2.6 : c.lang.isDisp ? 2.1 : 1.35}
+                    stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
                   />
                 {/if}
-              {/each}
-            </g>
-          {/each}
+                {#each c.pts as p, pi}
+                  {@const isEnd = pi === 0 || pi === c.pts.length - 1}
+                  {#if c.lang.isDisp}
+                    <rect
+                      x={p.x - (active ? 5 : 4.2)}
+                      y={p.y - (active ? 5 : 4.2)}
+                      width={active ? 10 : 8.4}
+                      height={active ? 10 : 8.4}
+                      fill={c.lang.isIdeal ? 'var(--bg)' : col}
+                      stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
+                      stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
+                    />
+                  {:else if isEnd || ((active || zoomView) && !animCurves)}
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={active ? 4.5 : isEnd ? 3.4 : 2.3}
+                      fill={col}
+                      stroke={isPin ? 'var(--fg)' : 'none'}
+                      stroke-width={isPin ? 1.7 : 0}
+                    />
+                  {/if}
+                {/each}
+              </g>
+            {/each}
+          </g>
+
+          {#if brushRect}
+            <rect
+              class="zoom-brush"
+              x={Math.min(brushRect.x0, brushRect.x1)}
+              y={Math.min(brushRect.y0, brushRect.y1)}
+              width={Math.abs(brushRect.x1 - brushRect.x0)}
+              height={Math.abs(brushRect.y1 - brushRect.y0)}
+            />
+          {/if}
 
           <g class="plot-labels">
             {#each displayLabels2d as lb (lb.lang.id)}
@@ -2009,7 +2562,7 @@
                 class="pt-lbl"
                 class:bold={lb.lang.isDisp || active}
                 class:disp-lbl={lb.lang.isDisp}
-                opacity={(active || lb.lang.isDisp ? 1 : lb.isKey ? 0.85 : 0.4) * lb.alpha}
+                opacity={(active || lb.lang.isDisp ? 1 : lb.isKey || zoomView ? 0.85 : 0.4) * lb.alpha}
               >
                 {plotName(lb.lang)}{!phone.current && lb.score != null ? ` (${lb.score.toFixed(0)})` : ''}
               </text>
@@ -2179,7 +2732,7 @@
       <!-- Compact 1-Line Headline Ribbon -->
       <div class="stat-ribbon">
         <div class="rib-item">
-          <span class="kicker">TOP ({TIER_EXPLAINERS[minTier].short}+)</span>
+          <span class="kicker">TOP{minAssurance > 0 ? ` (${minAssurance}+)` : ''}</span>
           {#if lensLeader}
             <LangLogo id={lensLeader.lang.id} size={15} />
             <strong class="mono">{lensLeader.primary}</strong>
@@ -2195,7 +2748,7 @@
               DISP TODAY
               <InfoTip
                 title="How Disp is measured"
-                text="Direct measurements cover code size and startup. Numeric time and RAM are calibrated from alternating local runs against the exact pinned 4-core official CLBG gcc submissions. Mixed scores include both kinds of data. The 10 numeric tasks are pure ordinary Disp (raw mode, certified unboxed U64/F64 x86-64 lowering, zero manual assembly). Startup uses kernel-checked IO."
+                text="All 17 local languages — including Disp — are measured directly on the same bare-metal host via bench/suite/ with same-campaign paired GCC -O2 controls across Numeric (10 tasks), Dynamic (4 tasks), Startup, Compile Time, and Change Locality (D6). No external cross-hardware calibration is used. Disp's numeric and dynamic programs are pure ordinary Disp compiled via certified unboxed U64/F64 lowering; startup uses kernel-checked IO."
               />
             </span>
             {#if evidence && dispRibbonEntry.sortKey != null}<Evidence kind={evidence} />{/if}
@@ -2239,7 +2792,7 @@
           <span class="kicker">{hoveredLangId ? 'HOVER' : 'SELECTED'}</span>
           <LangLogo id={focusLang.id} size={14} />
           <strong class:ok={focusLang.isDisp}>{focusLang.label}</strong>
-          <span class="tmark" class:t4={focusLang.tier === 4}>T{focusLang.tier}</span>
+          <span class="amark" class:hi={focusLang.assurance >= 85} class:mid={focusLang.assurance >= 60 && focusLang.assurance < 85} title={assuranceTip(focusLang)}>{focusLang.assurance.toFixed(1)}</span>
           {#if evidence}<Evidence kind={evidence} />{/if}
           <span class="muted focus-vals">{focusReadout(focusLang)}</span>
         </div>
@@ -2288,7 +2841,7 @@
               <div class="rank-name">
                 <LangLogo id={l.id} size={15} />
                 <span class:disp-bold={l.isDisp}>{l.label}</span>
-                <span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span>
+                <span class="amark" class:hi={l.assurance >= 85} class:mid={l.assurance >= 60 && l.assurance < 85} title={assuranceTip(l)}>{Math.round(l.assurance)}</span>
               </div>
               {#if bmTask}
                 <div class="rank-ev-line">
@@ -2340,6 +2893,7 @@
       {variantsLoading}
       {dispTodayRow}
       {strictSafe}
+      {warmJit}
       onSelectBenchmark={pickBenchmark}
       onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={id => (hoveredLangId = id)}
@@ -2366,9 +2920,9 @@
             <thead>
               <tr>
                 <th onclick={() => setScorecardSort('label')}>Language</th>
-                <th>
-                  Tier
-                  <InfoTip align="left" title="Safety Tier (T0–T4)" text="T0 manual/UB · T1 memory-safe dynamic · T2 static memory-safe · T3 zero-GC ownership · T4 formally verified." />
+                <th class="r" onclick={() => setScorecardSort('assurance')}>
+                  Assurance
+                  <InfoTip align="left" title="Continuous Assurance (0–100)" text="4-layer continuous score combining language safety, compiler TCB/miscompile class, deterministic & formal verification, and calibrated Astra+Neon AI audits. Hover any score for credible interval & factor breakdown." />
                 </th>
                 <th class="r" onclick={() => setScorecardSort('speed')}>
                   Speed
@@ -2434,7 +2988,10 @@
                       {#if l.isIdeal}<Evidence kind="Projected" />{/if}
                     </span>
                   </td>
-                  <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
+                  <td class="r mono" data-heat={heatLevel(l.assurance)} title={assuranceTip(l)}>
+                    <span class="assur-val" class:ok={l.assurance >= 85}>{l.assurance.toFixed(1)}</span>
+                    <span class="cov-sup muted">±{((l.assuranceHi - l.assuranceLo) / 2).toFixed(1)}</span>
+                  </td>
                   <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
                     {#if l.isDisp && !l.isIdeal && qSpd.score != null}
                       <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'speed')}</button>
@@ -2708,11 +3265,11 @@
   }
   @media (max-width: 820px) { .guide-box { grid-template-columns: minmax(0, 1fr); } }
   .guide-box p { margin: 0.22rem 0 0; color: var(--fg-muted); }
-  .map-list, .tier-legend {
+  .map-list, .assur-legend {
     list-style: none; padding: 0; margin: 0.24rem 0 0; color: var(--fg-muted);
     display: flex; flex-direction: column; gap: 0.2rem;
   }
-  .map-list strong { color: var(--fg); }
+  .map-list strong, .assur-legend strong { color: var(--fg); }
 
   /* 2. Studio Grid */
   .studio-grid {
@@ -2737,7 +3294,12 @@
     margin-bottom: 0.32rem;
     min-height: 48px;
   }
-  .plot-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem; align-items: start; }
+  .plot-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem 0.55rem; align-items: center; }
+  .plot-actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+  .jit-switch, .zoom-controls { display: inline-flex; gap: 0; }
+  .jit-switch .mini-btn + .mini-btn, .zoom-controls .mini-btn + .mini-btn { margin-left: -1px; }
+  .zoom-controls .mini-btn { min-width: 1.4rem; text-align: center; }
+  .zoom-controls .zoom-reset { color: var(--accent-2); border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
   .plot-title { min-height: 24px; font-size: 0.98rem; letter-spacing: -0.02em; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
   .plot-hint {
     font-size: 0.79rem;
@@ -2761,6 +3323,12 @@
   .mini-btn.active { color: var(--fg); border-color: var(--accent); font-weight: 600; }
 
   .plot-svg { display: block; width: 100%; height: auto; -webkit-tap-highlight-color: transparent; }
+  .plot-2d { touch-action: pan-y; user-select: none; }
+  .plot-2d.zoomable { cursor: crosshair; }
+  .plot-2d.zoomed { touch-action: none; cursor: grab; }
+  .plot-2d.panning { cursor: grabbing; }
+  .plot-2d.brushing { cursor: crosshair; }
+  .zoom-brush { fill: color-mix(in oklab, var(--accent) 14%, transparent); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
   .plot-3d { max-height: 415px; cursor: grab; touch-action: none; user-select: none; }
   .plot-3d.grabbing { cursor: grabbing; }
   .gridline { stroke: var(--border); stroke-dasharray: 3 4; }
@@ -2876,8 +3444,11 @@
   .rank-ev-line { margin-top: 0.1rem; }
   .rank-val { display: grid; justify-items: end; gap: 0.16rem; font-weight: 600; white-space: nowrap; }
   .disp-bold { font-weight: 600; color: var(--ok); }
-  .tmark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; }
-  .tmark.t4 { color: var(--ok); font-weight: 600; }
+  .amark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; padding: 0 3px; border: 1px solid var(--border); border-radius: 3px; }
+  .amark.mid { color: var(--fg-muted); border-color: var(--border-strong); }
+  .amark.hi { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 45%, var(--border)); font-weight: 600; }
+  .assur-val { font-weight: 600; }
+  .ci-whisker { pointer-events: none; }
   .rank-bar {
     position: absolute;
     left: 0;

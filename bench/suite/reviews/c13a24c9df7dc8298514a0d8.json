@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:lua:luajit:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The one-based Lua loops subtract one from each index for the triangular term and use the correct one-based offset. The products use the reciprocal first and retain the sequential accumulation order. Sizes 1, 17, 100 and 125 matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "94f8445e42ad8ade9670c55a431b733bcc78ff4c8d4954a379f7e890ab31dbf5"
+}

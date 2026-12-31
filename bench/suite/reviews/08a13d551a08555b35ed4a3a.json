@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "08a13d551a08555b35ed4a3a",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:crystal:crystal:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "243e3cf5f8da9998d5302a8c17eb917d013d091c2a95adcabea547a072f7f4c2",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "Build flags omit an explicit FMA-disable switch (unlike Nim's -ffp-contract=off), relying on Crystal's default LLVM IR not emitting contract fast-math flags to maintain strict IEEE-754 parity."
+    }
+  ],
+  "rationale": "Coordinate setup, 50-iteration escape loop, exact floating-point operation order, MSB-first bit packing, and zero-padded trailing bits match the oracle for all N >= 1. The only minor caveat is relying on LLVM's default non-contracting FP codegen rather than an explicit build flag."
+}

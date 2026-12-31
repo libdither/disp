@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:scheme:chez:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.011,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Scaling by four is exact here, so grouping the two PI factors first leaves the solar mass unchanged. The pair order, explicitly grouped flonum products and exact decimal rounding preserve the reference calculation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "a6804485054d4f64778ab659e0102540055e9390fb2baf007c2f64c6917d88ee"
+}

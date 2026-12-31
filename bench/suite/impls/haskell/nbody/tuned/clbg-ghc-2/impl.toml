@@ -1,0 +1,8 @@
+entry = "Main.hs"
+sources = ["Main.hs"]
+tracks = ["tuned"]
+variant = "clbg-ghc-2"
+badges = []
+backends = ["ghc"]
+profiles = ["opt"]
+# origin: benchmarksgame:nbody-ghc-2.html

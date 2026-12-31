@@ -1,0 +1,43 @@
+{
+  "case_id": "mandelbrot:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.38,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.27,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.29,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 14,
+      "summary": "Opening /dev/stdout creates a separate file description. On a regular file redirected with append it can start at offset zero, and a socket-backed stdout cannot generally be reopened."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "At n=2,147,483,641, n+7 overflows signed default integer before division, potentially leaving an undersized row."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 11,
+      "summary": "The fixed 32-character field reads 31 zeros followed by 10 as 1, selecting a different image size."
+    }
+  ],
+  "rationale": "The k exit test, row reset and bit positions follow the oracle with contraction disabled. Reopening stdout assumes a reopenable descriptor and the width calculation uses 32-bit addition.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "5a2f57fdf69e674f0eeea1d184d3c0dfa8795a2a921763d7babb640e6fc0fa15"
+}

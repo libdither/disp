@@ -223,3 +223,22 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "weak-static"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "unchecked"
+
+[backends.dmd.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 450000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.ldc2.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3500000
+speculative_jit = false
+known_miscompile_class = "low"

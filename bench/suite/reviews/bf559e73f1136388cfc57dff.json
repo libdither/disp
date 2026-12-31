@@ -1,0 +1,31 @@
+{
+  "case_id": "vm_interp:rust:rustc:opt:strict-algo",
+  "p_defect": 0.54,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.39,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.54,
+    "edge_cases": 0.53,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 61,
+      "summary": "The optimized u64 step counter wraps for N=768614336404564651, a valid u64 input. The result prints 12 instead of the required 18446744073709551628 operations."
+    }
+  ],
+  "rationale": "The instruction sequence, stack order and saved return address match the specified control flow. Wrapping word operations preserve the hash, but the exact dispatch count shares the same width.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "a2cf5f395051240fcc222f840d2ab95cf72f99b0ef441c1fb9d5e1e15128e946"
+}

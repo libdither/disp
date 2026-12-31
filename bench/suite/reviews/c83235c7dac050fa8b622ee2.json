@@ -1,0 +1,37 @@
+{
+  "case_id": "http_loopback:rust:rustc:opt:strict-algo",
+  "p_defect": 0.79,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.79,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.11,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 89,
+      "summary": "Each completed vector is copied into ns before the stop time at line 91. This charges post-request aggregation, including the final vector copy, to the concurrent client phase."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 106,
+      "summary": "fs::write truncates any existing file at the PID-derived temporary path before rename. The temporary file is not exclusively created."
+    }
+  ],
+  "rationale": "The client threads own separate sockets and sample vectors and read each complete response before adding its hash. Throughput timing includes gathering the latency samples, even when every request has already finished. The temporary filename can also collide with an existing file.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "a7bfcf0b5c84f946e8513bf3120f100f7b570aed5fe7e6ce1fc90759c8799d5e"
+}

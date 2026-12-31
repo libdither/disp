@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exhaustively verified 24-bit (3-bit/base) rolling XOR bitmasks match all 9 variants with non-overlapping lastEnd enforcement, preallocates 2*ilen+16 sufficient for pass 3's max 1.5x growth, and handles unterminated '>' / '<' / '|' linearly and identically to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "33e475337c783f4d5f45ea9b9c1d010ad11596608b47e3ca9f7f9996303f6961"
+}

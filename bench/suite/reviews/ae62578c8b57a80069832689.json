@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 39,
+      "summary": "The 5*N count exceeds Int64 for N above 1,844,674,407,370,955,161. For N = 2^62 even the first 2*N multiplication at line 35 overflows before sequence output."
+    }
+  ],
+  "rationale": "The ALU bytes, cumulative comparisons, continued seed and 60-byte output boundaries agree with the oracle. Int64 removes the original 32-bit section limit, leaving a checked overflow only at extreme sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "16395b82a86491f0545d98a24126d9c6687d22561c4687ddde0adbbe23e48ef7"
+}

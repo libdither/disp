@@ -1,0 +1,8 @@
+entry = "Program.cs"
+sources = ["Program.cs"]
+tracks = ["tuned"]
+variant = "clbg-csharpaot-1"
+badges = ["par"]
+backends = ["dotnet"]
+profiles = ["opt"]
+# origin: benchmarksgame:binarytrees-csharpaot-1.html

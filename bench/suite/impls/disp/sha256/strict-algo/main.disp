@@ -1,0 +1,203 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_EIGHT := U64.of_nat(8)
+raw let U_TEN := U64.of_nat(10)
+raw let U_11 := U64.of_nat(11)
+raw let U_15 := U64.of_nat(15)
+raw let U_16 := U64.of_nat(16)
+raw let U_32 := U64.of_nat(32)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let U_7 := U64.of_nat(7)
+raw let U_13 := U64.of_nat(13)
+raw let U_14 := U64.of_nat(14)
+raw let U_17 := U64.of_nat(17)
+raw let U_18 := U64.of_nat(18)
+raw let U_19 := U64.of_nat(19)
+raw let U_22 := U64.of_nat(22)
+raw let U_25 := U64.of_nat(25)
+raw let U_72 := U64.of_nat(72)
+raw let U_80 := U64.of_nat(80)
+raw let U_88 := U64.of_nat(88)
+raw let U_96 := U64.of_nat(96)
+raw let U_104 := U64.of_nat(104)
+raw let U_112 := U64.of_nat(112)
+raw let U_120 := U64.of_nat(120)
+raw let U_128 := U64.of_nat(128)
+raw let U_129 := U64.of_nat(129)
+raw let U_130 := U64.of_nat(130)
+raw let U_131 := U64.of_nat(131)
+raw let U_132 := U64.of_nat(132)
+raw let U_133 := U64.of_nat(133)
+raw let U_134 := U64.of_nat(134)
+raw let U_135 := U64.of_nat(135)
+raw let U_136 := U64.of_nat(136)
+raw let U_137 := U64.of_nat(137)
+
+raw let MASK := u64_hex("ffffffff")
+raw let LCG_A := parse_u64("1664525", U_ZERO)
+raw let LCG_C := parse_u64("1013904223", U_ZERO)
+raw let W_END := U64.of_nat(64)
+raw let DIGEST := U_128
+raw let STATE := U_136
+
+// The schedule occupies 0..63, round constants 64..127 and digest 128..135.
+raw let rec init_words := {b, pos, xs, count, word} =>
+	if (U64.eq(count, U_EIGHT)) {
+		let b1 := WordBuf.set(b, pos, word)
+		init_words(b1, U64.inc(pos), xs, U_ZERO, U_ZERO)
+	} else if (xs.is_nil) { b }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		let next := U64.bit_or(U64.shl(word, U_FOUR), U64.of_nat(nib))
+		init_words(b, pos, xs.tail, U64.inc(count), next)
+	}
+
+raw let init := {b} => {
+	let b1 := init_words(b, W_END, "428a2f9871374491b5c0fbcfe9b5dba53956c25b59f111f1923f82a4ab1c5ed5", U_ZERO, U_ZERO)
+	let b2 := init_words(b1, U_72, "d807aa9812835b01243185be550c7dc372be5d7480deb1fe9bdc06a7c19bf174", U_ZERO, U_ZERO)
+	let b3 := init_words(b2, U_80, "e49b69c1efbe47860fc19dc6240ca1cc2de92c6f4a7484aa5cb0a9dc76f988da", U_ZERO, U_ZERO)
+	let b4 := init_words(b3, U_88, "983e5152a831c66db00327c8bf597fc7c6e00bf3d5a7914706ca635114292967", U_ZERO, U_ZERO)
+	let b5 := init_words(b4, U_96, "27b70a852e1b21384d2c6dfc53380d13650a7354766a0abb81c2c92e92722c85", U_ZERO, U_ZERO)
+	let b6 := init_words(b5, U_104, "a2bfe8a1a81a664bc24b8b70c76c51a3d192e819d6990624f40e3585106aa070", U_ZERO, U_ZERO)
+	let b7 := init_words(b6, U_112, "19a4c1161e376c082748774c34b0bcb5391c0cb34ed8aa4a5b9cca4f682e6ff3", U_ZERO, U_ZERO)
+	let b8 := init_words(b7, U_120, "748f82ee78a5636f84c878148cc7020890befffaa4506cebbef9a3f7c67178f2", U_ZERO, U_ZERO)
+	init_words(b8, U_128, "6a09e667bb67ae853c6ef372a54ff53a510e527f9b05688c1f83d9ab5be0cd19", U_ZERO, U_ZERO)
+}
+
+raw let narrow := {x} => U64.bit_and(x, MASK)
+raw let ror := {x, n} => narrow(U64.bit_or(U64.shr_u(x, n), U64.shl(x, U64.sub(U_32, n))))
+raw let xor3 := {x, y, z} => U64.bit_xor(x, U64.bit_xor(y, z))
+raw let plus4 := {x, y, z, w} => U64.add(U64.add(x, y), U64.add(z, w))
+
+raw let rec generate := {b, i, state} =>
+	if (U64.eq(i, U_16)) { WordBuf.set(b, STATE, state) }
+	else {
+		let next := narrow(U64.add(U64.mul(state, LCG_A), LCG_C))
+		generate(WordBuf.set(b, i, next), U64.inc(i), next)
+	}
+
+raw let rec padding := {b, i, length} =>
+	if (U64.eq(i, U_14)) {
+		let b1 := WordBuf.set(b, U_14, U64.shr_u(length, U_32))
+		WordBuf.set(b1, U_15, narrow(length))
+	} else {
+		let value := if (U64.is_zero(i)) { u64_hex("80000000") } else { U_ZERO }
+		padding(WordBuf.set(b, i, value), U64.inc(i), length)
+	}
+
+raw let rec schedule := {b, i} =>
+	if (U64.eq(i, W_END)) { b }
+	else {
+		let x := WordBuf.get(b, U64.sub(i, U_15))
+		let y := WordBuf.get(b, U64.sub(i, U_TWO))
+		let s0 := xor3(ror(x, U_7), ror(x, U_18), U64.shr_u(x, U_THREE))
+		let s1 := xor3(ror(y, U_17), ror(y, U_19), U64.shr_u(y, U_TEN))
+		let w := plus4(WordBuf.get(b, U64.sub(i, U_16)), s0, WordBuf.get(b, U64.sub(i, U_7)), s1)
+		schedule(WordBuf.set(b, i, narrow(w)), U64.inc(i))
+	}
+
+raw let accumulate := {b, pos, x} => {
+	let i := U64.add(DIGEST, pos)
+	let word := narrow(U64.add(WordBuf.get(b, i), x))
+	WordBuf.set(b, i, word)
+}
+
+raw let rec rounds := {buf, i, a, b, c, d, e, f, g, h} =>
+	if (U64.eq(i, W_END)) {
+		let b1 := accumulate(buf, U_ZERO, a)
+		let b2 := accumulate(b1, U_ONE, b)
+		let b3 := accumulate(b2, U_TWO, c)
+		let b4 := accumulate(b3, U_THREE, d)
+		let b5 := accumulate(b4, U_FOUR, e)
+		let b6 := accumulate(b5, U_FIVE, f)
+		let b7 := accumulate(b6, U_SIX, g)
+		accumulate(b7, U_7, h)
+	} else {
+		let s1 := xor3(ror(e, U_SIX), ror(e, U_11), ror(e, U_25))
+		let choose := U64.bit_xor(U64.bit_and(e, f), U64.bit_and(U64.bit_xor(e, MASK), g))
+		let t1 := U64.add(plus4(h, s1, choose, WordBuf.get(buf, U64.add(W_END, i))), WordBuf.get(buf, i))
+		let s0 := xor3(ror(a, U_TWO), ror(a, U_13), ror(a, U_22))
+		let majority := xor3(U64.bit_and(a, b), U64.bit_and(a, c), U64.bit_and(b, c))
+		let t2 := U64.add(s0, majority)
+		rounds(buf, U64.inc(i), narrow(U64.add(t1, t2)), a, b, c, narrow(U64.add(d, t1)), e, f, g)
+	}
+
+raw let compress := {b} => {
+	let b1 := schedule(b, U_16)
+	rounds(b1, U_ZERO, WordBuf.get(b1, DIGEST), WordBuf.get(b1, U_129), WordBuf.get(b1, U_130), WordBuf.get(b1, U_131),
+		WordBuf.get(b1, U_132), WordBuf.get(b1, U_133), WordBuf.get(b1, U_134), WordBuf.get(b1, U_135))
+}
+
+raw let rec render := {b, i, acc} =>
+	if (U64.eq(i, DIGEST)) { acc }
+	else {
+		let pos := U64.sub(i, U_ONE)
+		render(b, pos, hex16_go(8, WordBuf.get(b, pos), acc))
+	}
+
+raw let rec blocks := {b, left, length} =>
+	if (U64.is_zero(left)) {
+		let b1 := compress(padding(b, U_ZERO, length))
+		render(b1, STATE, [10])
+	} else {
+		let state := WordBuf.get(b, STATE)
+		let b1 := compress(generate(b, U_ZERO, state))
+		blocks(b1, U64.sub(left, U_ONE), length)
+	}
+
+raw solve := {arg} => {
+	let n := parse_u64(arg, U_ZERO)
+	WordBuf.with_zeros(U_137, {b} => {
+		let b1 := WordBuf.set(init(b), STATE, u64_hex("12345678"))
+		blocks(b1, U64.shl(n, U_FOUR), U64.shl(n, U_13))
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "64" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

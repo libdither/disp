@@ -1,0 +1,138 @@
+// Word-copy & specialized small-flip pure safe Disp CLBG `fannkuch-redux`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec rev_inner := {pp, lo, hi} =>
+	if (hi <= lo) { pp }
+	else {
+		let vl := Array.get8(pp, lo)
+		let vh := Array.get8(pp, hi)
+		let pp1 := Array.set8(pp, lo, vh)
+		let pp2 := Array.set8(pp1, hi, vl)
+		rev_inner(pp2, lo + 1u, hi - 1u)
+	}
+
+// Specialized inner flip loop with zero-loop fast paths for q0 <= 4 (strictly ANF linear WordBuf).
+raw let rec flip_pp := {pp, q0, flips} => {
+	let qq := Array.get8(pp, q0)
+	if (U64.is_zero(qq)) { (flips, pp) }
+	else {
+		let pp1 := Array.set8(pp, q0, q0)
+		let pp2 :=
+			if (q0 <= 2u) { pp1 }
+			else if (U64.eq(q0, 3u)) {
+				let v1 := Array.get8(pp1, 1u)
+				let v2 := Array.get8(pp1, 2u)
+				let t1 := Array.set8(pp1, 1u, v2)
+				Array.set8(t1, 2u, v1)
+			} else if (U64.eq(q0, 4u)) {
+				let v1 := Array.get8(pp1, 1u)
+				let v3 := Array.get8(pp1, 3u)
+				let t1 := Array.set8(pp1, 1u, v3)
+				Array.set8(t1, 3u, v1)
+			} else {
+				rev_inner(pp1, 1u, q0 - 1u)
+			}
+		flip_pp(pp2, qq, flips + 1u)
+	}
+}
+
+// Copy p[0..15] in 2 64-bit word loads/stores instead of an n-byte loop.
+raw let count_flips := {st, pp} => {
+	let p0 := Array.get8(st, 0u)
+	if (U64.is_zero(p0)) { (0u, pp) }
+	else if (U64.is_zero(Array.get8(st, p0))) { (1u, pp) }
+	else {
+		let pp0 := Array.set(pp, 0u, Array.get(st, 0u))
+		let pp1 := Array.set(pp0, 1u, Array.get(st, 1u))
+		flip_pp(pp1, p0, 1u)
+	}
+}
+
+raw let rec shift_left := {st, j, i} =>
+	if (U64.eq(j, i)) { st }
+	else {
+		let st1 := Array.set8(st, j, Array.get8(st, j + 1u))
+		shift_left(st1, j + 1u, i)
+	}
+
+raw let rec advance_carry := {st, i, n} =>
+	if (n <= i) { (0u, st) }
+	else {
+		let p0 := Array.get8(st, 0u)
+		let st1 :=
+			if (U64.eq(i, 2u)) {
+				let s1 := Array.set8(st, 0u, Array.get8(st, 1u))
+				let s2 := Array.set8(s1, 1u, Array.get8(s1, 2u))
+				Array.set8(s2, 2u, p0)
+			} else if (U64.eq(i, 3u)) {
+				let s1 := Array.set8(st, 0u, Array.get8(st, 1u))
+				let s2 := Array.set8(s1, 1u, Array.get8(s1, 2u))
+				let s3 := Array.set8(s2, 2u, Array.get8(s2, 3u))
+				Array.set8(s3, 3u, p0)
+			} else {
+				let s1 := shift_left(st, 0u, i)
+				Array.set8(s1, i, p0)
+			}
+		let ci_off := 16u + i
+		let ci := Array.get8(st1, ci_off) + 1u
+		if (ci <= i) {
+			let st2 := Array.set8(st1, ci_off, ci)
+			(1u, st2)
+		} else {
+			let st2 := Array.set8(st1, ci_off, 0u)
+			advance_carry(st2, i + 1u, n)
+		}
+	}
+
+// Unroll even/odd permutation pair into one outer loop step (halving sign checks).
+raw let rec fk_loop := {st, pp, n, pos, neg, mf} => {
+	let (f0, pp1) := count_flips(st, pp)
+	let mf1 := if (mf < f0) { f0 } else { mf }
+	let pos1 := pos + f0
+	let a0 := Array.get8(st, 0u)
+	let a1 := Array.get8(st, 1u)
+	let st0 := Array.set8(st, 0u, a1)
+	let st1 := Array.set8(st0, 1u, a0)
+	let (f1, pp2) := count_flips(st1, pp1)
+	let mf2 := if (mf1 < f1) { f1 } else { mf1 }
+	let neg1 := neg + f1
+	let b1 := Array.get8(st1, 1u)
+	let b2 := Array.get8(st1, 2u)
+	let st1b := Array.set8(st1, 1u, b2)
+	let st2 := Array.set8(st1b, 2u, b1)
+	let (more, st3) := advance_carry(st2, 2u, n)
+	if (not(U64.is_zero(more))) { fk_loop(st3, pp2, n, pos1, neg1, mf2) }
+	else { (pos1, neg1, mf2) }
+}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (pos, neg, mf) :=
+		if (n < 2u) { (0u, 0u, 0u) }
+		else {
+			Array.with_zeros(4u, {st} =>
+				Array.with_zeros(2u, {pp} => {
+					let st1 := Array.iota8(st, n)
+					fk_loop(st1, pp, n, 0u, 0u, 0u)
+				})
+			)
+		}
+	raw_str_concat([
+		Bytes.i64_to_str(pos - neg), [10],
+		"Pfannkuchen(", Bytes.u64_to_str(n), ") = ", Bytes.u64_to_str(mf), [10]
+	])
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "7" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

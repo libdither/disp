@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:go:go:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact CLBG permutation schedule and prefix-reversal loop using 64-bit int on 64-bit platforms, matching the oracle on N=1, N=2, and larger N without defects.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "9c85ce76f76b1aebf64b6cf80187e0a42be6f6ad9ecea4d48cf4b0583d4f292e"
+}

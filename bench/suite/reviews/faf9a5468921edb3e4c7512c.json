@@ -1,0 +1,24 @@
+{
+  "case_id": "sha256:c:clang:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All constants match the standard values, the schedule reads initialized words and the rotation counts are between 1 and 31. Unsigned arithmetic supplies the required reductions. Both the block count and the two padding length words fit for every message with a representable SHA-256 bit length.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "a1a83915b0adedf7f45fd3290bfe2a3c3ac7a33d51b6efaae02be4f555cf2745"
+}

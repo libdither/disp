@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:disp:disp:verified:verified",
+  "p_defect": 0.27,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.27
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 8,
+      "summary": "The verified entry delegates the full observable behavior to IO.print, defined under raw impl IO in the imported library. No proof connects that operation to the exact stdout bytes or exit status."
+    }
+  ],
+  "rationale": "The checked build emitted exactly the required 13 bytes and the entry point ignores arguments. The type of main gives no byte-level postcondition, and the imported print operation is defined in a raw IO implementation. The newline and exit behavior therefore remain trusted.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "75432090bb79c5bed2aef6d90031b89453554932c3c4eba969d06a5b39f62140"
+}

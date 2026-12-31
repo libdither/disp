@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-7"
+badges = ["par"]
+backends = ["gpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-fopenmp"]
+# origin: benchmarksgame:mandelbrot-gpp-7.html

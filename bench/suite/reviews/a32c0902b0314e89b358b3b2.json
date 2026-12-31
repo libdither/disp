@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.74,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.73,
+    "edge_cases": 0.71,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 56,
+      "summary": "The legal nonnegative step count 2147483648 fails in toInt before repeat starts. The algorithm has no corresponding 32-bit limit in the oracle."
+    }
+  ],
+  "rationale": "All 28 planetary literals round to the same doubles as the reference, and the pair updates and energy terms preserve evaluation order even for zero steps. The step count is restricted to signed Int despite the simulation requiring constant storage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "966a743270cd46d77bc6fe293724ab563d5f3066916246151f1409025a3466e2"
+}

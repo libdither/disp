@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 30,
+      "summary": "`2 * k + 1` is computed in 32-bit `Int` before converting to `BigInteger`, which would only overflow past ~300M digits of pi (infeasible in practice)."
+    }
+  ],
+  "rationale": "The Kotlin pidigits implementation faithfully implements Gibbons's unbounded spigot algorithm using pure JVM `java.math.BigInteger` (no `libgmp` C-FFI), exact `d3 == d4` extraction, and exact 10-digit line right-padding with spaces before `\\t:<emitted>` including `N=0` and non-multiples of 10.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "f8b6b4875ee8befb0cc75fa845da85eb5267309ee552c9f4adcb65eaa04e3eae"
+}

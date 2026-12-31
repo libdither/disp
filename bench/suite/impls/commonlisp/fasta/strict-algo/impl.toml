@@ -1,0 +1,3 @@
+entry = "Main.lisp"
+sources = ["Main.lisp"]
+tracks = ["strict-algo"]

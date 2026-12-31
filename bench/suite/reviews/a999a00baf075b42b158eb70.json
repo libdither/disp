@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:rust:rustc:opt:strict-algo",
+  "p_defect": 0.94,
+  "confidence": 0.983,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.94,
+    "edge_cases": 0.94,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 305,
+      "summary": "At k=2^31 the factor 2*k+1 wraps to 1 in 32 bits, corrupting the recurrence. An accepted N of 2147483647 would require that many terms and more, since the first term emits no digit."
+    }
+  ],
+  "rationale": "The remainder plus numerator test gives the second digit check. Subtracting three numerators from the remainder reconstructs the signed post-elimination accumulator. The scalar term multiplier limits otherwise arbitrary-precision arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "20837c13ea5d2201c5ebd8154379283e24af44725dfb3d8ac5c2e04c15613cfb"
+}

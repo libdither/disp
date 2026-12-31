@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:d:dmd:opt:idiomatic-safe",
+  "p_defect": 0.048,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Both stack slices and heap arrays have length n. The early zero-flip path still changes parity and counts are reset on carry.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "fannkuchredux",
+  "track": "idiomatic-safe",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "8b098e123407931b10269e453e35c161c0cfab1b0fefffb95895d3529aad0039"
+}

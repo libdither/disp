@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 44,
+      "summary": "put_bits writes raw binary PBM bytes (0x00..0xFF) via file:write(standard_io, b) without calling io:setopts itself; if run outside the harness's -eval io:setopts([binary, {encoding,latin1}]), BEAM UTF-8-encodes bytes >= 0x80 and corrupts the PBM output, and write errors are ignored."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 235,
+      "summary": "Because Gleam's float division /. returns 0.0 on divide-by-zero, out-of-contract N = 0 silently writes 'P4\\n0 0\\n' rather than raising an error."
+    }
+  ],
+  "rationale": "Scalar IEEE-754 double Mandelbrot math, 50-iteration escape test, and MSB-first bit packing with trailing zero padding match the oracle bit-for-bit. The primary risk is that binary stdout correctness depends on the external launcher configuring latin1 binary mode on standard_io rather than the program setting it.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "d99e90d10449471302b5916c6a9b9dc026317ff5e399d48e8e24fbd295d2b8e2"
+}

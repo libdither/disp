@@ -1,0 +1,8 @@
+entry = "main.jl"
+sources = ["main.jl"]
+tracks = ["tuned"]
+variant = "clbg-julia-2"
+badges = []
+backends = ["julia"]
+profiles = ["opt"]
+# origin: benchmarksgame:nbody-julia-2.html

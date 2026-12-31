@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:lean4:lean:verified:verified",
+  "p_defect": 0.018,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.018
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 37,
+      "summary": "The proofs cover the string supplied to putStr. The actual stream write and successful process exit have no separate IO postcondition, which is consistent with the stated verifier check."
+    }
+  ],
+  "rationale": "Lean accepted all six theorems with warnings treated as errors, and axiom inspection showed only propext, Classical.choice and Quot.sound. The proofs establish the exact ASCII string including LF, and main passes that same expression directly to putStr. The standard stream and process runtime remain trusted.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "c9375a3579ce6085ab05f0221d9e69d8b35ea94e1b8cd759bf7a0c23867df537"
+}

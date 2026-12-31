@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:ada:gnat:opt:strict-algo",
+  "p_defect": 0.76,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.75,
+    "edge_cases": 0.65,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 26,
+      "summary": "At N=30 the stretch tree needs 4,294,967,295 nodes. Positive indices stop at 2,147,483,647 on GNAT, so Append cannot complete even with enough RAM."
+    }
+  ],
+  "rationale": "Each temporary owns its vector and the long-lived tree survives the loop. The 64-bit counts are sufficient for every tree the 32-bit pool can index, but the pool cannot represent a valid depth-31 stretch tree.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "239faca19a46dde9b841541c251864cc8e25446bc7d2a0344b9fd19bcc578f62"
+}

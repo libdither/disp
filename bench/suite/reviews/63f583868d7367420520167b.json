@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "63f583868d7367420520167b",
+  "model_id": "gemini-4-neon",
+  "case_id": "fannkuchredux:crystal:crystal:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "4749908c97e938fe0d2c8c8907c377d595510c043fec3d5950ebf2a5e8bfd52a",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.06,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "For N = 0 (outside the N >= 1 contract, but handled as (0, 0) by the oracle), perm is empty so perm[0] raises IndexError."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "checksum is typed as Int32, which would raise OverflowError for very large (computationally infeasible) N >= 15."
+    }
+  ],
+  "rationale": "The permutation-rotation schedule, prefix-reversal flip loop, alternating checksum sign, and termination condition match the CLBG algorithm and oracle for all N >= 1, including N = 1 and N = 2. Only out-of-contract N <= 0 and infeasible N >= 15 Int32 checksum sizes present minor edge risks."
+}

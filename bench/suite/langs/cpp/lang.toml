@@ -1,0 +1,297 @@
+id = "cpp"
+label = "C++"
+family = "systems"
+safety_tier = 0
+runtime_kind = "aot"
+source_extensions = [".cpp", ".cc", ".cxx", ".hpp", ".h"]
+nix_shell = "cpp"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "__asm__",
+    "\\basm\\s*\\(",
+    "immintrin",
+    "x86intrin",
+    "arm_neon",
+    "omp\\.h",
+    "pthread",
+    "<thread>",
+    "std::thread",
+]
+idiomatic_safe_ban = [
+    "__asm__",
+    "\\basm\\s*\\(",
+    "immintrin",
+    "gmp\\.h",
+    "pcre2",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libmvec\\.so",
+    "libstdc\\+\\+\\.so",
+    "libgcc_s\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libmvec\\.so",
+    "libstdc\\+\\+\\.so",
+    "libgcc_s\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.gpp]
+label = "G++"
+binary = "g++"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["g++", "--version"]
+cache_env = { CCACHE_DISABLE = "1" }
+
+[backends.gpp.profiles.check]
+kind = "check"
+build_cmd = ["g++", "-fsyntax-only", "-std=c++20", "{src}"]
+multi_build_cmd = ["g++", "-fsyntax-only", "-std=c++20", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "g++",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--flags=-std=c++20",
+    "--", "{srcs}",
+]
+
+[backends.gpp.profiles.dev]
+kind = "compile"
+build_cmd = ["g++", "-O0", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["g++", "-O0", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "g++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -ffp-contract=off -std=c++20",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gpp.profiles.opt]
+sanitizer_build_cmd = ["g++", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+kind = "compile"
+build_cmd = ["g++", "-O2", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["g++", "-O2", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "g++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -ffp-contract=off -std=c++20",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gpp.profiles.max]
+kind = "compile"
+build_cmd = ["g++", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["g++", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "g++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -march=native -flto -ffp-contract=off -std=c++20",
+    "--ldflags=-O3 -march=native -flto -ffp-contract=off -lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gpp.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["g++", "-Ofast", "-march=native", "-std=c++20", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["g++", "-Ofast", "-march=native", "-std=c++20", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "g++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-Ofast -march=native -std=c++20",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clangpp]
+label = "Clang++"
+binary = "clang++"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["clang++", "--version"]
+cache_env = { CCACHE_DISABLE = "1" }
+
+[backends.clangpp.profiles.check]
+kind = "check"
+build_cmd = ["clang++", "-fsyntax-only", "-std=c++20", "{src}"]
+multi_build_cmd = ["clang++", "-fsyntax-only", "-std=c++20", "{srcs}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "clang++",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--flags=-std=c++20",
+    "--", "{srcs}",
+]
+
+[backends.clangpp.profiles.dev]
+kind = "compile"
+build_cmd = ["clang++", "-O0", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang++", "-O0", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "clang++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -ffp-contract=off -std=c++20",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clangpp.profiles.opt]
+sanitizer_build_cmd = ["clang++", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-std=gnu++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+kind = "compile"
+build_cmd = ["clang++", "-O2", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["clang++", "-O2", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "clang++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -ffp-contract=off -std=c++20",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clangpp.profiles.max]
+kind = "compile"
+build_cmd = ["clang++", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["clang++", "-O3", "-march=native", "-flto", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "clang++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -march=native -flto -ffp-contract=off -std=c++20",
+    "--ldflags=-O3 -march=native -flto -ffp-contract=off -lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.clangpp.profiles.unsafe]
+kind = "compile"
+unsafe = true
+build_cmd = ["clang++", "-O3", "-ffast-math", "-march=native", "-std=c++20", "{src}", "-o", "{out}", "-lm"]
+multi_build_cmd = ["clang++", "-O3", "-ffast-math", "-march=native", "-std=c++20", "{srcs}", "-o", "{out}", "-lm"]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/cpp/incr_build.py",
+    "--cc", "clang++",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -ffast-math -march=native -std=c++20",
+    "--ldflags=-lm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.zigcpp]
+label = "Zig c++"
+binary = "zig"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["zig", "version"]
+cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+incr_cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+
+[backends.zigcpp.profiles.check]
+kind = "check"
+# Zig 0.17 expects an object even for -fsyntax-only. Feed its preprocessed source to its Clang frontend.
+build_cmd = [
+    "bash", "-eo", "pipefail", "-c",
+    'for src do zig c++ -E -std=c++20 "$src" | zig clang -fsyntax-only -std=c++20 -x c++-cpp-output -; done',
+    "zig-check", "{srcs}",
+]
+
+[backends.zigcpp.profiles.dev]
+kind = "compile"
+build_cmd = ["zig", "c++", "-O0", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["zig", "c++", "-O0", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+run_cmd = ["{out}"]
+
+[backends.zigcpp.profiles.opt]
+kind = "compile"
+# Zig 0.17 needs a separate address flag and an explicit ASan runtime.
+sanitizer_build_cmd = ["zig", "c++", "-O1", "-g", "-fstrict-overflow", "-fsanitize=address,undefined", "-fsanitize=address", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lasan", "-lm", "{extra_flags}"]
+build_cmd = ["zig", "c++", "-O2", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["zig", "c++", "-O2", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+run_cmd = ["{out}"]
+
+[backends.zigcpp.profiles.max]
+kind = "compile"
+build_cmd = ["zig", "c++", "-O3", "-march=native", "-ffp-contract=off", "-std=c++20", "{src}", "-o", "{out}", "-lm", "{extra_flags}"]
+multi_build_cmd = ["zig", "c++", "-O3", "-march=native", "-ffp-contract=off", "-std=c++20", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
+run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "manual-ub"
+type_soundness = "weak-static"
+null_safety = "nullable-ub"
+int_overflow = "signed-ub"
+race_freedom = "unchecked"
+
+[backends.gpp.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3000000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.clangpp.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3800000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.zigcpp.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 4200000
+speculative_jit = false
+known_miscompile_class = "moderate"

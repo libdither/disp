@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:julia:julia:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "UInt64 state and checksum operations wrap as specified. One-based slots keep zero available as the sentinel and convert back to the original key during the final traversal. The checksum and all counters matched through 100000 operations.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "75bc69e67db8da1d98b8ee78edb98c2296149609322cdfb1380c4b492553d318"
+}

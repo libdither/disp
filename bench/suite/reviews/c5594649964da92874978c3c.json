@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Prints the exact 13-byte ASCII string 'Hello world!\\n', ignores CLI arguments, and exits 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "85a7c59dff1842169e248a41c7d98ba39f1bc2b9d363bd60fe98c8e6b9f7dced"
+}

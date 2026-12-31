@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:zig:zig:opt:idiomatic-safe",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Writes 'Hello world!\\n' to a buffered stdout writer and flushes cleanly, propagating any I/O error. Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "helloworld",
+  "track": "idiomatic-safe",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "7093aa186d2e6d8bddc3e9225daf52cba094229a20732a1b3e40bfbb1a49a9fa"
+}

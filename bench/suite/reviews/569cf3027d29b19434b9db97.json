@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The wraparound ALU copy and 60-byte output buffering preserve row boundaries. The cumulative comparison and continuous seed match both oracle tables across a full period.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "7db08aef0b134d503ce39f35854e1894eb828985158e958173d5dd9a3aac9ce6"
+}

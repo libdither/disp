@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e704b03ad1d5369202b5be34",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:fsharp:fsharp:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "74cc524e8d137e8025bcd1e482d0a0c3b36ed12c6b7fb2c02c54cf74bc59bea9",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The spigot keeps the term index, factor and all accumulators in bigint, and extracts only after the nonnegative guard. The two quotients and elimination match the oracle. The padding expression yields zero spaces for a full row and the right number for a short final row."
+}

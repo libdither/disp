@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:disp:disp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 117,
+      "summary": "U64.shl(U_ONE, U64.inc(d)) and 3*num_slots (line 118) wrap modulo 2^64 for D >= 61 (far beyond addressable RAM), and parse_u64 (line 22) does not validate CLI digits."
+    }
+  ],
+  "rationale": "mix64, node_hash, full tree materialization into the 3-word-per-node WordBuf pool, and the separate verify_tree traversal match the oracle exactly across D=0 and deeper trees. Only unreachable D >= 61 allocation arithmetic wrap and unvalidated CLI parsing remain as low-severity caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "adddbaab630ae36e11d4d3186b26e7b97eb1cdc0c4aca043d8a608f5a265d905"
+}

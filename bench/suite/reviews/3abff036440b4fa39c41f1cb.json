@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 40,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1], and non-positive N is not rejected (spec requires N >= 1)."
+    }
+  ],
+  "rationale": "Enables binary stdout mode, performs exact scalar IEEE-754 double arithmetic with 50 escape checks starting at (cr, ci), and packs MSB-first PBM rows matching the oracle byte-for-byte. Minor gap only on empty argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "cf2836cde242d73fd4098510d239d7b4aba11d2a7c893363458bd189a453d4aa"
+}

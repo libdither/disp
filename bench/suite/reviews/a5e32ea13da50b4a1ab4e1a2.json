@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 42,
+      "severity": "low",
+      "summary": "Reproduced with >Hi\\rAC\\r>Two\\rACG\\r. Header scanning waits for LF and echoes the entire input as one header, while splitlines recognizes two records."
+    }
+  ],
+  "rationale": "The complement table, 60-column wrapping, empty input and verbatim CRLF headers matched. Bare CR separators differ from the oracle, although the specified generator uses LF.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "e49093ee41960e3342c159e4154d9af2877afb5d56d5fc1e7715d8f2ab42b7c2"
+}

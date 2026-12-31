@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:python:cpython:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The single write already includes the required newline. Neither stdin nor the argument list affects it in the tested runtime.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "59c1b96ddd2cc8d44662c861edc7c8d052c9d2792340190476420da6904c7915"
+}

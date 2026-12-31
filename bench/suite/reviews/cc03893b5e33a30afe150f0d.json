@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 105,
+      "summary": "atoll has undefined behavior on positive arguments above LLONG_MAX despite a uint64_t loop counter. This is outside practical benchmark lengths."
+    }
+  ],
+  "rationale": "The move and eviction paths maintain both endpoints and the reverse lookup. Unsigned state updates and final traversal match the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "937061475460844ca2424523a3982f989929064310c46af9327d520067340c81"
+}

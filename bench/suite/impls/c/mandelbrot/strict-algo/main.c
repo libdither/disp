@@ -2,7 +2,17 @@
 #include <stdlib.h>
 
 int main(int argc, char **argv) {
-    int n = (argc > 1) ? atoi(argv[1]) : 200;
+    int n = 200;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = NULL;
+        long parsed = strtol(argv[1], &end, 10);
+        if (end != argv[1]) {
+            if (parsed < 1 || parsed > 2147483647L) {
+                return 1;
+            }
+            n = (int)parsed;
+        }
+    }
     if (n < 1) {
         return 1;
     }

@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The accumulator, numerator and denominator use arbitrary-precision integers and the positive denominator gives the required floor quotients. The two extraction tests precede emission, and partial lines are padded before printing the cumulative count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "02ad4b8b0d171e64a390b1225405fcd60172c6ca1b014e714902af465c23d08a"
+}

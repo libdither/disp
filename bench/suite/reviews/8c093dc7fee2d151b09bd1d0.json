@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Direct match to the reference oracle with arbitrary-precision ints, exact Gibbons spigot steps, space-padded partial final line, and strip-aware CLI parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "5c562e4097a37255a03dfbe84a5a2de77bf52d1d37137ed563ebfc1cc5ae3731"
+}

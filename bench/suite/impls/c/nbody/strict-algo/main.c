@@ -103,14 +103,14 @@ static void advance(Body bodies[NBODIES], double dt) {
             double dz = bi->z - bj->z;
             double d2 = dx * dx + dy * dy + dz * dz;
             double mag = dt / (d2 * sqrt(d2));
-            double dmj = bj->mass * mag;
-            double dmi = bi->mass * mag;
-            bi->vx -= dx * dmj;
-            bi->vy -= dy * dmj;
-            bi->vz -= dz * dmj;
-            bj->vx += dx * dmi;
-            bj->vy += dy * dmi;
-            bj->vz += dz * dmi;
+            double mj = bj->mass;
+            double mi = bi->mass;
+            bi->vx -= (dx * mj) * mag;
+            bi->vy -= (dy * mj) * mag;
+            bi->vz -= (dz * mj) * mag;
+            bj->vx += (dx * mi) * mag;
+            bj->vy += (dy * mi) * mag;
+            bj->vz += (dz * mi) * mag;
         }
     }
     for (int i = 0; i < NBODIES; i++) {
@@ -122,7 +122,14 @@ static void advance(Body bodies[NBODIES], double dt) {
 
 int main(int argc, char **argv) {
     (void)PI;
-    long long n = (argc > 1) ? atoll(argv[1]) : 1000;
+    long long n = 1000;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = NULL;
+        long long parsed = strtoll(argv[1], &end, 10);
+        if (end != argv[1]) {
+            n = parsed;
+        }
+    }
     if (n < 0) {
         return 1;
     }

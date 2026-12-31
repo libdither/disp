@@ -1,0 +1,37 @@
+{
+  "case_id": "sha256:disp:disp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 25,
+      "summary": "parse_u64 does not validate digits or reject empty/zero arguments (empty string parses as 0 and hashes a 0-byte message rather than defaulting to 64)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 195,
+      "summary": "U64.shl(n, U_13) wraps modulo 2^64 for n >= 2^51 (inherent to FIPS 180-4's 64-bit message bit length)."
+    }
+  ],
+  "rationale": "All 64 SHA-256 K constants and 8 initial H words match FIPS 180-4, every 32-bit word is properly narrowed with MASK before rotation and accumulation, and all WordBuf accesses stay within 0..136. Only CLI argument validation is absent.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "b8b41dccb9b6bfc8792a101df92d0bf07b6949264ca6b7cc08119de3969babe9"
+}

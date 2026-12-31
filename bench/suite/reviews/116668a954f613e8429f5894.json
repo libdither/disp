@@ -1,0 +1,43 @@
+{
+  "case_id": "revcomp:lean4:lean:verified:verified",
+  "p_defect": 0.94,
+  "confidence": 0.97,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.66,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.8,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.9
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 92,
+      "summary": "compTable_get_eq covers byte lookup, but flushSeq is an independent reverse walk. No theorem relates it and the main parser to revcompList, including header order, line wrapping and buffer flushes."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 128,
+      "summary": "Header scanning ends only at LF, while the oracle also splits at bare CR. For input >h\\rA\\r the entire input is echoed as a header instead of emitting >h\\rT\\n. Ordinary LF and CRLF headers avoid this case."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 140,
+      "summary": "A bare CR is discarded without ending the sequence line. In >a\\nA\\r>b\\nC\\n the second header is consumed as sequence data rather than starting another section."
+    }
+  ],
+  "rationale": "The table is derived from compByte and the lookup proof uses that same table. The list proofs do not cover the streaming driver, which diverges from the oracle on CR-only boundaries. This edge case is outside the usual LF-only generator output.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "b12eb3f9b04bf20e37d635a11238e2b9fc4048d605353d25c93f28d7b56713fe"
+}

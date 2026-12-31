@@ -1,0 +1,232 @@
+// Fully unrolled constant-index pure safe Disp CLBG `n-body` (zero inner loops per step)
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/f64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let PI := 3.141592653589793
+raw let SM := 4.0 *. PI *. PI
+raw let DPY := 365.24
+
+raw let set_body := {b, base, x, y, z, vx, vy, vz, m} => {
+	let b1 := Array.set(b, base, x)
+	let b2 := Array.set(b1, base + 1u, y)
+	let b3 := Array.set(b2, base + 2u, z)
+	let b4 := Array.set(b3, base + 3u, vx)
+	let b5 := Array.set(b4, base + 4u, vy)
+	let b6 := Array.set(b5, base + 5u, vz)
+	Array.set(b6, base + 6u, m)
+}
+
+raw let rec mom_sum := {b, i7, off, acc} =>
+	if (U64.eq(i7, 35u)) { acc }
+	else { mom_sum(b, i7 + 7u, off, acc +. Array.get(b, i7 + off) *. Array.get(b, i7 + 6u)) }
+
+raw let init_buf := {b} => {
+	let b1 := set_body(b, 7u,
+		4.84143144246472090e+00, -1.16032004402742839e+00, -1.03622044471123109e-01,
+		1.66007664274403694e-03 *. DPY, 7.69901118419740425e-03 *. DPY, -6.90460016972063023e-05 *. DPY,
+		9.54791938424326609e-04 *. SM)
+	let b2 := set_body(b1, 14u,
+		8.34336671824457987e+00, 4.12479856412430479e+00, -4.03523417114321381e-01,
+		-2.76742510726862411e-03 *. DPY, 4.99852801234917238e-03 *. DPY, 2.30417297573763929e-05 *. DPY,
+		2.85885980666130812e-04 *. SM)
+	let b3 := set_body(b2, 21u,
+		1.28943695621391310e+01, -1.51111514016986312e+01, -2.23307578892655734e-01,
+		2.96460137564761618e-03 *. DPY, 2.37847173959480950e-03 *. DPY, -2.96589568540237556e-05 *. DPY,
+		4.36624404335156298e-05 *. SM)
+	let b4 := set_body(b3, 28u,
+		1.53796971148509165e+01, -2.59193146099879641e+01, 1.79258772950371181e-01,
+		2.68067772490389322e-03 *. DPY, 1.62824170038242295e-03 *. DPY, -9.51592254519715870e-05 *. DPY,
+		5.15138902046611451e-05 *. SM)
+	let px := mom_sum(b4, 7u, 3u, 0.0)
+	let py := mom_sum(b4, 7u, 4u, 0.0)
+	let pz := mom_sum(b4, 7u, 5u, 0.0)
+	set_body(b4, 0u, 0.0, 0.0, 0.0, -.(px /. SM), -.(py /. SM), -.(pz /. SM), SM)
+}
+
+// Body 0 vs bodies 1, 2, 3, 4 (all constant offsets, hoisted body-0 scalars) + drift body 0.
+raw let step_b0 := {b} => {
+	let x0 := Array.get(b, 0u); let y0 := Array.get(b, 1u); let z0 := Array.get(b, 2u)
+	let vx0 := Array.get(b, 3u); let vy0 := Array.get(b, 4u); let vz0 := Array.get(b, 5u)
+	let m0 := Array.get(b, 6u)
+	// (0, 1)
+	let dx1 := x0 -. Array.get(b, 7u); let dy1 := y0 -. Array.get(b, 8u); let dz1 := z0 -. Array.get(b, 9u)
+	let d21 := dx1 *. dx1 +. dy1 *. dy1 +. dz1 *. dz1
+	let g1 := 0.01 /. (d21 *. F64.sqrt(d21))
+	let a1 := Array.get(b, 13u) *. g1; let c1 := m0 *. g1
+	let vx0a := vx0 -. dx1 *. a1; let vy0a := vy0 -. dy1 *. a1; let vz0a := vz0 -. dz1 *. a1
+	let b1 := Array.set(b, 10u, Array.get(b, 10u) +. dx1 *. c1)
+	let b2 := Array.set(b1, 11u, Array.get(b1, 11u) +. dy1 *. c1)
+	let b3 := Array.set(b2, 12u, Array.get(b2, 12u) +. dz1 *. c1)
+	// (0, 2)
+	let dx2 := x0 -. Array.get(b3, 14u); let dy2 := y0 -. Array.get(b3, 15u); let dz2 := z0 -. Array.get(b3, 16u)
+	let d22 := dx2 *. dx2 +. dy2 *. dy2 +. dz2 *. dz2
+	let g2 := 0.01 /. (d22 *. F64.sqrt(d22))
+	let a2 := Array.get(b3, 20u) *. g2; let c2 := m0 *. g2
+	let vx0b := vx0a -. dx2 *. a2; let vy0b := vy0a -. dy2 *. a2; let vz0b := vz0a -. dz2 *. a2
+	let b4 := Array.set(b3, 17u, Array.get(b3, 17u) +. dx2 *. c2)
+	let b5 := Array.set(b4, 18u, Array.get(b4, 18u) +. dy2 *. c2)
+	let b6 := Array.set(b5, 19u, Array.get(b5, 19u) +. dz2 *. c2)
+	// (0, 3)
+	let dx3 := x0 -. Array.get(b6, 21u); let dy3 := y0 -. Array.get(b6, 22u); let dz3 := z0 -. Array.get(b6, 23u)
+	let d23 := dx3 *. dx3 +. dy3 *. dy3 +. dz3 *. dz3
+	let g3 := 0.01 /. (d23 *. F64.sqrt(d23))
+	let a3 := Array.get(b6, 27u) *. g3; let c3 := m0 *. g3
+	let vx0c := vx0b -. dx3 *. a3; let vy0c := vy0b -. dy3 *. a3; let vz0c := vz0b -. dz3 *. a3
+	let b7 := Array.set(b6, 24u, Array.get(b6, 24u) +. dx3 *. c3)
+	let b8 := Array.set(b7, 25u, Array.get(b7, 25u) +. dy3 *. c3)
+	let b9 := Array.set(b8, 26u, Array.get(b8, 26u) +. dz3 *. c3)
+	// (0, 4)
+	let dx4 := x0 -. Array.get(b9, 28u); let dy4 := y0 -. Array.get(b9, 29u); let dz4 := z0 -. Array.get(b9, 30u)
+	let d24 := dx4 *. dx4 +. dy4 *. dy4 +. dz4 *. dz4
+	let g4 := 0.01 /. (d24 *. F64.sqrt(d24))
+	let a4 := Array.get(b9, 34u) *. g4; let c4 := m0 *. g4
+	let vx0d := vx0c -. dx4 *. a4; let vy0d := vy0c -. dy4 *. a4; let vz0d := vz0c -. dz4 *. a4
+	let b10 := Array.set(b9, 31u, Array.get(b9, 31u) +. dx4 *. c4)
+	let b11 := Array.set(b10, 32u, Array.get(b10, 32u) +. dy4 *. c4)
+	let b12 := Array.set(b11, 33u, Array.get(b11, 33u) +. dz4 *. c4)
+	// Write back & drift body 0
+	let b13 := Array.set(b12, 3u, vx0d)
+	let b14 := Array.set(b13, 4u, vy0d)
+	let b15 := Array.set(b14, 5u, vz0d)
+	let b16 := Array.set(b15, 0u, x0 +. 0.01 *. vx0d)
+	let b17 := Array.set(b16, 1u, y0 +. 0.01 *. vy0d)
+	Array.set(b17, 2u, z0 +. 0.01 *. vz0d)
+}
+
+// Body 1 vs bodies 2, 3, 4 + drift body 1.
+raw let step_b1 := {b} => {
+	let x1 := Array.get(b, 7u); let y1 := Array.get(b, 8u); let z1 := Array.get(b, 9u)
+	let vx1 := Array.get(b, 10u); let vy1 := Array.get(b, 11u); let vz1 := Array.get(b, 12u)
+	let m1 := Array.get(b, 13u)
+	// (1, 2)
+	let dx2 := x1 -. Array.get(b, 14u); let dy2 := y1 -. Array.get(b, 15u); let dz2 := z1 -. Array.get(b, 16u)
+	let d22 := dx2 *. dx2 +. dy2 *. dy2 +. dz2 *. dz2
+	let g2 := 0.01 /. (d22 *. F64.sqrt(d22))
+	let a2 := Array.get(b, 20u) *. g2; let c2 := m1 *. g2
+	let vx1a := vx1 -. dx2 *. a2; let vy1a := vy1 -. dy2 *. a2; let vz1a := vz1 -. dz2 *. a2
+	let b1 := Array.set(b, 17u, Array.get(b, 17u) +. dx2 *. c2)
+	let b2 := Array.set(b1, 18u, Array.get(b1, 18u) +. dy2 *. c2)
+	let b3 := Array.set(b2, 19u, Array.get(b2, 19u) +. dz2 *. c2)
+	// (1, 3)
+	let dx3 := x1 -. Array.get(b3, 21u); let dy3 := y1 -. Array.get(b3, 22u); let dz3 := z1 -. Array.get(b3, 23u)
+	let d23 := dx3 *. dx3 +. dy3 *. dy3 +. dz3 *. dz3
+	let g3 := 0.01 /. (d23 *. F64.sqrt(d23))
+	let a3 := Array.get(b3, 27u) *. g3; let c3 := m1 *. g3
+	let vx1b := vx1a -. dx3 *. a3; let vy1b := vy1a -. dy3 *. a3; let vz1b := vz1a -. dz3 *. a3
+	let b4 := Array.set(b3, 24u, Array.get(b3, 24u) +. dx3 *. c3)
+	let b5 := Array.set(b4, 25u, Array.get(b4, 25u) +. dy3 *. c3)
+	let b6 := Array.set(b5, 26u, Array.get(b5, 26u) +. dz3 *. c3)
+	// (1, 4)
+	let dx4 := x1 -. Array.get(b6, 28u); let dy4 := y1 -. Array.get(b6, 29u); let dz4 := z1 -. Array.get(b6, 30u)
+	let d24 := dx4 *. dx4 +. dy4 *. dy4 +. dz4 *. dz4
+	let g4 := 0.01 /. (d24 *. F64.sqrt(d24))
+	let a4 := Array.get(b6, 34u) *. g4; let c4 := m1 *. g4
+	let vx1c := vx1b -. dx4 *. a4; let vy1c := vy1b -. dy4 *. a4; let vz1c := vz1b -. dz4 *. a4
+	let b7 := Array.set(b6, 31u, Array.get(b6, 31u) +. dx4 *. c4)
+	let b8 := Array.set(b7, 32u, Array.get(b7, 32u) +. dy4 *. c4)
+	let b9 := Array.set(b8, 33u, Array.get(b8, 33u) +. dz4 *. c4)
+	// Write back & drift body 1
+	let b10 := Array.set(b9, 10u, vx1c)
+	let b11 := Array.set(b10, 11u, vy1c)
+	let b12 := Array.set(b11, 12u, vz1c)
+	let b13 := Array.set(b12, 7u, x1 +. 0.01 *. vx1c)
+	let b14 := Array.set(b13, 8u, y1 +. 0.01 *. vy1c)
+	Array.set(b14, 9u, z1 +. 0.01 *. vz1c)
+}
+
+// Pairs (2,3), (2,4), (3,4) + drift bodies 2, 3, 4.
+raw let step_b23 := {b} => {
+	let x2 := Array.get(b, 14u); let y2 := Array.get(b, 15u); let z2 := Array.get(b, 16u)
+	let vx2 := Array.get(b, 17u); let vy2 := Array.get(b, 18u); let vz2 := Array.get(b, 19u)
+	let m2 := Array.get(b, 20u)
+	let x3 := Array.get(b, 21u); let y3 := Array.get(b, 22u); let z3 := Array.get(b, 23u)
+	let vx3 := Array.get(b, 24u); let vy3 := Array.get(b, 25u); let vz3 := Array.get(b, 26u)
+	let m3 := Array.get(b, 27u)
+	let x4 := Array.get(b, 28u); let y4 := Array.get(b, 29u); let z4 := Array.get(b, 30u)
+	let vx4 := Array.get(b, 31u); let vy4 := Array.get(b, 32u); let vz4 := Array.get(b, 33u)
+	let m4 := Array.get(b, 34u)
+	// (2, 3)
+	let dx23 := x2 -. x3; let dy23 := y2 -. y3; let dz23 := z2 -. z3
+	let d23 := dx23 *. dx23 +. dy23 *. dy23 +. dz23 *. dz23
+	let g23 := 0.01 /. (d23 *. F64.sqrt(d23))
+	let a23 := m3 *. g23; let c23 := m2 *. g23
+	let vx2a := vx2 -. dx23 *. a23; let vy2a := vy2 -. dy23 *. a23; let vz2a := vz2 -. dz23 *. a23
+	let vx3a := vx3 +. dx23 *. c23; let vy3a := vy3 +. dy23 *. c23; let vz3a := vz3 +. dz23 *. c23
+	// (2, 4)
+	let dx24 := x2 -. x4; let dy24 := y2 -. y4; let dz24 := z2 -. z4
+	let d24 := dx24 *. dx24 +. dy24 *. dy24 +. dz24 *. dz24
+	let g24 := 0.01 /. (d24 *. F64.sqrt(d24))
+	let a24 := m4 *. g24; let c24 := m2 *. g24
+	let vx2b := vx2a -. dx24 *. a24; let vy2b := vy2a -. dy24 *. a24; let vz2b := vz2a -. dz24 *. a24
+	let vx4a := vx4 +. dx24 *. c24; let vy4a := vy4 +. dy24 *. c24; let vz4a := vz4 +. dz24 *. c24
+	// (3, 4)
+	let dx34 := x3 -. x4; let dy34 := y3 -. y4; let dz34 := z3 -. z4
+	let d34 := dx34 *. dx34 +. dy34 *. dy34 +. dz34 *. dz34
+	let g34 := 0.01 /. (d34 *. F64.sqrt(d34))
+	let a34 := m4 *. g34; let c34 := m3 *. g34
+	let vx3b := vx3a -. dx34 *. a34; let vy3b := vy3a -. dy34 *. a34; let vz3b := vz3a -. dz34 *. a34
+	let vx4b := vx4a +. dx34 *. c34; let vy4b := vy4a +. dy34 *. c34; let vz4b := vz4a +. dz34 *. c34
+	// Write back & drift bodies 2, 3, 4
+	let b1 := Array.set(b, 17u, vx2b); let b2 := Array.set(b1, 18u, vy2b); let b3 := Array.set(b2, 19u, vz2b)
+	let b4 := Array.set(b3, 14u, x2 +. 0.01 *. vx2b); let b5 := Array.set(b4, 15u, y2 +. 0.01 *. vy2b); let b6 := Array.set(b5, 16u, z2 +. 0.01 *. vz2b)
+	let b7 := Array.set(b6, 24u, vx3b); let b8 := Array.set(b7, 25u, vy3b); let b9 := Array.set(b8, 26u, vz3b)
+	let b10 := Array.set(b9, 21u, x3 +. 0.01 *. vx3b); let b11 := Array.set(b10, 22u, y3 +. 0.01 *. vy3b); let b12 := Array.set(b11, 23u, z3 +. 0.01 *. vz3b)
+	let b13 := Array.set(b12, 31u, vx4b); let b14 := Array.set(b13, 32u, vy4b); let b15 := Array.set(b14, 33u, vz4b)
+	let b16 := Array.set(b15, 28u, x4 +. 0.01 *. vx4b); let b17 := Array.set(b16, 29u, y4 +. 0.01 *. vy4b)
+	Array.set(b17, 30u, z4 +. 0.01 *. vz4b)
+}
+
+raw let rec step_n := {b, k} =>
+	if (U64.is_zero(k)) { b }
+	else {
+		let b1 := step_b0(b)
+		let b2 := step_b1(b1)
+		let b3 := step_b23(b2)
+		step_n(b3, k - 1u)
+	}
+
+raw let rec pe_j := {b, i7, j7, acc} =>
+	if (U64.eq(j7, 35u)) { acc }
+	else {
+		let dx := Array.get(b, i7) -. Array.get(b, j7)
+		let dy := Array.get(b, i7 + 1u) -. Array.get(b, j7 + 1u)
+		let dz := Array.get(b, i7 + 2u) -. Array.get(b, j7 + 2u)
+		let d := F64.sqrt(dx *. dx +. dy *. dy +. dz *. dz)
+		let mm := Array.get(b, i7 + 6u) *. Array.get(b, j7 + 6u)
+		pe_j(b, i7, j7 + 7u, acc -. mm /. d)
+	}
+
+raw let rec energy := {b, i7, acc} =>
+	if (U64.eq(i7, 35u)) { acc }
+	else {
+		let vx := Array.get(b, i7 + 3u)
+		let vy := Array.get(b, i7 + 4u)
+		let vz := Array.get(b, i7 + 5u)
+		let ke := 0.5 *. Array.get(b, i7 + 6u) *. (vx *. vx +. vy *. vy +. vz *. vz)
+		energy(b, i7 + 7u, pe_j(b, i7, i7 + 7u, acc +. ke))
+	}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (e0, e1) := Array.with_zeros(35u, {b} => {
+		let b0 := init_buf(b)
+		let e0 := energy(b0, 0u, 0.0)
+		let b1 := step_n(b0, n)
+		(e0, energy(b1, 0u, 0.0))
+	})
+	raw_str_concat([Bytes.fmt_f64(e0, 9u), [10], Bytes.fmt_f64(e1, 9u), [10]])
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "1000" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

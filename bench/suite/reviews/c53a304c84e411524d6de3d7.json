@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:scheme:chez:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 148,
+      "summary": "At N=6100000000 the IDs alone exceed the unsigned 64-bit sum range. The array walk masks that sum while the reference keeps it exact."
+    }
+  ],
+  "rationale": "The ordered pair lists preserve the generated key order and the serializer checks equality before hashing the ASCII output. The specified 64-bit sum and the oracle's unlimited sum disagree for extremely large documents.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "915ee93a337b8b1e127f3553d44891f1954f17f92dd69f8470ca71ebf276f67e"
+}

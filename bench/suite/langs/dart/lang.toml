@@ -1,0 +1,102 @@
+id = "dart"
+label = "Dart"
+family = "compiled-gc"
+safety_tier = 2
+runtime_kind = "aot"
+source_extensions = [".dart"]
+nix_shell = "dart"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "dart:ffi",
+    "dart:isolate",
+    "Process\\.run",
+    "Process\\.start",
+]
+idiomatic_safe_ban = [
+    "dart:ffi",
+    "Process\\.run",
+    "Process\\.start",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libdl\\.so",
+    "libpthread\\.so",
+    "libicuuc\\.so",
+    "libz\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libdl\\.so",
+    "libpthread\\.so",
+    "libicuuc\\.so",
+    "libz\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.dart_aot]
+label = "Dart (AOT native)"
+binary = "dart"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["dart", "--version"]
+cache_env = { DART_SUPPRESS_ANALYTICS = "true", HOME = "{build_dir}/home" }
+
+[backends.dart_aot.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 1500000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.dart_aot.profiles.check]
+kind = "check"
+build_cmd = ["dart", "compile", "kernel", "{src}", "-o", "{build_dir}/check.dill"]
+
+[backends.dart_aot.profiles.dev]
+kind = "compile"
+build_cmd = ["dart", "compile", "kernel", "{src}", "-o", "{out}"]
+run_cmd = ["dartvm", "{out}"]
+
+[backends.dart_aot.profiles.opt]
+kind = "compile"
+build_cmd = ["dart", "compile", "exe", "{src}", "-o", "{out}"]
+run_cmd = ["{out}"]
+
+[backends.dart_jit]
+label = "Dart VM (JIT)"
+binary = "dartvm"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["dartvm", "--version"]
+cache_env = { DART_SUPPRESS_ANALYTICS = "true", HOME = "{build_dir}/home" }
+
+[backends.dart_jit.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 1600000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.dart_jit.profiles.check]
+kind = "check"
+build_cmd = ["dart", "compile", "kernel", "{src}", "-o", "{build_dir}/check.dill"]
+
+[backends.dart_jit.profiles.opt]
+kind = "interp"
+run_cmd = ["dartvm", "{src}"]
+run_jit_warmup_cmd = ["dartvm", "{src}", "{task_args}"]

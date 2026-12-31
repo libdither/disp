@@ -51,8 +51,8 @@ static void die_usage(const char *msg) {
     fprintf(stderr, "measure: %s\n", msg);
     fprintf(stderr,
             "usage: measure [--pad N] [--stdin P] [--stdout P] [--stderr P] "
-            "[--cwd D] [--fadvise P]... [--pmu] [--pmu-extended] [--timeout SEC] "
-            "[--cgroup-peak] -- <cmd> [args...]\n");
+            "[--cwd D] [--fadvise P]... [--pmu] [--pmu-group core4|aux4|core6|ext] "
+            "[--pmu-extended] [--timeout SEC] [--cgroup-peak] -- <cmd> [args...]\n");
     exit(2);
 }
 
@@ -265,6 +265,9 @@ int main(int argc, char **argv) {
     const char *cwd_path = NULL;
     bool use_pmu = false;
     bool use_pmu_ext = false;
+    // PMU hardware counter group: 0=core4 (non-multiplexed 4-PMC default),
+    // 1=aux4 (non-multiplexed partner group), 2=core6 (legacy 6-counter group).
+    int pmu_group = 0;
     bool want_cgroup_peak = false;
     double timeout_sec = 0.0;
 
@@ -307,8 +310,28 @@ int main(int argc, char **argv) {
             fadvise_paths[fadvise_len++] = argv[++i];
         } else if (strcmp(arg, "--pmu") == 0) {
             use_pmu = true;
+        } else if (strcmp(arg, "--pmu-group") == 0) {
+            if (i + 1 >= argc) die_usage("missing --pmu-group value");
+            const char *g = argv[++i];
+            use_pmu = true;
+            if (strcmp(g, "core4") == 0) {
+                pmu_group = 0;
+                use_pmu_ext = false;
+            } else if (strcmp(g, "aux4") == 0) {
+                pmu_group = 1;
+                use_pmu_ext = false;
+            } else if (strcmp(g, "core6") == 0) {
+                pmu_group = 2;
+                use_pmu_ext = false;
+            } else if (strcmp(g, "ext") == 0) {
+                pmu_group = 2;
+                use_pmu_ext = true;
+            } else {
+                die_usage("invalid --pmu-group (expected core4, aux4, core6, or ext)");
+            }
         } else if (strcmp(arg, "--pmu-extended") == 0) {
             use_pmu = true;
+            pmu_group = 2;
             use_pmu_ext = true;
         } else if (strcmp(arg, "--cgroup-peak") == 0) {
             want_cgroup_peak = true;
@@ -433,13 +456,21 @@ int main(int argc, char **argv) {
 
 #ifdef __linux__
     if (use_pmu && ready_n == 1) {
-        // Core 6 hardware counters (fit natively on 6-PMC Zen/Intel cores with zero multiplexing).
-        pmu_fds[PMU_INSTRUCTIONS]        = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS, &hw_first_err);
-        pmu_fds[PMU_CYCLES]              = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES, &hw_first_err);
-        pmu_fds[PMU_BRANCH_INSTRUCTIONS] = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_INSTRUCTIONS, &hw_first_err);
-        pmu_fds[PMU_BRANCH_MISSES]       = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_MISSES, &hw_first_err);
-        pmu_fds[PMU_CACHE_REFERENCES]    = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_REFERENCES, &hw_first_err);
-        pmu_fds[PMU_CACHE_MISSES]        = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_MISSES, &hw_first_err);
+        // 4-PMC non-multiplexed groups fit natively even when NMI watchdog reserves a PMC slot.
+        pmu_fds[PMU_INSTRUCTIONS] = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS, &hw_first_err);
+        pmu_fds[PMU_CYCLES]       = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES, &hw_first_err);
+        if (pmu_group == 0) {
+            pmu_fds[PMU_BRANCH_MISSES] = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_MISSES, &hw_first_err);
+            pmu_fds[PMU_CACHE_MISSES]  = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_MISSES, &hw_first_err);
+        } else if (pmu_group == 1) {
+            pmu_fds[PMU_BRANCH_INSTRUCTIONS] = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_INSTRUCTIONS, &hw_first_err);
+            pmu_fds[PMU_CACHE_REFERENCES]    = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_REFERENCES, &hw_first_err);
+        } else {
+            pmu_fds[PMU_BRANCH_INSTRUCTIONS] = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_INSTRUCTIONS, &hw_first_err);
+            pmu_fds[PMU_BRANCH_MISSES]       = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_MISSES, &hw_first_err);
+            pmu_fds[PMU_CACHE_REFERENCES]    = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_REFERENCES, &hw_first_err);
+            pmu_fds[PMU_CACHE_MISSES]        = open_pmu_counter(child, PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_MISSES, &hw_first_err);
+        }
 
         // Optional extended microarch counters (may multiplex on <10-PMC CPUs; coverage reported).
         if (use_pmu_ext) {
@@ -462,6 +493,7 @@ int main(int argc, char **argv) {
 #else
     (void)use_pmu;
     (void)use_pmu_ext;
+    (void)pmu_group;
 #endif
 
     g_child_pgid = child;

@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:ada:gnat:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.9,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 20,
+      "summary": "For FASTA N=212,000,000 the stream is 2,155,333,411 bytes. Result exceeds GNAT's Natural length limit even though every individual sequence fits."
+    }
+  ],
+  "rationale": "The translation table covers both cases and the scan preserves header terminators while removing sequence line endings. Reverse traversal flushes both complete and partial rows. The implementation requires all records to fit one string.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "2f25f17bdf96434b6c9dae264d7f3d5aaf767381566d3a3e1c4fba296961994f"
+}

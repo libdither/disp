@@ -106,14 +106,14 @@ fn advance(bodies: &mut [Body; 5], dt: f64) {
             let dist = dsq.sqrt();
             let mag = dt / (dsq * dist);
 
-            let dmj = bodies[j].mass * mag;
-            let dmi = bodies[i].mass * mag;
-            bodies[i].vx -= dx * dmj;
-            bodies[i].vy -= dy * dmj;
-            bodies[i].vz -= dz * dmj;
-            bodies[j].vx += dx * dmi;
-            bodies[j].vy += dy * dmi;
-            bodies[j].vz += dz * dmi;
+            let mj = bodies[j].mass;
+            let mi = bodies[i].mass;
+            bodies[i].vx -= (dx * mj) * mag;
+            bodies[i].vy -= (dy * mj) * mag;
+            bodies[i].vz -= (dz * mj) * mag;
+            bodies[j].vx += (dx * mi) * mag;
+            bodies[j].vy += (dy * mi) * mag;
+            bodies[j].vz += (dz * mi) * mag;
         }
     }
     for b in bodies.iter_mut() {

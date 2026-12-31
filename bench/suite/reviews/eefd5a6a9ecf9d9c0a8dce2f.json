@@ -1,0 +1,31 @@
+{
+  "case_id": "graph_scc:python:cpython:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 72,
+      "summary": "Does not validate positive N at line 87; N <= 0 raises IndexError at dist[0] = 0."
+    }
+  ],
+  "rationale": "Xorshift64 graph construction, iterative Tarjan SCC traversal, and heapq Dijkstra match the specification and oracle with arbitrary-precision integers masked modulo 2^64. Only non-positive N handling is unguarded.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e3733820d95143cb9d6b31c06ed30b421c712367f7eee7f2c1d902da3931581b"
+}

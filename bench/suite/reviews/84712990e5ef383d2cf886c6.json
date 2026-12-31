@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:python:cpython:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Python loop checks exactly 50 norms from the first iterate using the oracle operation order. Every row starts with an empty accumulator and shifts partial bytes into the high bits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e37b34b1d4c9748024f7f7480fa600d0514d4e4ac91d9afbd643d68f14f5ef0a"
+}

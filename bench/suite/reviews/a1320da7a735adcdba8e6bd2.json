@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:zig:zig:opt:strict-algo",
+  "p_defect": 0.92,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.92,
+    "edge_cases": 0.89,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "At i=j=2147483648 the product (i+j)(i+j+1) overflows u64 and traps in ReleaseSafe."
+    }
+  ],
+  "rationale": "The ten alternating products, summation order and final ratio match the oracle. The triangular index multiplies before halving, so very large dimensions can overflow even when the quotient fits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "abe940397e0d6f1e3a2ed7e96605d038babc9a30bc81f376774aba0229326cea"
+}

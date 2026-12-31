@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "2f302f07b79fdb198150ccc8",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:crystal:crystal:opt:strict-algo",
+  "task": "coro",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "dfda08b80ec112ccf919aec2dbb4fdc57f4bdfa583dc09c2dd077b7df45e794b",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.22,
+  "confidence": 0.86,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 15,
+      "summary": "Each filter spawns a Crystal fiber (8 MiB mmap stack + guard page) that is never closed or torn down, and line 28 spawns an extra unused filter after the N-th prime; on Linux this exhausts vm.max_map_count around N ~ 32,000."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 2,
+      "summary": "Channel(Int32) and the Int32 counter i (line 4) overflow Int32 if prime candidates exceed 2^31 - 1, though fiber limits are reached far earlier."
+    }
+  ],
+  "rationale": "The unbuffered single-producer/single-consumer Channel pipeline faithfully implements McIlroy's daisy-chained prime sieve and avoids closure-capture races via method parameters. However, spawning one never-terminated fiber per prime (plus an extra trailing filter on line 28) risks hitting OS VMA limits at large N, and Int32 caps candidate values."
+}

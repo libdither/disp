@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:go:go:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The direct lookup and recency links stay in sync when replacing the tail. Signed 16-bit links cover the sentinel and all 256 slots, and uint64 state and checksum wrap as specified.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "6ad8828df539f0a866e720d622293a988cb68596fe6f0afe624ef9454947b3d8"
+}

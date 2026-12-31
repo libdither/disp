@@ -1,0 +1,182 @@
+id = "commonlisp"
+label = "Common Lisp"
+family = "functional"
+safety_tier = 1
+runtime_kind = "aot"
+source_extensions = [".lisp", ".cl", ".lsp"]
+nix_shell = "commonlisp"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "sb-ext:run-program",
+    "uiop:run-program",
+    "sb-alien:",
+    "\\bcffi:",
+    "sb-thread:",
+    "cl-ppcre:",
+    "sb-sys:sap",
+    "\\(safety\\s+0\\)",
+]
+idiomatic_safe_ban = [
+    "sb-ext:run-program",
+    "uiop:run-program",
+    "sb-alien:",
+    "\\bcffi:",
+    "sb-sys:sap",
+    "\\(safety\\s+0\\)",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.sbcl]
+label = "Common Lisp (SBCL)"
+binary = "sbcl"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["sbcl", "--version"]
+cache_env = {}
+
+[backends.sbcl.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.sbcl.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "dev",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "sbcl", "--noinform", "--no-userinit", "--no-sysinit",
+    "--non-interactive", "--disable-debugger",
+    "--load", "{out}", "--end-toplevel-options",
+]
+
+[backends.sbcl.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "opt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "sbcl", "--noinform", "--no-userinit", "--no-sysinit",
+    "--non-interactive", "--disable-debugger",
+    "--load", "{out}", "--end-toplevel-options",
+]
+
+[backends.sbcl.profiles.max]
+kind = "compile"
+unsafe = true
+ub_checks_enabled = "none"
+aggressive_opt = true
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "max",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "max",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/commonlisp/build_sbcl.py",
+    "--profile", "max",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "sbcl", "--noinform", "--no-userinit", "--no-sysinit",
+    "--non-interactive", "--disable-debugger",
+    "--load", "{out}", "--end-toplevel-options",
+]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "arbitrary-precision"
+race_freedom = "gc-safe-races"
+
+[backends.sbcl.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 380000
+speculative_jit = false
+known_miscompile_class = "low"

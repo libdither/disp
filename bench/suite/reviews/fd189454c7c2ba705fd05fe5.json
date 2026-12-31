@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Word32 holds the largest pre-modulus product, and the strict cumulative comparison selects the oracle bases. The section builders carry the seed across the boundary and matched a full generator period.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "302c19dea1d2e2a3a5f5111b1bad4cc6dc37ea831e106278ef9686c1bddc0fa9"
+}

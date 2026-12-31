@@ -1,0 +1,8 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["tuned"]
+variant = "clbg-python3-3"
+badges = []
+backends = ["cpython", "pypy"]
+profiles = ["opt"]
+# origin: benchmarksgame:fasta-python3-3.html

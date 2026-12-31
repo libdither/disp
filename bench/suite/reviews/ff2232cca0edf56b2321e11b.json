@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:java:jdk:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 25,
+      "severity": "high",
+      "summary": "Reproduced N=357913942 throwing at construction because N \u00d7 6 wraps to -2147483644."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 45,
+      "severity": "medium",
+      "summary": "After prime 2147483647 the signed candidate wraps negative, so the next required prime cannot be emitted correctly."
+    }
+  ],
+  "rationale": "The linked filters reject composites in ascending prime order and the zero case is empty. Large positive inputs can fail even before the first candidate is processed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "6368d0563fffbaa3ac7d77be0c39e85a43843c77c692931468075cdad7ba6970"
+}

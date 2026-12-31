@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "39c96d7fb87884d1f3e98c79",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:haskell:ghc:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "haskell",
+  "backend": "ghc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7a7d4a6c3da78c264567ec86970bd32ac93f526df9ccdf17f1173b15a4c88ff4",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.17,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 42,
+      "summary": "On 64-bit GHC, reading 18446744073709551616 as Int wraps to 0 and selects depth 6."
+    }
+  ],
+  "rationale": "Strict child fields force construction and the separate traversal counts both children. The compiler options inhibit sharing across iterations, but reading an unbounded depth into Int can silently wrap."
+}

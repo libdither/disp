@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "151075d45c84ed211752da41",
+  "model_id": "gemini-4-neon",
+  "case_id": "fasta:perl:perl:opt:strict-algo",
+  "task": "fasta",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "2cc8b5824cc138b546b77e2c0dae7fa68803f659a335bb496d13b184c37f9092",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Sets `binmode STDOUT`, uses the exact 287-byte ALU string, probability tables, IEEE-754 LUT adjustment loop, continuous PRNG seed passed by reference, and 60-byte line wrapping matching the oracle."
+}

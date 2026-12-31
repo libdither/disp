@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "plb-1"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: plb:binarytrees/1.rb

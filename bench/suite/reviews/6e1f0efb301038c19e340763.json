@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 111,
+      "summary": "Unchecked 'read s :: Integer' throws on empty argv[1]."
+    }
+  ],
+  "rationale": "ST-monad array-backed DLL and lookup table implement O(1) get/put/evict with exact Word64/Word32 wrapping arithmetic and MRU-to-LRU checksum walk. Only minor gap is empty-string CLI parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "023b780f375583aa2fda960f06c7ef4d6b97625e16e4c406f1bb7cd208c6c98c"
+}

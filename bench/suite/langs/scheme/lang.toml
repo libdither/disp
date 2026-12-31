@@ -1,0 +1,171 @@
+id = "scheme"
+label = "Chez Scheme"
+family = "functional"
+safety_tier = 1
+runtime_kind = "aot"
+source_extensions = [".ss", ".scm", ".sls"]
+nix_shell = "scheme"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "foreign-procedure",
+    "load-shared-object",
+    "\\(system\\b",
+    "open-process-ports",
+    "\\(process\\b",
+    "fork-thread",
+    "optimize-level\\s+3",
+    "#%\\$",
+]
+idiomatic_safe_ban = [
+    "foreign-procedure",
+    "load-shared-object",
+    "\\(system\\b",
+    "open-process-ports",
+    "\\(process\\b",
+    "optimize-level\\s+3",
+    "#%\\$",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.chez]
+label = "Chez Scheme"
+binary = "scheme"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["scheme", "--version"]
+cache_env = {}
+
+[backends.chez.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.chez.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "dev",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["scheme", "--libdirs", "{build_dir}/lib", "--program", "{out}"]
+
+[backends.chez.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "opt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["scheme", "--libdirs", "{build_dir}/lib", "--program", "{out}"]
+
+[backends.chez.profiles.max]
+kind = "compile"
+unsafe = true
+ub_checks_enabled = "none"
+aggressive_opt = true
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "max",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "max",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/scheme/build_chez.py",
+    "--profile", "max",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["scheme", "--libdirs", "{build_dir}/lib", "--program", "{out}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "arbitrary-precision"
+race_freedom = "gc-safe-races"
+
+[backends.chez.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 180000
+speculative_jit = false
+known_miscompile_class = "low"

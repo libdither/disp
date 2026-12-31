@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 250,
+      "summary": "At N=16777216 the initial vector exceeds the BEAM tuple arity limit, so make_tuple fails before the first matrix product."
+    }
+  ],
+  "rationale": "The matrix products use the oracle's ordering and convert indices correctly between tuples and the matrix. Tuple arity imposes a hard upper limit even though the CLI gives no maximum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "9afd6401d80e5038e627756bead950b8e3dd0d809794ff55515a2187079c5996"
+}

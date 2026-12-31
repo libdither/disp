@@ -1,0 +1,49 @@
+{
+  "case_id": "lru:lean4:lean:verified:verified",
+  "p_defect": 0.58,
+  "confidence": 0.9,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.72,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.16
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 1,
+      "summary": "`LruCache` is backed by a singly-linked `List (UInt32 x UInt32)` with O(CAP) linear `listLookup` (line 7) and `listRemove` (line 11), directly violating the task contract requiring an O(1) lookup table plus a doubly-linked recency list."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 61,
+      "summary": "`let evicted := decide (c.entries.length >= cap)` returns `true` on an empty cache when `cap = 0` (not triggered for hardcoded `CAP = 256`, but inaccurate for generic `LruCache 0`)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 70,
+      "summary": "`LruCache.hit_miss_disjoint` (lines 70-72) is a trivial `Option` tautology, while key uniqueness (`NoDup`), LRU-tail eviction correctness, and UTF-8 validity for `String.fromUTF8! bytes` (line 215) are not proved."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 154,
+      "summary": "Counters `hits`, `misses`, and `evictions` are `UInt64` (lines 140-162) and wrap modulo `2^64` for unreachable `N >= 2^64`."
+    }
+  ],
+  "rationale": "All 12 Lean 4 theorems (including capacity preservation through `runSteps` and `runLru`) are proved directly on the executed code and produce oracle-exact stdout for `CAP = 256`. However, executing the O(CAP) `List` model directly violates the specification's explicit requirement for an O(1) lookup table and doubly-linked recency list.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "lru",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "e0a0d3d2d8f4ccf480fb284ef0ca05f0a94fe972031168304aa4af4b65ed3687"
+}

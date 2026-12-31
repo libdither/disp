@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "15852b7f8e59d686b384a493",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:node:bun:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "89112eae4cd3cd8e1f34e51a3c75ae118287d50ee7af227d843dac6e7b2513b7",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.038,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 29,
+      "summary": "For k=2147483647, signed right shift makes the swap count negative. Reaching that prefix requires an infeasibly large permutation enumeration."
+    }
+  ],
+  "rationale": "Each permutation is copied before reversal, and the shift gives the correct number of swaps for feasible lengths. Count resets and sign changes reproduce the oracle, including the two-element case."
+}

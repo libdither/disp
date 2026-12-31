@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "5a6f1cda5fc181d3f288fea1",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:cpp:clangpp:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "cpp",
+  "backend": "clangpp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "016926dcea4ba8d5ce6cd4131401933442073f736dfad894551530b71a23b812",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.035,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.033,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 62,
+      "summary": "At depth parameter N=60 the depth-four sum would be 31 \u00d7 2^60, beyond uint64_t, but the preceding stretch allocation is infeasible."
+    }
+  ],
+  "rationale": "Each child is owned by its parent, and scope exit releases each temporary after its recursive check. The shift is bounded and the residual total limit lies beyond addressable tree sizes."
+}

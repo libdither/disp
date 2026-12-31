@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "n_calibration_cases": 50,
+  "per_model": {
+    "gemini-4-neon": {
+      "n_cases": 50,
+      "raw_brier": 0.0013,
+      "oof_brier": 0.0007,
+      "raw_ece": 0.0213,
+      "oof_ece": 0.0135,
+      "roc_auc": 1.0,
+      "accuracy_at_0_5": 1.0,
+      "platt": {
+        "a": 1.1571,
+        "b": -0.0224
+      },
+      "by_category": {
+        "concurrency_determinism": {
+          "n": 7,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        },
+        "edge_cases": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        },
+        "memory_ub": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        },
+        "numeric_overflow_fp": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        },
+        "proof_completeness": {
+          "n": 7,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        },
+        "spec_fidelity": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        }
+      }
+    },
+    "gpt-6.3-astra": {
+      "n_cases": 50,
+      "raw_brier": 0.1667,
+      "oof_brier": 0.1105,
+      "raw_ece": 0.2009,
+      "oof_ece": 0.1436,
+      "roc_auc": 0.936,
+      "accuracy_at_0_5": 0.82,
+      "platt": {
+        "a": 0.442,
+        "b": -0.5409
+      },
+      "by_category": {
+        "concurrency_determinism": {
+          "n": 7,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.0
+        },
+        "edge_cases": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.4
+        },
+        "memory_ub": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.75
+        },
+        "numeric_overflow_fp": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.5
+        },
+        "proof_completeness": {
+          "n": 7,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.25
+        },
+        "spec_fidelity": {
+          "n": 9,
+          "tpr_at_0_5": 1.0,
+          "fpr_at_0_5": 0.2
+        }
+      }
+    }
+  },
+  "panel": {
+    "models": [
+      "gemini-4-neon",
+      "gpt-6.3-astra"
+    ],
+    "n_shared": 50,
+    "brier": 0.0147,
+    "ece": 0.0498,
+    "roc_auc": 1.0,
+    "accuracy_at_0_5": 0.96,
+    "mean_abs_disagreement": 0.2055,
+    "binary_agreement_rate": 0.82,
+    "platt": {
+      "a": 1.2129,
+      "b": -0.1483
+    }
+  }
+}

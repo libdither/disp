@@ -1,0 +1,101 @@
+// Soundness of the certificate check for one block, over an unknown relation "code runs body" that satisfies one law per
+// kind of step, and those laws for actual runs.
+// A lemma binds a parameter only once the next case split needs it; otherwise the split does not reach later types.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use "../wire/block.disp"
+raw open use "../wire/block_sym.disp"
+raw open use "select.disp"
+raw open use "exits.disp"
+// Untyped, so that `block_checks` unfolds here.
+raw open use raw "check.disp"
+raw open use "check_spec.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+/// Proof search only sees the types of functions this file names; without these the statements unfold.
+raw let _folded := [look, value, moves, exec, sym_exec, goal, cond_goal, fits, tg_of, code_of, mach_of, maps_of, code_at, entry_at, strip, stands_at, ends_at, forks, exits, Rest, When, Does]
+
+// ---- 1. One block
+/// Straight-line register writes.
+raw StripsFrom := {k : Tree} => {u : Tree, R : Runs, W : WriteLaw(k, u, R)} -> Strips(k, u, R)
+strip_ok : Open(StripsFrom) := {k} => if (is_leaf(k)) { {_o} => {u, R, W} => {
+	let rec go : {b : Tree, is : Tree, K : Rest(strip(b, is, u), R)} -> R(b, is) := {b, is} =>
+		if let Fork(h, q) = b { if let Fork(d, x) = h {
+			if let Fork(i, rest) = is { if (fits(tg_of(u), i, (d, x))) { {K} => W(i, d, x, q, rest, qed, go(q, rest, K)) } else { {K} => K } } else { {K} => K }
+		} else { {K} => K } } else { {K} => K }
+	go
+} } else { {o} => o }
+
+/// Reaching a block or returning.
+let AtT := {e : Tree, is : Tree, u : Tree, h : Yes(stands_at(e, is, u)), R : Runs, K : ReturnLaw(t, u, R), I : EnterLaw(t, u, R)} -> R(e, is)
+at_ok : AtT := {e, is} =>
+	if let Stem(q) = e {
+		if let Fork(l, bs) = q { {u} => if ((is, bs) == (entry_at(l, u), look(maps_of(u), l))) { {_h, _R, _K, I} => I(l) } else { {h, _R, _K, _I} => h } }
+		else if let Fork(i, rest) = is { if let Stem(x) = q { {_u, h, _R, K, _I} => K(i, x, rest, h) } else { {_u, h, _R, _K, _I} => h } } else { {_u, h, _R, _K, _I} => h }
+	} else { {_u, h, _R, _K, _I} => h }
+raw StandsFrom := {k : Tree} => {u : Tree, R : Runs, K : ReturnLaw(k, u, R), I : EnterLaw(k, u, R)} -> Stands(k, u, R)
+stands_from : Open(StandsFrom) := {k} => if (is_leaf(k)) { {_o} => {u, R, K, I, e, is, h} => as(AtT, at_ok)(e, is, u, h, R, K, I) } else { {o} => o }
+
+let EndT := {b : Tree, is : Tree, u : Tree, h : Yes(ends_at(b, is, u)), R : Runs, J : JumpLaw(t, u, R), A : Stands(t, u, R)} -> R(b, is)
+ends_ok : EndT := {b, is} =>
+	if let Fork(a, q) = b { if let Fork(i, rest) = is { if (is_leaf(a)) { {u} => if (fits(tg_of(u), i, t)) { {h, _R, J, A} => J(i, q, rest, qed, A(q, code_at(goal(i), u), h)) }
+		else { {h, _R, _J, _A} => h } } else { {_u, h, _R, _J, _A} => h } } else { {_u, h, _R, _J, _A} => h } }
+	else { {_u, h, _R, _J, A} => A(b, is, h) }
+raw EndsFrom := {k : Tree} => {u : Tree, R : Runs, J : JumpLaw(k, u, R), A : Stands(k, u, R)} -> Ends(k, u, R)
+ends_from : Open(EndsFrom) := {k} => if (is_leaf(k)) { {_o} => {u, R, J, A, b, is, h} => as(EndT, ends_ok)(b, is, u, h, R, J, A) } else { {o} => o }
+
+let ForkT := {q : Tree, is : Tree, c : Tree, u : Tree, h : Yes(forks(q, c, is, u)), R : Runs, B : BranchLaw(t, u, R), A : Stands(t, u, R), E : Ends(t, u, R)} -> R((t(c), q), is)
+forks_ok : ForkT := {q, is} =>
+	if let Fork(yes, no) = q { if let Fork(i, w) = is { if let Fork(j, more) = w { {c, u} =>
+		if (fits(tg_of(u), (i, j), t((t, c)))) { if (stands_at(yes, code_at(cond_goal(j), u), u)) {
+			{h, _R, B, A, E} => B(i, j, c, yes, no, more, qed, A(yes, code_at(cond_goal(j), u), qed), E(no, more, h))
+		} else { {h, _R, _B, _A, _E} => h } } else { {h, _R, _B, _A, _E} => h }
+	} else { {_c, _u, h, _R, _B, _A, _E} => h } } else { {_c, _u, h, _R, _B, _A, _E} => h } } else { {_c, _u, h, _R, _B, _A, _E} => h }
+raw ForksFrom := {k : Tree} => {u : Tree, R : Runs, B : BranchLaw(k, u, R), A : Stands(k, u, R), E : Ends(k, u, R)} -> Forks(k, u, R)
+forks_from : Open(ForksFrom) := {k} => if (is_leaf(k)) { {_o} => {u, R, B, A, E, q, c, is, h} => as(ForkT, forks_ok)(q, is, c, u, h, R, B, A, E) } else { {o} => o }
+
+/// Any exit.
+let ExitT := {o : Tree, u : Tree, h : Yes(exits(o, u)), R : Runs, E : Ends(t, u, R), X : Forks(t, u, R)} -> Rest(o, R)
+exits_ok : ExitT := {o} => if let Fork(b, is) = o {
+	if let Fork(a, q) = b { if let Stem(c) = a { {_u, h, _R, _E, X} => X(q, c, is, h) } else { {_u, h, _R, E, _X} => E((a, q), is, h) } }
+	else { {_u, h, _R, E, _X} => E(b, is, h) }
+} else { {_u, h, _R, _E, _X} => h }
+raw ExitsFrom := {k : Tree} => {u : Tree, R : Runs, E : Ends(k, u, R), X : Forks(k, u, R)} -> Exits(k, u, R)
+exits_from : Open(ExitsFrom) := {k} => if (is_leaf(k)) { {_o} => {u, R, E, X, o, h} => as(ExitT, exits_ok)(o, u, h, R, E, X) } else { {o} => o }
+
+/// The two halves of `block_checks`.
+raw HalvesT := {k : Tree} => {l : Tree, u : Tree, h : Yes(block_checks(l, u)), R : Runs, S : Strips(k, u, R), X : Exits(k, u, R),
+	Q : Type_0, done : {e : Eq(sym_exec(look(code_of(u), l), look(maps_of(u), l), false), sym_exec(look(mach_of(u), l), t, true)), m : R(look(mach_of(u), l), entry_at(l, u))} -> Q} -> Q
+halves : Open(HalvesT) := {k} => if (is_leaf(k)) { {_o} => {l, u} =>
+	if (sym_exec(look(code_of(u), l), look(maps_of(u), l), false) == sym_exec(look(mach_of(u), l), t, true)) { {h, _R, S, X, _Q, done} => done(qed, S(look(mach_of(u), l), entry_at(l, u), X(strip(look(mach_of(u), l), entry_at(l, u), u), h))) }
+	else { {h, _R, _S, _X, _Q, _done} => h } } else { {o} => o }
+/// All of the above in one theorem.
+raw BlockWith := {k : Tree} => {S : StripsFrom(k), A : StandsFrom(k), E : EndsFrom(k), F : ForksFrom(k), X : ExitsFrom(k), V : HalvesT(k)} -> BlockFits(k)
+block_with : {k : Tree} -> BlockWith(k) := {_k, S, A, E, F, X, V, u, R, W, J, B, K, I, l, h, Q, done} => {
+	let a := A(u, R, K, I)
+	let e := E(u, R, J, a)
+	V(l, u, h, R, S(u, R, W), X(u, R, e, F(u, R, B, a, e)), Q, done)
+}
+block_fits : Open(BlockFits) := {k, o} => as({k : Tree} -> BlockWith(k), block_with)(k, as(Open(StripsFrom), strip_ok)(k, o), as(Open(StandsFrom), stands_from)(k, o),
+	as(Open(EndsFrom), ends_from)(k, o), as(Open(ForksFrom), forks_from)(k, o), as(Open(ExitsFrom), exits_from)(k, o), as(Open(HalvesT), halves)(k, o))
+
+// ---- 2. The laws for actual runs
+/// `Does` stays folded for an unknown body, which keeps the block theorem cheap to apply; this opens it.
+raw DoesAt := {b : Tree, is : Tree, alu : Alu, F : Next, H : Hold, m : Does(b, is, alu, F, H), r : Tree} -> H(is, r, exec(b, r, alu, F))
+does_at : DoesAt := {b} => if let Fork(_h, _q) = b { {_is, _alu, _F, _H, m, r} => m(r) } else if let Stem(_e) = b { {_is, _alu, _F, _H, m, r} => m(r) } else { {_is, _alu, _F, _H, m, r} => m(r) }
+raw WriteRan := {k : Tree} => {alu : Alu, F : Next, H : Hold, u : Tree, O : OpR(k, alu, u, H)} -> WriteLaw(k, u, Ran(alu, F, H))
+write_ran : Open(WriteRan) := {k} => if (is_leaf(k)) { {_o} => {alu, F, H, _u, O, i, d, x, q, rest, f, K, r} => {
+	let r2 := ((d, value(x, look(r), alu)), r)
+	O(i, d, x, rest, r, exec(q, r2, alu, F), f, as(DoesAt, does_at)(q, rest, alu, F, H, K, r2))
+} } else { {o} => o }
+raw JumpRan := {k : Tree} => {alu : Alu, F : Next, H : Hold, u : Tree, J : JmpR(k, u, H)} -> JumpLaw(k, u, Ran(alu, F, H))
+jump_ran : Open(JumpRan) := {k} => if (is_leaf(k)) { {_o} => {alu, F, H, u, J, i, q, rest, f, K, r} => J(i, rest, r, exec(q, r, alu, F), f, as(DoesAt, does_at)(q, code_at(goal(i), u), alu, F, H, K, r)) } else { {o} => o }
+/// A branch runs one arm. It concludes with the folded `Does`, so the undecided branch is split only in here.
+let BranchAt := {alu : Alu, F : Next, H : Hold, c : Tree, yes : Tree, no : Tree, is : Tree, isy : Tree, isn : Tree,
+	step : {r : Tree, w : Tree} -> When(value(c, look(r), alu), H(isy, r, w), H(isn, r, w)) -> H(is, r, w), y : Does(yes, isy, alu, F, H), n : Does(no, isn, alu, F, H)} -> Does((t(c), (yes, no)), is, alu, F, H)
+branch_at : BranchAt := {alu, F, H, c, yes, no, _is, isy, isn, step, y, n, r} =>
+	if (is_leaf(value(c, look(r), alu))) { step(r, exec(yes, r, alu, F), as(DoesAt, does_at)(yes, isy, alu, F, H, y, r)) } else { step(r, exec(no, r, alu, F), as(DoesAt, does_at)(no, isn, alu, F, H, n, r)) }
+raw BranchRan := {k : Tree} => {alu : Alu, F : Next, H : Hold, u : Tree, B : BrR(k, alu, u, H)} -> BranchLaw(k, u, Ran(alu, F, H))
+branch_ran : Open(BranchRan) := {k} => if (is_leaf(k)) { {_o} => {alu, F, H, u, B, i, j, c, yes, no, more, f, Y, N} =>
+	as(BranchAt, branch_at)(alu, F, H, c, yes, no, (i, (j, more)), code_at(cond_goal(j), u), more, {r, w} => B(i, j, c, more, r, w, f), Y, N) } else { {o} => o }
+raw ReturnRan := {k : Tree} => {alu : Alu, F : Next, H : Hold, u : Tree, K : RetR(k, alu, u, H)} -> ReturnLaw(k, u, Ran(alu, F, H))
+return_ran : Open(ReturnRan) := {k} => if (is_leaf(k)) { {_o} => {_alu, _F, _H, _u, K, i, x, rest, f, r} => K(i, rest, r, x, f) } else { {o} => o }

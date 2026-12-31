@@ -1,0 +1,7 @@
+entry = "main.zig"
+sources = ["main.zig"]
+tracks = ["tuned"]
+variant = "simd-par"
+badges = ["simd", "par", "unsafe"]
+backends = ["zig"]
+profiles = ["opt"]

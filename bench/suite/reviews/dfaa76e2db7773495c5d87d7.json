@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.25,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 44,
+      "summary": "Section headers written to `output` on lines 55, 57, and 59 are only flushed to `chunks` inside `emit`'s loop; when `N = 0` (`count = 0L`), `emit` runs zero iterations and all three headers are silently dropped (empty stdout) instead of matching `oracle.solve_bytes(0)`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 55,
+      "summary": "Headers use `output.AppendLine(...)`, emitting platform `Environment.NewLine` (`\\r\\n` on Windows) while sequence lines on line 43 hardcode `'\\n'`, breaking cross-platform byte parity."
+    }
+  ],
+  "rationale": "For all positive N >= 1 on Linux, the F# fasta implementation matches the oracle bit-for-bit and uses `int64` counts to eliminate 32-bit overflow on `5L * n`. However, because headers are buffered into `output` and only flushed inside `emit`, edge input `N = 0` drops all output, and `AppendLine` introduces a platform newline inconsistency.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "1799e96212b83eedfe0c8e9db4d265d6099470d003944cdf236368cbb58c1307"
+}

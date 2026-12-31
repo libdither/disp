@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0896b2d31718e028d3ae5a3e",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:disp:disp:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "e3c8e34e94951ca0f9f2141b6c6cf2b7775b6ca28afc6c616e36f24b4ed0894e",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.36,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.34,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 43,
+      "summary": "For [1,0] the function returns one immediately without running the requested prefix-flip loop. This preserves the output but skips the specified work."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 104,
+      "summary": "The unbounded signed checksum is rendered from only the low 64 bits of the difference. No overflow was established at feasible N."
+    }
+  ],
+  "rationale": "Carrying the first element separately and reversing only the interior gives the correct flip count, including the negative checksum at N=2. The strict track explicitly requires executing the flip loop on every permutation, so bypassing a one-flip permutation is a compliance risk."
+}

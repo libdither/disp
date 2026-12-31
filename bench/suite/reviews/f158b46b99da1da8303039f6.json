@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:c:gcc:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 67,
+      "summary": "atoll has undefined behavior on positive arguments above LLONG_MAX despite a uint64_t loop counter. This is outside practical benchmark lengths."
+    }
+  ],
+  "rationale": "Only linked slots are read and the mapping is cleared before tail reuse. The unsigned checksum and key shifts match the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "1fca2689aeec30b1d93c030971fc2f8fe1cfff873bdf63425961e9bcf1119e43"
+}

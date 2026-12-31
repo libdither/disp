@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "5b94947e42df423048245d79",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:rust:rustc:opt:idiomatic-safe",
+  "task": "nbody",
+  "lang": "rust",
+  "backend": "rustc",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "cb42633955345d0c350063f112f1669d6a3046347b2f2f9cc302f25a2df4d741",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.26,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.11,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.24,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 158,
+      "summary": "A space-padded argument such as ' 0 ' fails the untrimmed integer parser and selects 1000 steps. The oracle accepts zero."
+    }
+  ],
+  "rationale": "Splitting off the first body ensures disjoint mutable references, and the two successive velocity multiplications preserve rounding. A padded numeric argument accepted by the oracle can select the default workload."
+}

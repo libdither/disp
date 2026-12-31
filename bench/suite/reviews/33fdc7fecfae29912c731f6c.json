@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The ALU literal matches all 287 oracle bytes, and the lookup builder corrects both sides of each double-precision threshold. The second generator passes its final seed to the third section and writes exactly the filled bytes plus LF.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "bb8c00a166851a28a10a732312e09ee1d093c70be282a2fcdd0c4949ffbab6f5"
+}

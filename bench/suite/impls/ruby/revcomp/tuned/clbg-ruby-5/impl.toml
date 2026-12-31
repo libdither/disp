@@ -1,0 +1,8 @@
+entry = "main.rb"
+sources = ["main.rb"]
+tracks = ["tuned"]
+variant = "clbg-ruby-5"
+badges = []
+backends = ["ruby"]
+profiles = ["opt"]
+# origin: benchmarksgame:revcomp-ruby-5.html

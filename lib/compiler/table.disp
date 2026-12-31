@@ -1,0 +1,22 @@
+// Table lookups. They live in their own module so that importing code sees them typed, which keeps them folded in
+// proofs about unknown tables.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+let elab_settings := [("seed_depth", 8), ...elab_settings]
+
+/// Entry k of a table, or `none` past its end.
+raw rec row : {k : Tree, xs : Tree, none : Tree} -> Tree :=>
+	if let Fork(_z, j) = k { if let Fork(_x, rest) = xs { row(j, rest, none) } else { none } } else { if let Fork(x, _rest) = xs { x } else { none } }
+/// Entry n of a table that may itself be unknown.
+raw rec field : {tg : Tree, n : Tree} -> Tree :=> if let Fork(h, rest) = tg { if let Fork(_z, j) = n { field(rest, j) } else { h } } else { t }
+/// The value under key k in a list of (key, value) pairs.
+raw rec under : {xs : Tree, k : Tree} -> Tree :=>
+	if let Fork(h, rest) = xs { if let Fork(g, op) = h { if (k == g) { op } else { under(rest, k) } } else { t } } else { t }
+/// Is `seen` the pair of instruction (op, args) and operand `old`, for the instruction tag op under key k?
+raw rec listed : {xs : Tree, k : Tree, seen : Tree, args : Tree, old : Tree} -> Bool :=>
+	if let Fork(h, rest) = xs {
+		if let Fork(g, op) = h { if (k == g) { seen == ((op, args), old) } else { listed(rest, k, seen, args, old) } } else { false }
+	} else { false }
+/// Is k in the list xs?
+raw rec among : {k : Tree, xs : Tree} -> Bool :=> if let Fork(x, rest) = xs { if (k == x) { true } else { among(k, rest) } } else { false }

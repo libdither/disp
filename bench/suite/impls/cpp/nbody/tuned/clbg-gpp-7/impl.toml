@@ -1,0 +1,9 @@
+entry = "main.cpp"
+sources = ["main.cpp"]
+tracks = ["tuned"]
+variant = "clbg-gpp-7"
+badges = ["simd"]
+backends = ["gpp", "clangpp"]
+profiles = ["opt"]
+extra_flags = ["-fomit-frame-pointer", "-march=native"]
+# origin: benchmarksgame:nbody-gpp-7.html

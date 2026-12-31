@@ -1,0 +1,8 @@
+entry = "pidigits.java"
+sources = ["pidigits.java"]
+tracks = ["tuned"]
+variant = "clbg-javavm-1"
+badges = []
+backends = ["jdk"]
+profiles = ["opt"]
+# origin: benchmarksgame:pidigits-javavm-1.html

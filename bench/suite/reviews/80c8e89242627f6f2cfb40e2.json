@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:node:bun:opt:strict-algo",
+  "p_defect": 0.82,
+  "confidence": 0.94,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.62,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.82,
+    "edge_cases": 0.8,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 43,
+      "summary": "At discovery 2^31 the Int32Array entries become negative. The minimum comparisons can then treat later vertices as older ancestors and incorrectly combine or suppress components."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The signed right shift yields a negative parent for insertion index 2147483649 or larger. Such a large heap would read an undefined parent."
+    }
+  ],
+  "rationale": "The generator uses BigInt before reduction and the path lengths for array-sized graphs are exact in Float64. The signed storage of discovery times imposes a smaller limit than the array length permits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "ed51ee329cec87bbc16ed14c6ff78cc0238c0554412519988ba23c0809e43f8a"
+}

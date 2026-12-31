@@ -1,0 +1,37 @@
+{
+  "case_id": "http_loopback:node:bun:opt:strict-algo",
+  "p_defect": 0.8,
+  "confidence": 0.94,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.8,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0.14,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 35,
+      "summary": "The clock starts before promise construction, handler creation and two listener registrations. The actual write is at line 51, so per-request latency includes setup excluded by the specified start point."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 82,
+      "summary": "The PID-derived temporary name is opened with ordinary overwrite semantics. A pre-existing file at that name can be truncated before rename rather than reserving a fresh temporary file."
+    }
+  ],
+  "rationale": "Each connection has one outstanding request and the response check accumulates chunks before comparison. The latency interval includes constructing a promise and registering listeners before sending. The shard selects Bun, which the Node-only implementation manifest excludes from normal suite coverage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "55a579b9e156fb1014b521f791897bc7f09cc4d05efe0849376f253eb753b300"
+}

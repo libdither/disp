@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:java:jdk:opt:strict-algo",
+  "p_defect": 0.36,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.35,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 48,
+      "severity": "low",
+      "summary": "Reproduced with >Hi\\rAC\\r>Two\\rACG\\r. Header scanning waits for LF and echoes the entire input as one header, while splitlines recognizes two records."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 63,
+      "severity": "medium",
+      "summary": "A section longer than 2^30 bases overflows the signed doubling operation on the sequence array. Standard three-section generator output reaches the whole-input size limit first."
+    }
+  ],
+  "rationale": "The complement table, 60-column wrapping, empty input and verbatim CRLF headers matched. Bare CR separators differ from the oracle, although the specified generator uses LF.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "80b4e495f17a6f3dd36e5c8e16d044130d5e2ae830587431da18969864726cb4"
+}

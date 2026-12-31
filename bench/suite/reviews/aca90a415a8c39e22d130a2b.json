@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:d:dmd:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 209,
+      "summary": "to!size_t(args[1]) throws ConvException on an empty or negative argument instead of defaulting to 30."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 227,
+      "summary": "uint k2 = 2 * k + 1 wraps only above ~6.4e8 digits."
+    }
+  ],
+  "rationale": "@safe base-2^32 BigUint spigot using conservative lower-bound step estimation (dh = top + 1) in extractDigit and safe const-ref aliasing in subMag. Produces exact pi digits and CLBG padding.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "5a59ca1a1f88d5b0a13a36093c3c48310ba2907571fd2b53d2d3df0ccb5c81d2"
+}

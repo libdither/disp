@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:ada:gnat:opt:strict-algo",
+  "p_defect": 0.77,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.76,
+    "edge_cases": 0.69,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 47,
+      "summary": "D=31 requires 4,294,967,295 vector entries, exceeding GNAT Positive'Last even though the count fits Unsigned_64."
+    }
+  ],
+  "rationale": "The unsigned mix, rotated combination and separate recursive verification match the specified tree, including a single leaf at depth zero. The vector uses a much smaller index range than the reported node count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "c5d5d0f324e4a471ca8ef1c1822486e3e43473afa3611b8226c1fb18499efec0"
+}

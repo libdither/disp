@@ -1,0 +1,89 @@
+id = "php"
+label = "PHP"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".php"]
+nix_shell = "php"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "FFI::",
+    "\\bgmp_",
+    "\\bbcadd\\b",
+    "\\bbcmul\\b",
+    "\\bbcdiv\\b",
+    "\\bexec\\s*\\(",
+    "\\bshell_exec\\s*\\(",
+    "\\bsystem\\s*\\(",
+    "\\bproc_open\\s*\\(",
+    "\\bpopen\\s*\\(",
+    "\\bpcntl_",
+]
+idiomatic_safe_ban = [
+    "FFI::",
+    "\\bgmp_",
+    "\\bexec\\s*\\(",
+    "\\bshell_exec\\s*\\(",
+    "\\bsystem\\s*\\(",
+    "\\bproc_open\\s*\\(",
+    "\\bpopen\\s*\\(",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.php]
+label = "PHP (Zend VM)"
+binary = "php"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["php", "-n", "--version"]
+cache_env = {}
+
+[backends.php.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 900000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.php.profiles.check]
+kind = "check"
+build_cmd = ["php", "-n", "-l", "{src}"]
+multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do php -n -l \"$f\" >/dev/null || exit 1; done", "--", "{srcs}"]
+
+[backends.php.profiles.opt]
+kind = "interp"
+run_cmd = ["php", "-n", "-d", "memory_limit=1G", "{src}"]
+
+[backends.php_jit]
+label = "PHP (OPcache JIT)"
+binary = "php"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["php", "-n", "--version"]
+cache_env = {}
+
+[backends.php_jit.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 1050000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.php_jit.profiles.check]
+kind = "check"
+build_cmd = ["php", "-n", "-l", "{src}"]
+multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do php -n -l \"$f\" >/dev/null || exit 1; done", "--", "{srcs}"]
+
+[backends.php_jit.profiles.opt]
+kind = "interp"
+run_cmd = ["php", "-n", "-d", "opcache.enable_cli=1", "-d", "opcache.jit=tracing", "-d", "opcache.jit_buffer_size=64M", "-d", "memory_limit=1G", "{src}"]
+run_jit_warmup_cmd = ["php", "-n", "-d", "opcache.enable_cli=1", "-d", "opcache.jit=tracing", "-d", "opcache.jit_buffer_size=64M", "-d", "memory_limit=1G", "{src}", "{task_args}"]

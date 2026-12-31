@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "3a5d2d0229fd0cf7559c0dd1",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:zig:zig:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7d5af0d07bb17cd4a8c2f33239ce964cc8f6d78d38648234653d58287c88ac90",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.14,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.09,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "On 64-bit targets a valid N of 18446744073709551616 overflows usize and silently renders N=200."
+    }
+  ],
+  "rationale": "The updated squares test iterates 1 through 50, and the four-bit counter reaches eight before resetting. The row length avoids addition overflow, although oversized arguments can still select a different image."
+}

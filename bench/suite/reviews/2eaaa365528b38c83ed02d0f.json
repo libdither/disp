@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:perl:perl:opt:strict-algo",
+  "p_defect": 0.047,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.045,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 14,
+      "summary": "The integer pragma confines the numerator to native signed arithmetic. An all-A sequence of 46,116,629,601,126 bases exceeds the 64-bit range before division."
+    }
+  ],
+  "rationale": "The in-place encoding reads each byte before overwriting it and counts complete windows in separate hashes. A 64-bit Perl build holds the keys and performs exact integer rounding for normal sequence sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "perl",
+  "profile": "opt",
+  "source_sha256": "a893a6e8a55c13004176da5a1cb94a4dbac6e5262b42ed97c2da6c8429f27bc6"
+}

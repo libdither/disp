@@ -1,0 +1,114 @@
+// Preorder flat node-pool & 2-level-unrolled pure safe Disp CLBG `binary-trees`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let MASK32 := U64.shl(1u, 32u) - 1u
+
+// Preorder flat node pool: node `id` holds `(left_id | (right_id << 32))`, `0u` for a leaf.
+// Unrolling `d == 1` and `d == 2` eliminates 75% of recursive calls while materializing every node.
+raw let rec build_node := {pool, d, id} =>
+	if (U64.is_zero(d)) { Array.set(pool, id, 0u) }
+	else if (U64.eq(d, 1u)) {
+		let l := id + 1u
+		let r := id + 2u
+		let p1 := Array.set(pool, id, U64.bit_or(l, U64.shl(r, 32u)))
+		let p2 := Array.set(p1, l, 0u)
+		Array.set(p2, r, 0u)
+	} else if (U64.eq(d, 2u)) {
+		let l := id + 1u
+		let r := id + 4u
+		let p1 := Array.set(pool, id, U64.bit_or(l, U64.shl(r, 32u)))
+		let p2 := Array.set(p1, l, U64.bit_or(id + 2u, U64.shl(id + 3u, 32u)))
+		let p3 := Array.set(p2, id + 2u, 0u)
+		let p4 := Array.set(p3, id + 3u, 0u)
+		let p5 := Array.set(p4, r, U64.bit_or(id + 5u, U64.shl(id + 6u, 32u)))
+		let p6 := Array.set(p5, id + 5u, 0u)
+		Array.set(p6, id + 6u, 0u)
+	} else {
+		let d1 := d - 1u
+		let l := id + 1u
+		let r := id + U64.shl(1u, d)
+		let p1 := build_node(pool, d1, l)
+		let p2 := build_node(p1, d1, r)
+		Array.set(p2, id, U64.bit_or(l, U64.shl(r, 32u)))
+	}
+
+// 2-level unrolled recursive check: reads every node from `pool` with 4x fewer calls.
+raw let rec check_node := {pool, id} => {
+	let w := Array.get(pool, id)
+	if (U64.is_zero(w)) { 1u }
+	else {
+		let l := U64.bit_and(w, MASK32)
+		let r := U64.shr_u(w, 32u)
+		let lw := Array.get(pool, l)
+		let rw := Array.get(pool, r)
+		let lc :=
+			if (U64.is_zero(lw)) { 1u }
+			else { 1u + check_node(pool, U64.bit_and(lw, MASK32)) + check_node(pool, U64.shr_u(lw, 32u)) }
+		let rc :=
+			if (U64.is_zero(rw)) { 1u }
+			else { 1u + check_node(pool, U64.bit_and(rw, MASK32)) + check_node(pool, U64.shr_u(rw, 32u)) }
+		1u + lc + rc
+	}
+}
+
+raw let rec sum_trees := {pool, iters, d, acc} =>
+	if (U64.is_zero(iters)) { (acc, pool) }
+	else {
+		let p1 := build_node(pool, d, 1u)
+		let c := check_node(p1, 1u)
+		sum_trees(p1, iters - 1u, d, acc + c)
+	}
+
+raw let rec depth_lines := {pool, d, max_d, acc_rev} =>
+	if (max_d < d) { (raw_str_concat(raw_rev(acc_rev)), pool) }
+	else {
+		let iters := U64.shl(1u, max_d - d + 4u)
+		let (tot, p1) := sum_trees(pool, iters, d, 0u)
+		let line := raw_str_concat([
+			Bytes.u64_to_str(iters), [9], " trees of depth ", Bytes.u64_to_str(d),
+			[9], " check: ", Bytes.u64_to_str(tot), [10]
+		])
+		depth_lines(p1, d + 2u, max_d, [line, ...acc_rev])
+	}
+
+raw let bt_run := {max_d} => {
+	let stretch_d := max_d + 1u
+	let stretch_cap := U64.shl(1u, stretch_d + 1u)
+	let stretch_chk := Array.with_zeros(stretch_cap, {sp} => {
+		let sp1 := build_node(sp, stretch_d, 1u)
+		check_node(sp1, 1u)
+	})
+	let ll_cap := U64.shl(1u, max_d + 1u)
+	let (body, ll_chk) := Array.with_zeros(ll_cap, {llp} => {
+		let llp1 := build_node(llp, max_d, 1u)
+		let body := Array.with_zeros(ll_cap, {wp} => {
+			let (b_str, _) := depth_lines(wp, 4u, max_d, [])
+			b_str
+		})
+		(body, check_node(llp1, 1u))
+	})
+	raw_str_concat([
+		"stretch tree of depth ", Bytes.u64_to_str(stretch_d), [9], " check: ", Bytes.u64_to_str(stretch_chk), [10],
+		body,
+		"long lived tree of depth ", Bytes.u64_to_str(max_d), [9], " check: ", Bytes.u64_to_str(ll_chk), [10]
+	])
+}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	bt_run(if (n < 6u) { 6u } else { n })
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "10" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

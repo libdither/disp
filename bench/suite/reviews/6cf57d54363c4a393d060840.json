@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:lua:luajit:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 87,
+      "summary": "string.lower relies on C LC_CTYPE locale for bytes >= 128, though valid FASTA DNA inputs are pure ASCII per spec/oracle."
+    }
+  ],
+  "rationale": "Pure Lua pattern matching (no external regex libraries) with correct leftmost non-overlapping alternation in count_alt and sub_alt, exact header stripping, and exact 5-pass substitutions matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "971c9a915f361039ac280a0e110ddf798f174d1a0e64f1078e725fdf1ef9e5a5"
+}

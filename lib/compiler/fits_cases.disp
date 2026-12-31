@@ -1,0 +1,98 @@
+// Reading the checker's instruction test (`fits` of `select.disp`) backwards, for any target table: an accepted instruction
+// is one of a few concrete ones. A property G of (instruction, machine step) follows from those cases.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use "tags.disp"
+raw open use "table.disp"
+raw open use "select.disp"
+raw open use "check_spec.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+raw let _folded := [row, field, under, listed, among, reg, usable, updates, goal, cond_goal, mov_of, imm_of, cmp_of, cmp_imm_of, jmp_of, jcc_of, ret_of]
+
+// ---- 1. Tables
+raw let SameT := {i : Tree, j : Tree, h : Yes(i == j), G : Tree -> Type_0, g : G(j)} -> G(i)
+let same_is : SameT := {i, j} => if (i == j) { {_h, _G, g} => g } else { {h, _G, _g} => h }
+raw let SeenT := {i : Tree, a : Tree, j : Tree, old : Tree, h : Yes((i, a) == (j, old)), G : Tree -> Tree -> Type_0, g : G(j, old)} -> G(i, a)
+let seen_is : SeenT := {i, a, j, old} => if ((i, a) == (j, old)) { {_h, _G, g} => g } else { {h, _G, _g} => h }
+/// P holds for every row (operation tag, instruction tag) of a table.
+raw rec All : {xs : Tree, P : Tree -> Tree -> Type_0} -> Type_0 :=>
+	if let Fork(h, rest) = xs { if let Fork(k, op) = h { Pair(P(k, op), All(rest, P)) } else { Unit } } else { Unit }
+/// An instruction that the table lists for operation k comes from such a row.
+raw ListedT := {xs : Tree, k : Tree, i : Tree, a : Tree, args : Tree, old : Tree, h : Yes(listed(xs, k, (i, a), args, old)), P : Tree -> Tree -> Type_0, all : All(xs, P), G : Tree -> Tree -> Type_0, use_ : {op : Tree, p : P(k, op)} -> G((op, args), old)} -> G(i, a)
+rec by_table : ListedT := {xs, k} =>
+	if let Fork(h, rest) = xs { if let Fork(g, op) = h {
+		if (k == g) { {i, a, args, old, h, _P, all, G, use_} => as(SeenT, seen_is)(i, a, (op, args), old, h, G, use_(op, all.fst)) }
+		else { {i, a, args, old, h, P, all, G, use_} => by_table(rest, k, i, a, args, old, h, P, all.snd, G, use_) }
+	} else { {_i, _a, _args, _old, h, _P, _all, _G, _use} => h } } else { {_i, _a, _args, _old, h, _P, _all, _G, _use} => h }
+
+// ---- 2. Register writes, by the shape of the operand
+raw Prop := Tree -> Tree -> Type_0
+/// U is what the caller wants to know about a usable register.
+raw Usable := {tg : Tree, U : Tree -> Type_0} => {k : Tree, h : Yes(usable(tg, k))} -> U(k)
+raw MovCase := {tg : Tree, d : Tree, U : Tree -> Type_0, G : Prop} => {s : Tree, g : U(s)} -> G(mov_of(tg, d, s), t(s))
+raw ImmCase := {tg : Tree, d : Tree, G : Prop} => {arg : Tree, a : Tree} -> G(imm_of(tg, d, arg), ((t, arg), (a, t)))
+raw TwoCase := {tg : Tree, d : Tree, U : Tree -> Type_0, G : Prop} => {k : Tree, arg : Tree, a : Tree, s : Tree, g : U(s), i : Tree, l : Yes(updates(tg, two, i, k, d, a, reg(tg, s)))} -> G(i, ((k, arg), (a, t(s))))
+raw LitCase := {tg : Tree, d : Tree, G : Prop} => {k : Tree, arg : Tree, a : Tree, n : Tree, i : Tree, l : Yes(updates(tg, lit, i, k, d, a, n))} -> G(i, ((k, arg), (a, ((op_lit, n), (t, t)))))
+raw ShiftCase := {tg : Tree, d : Tree, G : Prop} => {k : Tree, arg : Tree, a : Tree, i : Tree, l : Yes(updates(tg, shift, i, k, d, a, arg))} -> G(i, ((k, arg), (a, t)))
+raw let LiteralT := {g : Tree, n : Tree, z : Tree, tg : Tree, k : Tree, d : Tree, a : Tree, i : Tree, y : Yes(by_literal((g, n), z, k, d, a, i, tg)), arg : Tree, G : Prop, li : LitCase(tg, d, G)} -> G(i, ((k, arg), (a, ((g, n), z))))
+let literal_is : LiteralT := {g, n, z, _tg, k, _d, a, i} => if ((g, z) == (op_lit, (t, t))) { {y, arg, _G, li} => li(k, arg, a, n, i, y) } else { {y, _arg, _G, _li} => y }
+raw let RegisterT := {s : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), k : Tree, arg : Tree, d : Tree, a : Tree, i : Tree, y : Yes(by_operand(t(s), k, arg, d, a, i, tg)), G : Prop, im : ImmCase(tg, d, G), tw : TwoCase(tg, d, U, G), li : LitCase(tg, d, G), sh : ShiftCase(tg, d, G)} -> G(i, ((k, arg), (a, t(s))))
+let register_is : RegisterT := {s, tg, _U, up, k, arg, _d, a, i} => if (usable(tg, s)) { {y, _G, _im, tw, _li, _sh} => tw(k, arg, a, s, up(s, qed), i, y) } else { {y, _G, _im, _tw, _li, _sh} => y }
+raw let NoneT := {k : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), arg : Tree, d : Tree, a : Tree, i : Tree, y : Yes(by_operand(t, k, arg, d, a, i, tg)), G : Prop, im : ImmCase(tg, d, G), tw : TwoCase(tg, d, U, G), li : LitCase(tg, d, G), sh : ShiftCase(tg, d, G)} -> G(i, ((k, arg), (a, t)))
+let none_is : NoneT := {k, tg, _U, _up, arg, d, a, i} =>
+	if (is_leaf(k)) { if (i == imm_of(tg, d, arg)) { {_y, _G, im, _tw, _li, _sh} => im(arg, a) } else { {y, _G, _im, _tw, _li, _sh} => y } } else { {y, _G, _im, _tw, _li, sh} => sh(k, arg, a, i, y) }
+raw let OperandT := {b : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), k : Tree, arg : Tree, d : Tree, a : Tree, i : Tree, y : Yes(by_operand(b, k, arg, d, a, i, tg)), G : Prop, im : ImmCase(tg, d, G), tw : TwoCase(tg, d, U, G), li : LitCase(tg, d, G), sh : ShiftCase(tg, d, G)} -> G(i, ((k, arg), (a, b)))
+let operand_is : OperandT := {b, tg, U, up} =>
+	if let Stem(s) = b { as(RegisterT, register_is)(s, tg, U, up) }
+	else if let Fork(h, z) = b { if let Fork(g, n) = h { {k, arg, d, a, i, y, G, _im, _tw, li, _sh} => as(LiteralT, literal_is)(g, n, z, tg, k, d, a, i, y, arg, G, li) } else { {_k, _arg, _d, _a, _i, y, _G, _im, _tw, _li, _sh} => y } }
+	else { {k} => as(NoneT, none_is)(k, tg, U, up) }
+raw let MovedT := {s : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), d : Tree, i : Tree, y : Yes(writes(t(s), d, i, tg)), G : Prop, mv : MovCase(tg, d, U, G), im : ImmCase(tg, d, G), tw : TwoCase(tg, d, U, G), li : LitCase(tg, d, G), sh : ShiftCase(tg, d, G)} -> G(i, t(s))
+let moved_is : MovedT := {s, tg, _U, up, d, i} =>
+	if (usable(tg, s)) { if (i == mov_of(tg, d, s)) { {_y, _G, mv, _im, _tw, _li, _sh} => mv(s, up(s, qed)) } else { {y, _G, _mv, _im, _tw, _li, _sh} => y } } else { {y, _G, _mv, _im, _tw, _li, _sh} => y }
+raw let ComputedT := {k : Tree, arg : Tree, a : Tree, b : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), d : Tree, i : Tree, y : Yes(writes(((k, arg), (a, b)), d, i, tg)), G : Prop, mv : MovCase(tg, d, U, G), im : ImmCase(tg, d, G), tw : TwoCase(tg, d, U, G), li : LitCase(tg, d, G), sh : ShiftCase(tg, d, G)} -> G(i, ((k, arg), (a, b)))
+let computed_is : ComputedT := {k, arg, a, b, tg, U, up, d, i, y, G, _mv, im, tw, li, sh} => as(OperandT, operand_is)(b, tg, U, up, k, arg, d, a, i, y, G, im, tw, li, sh)
+raw WritesT := {x : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), d : Tree, i : Tree, y : Yes(writes(x, d, i, tg)), G : Prop, mv : MovCase(tg, d, U, G), im : ImmCase(tg, d, G), tw : TwoCase(tg, d, U, G), li : LitCase(tg, d, G), sh : ShiftCase(tg, d, G)} -> G(i, x)
+writes_is : WritesT := {x} =>
+	if let Stem(s) = x { as(MovedT, moved_is)(s) }
+	else if let Fork(o, q) = x { if let Fork(k, arg) = o { if let Fork(a, b) = q { as(ComputedT, computed_is)(k, arg, a, b) } else { {_tg, _U, _up, _d, _i, y, _G, _mv, _im, _tw, _li, _sh} => y } } else { {_tg, _U, _up, _d, _i, y, _G, _mv, _im, _tw, _li, _sh} => y } }
+	else { {_tg, _U, _up, _d, _i, y, _G, _mv, _im, _tw, _li, _sh} => y }
+
+// ---- 3. Branches, jumps and returns
+raw CompareCase := {tg : Tree, l : Tree, U : Tree -> Type_0, G : Prop} => {s : Tree, g : U(s)} -> G(t(s), cmp_of(tg, l, s))
+raw CompareLitCase := {tg : Tree, l : Tree, G : Prop} => {n : Tree} -> G(((op_lit, n), (t, t)), cmp_imm_of(tg, l, n))
+raw let CompareLitT := {g : Tree, n : Tree, z : Tree, tg : Tree, l : Tree, i : Tree, y : Yes(compares(((g, n), z), l, i, tg)), G : Prop, li : CompareLitCase(tg, l, G)} -> G(((g, n), z), i)
+let compare_lit : CompareLitT := {g, n, z, tg, l, i} =>
+	if ((g, z) == (op_lit, (t, t))) { if (i == cmp_imm_of(tg, l, n)) { {_y, _G, li} => li(n) } else { {y, _G, _li} => y } } else { {y, _G, _li} => y }
+raw let CompareRegT := {s : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), l : Tree, i : Tree, y : Yes(compares(t(s), l, i, tg)), G : Prop, rg : CompareCase(tg, l, U, G)} -> G(t(s), i)
+let compare_reg : CompareRegT := {s, tg, _U, up, l, i} => if (usable(tg, s)) { if (i == cmp_of(tg, l, s)) { {_y, _G, rg} => rg(s, up(s, qed)) } else { {y, _G, _rg} => y } } else { {y, _G, _rg} => y }
+/// The first instruction compares register l with b.
+raw ComparesT := {b : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), l : Tree, i : Tree, y : Yes(compares(b, l, i, tg)), G : Prop, rg : CompareCase(tg, l, U, G), li : CompareLitCase(tg, l, G)} -> G(b, i)
+compares_is : ComparesT := {b, tg, U, up} =>
+	if let Stem(s) = b { {l, i, y, G, rg, _li} => as(CompareRegT, compare_reg)(s, tg, U, up, l, i, y, G, rg) }
+	else if let Fork(h, z) = b { if let Fork(g, n) = h { {l, i, y, G, _rg, li} => as(CompareLitT, compare_lit)(g, n, z, tg, l, i, y, G, li) } else { {_l, _i, y, _G, _rg, _li} => y } }
+	else { {_l, _i, y, _G, _rg, _li} => y }
+/// The second one jumps on the same condition. `to` is the expected instruction, which mentions j itself.
+raw let GuardT := {k : Tree, j : Tree, to : Tree, X : Bool, y : Yes(if ((k, j) == (op_is, to)) { X } else { false }), G : Prop, br : {m : Yes(X)} -> G(op_is, to)} -> G(k, j)
+let guard_is : GuardT := {k, j, to} => if ((k, j) == (op_is, to)) { {_X, y, _G, br} => br(y) } else { {_X, y, _G, _br} => y }
+raw BranchCase := {tg : Tree, i : Tree, j : Tree, U : Tree -> Type_0, G : Prop} => {cc : Tree, l : Tree, g : U(l), b : Tree, m : Yes(compares(b, l, i, tg))} -> G(((op_is, cc), (t(l), b)), jcc_of(tg, cc, cond_goal(j)))
+raw let BranchAtT := {k : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), cc : Tree, l : Tree, b : Tree, i : Tree, j : Tree, y : Yes(branches(((k, cc), (t(l), b)), i, j, tg)), G : Prop, br : BranchCase(tg, i, j, U, G)} -> G(((k, cc), (t(l), b)), j)
+let branch_at : BranchAtT := {k, tg, _U, up, cc, l, b, i, j} => if (usable(tg, l)) {
+	{y, G, br} => as(GuardT, guard_is)(k, j, jcc_of(tg, cc, cond_goal(j)), compares(b, l, i, tg), y, {k, j} => G(((k, cc), (t(l), b)), j), {m} => br(cc, l, up(l, qed), b, m))
+} else { {y, _G, _br} => y }
+raw BranchesT := {c : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), i : Tree, j : Tree, y : Yes(branches(c, i, j, tg)), G : Prop, br : BranchCase(tg, i, j, U, G)} -> G(c, j)
+branches_is : BranchesT := {c, tg, U, up} =>
+	if let Fork(o, q) = c { if let Fork(k, cc) = o { if let Fork(a, b) = q { if let Stem(l) = a { as(BranchAtT, branch_at)(k, tg, U, up, cc, l, b) }
+		else { {_i, _j, y, _G, _br} => y } } else { {_i, _j, y, _G, _br} => y } } else { {_i, _j, y, _G, _br} => y } }
+	else { {_i, _j, y, _G, _br} => y }
+
+// ---- 4. The whole test
+raw FitsWrite := {d : Tree, tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), i : Tree, x : Tree, y : Yes(fits(tg, i, (d, x)))} -> Pair(U(d), Yes(writes(x, d, i, tg)))
+fits_write : FitsWrite := {d, tg, _U, up, _i, _x} => if (usable(tg, d)) { {y} => (up(d, qed), y) } else { {y} => y }
+raw FitsBranch := {c : Tree, tg : Tree, i : Tree, j : Tree, y : Yes(fits(tg, (i, j), t((t, c))))} -> Yes(branches(c, i, j, tg))
+fits_branch : FitsBranch := {_c, _tg, _i, _j, y} => y
+raw FitsJump := {i : Tree, tg : Tree, y : Yes(fits(tg, i, t)), G : Tree -> Type_0, g : G(jmp_of(tg, goal(i)))} -> G(i)
+fits_jump : FitsJump := {i, tg, y, G, g} => as(SameT, same_is)(i, jmp_of(tg, goal(i)), y, G, g)
+/// Only register 0 is returned.
+raw FitsReturn := {x : Tree, tg : Tree, i : Tree, y : Yes(fits(tg, i, t(t(x)))), G : Prop, g : G(t(0), ret_of(tg))} -> G(x, i)
+fits_return : FitsReturn := {x, tg, i} => if (x == t(0)) { if (i == ret_of(tg)) { {_y, _G, g} => g } else { {y, _G, _g} => y } } else { {y, _G, _g} => y }

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0b2d9c06804758292a92493f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:nim:nim:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "659aa13af01d64ded8ad8917ad74dd1b7b2f8cd03ffc40dae5402e16b7234aba",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.025,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.023,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 12,
+      "summary": "A count above 46116860184273 makes 200000 times its magnitude exceed signed 64-bit range even before adding total. This requires an exceptionally large sequence."
+    }
+  ],
+  "rationale": "Negative counts followed by keys give the required tie order, and CountTable returns zero for absent queries. All masks fit in 36 bits and the half-up formula uses native 64-bit arithmetic, with overflow only at tens of trillions of occurrences."
+}

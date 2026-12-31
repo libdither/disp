@@ -112,8 +112,9 @@ class HostCaps:
     systemd_no_expand: bool
     use_pmu: bool
     use_pmu_extended: bool
-    strip_path: str | None
-    disp_bin: Path | None
+    pmu_mode: str = "split"  # "split" (core4/aux4 non-multiplexed) | "legacy6" | "extended"
+    strip_path: str | None = None
+    disp_bin: Path | None = None
 
 
 @dataclass
@@ -339,6 +340,7 @@ def _probe_pmu(
         systemd_no_expand=caps.systemd_no_expand,
         use_pmu=True,
         use_pmu_extended=caps.use_pmu_extended,
+        pmu_mode="split" if not caps.use_pmu_extended else "extended",
         strip_path=caps.strip_path,
         disp_bin=caps.disp_bin,
     )
@@ -351,6 +353,7 @@ def _probe_pmu(
         swap_max=swap_max,
         timeout_s=15.0,
         allow_pmu=True,
+        pmu_group="core4" if not caps.use_pmu_extended else "ext",
         capture_telemetry=False,
     )
     pmu = res.get("pmu") or {}
@@ -620,6 +623,7 @@ def _invoke_measure(
     cwd: Path | None = None,
     fadvise_paths: list[Path] | None = None,
     allow_pmu: bool = True,
+    pmu_group: str | None = None,
     allow_pin: bool = True,
     capture_telemetry: bool = True,
 ) -> dict[str, Any]:
@@ -640,7 +644,14 @@ def _invoke_measure(
                 seen.add(sp)
                 m_cmd.extend(["--fadvise", sp])
     if allow_pmu and caps.use_pmu:
-        m_cmd.append("--pmu-extended" if caps.use_pmu_extended else "--pmu")
+        if caps.use_pmu_extended or caps.pmu_mode == "extended" or pmu_group == "ext":
+            m_cmd.append("--pmu-extended")
+        elif pmu_group in ("core4", "aux4", "core6"):
+            m_cmd.extend(["--pmu-group", pmu_group])
+        elif caps.pmu_mode == "legacy6":
+            m_cmd.extend(["--pmu-group", "core6"])
+        else:
+            m_cmd.extend(["--pmu-group", "core4"])
     if caps.use_systemd:
         m_cmd.append("--cgroup-peak")
     if timeout_s > 0:
@@ -773,6 +784,70 @@ def _invoke_measure(
         "pmu": dict(EMPTY_PMU),
         **telemetry,
     }
+
+
+def _pmu_group_for_round(caps: HostCaps, round_idx: int) -> str | None:
+    if not caps.use_pmu:
+        return None
+    if caps.use_pmu_extended or caps.pmu_mode == "extended":
+        return "ext"
+    if caps.pmu_mode == "legacy6":
+        return "core6"
+    return "core4" if (round_idx % 2 == 0) else "aux4"
+
+
+def _wait_quiet_between_blocks(args: argparse.Namespace) -> None:
+    """Optionally pause between blocks when transient host load spikes above threshold."""
+    wait_s = float(getattr(args, "wait_quiet_s", 0.0) or 0.0)
+    if args.allow_noisy or wait_s <= 0:
+        return
+    limit = min(args.max_load, 1.5) if args.strict_host else args.max_load
+    deadline = time.monotonic() + wait_s
+    while True:
+        ld = _read_load1()
+        if ld is None or ld <= limit:
+            return
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            print(f"[runner] WARN inter-block host load1={ld:.2f} still > {limit:.2f} after {wait_s:.0f}s wait", file=sys.stderr)
+            return
+        print(f"[runner] pausing for quiet host (load1={ld:.2f} > {limit:.2f}; {rem:.0f}s left)", file=sys.stderr)
+        time.sleep(min(3.0, rem))
+
+
+def _block_needs_more_rounds(cell_wall_ns: dict[str, list[int]], target_ci_pct: float) -> bool:
+    """Return True if any cell's intra-block relative 95% CI half-width exceeds target_ci_pct."""
+    if target_ci_pct <= 0:
+        return False
+    for vals in cell_wall_ns.values():
+        clean = sorted(v for v in vals if v is not None and v > 0)
+        n = len(clean)
+        if n < 3:
+            continue
+        med = clean[n // 2] if (n % 2 == 1) else 0.5 * (clean[n // 2 - 1] + clean[n // 2])
+        if med <= 0:
+            continue
+        mean = sum(clean) / n
+        var = sum((v - mean) ** 2 for v in clean) / max(1, n - 1)
+        half_width_pct = (1.96 * (var ** 0.5) / (n ** 0.5)) / med * 100.0
+        if half_width_pct > target_ci_pct:
+            return True
+    return False
+
+
+def _jit_tail_cv_pct(iter_ns_vals: list[int]) -> float | None:
+    """Compute coefficient of variation (%) over the second half of a JIT iteration series."""
+    n = len(iter_ns_vals)
+    if n < 4:
+        return None
+    tail = [v for v in iter_ns_vals[n // 2 :] if v > 0]
+    if len(tail) < 2:
+        return None
+    mean = sum(tail) / len(tail)
+    if mean <= 0:
+        return None
+    var = sum((v - mean) ** 2 for v in tail) / (len(tail) - 1)
+    return (var ** 0.5) / mean * 100.0
 
 
 def _make_trial_row(
@@ -1126,6 +1201,7 @@ def _run_runtime_task(
     manifest_cells: dict[str, dict[str, Any]],
     compile_scenarios: list[str],
     stdin_cache: StdinCache | None = None,
+    primed_global_caches: set[tuple[str, str, str]] | None = None,
 ) -> None:
     workload = _resolve_workload(task, args.workload)
     task_args = shlex.split(workload.arg) if workload.arg.strip() else []
@@ -1174,6 +1250,58 @@ def _run_runtime_task(
                     eligible = [c for c in cells if c.profile.kind == "compile" and c.profile.build_cmd]
                 if not eligible:
                     continue
+
+                # Prime shared global caches (Go GOCACHE, Zig stdlib cache) once untimed so
+                # the first runtime task's cold-build never includes stdlib compilation.
+                if phase != "cold-disk":
+                    if primed_global_caches is None:
+                        primed_global_caches = set()
+                    for cell in eligible:
+                        pkey = (cell.lang.id, cell.backend.id, cell.profile.name)
+                        if pkey in primed_global_caches or not _uses_global_cache(cell.backend, cell.profile):
+                            continue
+                        p_dir = campaign_tmp / f"cprime_{task.id}_{cell.lang.id}_{cell.backend.id}_{cell.profile.name}"
+                        try:
+                            src_d = p_dir / "src"
+                            bld_d = p_dir / "build"
+                            bld_d.mkdir(parents=True, exist_ok=True)
+                            entry, srcs, cwd_d = _stage_impl_sources(cell.impl, src_d)
+                            out_p = bld_d / "prime_bin"
+                            cmd = _expand_build_cmd(
+                                cell.lang,
+                                cell.profile,
+                                src=entry,
+                                srcs=srcs,
+                                src_dir=cwd_d,
+                                out=out_p,
+                                build_dir=bld_d,
+                                disp_bin=caps.disp_bin,
+                                extra_flags=_allowed_extra_flags(cell.impl),
+                                raw_disp_mode=cell.impl.raw_disp_mode,
+                            )
+                            env = _build_env(
+                                cell.backend,
+                                cell.profile,
+                                build_dir=bld_d,
+                                src_dir=cwd_d,
+                                disp_bin=caps.disp_bin,
+                            )
+                            p_res = _invoke_measure(
+                                measure_bin,
+                                cmd,
+                                caps=caps,
+                                env=env,
+                                mem_max=args.mem_max,
+                                swap_max=args.swap_max,
+                                timeout_s=args.timeout,
+                                cwd=cwd_d,
+                                allow_pmu=False,
+                                capture_telemetry=False,
+                            )
+                            if p_res.get("exit_code") == 0:
+                                primed_global_caches.add(pkey)
+                        finally:
+                            shutil.rmtree(p_dir, ignore_errors=True)
 
                 # Unrecorded warmup before blocks (skip for cold-disk to preserve cold page cache).
                 if phase != "cold-disk" and args.warmups > 0:
@@ -1319,198 +1447,228 @@ def _run_runtime_task(
                                 shutil.rmtree(t_dir, ignore_errors=True)
 
         # 2. Runtime execution (blocks x rounds randomized RCBD with per-block binaries).
-        if args.skip_runtime:
-            return
-
         run_eligible = [c for c in cells if c.profile.kind in ("compile", "interp") and c.profile.run_cmd]
         if not run_eligible:
             return
 
-        for block in range(args.blocks):
-            env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-            block_dir = campaign_tmp / f"rt_{task.id}_b{block}"
-            block_dir.mkdir(parents=True, exist_ok=True)
-            try:
-                prepared: list[tuple[RuntimeCell, list[str], dict[str, str], Path]] = []
-                for idx, cell in enumerate(run_eligible):
-                    c_dir = block_dir / f"cell_{idx}"
-                    src_d = c_dir / "src"
-                    bld_d = c_dir / "build"
-                    bld_d.mkdir(parents=True, exist_ok=True)
-                    entry, srcs, cwd_d = _stage_impl_sources(cell.impl, src_d)
-                    out_p = bld_d / "bench_bin"
-                    extra_flags = _allowed_extra_flags(cell.impl)
-                    run_env = _build_env(
-                        cell.backend,
-                        cell.profile,
-                        build_dir=bld_d,
-                        src_dir=cwd_d,
-                        disp_bin=caps.disp_bin,
-                    )
+        if not args.skip_runtime:
+            for block in range(args.blocks):
+                _wait_quiet_between_blocks(args)
+                env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
+                block_dir = campaign_tmp / f"rt_{task.id}_b{block}"
+                block_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    prepared: list[tuple[RuntimeCell, list[str], dict[str, str], Path]] = []
+                    for idx, cell in enumerate(run_eligible):
+                        c_dir = block_dir / f"cell_{idx}"
+                        src_d = c_dir / "src"
+                        bld_d = c_dir / "build"
+                        bld_d.mkdir(parents=True, exist_ok=True)
+                        entry, srcs, cwd_d = _stage_impl_sources(cell.impl, src_d)
+                        out_p = bld_d / "bench_bin"
+                        extra_flags = _allowed_extra_flags(cell.impl)
+                        run_env = _build_env(
+                            cell.backend,
+                            cell.profile,
+                            build_dir=bld_d,
+                            src_dir=cwd_d,
+                            disp_bin=caps.disp_bin,
+                        )
 
-                    reused_bin = cached_block_bins.pop((cell.cell_id, block), None)
-                    if cell.profile.kind == "compile":
-                        if reused_bin is not None and reused_bin.is_file():
-                            shutil.move(str(reused_bin), str(out_p))
-                            shutil.rmtree(reused_bin.parent, ignore_errors=True)
-                        else:
-                            b_cmd = _expand_build_cmd(
-                                cell.lang,
-                                cell.profile,
-                                src=entry,
-                                srcs=srcs,
-                                src_dir=cwd_d,
-                                out=out_p,
-                                build_dir=bld_d,
-                                disp_bin=caps.disp_bin,
-                                extra_flags=extra_flags,
-                                raw_disp_mode=cell.impl.raw_disp_mode,
-                            )
-                            err_log = c_dir / "build_err.txt"
-                            b_meas = _invoke_measure(
+                        reused_bin = cached_block_bins.pop((cell.cell_id, block), None)
+                        if cell.profile.kind == "compile":
+                            if reused_bin is not None and reused_bin.is_file():
+                                shutil.move(str(reused_bin), str(out_p))
+                                shutil.rmtree(reused_bin.parent, ignore_errors=True)
+                            else:
+                                b_cmd = _expand_build_cmd(
+                                    cell.lang,
+                                    cell.profile,
+                                    src=entry,
+                                    srcs=srcs,
+                                    src_dir=cwd_d,
+                                    out=out_p,
+                                    build_dir=bld_d,
+                                    disp_bin=caps.disp_bin,
+                                    extra_flags=extra_flags,
+                                    raw_disp_mode=cell.impl.raw_disp_mode,
+                                )
+                                err_log = c_dir / "build_err.txt"
+                                b_meas = _invoke_measure(
+                                    measure_bin,
+                                    b_cmd,
+                                    caps=caps,
+                                    env=run_env,
+                                    mem_max=args.mem_max,
+                                    swap_max=args.swap_max,
+                                    timeout_s=args.timeout,
+                                    cwd=cwd_d,
+                                    stderr_path=err_log,
+                                    allow_pmu=False,
+                                    capture_telemetry=False,
+                                )
+                                if b_meas.get("exit_code") != 0:
+                                    tail = ""
+                                    if err_log.is_file():
+                                        lines = err_log.read_text(errors="replace").splitlines()
+                                        tail = " | ".join(lines[-2:])
+                                    print(
+                                        f"[runner] WARN build failed for {cell.cell_id} (block {block}, rc={b_meas.get('exit_code')}): {tail}",
+                                        file=sys.stderr,
+                                    )
+                                    if block == 0:
+                                        manifest_cells[cell.cell_id]["verified"] = False
+                                    continue
+                            if block == 0 and out_p.is_file() and manifest_cells[cell.cell_id]["binary_sha256"] is None:
+                                manifest_cells[cell.cell_id].update(_binary_metrics(out_p, caps.strip_path, c_dir))
+
+                        r_cmd = _expand_run_cmd(
+                            cell.profile,
+                            src=entry,
+                            srcs=srcs,
+                            src_dir=cwd_d,
+                            out=out_p,
+                            build_dir=bld_d,
+                            disp_bin=caps.disp_bin,
+                            extra_flags=extra_flags,
+                            task_args=task_args,
+                        )
+
+                        # Verify output once on block 0 (outside timed trials).
+                        if block == 0:
+                            chk_out = c_dir / "verify_stdout.bin"
+                            v_meas = _invoke_measure(
                                 measure_bin,
-                                b_cmd,
+                                r_cmd,
                                 caps=caps,
                                 env=run_env,
                                 mem_max=args.mem_max,
                                 swap_max=args.swap_max,
                                 timeout_s=args.timeout,
+                                env_pad=env_pad,
+                                stdin_path=stdin_path,
+                                stdout_path=chk_out,
                                 cwd=cwd_d,
-                                stderr_path=err_log,
                                 allow_pmu=False,
                                 capture_telemetry=False,
                             )
-                            if b_meas.get("exit_code") != 0:
-                                tail = ""
-                                if err_log.is_file():
-                                    lines = err_log.read_text(errors="replace").splitlines()
-                                    tail = " | ".join(lines[-2:])
+                            if chk_out.is_file():
+                                chk_data = chk_out.read_bytes()
+                                manifest_cells[cell.cell_id]["stdout_sha256"] = sha256_bytes(chk_data)
+                                manifest_cells[cell.cell_id]["sample_output"] = _format_sample_output(chk_data)
+                            if stdin_sha256 is not None:
+                                manifest_cells[cell.cell_id]["stdin_sha256"] = stdin_sha256
+                            ok = (v_meas.get("exit_code") == 0) and oracle.verify_runtime(
+                                task, workload, stdin_path, chk_out
+                            )
+                            manifest_cells[cell.cell_id]["verified"] = ok
+                            if not ok:
                                 print(
-                                    f"[runner] WARN build failed for {cell.cell_id} (block {block}, rc={b_meas.get('exit_code')}): {tail}",
+                                    f"[runner] WARN verification mismatch/failure for {cell.cell_id} (rc={v_meas.get('exit_code')})",
                                     file=sys.stderr,
                                 )
-                                if block == 0:
-                                    manifest_cells[cell.cell_id]["verified"] = False
-                                continue
-                        if block == 0 and out_p.is_file() and manifest_cells[cell.cell_id]["binary_sha256"] is None:
-                            manifest_cells[cell.cell_id].update(_binary_metrics(out_p, caps.strip_path, c_dir))
+                            chk_out.unlink(missing_ok=True)
 
-                    r_cmd = _expand_run_cmd(
-                        cell.profile,
-                        src=entry,
-                        srcs=srcs,
-                        src_dir=cwd_d,
-                        out=out_p,
-                        build_dir=bld_d,
-                        disp_bin=caps.disp_bin,
-                        extra_flags=extra_flags,
-                        task_args=task_args,
-                    )
+                        prepared.append((cell, r_cmd, run_env, cwd_d))
 
-                    # Verify output once on block 0 (outside timed trials).
-                    if block == 0:
-                        chk_out = c_dir / "verify_stdout.bin"
-                        v_meas = _invoke_measure(
-                            measure_bin,
-                            r_cmd,
-                            caps=caps,
-                            env=run_env,
-                            mem_max=args.mem_max,
-                            swap_max=args.swap_max,
-                            timeout_s=args.timeout,
-                            env_pad=env_pad,
-                            stdin_path=stdin_path,
-                            stdout_path=chk_out,
-                            cwd=cwd_d,
-                            allow_pmu=False,
-                            capture_telemetry=False,
-                        )
-                        if chk_out.is_file():
-                            chk_data = chk_out.read_bytes()
-                            manifest_cells[cell.cell_id]["stdout_sha256"] = sha256_bytes(chk_data)
-                            manifest_cells[cell.cell_id]["sample_output"] = _format_sample_output(chk_data)
-                        if stdin_sha256 is not None:
-                            manifest_cells[cell.cell_id]["stdin_sha256"] = stdin_sha256
-                        ok = (v_meas.get("exit_code") == 0) and oracle.verify_runtime(
-                            task, workload, stdin_path, chk_out
-                        )
-                        manifest_cells[cell.cell_id]["verified"] = ok
-                        if not ok:
-                            print(
-                                f"[runner] WARN verification mismatch/failure for {cell.cell_id} (rc={v_meas.get('exit_code')})",
-                                file=sys.stderr,
+                    if not prepared:
+                        continue
+
+                    # Per-block warmups.
+                    for _ in range(args.warmups):
+                        for cell, r_cmd, run_env, cwd_d in prepared:
+                            _invoke_measure(
+                                measure_bin,
+                                r_cmd,
+                                caps=caps,
+                                env=run_env,
+                                mem_max=args.mem_max,
+                                swap_max=args.swap_max,
+                                timeout_s=args.timeout,
+                                env_pad=env_pad,
+                                stdin_path=stdin_path,
+                                cwd=cwd_d,
+                                allow_pmu=False,
+                                allow_pin=not _has_parallel_badge(cell.impl),
+                                capture_telemetry=False,
                             )
-                        chk_out.unlink(missing_ok=True)
 
-                    prepared.append((cell, r_cmd, run_env, cwd_d))
+                    sched_base: list[tuple[tuple[RuntimeCell, list[str], dict[str, str], Path], bool]] = [
+                        (item, False) for item in prepared
+                    ]
+                    if args.aa_control:
+                        sched_base.append((prepared[0], True))
 
-                if not prepared:
-                    continue
-
-                # Per-block warmups.
-                for _ in range(args.warmups):
-                    for cell, r_cmd, run_env, cwd_d in prepared:
-                        _invoke_measure(
-                            measure_bin,
-                            r_cmd,
-                            caps=caps,
-                            env=run_env,
-                            mem_max=args.mem_max,
-                            swap_max=args.swap_max,
-                            timeout_s=args.timeout,
-                            env_pad=env_pad,
-                            stdin_path=stdin_path,
-                            cwd=cwd_d,
-                            allow_pmu=False,
-                            allow_pin=not _has_parallel_badge(cell.impl),
-                            capture_telemetry=False,
-                        )
-
-                sched_base: list[tuple[tuple[RuntimeCell, list[str], dict[str, str], Path], bool]] = [
-                    (item, False) for item in prepared
-                ]
-                if args.aa_control:
-                    sched_base.append((prepared[0], True))
-
-                for rnd in range(args.rounds):
-                    perm = _fisher_yates(sched_base, rng)
-                    for order_idx, ((cell, r_cmd, run_env, cwd_d), is_twin) in enumerate(perm):
-                        meas = _invoke_measure(
-                            measure_bin,
-                            r_cmd,
-                            caps=caps,
-                            env=run_env,
-                            mem_max=args.mem_max,
-                            swap_max=args.swap_max,
-                            timeout_s=args.timeout,
-                            env_pad=env_pad,
-                            stdin_path=stdin_path,
-                            cwd=cwd_d,
-                            allow_pin=not _has_parallel_badge(cell.impl),
-                        )
-                        row = _make_trial_row(
-                            kind="aa_control" if is_twin else "runtime",
-                            phase="exec",
-                            cell_id=cell.cell_id,
-                            task=task.id,
-                            lang=cell.lang.id,
-                            backend=cell.backend.id,
-                            profile=cell.profile.name,
-                            track=cell.impl.track,
-                            variant=cell.impl.variant,
-                            workload=workload.name,
-                            scale_n=None,
-                            block=block,
-                            round_idx=rnd,
-                            order_in_round=order_idx,
-                            env_pad_bytes=env_pad,
-                            is_aa_twin=is_twin,
-                            meas=meas,
-                            caps=caps,
-                        )
-                        write_row(row)
-            finally:
-                shutil.rmtree(block_dir, ignore_errors=True)
+                    max_rounds = max(args.rounds, int(getattr(args, "max_rounds", 0) or 0))
+                    target_ci_pct = float(getattr(args, "target_ci_pct", 0.0) or 0.0)
+                    block_cell_ns: dict[str, list[int]] = {}
+                    rnd = 0
+                    while rnd < max_rounds:
+                        pmu_grp = _pmu_group_for_round(caps, rnd)
+                        perm = _fisher_yates(sched_base, rng)
+                        for order_idx, ((cell, r_cmd, run_env, cwd_d), is_twin) in enumerate(perm):
+                            lat_path: Path | None = None
+                            trial_env = run_env
+                            if task.allow_loopback_sockets and not is_twin:
+                                lat_path = block_dir / f"lat_{rnd}_{order_idx}.json"
+                                trial_env = dict(run_env)
+                                trial_env["BENCH_LATENCY_OUT"] = str(lat_path)
+                            meas = _invoke_measure(
+                                measure_bin,
+                                r_cmd,
+                                caps=caps,
+                                env=trial_env,
+                                mem_max=args.mem_max,
+                                swap_max=args.swap_max,
+                                timeout_s=args.timeout,
+                                env_pad=env_pad,
+                                stdin_path=stdin_path,
+                                cwd=cwd_d,
+                                pmu_group=pmu_grp,
+                                allow_pin=not _has_parallel_badge(cell.impl),
+                            )
+                            if not is_twin and meas.get("exit_code") == 0 and meas.get("wall_ns"):
+                                block_cell_ns.setdefault(cell.cell_id, []).append(int(meas["wall_ns"]))
+                            row = _make_trial_row(
+                                kind="aa_control" if is_twin else "runtime",
+                                phase="exec",
+                                cell_id=cell.cell_id,
+                                task=task.id,
+                                lang=cell.lang.id,
+                                backend=cell.backend.id,
+                                profile=cell.profile.name,
+                                track=cell.impl.track,
+                                variant=cell.impl.variant,
+                                workload=workload.name,
+                                scale_n=None,
+                                block=block,
+                                round_idx=rnd,
+                                order_in_round=order_idx,
+                                env_pad_bytes=env_pad,
+                                is_aa_twin=is_twin,
+                                meas=meas,
+                                caps=caps,
+                            )
+                            if lat_path is not None and lat_path.is_file():
+                                try:
+                                    lraw = json.loads(lat_path.read_text(encoding="utf-8"))
+                                    if isinstance(lraw, dict):
+                                        lclean = {
+                                            k: float(lraw[k])
+                                            for k in ("p50_us", "p95_us", "p99_us", "req_per_sec")
+                                            if isinstance(lraw.get(k), (int, float))
+                                        }
+                                        if lclean:
+                                            row["latency_stats"] = lclean
+                                except Exception:
+                                    pass
+                                lat_path.unlink(missing_ok=True)
+                            write_row(row)
+                        rnd += 1
+                        if rnd >= args.rounds and not _block_needs_more_rounds(block_cell_ns, target_ci_pct):
+                            break
+                finally:
+                    shutil.rmtree(block_dir, ignore_errors=True)
     finally:
         shutil.rmtree(block_bins_root, ignore_errors=True)
 
@@ -1564,40 +1722,77 @@ def _run_runtime_task(
                         if b_meas.get("exit_code") != 0:
                             continue
 
-                    j_cmd = _expand_run_cmd(
-                        cell.profile,
-                        src=entry,
-                        srcs=srcs,
-                        src_dir=cwd_d,
-                        out=out_p,
-                        build_dir=bld_d,
-                        disp_bin=caps.disp_bin,
-                        extra_flags=extra_flags,
-                        task_args=task_args,
-                        jit_iters=args.jit_iters,
-                    )
-                    err_path = j_dir / "jit_stderr.txt"
-                    env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-                    meas = _invoke_measure(
-                        measure_bin,
-                        j_cmd,
-                        caps=caps,
-                        env=jit_env,
-                        mem_max=args.mem_max,
-                        swap_max=args.swap_max,
-                        timeout_s=args.timeout,
-                        env_pad=env_pad,
-                        stdin_path=stdin_path,
-                        stderr_path=err_path,
-                        cwd=cwd_d,
-                    )
-                    if not err_path.is_file():
+                    jit_max_iters = max(args.jit_iters, int(getattr(args, "jit_max_iters", 0) or 0))
+                    cur_iters = args.jit_iters
+                    final_meas: dict[str, Any] = {}
+                    final_iter_ns: list[int] = []
+                    while True:
+                        jit_env["BENCH_ITERS"] = str(cur_iters)
+                        j_cmd = _expand_run_cmd(
+                            cell.profile,
+                            src=entry,
+                            srcs=srcs,
+                            src_dir=cwd_d,
+                            out=out_p,
+                            build_dir=bld_d,
+                            disp_bin=caps.disp_bin,
+                            extra_flags=extra_flags,
+                            task_args=task_args,
+                            jit_iters=cur_iters,
+                        )
+                        err_path = j_dir / f"jit_stderr_{cur_iters}.txt"
+                        verify_jit = inv == 0 and manifest_cells[cell.cell_id].get("verified") is None
+                        chk_out = (j_dir / "jit_stdout.bin") if verify_jit else None
+                        env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
+                        meas = _invoke_measure(
+                            measure_bin,
+                            j_cmd,
+                            caps=caps,
+                            env=jit_env,
+                            mem_max=args.mem_max,
+                            swap_max=args.swap_max,
+                            timeout_s=args.timeout,
+                            env_pad=env_pad,
+                            stdin_path=stdin_path,
+                            stdout_path=chk_out,
+                            stderr_path=err_path,
+                            cwd=cwd_d,
+                        )
+                        if verify_jit and chk_out is not None:
+                            if chk_out.is_file():
+                                chk_data = chk_out.read_bytes()
+                                manifest_cells[cell.cell_id]["stdout_sha256"] = sha256_bytes(chk_data)
+                                manifest_cells[cell.cell_id]["sample_output"] = _format_sample_output(chk_data)
+                            ok = (meas.get("exit_code") == 0) and oracle.verify_runtime(
+                                task, workload, stdin_path, chk_out
+                            )
+                            manifest_cells[cell.cell_id]["verified"] = ok
+                            if not ok:
+                                print(
+                                    f"[runner] WARN JIT verification mismatch/failure for {cell.cell_id} (rc={meas.get('exit_code')})",
+                                    file=sys.stderr,
+                                )
+                            chk_out.unlink(missing_ok=True)
+                        iter_ns_vals = []
+                        if err_path.is_file():
+                            for ln in err_path.read_text(errors="replace").splitlines():
+                                m = ITER_NS_RE.match(ln)
+                                if m:
+                                    iter_ns_vals.append(int(round(float(m.group(1)))))
+                        final_meas = meas
+                        final_iter_ns = iter_ns_vals
+                        tail_cv = _jit_tail_cv_pct(iter_ns_vals)
+                        if (
+                            cur_iters >= jit_max_iters
+                            or meas.get("exit_code") != 0
+                            or (tail_cv is not None and tail_cv <= 3.0)
+                        ):
+                            break
+                        cur_iters = min(jit_max_iters, cur_iters * 2)
+                    meas = final_meas
+                    iter_ns_vals = final_iter_ns
+                    if not iter_ns_vals:
                         continue
-                    iter_ns_vals: list[int] = []
-                    for ln in err_path.read_text(errors="replace").splitlines():
-                        m = ITER_NS_RE.match(ln)
-                        if m:
-                            iter_ns_vals.append(int(round(float(m.group(1)))))
                     for iter_idx, ns_val in enumerate(iter_ns_vals):
                         iter_meas = {
                             "wall_ns": ns_val,
@@ -1770,24 +1965,39 @@ def _run_scale_funcs_task(
         s for s in ("incr-unchanged", "incr-leaf", "incr-shared", "bad-edit") if s in compile_scenarios
     ]
 
-    # A. Cold compile / check / cold-disk scenarios.
+    # Interleave cold and incremental trials inside each (block, round) so shared-host
+    # load/thermal drift affects cold and incremental builds symmetrically.
+    unified_sched: list[tuple[str, int, ScaleCell, bool]] = []
     for phase in cold_phases:
         eligible = check_cells if phase == "check" else build_cells
         if not eligible:
             continue
-
-        sched_base: list[tuple[int, ScaleCell, bool]] = [(sn, c, False) for sn in scale_sizes for c in eligible]
+        for sn in scale_sizes:
+            for c in eligible:
+                unified_sched.append((phase, sn, c, False))
         if args.aa_control:
-            sched_base.append((scale_sizes[0], eligible[0], True))
+            unified_sched.append((phase, scale_sizes[0], eligible[0], True))
+    if incr_phases and build_cells:
+        for sn in scale_sizes:
+            for c in build_cells:
+                unified_sched.append(("incr", sn, c, False))
+        if args.aa_control:
+            unified_sched.append(("incr", scale_sizes[0], build_cells[0], True))
+    if not unified_sched:
+        return
 
-        c_rounds = args.compile_rounds or args.rounds
-        for block in range(args.blocks):
-            env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-            for rnd in range(c_rounds):
-                perm = _fisher_yates(sched_base, rng)
-                for order_idx, (scale_n, cell, is_twin) in enumerate(perm):
-                    emitter = cell.lang.emitter_for(task.id)
-                    assert emitter is not None
+    c_rounds = args.compile_rounds or args.rounds
+    for block in range(args.blocks):
+        _wait_quiet_between_blocks(args)
+        env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
+        for rnd in range(c_rounds):
+            pmu_grp = _pmu_group_for_round(caps, rnd)
+            perm = _fisher_yates(unified_sched, rng)
+            for order_idx, (mode, scale_n, cell, is_twin) in enumerate(perm):
+                emitter = cell.lang.emitter_for(task.id)
+                assert emitter is not None
+                if mode != "incr":
+                    phase = mode
                     t_dir = campaign_tmp / f"sf_{task.id}_{phase}_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
                     try:
                         work_dir = t_dir / "work"
@@ -1831,6 +2041,7 @@ def _run_scale_funcs_task(
                             env_pad=env_pad,
                             cwd=work_dir,
                             fadvise_paths=fadvise,
+                            pmu_group=pmu_grp,
                         )
                         if not is_twin and block == 0 and rnd == 0:
                             s_met = source_metrics(srcs)
@@ -1921,24 +2132,10 @@ def _run_scale_funcs_task(
                         write_row(row)
                     finally:
                         shutil.rmtree(t_dir, ignore_errors=True)
+                    continue
 
-    # B. Incremental scenarios: prime once into {build_dir} with incr_cache_env, then
-    # measure incr-unchanged, incr-leaf, incr-shared, bad-edit with clean base restoration.
-    if not incr_phases or not build_cells:
-        return
-
-    incr_sched: list[tuple[int, ScaleCell, bool]] = [(sn, c, False) for sn in scale_sizes for c in build_cells]
-    if args.aa_control:
-        incr_sched.append((scale_sizes[0], build_cells[0], True))
-
-    c_rounds = args.compile_rounds or args.rounds
-    for block in range(args.blocks):
-        env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-        for rnd in range(c_rounds):
-            perm = _fisher_yates(incr_sched, rng)
-            for order_idx, (scale_n, cell, is_twin) in enumerate(perm):
-                emitter = cell.lang.emitter_for(task.id)
-                assert emitter is not None
+                # Incremental scenarios: prime once into {build_dir} with incr_cache_env, then
+                # measure incr-unchanged, incr-leaf, incr-shared, bad-edit with clean base restoration.
                 t_dir = campaign_tmp / f"sf_{task.id}_incr_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
                 try:
                     work_dir = t_dir / "work"
@@ -2224,6 +2421,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="In-process iteration count for JIT steady-state runs (0 disables)",
     )
     ap.add_argument(
+        "--jit-max-iters",
+        type=int,
+        default=0,
+        help="Auto-extend JIT iterations up to this cap when tail CV > 3%% (0 disables)",
+    )
+    ap.add_argument(
+        "--target-ci-pct",
+        type=float,
+        default=0.0,
+        help="Adaptive runtime round extension target 95%% half-width %% per block (0 disables)",
+    )
+    ap.add_argument(
+        "--max-rounds",
+        type=int,
+        default=0,
+        help="Maximum rounds per block when --target-ci-pct is enabled (0 uses --rounds)",
+    )
+    ap.add_argument(
+        "--wait-quiet-s",
+        type=float,
+        default=0.0,
+        help="Pause up to N seconds between blocks if host load1 spikes above --max-load",
+    )
+    ap.add_argument(
         "--pin-cpus",
         default=None,
         help='CPU list for taskset (default: "0" when taskset is available; "" disables)',
@@ -2249,6 +2470,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--dry-run", action="store_true", help="Print planned cells and exit without running")
     ap.add_argument("--no-pmu", action="store_true", help="Disable Linux perf_event_open PMU counters")
+    ap.add_argument(
+        "--pmu-mode",
+        choices=("split", "legacy6", "extended"),
+        default="split",
+        help="PMU scheduling mode: split alternates 4-PMC core4/aux4 groups for 100%% coverage (default: split)",
+    )
     ap.add_argument(
         "--pmu-extended",
         action="store_true",
@@ -2343,7 +2570,8 @@ def main(argv: list[str] | None = None) -> int:
         use_systemd=use_systemd,
         systemd_no_expand=systemd_no_expand,
         use_pmu=False,
-        use_pmu_extended=bool(args.pmu_extended and not args.no_pmu),
+        use_pmu_extended=bool((args.pmu_extended or args.pmu_mode == "extended") and not args.no_pmu),
+        pmu_mode="extended" if args.pmu_extended else args.pmu_mode,
         strip_path=shutil.which("strip"),
         disp_bin=resolve_disp_binary(),
     )
@@ -2650,6 +2878,7 @@ def main(argv: list[str] | None = None) -> int:
                             manifest_cells=manifest_cells,
                             compile_scenarios=rt_scenarios,
                             stdin_cache=stdin_cache,
+                            primed_global_caches=primed_global_caches,
                         )
                     elif task.kind == "compile-stress":
                         s_cells = scale_cells_by_task.get(task_id, [])
@@ -2714,6 +2943,11 @@ def main(argv: list[str] | None = None) -> int:
             "timeout_s": args.timeout,
             "aa_control": args.aa_control,
             "jit_iters": args.jit_iters,
+            "jit_max_iters": args.jit_max_iters,
+            "target_ci_pct": args.target_ci_pct,
+            "max_rounds": max(args.rounds, args.max_rounds),
+            "wait_quiet_s": args.wait_quiet_s,
+            "pmu_mode": caps.pmu_mode,
             "pmu_extended": caps.use_pmu_extended,
             "compress_raw": args.compress_raw,
             "compile_scenarios": active_scenarios,

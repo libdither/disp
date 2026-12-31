@@ -1,0 +1,31 @@
+{
+  "case_id": "graph_scc:c:clang:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 129,
+      "summary": "atoi(argv[1]) has undefined behavior on signed int overflow for huge numeric strings, though line 130 properly guards n <= 0 and n > INT32_MAX / 6 against subsequent int overflow in 3*n+2 and heap child index 2*i."
+    }
+  ],
+  "rationale": "Iterative Tarjan SCC and 1-based binary min-heap Dijkstra match the specification and oracle, and the n <= INT32_MAX / 6 guard prevents signed overflow in edge counts and heap indices while bounding stack, frame, and heap allocations safely. Only atoi overflow UB on malformed huge arguments remains.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "85eae209497f67a88d9314030d35a6b9a7d5c3eca0e853e4586c78f20f483839"
+}

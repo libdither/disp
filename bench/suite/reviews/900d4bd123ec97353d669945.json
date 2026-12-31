@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 83,
+      "severity": "low",
+      "summary": "An explicit empty argument raises a parse error where the oracle uses 7. Omission itself works and the contract only specifies omission."
+    }
+  ],
+  "rationale": "The mutable arrays use the correct rotation and reversal limits, including termination at N=1. Explicit sign alternation avoids a factorial-size index and the checksum is Int64.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "1a3becda246db09ab09652eb496884af3ec6f15d76a86e8ca431701bcf291102"
+}

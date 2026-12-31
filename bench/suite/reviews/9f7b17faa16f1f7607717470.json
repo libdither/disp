@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "9f7b17faa16f1f7607717470",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "json_serde:node:bun:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "41ba371c06f05d7a6757998081492b346eb248aaedce4b6cc2c64f0476ac28fb",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.011,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The generated ASCII fields match in order, and the recursive walk sums only integer values with a 64-bit mask. Serialization checks both length and every initialized byte before hashing. The two-word FNV update includes the carry from multiplying the low word by 435."
+}

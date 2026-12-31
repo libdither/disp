@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:scheme:chez:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 37,
+      "summary": "string->number returns #f on empty or whitespace-padded argv[1] instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Computes A(i, j) with overflow-safe arbitrary-precision integer denominators and performs 10 power iterations in exact left-to-right IEEE-754 double-float order with a separate scratch vector. Exact-rational fmt-fixed9 matches Python's round-half-to-even %.9f formatting.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "d6d59b9c4848ac743e67430de079263e7b5bf9c470a72e00c3daaf38ec4aa22e"
+}

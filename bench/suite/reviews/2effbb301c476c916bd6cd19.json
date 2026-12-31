@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.23,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.23,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 27,
+      "summary": "On >x\\rac\\n the LF-based header scan echoes ac as header text. The oracle ends the header at CR and emits GT followed by LF."
+    }
+  ],
+  "rationale": "Binary translation and reversal work on LF and CRLF sections, but each_line uses LF as its separator. Empty input and CRLF matched, but a bare CR ending a header followed by an LF-terminated sequence exposes a difference outside normal generator output.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "93d07c594b4fb1dd5b766a918c85f0c49d8a4480fb3b814d91193b36fe0c4a14"
+}

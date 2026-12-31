@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "eabca14f486cfc4334e67913",
+  "model_id": "gemini-4-neon",
+  "case_id": "fasta:elixir:elixir:opt:strict-algo",
+  "task": "fasta",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "569a7d880466751be91276b3c5e72283cddbbbe04e5842cece4562fd159cd93d",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "pick/2 has no last-element fallback clause; while safe for the exact IUB (sum 1.0000000000000002) and HS (sum 1.0) tables since max r = 139967/139968 < 1.0, any table summing slightly below 1.0 would raise FunctionClauseError."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Benchmark.number raises ArgumentError on an empty-string CLI argument rather than defaulting to 1000."
+    }
+  ],
+  "rationale": "ALU sequence, LCG PRNG constants, 60-char line wrapping, and IEEE-754 cumulative probability lookup match the oracle byte-for-byte including N=0 via explicit step ranges. No numeric overflow or precision divergence occurs on the specified tables."
+}

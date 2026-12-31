@@ -1,0 +1,43 @@
+{
+  "case_id": "regexredux:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.75,
+  "confidence": 0.92,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.7,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.55,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 58,
+      "summary": "Lines 58-62 still use `Regex(...)` (`java.util.regex` backtracking engine) instead of the `strict-algo` requirement to apply 5 deterministic linear-time substitution passes across ping-pong byte buffers (unlike the fixed Crystal/Dart/Elixir/Perl/PHP versions)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 56,
+      "summary": "`input.lineSequence().filterNot { it.startsWith('>') }.joinToString(\"\")` diverges from the oracle's `re.sub(r\">.*\\n|\\n\", \"\", text)`: it strips `\\r` bytes from sequence lines, fails to strip mid-line `>...\\n`, and drops a final `>...` line lacking a trailing `\\n`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 54,
+      "summary": "`decodeToString()` decodes stdin as UTF-8 instead of raw 1:1 bytes (ISO-8859-1), which would alter `input.length` on non-UTF-8 byte sequences."
+    }
+  ],
+  "rationale": "While `variants(seq)` correctly implements the single-pass 2-bit rolling-window matcher with non-overlap guards, the substitution pipeline (lines 58-62) still delegates to `java.util.regex` instead of deterministic linear-time ping-pong passes. Additionally, line 56's `lineSequence()` header filter diverges semantically from the oracle's `>.*\\n|\\n` stripping on CRLF inputs, mid-line `>`, and unterminated final header lines.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "5871c5681596b109f42ab92532d8b1acaa3ed8a8bbdd4f6e4551bd169cae8a56"
+}

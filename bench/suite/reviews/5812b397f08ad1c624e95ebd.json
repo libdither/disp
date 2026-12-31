@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:scheme:chez:opt:strict-algo",
+  "p_defect": 0.47,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.47,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 37,
+      "summary": "20! exceeds the positive fixnum range on 64-bit Chez, so fx+ cannot complete the N=20 enumeration."
+    }
+  ],
+  "rationale": "The permutation schedule and signed sums match the oracle for feasible sizes. The full permutation counter eventually exceeds the range of checked fixnum addition.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "44ba2f4179efd58576345c2054741e49cdad1377809be0998b3dd584c24476de"
+}

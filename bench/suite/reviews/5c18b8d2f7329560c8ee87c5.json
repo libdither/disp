@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "5c18b8d2f7329560c8ee87c5",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:disp:disp:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7e20867104e797a7c2e8de8a8a937a4106ec6518bbac8f4b494ec2b662d2ff88",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Disp Gibbons spigot tracks signed acc via add_signed over pure base-2^32 BigInt limb buffers, guards against negative/small acc before digit extraction, and formats 10-digit space-padded rows matching the oracle for all N >= 0. The Theta(N log N) pi_limb_cap formula generously upper-bounds (2k+1)!! across all practical N."
+}

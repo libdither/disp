@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:scheme:chez:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 1.0,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The single display call emits the required literal with its trailing LF. No argument or input processing changes those bytes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "d04162a7787d968f3cb3470ba9a6d9c1c071761381b8405689e27912299ee829"
+}

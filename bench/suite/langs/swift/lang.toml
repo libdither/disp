@@ -1,0 +1,68 @@
+id = "swift"
+label = "Swift"
+family = "systems"
+safety_tier = 3
+runtime_kind = "aot"
+source_extensions = [".swift"]
+nix_shell = "swift"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+# ARC is automatic memory management, with no affine restriction on references.
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "static-send-sync"
+
+[policy]
+strict_algo_ban = ['\b(Unsafe\w*|unsafe\w*|withUnsafe\w*|_silgen_name|_cdecl|Dispatch\w*|Thread|Task|Process|Regex|JSONDecoder|JSONEncoder|JSONSerialization|Foundation|GMP|system|popen|dlopen)\b']
+idiomatic_safe_ban = ['\b(Unsafe\w*|unsafe\w*|withUnsafe\w*|_silgen_name|_cdecl|Dispatch\w*|Thread|Task|Process|GMP|system|popen|dlopen)\b']
+allowed_shared_libs_strict = [
+  'libswift(Core|Glibc|_Concurrency|_StringProcessing|_Builtin_float|_RegexParser)\.so',
+  'lib(dispatch|BlocksRuntime|stdc\+\+|gcc_s|c|m|pthread|util|dl|rt)\.so', 'ld-linux', 'linux-vdso',
+]
+allowed_shared_libs_idiomatic = [
+  'libswift(Core|Glibc|_Concurrency|_StringProcessing|_Builtin_float|_RegexParser)\.so',
+  'lib(dispatch|BlocksRuntime|stdc\+\+|gcc_s|c|m|pthread|util|dl|rt)\.so', 'ld-linux', 'linux-vdso',
+]
+
+[backends.swiftc]
+label = "Swift (LLVM)"
+binary = "swiftc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["swiftc", "--version"]
+
+[backends.swiftc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 5000000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.swiftc.profiles.check]
+kind = "check"
+build_cmd = ["swiftc", "-swift-version", "6", "-typecheck", "-j", "1", "-module-cache-path", "{build_dir}/modules", "{srcs}"]
+
+[backends.swiftc.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["swiftc", "-swift-version", "6", "-Onone", "-Xllvm", "-fp-contract=off", "-j", "1", "-module-cache-path", "{build_dir}/modules", "-o", "{out}", "{srcs}"]
+run_cmd = ["{out}"]
+
+[backends.swiftc.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["swiftc", "-swift-version", "6", "-O", "-Xllvm", "-fp-contract=off", "-j", "1", "-module-cache-path", "{build_dir}/modules", "-o", "{out}", "{srcs}"]
+run_cmd = ["{out}"]
+
+[backends.swiftc.profiles.max]
+kind = "compile"
+ub_checks_enabled = "full"
+aggressive_opt = true
+build_cmd = ["swiftc", "-swift-version", "6", "-O", "-whole-module-optimization", "-Xllvm", "-fp-contract=off", "-j", "1", "-module-cache-path", "{build_dir}/modules", "-o", "{out}", "{srcs}"]
+run_cmd = ["{out}"]

@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact 16-entry case-insensitive complement table, handles empty input, CRLF, unterminated headers, and headerless sequences identically to the oracle, and emits binary stdout wrapped at 60 bytes.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "e49093ee41960e3342c159e4154d9af2877afb5d56d5fc1e7715d8f2ab42b7c2"
+}

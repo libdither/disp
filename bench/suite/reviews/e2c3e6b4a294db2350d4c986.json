@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.13,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 24,
+      "summary": "Ruby provides native Fibers, yet the implementation uses an explicit linked-list Stage traversal rather than a Fiber pipeline."
+    }
+  ],
+  "rationale": "Outputs the exact first N primes, handles N <= 0 and CLI defaults cleanly, and avoids sqrt/bit-sieve shortcuts. Minor spec-fidelity note for not using Ruby Fibers.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "5af2f9c0aac970158ae7a92a7c7ff0b00e5bfe490b19075b94f68663a5358c02"
+}

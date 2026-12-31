@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:lean4:lean:opt:strict-algo",
+  "p_defect": 0.028,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.027,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "The UInt64 total would wrap for the depth-four row at N=60, well beyond the size of a feasible explicit tree."
+    }
+  ],
+  "rationale": "The program constructs recursive nodes, sums both subtrees and retains the long-lived tree until its final check. The tags do not participate in counts, so tag wrap cannot change the result. The iteration count uses Nat.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "b95b9dbd613212cf55c59e0023348d22d53b272ceb195262f652333d1a4d31bd"
+}

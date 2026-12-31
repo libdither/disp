@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:scheme:chez:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "fxand is applied to 48-bit (bitwise-arithmetic-shift-right state 16) and vals stores 32-bit values in an fxvector (line 59), assuming 64-bit Chez fixnums (valid on x86_64/aarch64, would fail on 32-bit builds)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 41,
+      "summary": "The main loop stops on (fx= step n), which would run until fixnum overflow if an out-of-contract negative N were supplied."
+    }
+  ],
+  "rationale": "Implements the 256-entry O(1) LRU cache with 512-element fxvectors, exact 64-bit wrapping LCG and FNV-1a checksum using generic bitwise/integer arithmetic, and sound doubly-linked list detach/push-front transitions. Safe under optimize-level 2 on 64-bit targets.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "bb4f0f679de7ec274ea0f46473b29f73bdc9647ee7ed316d7712ed6aa0e71e08"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:go:go:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The constants round to binary64 before scaling and explicit product conversions preserve separate rounding during updates. Both long-run decimal boundary cases agreed with independent non-contracted integration and Python energy formatting.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "0b4ad7767def048312d70457282a9ec9e36da0e599e65fb2a32f8d63d17ef433"
+}

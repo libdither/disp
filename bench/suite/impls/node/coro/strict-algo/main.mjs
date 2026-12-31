@@ -1,5 +1,5 @@
-const n = process.argv.length > 2 ? (parseInt(process.argv[2], 10) || 0) : 100;
-if (n > 0) {
+function solve(n) {
+  if (n <= 0) return "";
   let head = null;
   let tail = null;
   let found = 0;
@@ -26,5 +26,22 @@ if (n > 0) {
     }
     cand++;
   }
-  process.stdout.write(out.join('\n') + '\n');
+  return out.join("\n") + "\n";
+}
+
+const arg = process.argv[2];
+const n = arg !== undefined && arg !== "" ? (parseInt(arg, 10) || 0) : 100;
+const rawIters = process.env.BENCH_ITERS;
+const iters = rawIters ? parseInt(rawIters, 10) : 0;
+if (Number.isInteger(iters) && iters > 0) {
+  let out = "";
+  for (let i = 0; i < iters; i++) {
+    const t0 = process.hrtime.bigint();
+    out = solve(n);
+    const dt = process.hrtime.bigint() - t0;
+    process.stderr.write(`ITER_NS ${dt}\n`);
+  }
+  process.stdout.write(out);
+} else {
+  process.stdout.write(solve(n));
 }

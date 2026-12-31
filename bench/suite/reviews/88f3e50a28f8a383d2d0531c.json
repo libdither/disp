@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:rust:rustc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 176,
+      "summary": "unescape pushes non-escape bytes via b as char, which would mis-decode multi-byte UTF-8 as Latin-1 if an escaped string contained non-ASCII bytes (not present in generated ASCII JSON)."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 101,
+      "summary": "parse_value only parses unsigned u64 integers (no negative '-' handling) and write_escaped_str omits \\b/\\f escapes (both benign for the generated JSON payload)."
+    }
+  ],
+  "rationale": "Memory-safe recursive-descent parser, AST walker, serializer, and FNV-1a hasher with full roundtrip verification and empty-arg handling. Only general-JSON edge cases outside the generated ASCII non-negative-int payload are simplified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "46d964a15090fc809e2720bcda5be6b42b8b55746a5924fd869e0a251680076d"
+}

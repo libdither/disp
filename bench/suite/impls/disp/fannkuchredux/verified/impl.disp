@@ -1,0 +1,222 @@
+// Formally verified CLBG `fannkuch-redux` core module (checked by `core/kernel.disp`, zero `raw`).
+open use "lib/surface.disp"
+open use "lib/raw_util.disp"
+open use "lib/wasm/u64.disp"
+open use "lib/array.disp"
+open use "lib/bytes.disp"
+
+// ---- Pure verified permutation & prefix-flip operations ----
+
+rec add_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+
+rec nat_len : List(Nat) -> Nat := {xs} =>
+	if (xs.is_nil) { 0 } else { succ(nat_len(xs.tail)) }
+
+rec app_nat : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app_nat(xs.tail, ys)) }
+
+rec rev_nat : List(Nat) -> List(Nat) := {xs} =>
+	if (xs.is_nil) { [] } else { app_nat(rev_nat(xs.tail), [xs.head]) }
+
+rec take_nat : List(Nat) -> Nat -> List(Nat) := {xs, k} =>
+	if (xs.is_nil) { [] }
+	else if (is_zero(k)) { [] }
+	else { cons(xs.head, take_nat(xs.tail, nat_pred(k))) }
+
+rec drop_nat : List(Nat) -> Nat -> List(Nat) := {xs, k} =>
+	if (xs.is_nil) { [] }
+	else if (is_zero(k)) { xs }
+	else { drop_nat(xs.tail, nat_pred(k)) }
+
+/// Prefix-flip: reverse the first `k` elements of permutation `p`.
+flip_prefix : List(Nat) -> Nat -> List(Nat) := {p, k} =>
+	app_nat(rev_nat(take_nat(p, k)), drop_nat(p, k))
+
+// ---- Kernel-checked formal theorems ----
+
+let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
+rec cert_add_zero_r : T_add_zero_r := {n} =>
+	if (is_zero(n)) { qed } else { cert_add_zero_r(nat_pred(n)) }
+
+let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
+rec cert_add_succ_r : T_add_succ_r := {a, b} =>
+	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
+
+let T_app_nil_r := {xs : List(Nat)} -> Eq(app_nat(xs, []), xs)
+rec cert_app_nil_r : T_app_nil_r := {xs} =>
+	if (xs.is_nil) { qed } else { cert_app_nil_r(xs.tail) }
+
+let T_app_assoc := {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
+	Eq(app_nat(app_nat(xs, ys), zs), app_nat(xs, app_nat(ys, zs)))
+rec cert_app_assoc : T_app_assoc := {xs, ys, zs} =>
+	if (xs.is_nil) { qed } else { cert_app_assoc(xs.tail, ys, zs) }
+
+let T_app_len := {xs : List(Nat), ys : List(Nat)} ->
+	Eq(nat_len(app_nat(xs, ys)), add_nat(nat_len(xs), nat_len(ys)))
+rec cert_app_len : T_app_len := {xs, ys} =>
+	if (xs.is_nil) { qed } else { cert_app_len(xs.tail, ys) }
+
+let T_rev_len := {xs : List(Nat)} -> Eq(nat_len(rev_nat(xs)), nat_len(xs))
+rec cert_rev_len : T_rev_len := {xs} =>
+	if (xs.is_nil) { qed }
+	else {
+		let r := rev_nat(xs.tail)
+		seq(cert_app_len(r, [xs.head]),
+			seq(cert_add_succ_r(nat_len(r), 0),
+				seq(cert_add_zero_r(nat_len(r)),
+					seq(cert_rev_len(xs.tail), qed))))
+	}
+
+let T_rev_app := {xs : List(Nat), ys : List(Nat)} ->
+	Eq(rev_nat(app_nat(xs, ys)), app_nat(rev_nat(ys), rev_nat(xs)))
+rec cert_rev_app : T_rev_app := {xs, ys} =>
+	if (xs.is_nil) { seq(cert_app_nil_r(rev_nat(ys)), qed) }
+	else {
+		seq(cert_rev_app(xs.tail, ys),
+			seq(cert_app_assoc(rev_nat(ys), rev_nat(xs.tail), [xs.head]), qed))
+	}
+
+/// Reversal is an involution: `rev(rev(xs)) = xs` for all `xs : List(Nat)`.
+let T_rev_invol := {xs : List(Nat)} -> Eq(rev_nat(rev_nat(xs)), xs)
+rec cert_rev_invol : T_rev_invol := {xs} =>
+	if (xs.is_nil) { qed }
+	else {
+		seq(cert_rev_app(rev_nat(xs.tail), [xs.head]),
+			seq(cert_rev_invol(xs.tail), qed))
+	}
+
+let T_take_drop_len := {xs : List(Nat), k : Nat} ->
+	Eq(add_nat(nat_len(take_nat(xs, k)), nat_len(drop_nat(xs, k))), nat_len(xs))
+rec cert_take_drop_len : T_take_drop_len := {xs, k} =>
+	if (xs.is_nil) { qed }
+	else if (is_zero(k)) { qed }
+	else { cert_take_drop_len(xs.tail, nat_pred(k)) }
+
+/// Prefix-flip preserves permutation length for all `p` and `k`.
+let T_flip_len := {p : List(Nat), k : Nat} -> Eq(nat_len(flip_prefix(p, k)), nat_len(p))
+cert_flip_len : T_flip_len := {p, k} =>
+	seq(cert_app_len(rev_nat(take_nat(p, k)), drop_nat(p, k)),
+		seq(cert_rev_len(take_nat(p, k)),
+			seq(cert_take_drop_len(p, k), qed)))
+
+/// Direct split-prefix flip: reverses prefix `pre` while keeping suffix `suf` fixed.
+flip_split : List(Nat) -> List(Nat) -> List(Nat) := {pre, suf} =>
+	app_nat(rev_nat(pre), suf)
+
+/// Split-prefix flip preserves total permutation length.
+let T_flip_split_len := {pre : List(Nat), suf : List(Nat)} ->
+	Eq(nat_len(flip_split(pre, suf)), nat_len(app_nat(pre, suf)))
+cert_flip_split_len : T_flip_split_len := {pre, suf} =>
+	seq(cert_app_len(rev_nat(pre), suf),
+		seq(cert_rev_len(pre),
+			seq(cert_app_len(pre, suf), qed)))
+
+/// Prefix-flip is an involution: reversing the same prefix twice restores `pre ++ suf`.
+let T_flip_split_invol := {pre : List(Nat), suf : List(Nat)} ->
+	Eq(flip_split(rev_nat(pre), suf), app_nat(pre, suf))
+cert_flip_split_invol : T_flip_split_invol := {pre, suf} =>
+	seq(cert_rev_invol(pre), qed)
+
+// ---- Verified runtime driver ----
+
+let U_ZERO := U64.zero
+let U_ONE := U64.one
+let U_TWO := U64.of_nat(2)
+
+let rec init_perm := {p, i, n} =>
+	if (U64.eq(i, n)) { p }
+	else { init_perm(Array.set(p, i, i), U64.inc(i), n) }
+
+let rec init_cnt := {cnt, i, n} =>
+	if (U64.eq(i, n)) { cnt }
+	else { init_cnt(Array.set(cnt, i, U64.inc(i)), U64.inc(i), n) }
+
+let rec reverse_w := {a, lo, hi} =>
+	if (U64.le_u(hi, lo)) { a }
+	else {
+		let vl := Array.get(a, lo)
+		let vh := Array.get(a, hi)
+		let a1 := Array.set(a, lo, vh)
+		let a2 := Array.set(a1, hi, vl)
+		reverse_w(a2, U64.inc(lo), U64.sub(hi, U_ONE))
+	}
+
+let rec flip_pp := {pp, q0, flips} => {
+	let qq := Array.get(pp, q0)
+	if (U64.is_zero(qq)) { (flips, pp) }
+	else {
+		let pp1 := Array.set(pp, q0, q0)
+		let pp2 := if (U64.lt_u(U_TWO, q0)) { reverse_w(pp1, U_ONE, U64.sub(q0, U_ONE)) } else { pp1 }
+		flip_pp(pp2, qq, U64.inc(flips))
+	}
+}
+
+let count_flips := {p, pp, n} => {
+	let p0 := Array.get(p, U_ZERO)
+	if (U64.is_zero(p0)) { (U_ZERO, pp) }
+	else if (U64.is_zero(Array.get(p, p0))) { (U_ONE, pp) }
+	else {
+		let pp1 := Array.copy(p, pp, U_ONE, n)
+		flip_pp(pp1, p0, U_ONE)
+	}
+}
+
+let rec shift_left := {p, j, r} =>
+	if (U64.eq(j, r)) { p }
+	else {
+		let p1 := Array.set(p, j, Array.get(p, U64.inc(j)))
+		shift_left(p1, U64.inc(j), r)
+	}
+
+let rot_left := {p, r} => {
+	let p0 := Array.get(p, U_ZERO)
+	let p1 := shift_left(p, U_ZERO, r)
+	Array.set(p1, r, p0)
+}
+
+let rec advance := {p, cnt, r, n} =>
+	if (U64.eq(r, n)) { (U_ZERO, p, cnt) }
+	else {
+		let p1 := rot_left(p, r)
+		let c := U64.sub(Array.get(cnt, r), U_ONE)
+		if (not(U64.is_zero(c))) {
+			let cnt1 := Array.set(cnt, r, c)
+			(U_ONE, p1, cnt1)
+		} else {
+			let cnt1 := Array.set(cnt, r, U64.inc(r))
+			advance(p1, cnt1, U64.inc(r), n)
+		}
+	}
+
+let rec fk_loop := {p, cnt, pp, n, sign, pos, neg, mf} => {
+	let (f, pp1) := count_flips(p, pp, n)
+	let mf1 := if (U64.lt_u(mf, f)) { f } else { mf }
+	let pos1 := if (not(U64.is_zero(sign))) { U64.add(pos, f) } else { pos }
+	let neg1 := if (U64.is_zero(sign)) { U64.add(neg, f) } else { neg }
+	let (more, p1, cnt1) := advance(p, cnt, U_ONE, n)
+	if (not(U64.is_zero(more))) {
+		fk_loop(p1, cnt1, pp1, n, U64.sub(U_ONE, sign), pos1, neg1, mf1)
+	} else { (pos1, neg1, mf1) }
+}
+
+solve_fannkuch : Any := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (pos, neg, mf) :=
+		if (U64.lt_u(n, U_TWO)) { (U_ZERO, U_ZERO, U_ZERO) }
+		else {
+			Array.with_zeros(n, {p0} =>
+				Array.with_zeros(n, {cnt0} =>
+					Array.with_zeros(n, {pp0} => {
+						let p1 := init_perm(p0, U_ZERO, n)
+						let cnt1 := init_cnt(cnt0, U_ZERO, n)
+						fk_loop(p1, cnt1, pp0, n, U_ONE, U_ZERO, U_ZERO, U_ZERO)
+					})
+				)
+			)
+		}
+	raw_str_concat([
+		Bytes.i64_to_str(U64.sub(pos, neg)), [10],
+		"Pfannkuchen(", Bytes.u64_to_str(n), ") = ", Bytes.u64_to_str(mf), [10]
+	])
+}

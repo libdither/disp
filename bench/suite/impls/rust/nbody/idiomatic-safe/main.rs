@@ -30,10 +30,16 @@ impl Vec3 {
         self.z += dir.z * s;
     }
 
-    fn sub_scaled(&mut self, dir: Self, s: f64) {
-        self.x -= dir.x * s;
-        self.y -= dir.y * s;
-        self.z -= dir.z * s;
+    fn add_scaled2(&mut self, dir: Self, s1: f64, s2: f64) {
+        self.x += (dir.x * s1) * s2;
+        self.y += (dir.y * s1) * s2;
+        self.z += (dir.z * s1) * s2;
+    }
+
+    fn sub_scaled2(&mut self, dir: Self, s1: f64, s2: f64) {
+        self.x -= (dir.x * s1) * s2;
+        self.y -= (dir.y * s1) * s2;
+        self.z -= (dir.z * s1) * s2;
     }
 }
 
@@ -133,8 +139,8 @@ fn advance(bodies: &mut [Body; 5], dt: f64) {
             let d = bi.pos.sub(bj.pos);
             let dsq = d.norm_sq();
             let mag = dt / (dsq * dsq.sqrt());
-            bi.vel.sub_scaled(d, bj.mass * mag);
-            bj.vel.add_scaled(d, bi.mass * mag);
+            bi.vel.sub_scaled2(d, bj.mass, mag);
+            bj.vel.add_scaled2(d, bi.mass, mag);
         }
         rest = tail;
     }

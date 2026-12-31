@@ -1,0 +1,49 @@
+{
+  "case_id": "lru:disp:disp:verified:verified",
+  "p_defect": 0.65,
+  "confidence": 0.88,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.82
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 294,
+      "summary": "Total disconnect between proofs and execution: the kernel-checked `LruModel` theorems (lines 25-130) verify a pure `List(Pair(Nat, Nat))` model that is never executed and has no refinement proof linking it to the 160-line untyped (`let`/`: Any`) `WordBuf` doubly-linked-list driver (`move_to_front`, `put_new`, `run_steps`, `solve_lru : Any`, lines 134-297)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 80,
+      "summary": "Even within `LruModel`, `lru_get` does not truncate to `c.fst` and lacks any capacity-preservation or key-uniqueness theorem (unlike `cert_lru_put_size_le` at line 99)."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 222,
+      "summary": "`put_new`'s eviction path (lines 222-236) assumes `sz == U_CAP >= 2` (so `tail != head` and `p != 0`), and none of the doubly-linked-list invariants (acyclicity, map-slot bijection, or `WordBuf` bounds `< 2048`) are formally verified."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "Empty `argv[1]` (`\"\"`) is not guarded and parses via `Bytes.parse_u64` (line 295) as `N = 0` rather than defaulting to `2000`."
+    }
+  ],
+  "rationale": "The `WordBuf` runtime driver genuinely implements an O(1) direct-map + doubly-linked LRU cache fitting within 2048 words and matches the oracle's LCG/FNV-1a contract. On the verified track, however, none of the complex pointer-update logic is verified: the `LruModel` proofs are dead code with no refinement connection to the untyped `WordBuf` driver.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "lru",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "bd8dab9cec81a211a1212398b1d9ae33b7b5ad20bbb9c010a419d1096033ab04"
+}

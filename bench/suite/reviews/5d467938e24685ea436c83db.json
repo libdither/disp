@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:node:node:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.992,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The spigot uses BigInt for the signed accumulator, denominator, numerator and term index. At extraction both dividends are nonnegative, so truncation equals floor, and the partial line matched at 1001 digits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "dd4787b7b09b72434fb34aedad8200dd520f6182c76addb2257ddfc0a22c5af5"
+}

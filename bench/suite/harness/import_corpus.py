@@ -211,13 +211,14 @@ def detect_badges(lang: str, code: str, extra_flags: list[str]) -> list[str]:
         or (lang == "rust" and re.search(r'extern\s+"C"', code))
         or (lang == "ocaml" and re.search(r"\bexternal\s+", code))
         or (lang == "c" and re.search(r"\b__asm__\b|\basm\s*\(", code))
+        or (lang == "julia" and re.search(r"\bccall\s*\(|\bllvmcall\b", code))
     ):
         badges.add("unsafe")
 
     # External native libraries
     if "-lgmp" in flags_str or re.search(r'<gmp\.h>|libgmp|\bgmpy2\b|name\s*=\s*"gmp"', code):
         badges.add("ffi:gmp")
-    if "-lpcre2-8" in flags_str or re.search(r'<pcre2\.h>|libpcre2|name\s*=\s*"pcre2', code):
+    if "-lpcre2-8" in flags_str or re.search(r'<pcre2\.h>|libpcre2|name\s*=\s*"pcre2|PCRE_LIB|pcre2_', code):
         badges.add("ffi:pcre2")
 
     return sorted(badges)
@@ -406,6 +407,17 @@ def deduplicate_candidates(
     return [merged[k] for k in order]
 
 
+def _source_filename(cand: Candidate) -> str:
+    if cand.lang == "java":
+        m = re.search(r"\bpublic\s+(?:final\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)", cand.code)
+        return f"{m.group(1)}.java" if m else "Main.java"
+    if cand.lang == "haskell":
+        return "Main.hs"
+    if cand.lang == "csharp":
+        return "Program.cs"
+    return f"main{cand.ext}"
+
+
 def verify_candidate(
     cand: Candidate,
     *,
@@ -428,7 +440,7 @@ def verify_candidate(
 
     with tempfile.TemporaryDirectory(prefix=f"imp_{cand.lang}_{cand.task}_") as td:
         root = Path(td)
-        src_name = f"main{cand.ext}"
+        src_name = _source_filename(cand)
         src_path = root / src_name
         src_path.write_text(cand.code, encoding="utf-8")
         impl = schema.ImplSpec(
@@ -574,7 +586,7 @@ def select_pareto_diverse(
 def write_variant(cand: Candidate, backends: list[str], impls_dir: Path) -> Path:
     dest = impls_dir / cand.lang / cand.task / "tuned" / cand.variant
     dest.mkdir(parents=True, exist_ok=True)
-    src_name = f"main{cand.ext}"
+    src_name = _source_filename(cand)
     (dest / src_name).write_text(cand.code, encoding="utf-8")
 
     def _toml_list(xs: list[str]) -> str:

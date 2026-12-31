@@ -1,0 +1,44 @@
+// The x86-64 evaluator on code the compiler emits: every instruction decodes to a step that returns on all machine
+// states, so facts about a run can be stated for unknown programs and states.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+open use "../wire/word_total.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+raw let _known := [fst_total, snd_total, not_total, nat_word]
+
+// ---- 1. Registers
+get_total : Fn2 := x86_get_at
+set_total : Fn3 := x86_set_at
+rec get_same : {k : Tree, rs : Tree, v : Tree} -> Eq(x86_get_at(k)(x86_set_at(k)(rs, v)), v) := {k, rs, v} =>
+	if (is_zero(k)) { qed } else { get_same(nat_pred(k), rs.snd, v) }
+/// Do two indices differ? Like register access, this looks only at how long they are.
+raw rec apart : {k : Tree, d : Tree} -> Bool :=>
+	if (is_zero(k)) { not(is_zero(d)) } else if (is_zero(d)) { true } else { apart(nat_pred(k), nat_pred(d)) }
+rec get_other : {k : Tree, d : Tree, h : Eq(apart(k, d), true), rs : Tree, v : Tree} -> Eq(x86_get_at(k)(x86_set_at(d)(rs, v)), x86_get_at(k)(rs)) := {k, d} =>
+	if (is_zero(k)) { if (is_zero(d)) { {h, _rs, _v} => h } else { {_h, _rs, _v} => qed } }
+	else if (is_zero(d)) { {_h, _rs, _v} => qed } else { {h, rs, v} => get_other(nat_pred(k), nat_pred(d), h, rs.snd, v) }
+code_total : Fn1 := Reg.code
+raw let _code := as(Fn1, Reg.code)
+raw let _nat := as(Fn1, U64.of_nat)
+/// The condition test looks at one projection of the flags at a time.
+raw let _fst := as(Fn1, pair_fst)
+raw let _snd := as(Fn1, pair_snd)
+raw let _not := as(Fn1, not)
+holds_total : Fn2 := x86_cond_holds
+
+// ---- 2. The state a run starts in
+/// The private loop of `raw_len`; the type below is checked against the real definition.
+raw let rec raw_len_go : {xs : Tree, acc : Tree} -> Tree :=> if (xs == []) { acc } else { raw_len_go(xs.tail, acc + 1) }
+let len_total : Fn1 := raw_len
+raw let _len := as(Fn1, raw_len)
+init_total : Tree -> Tree -> Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Tree)))))) := x86_init_state
+/// The registers of a call with four argument words; `len` is the size of the memory.
+raw first_regs := {a0, a1, a2, a3, len} => { let z := U64.zero
+	[z, a3, a2, z, z, z, a1, a0, z, len, z, z, z, z, z, z] }
+raw InitT := {a0 : Tree, a1 : Tree, a2 : Tree, a3 : Tree, mem : Tree} -> Eq(x86_init_state([a0, a1, a2, a3], mem), (first_regs(a0, a1, a2, a3, U64.of_nat(raw_len(mem))), (Flags.zero, (mem, (0, (t, (t, false)))))))
+init_is : InitT := {_a0, _a1, _a2, _a3, _mem} => qed

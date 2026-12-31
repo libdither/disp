@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:scheme:chez:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The spigot state uses exact integers, with fixnums reserved for practical loop counts and digits. Both quotients are nonnegative when extracted, and padding overwrites the unused suffix of the last line.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "b36b65933af25e0ae5b46e9f20ef3229a9c1b98d241dffc1f3a3a7da57dca8f6"
+}

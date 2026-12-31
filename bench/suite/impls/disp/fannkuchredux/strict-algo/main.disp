@@ -1,0 +1,113 @@
+// Pure ordinary Disp CLBG `fannkuch-redux` using dynamic `Array`, `Bytes`, and exact CLBG permutation order
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec init_perm := {p, i, n} =>
+	if (U64.eq(i, n)) { p }
+	else { init_perm(Array.set(p, i, i), i + 1u, n) }
+
+raw let rec init_cnt := {cnt, i, n} =>
+	if (U64.eq(i, n)) { cnt }
+	else { init_cnt(Array.set(cnt, i, i + 1u), i + 1u, n) }
+
+raw let rec reverse_w := {a, lo, hi} =>
+	if (hi <= lo) { a }
+	else {
+		let vl := Array.get(a, lo)
+		let vh := Array.get(a, hi)
+		let a1 := Array.set(a, lo, vh)
+		let a2 := Array.set(a1, hi, vl)
+		reverse_w(a2, lo + 1u, hi - 1u)
+	}
+
+raw let rec flip_pp := {pp, q0, flips} => {
+	let qq := Array.get(pp, q0)
+	if (U64.is_zero(qq)) { (flips, pp) }
+	else {
+		let pp1 := Array.set(pp, q0, q0)
+		let pp2 := if (2u < q0) { reverse_w(pp1, 1u, q0 - 1u) } else { pp1 }
+		flip_pp(pp2, qq, flips + 1u)
+	}
+}
+
+raw let count_flips := {p, pp, n} => {
+	let p0 := Array.get(p, 0u)
+	if (U64.is_zero(p0)) { (0u, pp) }
+	else if (U64.is_zero(Array.get(p, p0))) { (1u, pp) }
+	else {
+		let pp1 := Array.copy(p, pp, 1u, n)
+		flip_pp(pp1, p0, 1u)
+	}
+}
+
+raw let rec shift_left := {p, j, r} =>
+	if (U64.eq(j, r)) { p }
+	else {
+		let p1 := Array.set(p, j, Array.get(p, j + 1u))
+		shift_left(p1, j + 1u, r)
+	}
+
+raw let rot_left := {p, r} => {
+	let p0 := Array.get(p, 0u)
+	let p1 := shift_left(p, 0u, r)
+	Array.set(p1, r, p0)
+}
+
+raw let rec advance := {p, cnt, r, n} =>
+	if (U64.eq(r, n)) { (0u, p, cnt) }
+	else {
+		let p1 := rot_left(p, r)
+		let c := Array.get(cnt, r) - 1u
+		if (not(U64.is_zero(c))) {
+			let cnt1 := Array.set(cnt, r, c)
+			(1u, p1, cnt1)
+		} else {
+			let cnt1 := Array.set(cnt, r, r + 1u)
+			advance(p1, cnt1, r + 1u, n)
+		}
+	}
+
+raw let rec fk_loop := {p, cnt, pp, n, sign, pos, neg, mf} => {
+	let (f, pp1) := count_flips(p, pp, n)
+	let mf1 := if (mf < f) { f } else { mf }
+	let pos1 := if (not(U64.is_zero(sign))) { pos + f } else { pos }
+	let neg1 := if (U64.is_zero(sign)) { neg + f } else { neg }
+	let (more, p1, cnt1) := advance(p, cnt, 1u, n)
+	if (not(U64.is_zero(more))) {
+		fk_loop(p1, cnt1, pp1, n, 1u - sign, pos1, neg1, mf1)
+	} else { (pos1, neg1, mf1) }
+}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (pos, neg, mf) :=
+		if (n < 2u) { (0u, 0u, 0u) }
+		else {
+			Array.with_zeros(n, {p0} =>
+				Array.with_zeros(n, {cnt0} =>
+					Array.with_zeros(n, {pp0} => {
+						let p1 := init_perm(p0, 0u, n)
+						let cnt1 := init_cnt(cnt0, 0u, n)
+						fk_loop(p1, cnt1, pp0, n, 1u, 0u, 0u, 0u)
+					})
+				)
+			)
+		}
+	raw_str_concat([
+		Bytes.i64_to_str(pos - neg), [10],
+		"Pfannkuchen(", Bytes.u64_to_str(n), ") = ", Bytes.u64_to_str(mf), [10]
+	])
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil || args.head.is_nil) { "7" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

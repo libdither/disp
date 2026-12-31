@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.33,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.32,
+    "edge_cases": 0.33,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 95,
+      "summary": "A count of 10^14 makes 200000 * count exceed u64 before division, wrapping the percentage numerator. This requires an exceptionally large sequence."
+    }
+  ],
+  "rationale": "The state machine correctly gathers the selected section and rehashing preserves occupied entries. The half-up formula uses a fixed-width intermediate that limits exceptionally large inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "bc88c36d5b7308dbdcce39cb72f374385cda8c8b4d3fe24d21e8f3a06029c6f2"
+}

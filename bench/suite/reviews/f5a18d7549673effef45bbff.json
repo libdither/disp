@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:dafny:dafny:verified:verified",
+  "p_defect": 0.025,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 101,
+      "summary": "ParseNatAux stops at the first non-digit character, so leading whitespace in argv[1] yields depth=0 rather than parsing the integer."
+    }
+  ],
+  "rationale": "With zero axioms, assumes, externs, or decreases *, BuildTree proves ValidMerkle and NodeCount == 2^(depth+1)-1, VerifyTree proves both soundness (!ValidMerkle ==> 0) and completeness (ValidMerkle ==> NodeCount >= 1), and BuildThenVerifySoundAndComplete ties them together cleanly using unbounded nat counts and exact bv64 hashing. Only trivial leading-whitespace CLI parsing and unverified hex-digit value formatting remain outside the proof.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "0e0854b5c01a9b7547f1097c0f681f323b5915a6a37ab6b32e95cd4792982293"
+}

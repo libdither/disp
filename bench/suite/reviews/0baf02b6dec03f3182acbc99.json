@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Array-backed O(1) direct lookup table and doubly-linked list handle hits, updates, evictions, and MRU-to-LRU final walk cleanly. All LCG/FNV-1a constants and wrapping ulong arithmetic match the oracle bit-for-bit.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "b49772367f9ce01fcfcaf9894b09d247fbac47df9c88138cc2e183a8f255b22f"
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b43a086afd1fcb6c5d98dd0f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "coro:crystal:crystal:opt:strict-algo",
+  "task": "coro",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "dfda08b80ec112ccf919aec2dbb4fdc57f4bdfa583dc09c2dd077b7df45e794b",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.13,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.125,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.006,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The Int32 generator cannot advance past 2147483647 to produce a larger prime. This requires a very large number of live filters."
+    }
+  ],
+  "rationale": "Each fiber closes over its own prime and input channel, and only the head consumer prints. The filters preserve candidate order, but the source has a finite signed range even for a representable prime count."
+}

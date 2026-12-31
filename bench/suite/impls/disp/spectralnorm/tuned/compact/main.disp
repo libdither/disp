@@ -1,0 +1,55 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/f64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec row_sum := {src, j, n, d, st, acc} =>
+	if (U64.eq(j, n)) { acc }
+	else { row_sum(src, j + 1u, n, d + st, st + 1u, acc +. Array.get(src, j) /. F64.from_i64(d)) }
+
+raw let rec mul_m := {src, dst, i, n, d0, st0, tr} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum(src, 0u, n, d0, st0, 0.0)
+		let dst1 := Array.set(dst, i, s)
+		let s1 := st0 + 1u
+		let d1 := d0 + if (tr) { st0 - 1u } else { s1 }
+		mul_m(src, dst1, i + 1u, n, d1, s1, tr)
+	}
+
+raw let rec dots := {u, v, i, n, uv, vv} =>
+	if (U64.eq(i, n)) { F64.sqrt(uv /. vv) }
+	else {
+		let vi := Array.get(v, i)
+		dots(u, v, i + 1u, n, uv +. Array.get(u, i) *. vi, vv +. vi *. vi)
+	}
+
+raw let rec iter := {u, v, tmp, k, n} =>
+	if (U64.is_zero(k)) { dots(u, v, 0u, n, 0.0, 0.0) }
+	else {
+		let t1 := mul_m(u, tmp, 0u, n, 1u, 1u, false)
+		let v1 := mul_m(t1, v, 0u, n, 1u, 2u, true)
+		let t2 := mul_m(v1, t1, 0u, n, 1u, 1u, false)
+		let u1 := mul_m(t2, u, 0u, n, 1u, 2u, true)
+		iter(u1, v1, t2, k - 1u, n)
+	}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let val := Array.with_zeros(n, {u} => Array.with_zeros(n, {v} => Array.with_zeros(n, {tmp} => {
+		let u1 := Array.fill(u, 0u, n, 1.0)
+		iter(u1, v, tmp, 10u, n)
+	})))
+	raw_append(Bytes.fmt_f64(val, 9u), [10])
+}
+
+raw main := {
+	args <- IO.args
+	IO.write_bytes(solve(if (args.is_nil) { "100" } else { args.head }))
+}

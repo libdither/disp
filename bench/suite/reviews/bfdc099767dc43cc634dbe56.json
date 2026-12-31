@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 45,
+      "severity": "low",
+      "summary": "An explicit empty argument raises a parse error where the oracle uses 200. Omission itself works and the contract only specifies omission."
+    }
+  ],
+  "rationale": "The strict Double recurrence checks the last radius after 50 updates. Binary output and the Word8 left shift give the correct partial byte, including N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "2fb0991a92b2b91616427d57e6af0f980386dd63f3148a617f3cdaa29b5c9208"
+}

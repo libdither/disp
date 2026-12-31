@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 82,
+      "summary": "For steps = 9007199254740994 the binary64 counter stops advancing at 2^53, so advance cannot return."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 116,
+      "summary": "toFixed rounds exact decimal halfway cases away from zero, while the oracle rounds to even. No reachable halfway energy was established."
+    }
+  ],
+  "rationale": "The flat array preserves the five bodies, the ten pair updates use the oracle's multiplication order, and the position pass follows all velocity updates. Omitting the initially stationary Sun from the momentum sum is harmless. The step counter has an extreme precision limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "bfb8f182ff9bfac134026ec13f4eeef54c62839369b1fd3789fc91bcc836c813"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.19,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.19,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 472,
+      "summary": "Lines 472\u2013476 start all five passes with empty binaries instead of alternating the two reusable byte buffers specified by strict-algo."
+    }
+  ],
+  "rationale": "The rolling matcher enforces independent non-overlap and each substitution consumes the previous result in the correct order. The implementation uses a fresh binary accumulator for every pass, leaving a strict buffer-reuse question despite matching output semantics.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "f6cdf17a88a0ec5e8f8af6f0c00921cb712ef3d96a18775cce3eaf2ae658f4d2"
+}

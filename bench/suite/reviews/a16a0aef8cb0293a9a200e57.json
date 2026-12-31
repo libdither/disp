@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:lean4:lean:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 156,
+      "summary": "Although the source preserves the oracle's exact (dx * m) * mag parenthesization, build_lean.py compiles with leanc -O2 without -ffp-contract=off, risking FMA contraction drift on aarch64 targets."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 4,
+      "summary": "formatFixed9 does not guard expBits == 0x7FF (NaN/Inf), treating non-finite floats as huge finite numbers (unreachable for valid solar-system runs)."
+    }
+  ],
+  "rationale": "All 30 constants, velocity-update operation order, energy computation, and exact arbitrary-precision Nat round-half-to-even formatting in formatFixed9 match the reference oracle bit-for-bit on x86-64. Only missing -ffp-contract=off for FMA-enabled targets and the unguarded NaN/Inf path in formatFixed9 pose minor risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "c06cff6d6552e2fe53ec13663aa587b659cdde573dc2368bb635b0b12d02e913"
+}

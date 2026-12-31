@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8fb36da839783b27bac9d390",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:node:bun:opt:idiomatic-safe",
+  "task": "mandelbrot",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "43016cb952a90c9c5063b7233e83493130829c68bb24a09cafe3b0caf8b9d3a7",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Starting at the pixel coordinate gives 49 loop tests plus the final test at iterate 50. The byte count uses ceiling division and the partial accumulator is shifted into the high bits of a fresh row."
+}

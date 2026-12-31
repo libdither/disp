@@ -1,0 +1,4 @@
+entry = "main.swift"
+sources = ["main.swift"]
+tracks = ["strict-algo"]
+badges = []

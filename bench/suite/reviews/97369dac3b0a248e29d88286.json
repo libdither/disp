@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:dafny:dafny:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 1.0,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 221,
+      "summary": "The only Fannkuch postcondition is conditional on n <= 1. For n=2 it permits (0, 0) despite the required (-1, 1)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 182,
+      "summary": "For nonzero first elements CountFlips promises only a positive result. Returning one for every such permutation would meet the contract."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 237,
+      "summary": "The mixed-radix measure proves progress but no invariant connects permIdx, the visited permutations, checksum or maximum to the required enumeration."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 281,
+      "summary": "A leading plus ends parsing immediately, so +2 takes the zero case instead of the specified two-element calculation."
+    }
+  ],
+  "rationale": "The prefix operations and termination measures have substantive proofs. The main result contract is vacuous on every nontrivial input, so verification cannot establish the two requested answers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "6b9a65837648baa0b7880ae15979bf204204560e03e938e28a4cd63d6dc96e3d"
+}

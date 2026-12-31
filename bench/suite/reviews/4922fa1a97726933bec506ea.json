@@ -1,0 +1,43 @@
+{
+  "case_id": "lru:lean4:lean:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.89
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 2,
+      "summary": "The only cache storage is a List. listLookup scans it and listRemove rebuilds it, with no direct or hash table and no doubly linked recency list as required by the algorithm."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 164,
+      "summary": "runSteps_size_le bounds only the final length. The per-operation results do not prove preservation of the full recency order, eviction of exactly the LRU key, or correctness of the counters over the generated trace."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 203,
+      "summary": "runLru_size_le projects only the size field. It leaves finalHash, the checksum updates and the reported hit, miss and eviction counts unconstrained."
+    }
+  ],
+  "rationale": "The MRU and capacity lemmas apply to the cache that actually runs. Its list scans conflict with the explicit representation requirement even at fixed capacity. The returned statistics and hash have no corresponding correctness theorem.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "lru",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "e0a0d3d2d8f4ccf480fb284ef0ca05f0a94fe972031168304aa4af4b65ed3687"
+}

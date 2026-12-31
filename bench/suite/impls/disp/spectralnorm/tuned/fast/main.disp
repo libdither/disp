@@ -1,0 +1,86 @@
+// 4x-unrolled inner-loop & fused-dot pure safe Disp CLBG `spectral-norm`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/f64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec row_sum_tail := {src, idx, n, d, step, acc} =>
+	if (U64.eq(idx, n)) { acc }
+	else {
+		let acc1 := acc +. Array.get(src, idx) /. F64.from_i64(d)
+		row_sum_tail(src, idx + 1u, n, d + step, step + 1u, acc1)
+	}
+
+// 4x unrolled inner row sum preserving exact left-to-right IEEE-754 summation order.
+raw let rec row_sum_4 := {src, idx, n4, n, d, step, acc} =>
+	if (U64.eq(idx, n4)) { row_sum_tail(src, idx, n, d, step, acc) }
+	else {
+		let d1 := d + step
+		let d2 := d1 + step + 1u
+		let d3 := d2 + step + 2u
+		let a0 := acc +. Array.get(src, idx) /. F64.from_i64(d)
+		let a1 := a0 +. Array.get(src, idx + 1u) /. F64.from_i64(d1)
+		let a2 := a1 +. Array.get(src, idx + 2u) /. F64.from_i64(d2)
+		let a3 := a2 +. Array.get(src, idx + 3u) /. F64.from_i64(d3)
+		row_sum_4(src, idx + 4u, n4, n, d3 + step + 3u, step + 4u, a3)
+	}
+
+raw let rec mul_A := {src, dst, i, n4, n, d0, step0} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum_4(src, 0u, n4, n, d0, step0, 0.0)
+		let step1 := step0 + 1u
+		let dst1 := Array.set(dst, i, s)
+		mul_A(src, dst1, i + 1u, n4, n, d0 + step1, step1)
+	}
+
+raw let rec mul_At := {src, dst, i, n4, n, d0, step0} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum_4(src, 0u, n4, n, d0, step0, 0.0)
+		let dst1 := Array.set(dst, i, s)
+		mul_At(src, dst1, i + 1u, n4, n, d0 + (step0 - 1u), step0 + 1u)
+	}
+
+raw let rec dots := {u, v, i, n, vBv, vv} =>
+	if (U64.eq(i, n)) { F64.sqrt(vBv /. vv) }
+	else {
+		let vi := Array.get(v, i)
+		dots(u, v, i + 1u, n, vBv +. Array.get(u, i) *. vi, vv +. vi *. vi)
+	}
+
+raw let rec pow_iter := {u, v, tmp, k, n4, n} =>
+	if (U64.is_zero(k)) { dots(u, v, 0u, n, 0.0, 0.0) }
+	else {
+		let tmp1 := mul_A(u, tmp, 0u, n4, n, 1u, 1u)
+		let v1 := mul_At(tmp1, v, 0u, n4, n, 1u, 2u)
+		let tmp2 := mul_A(v1, tmp1, 0u, n4, n, 1u, 1u)
+		let u1 := mul_At(tmp2, u, 0u, n4, n, 1u, 2u)
+		pow_iter(u1, v1, tmp2, k - 1u, n4, n)
+	}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let n4 := U64.shl(U64.shr_u(n, 2u), 2u)
+	let val := Array.with_zeros(n, {u} =>
+		Array.with_zeros(n, {v} =>
+			Array.with_zeros(n, {tmp} => {
+				let u1 := Array.fill(u, 0u, n, 1.0)
+				pow_iter(u1, v, tmp, 10u, n4, n)
+			})
+		)
+	)
+	raw_append(Bytes.fmt_f64(val, 9u), [10])
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "100" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

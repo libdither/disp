@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 164,
+      "summary": "Step count N is cast to unchecked i32 under --no-verify, silently wrapping if N > 2^31-1; additionally BenchF64.ToFixed9 uses .NET F9 formatting (round-half-away-from-zero) vs Python's round-half-to-even."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "ParseIntAux maps whitespace-only argv[1] to 0 instead of default N=1000 and strips leading '-'."
+    }
+  ],
+  "rationale": "All 5-body orbital constants, initial Sun momentum offset, and left-associative non-FMA IEEE-754 double expressions in Energy and Advance match the oracle operation-for-operation, including N=0. Only minor edge risks exist for N > 2^31-1 truncation, whitespace-only args, and theoretical .NET decimal-midpoint tie rounding.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "a0a810dc787bab2bdc7557896b0768e69fe247ada8946465d072686a98f28346"
+}

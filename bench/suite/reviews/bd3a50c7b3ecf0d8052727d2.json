@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The masks keep both products, the rotation and child indices in the specified unsigned range. The separate verification walk checks both counts and each internal hash, then prints padded lowercase hex.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "4798d1b676e42a1d75c014e1658a96db4e1638a8b8788dcf263762e5cb2a1c27"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Both probability scans use the oracle's strict upper thresholds and share a fresh seed per solve. The 100-byte allowance covers the 77 header bytes and at most two extra line breaks from rounding each section separately. The returned view excludes unused capacity.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "d514794977e153e4256dcf2b55ef14f1da7cf5341767220156d6ef872e4e945d"
+}

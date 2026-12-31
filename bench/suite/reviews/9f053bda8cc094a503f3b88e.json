@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.55,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.45,
+    "edge_cases": 0.35,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 32,
+      "summary": "Incrementing the prime 2,147,483,647 exceeds signed default integer, which is undefined in Fortran. This happens even on the final iteration for a quota ending there."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "With 31 leading zeros followed by 10, the fixed argument buffer passes 1 to read and only one prime is emitted."
+    }
+  ],
+  "rationale": "The allocated stages have zero next links and only initialized primes are visited. The candidate has a smaller range than the sequence of primes requested by a valid default-integer N.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "c95344e9fcaf0e79350733adc6a0229b8dc117730070ba1dbcce7b9dffd532d9"
+}

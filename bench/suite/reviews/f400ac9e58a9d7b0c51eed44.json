@@ -1,0 +1,37 @@
+{
+  "case_id": "merkletrees:d:dmd:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 52,
+      "summary": "No validation on depth: negative depth < -1 triggers undefined shift behavior in (1UL << (depth + 1)), depth == -1 crashes with RangeError at arena[0], and empty args[1] throws ConvException."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 25,
+      "summary": "Signed 32-bit int nextId and Node.left/right have no upper-depth guard (unlike C/C++'s depth <= 28 cap) and wrap negative at depth >= 31, colliding with the < 0 leaf sentinel at line 39."
+    }
+  ],
+  "rationale": "Hash math, tree materialization, and separate verifyTree traversal match the oracle exactly for standard non-negative depths. However, omitting depth bounds checks exposes undefined negative-shift behavior on invalid negative inputs and signed 32-bit index wraparound at very large depths.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "a56bb90c150082617d72855c7a421764757d81dd47f2e18d76c2a1a6a39d499b"
+}

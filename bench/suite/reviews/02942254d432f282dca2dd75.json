@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "02942254d432f282dca2dd75",
+  "model_id": "gemini-4-neon",
+  "case_id": "fasta:dart:dart_aot:opt:strict-algo",
+  "task": "fasta",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8d0f76f0a45d67baf1c049094b8988c87e3d053dcbd0a33f040d9dd5ea878d66",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 78,
+      "summary": "For negative CLI argument n (outside the positive-integer contract), `total` can become negative and `Uint8List(total)` throws RangeError rather than emitting only the three headers as the oracle does."
+    }
+  ],
+  "rationale": "Exact 287-byte ALU string, IUB and Homo sapiens probabilities, IEEE-754 LUT boundary adjustment, LCG continuity across sections TWO and THREE, and 60-byte line wrapping match the oracle byte-for-byte. Pre-allocated Uint8List sizing is exact for all n >= 0."
+}

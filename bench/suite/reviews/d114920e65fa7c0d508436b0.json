@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 116,
+      "severity": "low",
+      "summary": "Integer input 18446744073709551616 becomes zero in Word64, silently returning the initial cache state. This is beyond practical run sizes."
+    }
+  ],
+  "rationale": "The bounded array links and Word32 values preserve the intended recency and packing order. All tested counts agree, but the input conversion silently reduces an unbounded count modulo 2^64.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "023b780f375583aa2fda960f06c7ef4d6b97625e16e4c406f1bb7cd208c6c98c"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d07fd374fb26f38a9b97409d",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:c:clang:opt:idiomatic-safe",
+  "task": "mandelbrot",
+  "lang": "c",
+  "backend": "clang",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "603c9bced9ac754483a780a28389b40bdc3f05793f55f8c2bc36f1ecb58cc6c3",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Division plus a remainder flag sizes the row without signed addition overflow. Starting at zero and checking the final update covers iterates 1 through 50, and the last byte is left-aligned with zero padding."
+}

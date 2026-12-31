@@ -1,86 +1,151 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { matchedResults, parseSamples, summarize, tasks, type NativeRecord, type NativeRun } from "../src/lib/status/native-measurements.js"
+import {
+  ALL_METRIC_IDS,
+  AXIS_PRESETS,
+  DEFAULT_X_SET,
+  DEFAULT_Y_SET,
+  METRIC_DEFS,
+  PERF_Y_SET,
+  applyZoomWindow,
+  autoFitDomain,
+  buildAxisSpec,
+  detectParetoPair,
+  niceLinearTicks,
+  niceLogTicks,
+  parseMetricList,
+} from "../src/lib/status/axis-composer.js"
 
-const hash = "a".repeat(64)
-const row: NativeRecord = {
-  key: "mandelbrot", name: "mandelbrot", category: "numeric", isClbg: true, workers: 1, cWorkers: 4, cEntry: "mandelbrot-gcc-6",
-  sourceFile: "bench/clbg/mandelbrot.disp", cliArg: "200", params: "200×200 PBM", dispGzBytes: 999, elfBytes: 96000,
-  sampleOutput: "5012 B", sourceSha256: hash, binarySha256: hash, cBinarySha256: hash, stdoutSha256: hash,
-  samples: [[1000, 1024, 900], [4000, 2048, 3800], [2000, 512, 1700], [3000, 512, 2600]],
-  cSamples: [[500, 2048, 470], [2000, 1024, 1800], [1000, 512, 900], [1500, 512, 1400]],
-}
+const website = (file: string) => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"))
 
-test("restores pair order, including odd pairs and single-program runs", () => {
-  const lines = "1000000 12 100\n2000000 34 180\n3000000 56 211\n4000000 78 310\n"
-  assert.deepEqual(parseSamples(lines, 2, true), {
-    samples: [[1000, 12, 100], [4000, 78, 310]],
-    cSamples: [[2000, 34, 180], [3000, 56, 211]],
-  })
-  assert.deepEqual(parseSamples(lines, 4, false).samples.map(s => s[0]), [1000, 2000, 3000, 4000])
-  assert.throws(() => parseSamples(lines, 3, true))
-  assert.throws(() => parseSamples("1000 -10 123", 1, false))
+test("default /status plot is Performance (startup + compile + speed + memory) vs Code Size with Pareto pairing", () => {
+  assert.deepEqual(DEFAULT_Y_SET, ["startup", "compileTime", "speed", "memory"])
+  assert.deepEqual(DEFAULT_X_SET, ["size"])
+  assert.equal(AXIS_PRESETS[0]?.id, "perf-size")
+  assert.deepEqual(AXIS_PRESETS[0]?.y, PERF_Y_SET)
+  assert.deepEqual(AXIS_PRESETS[0]?.x, ["size"])
+  assert.equal(buildAxisSpec(DEFAULT_Y_SET, false).title, "Performance")
+  assert.equal(buildAxisSpec(DEFAULT_X_SET, true).title, "Code Size")
+  assert.deepEqual(detectParetoPair(["size"], PERF_Y_SET), { kind: "suite-ps", swapped: false })
+  assert.deepEqual(detectParetoPair(PERF_Y_SET, ["size"]), { kind: "suite-ps", swapped: true })
+  assert.deepEqual(detectParetoPair(["assurance"], PERF_Y_SET), { kind: "suite-pa", swapped: false })
+  assert.deepEqual(detectParetoPair(PERF_Y_SET, ["assurance"]), { kind: "suite-pa", swapped: true })
 })
 
-test("uses the median of both central samples, nearest-rank p90, peak RSS and paired intervals", () => {
-  assert.partialDeepStrictEqual(summarize(row), {
-    medianMs: 2.5, minMs: 1, p90Ms: 4, cMedianMs: 1.25, maxRssMb: 2, cMaxRssMb: 2,
-    ratioVsC: 2, ratio95: [2, 2], reps: 4,
-  })
-})
+test("discrete T0-T4 safety tiers are retired in favor of Continuous Assurance (0-100)", () => {
+  assert.equal((ALL_METRIC_IDS as string[]).includes("safety"), false, "legacy safety metric removed")
+  assert.ok(ALL_METRIC_IDS.includes("assurance"), "continuous assurance metric present")
+  assert.equal(METRIC_DEFS.assurance.scale, "linear")
+  assert.equal(METRIC_DEFS.assurance.min, 0)
+  assert.equal(METRIC_DEFS.assurance.max, 100)
+  assert.deepEqual(parseMetricList("safety", ["size"]), ["assurance"], "legacy ?x=safety maps to assurance")
+  assert.ok(AXIS_PRESETS.some(p => p.id === "perf-assurance" && p.x[0] === "assurance"))
 
-test("rejects incomplete outputs, invalid observations and missing partners", () => {
-  assert.throws(() => summarize({ ...row, stdoutSha256: "" }))
-  assert.throws(() => summarize({ ...row, key: "regexredux" }))
-  assert.throws(() => summarize({ ...row, samples: [[0, 32, 70]], cSamples: [[2, 16, 1]] }))
-  assert.throws(() => summarize({ ...row, samples: row.samples.slice(1) }))
-})
-
-test("publishes only a complete matched suite, in canonical order", () => {
-  const run: NativeRun = {
-    version: 2, revision: hash.slice(0, 40), harnessSha256: hash, compilerSha256: hash,
-    recordedAt: "2026-01-01T00:00:00Z", warmups: 2, order: "alternating, Disp first",
-    units: "wall us, peak RSS KiB, CPU us",
-    machine: { cpu: "test", logicalCpus: 16, cThreads: 4, compiler: "test", flags: [], node: "test", system: "Linux" },
-    records: tasks.map(key => ({
-      ...row, key, isClbg: key !== "helloworld", stdinSha256: hash,
-      samples: Array(30).fill(row.samples[0]), cSamples: Array(30).fill(row.cSamples![0]),
-    })).reverse(),
+  const summary = website("src/lib/status/lang-hypervolume.json")
+  assert.ok(summary.assuranceMeta?.calibrationPresent, "blind Astra+Neon calibration present")
+  assert.equal(summary.assuranceMeta?.calibration?.nCases, 50)
+  for (const l of summary.languages) {
+    assert.equal("tier" in l, false, `${l.id} has no legacy discrete tier`)
+    assert.ok(l.assurance >= 0 && l.assurance <= 100, `${l.id} assurance in [0,100]`)
+    assert.ok(l.assuranceLo <= l.assurance && l.assurance <= l.assuranceHi, `${l.id} valid CI`)
+    assert.ok(l.assuranceBreakdown && typeof l.assuranceBreakdown.lang === "number", `${l.id} breakdown present`)
   }
-  assert.deepEqual(matchedResults(run).map(r => r.key), tasks)
-  assert.throws(() => matchedResults({ ...run, records: run.records.slice(1) }))
-  run.records[0]!.cSamples = undefined
-  assert.throws(() => matchedResults(run))
+  const byId = new Map<string, { assurance: number; d1?: { frontierPA?: [number, number][] } }>(
+    summary.languages.map((l: { id: string; assurance: number; d1?: { frontierPA?: [number, number][] } }) => [l.id, l]),
+  )
+  assert.ok(byId.get("disp-today")!.assurance > byId.get("lean4")!.assurance)
+  assert.ok(byId.get("lean4")!.assurance > byId.get("rust")!.assurance)
+  assert.ok(byId.get("rust")!.assurance > byId.get("c")!.assurance)
+  assert.ok((byId.get("c")!.d1?.frontierPA?.length ?? 0) >= 2, "C exposes multi-profile Perf vs Assurance trade-off")
 })
 
-test("the published status summaries come directly from bench-suite.json with zero external CLBG/PLB calibration", () => {
-  const website = (file: string) => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"))
-  const run: NativeRun = website("static/benchmarks/native.json")
-  const expected = matchedResults(run)
+test("autoFitDomain, applyZoomWindow, and adaptive tick generators tighten plot real estate", () => {
+  const [xLo, xHi] = autoFitDomain([520, 1546], "log", 200, 3000, undefined, 0.08)
+  assert.ok(xLo > 400 && xLo < 520, `tightened log min ${xLo}`)
+  assert.ok(xHi > 1546 && xHi < 1900, `tightened log max ${xHi}`)
+
+  const [yLo, yHi] = autoFitDomain([22.8, 94.4], "linear", 0, 100, [0, 100], 0.09)
+  assert.ok(yLo >= 10 && yLo <= 20, `tightened linear min ${yLo}`)
+  assert.equal(yHi, 100)
+
+  const [zLo, zHi] = applyZoomWindow(xLo, xHi, "log", 0.25, 0.75)
+  assert.ok(zLo > xLo && zHi < xHi)
+  assert.ok(Math.abs(Math.log10(zLo * zHi) - Math.log10(xLo * xHi)) < 1e-6, "centered log zoom preserves geometric center")
+
+  const tightTicks = niceLogTicks(520, 1150, 6)
+  assert.ok(tightTicks.length >= 3, `sub-decade log span has >=3 ticks, got ${tightTicks}`)
+  assert.ok(tightTicks.every(t => t > 520 && t < 1150))
+
+  const linTicks = niceLinearTicks(60, 88, 5)
+  assert.ok(linTicks.length >= 4 && linTicks.every(t => t >= 60 && t <= 88))
+})
+
+test("legacy native.json and scripts/bench-clbg.py are retired and status summaries come directly from bench-suite.json", () => {
+  assert.equal(existsSync(new URL("../static/benchmarks/native.json", import.meta.url)), false)
+  assert.equal(existsSync(new URL("../../scripts/bench-clbg.py", import.meta.url)), false)
+
   const summary = website("src/lib/status/lang-hypervolume.json")
   const ledger = website("src/lib/status/status-numbers.json")
   const suite = website("src/lib/status/bench-suite.json")
-  assert.deepEqual(summary.dispNativeSummary.rows, expected)
-  assert.equal(summary.dispNativeSummary.revision, run.revision)
-  assert.deepEqual(ledger.dispNativeElf, expected)
+  const variants = website("src/lib/status/benchmark-variants.json").byBenchmark
+
   assert.deepEqual(ledger.external.clbg, [])
   assert.deepEqual(ledger.external.plb, [])
-  const variants = website("src/lib/status/benchmark-variants.json").byBenchmark
-  const matrixByTask = new Map<string, { gccMs: number; cells: Record<string, { ratio: number; gzBytes: number }> }>(
-    suite.runtimeMatrix.map((r: { task: string; gccMs: number; cells: Record<string, { ratio: number; gzBytes: number }> }) => [r.task, r]),
+
+  // Disp Native ELF64 rows come directly from bench-suite.json with preserved ELF64 sizes
+  assert.ok(summary.dispNativeSummary && summary.dispNativeSummary.rows.length >= 11)
+  assert.deepEqual(ledger.dispNativeElf, summary.dispNativeSummary.rows)
+  assert.equal(summary.dispNativeSummary.revision, suite.gitRev)
+
+  const matrixByTask = new Map<string, { gccMs: number; cells: Record<string, { ms: number; ratio: number; gzBytes: number; binaryBytes?: number; jitSteadyMs?: number | null }> }>(
+    suite.runtimeMatrix.map((r: { task: string; gccMs: number; cells: Record<string, { ms: number; ratio: number; gzBytes: number; binaryBytes?: number; jitSteadyMs?: number | null }> }) => [r.task, r]),
   )
-  for (const r of expected.filter(r => r.isClbg)) {
+
+  for (const r of summary.dispNativeSummary.rows) {
+    const m = matrixByTask.get(r.key)
+    assert.ok(m, `bench-suite.json has task ${r.key}`)
+    const dispCell = m.cells["disp"]
+    assert.ok(dispCell, `bench-suite.json has disp cell for ${r.key}`)
+    assert.equal(r.elfBytes, dispCell.binaryBytes ?? null)
+    assert.equal(r.dispGzBytes, dispCell.gzBytes ?? null)
+    assert.ok(Math.abs(r.medianMs - dispCell.ms) < 0.01)
+  }
+
+  for (const r of summary.dispNativeSummary.rows.filter((x: { isClbg: boolean }) => x.isClbg)) {
     const m = matrixByTask.get(r.key)!
     const dispCell = m.cells["disp"]!
     const entries: { id: string; langId: string; elapsedSec: number; calibrated?: boolean; gzBytes: number }[] = variants["d1:" + r.key]
-    const disp = entries.find(v => v.langId === "disp-today")!
-    assert.equal(disp.calibrated, false)
-    assert.ok(Math.abs(disp.elapsedSec - (m.gccMs * dispCell.ratio) / 1000) < 0.002)
-    assert.equal(disp.gzBytes, dispCell.gzBytes)
+    const dispStrict = entries.find(v => v.langId === "disp-today" && v.id.includes(":strict-algo")) ?? entries.find(v => v.langId === "disp-today")!
+    assert.equal(dispStrict.calibrated, false)
+    assert.ok(Math.abs(dispStrict.elapsedSec - (m.gccMs * dispCell.ratio) / 1000) < 0.002)
+    assert.equal(dispStrict.gzBytes, dispCell.gzBytes)
   }
+
   const dispLang = summary.languages.find((l: { id: string }) => l.id === "disp-today")!
   assert.ok(dispLang.d1 && dispLang.d3 && dispLang.d4 && dispLang.d6, "Disp has direct D1, D3, D4, and D6 stats")
   assert.ok(dispLang.compileMs > 0, "Disp has direct paired compileMs")
   assert.equal(ledger.dispD4[0].startupMs, dispLang.d4.startupMs)
+
+  // Every language with warmSpeed has jitMeasured=true and valid positive slowdown
+  const warmLangs = summary.languages.filter((l: { warmSpeed?: { rawValue?: number } }) => Boolean(l.warmSpeed))
+  assert.ok(warmLangs.length >= 1, "At least one JIT language exports warmSpeed")
+  for (const wl of warmLangs) {
+    assert.equal(wl.jitMeasured, true)
+    assert.ok(wl.warmSpeed.rawValue > 0 && wl.warmSpeed.score >= 0 && wl.warmSpeed.score <= 100)
+    assert.ok(wl.d1?.frontierPSWarm && wl.d1.frontierPSWarm.length >= 2, `${wl.id} has multi-point warm perf frontier`)
+  }
+
+  // Every local bench/suite language has a monotonic multi-point weighted Performance Pareto curve
+  const localLangs = summary.languages.filter((l: { localMeasured?: boolean; isIdeal?: boolean }) => l.localMeasured && !l.isIdeal)
+  assert.ok(localLangs.length >= 17, `expected >= 17 local languages, got ${localLangs.length}`)
+  for (const ll of localLangs) {
+    const pts: [number, number][] = ll.d1?.frontierPS ?? []
+    assert.ok(pts.length >= 2, `${ll.id} has multi-point frontierPS (got ${pts.length})`)
+    for (let i = 1; i < pts.length; i++) {
+      assert.ok(pts[i]![0] > pts[i - 1]![0], `${ll.id} frontierPS strictly increases in code size`)
+      assert.ok(pts[i]![1] > pts[i - 1]![1], `${ll.id} frontierPS strictly increases in Performance`)
+    }
+    assert.equal(ll.d1.bestPerf, pts.at(-1)![1], `${ll.id} bestPerf matches top of frontierPS`)
+  }
 })

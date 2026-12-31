@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:python:cpython:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The parser stores ordered pairs and uses distinct tags for booleans and integers. The serializer checks exact ASCII equality and the hash and printed sum are masked to 64 bits. The generated records matched at sizes up to 1500.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "8c50bf9219eb75bed2fe10db2c91f4fa44451694d9b17d6ffc8ba630d914481a"
+}

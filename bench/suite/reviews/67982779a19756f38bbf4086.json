@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 22,
+      "summary": "For N = 0 (outside the N >= 1 contract, though handled by oracle), work(0:-1) is empty and work(0) reads out of bounds (undefined behavior without runtime bounds checks)."
+    }
+  ],
+  "rationale": "For all N >= 1 (including N=1 where Fortran leaves the zero-trip do loop index r = 1 == n), the permutation schedule, prefix reversal, and 64-bit checksum match the oracle exactly. Only an out-of-contract N <= 0 triggers an OOB read on work(0).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "422a1ea67639dfc361f9c2ed8cacc65003d44c00e75ac9997bf72d4d400ad893"
+}

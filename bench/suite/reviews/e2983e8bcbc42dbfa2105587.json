@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:php:php:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 85,
+      "summary": "When `$data` contains no `\\n`, `strrpos` returns `false`; `$i < false` relies on PHP's boolean coercion (always `false` for non-negative `$i`), so behavior still matches the oracle, though an explicit `$last !== false` guard would be clearer."
+    }
+  ],
+  "rationale": "The PHP regexredux implementation eliminates all PCRE calls, using a single-pass 2-bit rolling-window variant matcher with non-overlap guards and five deterministic linear-time substitution/collapse passes across ping-pong strings. Header stripping, `strpos` boundary offsets in PHP 8, and final lengths match the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "php",
+  "profile": "opt",
+  "source_sha256": "f5d44a35920ea758f771fac7cccf7bb6ecce3d78a7f91baa04c1f874b7ebd2a6"
+}

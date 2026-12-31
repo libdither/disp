@@ -1,0 +1,8 @@
+entry = "main.py"
+sources = ["main.py"]
+tracks = ["tuned"]
+variant = "plb-2"
+badges = []
+backends = ["cpython", "pypy"]
+profiles = ["opt"]
+# origin: plb:nbody/2.py

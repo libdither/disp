@@ -1,5 +1,5 @@
 id = "node"
-label = "JavaScript (Node/V8)"
+label = "JavaScript"
 family = "jit"
 safety_tier = 1
 runtime_kind = "jit"
@@ -37,9 +37,76 @@ run_cmd = ["node", "--jitless", "{src}"]
 [backends.node.profiles.opt]
 kind = "interp"
 run_cmd = ["node", "{src}"]
-run_jit_warmup_cmd = ["node", "{src}"]
+run_jit_warmup_cmd = ["node", "{src}", "{task_args}"]
 
 [backends.node.profiles.max]
 kind = "interp"
 run_cmd = ["node", "--no-lazy", "{src}"]
-run_jit_warmup_cmd = ["node", "--no-lazy", "{src}"]
+run_jit_warmup_cmd = ["node", "--no-lazy", "{src}", "{task_args}"]
+
+[backends.bun]
+label = "Bun (JavaScriptCore)"
+binary = "bun"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["bun", "--version"]
+cache_env = {}
+
+[backends.bun.profiles.opt]
+kind = "interp"
+run_cmd = ["bun", "run", "{src}"]
+run_jit_warmup_cmd = ["bun", "run", "{src}", "{task_args}"]
+
+[backends.deno]
+label = "Deno (V8)"
+binary = "deno"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["deno", "--version"]
+cache_env = {}
+
+[backends.deno.profiles.opt]
+kind = "interp"
+run_cmd = ["deno", "run", "--allow-read", "--allow-env", "--no-prompt", "{src}"]
+run_jit_warmup_cmd = ["deno", "run", "--allow-read", "--allow-env", "--no-prompt", "{src}", "{task_args}"]
+env = { DENO_DIR = "{build_dir}/deno", DENO_NO_UPDATE_CHECK = "1" }
+
+[backends.quickjs]
+label = "QuickJS-ng"
+binary = "qjs"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["qjs", "--version"]
+cache_env = {}
+
+[backends.quickjs.profiles.opt]
+kind = "interp"
+run_cmd = ["qjs", "--std", "-I", "{repo_root}/bench/suite/langs/node/quickjs.js", "{src}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.node.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2200000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.bun.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 1800000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.deno.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2200000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.quickjs.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 100000
+speculative_jit = false
+known_miscompile_class = "low"

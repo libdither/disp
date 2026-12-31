@@ -1,0 +1,43 @@
+{
+  "case_id": "revcomp:lean4:lean:verified:verified",
+  "p_defect": 0.38,
+  "confidence": 0.86,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.15,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.42
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 115,
+      "summary": "`revcompList` and its length/involution theorems (lines 43-60) are never executed or formally linked to the imperative `IO` runtime (`flushSeq` lines 92-113 and `main` lines 115-146), leaving header parsing, reversal, and 60-column wrapping unverified."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 128,
+      "summary": "Header scanning (`input.get! pos != 10`, line 128) and sequence scanning (`if b == 10 then break`, line 140) only break on `\\n` (LF), diverging from the Python oracle's `splitlines(keepends=True)` on bare `\\r` (CR-only) line endings."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 143,
+      "summary": "Panicking `!` indexing (`chunks[0]!` at line 86, `seq.get!` at line 100, `input.get!` at lines 124/128/138, `tbl.get!` at line 143) is used throughout the runtime loop instead of proof-carrying indexing, despite `compTable_size` (line 65) already being proved."
+    }
+  ],
+  "rationale": "Unlike the Disp version, Lean 4 kernel-verifies (`decide`) `compByte` involution, idempotence, and case folding across all IUPAC codes and proves the runtime 256-byte `compTable` matches `compByte` for all 256 bytes. However, the imperative `main`/`flushSeq` parser is disconnected from `revcompList`, relies on panicking `.get!` indexing, and mishandles bare-CR (`\\r`) line breaks relative to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "b12eb3f9b04bf20e37d635a11238e2b9fc4048d605353d25c93f28d7b56713fe"
+}

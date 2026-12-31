@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6246e1203ae7e3d83a660e94",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:crystal:crystal:opt:strict-algo",
+  "task": "nbody",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "269d1763d0b96e225b0dea25b0c4b152f4a5538e77ec69ab1321f2b2e133fd93",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.975,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.975,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 86,
+      "summary": "N=2147483648 exceeds String#to_i's Int32 range. The program prints the first energy and then fails to run the requested steps or print the final energy."
+    }
+  ],
+  "rationale": "All 28 planetary constants and the order of each floating-point expression match the reference. Updating independent velocity components together preserves the pair order, and zero steps repeat the initial energy. The step parser limits otherwise valid runs."
+}

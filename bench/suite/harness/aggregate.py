@@ -11,8 +11,6 @@ import json
 import math
 from pathlib import Path
 import re
-import shutil
-import subprocess
 import sys
 from typing import Any
 
@@ -54,112 +52,7 @@ PALETTE = [
 ]
 
 PROFILE_ORDER = ["dev", "opt", "max", "verified", "unsafe"]
-
-HEX64_RE = re.compile(r"^[a-f0-9]{64}$")
 HEX40_RE = re.compile(r"^[a-f0-9]{40}$")
-STDIN_REQUIRED_TASKS = ("revcomp", "knucleotide", "regexredux")
-
-CANONICAL_NATIVE_TASKS: tuple[dict[str, Any], ...] = (
-    {
-        "key": "helloworld",
-        "name": "helloworld",
-        "category": "startup",
-        "isClbg": False,
-        "defaultSourceFile": "lib/bench/helloworld.disp",
-        "defaultParams": "fresh process",
-        "defaultCliArg": "",
-    },
-    {
-        "key": "fannkuchredux",
-        "name": "fannkuch-redux",
-        "category": "numeric",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/fannkuchredux.disp",
-        "defaultParams": "N={arg}",
-        "defaultCliArg": "9",
-    },
-    {
-        "key": "pidigits",
-        "name": "pidigits",
-        "category": "numeric",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/pidigits.disp",
-        "defaultParams": "{arg} digits",
-        "defaultCliArg": "150",
-    },
-    {
-        "key": "mandelbrot",
-        "name": "mandelbrot",
-        "category": "numeric",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/mandelbrot.disp",
-        "defaultParams": "{arg}×{arg} PBM",
-        "defaultCliArg": "400",
-    },
-    {
-        "key": "spectralnorm",
-        "name": "spectral-norm",
-        "category": "numeric",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/spectralnorm.disp",
-        "defaultParams": "N={arg}",
-        "defaultCliArg": "200",
-    },
-    {
-        "key": "nbody",
-        "name": "n-body",
-        "category": "numeric",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/nbody.disp",
-        "defaultParams": "{arg} steps",
-        "defaultCliArg": "5000",
-    },
-    {
-        "key": "fasta",
-        "name": "fasta",
-        "category": "text-io",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/fasta.disp",
-        "defaultParams": "N={arg}",
-        "defaultCliArg": "50000",
-    },
-    {
-        "key": "binarytrees",
-        "name": "binary-trees",
-        "category": "allocation",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/binarytrees.disp",
-        "defaultParams": "depth={arg}",
-        "defaultCliArg": "12",
-    },
-    {
-        "key": "revcomp",
-        "name": "reverse-complement",
-        "category": "text-io",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/revcomp.disp",
-        "defaultParams": "FASTA N={stdin_arg}",
-        "defaultCliArg": "",
-    },
-    {
-        "key": "knucleotide",
-        "name": "k-nucleotide",
-        "category": "text-io",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/knucleotide.disp",
-        "defaultParams": "FASTA N={stdin_arg}",
-        "defaultCliArg": "",
-    },
-    {
-        "key": "regexredux",
-        "name": "regex-redux",
-        "category": "text-io",
-        "isClbg": True,
-        "defaultSourceFile": "bench/clbg/regexredux.disp",
-        "defaultParams": "FASTA N={stdin_arg}",
-        "defaultCliArg": "",
-    },
-)
 
 
 def discover_campaigns(runs_dir: Path, out_dir: Path | None = None) -> list[Path]:
@@ -506,10 +399,7 @@ def aggregate_runs(
     force_recompute: bool = False,
     bootstrap_iters: int = 2000,
     export_status_json: Path | None = None,
-    export_status_native: Path | None = None,
     export_status_suite: Path | None = None,
-    native_machine: str | None = None,
-    native_c_profile: str = "opt",
 ) -> dict[str, Any]:
     """Refresh campaign summaries, compute multi-machine dynamics, and emit merged.json + report.html."""
     runs_dir = Path(runs_dir)
@@ -726,15 +616,6 @@ def aggregate_runs(
         export_status_json.parent.mkdir(parents=True, exist_ok=True)
         export_status_json.write_text(json.dumps(bridge, indent=2) + "\n")
 
-    if export_status_native is not None:
-        native_run = build_status_native_run(
-            runs_dir,
-            machine_slug=native_machine,
-            c_profile=native_c_profile,
-        )
-        export_status_native.parent.mkdir(parents=True, exist_ok=True)
-        export_status_native.write_text(json.dumps(native_run, indent=2) + "\n")
-
     if export_status_suite is not None:
         suite_summary = build_status_suite_summary(merged)
         export_status_suite.parent.mkdir(parents=True, exist_ok=True)
@@ -744,7 +625,7 @@ def aggregate_runs(
 
 
 def build_status_bridge(merged: dict[str, Any]) -> dict[str, Any]:
-    """Emit compact JSON bridge aligned with website/src/lib/status/native-measurements.ts."""
+    """Emit compact JSON bridge summarizing multi-machine verified runtime records."""
     all_tasks = schema.load_all_tasks()
     # Index baseline runtime medians per (machine, task).
     by_mt_cell: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -994,12 +875,14 @@ def _build_suite_matrix_and_pmu(
     p_jit: dict[tuple[str, str, str, str], dict[str, Any]],
     p_all_rt: list[dict[str, Any]] | None = None,
     p_all_comp: dict[str, dict[str, Any]] | None = None,
+    p_jit_by_cid: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     runtime_matrix: list[dict[str, Any]] = []
     pmu_disp_vs_gcc: list[dict[str, Any]] = []
     backend_labels = {(bm["lang"], bm["backend"]): bm["label"] for bm in backend_meta}
     variants_by_task: dict[str, list[dict[str, Any]]] = defaultdict(list)
     comp_by_cid = p_all_comp or {}
+    jit_by_cid = p_jit_by_cid or {}
     for vc in p_all_rt or []:
         t_id = str(vc.get("task") or "")
         if not t_id or not vc.get("median_ms"):
@@ -1018,15 +901,25 @@ def _build_suite_matrix_and_pmu(
         src_v = _rel_source_file(vc.get("source_file") or (vcomp.get("source_file") if vcomp else None))
         lang_v = str(vc.get("lang") or "")
         bkd_v = str(vc.get("backend") or "")
+        prof_v = str(vc.get("profile") or "opt")
+        track_v = str(vc.get("track") or "strict-algo")
         var_v = str(vc.get("variant") or (cid.split(":")[5] if cid.count(":") >= 5 else ""))
+        vjit_c = jit_by_cid.get(cid) or (p_jit.get((t_id, lang_v, bkd_v, prof_v)) if track_v == "strict-algo" else None)
+        vjit_w = vjit_c.get("jit_warmup") if isinstance(vjit_c, dict) else None
+        vjit_ms = (
+            round(float(vjit_w["steady_median_ms"]), 3)
+            if isinstance(vjit_w, dict) and _positive_finite(vjit_w.get("steady_median_ms"))
+            else None
+        )
+        vjit_cls = vjit_w.get("classification") if isinstance(vjit_w, dict) else None
         variants_by_task[t_id].append(
             {
                 "id": cid,
                 "lang": lang_v,
                 "backend": bkd_v,
                 "backendLabel": backend_labels.get((lang_v, bkd_v), bkd_v),
-                "profile": str(vc.get("profile") or "opt"),
-                "track": str(vc.get("track") or "strict-algo"),
+                "profile": prof_v,
+                "track": track_v,
                 **({"variant": var_v} if var_v else {}),
                 "badges": list(vc.get("badges") or []),
                 "ms": round(float(vc["median_ms"]), 3),
@@ -1040,6 +933,7 @@ def _build_suite_matrix_and_pmu(
                 "loc": int(loc_v) if loc_v is not None else None,
                 "binaryBytes": int(bin_v) if bin_v is not None else None,
                 "sourceFile": src_v,
+                **({"jitSteadyMs": vjit_ms, "jitClass": vjit_cls} if vjit_ms is not None else {}),
             }
         )
 
@@ -1240,6 +1134,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     p_all_rt: list[dict[str, Any]] = []
     p_all_comp: dict[str, dict[str, Any]] = {}
     p_jit: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    p_jit_by_cid: dict[str, dict[str, Any]] = {}
     p_scale_by_task: dict[str, dict[tuple[str, int, str, str, str], dict[str, Any]]] = defaultdict(dict)
     stress_task_ids = {t.id for t in all_tasks.values() if t.kind == "compile-stress"} or {"scale_funcs"}
     rt_by_machine: dict[tuple[str, str, str, str, str], dict[str, Any]] = {}
@@ -1285,8 +1180,13 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
                 ccmp = c.get("gcc_opt_compile_comparison")
                 if isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
                     p_comp_paired[(task, lang, bkd, prof, track)] = c
-        elif mach == primary_raw and kind == "jit_iter" and track == "strict-algo":
-            p_jit[(task, lang, bkd, prof)] = c
+        elif mach == primary_raw and kind == "jit_iter":
+            if c.get("cell_id"):
+                p_jit_by_cid[str(c["cell_id"])] = c
+            if track == "strict-algo":
+                p_jit[(task, lang, bkd, prof)] = c
+            if c.get("recorded_at"):
+                matching_recorded_ats.append(str(c["recorded_at"]))
 
     for c in (merged.get("paired_compile_overrides") or []):
         if c.get("verified") is False or str(c.get("machine")) != primary_raw:
@@ -1313,10 +1213,13 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     )
 
     backend_order = [
-        ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("rust", "rustc"),
-        ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("go", "go"),
-        ("ocaml", "ocamlopt"), ("ocaml", "ocamlc"), ("lean4", "lean"),
-        ("disp", "disp"), ("node", "node"),
+        ("zig", "zig"), ("c", "gcc"), ("c", "clang"), ("cpp", "gpp"), ("cpp", "clangpp"),
+        ("rust", "rustc"), ("d", "ldc2"), ("c", "tcc"), ("d", "dmd"), ("go", "go"),
+        ("csharp", "dotnet"), ("java", "jdk"), ("haskell", "ghc"),
+        ("ocaml", "ocamlopt"), ("ocaml", "ocamlc"), ("julia", "julia"),
+        ("lean4", "lean"), ("disp", "disp"),
+        ("lua", "luajit"), ("node", "node"), ("python", "pypy"),
+        ("ruby", "ruby"), ("lua", "lua"), ("python", "cpython"),
     ]
     present_backends = sorted({(l, b) for _, l, b, _, _ in p_rt})
     ordered_backends = [b for b in backend_order if b in present_backends] + [
@@ -1347,7 +1250,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
 
     pareto_raw = _build_suite_pareto(ordered_tasks, backend_meta, p_rt, p_comp_paired)
     runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
-        ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit, p_all_rt, p_all_comp
+        ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit, p_all_rt, p_all_comp, p_jit_by_cid
     )
     scale_sizes, scale_rows, scale_min_n, scale_metric = _build_suite_scale(p_scale_by_task.get("scale_funcs", {}), all_langs)
     scale_gen_sizes, scale_gen_rows, scale_gen_min_n, scale_gen_metric = _build_suite_scale(p_scale_by_task.get("scale_generics", {}), all_langs)
@@ -1455,8 +1358,8 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         props_measured.append(
             "Linux perf_event_open HW counters (retired instructions, CPU cycles, IPC, LLC cache MPKI, branch miss %, multiplexing coverage)"
         )
-    if p_jit:
-        props_measured.append("V8 JIT multi-iteration changepoint classification vs. cold CLI startup")
+    if p_jit or p_jit_by_cid:
+        props_measured.append("JIT steady-state multi-iteration changepoint classification (JVM, .NET, V8, Julia, PyPy, LuaJIT, YJIT) vs. cold CLI startup")
     if rank_corrs:
         props_measured.append("Cross-machine rank correlation (Spearman ρ, Kendall τ, shared-cell counts)")
 
@@ -1606,503 +1509,6 @@ def check_suite_upgrade(incoming: dict[str, Any], current: dict[str, Any]) -> tu
 
     return (len(reasons) == 0), reasons
 
-
-def _row_to_native_sample(row: dict[str, Any]) -> list[int]:
-    wall_us = max(1, int(round(float(row["wall_ns"]) / 1000.0)))
-    rss_kib = max(0, int(round(float(row.get("peak_rss_kib") or 0))))
-    cpu_us = max(
-        0,
-        int(round(float(row.get("cpu_user_us") or 0) + float(row.get("cpu_sys_us") or 0))),
-    )
-    return [wall_us, rss_kib, cpu_us]
-
-
-def _normalize_repo_relpath(raw_path: str | None) -> str | None:
-    if not raw_path:
-        return None
-    p = Path(raw_path)
-    if p.is_absolute():
-        try:
-            return p.resolve().relative_to(schema.REPO_ROOT.resolve()).as_posix()
-        except ValueError:
-            return p.as_posix()
-    return p.as_posix()
-
-
-def _detect_node_version(fallback: str) -> str:
-    node = shutil.which("node")
-    if node:
-        try:
-            out = subprocess.check_output([node, "--version"], text=True, timeout=5).strip()
-            if out:
-                return out
-        except Exception:
-            pass
-    return fallback
-
-
-def _detect_git_head() -> str:
-    try:
-        rev = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=schema.REPO_ROOT, text=True, stderr=subprocess.DEVNULL, timeout=5
-        ).strip()
-        if HEX40_RE.match(rev):
-            return rev
-    except Exception:
-        pass
-    return ""
-
-
-def _format_native_params(
-    canonical: dict[str, Any],
-    workload: schema.WorkloadSpec | None,
-) -> tuple[str, str]:
-    cli_arg = workload.arg if workload is not None else str(canonical["defaultCliArg"])
-    stdin_arg = workload.stdin_arg if (workload is not None and workload.stdin_arg) else ""
-    tmpl = str(canonical["defaultParams"])
-    if canonical["key"] == "helloworld":
-        return "fresh process", ""
-    if "{stdin_arg}" in tmpl:
-        val = stdin_arg or cli_arg or "default"
-        return tmpl.format(stdin_arg=val), cli_arg
-    if "{arg}" in tmpl:
-        val = cli_arg or str(canonical["defaultCliArg"])
-        return tmpl.format(arg=val), cli_arg
-    return tmpl, cli_arg
-
-
-def _select_disp_cell_id(
-    task_key: str,
-    available_cids: set[str],
-    disp_profile: str,
-    track: str,
-) -> str | None:
-    candidates: list[str] = []
-    if task_key == "helloworld":
-        candidates.extend(
-            [
-                f"{task_key}:disp:disp:verified:verified",
-                f"{task_key}:disp:disp:{disp_profile}:verified",
-                f"{task_key}:disp:disp:{disp_profile}:{track}",
-            ]
-        )
-    else:
-        candidates.append(f"{task_key}:disp:disp:{disp_profile}:{track}")
-    for cid in candidates:
-        if cid in available_cids:
-            return cid
-    # Fallback for alternative Disp backend IDs (e.g., synthetic shards using disp:native:...).
-    target_pairs = (
-        [("verified", "verified"), (disp_profile, "verified"), (disp_profile, track)]
-        if task_key == "helloworld"
-        else [(disp_profile, track)]
-    )
-    for prof, trk in target_pairs:
-        for cid in sorted(available_cids):
-            parts = cid.split(":")
-            if len(parts) == 5 and parts[0] == task_key and parts[1] == "disp" and parts[3] == prof and parts[4] == trk:
-                return cid
-    return None
-
-
-def _select_c_cell_id(
-    task_key: str,
-    available_cids: set[str],
-    c_backend: str,
-    c_profile: str,
-) -> str | None:
-    exact = f"{task_key}:c:{c_backend}:{c_profile}:strict-algo"
-    if exact in available_cids:
-        return exact
-    return None
-
-
-def build_status_native_run(
-    runs_dir: Path,
-    *,
-    machine_slug: str | None = None,
-    disp_profile: str = "opt",
-    c_backend: str = "gcc",
-    c_profile: str = "opt",
-    track: str = "strict-algo",
-) -> dict[str, Any]:
-    """Build a NativeRun v2 artifact compatible with website/src/lib/status/native-measurements.ts."""
-    runs_dir = Path(runs_dir)
-    campaign_dirs = discover_campaigns(runs_dir)
-    all_tasks = schema.load_all_tasks()
-    all_langs = schema.load_all_langs()
-    disp_impls_by_task: dict[str, schema.ImplSpec] = {}
-    for imp in schema.discover_impls(langs=["disp"]):
-        if imp.task not in disp_impls_by_task or imp.track in (track, "verified"):
-            disp_impls_by_task[imp.task] = imp
-
-    # Load campaign manifests + raw runtime rows grouped by machine slug.
-    campaigns_by_machine: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for cdir in campaign_dirs:
-        manifest_p = cdir / "manifest.json"
-        raw_p = schema.find_raw_jsonl(cdir)
-        if not manifest_p.is_file() or raw_p is None:
-            continue
-        manifest = json.loads(manifest_p.read_text())
-        slug = manifest.get("machine", {}).get("slug") or cdir.parent.name
-        rows: list[dict[str, Any]] = []
-        for _lineno, line in schema.iter_raw_jsonl(raw_p):
-            r = json.loads(line)
-            if (
-                r.get("kind") == "runtime"
-                and r.get("phase") == "exec"
-                and r.get("scale_n") is None
-                and not bool(r.get("is_aa_twin", False))
-                and r.get("exit_code", 0) == 0
-                and r.get("wall_ns") is not None
-            ):
-                rows.append(r)
-        campaigns_by_machine[slug].append(
-            {
-                "dir": cdir,
-                "campaign_id": str(manifest.get("campaign_id") or cdir.name),
-                "recorded_at": str(manifest.get("recorded_at") or ""),
-                "manifest": manifest,
-                "rows": rows,
-            }
-        )
-
-    warnings: list[str] = []
-    if machine_slug is not None:
-        selected_slug = machine_slug
-        selected_campaigns = campaigns_by_machine.get(selected_slug, [])
-        if not selected_campaigns:
-            warnings.append(f"no campaigns found for machine '{selected_slug}'")
-    elif campaigns_by_machine:
-        def _machine_rank(slug: str) -> tuple[int, int, str]:
-            camps = campaigns_by_machine[slug]
-            cids = {str(r.get("cell_id", "")) for cp in camps for r in cp["rows"]}
-            matched_tasks = 0
-            for ct in CANONICAL_NATIVE_TASKS:
-                k = ct["key"]
-                if _select_disp_cell_id(k, cids, disp_profile, track) and _select_c_cell_id(k, cids, c_backend, c_profile):
-                    matched_tasks += 1
-            latest = max(camps, key=lambda cp: (cp["recorded_at"], cp["campaign_id"]))
-            env_bonus = 1 if latest["manifest"].get("machine", {}).get("env_class") == "baremetal" else 0
-            return (matched_tasks, env_bonus, latest["recorded_at"])
-
-        selected_slug = max(sorted(campaigns_by_machine.keys()), key=_machine_rank)
-        selected_campaigns = campaigns_by_machine[selected_slug]
-    else:
-        selected_slug = "unknown"
-        selected_campaigns = []
-        warnings.append(f"no campaign shards found under {runs_dir}")
-
-    ordered_campaigns = sorted(
-        selected_campaigns,
-        key=lambda cp: (cp["recorded_at"], cp["campaign_id"]),
-    )
-
-    latest_manifest: dict[str, Any] = ordered_campaigns[-1]["manifest"] if ordered_campaigns else {}
-    merged_toolchains: dict[str, dict[str, Any]] = {}
-    for cp in ordered_campaigns:
-        merged_toolchains.update(cp["manifest"].get("toolchains") or {})
-
-    # Extract top-level NativeRun metadata.
-    mach = latest_manifest.get("machine", {}) if isinstance(latest_manifest.get("machine"), dict) else {}
-    recorded_at = str(
-        latest_manifest.get("recorded_at")
-        or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    )
-    revision = str(latest_manifest.get("git_rev") or "")
-    if not HEX40_RE.match(revision):
-        detected_rev = _detect_git_head()
-        if detected_rev:
-            revision = detected_rev
-        else:
-            warnings.append(f"revision '{revision}' is not a valid 40-hex git SHA")
-
-    harness_sha = str(latest_manifest.get("harness_sha256") or "")
-    if not HEX64_RE.match(harness_sha):
-        h_files = [
-            Path(__file__).resolve().parent / name
-            for name in ("measure.c", "runner.py", "schema.py", "aggregate.py")
-            if (Path(__file__).resolve().parent / name).is_file()
-        ]
-        if h_files:
-            harness_sha = schema.sha256_files(h_files)
-
-    compiler_sha = ""
-    for tc_key in ("disp:disp", *(k for k in sorted(merged_toolchains) if k.startswith("disp:"))):
-        tc = merged_toolchains.get(tc_key)
-        if tc and HEX64_RE.match(str(tc.get("binary_sha256") or "")):
-            compiler_sha = str(tc["binary_sha256"])
-            break
-    if not compiler_sha:
-        disp_bin = schema.resolve_disp_binary()
-        if disp_bin is not None and disp_bin.is_file():
-            compiler_sha = schema.sha256_file(disp_bin)
-    if not HEX64_RE.match(compiler_sha):
-        warnings.append("missing valid 64-hex compilerSha256 for Disp")
-
-    c_tc = merged_toolchains.get(f"c:{c_backend}") or {}
-    c_compiler_label = str(c_tc.get("version") or f"{c_backend} ({c_profile})")
-    c_flags: list[str] = []
-    c_lang = all_langs.get("c")
-    if c_lang and c_backend in c_lang.backends and c_profile in c_lang.backends[c_backend].profiles:
-        c_prof = c_lang.backends[c_backend].profiles[c_profile]
-        c_flags = [tok for tok in c_prof.build_cmd[1:] if tok.startswith("-")]
-    if not c_flags:
-        c_flags = ["-O2"]
-
-    kernel_parts = str(mach.get("kernel") or "").split(".")
-    kernel_short = ".".join(kernel_parts[:2]) if kernel_parts and kernel_parts[0] else ""
-    arch_str = str(mach.get("arch") or "x86_64")
-    arch_short = "x64" if arch_str == "x86_64" else arch_str
-    system_str = f"linux {arch_short} {kernel_short}".strip()
-    warmups = int((latest_manifest.get("config") or {}).get("warmups", 1))
-
-    # Build records for canonical 11 tasks in exact native-measurements.ts order.
-    records: list[dict[str, Any]] = []
-    missing_tasks: list[str] = []
-    under_30_tasks: list[str] = []
-
-    for ct in CANONICAL_NATIVE_TASKS:
-        key = ct["key"]
-        t_spec = all_tasks.get(key)
-
-        # Find latest campaign containing Disp rows for this task to anchor cell_id & workload.
-        disp_cid: str | None = None
-        c_cid: str | None = None
-        target_workload: str | None = None
-        latest_disp_meta: dict[str, Any] = {}
-        latest_c_meta: dict[str, Any] = {}
-        latest_disp_rev: str | None = None
-
-        for cp in reversed(ordered_campaigns):
-            cids = {str(r.get("cell_id", "")) for r in cp["rows"] if r.get("task") == key}
-            if disp_cid is None:
-                cand_d = _select_disp_cell_id(key, cids, disp_profile, track)
-                if cand_d is not None:
-                    disp_cid = cand_d
-                    d_rows_here = [r for r in cp["rows"] if r.get("cell_id") == disp_cid]
-                    target_workload = str(d_rows_here[-1].get("workload") or "") or None
-                    latest_disp_meta = dict((cp["manifest"].get("cells") or {}).get(disp_cid) or {})
-                    latest_disp_rev = str(cp["manifest"].get("git_rev") or "")
-            if c_cid is None:
-                cand_c = _select_c_cell_id(key, cids, c_backend, c_profile)
-                if cand_c is not None:
-                    c_cid = cand_c
-                    latest_c_meta = dict((cp["manifest"].get("cells") or {}).get(c_cid) or {})
-            if disp_cid is not None and c_cid is not None:
-                break
-
-        if disp_cid is None:
-            missing_tasks.append(key)
-            continue
-
-        # Refresh latest_c_meta from the latest campaign matching target_workload if available.
-        if c_cid is not None and target_workload is not None:
-            for cp in reversed(ordered_campaigns):
-                if any(
-                    r.get("cell_id") == c_cid and (r.get("workload") == target_workload)
-                    for r in cp["rows"]
-                ):
-                    latest_c_meta = dict((cp["manifest"].get("cells") or {}).get(c_cid) or {})
-                    break
-
-        def _row_matches_wl(r: dict[str, Any]) -> bool:
-            return target_workload is None or r.get("workload") == target_workload
-
-        # 1. Try pairing by (campaign_id, block, round) across campaigns that ran both Disp & C.
-        paired_camps: list[tuple[int, dict[str, Any], list[tuple[list[int], list[int]]]]] = []
-        if c_cid is not None:
-            for ci, cp in enumerate(ordered_campaigns):
-                d_by_br: dict[tuple[int, int], list[dict[str, Any]]] = defaultdict(list)
-                c_by_br: dict[tuple[int, int], list[dict[str, Any]]] = defaultdict(list)
-                for r in cp["rows"]:
-                    if not _row_matches_wl(r):
-                        continue
-                    cid = r.get("cell_id")
-                    if cid == disp_cid:
-                        d_by_br[(int(r.get("block", 0)), int(r.get("round", 0)))].append(r)
-                    elif cid == c_cid:
-                        c_by_br[(int(r.get("block", 0)), int(r.get("round", 0)))].append(r)
-                common_br = sorted(set(d_by_br.keys()) & set(c_by_br.keys()))
-                pairs: list[tuple[list[int], list[int]]] = []
-                for br in common_br:
-                    dl = sorted(d_by_br[br], key=lambda r: int(r.get("order_in_round", 0)))
-                    cl = sorted(c_by_br[br], key=lambda r: int(r.get("order_in_round", 0)))
-                    for dr, cr in zip(dl, cl):
-                        pairs.append((_row_to_native_sample(dr), _row_to_native_sample(cr)))
-                if pairs:
-                    paired_camps.append((ci, cp, pairs))
-
-        samples: list[list[int]] = []
-        c_samples: list[list[int]] | None = None
-
-        if paired_camps:
-            # Prefer latest paired campaign if it already has >= 30 pairs; otherwise pool
-            # paired campaigns matching the same git_rev and workload.
-            _, latest_cp, latest_pairs = paired_camps[-1]
-            if len(latest_pairs) >= 30:
-                chosen_pairs = latest_pairs
-            else:
-                chosen_pairs = []
-                for _, cp, pairs in paired_camps:
-                    if not latest_disp_rev or str(cp["manifest"].get("git_rev") or "") == latest_disp_rev:
-                        chosen_pairs.extend(pairs)
-                if not chosen_pairs:
-                    chosen_pairs = latest_pairs
-            samples = [p[0] for p in chosen_pairs]
-            c_samples = [p[1] for p in chosen_pairs]
-            latest_disp_meta = dict((latest_cp["manifest"].get("cells") or {}).get(disp_cid) or latest_disp_meta)
-            latest_c_meta = dict((latest_cp["manifest"].get("cells") or {}).get(c_cid) or latest_c_meta)
-        else:
-            # Fallback: positional zip if Disp and C ran in separate campaigns (or Disp-only).
-            disp_rows: list[dict[str, Any]] = []
-            for cp in reversed(ordered_campaigns):
-                dr = [r for r in cp["rows"] if r.get("cell_id") == disp_cid and _row_matches_wl(r)]
-                if dr:
-                    dr.sort(key=lambda r: (int(r.get("block", 0)), int(r.get("round", 0)), int(r.get("order_in_round", 0))))
-                    disp_rows = dr
-                    latest_disp_meta = dict((cp["manifest"].get("cells") or {}).get(disp_cid) or latest_disp_meta)
-                    break
-            c_rows: list[dict[str, Any]] = []
-            if c_cid is not None:
-                for cp in reversed(ordered_campaigns):
-                    cr = [r for r in cp["rows"] if r.get("cell_id") == c_cid and _row_matches_wl(r)]
-                    if cr:
-                        cr.sort(key=lambda r: (int(r.get("block", 0)), int(r.get("round", 0)), int(r.get("order_in_round", 0))))
-                        c_rows = cr
-                        latest_c_meta = dict((cp["manifest"].get("cells") or {}).get(c_cid) or latest_c_meta)
-                        break
-            if disp_rows and c_rows:
-                n_zip = min(len(disp_rows), len(c_rows))
-                samples = [_row_to_native_sample(r) for r in disp_rows[:n_zip]]
-                c_samples = [_row_to_native_sample(r) for r in c_rows[:n_zip]]
-            else:
-                samples = [_row_to_native_sample(r) for r in disp_rows]
-                c_samples = None
-                warnings.append(f"{key}: missing C baseline partner ({c_backend}:{c_profile}:strict-algo)")
-
-        if len(samples) < 30:
-            under_30_tasks.append(f"{key} ({len(samples)})")
-
-        wl_spec = (
-            t_spec.workloads.get(target_workload)
-            if (t_spec is not None and target_workload is not None)
-            else (t_spec.workloads.get("bench") or t_spec.workloads.get("smoke") if t_spec else None)
-        )
-        params_str, cli_arg = _format_native_params(ct, wl_spec)
-
-        source_file = _normalize_repo_relpath(latest_disp_meta.get("source_file"))
-        if not source_file and key in disp_impls_by_task:
-            source_file = _normalize_repo_relpath(str(disp_impls_by_task[key].entry))
-        if not source_file:
-            source_file = str(ct["defaultSourceFile"])
-
-        src_disk = (schema.REPO_ROOT / source_file) if source_file else None
-        source_sha = str(latest_disp_meta.get("source_sha256") or "")
-        if not HEX64_RE.match(source_sha) and src_disk is not None and src_disk.is_file():
-            source_sha = schema.sha256_file(src_disk)
-        binary_sha = str(latest_disp_meta.get("binary_sha256") or "")
-        c_binary_sha = str(latest_c_meta.get("binary_sha256") or "")
-        stdout_sha = str(
-            latest_disp_meta.get("stdout_sha256")
-            or latest_c_meta.get("stdout_sha256")
-            or (wl_spec.expected_sha256 if wl_spec and wl_spec.expected_sha256 else "")
-            or ""
-        )
-        stdin_sha = str(
-            latest_disp_meta.get("stdin_sha256")
-            or latest_c_meta.get("stdin_sha256")
-            or (wl_spec.stdin_sha256 if wl_spec and wl_spec.stdin_sha256 else "")
-            or ""
-        )
-
-        disp_gz = latest_disp_meta.get("gz_bytes")
-        if disp_gz is None and src_disk is not None and src_disk.is_file():
-            disp_gz = schema.gzip_bytes_multi([src_disk])
-        disp_gz_bytes = int(disp_gz or 0)
-        elf_bytes = int(latest_disp_meta.get("stripped_bytes") or latest_disp_meta.get("binary_bytes") or 0)
-
-        sample_out = str(
-            latest_disp_meta.get("sample_output")
-            or latest_c_meta.get("sample_output")
-            or ("Hello world!" if key == "helloworld" else (f"sha256:{stdout_sha[:12]}" if stdout_sha else ""))
-        )
-
-        cat = (
-            t_spec.category
-            if (t_spec and t_spec.category in ("startup", "numeric", "allocation", "text-io"))
-            else ct["category"]
-        )
-        c_entry = "helloworld-c" if key == "helloworld" else f"{key}-{c_backend}-{c_profile}"
-
-        rec: dict[str, Any] = {
-            "key": key,
-            "name": t_spec.name if t_spec else ct["name"],
-            "category": cat,
-            "isClbg": bool(ct["isClbg"]),
-            "workers": 1,
-            "cWorkers": 1,
-            "cEntry": c_entry,
-            "sourceFile": source_file,
-            "params": params_str,
-            "cliArg": cli_arg,
-            "sourceSha256": source_sha,
-            "binarySha256": binary_sha,
-            **({"cBinarySha256": c_binary_sha} if c_samples is not None else {}),
-            **({"stdinSha256": stdin_sha} if (key in STDIN_REQUIRED_TASKS or stdin_sha) else {}),
-            "stdoutSha256": stdout_sha,
-            "dispGzBytes": disp_gz_bytes,
-            "elfBytes": elf_bytes,
-            "sampleOutput": sample_out,
-            "samples": samples,
-            **({"cSamples": c_samples} if c_samples is not None else {}),
-        }
-
-        missing_hashes = [
-            hname
-            for hname, hval in (
-                ("sourceSha256", source_sha),
-                ("binarySha256", binary_sha),
-                ("stdoutSha256", stdout_sha),
-                *( [("cBinarySha256", c_binary_sha)] if c_samples is not None else [] ),
-                *( [("stdinSha256", stdin_sha)] if key in STDIN_REQUIRED_TASKS else [] ),
-            )
-            if not HEX64_RE.match(hval)
-        ]
-        if missing_hashes:
-            warnings.append(f"{key}: missing valid 64-hex {', '.join(missing_hashes)}")
-
-        records.append(rec)
-
-    if missing_tasks:
-        warnings.append(f"missing canonical tasks ({len(missing_tasks)}/11): {', '.join(missing_tasks)}")
-    if under_30_tasks:
-        warnings.append(f"tasks with < 30 samples (matchedResults requires >= 30): {', '.join(under_30_tasks)}")
-
-    if warnings:
-        for w in warnings:
-            print(f"[aggregate] WARN native-status export ({selected_slug}): {w}", file=sys.stderr)
-
-    return {
-        "version": 2,
-        "recordedAt": recorded_at,
-        "revision": revision,
-        "harnessSha256": harness_sha,
-        "compilerSha256": compiler_sha,
-        "machine": {
-            "cpu": str(mach.get("cpu_model") or "unknown"),
-            "logicalCpus": int(mach.get("logical_cpus") or 1),
-            "cThreads": 1,
-            "system": system_str,
-            "compiler": c_compiler_label,
-            "flags": c_flags,
-            "node": _detect_node_version(str(mach.get("hostname") or selected_slug)),
-        },
-        "warmups": warmups,
-        "order": "alternating, Disp first",
-        "units": "wall us, peak RSS KiB, CPU us",
-        "records": records,
-    }
 
 
 def _esc(val: Any) -> str:
@@ -2838,7 +2244,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--runs-dir", type=Path, default=schema.RUNS_DIR)
     ap.add_argument("--out-dir", type=Path, default=schema.RUNS_DIR / "merged")
     ap.add_argument("--export-status-json", type=Path, default=None)
-    ap.add_argument("--export-status-native", type=Path, default=None)
     ap.add_argument("--export-status-suite", type=Path, default=None)
     ap.add_argument(
         "--check-upgrade",
@@ -2848,8 +2253,6 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Validate INCOMING_JSON does not downgrade CURRENT_JSON (exits 0 if ok, 1 otherwise)",
     )
-    ap.add_argument("--native-machine", default=None, help="Machine slug for --export-status-native")
-    ap.add_argument("--native-c-profile", default="opt", help="C profile for --export-status-native (default: opt)")
     ap.add_argument("--bootstrap-iters", type=int, default=2000)
     ap.add_argument("--force-recompute", action="store_true")
     args = ap.parse_args(argv)
@@ -2871,10 +2274,7 @@ def main(argv: list[str] | None = None) -> int:
         force_recompute=args.force_recompute,
         bootstrap_iters=args.bootstrap_iters,
         export_status_json=args.export_status_json,
-        export_status_native=args.export_status_native,
         export_status_suite=args.export_status_suite,
-        native_machine=args.native_machine,
-        native_c_profile=args.native_c_profile,
     )
     print(
         f"Aggregated {merged['n_campaigns']} campaign(s) across {merged['n_machines']} machine(s) "

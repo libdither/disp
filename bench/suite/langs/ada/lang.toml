@@ -1,0 +1,65 @@
+id = "ada"
+label = "Ada"
+family = "systems"
+safety_tier = 2
+runtime_kind = "aot"
+source_extensions = [".adb", ".ads"]
+nix_shell = "ada"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+memory_model = "manual-checked"
+type_soundness = "sound-static"
+null_safety = "nullable-runtime"
+int_overflow = "checked-trap"
+race_freedom = "unchecked"
+
+[policy]
+strict_algo_ban = ["(?i)\\b(Import|Unchecked_Conversion|Machine_Code|GNAT\\.Regpat|Task|Parallel)\\b"]
+idiomatic_safe_ban = ["(?i)\\b(Import|Unchecked_Conversion|Machine_Code|GNAT\\.Regpat|Task|Parallel)\\b"]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "libdl\\.so", "libgcc_s\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "libdl\\.so", "libgcc_s\\.so", "ld-linux", "linux-vdso"]
+
+[backends.gnat]
+label = "GNAT"
+binary = "gnatmake"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["gnatmake", "--version"]
+
+[backends.gnat.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3000000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.gnat.profiles.check]
+kind = "check"
+# The harness GCC precedes the Ada compiler on PATH.
+# Keep the check-only main.ali out of the binder's search path.
+build_cmd = ["bash", "-ec", "mkdir -p \"$3/check\" && cd \"$3/check\" && exec \"$(dirname \"$(command -v gnatmake)\")/gcc\" -c -gnatc -gnat2022 -I\"$1\" \"$2\"", "check", "{src_dir}", "{src}", "{build_dir}"]
+
+[backends.gnat.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["gnatmake", "-q", "-gnat2022", "-D", "{build_dir}", "-I{src_dir}", "{src}", "-o", "{out}", "-O0", "-gnata", "-ffp-contract=off"]
+run_cmd = ["{out}"]
+
+[backends.gnat.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["gnatmake", "-q", "-gnat2022", "-D", "{build_dir}", "-I{src_dir}", "{src}", "-o", "{out}", "-O2", "-ffp-contract=off"]
+sanitizer_build_cmd = ["gnatmake", "-q", "-gnat2022", "-D", "{build_dir}", "-I{src_dir}", "{src}", "-o", "{out}", "-cargs", "-O1", "-g", "-ffp-contract=off", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-largs", "-fsanitize=address,undefined"]
+run_cmd = ["{out}"]
+
+[backends.gnat.profiles.max]
+kind = "compile"
+ub_checks_enabled = "none"
+aggressive_opt = true
+unsafe = true
+build_cmd = ["gnatmake", "-q", "-gnat2022", "-D", "{build_dir}", "-I{src_dir}", "{src}", "-o", "{out}", "-O3", "-march=native", "-gnatp", "-ffp-contract=off"]
+run_cmd = ["{out}"]

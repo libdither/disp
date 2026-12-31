@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Clean std::vector ping-pong buffers sized to 2*ilen+16 (safely bounding Pass 3's 1.5x worst-case expansion), exact non-overlapping 3-bit rolling variant matcher, and exact 5 substitution passes matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "8c73ce582815c9f792c787a926469c8cc552f0013c88512e51f6b444b5a56f9b"
+}

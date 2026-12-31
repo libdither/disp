@@ -1,0 +1,66 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec flips := {pp, q, fl} => {
+	let qq := Array.get8(pp, q)
+	if (U64.is_zero(qq)) { (fl, pp) }
+	else {
+		let pp1 := Array.set8(pp, q, q)
+		let pp2 := if (2u < q) { Array.reverse8(pp1, 1u, q - 1u) } else { pp1 }
+		flips(pp2, qq, fl + 1u)
+	}
+}
+
+raw let rec rot := {st, j, i, p0} =>
+	if (U64.eq(j, i)) { Array.set8(st, i, p0) }
+	else { let s1 := Array.set8(st, j, Array.get8(st, j + 1u)); rot(s1, j + 1u, i, p0) }
+
+raw let rec carry := {st, i, n} =>
+	if (n <= i) { (0u, st) }
+	else {
+		let s1 := rot(st, 0u, i, Array.get8(st, 0u))
+		let c := Array.get8(s1, 16u + i) + 1u
+		if (c <= i) { let s2 := Array.set8(s1, 16u + i, c); (1u, s2) }
+		else { let s2 := Array.set8(s1, 16u + i, 0u); carry(s2, i + 1u, n) }
+	}
+
+raw let rec loop := {st, pp, n, sgn, pos, neg, mf} => {
+	let p0 := Array.get8(st, 0u)
+	let (f, pp1) :=
+		if (U64.is_zero(p0)) { (0u, pp) }
+		else if (U64.is_zero(Array.get8(st, p0))) { (1u, pp) }
+		else { let pp0 := Array.copy8(st, pp, 1u, n); flips(pp0, p0, 1u) }
+	let mf1 := if (mf < f) { f } else { mf }
+	if (not(U64.is_zero(sgn))) {
+		let st1 := Array.swap8(st, 0u, 1u)
+		loop(st1, pp1, n, 0u, pos + f, neg, mf1)
+	} else {
+		let st1 := Array.swap8(st, 1u, 2u)
+		let (more, st2) := carry(st1, 2u, n)
+		if (not(U64.is_zero(more))) { loop(st2, pp1, n, 1u, pos, neg + f, mf1) }
+		else { (pos, neg + f, mf1) }
+	}
+}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let (pos, neg, mf) := if (n < 2u) { (0u, 0u, 0u) } else {
+		Array.with_zeros(4u, {st} => Array.with_zeros(2u, {pp} => {
+			let st1 := Array.iota8(st, n)
+			loop(st1, pp, n, 1u, 0u, 0u, 0u)
+		}))
+	}
+	raw_str_concat([Bytes.i64_to_str(pos - neg), [10], "Pfannkuchen(", Bytes.u64_to_str(n), ") = ", Bytes.u64_to_str(mf), [10]])
+}
+
+raw main := {
+	args <- IO.args
+	IO.write_bytes(solve(if (args.is_nil) { "7" } else { args.head }))
+}

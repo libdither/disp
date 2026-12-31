@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "141cd54c7174aa7487a2dd1f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "spectralnorm:disp:disp:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ed5c03c2b8dbfa4512c864e0c0dfa79de8efe741e4635251a6f34ba417b69797",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.21,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.19,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "At N=2147483649 the last diagonal denominator is 2^63 + 2^32 + 1. F64.from_i64 interprets it as negative."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "Bytes.parse_u64 maps 18446744073709551617 to 1 and silently computes the one-element norm."
+    }
+  ],
+  "rationale": "Row starts and first differences generate both the matrix and its transpose with the correct reciprocal-first multiplication. The ten iterations and dot products match at normal sizes, but signed denominator conversion and unsigned argument parsing have finite limits."
+}

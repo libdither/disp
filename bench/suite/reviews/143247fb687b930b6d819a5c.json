@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:odin:odin:opt:strict-algo",
+  "p_defect": 0.085,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 13,
+      "summary": "At N=1,518,500,251, k can be 3,037,000,500. Its product with k+1 exceeds i64 before halving, far beyond practical quadratic workloads."
+    }
+  ],
+  "rationale": "The zero-based transpose choice and four ordered products per iteration agree with the oracle. No explicit fused arithmetic appears, and the signed intermediate limit requires an exceptionally large matrix.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "a59019ebac61a7825c702c224dc8ee772f123875e7e88e6d6164a4b7cb7081d5"
+}

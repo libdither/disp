@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 157,
+      "summary": "At N=6100000000 the IDs alone sum above 2^64\u22121. The array sum wraps modulo 2^64 while the Python oracle keeps the full integer."
+    }
+  ],
+  "rationale": "The parser preserves order, the walker excludes keys and booleans from the sum, and roundtrip equality is checked before hashing. The unsigned mask follows the written contract but can diverge from the unbounded oracle at extreme N.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "c7437d7b76723885b61a006ac0b86019b8b4d47fdb213bf62184291539d08666"
+}

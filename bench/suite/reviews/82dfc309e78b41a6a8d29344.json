@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "82dfc309e78b41a6a8d29344",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "coro:fsharp:fsharp:opt:strict-algo",
+  "task": "coro",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "cf11fc57e1c4bf79b3c6de9fb54db1d6df002a1bf6488a201c7676cc9234b8b4",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.33,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.33,
+    "edge_cases": 0.26,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "After emitting 2,147,483,647 the int candidate wraps negative. A further requested prime cannot be represented, even with sufficient time and storage."
+    }
+  ],
+  "rationale": "The linked stages filter candidates in prime order and the recursive call is in tail position. The only arithmetic boundary I found is far beyond normal workloads, when the next prime exceeds the signed candidate range."
+}
