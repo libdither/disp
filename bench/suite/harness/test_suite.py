@@ -1625,12 +1625,15 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
         self.assertTrue(any("host count" in r for r in reasons_h))
 
     def test_all_stress_emitters_single_file_leaf_edit(self) -> None:
-        """Every stress emitter (9 langs x 3 suites) must modify exactly 1 file on --edit leaf."""
+        """Every registered stress emitter (and all 3 for static langs) must modify exactly 1 file on --edit leaf."""
         all_langs = schema.load_all_langs()
         stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
         for lid, lspec in sorted(all_langs.items()):
+            is_dynamic = lspec.assurance.type_soundness == "dynamic"
             for tid in stress_tasks:
                 em = lspec.emitter_for(tid)
+                if em is None and is_dynamic and tid != "scale_funcs":
+                    continue
                 self.assertIsNotNone(em, f"missing emitter {lid}:{tid}")
                 with tempfile.TemporaryDirectory() as td:
                     out_dir = Path(td)
