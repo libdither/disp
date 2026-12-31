@@ -1,0 +1,206 @@
+id = "dafny"
+label = "Dafny"
+family = "verified"
+safety_tier = 4
+runtime_kind = "jit"
+source_extensions = [".dfy"]
+nix_shell = "dafny"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bassume\\b",
+    "\\{:verify\\s+false\\}",
+    "\\{:axiom\\}",
+    "\\{:extern\\b",
+    "System\\.Text\\.Json",
+    "System\\.Text\\.RegularExpressions",
+    "Process\\.Start",
+]
+idiomatic_safe_ban = [
+    "\\bassume\\b",
+    "\\{:verify\\s+false\\}",
+    "\\{:axiom\\}",
+    "\\{:extern\\b",
+    "Process\\.Start",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.dafny]
+label = "Dafny (C#/.NET)"
+binary = "dafny"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["dafny", "--version"]
+cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+incr_cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+
+[backends.dafny.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dafny.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "dotnet",
+    "exec",
+    "--runtimeconfig", "{repo_root}/bench/suite/langs/dafny/net8.runtimeconfig.json",
+    "{build_dir}/app.dll",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dafny.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "dotnet",
+    "exec",
+    "--runtimeconfig", "{repo_root}/bench/suite/langs/dafny/net8.runtimeconfig.json",
+    "{build_dir}/app.dll",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dafny.profiles.verified]
+ub_checks_enabled = "full"
+kind = "compile"
+requires_verified_source = true
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--verify",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--verify",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/dafny/build_dafny.py",
+    "--verify",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "dotnet",
+    "exec",
+    "--runtimeconfig", "{repo_root}/bench/suite/langs/dafny/net8.runtimeconfig.json",
+    "{build_dir}/app.dll",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "arbitrary-precision"
+race_freedom = "pure-or-verified"
+
+[backends.dafny.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 500000
+speculative_jit = true
+known_miscompile_class = "low"
