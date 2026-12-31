@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:c:clang:opt:strict-algo",
+  "p_defect": 0.85,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.47,
+    "memory_ub": 0.82,
+    "numeric_overflow_fp": 0.85,
+    "edge_cases": 0.85,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 129,
+      "summary": "atoi can have undefined behavior for N=2147483648 before the size guard executes. A wrapped small positive result can select an entirely different graph."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 130,
+      "summary": "The explicit INT32_MAX/6 cap rejects N=357913942 with no result, although the task specifies no such upper bound."
+    }
+  ],
+  "rationale": "The guard bounds the one-based edge array, the heap child calculation and both Tarjan stacks for accepted inputs. It runs after a potentially undefined conversion and also excludes some positive counts that fit int.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "85eae209497f67a88d9314030d35a6b9a7d5c3eca0e853e4586c78f20f483839"
+}

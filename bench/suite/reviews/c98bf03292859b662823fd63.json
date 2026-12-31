@@ -1,0 +1,31 @@
+{
+  "case_id": "vm_interp:python:cpython:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 88,
+      "summary": "Does not reject negative N; negative N causes (n - 1) & MASK at line 84 to wrap to ~2^64 iterations (effective hang)."
+    }
+  ],
+  "rationale": "All 26 instructions, stack/return-stack semantics, and 64-bit masked arithmetic match the specification and reference oracle cleanly. Only negative CLI arguments are unvalidated.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "d438cbaa665b92d67a893bbe771ef7625717cb91b171da17fcee95c4829f4493"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "fasta:lean4:lean:verified:verified",
+  "p_defect": 0.87,
+  "confidence": 0.97,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.87
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 65,
+      "summary": "pushRepeatLine_size holds for arbitrary alu and pos. It does not establish that get! is in bounds for every reachable position or that the bytes follow the cyclic ALU sequence."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 183,
+      "summary": "The size and seed-range theorems quantify over any picker, including a constant one. They cannot certify the probability cutoffs, emitted bases, exact final seed, or newline positions."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 206,
+      "summary": "The driver visibly forwards seed1, but no theorem relates the two generated sections to one continuous stream of 8*N LCG steps or verifies the assembled FASTA bytes."
+    }
+  ],
+  "rationale": "The actual emitters have meaningful size and range proofs. The ALU literal and all thresholds match the oracle by inspection, but the same theorems would accept entirely different sequence contents. That leaves the main byte-for-byte requirement unproved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "29cd3aff8d359719256aab2027cfd07842689f9a73c022bb3e2e1de487333db4"
+}

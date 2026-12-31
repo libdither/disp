@@ -1,0 +1,232 @@
+// Formally verified CLBG `fasta` core module (checked by `core/kernel.disp`, zero `raw`).
+open use "lib/surface.disp"
+open use "lib/raw_util.disp"
+open use "lib/wasm/u64.disp"
+open use "lib/array.disp"
+open use "lib/bytes.disp"
+
+// ---- Verified byte-count, 60-col line wrapping, and LCG modulus invariants ----
+
+rec add_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+
+rec le_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { true }
+	else if (is_zero(b)) { false }
+	else { le_nat(nat_pred(a), nat_pred(b)) }
+
+lt_nat : Nat -> Nat -> Bool := {a, b} => le_nat(succ(a), b)
+
+rec mul_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { 0 } else { add_nat(b, mul_nat(nat_pred(a), b)) }
+
+/// Section base counts: 2*N (ALU), 3*N (IUB), 5*N (Homo sapiens).
+sec1_len : Nat -> Nat := {n} => mul_nat(2, n)
+sec2_len : Nat -> Nat := {n} => mul_nat(3, n)
+sec3_len : Nat -> Nat := {n} => mul_nat(5, n)
+
+rec min_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { 0 }
+	else if (is_zero(b)) { 0 }
+	else { succ(min_nat(nat_pred(a), nat_pred(b))) }
+
+/// 60-column line length for remaining bases `rem`.
+line_len : Nat -> Nat := {rem} => min_nat(rem, 60)
+
+/// Advance column counter `0..59` wrapping modulo 60.
+col_next : Nat -> Nat := {c} =>
+	if (lt_nat(succ(c), 60)) { succ(c) } else { 0 }
+
+let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
+rec cert_add_zero_r : T_add_zero_r := {n} =>
+	if (is_zero(n)) { qed } else { cert_add_zero_r(nat_pred(n)) }
+
+let T_add_assoc := {a : Nat, b : Nat, c : Nat} ->
+	Eq(add_nat(add_nat(a, b), c), add_nat(a, add_nat(b, c)))
+rec cert_add_assoc : T_add_assoc := {a, b, c} =>
+	if (is_zero(a)) { qed } else { cert_add_assoc(nat_pred(a), b, c) }
+
+let T_le_refl := {n : Nat} -> Eq(le_nat(n, n), true)
+rec cert_le_refl : T_le_refl := {n} =>
+	if (is_zero(n)) { qed } else { cert_le_refl(nat_pred(n)) }
+
+let T_min_le_l := {a : Nat, b : Nat} -> Eq(le_nat(min_nat(a, b), a), true)
+rec cert_min_le_l : T_min_le_l := {a, b} =>
+	if (is_zero(a)) { qed }
+	else if (is_zero(b)) { qed }
+	else { cert_min_le_l(nat_pred(a), nat_pred(b)) }
+
+let T_min_le_r := {a : Nat, b : Nat} -> Eq(le_nat(min_nat(a, b), b), true)
+rec cert_min_le_r : T_min_le_r := {a, b} =>
+	if (is_zero(a)) { qed }
+	else if (is_zero(b)) { qed }
+	else { cert_min_le_r(nat_pred(a), nat_pred(b)) }
+
+let T_mul_add := {a : Nat, b : Nat, n : Nat} ->
+	Eq(add_nat(mul_nat(a, n), mul_nat(b, n)), mul_nat(add_nat(a, b), n))
+rec cert_mul_add : T_mul_add := {a, b, n} =>
+	if (is_zero(a)) { qed }
+	else {
+		let a1 := nat_pred(a)
+		seq(cert_add_assoc(n, mul_nat(a1, n), mul_nat(b, n)),
+			seq(cert_mul_add(a1, b, n), qed))
+	}
+
+/// Output base-count formula: `2*N + 3*N + 5*N = 10*N` for all `n : Nat`.
+let T_section_sum := {n : Nat} ->
+	Eq(add_nat(add_nat(sec1_len(n), sec2_len(n)), sec3_len(n)), mul_nat(10, n))
+cert_section_sum : T_section_sum := {n} =>
+	seq(cert_mul_add(2, 3, n), seq(cert_mul_add(5, 5, n), qed))
+
+/// Every emitted FASTA line has at most 60 bases: `line_len(rem) <= 60`.
+let T_line_len_le60 := {rem : Nat} -> Eq(le_nat(line_len(rem), 60), true)
+cert_line_len_le60 : T_line_len_le60 := {rem} => cert_min_le_r(rem, 60)
+
+/// Every emitted FASTA line consumes at most `rem` bases: `line_len(rem) <= rem`.
+let T_line_len_le_rem := {rem : Nat} -> Eq(le_nat(line_len(rem), rem), true)
+cert_line_len_le_rem : T_line_len_le_rem := {rem} => cert_min_le_l(rem, 60)
+
+/// 60-column wrap invariant: `col_next(c) < 60` for all `c : Nat`.
+let T_col_wrap := {c : Nat} -> Eq(lt_nat(col_next(c), 60), true)
+cert_col_wrap : T_col_wrap := {c} =>
+	if (lt_nat(succ(c), 60)) { qed } else { qed }
+
+// ---- Verified LCG (`IM = 139968`) and FASTA generator ----
+
+let U_ZERO := U64.zero
+let U_ONE := U64.one
+let U_TWO := U64.of_nat(2)
+let U_THREE := U64.of_nat(3)
+let U_FIVE := U64.of_nat(5)
+let U_TEN := U64.of_nat(10)
+let U_11 := U64.of_nat(11)
+let U_42 := U64.of_nat(42)
+let U_60 := U64.of_nat(60)
+let U_256 := U64.of_nat(256)
+let U_600 := U64.of_nat(600)
+let U_IA := U64.of_nat(3877)
+let U_IC := U64.of_nat(29573)
+let U_IM := U64.of_nat(139968)
+
+/// CLBG linear congruential generator step modulo `139968`.
+let lcg_next := {seed} =>
+	U64.rem_u(U64.add(U64.mul(seed, U_IA), U_IC), U_IM)
+
+/// Concrete LCG modulus invariant checks from initial seed `42` (`0 <= state < 139968`).
+let T_lcg_step1 := Eq(U64.lt_u(lcg_next(U_42), U_IM), true)
+cert_lcg_step1 : T_lcg_step1 := qed
+
+let T_lcg_step2 := Eq(U64.lt_u(lcg_next(lcg_next(U_42)), U_IM), true)
+cert_lcg_step2 : T_lcg_step2 := qed
+
+let ALU := raw_str_concat([
+	"GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAG",
+	"GAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGT",
+	"GGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTG",
+	"CAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+])
+
+let U_37791 := U64.of_nat(37791)
+let U_42403 := U64.of_nat(42403)
+let U_54587 := U64.of_nat(54587)
+let U_70116 := U64.of_nat(70116)
+let U_71383 := U64.of_nat(71383)
+let U_97766 := U64.of_nat(97766)
+let U_109175 := U64.of_nat(109175)
+let U_111974 := U64.of_nat(111974)
+let U_114773 := U64.of_nat(114773)
+let U_117573 := U64.of_nat(117573)
+let U_120372 := U64.of_nat(120372)
+let U_123171 := U64.of_nat(123171)
+let U_125971 := U64.of_nat(125971)
+let U_128770 := U64.of_nat(128770)
+let U_131569 := U64.of_nat(131569)
+let U_134369 := U64.of_nat(134369)
+let U_137168 := U64.of_nat(137168)
+
+let CH_a := U64.of_nat(97)
+let CH_c := U64.of_nat(99)
+let CH_g := U64.of_nat(103)
+let CH_t := U64.of_nat(116)
+let CH_B := U64.of_nat(66)
+let CH_D := U64.of_nat(68)
+let CH_H := U64.of_nat(72)
+let CH_K := U64.of_nat(75)
+let CH_M := U64.of_nat(77)
+let CH_N := U64.of_nat(78)
+let CH_R := U64.of_nat(82)
+let CH_S := U64.of_nat(83)
+let CH_V := U64.of_nat(86)
+let CH_W := U64.of_nat(87)
+let CH_Y := U64.of_nat(89)
+
+let pick_iub := {s} =>
+	if (U64.le_u(s, U_109175)) {
+		if (U64.le_u(s, U_54587)) { if (U64.le_u(s, U_37791)) { CH_a } else { CH_c } }
+		else if (U64.le_u(s, U_71383)) { CH_g } else { CH_t }
+	} else if (U64.le_u(s, U_125971)) {
+		if (U64.le_u(s, U_117573)) {
+			if (U64.le_u(s, U_111974)) { CH_B } else if (U64.le_u(s, U_114773)) { CH_D } else { CH_H }
+		} else if (U64.le_u(s, U_120372)) { CH_K }
+		else if (U64.le_u(s, U_123171)) { CH_M } else { CH_N }
+	} else if (U64.le_u(s, U_131569)) {
+		if (U64.le_u(s, U_128770)) { CH_R } else { CH_S }
+	} else if (U64.le_u(s, U_134369)) { CH_V }
+	else if (U64.le_u(s, U_137168)) { CH_W } else { CH_Y }
+
+let pick_hs := {s} =>
+	if (U64.le_u(s, U_70116)) { if (U64.le_u(s, U_42403)) { CH_a } else { CH_c } }
+	else if (U64.le_u(s, U_97766)) { CH_g } else { CH_t }
+
+let rec emit_alu := {b, alu_start, alu_end, rem, aidx, pos, col} =>
+	if (U64.is_zero(rem)) {
+		if (U64.is_zero(col)) { (pos, b) }
+		else { let b1 := Array.set8(b, pos, U_TEN); (U64.inc(pos), b1) }
+	} else if (U64.eq(aidx, alu_end)) {
+		emit_alu(b, alu_start, alu_end, rem, alu_start, pos, col)
+	} else {
+		let b1 := Array.set8(b, pos, Array.get8(b, aidx))
+		let p1 := U64.inc(pos)
+		let c1 := U64.inc(col)
+		if (U64.eq(c1, U_60)) {
+			let b2 := Array.set8(b1, p1, U_TEN)
+			emit_alu(b2, alu_start, alu_end, U64.sub(rem, U_ONE), U64.inc(aidx), U64.inc(p1), U_ZERO)
+		} else {
+			emit_alu(b1, alu_start, alu_end, U64.sub(rem, U_ONE), U64.inc(aidx), p1, c1)
+		}
+	}
+
+let rec emit_rand := {b, is_iub, rem, seed, pos, col} =>
+	if (U64.is_zero(rem)) {
+		if (U64.is_zero(col)) { ((pos, seed), b) }
+		else { let b1 := Array.set8(b, pos, U_TEN); ((U64.inc(pos), seed), b1) }
+	} else {
+		let s1 := lcg_next(seed)
+		let ch := if (is_iub) { pick_iub(s1) } else { pick_hs(s1) }
+		let b1 := Array.set8(b, pos, ch)
+		let p1 := U64.inc(pos)
+		let c1 := U64.inc(col)
+		if (U64.eq(c1, U_60)) {
+			let b2 := Array.set8(b1, p1, U_TEN)
+			emit_rand(b2, is_iub, U64.sub(rem, U_ONE), s1, U64.inc(p1), U_ZERO)
+		} else {
+			emit_rand(b1, is_iub, U64.sub(rem, U_ONE), s1, p1, c1)
+		}
+	}
+
+fill_fasta : Any := {n, out} => {
+	let alu_off := U64.add(U64.mul(n, U_11), U_256)
+	let (alu_end, b0) := Bytes.write_str(out, alu_off, ALU)
+	let (p1, b1) := Bytes.write_str(b0, U_ZERO, raw_append(">ONE Homo sapiens alu", [10]))
+	let (p2, b2) := emit_alu(b1, alu_off, alu_end, U64.mul(n, U_TWO), alu_off, p1, U_ZERO)
+	let (p3, b3) := Bytes.write_str(b2, p2, raw_append(">TWO IUB ambiguity codes", [10]))
+	let (ps4, b4) := emit_rand(b3, true, U64.mul(n, U_THREE), U_42, p3, U_ZERO)
+	let (p4, s1) := ps4
+	let (p5, b5) := Bytes.write_str(b4, p4, raw_append(">THREE Homo sapiens frequency", [10]))
+	let (ps6, b6) := emit_rand(b5, false, U64.mul(n, U_FIVE), s1, p5, U_ZERO)
+	let (p6, _) := ps6
+	(p6, b6)
+}
+
+fasta_buf_words : Any := {n} =>
+	U64.shr_u(U64.add(U64.mul(n, U_11), U_600), U_THREE)

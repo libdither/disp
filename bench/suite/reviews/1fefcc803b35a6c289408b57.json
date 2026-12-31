@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:c:clang:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 35,
+      "summary": "atoi(argv[1]) has undefined behavior on signed int overflow and does not reject non-positive or empty N (negative N prints a negative unsat count n - sat at line 58)."
+    }
+  ],
+  "rationale": "Bitmask unit propagation, lowest-unassigned decision ordering (false before true), 64-bit LCG formula generation, and FNV-1a hashing match the spec and oracle exactly with no undefined behavior in the solver loop. The only minor risk is unvalidated atoi parsing on malformed or out-of-range CLI arguments.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "a7d1ffba5bdf7a7c5235f170cb9d1207985a3f02dd33df86c4359426734e4394"
+}

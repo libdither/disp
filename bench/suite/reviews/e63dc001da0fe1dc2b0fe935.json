@@ -1,0 +1,43 @@
+{
+  "case_id": "fannkuchredux:lean4:lean:verified:verified",
+  "p_defect": 0.24,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.3
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 66,
+      "summary": "`countFlipsGo` (lines 66-73) and `fkLoop` (lines 117-127) use explicit `Nat` fuel (`fact n`, line 135) and silently stop on zero fuel, without proving that `fact n` suffices for termination or that `advancePerm` enumerates all `n!` valid permutations preserving `p[i] < n`."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 78,
+      "summary": "`countFlips_nonneg` (`0 <= countFlips fuel p := Nat.zero_le _`, lines 78-80) is tautological for a `Nat`-returning function."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 133,
+      "summary": "`i.val.toUInt8` wraps modulo 256 for `n > 256`, creating duplicate entries in `p0` (infeasible in runtime due to `n!`, but unguarded in the type signature)."
+    }
+  ],
+  "rationale": "All proved operations (`flipPrefix`, `rotLeft`, `fact`, `countFlips`, `advancePerm`) are the exact functions executed by `main`, with proof-carrying array bounds and zero `sorry`/`axiom`/`unsafe`. The main residual gaps are unproved fuel sufficiency and permutation-completeness invariants (plus one tautological non-negativity lemma and theoretical `UInt8` wraparound at `n > 256`).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "f8f0be9fe57f971af7143b611c591e1d9d5732aaf116546abe6ea7592a9a08db"
+}

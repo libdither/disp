@@ -1,0 +1,16 @@
+id = "vm_interp"
+name = "vm-interp"
+category = "compiler"
+kind = "runtime"
+optional = true
+compare_mode = "exact"
+default_arg = "500"
+
+[workloads]
+smoke = { arg = "500", expected_sha256 = "d72aa0b00da971c27a87e59c7385742fccdaf4cd98e873db7bad6f457ad5e0b1" }
+bench = { arg = "50000", expected_sha256 = "37e39ebc0b8ae0d3af15df6929fd19997b0be60945cdc03c4f573dfea570bb26" }
+heavy = { arg = "200000" }
+
+[scaling]
+args = ["20", "150", "500"]
+min_output_distinct = 3

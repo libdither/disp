@@ -1,0 +1,16 @@
+id = "graph_scc"
+name = "graph-scc"
+category = "symbolic"
+kind = "runtime"
+optional = true
+compare_mode = "exact"
+default_arg = "2000"
+
+[workloads]
+smoke = { arg = "2000", expected_sha256 = "26d69845085d4d200cb3a8311c8e64b3d97f83da6d52547089828b26843d24a6" }
+bench = { arg = "50000", expected_sha256 = "0f10b93e82069dfa13bb95081a0d1091befa45040094f0f425b76615a36a4857" }
+heavy = { arg = "150000" }
+
+[scaling]
+args = ["100", "700", "2000"]
+min_output_distinct = 3

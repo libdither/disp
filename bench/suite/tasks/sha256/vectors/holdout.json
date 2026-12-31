@@ -1,0 +1,37 @@
+[
+  {
+    "arg": "2",
+    "stdin_b64": "",
+    "expected_sha256": "5a0d7222827c2e76f09fcf21c29cd33d3d3ca06f25a17e69186e9519e8908cb1",
+    "expected_b64": null,
+    "desc": "holdout N=2"
+  },
+  {
+    "arg": "3",
+    "stdin_b64": "",
+    "expected_sha256": "465176ca4011f96ea987cd350a46a37147ca1c63a4a1e8f0214ed245d8fd479f",
+    "expected_b64": null,
+    "desc": "holdout N=3"
+  },
+  {
+    "arg": "17",
+    "stdin_b64": "",
+    "expected_sha256": "c87400c6dac4df42700a7812be6d9efbbdeb4e81998bf1103aebf525bed07027",
+    "expected_b64": null,
+    "desc": "holdout N=17"
+  },
+  {
+    "arg": "45",
+    "stdin_b64": "",
+    "expected_sha256": "65cde023567378135631a3934c755dcca3c7b7792229242ff97122f8f6632caa",
+    "expected_b64": null,
+    "desc": "holdout N=45"
+  },
+  {
+    "arg": "80",
+    "stdin_b64": "",
+    "expected_sha256": "ca4f59eb423130cec9b35e8f6002b44b9ee390e1b1216468653353646af0a096",
+    "expected_b64": null,
+    "desc": "holdout N=80"
+  }
+]

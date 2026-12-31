@@ -1,0 +1,49 @@
+{
+  "case_id": "merkletrees:disp:disp:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.96,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "critical",
+      "line": 53,
+      "summary": "The model stores idx directly at leaves, recurses on idx and idx+1, and combines by addition plus one. The runtime salts and mixes leaves, uses 2*idx and 2*idx+1, and mixes rotated hashes. Even a depth-zero root at index zero differs."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 150,
+      "summary": "The root theorem unfolds the model constructor, and the determinism lemma is congruence for any function. Neither constrains the actual node_hash or the printed root."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 217,
+      "summary": "The node-count theorem counts the model tree. No theorem shows build_pool produces valid child references in the raw WordBuf representation or verify_pool accepts that pool and returns the claimed count."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 246,
+      "summary": "At depth 63 the word shift by 64 uses its low six bits, giving one slot and three words. Root ID 1 already starts at word 3, outside that pool. The word count multiplication also overflows at depth 62."
+    }
+  ],
+  "rationale": "The runtime builds a pool and traverses it separately, as requested. The certified tree computes a different hash with different leaf indices, so even valid structural proofs cannot certify this root or traversal. The slot formula also fails at large depths.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "6474b558f81cd16b15f33e9f4e178dd6de2ff148fecba4f786e55c4600717c0b"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:node:bun:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "parseInt(arg, 10) does not reject NaN or non-positive N, printing '0 NaN ...' or a negative unsat count at line 46."
+    }
+  ],
+  "rationale": "30-bit bitmask DPLL avoids JS 32-bit sign-bit hazards (all masks stay in 0..2^30-1), and BigInt.asUintN(64, ...) with unsigned shift (word >>> 1) % 30 matches the 64-bit LCG and FNV-1a oracle exactly. Only CLI argument validation is missing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "857b0dd57671b111c16dd5e9cac25455c2eef2b24700d9cdba9e8cb3b3b2faf9"
+}

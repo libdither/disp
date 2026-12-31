@@ -1,0 +1,43 @@
+{
+  "case_id": "revcomp:disp:disp:verified:verified",
+  "p_defect": 0.72,
+  "confidence": 0.9,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.86
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 161,
+      "summary": "False proof-to-runtime claim: line 161 states the runtime driver builds the 256-byte LUT directly from `comp_byte`, but `init_lut` (lines 184-202) never calls `comp_byte` and instead hardcodes 16 manual `set_pair` calls; none of `comp_dna`, `comp_byte`, or `revcomp_with` (lines 18-159) are executed or linked to `transform_rc : Any` (line 262)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 85,
+      "summary": "Byte-level complement certificates (lines 85-99) only check 4 concrete uppercase bytes (`A, C, G, T`) and 2 lowercase bytes (`a, u`), omitting all 12 other IUPAC ambiguity codes (`B, D, H, K, M, N, R, S, V, W, Y` and lowercase), while `cert_comp_dna_invol` (line 74) only covers the 4-base `DnaBase` enum."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 262,
+      "summary": "The entire streaming driver (`copy_hdr`, `find_next_hdr`, `emit_rev_sec`, `rc_sections`, `transform_rc : Any`), 32-word LUT capacity (`Array.with_zeros(U_32, ...)`, line 263), and auto-sized output buffer bound in `IO.pipe_stdin_buf(U64.zero, ...)` (line 9) are completely unverified."
+    }
+  ],
+  "rationale": "The zero-copy streaming runtime driver matches the oracle across all 256 byte mappings and handles LF, CRLF, bare CR, and empty sections accurately. On the verified track, however, proof completeness is severely compromised: the runtime LUT is hardcoded separately from `comp_byte` despite the comment claiming otherwise, the byte-level certificates omit 12 of 16 IUPAC codes, and all runtime parsing/wrapping code is unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "ff79d726cf411d2aa96eee75b19ab9671ebd6969bd92c5dc0b375f9b7ae439df"
+}

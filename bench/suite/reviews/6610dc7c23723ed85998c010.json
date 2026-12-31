@@ -1,0 +1,37 @@
+{
+  "case_id": "vm_interp:node:bun:opt:strict-algo",
+  "p_defect": 0.58,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.45,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.58,
+    "edge_cases": 0.57,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 51,
+      "summary": "The Number counter stops advancing at 2^53. N=375299968947542 requires 9007199254741012 dispatches, leaving the reported count 20 short."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 112,
+      "summary": "parseInt rounds N=9007199254740993 down before line 47 converts the result to BigInt. The VM therefore starts with the wrong local 0."
+    }
+  ],
+  "rationale": "The stack uses BigInt with explicit reduction on addition, subtraction and multiplication. The dispatch count and argument parsing use Number, which imposes precision limits even with exact stack arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "715ce590d190f5c11dcdb0328f88706a5c9dfc3bc840d1f87ea8203fb1e4a13e"
+}

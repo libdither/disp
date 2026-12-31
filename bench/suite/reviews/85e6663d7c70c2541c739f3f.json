@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:lean4:lean:verified:verified",
+  "p_defect": 0.16,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.18
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 65,
+      "summary": "`pushRepeatLine` uses panicking `alu.get! pos` without requiring `0 < alu.size` or `pos < alu.size` in its signature; safe under `repeatFasta` (`aluBytes.size = 287`, `pos = 0`), but bounds safety is not kernel-enforced."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 44,
+      "summary": "`pickIub` (lines 44-56) and `pickHs` (lines 58-60) rely on hardcoded integer decision trees unproved against the floating-point cumulative probability tables (verified externally to match all 139968 states), and proofs establish output byte lengths and PRNG bounds rather than byte-content equivalence."
+    }
+  ],
+  "rationale": "The Lean 4 `fasta` implementation is oracle-exact over unbounded `Nat` with zero `sorry`/`axiom`/`native_decide`, and directly proves universal LCG range bounds, section-length sums, and exact wrapped byte lengths on the executed `repeatFasta` and `randomFasta` functions. Only the unchecked `alu.get! pos` lookup in `pushRepeatLine` and unproved LUT threshold equivalence remain as minor assurance gaps.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "29cd3aff8d359719256aab2027cfd07842689f9a73c022bb3e2e1de487333db4"
+}

@@ -1,0 +1,49 @@
+{
+  "case_id": "merkletrees:disp:disp:verified:verified",
+  "p_defect": 0.7,
+  "confidence": 0.9,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.85
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 244,
+      "summary": "Total disconnect between proofs and execution: the kernel-checked `MTree` definitions and theorems (lines 25-150) are never called by or refined to the untyped (`let`/`: Any`) `WordBuf`/`U64` driver (`mix64`, `node_hash`, `build_pool`, `verify_pool`, `solve_merkletrees : Any`, lines 154-254)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 217,
+      "summary": "No `verify` function or verification-soundness theorem (`verify(build(d, idx)) = 2^(d+1) - 1`) exists even on the toy `MTree` model; `build_mtree` (lines 53-60) also uses a mismatched leaf-index scheme (`idx`/`succ(idx)`) and trivial combiner `succ(lh + rh)`, and `cert_comb_det` (line 94) is pure equality congruence."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 246,
+      "summary": "`num_slots = U64.shl(U_ONE, U64.inc(d))` and `pool_words` (line 247) wrap silently in 64-bit arithmetic for `d >= 62` (physically unreachable in RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "Empty `argv[1]` (`\"\"`) is not guarded and parses via `Bytes.parse_u64` (line 245) as `d = 0` rather than defaulting to `10`."
+    }
+  ],
+  "rationale": "The `WordBuf` runtime driver correctly materializes the SplitMix64 binary Merkle tree in a flat pool and verifies it in a separate pass with exact constants and layout. On the verified track, however, it suffers a severe proof-completeness gap: the `MTree` proofs are disconnected dead code, use a different leaf-index/hash model, and omit the core Merkle `verify` soundness property entirely.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "6474b558f81cd16b15f33e9f4e178dd6de2ff148fecba4f786e55c4600717c0b"
+}

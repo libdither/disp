@@ -1607,11 +1607,17 @@ def _run_runtime_task(
                         pmu_grp = _pmu_group_for_round(caps, rnd)
                         perm = _fisher_yates(sched_base, rng)
                         for order_idx, ((cell, r_cmd, run_env, cwd_d), is_twin) in enumerate(perm):
+                            lat_path: Path | None = None
+                            trial_env = run_env
+                            if task.allow_loopback_sockets and not is_twin:
+                                lat_path = block_dir / f"lat_{rnd}_{order_idx}.json"
+                                trial_env = dict(run_env)
+                                trial_env["BENCH_LATENCY_OUT"] = str(lat_path)
                             meas = _invoke_measure(
                                 measure_bin,
                                 r_cmd,
                                 caps=caps,
-                                env=run_env,
+                                env=trial_env,
                                 mem_max=args.mem_max,
                                 swap_max=args.swap_max,
                                 timeout_s=args.timeout,
@@ -1643,6 +1649,20 @@ def _run_runtime_task(
                                 meas=meas,
                                 caps=caps,
                             )
+                            if lat_path is not None and lat_path.is_file():
+                                try:
+                                    lraw = json.loads(lat_path.read_text(encoding="utf-8"))
+                                    if isinstance(lraw, dict):
+                                        lclean = {
+                                            k: float(lraw[k])
+                                            for k in ("p50_us", "p95_us", "p99_us", "req_per_sec")
+                                            if isinstance(lraw.get(k), (int, float))
+                                        }
+                                        if lclean:
+                                            row["latency_stats"] = lclean
+                                except Exception:
+                                    pass
+                                lat_path.unlink(missing_ok=True)
                             write_row(row)
                         rnd += 1
                         if rnd >= args.rounds and not _block_needs_more_rounds(block_cell_ns, target_ci_pct):

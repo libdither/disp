@@ -1,0 +1,37 @@
+{
+  "case_id": "http_loopback:go:gccgo:opt:strict-algo",
+  "p_defect": 0.28,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 115,
+      "summary": "Uses Go 1.25 sync.WaitGroup.Go (also line 108) and relies on Go 1.22 per-iteration loop variable capture for i and c in the client launch loop (lines 114-116); on the specified gccgo backend (Go 1.18 semantics), WaitGroup.Go is unsupported and pre-1.22 loop-variable capture causes a severe data race where all 4 goroutines share i and c."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 92,
+      "summary": "If elapsed == 0, float64(len(lat)) / elapsed.Seconds() produces +Inf, causing json.NewEncoder.Encode to return an error and panic via check(err)."
+    }
+  ],
+  "rationale": "Under Go 1.25 gc, the HTTP/1.1 framing, splitmix64 mix, disjoint slice/array updates, and atomic CreateTemp+Rename latency reporting are sound. However, the code relies on Go 1.25 WaitGroup.Go and Go 1.22 loop-variable capture without explicit closure arguments, which is incompatible with gccgo's older Go semantics and risks a data race if compiled under pre-1.22 rules.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "c5e6a1de1315d88fdf8055fdf1c60720d21494265838d47e6a192caae3bb64d3"
+}

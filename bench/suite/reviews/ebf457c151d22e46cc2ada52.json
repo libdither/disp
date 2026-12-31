@@ -1,0 +1,31 @@
+{
+  "case_id": "dpll_sat:node:bun:opt:strict-algo",
+  "p_defect": 0.35,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.17,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.35,
+    "edge_cases": 0.35,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 50,
+      "summary": "parseInt rounds 9007199254740993 to 9007199254740992, changing the number of formulas. For larger representable bounds the increment at line 22 stalls at 2^53."
+    }
+  ],
+  "rationale": "The upper 32 state bits convert exactly to Number, all variable masks stay below bit 30, and BigInt preserves the two modular recurrences. Only the outer formula count and iteration use potentially inexact Numbers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "857b0dd57671b111c16dd5e9cac25455c2eef2b24700d9cdba9e8cb3b3b2faf9"
+}

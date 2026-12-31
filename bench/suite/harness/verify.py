@@ -285,15 +285,16 @@ def check_elf_needed(binary: Path, allowed_patterns: list[str]) -> tuple[list[st
     return errors, []
 
 
-def analyze_strace_log(trace_text: str) -> tuple[int, list[str]]:
+def analyze_strace_log(trace_text: str, *, allow_loopback: bool = False) -> tuple[int, list[str]]:
     """Parse strace log for execve/socket/connect violations.
 
     Allows benign local runtime startup probes (AF_UNIX socket creation and
     connect to /var/run/nscd/socket or lttng-ust-sock-*), NixOS's single
     wrapper-to-dotnet execve handoff, and BEAM's single unconditional
-    beam.smp -> sibling erl_child_setup spawn. Rejects all AF_INET/AF_INET6
-    sockets, non-allowlisted AF_UNIX connects, and unexpected subprocess
-    execve calls.
+    beam.smp -> sibling erl_child_setup spawn. When `allow_loopback=True`
+    (for local loopback HTTP/concurrency tasks), permits AF_INET/AF_INET6
+    sockets and connects strictly to 127.0.0.1 / ::1 while still rejecting
+    every non-loopback address and unexpected subprocess execve calls.
 
     Returns (execve_count, violations).
     """
@@ -326,10 +327,18 @@ def analyze_strace_log(trace_text: str) -> tuple[int, list[str]]:
         elif sc == "socket":
             if "socket(AF_UNIX," in s:
                 continue
+            if allow_loopback and ("socket(AF_INET," in s or "socket(AF_INET6," in s):
+                continue
             violations.append(f"forbidden network/socket syscall '{sc}': {s[:120]}")
         elif sc == "connect":
             if "sa_family=AF_UNIX" in s and (
                 "/var/run/nscd/socket" in s or "lttng-ust-sock-" in s
+            ):
+                continue
+            if allow_loopback and (
+                ('sa_family=AF_INET,' in s and 'inet_addr("127.0.0.1")' in s)
+                or ('sa_family=AF_INET6,' in s and '"::1"' in s)
+                or "sa_family=AF_UNSPEC" in s
             ):
                 continue
             violations.append(f"forbidden network/socket syscall '{sc}': {s[:120]}")
@@ -387,6 +396,7 @@ def check_strace_vector(
     timeout_s: int,
     extra_env: dict[str, str] | None,
     strict_strace: bool,
+    allow_loopback: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Run 1 public vector under strace and assert only initial execve + zero sockets."""
     strace_bin = shutil.which("strace")
@@ -421,7 +431,7 @@ def check_strace_vector(
             msg = f"strace exited {proc.returncode}: {stderr_text.strip()[:160]}"
             return ([msg], []) if strict_strace else ([], [f"skipped strace audit ({msg})"])
 
-        execve_count, violations = analyze_strace_log(trace_text)
+        execve_count, violations = analyze_strace_log(trace_text, allow_loopback=allow_loopback)
         if execve_count == 0 and not violations:
             msg = "strace captured zero execve events (ptrace restricted?)"
             return ([msg], []) if strict_strace else ([], [msg])
@@ -1193,6 +1203,7 @@ def _run_verification_inner(
                             timeout_s=timeout_s,
                             extra_env=run_env,
                             strict_strace=strict_strace,
+                            allow_loopback=task.allow_loopback_sockets,
                         )
                         t0_errors.extend(st_errs)
                         t0_warnings.extend(st_warns)

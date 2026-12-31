@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:lean4:lean:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.995,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.997,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.98
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 133,
+      "summary": "For N = 257, i.val.toUInt8 maps index 256 to zero, duplicating the first element and omitting 256. The starting array is already outside the required permutation space."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 67,
+      "summary": "Fuel exhaustion returns the current count even if the head is nonzero. No theorem shows that n! fuel suffices for every reachable permutation."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 78,
+      "summary": "countFlips_nonneg follows solely from the Nat result type and would hold for a function that always returned zero. The other count lemma only handles a zero head."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 117,
+      "summary": "Size preservation and a single flip involution do not establish complete ordered enumeration by advancePerm or the signed checksum and maximum returned by fkLoop."
+    }
+  ],
+  "rationale": "The array proofs apply to the executed flip, but they leave the permutation schedule, fuel and aggregate results open. The byte representation gives a concrete error for an allowed N before any enumeration starts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "f8f0be9fe57f971af7143b611c591e1d9d5732aaf116546abe6ea7592a9a08db"
+}

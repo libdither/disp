@@ -1,0 +1,24 @@
+{
+  "case_id": "sha256:disp:disp:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The initializer commits each eight-digit word before testing for empty input, including the final constant. The schedule, constants, digest and generator occupy separate ranges, and the rotations and feed-forward reduce to 32 bits. Padding stores both length halves and backward traversal with prepending restores digest order.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "b8b41dccb9b6bfc8792a101df92d0bf07b6949264ca6b7cc08119de3969babe9"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:disp:disp:verified:verified",
+  "p_defect": 0.62,
+  "confidence": 0.86,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.06,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.78
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 158,
+      "summary": "Total disconnect between proofs and execution: the kernel-checked `Nat` definitions (`tri`, `denom_A`) and recurrence theorems (`cert_denom_pos`, `cert_denom_col_step`, `cert_denom_row_step`, lines 26-99) are never called by or refined to the untyped (`let`/`: Any`) `U64`/`F64` driver (`row_sum_A`, `mul_A`, `mul_At`, `pow_iter`, `solve_spectralnorm : Any`, lines 111-169)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 114,
+      "summary": "`row_sum_A` tracks `d` in wrapping `U64` (line 116) and converts it via signed `F64.from_i64(d)` without proving `d < 2^63` or that `mul_A`/`mul_At` maintain `d = denom_A(i, j)` / `denom_A(j, i)`; additionally `Bytes.fmt_f64` (line 168) uses half-up rounding rather than IEEE round-half-to-even."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 151,
+      "summary": "At `N = 0`, `dot_prod` returns `0.0` so `F64.div(0.0, 0.0)` produces `NaN` (`\"NaN\\n\"`) with no guard or proof of `vv > 0` for `N >= 1` (spec assumes positive `N`)."
+    }
+  ],
+  "rationale": "The triangular recurrence in `mul_A` and `mul_At` algebraically matches `denom_A(i, j)` and `denom_A(j, i)` in exact left-to-right IEEE-754 `f64` order. On the verified track, however, the proved `Nat` denominator recurrences are disconnected dead code never linked to the untyped `U64`/`F64` runtime driver, leaving loop invariants, array bounds, and `F64.from_i64` range unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "spectralnorm",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "e8d44275a39f19258caf498df26ac9aa7e4056fca32447e3c2469287459b4b48"
+}

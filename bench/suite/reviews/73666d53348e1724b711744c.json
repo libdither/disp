@@ -1,0 +1,37 @@
+{
+  "case_id": "graph_scc:disp:disp:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.97,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 177,
+      "summary": "At N=726242311, edge 707 (one-based) draws source 0, destination 560795128 and weight 228. Its word offset 4486361032 overlaps the distance bits, so if enqueued, lines 189\u2013190 decode vertex 23924216 and distance 229 instead."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 205,
+      "summary": "The allocation size 20*N+10 wraps to 10 words at N=2^62. The vertex and edge ranges then no longer fit, so checked buffer writes can silently disappear."
+    }
+  ],
+  "rationale": "Tarjan uses a maximal finished index that cannot lower an active low link. The heap splits a word into two 32-bit fields even though vertex offsets use eight words per vertex and stored distances are U64. A concrete source edge exceeds that offset field on a large generated graph.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "0cbe103cf8f35b886543509c0e6306438b14f1ccdfb297819ebb169e84e967f8"
+}

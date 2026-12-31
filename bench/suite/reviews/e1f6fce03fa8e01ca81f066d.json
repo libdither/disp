@@ -1,0 +1,49 @@
+{
+  "case_id": "lru:disp:disp:verified:verified",
+  "p_defect": 0.998,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.72,
+    "edge_cases": 0.62,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.998
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 188,
+      "summary": "The proofs use LruModel lists. No invariant relates the raw WordBuf implementation\u2019s key map, slot links, head and tail to that list, or shows that move_to_front implements lru_get."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 222,
+      "summary": "Tail reuse clears and replaces map entries and rewires several links. The list take bound proves neither eviction of the correct runtime slot nor preservation of the slot and key correspondence."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 251,
+      "summary": "The hit/miss lemmas classify OptNat constructors. They do not establish the counters, generated operations or MRU-ordered final hash in run_steps."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 295,
+      "summary": "The operation count itself is parsed modulo 2^64. N = 18446744073709551616 runs zero steps, although the oracle loops over the full integer N."
+    }
+  ],
+  "rationale": "The buffer layout fits the fixed capacity, and the updates appear consistent on inspection. The capacity and lookup proofs apply to a separate cache that the driver never uses, leaving the entire observable result unproved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "lru",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "bd8dab9cec81a211a1212398b1d9ae33b7b5ad20bbb9c010a419d1096033ab04"
+}

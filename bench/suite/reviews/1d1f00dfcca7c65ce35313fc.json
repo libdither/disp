@@ -1,0 +1,31 @@
+{
+  "case_id": "sha256:python:cpython:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 117,
+      "summary": "Does not reject negative N (loop executes 0 times and emits raw initial IV); also w[14] at line 95 is not masked to 32 bits if n >= 2^51 (beyond SHA-256's 64-bit length limit)."
+    }
+  ],
+  "rationale": "All FIPS 180-4 constants, 32-bit rotations, bitwise operations (~e & g stays 32-bit because g is 32-bit non-negative), schedule expansion, and padding match the spec and oracle exactly. Only negative CLI arguments are unvalidated.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e9b0277b6834e3baa6bc54da659019c1427ecfa06689f295be916a71155796c3"
+}

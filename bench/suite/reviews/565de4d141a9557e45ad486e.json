@@ -1,0 +1,37 @@
+{
+  "case_id": "merkletrees:lean4:lean:verified:verified",
+  "p_defect": 0.32,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.32
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 48,
+      "summary": "nodeHash_deterministic is substitution of equal arguments. Any combiner, including a constant function, satisfies it and would also pass the build/verify count proof when shared by both functions."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 150,
+      "summary": "The verifier count is proved for the actual tree. No independent statement checks the root against the specified leaf salts, path indices and mixing recurrence, or proves the printed hex representation."
+    }
+  ],
+  "rationale": "The actual builder and verifier share the specified mixing operations, and the exact verified node count is proved for every depth and index. The constants and shifts match the oracle on inspection. The remaining proof gap concerns the root value and output encoding.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "58c48a2d4097b034c3f41d44faac254f53aa17c4ecf3c82fcb378a0589b66eed"
+}

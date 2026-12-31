@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:disp:disp:verified:verified",
+  "p_defect": 0.997,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.1,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.82,
+    "edge_cases": 0.6,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.995
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 160,
+      "summary": "flip_pp tracks the head outside the scratch array and reverses only the interior using raw Array operations. No invariant identifies this representation with flip_prefix or flip_split from the list proofs."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 207,
+      "summary": "No theorem establishes that advance visits each permutation once in CLBG order, that flip_pp terminates with the right count, or that fk_loop returns the signed checksum and maximum."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 219,
+      "summary": "Decimal parsing wraps modulo 2^64. For N = 18446744073709551617 the small-input branch prints Pfannkuchen(1) without enumerating the requested permutations."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 234,
+      "summary": "The result is the signed interpretation of a modular difference. This is exact only within the signed 64-bit range, and no bound on the final checksum is supplied."
+    }
+  ],
+  "rationale": "The list lemmas cover length and reversal, while the driver computes with mutable-style arrays and a separate head value. The small cases follow the oracle by inspection, but the proof does not establish the algorithm or its result over the input domain.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "8ecb84f7347493c4714ae78394b76d516d9500412455e06b8720dadf26008d7e"
+}

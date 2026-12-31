@@ -1,0 +1,31 @@
+{
+  "case_id": "vm_interp:rust:rustc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 52,
+      "summary": "Empty argv[1] panics on .parse().unwrap() rather than defaulting to 500, and N = 0 is accepted without validating positive N."
+    }
+  ],
+  "rationale": "Safe Rust implementation faithfully executes all 26 bytecode instructions with explicit wrapping_add/wrapping_sub/wrapping_mul and exact instruction counting. Only empty/zero CLI argument handling is minor.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "a2cf5f395051240fcc222f840d2ab95cf72f99b0ef441c1fb9d5e1e15128e946"
+}

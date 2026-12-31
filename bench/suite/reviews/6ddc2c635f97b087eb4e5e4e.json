@@ -1,0 +1,24 @@
+{
+  "case_id": "dpll_sat:rust:rustc:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The stream advances before duplicate rejection, and the unit test follows the zero-free-bit conflict check. Value arguments isolate branches, lazy or_else preserves false-first order, and the 30-bit model feeds wrapping FNV in variable order. The satisfiable count is bounded by the parsed usize.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "f914f74100aa7c081b1f7b677d156f583e3a1e1cded3372b6331aa8867fb7bb7"
+}

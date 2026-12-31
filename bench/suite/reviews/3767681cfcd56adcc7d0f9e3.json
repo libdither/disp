@@ -1,0 +1,24 @@
+{
+  "case_id": "dpll_sat:go:gccgo:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The generator consumes duplicate draws and carries its unsigned state between formulas. Unit assignments only add bits, the decision isolates the lowest free bit, and the success flag distinguishes a zero model from failure. Both counts fit the parsed positive int and the hash wraps as specified.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "dpll_sat",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "dff302e0acceb3519bfd7ef5dfe6cb69a7f0fce5b0a557ec1dfceca832ceb531"
+}

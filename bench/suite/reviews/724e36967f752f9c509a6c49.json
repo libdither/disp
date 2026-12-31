@@ -1,0 +1,49 @@
+{
+  "case_id": "binarytrees:disp:disp:verified:verified",
+  "p_defect": 0.995,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.75,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.99
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 132,
+      "summary": "The power-of-two theorem at line 103 concerns check_tree on Nat. All printed checks call check_tree_u64 using raw library word operations, with no equivalence or range proof for this traversal."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 141,
+      "summary": "sum_trees_u64 accumulates machine words. No theorem covers the iteration count, loop invariant, or totals produced by depth_lines."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 146,
+      "summary": "For max depth 60, depth 4 already requires 31 \u00d7 2^60 in the U64 accumulator. At max depth 64 the shift count is masked to zero, yielding one iteration instead of 2^64."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "An explicitly empty argument reaches parse_u64 as zero and gives max depth 6. The oracle treats an empty argument as 10."
+    }
+  ],
+  "rationale": "The executable reuses the proved constructor and depth selection, but the checks and sums use separate word arithmetic. The Nat proof gives no guarantee for those outputs, and the unbounded contract exceeds the word range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "63dccb88a392811eeba02ba89a9fd2bfe4d51427af1a6e34cfbdadc3276909f1"
+}

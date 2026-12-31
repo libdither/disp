@@ -1,0 +1,24 @@
+{
+  "case_id": "vm_interp:go:gccgo:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Validates positive N and faithfully interprets all 26 specified opcodes using unsigned 64-bit wrapping arithmetic with bounded fixed arrays and exact instruction counting. No bugs were found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "gccgo",
+  "profile": "opt",
+  "source_sha256": "c680fc8de6c93599e844bfb6102c7679382347c57b02902132db964601b74731"
+}

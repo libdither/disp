@@ -1,0 +1,37 @@
+{
+  "case_id": "merkletrees:lean4:lean:verified:verified",
+  "p_defect": 0.07,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.1
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 48,
+      "summary": "`nodeHash_deterministic` (lines 48-53) is trivial equality congruence (`subst hl; subst hr; rfl`), and the converse tampering property (corrupted tree yields `verifyTree = 0`) is not stated."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 142,
+      "summary": "`toHex16` uses panicking `String.fromUTF8! bytes` without proving UTF-8 validity, though `hexDigit` only emits ASCII hex digits for 4-bit nibbles."
+    }
+  ],
+  "rationale": "This is a clean, end-to-end verified implementation with zero `sorry`, `axiom`, `native_decide`, or unsafe constructs. Depth, leaf count, node count, and the key soundness theorem `verifyTree (buildTree d idx) = 2^(d+1) - 1` are all proved directly on the exact SplitMix64 tree builder and separate verifier executed by `main`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "58c48a2d4097b034c3f41d44faac254f53aa17c4ecf3c82fcb378a0589b66eed"
+}
