@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "fbb79db0bacb11c88ee1240c",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fasta:kotlin:kotlinc:opt:strict-algo",
+  "task": "fasta",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6b478844de1cc24019315adb8fb3457a6e7e27a1aee7e649574d327c57b4eb10",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 42,
+      "summary": "At N=1,431,655,766 the counts on lines 38, 40 and 42 wrap to negative, 2 and negative. Both negative ranges are empty and the output contains only two bases."
+    }
+  ],
+  "rationale": "The lookup uses the first cumulative probability above the sample and the seed continues across sections. The Int length products can wrap before emit receives them, silently changing both length and generator position."
+}

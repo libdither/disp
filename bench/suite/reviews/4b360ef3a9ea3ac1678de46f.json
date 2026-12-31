@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "4b360ef3a9ea3ac1678de46f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:dart:dart_aot:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "d38e90754cde13ae08d10c40166fc7bfd1ecfefa57eacfc4a0233308f6b8be7d",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.28,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.28,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 67,
+      "summary": "At a 1 GHz stopwatch frequency, multiplying ticks by 10^9 wraps a signed 64-bit int after 9.22 seconds, corrupting optional ITER_NS reports."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The pixel byte count n * rowBytes wraps at N=2^33 before checked allocation, far beyond feasible image sizes."
+    }
+  ],
+  "rationale": "Starting at the pixel coordinate and testing before each of 50 updates matches the reference. The row padding is correct, but a long optional timing run can overflow."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "c9591a4b1794753af8223010",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:elixir:elixir:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "88240b83d7e0273e0a2d90c459e42c7016e5efc955fb1bc55a48ab7b5938db63",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.095,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.095,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 92,
+      "summary": "The chain of binary replacements builds successive binaries without explicitly alternating a pair of buffers. This may miss the literal ping-pong requirement despite equivalent output."
+    }
+  ],
+  "rationale": "The two-bit table covers exactly the oracle variants, with separate end positions preventing overlap within each pattern. The literal substitutions exhaust the possible generated tags, and bars requires a nonempty interior. The only track question concerns reuse of intermediate buffers."
+}

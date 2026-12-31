@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1188e0dbfda1a90fb82649e3",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "merkletrees:dart:dart_aot:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c93d5400b15cd9b0f076b791dd731029a9cb7fcadd8aa335d04593018bf5f1d1",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.009,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Native wrapping multiplication and unsigned shifts preserve the mix and rotation bits. The complete tree is stored before recursive verification, and printing two unsigned halves handles negative signed representations even at depth zero."
+}

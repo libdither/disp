@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "cbb15a223290ce18ca9a4df2",
+  "model_id": "gemini-4-neon",
+  "case_id": "json_serde:nim:nim:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f8149cbfee3e078b5350ea528ad469eebfb614452af2f3d828e1741c90628b1f",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.1,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 68,
+      "summary": "Parser omits p.pos < p.input.len EOF guards (e.g., scanning digits at EOF raises IndexDefect), skips literal verification for true/false/null (lines 59-65), and lacks string escape and negative-integer handling, relying strictly on the self-generated positive-N format."
+    }
+  ],
+  "rationale": "Generation, recursive-descent AST parsing (preserving field order via seq of key-value pairs), recursive AST walk, canonical re-serialization, exact roundtrip verification, and wrapping uint64 FNV-1a hashing match the oracle for all N >= 0. Only the specialized parser's lack of EOF/escape/negative-int guards poses a minor edge-case limitation."
+}

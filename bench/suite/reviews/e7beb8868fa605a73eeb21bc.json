@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e7beb8868fa605a73eeb21bc",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:dart:dart_aot:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7a5b1189f57cc95dfe3a76f2e5eedee5a852042391a454450de0684d6d3a635c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.47,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.31,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.29,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 10,
+      "summary": "The const leaf is canonicalized across all trees. Traversal counts every occurrence, but distinct leaf nodes are never allocated as a strict reading of separate perfect trees requires."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "At N=59 even 31 times 2^59 exceeds a signed 64-bit accumulator, well beyond materializable tree sizes."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 55,
+      "summary": "At a 1 GHz stopwatch frequency, multiplying ticks by 10^9 wraps a signed 64-bit int after 9.22 seconds, corrupting optional ITER_NS reports."
+    }
+  ],
+  "rationale": "The recursive checks, depth schedule and printed totals match for feasible depths. Sharing one immutable leaf changes allocation work, and the optional timer can wrap on long runs."
+}

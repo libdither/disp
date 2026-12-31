@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "13518254296af09a56ad453c",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:node:bun:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "64fb1fc1c96323c250414815101c61ccbdc084e3afb375f6166b39a5d3f44efa",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The TreeNode class allocates and recursively checks every node without closed-form shortcuts, uses 2 ** (...) instead of 32-bit bit-shifts for iterations, and matches exact CLBG formatting and BENCH_ITERS semantics."
+}

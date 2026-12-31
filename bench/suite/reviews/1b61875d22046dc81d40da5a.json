@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1b61875d22046dc81d40da5a",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:kotlin:kotlinc:opt:strict-algo",
+  "task": "coro",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6e38817bfae9d051c46ff3695a88a2bce1cbde3eefd590a452cd859eaeacf02e",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.42,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.25,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.4,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 20,
+      "summary": "Chaining source = source.asSequence().filter { it % prime != 0 }.iterator() builds an N-deep recursive chain of FilteringSequence iterators on the JVM call stack (~2-3 frames per prime), crashing with StackOverflowError at moderate/larger N (~2,000-4,000 on default -Xss)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "generateSequence(2) { it + 1 } uses 32-bit Int (unreachable before StackOverflowError)."
+    }
+  ],
+  "rationale": "Produces exact McIlroy prime sieve output for small N (including the oracle's test vectors up to N=300 and N <= 0). However, nesting JVM FilteringSequence iterators consumes O(N) native/JVM call stack frames and reliably throws StackOverflowError at standard larger benchmark N."
+}

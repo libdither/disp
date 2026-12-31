@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e5964d1e38017d3b4ff42082",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:nim:nim:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "b57857bf981793df3203bb631787b7e84e8ebfe0daf3285f2a45d9d779c76dcd",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Compiled with --passC:-ffp-contract=off, the code executes the exact IEEE-754 double arithmetic and operation order of the oracle, packs bits MSB-first into a zero-initialized row string, and writes raw binary bytes via stdout.write without NUL truncation. All N >= 1 including non-multiples of 8 match byte-for-byte."
+}

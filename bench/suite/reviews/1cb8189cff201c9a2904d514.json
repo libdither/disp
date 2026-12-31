@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1cb8189cff201c9a2904d514",
+  "model_id": "gemini-4-neon",
+  "case_id": "merkletrees:fsharp:fsharp:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3a34db3dfed9a71e54a37ef83cb2b2ae6cd9f18a33fbce982f5107ffcdbc8c9c",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "verify returns 32-bit signed int, silently wrapping at D >= 30 (requiring >2^31 materialized heap nodes, well beyond typical RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 36,
+      "summary": "Out-of-contract negative D < 0 causes unbounded recursion since build checks d = 0."
+    }
+  ],
+  "rationale": "Materializes the full Tree and runs a separate verification pass with exact uint64 mix64, 17-bit rotation, and salt constants, handling D=0 cleanly and formatting lowercase 16-char hex."
+}

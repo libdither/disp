@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b880fe7a36b9d6a98ff8d8c3",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:perl:perl:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "1211987331c22dbf94cb43cbe0b464668fb00c0399645499d14a69070bf98ea4",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.016,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "A 64-bit Perl shift by 64 loses the depth-four iteration count at N=64, after an infeasibly large stretch tree."
+    }
+  ],
+  "rationale": "Fresh array references form independent trees, and recursive checks visit both children. The depth clamp, loop bounds and tab spacing agree with the oracle. Native shift limits only arise beyond feasible tree sizes."
+}

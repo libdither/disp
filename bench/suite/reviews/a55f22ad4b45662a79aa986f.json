@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a55f22ad4b45662a79aa986f",
+  "model_id": "gemini-4-neon",
+  "case_id": "knucleotide:node:bun:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "996c9560b0e08bef83da0f9fdfcf7bd2a89393c41466219b979e45ef31120fce",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Node/Bun knucleotide implementation extracts >THREE across LF/CRLF, uses direct 4/16 Int32Arrays for 1-mers/2-mers, and packs rolling k-mers up to 36 bits across 30-bit lo and 6-bit hi slots in a dynamically resizing open-addressed hash table. Percentage formatting uses BigInt for exact half-up rounding without overflow."
+}

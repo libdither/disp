@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "9ab5848017f9bea2b4e29554",
+  "model_id": "gemini-4-neon",
+  "case_id": "json_serde:kotlin:kotlinc:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7fb8129e70394af130d8bcf456c1edbd7be758e63aded69ffb7c56062e705f92",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 60,
+      "summary": "Parser skips 4/4/5 chars blindly for 'n'/'t'/'f' (lines 60-62), omits escape/whitespace/negative-number handling, and digit loop at line 65 lacks a pos < s.length bounds check (mitigated on generated payloads by check(text == source) at line 93)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "32-bit Int arithmetic in (i*37+11) wraps negative at i >= 58,040,099 (beyond JVM 2 GB String limit), and sum at line 82 is signed Long rather than ULong."
+    }
+  ],
+  "rationale": "Generates the exact JSON string, parses with a hand-written recursive-descent parser using linkedMapOf to preserve key order, walks nodes and sums Long values accurately, verifies exact roundtrip, and computes wrapping ULong FNV-1a."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "94a97926a8a9ff190e626dd9",
+  "model_id": "gemini-4-neon",
+  "case_id": "regexredux:nim:nim:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "df99ca076785823e2b96ebdf431ab64c5d82b0bd850f99217bbac4ea9346ce19",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.05,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 83,
+      "summary": "On malformed input containing many '>' bytes with no trailing newline, raw.find('\\n', i) rescans to EOF per '>' (O(N^2)), though output remains identical to the oracle's >.*\\n|\\n stripping."
+    }
+  ],
+  "rationale": "The 65,536-entry 8-mer table matches all 9 DNA variants identically, available[id] accurately enforces non-overlapping matches across self-overlapping reverse-complement variants, and the 5 substitution/collapse passes use growable strings with exact parity to Python re.sub across all edge cases."
+}

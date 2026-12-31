@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "842d92d57180856102f220b9",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:node:bun:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f7b5b96268d247042f744133d1cc21d984917a0990ee19b966551248d0a093a9",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Headers retain their original bytes and only line-start markers split sections. Each completed section already supplies a separator before the next header, so the additional wrapping allowance covers the output and only initialized bytes are returned."
+}

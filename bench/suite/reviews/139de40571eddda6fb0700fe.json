@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "139de40571eddda6fb0700fe",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:zig:zig:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "0502bc00fdf51145dadfcbab56cfbf854e77a468018aa0f9f3754b19c33dcd0f",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.14,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.09,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 262,
+      "summary": "N=18446744073709551616 overflows 64-bit usize and selects the default 30 digits."
+    }
+  ],
+  "rationale": "The wide multiplier path accommodates products and carry, and exact comparisons correct the estimated quotient. The sign logic and padded final row are consistent with the oracle, but an oversized input still falls back silently."
+}

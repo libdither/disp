@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "994b57296d5b5e3fd1c0babd",
+  "model_id": "gemini-4-neon",
+  "case_id": "merkletrees:perl:perl:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8e8f30938dee8c988550da86a25f7302dfb256fdf540bd8ecc73b8509486adec",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "Relies on 64-bit Perl IV under `use integer` (with `no warnings 'portable'` on line 3); exact on 64-bit Perl thanks to explicit logical-shift bitmasks on lines 13-15 and 21, but would break on 32-bit Perl."
+    }
+  ],
+  "rationale": "Materializes the full binary tree of arrayrefs before executing the separate `verify_tree` traversal, with exact masked logical shifts in `mix64` and `node_hash` and zero-padded 16-hex formatting on 64-bit Perl."
+}

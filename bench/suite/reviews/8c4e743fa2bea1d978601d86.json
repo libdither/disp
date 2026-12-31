@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8c4e743fa2bea1d978601d86",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:fsharp:fsharp:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "9b931bd4ca56b199c7e9a6f35a2b0a7167812f34e42419f4ac7f4a26b7db4c34",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.987,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.987,
+    "edge_cases": 0.93,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 33,
+      "summary": "At N=30 the depth-31 stretch tree has 4,294,967,295 nodes. The int check wraps to -1 before any widening."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 44,
+      "summary": "At N=31 and d=4, 1 shifted left 31 is negative, so the positive-step iteration range is empty."
+    }
+  ],
+  "rationale": "The allocation order and traversal agree for ordinary depths, including N below six. Both the per-tree check and iteration count are signed 32-bit values, even though the accumulated total is wider. The failing depths require very large trees."
+}

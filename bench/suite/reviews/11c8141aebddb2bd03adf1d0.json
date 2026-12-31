@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "11c8141aebddb2bd03adf1d0",
+  "model_id": "gemini-4-neon",
+  "case_id": "json_serde:lua:lua:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "lua",
+  "backend": "lua",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "1f20ab83a0489219f3a30e2b147d4d6c6ba9801dd338bff70534cc9e62010a1b",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The hand-written recursive-descent JSON parser, AST walker, canonical serializer, roundtrip check, and split-32-bit FNV-1a 64-bit hash all match the spec and oracle cleanly. All split-u64 arithmetic (u64_add, u64_mul10_add, u64_to_dec, and FNV-1a prime 2^40 + 435) keeps intermediate values well below 2^53 for exactness across both Lua 5.4 and LuaJIT."
+}

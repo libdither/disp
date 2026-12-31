@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "9d2dff429e8c2055a4b3008f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:php:php:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6024c5351c586cbbfcfa5442cd989f9f6e29eca25aa5aed9f750d5a12e921c87",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 16,
+      "summary": "preg_replace uses PCRE2 for stripping and again for the five substitutions, contrary to the strict-track restriction."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 21,
+      "summary": "preg_match_all invokes PCRE2 separately for each variant instead of counting all nine in a single pass."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "A regex error returns false, which interpolates as an empty count. Replacement failures returning null are also unchecked."
+    }
+  ],
+  "rationale": "The patterns correspond to the reference, but PHP's preg functions use the explicitly excluded PCRE2 engine. Counting also takes nine independent scans and errors are unchecked."
+}

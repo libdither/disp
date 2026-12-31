@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ab2c3507d7ad591be80704fb",
+  "model_id": "gemini-4-neon",
+  "case_id": "nbody:node:bun:opt:idiomatic-safe",
+  "task": "nbody",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "efce0081d553871dc3c0776bf08f85dd32a606e1950b259ba3e7df2b47b0adbd",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 123,
+      "summary": "Number.prototype.toFixed(9) rounds half away from zero per ECMA-262 rather than half-to-even like Python %.9f, a theoretical 1-ULP difference only on exact binary64 midpoints."
+    }
+  ],
+  "rationale": "All 5-body constants, momentum offset, energy sum, and left-associative (dx * bj.mass) * mag / (dx * bi.mass) * mag updates match the Python oracle under JS's strict non-contracted IEEE-754 f64 semantics. Only ECMA-262's toFixed(9) tie-breaking rule differs conceptually from Python's half-to-even formatting."
+}

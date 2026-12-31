@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e57419ba7a9b9abf83177cd0",
+  "model_id": "gemini-4-neon",
+  "case_id": "fasta:crystal:crystal:opt:strict-algo",
+  "task": "fasta",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3fafe5956dda6136067f87743d82ed5e907481322dbab92cfe70557f8ad5cb38",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.24,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 39,
+      "summary": "n is parsed as Int32 (line 32), so 5 * n overflows Int32 (raising OverflowError) for N >= 429,496,730 (and 3 * n at N >= 715,827,883) even though fasta streams in O(1) memory."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "while r >= thresholds[i] lacks an index upper-bound guard; it relies on the cumulative IEEE-754 probability sums being >= 1.0 (which holds for the two hardcoded tables: 1.0000000000000002 and 1.0)."
+    }
+  ],
+  "rationale": "The ALU constant, PRNG formula, 60-byte line wrapping, and all 139,968 PRNG-to-base mappings match the reference oracle byte-for-byte. The main defect risk is computing 2*n, 3*n, and 5*n in 32-bit Int32, which crashes with OverflowError at streaming-feasible N >= 429,496,730."
+}

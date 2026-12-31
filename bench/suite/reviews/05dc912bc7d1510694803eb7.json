@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "05dc912bc7d1510694803eb7",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:node:bun:opt:idiomatic-safe",
+  "task": "mandelbrot",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "43016cb952a90c9c5063b7233e83493130829c68bb24a09cafe3b0caf8b9d3a7",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 49-step loop from (cr, ci) plus final escape test performs the exact 50 IEEE-754 double checks matching the Python oracle without FMA contraction. MSB-first PBM bit packing and row-end zero padding handle all N >= 1 cleanly."
+}

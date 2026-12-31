@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "81c7e020c013a85fda367fcd",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:crystal:crystal:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f170daccb37bb063c5617f935d95470e86331cf656bdc0e8e651ea2de646ef40",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.993,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.95,
+    "edge_cases": 0.993,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 16,
+      "summary": "FASTA N=212000000 produces 2155333411 bytes. gets_to_end builds an Int32-sized String and fails before processing the first record."
+    }
+  ],
+  "rationale": "The translation table, verbatim header slices, handling of CR and LF, and 60-column output agree with the oracle. Reading the whole stream into one String imposes a byte limit even when every section fits individually."
+}

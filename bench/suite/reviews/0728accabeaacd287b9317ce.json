@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0728accabeaacd287b9317ce",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:elixir:elixir:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "cf268d547499c10e9e333f1b4297eee4581d25c07014d964c5ae70578c70d025",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.033,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.032,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 27,
+      "summary": "A final header with no LF produces one split part and a match failure. The oracle would echo that header, though the FASTA generator always terminates it."
+    }
+  ],
+  "rationale": "The complement table covers both cases and the backward chunks yield the correct final short row. Splitting only at LF retains a CR in a CRLF header. A final header missing its line terminator would fail the split, outside the specified generator output."
+}

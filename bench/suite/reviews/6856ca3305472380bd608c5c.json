@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6856ca3305472380bd608c5c",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:zig:zig:opt:strict-algo",
+  "task": "nbody",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "459934e4988ecbf295b1b0adeba7723d51d0585bd521ed333e707cba621d08c9",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.31,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.11,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.21,
+    "edge_cases": 0.24,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 131,
+      "summary": "A space-padded argument such as ' 0 ' fails the untrimmed integer parser and selects 1000 steps. The oracle accepts zero."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 147,
+      "summary": "Zig's decimal formatter rounds a shortest decimal representation to nine places, which can differ from direct binary64 rounding near a midpoint. No trajectory divergence was established."
+    }
+  ],
+  "rationale": "The scalar indices and mass factors match the oracle in both update directions. Untrimmed input can select a different workload, and the formatter may round twice."
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "317cbe50c7847d73e4a1b3e8",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:perl:perl:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6eee467ecb1afe7cffe0124941f3922c3f4ae0c26f3b2903713d3bd436b4146b",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 30,
+      "summary": "Each pattern starts a separate global regex scan, violating the single-pass requirement."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 35,
+      "summary": "The replacement stages use regex substitutions on a scalar without the prescribed alternating byte buffers."
+    }
+  ],
+  "rationale": "The global matches count nonoverlapping hits, and the five substitutions have the correct case and order. The code uses a different match and replacement algorithm from the one prescribed."
+}

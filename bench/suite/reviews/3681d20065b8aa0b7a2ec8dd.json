@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "3681d20065b8aa0b7a2ec8dd",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:elixir:elixir:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c47736566fda1e5bb51d979f8c1e2854d0ce3b6bf26a1a1c2e9ef5c0084d9a63",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.007,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The extractor selects the third section of the specified FASTA stream, removes line breaks and encodes both cases. The tuple counts include absent keys, and packed key order breaks ties lexically. The maps count overlapping windows only after k valid bases, with exact half-up percentages."
+}

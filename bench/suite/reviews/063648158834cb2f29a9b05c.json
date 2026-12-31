@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "063648158834cb2f29a9b05c",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:nim:nim:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "df99ca076785823e2b96ebdf431ab64c5d82b0bd850f99217bbac4ea9346ce19",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The lookup covers exactly the oracle's alternatives across all 65536 canonical windows, and resetting the valid length excludes ambiguous bases. Independent next-start indices preserve non-overlap, while the five ordered passes correctly handle adjacent bars and unmatched suffixes."
+}

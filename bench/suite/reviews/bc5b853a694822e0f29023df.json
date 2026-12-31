@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "bc5b853a694822e0f29023df",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:node:bun:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7684af768894507fc66ed8c1ef6e362fb1de055c8ccd1578de2d0516edda211d",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.94,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.94,
+    "edge_cases": 0.8,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 48,
+      "summary": "With 2^31\u22128 leading C bases followed by agggtaaagggtaaa, the first exclusive end wraps to \u22122^31 in nextAllowed. The second match starts seven bases later and is wrongly accepted."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 221,
+      "summary": "For input lengths at least 2^32, the shift discards high bits before halving. Repeated BY can then expand beyond the substitution buffers if such input is supported."
+    }
+  ],
+  "rationale": "The masks, substitutions and per-pattern exclusion logic match the oracle at ordinary lengths. Storing end offsets in signed 32-bit slots loses overlap protection on long inputs even when the match count is small."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "4ed794cea98bd45f522402b0",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:nim:nim:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "bff1d41d3cd805b111e6e5001989487bc516979bd33776370d4b791f1aace4ef",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "s * (s + 1) uses platform-width int (safe up to N ~ 1.5e9 on 64-bit targets, but would overflow at N >= 23,172 if compiled for a 32-bit target)."
+    }
+  ],
+  "rationale": "Compiled with --passC:-ffp-contract=off, the matrix-vector product, transpose switch, and IEEE-754 operation order (1.0 / float(denominator)) * value match the oracle identically. On 64-bit hosts, int avoids the 32-bit denominator overflow seen in Crystal."
+}

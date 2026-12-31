@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "4f7882a153010c85c5b82aa8",
+  "model_id": "gemini-4-neon",
+  "case_id": "revcomp:kotlin:kotlinc:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "5eefe2abe679622d73ffc41512cf146987376a0a4dc314ff286d0b411de774c7",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.14,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 23,
+      "summary": "table (line 17) is zero-initialized for 128 ASCII slots, so any non-IUB ASCII char (e.g. space/tab/X) silently outputs NUL ('\\u0000') instead of passing through like the oracle, and any char >= 128 throws ArrayIndexOutOfBoundsException."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 31,
+      "summary": "input.lineSequence() (line 28) plus appendLine(line) strips '\\r' from CRLF headers and adds '\\n' to a header lacking one, diverging from verbatim header echo."
+    }
+  ],
+  "rationale": "Complement mapping, reverse 60-char LF wrapping, and multi-section flushing match standard LF fasta output exactly. However, zero-initialized table slots silently emit NUL (or throw OOB on non-ASCII) for non-IUB characters, and CRLF headers are not echoed verbatim."
+}

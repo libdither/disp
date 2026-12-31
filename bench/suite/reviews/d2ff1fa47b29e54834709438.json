@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d2ff1fa47b29e54834709438",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:crystal:crystal:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "be63c98ff8e7ae7e04bc667e2c985b705f35d1b10b5d064d6619fb7fa9c7c573",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 18,
+      "summary": "Passing an empty/whitespace argv[1] raises ArgumentError in String#to_i instead of falling back to default 10 as the oracle does."
+    }
+  ],
+  "rationale": "The implementation faithfully builds heap-allocated recursive Tree nodes, retains long_lived across the depth loop, uses Int64 for iterations and check sums, and matches exact CLBG tab/space formatting. All valid N >= 0 behave identically to the oracle; the only minor discrepancy is crashing on a blank argv[1] string."
+}

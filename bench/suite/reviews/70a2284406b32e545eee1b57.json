@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "70a2284406b32e545eee1b57",
+  "model_id": "gemini-4-neon",
+  "case_id": "nbody:lua:lua:opt:strict-algo",
+  "task": "nbody",
+  "lang": "lua",
+  "backend": "lua",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "335b8be1708b37db176ededa3d422be87366a427c86bc530e458f099dc60d79a",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 5-body constants, momentum offset, energy sum, and left-associative (dx * mj) * mag / (dx * mi) * mag updates match the Python oracle under IEEE-754 double arithmetic without FMA contraction. Edge case N=0 works properly since 0 is truthy in Lua."
+}

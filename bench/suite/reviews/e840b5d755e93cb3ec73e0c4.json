@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e840b5d755e93cb3ec73e0c4",
+  "model_id": "gemini-4-neon",
+  "case_id": "json_serde:elixir:elixir:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "718449e952a80713a8c96d07277fc2976b90065c4e71e5d0394073cded26f77a",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 45,
+      "summary": "String parser splits on raw '\"' with no JSON escape handling and skips whitespace handling, relying on the generated ASCII payload containing no escapes or whitespace."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 66,
+      "summary": "skip_comma/1 accepts both missing commas and trailing commas in arrays/objects, and object/2 (line 54) does not enforce that keys are strings; mitigated on valid payloads by exact roundtrip check at line 95."
+    }
+  ],
+  "rationale": "Generates the exact JSON payload, parses it with a hand-written recursive-descent parser preserving key order, walks AST nodes/integers cleanly, verifies byte-exact roundtrip, and computes exact 64-bit FNV-1a. Only parser permissiveness on general JSON inputs poses minor risk."
+}

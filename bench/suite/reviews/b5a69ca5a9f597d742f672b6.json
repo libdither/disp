@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b5a69ca5a9f597d742f672b6",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:php:php:opt:strict-algo",
+  "task": "coro",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6490a3a7f2b426e75dcb3dcb7d9b9eebf354a8e6547168ba113fac2613a08652",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.05,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 23,
+      "summary": "Uses a linked heap chain of `Stage` objects rather than PHP 8.1+ stackful `Fiber` coroutines; still performs the exact McIlroy filter-chain work with no sqrt or bit-sieve shortcut."
+    }
+  ],
+  "rationale": "Passes each candidate through the dynamically built linked chain of prime filter stages without shortcuts, handles n <= 0 cleanly, and matches the oracle's prime list exactly."
+}

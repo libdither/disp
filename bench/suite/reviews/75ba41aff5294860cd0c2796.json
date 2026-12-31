@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "75ba41aff5294860cd0c2796",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:zig:zig:opt:idiomatic-safe",
+  "task": "binarytrees",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "49fe70cc836b7192a12eb3116d888e441195632019f18101d6137fb4acc65904",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Built under -OReleaseSafe, the Zig arena implementation allocates and recursively traverses all tree nodes, retains long_lived_tree across the depth loop, uses std.math.add for stretch_depth, and flushes stdout cleanly. Shift and arithmetic operations are safety-checked with no leaks or UB."
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0d219d6983bdabb485089047",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:php:php:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "b6e1c445da966c4fca75d41aa8ce2f32929ea98272c3e31417adb213fbfa68f9",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 2,
+      "summary": "The custom arithmetic uses base 2^28 instead of the specified base 2^32 or native BigInt."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "For 2*k+1 above 2^35 a large limb product plus carry can exceed PHP_INT_MAX, causing floating promotion before masking and shifting. Such a run is impractically large."
+    }
+  ],
+  "rationale": "The length tracking and sign changes appear consistent, and quotient correction recovers the exact remainder for feasible inputs. The manual arithmetic uses an explicitly different radix from the strict contract."
+}

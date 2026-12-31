@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "02a89096e5e5b9e7a5061d10",
+  "model_id": "gemini-4-neon",
+  "case_id": "lru:elixir:elixir:opt:strict-algo",
+  "task": "lru",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "d49bc1674f664fc6b9297dd0d775068133968aac958d992008474767b829ba09",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Benchmark.number raises ArgumentError on an empty-string CLI argument instead of falling back to 2000."
+    }
+  ],
+  "rationale": "Implements a circular sentinel doubly-linked recency list backed by a map (sound across 0, 1, and 256 entries including MRU promotion and LRU eviction) with exact 64-bit masked LCG and FNV-1a arithmetic and arbitrary-precision counters."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "2b336618eee3f63ad2f24f6d",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "spectralnorm:crystal:crystal:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "9fea4f6a35e8910dda8b0a58ad9517530df04629254bd74db445bfd72ed7b73b",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 6,
+      "summary": "At N=23172, i=23170 and j=23171 give s=46341. The product 46341*46342 is 2147534622, above Int32 maximum even though the halved term fits."
+    }
+  ],
+  "rationale": "The two matrix orientations, ten paired iterations and dot-product order agree with the oracle. A checked Int32 product overflows before halving or conversion to floating point at a reachable matrix size."
+}

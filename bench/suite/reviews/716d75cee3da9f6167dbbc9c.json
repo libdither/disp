@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "716d75cee3da9f6167dbbc9c",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:java:graalvm:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "java",
+  "backend": "graalvm",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "9077ce6a7ac2e7fbd55651acc898e944ebdf3413b703877e31c0ced9353c5a10",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.2,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.09,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 56,
+      "summary": "N=2147483648 throws NumberFormatException, which is ignored, so depth 10 is reported."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 29,
+      "summary": "At Integer.MAX_VALUE, adding one wraps to a negative stretch depth."
+    }
+  ],
+  "rationale": "Each recursive call constructs a fresh node, with long shifts and totals adequate for realizable trees. Out-of-range arguments still silently select the default, and the stretch increment can wrap."
+}

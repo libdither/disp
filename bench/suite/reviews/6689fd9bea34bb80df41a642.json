@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6689fd9bea34bb80df41a642",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fasta:nim:nim:opt:strict-algo",
+  "task": "fasta",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "0f6b4df733d51cee2f677f129b93ad733206b873f51c926cb0af903c735f583d",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.045,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.044,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 37,
+      "summary": "On this 64-bit target 5*N exceeds signed int at N=1844674407370955162. Reaching the call already requires emitting exabytes."
+    }
+  ],
+  "rationale": "The ALU bytes, partial lines, cumulative probabilities and shared seed match the reference. The largest generator intermediate is only 542681632, leaving the section lengths as the extreme limit."
+}

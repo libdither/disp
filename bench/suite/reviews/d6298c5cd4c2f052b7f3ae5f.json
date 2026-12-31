@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d6298c5cd4c2f052b7f3ae5f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:perl:perl:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "60fdd4e3a749eda6e6811a66e60d39407da0edc1c878a1c1f530bf741908d969",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.019,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.018,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "Perl's LF record separator treats a bare-CR header and sequence as one line, unlike the oracle's splitlines. The generator uses LF."
+    }
+  ],
+  "rationale": "Scalar reverse follows the complete transliteration table and each record is flushed once, including the last. The input loop works for generated LF and CRLF data."
+}

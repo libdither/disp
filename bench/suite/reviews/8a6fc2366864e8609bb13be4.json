@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8a6fc2366864e8609bb13be4",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "coro:php:php:opt:strict-algo",
+  "task": "coro",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6490a3a7f2b426e75dcb3dcb7d9b9eebf354a8e6547168ba113fac2613a08652",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.014,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Head and tail updates preserve the ordered chain of all prior primes. Each candidate reaches every stage up to the first divisor, and the output includes exactly one newline per survivor."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d9e9e387b53f11d10ce7eda9",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:c:clang:opt:idiomatic-safe",
+  "task": "nbody",
+  "lang": "c",
+  "backend": "clang",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "1aecdcee6caeaed2d5ca12e0f31443aed8b42fa0faa82949baeec3973b90c551",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.07,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 121,
+      "summary": "For N above LLONG_MAX, strtoll saturates and sets ERANGE. The code accepts the saturated count."
+    }
+  ],
+  "rationale": "The separate coordinate arrays use matching body indices and preserve the oracle's force and drift order. The loop is safe through LLONG_MAX, but overflow in the count conversion goes unchecked."
+}

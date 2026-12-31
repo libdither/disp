@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "4a904edd09f9af217d03bda7",
+  "model_id": "gemini-4-neon",
+  "case_id": "fasta:fsharp:fsharp:opt:strict-algo",
+  "task": "fasta",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "08ccc480354c403eb7c2a3790f9e79e3f639e2854be3b65e4b1ad36899802e5c",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 49,
+      "summary": "output.AppendLine (lines 49, 51, 53) emits Environment.NewLine ('\\r\\n' on Windows, '\\n' on Linux) while line 40 emits literal '\\n'; fine on Linux, inconsistent on Windows."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 47,
+      "summary": "while r >= cumulative[j+1] lacks an upper-bound guard on j; safe for the fixed IUB/HS tables since max r = 139967/139968 < 1.0 <= last cumulative sum, but fragile if probabilities changed."
+    }
+  ],
+  "rationale": "Exact ALU sequence, LCG PRNG, IEEE-754 cumulative scan, and 60-char wrapping matching the oracle byte-for-byte on Linux (including N=0). Only platform-dependent AppendLine on Windows and an unguarded lookup loop are minor risks."
+}

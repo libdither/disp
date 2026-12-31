@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "9c28d9f6c364bec59a33ccf4",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:disp:disp:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7e20867104e797a7c2e8de8a8a937a4106ec6518bbac8f4b494ec2b662d2ff88",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.998,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.93,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 80,
+      "summary": "N=4611686018427387872 makes 4*N+128 wrap to zero in U64, leaving only 128 limbs. The growing denominator then exceeds capacity."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 42,
+      "summary": "At k=2^31 the factor 2*k+1 exceeds BigInt.mul_u64's required m < 2^32. A limb times this factor plus carry can wrap its U64 intermediate."
+    }
+  ],
+  "rationale": "The signed subtraction and separate digit probes follow the spigot recurrence. A large valid count can wrap the capacity calculation to a small allocation, and later terms can exceed the multiplier width supported by the limb routine."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "dcc3e6139c32a2157a8bbb4c",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:fsharp:fsharp:opt:strict-algo",
+  "task": "coro",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "cf11fc57e1c4bf79b3c6de9fb54db1d6df002a1bf6488a201c7676cc9234b8b4",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "candidate and Filter.Prime use 32-bit signed int, which would wrap only above the 105 millionth prime (far beyond tractable O(N^2) runtime)."
+    }
+  ],
+  "rationale": "Dynamically builds a linked heap Filter chain and tests each candidate through tail-recursive passes (avoiding stack overflow at any N), handles N <= 0 cleanly, and emits exact LF-delimited primes."
+}

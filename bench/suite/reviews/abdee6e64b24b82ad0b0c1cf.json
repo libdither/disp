@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "abdee6e64b24b82ad0b0c1cf",
+  "model_id": "gemini-4-neon",
+  "case_id": "lru:kotlin:kotlinc:opt:strict-algo",
+  "task": "lru",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "637fe03945641c7ec54ad76d9729cf05cc7a6f9b66eb0daaee02db11ac2b0ad0",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "hits, misses, and evictions (lines 18-20) use 32-bit signed Int, silently wrapping if N exceeds 2^31 operations."
+    }
+  ],
+  "rationale": "Uses Java's O(1) access-order LinkedHashMap (hash table + doubly-linked list), unsigned ushr shifts with non-negative mod-10 dispatch, exact wrapping 64-bit LCG/FNV-1a arithmetic, and MRU-to-LRU reversed entry sweep."
+}

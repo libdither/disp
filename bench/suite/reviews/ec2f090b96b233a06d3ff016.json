@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ec2f090b96b233a06d3ff016",
+  "model_id": "gemini-4-neon",
+  "case_id": "regexredux:disp:disp:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "b24a930bb486342d7d6daef00893cef81814c49d9f758775a1cb5f6e97d02bdb",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Header/newline stripping matches Python re.sub(r\">.*\\n|\\n\", \"\"), the 3-bit rolling window stems and single-base XOR masks match all 9 variants with non-overlapping tracking via last_end, and all 5 linear substitution passes reproduce Python's leftmost non-overlapping semantics. Buffer capacity (in_len/4 + 64 words >= 2*in_len + 506 bytes) safely exceeds the 1.5x worst-case expansion of sub3."
+}

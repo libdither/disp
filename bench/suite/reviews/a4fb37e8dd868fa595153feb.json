@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a4fb37e8dd868fa595153feb",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "json_serde:crystal:crystal:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f2cda50b3f168d536666be14b3b6ea24b3f5f0ef5ef8048edfa0a92860998cdf",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.995,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.995,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 4,
+      "summary": "At N=21588899 the compact document occupies 2147483741 bytes. String.build uses an Int32 byte count and cannot hold it."
+    }
+  ],
+  "rationale": "The restricted parser covers every token the generator emits, and ordered iteration preserves the byte sequence for the roundtrip and hash. The single-string representation fails for valid item counts before the score arithmetic reaches its own limit."
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "373102cca37b66db40755738",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:crystal:crystal:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "520f5baba8dc4f3a3c35c46357856b85d94696eff1bff529d435bcb2e517d865",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.999,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 92,
+      "summary": "FASTA N=106000000 produces 1077666745 bytes, so raw.size*2 exceeds Int32 even though the input fits a String."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 109,
+      "summary": "Independently, length*2 would overflow at a stripped length of 1073741824 bytes if the first capacity calculation were widened alone."
+    }
+  ],
+  "rationale": "The variant mapping agrees with the oracle for all 65536 canonical windows, and per-pattern offsets enforce non-overlap. The substitution buffers have enough space for expansion at ordinary sizes, but their capacity calculations overflow on valid input."
+}

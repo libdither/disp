@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0d246dc85537596d2ba19925",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:node:bun:opt:idiomatic-safe",
+  "task": "fannkuchredux",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "1a21a2bb416633b16e5237ce91c992b4553492c7bd778d180764b5b9555aedc5",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The descending count reset and prefix rotations implement the required permutation order. Toggling a sign on every iteration preserves parity even when zero flips occur, yielding the required results at N=1 and N=2."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a0a575fe6dc389d9e517a46a",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:kotlin:kotlinc:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3456f9a9c9925140cf8165d712174fd6aae9ab7a08e7b80eb340cec843984237",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.45,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.45,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 21,
+      "summary": "k * (k + 1) uses 32-bit signed Int; for N >= 23,172 (only ~370 KB RAM), max k = 2*(N-1) >= 46,342 causes k*(k+1) to silently overflow Int and wrap negative, corrupting A(i, j) and the spectral norm."
+    }
+  ],
+  "rationale": "Matches the oracle's IEEE-754 evaluation order and Locale.ROOT formatting for N <= 23,171 (including standard CLBG N=5500). However, 32-bit signed Int arithmetic in k*(k+1) at line 21 silently overflows and corrupts results starting at an easily reachable N = 23,172."
+}

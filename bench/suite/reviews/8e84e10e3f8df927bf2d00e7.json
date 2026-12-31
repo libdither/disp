@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8e84e10e3f8df927bf2d00e7",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:dart:dart_aot:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "110489e4896cb1a85354a98545f9d7bec4b989bca20ff3481c5f1961e90eed81",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.05,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 53,
+      "summary": "`toStringAsFixed(9)` uses round-half-away-from-zero instead of half-to-even (`%.9f`), though the underlying IEEE-754 double result matches the oracle bit-for-bit."
+    }
+  ],
+  "rationale": "Preserves the oracle's exact `(1.0 / denom) * u[j]` IEEE-754 evaluation order in `evalA`, `mulAv`, and `mulAtv`, executes 10 power iterations with zero-based indices, and handles positive N cleanly."
+}

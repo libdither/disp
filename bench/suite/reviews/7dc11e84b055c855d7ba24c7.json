@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "7dc11e84b055c855d7ba24c7",
+  "model_id": "gemini-4-neon",
+  "case_id": "nbody:zig:zig:opt:strict-algo",
+  "task": "nbody",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "459934e4988ecbf295b1b0adeba7723d51d0585bd521ed333e707cba621d08c9",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The AoS Zig strict-algo implementation reproduces every solar-system constant and exact IEEE-754 f64 evaluation order with explicit (dx * mj) * mag and (dx * mi) * mag parenthesization under -OReleaseSafe. No unsafe memory access, FMA contraction, or overflow issues exist."
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "9c91b0e231bdb2de8c31bada",
+  "model_id": "gemini-4-neon",
+  "case_id": "fannkuchredux:fsharp:fsharp:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "437cf00acd9f6d7b2706f2407688c4e1dc1022d7934a63aa2f404c67ee8f1151",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "For out-of-contract N <= 0, work[0] throws IndexOutOfRangeException (spec specifies N >= 1; oracle returns 0, 0)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 43,
+      "summary": "Signed 32-bit int total silently wraps for intractable N where alternating flip checksum exceeds 2^31 - 1."
+    }
+  ],
+  "rationale": "Implements exact CLBG prefix-rotation permutation order with overlap-safe Array.Copy and in-place Array.Reverse, handling N=1 and N=2 cleanly. Only out-of-contract N <= 0 or intractable-N 32-bit checksum width are minor edge risks."
+}
