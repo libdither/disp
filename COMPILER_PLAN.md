@@ -261,42 +261,44 @@ Native cycles at 3.8 GHz (`bin/disp-native run --raw --allow-all-io scripts/test
 
 The code is checked once, against the program that came in, which also covers every pass; passes are checked one by one only if that fails. Label lookups in association lists make lowering and check superlinear in the number of blocks.
 
-Gate (b), before and after proof search learned to share work (`lib/theories/auto.disp`), each file on its own with all its imports (`DISP_MOD_CACHE=0 bin/disp-native test --verify <file>`):
+Gate (b), before (`b4b8c2d08fec`) and after the Step 1–2 runtime/loader/search fixes (`bin/disp-native` rebuilt via `self-build`), each file cold with all its imports (`DISP_MOD_CACHE=0 bin/disp-native test --verify <file>`, capped via `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=1G`):
 
-| File | Before: CPU, memory | After: CPU, memory |
+| File | Before (`b4b8c2d08fec`): CPU, RSS | After: CPU (Wall), Peak RSS |
 |---|---:|---:|
-| `lib/wire/refines.disp` | 18.1 s, 332 MiB | 18.2 s, 401 MiB |
-| `lib/wire/block_proofs.disp` | 25.4 s, 432 MiB | 18.7 s, 265 MiB |
-| `lib/compiler/check.disp` | 16.6 s, 213 MiB | 16.9 s, 245 MiB |
-| `lib/compiler/check_spec.disp` | 21.2 s, 220 MiB | 22.0 s, 247 MiB |
-| `lib/compiler/check_proofs.disp` | 78.4 s, 998 MiB | 54.6 s, 287 MiB |
-| `lib/compiler/run_proofs.disp` | not done after 1500 s, 1.5 GiB | 111.8 s, 356 MiB |
-| `lib/compiler/compile_ok.test.disp`, with the step laws | – | 1,686 s, 1152 MiB |
-| `lib/virtual_double/reflect.test.disp` | 28.2 s, 411 MiB | 21.2 s, 250 MiB |
-| `lib/x86/proofs_fo.test.disp` | 63.8 s, 404 MiB | 63.9 s, 266 MiB |
-| `lib/wire/x86_loop_proof.test.disp` | 112.7 s, 285 MiB | 114.9 s, 296 MiB |
-| `lib/wire/bit_proof.test.disp` | 92.6 s, 685 MiB | 102.1 s, 361 MiB |
+| `lib/compiler/run_proofs.disp` | 111.8 s, 356 MiB | 102.5 s (103.8 s), 392 MiB |
+| `lib/compiler/compile_ok.test.disp` (with step laws) | 1,686 s, 1,152 MiB | 1,639.8 s (1,651.7 s), 1,119 MiB |
+| `lib/virtual_double/reflect.test.disp` | 21.2 s, 250 MiB | 23.6 s (23.9 s), 249 MiB |
+| `lib/x86/proofs_fo.test.disp` | 63.9 s, 266 MiB | 62.2 s (62.8 s), 262 MiB |
+| `lib/wire/x86_loop_proof.test.disp` | 114.9 s, 296 MiB | 114.6 s (116.0 s), 272 MiB |
+| `lib/wire/bit_proof.test.disp` | 102.1 s, 361 MiB | 105.0 s (106.5 s), 336 MiB |
+| `lib/x86/encoding_proofs.test.disp` (new universal byte/rel32/u64 proofs) | – | 68.1 s (68.6 s), 322 MiB |
 
-Before and after ran side by side on a busy machine. An earlier `run_proofs.disp`, written around the old search (a pretended `rec` around every statement), took 190 s; the row is for the file without that. `bit_proof.test.disp` got slower because one lemma, `word_root`, is first searched with its lemmas closed, which fails. About 4.5 s of every row is the fixed cost from the M0 table.
+Before/after comparison for the earlier proof-sharing work (`lib/wire/refines.disp` 18.2 s, `lib/wire/block_proofs.disp` 18.7 s, `lib/compiler/check.disp` 16.9 s, `lib/compiler/check_spec.disp` 22.0 s, `lib/compiler/check_proofs.disp` 54.6 s) remains unchanged in character; `bit_proof.test.disp` and `reflect.test.disp` vary by a few percent with host load (measured at load average ~7–8). About 4.5 s of every row is the fixed cost from the M0 table.
 
-Four problems made these proofs slow or impossible. What was done about each:
+Profiling the 16× post-import trivial-declaration slowdown and the 1,686 s cold run exposed four distinct causes:
 
-- **A goal of function type was taken apart argument by argument, also when the value is a call whose type is already known.** Fixed in `lib/theories/auto.disp`: a known lemma, or a call to one, is used at its proved type. This also works when the expected type was built in another way, or needs a few known calls or a case split first. What a claim itself mentions is still looked into, since a claim about a function's value needs that value. If the proof fails like that, it is searched again with every definition open.
-- **Facts about one name got in the way of proofs about another.** The harmful part was not the number of names. Statements are not part of a proof, so two lemmas with different statements can be the same tree, and the search then took one for the other. Fixed in `auto.disp`: such facts are left out. The x86 proofs are now split by topic. A file still has to mention a function for its typing facts to be used, hence the `_names` lists. Leaving one out is not reported: the search looks inside the function instead and may not end. This cost the most time in M1.
-- **Statements unfolded every non-recursive definition they mention.** Fixed in `auto.disp`: a closed type is proved to be a type once per declaration, and known calls inside a statement stay closed. The lemmas no longer need a pretended `rec`. The definitions of the checker keep it on purpose: it stops them from unfolding before their first argument is known.
-- **An imported certificate is replayed in every process that uses it.** This is how the pinned kernel accepts imports (`cert_walk` in `core/kernel.disp`), so it stays. The avoidable part is gone from `lib/frontend/loader.disp`: it replayed a proof many times to find out which other facts it uses, mostly just the types that the claim mentions, and it lost finished replays to garbage collection.
+1. **Per-declaration $O(N)$ scans in `auto.disp` caused the 16× trivial-decl slowdown (~0.1 s → ~1.6–2.05 s after importing `x86_step_laws.disp`).** `clear_facts`, `ambiguous`, and `lemmas_in` scanned every imported `ENV_PI` fact and called `occurs` ~218 times per declaration. Fixed in `lib/theories/auto.disp` via incremental `AutoMeta` tracking plus a single-pass DAG `ValTrie` (`occurring_in_trie`), and hoisting repeated `DecEq` cuts (`ShareCuts`). Trivial declarations after importing `x86_step_laws.disp` dropped from 1.6–2.05 s to 0.00–0.06 s (35–50× faster: e.g., in `compile_ok.disp` `_code` is 0.03 s, `_holds` 0.07 s, `_ops64` 0.00 s; in `compile_ok.test.disp` `sum4_code` is 0.04 s, `_sum4` 0.00 s).
+2. **`pack_elf_dag` wiped `APPLY_MEMO` and `ROOT_MEMO` on every cached module save, and `cert_walk(t)` was evicted across GC ticks.** In `lib/x86/elf64.disp`, `pack_elf_dag` reused `OFF_GC_EPOCH` for its forwarding table, invalidating all memo tables whenever a module cache entry was written, and the 2K-node `ROOT_MEMO` admission threshold (`ShrImm 11`) let small calls collision-evict expensive certificate replays. In `lib/frontend/loader.disp`, `cert_walk(t)` was rebuilt inside `checkpoint_cert` instead of pinned, so `(cert_walk(t), dep) -> true` missed `ROOT_MEMO`. Fixed with a dedicated `OFF_FWD_EPOCH` (`2728`), `ShrImm 16` (64K-node threshold keeping `ROOT_MEMO` collision-free for certificate replays), and `cert_walk_pinned`. In-process imported-certificate `edges` replay dropped across the board: `x86_acts.disp` 27.2 s → 0.2 s, `x86_writes.disp` 75.4 s → 0.3 s, `x86_step_laws.disp` 167.0 s → 9.4 s, `compile_ok.disp` ~350 s → 28.5 s, and `compile_ok.test.disp` 551 s → 0.00 s (total `edges` across all 17 modules: 39.7 s). Note: a fresh process loading a warm `mod_cache` still replays the imported certificate DAG once per process in `core/kernel.disp` (~350–413 s on `compile_ok.disp`).
+3. **Silent loops on missing `_names` entries.** Fixed with `missing_names_hint` in `lib/frontend/loader.disp` (and an equation-fallback depth cap `eq_d = 4` in `lib/theories/auto.disp`), so omitting an imported typed helper reports `missing typing facts in scope — add to _names: <name>` instead of searching silently (`scripts/test-native-cli.py` regression test).
+4. **Where the remaining 1,640 s cold time actually goes (data-driven Step 2.3 & Step 3 decisions).** In the cold `compile_ok.test.disp` profile, `compile_ok.disp` accounts for 826.0 s (482.3 s elaboration, 44.1 s `c1`, 271.0 s `c2`, 28.5 s `edges`), dominated by `runs` (162.3 s), `reaches` (231.2 s), `return_halts` (99.4 s), `exactly` (74.7 s), `accepted` (51.3 s), `x86_exact` (48.8 s), and `x86_refines` (30.0 s), all running interpreted in the pure-Disp `auto` searcher and `core/kernel.disp` `eff_engine`.
+   - **Layer-2 Trie checker (Step 3) skipped:** profiling `SixBucketStore` (`Env` linear scans in `core/kernel.disp`) measured **0.015%** of `eff_engine(ret_law)` and **0.22%** of the full run. Linear `Env` lookups are not a bottleneck, so wiring a trie-backed Layer-2 checker would add complexity without moving cold time.
+   - **Optional C dev fast-checker (`core/chk/disp_chk.c`, Step 2.3) skipped:** `disp_chk.c` currently only implements `Pure` ops (missing all other 16 `ProofOp` constructors including `Pi`/`Sigma`/`W`/`Univ`/`Ind`/`StepGoal`/`MemoEval`); reimplementing the full kernel in C carries high drift risk. The clean path to bring Gate (b) under 10 min is JIT-compiling `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` paths) as `@x86` views in `CLI_SELF_JIT_TARGETS`, plus keeping `runs`/`reaches` from re-elaborating with 226–312 transitive deps.
 
-A fifth problem was in the native runtime (`lib/x86/elf64.disp`). Its table of shared nodes had 4 million slots, and a computation cannot be interrupted to collect garbage. A proof that started with the table nearly full lost its shared results and ran for hours, so whether a file passed depended on how much came before. The table now grows to 16 million slots until the next collection (`lib/tests/node_sharing.test.disp`).
+Gate (b) honest status: **still fails the `< 10 min` cold target** (`1,640 s` / `27.3 min` cold, though the 16× trivial-decl slowdown and in-process `edges` replay regressions are fixed).
 
 What is proved:
 
 - `accept_ok` (`lib/compiler/run_proofs.disp`): if the check accepts, the code ends with whatever the source returns, for every target table and every relation closed under the target's four kinds of step.
 - `op_law`, `jmp_law`, `br_law`, `ret_law` (`lib/compiler/x86_step_laws.disp`): the x86-64 evaluator `lib/x86/eval.disp` has those four steps, for every program made of emitted instructions and every ALU.
-- `x86_refines`, `x86_exact` (`lib/compiler/compile_ok.disp`): if the check accepts code for a word program, then whatever the program does in `n` blocks on four argument words, `x86_exec` with some fuel ends in a status that `Refines` it. If the program returned, that is `ExactRefines`: the same value, and memory unchanged. The hypothesis `Accepts` is the part of `x86_checks` that compares the code with the program; the theorem does not need the program to be well formed. `lib/compiler/compile_ok.test.disp` checks the hypotheses for `sum4`, `mix_loop` and `swap_loop`. It does not run the proof itself on them, which had not finished after 20 minutes.
+- `x86_refines`, `x86_exact` (`lib/compiler/compile_ok.disp`): if the check accepts code for a word program, then whatever the program does in `n` blocks on four argument words, `x86_exec` with some fuel ends in a status that `Refines` it. If the program returned, that is `ExactRefines`: the same value, and memory unchanged. The hypothesis `Accepts` is the part of `x86_checks` that compares the code with the program; the theorem does not need the program to be well formed. `lib/compiler/compile_ok.test.disp` checks the hypotheses for `sum4`, `mix_loop` and `swap_loop` and evaluates both sides on `sum4`.
+- **Universal byte, signed `rel32`, and 64-bit immediate encoding roundtrips (`lib/x86/encoding_proofs.disp`, `lib/x86/encoding_proofs.test.disp`):** proved directly under `core/kernel.disp` (zero axioms, 68.1 s cold):
+  - `u8_lt_256`, `u8_ge_256_false`, `u8_msb`, `u8_roundtrip`: every `U8` byte (all 256 values) encodes `< 256`, passes `tv_take_byte`, preserves its sign bit (`>= 128`), and decodes via `tv_byte_to_u8(u8_to_nat(u)) == u`.
+  - `rel32_sext_roundtrip`: `tv_le4_to_rel32_sext` recovers the exact sign-extended 64-bit displacement from `x86_u64_le32` across all $2^{32}$ 32-bit displacements.
+  - `u64_le64_roundtrip`: decoding the 8 little-endian bytes emitted by `x86_u64_le64(w)` recovers `w` across all $2^{64}$ 64-bit immediates.
 
 What is not proved:
 
-- **The byte encoder.** `lib/x86/encoding_subset.test.disp` decodes every register pair, shift count and condition of the emitted instructions; immediates and jump distances are examples only. The theorem is about instructions, not bytes.
+- **Remaining byte-encoder pieces.** `lib/x86/encoding_subset.test.disp` exhaustively checks every register pair, shift count, and condition code of the emitted instructions, while `lib/x86/encoding_proofs.disp` proves the `U8` byte, `rel32` sign-extension, and 64-bit immediate roundtrips universally. Unary `AddImm32`/`SubImm32`/`CmpImm32` immediates (`tv_le4_to_nat`), full instruction-stream `tv_decode_one` dispatch, and two-pass BST jump patching remain example-tested, and `compile_ok.disp` still proves refinement over `XInstr` rather than raw bytes.
 - **Runs that never return.** `x86_refines` allows any fuel, so for a source that has not returned after `n` blocks it holds already at fuel 0. It does not say that the code also runs forever.
 - **Typing of the code.** The theorem takes code of type `Code` (emitted instructions with well-formed operands). A given program is checked at that type by the kernel; that `x86_checks` implies it for all programs is not proved.
 - **More than four arguments, stack slots, calls, memory access:** outside the emitted subset.
@@ -304,5 +306,5 @@ What is not proved:
 
 Before M2:
 
-1. Get gate (b) down. By the rule in Section 6 a miss means stop and redesign, so whether to go on with M2 first is a decision to take, not a formality. In the full cold run, half of the time (806 s) is `lib/compiler/compile_ok.disp`, and half of that is two lemmas (`runs`, `reaches`) that pass the imported step laws on. Even a trivial declaration costs about 1.6 s there, against 0.1 s without those imports. So the cost comes from what is imported, not from what is proved. Next: find out why, most likely the large certificates that stay in memory after their replay, and make a mentioned function without a typing fact an error instead of a silent search.
-2. Prove the encoder for immediates and jump distances.
+1. Get Gate (b) under 10 min cold: JIT-compile `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` loops) as `@x86` views in `CLI_SELF_JIT_TARGETS`, and eliminate the `retry=2` / 226–312 transitive-dep blowup on `runs`, `reaches`, `return_halts`, `accepted`, `exactly`, `x86_refines`, and `x86_exact` in `lib/compiler/compile_ok.disp`.
+2. Close the remaining byte-encoder gap from `XInstr` to emitted bytes (`tv_decode_one` instruction dispatch + two-pass offset patching + unary `imm32`).
