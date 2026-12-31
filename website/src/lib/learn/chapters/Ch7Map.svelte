@@ -12,7 +12,7 @@
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
     Everything else in the repository builds on the same 766-line verified core
-    (<code>core/kernel.disp</code>, alongside the 749-line minimal reference kernel
+    (<code>core/kernel.disp</code>, alongside the 768-line minimal reference kernel
     <code>core/min_kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">

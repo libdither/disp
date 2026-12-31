@@ -19,7 +19,7 @@ Therefore the minimal trusted core is necessarily a **pair** $(S, M)$: a declara
 | Layer | Artifact | Where it lives | How often it is audited | What it does |
 |---|---|---|---|---|
 | **Layer 0 — Semantic Spec $S$** | Reflective PCA + two-judgment realizability + `Pi`/`Sigma`/`W`/`Universe` | [`core/lean/Semantics.lean`](core/lean/Semantics.lean), [`Spec.lean`](core/lean/Spec.lean), [`Realizability.lean`](core/lean/Realizability.lean) (459 LOC) and Rocq mirrors (452 LOC) | **Once** (never edited for checker optimizations) | Defines mathematical truth for human audit. Init-only (zero Mathlib, zero external Rocq libraries). |
-| **Layer 1 — Reference Kernel $M$** | One minimal executable `.disp` checker + one-time soundness & `CertifiedTransfer` proofs | Minimal $M_{\text{sym}}$: [`core/primitives.disp`](core/primitives.disp) (70) + [`core/min_kernel.disp`](core/min_kernel.disp) (749) = **819 LOC** (legacy production [`core/kernel.disp`](core/kernel.disp) stack: 1,365 LOC) + Lean/Rocq proofs & standalone C checkers ([`core/chk/`](core/chk/README.md)) | **Once** in Lean 4 & Rocq 9 (`BSpec`, `RealizabilitySpec`, `import_policy`, `CertifiedTransfer`) | Executes certificate checks in `disp` and anchors the external soundness & policy guarantee. |
+| **Layer 1 — Reference Kernel $M$** | One minimal executable `.disp` checker + one-time soundness & `CertifiedTransfer` proofs | Minimal $M_{\text{sym}}$: [`core/primitives.disp`](core/primitives.disp) (70) + [`core/min_kernel.disp`](core/min_kernel.disp) (768) = **838 LOC** (legacy production [`core/kernel.disp`](core/kernel.disp) stack: 1,365 LOC) + Lean/Rocq proofs & standalone C checkers ([`core/chk/`](core/chk/README.md)) | **Once** in Lean 4 & Rocq 9 (`BSpec`, `RealizabilitySpec`, `import_policy`, `CertifiedTransfer`) | Executes certificate checks in `disp` and anchors the external soundness & policy guarantee. |
 | **Layer 2 — Untrusted Fast Checkers $F_1, F_2, \dots$** | Optimized `.disp` checkers with arbitrary stores, memoization, proof encodings, or derived rules | `.disp` modules / optimizer candidates | **Per candidate inside `disp`** (zero new Lean/Rocq proof lines per $F_i$) | Runs fast in production; each $F$ carries a relative-soundness proof checked by $M$ or an already-certified $F_k$. |
 
 ### The relative-soundness obligation and transitive chaining
@@ -275,12 +275,12 @@ Phases A–D are implemented and verified end-to-end across Lean 4 (Init-only, `
 
 | Layer / artifact | Legacy baseline (`1a84d0efab03`) | Legacy + `Transfer` | Minimal $M_{\text{sym}}$ (`core/min_kernel.disp`) | Delta vs baseline |
 |---|---:|---:|---:|---:|
-| **Layer 1 `.disp` checker** | 1,365 LOC (5 files, 252 defs) | 1,365 LOC | **819 LOC** ([`core/primitives.disp`](core/primitives.disp) 70 + [`core/min_kernel.disp`](core/min_kernel.disp) 749; 157 defs, 17,607 unique DAG nodes) | **−546 LOC (−40.0%)** |
+| **Layer 1 `.disp` checker** | 1,365 LOC (5 files, 252 defs) | 1,365 LOC | **838 LOC** ([`core/primitives.disp`](core/primitives.disp) 70 + [`core/min_kernel.disp`](core/min_kernel.disp) 768; 160 defs, 17,719 unique DAG nodes) | **−527 LOC (−38.6%)** |
 | **Layer 0+1 handwritten Lean 4** | 7,420 LOC | 8,045 LOC | **6,940 LOC** (`Tree`, `Lift`, `Semantics`, `Sem`, `MinSpec`, `MinModel`, `MinRecursors`, `MinSound`, `MinProofs`, `MinRealizability`, `MinTransfer`) | **−480 LOC (−6.5%)** *(−1,105 vs +`Transfer`)* |
 | **Layer 0+1 handwritten Rocq 9** | 6,874 LOC | 7,496 LOC | **6,467 LOC** (1:1 Rocq mirrors of the 11 Lean modules above) | **−407 LOC (−5.9%)** *(−1,029 vs +`Transfer`)* |
 
 - Layer 0 semantic definitions are factored into [`core/lean/Semantics.lean`](core/lean/Semantics.lean) (82 LOC) and [`core/rocq/Semantics.v`](core/rocq/Semantics.v) (80 LOC) with zero dependency on `KernelTree` or `MinTree`.
-- Standalone Layer 0+1 verification runs via [`core/verify_min.sh`](core/verify_min.sh) `--strict` (pinned by [`core/min_kernel.lock.json`](core/min_kernel.lock.json), `check_cert` SHA-256 `ae0f14ca7cdb1930...`) and is wired into [`.github/workflows/core.yml`](.github/workflows/core.yml) alongside [`core/verify.sh`](core/verify.sh) `--strict`, [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`, and [`core/flat.sh`](core/flat.sh).
+- Standalone Layer 0+1 verification runs via [`core/verify_min.sh`](core/verify_min.sh) `--strict` (pinned by [`core/min_kernel.lock.json`](core/min_kernel.lock.json), `check_cert` SHA-256 `8a4e62c61ea5dea9...`) and is wired into [`.github/workflows/core.yml`](.github/workflows/core.yml) alongside [`core/verify.sh`](core/verify.sh) `--strict`, [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`, and [`core/flat.sh`](core/flat.sh).
 
 ### 6.2 Phase-by-phase deliverables & benchmarks
 

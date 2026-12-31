@@ -2,7 +2,7 @@
   Disp Minimal Layer 1 Reference Kernel: Zero-Axiom External Refinement Witnesses (Rocq 9)
   ========================================================================================
   1:1 constructive mirror of `core/lean/MinWitness.lean` (zero axioms).
-  Grounded directly at Layer 1 `core/min_kernel.disp` (`MinTree.t_check_cert`, 819 total `.disp` LOC)
+  Grounded directly at Layer 1 `core/min_kernel.disp` (`MinTree.t_check_cert`, 838 total `.disp` LOC)
   with ZERO dependency on `core/kernel.disp`!
     Hop 1: `MinTree.t_check_cert <-[id]     F_min_fast`  (O(1) structural header guard)
     Hop 2: `F_min_fast           <-[D_prod] F_prod_min`  (production-syntax Poly translator eliminating

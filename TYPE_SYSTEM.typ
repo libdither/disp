@@ -514,10 +514,10 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      `reject_curry_type` and `reject_curry_inhabitant`. The strict scripts
      inspect Lean's axiom reports and Rocq's global assumptions.
 2. *Minimal reference kernel & standalone C checkers (`./core/verify_min.sh --strict`, `python core/chk/test.py`):*
-   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (749 LOC + 70 LOC `core/primitives.disp`,
+   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (768 LOC + 70 LOC `core/primitives.disp`,
      pinned in `core/min_kernel.lock.json` via `core/export_min.py`) drops bucket specialization
      and eliminable ops (`PureOp.StepGoal`, `IndOp.MemoEval`) to shrink the audited Layer 1 TCB
-     by 40%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
+     by 39%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
      `MinTransfer`, and a 2-hop `MinWitness` chain with zero `sorry`/`Admitted`.
    - *Standalone C11 checkers:* `core/chk/ref_eval.c` (~70 LOC, runs the locked `min_kernel`
      `check_cert` tree) and `core/chk/disp_chk.c` (~950 LOC, directly implements the 17 rules in C)

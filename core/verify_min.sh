@@ -44,11 +44,11 @@ if [ "$SELECTED" -eq 0 ]; then
   RUN_EXPORT=1; RUN_TEST=1; RUN_LEAN=1; RUN_ROCQ=1
 fi
 
-MIN_PROOFS=(minBProofs check_cert_entries_sound import_policy reject_rogue_univ reject_curry_type reject_curry_inhabitant)
+MIN_PROOFS=(minBProofs cert_walk_th_sound cert_walk_th_policy check_cert_entries_sound import_policy reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 ROCQ_MIN_PROOFS=(MinBProofs.valid_rows MinBProofs.check_eff_sound MinBProofs.no_empty MinBProofs.no_unit_to_empty
                  MinBProofs.no_false_eq MinBProofs.no_type_in_type MinBProofs.no_inf_w MinBProofs.no_eff_pure
-                 MinBProofs.stack_monotone MinBProofs.check_cert_sound check_cert_entries_sound import_policy
-                 reject_rogue_univ reject_curry_type reject_curry_inhabitant)
+                 MinBProofs.stack_monotone MinBProofs.check_cert_sound cert_walk_th_sound cert_walk_th_policy
+                 check_cert_entries_sound import_policy reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 MIN_REAL=(treePCA exact_iff formed_cumul realizes_iff sigma_join tySemEff_sigma sections
           constructors w_induction universe_decode universe_closed tree_any_distinct equality_decode base_decode)
 ROCQ_MIN_REAL=("${MIN_REAL[@]}" MinRealizabilitySpec.accepted MinRealizabilitySpec.certified)
