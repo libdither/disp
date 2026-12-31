@@ -1,6 +1,8 @@
 // The instructions the new compiler emits (`lib/compiler/x86.disp`), encoded and read back by the independent decoder.
-// Registers, shift counts and conditions are covered completely; immediates and jump distances only by examples, so this
-// is an exhaustive test over the finite parts and not a theorem about every program.
+// Registers, shift counts and conditions are exhaustively checked here; universal `U8` byte, 32-bit signed `rel32`
+// (`2^32`), and 64-bit `U64` (`2^64`) byte-encoding roundtrips are proved under `core/kernel.disp` in
+// `encoding_proofs.disp` (`encoding_proofs.test.disp`). Unary `AddImm32`/`SubImm32`/`CmpImm32` immediates and
+// multi-instruction two-pass jump patching are checked here by examples.
 // lint-allow-file(no-tree-type, max-params)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
