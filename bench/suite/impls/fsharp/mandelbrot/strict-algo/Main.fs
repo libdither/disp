@@ -8,19 +8,23 @@ let rec inside cr ci zr zi left =
 
 [<EntryPoint>]
 let main args =
-    let write (bytes: byte[]) = Console.OpenStandardOutput().Write(bytes, 0, bytes.Length)
+    let write (rows: ResizeArray<byte[]>) =
+        let output = Console.OpenStandardOutput()
+        for row in rows do output.Write(row, 0, row.Length)
     Benchmark.run write <| fun () ->
         let n = Benchmark.number 200 args
         let inv = 2.0 / float n
-        let stride = (n + 7) / 8
+        let stride = int ((int64 n + 7L) / 8L)
         let header = Text.Encoding.ASCII.GetBytes(sprintf "P4\n%d %d\n" n n)
-        let output = Array.zeroCreate<byte> (header.Length + stride * n)
-        header.CopyTo(output, 0)
+        let rows = ResizeArray<byte[]>()
+        rows.Add(header)
         for y in 0 .. n-1 do
+            let row = Array.zeroCreate<byte> stride
             let ci = float y * inv - 1.0
             for x in 0 .. n-1 do
                 let cr = float x * inv - 1.5
                 if inside cr ci cr ci 50 then
-                    let i = header.Length + y*stride + x/8
-                    output[i] <- output[i] ||| (128uy >>> (x % 8))
-        output
+                    let i = x / 8
+                    row[i] <- row[i] ||| (128uy >>> (x % 8))
+            rows.Add(row)
+        rows

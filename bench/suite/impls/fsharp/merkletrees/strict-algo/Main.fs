@@ -18,10 +18,10 @@ let rec build d i =
         Node(combine l r, l, r)
 
 let rec verify = function
-    | Leaf _ -> 1
+    | Leaf _ -> 1L
     | Node(h, l, r) ->
         let lc, rc = verify l, verify r
-        if lc > 0 && rc > 0 && h = combine l r then 1 + lc + rc else 0
+        if lc > 0L && rc > 0L && h = combine l r then 1L + lc + rc else 0L
 
 [<EntryPoint>]
 let main args =

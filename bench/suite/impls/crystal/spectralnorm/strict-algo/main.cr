@@ -2,7 +2,7 @@ def multiply(input, output, transpose)
   input.size.times do |i|
     sum = 0.0
     input.each_with_index do |value, j|
-      s = i + j
+      s = i.to_i64 + j.to_i64
       denominator = s * (s + 1) // 2 + (transpose ? j : i) + 1
       sum += (1.0 / denominator) * value
     end

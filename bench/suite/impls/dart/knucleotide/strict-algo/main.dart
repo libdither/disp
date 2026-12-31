@@ -17,43 +17,42 @@ Future<Uint8List> readAllStdin() async {
   return bb.takeBytes();
 }
 
-Uint8List extractThree(Uint8List data) {
-  final len = data.length;
-  final out = Uint8List(len);
-  int outLen = 0;
+bool isSpace(int c) => c == 32 || (c >= 9 && c <= 13);
+
+Int8List extractThree(Uint8List data) {
+  final out = Int8List(data.length);
+  int size = 0;
   bool collecting = false;
-  int i = 0;
-  while (i < len) {
-    int end = i;
-    while (end < len && data[end] != 10) {
+  int start = 0;
+  while (start < data.length) {
+    int end = start;
+    while (end < data.length && data[end] != 10 && data[end] != 13) {
       end++;
     }
-    int lineEnd = end;
-    if (lineEnd > i && data[lineEnd - 1] == 13) lineEnd--;
-    if (i < lineEnd && data[i] == 62) {
+    if (data[start] == 62) {
       if (collecting) break;
-      if (lineEnd - i >= 6 &&
-          data[i + 1] == 84 &&
-          data[i + 2] == 72 &&
-          data[i + 3] == 82 &&
-          data[i + 4] == 69 &&
-          data[i + 5] == 69) {
-        collecting = true;
-      }
+      collecting =
+          end - start >= 6 &&
+          String.fromCharCodes(data, start, start + 6) == '>THREE';
     } else if (collecting) {
-      for (int j = i; j < lineEnd; j++) {
-        int c = data[j];
-        if (c == 32 || c == 9) continue;
-        if (c >= 97 && c <= 122) c -= 32;
-        out[outLen++] = c;
+      int stop = end;
+      while (start < stop && isSpace(data[start])) {
+        start++;
+      }
+      while (stop > start && isSpace(data[stop - 1])) {
+        stop--;
+      }
+      for (int j = start; j < stop; j++) {
+        out[size++] = baseCode(data[j]);
       }
     }
-    i = end + 1;
+    start = end + 1;
   }
-  return Uint8List.sublistView(out, 0, outLen);
+  return Int8List.sublistView(out, 0, size);
 }
 
 int baseCode(int c) {
+  if (c >= 97 && c <= 122) c -= 32;
   if (c == 65) return 0;
   if (c == 67) return 1;
   if (c == 71) return 2;
@@ -71,11 +70,8 @@ String fmtPctHalfUp(int cnt, int total) {
 String solve(Uint8List data) {
   final seq = extractThree(data);
   final n = seq.length;
-  final enc = Int8List(n);
-  final c1 = Int32List(4);
-  for (int i = 0; i < n; i++) {
-    final code = baseCode(seq[i]);
-    enc[i] = code;
+  final c1 = Int64List(4);
+  for (final code in seq) {
     if (code >= 0) c1[code]++;
   }
 
@@ -92,10 +88,10 @@ String solve(Uint8List data) {
   }
   sb.writeln();
 
-  final c2 = Int32List(16);
+  final c2 = Int64List(16);
   for (int i = 0; i < n - 1; i++) {
-    final a = enc[i];
-    final b = enc[i + 1];
+    final a = seq[i];
+    final b = seq[i + 1];
     if (a >= 0 && b >= 0) c2[(a << 2) | b]++;
   }
   final e2 = List<int>.generate(16, (i) => i);
@@ -105,34 +101,30 @@ String solve(Uint8List data) {
   });
   final denom2 = n > 1 ? n - 1 : 1;
   for (final idx in e2) {
-    sb.writeln('${bases[idx >> 2]}${bases[idx & 3]} ${fmtPctHalfUp(c2[idx], denom2)}');
+    sb.writeln(
+      '${bases[idx >> 2]}${bases[idx & 3]} ${fmtPctHalfUp(c2[idx], denom2)}',
+    );
   }
   sb.writeln();
 
   for (final q in queries) {
-    final ql = q.length;
-    int cnt = 0;
-    if (n >= ql) {
-      int target = 0;
-      for (int i = 0; i < ql; i++) {
-        target = (target << 2) | baseCode(q.codeUnitAt(i));
+    final mask = (1 << (2 * q.length)) - 1;
+    final counts = <int, int>{};
+    int key = 0;
+    int valid = 0;
+    for (final code in seq) {
+      if (code < 0) {
+        valid = 0;
+        continue;
       }
-      final mask = (1 << (2 * ql)) - 1;
-      int win = 0;
-      int valid = 0;
-      for (int i = 0; i < n; i++) {
-        final code = enc[i];
-        if (code < 0) {
-          win = 0;
-          valid = 0;
-        } else {
-          win = ((win << 2) | code) & mask;
-          valid++;
-          if (valid >= ql && win == target) cnt++;
-        }
-      }
+      key = ((key << 2) | code) & mask;
+      if (++valid >= q.length) counts[key] = (counts[key] ?? 0) + 1;
     }
-    sb.writeln('$cnt\t$q');
+    final target = q.codeUnits.fold<int>(
+      0,
+      (key, c) => (key << 2) | baseCode(c),
+    );
+    sb.writeln('${counts[target] ?? 0}\t$q');
   }
   return sb.toString();
 }
@@ -143,14 +135,13 @@ Future<void> main(List<String> args) async {
   final iters = int.tryParse(raw) ?? 0;
   if (iters > 0) {
     final sw = Stopwatch();
-    final freq = sw.frequency;
     String out = '';
     for (int i = 0; i < iters; i++) {
       sw.reset();
       sw.start();
       out = solve(data);
       sw.stop();
-      final ns = (sw.elapsedTicks * 1000000000) ~/ freq;
+      final ns = sw.elapsedMicroseconds * 1000;
       stderr.writeln('ITER_NS ${ns > 0 ? ns : 1}');
     }
     stdout.write(out);

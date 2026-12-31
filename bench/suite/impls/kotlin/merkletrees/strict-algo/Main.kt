@@ -7,11 +7,11 @@ private fun mix(x: ULong): ULong {
 private fun hash(l: ULong, r: ULong) = mix(l xor r.rotateLeft(17) xor 0xd1b54a32d192ed03uL)
 
 private class Node(val value: ULong, val left: Node? = null, val right: Node? = null) {
-    fun verify(): Int {
-        if (left == null || right == null) return 1
+    fun verify(): Long {
+        if (left == null || right == null) return 1L
         val l = left.verify()
         val r = right.verify()
-        return if (l > 0 && r > 0 && value == hash(left.value, right.value)) 1 + l + r else 0
+        return if (l > 0 && r > 0 && value == hash(left.value, right.value)) 1L + l + r else 0L
     }
 }
 

@@ -4,8 +4,8 @@ import java.util.Locale
 private fun multiply(x: DoubleArray, transpose: Boolean) = DoubleArray(x.size) { i ->
     var sum = 0.0
     for (j in x.indices) {
-        val k = i + j
-        val den = k * (k + 1) / 2 + (if (transpose) j else i) + 1
+        val k = i.toLong() + j.toLong()
+        val den = k * (k + 1L) / 2L + (if (transpose) j else i) + 1
         sum += (1.0 / den) * x[j]
     }
     sum

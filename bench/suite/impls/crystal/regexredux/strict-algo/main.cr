@@ -49,7 +49,7 @@ def substitute(src, dst, patterns, replacement)
   width = patterns.first.bytesize
   i = j = 0
   while i < src.size
-    if i + width <= src.size && patterns.any? { |s| src[i, width] == s.to_slice }
+    if width <= src.size - i && patterns.any? { |s| src[i, width] == s.to_slice }
       dst[j, replacement.bytesize].copy_from(replacement.to_slice)
       i += width
       j += replacement.bytesize
@@ -89,7 +89,9 @@ def collapse(src, dst, opening, closing, replacement, min_size)
 end
 
 raw = STDIN.gets_to_end.to_slice
-a = Bytes.new(raw.size * 2)
+# Only the third pass can expand the input, from two bytes to three.
+capacity = {raw.size.to_i64 * 3 // 2, Int32::MAX}.min
+a = Bytes.new(capacity)
 i = length = 0
 while i < raw.size
   if raw[i] == '>'.ord
@@ -106,7 +108,7 @@ while i < raw.size
 end
 seq = a[0, length]
 count_variants(seq)
-b = Bytes.new(length * 2)
+b = Bytes.new(capacity)
 seq = substitute(seq, b, %w(tHaN tHat), "<4>")
 seq = substitute(seq, a, %w(aND caN HaD HaS WaS), "<3>")
 seq = substitute(seq, b, %w(aN aS at BY), "<2>")

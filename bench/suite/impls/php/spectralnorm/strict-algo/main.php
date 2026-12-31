@@ -5,7 +5,8 @@ function mul_av(array $u, int $n): array {
         $s = 0.0;
         for ($j = 0; $j < $n; $j++) {
             $ij = $i + $j;
-            $s += $u[$j] / ((($ij * ($ij + 1)) >> 1) + $i + 1);
+            $denom = (($ij * ($ij + 1)) >> 1) + $i + 1;
+            $s += (1.0 / $denom) * $u[$j];
         }
         $out[$i] = $s;
     }
@@ -18,7 +19,8 @@ function mul_atv(array $u, int $n): array {
         $s = 0.0;
         for ($j = 0; $j < $n; $j++) {
             $ij = $i + $j;
-            $s += $u[$j] / ((($ij * ($ij + 1)) >> 1) + $j + 1);
+            $denom = (($ij * ($ij + 1)) >> 1) + $j + 1;
+            $s += (1.0 / $denom) * $u[$j];
         }
         $out[$i] = $s;
     }
