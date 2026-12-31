@@ -243,3 +243,24 @@ test unit_direct_view.spec(dep_seed) = true
 test unit_direct_view.value(dep_seed) = true
 test unit_direct_view.spec(dep_fail) = false
 test unit_direct_view.value(dep_fail) = false
+
+// ---- 3. Custom theory-parameterized walker (`cert_walk_th_top_cell`, mirroring power-tier stem modes) ----
+let stem_mode_ok : Tree -> Bool := {m} => is_stem(m) || core_mode_ok(m)
+let stem_mode_le : Tree -> Tree -> Bool := {dep, m} =>
+	if (is_stem(m)) { row_subset_tot(dep, ROW_FULL) } else { row_subset_tot(dep, m) }
+
+let stem_walk_eq : {pred_ty : Tree, c : Tree} ->
+	Eq(check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(pred_ty), c),
+	   check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(pred_ty), c)) :=
+	{pred_ty, c} => cert_walk_th_top_cell(c, flat_env_ty, bucket_env_ty, R_env,
+		stem_mode_ok, stem_mode_le,
+		flat_empty, bucket_empty, empty_env_rel,
+		flat_imp_bucket, bucket_imp_bucket, imp_cell_bucket,
+		flat_run_pf_bucket(pred_ty), bucket_run_pf_bucket(pred_ty), bucket_run_pf_cell(pred_ty))
+
+let tier0_cert := Cert.new(t(0), [dep_seed], Unit, 45, eff_op((0, t(42)), t))
+let tier0_bad_dep := Cert.new(t(0), [Cert.new(t(0), [], Unit, 42, eff_op(t, t))], Unit, 46, eff_op((0, t(42)), t))
+test check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(t(Unit)), tier0_cert) = true
+test check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(t(Unit)), tier0_cert) = true
+test check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(t(Unit)), tier0_bad_dep) = false
+test check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(t(Unit)), tier0_bad_dep) = false
