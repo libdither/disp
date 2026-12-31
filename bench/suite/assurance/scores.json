@@ -93,17 +93,17 @@
       "lang": "csharp",
       "label": "C#",
       "family": "compiled-gc",
-      "assurance": 54.8,
-      "assurance_lo": 45.5,
-      "assurance_hi": 64.2,
+      "assurance": 58.7,
+      "assurance_lo": 49.3,
+      "assurance_hi": 68.0,
       "range_lo": 45.5,
-      "range_hi": 64.2,
-      "best_profile": "dotnet:dev",
+      "range_hi": 68.0,
+      "best_profile": "dotnet_aot:dev",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
       "breakdown": {
         "lang": 61.8,
-        "compiler": 63.3,
+        "compiler": 73.7,
         "verification": 62.0,
         "ai_audit": 81.4,
         "rater_agreement": 0.545
@@ -177,7 +177,7 @@
       "assurance": 58.6,
       "assurance_lo": 52.5,
       "assurance_hi": 64.8,
-      "range_lo": 50.2,
+      "range_lo": 49.1,
       "range_hi": 64.8,
       "best_profile": "go:dev",
       "evidence_class": "ai-audited",
@@ -204,7 +204,7 @@
       "assurance": 61.3,
       "assurance_lo": 55.1,
       "assurance_hi": 67.5,
-      "range_lo": 52.3,
+      "range_lo": 52.1,
       "range_hi": 67.5,
       "best_profile": "ghc:dev",
       "evidence_class": "ai-audited",
@@ -228,12 +228,12 @@
       "lang": "java",
       "label": "Java",
       "family": "jit",
-      "assurance": 54.7,
+      "assurance": 54.8,
       "assurance_lo": 45.4,
       "assurance_hi": 64.1,
       "range_lo": 45.4,
       "range_hi": 64.1,
-      "best_profile": "jdk:dev",
+      "best_profile": "openj9:dev",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
       "breakdown": {
@@ -366,7 +366,7 @@
       "assurance": 62.5,
       "assurance_lo": 57.6,
       "assurance_hi": 67.3,
-      "range_lo": 54.4,
+      "range_lo": 53.7,
       "range_hi": 67.3,
       "best_profile": "ocamlc:dev",
       "evidence_class": "ai-audited",
@@ -1068,6 +1068,116 @@
         "rater_agreement": 0.545
       }
     },
+    "csharp:dotnet_aot:dev": {
+      "lang": "csharp",
+      "backend": "dotnet_aot",
+      "backend_label": ".NET NativeAOT",
+      "profile": "dev",
+      "tcb_loc": 2200000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 58.7,
+      "assurance_lo": 49.3,
+      "assurance_hi": 68.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.098534,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 73.7,
+        "verification": 62.0,
+        "ai_audit": 81.4,
+        "rater_agreement": 0.545
+      }
+    },
+    "csharp:dotnet_aot:max": {
+      "lang": "csharp",
+      "backend": "dotnet_aot",
+      "backend_label": ".NET NativeAOT",
+      "profile": "max",
+      "tcb_loc": 2200000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 56.4,
+      "assurance_lo": 47.0,
+      "assurance_hi": 65.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.120534,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 66.8,
+        "verification": 62.0,
+        "ai_audit": 81.4,
+        "rater_agreement": 0.545
+      }
+    },
+    "csharp:dotnet_aot:opt": {
+      "lang": "csharp",
+      "backend": "dotnet_aot",
+      "backend_label": ".NET NativeAOT",
+      "profile": "opt",
+      "tcb_loc": 2200000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 58.7,
+      "assurance_lo": 49.3,
+      "assurance_hi": 68.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.098534,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 73.7,
+        "verification": 62.0,
+        "ai_audit": 81.4,
+        "rater_agreement": 0.545
+      }
+    },
+    "csharp:mono:dev": {
+      "lang": "csharp",
+      "backend": "mono",
+      "backend_label": "Mono",
+      "profile": "dev",
+      "tcb_loc": 1800000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 54.9,
+      "assurance_lo": 45.5,
+      "assurance_hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.137273,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 63.4,
+        "verification": 62.0,
+        "ai_audit": 81.4,
+        "rater_agreement": 0.545
+      }
+    },
+    "csharp:mono:opt": {
+      "lang": "csharp",
+      "backend": "mono",
+      "backend_label": "Mono",
+      "profile": "opt",
+      "tcb_loc": 1800000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 54.9,
+      "assurance_lo": 45.5,
+      "assurance_hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.137273,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 63.4,
+        "verification": 62.0,
+        "ai_audit": 81.4,
+        "rater_agreement": 0.545
+      }
+    },
     "d:dmd:dev": {
       "lang": "d",
       "backend": "dmd",
@@ -1310,6 +1420,72 @@
         "rater_agreement": 0.751
       }
     },
+    "go:gccgo:dev": {
+      "lang": "go",
+      "backend": "gccgo",
+      "backend_label": "gccgo",
+      "profile": "dev",
+      "tcb_loc": 2800000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 58.3,
+      "assurance_lo": 52.2,
+      "assurance_hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.10135,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 73.5,
+        "verification": 62.0,
+        "ai_audit": 85.9,
+        "rater_agreement": 0.774
+      }
+    },
+    "go:gccgo:max": {
+      "lang": "go",
+      "backend": "gccgo",
+      "backend_label": "gccgo",
+      "profile": "max",
+      "tcb_loc": 2800000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 56.1,
+      "assurance_lo": 49.9,
+      "assurance_hi": 62.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.12335,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 66.7,
+        "verification": 62.0,
+        "ai_audit": 85.9,
+        "rater_agreement": 0.774
+      }
+    },
+    "go:gccgo:opt": {
+      "lang": "go",
+      "backend": "gccgo",
+      "backend_label": "gccgo",
+      "profile": "opt",
+      "tcb_loc": 2800000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 58.3,
+      "assurance_lo": 52.2,
+      "assurance_hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.10135,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 73.5,
+        "verification": 62.0,
+        "ai_audit": 85.9,
+        "rater_agreement": 0.774
+      }
+    },
     "go:go:dev": {
       "lang": "go",
       "backend": "go",
@@ -1371,6 +1547,72 @@
       "breakdown": {
         "lang": 61.8,
         "compiler": 74.7,
+        "verification": 62.0,
+        "ai_audit": 85.9,
+        "rater_agreement": 0.774
+      }
+    },
+    "go:tinygo:dev": {
+      "lang": "go",
+      "backend": "tinygo",
+      "backend_label": "TinyGo (LLVM)",
+      "profile": "dev",
+      "tcb_loc": 3400000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 57.3,
+      "assurance_lo": 51.2,
+      "assurance_hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.110603,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 70.1,
+        "verification": 62.0,
+        "ai_audit": 85.9,
+        "rater_agreement": 0.774
+      }
+    },
+    "go:tinygo:max": {
+      "lang": "go",
+      "backend": "tinygo",
+      "backend_label": "TinyGo (LLVM)",
+      "profile": "max",
+      "tcb_loc": 3400000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 55.3,
+      "assurance_lo": 49.1,
+      "assurance_hi": 61.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.132603,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 64.7,
+        "verification": 62.0,
+        "ai_audit": 85.9,
+        "rater_agreement": 0.774
+      }
+    },
+    "go:tinygo:opt": {
+      "lang": "go",
+      "backend": "tinygo",
+      "backend_label": "TinyGo (LLVM)",
+      "profile": "opt",
+      "tcb_loc": 3400000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 57.3,
+      "assurance_lo": 51.2,
+      "assurance_hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.110603,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 70.1,
         "verification": 62.0,
         "ai_audit": 85.9,
         "rater_agreement": 0.774
@@ -1442,6 +1684,116 @@
         "rater_agreement": 0.775
       }
     },
+    "haskell:ghc_llvm:dev": {
+      "lang": "haskell",
+      "backend": "ghc_llvm",
+      "backend_label": "GHC (LLVM)",
+      "profile": "dev",
+      "tcb_loc": 3800000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 61.0,
+      "assurance_lo": 54.8,
+      "assurance_hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.080496,
+      "breakdown": {
+        "lang": 67.9,
+        "compiler": 73.4,
+        "verification": 62.0,
+        "ai_audit": 85.5,
+        "rater_agreement": 0.775
+      }
+    },
+    "haskell:ghc_llvm:max": {
+      "lang": "haskell",
+      "backend": "ghc_llvm",
+      "backend_label": "GHC (LLVM)",
+      "profile": "max",
+      "tcb_loc": 3800000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 58.2,
+      "assurance_lo": 52.1,
+      "assurance_hi": 64.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.102496,
+      "breakdown": {
+        "lang": 67.9,
+        "compiler": 66.6,
+        "verification": 62.0,
+        "ai_audit": 85.5,
+        "rater_agreement": 0.775
+      }
+    },
+    "haskell:ghc_llvm:opt": {
+      "lang": "haskell",
+      "backend": "ghc_llvm",
+      "backend_label": "GHC (LLVM)",
+      "profile": "opt",
+      "tcb_loc": 3800000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 61.0,
+      "assurance_lo": 54.8,
+      "assurance_hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.080496,
+      "breakdown": {
+        "lang": 67.9,
+        "compiler": 73.4,
+        "verification": 62.0,
+        "ai_audit": 85.5,
+        "rater_agreement": 0.775
+      }
+    },
+    "java:graalvm:dev": {
+      "lang": "java",
+      "backend": "graalvm",
+      "backend_label": "GraalVM CE",
+      "profile": "dev",
+      "tcb_loc": 3200000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 54.7,
+      "assurance_lo": 45.4,
+      "assurance_hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.138727,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 63.2,
+        "verification": 62.0,
+        "ai_audit": 80.7,
+        "rater_agreement": 0.545
+      }
+    },
+    "java:graalvm:opt": {
+      "lang": "java",
+      "backend": "graalvm",
+      "backend_label": "GraalVM CE",
+      "profile": "opt",
+      "tcb_loc": 3200000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 54.7,
+      "assurance_lo": 45.4,
+      "assurance_hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.138727,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 63.2,
+        "verification": 62.0,
+        "ai_audit": 80.7,
+        "rater_agreement": 0.545
+      }
+    },
     "java:jdk:dev": {
       "lang": "java",
       "backend": "jdk",
@@ -1478,6 +1830,50 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
       "lambda_total": 0.138553,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 63.3,
+        "verification": 62.0,
+        "ai_audit": 80.7,
+        "rater_agreement": 0.545
+      }
+    },
+    "java:openj9:dev": {
+      "lang": "java",
+      "backend": "openj9",
+      "backend_label": "IBM Semeru (OpenJ9)",
+      "profile": "dev",
+      "tcb_loc": 2400000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 54.8,
+      "assurance_lo": 45.4,
+      "assurance_hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.138353,
+      "breakdown": {
+        "lang": 61.8,
+        "compiler": 63.3,
+        "verification": 62.0,
+        "ai_audit": 80.7,
+        "rater_agreement": 0.545
+      }
+    },
+    "java:openj9:opt": {
+      "lang": "java",
+      "backend": "openj9",
+      "backend_label": "IBM Semeru (OpenJ9)",
+      "profile": "opt",
+      "tcb_loc": 2400000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 54.8,
+      "assurance_lo": 45.4,
+      "assurance_hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.138353,
       "breakdown": {
         "lang": 61.8,
         "compiler": 63.3,
@@ -1877,6 +2273,72 @@
       "breakdown": {
         "lang": 64.8,
         "compiler": 77.9,
+        "verification": 62.0,
+        "ai_audit": 92.0,
+        "rater_agreement": 0.868
+      }
+    },
+    "ocaml:oxcaml:dev": {
+      "lang": "ocaml",
+      "backend": "oxcaml",
+      "backend_label": "OxCaml (Flambda 2)",
+      "profile": "dev",
+      "tcb_loc": 380000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 61.5,
+      "assurance_lo": 56.6,
+      "assurance_hi": 66.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.077361,
+      "breakdown": {
+        "lang": 64.8,
+        "compiler": 74.7,
+        "verification": 62.0,
+        "ai_audit": 92.0,
+        "rater_agreement": 0.868
+      }
+    },
+    "ocaml:oxcaml:max": {
+      "lang": "ocaml",
+      "backend": "oxcaml",
+      "backend_label": "OxCaml (Flambda 2)",
+      "profile": "max",
+      "tcb_loc": 380000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 58.6,
+      "assurance_lo": 53.7,
+      "assurance_hi": 63.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.099361,
+      "breakdown": {
+        "lang": 64.8,
+        "compiler": 67.3,
+        "verification": 62.0,
+        "ai_audit": 92.0,
+        "rater_agreement": 0.868
+      }
+    },
+    "ocaml:oxcaml:opt": {
+      "lang": "ocaml",
+      "backend": "oxcaml",
+      "backend_label": "OxCaml (Flambda 2)",
+      "profile": "opt",
+      "tcb_loc": 380000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 61.5,
+      "assurance_lo": 56.6,
+      "assurance_hi": 66.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.077361,
+      "breakdown": {
+        "lang": 64.8,
+        "compiler": 74.7,
         "verification": 62.0,
         "ai_audit": 92.0,
         "rater_agreement": 0.868
@@ -2550,6 +3012,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "binarytrees:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 57.7,
+      "lo": 45.8,
+      "hi": 69.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 55.5,
+      "lo": 43.7,
+      "hi": 67.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 57.7,
+      "lo": 45.8,
+      "hi": 69.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:csharp:mono:dev:strict-algo": {
+      "assurance": 54.1,
+      "lo": 42.3,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:csharp:mono:opt:strict-algo": {
+      "assurance": 54.1,
+      "lo": 42.3,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "binarytrees:d:dmd:dev:idiomatic-safe": {
       "assurance": 51.4,
       "lo": 39.7,
@@ -2704,6 +3201,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "binarytrees:go:gccgo:dev:strict-algo": {
+      "assurance": 58.9,
+      "lo": 45.6,
+      "hi": 72.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:go:gccgo:max:strict-algo": {
+      "assurance": 56.5,
+      "lo": 43.2,
+      "hi": 69.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:go:gccgo:opt:strict-algo": {
+      "assurance": 58.9,
+      "lo": 45.6,
+      "hi": 72.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "binarytrees:go:go:dev:strict-algo": {
       "assurance": 59.2,
       "lo": 45.9,
@@ -2753,6 +3271,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "binarytrees:go:tinygo:dev:strict-algo": {
+      "assurance": 57.8,
+      "lo": 44.5,
+      "hi": 71.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:go:tinygo:max:strict-algo": {
+      "assurance": 55.7,
+      "lo": 42.4,
+      "hi": 69.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:go:tinygo:opt:strict-algo": {
+      "assurance": 57.8,
+      "lo": 44.5,
+      "hi": 71.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "binarytrees:haskell:ghc:dev:strict-algo": {
       "assurance": 60.7,
       "lo": 49.8,
@@ -2788,6 +3327,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "binarytrees:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 60.4,
+      "lo": 49.5,
+      "hi": 71.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 57.8,
+      "lo": 46.8,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 60.4,
+      "lo": 49.5,
+      "hi": 71.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:java:graalvm:dev:strict-algo": {
+      "assurance": 54.1,
+      "lo": 42.2,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:java:graalvm:opt:strict-algo": {
+      "assurance": 54.1,
+      "lo": 42.2,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "binarytrees:java:jdk:dev:strict-algo": {
       "assurance": 54.1,
       "lo": 42.2,
@@ -2821,6 +3395,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "binarytrees:java:openj9:dev:strict-algo": {
+      "assurance": 54.1,
+      "lo": 42.2,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:java:openj9:opt:strict-algo": {
+      "assurance": 54.1,
+      "lo": 42.2,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "binarytrees:julia:julia:opt:strict-algo": {
@@ -3094,6 +3682,27 @@
       "lo": 59.5,
       "hi": 69.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "binarytrees:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 62.3,
+      "lo": 57.3,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 59.2,
+      "lo": 54.3,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 62.3,
+      "lo": 57.3,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "binarytrees:python:cpython:opt:strict-algo": {
@@ -3551,6 +4160,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "coro:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 59.9,
+      "lo": 44.8,
+      "hi": 75.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.4,
+      "lo": 42.2,
+      "hi": 72.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 59.9,
+      "lo": 44.8,
+      "hi": 75.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:csharp:mono:dev:strict-algo": {
+      "assurance": 55.8,
+      "lo": 40.6,
+      "hi": 70.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:csharp:mono:opt:strict-algo": {
+      "assurance": 55.8,
+      "lo": 40.6,
+      "hi": 70.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "coro:d:dmd:dev:strict-algo": {
       "assurance": 51.3,
       "lo": 42.2,
@@ -3649,6 +4293,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "coro:go:gccgo:dev:strict-algo": {
+      "assurance": 54.2,
+      "lo": 47.0,
+      "hi": 61.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:go:gccgo:max:strict-algo": {
+      "assurance": 52.6,
+      "lo": 45.4,
+      "hi": 59.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:go:gccgo:opt:strict-algo": {
+      "assurance": 54.2,
+      "lo": 47.0,
+      "hi": 61.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "coro:go:go:dev:strict-algo": {
       "assurance": 54.4,
       "lo": 47.2,
@@ -3677,6 +4342,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "coro:go:tinygo:dev:strict-algo": {
+      "assurance": 53.5,
+      "lo": 46.3,
+      "hi": 60.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:go:tinygo:max:strict-algo": {
+      "assurance": 51.9,
+      "lo": 44.8,
+      "hi": 59.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:go:tinygo:opt:strict-algo": {
+      "assurance": 53.5,
+      "lo": 46.3,
+      "hi": 60.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "coro:haskell:ghc:dev:strict-algo": {
       "assurance": 65.5,
       "lo": 61.9,
@@ -3695,6 +4381,41 @@
       "assurance": 65.5,
       "lo": 61.9,
       "hi": 69.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.5,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 61.3,
+      "lo": 57.7,
+      "hi": 64.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.5,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:java:graalvm:dev:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.6,
+      "hi": 70.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:java:graalvm:opt:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.6,
+      "hi": 70.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -3717,6 +4438,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "coro:java:openj9:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 40.6,
+      "hi": 70.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:java:openj9:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 40.6,
+      "hi": 70.7,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "coro:julia:julia:opt:strict-algo": {
@@ -3849,6 +4584,27 @@
       "assurance": 65.7,
       "lo": 62.1,
       "hi": 69.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 64.5,
+      "lo": 60.9,
+      "hi": 68.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 60.9,
+      "lo": 57.3,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 64.5,
+      "lo": 60.9,
+      "hi": 68.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -4321,6 +5077,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fannkuchredux:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 58.5,
+      "lo": 54.5,
+      "hi": 62.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 56.2,
+      "lo": 52.2,
+      "hi": 60.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 58.5,
+      "lo": 54.5,
+      "hi": 62.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:csharp:mono:dev:strict-algo": {
+      "assurance": 54.7,
+      "lo": 50.7,
+      "hi": 58.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:csharp:mono:opt:strict-algo": {
+      "assurance": 54.7,
+      "lo": 50.7,
+      "hi": 58.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fannkuchredux:d:dmd:dev:idiomatic-safe": {
       "assurance": 55.8,
       "lo": 51.8,
@@ -4461,6 +5252,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fannkuchredux:go:gccgo:dev:strict-algo": {
+      "assurance": 64.5,
+      "lo": 60.6,
+      "hi": 68.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:go:gccgo:max:strict-algo": {
+      "assurance": 60.9,
+      "lo": 57.0,
+      "hi": 64.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:go:gccgo:opt:strict-algo": {
+      "assurance": 64.5,
+      "lo": 60.6,
+      "hi": 68.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fannkuchredux:go:go:dev:strict-algo": {
       "assurance": 65.0,
       "lo": 61.1,
@@ -4510,6 +5322,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fannkuchredux:go:tinygo:dev:strict-algo": {
+      "assurance": 62.8,
+      "lo": 59.0,
+      "hi": 66.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:go:tinygo:max:strict-algo": {
+      "assurance": 59.6,
+      "lo": 55.8,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:go:tinygo:opt:strict-algo": {
+      "assurance": 62.8,
+      "lo": 59.0,
+      "hi": 66.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fannkuchredux:haskell:ghc:dev:strict-algo": {
       "assurance": 63.6,
       "lo": 58.6,
@@ -4536,6 +5369,41 @@
       "lo": 60.1,
       "hi": 70.1,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 63.3,
+      "lo": 58.2,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 60.0,
+      "lo": 54.9,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 63.3,
+      "lo": 58.2,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:java:graalvm:dev:strict-algo": {
+      "assurance": 54.6,
+      "lo": 50.7,
+      "hi": 58.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:java:graalvm:opt:strict-algo": {
+      "assurance": 54.6,
+      "lo": 50.7,
+      "hi": 58.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fannkuchredux:java:jdk:dev:strict-algo": {
@@ -4571,6 +5439,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:java:openj9:dev:strict-algo": {
+      "assurance": 54.7,
+      "lo": 50.7,
+      "hi": 58.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:java:openj9:opt:strict-algo": {
+      "assurance": 54.7,
+      "lo": 50.7,
+      "hi": 58.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fannkuchredux:julia:julia:opt:strict-algo": {
@@ -4795,6 +5677,27 @@
       "lo": 59.5,
       "hi": 69.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 62.3,
+      "lo": 57.3,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 59.2,
+      "lo": 54.3,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 62.3,
+      "lo": 57.3,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fannkuchredux:python:cpython:opt:strict-algo": {
@@ -5322,6 +6225,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fasta:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 59.8,
+      "lo": 44.9,
+      "hi": 74.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.2,
+      "lo": 42.4,
+      "hi": 72.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 59.8,
+      "lo": 44.9,
+      "hi": 74.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:csharp:mono:dev:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.8,
+      "hi": 70.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:csharp:mono:opt:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.8,
+      "hi": 70.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fasta:d:dmd:dev:strict-algo": {
       "assurance": 53.5,
       "lo": 42.2,
@@ -5420,6 +6358,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fasta:go:gccgo:dev:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.9,
+      "hi": 66.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:go:gccgo:max:strict-algo": {
+      "assurance": 59.9,
+      "lo": 56.6,
+      "hi": 63.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:go:gccgo:opt:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.9,
+      "hi": 66.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fasta:go:go:dev:strict-algo": {
       "assurance": 63.6,
       "lo": 60.3,
@@ -5469,6 +6428,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fasta:go:tinygo:dev:strict-algo": {
+      "assurance": 61.7,
+      "lo": 58.4,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:go:tinygo:max:strict-algo": {
+      "assurance": 58.7,
+      "lo": 55.4,
+      "hi": 62.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:go:tinygo:opt:strict-algo": {
+      "assurance": 61.7,
+      "lo": 58.4,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fasta:haskell:ghc:dev:strict-algo": {
       "assurance": 65.5,
       "lo": 62.0,
@@ -5495,6 +6475,41 @@
       "lo": 60.1,
       "hi": 70.1,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fasta:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 65.1,
+      "lo": 61.6,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 61.3,
+      "lo": 57.8,
+      "hi": 64.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 65.1,
+      "lo": 61.6,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:java:graalvm:dev:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.7,
+      "hi": 70.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:java:graalvm:opt:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.7,
+      "hi": 70.4,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fasta:java:jdk:dev:strict-algo": {
@@ -5530,6 +6545,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fasta:java:openj9:dev:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.8,
+      "hi": 70.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:java:openj9:opt:strict-algo": {
+      "assurance": 55.6,
+      "lo": 40.8,
+      "hi": 70.4,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fasta:julia:julia:opt:strict-algo": {
@@ -5740,6 +6769,27 @@
       "lo": 59.5,
       "hi": 69.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fasta:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 64.9,
+      "lo": 61.5,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 61.2,
+      "lo": 57.8,
+      "hi": 64.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 64.9,
+      "lo": 61.5,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fasta:python:cpython:opt:strict-algo": {
@@ -6225,6 +7275,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "helloworld:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 70.0,
+      "lo": 66.6,
+      "hi": 73.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 64.6,
+      "lo": 61.2,
+      "hi": 68.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 70.0,
+      "lo": 66.6,
+      "hi": 73.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:csharp:mono:dev:strict-algo": {
+      "assurance": 61.7,
+      "lo": 58.4,
+      "hi": 65.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:csharp:mono:opt:strict-algo": {
+      "assurance": 61.7,
+      "lo": 58.4,
+      "hi": 65.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "helloworld:d:dmd:dev:idiomatic-safe": {
       "assurance": 63.3,
       "lo": 59.7,
@@ -6358,6 +7443,27 @@
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
+    "helloworld:go:gccgo:dev:strict-algo": {
+      "assurance": 69.9,
+      "lo": 66.5,
+      "hi": 73.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:go:gccgo:max:strict-algo": {
+      "assurance": 64.5,
+      "lo": 61.2,
+      "hi": 67.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:go:gccgo:opt:strict-algo": {
+      "assurance": 69.9,
+      "lo": 66.5,
+      "hi": 73.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "helloworld:go:go:dev:strict-algo": {
       "assurance": 70.7,
       "lo": 67.4,
@@ -6376,6 +7482,27 @@
       "assurance": 70.7,
       "lo": 67.4,
       "hi": 74.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:go:tinygo:dev:strict-algo": {
+      "assurance": 67.3,
+      "lo": 64.0,
+      "hi": 70.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:go:tinygo:max:strict-algo": {
+      "assurance": 62.9,
+      "lo": 59.5,
+      "hi": 66.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:go:tinygo:opt:strict-algo": {
+      "assurance": 67.3,
+      "lo": 64.0,
+      "hi": 70.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -6400,6 +7527,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "helloworld:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 70.6,
+      "lo": 67.2,
+      "hi": 74.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.6,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 70.6,
+      "lo": 67.2,
+      "hi": 74.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:java:graalvm:dev:strict-algo": {
+      "assurance": 61.6,
+      "lo": 58.2,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:java:graalvm:opt:strict-algo": {
+      "assurance": 61.6,
+      "lo": 58.2,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "helloworld:java:jdk:dev:strict-algo": {
       "assurance": 61.6,
       "lo": 58.3,
@@ -6409,6 +7571,20 @@
     },
     "helloworld:java:jdk:opt:strict-algo": {
       "assurance": 61.6,
+      "lo": 58.3,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:java:openj9:dev:strict-algo": {
+      "assurance": 61.7,
+      "lo": 58.3,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:java:openj9:opt:strict-algo": {
+      "assurance": 61.7,
       "lo": 58.3,
       "hi": 65.0,
       "evidence_class": "ai-audited",
@@ -6600,6 +7776,27 @@
       "assurance": 73.5,
       "lo": 70.1,
       "hi": 76.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 71.2,
+      "lo": 67.8,
+      "hi": 74.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 65.3,
+      "lo": 62.0,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 71.2,
+      "lo": 67.8,
+      "hi": 74.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -6953,6 +8150,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 59.9,
+      "lo": 47.2,
+      "hi": 72.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.4,
+      "lo": 44.6,
+      "hi": 70.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 59.9,
+      "lo": 47.2,
+      "hi": 72.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:csharp:mono:dev:strict-algo": {
+      "assurance": 55.8,
+      "lo": 43.0,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:csharp:mono:opt:strict-algo": {
+      "assurance": 55.8,
+      "lo": 43.0,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:d:dmd:dev:strict-algo": {
       "assurance": 52.7,
       "lo": 37.3,
@@ -7023,6 +8255,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:go:gccgo:dev:strict-algo": {
+      "assurance": 63.8,
+      "lo": 59.9,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:go:gccgo:max:strict-algo": {
+      "assurance": 60.4,
+      "lo": 56.5,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:go:gccgo:opt:strict-algo": {
+      "assurance": 63.8,
+      "lo": 59.9,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:go:go:dev:strict-algo": {
       "assurance": 64.3,
       "lo": 60.4,
@@ -7041,6 +8294,27 @@
       "assurance": 64.3,
       "lo": 60.4,
       "hi": 68.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:go:tinygo:dev:strict-algo": {
+      "assurance": 62.2,
+      "lo": 58.4,
+      "hi": 66.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:go:tinygo:max:strict-algo": {
+      "assurance": 59.2,
+      "lo": 55.3,
+      "hi": 63.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:go:tinygo:opt:strict-algo": {
+      "assurance": 62.2,
+      "lo": 58.4,
+      "hi": 66.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -7065,6 +8339,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 64.8,
+      "lo": 61.2,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 61.1,
+      "lo": 57.4,
+      "hi": 64.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 64.8,
+      "lo": 61.2,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:java:graalvm:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 42.9,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:java:graalvm:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 42.9,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:java:jdk:dev:strict-algo": {
       "assurance": 55.7,
       "lo": 42.9,
@@ -7073,6 +8382,20 @@
       "is_formal_proof": false
     },
     "json_serde:java:jdk:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 42.9,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:java:openj9:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 42.9,
+      "hi": 68.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:java:openj9:opt:strict-algo": {
       "assurance": 55.7,
       "lo": 42.9,
       "hi": 68.5,
@@ -7195,6 +8518,27 @@
       "assurance": 65.2,
       "lo": 61.6,
       "hi": 68.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 64.1,
+      "lo": 60.4,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 60.5,
+      "lo": 56.9,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 64.1,
+      "lo": 60.4,
+      "hi": 67.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -7485,6 +8829,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "knucleotide:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 59.9,
+      "lo": 48.3,
+      "hi": 71.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.3,
+      "lo": 45.7,
+      "hi": 68.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 59.9,
+      "lo": 48.3,
+      "hi": 71.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:csharp:mono:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 44.1,
+      "hi": 67.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:csharp:mono:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 44.1,
+      "hi": 67.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "knucleotide:d:dmd:dev:strict-algo": {
       "assurance": 55.8,
       "lo": 48.8,
@@ -7555,6 +8934,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "knucleotide:go:gccgo:dev:strict-algo": {
+      "assurance": 60.1,
+      "lo": 47.9,
+      "hi": 72.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:go:gccgo:max:strict-algo": {
+      "assurance": 57.5,
+      "lo": 45.3,
+      "hi": 69.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:go:gccgo:opt:strict-algo": {
+      "assurance": 60.1,
+      "lo": 47.9,
+      "hi": 72.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "knucleotide:go:go:dev:strict-algo": {
       "assurance": 60.4,
       "lo": 48.2,
@@ -7573,6 +8973,27 @@
       "assurance": 60.4,
       "lo": 48.2,
       "hi": 72.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:go:tinygo:dev:strict-algo": {
+      "assurance": 58.9,
+      "lo": 46.7,
+      "hi": 71.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:go:tinygo:max:strict-algo": {
+      "assurance": 56.5,
+      "lo": 44.3,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:go:tinygo:opt:strict-algo": {
+      "assurance": 58.9,
+      "lo": 46.7,
+      "hi": 71.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -7597,6 +9018,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "knucleotide:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 65.5,
+      "lo": 61.5,
+      "hi": 69.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 61.6,
+      "lo": 57.6,
+      "hi": 65.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 65.5,
+      "lo": 61.5,
+      "hi": 69.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:java:graalvm:dev:strict-algo": {
+      "assurance": 55.6,
+      "lo": 44.0,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:java:graalvm:opt:strict-algo": {
+      "assurance": 55.6,
+      "lo": 44.0,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "knucleotide:java:jdk:dev:strict-algo": {
       "assurance": 55.7,
       "lo": 44.0,
@@ -7607,6 +9063,20 @@
     "knucleotide:java:jdk:opt:strict-algo": {
       "assurance": 55.7,
       "lo": 44.0,
+      "hi": 67.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:java:openj9:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 44.1,
+      "hi": 67.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:java:openj9:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 44.1,
       "hi": 67.3,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
@@ -7727,6 +9197,27 @@
       "assurance": 64.9,
       "lo": 61.1,
       "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 63.8,
+      "lo": 60.0,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 60.4,
+      "lo": 56.6,
+      "hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 63.8,
+      "lo": 60.0,
+      "hi": 67.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -8024,6 +9515,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "lru:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 65.7,
+      "lo": 61.9,
+      "hi": 69.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 61.7,
+      "lo": 58.0,
+      "hi": 65.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 65.7,
+      "lo": 61.9,
+      "hi": 69.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:csharp:mono:dev:strict-algo": {
+      "assurance": 59.4,
+      "lo": 55.7,
+      "hi": 63.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:csharp:mono:opt:strict-algo": {
+      "assurance": 59.4,
+      "lo": 55.7,
+      "hi": 63.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "lru:d:dmd:dev:strict-algo": {
       "assurance": 58.8,
       "lo": 54.8,
@@ -8094,6 +9620,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "lru:go:gccgo:dev:strict-algo": {
+      "assurance": 65.3,
+      "lo": 61.4,
+      "hi": 69.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:go:gccgo:max:strict-algo": {
+      "assurance": 61.4,
+      "lo": 57.5,
+      "hi": 65.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:go:gccgo:opt:strict-algo": {
+      "assurance": 65.3,
+      "lo": 61.4,
+      "hi": 69.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "lru:go:go:dev:strict-algo": {
       "assurance": 65.8,
       "lo": 61.9,
@@ -8112,6 +9659,27 @@
       "assurance": 65.8,
       "lo": 61.9,
       "hi": 69.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:go:tinygo:dev:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.6,
+      "hi": 67.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:go:tinygo:max:strict-algo": {
+      "assurance": 60.1,
+      "lo": 56.2,
+      "hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:go:tinygo:opt:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.6,
+      "hi": 67.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -8136,6 +9704,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "lru:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 63.8,
+      "lo": 58.5,
+      "hi": 69.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 60.4,
+      "lo": 55.0,
+      "hi": 65.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 63.8,
+      "lo": 58.5,
+      "hi": 69.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:java:graalvm:dev:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.1,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:java:graalvm:opt:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.1,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "lru:java:jdk:dev:strict-algo": {
       "assurance": 58.9,
       "lo": 55.2,
@@ -8144,6 +9747,20 @@
       "is_formal_proof": false
     },
     "lru:java:jdk:opt:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.2,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:java:openj9:dev:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.2,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:java:openj9:opt:strict-algo": {
       "assurance": 58.9,
       "lo": 55.2,
       "hi": 62.6,
@@ -8266,6 +9883,27 @@
       "assurance": 65.5,
       "lo": 62.1,
       "hi": 69.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 64.3,
+      "lo": 60.9,
+      "hi": 67.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 60.7,
+      "lo": 57.3,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 64.3,
+      "lo": 60.9,
+      "hi": 67.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -8703,6 +10341,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "mandelbrot:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 59.5,
+      "lo": 45.1,
+      "hi": 74.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.0,
+      "lo": 42.6,
+      "hi": 71.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 59.5,
+      "lo": 45.1,
+      "hi": 74.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:csharp:mono:dev:strict-algo": {
+      "assurance": 55.5,
+      "lo": 41.0,
+      "hi": 69.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:csharp:mono:opt:strict-algo": {
+      "assurance": 55.5,
+      "lo": 41.0,
+      "hi": 69.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:d:dmd:dev:idiomatic-safe": {
       "assurance": 52.9,
       "lo": 39.3,
@@ -8843,6 +10516,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "mandelbrot:go:gccgo:dev:strict-algo": {
+      "assurance": 64.3,
+      "lo": 60.3,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:go:gccgo:max:strict-algo": {
+      "assurance": 60.7,
+      "lo": 56.7,
+      "hi": 64.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:go:gccgo:opt:strict-algo": {
+      "assurance": 64.3,
+      "lo": 60.3,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:go:go:dev:strict-algo": {
       "assurance": 64.8,
       "lo": 60.8,
@@ -8871,6 +10565,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "mandelbrot:go:tinygo:dev:strict-algo": {
+      "assurance": 62.7,
+      "lo": 58.7,
+      "hi": 66.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:go:tinygo:max:strict-algo": {
+      "assurance": 59.5,
+      "lo": 55.5,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:go:tinygo:opt:strict-algo": {
+      "assurance": 62.7,
+      "lo": 58.7,
+      "hi": 66.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:haskell:ghc:dev:strict-algo": {
       "assurance": 63.6,
       "lo": 58.6,
@@ -8889,6 +10604,41 @@
       "assurance": 63.6,
       "lo": 58.6,
       "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 63.3,
+      "lo": 58.2,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 60.0,
+      "lo": 54.9,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 63.3,
+      "lo": 58.2,
+      "hi": 68.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:java:graalvm:dev:strict-algo": {
+      "assurance": 55.4,
+      "lo": 40.9,
+      "hi": 69.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:java:graalvm:opt:strict-algo": {
+      "assurance": 55.4,
+      "lo": 40.9,
+      "hi": 69.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -8925,6 +10675,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "mandelbrot:java:openj9:dev:strict-algo": {
+      "assurance": 55.4,
+      "lo": 41.0,
+      "hi": 69.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:java:openj9:opt:strict-algo": {
+      "assurance": 55.4,
+      "lo": 41.0,
+      "hi": 69.9,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "mandelbrot:julia:julia:opt:strict-algo": {
@@ -9149,6 +10913,27 @@
       "lo": 59.5,
       "hi": 69.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "mandelbrot:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 62.6,
+      "lo": 57.5,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 59.4,
+      "lo": 54.4,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 62.6,
+      "lo": 57.5,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "mandelbrot:python:cpython:opt:strict-algo": {
@@ -9578,6 +11363,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.3,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 61.2,
+      "lo": 57.5,
+      "hi": 64.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.3,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:csharp:mono:dev:strict-algo": {
+      "assurance": 59.0,
+      "lo": 55.3,
+      "hi": 62.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:csharp:mono:opt:strict-algo": {
+      "assurance": 59.0,
+      "lo": 55.3,
+      "hi": 62.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "merkletrees:d:dmd:dev:strict-algo": {
       "assurance": 51.9,
       "lo": 39.5,
@@ -9648,6 +11468,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:go:gccgo:dev:strict-algo": {
+      "assurance": 59.4,
+      "lo": 45.2,
+      "hi": 73.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:go:gccgo:max:strict-algo": {
+      "assurance": 57.0,
+      "lo": 42.8,
+      "hi": 71.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:go:gccgo:opt:strict-algo": {
+      "assurance": 59.4,
+      "lo": 45.2,
+      "hi": 73.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "merkletrees:go:go:dev:strict-algo": {
       "assurance": 59.8,
       "lo": 45.6,
@@ -9666,6 +11507,27 @@
       "assurance": 59.8,
       "lo": 45.6,
       "hi": 74.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:go:tinygo:dev:strict-algo": {
+      "assurance": 58.3,
+      "lo": 44.1,
+      "hi": 72.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:go:tinygo:max:strict-algo": {
+      "assurance": 56.1,
+      "lo": 41.9,
+      "hi": 70.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:go:tinygo:opt:strict-algo": {
+      "assurance": 58.3,
+      "lo": 44.1,
+      "hi": 72.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -9690,6 +11552,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 62.6,
+      "lo": 49.0,
+      "hi": 76.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 59.5,
+      "lo": 45.8,
+      "hi": 73.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 62.6,
+      "lo": 49.0,
+      "hi": 76.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:java:graalvm:dev:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.2,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:java:graalvm:opt:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.2,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "merkletrees:java:jdk:dev:strict-algo": {
       "assurance": 58.9,
       "lo": 55.3,
@@ -9698,6 +11595,20 @@
       "is_formal_proof": false
     },
     "merkletrees:java:jdk:opt:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.3,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:java:openj9:dev:strict-algo": {
+      "assurance": 58.9,
+      "lo": 55.3,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:java:openj9:opt:strict-algo": {
       "assurance": 58.9,
       "lo": 55.3,
       "hi": 62.6,
@@ -9820,6 +11731,27 @@
       "assurance": 65.7,
       "lo": 62.3,
       "hi": 69.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 64.5,
+      "lo": 61.1,
+      "hi": 67.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 60.8,
+      "lo": 57.5,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 64.5,
+      "lo": 61.1,
+      "hi": 67.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -10320,6 +12252,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "nbody:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 60.1,
+      "lo": 44.8,
+      "hi": 75.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.5,
+      "lo": 42.2,
+      "hi": 72.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 60.1,
+      "lo": 44.8,
+      "hi": 75.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:csharp:mono:dev:strict-algo": {
+      "assurance": 55.9,
+      "lo": 40.5,
+      "hi": 71.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:csharp:mono:opt:strict-algo": {
+      "assurance": 55.9,
+      "lo": 40.5,
+      "hi": 71.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:d:dmd:dev:idiomatic-safe": {
       "assurance": 51.2,
       "lo": 39.0,
@@ -10488,6 +12455,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "nbody:go:gccgo:dev:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.4,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:go:gccgo:max:strict-algo": {
+      "assurance": 61.2,
+      "lo": 57.6,
+      "hi": 64.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:go:gccgo:opt:strict-algo": {
+      "assurance": 65.0,
+      "lo": 61.4,
+      "hi": 68.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:go:go:dev:strict-algo": {
       "assurance": 65.5,
       "lo": 61.9,
@@ -10537,6 +12525,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "nbody:go:tinygo:dev:strict-algo": {
+      "assurance": 63.3,
+      "lo": 59.6,
+      "hi": 66.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:go:tinygo:max:strict-algo": {
+      "assurance": 60.0,
+      "lo": 56.3,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:go:tinygo:opt:strict-algo": {
+      "assurance": 63.3,
+      "lo": 59.6,
+      "hi": 66.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:haskell:ghc:dev:strict-algo": {
       "assurance": 63.7,
       "lo": 48.2,
@@ -10572,6 +12581,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "nbody:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 63.3,
+      "lo": 47.9,
+      "hi": 78.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 60.0,
+      "lo": 44.6,
+      "hi": 75.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 63.3,
+      "lo": 47.9,
+      "hi": 78.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:java:graalvm:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 40.1,
+      "hi": 71.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:java:graalvm:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 40.1,
+      "hi": 71.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:java:jdk:dev:strict-algo": {
       "assurance": 55.7,
       "lo": 40.1,
@@ -10605,6 +12649,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "nbody:java:openj9:dev:strict-algo": {
+      "assurance": 55.7,
+      "lo": 40.1,
+      "hi": 71.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:java:openj9:opt:strict-algo": {
+      "assurance": 55.7,
+      "lo": 40.1,
+      "hi": 71.3,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "nbody:julia:julia:opt:strict-algo": {
@@ -10871,6 +12929,27 @@
       "lo": 59.5,
       "hi": 69.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "nbody:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 62.6,
+      "lo": 57.5,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 59.4,
+      "lo": 54.4,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 62.6,
+      "lo": 57.5,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "nbody:python:cpython:opt:strict-algo": {
@@ -11384,6 +13463,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "pidigits:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 63.9,
+      "lo": 59.7,
+      "hi": 68.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 60.5,
+      "lo": 56.2,
+      "hi": 64.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 63.9,
+      "lo": 59.7,
+      "hi": 68.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:csharp:mono:dev:strict-algo": {
+      "assurance": 58.4,
+      "lo": 54.1,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:csharp:mono:opt:strict-algo": {
+      "assurance": 58.4,
+      "lo": 54.1,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:d:dmd:dev:strict-algo": {
       "assurance": 53.4,
       "lo": 41.5,
@@ -11468,6 +13582,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "pidigits:go:gccgo:dev:strict-algo": {
+      "assurance": 65.5,
+      "lo": 61.7,
+      "hi": 69.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:go:gccgo:max:strict-algo": {
+      "assurance": 61.6,
+      "lo": 57.8,
+      "hi": 65.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:go:gccgo:opt:strict-algo": {
+      "assurance": 65.5,
+      "lo": 61.7,
+      "hi": 69.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:go:go:dev:strict-algo": {
       "assurance": 66.1,
       "lo": 62.3,
@@ -11508,6 +13643,27 @@
       "lo": 56.5,
       "hi": 66.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "pidigits:go:tinygo:dev:strict-algo": {
+      "assurance": 63.7,
+      "lo": 59.9,
+      "hi": 67.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:go:tinygo:max:strict-algo": {
+      "assurance": 60.3,
+      "lo": 56.5,
+      "hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:go:tinygo:opt:strict-algo": {
+      "assurance": 63.7,
+      "lo": 59.9,
+      "hi": 67.5,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "pidigits:haskell:ghc:dev:strict-algo": {
@@ -11552,6 +13708,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "pidigits:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 60.7,
+      "lo": 56.5,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 58.0,
+      "lo": 53.8,
+      "hi": 62.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 60.7,
+      "lo": 56.5,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:java:graalvm:dev:strict-algo": {
+      "assurance": 58.3,
+      "lo": 54.0,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:java:graalvm:opt:strict-algo": {
+      "assurance": 58.3,
+      "lo": 54.0,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:java:jdk:dev:strict-algo": {
       "assurance": 58.3,
       "lo": 54.0,
@@ -11571,6 +13762,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "pidigits:java:openj9:dev:strict-algo": {
+      "assurance": 58.3,
+      "lo": 54.0,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:java:openj9:opt:strict-algo": {
+      "assurance": 58.3,
+      "lo": 54.0,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "pidigits:julia:julia:opt:strict-algo": {
@@ -11731,6 +13936,27 @@
       "assurance": 62.8,
       "lo": 49.2,
       "hi": 76.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 61.9,
+      "lo": 48.2,
+      "hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 58.9,
+      "lo": 45.3,
+      "hi": 72.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 61.9,
+      "lo": 48.2,
+      "hi": 75.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -12084,6 +14310,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "regexredux:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 60.1,
+      "lo": 47.2,
+      "hi": 73.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 57.5,
+      "lo": 44.6,
+      "hi": 70.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 60.1,
+      "lo": 47.2,
+      "hi": 73.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:csharp:mono:dev:strict-algo": {
+      "assurance": 55.9,
+      "lo": 43.0,
+      "hi": 68.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:csharp:mono:opt:strict-algo": {
+      "assurance": 55.9,
+      "lo": 43.0,
+      "hi": 68.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "regexredux:d:dmd:dev:strict-algo": {
       "assurance": 53.5,
       "lo": 49.3,
@@ -12154,6 +14415,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "regexredux:go:gccgo:dev:strict-algo": {
+      "assurance": 65.5,
+      "lo": 61.7,
+      "hi": 69.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:go:gccgo:max:strict-algo": {
+      "assurance": 61.6,
+      "lo": 57.8,
+      "hi": 65.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:go:gccgo:opt:strict-algo": {
+      "assurance": 65.5,
+      "lo": 61.7,
+      "hi": 69.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "regexredux:go:go:dev:strict-algo": {
       "assurance": 66.1,
       "lo": 62.3,
@@ -12189,6 +14471,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "regexredux:go:tinygo:dev:strict-algo": {
+      "assurance": 63.7,
+      "lo": 59.9,
+      "hi": 67.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:go:tinygo:max:strict-algo": {
+      "assurance": 60.3,
+      "lo": 56.5,
+      "hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:go:tinygo:opt:strict-algo": {
+      "assurance": 63.7,
+      "lo": 59.9,
+      "hi": 67.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "regexredux:haskell:ghc:dev:strict-algo": {
       "assurance": 66.8,
       "lo": 62.9,
@@ -12207,6 +14510,41 @@
       "assurance": 66.8,
       "lo": 62.9,
       "hi": 70.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 66.3,
+      "lo": 62.4,
+      "hi": 70.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 62.1,
+      "lo": 58.3,
+      "hi": 66.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 66.3,
+      "lo": 62.4,
+      "hi": 70.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:java:graalvm:dev:strict-algo": {
+      "assurance": 55.8,
+      "lo": 42.9,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:java:graalvm:opt:strict-algo": {
+      "assurance": 55.8,
+      "lo": 42.9,
+      "hi": 68.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -12243,6 +14581,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "regexredux:java:openj9:dev:strict-algo": {
+      "assurance": 55.8,
+      "lo": 43.0,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:java:openj9:opt:strict-algo": {
+      "assurance": 55.8,
+      "lo": 43.0,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "regexredux:julia:julia:opt:strict-algo": {
@@ -12396,6 +14748,27 @@
       "assurance": 58.3,
       "lo": 52.8,
       "hi": 63.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 57.6,
+      "lo": 52.2,
+      "hi": 63.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 55.5,
+      "lo": 50.0,
+      "hi": 61.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 57.6,
+      "lo": 52.2,
+      "hi": 63.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -12840,6 +15213,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "revcomp:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 61.1,
+      "lo": 54.1,
+      "hi": 68.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 58.3,
+      "lo": 51.3,
+      "hi": 65.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 61.1,
+      "lo": 54.1,
+      "hi": 68.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:csharp:mono:dev:strict-algo": {
+      "assurance": 56.6,
+      "lo": 49.5,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:csharp:mono:opt:strict-algo": {
+      "assurance": 56.6,
+      "lo": 49.5,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "revcomp:d:dmd:dev:strict-algo": {
       "assurance": 55.4,
       "lo": 47.9,
@@ -12924,6 +15332,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "revcomp:go:gccgo:dev:strict-algo": {
+      "assurance": 63.2,
+      "lo": 57.6,
+      "hi": 68.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:go:gccgo:max:strict-algo": {
+      "assurance": 59.9,
+      "lo": 54.3,
+      "hi": 65.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:go:gccgo:opt:strict-algo": {
+      "assurance": 63.2,
+      "lo": 57.6,
+      "hi": 68.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "revcomp:go:go:dev:strict-algo": {
       "assurance": 63.7,
       "lo": 58.0,
@@ -12966,6 +15395,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "revcomp:go:tinygo:dev:strict-algo": {
+      "assurance": 61.7,
+      "lo": 56.1,
+      "hi": 67.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:go:tinygo:max:strict-algo": {
+      "assurance": 58.8,
+      "lo": 53.1,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:go:tinygo:opt:strict-algo": {
+      "assurance": 61.7,
+      "lo": 56.1,
+      "hi": 67.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "revcomp:haskell:ghc:dev:strict-algo": {
       "assurance": 64.6,
       "lo": 59.1,
@@ -12984,6 +15434,41 @@
       "assurance": 64.6,
       "lo": 59.1,
       "hi": 70.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 64.2,
+      "lo": 58.7,
+      "hi": 69.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 60.7,
+      "lo": 55.2,
+      "hi": 66.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 64.2,
+      "lo": 58.7,
+      "hi": 69.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:java:graalvm:dev:strict-algo": {
+      "assurance": 56.5,
+      "lo": 49.5,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:java:graalvm:opt:strict-algo": {
+      "assurance": 56.5,
+      "lo": 49.5,
+      "hi": 63.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -13013,6 +15498,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "revcomp:java:openj9:dev:strict-algo": {
+      "assurance": 56.5,
+      "lo": 49.5,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:java:openj9:opt:strict-algo": {
+      "assurance": 56.5,
+      "lo": 49.5,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "revcomp:julia:julia:opt:strict-algo": {
@@ -13202,6 +15701,27 @@
       "lo": 59.5,
       "hi": 69.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "revcomp:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 58.7,
+      "lo": 54.7,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 56.4,
+      "lo": 52.4,
+      "hi": 60.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 58.7,
+      "lo": 54.7,
+      "hi": 62.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "revcomp:python:cpython:opt:strict-algo": {
@@ -13652,6 +16172,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "spectralnorm:csharp:dotnet_aot:dev:strict-algo": {
+      "assurance": 62.7,
+      "lo": 57.3,
+      "hi": 68.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:csharp:dotnet_aot:max:strict-algo": {
+      "assurance": 59.5,
+      "lo": 54.1,
+      "hi": 65.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:csharp:dotnet_aot:opt:strict-algo": {
+      "assurance": 62.7,
+      "lo": 57.3,
+      "hi": 68.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:csharp:mono:dev:strict-algo": {
+      "assurance": 57.6,
+      "lo": 52.2,
+      "hi": 63.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:csharp:mono:opt:strict-algo": {
+      "assurance": 57.6,
+      "lo": 52.2,
+      "hi": 63.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:d:dmd:dev:strict-algo": {
       "assurance": 53.5,
       "lo": 42.0,
@@ -13750,6 +16305,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "spectralnorm:go:gccgo:dev:strict-algo": {
+      "assurance": 61.4,
+      "lo": 55.1,
+      "hi": 67.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:go:gccgo:max:strict-algo": {
+      "assurance": 58.5,
+      "lo": 52.2,
+      "hi": 64.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:go:gccgo:opt:strict-algo": {
+      "assurance": 61.4,
+      "lo": 55.1,
+      "hi": 67.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:go:go:dev:strict-algo": {
       "assurance": 61.8,
       "lo": 55.4,
@@ -13799,6 +16375,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "spectralnorm:go:tinygo:dev:strict-algo": {
+      "assurance": 60.1,
+      "lo": 53.8,
+      "hi": 66.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:go:tinygo:max:strict-algo": {
+      "assurance": 57.5,
+      "lo": 51.2,
+      "hi": 63.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:go:tinygo:opt:strict-algo": {
+      "assurance": 60.1,
+      "lo": 53.8,
+      "hi": 66.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:haskell:ghc:dev:strict-algo": {
       "assurance": 64.0,
       "lo": 58.8,
@@ -13825,6 +16422,41 @@
       "lo": 60.1,
       "hi": 70.1,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "spectralnorm:haskell:ghc_llvm:dev:strict-algo": {
+      "assurance": 63.6,
+      "lo": 58.5,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:haskell:ghc_llvm:max:strict-algo": {
+      "assurance": 60.2,
+      "lo": 55.1,
+      "hi": 65.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:haskell:ghc_llvm:opt:strict-algo": {
+      "assurance": 63.6,
+      "lo": 58.5,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:java:graalvm:dev:strict-algo": {
+      "assurance": 57.2,
+      "lo": 51.8,
+      "hi": 62.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:java:graalvm:opt:strict-algo": {
+      "assurance": 57.2,
+      "lo": 51.8,
+      "hi": 62.5,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "spectralnorm:java:jdk:dev:strict-algo": {
@@ -13860,6 +16492,20 @@
       "lo": 51.5,
       "hi": 61.5,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "spectralnorm:java:openj9:dev:strict-algo": {
+      "assurance": 57.2,
+      "lo": 51.9,
+      "hi": 62.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:java:openj9:opt:strict-algo": {
+      "assurance": 57.2,
+      "lo": 51.9,
+      "hi": 62.5,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "spectralnorm:julia:julia:opt:strict-algo": {
@@ -14072,6 +16718,27 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "spectralnorm:ocaml:oxcaml:dev:strict-algo": {
+      "assurance": 62.6,
+      "lo": 57.6,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:ocaml:oxcaml:max:strict-algo": {
+      "assurance": 59.5,
+      "lo": 54.4,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:ocaml:oxcaml:opt:strict-algo": {
+      "assurance": 62.6,
+      "lo": 57.6,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:python:cpython:opt:strict-algo": {
       "assurance": 64.8,
       "lo": 61.2,
@@ -14262,6 +16929,6 @@
       "is_formal_proof": false
     }
   },
-  "n_cells_scored": 1721,
-  "n_ai_reviewed_cells": 1177
+  "n_cells_scored": 2036,
+  "n_ai_reviewed_cells": 1492
 }
