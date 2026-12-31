@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6cbdc644e639d08cfc7a2816",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:php:php:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "1e65b92c0857066bc74b4bd612fd66ca1e1f4d23d2ef0125e9470d39dbcd897f",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Both coordinates and updates use the specified double operations and the comparison is strictly greater than four. Each row overwrites all its bytes, including a left-aligned partial byte, and PHP string copies preserve earlier rows."
+}

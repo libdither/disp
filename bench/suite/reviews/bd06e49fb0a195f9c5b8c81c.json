@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "bd06e49fb0a195f9c5b8c81c",
+  "model_id": "gemini-4-neon",
+  "case_id": "json_serde:perl:perl:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8dbf0c0cc2bd317448ecc89ccca36cbb550d7a0cd13ce1c72b1a85524a273589",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.08,
+  "confidence": 0.88,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 176,
+      "summary": "`fnv1a_64` relies on 64-bit Perl IV under `use integer` (with `no warnings 'portable'` on line 3); it would silently truncate to 32-bit on a 32-bit Perl build, though it is exact on 64-bit Linux Perl."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 37,
+      "summary": "`parse_string` uses `index($SRC, '\"', $start)` without handling backslash escapes, and `parse_value` (lines 97-115) does not validate literal characters or reject unexpected tokens; safe on all generated benchmark inputs."
+    }
+  ],
+  "rationale": "Properly implements the full strict-algo pipeline with a hand-written recursive-descent JSON parser preserving object key order, recursive AST walk, canonical serializer, roundtrip check, and 64-bit FNV-1a hash. Only minor 32-bit-Perl portability and general-JSON parser-strictness caveats apply."
+}

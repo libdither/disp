@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "f85c456fbb0d077049910a1f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:csharp:dotnet:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "csharp",
+  "backend": "dotnet",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "0a7a7b804e8fcd47e6993212d0e8dc32192abf09ccbe171e5dc31f7988c4540c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.19,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.17,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 69,
+      "summary": "N=2147483648 fails Int32 parsing and silently runs the default depth 10."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 39,
+      "summary": "At Int32.MaxValue the stretch depth overflows before construction."
+    }
+  ],
+  "rationale": "Using long for both counts and iterations covers practical depths and the harness emits one final result. The parser still substitutes a different workload on overflow, and the stretch increment is unchecked."
+}

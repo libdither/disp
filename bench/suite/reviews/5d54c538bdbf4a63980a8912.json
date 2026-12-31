@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "5d54c538bdbf4a63980a8912",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "spectralnorm:perl:perl:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "99aa6db71c7b51b5c728f3d46c7bf1b0285808d014fa502a1d9048544e890b7f",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.995,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.96,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 12,
+      "summary": "The forward product divides the vector element by the denominator directly, omitting rounding of the matrix entry before multiplication."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 27,
+      "summary": "At N=3 in the first transpose product, 0.6583333333333333 / 5 gives 0.13166666666666665 while multiplying by the rounded reciprocal gives 0.13166666666666668."
+    }
+  ],
+  "rationale": "Direct division changes the binary64 arithmetic of both matrix products. At N=3 the modeled norm is 1.2336445009884913 versus 1.233644500988491 with rounded reciprocals, though both print 1.233644501."
+}

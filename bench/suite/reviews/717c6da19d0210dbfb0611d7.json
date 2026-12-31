@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "717c6da19d0210dbfb0611d7",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "spectralnorm:dart:dart_aot:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "110489e4896cb1a85354a98545f9d7bec4b989bca20ff3481c5f1961e90eed81",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.12,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "When i+j=3037000500, the product exceeds signed 64-bit range before halving, making the matrix entry negative. This first becomes possible at N=1518500251."
+    }
+  ],
+  "rationale": "The separate temporary vector avoids aliasing and both products use the rounded reciprocal in the prescribed order. The denominator calculation can overflow at extreme dimensions before division by two."
+}

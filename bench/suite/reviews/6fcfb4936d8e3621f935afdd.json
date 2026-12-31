@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6fcfb4936d8e3621f935afdd",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:nim:nim:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "409a345f8cbcacd8f3a73f25f3310cb7bd748c19ace702b461f4a7d66f43f8da",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.07,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "multiply and addMultiple (line 26) cast carry to uint32 and assume factor < 2^32 so word * factor + carry fits in uint64; k >= 2^31 (infeasible ~600M digits) would overflow."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 19,
+      "summary": "addMultiple extends a to max(a.len, b.len) without trimming trailing zeros if called with factor == 0 and b.len > a.len; safe here since at k = 1 both biased and num have length 1 and factor >= 1 thereafter."
+    }
+  ],
+  "rationale": "The pure base-2^32 limb arithmetic and biased accumulator (acc + 3*num) algebraically match Gibbons' spigot while keeping all limbs non-negative, with exact 10-digit line padding. Only unreachable k >= 2^31 factor limits and a non-triggered helper invariant exist."
+}

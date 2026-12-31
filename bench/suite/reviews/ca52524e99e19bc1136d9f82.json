@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ca52524e99e19bc1136d9f82",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:cpp:clangpp:opt:strict-algo",
+  "task": "coro",
+  "lang": "cpp",
+  "backend": "clangpp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "d88b2056a1b9f9caf5f87e011d401969e19ed7b7190608bfd6c684858b40b19d",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "std::atoi(argv[1]) has UB on integer overflow and maps an empty argument \"\" to 0 rather than the default 100."
+    }
+  ],
+  "rationale": "The linked Stage filter chain implements McIlroy's prime sieve faithfully without sqrt shortcuts, uses uint64_t candidates, and iteratively unlinks head on exit to eliminate recursive ~unique_ptr stack overflow for large N. The only minor weakness is using std::atoi on argv[1], which lacks overflow/empty-string validation."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "03b182dd36dad81643687c40",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fasta:crystal:crystal:opt:strict-algo",
+  "task": "fasta",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3fafe5956dda6136067f87743d82ed5e907481322dbab92cfe70557f8ad5cb38",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.94,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 39,
+      "summary": "For N=429496730 the final section requires 2147483650 characters. Checked Int32 multiplication fails after the first two sections have been emitted."
+    }
+  ],
+  "rationale": "The 287-byte repeat, 60-byte wrapping, cumulative comparisons and carried seed match the oracle. The random generator fits Int32, but a valid section length can overflow before generation."
+}

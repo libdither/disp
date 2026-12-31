@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "fcda0f7b73d8e51af6134342",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "spectralnorm:nim:nim:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "bff1d41d3cd805b111e6e5001989487bc516979bd33776370d4b791f1aace4ef",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.07,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.069,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "At N=1518500251 the largest i+j is 3037000500. Multiplying by its successor exceeds signed 64-bit range before division by two."
+    }
+  ],
+  "rationale": "The matrix orientation, reciprocal before multiplication, summation order and ten iterations match the oracle with contraction disabled. Native integer indexing moves the triangular-product limit to an exceptionally large workload."
+}

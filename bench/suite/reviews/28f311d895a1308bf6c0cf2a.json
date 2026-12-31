@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "28f311d895a1308bf6c0cf2a",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "lru:fsharp:fsharp:opt:strict-algo",
+  "task": "lru",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c86fcf34b3f2333b4b3fad26c009eb9ddbaf38426c1c2f5a3a87aeb5922e0194",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.3,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 40,
+      "summary": "The loop obtains N through the int parser on line 21, so N=2,147,483,648 fails before any cache operation despite the uncapped positive input contract."
+    }
+  ],
+  "rationale": "The dictionary and linked list agree on promotions, replacements and evictions, and enumeration runs from most to least recent. The generator and checksum wrap correctly, but the operation count is limited to a signed int."
+}

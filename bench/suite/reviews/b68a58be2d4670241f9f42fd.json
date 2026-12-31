@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b68a58be2d4670241f9f42fd",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "spectralnorm:elixir:elixir:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7f1775be63b3a91006dd6d0bcf9bc3438e573930749156f2618f99433fc975be",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.013,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.012,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The triangular product is computed with arbitrary-precision integers before the reciprocal. Both matrix passes and the two dot products preserve index order. Each of ten rounds keeps the required penultimate vector, including for N=1."
+}

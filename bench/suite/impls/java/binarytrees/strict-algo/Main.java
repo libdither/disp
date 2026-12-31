@@ -8,11 +8,11 @@ public final class Main {
             this.right = right;
         }
 
-        int check() {
+        long check() {
             if (left == null) {
-                return 1;
+                return 1L;
             }
-            return 1 + left.check() + right.check();
+            return 1L + left.check() + right.check();
         }
     }
 
@@ -35,9 +35,9 @@ public final class Main {
         Node longLivedTree = build(maxDepth);
 
         for (int depth = minDepth; depth <= maxDepth; depth += 2) {
-            int iterations = 1 << (maxDepth - depth + minDepth);
-            int total = 0;
-            for (int i = 0; i < iterations; i++) {
+            long iterations = 1L << (maxDepth - depth + minDepth);
+            long total = 0L;
+            for (long i = 0; i < iterations; i++) {
                 total += build(depth).check();
             }
             sb.append(iterations).append("\t trees of depth ").append(depth)

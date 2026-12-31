@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "f3429e59bbeeae95a0af514a",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:kotlin:kotlinc:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "0bde1265d983cb830209a91e82e643e2208252bc3f400591fb24b93a51efc59c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "Node.check() returns 32-bit signed Int (and iters at line 25 uses 32-bit 1 shl shift), silently wrapping at max >= 30 (stretch depth 31 wraps check to -1; RAM-limited in practice, while sum at line 26 is properly Long)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "args.firstOrNull()?.toInt() throws NumberFormatException on an empty argument string instead of falling back to default 10."
+    }
+  ],
+  "rationale": "Allocates recursive Node objects, traverses recursively, uses 64-bit Long for sum (avoiding N=28 overflow), and emits exact LF tab-separated output. Only latent 32-bit check/iters width at max >= 30 and empty-arg parsing remain."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "dc15e61e32fd3ea2fe62ec47",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:fsharp:fsharp:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "74cc524e8d137e8025bcd1e482d0a0c3b36ed12c6b7fb2c02c54cf74bc59bea9",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "count uses 32-bit signed int (would wrap only above 2^31 digits, unreachable for O(N^2) spigot)."
+    }
+  ],
+  "rationale": "Implements Gibbons's spigot using arbitrary-precision bigint for acc/num/den/k, guards division with acc >= num > 0 so truncated division matches floor division, handles N <= 0, and formats 10-digit padded lines identically to the oracle."
+}

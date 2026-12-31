@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "f2ba2cca4a1570d5f3d39e4a",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "helloworld:php:php:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "30029032d1f6fc93bb71a64b9be38585d7db1bce2b791680f88a6e36b9b90ca4",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.002,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The returned literal has the required capitalization, space and LF. Both branches write it exactly once and optional timing goes to stderr."
+}

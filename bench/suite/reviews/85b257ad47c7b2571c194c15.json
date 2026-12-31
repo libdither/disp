@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "85b257ad47c7b2571c194c15",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:node:bun:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "64fb1fc1c96323c250414815101c61ccbdc084e3afb375f6166b39a5d3f44efa",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.026,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.024,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "At N=49 the depth-four accumulation exceeds safe integer precision, well beyond feasible stretch-tree allocation."
+    }
+  ],
+  "rationale": "The class-based builder creates both subtrees afresh and traverses them recursively. Exponentiation avoids the signed 32-bit shift limit, with exact totals at feasible tree sizes."
+}

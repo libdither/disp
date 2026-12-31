@@ -57,7 +57,9 @@ function solve(n) {
   }
 }
 
-const n = process.argv[2] !== undefined ? Number.parseInt(process.argv[2], 10) : 7;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? Number.parseInt(rawArg, 10) : 7;
+const n = Number.isInteger(parsed) ? parsed : 7;
 const iters = Number.parseInt(process.env.BENCH_ITERS ?? "0", 10);
 if (Number.isInteger(iters) && iters > 0) {
   let out = "";

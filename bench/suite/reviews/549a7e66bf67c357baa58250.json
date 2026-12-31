@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "549a7e66bf67c357baa58250",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:dart:dart_aot:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "eb27bf885fe4076f7468a4dbda0873f97dff53a176b31ce4f9fced0d5d0078c4",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 131,
+      "summary": "Only windows equal to the requested target increment a counter. The required hash map of all packed windows for each k is missing."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 75,
+      "summary": "Int32List wraps a base count at 2^31, corrupting sort order and percentages. A sequence longer than 4*(2^31-1) forces at least one such overflow."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 95,
+      "summary": "Pair counts likewise wrap when one pair occurs 2^31 times, before the percentage calculation."
+    }
+  ],
+  "rationale": "The rolling masks and target comparisons count overlapping hits correctly on typical inputs. The implementation skips full frequency tables for longer windows, and its short-window counters can wrap on large inputs."
+}

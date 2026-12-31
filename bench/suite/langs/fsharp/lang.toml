@@ -1,0 +1,102 @@
+id = "fsharp"
+label = "F#"
+family = "functional"
+safety_tier = 2
+runtime_kind = "jit"
+source_extensions = [".fs"]
+nix_shell = "fsharp"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bunsafe\\b",
+    "\\bfixed\\s*\\(",
+    "NativePtr",
+    "nativeptr",
+    "\\bextern\\b",
+    "Marshal\\.",
+    "DllImport",
+    "LibraryImport",
+    "System\\.Runtime\\.Intrinsics",
+    "System\\.Numerics\\.Vector",
+    "Async\\.Parallel",
+    "Array\\.Parallel",
+    "Parallel\\.For",
+    "Task\\.Run",
+    "new\\s+Thread\\b",
+    "ThreadPool\\.",
+    "Process\\.Start",
+    "System\\.Text\\.Json",
+]
+idiomatic_safe_ban = [
+    "\\bunsafe\\b",
+    "\\bfixed\\s*\\(",
+    "NativePtr",
+    "nativeptr",
+    "\\bextern\\b",
+    "Marshal\\.",
+    "DllImport",
+    "LibraryImport",
+    "Process\\.Start",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.fsharp]
+label = ".NET (F#)"
+binary = "dotnet"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["dotnet", "--version"]
+cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+
+[backends.fsharp.profiles.check]
+kind = "check"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/fsharp/build_fsharp.py", "check", "{out}", "{srcs}"]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.fsharp.profiles.dev]
+kind = "compile"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/fsharp/build_fsharp.py", "dev", "{out}", "{srcs}"]
+run_cmd = ["dotnet", "exec", "--additionalprobingpath", "{build_dir}", "{out}.dll"]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.fsharp.profiles.opt]
+kind = "compile"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/fsharp/build_fsharp.py", "opt", "{out}", "{srcs}"]
+run_cmd = ["dotnet", "exec", "--additionalprobingpath", "{build_dir}", "{out}.dll"]
+run_jit_warmup_cmd = ["dotnet", "exec", "--additionalprobingpath", "{build_dir}", "{out}.dll", "{task_args}"]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.fsharp.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2500000
+speculative_jit = true
+known_miscompile_class = "moderate"

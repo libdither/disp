@@ -1,0 +1,62 @@
+id = "perl"
+label = "Perl"
+family = "scripting"
+safety_tier = 1
+runtime_kind = "interp"
+source_extensions = [".pl", ".pm"]
+nix_shell = "perl"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "Math::GMP",
+    "Math::BigInt::GMP",
+    "Inline::C",
+    "FFI::",
+    "\\bsystem\\s*\\(",
+    "\\bexec\\s*\\(",
+    "\\bfork\\b",
+    "\\buse\\s+threads\\b",
+]
+idiomatic_safe_ban = [
+    "Math::GMP",
+    "Math::BigInt::GMP",
+    "Inline::C",
+    "FFI::",
+    "\\bsystem\\s*\\(",
+    "\\bexec\\s*\\(",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.perl]
+label = "Perl 5"
+binary = "perl"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["perl", "-v"]
+cache_env = {}
+
+[backends.perl.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 500000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.perl.profiles.check]
+kind = "check"
+build_cmd = ["perl", "-I", "{src_dir}", "-c", "{src}"]
+multi_build_cmd = ["sh", "-c", "dir=\"$1\"; shift; for f in \"$@\"; do perl -I\"$dir\" -c \"$f\" >/dev/null 2>&1 || exit 1; done", "--", "{src_dir}", "{srcs}"]
+
+[backends.perl.profiles.opt]
+kind = "interp"
+run_cmd = ["perl", "-I", "{src_dir}", "{src}"]

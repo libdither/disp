@@ -1,0 +1,4 @@
+entry = "Main.fs"
+sources = ["../../Benchmark.fs", "Main.fs"]
+tracks = ["strict-algo"]
+jit_harness = true

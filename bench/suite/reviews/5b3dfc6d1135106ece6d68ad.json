@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "5b3dfc6d1135106ece6d68ad",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:kotlin:kotlinc:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "2fe62d196c769d1c76b5532f3993847b622ae0aef29dd7749538d5f8d33665e0",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.16,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.16,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 54,
+      "summary": "The replacement chain uses standard JVM regex operations on strings, without the explicit alternating byte buffers prescribed by the strict track. No output discrepancy was identified on generated FASTA."
+    }
+  ],
+  "rationale": "The rolling matcher assigns the correct variant to every eight-base word and enforces nonoverlap per pattern. The five replacements preserve order and have simple bounded or delimiter-based matches on generated FASTA. The implementation uses the JVM regex engine and intermediate strings."
+}

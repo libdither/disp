@@ -87,14 +87,13 @@ function advance!(s::Vector{Float64}, steps::Int)
                 dz = zi - s[j + 2]
                 d2 = dx * dx + dy * dy + dz * dz
                 mag = DT / (d2 * sqrt(d2))
-                dmj = s[j + 6] * mag
-                dmi = mi * mag
-                s[i + 3] -= dx * dmj
-                s[i + 4] -= dy * dmj
-                s[i + 5] -= dz * dmj
-                s[j + 3] += dx * dmi
-                s[j + 4] += dy * dmi
-                s[j + 5] += dz * dmi
+                mj = s[j + 6]
+                s[i + 3] -= (dx * mj) * mag
+                s[i + 4] -= (dy * mj) * mag
+                s[i + 5] -= (dz * mj) * mag
+                s[j + 3] += (dx * mi) * mag
+                s[j + 4] += (dy * mi) * mag
+                s[j + 5] += (dz * mi) * mag
             end
         end
         for i in 1:7:29
@@ -114,7 +113,8 @@ function solve(steps::Int)::String
 end
 
 function run_main()
-    n = (length(ARGS) >= 1 && !isempty(ARGS[1])) ? parse(Int, ARGS[1]) : 1000
+    s_arg = length(ARGS) >= 1 ? strip(ARGS[1]) : ""
+    n = isempty(s_arg) ? 1000 : parse(Int, s_arg)
     raw_iters = get(ENV, "BENCH_ITERS", "")
     iters = something(tryparse(Int, raw_iters), 0)
     if iters > 0

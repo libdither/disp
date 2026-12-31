@@ -1,0 +1,3 @@
+entry = "Main.kt"
+sources = ["Main.kt"]
+tracks = ["strict-algo"]

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d6e05aaabacca349a4cda432",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:perl:perl:opt:strict-algo",
+  "task": "coro",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f9f866c7fa39d32de805e99d7619c1bcce663f8b114fe2a2d5d2b81d66111c30",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Represents the McIlroy prime sieve as a dynamically constructed linked chain of heap arrayref filter stages without any sqrt or bit-sieve shortcut, exits cleanly on n <= 0, and produces exact prime output."
+}

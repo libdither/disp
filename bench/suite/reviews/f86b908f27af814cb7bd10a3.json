@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "f86b908f27af814cb7bd10a3",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:kotlin:kotlinc:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "366b7656803f213b46cb40e0fb93a2ec6fc406e5699af6d31a742e8bb2c2bfc6",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.17,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.17,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "At k=1,073,741,824 the Int expression 2*k+1 wraps negative before toBigInteger. BigInteger size limits may stop this implementation earlier."
+    }
+  ],
+  "rationale": "The BigInteger updates and two-quotient check agree for ordinary inputs, including a short final line. The term factor is computed at fixed width before conversion, although the size of the growing denominator makes that limit remote."
+}

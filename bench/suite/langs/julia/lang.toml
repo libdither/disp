@@ -48,7 +48,7 @@ env = { JULIA_DEPOT_PATH = "{global_cache_dir}/julia", JULIA_NUM_THREADS = "1" }
 [backends.julia.profiles.opt]
 kind = "interp"
 run_cmd = ["julia", "--startup-file=no", "-O2", "{src}"]
-run_jit_warmup_cmd = ["julia", "--startup-file=no", "-O2", "{src}"]
+run_jit_warmup_cmd = ["julia", "--startup-file=no", "-O2", "{src}", "{task_args}"]
 env = { JULIA_DEPOT_PATH = "{global_cache_dir}/julia", JULIA_NUM_THREADS = "1" }
 
 [assurance]

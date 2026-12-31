@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "7018a4f99be1debc1af08537",
+  "model_id": "gemini-4-neon",
+  "case_id": "revcomp:lua:lua:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "lua",
+  "backend": "lua",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "9098ee57f2e1fb25f0abceba48a0d0fe4439419e1f74303f4561ce7e7a3ea8a6",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Lua revcomp implementation preserves every header verbatim (including LF/CRLF/CR/EOF), strips CR/LF from sequence bodies, translates all 32 IUB characters via COMP matching the oracle, and wraps output at 60 characters per line. Empty inputs, empty sections, and sequences without headers are handled cleanly."
+}

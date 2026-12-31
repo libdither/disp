@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "75189e009e0e500503648666",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:haskell:ghc:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "haskell",
+  "backend": "ghc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7a7d4a6c3da78c264567ec86970bd32ac93f526df9ccdf17f1173b15a4c88ff4",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The strict Tree representation with -fno-cse, -fno-full-laziness, NOINLINE makeTree, and per-node seeds guarantees genuine tree node allocation and prevents GHC sharing/hoisting while keeping longLived alive across the depth loop. Output formatting and empty/whitespace arg defaults match the CLBG oracle."
+}

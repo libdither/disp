@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ec94dd82455d41b4733468e8",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:perl:perl:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "054ae78a876c927543a5362dd6a03d18dae8642c9eaa5f7a87c92e9dcc24fd64",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.05,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "Uses pure-Perl base-2^28 limbs under `use integer` (rather than base-2^32) so 56-bit 2-limb quotient estimates and limb multiplications fit in 64-bit signed IV; requires 64-bit Perl and would overflow on 32-bit Perl."
+    }
+  ],
+  "rationale": "Sound pure-Perl arbitrary-precision Gibbons spigot with no C-FFI/GMP dependency, verified quotient-estimate correction loops, exact `rem + num < den` digit-agreement test, and accurate 10-column right-padded output."
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6fe6fbb7c7101835fd7cbfc5",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:d:dmd:opt:idiomatic-safe",
+  "task": "nbody",
+  "lang": "d",
+  "backend": "dmd",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "06f640e81040ffcaf0bdaa49fc005ce804f4db66b09bec5cf1b006ee2ff35964",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.038,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "All five entries of each array are initialized, with the same scaling factors as the oracle. The scalar products retain their grouping and each unordered pair updates both velocities before drift."
+}

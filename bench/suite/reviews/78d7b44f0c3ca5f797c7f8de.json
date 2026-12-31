@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "78d7b44f0c3ca5f797c7f8de",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:crystal:crystal:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "9fea4f6a35e8910dda8b0a58ad9517530df04629254bd74db445bfd72ed7b73b",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.78,
+  "confidence": 0.94,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.15,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.78,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 6,
+      "summary": "s = i + j is Int32, so s * (s + 1) overflows Int32::MAX (2,147,483,647) once s >= 46,341 (reachable at N >= 23,172, using < 1 MiB RAM), crashing with OverflowError."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "Crystal build flags do not explicitly disable FMA contraction (-ffp-contract=off), relying on LLVM's default non-contracting IR for strict IEEE-754 parity."
+    }
+  ],
+  "rationale": "While the matrix-vector product formula, transpose handling, and IEEE-754 evaluation order match the oracle for small N, line 6 evaluates s * (s + 1) in 32-bit signed Int32. This deterministically crashes with OverflowError for all N >= 23,172\u2014a realistic input size requiring under 1 MiB of memory."
+}

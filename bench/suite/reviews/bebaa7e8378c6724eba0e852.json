@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "bebaa7e8378c6724eba0e852",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:php:php:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "bda321367c80f1bef3812223668a7aace4136703a54bcdb5c30efc350f0f3da5",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.18,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 8,
+      "summary": "Computes `$u[$j] / denom` (single IEEE-754 division) instead of the oracle's `(1.0 / denom) * u[j]` (reciprocal then multiply), introducing up to 1-ULP floating-point divergence (2.22e-16 at N=10) that can flip the 9th decimal digit near rounding midpoints."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 21,
+      "summary": "Same single-division vs reciprocal-multiply IEEE-754 rounding discrepancy in `mul_atv`."
+    }
+  ],
+  "rationale": "Matrix indexing, 10 power iterations, and `%.9f` formatting match the oracle, but replacing `(1.0 / denom) * u[j]` with `u[j] / denom` in `mul_av` and `mul_atv` alters IEEE-754 rounding by up to 1 ULP, risking a 9th-digit mismatch near rounding midpoints."
+}

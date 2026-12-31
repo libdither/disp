@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "876be499af1db4fee4e5bbb7",
+  "model_id": "gemini-4-neon",
+  "case_id": "revcomp:crystal:crystal:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f170daccb37bb063c5617f935d95470e86331cf656bdc0e8e651ea2de646ef40",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "Reads all stdin into a single String/Slice (Int32-indexed), limiting input size to < 2 GiB, though all FASTA header/CRLF/60-col edge cases match the oracle."
+    }
+  ],
+  "rationale": "The 16-code case-insensitive complement table, verbatim header echoing, CR/LF line splitting, empty/multiple-of-60 flushing, and 60-character output wrapping match the oracle exactly across all edge cases."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "40600a0641a0aab38f64d615",
+  "model_id": "gemini-4-neon",
+  "case_id": "spectralnorm:fsharp:fsharp:opt:strict-algo",
+  "task": "spectralnorm",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3f44a0301d42989a2adc76e729ee94d050d5c99adae9abc45d03ee8181370f89",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.45,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.45,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 28,
+      "summary": "k * (k + 1) uses unchecked 32-bit signed int; for N >= 23,172 (only ~370 KB RAM), max k = 2*(N-1) >= 46,342 causes k*(k+1) to silently overflow Int32 and wrap negative, corrupting A(i, j) and the spectral norm."
+    }
+  ],
+  "rationale": "Matches the oracle's IEEE-754 evaluation order and invariant-culture formatting for N <= 23,171 (including standard CLBG N=5500). However, unchecked 32-bit signed int arithmetic in k*(k+1) at line 28 causes silent wraparound corruption starting at an easily reachable N = 23,172."
+}

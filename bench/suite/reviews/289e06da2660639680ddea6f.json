@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "289e06da2660639680ddea6f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:kotlin:kotlinc:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "0bde1265d983cb830209a91e82e643e2208252bc3f400591fb24b93a51efc59c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.987,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.987,
+    "edge_cases": 0.93,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 15,
+      "summary": "At N=30 the stretch check returns Int -1 instead of 4,294,967,295 for depth 31."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 26,
+      "summary": "At N=31 the depth-4 repeat count becomes Int.MIN_VALUE instead of 2,147,483,648."
+    }
+  ],
+  "rationale": "The builder creates both children together, so the forced right-child access is safe. The Long sum cannot repair overflow inside check or in the shift used for repeat. Those limits matter only for very large allocated trees."
+}

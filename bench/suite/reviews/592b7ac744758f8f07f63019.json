@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "592b7ac744758f8f07f63019",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:elixir:elixir:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "321b895dbc57289402fe4b4b534abeb7493e85fe1dfdd91f463bbd991717d87c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Benchmark.number calls String.to_integer(arg) without trimming or empty-string fallback, raising ArgumentError if an empty string arg is passed (unlike oracle's strip/default)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "System.get_env(\"BENCH_ITERS\", \"0\") returns \"\" if BENCH_ITERS is set to empty string, raising ArgumentError in String.to_integer."
+    }
+  ],
+  "rationale": "Allocates distinct binary tree tuples with unique leaf indices (preventing BEAM term sharing), recursively traverses them, uses arbitrary-precision integers (no overflow), and matches CLBG depth bounds and tab formatting exactly. Only minor CLI/env empty-string parsing edges exist."
+}

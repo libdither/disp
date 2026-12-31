@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "585ed917d26520fa88746f5f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:disp:disp:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "b24a930bb486342d7d6daef00893cef81814c49d9f758775a1cb5f6e97d02bdb",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The packed stems and masks represent the exact forward and reversed variant positions. Each variant tracks its own end offset, and invalid bases reset the rolling window. The two buffers cover the third pass's maximum three-for-two expansion and the last scan requires a nonempty bar-delimited run."
+}

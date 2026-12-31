@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "dfb65620be4a9c63c5f55894",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "merkletrees:elixir:elixir:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "dbf9d5294937d9966fbd0360451f92d2f947b9197730cce6b26e64fed33ecee6",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.045,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.044,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 37,
+      "summary": "For depth above 64 an index may exceed 64 bits. Its high bits enter the first right shift before masking, whereas the oracle masks the salted index first."
+    }
+  ],
+  "rationale": "The tree is fully materialized and a separate traversal checks each branch, including propagation of failed child counts. The rotate and both multiplications keep the correct low 64 bits for feasible depths. Unbounded leaf indices differ from the oracle only beyond a physically realizable full tree."
+}

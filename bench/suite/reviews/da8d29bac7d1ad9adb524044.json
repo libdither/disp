@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "da8d29bac7d1ad9adb524044",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:dart:dart_aot:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7a5b1189f57cc95dfe3a76f2e5eedee5a852042391a454450de0684d6d3a635c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.35,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.35,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 10,
+      "summary": "makeTree returns compile-time canonicalized `const Node(null, null)` for every leaf, eliminating heap allocation for all 2^d leaf nodes (~50% of the tree) despite the strict-algo rule requiring actual memory allocation of tree nodes."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 55,
+      "summary": "Optional BENCH_ITERS timing `(sw.elapsedTicks * 1000000000) ~/ freq` can overflow 64-bit signed int if a single iteration runs longer than ~9.2s on a 1 GHz stopwatch clock, clamping ITER_NS to 1."
+    }
+  ],
+  "rationale": "Outputs, depth schedule, and recursive checkTree traversal match the oracle exactly, and internal nodes are heap-allocated. However, returning `const Node(null, null)` canonicalizes all leaf nodes into a single compile-time constant, skipping half of all tree-node allocations in an allocation benchmark."
+}

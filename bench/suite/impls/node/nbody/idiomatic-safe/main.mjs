@@ -99,14 +99,12 @@ function advance(bodies, steps) {
         const dz = bi.z - bj.z;
         const d2 = dx * dx + dy * dy + dz * dz;
         const mag = DT / (d2 * Math.sqrt(d2));
-        const dmj = bj.mass * mag;
-        const dmi = bi.mass * mag;
-        bi.vx -= dx * dmj;
-        bi.vy -= dy * dmj;
-        bi.vz -= dz * dmj;
-        bj.vx += dx * dmi;
-        bj.vy += dy * dmi;
-        bj.vz += dz * dmi;
+        bi.vx -= (dx * bj.mass) * mag;
+        bi.vy -= (dy * bj.mass) * mag;
+        bi.vz -= (dz * bj.mass) * mag;
+        bj.vx += (dx * bi.mass) * mag;
+        bj.vy += (dy * bi.mass) * mag;
+        bj.vz += (dz * bi.mass) * mag;
       }
     }
     for (const b of bodies) {
@@ -125,7 +123,9 @@ function solve(steps) {
   return `${e0.toFixed(9)}\n${e1.toFixed(9)}\n`;
 }
 
-const n = process.argv[2] !== undefined ? Number.parseInt(process.argv[2], 10) : 1000;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? Number.parseInt(rawArg, 10) : 1000;
+const n = Number.isInteger(parsed) && parsed >= 0 ? parsed : 1000;
 const iters = Number.parseInt(process.env.BENCH_ITERS ?? "0", 10);
 if (Number.isInteger(iters) && iters > 0) {
   let out = "";

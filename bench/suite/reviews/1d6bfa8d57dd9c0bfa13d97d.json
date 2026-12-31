@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1d6bfa8d57dd9c0bfa13d97d",
+  "model_id": "gemini-4-neon",
+  "case_id": "helloworld:nim:nim:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6d77ed1035626283745e54a786465c22cfb6be378db942a35fdd348108b7961e",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "A single echo statement writes the exact 13 ASCII bytes 'Hello world!\\n', ignores CLI arguments, and exits cleanly with status 0."
+}

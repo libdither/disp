@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "4a8b9f8ebe14d3e9b613120c",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:nim:nim:opt:strict-algo",
+  "task": "nbody",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ef4ed938eab692628c832df567b71cee75c81c71c2a8e3b7d738afc2dd5bdca4",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.006,
+  "confidence": 0.982,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All planetary literals match, and each momentum and energy sum visits bodies in oracle order. Velocity updates leave coordinates intact until the position pass, contraction is disabled, and zero steps produce two equal nine-place energies."
+}

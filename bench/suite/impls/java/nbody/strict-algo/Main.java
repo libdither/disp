@@ -1,4 +1,5 @@
-import java.util.Locale;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 public final class Main {
     private static final double PI = 3.141592653589793;
@@ -62,13 +63,13 @@ public final class Main {
                 double dist = Math.sqrt(dSq);
                 double mag = dt / (dSq * dist);
 
-                bi.vx -= dx * bj.mass * mag;
-                bi.vy -= dy * bj.mass * mag;
-                bi.vz -= dz * bj.mass * mag;
+                bi.vx -= (dx * bj.mass) * mag;
+                bi.vy -= (dy * bj.mass) * mag;
+                bi.vz -= (dz * bj.mass) * mag;
 
-                bj.vx += dx * bi.mass * mag;
-                bj.vy += dy * bi.mass * mag;
-                bj.vz += dz * bi.mass * mag;
+                bj.vx += (dx * bi.mass) * mag;
+                bj.vy += (dy * bi.mass) * mag;
+                bj.vz += (dz * bi.mass) * mag;
             }
         }
         for (int i = 0; i < 5; i++) {
@@ -79,7 +80,14 @@ public final class Main {
         }
     }
 
-    private static String solve(int n) {
+    private static String fmtFixed9(double v) {
+        if (v == 0.0 && Double.doubleToRawLongBits(v) < 0) {
+            return "-0.000000000";
+        }
+        return new BigDecimal(v).setScale(9, RoundingMode.HALF_EVEN).toPlainString();
+    }
+
+    private static String solve(long n) {
         Body[] bodies = new Body[] {
             new Body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, SOLAR_MASS),
             new Body(
@@ -122,18 +130,18 @@ public final class Main {
 
         offsetMomentum(bodies);
         double e0 = energy(bodies);
-        for (int i = 0; i < n; i++) {
+        for (long i = 0; i < n; i++) {
             advance(bodies, 0.01);
         }
         double e1 = energy(bodies);
-        return String.format(Locale.ROOT, "%.9f\n%.9f\n", e0, e1);
+        return fmtFixed9(e0) + "\n" + fmtFixed9(e1) + "\n";
     }
 
     public static void main(String[] args) {
-        int n = 1000;
-        if (args.length > 0 && !args[0].isEmpty()) {
+        long n = 1000;
+        if (args.length > 0 && !args[0].trim().isEmpty()) {
             try {
-                int v = Integer.parseInt(args[0]);
+                long v = Long.parseLong(args[0].trim());
                 if (v >= 0) n = v;
             } catch (NumberFormatException ignored) {
             }

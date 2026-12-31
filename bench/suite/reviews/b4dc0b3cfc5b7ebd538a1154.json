@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b4dc0b3cfc5b7ebd538a1154",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:php:php:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ffb945009432112504c2b648eb211113440ae00c8bdc8fbe33573748d5504035",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.018,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.017,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 37,
+      "summary": "At N=59 the depth-four sum exceeds PHP_INT_MAX on 64-bit PHP and promotes to floating point, although the stretch tree already precludes this run."
+    }
+  ],
+  "rationale": "Each constructor call creates a fresh node and both recursive branches contribute to each check. The held tree survives the loop and the exact output layout matches. Numeric limits occur far beyond feasible allocations."
+}

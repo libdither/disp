@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "fbb250905833d0296f37712b",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:nim:nim:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "409a345f8cbcacd8f3a73f25f3310cb7bd748c19ace702b461f4a7d66f43f8da",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.115,
+  "confidence": 0.955,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.113,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 13,
+      "summary": "At k=2147483648, 2*k+1 exceeds 32 bits. A limb product plus carry is no longer guaranteed to fit uint64, and line 16 can append only one carry word."
+    }
+  ],
+  "rationale": "The biased accumulator and remainder test are algebraically equivalent to the two oracle divisions. Sequence value copies isolate trial changes and subtraction trims high zero limbs. The single-word multiplier eventually exceeds its supported width."
+}

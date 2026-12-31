@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "30c5b266fce717def0cc535a",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fasta:php:php:opt:strict-algo",
+  "task": "fasta",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f834f2878935992144bb43b874ff6f6ea4cc239e54532ec5bbd7fb1efa4ff8aa",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The lookup tables reproduce the cumulative cutoffs and the seed passes by reference into the last section. The 61-byte line and separate tail produce the prescribed wrapping, including exact multiples of 60."
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "124b6680c3e7ec632f147258",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "coro:cpp:clangpp:opt:strict-algo",
+  "task": "coro",
+  "lang": "cpp",
+  "backend": "clangpp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "d88b2056a1b9f9caf5f87e011d401969e19ed7b7190608bfd6c684858b40b19d",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.98,
+    "numeric_overflow_fp": 0.95,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 17,
+      "summary": "atoi has undefined behavior for N=2147483648 on the target with 32-bit int. The subsequent sign test cannot protect the conversion."
+    }
+  ],
+  "rationale": "The filter chain tests earlier primes in insertion order, and moving out each successor makes destruction iterative. A valid decimal count outside int range still reaches an undefined conversion before any allocation."
+}

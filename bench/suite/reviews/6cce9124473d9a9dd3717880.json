@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6cce9124473d9a9dd3717880",
+  "model_id": "gemini-4-neon",
+  "case_id": "knucleotide:elixir:elixir:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c47736566fda1e5bb51d979f8c1e2854d0ce3b6bf26a1a1c2e9ef5c0084d9a63",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.24,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 76,
+      "summary": ":binary.split(input, \">THREE\") matches '>THREE' anywhere in stdin rather than anchored at line start (and line 78 splits on any '>'), and raises MatchError if '>THREE' or its trailing newline is absent."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 79,
+      "summary": "Sequence filtering only strips '\\n' and '\\r' (unlike oracle's ln.strip() which strips spaces/tabs), so any space, tab, or non-ACGT byte in >THREE crashes base/1 (lines 25-28) with FunctionClauseError."
+    }
+  ],
+  "rationale": "The 1-mer/2-mer frequency arrays, half-up integer percentages, lexicographic tie-breaking, and rolling 2-bit k-mer map counts are exact with arbitrary-precision ints. However, >THREE extraction is unanchored and crashes on missing headers or any whitespace/non-ACGT characters."
+}

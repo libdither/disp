@@ -1,6 +1,6 @@
 function solve(n) {
   const header = Buffer.from(`P4\n${n} ${n}\n`, "ascii");
-  const rowBytes = (n + 7) >> 3;
+  const rowBytes = Math.ceil(n / 8);
   const out = Buffer.allocUnsafe(header.length + n * rowBytes);
   header.copy(out, 0);
 
@@ -48,7 +48,9 @@ function solve(n) {
   return out;
 }
 
-const n = process.argv[2] !== undefined ? parseInt(process.argv[2], 10) : 200;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? parseInt(rawArg, 10) : 200;
+const n = Number.isInteger(parsed) && parsed >= 1 ? parsed : 200;
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

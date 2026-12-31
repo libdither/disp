@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8677f3871bfc7a985d9516d5",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:haskell:ghc:opt:strict-algo",
+  "task": "nbody",
+  "lang": "haskell",
+  "backend": "ghc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8350c72fc80ff83161003d78cc6d11de8149b35ad377e6b5e830e92a3df2de0b",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.17,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 179,
+      "summary": "On 64-bit GHC, reading 18446744073709551616 as Int wraps to zero and skips every step."
+    }
+  ],
+  "rationale": "The mutable array accesses stay within the 35 initialized entries and both energies are evaluated around the step loop. Rational rounding matches the oracle for finite doubles, although the input conversion can wrap."
+}

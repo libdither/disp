@@ -181,8 +181,8 @@ function sub4(src, len, dst) {
         dst[o++] = 124;
         i = j + 1;
       } else {
-        dst[o++] = c0;
-        i++;
+        while (i < len) dst[o++] = src[i++];
+        break;
       }
     } else {
       dst[o++] = c0;
@@ -205,8 +205,8 @@ function sub5(src, len, dst) {
         dst[o++] = 45;
         i = j + 1;
       } else {
-        dst[o++] = c0;
-        i++;
+        while (i < len) dst[o++] = src[i++];
+        break;
       }
     } else {
       dst[o++] = c0;

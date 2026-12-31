@@ -1,0 +1,66 @@
+id = "crystal"
+label = "Crystal"
+family = "compiled-gc"
+safety_tier = 2
+runtime_kind = "aot"
+source_extensions = [".cr"]
+nix_shell = "crystal"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "gc-safe-races"
+
+[policy]
+strict_algo_ban = ["\\b(asm|pointerof|uninitialized|unsafe_\\w+|to_unsafe|Thread|Process|BigInt|LibGMP|Regex|JSON)\\b", "^\\s*(lib|fun)\\s+"]
+idiomatic_safe_ban = ["\\b(asm|pointerof|uninitialized|unsafe_\\w+|to_unsafe|Thread|Process|BigInt|LibGMP)\\b", "^\\s*(lib|fun)\\s+"]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "libpthread\\.so", "libdl\\.so", "libgcc_s\\.so", "libgc\\.so", "libpcre2-8\\.so", "libevent\\.so", "libevent_core\\.so", "libevent_pthreads\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "libpthread\\.so", "libdl\\.so", "libgcc_s\\.so", "libgc\\.so", "libpcre2-8\\.so", "libevent\\.so", "libevent_core\\.so", "libevent_pthreads\\.so", "ld-linux", "linux-vdso"]
+
+[backends.crystal]
+label = "Crystal (LLVM)"
+binary = "crystal"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["crystal", "--version"]
+cache_env = { CRYSTAL_CACHE_DIR = "{build_dir}/crystal-cache" }
+
+[backends.crystal.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3400000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.crystal.profiles.check]
+kind = "check"
+build_cmd = ["crystal", "build", "--no-codegen", "{src}"]
+multi_build_cmd = ["crystal", "build", "--no-codegen", "{src}"]
+
+[backends.crystal.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["crystal", "build", "--threads", "2", "-o", "{out}", "{src}"]
+multi_build_cmd = ["crystal", "build", "--threads", "2", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.crystal.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["crystal", "build", "--threads", "2", "--release", "--no-debug", "-o", "{out}", "{src}"]
+multi_build_cmd = ["crystal", "build", "--threads", "2", "--release", "--no-debug", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.crystal.profiles.max]
+kind = "compile"
+ub_checks_enabled = "full"
+aggressive_opt = true
+build_cmd = ["crystal", "build", "--threads", "2", "--release", "--no-debug", "--mcpu=native", "-o", "{out}", "{src}"]
+multi_build_cmd = ["crystal", "build", "--threads", "2", "--release", "--no-debug", "--mcpu=native", "-o", "{out}", "{src}"]
+run_cmd = ["{out}"]

@@ -50,7 +50,12 @@ function extractThree(input) {
       input[idx + 5] === 69
     ) {
       const nl = input.indexOf(10, idx + 6);
-      start = nl === -1 ? len : nl + 1;
+      const cr = input.indexOf(13, idx + 6);
+      if (cr !== -1 && (nl === -1 || cr < nl)) {
+        start = cr + 1 < len && input[cr + 1] === 10 ? cr + 2 : cr + 1;
+      } else {
+        start = nl === -1 ? len : nl + 1;
+      }
       break;
     }
     pos = idx + 1;

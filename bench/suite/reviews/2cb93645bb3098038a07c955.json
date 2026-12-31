@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "2cb93645bb3098038a07c955",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:c:clang:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "c",
+  "backend": "clang",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "05341263f1f97975dc385c09d886f76a5efe22da5fa2a3e02244940886918659",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.035,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.033,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 70,
+      "summary": "At depth parameter N=60 the depth-four sum would be 31 \u00d7 2^60, beyond uint64_t, but the preceding stretch allocation is infeasible."
+    }
+  ],
+  "rationale": "The construction initializes both links, and postorder freeing releases each node once. The depth guard protects the shift, and aggregate wrap would require a stretch tree larger than addressable memory."
+}

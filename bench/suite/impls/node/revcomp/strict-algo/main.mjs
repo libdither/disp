@@ -45,12 +45,15 @@ function solve(input) {
     if (idx > bodyStart) {
       outPos = flushRevComp(input, bodyStart, idx, out, outPos);
     }
-    let hEnd = input.indexOf(10, idx + 1);
-    if (hEnd === -1) {
-      const cr = input.indexOf(13, idx + 1);
-      hEnd = cr === -1 ? len : cr + 1;
+    const nl = input.indexOf(10, idx + 1);
+    const cr = input.indexOf(13, idx + 1);
+    let hEnd;
+    if (cr !== -1 && (nl === -1 || cr < nl)) {
+      hEnd = cr + 1 < len && input[cr + 1] === 10 ? cr + 2 : cr + 1;
+    } else if (nl !== -1) {
+      hEnd = nl + 1;
     } else {
-      hEnd += 1;
+      hEnd = len;
     }
     input.copy(out, outPos, idx, hEnd);
     outPos += hEnd - idx;

@@ -1,0 +1,108 @@
+// Pure ordinary Disp CLBG `pidigits` (Gibbons spigot over stdlib `BigInt` + multi-buffer CPR)
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw open use raw "lib/bigint.disp"
+raw let eff_bind := IO.bind
+
+raw let add_signed := {acc, alen, aneg, rhs, rlen, rneg} =>
+	if (U64.eq(aneg, rneg)) {
+		let (al1, acc1) := BigInt.add_into(acc, alen, rhs, rlen)
+		((al1, if (U64.is_zero(al1)) { 0u } else { aneg }), acc1)
+	} else if (BigInt.lt(acc, alen, rhs, rlen)) {
+		let (al1, acc1) := BigInt.sub_rev_into(acc, alen, rhs, rlen)
+		((al1, if (U64.is_zero(al1)) { 0u } else { rneg }), acc1)
+	} else {
+		let (al1, acc1) := BigInt.sub_into(acc, alen, rhs, rlen)
+		((al1, if (U64.is_zero(al1)) { 0u } else { aneg }), acc1)
+	}
+
+raw let extract_digit := {acc, alen, den, dlen, num, nlen, tmp, nth} => {
+	let (tl1, tmp1) := BigInt.copy_mul_u64(num, nlen, tmp, nth)
+	let (tl2, tmp2) := BigInt.add_into(tmp1, tl1, acc, alen)
+	BigInt.div_small(tmp2, tl2, den, dlen)
+}
+
+raw let format_row := {line_rev, pad_n, count} =>
+	raw_str_concat([raw_rev(line_rev), Bytes.repeat_char(pad_n, 32), [9, 58], Bytes.u64_to_str(count), [10]])
+
+raw let rec pi_loop := {acc, alen, aneg, den, dlen, num, nlen, tmp, k, n, out_st} => {
+	let k1 := k + 1u
+	let k21 := k1 * 2u + 1u
+	let (tl0, tmp0) := BigInt.copy_mul_u64(num, nlen, tmp, 2u)
+	let (sa0, acc0) := add_signed(acc, alen, aneg, tmp0, tl0, 0u)
+	let (al0, an0) := sa0
+	let (al1, acc1) := BigInt.mul_u64(acc0, al0, k21)
+	let an1 := if (U64.is_zero(al1)) { 0u } else { an0 }
+	let (dl1, den1) := BigInt.mul_u64(den, dlen, k21)
+	let (nl1, num1) := BigInt.mul_u64(num, nlen, k1)
+	if (not(U64.is_zero(an1)) || BigInt.lt(acc1, al1, num1, nl1)) {
+		pi_loop(acc1, al1, an1, den1, dl1, num1, nl1, tmp0, k1, n, out_st)
+	} else {
+		let (d3, tmp1) := extract_digit(acc1, al1, den1, dl1, num1, nl1, tmp0, 3u)
+		let (d4, tmp2) := extract_digit(acc1, al1, den1, dl1, num1, nl1, tmp1, 4u)
+		if (not(U64.eq(d3, d4))) {
+			pi_loop(acc1, al1, an1, den1, dl1, num1, nl1, tmp2, k1, n, out_st)
+		} else {
+			let (i_b, col_b, line_rev, out_rev) := out_st
+			let i1 := i_b + 1u
+			let col1 := col_b + 1u
+			let line1 := [raw_nat_add(48, U64.to_nat(d3)), ...line_rev]
+			let (tl3, tmp3) := BigInt.copy_mul_u64(den1, dl1, tmp2, d3)
+			let (sa2, acc2) := add_signed(acc1, al1, an1, tmp3, tl3, 1u)
+			let (al2, an2) := sa2
+			let (al3, acc3) := BigInt.mul_u64(acc2, al2, 10u)
+			let an3 := if (U64.is_zero(al3)) { 0u } else { an2 }
+			let (nl2, num2) := BigInt.mul_u64(num1, nl1, 10u)
+			if (U64.eq(i1, n)) {
+				raw_str_concat(raw_rev([format_row(line1, 10u - col1, i1), ...out_rev]))
+			} else if (U64.eq(col1, 10u)) {
+				let row := format_row(line1, 0u, i1)
+				pi_loop(acc3, al3, an3, den1, dl1, num2, nl2, tmp3, k1, n, (i1, 0u, [], [row, ...out_rev]))
+			} else {
+				pi_loop(acc3, al3, an3, den1, dl1, num2, nl2, tmp3, k1, n, (i1, col1, line1, out_rev))
+			}
+		}
+	}
+}
+
+raw let rec bit_len := {x, acc} =>
+	if (U64.is_zero(x)) { acc }
+	else { bit_len(U64.shr_u(x, 1u), acc + 1u) }
+
+// Safe Theta(N log N) base-2^32 limb bound for (2k+1)!! with k <= ~3.4*N.
+raw let pi_limb_cap := {n} => {
+	let k_est := n * 4u + 128u
+	let bits := bit_len(k_est * 2u + 1u, 1u)
+	(k_est * bits) / 32u + 128u
+}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	if (U64.is_zero(n)) { "" }
+	else {
+		let cap := pi_limb_cap(n)
+		BigInt.with_cap(cap, {acc} =>
+			BigInt.with_cap(cap, {den} =>
+				BigInt.with_cap(cap, {num} =>
+					BigInt.with_cap(cap, {tmp} => {
+						let den1 := Array.set(den, 0u, 1u)
+						let num1 := Array.set(num, 0u, 1u)
+						pi_loop(acc, 0u, 0u, den1, 1u, num1, 1u, tmp, 0u, n, (0u, 0u, [], []))
+					})
+				)
+			)
+		)
+	}
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil || args.head.is_nil) { "30" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

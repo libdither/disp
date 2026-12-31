@@ -12,7 +12,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     const inv_n: f64 = 2.0 / @as(f64, @floatFromInt(n));
-    const row_bytes: usize = (n + 7) / 8;
+    const row_bytes: usize = (n / 8) + @intFromBool((n % 8) != 0);
     const row = try allocator.alloc(u8, row_bytes);
     defer allocator.free(row);
 

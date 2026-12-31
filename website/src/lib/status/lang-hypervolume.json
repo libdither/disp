@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T02:21:52.627Z",
+  "generatedAt": "2026-12-31T03:24:44.812Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -176,7 +176,7 @@
       "dims": 3,
       "axes": "Throughput (req/s) × Avg Latency × Max Tail Latency",
       "plain": "High-concurrency HTTP servers and database queries under load on TechEmpower's 28-core cluster (external domain).",
-      "source": "TechEmpower Round 23 ph.json (692 realistic frameworks · json, fortune, db)",
+      "source": "TechEmpower Round 23 ph.json (761 realistic frameworks · json, fortune, db)",
       "sourceUrl": "https://www.techempower.com/benchmarks/#section=data-r23"
     },
     {
@@ -1362,8 +1362,8 @@
   "assuranceMeta": {
     "modelVersion": "v1",
     "calibrationPresent": true,
-    "nCellsScored": 2036,
-    "nAiReviewedCells": 1492,
+    "nCellsScored": 2306,
+    "nAiReviewedCells": 1780,
     "calibration": {
       "nCases": 50,
       "panelBrierCal": 0.0147,
@@ -1422,19 +1422,19 @@
       "id": "c",
       "label": "C (gcc/clang/tcc)",
       "family": "systems",
-      "assurance": 44.5,
-      "assuranceLo": 35.8,
-      "assuranceHi": 53.2,
+      "assurance": 48.9,
+      "assuranceLo": 42.3,
+      "assuranceHi": 55.4,
       "assuranceRangeLo": 29.6,
-      "assuranceRangeHi": 53.2,
+      "assuranceRangeHi": 55.4,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Manual memory, signed-int & pointer UB allowed (GCC/Clang/TCC)",
       "assuranceBreakdown": {
         "lang": 37.2,
-        "compiler": 73.5,
+        "compiler": 73.6,
         "verification": 62,
-        "aiAudit": 88.4,
-        "raterAgreement": 0.593
+        "aiAudit": 95.6,
+        "raterAgreement": 0.746
       },
       "isDisp": false,
       "isIdeal": false,
@@ -1528,7 +1528,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 45",
+          "subline": "Assurance 49",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -1594,28 +1594,24 @@
         ],
         "frontierPA": [
           [
-            44,
+            46.1,
             88.5
           ],
           [
-            45.1,
-            88.3
+            48.1,
+            88
           ],
           [
-            45.3,
-            88.1
+            48.6,
+            87.6
           ],
           [
-            46.2,
-            86.5
+            49.6,
+            85.9
           ],
           [
-            46.7,
-            85.6
-          ],
-          [
-            46.8,
-            84.8
+            50,
+            85
           ]
         ],
         "bestPerf": 88.5
@@ -1879,10 +1875,10 @@
         },
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 95.3,
+          "hv": 95.2,
           "primaryVal": 3118331,
           "primaryDisplay": "3.12M/s",
-          "secondaryDisplay": "0.1 ms avg · 4.4 ms tail",
+          "secondaryDisplay": "0.2 ms avg · 4.4 ms tail",
           "latAvgMs": 0.15,
           "latMaxMs": 4.37,
           "variant": "libreactor-server",
@@ -2077,19 +2073,19 @@
       "id": "cpp",
       "label": "C++ (g++)",
       "family": "systems",
-      "assurance": 44.8,
-      "assuranceLo": 35.7,
-      "assuranceHi": 53.9,
+      "assurance": 48.2,
+      "assuranceLo": 41.4,
+      "assuranceHi": 55,
       "assuranceRangeLo": 29.5,
-      "assuranceRangeHi": 53.9,
+      "assuranceRangeHi": 55,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Manual/RAII memory, UB allowed (G++/Clang++)",
       "assuranceBreakdown": {
         "lang": 37.2,
         "compiler": 70.1,
         "verification": 62,
-        "aiAudit": 91.4,
-        "raterAgreement": 0.565
+        "aiAudit": 95.6,
+        "raterAgreement": 0.729
       },
       "isDisp": false,
       "isIdeal": false,
@@ -2179,7 +2175,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 45",
+          "subline": "Assurance 48",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -2245,19 +2241,19 @@
         ],
         "frontierPA": [
           [
-            45.4,
+            46.9,
             81.6
           ],
           [
-            46,
+            47.6,
             81.4
           ],
           [
-            46.5,
+            49,
             80.4
           ],
           [
-            46.7,
+            49.5,
             79.4
           ]
         ],
@@ -2554,7 +2550,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 88,
+          "hv": 88.1,
           "primaryVal": 1073846,
           "primaryDisplay": "1.07M/s",
           "secondaryDisplay": "7.4 ms avg · 6900.0 ms tail",
@@ -2736,19 +2732,19 @@
       "id": "zig",
       "label": "Zig",
       "family": "systems",
-      "assurance": 56.8,
-      "assuranceLo": 47.8,
-      "assuranceHi": 65.8,
+      "assurance": 59,
+      "assuranceLo": 51.4,
+      "assuranceHi": 66.6,
       "assuranceRangeLo": 36.3,
-      "assuranceRangeHi": 65.8,
+      "assuranceRangeHi": 66.6,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Manual memory with optional ReleaseSafe bounds/overflow traps vs. ReleaseFast",
       "assuranceBreakdown": {
         "lang": 60,
         "compiler": 70.1,
         "verification": 62,
-        "aiAudit": 83.5,
-        "raterAgreement": 0.574
+        "aiAudit": 94.6,
+        "raterAgreement": 0.673
       },
       "isDisp": false,
       "isIdeal": false,
@@ -2838,7 +2834,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 57",
+          "subline": "Assurance 59",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -2908,28 +2904,24 @@
         ],
         "frontierPA": [
           [
-            54,
+            56.2,
             81.8
           ],
           [
-            54.3,
-            81.7
+            57.5,
+            81.4
           ],
           [
-            55.3,
-            81.3
-          ],
-          [
-            56.3,
+            58.4,
             80.8
           ],
           [
-            57.5,
-            79.2
+            59.9,
+            78.9
           ],
           [
-            57.7,
-            78.1
+            60.1,
+            77.8
           ]
         ],
         "bestPerf": 81.8
@@ -3395,19 +3387,19 @@
       "id": "rust",
       "label": "Rust",
       "family": "systems",
-      "assurance": 64.6,
-      "assuranceLo": 55.8,
-      "assuranceHi": 73.5,
-      "assuranceRangeLo": 50.8,
-      "assuranceRangeHi": 73.5,
+      "assurance": 65.3,
+      "assuranceLo": 56.9,
+      "assuranceHi": 73.7,
+      "assuranceRangeLo": 51.8,
+      "assuranceRangeHi": 73.7,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Ownership + data-race safe (unsafe blocks & FFI variants scored lower)",
       "assuranceBreakdown": {
         "lang": 72.9,
         "compiler": 73.4,
         "verification": 62,
-        "aiAudit": 89.1,
-        "raterAgreement": 0.584
+        "aiAudit": 93.4,
+        "raterAgreement": 0.613
       },
       "isDisp": false,
       "isIdeal": false,
@@ -3555,24 +3547,24 @@
         ],
         "frontierPA": [
           [
-            62.8,
+            63,
             85.2
           ],
           [
             64.8,
-            84.2
+            84.3
           ],
           [
-            65,
-            82.9
+            65.2,
+            82.4
           ],
           [
-            65.8,
-            74
+            66,
+            73.4
           ],
           [
-            66.1,
-            67.2
+            66.2,
+            66.6
           ]
         ],
         "bestPerf": 85.2
@@ -3855,7 +3847,7 @@
           "hv": 95.9,
           "primaryVal": 3102063,
           "primaryDisplay": "3.10M/s",
-          "secondaryDisplay": "0.1 ms avg · 4.4 ms tail",
+          "secondaryDisplay": "0.2 ms avg · 4.4 ms tail",
           "latAvgMs": 0.15,
           "latMaxMs": 4.37,
           "variant": "may-minihttp",
@@ -4523,7 +4515,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 79.7,
+          "hv": 79.6,
           "primaryVal": 959399,
           "primaryDisplay": "959k/s",
           "secondaryDisplay": "0.6 ms avg · 11.3 ms tail",
@@ -4705,19 +4697,19 @@
       "id": "csharp",
       "label": "C# (.NET / AOT)",
       "family": "compiled-gc",
-      "assurance": 58.7,
-      "assuranceLo": 49.3,
-      "assuranceHi": 68,
-      "assuranceRangeLo": 45.5,
-      "assuranceRangeHi": 68,
+      "assurance": 59.1,
+      "assuranceLo": 50.1,
+      "assuranceHi": 68.1,
+      "assuranceRangeLo": 46.2,
+      "assuranceRangeHi": 68.1,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, static types, JIT + NativeAOT",
       "assuranceBreakdown": {
         "lang": 61.8,
         "compiler": 73.7,
         "verification": 62,
-        "aiAudit": 81.4,
-        "raterAgreement": 0.545
+        "aiAudit": 85.8,
+        "raterAgreement": 0.573
       },
       "isDisp": false,
       "isIdeal": false,
@@ -4874,20 +4866,20 @@
         ],
         "frontierPA": [
           [
-            56.2,
+            56.3,
             49.3
           ],
           [
-            56.3,
+            56.4,
             49.2
           ],
           [
-            56.5,
-            48.2
+            56.6,
+            48.1
           ],
           [
-            56.7,
-            46.6
+            56.8,
+            46.5
           ]
         ],
         "bestPerf": 49.3,
@@ -4925,16 +4917,16 @@
         ],
         "frontierPAWarm": [
           [
-            56,
+            56.3,
             70.6
           ],
           [
             56.4,
-            65.7
+            68.2
           ],
           [
-            56.7,
-            48.2
+            56.8,
+            50.7
           ]
         ],
         "bestPerfWarm": 70.6
@@ -5408,19 +5400,19 @@
       "id": "java",
       "label": "Java (JVM/Graal)",
       "family": "jit",
-      "assurance": 54.8,
-      "assuranceLo": 45.4,
-      "assuranceHi": 64.1,
-      "assuranceRangeLo": 45.4,
-      "assuranceRangeHi": 64.1,
+      "assurance": 55.1,
+      "assuranceLo": 46.8,
+      "assuranceHi": 63.4,
+      "assuranceRangeLo": 46.8,
+      "assuranceRangeHi": 63.5,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, static types, HotSpot + Graal AOT",
       "assuranceBreakdown": {
         "lang": 61.8,
-        "compiler": 63.3,
+        "compiler": 63.2,
         "verification": 62,
-        "aiAudit": 80.7,
-        "raterAgreement": 0.545
+        "aiAudit": 86.9,
+        "raterAgreement": 0.619
       },
       "isDisp": false,
       "isIdeal": false,
@@ -5491,7 +5483,7 @@
           "lowerBetter": true
         },
         "web": {
-          "score": 91.3,
+          "score": 91.4,
           "rawValue": 1040600,
           "headline": "1.04M/s",
           "subline": "4.1 ms tail · 133 fws",
@@ -5585,28 +5577,24 @@
         ],
         "frontierPA": [
           [
-            55.9,
+            56.4,
             38.3
           ],
           [
-            56,
-            38.2
-          ],
-          [
-            56.4,
-            37.7
-          ],
-          [
-            56.5,
-            37.5
-          ],
-          [
             56.6,
-            36.8
+            38.1
           ],
           [
             56.7,
-            35.3
+            37.8
+          ],
+          [
+            56.8,
+            37.1
+          ],
+          [
+            56.9,
+            35.6
           ]
         ],
         "bestPerf": 38.3,
@@ -5652,22 +5640,22 @@
         ],
         "frontierPAWarm": [
           [
-            55.9,
+            56.4,
             68.7
           ],
           [
-            56.3,
-            61.6
+            56.6,
+            65.9
           ],
           [
-            56.7,
-            39.7
+            56.9,
+            49.1
           ]
         ],
         "bestPerfWarm": 68.7
       },
       "d2": {
-        "hv": 91.3,
+        "hv": 91.4,
         "tasksCovered": 3,
         "fws": 133,
         "bestFortuneFw": "vertx-postgres",
@@ -5961,7 +5949,7 @@
         },
         "d2:db": {
           "benchmarkId": "d2:db",
-          "hv": 91.1,
+          "hv": 91.2,
           "primaryVal": 1372101,
           "primaryDisplay": "1.37M/s",
           "secondaryDisplay": "0.4 ms avg · 7.3 ms tail",
@@ -6127,17 +6115,19 @@
       "id": "kotlin",
       "label": "Kotlin",
       "family": "jit",
-      "assurance": 58,
-      "assuranceLo": 51,
-      "assuranceHi": 65,
-      "assuranceClass": "prior-only",
+      "assurance": 55.7,
+      "assuranceLo": 47.3,
+      "assuranceHi": 64.1,
+      "assuranceRangeLo": 47.3,
+      "assuranceRangeHi": 64.1,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, null-safe static types (JVM/Native)",
       "assuranceBreakdown": {
-        "lang": 64,
+        "lang": 64.8,
         "compiler": 63.3,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "verification": 62,
+        "aiAudit": 81.7,
+        "raterAgreement": 0.614
       },
       "isDisp": false,
       "isIdeal": false,
@@ -6211,7 +6201,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 58",
+          "subline": "Assurance 56",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -6265,7 +6255,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 81.6,
+          "hv": 81.7,
           "primaryVal": 826012,
           "primaryDisplay": "826k/s",
           "secondaryDisplay": "0.6 ms avg · 6.2 ms tail",
@@ -6388,7 +6378,7 @@
           "lowerBetter": true
         },
         "web": {
-          "score": 42.5,
+          "score": 42.6,
           "rawValue": 168645,
           "headline": "169k/s",
           "subline": "db only · 7520 ms tail · 3 fws",
@@ -6496,7 +6486,7 @@
         "bestPerf": 77.6
       },
       "d2": {
-        "hv": 42.5,
+        "hv": 42.6,
         "tasksCovered": 2,
         "fws": 3,
         "bestFortuneFw": null,
@@ -6749,10 +6739,10 @@
         },
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 85.1,
+          "hv": 85.2,
           "primaryVal": 2055443,
           "primaryDisplay": "2.06M/s",
-          "secondaryDisplay": "0.3 ms avg · 7.3 ms tail",
+          "secondaryDisplay": "0.2 ms avg · 7.3 ms tail",
           "latAvgMs": 0.25,
           "latMaxMs": 7.29,
           "variant": "httpaf",
@@ -6931,19 +6921,19 @@
       "id": "haskell",
       "label": "Haskell (GHC)",
       "family": "functional",
-      "assurance": 61.3,
-      "assuranceLo": 55.1,
-      "assuranceHi": 67.5,
-      "assuranceRangeLo": 52.1,
-      "assuranceRangeHi": 67.5,
+      "assurance": 64.6,
+      "assuranceLo": 59.9,
+      "assuranceHi": 69.3,
+      "assuranceRangeLo": 56,
+      "assuranceRangeHi": 69.3,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, pure static types + typeclasses",
       "assuranceBreakdown": {
         "lang": 67.9,
         "compiler": 74.3,
         "verification": 62,
-        "aiAudit": 85.5,
-        "raterAgreement": 0.775
+        "aiAudit": 96.2,
+        "raterAgreement": 0.88
       },
       "isDisp": false,
       "isIdeal": false,
@@ -7033,7 +7023,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 61",
+          "subline": "Assurance 65",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -7083,16 +7073,16 @@
         ],
         "frontierPA": [
           [
-            64.5,
+            65,
             66.4
           ],
           [
-            64.9,
-            64.9
+            65.2,
+            63.1
           ],
           [
-            65.2,
-            61.6
+            65.3,
+            61.7
           ]
         ],
         "bestPerf": 66.4
@@ -7554,17 +7544,19 @@
       "id": "fsharp",
       "label": "F# (.NET)",
       "family": "functional",
-      "assurance": 60.5,
-      "assuranceLo": 53.5,
-      "assuranceHi": 67.5,
-      "assuranceClass": "prior-only",
+      "assurance": 56,
+      "assuranceLo": 47.9,
+      "assuranceHi": 64.1,
+      "assuranceRangeLo": 47.9,
+      "assuranceRangeHi": 64.1,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, ML static types on .NET",
       "assuranceBreakdown": {
-        "lang": 64.5,
+        "lang": 64.8,
         "compiler": 63.3,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "verification": 62,
+        "aiAudit": 85.5,
+        "raterAgreement": 0.634
       },
       "isDisp": false,
       "isIdeal": false,
@@ -7638,7 +7630,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 61",
+          "subline": "Assurance 56",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -7680,7 +7672,7 @@
       "tasks": {
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 86.3,
+          "hv": 86.2,
           "primaryVal": 2120259,
           "primaryDisplay": "2.12M/s",
           "secondaryDisplay": "0.2 ms avg · 9.1 ms tail",
@@ -7906,17 +7898,19 @@
       "id": "dart",
       "label": "Dart (AOT/JIT)",
       "family": "compiled-gc",
-      "assurance": 58,
-      "assuranceLo": 51,
-      "assuranceHi": 65,
-      "assuranceClass": "prior-only",
+      "assurance": 57.6,
+      "assuranceLo": 53.3,
+      "assuranceHi": 61.9,
+      "assuranceRangeLo": 49.7,
+      "assuranceRangeHi": 61.9,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, sound null-safe static types",
       "assuranceBreakdown": {
-        "lang": 64,
-        "compiler": 64,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "lang": 64.8,
+        "compiler": 73.9,
+        "verification": 62,
+        "aiAudit": 77.3,
+        "raterAgreement": 0.906
       },
       "isDisp": false,
       "isIdeal": false,
@@ -8080,17 +8074,19 @@
       "id": "nim",
       "label": "Nim",
       "family": "systems",
-      "assurance": 59.5,
-      "assuranceLo": 52.5,
-      "assuranceHi": 66.5,
-      "assuranceClass": "prior-only",
+      "assurance": 62.7,
+      "assuranceLo": 58.6,
+      "assuranceHi": 66.8,
+      "assuranceRangeLo": 53.6,
+      "assuranceRangeHi": 66.8,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "ARC/ORC memory-safe compiled static types",
       "assuranceBreakdown": {
-        "lang": 61.5,
-        "compiler": 71,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "lang": 65.4,
+        "compiler": 70.2,
+        "verification": 62,
+        "aiAudit": 97.3,
+        "raterAgreement": 0.923
       },
       "isDisp": false,
       "isIdeal": false,
@@ -8164,7 +8160,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 60",
+          "subline": "Assurance 63",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -8213,32 +8209,34 @@
       "id": "crystal",
       "label": "Crystal",
       "family": "compiled-gc",
-      "assurance": 57.5,
-      "assuranceLo": 50.5,
-      "assuranceHi": 64.5,
-      "assuranceClass": "prior-only",
+      "assurance": 60.9,
+      "assuranceLo": 51.8,
+      "assuranceHi": 70,
+      "assuranceRangeLo": 49.1,
+      "assuranceRangeHi": 70,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, Ruby-like static types (LLVM)",
       "assuranceBreakdown": {
-        "lang": 62,
-        "compiler": 71,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "lang": 70.7,
+        "compiler": 70.1,
+        "verification": 62,
+        "aiAudit": 73.7,
+        "raterAgreement": 0.564
       },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
       "compileMs": null,
       "execDomsCount": 1,
-      "execHv": 80.5,
-      "execSafeHv": 80.5,
-      "univHv": 67.1,
-      "univSafeHv": 67.1,
+      "execHv": 80.6,
+      "execSafeHv": 80.6,
+      "univHv": 67.2,
+      "univSafeHv": 67.2,
       "qualities": {
         "balance": {
-          "score": 80.5,
-          "rawValue": 80.5,
-          "headline": "80.5",
+          "score": 80.6,
+          "rawValue": 80.6,
+          "headline": "80.6",
           "subline": "1/5 suites",
           "tasksCount": 1,
           "lowerBetter": false
@@ -8279,7 +8277,7 @@
           "lowerBetter": true
         },
         "web": {
-          "score": 80.5,
+          "score": 80.6,
           "rawValue": 429637,
           "headline": "430k/s",
           "subline": "6 ms tail · 8 fws",
@@ -8297,14 +8295,14 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 58",
+          "subline": "Assurance 61",
           "tasksCount": 0,
           "lowerBetter": false
         }
       },
       "d1": null,
       "d2": {
-        "hv": 80.5,
+        "hv": 80.6,
         "tasksCovered": 3,
         "fws": 8,
         "bestFortuneFw": "crystal-radix",
@@ -8371,7 +8369,7 @@
         },
         "d2:db": {
           "benchmarkId": "d2:db",
-          "hv": 78.5,
+          "hv": 78.6,
           "primaryVal": 388760,
           "primaryDisplay": "389k/s",
           "secondaryDisplay": "0.6 ms avg · 4.3 ms tail",
@@ -8391,19 +8389,19 @@
       "id": "d",
       "label": "D (LDC/DMD)",
       "family": "systems",
-      "assurance": 54,
-      "assuranceLo": 44.7,
-      "assuranceHi": 63.3,
+      "assurance": 54.6,
+      "assuranceLo": 45.8,
+      "assuranceHi": 63.4,
       "assuranceRangeLo": 35.4,
-      "assuranceRangeHi": 63.3,
+      "assuranceRangeHi": 63.4,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Optional GC + @safe subset (manual/unsafe profiles scored lower)",
       "assuranceBreakdown": {
         "lang": 53.9,
         "compiler": 73.4,
         "verification": 62,
-        "aiAudit": 81.8,
-        "raterAgreement": 0.55
+        "aiAudit": 86.1,
+        "raterAgreement": 0.587
       },
       "isDisp": false,
       "isIdeal": false,
@@ -8497,7 +8495,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 54",
+          "subline": "Assurance 55",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -8567,16 +8565,8 @@
         ],
         "frontierPA": [
           [
-            55.7,
+            56.4,
             73.1
-          ],
-          [
-            55.9,
-            72.7
-          ],
-          [
-            56,
-            71.1
           ]
         ],
         "bestPerf": 73.1
@@ -9038,19 +9028,19 @@
       "id": "julia",
       "label": "Julia",
       "family": "jit",
-      "assurance": 50.4,
-      "assuranceLo": 45.5,
-      "assuranceHi": 55.4,
-      "assuranceRangeLo": 45.5,
-      "assuranceRangeHi": 55.4,
+      "assurance": 52.1,
+      "assuranceLo": 47.3,
+      "assuranceHi": 56.9,
+      "assuranceRangeLo": 47.3,
+      "assuranceRangeHi": 56.9,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, dynamic dispatch + LLVM JIT",
       "assuranceBreakdown": {
         "lang": 50.9,
         "compiler": 63.2,
         "verification": 62,
-        "aiAudit": 86.7,
-        "raterAgreement": 0.861
+        "aiAudit": 92.5,
+        "raterAgreement": 0.869
       },
       "isDisp": false,
       "isIdeal": false,
@@ -9129,7 +9119,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 50",
+          "subline": "Assurance 52",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -9216,16 +9206,16 @@
             25.6
           ],
           [
-            51.4,
+            52,
             25.4
           ],
           [
-            52.6,
-            25
+            53.2,
+            24.9
           ],
           [
-            53.1,
-            23.8
+            53.8,
+            23.7
           ]
         ],
         "bestPerf": 25.6,
@@ -9283,16 +9273,12 @@
         ],
         "frontierPAWarm": [
           [
-            52.3,
+            53.5,
             64.9
           ],
           [
-            52.9,
-            60
-          ],
-          [
-            53.1,
-            55.2
+            53.8,
+            60.1
           ]
         ],
         "bestPerfWarm": 64.9
@@ -9677,17 +9663,19 @@
       "id": "elixir",
       "label": "Elixir (BEAM)",
       "family": "functional",
-      "assurance": 55.5,
-      "assuranceLo": 48.5,
-      "assuranceHi": 62.5,
-      "assuranceClass": "prior-only",
+      "assurance": 56.4,
+      "assuranceLo": 52.5,
+      "assuranceHi": 60.3,
+      "assuranceRangeLo": 52.5,
+      "assuranceRangeHi": 60.3,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe isolated actors, preemptive BEAM VM",
       "assuranceBreakdown": {
-        "lang": 56.5,
-        "compiler": 70,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "lang": 52.4,
+        "compiler": 66.5,
+        "verification": 62,
+        "aiAudit": 96.7,
+        "raterAgreement": 0.934
       },
       "isDisp": false,
       "isIdeal": false,
@@ -9847,19 +9835,19 @@
       "id": "javascript",
       "label": "JavaScript (V8)",
       "family": "jit",
-      "assurance": 51.2,
-      "assuranceLo": 46.5,
-      "assuranceHi": 55.8,
-      "assuranceRangeLo": 43.1,
-      "assuranceRangeHi": 55.8,
+      "assurance": 57,
+      "assuranceLo": 51.6,
+      "assuranceHi": 62.5,
+      "assuranceRangeLo": 46.4,
+      "assuranceRangeHi": 62.5,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, dynamic JS + V8 speculative JIT",
       "assuranceBreakdown": {
         "lang": 50.9,
         "compiler": 75.5,
         "verification": 62,
-        "aiAudit": 77.5,
-        "raterAgreement": 0.884
+        "aiAudit": 95.4,
+        "raterAgreement": 0.825
       },
       "isDisp": false,
       "isIdeal": false,
@@ -9938,7 +9926,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 51",
+          "subline": "Assurance 57",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -10025,23 +10013,19 @@
         ],
         "frontierPA": [
           [
-            50.4,
+            53.7,
             52.6
           ],
           [
-            51,
-            52.5
+            54.1,
+            52.3
           ],
           [
-            51.5,
-            52.2
+            54.7,
+            51.3
           ],
           [
-            51.6,
-            51.7
-          ],
-          [
-            51.9,
+            54.8,
             49.8
           ]
         ],
@@ -10108,16 +10092,8 @@
         ],
         "frontierPAWarm": [
           [
-            50.5,
+            54.8,
             72.3
-          ],
-          [
-            50.8,
-            70.7
-          ],
-          [
-            51.9,
-            59.4
           ]
         ],
         "bestPerfWarm": 72.3
@@ -10648,7 +10624,7 @@
       "tasks": {
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 81.4,
+          "hv": 81.3,
           "primaryVal": 2097129,
           "primaryDisplay": "2.10M/s",
           "secondaryDisplay": "0.3 ms avg · 10.8 ms tail",
@@ -10700,19 +10676,19 @@
       "id": "lua",
       "label": "Lua / LuaJIT",
       "family": "scripting",
-      "assurance": 52.6,
-      "assuranceLo": 45.9,
-      "assuranceHi": 59.3,
-      "assuranceRangeLo": 43.1,
-      "assuranceRangeHi": 59.3,
+      "assurance": 56.5,
+      "assuranceLo": 50.5,
+      "assuranceHi": 62.4,
+      "assuranceRangeLo": 46.7,
+      "assuranceRangeHi": 62.4,
       "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe GC, small embeddable interpreter / tracing JIT",
       "assuranceBreakdown": {
         "lang": 50.9,
         "compiler": 79.6,
         "verification": 62,
-        "aiAudit": 81.5,
-        "raterAgreement": 0.737
+        "aiAudit": 93.7,
+        "raterAgreement": 0.786
       },
       "isDisp": false,
       "isIdeal": false,
@@ -10791,7 +10767,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 53",
+          "subline": "Assurance 57",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -10870,28 +10846,28 @@
         ],
         "frontierPA": [
           [
-            50.7,
+            52.4,
             76.4
           ],
           [
-            51.7,
+            53.3,
             76.3
           ],
           [
-            52.9,
-            75.8
+            53.9,
+            76
           ],
           [
-            53.2,
-            75.4
+            55.8,
+            74.4
           ],
           [
-            54.5,
-            73.6
+            56.8,
+            72.9
           ],
           [
-            56.5,
-            63
+            59,
+            62
           ]
         ],
         "bestPerf": 76.4,
@@ -10969,24 +10945,28 @@
         ],
         "frontierPAWarm": [
           [
-            52,
+            53.7,
             80.3
           ],
           [
-            52.3,
+            54,
             80.2
           ],
           [
-            52.6,
+            54.3,
             80.1
           ],
           [
-            54.1,
-            76.6
+            55.3,
+            79.1
           ],
           [
-            56.5,
-            63
+            56.4,
+            77.1
+          ],
+          [
+            59,
+            62
           ]
         ],
         "bestPerfWarm": 80.3
@@ -11371,17 +11351,19 @@
       "id": "php",
       "label": "PHP",
       "family": "scripting",
-      "assurance": 48.5,
-      "assuranceLo": 41.5,
-      "assuranceHi": 55.5,
-      "assuranceClass": "prior-only",
+      "assurance": 50.6,
+      "assuranceLo": 45.4,
+      "assuranceHi": 55.8,
+      "assuranceRangeLo": 43.3,
+      "assuranceRangeHi": 55.8,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe, dynamic scripting + OPcache JIT",
       "assuranceBreakdown": {
-        "lang": 50.5,
-        "compiler": 62,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "lang": 50.9,
+        "compiler": 74.2,
+        "verification": 62,
+        "aiAudit": 74.5,
+        "raterAgreement": 0.842
       },
       "isDisp": false,
       "isIdeal": false,
@@ -11455,7 +11437,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 49",
+          "subline": "Assurance 51",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -11517,7 +11499,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 80.3,
+          "hv": 80.4,
           "primaryVal": 785962,
           "primaryDisplay": "786k/s",
           "secondaryDisplay": "0.7 ms avg · 70.0 ms tail",
@@ -11553,17 +11535,19 @@
       "id": "perl",
       "label": "Perl",
       "family": "scripting",
-      "assurance": 49,
-      "assuranceLo": 42,
-      "assuranceHi": 56,
-      "assuranceClass": "prior-only",
+      "assurance": 51.8,
+      "assuranceLo": 46.5,
+      "assuranceHi": 57,
+      "assuranceRangeLo": 46.5,
+      "assuranceRangeHi": 57,
+      "assuranceClass": "ai-audited",
       "assuranceNote": "Memory-safe, dynamic scripting",
       "assuranceBreakdown": {
-        "lang": 50.5,
-        "compiler": 68,
-        "verification": 30,
-        "aiAudit": null,
-        "raterAgreement": null
+        "lang": 50.9,
+        "compiler": 74.5,
+        "verification": 62,
+        "aiAudit": 80.9,
+        "raterAgreement": 0.838
       },
       "isDisp": false,
       "isIdeal": false,
@@ -11637,7 +11621,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Assurance 49",
+          "subline": "Assurance 52",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -13973,7 +13957,7 @@
       "assurance": 96.1,
       "assuranceLo": 91,
       "assuranceHi": 99,
-      "assuranceRangeLo": 66.2,
+      "assuranceRangeLo": 74.1,
       "assuranceRangeHi": 99,
       "assuranceClass": "formal-proof",
       "assuranceNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (4), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware",
@@ -14146,7 +14130,7 @@
         ],
         "frontierPA": [
           [
-            81.3,
+            84.2,
             67.5
           ]
         ],

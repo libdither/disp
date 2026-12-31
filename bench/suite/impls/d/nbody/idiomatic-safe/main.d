@@ -2,10 +2,6 @@ import std.conv : to;
 import std.math : sqrt;
 import std.stdio : writefln;
 
-enum double PI = 3.141592653589793;
-enum double SOLAR_MASS = 4.0 * PI * PI;
-enum double DAYS_PER_YEAR = 365.24;
-
 struct System {
     double[5] x;
     double[5] y;
@@ -16,7 +12,14 @@ struct System {
     double[5] mass;
 }
 
+static double mul64(double a, double b) @safe pure nothrow @nogc {
+    return a * b;
+}
+
 System initSystem() @safe pure nothrow @nogc {
+    double pi = 3.141592653589793;
+    double solarMass = mul64(mul64(4.0, pi), pi);
+    double daysPerYear = 365.24;
     System s;
     s.x = [
         0.0,
@@ -41,31 +44,31 @@ System initSystem() @safe pure nothrow @nogc {
     ];
     s.vx = [
         0.0,
-        1.66007664274403694e-03 * DAYS_PER_YEAR,
-        -2.76742510726862411e-03 * DAYS_PER_YEAR,
-        2.96460137564761618e-03 * DAYS_PER_YEAR,
-        2.68067772490389322e-03 * DAYS_PER_YEAR,
+        mul64(1.66007664274403694e-03, daysPerYear),
+        mul64(-2.76742510726862411e-03, daysPerYear),
+        mul64(2.96460137564761618e-03, daysPerYear),
+        mul64(2.68067772490389322e-03, daysPerYear),
     ];
     s.vy = [
         0.0,
-        7.69901118419740425e-03 * DAYS_PER_YEAR,
-        4.99852801234917238e-03 * DAYS_PER_YEAR,
-        2.37847173959480950e-03 * DAYS_PER_YEAR,
-        1.62824170038242295e-03 * DAYS_PER_YEAR,
+        mul64(7.69901118419740425e-03, daysPerYear),
+        mul64(4.99852801234917238e-03, daysPerYear),
+        mul64(2.37847173959480950e-03, daysPerYear),
+        mul64(1.62824170038242295e-03, daysPerYear),
     ];
     s.vz = [
         0.0,
-        -6.90460016972063023e-05 * DAYS_PER_YEAR,
-        2.30417297573763929e-05 * DAYS_PER_YEAR,
-        -2.96589568540237556e-05 * DAYS_PER_YEAR,
-        -9.51592254519715870e-05 * DAYS_PER_YEAR,
+        mul64(-6.90460016972063023e-05, daysPerYear),
+        mul64(2.30417297573763929e-05, daysPerYear),
+        mul64(-2.96589568540237556e-05, daysPerYear),
+        mul64(-9.51592254519715870e-05, daysPerYear),
     ];
     s.mass = [
-        SOLAR_MASS,
-        9.54791938424326609e-04 * SOLAR_MASS,
-        2.85885980666130812e-04 * SOLAR_MASS,
-        4.36624404335156298e-05 * SOLAR_MASS,
-        5.15138902046611451e-05 * SOLAR_MASS,
+        solarMass,
+        mul64(9.54791938424326609e-04, solarMass),
+        mul64(2.85885980666130812e-04, solarMass),
+        mul64(4.36624404335156298e-05, solarMass),
+        mul64(5.15138902046611451e-05, solarMass),
     ];
 
     double px = 0.0;
@@ -76,9 +79,9 @@ System initSystem() @safe pure nothrow @nogc {
         py += s.vy[i] * s.mass[i];
         pz += s.vz[i] * s.mass[i];
     }
-    s.vx[0] = -px / SOLAR_MASS;
-    s.vy[0] = -py / SOLAR_MASS;
-    s.vz[0] = -pz / SOLAR_MASS;
+    s.vx[0] = -px / solarMass;
+    s.vy[0] = -py / solarMass;
+    s.vz[0] = -pz / solarMass;
     return s;
 }
 
@@ -109,14 +112,13 @@ void advance(ref System s, double dt) @safe pure nothrow @nogc {
             double dz = zi - s.z[j];
             double d2 = dx * dx + dy * dy + dz * dz;
             double mag = dt / (d2 * sqrt(d2));
-            double dmj = s.mass[j] * mag;
-            double dmi = mi * mag;
-            s.vx[i] -= dx * dmj;
-            s.vy[i] -= dy * dmj;
-            s.vz[i] -= dz * dmj;
-            s.vx[j] += dx * dmi;
-            s.vy[j] += dy * dmi;
-            s.vz[j] += dz * dmi;
+            double mj = s.mass[j];
+            s.vx[i] -= (dx * mj) * mag;
+            s.vy[i] -= (dy * mj) * mag;
+            s.vz[i] -= (dz * mj) * mag;
+            s.vx[j] += (dx * mi) * mag;
+            s.vy[j] += (dy * mi) * mag;
+            s.vz[j] += (dz * mi) * mag;
         }
     }
     foreach (i; 0 .. 5) {
@@ -127,7 +129,7 @@ void advance(ref System s, double dt) @safe pure nothrow @nogc {
 }
 
 void main(string[] args) @safe {
-    long n = (args.length > 1) ? to!long(args[1]) : 1000;
+    long n = (args.length > 1 && args[1].length > 0) ? to!long(args[1]) : 1000;
     auto sys = initSystem();
 
     writefln("%.9f", energy(sys));

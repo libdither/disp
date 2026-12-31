@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b98ea56de07af5c6f9d26e2d",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:php:php:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "b6e1c445da966c4fca75d41aa8ce2f32929ea98272c3e31417adb213fbfa68f9",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.05,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 2,
+      "summary": "Pure-PHP arbitrary-precision arithmetic uses base-2^28 limbs (rather than base-2^32) so 56-bit 2-limb quotient estimates and limb products fit in 64-bit PHP `int`; requires 64-bit PHP and would overflow on 32-bit builds."
+    }
+  ],
+  "rationale": "Clean, hand-written pure-PHP signed-magnitude bigint Gibbons spigot with explicit logical lengths, exact quotient correction loops, accurate `rem + num < den` digit emission check, and 10-column right-padded output."
+}

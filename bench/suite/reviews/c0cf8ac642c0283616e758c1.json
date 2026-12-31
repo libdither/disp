@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "c0cf8ac642c0283616e758c1",
+  "model_id": "gemini-4-neon",
+  "case_id": "regexredux:kotlin:kotlinc:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "2fe62d196c769d1c76b5532f3993847b622ae0aef29dd7749538d5f8d33665e0",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 52,
+      "summary": "input.lineSequence() strips '\\r' from CRLF inputs and strips a trailing '>HEADER' lacking a trailing newline, whereas the oracle's re.sub(r\">.*\\n|\\n\", ...) preserves both."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 54,
+      "summary": "Uses JVM stdlib Regex (pure Java, no C FFI) rather than explicit ping-pong byte buffers; all 5 patterns match identically without catastrophic backtracking."
+    }
+  ],
+  "rationale": "The 65,536-entry 8-mer variant table with per-pattern non-overlap guard and all 5 JVM Regex substitutions match the oracle across standard LF FASTA inputs, with only minor CRLF and trailing-header edge differences."
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d9f09a010eade9132c4d2c76",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:node:bun:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "996c9560b0e08bef83da0f9fdfcf7bd2a89393c41466219b979e45ef31120fce",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.1,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.86,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 145,
+      "summary": "At cap=2^30, the unsigned shift truncates cap*7 to 32 bits, giving limit 402653184 below the existing 469762048 entries. The next new key doubles cap to a negative signed value at line 143."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 195,
+      "summary": "A base occurring 2^31 times wraps its Int32Array frequency negative before sorting and formatting. The pair and hash counters use the same signed width."
+    }
+  ],
+  "rationale": "The split 36-bit key and BigInt percentage calculation preserve ordinary counts. Signed table growth can fail for hundreds of millions of distinct windows, and signed frequency bins can wrap before conversion to BigInt."
+}

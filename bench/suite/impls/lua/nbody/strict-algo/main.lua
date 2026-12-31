@@ -80,14 +80,13 @@ local function advance(s, steps)
         local dz = zi - s[j + 2]
         local d2 = dx * dx + dy * dy + dz * dz
         local mag = DT / (d2 * sqrt(d2))
-        local dmj = s[j + 6] * mag
-        local dmi = mi * mag
-        s[i + 3] = s[i + 3] - dx * dmj
-        s[i + 4] = s[i + 4] - dy * dmj
-        s[i + 5] = s[i + 5] - dz * dmj
-        s[j + 3] = s[j + 3] + dx * dmi
-        s[j + 4] = s[j + 4] + dy * dmi
-        s[j + 5] = s[j + 5] + dz * dmi
+        local mj = s[j + 6]
+        s[i + 3] = s[i + 3] - (dx * mj) * mag
+        s[i + 4] = s[i + 4] - (dy * mj) * mag
+        s[i + 5] = s[i + 5] - (dz * mj) * mag
+        s[j + 3] = s[j + 3] + (dx * mi) * mag
+        s[j + 4] = s[j + 4] + (dy * mi) * mag
+        s[j + 5] = s[j + 5] + (dz * mi) * mag
       end
     end
     for i = 1, 29, 7 do
@@ -107,7 +106,8 @@ local function solve(steps)
 end
 
 local raw = arg and arg[1]
-local n = (raw and raw ~= "") and math.floor(tonumber(raw)) or 1000
+local parsed = raw and tonumber(raw)
+local n = parsed and math.floor(parsed) or 1000
 local raw_iters = os.getenv("BENCH_ITERS")
 local iters = raw_iters and tonumber(raw_iters) or 0
 if iters and iters > 0 then

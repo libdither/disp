@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "efb49da31f041a21ab283dfa",
+  "model_id": "gemini-4-neon",
+  "case_id": "helloworld:kotlin:kotlinc:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "eb768d92641cab13da77ee06a86c8c8be1f4d1c958fcdebb779917645f1b984d",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 1,
+      "summary": "println emits System.lineSeparator() ('\\n' on Linux, '\\r\\n' on Windows), matching the exact 13-byte LF contract on Linux."
+    }
+  ],
+  "rationale": "Ignores CLI arguments and prints exact 'Hello world!\\n' on Linux with zero memory, numeric, or edge-case issues."
+}

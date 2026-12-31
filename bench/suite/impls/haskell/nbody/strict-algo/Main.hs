@@ -3,6 +3,7 @@ module Main where
 
 import Control.Monad.ST (ST, runST)
 import Data.Array.ST (STUArray, newListArray, readArray, writeArray)
+import Data.Char (isSpace)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import Text.Printf (printf)
@@ -110,15 +111,15 @@ runNbody !steps = runST $ do
             vxi <- readArray arr (bi + 3)
             vyi <- readArray arr (bi + 4)
             vzi <- readArray arr (bi + 5)
-            writeArray arr (bi + 3) (vxi - dx * mj * mag)
-            writeArray arr (bi + 4) (vyi - dy * mj * mag)
-            writeArray arr (bi + 5) (vzi - dz * mj * mag)
+            writeArray arr (bi + 3) (vxi - (dx * mj) * mag)
+            writeArray arr (bi + 4) (vyi - (dy * mj) * mag)
+            writeArray arr (bi + 5) (vzi - (dz * mj) * mag)
             vxj <- readArray arr (bj + 3)
             vyj <- readArray arr (bj + 4)
             vzj <- readArray arr (bj + 5)
-            writeArray arr (bj + 3) (vxj + dx * mi * mag)
-            writeArray arr (bj + 4) (vyj + dy * mi * mag)
-            writeArray arr (bj + 5) (vzj + dz * mi * mag)
+            writeArray arr (bj + 3) (vxj + (dx * mi) * mag)
+            writeArray arr (bj + 4) (vyj + (dy * mi) * mag)
+            writeArray arr (bj + 5) (vzj + (dz * mi) * mag)
             advancePairsInner dt bi xi yi zi mi (j + 1)
 
       advancePairsOuter !dt !i
@@ -159,14 +160,27 @@ runNbody !steps = runST $ do
   !e1 <- energyOuter 0 0.0
   pure (e0, e1)
 
+-- Format finite IEEE-754 Double using exact binary64 round-half-to-even (matching Python %.9f).
+fmtFixed9 :: Double -> String
+fmtFixed9 !x =
+  let neg = x < 0 || isNegativeZero x
+      scaled :: Integer
+      scaled = round (abs (toRational x) * 1000000000)
+      (ip, fp) = scaled `quotRem` 1000000000
+      sign = if neg then "-" else ""
+  in printf "%s%d.%09d" sign ip fp
+
 main :: IO ()
 main = do
   args <- getArgs
   let !n = case args of
-        (s:_) -> read s :: Int
-        []    -> 1000
+        (s:_) -> case dropWhile isSpace s of
+          "" -> 1000
+          t  -> read t :: Int
+        [] -> 1000
   if n < 0
     then exitFailure
     else do
       let (!e0, !e1) = runNbody n
-      printf "%.9f\n%.9f\n" e0 e1
+      putStrLn (fmtFixed9 e0)
+      putStrLn (fmtFixed9 e1)

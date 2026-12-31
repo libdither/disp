@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "63fdde055b2bbe1b52ef36e4",
+  "model_id": "gemini-4-neon",
+  "case_id": "regexredux:php:php:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6024c5351c586cbbfcfa5442cd989f9f6e29eca25aa5aed9f750d5a12e921c87",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.95,
+  "confidence": 0.97,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.95,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "critical",
+      "line": 21,
+      "summary": "Calls `preg_match_all('/' . $pat . '/i', $seq)` across 9 passes, directly invoking `libpcre2` (PCRE2) in violation of the explicit strict-algo prohibition against PCRE2 and bypassing the required single-pass rolling/DFA matcher."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "critical",
+      "line": 25,
+      "summary": "Uses PCRE2-backed `preg_replace` (lines 16 and 25-29) instead of the 5 deterministic linear-time substitution passes across ping-pong byte buffers; `preg_replace` can also return `null` on adversarial inputs hitting `pcre.backtrack_limit`."
+    }
+  ],
+  "rationale": "Directly violates the explicit strict-algo prohibition against PCRE2 by delegating header stripping, all 9 variant counts, and all 5 substitutions to PHP's `libpcre2`-backed `preg_*` functions instead of implementing a single-pass deterministic matcher and ping-pong byte-buffer substitutions."
+}

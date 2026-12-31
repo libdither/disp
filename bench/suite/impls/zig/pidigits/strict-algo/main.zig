@@ -65,21 +65,33 @@ const BigInt = struct {
         };
     }
 
-    fn mulU32(self: *BigInt, allocator: std.mem.Allocator, m: u32) !void {
+    fn mulU64(self: *BigInt, allocator: std.mem.Allocator, m: u64) !void {
         if (m == 0 or self.isZero()) {
             self.setZero();
             return;
         }
         if (m == 1) return;
-        const m64: u64 = m;
-        var carry: u64 = 0;
-        for (self.limbs.items) |*limb| {
-            const prod = @as(u64, limb.*) * m64 + carry;
-            limb.* = @truncate(prod);
-            carry = prod >> 32;
-        }
-        if (carry != 0) {
-            try self.limbs.append(allocator, @truncate(carry));
+        if (m <= std.math.maxInt(u32)) {
+            var carry: u64 = 0;
+            for (self.limbs.items) |*limb| {
+                const prod = @as(u64, limb.*) * m + carry;
+                limb.* = @truncate(prod);
+                carry = prod >> 32;
+            }
+            if (carry != 0) {
+                try self.limbs.append(allocator, @truncate(carry));
+            }
+        } else {
+            var carry: u128 = 0;
+            for (self.limbs.items) |*limb| {
+                const prod = @as(u128, limb.*) * @as(u128, m) + carry;
+                limb.* = @truncate(prod);
+                carry = prod >> 32;
+            }
+            while (carry != 0) {
+                try self.limbs.append(allocator, @truncate(carry));
+                carry >>= 32;
+            }
         }
     }
 
@@ -102,20 +114,21 @@ const BigInt = struct {
     }
 
     fn addMagInPlace(self: *BigInt, allocator: std.mem.Allocator, rhs: *const BigInt) !void {
-        const bl = rhs.limbs.items;
-        if (bl.len == 0) return;
-        if (self.limbs.items.len < bl.len) {
+        const r_len = rhs.limbs.items.len;
+        if (r_len == 0) return;
+        if (self.limbs.items.len < r_len) {
             const old_len = self.limbs.items.len;
-            try self.limbs.resize(allocator, bl.len);
-            @memset(self.limbs.items[old_len..bl.len], 0);
+            try self.limbs.resize(allocator, r_len);
+            @memset(self.limbs.items[old_len..r_len], 0);
         }
+        const bl = rhs.limbs.items[0..r_len];
         var carry: u64 = 0;
-        for (0..bl.len) |i| {
+        for (0..r_len) |i| {
             const sum = @as(u64, self.limbs.items[i]) + @as(u64, bl[i]) + carry;
             self.limbs.items[i] = @truncate(sum);
             carry = sum >> 32;
         }
-        var i = bl.len;
+        var i = r_len;
         while (carry != 0 and i < self.limbs.items.len) : (i += 1) {
             const sum = @as(u64, self.limbs.items[i]) + carry;
             self.limbs.items[i] = @truncate(sum);
@@ -128,18 +141,19 @@ const BigInt = struct {
 
     // Assumes |a| >= |b|; out may alias a or b.
     fn setSubMag(out: *BigInt, allocator: std.mem.Allocator, a: *const BigInt, b: *const BigInt) !void {
-        const al = a.limbs.items;
-        const bl = b.limbs.items;
-        const n = al.len;
+        const n = a.limbs.items.len;
+        const b_len = b.limbs.items.len;
         if (out.limbs.items.len < n) {
             try out.limbs.resize(allocator, n);
         } else {
             out.limbs.items.len = n;
         }
+        const al = a.limbs.items[0..n];
+        const bl = b.limbs.items[0..b_len];
         var borrow: i64 = 0;
         for (0..n) |i| {
             const av: i64 = @intCast(al[i]);
-            const bv: i64 = if (i < bl.len) @intCast(bl[i]) else 0;
+            const bv: i64 = if (i < b_len) @intCast(bl[i]) else 0;
             var diff = av - bv - borrow;
             if (diff < 0) {
                 diff += (@as(i64, 1) << 32);
@@ -271,16 +285,16 @@ pub fn main(init: std.process.Init) !void {
 
     var line: [10]u8 = undefined;
     var line_len: usize = 0;
-    var k: u32 = 0;
+    var k: u64 = 0;
     var emitted: usize = 0;
 
     while (emitted < n) {
         k += 1;
-        const k2: u32 = k * 2 + 1;
+        const k2: u64 = k * 2 + 1;
         try acc.addScaledPos(allocator, &num, 2, false, &prod);
-        try acc.mulU32(allocator, k2);
-        try den.mulU32(allocator, k2);
-        try num.mulU32(allocator, k);
+        try acc.mulU64(allocator, k2);
+        try den.mulU64(allocator, k2);
+        try num.mulU64(allocator, k);
 
         if (BigInt.cmp(&num, &acc) == .gt) continue;
 
@@ -298,8 +312,8 @@ pub fn main(init: std.process.Init) !void {
         }
 
         try acc.addScaledPos(allocator, &den, d3, true, &prod);
-        try acc.mulU32(allocator, 10);
-        try num.mulU32(allocator, 10);
+        try acc.mulU64(allocator, 10);
+        try num.mulU64(allocator, 10);
     }
 
     if (line_len > 0) {

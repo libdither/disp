@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "18c6f3174aea6dfdae09ccf0",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:dart:dart_aot:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "eac87a2e81de8a76945ca4fb1a292edc3f32a54c587ad07f01aac6eb8a1d91a1",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 56,
+      "summary": "allMatches scans the entire sequence separately for each of nine expressions, omitting the single-pass matcher."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 60,
+      "summary": "Five regex replaceAll calls operate on strings instead of the specified alternating byte buffers."
+    }
+  ],
+  "rationale": "The expressions, case sensitivity and replacement order match the oracle's ASCII semantics. The strict track requires a single combined counting pass and explicit alternating buffers."
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "cf012c969e3fc2fbd3237ef5",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:cpp:clangpp:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "cpp",
+  "backend": "clangpp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "96cfa72f1a7e0dd3e36dec3b364ee0c272fc924d7812402b2267eca2c5ed4d70",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The vector length equals the number of complete bytes plus one for any partial byte. The scalar calculation includes the last escape check and contraction is disabled, matching the oracle's rounding."
+}

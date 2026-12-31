@@ -7,7 +7,7 @@
 namespace {
 
 struct Stage {
-    uint32_t prime;
+    uint64_t prime;
     std::unique_ptr<Stage> next;
 };
 
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
     std::unique_ptr<Stage> head;
     Stage *tail = nullptr;
     int found = 0;
-    uint32_t cand = 2;
+    uint64_t cand = 2;
 
     std::string out;
     out.reserve(static_cast<size_t>(n) * 7);
@@ -54,7 +54,8 @@ int main(int argc, char **argv) {
     std::fwrite(out.data(), 1, out.size(), stdout);
 
     while (head) {
-        head = std::move(head->next);
+        auto next = std::move(head->next);
+        head = std::move(next);
     }
     return 0;
 }

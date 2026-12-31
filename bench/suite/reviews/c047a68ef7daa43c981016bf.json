@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "c047a68ef7daa43c981016bf",
+  "model_id": "gemini-4-neon",
+  "case_id": "lru:php:php:opt:strict-algo",
+  "task": "lru",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "941236e6fe2aff377abdf28f7bfbc9ea4e9290577590d30f113110212eec1561",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "32-bit-split 64-bit LCG and FNV-1a intermediates reach up to ~2^49, which is exact in 64-bit PHP `int` (< 2^63) but would silently promote to float on 32-bit PHP builds."
+    }
+  ],
+  "rationale": "Uses O(1) array-backed lookup and doubly-linked list with mathematically exact 32-bit-split 64-bit LCG and FNV-1a (`(256 << 32) + 435`) arithmetic, accurate MRU/LRU pointer updates, and proper eviction on 64-bit PHP."
+}

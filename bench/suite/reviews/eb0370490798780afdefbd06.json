@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "eb0370490798780afdefbd06",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:dart:dart_aot:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "2966b0999e974d746a5067904184a017c2f240064536ada52e75d09860d053d5",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 56,
+      "summary": "Optional BENCH_ITERS timing `(sw.elapsedTicks * 1000000000) ~/ freq` can overflow signed 64-bit int if an iteration runs >9.2s at a 1 GHz clock."
+    }
+  ],
+  "rationale": "Faithfully implements Gibbons' unbounded spigot using Dart's stdlib BigInt (explicitly permitted in strict-algo) with the exact algebraic equivalence `rem + num >= den` for `d3 != d4`, plus accurate 10-digit line wrapping and trailing space padding."
+}

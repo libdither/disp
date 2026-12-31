@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "31f1f05ece3a13a205e27a07",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:kotlin:kotlinc:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "5eefe2abe679622d73ffc41512cf146987376a0a4dc314ff286d0b411de774c7",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.36,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.34,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.36,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 31,
+      "summary": "lineSequence discards the original header terminator and appendLine always writes LF. A CRLF header loses its CR relative to the oracle."
+    }
+  ],
+  "rationale": "The reverse traversal, complement lookup and 60-character line boundaries agree on generated FASTA. Splitting into lines and rebuilding headers normalizes terminators, which matters if the verbatim rule covers CRLF input."
+}

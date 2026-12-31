@@ -930,6 +930,46 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(cnt2, 2)
         self.assertEqual(len(viols2), 2)
 
+        # BEAM beam.smp -> exact sibling erl_child_setup is allowed once; any
+        # mismatched path, untrusted prefix, or 3rd execve is rejected.
+        erts_bin = "/nix/store/0123456789abcdef-erlang-29.2.1/lib/erlang/erts-16.2.1/bin"
+        beam_ok = (
+            f'1234 execve("{erts_bin}/beam.smp", ["beam.smp", "-S", "1"], 0x7fff) = 0\n'
+            f'[pid 1235] execve("{erts_bin}/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        b_cnt, b_viols = verify.analyze_strace_log(beam_ok)
+        self.assertEqual(b_cnt, 2)
+        self.assertEqual(b_viols, [])
+
+        beam_other_dir = (
+            f'1234 execve("{erts_bin}/beam.smp", ["beam.smp"], 0x7fff) = 0\n'
+            '[pid 1235] execve("/nix/store/ffffffffffffffff-erlang-29.2.1/lib/erlang/erts-16.2.1/bin/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        _, b_bad_dir = verify.analyze_strace_log(beam_other_dir)
+        self.assertEqual(len(b_bad_dir), 1)
+
+        beam_shell = (
+            f'1234 execve("{erts_bin}/beam.smp", ["beam.smp"], 0x7fff) = 0\n'
+            '[pid 1235] execve("/bin/sh", ["sh", "-c", "id"], 0x7fff) = 0\n'
+        )
+        _, b_bad_sh = verify.analyze_strace_log(beam_shell)
+        self.assertEqual(len(b_bad_sh), 1)
+
+        beam_third = (
+            beam_ok
+            + f'[pid 1236] execve("{erts_bin}/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        b3_cnt, b3_viols = verify.analyze_strace_log(beam_third)
+        self.assertEqual(b3_cnt, 3)
+        self.assertEqual(len(b3_viols), 1)
+
+        beam_untrusted = (
+            '1234 execve("/tmp/lib/erlang/erts-16.2.1/bin/beam.smp", ["beam.smp"], 0x7fff) = 0\n'
+            '[pid 1235] execve("/tmp/lib/erlang/erts-16.2.1/bin/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        _, b_untrusted = verify.analyze_strace_log(beam_untrusted)
+        self.assertEqual(len(b_untrusted), 1)
+
         # Float lines comparison
         ok, _ = verify.compare_output(b"-0.169075164\n-0.169087605\n", None, b"-0.169075164\n-0.1690876051\n", "float_lines", 1e-8)
         self.assertTrue(ok)
@@ -1585,12 +1625,15 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
         self.assertTrue(any("host count" in r for r in reasons_h))
 
     def test_all_stress_emitters_single_file_leaf_edit(self) -> None:
-        """Every stress emitter (9 langs x 3 suites) must modify exactly 1 file on --edit leaf."""
+        """Every registered stress emitter (and all 3 for static langs) must modify exactly 1 file on --edit leaf."""
         all_langs = schema.load_all_langs()
         stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
         for lid, lspec in sorted(all_langs.items()):
+            is_dynamic = lspec.assurance.type_soundness == "dynamic"
             for tid in stress_tasks:
                 em = lspec.emitter_for(tid)
+                if em is None and is_dynamic and tid != "scale_funcs":
+                    continue
                 self.assertIsNotNone(em, f"missing emitter {lid}:{tid}")
                 with tempfile.TemporaryDirectory() as td:
                     out_dir = Path(td)

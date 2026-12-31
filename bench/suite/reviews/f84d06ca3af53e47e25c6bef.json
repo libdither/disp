@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "f84d06ca3af53e47e25c6bef",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:dart:dart_aot:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "2966b0999e974d746a5067904184a017c2f240064536ada52e75d09860d053d5",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "The term multiplier is formed in a native int before conversion to BigInt, so it would wrap at k=2^62, far beyond feasible spigot sizes."
+    }
+  ],
+  "rationale": "The guard ensures a nonnegative dividend so BigInt truncation agrees with floor. The remainder plus numerator reaches the denominator exactly when the second quotient differs. Elimination retains the signed accumulator and padding covers partial lines."
+}

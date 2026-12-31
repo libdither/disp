@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0b15bfab17edea7963fc0059",
+  "model_id": "gemini-4-neon",
+  "case_id": "revcomp:node:bun:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f7b5b96268d247042f744133d1cc21d984917a0990ee19b966551248d0a093a9",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 256-byte complement LUT matches the oracle across all 32 IUB codes, headers are copied verbatim across LF/CRLF/CR/EOF, and sequence bytes are reverse-complemented and wrapped at 60 characters. Output capacity (len + ceil(len/60) + 16) provably bounds the maximum possible output size for any input."
+}
