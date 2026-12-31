@@ -36,8 +36,24 @@ idiomatic_safe_ban = [
     "LibraryImport",
     "Process\\.Start",
 ]
-allowed_shared_libs_strict = []
-allowed_shared_libs_idiomatic = []
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
 
 [backends.dotnet]
 label = ".NET (C#)"
@@ -146,8 +162,240 @@ run_jit_warmup_cmd = [
     "exec",
     "--runtimeconfig", "{repo_root}/bench/suite/langs/csharp/net8.runtimeconfig.json",
     "{build_dir}/app.dll",
+    "{task_args}",
 ]
 env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dotnet_aot]
+label = ".NET NativeAOT"
+binary = "dotnet-ilc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["dotnet-ilc", "--version"]
+cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+incr_cache_env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", DOTNET_CLI_HOME = "{build_dir}/home", HOME = "{build_dir}/home" }
+
+[backends.dotnet_aot.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+env = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1", DOTNET_EnableWriteXorExecute = "0", DOTNET_EnableDiagnostics = "0", HOME = "{build_dir}/home" }
+
+[backends.dotnet_aot.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "dev",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.dotnet_aot.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "opt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.dotnet_aot.profiles.max]
+kind = "compile"
+aggressive_opt = true
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "max",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "max",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_csharp.py",
+    "--aot",
+    "--aot-mode", "max",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.mono]
+label = "Mono"
+binary = "mono"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["mono", "--version"]
+cache_env = {}
+
+[backends.mono.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.mono.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-debug+ -optimize-",
+    "--", "{srcs}",
+]
+run_cmd = ["mono", "{build_dir}/app.exe"]
+
+[backends.mono.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/csharp/build_mono.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-optimize+",
+    "--", "{srcs}",
+]
+run_cmd = ["mono", "{build_dir}/app.exe"]
+run_jit_warmup_cmd = ["mono", "{build_dir}/app.exe", "{task_args}"]
 
 [assurance]
 memory_model = "gc"
@@ -159,5 +407,17 @@ race_freedom = "gc-safe-races"
 [backends.dotnet.assurance]
 compiler_verified = "experimental-or-jit"
 tcb_loc = 2500000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.dotnet_aot.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 2200000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.mono.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 1800000
 speculative_jit = true
 known_miscompile_class = "moderate"

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shlex
 import shutil
@@ -27,8 +28,8 @@ def sig_hash(parts: list[str]) -> str:
     return h.hexdigest()
 
 
-def find_dotnet_layout() -> tuple[str, Path, Path]:
-    """Locate (dotnet_exec, csc_dll, ref_dir) without hardcoded store paths."""
+def find_dotnet_layout() -> tuple[str, Path, Path, Path]:
+    """Locate (dotnet_exec, csc_dll, ref_dir, dotnet_root) without hardcoded store paths."""
     dotnet_which = shutil.which("dotnet")
     if not dotnet_which:
         raise RuntimeError("dotnet binary not found on PATH")
@@ -87,7 +88,140 @@ def find_dotnet_layout() -> tuple[str, Path, Path]:
 
     real_dotnet = dotnet_root / "dotnet"
     dotnet_exec = str(real_dotnet) if real_dotnet.is_file() else str(dotnet_path)
-    return dotnet_exec, csc_dll, ref_dir
+    return dotnet_exec, csc_dll, ref_dir, dotnet_root
+
+
+def find_nativeaot_layout(dotnet_root: Path) -> tuple[Path, Path, Path, str]:
+    """Locate (ilc_bin, naot_native_dir, naot_lib_dir, ilc_arch) for offline NativeAOT."""
+    machine = platform.machine().lower()
+    if machine in ("x86_64", "amd64"):
+        rid, ilc_arch = "linux-x64", "x64"
+    elif machine in ("aarch64", "arm64"):
+        rid, ilc_arch = "linux-arm64", "arm64"
+    else:
+        raise RuntimeError(f"unsupported architecture for NativeAOT: {machine}")
+
+    ilc_list = sorted((dotnet_root / "packs" / f"runtime.{rid}.Microsoft.DotNet.ILCompiler").glob("*/tools/ilc"))
+    if not ilc_list:
+        raise RuntimeError(f"could not locate ILCompiler ilc under {dotnet_root}/packs")
+    ilc_bin = ilc_list[-1]
+
+    pack_list = sorted((dotnet_root / "packs" / f"Microsoft.NETCore.App.Runtime.NativeAOT.{rid}").glob(f"*/runtimes/{rid}"))
+    if not pack_list:
+        raise RuntimeError(f"could not locate NativeAOT runtime pack for {rid} under {dotnet_root}/packs")
+    pack_dir = pack_list[-1]
+    naot_native = pack_dir / "native"
+    lib_list = sorted((pack_dir / "lib").glob("net*"))
+    if not lib_list:
+        raise RuntimeError(f"could not locate NativeAOT BCL assemblies under {pack_dir}/lib")
+    return ilc_bin, naot_native, lib_list[-1], ilc_arch
+
+
+def run_nativeaot(
+    dotnet_root: Path,
+    app_dll: Path,
+    out_path: Path,
+    build_dir: Path,
+    *,
+    aot_mode: str,
+    local_libs: list[Path],
+    env: dict[str, str],
+) -> int:
+    ilc_bin, naot_native, naot_lib, ilc_arch = find_nativeaot_layout(dotnet_root)
+    obj_path = build_dir / "app.o"
+    rsp_path = build_dir / "ilc.rsp"
+
+    rsp_lines = [
+        str(app_dll),
+        f"-o:{obj_path}",
+        "--targetos:linux",
+        f"--targetarch:{ilc_arch}",
+        "--dehydrate",
+        "--resilient",
+        "--generateunmanagedentrypoints:System.Private.CoreLib,HIDDEN",
+        "--initassembly:System.Private.CoreLib",
+        "--initassembly:System.Private.StackTraceMetadata",
+        "--initassembly:System.Private.TypeLoader",
+        "--initassembly:System.Private.Reflection.Execution",
+        "--directpinvoke:System.Native",
+        "--directpinvoke:System.Globalization.Native",
+        "--directpinvoke:System.IO.Compression.Native",
+        "--directpinvoke:System.Net.Security.Native",
+        "--directpinvoke:System.Security.Cryptography.Native.OpenSsl",
+        "--feature:System.Globalization.Invariant=true",
+        "--feature:System.Diagnostics.Tracing.EventSource.IsSupported=false",
+        "--feature:System.Diagnostics.Debugger.IsSupported=false",
+        "--feature:System.Resources.UseSystemResourceKeys=true",
+    ]
+    if aot_mode == "opt":
+        rsp_lines.append("-O")
+    elif aot_mode == "max":
+        rsp_lines.extend(["-O", "--Ot", "--instruction-set:native", "--methodbodyfolding:all"])
+
+    for lib in local_libs:
+        rsp_lines.append(f"-r:{lib}")
+    for dll in sorted(naot_native.glob("*.dll")):
+        rsp_lines.append(f"-r:{dll}")
+    for dll in sorted(naot_lib.glob("*.dll")):
+        rsp_lines.append(f"-r:{dll}")
+
+    rsp_path.write_text("\n".join(rsp_lines) + "\n", encoding="utf-8")
+    rc = subprocess.run([str(ilc_bin), f"@{rsp_path}"], env=env).returncode
+    if rc != 0:
+        return rc
+
+    cc_bin = shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
+    if not cc_bin:
+        print("build_csharp.py: C linker (gcc/cc/clang) not found on PATH for NativeAOT", file=sys.stderr)
+        return 2
+
+    runtime_gc = "libRuntime.ServerGC.a" if aot_mode == "max" else "libRuntime.WorkstationGC.a"
+    native_archives = [
+        naot_native / "libbootstrapper.o",
+        naot_native / runtime_gc,
+        naot_native / "libeventpipe-disabled.a",
+    ]
+    vxsort = naot_native / "libRuntime.VxsortEnabled.a"
+    if vxsort.is_file():
+        native_archives.append(vxsort)
+    native_archives.extend(
+        [
+            naot_native / "libstandalonegc-disabled.a",
+            naot_native / "libSystem.Native.a",
+            naot_native / "libSystem.IO.Compression.Native.a",
+            naot_native / "libSystem.Net.Security.Native.a",
+            naot_native / "libSystem.Security.Cryptography.Native.OpenSsl.a",
+            naot_native / "libaotminipal.a",
+            naot_native / "libstdc++compat.a",
+        ]
+    )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    link_cmd = [
+        cc_bin,
+        str(obj_path),
+        *(str(p) for p in native_archives if p.is_file()),
+        "-Wl,--discard-all",
+        "-Wl,--gc-sections",
+        "-Wl,--as-needed",
+    ]
+    if aot_mode != "dev":
+        link_cmd.append("-Wl,--strip-debug")
+    link_cmd.extend(
+        [
+            "-Wl,-z,relro",
+            "-Wl,-z,now",
+            "-Wl,--eh-frame-hdr",
+            "-pie",
+            "-pthread",
+            "-ldl",
+            "-lm",
+            "-lrt",
+            "-o",
+            str(out_path),
+        ]
+    )
+    return subprocess.run(link_cmd, env=env).returncode
 
 
 def write_refs_rsp(ref_dir: Path, rsp_path: Path) -> None:
@@ -151,6 +285,8 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--incr", action="store_true")
     ap.add_argument("--flags", default="")
+    ap.add_argument("--aot", action="store_true")
+    ap.add_argument("--aot-mode", choices=["dev", "opt", "max"], default="opt")
     ap.add_argument("sources", nargs="+")
     args = ap.parse_args()
 
@@ -177,7 +313,7 @@ def main() -> int:
     env["DOTNET_CLI_HOME"] = str(home_dir)
     env["HOME"] = str(home_dir)
 
-    dotnet_exec, csc_dll, ref_dir = find_dotnet_layout()
+    dotnet_exec, csc_dll, ref_dir, dotnet_root = find_dotnet_layout()
     refs_rsp = build_dir / "bcl_refs.rsp"
     write_refs_rsp(ref_dir, refs_rsp)
     flags = shlex.split(args.flags)
@@ -191,7 +327,12 @@ def main() -> int:
         if rc != 0:
             return rc
         if not args.check:
-            sync_out_copy(app_dll, Path(args.out).resolve())
+            out_path = Path(args.out).resolve()
+            if args.aot:
+                return run_nativeaot(
+                    dotnet_root, app_dll, out_path, build_dir, aot_mode=args.aot_mode, local_libs=[], env=env
+                )
+            sync_out_copy(app_dll, out_path)
         return 0
 
     # Incremental build: per-module libraries with Roslyn -refout API hashing so leaf/body edits
@@ -207,13 +348,14 @@ def main() -> int:
         except (OSError, json.JSONDecodeError):
             pass
 
-    flags_key = " ".join(flags)
+    flags_key = f"{'aot:' + args.aot_mode + ' ' if args.aot else ''}{' '.join(flags)}"
     if state.get("flags") != flags_key:
         state = {"flags": flags_key, "units": {}, "out_sig": ""}
 
     units: dict[str, str] = state.get("units") if isinstance(state.get("units"), dict) else {}
     state_dirty = False
 
+    local_libs: list[Path] = []
     if len(cs_sources) == 1:
         src = cs_sources[0]
         key = str(src)
@@ -259,6 +401,7 @@ def main() -> int:
                     return rc
                 units[key] = usig
                 state_dirty = True
+            local_libs.append(mod_dll)
             upstream_ref_paths.append(mod_ref)
             upstream_ref_digests.append(f"{mod_ref.name}:{file_digest(mod_ref)}")
 
@@ -286,9 +429,16 @@ def main() -> int:
 
     if not args.check:
         out_path = Path(args.out).resolve()
-        osig = sig_hash([str(out_path), file_digest(app_dll)])
+        osig = sig_hash([str(out_path), flags_key, file_digest(app_dll), *(file_digest(p) for p in local_libs)])
         if not out_path.is_file() or state.get("out_sig") != osig:
-            sync_out_copy(app_dll, out_path)
+            if args.aot:
+                rc = run_nativeaot(
+                    dotnet_root, app_dll, out_path, build_dir, aot_mode=args.aot_mode, local_libs=local_libs, env=env
+                )
+                if rc != 0:
+                    return rc
+            else:
+                sync_out_copy(app_dll, out_path)
             state["out_sig"] = osig
             state_dirty = True
 

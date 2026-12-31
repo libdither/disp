@@ -128,7 +128,203 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["java", "-jar", "{out}"]
-run_jit_warmup_cmd = ["java", "-jar", "{out}"]
+run_jit_warmup_cmd = ["java", "-jar", "{out}", "{task_args}"]
+
+[backends.graalvm]
+label = "GraalVM CE"
+binary = "graal-javac"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["graal-javac", "-version"]
+cache_env = {}
+
+[backends.graalvm.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.graalvm.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+run_cmd = ["graal-java", "-XX:-UseJVMCINativeLibrary", "-jar", "{out}"]
+
+[backends.graalvm.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "graal-javac",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["graal-java", "-XX:-UseJVMCINativeLibrary", "-jar", "{out}"]
+run_jit_warmup_cmd = ["graal-java", "-XX:-UseJVMCINativeLibrary", "-jar", "{out}", "{task_args}"]
+
+[backends.openj9]
+label = "IBM Semeru (OpenJ9)"
+binary = "openj9-javac"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["openj9-javac", "-version"]
+cache_env = { GLIBC_TUNABLES = "glibc.rtld.execstack=2" }
+
+[backends.openj9.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.openj9.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-g",
+    "--", "{srcs}",
+]
+run_cmd = ["openj9-java", "-jar", "{out}"]
+env = { GLIBC_TUNABLES = "glibc.rtld.execstack=2" }
+
+[backends.openj9.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/java/build_java.py",
+    "--javac", "openj9-javac",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["openj9-java", "-jar", "{out}"]
+run_jit_warmup_cmd = ["openj9-java", "-jar", "{out}", "{task_args}"]
+env = { GLIBC_TUNABLES = "glibc.rtld.execstack=2" }
 
 [assurance]
 memory_model = "gc"
@@ -140,5 +336,17 @@ race_freedom = "gc-safe-races"
 [backends.jdk.assurance]
 compiler_verified = "experimental-or-jit"
 tcb_loc = 2800000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.graalvm.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 3200000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.openj9.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2400000
 speculative_jit = true
 known_miscompile_class = "moderate"
