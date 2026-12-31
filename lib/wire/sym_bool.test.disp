@@ -4,7 +4,7 @@ open use "../option.disp"
 open use "graph.disp"
 open use "sym_bool.disp"
 open use raw "../../core/kernel.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 open use raw "eval.disp"
 
 // 1. Structural checks on all three graphs and malformed wire-tree rejection.

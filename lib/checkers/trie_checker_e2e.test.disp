@@ -1,4 +1,4 @@
-// Verified test suite for `lib/theories/trie_checker_e2e.disp`.
+// Verified test suite for `lib/checkers/trie_checker_e2e.disp`.
 // Kernel-verifies `trie_has_typed_cell`, `trie_resolve_head_cell`, `trie_typed_handler_cell`,
 // `trie_cert_walk_view`, and `trie_cert_walk_refines` (Part 1 simplified fragment) under `--verify`,
 // and differentially tests the experimental runnable 17-op `F_trie_min` / 19-op `F_trie_prod` checkers

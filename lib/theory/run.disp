@@ -4,15 +4,15 @@ open use "core.disp"
 raw let elab_settings := cons(("seed_row", ROW_ELIM), elab_settings)
 
 /// Fold a program into `C`. Unpacked signature + `seq(Op, ...)` keep `Op` live so `pull_alg` stays symbolic in proof search.
-eval_op : {Op : Type_0, Resp : Op -> Type_0, R : Type_0, C : Type_0, ret : R -> C, alg : {o : Op} -> (Resp(o) -> C) -> C} -> Free(Op, Resp, R) -> C :=>
+fold_free : {Op : Type_0, Resp : Op -> Type_0, R : Type_0, C : Type_0, ret : R -> C, alg : {o : Op} -> (Resp(o) -> C) -> C} -> Free(Op, Resp, R) -> C :=>
 	seq(Op, w_rec({a, _f, ih} => if (a.fst) { alg(a.snd, ih) } else { ret(a.snd) }))
 
-eval_alg : {S : Sig, R : Type_0, C : Type_0} -> (R -> C) -> Alg(S, C) -> Prog(S, R) -> C :=>
-	eval_op(S.Op, S.Resp, R, C)
+fold_sig : {S : Sig, R : Type_0, C : Type_0} -> (R -> C) -> Alg(S, C) -> Prog(S, R) -> C :=>
+	fold_free(S.Op, S.Resp, R, C)
 
 /// Run a program in a model, using only the model's algebra.
 run_mod : {T : Theory, R : Type_0, C : Type_0, ret : R -> C, m : ModOn(T, C)} -> Prog(T.sig, R) -> C :=>
-	eval_alg(T.sig, R, C, ret, m.alg)
+	fold_sig(T.sig, R, C, ret, m.alg)
 
 free_pure : {S : Sig, R : Type_0, r : R} -> Prog(S, R) :=>
 	sup((false, r), {_e} => t)
@@ -25,28 +25,28 @@ free_perform : {S : Sig, o : S.Op} -> Prog(S, S.Resp(o)) :=>
 	free_op(S, S.Resp(o), o, free_pure(S, S.Resp(o)))
 
 free_bind : {S : Sig, A : Type_0, B : Type_0, k : A -> Prog(S, B)} -> Prog(S, A) -> Prog(S, B) :=>
-	eval_alg(S, A, Prog(S, B), k, free_op(S, B))
+	fold_sig(S, A, Prog(S, B), k, free_op(S, B))
 
 /// Interpret a program with state threaded once through each operation; the handler never sees the continuation.
 run_linear : {S : Sig, R : Type_0, St : Type_0, step : {o : S.Op} -> St -> Pair(S.Resp(o), St)} -> Prog(S, R) -> St -> Pair(R, St) :=>
-	eval_alg(S, R, St -> Pair(R, St), {r, s} => (r, s), {o, k, s} => {
+	fold_sig(S, R, St -> Pair(R, St), {r, s} => (r, s), {o, k, s} => {
 		let (r, s2) := step(o, s)
 		k(r, s2)
 	})
 
 /// Reinterpret an `S2` algebra as an `S1` algebra by running each translated operation.
 pull_alg : {S1 : Sig, S2 : Sig, C : Type_0, tr : SynTrans(S1, S2), alg2 : Alg(S2, C)} -> Alg(S1, C) :=> {o, k} =>
-	eval_op(S2.Op, S2.Resp, S1.Resp(o), C, k, alg2, tr(o))
+	fold_free(S2.Op, S2.Resp, S1.Resp(o), C, k, alg2, tr(o))
 
 /// The translated operations satisfy `T1`'s laws in every `T2` model.
 PreservesLaws : {T1 : Theory, T2 : Theory, tr : SynTrans(T1.sig, T2.sig)} -> Type_1 :=>
 	{C : Type_0, m2 : ModOn(T2, C)} -> T1.law(C, pull_alg(T1.sig, T2.sig, C, tr, m2.alg))
 
-hom_of_trans : {T1 : Theory, T2 : Theory, tr : SynTrans(T1.sig, T2.sig), pres : PreservesLaws(T1, T2, tr)} -> ModHom(T1, T2) :=> {C, m2} => {
+map_of_trans : {T1 : Theory, T2 : Theory, tr : SynTrans(T1.sig, T2.sig), pres : PreservesLaws(T1, T2, tr)} -> TheoryMap(T1, T2) :=> {C, m2} => {
 	let (alg2, _) := m2
 	(pull_alg(T1.sig, T2.sig, C, tr, alg2), pres(C, m2))
 }
 
 /// Rewrite a whole program over `S1` into one over `S2`, one operation at a time.
 peel_free : {S1 : Sig, S2 : Sig, R : Type_0, tr : SynTrans(S1, S2)} -> Prog(S1, R) -> Prog(S2, R) :=>
-	eval_alg(S1, R, Prog(S2, R), free_pure(S2, R), pull_alg(S1, S2, Prog(S2, R), tr, free_op(S2, R)))
+	fold_sig(S1, R, Prog(S2, R), free_pure(S2, R), pull_alg(S1, S2, Prog(S2, R), tr, free_op(S2, R)))

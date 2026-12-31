@@ -805,8 +805,8 @@ class RsiPhase0Tests(unittest.TestCase):
         base = {
             "schema": 1,
             "proposal_id": "batch-checker-v1",
-            "module": "lib/theories/checker_refinement.disp",
-            "test_module": "lib/theories/checker_refinement.test.disp",
+            "module": "lib/checkers/checker_refinement.disp",
+            "test_module": "lib/checkers/checker_refinement.test.disp",
             "candidate_checker": "make_batch",
             "binding_mode": "parametric",
             "translator": "D_batch",
@@ -828,8 +828,8 @@ class RsiPhase0Tests(unittest.TestCase):
             {**base, "module": "lib/../core/min_kernel.disp"},
             {**base, "module": "lib/frontend/loader.disp"},
             {**base, "module": "lib/surface.disp"},
-            {**base, "module": "lib/theories/has space.disp"},
-            {**base, "test_module": "lib/theories/checker_refinement.disp"},
+            {**base, "module": "lib/checkers/has space.disp"},
+            {**base, "test_module": "lib/checkers/checker_refinement.disp"},
             {**base, "candidate_checker": "1bad"},
             {**base, "binding_mode": "unverified"},
             {**base, "translator": "bad-name"},
@@ -885,8 +885,8 @@ class RsiPhase0Tests(unittest.TestCase):
         proposal = validate_checker_proposal({
             "schema": 1,
             "proposal_id": "cand-v1",
-            "module": "lib/theories/cand.disp",
-            "test_module": "lib/theories/cand.test.disp",
+            "module": "lib/checkers/cand.disp",
+            "test_module": "lib/checkers/cand.test.disp",
             "candidate_checker": "make_cand",
             "binding_mode": "parametric",
             "translator": "D_cand",
@@ -896,19 +896,21 @@ class RsiPhase0Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="disp-rsi-scope-") as td:
             wt = Path(td) / "wt"
             base_wt = Path(td) / "base_wt"
-            (wt / "lib" / "theories").mkdir(parents=True)
-            (base_wt / "lib" / "theories").mkdir(parents=True)
-            (wt / "lib" / "theories" / "cand.disp").write_text("x := t\n", encoding="utf-8")
-            (wt / "lib" / "theories" / "cand.test.disp").write_text("test t = t\n", encoding="utf-8")
-            (wt / "lib" / "theories" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
-            (base_wt / "lib" / "theories" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
+            (wt / "lib" / "checkers").mkdir(parents=True)
+            (base_wt / "lib" / "checkers").mkdir(parents=True)
+            (wt / "lib" / "checkers" / "cand.disp").write_text("x := t\n", encoding="utf-8")
+            (wt / "lib" / "checkers" / "cand.test.disp").write_text("test t = t\n", encoding="utf-8")
+            (wt / "lib" / "checkers" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
+            (base_wt / "lib" / "checkers" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
             for rel in FROZEN_BENCH_SPECS:
+                (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+                (base_wt / rel).parent.mkdir(parents=True, exist_ok=True)
                 (wt / rel).write_text("frozen\n", encoding="utf-8")
                 (base_wt / rel).write_text("frozen\n", encoding="utf-8")
 
             ok = validate_checker_worktree_scope(
                 proposal,
-                changed=["lib/theories/cand.disp", "lib/theories/cand.test.disp"],
+                changed=["lib/checkers/cand.disp", "lib/checkers/cand.test.disp"],
                 wt=wt,
                 base_wt=base_wt,
             )
@@ -916,16 +918,16 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertEqual(len(ok["module_sha256"]), 64)
 
             # Tampering with frozen benchmark fixture `rule_elim_bench.disp` MUST fail closed.
-            (wt / "lib" / "theories" / "rule_elim_bench.disp").write_text("trivial\n", encoding="utf-8")
+            (wt / "lib" / "checkers" / "rule_elim_bench.disp").write_text("trivial\n", encoding="utf-8")
             bench_tamper = validate_checker_worktree_scope(
                 proposal,
-                changed=["lib/theories/rule_elim_bench.disp"],
+                changed=["lib/checkers/rule_elim_bench.disp"],
                 wt=wt,
                 base_wt=base_wt,
             )
             self.assertFalse(bench_tamper["ok"])
-            self.assertIn("frozen_bench_spec_modified:lib/theories/rule_elim_bench.disp", bench_tamper["reason"])
-            (wt / "lib" / "theories" / "rule_elim_bench.disp").write_text("frozen\n", encoding="utf-8")
+            self.assertIn("frozen_bench_spec_modified:lib/checkers/rule_elim_bench.disp", bench_tamper["reason"])
+            (wt / "lib" / "checkers" / "rule_elim_bench.disp").write_text("frozen\n", encoding="utf-8")
 
             # Tier 1b / non-theories edits in changed diff MUST be rejected.
             for bad_path in ("lib/frontend/loader.disp", "lib/surface.disp", "scripts/rsi/gate.py"):
@@ -934,18 +936,18 @@ class RsiPhase0Tests(unittest.TestCase):
                 self.assertIn("checker_scope_violation", bad_res["reason"])
 
             # Tampering with `checker_refinement.disp` under non-identity translator MUST fail closed.
-            (wt / "lib" / "theories" / "checker_refinement.disp").write_text("tampered\n", encoding="utf-8")
-            tamper = validate_checker_worktree_scope(proposal, changed=["lib/theories/cand.disp"], wt=wt, base_wt=base_wt)
+            (wt / "lib" / "checkers" / "checker_refinement.disp").write_text("tampered\n", encoding="utf-8")
+            tamper = validate_checker_worktree_scope(proposal, changed=["lib/checkers/cand.disp"], wt=wt, base_wt=base_wt)
             self.assertFalse(tamper["ok"])
             self.assertIn("same_claim_spec_modified", tamper["reason"])
-            (wt / "lib" / "theories" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
+            (wt / "lib" / "checkers" / "checker_refinement.disp").write_text("spec\n", encoding="utf-8")
 
             # Symlink escape in candidate module MUST be rejected.
             outside = Path(td) / "outside.disp"
             outside.write_text("x := t\n", encoding="utf-8")
-            (wt / "lib" / "theories" / "cand.disp").unlink()
-            (wt / "lib" / "theories" / "cand.disp").symlink_to(outside)
-            sym_res = validate_checker_worktree_scope(proposal, changed=["lib/theories/cand.disp"], wt=wt, base_wt=base_wt)
+            (wt / "lib" / "checkers" / "cand.disp").unlink()
+            (wt / "lib" / "checkers" / "cand.disp").symlink_to(outside)
+            sym_res = validate_checker_worktree_scope(proposal, changed=["lib/checkers/cand.disp"], wt=wt, base_wt=base_wt)
             self.assertFalse(sym_res["ok"])
             self.assertIn("symlink", sym_res["reason"])
 
@@ -953,8 +955,8 @@ class RsiPhase0Tests(unittest.TestCase):
         proposal = validate_checker_proposal({
             "schema": 1,
             "proposal_id": "trie-v1",
-            "module": "lib/theories/trie_checker_e2e.disp",
-            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "module": "lib/checkers/trie_checker_e2e.disp",
+            "test_module": "lib/checkers/trie_checker_e2e.test.disp",
             "candidate_checker": "F_trie_min",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
@@ -962,7 +964,7 @@ class RsiPhase0Tests(unittest.TestCase):
         })
         with tempfile.TemporaryDirectory(prefix="disp-rsi-chk-") as td:
             wt = Path(td) / "wt"
-            (wt / "lib" / "theories").mkdir(parents=True)
+            (wt / "lib" / "checkers").mkdir(parents=True)
             (wt / proposal["module"]).write_text("x := t\n", encoding="utf-8")
             (wt / proposal["test_module"]).write_text("test t = t\n", encoding="utf-8")
             cache_dir = Path(td) / "cache"
@@ -980,7 +982,7 @@ class RsiPhase0Tests(unittest.TestCase):
             )
             self.assertFalse(
                 theorem_was_verified(
-                    "verify_ns fake_lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 1 2 3 4 0 0 full\n",
+                    "verify_ns fake_lib/checkers/trie_checker_e2e.disp trie_cert_walk_refines 1 2 3 4 0 0 full\n",
                     proposal["module"],
                     proposal["refinement_theorem"],
                     wt=wt,
@@ -988,7 +990,7 @@ class RsiPhase0Tests(unittest.TestCase):
             )
             self.assertFalse(
                 theorem_was_verified(
-                    "verify_ns lib/evil/lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 1 2 3 4 0 0 full\n",
+                    "verify_ns lib/evil/lib/checkers/trie_checker_e2e.disp trie_cert_walk_refines 1 2 3 4 0 0 full\n",
                     proposal["module"],
                     proposal["refinement_theorem"],
                     wt=wt,
@@ -997,17 +999,17 @@ class RsiPhase0Tests(unittest.TestCase):
             # Whitespace-in-filename spoof produces 11 tokens and must be ignored by strict 10-token parser.
             self.assertEqual(
                 parse_verify_ns_decls(
-                    "verify_ns lib/theories/trie_checker_e2e.disp trie_cert_walk_refines _.disp a 1 2 3 4 0 0 full\n"
+                    "verify_ns lib/checkers/trie_checker_e2e.disp trie_cert_walk_refines _.disp a 1 2 3 4 0 0 full\n"
                 ),
                 [],
             )
 
             ok_test_err = (
-                "verify_ns lib/theories/trie_checker_e2e.disp trie_has_typed_cell 0 1 2 3 0 0 full\n"
-                "verify_ns lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 0 1 2 3 1 0 full\n"
+                "verify_ns lib/checkers/trie_checker_e2e.disp trie_has_typed_cell 0 1 2 3 0 0 full\n"
+                "verify_ns lib/checkers/trie_checker_e2e.disp trie_cert_walk_refines 0 1 2 3 1 0 full\n"
             )
             ok_bind_err = f"verify_ns {bind_check.as_posix()} gate_bound_refinement 0 1 2 3 1 0 full\n"
-            ok_pass_out = "PASS lib/theories/trie_checker_e2e.test.disp (59/59)\n"
+            ok_pass_out = "PASS lib/checkers/trie_checker_e2e.test.disp (59/59)\n"
 
             # 3-phase protocol: 1=cold test, 2=cold bind, 3=fill test, 4=fill bind, 5=true warm hit (0 verify_ns!).
             calls: list[tuple[str, str]] = []
@@ -1068,8 +1070,8 @@ class RsiPhase0Tests(unittest.TestCase):
                 if mm_calls["n"] == 1:
                     return 0, ok_pass_out, ok_test_err
                 return 0, ok_pass_out, (
-                    "verify_ns lib/theories/trie_checker_e2e.disp different_decl 0 1 2 3 0 0 full\n"
-                    "verify_ns lib/theories/trie_checker_e2e.disp trie_cert_walk_refines 0 1 2 3 1 0 full\n"
+                    "verify_ns lib/checkers/trie_checker_e2e.disp different_decl 0 1 2 3 0 0 full\n"
+                    "verify_ns lib/checkers/trie_checker_e2e.disp trie_cert_walk_refines 0 1 2 3 1 0 full\n"
                 )
 
             res_mm = verify_checker_proposal(
@@ -1127,7 +1129,7 @@ class RsiPhase0Tests(unittest.TestCase):
                     return 0, "PASS gate_bind_driver.disp (1/1)\n", ok_bind_err
                 if fp_calls["n"] == 1:
                     return 0, ok_pass_out, ok_test_err
-                return 0, "PASS lib/theories/trie_checker_e2e.test.disp (1/1)\n", ok_test_err
+                return 0, "PASS lib/checkers/trie_checker_e2e.test.disp (1/1)\n", ok_test_err
 
             res_fpm = verify_checker_proposal(
                 proposal,
@@ -1149,8 +1151,8 @@ class RsiPhase0Tests(unittest.TestCase):
         good_prop = validate_checker_proposal({
             "schema": 1,
             "proposal_id": "batch-bound-live",
-            "module": "lib/theories/checker_refinement.disp",
-            "test_module": "lib/theories/checker_refinement.test.disp",
+            "module": "lib/checkers/checker_refinement.disp",
+            "test_module": "lib/checkers/checker_refinement.test.disp",
             "candidate_checker": "make_batch",
             "binding_mode": "parametric",
             "translator": "D_batch",
@@ -1160,8 +1162,8 @@ class RsiPhase0Tests(unittest.TestCase):
         bad_fragment_prop = validate_checker_proposal({
             "schema": 1,
             "proposal_id": "trie-fragment-mismatch",
-            "module": "lib/theories/trie_checker_e2e.disp",
-            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "module": "lib/checkers/trie_checker_e2e.disp",
+            "test_module": "lib/checkers/trie_checker_e2e.test.disp",
             "candidate_checker": "F_trie_min",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
@@ -1264,8 +1266,8 @@ class RsiPhase0Tests(unittest.TestCase):
         proposal = validate_checker_proposal({
             "schema": 1,
             "proposal_id": "trie-v1",
-            "module": "lib/theories/trie_checker_e2e.disp",
-            "test_module": "lib/theories/trie_checker_e2e.test.disp",
+            "module": "lib/checkers/trie_checker_e2e.disp",
+            "test_module": "lib/checkers/trie_checker_e2e.test.disp",
             "candidate_checker": "F_trie_min",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
@@ -1275,8 +1277,8 @@ class RsiPhase0Tests(unittest.TestCase):
             wt = Path(td) / "wt"
             base_wt = Path(td) / "base_wt"
             (wt / "core").mkdir(parents=True)
-            (wt / "lib" / "theories").mkdir(parents=True)
-            (base_wt / "lib" / "theories").mkdir(parents=True)
+            (wt / "lib" / "checkers").mkdir(parents=True)
+            (base_wt / "lib" / "checkers").mkdir(parents=True)
             skip_res = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
@@ -1295,6 +1297,8 @@ class RsiPhase0Tests(unittest.TestCase):
                 (wt / rel).write_bytes((ROOT / rel).read_bytes())
             for rel in WITNESS_BUNDLE_SPECS:
                 data = (ROOT / rel).read_bytes()
+                (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+                (base_wt / rel).parent.mkdir(parents=True, exist_ok=True)
                 (wt / rel).write_bytes(data)
                 (base_wt / rel).write_bytes(data)
 
@@ -1314,7 +1318,7 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertIn("witness_export_target_mismatch", mismatch["reason"])
 
             # Tampered witness bundle `.disp` inside wt MUST fail closed.
-            (wt / "lib" / "theories" / "min_witness_bundle.disp").write_text("// tampered\n", encoding="utf-8")
+            (wt / "lib" / "checkers" / "min_witness_bundle.disp").write_text("// tampered\n", encoding="utf-8")
             bundle_tamper = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
@@ -1326,8 +1330,8 @@ class RsiPhase0Tests(unittest.TestCase):
                 policy={"run_witness_smoke": True},
             )
             self.assertFalse(bundle_tamper["ok"])
-            self.assertIn("witness_bundle_tampered:lib/theories/min_witness_bundle.disp", bundle_tamper["reason"])
-            (wt / "lib" / "theories" / "min_witness_bundle.disp").write_bytes((base_wt / "lib" / "theories" / "min_witness_bundle.disp").read_bytes())
+            self.assertIn("witness_bundle_tampered:lib/checkers/min_witness_bundle.disp", bundle_tamper["reason"])
+            (wt / "lib" / "checkers" / "min_witness_bundle.disp").write_bytes((base_wt / "lib" / "checkers" / "min_witness_bundle.disp").read_bytes())
 
             # Tampered sibling exporter module (`core/export.py`) MUST fail closed.
             (wt / "core" / "export.py").write_text("# tampered\n", encoding="utf-8")
@@ -1401,8 +1405,8 @@ class RsiPhase0Tests(unittest.TestCase):
         proposal = validate_checker_proposal({
             "schema": 1,
             "proposal_id": "batch-v1",
-            "module": "lib/theories/checker_refinement.disp",
-            "test_module": "lib/theories/checker_refinement.test.disp",
+            "module": "lib/checkers/checker_refinement.disp",
+            "test_module": "lib/checkers/checker_refinement.test.disp",
             "candidate_checker": "make_batch",
             "binding_mode": "parametric",
             "translator": "D_batch",
@@ -1413,7 +1417,7 @@ class RsiPhase0Tests(unittest.TestCase):
         seen: dict[str, object] = {}
         fake_json = json.dumps({
             "target": "kernel",
-            "candidate_module": "lib/theories/checker_refinement.disp",
+            "candidate_module": "lib/checkers/checker_refinement.disp",
             "candidate_symbol": "make_batch",
             "heldout_pairs": [
                 {"order": "AB", "baseline_ns": 100_000_000, "candidate_ns": 80_000_000},
@@ -1455,7 +1459,7 @@ class RsiPhase0Tests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--baseline-root") + 1], str(base_wt))
         self.assertEqual(cmd[cmd.index("--candidate-root") + 1], str(wt))
         self.assertEqual(cmd[cmd.index("--target") + 1], "kernel")
-        self.assertEqual(cmd[cmd.index("--candidate-module") + 1], "lib/theories/checker_refinement.disp")
+        self.assertEqual(cmd[cmd.index("--candidate-module") + 1], "lib/checkers/checker_refinement.disp")
         self.assertEqual(cmd[cmd.index("--candidate-symbol") + 1], "make_batch")
         self.assertEqual(cmd[cmd.index("--binding-mode") + 1], "parametric")
         # Trusted policy `benchmark_preset` overrides untrusted proposal preset.

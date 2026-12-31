@@ -2,7 +2,7 @@
 // bidirectional instantiation, target-directed narrowing, and soundness rejections.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
-raw open use raw "../theories/auto.disp"
+raw open use raw "../prover/auto.disp"
 
 // 1. Single-level ErasedForall: intro, multi-type elim, and target-directed narrowing
 let T_id := ErasedForall({A} => A -> A)

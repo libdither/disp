@@ -1,6 +1,6 @@
 // ============================================================================
 // Simply-Typed Lambda Calculus (STLC) as an O(n) Cert-Generator
-// (`lib/theories/stlc.disp`) — UNTRUSTED
+// (`lib/logics/stlc.disp`) — UNTRUSTED
 // ============================================================================
 // Demonstrates how a classic syntax-directed type theory becomes a fast,
 // zero-search optimization layer over Disp's minimal algebraic-effect kernel:

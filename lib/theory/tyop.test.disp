@@ -1,6 +1,6 @@
 // Tests for `lib/theory/tyop.disp`: level-1 `Mod_1` and the internal semantic model of `CoreTyOp`.
 open use "../surface.disp"
-open use "../theory/tyop.disp"
+open use "tyop.disp"
 
 let prove := b_check_row(ROW_DATA, 8, 4096)
 

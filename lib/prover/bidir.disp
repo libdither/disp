@@ -1,6 +1,6 @@
 // ============================================================================
 // Bidirectional Dependent Type Theory as a Cert-Generator
-// (`lib/theories/bidir.disp`) — UNTRUSTED
+// (`lib/prover/bidir.disp`) — UNTRUSTED
 // ============================================================================
 // Classic Pierce-Turner / Löh-McBride-Swierstra bidirectional `synth` / `check`
 // dependent typechecker emitting `H_IND` `Eff` certificates verified by the

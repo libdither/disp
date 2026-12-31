@@ -50,7 +50,7 @@ class WitnessTarget:
 TARGETS: dict[str, WitnessTarget] = {
     "kernel": WitnessTarget(
         name="kernel",
-        bundle_path="lib/theories/witness_bundle.disp",
+        bundle_path="lib/checkers/witness_bundle.disp",
         bundle_entry="witness_bundle",
         core_prefix="Kernel",
         core_tree_mod="KernelTree",
@@ -100,7 +100,7 @@ TARGETS: dict[str, WitnessTarget] = {
     ),
     "min": WitnessTarget(
         name="min",
-        bundle_path="lib/theories/min_witness_bundle.disp",
+        bundle_path="lib/checkers/min_witness_bundle.disp",
         bundle_entry="min_witness_bundle",
         core_prefix="Min",
         core_tree_mod="MinTree",
@@ -192,7 +192,7 @@ def unpack_list(node):
 
 
 def parse_trace(node):
-    """Parse a trace tree emitted by `lib/theories/{trace_cert,min_trace_cert}.disp`."""
+    """Parse a trace tree emitted by `lib/checkers/{trace_cert,min_trace_cert}.disp`."""
     tag_node, rest = node.children
     req, payload = rest.children
     tag = to_nat(tag_node)

@@ -8,8 +8,8 @@ open use raw "sym_machine.disp"
 open use "kernel.disp"
 
 // ---- Local Open-Effect Helpers ----
-open use raw "../lib/theories/tactics.disp"
-let Auto := use raw "../lib/theories/auto.disp"
+open use raw "../lib/prover/tactics.disp"
+let Auto := use raw "../lib/prover/auto.disp"
 
 let Surface := use raw "../lib/surface_core.disp"
 

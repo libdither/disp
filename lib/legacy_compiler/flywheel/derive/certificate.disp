@@ -6,7 +6,7 @@ raw open use raw "../../../raw_util.disp"
 raw open use raw "../../../../core/eff.disp"
 raw open use raw "../../../../core/sym_machine.disp"
 raw open use "../../../../core/kernel.disp"
-raw open use raw "../../../theories/auto.disp"
+raw open use raw "../../../prover/auto.disp"
 raw open use raw "../kernel_cert.disp"
 
 /// Match closed subtrees against previous signatures, without annotating runtime values.

@@ -161,7 +161,7 @@ box_sim_congruence : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0
 
 open use "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 
 // These small fact sets guide certificate generation. The kernel replays each certificate against the imports.
 let words := Ty.assume_verified(empty_env, Nat -> Type_0, Word)

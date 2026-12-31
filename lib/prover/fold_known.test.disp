@@ -2,7 +2,7 @@
 // arguments before trying to unfold it. These cases cover when that rule must stand aside.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
-raw open use raw "../theories/auto.disp"
+raw open use raw "auto.disp"
 
 // Later entries may use the types of earlier ones.
 let proves := {entries} => is_stem(certify_imports_row(ROW_ELIM, 8, 4096, [], entries))

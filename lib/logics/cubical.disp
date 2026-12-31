@@ -1,6 +1,6 @@
 // ============================================================================
 // Observational & Cubical Equality as a Cert-Generator
-// (`lib/theories/cubical.disp`) — UNTRUSTED
+// (`lib/logics/cubical.disp`) — UNTRUSTED
 // ============================================================================
 // Encodes observational `Path`, equivalences `Equiv(A, B)`, interval paths
 // `PathI(A, x, y)`, and `Glue` equivalence transport on top of `core/kernel.disp`,
@@ -11,7 +11,7 @@ raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/eff.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use "../../core/kernel.disp"
-raw open use raw "auto.disp"
+raw open use raw "../prover/auto.disp"
 
 // ---- 1. Semantic Cubical & Observational Type Formers ----
 

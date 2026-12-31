@@ -1,11 +1,11 @@
 // ============================================================================
-// Opt-In Power-Hierarchy Proof Synthesizer (`lib/theories/power_auto.disp`)
+// Opt-In Power-Hierarchy Proof Synthesizer (`lib/prover/power_auto.disp`)
 // lint-allow-file(no-tree-type, no-raw-tag-pair, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 // ============================================================================
 // UNTRUSTED companion synthesizer for `core/power_kernels.disp` (never imported
 // by `core/kernel.disp`!). Automatically synthesizes `Eff` proof trees targeting
 // all 10 monotone extension handler layers `H_SUPER .. H_VOPENKA` (plus core
-// fallback via `lib/theories/auto.disp`), and verifies every synthesized proof
+// fallback via `lib/prover/auto.disp`), and verifies every synthesized proof
 // directly through `check_power(stack, T, v, pf)` (`eff_engine`).
 
 raw open use raw "../../core/primitives.disp"

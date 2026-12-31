@@ -1,6 +1,6 @@
 // ============================================================================
 // Refinement / Liquid Types as a Cert-Generator
-// (`lib/theories/refinement.disp`) — UNTRUSTED
+// (`lib/prover/refinement.disp`) — UNTRUSTED
 // ============================================================================
 // This module provides:
 //   - A fast decidable refinement-subtyping checker (`ref_sub_nat`) for `Ge(k)` / `Pos` / `Even`

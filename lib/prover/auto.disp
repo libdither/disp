@@ -1,5 +1,5 @@
 // ============================================================================
-// Auto Symbolic Cert-Generator (`lib/theories/auto.disp`) — UNTRUSTED
+// Auto Symbolic Cert-Generator (`lib/prover/auto.disp`) — UNTRUSTED
 // ============================================================================
 // Synthesizes compact `Eff` certificates (`ProofOp` union ops) for arbitrary `(T, v)`
 // declarations without manual proof scripts.

@@ -19,7 +19,7 @@ raw impl CompilerWork {
 		"invert_base", "learn_sequence_base"
 	]
 	prover := raw_mem(CompilerWork.symbolic)
-	training := {proof} => if (proof) { check("lib/theories/elim.test.disp") } else { lint("lib/frontend") }
+	training := {proof} => if (proof) { check("lib/prover/elim.test.disp") } else { lint("lib/frontend") }
 	heldout := {name} =>
 		if (CompilerWork.prover(name)) {
 			(check("lib/legacy_compiler/flywheel/derive/observe.test.disp"), check("lib/legacy_compiler/flywheel/kernel_cert.test.disp"))

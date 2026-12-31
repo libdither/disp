@@ -1,4 +1,4 @@
-// Runtime test suite for `lib/theories/min_witness_bundle.disp` (discovered by `native-library`).
+// Runtime test suite for `lib/checkers/min_witness_bundle.disp` (discovered by `native-library`).
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 open use "../../core/primitives.disp"

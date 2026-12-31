@@ -39,7 +39,7 @@ def main(compiler, tmp):
 
     # Profiling a real proof must execute both the search and checker loops.
     counters = tmp / "proof-counters"
-    suite = "lib/theories/elim.test.disp"
+    suite = "lib/prover/elim.test.disp"
     assert f"PASS {suite}" in run("profile", counters, "test", "--verify", "--profile", suite)
     # CompilerWork.symbolic ends with typed_tail, auto_search_run, invert_base, learn_sequence_base.
     checker, search = list(struct.iter_unpack("<4Q", counters.read_bytes()))[-4:-2]

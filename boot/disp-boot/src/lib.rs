@@ -1148,7 +1148,7 @@ mod tests {
     fn proof_profiles(module: &str, fixtures: &[&str]) {
         use arena::Node::{Fork, Stem};
         let mut a = arena::Arena::new();
-        let path = repo_root().join(format!("lib/theories/{module}.disp"));
+        let path = repo_root().join(format!("lib/prover/{module}.disp"));
         let m = stage0::Stage0Compiler::default().compile_file(&mut a, &path, false, vec![]).unwrap();
         let measure = |a: &mut arena::Arena, case| {
             a.memo = memo::Memo::new();

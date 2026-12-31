@@ -153,7 +153,7 @@ prod_refines_param : {init_env : Tree,
 //   - Below (`min_memo_elim`, `D_no_memo`, `D_prod`, `F_prod_verified`):
 //     full 19-op `core/min_kernel.disp` continuation walker instantiating `D_prod_with` over `Min.check_cert`.
 //     (Note: Lean 4 `MinWitness.lean` and Rocq 9 `MinWitness.v` independently certify the compact 2-hop
-//     concrete checker `MinW.F_prod_min` from `lib/theories/min_witness_bundle.disp` with zero custom axioms;
+//     concrete checker `MinW.F_prod_min` from `lib/checkers/min_witness_bundle.disp` with zero custom axioms;
 //     `F_prod_verified` is the broader Disp-level instantiation covering all 19 kernel proof ops.)
 
 raw let min_v_seal := {fn, p} => Min.v_fork(Min.v_stem(t(fn)), Min.v_fork(t(t), p))

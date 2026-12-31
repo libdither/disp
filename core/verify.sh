@@ -85,7 +85,7 @@ fi
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running kernel and store tests..."
   python -B -m unittest core.test_paired
-  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp lib/theories/witness_bundle.test.disp
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp lib/checkers/witness_bundle.test.disp
 fi
 
 # CI stages both companions alongside the bucket export. A local run generates

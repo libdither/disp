@@ -1,4 +1,4 @@
-// Runtime test suite for `lib/theories/rule_elim_bench.disp` (discovered by `native-library`).
+// Runtime test suite for `lib/checkers/rule_elim_bench.disp` (discovered by `native-library`).
 open use "../surface.disp"
 open use "../../core/kernel.disp"
 open use "rule_elim_bench.disp"

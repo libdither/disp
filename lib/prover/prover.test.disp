@@ -1,6 +1,6 @@
 // ============================================================================
 // Type-Theory Cert-Generators & Peeling Handlers Test Suite
-// (`lib/theories/theories.test.disp`)
+// (`lib/prover/prover.test.disp`)
 // ============================================================================
 // Every type theory below is UNTRUSTED: it emits an `Eff` certificate that
 // MUST pass the pinned `core/kernel.disp` handler stack (`H_PURE`..`H_FULL`).
@@ -11,11 +11,11 @@ open use raw "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
 open use raw "tactics.disp"
 open use raw "auto.disp"
-open use raw "stlc.disp"
+open use raw "../logics/stlc.disp"
 open use raw "bidir.disp"
 open use raw "refinement.disp"
-open use raw "linear.disp"
-open use raw "cubical.disp"
+open use raw "../logics/linear.disp"
+open use raw "../logics/cubical.disp"
 
 // ---- 1. Progressive Peeling Tactics (`tactics.disp`) ----
 

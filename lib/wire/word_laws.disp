@@ -191,7 +191,7 @@ let rec bits_add_c := {z, a, b, c} =>
 
 open use "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 
 // Specialize each verified operation once. In the successor case only the induction
 // hypothesis uses Ind.App, and the kernel checks that its argument is smaller.

@@ -51,16 +51,16 @@ log_ok : {M : Type_0, R : Type_0} -> PreservesLaws(LogTh(M, R), StateTh(WList(M)
 	let (alg, run, ret, ret_ok, reads, writes) := m2
 	(run, ret, ret_ok, {m, k, s} => {
 		let St := StateSig(WList(M))
-		let ev := eval_op(St.Op, St.Resp, Unit, C, k, alg)
+		let ev := fold_free(St.Op, St.Resp, Unit, C, k, alg)
 		let node := log_to_state(M, m)
 		let next := node.snd(s)
 		seq(reads(compose(ev, node.snd), s), writes(wcons(m, s), compose(ev, next.snd), s))
 	})
 }
 
-/// Every lawful state model gives a lawful log model (same algebra as `hom_of_trans`, kept unfolded via `eval_op`).
-log_mod_hom : {M : Type_0, R : Type_0} -> ModHom(LogTh(M, R), StateTh(WList(M), R)) :=> {C, m2} => {
+/// Every lawful state model gives a lawful log model (same algebra as `map_of_trans`, kept unfolded via `fold_free`).
+log_theory_map : {M : Type_0, R : Type_0} -> TheoryMap(LogTh(M, R), StateTh(WList(M), R)) :=> {C, m2} => {
 	let (alg, _) := m2
 	let St := StateSig(WList(M))
-	({o, k} => eval_op(St.Op, St.Resp, Unit, C, k, alg, log_to_state(M, o)), log_ok(M, R, C, m2))
+	({o, k} => fold_free(St.Op, St.Resp, Unit, C, k, alg, log_to_state(M, o)), log_ok(M, R, C, m2))
 }

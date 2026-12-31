@@ -1,8 +1,8 @@
 // Tests for `lib/theory/state_log.disp`: the state model, and logging derived from it.
 open use "../surface.disp"
-open use "../theory/core.disp"
-open use "../theory/run.disp"
-open use "../theory/state_log.disp"
+open use "core.disp"
+open use "run.disp"
+open use "state_log.disp"
 
 let prove := b_check_row(ROW_ELIM, 8, 4096)
 let BB := StateSig(Bool)
@@ -29,7 +29,7 @@ test prove(ModOn(StateTh(Bool, Bool), Unit), ({_o, _k} => t, const_laws)) = fals
 // Logging through the derived model puts the newest message first.
 let LB := LogSig(Bool)
 let WB := WList(Bool)
-let lm := log_mod_hom(Bool, Bool, WB -> Pair(Bool, WB), state_mod(WB, Bool))
+let lm := log_theory_map(Bool, Bool, WB -> Pair(Bool, WB), state_mod(WB, Bool))
 let say := {m, rest} => free_bind(LB, Unit, Bool, {_u} => rest, free_perform(LB, m))
 let prog := say(true, say(false, free_pure(LB, Bool, true)))
 let run_log := run_mod(LogTh(Bool, Bool), Bool, WB -> Pair(Bool, WB), {r, s} => (r, s), lm)

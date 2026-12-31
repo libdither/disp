@@ -35,7 +35,7 @@ EXPECTED_ACCEPT, EXPECTED_REJECT = 12, 16
 
 # Redefinitions that make the kernel suite build certificates where it would have checked them.
 HARVEST = f"""
-let Translator := use "{ROOT}/lib/theories/prod_translator.disp"
+let Translator := use "{ROOT}/lib/checkers/prod_translator.disp"
 let MinK := use raw "{ROOT}/core/min_kernel.disp"
 let dispatch_row := {{row}} => row
 {"".join(f"let H_{row} := ROW_{row}{chr(10)}" for row in ROWS)}let check_eff := {{row, T, v, pf}} => Cert.new(row, [], T, v, pf)

@@ -1,5 +1,5 @@
 // ============================================================================
-// Tests for `lib/theories/power_auto.disp` — Automatic Synthesis Across All 10 Tiers
+// Tests for `lib/prover/power_auto.disp` — Automatic Synthesis Across All 10 Tiers
 // ============================================================================
 // Exercises `power_check` (which synthesizes an `Eff` proof tree via untrusted
 // `power_cert` and verifies it directly through `core/power_kernels.disp`'s

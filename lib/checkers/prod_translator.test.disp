@@ -1,4 +1,4 @@
-// Verified test suite for `lib/theories/prod_translator.disp` (both `--verify` and runtime).
+// Verified test suite for `lib/checkers/prod_translator.disp` (both `--verify` and runtime).
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 open use "../../core/primitives.disp"

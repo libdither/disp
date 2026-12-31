@@ -243,7 +243,7 @@ bad_opaque : {n : Nat} -> Eq(opaque_id(n), opaque_id(n)) := {_n} => qed
 
     # Resuming after a verified prefix and diagnosing from scratch must agree.
     errors = "left_bad : Empty := t\nkeep : Nat := x\nright_bad : Empty := t\n"
-    prefix = 'open use raw "lib/theories/tactics.disp"\nlet x : Nat := 16\n'
+    prefix = 'open use raw "lib/prover/tactics.disp"\nlet x : Nat := 16\n'
     for witness in ("x", "16 by p_check(1)"):
         write("failed.disp", prefix + f"consumer : Nat := {witness}\n" + errors)
         run("test", "--verify", "--profile", "failed.disp", code=1,
@@ -506,7 +506,7 @@ def incremental_roots(write, run_session):
 
     # Equal values with different explicit proofs. Changing just the read
     # must relink z. Changing the proof on x must also relink its consumer.
-    proofs = ('open use raw "lib/theories/tactics.disp"\n'
+    proofs = ('open use raw "lib/prover/tactics.disp"\n'
               'x : Nat := 1 by p_check(128)\ny : Nat := 1 by p_check(256)\nz : Nat := x\n')
     other = proofs.replace("z : Nat := x", "z : Nat := y")
     err = check([
@@ -521,7 +521,7 @@ def incremental_roots(write, run_session):
         raise AssertionError(("invalid explicit proof accepted", err))
 
     # An explicit proof can use an earlier certificate without referring to its source name.
-    imports = 'open use raw "lib/theories/tactics.disp"\n'
+    imports = 'open use raw "lib/prover/tactics.disp"\n'
     premise, consumer = "let premise : Nat := 16\n", "consumer : Nat := 16 by p_check(1)\n"
     err = check([
         (imports + premise + consumer, "PASS 0 0", (2, 0, 0)),

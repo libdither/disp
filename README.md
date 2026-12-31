@@ -253,7 +253,7 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 
 - **Self-hosted compiler & bootstrap:** The parser, elaborator, type checker, linter, code generators, and CLI run in Disp ([`lib/frontend/`](lib/frontend/), [`lib/tools/`](lib/tools/)). A small [Rust bootstrapper](boot/disp-boot/) compiles the first Linux x86-64 executable, and `scripts/bootstrap.sh --verify-fixpoint` checks that two self-builds produce identical binaries.
 - **Verified algebraic-effect kernels:**
-  - The production kernel ([`core/kernel.disp`](core/kernel.disp)) replays certificates (`check_cert`) over eight effect families (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, and opt-in `IntensionalOp`), with type predicates issuing separate `TyOp` requests. Untrusted proof search ([`lib/theories/auto.disp`](lib/theories/auto.disp)) runs outside the kernel.
+  - The production kernel ([`core/kernel.disp`](core/kernel.disp)) replays certificates (`check_cert`) over eight effect families (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, and opt-in `IntensionalOp`), with type predicates issuing separate `TyOp` requests. Untrusted proof search ([`lib/prover/auto.disp`](lib/prover/auto.disp)) runs outside the kernel.
   - A standalone minimal reference kernel ([`core/min_kernel.disp`](core/min_kernel.disp)) shrinks the trusted flat-store checker (`M_sym`) and anchors certified transfer chains so faster untrusted checkers can be verified inside Disp ([`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md)).
   - Two standalone C programs ([`core/chk/`](core/chk/README.md)) re-check exported `min_kernel` certificates without any Disp tool: one runs the locked `check_cert` tree, the other implements the proof rules directly.
   - A separate 10-tier proof-power extension hierarchy ([`core/power_kernels.disp`](core/power_kernels.disp)) stacks on `eff_engine` without being imported by `core/kernel.disp`.
@@ -309,9 +309,9 @@ Suggested reading order:
 
 1. [`FOUNDATIONS.md`](FOUNDATIONS.md) — what Disp is attempting, the lineage of every design piece, and the empirical bets.
 2. [`GOALS.md`](GOALS.md) & [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) — the original vision and the five type-system design checks.
-3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/theories/theories.test.disp`](lib/theories/theories.test.disp), and [`lib/tests/`](lib/tests/) — the language and type system in action.
+3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/prover/prover.test.disp`](lib/prover/prover.test.disp), and [`lib/tests/`](lib/tests/) — the language and type system in action.
 4. [`SYNTAX.typ`](SYNTAX.typ) & [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) — formal surface grammar and verified algebraic-effect kernel specification.
-5. Core source tour: [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`core/min_kernel.disp`](core/min_kernel.disp) → [`lib/theories/auto.disp`](lib/theories/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp).
+5. Core source tour: [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`core/min_kernel.disp`](core/min_kernel.disp) → [`lib/prover/auto.disp`](lib/prover/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp).
 
 ### Guides and specifications
 
@@ -341,7 +341,7 @@ The type system is a library, so these files serve as both implementation and re
 | [`core/kernel.disp`](core/kernel.disp) | Production certificate checker (`TyOp`, eight proof families, `eff_engine`, and `check_cert`). |
 | [`core/min_kernel.disp`](core/min_kernel.disp) | Standalone minimal flat-store reference kernel (`M_sym`) for Layer 1 soundness and transfer chains. |
 | [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine`. |
-| [`lib/theories/auto.disp`](lib/theories/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). |
+| [`lib/prover/auto.disp`](lib/prover/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). |
 | [`lib/surface.disp`](lib/surface.disp) | Surface types, declaration guards, enum/record builders, and checked loader integration. |
 | [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: honest search, finite checks, implication, and counterexample-guided search. |
 
@@ -375,7 +375,10 @@ lib/                              -- the language and compiler, written in Disp
   keeps.disp                      --   laws about plain functions (`f : A -> B keeps R => S := v`), such as non-interference
   prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
   surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards
-  theories/                       --   untrusted proof search (`auto.disp`), tactics, and embedded type theories
+  prover/                         --   untrusted proof search (`auto.disp`), tactics, and bidirectional/refinement helpers
+  checkers/                       --   Layer-2 fast-checker refinement, translators, and witness bundles
+  logics/                         --   embedded object logics (`stlc`, `linear`, `cubical`, `ref_gat`)
+  theory/                         --   typed effect theories (`Sig`, `Theory`, `Mod`, `TheoryMap`) and verified models
   presheaf/                       --   presheaf toposes (incl. cubical Kan)
   tests/                          --   core/library test suites and `by_example.test.disp`
 

@@ -5,12 +5,12 @@ open use raw "../../core/primitives.disp"
 open use raw "../../core/eff.disp"
 open use raw "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
-open use raw "auto.disp"
+open use raw "../prover/auto.disp"
 
 let C2 := use "rule_elim_bench.disp"
 let Min := use raw "../../core/min_kernel.disp"
 let MinW := use raw "min_witness_bundle.disp"
-let Gat := use raw "ref_gat.disp"
+let Gat := use raw "../logics/ref_gat.disp"
 
 // Combined D1 translator from `core/kernel.disp` -> `core/min_kernel.disp` reusing Phase C2 translators.
 D_d1 := {c} => C2.D_no_stepgoal(C2.D_no_memo(c))

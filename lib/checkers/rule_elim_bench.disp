@@ -5,7 +5,7 @@ open use raw "../../core/primitives.disp"
 open use raw "../../core/eff.disp"
 open use raw "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
-open use raw "auto.disp"
+open use raw "../prover/auto.disp"
 
 // ---- Shared proof builders & inspection helpers ----
 
@@ -414,7 +414,7 @@ let transfer_succ := transfer_pf(32, 0, endo_nat_ty)
 let pf_reuse_left := ProofOp.Pure_AndThen(512).with_k((pf_succ, ProofOp.Pure_StepGoal(21).with_k(transfer_succ)))
 cert_reuse_left := Cert.new(ROW_BASE, [], Pair(endo_nat, endo_nat), (succ, succ), pf_reuse_left)
 
-// 5. skip_case (lib/theories/refinement_cases.disp:26)
+// 5. skip_case (lib/prover/refinement_cases.disp:26)
 let skip_entries := [
 	(t, Tree -> Tree -> Tree -> Any, env_lookup_tagged),
 	(t, {xs : Tree, k : Tree, a : Tree, b : Tree} ->

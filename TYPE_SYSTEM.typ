@@ -53,7 +53,7 @@
    supplies elaboration information only. The distinction matters even
    when the resulting program trees are identical.
 2. *Propose.* The loader can request a proof from `auto_cert_module_imports`
-   in `lib/theories/auto.disp`. The synthesizer builds a tree of `ProofOp`
+   in `lib/prover/auto.disp`. The synthesizer builds a tree of `ProofOp`
    instructions. If the author supplied an explicit proof, that proof
    occupies its own slot. Search cannot replace it on failure.
 3. *Replay.* The loader assembles the certificate. The kernel checks its
@@ -165,7 +165,7 @@ lift this to full verdict agreement between the exported `SixBucketStore` and
   `ROW_HYBRID`) omit `Cap.Intensional`, and `check_cert`'s `row_subset`
   prevents non-intensional modules from importing intensional certificates.
 - For ordinary decidable equality without `Cap.Intensional`, user space
-  (`lib/theories/auto.disp`, re-exported by `lib/surface_core.disp`) defines
+  (`lib/prover/auto.disp`, re-exported by `lib/surface_core.disp`) defines
   `EqBool` and `DecEq`. `tree_eq` itself proves `DecEq` on data types (`Bool`
   in `ROW_BASE`; `Nat`, `Tree`, `List(Nat)`, etc. in `ROW_IND`/`ROW_FULL`),
   keeping $O(1)$ native `==` without hardcoding `EqBool`/`DecEq` or equality
@@ -275,12 +275,12 @@ to equal the reconstructed `W(A, B)`. For a wrapper that emits the same
 request, search can instead introduce the function with `PiOp.Check`
 and expose the shape and child function with `WOp.Unpack`.
 
-For example, the addition fold in `lib/theories/recursor_cases.disp` returns
+For example, the addition fold in `lib/prover/recursor_cases.disp` returns
 the second operand on a leaf. A natural cannot be a stem. In the fork arm
 the proof refines the parent first, learns that the right child is a natural
 and supplies that child with a reflexivity witness to the delayed call.
 It can leave the other child unevaluated. The tests in
-`lib/theories/recursors.test.disp` exercise nested folds, including Ackermann.
+`lib/prover/recursors.test.disp` exercise nested folds, including Ackermann.
 `lib/search/refine.test.disp` uses pointwise equality to select a directly
 recursive implementation of the same addition.
 
@@ -384,7 +384,7 @@ fill carries only verified field references into the child and its cache key.
 
 == Packed proofs and guards
 
-`pack_claims` in `lib/theories/auto.disp` builds a right-nested product ending
+`pack_claims` in `lib/prover/auto.disp` builds a right-nested product ending
 in `Unit` for callers that check several obligations together. Each
 `PureOp.AndThen` makes the first claim available while checking the rest.
 On import, `Ty.assume_verified` projects the right spine of constant-family
@@ -439,8 +439,8 @@ Raising a module's row cannot turn a tier-specific witness into a core proof.
 
 Disp decouples surface syntax from the kernel through `lib/surface_core.disp` (re-exported
 by `lib/surface.disp`):
-- *Untrusted proof synthesis:* `lib/theories/auto.disp` (`auto_cert_module_imports`, `auto_cert_module_row`, `synth_goal`)
-  searches for `ProofOp` certificates, and `lib/theories/tactics.disp` provides
+- *Untrusted proof synthesis:* `lib/prover/auto.disp` (`auto_cert_module_imports`, `auto_cert_module_row`, `synth_goal`)
+  searches for `ProofOp` certificates, and `lib/prover/tactics.disp` provides
   manual proof combinators (`reify_eff`, `ind_app`, `memo_eval`).
 - *Observational equality, erased quantification & presheaf libraries:* `lib/surface_core.disp`
   defines `Equiv`, `ErasedForall`/`ErasedPi`, and type-directed `Path`. It recognizes
@@ -453,11 +453,11 @@ by `lib/surface.disp`):
   non-interference, 1-Lipschitz causal transducers, linear/separation logic, and De Morgan
   (`cubical_kan`) and Cartesian (`kan_core`/`cart_ua`) cubical `Kan` operations directly on
   top of `core/kernel.disp`.
-- *Toy theories:* `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics.
+- *Toy logics:* `lib/logics/{stlc,cubical,linear}.disp` and `lib/prover/{bidir,refinement}.disp` demonstrate embedded logics and elaboration passes.
 - *Laws about functions:* `lib/keeps.disp` states extra properties, such as "the public output does not depend on
   the secret input", as ordinary theorems about an unchanged function. `Keeps(A, B, R, S, f)` says that `f` sends
   `R`-related inputs to `S`-related outputs. The declaration form `f : A -> B keeps R => S := v` states the law and
-  asks `lib/theories/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
+  asks `lib/prover/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
   other proof, and the module is rejected if it fails. Nothing here restricts code that states no law.
 - *Declaration guards, VDC proof combinators & verified `.opt.disp` rewrites:* `lib/guards.disp`
   provides relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`),

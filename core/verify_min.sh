@@ -89,7 +89,7 @@ fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running minimal-kernel witness & bake-off tests..."
-  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile lib/theories/min_witness_bundle.test.disp lib/theories/bakeoff_d1_d2.test.disp lib/theories/rule_elim_bench.test.disp
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile lib/checkers/min_witness_bundle.test.disp lib/checkers/bakeoff_d1_d2.test.disp lib/checkers/rule_elim_bench.test.disp
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then

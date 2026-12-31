@@ -56,11 +56,11 @@ pair_alg : {T1 : Theory, T2 : Theory, C : Type_0, p : ModPair(T1, T2, C)} -> Alg
 	if (s.fst) { p.left.alg(s.snd, k) } else { p.right.alg(s.snd, k) }
 
 /// Turns every `T2` model into a `T1` model on the same carrier.
-ModHom : {T1 : Theory, T2 : Theory} -> Type_1 :=> {C : Type_0} -> ModOn(T2, C) -> ModOn(T1, C)
-/// Like `ModHom`, but the carrier may change.
+TheoryMap : {T1 : Theory, T2 : Theory} -> Type_1 :=> {C : Type_0} -> ModOn(T2, C) -> ModOn(T1, C)
+/// Like `TheoryMap`, but the carrier may change.
 Interp : {T1 : Theory, T2 : Theory} -> Type_1 :=> Mod(T2) -> Mod(T1)
-hom_id : {T : Theory} -> ModHom(T, T) :=> {_C, m} => m
-hom_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : ModHom(T1, T2), g : ModHom(T2, T3)} -> ModHom(T1, T3) :=> {C, m3} => f(C, g(C, m3))
+map_id : {T : Theory} -> TheoryMap(T, T) :=> {_C, m} => m
+map_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : TheoryMap(T1, T2), g : TheoryMap(T2, T3)} -> TheoryMap(T1, T3) :=> {C, m3} => f(C, g(C, m3))
 interp_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : Interp(T1, T2), g : Interp(T2, T3)} -> Interp(T1, T3) :=> {m3} => f(g(m3))
 
 /// Translates each operation into a program over another signature; says nothing about laws.

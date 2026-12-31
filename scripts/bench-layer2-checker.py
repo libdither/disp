@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Bracketed AB/BA benchmark for Layer 2 checkers (`lib/theories/trie_checker_e2e.disp` or custom proposals).
+"""Bracketed AB/BA benchmark for Layer 2 checkers (`lib/checkers/trie_checker_e2e.disp` or custom proposals).
 
 Compares Layer 1 `core/min_kernel.disp` (`Min.check_cert`) or legacy `core/kernel.disp` (`K.check_cert`)
 against a Layer 2 candidate checker under strictly alternating AB/BA process pairs:
@@ -127,13 +127,13 @@ def _make_harness_source(
     ]
     # Load benchmark workload fixtures from `baseline_root` by absolute path so candidate diffs can never alter them.
     if uses_bench:
-        bench_abs = (baseline_root / "lib/theories/rule_elim_bench.disp").resolve().as_posix()
+        bench_abs = (baseline_root / "lib/checkers/rule_elim_bench.disp").resolve().as_posix()
         imports.append(f'let Bench := use "{bench_abs}"')
     if uses_prod:
-        prod_abs = (baseline_root / "lib/theories/prod_translator.disp").resolve().as_posix()
+        prod_abs = (baseline_root / "lib/checkers/prod_translator.disp").resolve().as_posix()
         imports.append(f'let Prod := use "{prod_abs}"')
     if uses_trie:
-        imports.append('let Trie := use "lib/theories/trie_checker_e2e.disp"')
+        imports.append('let Trie := use "lib/checkers/trie_checker_e2e.disp"')
     if uses_cand:
         imports.append(f'let Cand := use "{cand_module}"')
     imports.append("let eff_bind := IO.bind")
@@ -635,7 +635,7 @@ def main() -> int:
             payload = {
                 "preset": args.preset,
                 "target": args.target,
-                "candidate_module": cand_module or "lib/theories/trie_checker_e2e.disp",
+                "candidate_module": cand_module or "lib/checkers/trie_checker_e2e.disp",
                 "candidate_symbol": args.candidate_symbol or default_cand_sym,
                 "heldout_suite": heldout,
                 "shift_suite": shift,
@@ -672,7 +672,7 @@ def main() -> int:
             payload = {
                 "preset": args.preset,
                 "target": args.target,
-                "candidate_module": cand_module or "lib/theories/trie_checker_e2e.disp",
+                "candidate_module": cand_module or "lib/checkers/trie_checker_e2e.disp",
                 "candidate_symbol": args.candidate_symbol or default_cand_sym,
                 "heldout_suite": heldout,
                 "shift_suite": shift,
@@ -737,7 +737,7 @@ def main() -> int:
             payload = {
                 "preset": args.preset,
                 "target": args.target,
-                "candidate_module": cand_module or "lib/theories/trie_checker_e2e.disp",
+                "candidate_module": cand_module or "lib/checkers/trie_checker_e2e.disp",
                 "candidate_symbol": args.candidate_symbol or default_cand_sym,
                 "suites": suites,
                 "heldout_pairs": heldout["pairs"],

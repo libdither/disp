@@ -19,7 +19,7 @@
 // lint-allow-file(no-trivial-alias, no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
 raw open use "../../core/kernel.disp"
 raw open use raw "../../core/sym_machine.disp"
-raw open use raw "../theories/auto.disp"
+raw open use raw "../prover/auto.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"
 raw open use raw "../list.disp"

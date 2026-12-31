@@ -206,7 +206,7 @@ class TestRealRepoGraph(unittest.TestCase):
         self.assertFalse(r_cli["website"])
 
         # Direct example / bench / tactics / boot-tested regressions
-        for ex in ("examples/hello.disp", "examples/echo.disp", "lib/theories/tactics.disp"):
+        for ex in ("examples/hello.disp", "examples/echo.disp", "lib/prover/tactics.disp"):
             r_ex = ca.analyze_changes([ex], event_name="pull_request", repo_root=ROOT, graph=g)
             self.assertTrue(r_ex["code"], ex)
             self.assertIn("command", r_ex["tool_suites"], ex)
@@ -246,8 +246,8 @@ class TestRealRepoGraph(unittest.TestCase):
         ]
         # Extra dynamically-formatted paths in disp-boot and test-native-optimizer.
         extra_paths = [
-            ("boot/disp-boot/src/lib.rs", "boot", None, "lib/theories/recursor_cases.disp"),
-            ("boot/disp-boot/src/lib.rs", "boot", None, "lib/theories/refinement_cases.disp"),
+            ("boot/disp-boot/src/lib.rs", "boot", None, "lib/prover/recursor_cases.disp"),
+            ("boot/disp-boot/src/lib.rs", "boot", None, "lib/prover/refinement_cases.disp"),
             ("scripts/test-native-optimizer.py", "tool", "optimizer", "bench/proposals/frames.disp"),
         ]
         # `native-check.py` lists `.cases` and core/lib `.test.disp` suites as shard weights / fixtures.

@@ -13,7 +13,7 @@ raw open use raw "hosted.disp"
 raw open use raw "rows.disp"
 raw open use raw "../crypto/sha256.disp"
 raw open use raw "mod_cache.disp"
-raw open use raw "../theories/auto.disp"
+raw open use raw "../prover/auto.disp"
 
 raw let eff_bind := IO.bind
 
@@ -652,12 +652,12 @@ raw let rec diagnose_entries := {allowed, mod_edges, fit_edges, checked, generat
 // compiler to compute the following expression while building the effect.
 raw let checkpoint := {v} => IO.bind(IO.gc_tick, {_} => IO.pure(v))
 
-// Pin the closed `cert_walk(t)` handle in the live/permanent heap so Cheney GC keeps every
-// `(cert_walk(t), dep) -> true` entry in `ROOT_MEMO` and keeps its ID below `OFF_RESUME_TOP`.
-raw let cert_walk_pinned := cert_walk(t)
+// Pin the closed `cert_walk_th(core_theory, t)` handle in the live/permanent heap so Cheney GC keeps every
+// `(cert_walk_th(core_theory, t), dep) -> true` entry in `ROOT_MEMO` and keeps its ID below `OFF_RESUME_TOP`.
+raw let cert_walk_pinned := cert_walk_th(core_theory, t)
 
 // Force the certificate handle to WHNF before ticking so its ID stays below
-// `OFF_RESUME_TOP` and `cert_walk(t, c)` can enter `ROOT_MEMO` on first replay.
+// `OFF_RESUME_TOP` and `cert_walk_th(core_theory, t, c)` can enter `ROOT_MEMO` on first replay.
 raw let checkpoint_cert := {c} =>
 	if (is_fork(c) && not(is_leaf(cert_walk_pinned))) { IO.bind(IO.gc_tick, {_} => IO.pure(c)) } else { IO.pure(c) }
 
@@ -1532,6 +1532,8 @@ raw let should_flush_for_guard := {do_verify, allow_flush, st, is_stdin_root} =>
 	}
 
 raw let canonical_static_bindings := [
+	("cert_walk_th", cert_walk_th),
+	("core_theory", core_theory),
 	("cert_walk", cert_walk),
 	("check_cert", check_cert),
 	("check_eff", check_eff),

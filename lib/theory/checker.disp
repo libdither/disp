@@ -1,4 +1,4 @@
-// Verified certificate checkers as `Theory` models, with transitive `CertifiedTransfer` as `ModHom`.
+// Verified certificate checkers as `Theory` models, with transitive `CertifiedTransfer` as `TheoryMap`.
 open use "../surface.disp"
 open use "core.disp"
 raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
@@ -7,7 +7,7 @@ raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
 CheckSig : Sig := (Tree, {_c} => Unit)
 
 /// Every certificate accepted by `F` translates via `D` to one accepted by `M` with the same claim.
-Refines : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, D : Tree -> Tree} -> Type_0 :=>
+CheckerRefines : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, D : Tree -> Tree} -> Type_0 :=>
 	{c : Tree} -> Eq(F(c), true) -> Pair(Eq(M(D(c)), true), Eq(same(c, D(c)), true))
 
 /// Soundness of a checker relative to a reference checker `M` and claim-preservation relation `same`.
@@ -16,14 +16,14 @@ CheckerLaw : {M : Tree -> Bool, same : Tree -> Tree -> Bool, C : Type_0, alg : A
 	accept : C -> Bool
 	top    : C
 	trans  : Tree -> Tree
-	sound  : Refines(M, same, {c} => accept(alg(c, {_u} => top)), trans)
+	sound  : CheckerRefines(M, same, {c} => accept(alg(c, {_u} => top)), trans)
 }
 
 /// The theory of certificate checkers sound relative to `(M, same)`.
 CheckerTh : {M : Tree -> Bool, same : Tree -> Tree -> Bool} -> Theory :=> (CheckSig, CheckerLaw(M, same))
 
 /// Package any boolean checker `F` and translator `D` with its soundness proof as a `CheckerTh` model.
-checker_mod : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, D : Tree -> Tree, sound : Refines(M, same, F, D)} -> ModOn(CheckerTh(M, same), Bool) :=> (
+checker_mod : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, D : Tree -> Tree, sound : CheckerRefines(M, same, F, D)} -> ModOn(CheckerTh(M, same), Bool) :=> (
 	{c, _k} => F(c),
 	({b} => b, true, D, sound)
 )
@@ -32,15 +32,15 @@ checker_mod : {M : Tree -> Bool, same : Tree -> Tree -> Bool, F : Tree -> Bool, 
 self_checker : {M : Tree -> Bool, same : Tree -> Tree -> Bool, refl : {c : Tree} -> Eq(same(c, c), true)} -> ModOn(CheckerTh(M, same), Bool) :=>
 	checker_mod(M, same, M, {c} => c, {c, h} => (h, refl(c)))
 
-/// Transitive `CertifiedTransfer` as a contravariant `ModHom`: any checker sound wrt `F` becomes sound wrt `M`.
-transfer_hom : {
+/// Transitive `CertifiedTransfer` as a contravariant `TheoryMap`: any checker sound wrt `F` becomes sound wrt `M`.
+transfer_map : {
 	M : Tree -> Bool,
 	F : Tree -> Bool,
 	same : Tree -> Tree -> Bool,
 	same_trans : {a : Tree, b : Tree, c : Tree} -> Eq(same(a, b), true) -> Eq(same(b, c), true) -> Eq(same(a, c), true),
 	D1 : Tree -> Tree,
-	h1 : Refines(M, same, F, D1)
-} -> ModHom(CheckerTh(M, same), CheckerTh(F, same)) :=> {C, m2} => {
+	h1 : CheckerRefines(M, same, F, D1)
+} -> TheoryMap(CheckerTh(M, same), CheckerTh(F, same)) :=> {C, m2} => {
 	let (alg, accept, top, D2, sound2) := m2
 	(
 		alg,

@@ -62,7 +62,7 @@ python -B bench/antt/edits.py --source "$ANTT_SOURCE" --antt "$ANTT" --disp "$DI
 
 The original Disp compiler reached the join at Fan 1024 and timed out after 600 seconds under 3 GiB.
 It rejected the two depth-15 equalities and hit the evaluator stack limit on NatConv 1,000.
-After the [search changes](../../lib/theories/auto.disp) all four checked successfully.
+After the [search changes](../../lib/prover/auto.disp) all four checked successfully.
 The altered roots failed at the intended claims. Replaying the three real conversion certificates
 against the altered equalities also failed.
 

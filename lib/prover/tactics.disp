@@ -1,5 +1,5 @@
 // ============================================================================
-// Progressive Effect-Peeling Tactics (`lib/theories/tactics.disp`)
+// Progressive Effect-Peeling Tactics (`lib/prover/tactics.disp`)
 // ============================================================================
 // Untrusted high-level proof tactics implemented as algebraic effect operations
 // peeled progressively into primitive `core/kernel.disp` `ProofOp` ops via `peel`.

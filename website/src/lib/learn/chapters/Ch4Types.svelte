@@ -10,7 +10,7 @@
     {
       title: '1. Mint a symbolic unknown and assume Bool.',
       state: 'env: LPred(u, Bool)   (unforgeable Val.VSym handle)',
-      html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the untrusted cert-generator (<code>lib/theories/auto.disp</code>) emits a <code>PiOp.Check</code> step and <code>core/kernel.disp</code> introduces a fresh symbolic handle <code>u</code> with assumption layer <code>LPred(u, Bool)</code>.'
+      html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the untrusted cert-generator (<code>lib/prover/auto.disp</code>) emits a <code>PiOp.Check</code> step and <code>core/kernel.disp</code> introduces a fresh symbolic handle <code>u</code> with assumption layer <code>LPred(u, Bool)</code>.'
     },
     {
       title: '2. Step the body in the symbolic machine.',
@@ -49,7 +49,7 @@
   <h3 id="evaluator-map">4.1 · Running code on unknowns</h3>
   <p>
     To check <code>bool_to_nat : Bool -&gt; Nat</code> from Section 1, the untrusted certificate
-    generator (<code>lib/theories/auto.disp</code>) searches for a proof script, and the tiny
+    generator (<code>lib/prover/auto.disp</code>) searches for a proof script, and the tiny
     trusted core (<code>core/kernel.disp</code>) verifies every step on a symbolic stand-in for
     "some <code>Bool</code>". Step through what happens:
   </p>
@@ -121,8 +121,8 @@
         <code>./core/verify.sh --strict</code>.
       </li>
       <li>
-        <strong>Zero trust in proof search:</strong> <code>lib/theories/auto.disp</code> (and
-        domain generators like <code>lib/theories/cubical.disp</code>) can be arbitrarily clever or
+        <strong>Zero trust in proof search:</strong> <code>lib/prover/auto.disp</code> (and
+        domain generators like <code>lib/logics/cubical.disp</code>) can be arbitrarily clever or
         buggy — every generated <code>Eff</code> certificate is replayed by the pinned
         <code>t0-root</code> verifier <code>check_cert</code> in <code>core/kernel.disp</code>.
       </li>

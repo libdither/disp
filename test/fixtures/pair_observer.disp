@@ -1,7 +1,7 @@
 // Each observer needs evidence that the inspected field is a Tree.
 raw open use raw "lib/surface.disp"
 raw open use raw "core/sym_machine.disp"
-raw open use raw "lib/theories/tactics.disp"
+raw open use raw "lib/prover/tactics.disp"
 raw let domain := Pair(Tree, Unit)
 raw let check := p_check(512)
 raw let split := {i} => Eff.with_k(p_step_hyp(i, v_conc(Tree), 512), (check, check, check))

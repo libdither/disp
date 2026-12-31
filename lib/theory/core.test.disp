@@ -1,6 +1,6 @@
 // Tests for `lib/theory/core.disp`: pairs and joins of models, and maps between theories.
 open use "../surface.disp"
-open use "../theory/core.disp"
+open use "core.disp"
 
 let prove := b_check_row(ROW_DATA, 8, 4096)
 
@@ -51,7 +51,7 @@ test pair_alg(AskTh, AskTh, Bool, joined.fst, (false, t), {b} => b) = true
 // Maps of models compose and run right to left.
 let NoLaw := (AskSig, {_C, _alg} => Unit)
 let forget := {_C, m} => (m.fst, t)
-test prove(ModHom(NoLaw, AskTh), forget) = true
-test hom_id(AskTh, Bool, ask_true) = ask_true
-test hom_comp(NoLaw, AskTh, AskTh, forget, hom_id(AskTh), Bool, ask_true) = (ask_true.fst, t)
+test prove(TheoryMap(NoLaw, AskTh), forget) = true
+test map_id(AskTh, Bool, ask_true) = ask_true
+test map_comp(NoLaw, AskTh, AskTh, forget, map_id(AskTh), Bool, ask_true) = (ask_true.fst, t)
 test interp_comp(NoLaw, NoLaw, AskTh, {m} => m, {m} => (m.fst, forget(m.fst, m.snd)), (Bool, ask_false)) = (Bool, (ask_false.fst, t))

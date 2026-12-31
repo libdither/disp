@@ -51,7 +51,7 @@ let even_support := PER.support(PER.EvenNat)
 test PER.compose(even_support, even_support, even_support, even_id, via_refl).fst(tracked_two).fst = 2
 test PER.support_total(PER.EvenNat, tracked_two) = PER.even_nat_in_2
 
-let Auto := use raw "../theories/auto.disp"
+let Auto := use raw "../prover/auto.disp"
 let verifies := Auto.b_check(8, 2048)
 test verifies(even_support.fst, tracked_two) = true
 test verifies(even_support.fst, (1, PER.even_nat_in_2)) = false

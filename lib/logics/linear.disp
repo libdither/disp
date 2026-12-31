@@ -1,6 +1,6 @@
 // ============================================================================
 // Linear / Affine / Graded Resource Types as a Cert-Generator
-// (`lib/theories/linear.disp`) — UNTRUSTED
+// (`lib/logics/linear.disp`) — UNTRUSTED
 // ============================================================================
 // Enforces linear (=1), affine (<=1), and k-graded (<=k) resource usage
 // syntactically on a resource-term AST, compiles to a cost-metered Disp
@@ -12,7 +12,7 @@ raw open use raw "../../core/eff.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use "../../core/kernel.disp"
 raw open use raw "../enum.disp"
-raw open use raw "auto.disp"
+raw open use raw "../prover/auto.disp"
 
 raw let elab_settings := [("enum_tag", "idx")]
 

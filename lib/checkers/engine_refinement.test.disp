@@ -1,7 +1,7 @@
-// Verified test suite for `lib/theories/engine_refinement.disp` instantiating `eff_engine_cell`,
+// Verified test suite for `lib/checkers/engine_refinement.disp` instantiating `eff_engine_cell`,
 // `open_handler_compose_cell`, `engine_run_pf_cell_go`, `cert_walk_top_cell`, `ReprCell.observe_view`,
 // and `eq_to_refines_id` on `SixBucketStore` (`R_env` with a parameterized open extension handler).
-// Polymorphic `TrieEnv` (`R_trie_env`) instantiation is verified in `lib/theories/trie_checker_e2e.disp`.
+// Polymorphic `TrieEnv` (`R_trie_env`) instantiation is verified in `lib/checkers/trie_checker_e2e.disp`.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 let elab_settings := cons(("seed_depth", 8), elab_settings)

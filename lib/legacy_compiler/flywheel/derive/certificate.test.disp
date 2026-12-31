@@ -3,7 +3,7 @@ open use raw "../../../../core/eff.disp"
 open use raw "../../../../core/sym_machine.disp"
 open use "../../../../core/kernel.disp"
 open use raw "../../../list.disp"
-open use raw "../../../theories/auto.disp"
+open use raw "../../../prover/auto.disp"
 open use raw "certificate.disp"
 
 let ty := Pi(Tree, {x} => Eq(x, x))

@@ -27,7 +27,7 @@ give them a time and memory limit.
 
 `export_certs.py MODULE NAME... -o DIR` exports raw definitions of `min_kernel` certificates. Translate a certificate
 of the production kernel first with `D_prod` from
-[`prod_translator.disp`](../../lib/theories/prod_translator.disp), as [`corpus.disp`](corpus.disp) does.
+[`prod_translator.disp`](../../lib/checkers/prod_translator.disp), as [`corpus.disp`](corpus.disp) does.
 
 ## The `.dcert` format, version 1
 
@@ -75,5 +75,5 @@ Known limits:
 - Folds over `W` types proved for the production kernel do not carry over, because the type programs they mention are
   different trees in `min_kernel`. The corpus has a native one instead.
 - `ref_eval` runs out of memory on the largest certificate tried, `cert_skip_case` in
-  [`rule_elim_bench.disp`](../../lib/theories/rule_elim_bench.disp). `disp_chk` accepts it in under a second. It is not in the
+  [`rule_elim_bench.disp`](../../lib/checkers/rule_elim_bench.disp). `disp_chk` accepts it in under a second. It is not in the
   test suite.

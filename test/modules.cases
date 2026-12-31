@@ -344,7 +344,7 @@ x : Unit := t
 
 /// accept
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 x : Nat := t
 let x : Unit := t by p_check(128)
 x : Unit := t
@@ -372,7 +372,7 @@ let x : Empty := t
 
 /// reject kernel verification failed: x
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 let x : Unit := t by pi_check(128)
 
 /// accept
@@ -700,7 +700,7 @@ answer : Any := B.x
 /// reject kernel verification failed: answer
 open use "lib/surface.disp"
 let B := use "alias_function.disp"
-let Auto := use raw "lib/theories/auto.disp"
+let Auto := use raw "lib/prover/auto.disp"
 let elab_settings := [
 	pair("seed_eff_root", check_cert), pair("seed_row", ROW_PURE),
 	pair("seed_cert_gen", auto_cert_module_row), pair("seed_import_gen", Auto.auto_cert_imports)
