@@ -59,7 +59,7 @@ Measured directly on `origin/main` ([`1a84d0efab03`](https://github.com/libdithe
 
 | Component | Files | LOC |
 |---|---|---:|
-| Active executable core (`.disp`) | [`core/primitives.disp`](core/primitives.disp) (70) + [`core/eff.disp`](core/eff.disp) (132) + [`core/store_buckets.disp`](core/store_buckets.disp) (11) + [`core/sym_machine.disp`](core/sym_machine.disp) (386) + [`core/kernel.disp`](core/kernel.disp) (766) | **1,365** |
+| Active executable core (`.disp`) | [`core/primitives.disp`](core/primitives.disp) (70) + [`core/eff.disp`](core/eff.disp) (132) + [`core/store_buckets.disp`](core/store_buckets.disp) (11) + [`core/sym_machine.disp`](core/sym_machine.disp) (386) + [`core/kernel.disp`](core/kernel.disp) (791) | **1,390** |
 | Flat store swap / optional extensions (`.disp`) | [`core/store_flat.disp`](core/store_flat.disp) (25); [`core/power_kernels.disp`](core/power_kernels.disp) (221) | 25 / 221 |
 | Handwritten Lean 4 core (`core/lean/`, excl. generated `KernelTree`/`KernelLift`/`Flat*`/`Handlers`) | Spec & Semantics (`Spec` 198, `Sem` 432, `Realizability` 248 = 878) + Lifting & Machine (`Tree` 647, `Lift` 72, `Model` 2,248 = 2,967) + Soundness & Store (`Sound` 2,049, `Proofs` 576, `Store` 133, `Recursors` 212 = 2,970) + Paired Replay & Bridge (`StoreReplay` 226, `Replay` 129, `Paired` 182, `Equivalence` 68 = 605) | **7,420** |
 | Handwritten Rocq 9 core (`core/rocq/`, excl. generated files) | Spec & Semantics (`Spec` 177, `Sem` 439, `Realizability` 265 = 881) + Lifting & Machine (`Tree` 646, `Lift` 81, `Model` 2,062 = 2,789) + Soundness & Store (`Sound` 1,754, `Proofs` 546, `Store` 107, `Recursors` 203 = 2,610) + Paired Replay & Bridge (`StoreReplay` 234, `Replay` 124, `Paired` 165, `Equivalence` 71 = 594) | **6,874** |

@@ -40,7 +40,7 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's trusted core (<a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a>,
-    766 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
+    791 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
     768 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
     is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
     <strong>it runs your program on symbolic unknowns and checks an explicit effect-tree proof.</strong>
@@ -56,7 +56,7 @@
   <TraceWidget
     title="Inside one typecheck"
     codeTitle="bool_to_nat : Bool -> Nat"
-    intro="An untrusted cert-generator proposes proof ops; the 766-line verified core replays them on a symbolic tree machine."
+    intro="An untrusted cert-generator proposes proof ops; the 791-line verified core replays them on a symbolic tree machine."
     frames={checkFrames}
   />
   <p>
@@ -91,7 +91,7 @@
     <code>ROW_HYBRID</code>, <code>ROW_INTENSIONAL</code>) so a module can opt into only the
     logical strength it needs.
   </p>
-  <Deep title="How the 766-line core stays sound (and how it is proved)">
+  <Deep title="How the 791-line core stays sound (and how it is proved)">
     <p>
       Inside <code>core/sym_machine.disp</code>, concrete values are unforgeable stems
       <code>t(x)</code> while symbolic expressions use tagged <code>Val</code> variants
@@ -137,7 +137,7 @@
         <tr><td>Set theory</td><td>a set</td><td>primitive membership <span class="math">v ∈ T</span></td></tr>
         <tr><td>Martin-Löf (Lean, Rocq, Agda)</td><td>a syntactic type</td><td>a derivation <span class="math">Γ ⊢ v : T</span> in a host-language kernel</td></tr>
         <tr><td>NuPRL</td><td>a predicate over untyped λ-terms</td><td>tactics over opaque λ-terms (observed only by running)</td></tr>
-        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 766-line Lean/Rocq-verified core inside disp</td></tr>
+        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 791-line Lean/Rocq-verified core inside disp</td></tr>
       </tbody>
     </table>
     <p>

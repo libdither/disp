@@ -2,8 +2,8 @@
 # Verified core (`core/kernel.disp`) end-to-end verification runner:
 #   1. Export freshness (`python core/export.py --check`)
 #   2. Disp runtime & exploit test suite (`core/kernel.test.disp`)
-#   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.lean`)
-#   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.v`)
+#   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,WalkTh,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.lean`)
+#   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,WalkTh,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.v`)
 #
 # Usage:
 #   ./core/verify.sh                # run all 4 stages

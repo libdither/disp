@@ -531,7 +531,7 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      (`extUncondProofs`, Tiers 1–4), strict tier monotonicity and strict separation across
      all 10 tiers (`H_FULL ⊊ H_SUPER ⊊ ... ⊊ H_VOPENKA`), and relative soundness
      (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
-     Lean 4 and 22/22 `Closed under the global context` in Rocq 9.
+     Lean 4 and 23/23 `Closed under the global context` in Rocq 9.
 4. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
    `core/export.py` reconstructs and hashes the trees (core, `--min`, `--ext`), checks the
    committed locks and generate the proof inputs. `scripts/verify-proofs.sh` runs core and
