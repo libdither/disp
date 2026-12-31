@@ -27,6 +27,13 @@
     isParetoOptimal: boolean
   }
 
+  export interface SuiteLatencyStats {
+    p50Us?: number
+    p95Us?: number
+    p99Us?: number
+    reqPerSec?: number
+  }
+
   export interface SuiteMatrixCell {
     ms: number
     ratio: number | null
@@ -36,6 +43,7 @@
     rssMb: number | null
     jitSteadyMs: number | null
     jitClass: string | null
+    latencyStats?: SuiteLatencyStats
   }
 
   export interface SuiteMatrixRow {
@@ -358,7 +366,7 @@
         <span class="hover-pill mono">
           <strong>{hoveredMatrix.task} · {hoveredMatrix.backend}</strong>: {fmtMs(hoveredMatrix.cell.ms)}
           ({hoveredMatrix.cell.ratio?.toFixed(2) ?? '—'}×{#if hoveredMatrix.cell.ratioCi95} [{hoveredMatrix.cell.ratioCi95[0]}–{hoveredMatrix.cell.ratioCi95[1]}×]{/if}{#if hoveredMatrix.cell.pairedBaselineMs != null} vs {fmtMs(hoveredMatrix.cell.pairedBaselineMs)} GCC{/if})
-          · compile {fmtMs(hoveredMatrix.cell.compileMs)} · RSS {hoveredMatrix.cell.rssMb ?? '—'} MB{#if jitNote} · {jitNote}{/if}
+          · compile {fmtMs(hoveredMatrix.cell.compileMs)} · RSS {hoveredMatrix.cell.rssMb ?? '—'} MB{#if jitNote}{' · '}{jitNote}{/if}{#if hoveredMatrix.cell.latencyStats?.p99Us != null}{' · '}p99 {hoveredMatrix.cell.latencyStats.p99Us.toFixed(1)} µs{#if hoveredMatrix.cell.latencyStats.reqPerSec != null}{' '}({Math.round(hoveredMatrix.cell.latencyStats.reqPerSec / 1000)}k req/s){/if}{/if}
         </span>
       {/if}
     </div>

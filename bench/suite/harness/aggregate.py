@@ -107,13 +107,20 @@ def build_machine_scorecard(summaries_by_machine: dict[str, list[dict[str, Any]]
         latest = ordered[-1]
         m = latest.get("machine", {})
 
+        runtime_aa = [
+            c
+            for c in ordered
+            if any(cell.get("kind") == "runtime" for cell in c.get("cells", []))
+            and (c.get("aa_control") or {}).get("verdict", "NO_DATA") != "NO_DATA"
+        ]
+        aa_source = runtime_aa or ordered
         aa_hws = [
             c.get("aa_control", {}).get("aa_half_width_pct")
-            for c in ordered
+            for c in aa_source
             if c.get("aa_control", {}).get("aa_half_width_pct") is not None
         ]
-        verdicts = [c.get("aa_control", {}).get("verdict", "NO_DATA") for c in ordered]
-        # Worst observed non-NO_DATA verdict across machine campaigns (conservative health indicator).
+        verdicts = [c.get("aa_control", {}).get("verdict", "NO_DATA") for c in aa_source]
+        # Worst observed non-NO_DATA verdict across runtime (or fallback) campaigns.
         verdict_rank = {"NOISY": 3, "MODERATE": 2, "CLEAN": 1, "NO_DATA": 0}
         worst_verdict = max(verdicts, key=lambda v: verdict_rank.get(v, 0)) if verdicts else "NO_DATA"
 
@@ -619,7 +626,7 @@ def aggregate_runs(
     if export_status_suite is not None:
         suite_summary = build_status_suite_summary(merged)
         export_status_suite.parent.mkdir(parents=True, exist_ok=True)
-        export_status_suite.write_text(json.dumps(suite_summary, indent=2) + "\n")
+        export_status_suite.write_text(json.dumps(suite_summary, separators=(",", ":")) + "\n")
 
     return merged
 
@@ -771,7 +778,7 @@ def _select_suite_cell(
 ) -> dict[str, Any] | None:
     """Lookup strict-algo cell, plus explicit verified-track fallback for T4 opt when strict-algo is absent."""
     hit = store.get((task, lang, bkd, prof, "strict-algo"))
-    if hit is None and lang in ("disp", "lean4") and prof == "opt":
+    if hit is None and lang in ("disp", "lean4", "dafny") and prof == "opt":
         hit = store.get((task, lang, bkd, "verified", "verified"))
     return hit
 
@@ -912,6 +919,17 @@ def _build_suite_matrix_and_pmu(
             else None
         )
         vjit_cls = vjit_w.get("classification") if isinstance(vjit_w, dict) else None
+        vlat_raw = vc.get("latency_stats")
+        vlat_out = (
+            {
+                **({"p50Us": round(float(vlat_raw["p50_us"]), 3)} if vlat_raw.get("p50_us") is not None else {}),
+                **({"p95Us": round(float(vlat_raw["p95_us"]), 3)} if vlat_raw.get("p95_us") is not None else {}),
+                **({"p99Us": round(float(vlat_raw["p99_us"]), 3)} if vlat_raw.get("p99_us") is not None else {}),
+                **({"reqPerSec": round(float(vlat_raw["req_per_sec"]), 1)} if vlat_raw.get("req_per_sec") is not None else {}),
+            }
+            if isinstance(vlat_raw, dict) and vlat_raw
+            else None
+        )
         variants_by_task[t_id].append(
             {
                 "id": cid,
@@ -934,6 +952,7 @@ def _build_suite_matrix_and_pmu(
                 "binaryBytes": int(bin_v) if bin_v is not None else None,
                 "sourceFile": src_v,
                 **({"jitSteadyMs": vjit_ms, "jitClass": vjit_cls} if vjit_ms is not None else {}),
+                **({"latencyStats": vlat_out} if vlat_out else {}),
             }
         )
 
@@ -959,6 +978,17 @@ def _build_suite_matrix_and_pmu(
                 (comp.get("stripped_bytes") or comp.get("binary_bytes")) if comp else None
             )
             src_f = _rel_source_file(cc.get("source_file") or (comp.get("source_file") if comp else None))
+            clat_raw = cc.get("latency_stats")
+            clat_out = (
+                {
+                    **({"p50Us": round(float(clat_raw["p50_us"]), 3)} if clat_raw.get("p50_us") is not None else {}),
+                    **({"p95Us": round(float(clat_raw["p95_us"]), 3)} if clat_raw.get("p95_us") is not None else {}),
+                    **({"p99Us": round(float(clat_raw["p99_us"]), 3)} if clat_raw.get("p99_us") is not None else {}),
+                    **({"reqPerSec": round(float(clat_raw["req_per_sec"]), 1)} if clat_raw.get("req_per_sec") is not None else {}),
+                }
+                if isinstance(clat_raw, dict) and clat_raw
+                else None
+            )
             row_cells[bkd] = {
                 "ms": round(float(cc["median_ms"]), 3),
                 "ratio": round(float(cmp["ratio"]), 3) if cmp else None,
@@ -978,6 +1008,7 @@ def _build_suite_matrix_and_pmu(
                 if isinstance(jit_w, dict) and jit_w.get("steady_median_ms") is not None
                 else None,
                 "jitClass": jit_w.get("classification") if isinstance(jit_w, dict) else None,
+                **({"latencyStats": clat_out} if clat_out else {}),
             }
         t_variants = sorted(variants_by_task.get(t, []), key=lambda v: (v["ratio"], v["id"]))
         runtime_matrix.append(
@@ -985,6 +1016,7 @@ def _build_suite_matrix_and_pmu(
                 "task": t,
                 "name": t_spec.name if t_spec else t,
                 "category": t_spec.category if t_spec else "numeric",
+                **({"optional": True} if (t_spec and getattr(t_spec, "optional", False)) else {}),
                 "gccMs": round(base_ms, 3) if base_ms else None,
                 "cells": row_cells,
                 "variants": t_variants,
@@ -1248,7 +1280,8 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
         t for t in present_tasks if t not in preferred_tasks
     ]
 
-    pareto_raw = _build_suite_pareto(ordered_tasks, backend_meta, p_rt, p_comp_paired)
+    core_tasks = [t for t in ordered_tasks if not (t in all_tasks and getattr(all_tasks[t], "optional", False))]
+    pareto_raw = _build_suite_pareto(core_tasks or ordered_tasks, backend_meta, p_rt, p_comp_paired)
     runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
         ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit, p_all_rt, p_all_comp, p_jit_by_cid
     )
@@ -1339,6 +1372,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
             "name": all_tasks[t].name if t in all_tasks else t,
             "category": all_tasks[t].category if t in all_tasks else ("compile-stress" if t in stress_task_ids else "numeric"),
             "kind": all_tasks[t].kind if t in all_tasks else ("compile" if t in stress_task_ids else "runtime"),
+            **({"optional": True} if (t in all_tasks and getattr(all_tasks[t], "optional", False)) else {}),
         }
         for t in ordered_tasks + active_stress
     ]

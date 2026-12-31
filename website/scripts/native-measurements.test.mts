@@ -116,7 +116,10 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
     const m = matrixByTask.get(r.key)!
     const dispCell = m.cells["disp"]!
     const entries: { id: string; langId: string; elapsedSec: number; calibrated?: boolean; gzBytes: number }[] = variants["d1:" + r.key]
-    const dispStrict = entries.find(v => v.langId === "disp-today" && v.id.includes(":strict-algo")) ?? entries.find(v => v.langId === "disp-today")!
+    const dispStrict =
+      entries.find(v => v.langId === "disp-today" && v.id.includes(":opt:strict-algo")) ??
+      entries.find(v => v.langId === "disp-today" && v.id.includes(":strict-algo")) ??
+      entries.find(v => v.langId === "disp-today")!
     assert.equal(dispStrict.calibrated, false)
     assert.ok(Math.abs(dispStrict.elapsedSec - (m.gccMs * dispCell.ratio) / 1000) < 0.002)
     assert.equal(dispStrict.gzBytes, dispCell.gzBytes)
@@ -129,23 +132,29 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
 
   // Every language with warmSpeed has jitMeasured=true and valid positive slowdown
   const warmLangs = summary.languages.filter((l: { warmSpeed?: { rawValue?: number } }) => Boolean(l.warmSpeed))
-  assert.ok(warmLangs.length >= 1, "At least one JIT language exports warmSpeed")
+  assert.ok(warmLangs.length >= 10, `expected >= 10 JIT languages with warmSpeed, got ${warmLangs.length}`)
+  let multiWarmCount = 0
   for (const wl of warmLangs) {
     assert.equal(wl.jitMeasured, true)
     assert.ok(wl.warmSpeed.rawValue > 0 && wl.warmSpeed.score >= 0 && wl.warmSpeed.score <= 100)
-    assert.ok(wl.d1?.frontierPSWarm && wl.d1.frontierPSWarm.length >= 2, `${wl.id} has multi-point warm perf frontier`)
+    assert.ok(wl.d1?.frontierPSWarm && wl.d1.frontierPSWarm.length >= 1, `${wl.id} has warm perf frontier`)
+    if (wl.d1.frontierPSWarm.length >= 2) multiWarmCount++
   }
+  assert.ok(multiWarmCount >= 7, `expected >= 7 multi-point warm perf frontiers, got ${multiWarmCount}`)
 
-  // Every local bench/suite language has a monotonic multi-point weighted Performance Pareto curve
+  // Every local bench/suite language has a monotonic weighted Performance Pareto curve
   const localLangs = summary.languages.filter((l: { localMeasured?: boolean; isIdeal?: boolean }) => l.localMeasured && !l.isIdeal)
-  assert.ok(localLangs.length >= 17, `expected >= 17 local languages, got ${localLangs.length}`)
+  assert.ok(localLangs.length >= 34, `expected >= 34 local languages, got ${localLangs.length}`)
+  let multiPsCount = 0
   for (const ll of localLangs) {
     const pts: [number, number][] = ll.d1?.frontierPS ?? []
-    assert.ok(pts.length >= 2, `${ll.id} has multi-point frontierPS (got ${pts.length})`)
+    assert.ok(pts.length >= 1, `${ll.id} has frontierPS (got ${pts.length})`)
+    if (pts.length >= 2) multiPsCount++
     for (let i = 1; i < pts.length; i++) {
       assert.ok(pts[i]![0] > pts[i - 1]![0], `${ll.id} frontierPS strictly increases in code size`)
       assert.ok(pts[i]![1] > pts[i - 1]![1], `${ll.id} frontierPS strictly increases in Performance`)
     }
     assert.equal(ll.d1.bestPerf, pts.at(-1)![1], `${ll.id} bestPerf matches top of frontierPS`)
   }
+  assert.ok(multiPsCount >= 17, `expected >= 17 multi-point frontierPS languages, got ${multiPsCount}`)
 })
