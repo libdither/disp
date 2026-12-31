@@ -166,6 +166,13 @@ raw let eval_fam := {env, fl, fam, arg} =>
 	if (v_k_shaped(fam)) { t(v_right(fam)) }
 	else { eval_mach(env, fl, Mach.MRun(fam, arg, nil)) }
 
+raw let frame_exp_ty := {env, fl, fr} =>
+	if (MFrame.is_f_res(fr)) { t(fr.snd) }
+	else if (MFrame.is_f_fam(fr)) {
+		let (fam, arg) := fr.snd
+		eval_fam(env, fl, fam, arg)
+	} else { t }
+
 raw let is_abstract_goal := {ctx, st} =>
 	if (not(has_conc_pi(ctx.env.facts) && any_sym_univ(ctx.env.facts))) { false }
 	else if let Stem(fr) = bottom_frame(st) {
@@ -183,6 +190,44 @@ raw let is_poly_pi := {pi_hit} =>
 	if let Stem(sig) = pi_hit {
 		is_fork(sig) && (sig.fst == v_conc(Type_0) || sig.fst == v_conc(Type_1))
 	} else { false }
+
+/// Leave ambiguous signatures, erased arguments, recursion and cuts to ordinary backtracking.
+raw let rec one_signature := {facts, f, sig} =>
+	if let Fork((tag, p), rest) = facts {
+		if (tag == ENV_PI && p.fst == f) {
+			if (is_stem(sig) && sig.fst != p.snd) { t }
+			else { one_signature(rest, f, t(p.snd)) }
+		} else if ((p.fst == f && (tag == ENV_REC || tag == "CutHint")) ||
+			(tag == ENV_PI && p.fst == erased_head(f))) { t }
+		else { one_signature(rest, f, sig) }
+	} else { sig }
+
+/// False only when type `tv` surely ends, after its arrows, in something other than a W type.
+/// `x` stands in for every argument, so a type that depends on one may not evaluate: that counts as unknown.
+raw let rec may_build_w := {env, fuel, x, tv} =>
+	if (is_zero(fuel)) { false }
+	else if let Stem(r) = eval_mach(env, 1024, Mach.MRun(Env.resolve(env, tv), x, nil)) {
+		if let Stem((tag, _, rest, k)) = request(r) {
+			if (k != v_conc(eff_pure)) { false }
+			else if (tag == v_conc(0)) {
+				if let Stem(result) = eval_fam(env, 1024, v_left(rest), x) { may_build_w(env, nat_pred(fuel), x, result) }
+				else { true }
+			} else { tag == v_conc(2) }
+		} else { false }
+	} else { true }
+
+raw let goal_may_build_w := {env, st, x} =>
+	if let Stem(fr) = bottom_frame(st) {
+		if let Stem(tv) = frame_exp_ty(env, 1024, fr) { may_build_w(env, 16, x, tv) } else { false }
+	} else { false }
+
+/// When building a W tree or a function returning one, apply a concrete function to a symbolic argument through its signature
+/// rather than unfold it. Elsewhere this would hide type constructors behind opaque results.
+raw let conc_pi_ready := {row, env, f, x, st} =>
+	row_has(row, Cap.Pi) && row_has(row, Cap.WRec) && v_is_conc(f) && not(is_fix_val(f)) &&
+	not(Ops.is_triage_val(f)) && v_is_sym(x) && in_term_pos(st) &&
+	(if let Stem(sig) = one_signature(env.facts, f, t) { Env.has_type(env, x, sig.fst) } else { false }) &&
+	goal_may_build_w(env, st, x)
 
 /// Pause at symbolic application, structural recursion, case splits, polymorphic opaque lemmas,
 /// polymorphic abstract-goal calls and closed cut hints.
@@ -210,6 +255,7 @@ raw let search_step_core := {cfg, row, env, m} =>
 					(abs_goal && v_is_sym(x) && is_stem(env_lookup_tagged(env.facts, ENV_UNIV, x)) &&
 						v_is_conc(f) && not(fx) && not(Ops.is_triage_val(f)) && in_term_pos(st) &&
 						is_stem(env_lookup_tagged(env.facts, ENV_PI, f))) ||
+					(non_full && conc_pi_ready(row, env, f, x, st)) ||
 					(run_mode && fx && not(v_is_sym(x)) && is_opaque_fix(f) &&
 						has_sym_arg(env.subst, st) &&
 						is_poly_pi(env_lookup_tagged(env.facts, ENV_PI, f))) ||
@@ -788,13 +834,6 @@ raw let rec univ_fact_cands := {facts, acc} =>
 		else { univ_fact_cands(rest, acc) }
 	} else { val_append_unique(acc, nil) }
 
-raw let frame_exp_ty := {env, fl, fr} =>
-	if (MFrame.is_f_res(fr)) { t(fr.snd) }
-	else if (MFrame.is_f_fam(fr)) {
-		let (fam, arg) := fr.snd
-		eval_fam(env, fl, fam, arg)
-	} else { t }
-
 raw let rec extract_spine := {env, fl, st, args_rev} =>
 	if let Fork(fr, rest) = st {
 		if (MFrame.is_f_to(fr)) { extract_spine(env, fl, rest, cons(fr.snd, args_rev)) }
@@ -935,7 +974,7 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 	}
 	// 6. Assumed `LPi(f, A, fam)` -> `ProofOp.Pi_App` (falls through to erased Pi / triage if needed)
 	else {
-		let allow_conc := v_is_conc(f) && not(is_fix_val(f)) && not(Ops.is_triage_val(f)) &&
+		let allow_conc := conc_pi_ready(row, ctx.env, f, x, st) || v_is_conc(f) && not(is_fix_val(f)) && not(Ops.is_triage_val(f)) &&
 			v_is_sym(x) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, x)) &&
 			in_term_pos(st) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_PI, f)) &&
 			is_abstract_goal(ctx, st)
@@ -1330,17 +1369,6 @@ raw let rec shared_call := {ctx, left, fl, m, seen, tried} =>
 			} else { next(seen, cons(key, tried)) }
 		}
 	} else { t }
-
-/// Leave ambiguous signatures, erased arguments, recursion and cuts to ordinary backtracking.
-raw let rec one_signature := {facts, f, sig} =>
-	if let Fork((tag, p), rest) = facts {
-		if (tag == ENV_PI && p.fst == f) {
-			if (is_stem(sig) && sig.fst != p.snd) { t }
-			else { one_signature(rest, f, t(p.snd)) }
-		} else if ((p.fst == f && (tag == ENV_REC || tag == "CutHint")) ||
-			(tag == ENV_PI && p.fst == erased_head(f))) { t }
-		else { one_signature(rest, f, sig) }
-	} else { sig }
 
 /// True when newly prepended facts down to `stop` leave `(f, A)` signature and universe facts intact.
 raw let rec delta_keeps_sig := {facts, stop, f, ef, A} =>

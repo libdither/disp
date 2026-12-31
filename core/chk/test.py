@@ -158,6 +158,38 @@ def mutate(rng, dag, cert):
     return new
 
 
+def stem_modes(dag, row):
+    """Every tier mode `t(tier)`, which only `check_power_cert` accepts, and some malformed modes."""
+    tier = LEAF
+    for n in range(11):
+        yield f"tier_{n}", dag.add(tier)
+        tier = dag.add(LEAF, tier)
+    yield "stem", dag.add(STEM_LEAF)
+    yield "pair", dag.add(dag.add(row, LEAF))
+    yield "list", dag.add(LEAF, dag.add(STEM_LEAF))
+
+
+def stem_mode_files(out, certs, names):
+    """Put each mode on an accepted certificate, and on a dependency of one whose untouched copy is still accepted."""
+    controls, rejects = [], []
+
+    def write(name, dag, cert, into):
+        (out / f"{name}.dcert").write_bytes(dag.encode(cert))
+        into.append(out / f"{name}.dcert")
+
+    for name in names:
+        dag, cert, _ = certs[name]
+        row, body = dag.nodes[cert]
+        _, claim = dag.nodes[body]
+        importing = lambda dep: dag.add(row, dag.add(dag.add(dep, LEAF), claim))
+        write(f"import_{name}", dag, importing(cert), controls)
+        for label, mode in stem_modes(dag, row):
+            changed = dag.add(mode, body)
+            write(f"{label}_{name}", dag, changed, rejects)
+            write(f"import_{label}_{name}", dag, importing(changed), rejects)
+    return controls, rejects
+
+
 def run(command, limit=600):
     return subprocess.run([ROOT / "scripts/capped.sh", *map(str, command)], capture_output=True, text=True, timeout=limit)
 
@@ -251,6 +283,13 @@ def main():
         different = [name for name in mutants if ref[name] != chk[name]]
         assert not different, f"checkers disagree on {different}"
         report(f"both agree on {len(mutants)} mutants ({sum(ref[m] for m in mutants)} accepted)")
+
+        controls, rejects = stem_mode_files(out, certs, small[:5])
+        for checker in CHECKERS:
+            for paths, want in ((controls, True), (rejects, False)):
+                accepted, _ = verdicts(out / checker, kernel, paths)
+                assert set(accepted.values()) == {want}, f"{checker} is wrong on {[n for n in accepted if accepted[n] != want]}"
+        report(f"both reject {len(rejects)} certificates with a tier or malformed mode")
 
         good = (out / f"{small[0]}.dcert").read_bytes()
         for name, data in malformed_files(good).items():

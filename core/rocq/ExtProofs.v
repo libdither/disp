@@ -1,9 +1,9 @@
 (*
-  Disp Power-Hierarchy Extension Kernels (`core/power_kernels.disp`): Proofs of `EXT_SPEC` (Rocq 9)
+  Disp Power-Hierarchy Extension Kernels (`core/power_kernels.disp`): Proofs of `EXT_SPEC` and `EXT_CERT_SPEC` (Rocq 9)
   ==================================================================================================
   100% constructive mirror of `core/lean/ExtProofs.lean`, directly on the compiled binary trees in
   `ExtTree.v` running inside `core/kernel.disp`'s `check_eff` (`eff_engine`).
-  Zero `Admitted`, zero custom axioms (`Closed under the global context` for all 22 `EXT_SPEC` fields).
+  Zero `Admitted`, zero custom axioms (`Closed under the global context` for all 22 `EXT_SPEC` and 18 `EXT_CERT_SPEC` fields).
 *)
 
 From Corelib Require Import Init.Prelude Init.Nat Init.Peano Lists.ListDef.
@@ -1845,11 +1845,8 @@ Proof.
   cbn [eff_engine_m pair_fst_m pair_snd_m triT] in hm. rewrite tree_eq_refl in hm. discriminate hm.
 Qed.
 
-Theorem sound_uncond_proved : forall tier T v pf,
-    tierLe tier pImpred -> PowerChecks tier T v pf -> ExtUncondInhabits T v.
+Lemma uncond_inhabits {N T v} (hel : ExtElem UncondUniv False N T v) : ExtUncondInhabits T v.
 Proof.
-  intros tier T v pf hle h.
-  pose proof (power_uncond_elem hle h) as hel.
   repeat split.
   - exact (extElem_semInhabits uncondUniv_ext_only hel).
   - intros ->. exact (uncond_super_inv (extElem_extTy_inv hel)).
@@ -1859,6 +1856,10 @@ Proof.
   - intros ->. exact (uncond_pi3_inv (extElem_extTy_inv hel)).
   - intros ->. exact (uncond_iprop_inv (extElem_extTy_inv hel)).
 Qed.
+
+Theorem sound_uncond_proved : forall tier T v pf,
+    tierLe tier pImpred -> PowerChecks tier T v pf -> ExtUncondInhabits T v.
+Proof. intros tier T v pf hle h. exact (uncond_inhabits (power_uncond_elem hle h)). Qed.
 
 Theorem no_empty_uncond_proved : forall tier v pf,
     tierLe tier pImpred -> ~ PowerChecks tier tEmpty v pf.
@@ -2419,6 +2420,27 @@ Proof.
   - intros T v x. exact (power_no_eff_pure tier T v x).
 Qed.
 
+(* A meaning for the extension universes that validates a tier and keeps `self` out of itself. *)
+Definition TierModel (tier : PowerTier) (self : Tree) : Prop :=
+  exists U L, (forall T v, U T v -> exists tag dat, T = tExtTy tag dat) /\
+    ValidTiers U L (S (tierRank tier)) /\ ~ U self self.
+
+Lemma tier_elem {tier U L T v pf} (hs : ValidTiers U L (S (tierRank tier))) (h : PowerChecks tier T v pf) :
+  ExtElem U L (proofSize pf) T v.
+Proof.
+  unfold PowerChecks in h. rewrite tier_handler_eq in h.
+  exact (check_eff_ext_m_sound (dispatch_tier_sound hs)
+    (eq_sym (check_eff_eval (dispatch_tier_l2 _) (dispatch_tier_l3 _) h))).
+Qed.
+
+Lemma tier_model_sound {tier tag dat} (m : TierModel tier (tExtTy tag dat)) :
+  RelSound tier /\ forall pf, ~ PowerChecks tier (tExtTy tag dat) (tExtTy tag dat) pf.
+Proof.
+  destruct m as [U [L [only [hs no]]]]. split.
+  - exact (mkRelSound only (fun T v pf h => tier_elem hs h)).
+  - intros pf h. exact (no (extElem_extTy_inv (tier_elem hs h))).
+Qed.
+
 Definition ClassicalUpper (M : OmegaInaccModel) (T v : Tree) : Prop :=
   exists j, T = tSetUniv j /\ SetUnivIn M j v.
 
@@ -2453,23 +2475,21 @@ Proof.
     (withUpper_H_IMPRED_sound (classicalUpper_ext M))).
 Qed.
 
+Lemma classical_model (M : OmegaInaccModel) (k : nat) : TierModel pClassical (tSetUniv k).
+Proof.
+  refine (ex_intro _ _ (ex_intro _ True
+    (conj (withUpper_ext_only (classicalUpper_ext M)) (conj (classical_H_sound M) _)))).
+  intro h. exact (om_no_self M k (classical_set_inv h)).
+Qed.
+
 Theorem sound_classical_proved : forall M : OmegaInaccModel,
     RelSound pClassical /\
     (forall k pf, ~ PowerChecks pClassical (tSetUniv k) (tSetUniv k) pf) /\
     (forall P v pf, PowerChecks pClassical (tFn (tFn (tFn P tEmpty) tEmpty) P) v pf ->
       forall Q, TySem 0 P Q -> ~ (~ exists x, Q x) -> exists x, Q x).
 Proof.
-  intro M.
-  assert (helem : forall T v pf, PowerChecks pClassical T v pf ->
-      ExtElem (WithUpper (ClassicalUpper M)) True (proofSize pf) T v).
-  { intros T v pf h.
-    exact (check_eff_ext_m_sound (dispatch_tier_sound (classical_H_sound M)) (eq_sym (check_eff_eval H_CLASSICAL_l1 H_CLASSICAL_l2 h))). }
-  split; [exact (mkRelSound (withUpper_ext_only (classicalUpper_ext M)) helem) |].
-  split.
-  - intros k pf h.
-    destruct (withUpper_high_inv (le_n 6) (extElem_extTy_inv (helem _ _ _ h))) as [j [e hS]].
-    pose proof (natToTree_inj _ _ (proj2 (extTy_inj e))) as ->.
-    exact (om_no_self M j hS).
+  intro M. split; [exact (proj1 (tier_model_sound (classical_model M 0))) | split].
+  - intro k. exact (proj2 (tier_model_sound (classical_model M k))).
   - intros P v pf _ Q _ hn.
     destruct (om_em M (exists x, Q x)) as [hex | hnex]; [exact hex | exfalso; exact (hn hnex)].
 Qed.
@@ -2528,15 +2548,18 @@ Proof.
     hCl).
 Qed.
 
+Lemma tg_model (M : TGModel) (X : Tree) : TierModel pTG (tGrothUniv X).
+Proof.
+  refine (ex_intro _ _ (ex_intro _ True
+    (conj (withUpper_ext_only (tgUpper_ext M)) (conj (tg_H_sound M) _)))).
+  intro h. exact (tg_no_self M X (tg_groth_inv h)).
+Qed.
+
 Theorem sound_tg_proved : forall M : TGModel,
     RelSound pTG /\ (forall X pf, ~ PowerChecks pTG (tGrothUniv X) (tGrothUniv X) pf).
 Proof.
-  intro M.
-  assert (helem : forall T v pf, PowerChecks pTG T v pf ->
-      ExtElem (WithUpper (TGUpper M)) True (proofSize pf) T v).
-  { intros T v pf h. exact (check_eff_ext_m_sound (dispatch_tier_sound (tg_H_sound M)) (eq_sym (check_eff_eval H_TG_l1 H_TG_l2 h))). }
-  split; [exact (mkRelSound (withUpper_ext_only (tgUpper_ext M)) helem) |].
-  intros X pf h. exact (tg_no_self M X (tg_groth_inv (extElem_extTy_inv (helem _ _ _ h)))).
+  intro M. split; [exact (proj1 (tier_model_sound (tg_model M TLeaf))) |].
+  intro X. exact (proj2 (tier_model_sound (tg_model M X))).
 Qed.
 
 (* Generic lifting of a `TGModel` by a top predicate `Top` on tags `>= 8` *)
@@ -2635,19 +2658,18 @@ Proof.
     (plusTop_tg_H_sound hExt)).
 Qed.
 
-Theorem sound_lc_mahlo_proved : forall M : ClassicalMahloModel,
-    RelSound pLCMahlo /\ (forall pf, ~ PowerChecks pLCMahlo tBigMahlo tBigMahlo pf).
+Lemma lc_mahlo_model (M : ClassicalMahloModel) : TierModel pLCMahlo tBigMahlo.
 Proof.
-  intro M.
   assert (hTop : forall T (v : Tree), False -> exists tag dat, T = tExtTy tag dat /\ 9 <= tag) by (intros T v f; destruct f).
   assert (hExt : forall T v, (LCMahloTop M T v \/ False) -> exists tag dat, T = tExtTy tag dat /\ 8 <= tag).
   { intros T v [hl | f]; [exact (lcMahloTop_ext M T v hl) | destruct f]. }
-  assert (helem : forall T v pf, PowerChecks pLCMahlo T v pf ->
-      ExtElem (WithUpper (PlusTop (cm_base M) (fun T w => LCMahloTop M T w \/ False))) True (proofSize pf) T v).
-  { intros T v pf h. exact (check_eff_ext_m_sound (dispatch_tier_sound (lcMahlo_H_sound_gen M hTop)) (eq_sym (check_eff_eval H_LC_MAHLO_l1 H_LC_MAHLO_l2 h))). }
-  split; [exact (mkRelSound (withUpper_ext_only (plusTop_ext hExt)) helem) |].
-  intros pf h. exact (cm_no_self M (lcMahlo_inv hTop (extElem_extTy_inv (helem _ _ _ h)))).
+  refine (ex_intro _ _ (ex_intro _ True (conj (withUpper_ext_only (plusTop_ext hExt)) (conj (lcMahlo_H_sound_gen M hTop) _)))).
+  intro h. exact (cm_no_self M (lcMahlo_inv hTop h)).
 Qed.
+
+Theorem sound_lc_mahlo_proved : forall M : ClassicalMahloModel,
+    RelSound pLCMahlo /\ (forall pf, ~ PowerChecks pLCMahlo tBigMahlo tBigMahlo pf).
+Proof. intro M. exact (tier_model_sound (lc_mahlo_model M)). Qed.
 
 Definition MeasTop (M : MeasurableModel) (T v : Tree) : Prop := T = tMeasUniv /\ MeasIn M v.
 
@@ -2688,19 +2710,18 @@ Proof.
     (lcMahlo_H_sound_gen (mm_base M) h9)).
 Qed.
 
-Theorem sound_meas_proved : forall M : MeasurableModel,
-    RelSound pMeas /\ (forall pf, ~ PowerChecks pMeas tMeasUniv tMeasUniv pf).
+Lemma meas_model (M : MeasurableModel) : TierModel pMeas tMeasUniv.
 Proof.
-  intro M.
   assert (hTop : forall T (v : Tree), False -> exists tag dat, T = tExtTy tag dat /\ 10 <= tag) by (intros T v f; destruct f).
   assert (h8 : forall T v, (LCMahloTop (mm_base M) T v \/ (MeasTop M T v \/ False)) -> exists tag dat, T = tExtTy tag dat /\ 8 <= tag).
   { intros T v [hl | [[-> _] | f]]; [exact (lcMahloTop_ext (mm_base M) T v hl) | exists 9, TLeaf; exact (conj eq_refl (le_S _ _ (le_n 8))) | destruct f]. }
-  assert (helem : forall T v pf, PowerChecks pMeas T v pf ->
-      ExtElem (WithUpper (PlusTop (cm_base (mm_base M)) (fun T w => LCMahloTop (mm_base M) T w \/ (MeasTop M T w \/ False)))) True (proofSize pf) T v).
-  { intros T v pf h. exact (check_eff_ext_m_sound (dispatch_tier_sound (meas_H_sound_gen M hTop)) (eq_sym (check_eff_eval H_MEAS_l1 H_MEAS_l2 h))). }
-  split; [exact (mkRelSound (withUpper_ext_only (plusTop_ext h8)) helem) |].
-  intros pf h. exact (mm_no_self M (meas_inv hTop (extElem_extTy_inv (helem _ _ _ h)))).
+  refine (ex_intro _ _ (ex_intro _ True (conj (withUpper_ext_only (plusTop_ext h8)) (conj (meas_H_sound_gen M hTop) _)))).
+  intro h. exact (mm_no_self M (meas_inv hTop h)).
 Qed.
+
+Theorem sound_meas_proved : forall M : MeasurableModel,
+    RelSound pMeas /\ (forall pf, ~ PowerChecks pMeas tMeasUniv tMeasUniv pf).
+Proof. intro M. exact (tier_model_sound (meas_model M)). Qed.
 
 Definition WoodinTop (M : WoodinModel) (T v : Tree) : Prop := T = tWoodinUniv /\ WoodinIn M v.
 
@@ -2745,22 +2766,20 @@ Proof.
     (meas_H_sound_gen (wm_base M) h10)).
 Qed.
 
-Theorem sound_woodin_proved : forall M : WoodinModel,
-    RelSound pWoodin /\ (forall pf, ~ PowerChecks pWoodin tWoodinUniv tWoodinUniv pf).
+Lemma woodin_model (M : WoodinModel) : TierModel pWoodin tWoodinUniv.
 Proof.
-  intro M.
   assert (hTop : forall T (v : Tree), False -> exists tag dat, T = tExtTy tag dat /\ 11 <= tag) by (intros T v f; destruct f).
   assert (h8 : forall T v, (LCMahloTop (mm_base (wm_base M)) T v \/ (MeasTop (wm_base M) T v \/ (WoodinTop M T v \/ False))) -> exists tag dat, T = tExtTy tag dat /\ 8 <= tag).
   { intros T v [hl | [[-> _] | [[-> _] | f]]];
       [exact (lcMahloTop_ext _ T v hl) | exists 9, TLeaf; exact (conj eq_refl (le_S _ _ (le_n 8)))
       | exists 10, TLeaf; exact (conj eq_refl le_8_10) | destruct f]. }
-  assert (helem : forall T v pf, PowerChecks pWoodin T v pf ->
-      ExtElem (WithUpper (PlusTop (cm_base (mm_base (wm_base M)))
-        (fun T w => LCMahloTop (mm_base (wm_base M)) T w \/ (MeasTop (wm_base M) T w \/ (WoodinTop M T w \/ False))))) True (proofSize pf) T v).
-  { intros T v pf h. exact (check_eff_ext_m_sound (dispatch_tier_sound (woodin_H_sound_gen M hTop)) (eq_sym (check_eff_eval H_WOODIN_l1 H_WOODIN_l2 h))). }
-  split; [exact (mkRelSound (withUpper_ext_only (plusTop_ext h8)) helem) |].
-  intros pf h. exact (wm_no_self M (woodin_inv hTop (extElem_extTy_inv (helem _ _ _ h)))).
+  refine (ex_intro _ _ (ex_intro _ True (conj (withUpper_ext_only (plusTop_ext h8)) (conj (woodin_H_sound_gen M hTop) _)))).
+  intro h. exact (wm_no_self M (woodin_inv hTop h)).
 Qed.
+
+Theorem sound_woodin_proved : forall M : WoodinModel,
+    RelSound pWoodin /\ (forall pf, ~ PowerChecks pWoodin tWoodinUniv tWoodinUniv pf).
+Proof. intro M. exact (tier_model_sound (woodin_model M)). Qed.
 
 Definition VopenkaTop (M : VopenkaModel) (T v : Tree) : Prop := T = tVopenkaUniv /\ VopenkaIn M v.
 
@@ -2779,10 +2798,8 @@ Proof.
   - exact hv.
 Qed.
 
-Theorem sound_vopenka_proved : forall M : VopenkaModel,
-    RelSound pVopenka /\ (forall pf, ~ PowerChecks pVopenka tVopenkaUniv tVopenkaUniv pf).
+Lemma vopenka_model (M : VopenkaModel) : TierModel pVopenka tVopenkaUniv.
 Proof.
-  intro M.
   assert (h11 : forall T v, VopenkaTop M T v -> exists tag dat, T = tExtTy tag dat /\ 11 <= tag).
   { intros T v [-> _]. exists 11, TLeaf. exact (conj eq_refl (le_n 11)). }
   assert (h8 : forall T v, (LCMahloTop (mm_base (wm_base (vm_base M))) T v \/
@@ -2805,17 +2822,290 @@ Proof.
       (fun X hX => or_intror (or_intror (or_intror (or_intror (or_intror (conj eq_refl (vm_lower M X hX)))))))
       (fun X hX => or_intror (or_intror (or_intror (or_intror (or_intror (conj eq_refl (vm_groth M X (vopenka_inv hX))))))))))
       (woodin_H_sound_gen (vm_base M) h11)). }
-  assert (helem : forall T v pf, PowerChecks pVopenka T v pf ->
-      ExtElem (WithUpper (PlusTop (cm_base (mm_base (wm_base (vm_base M))))
-        (fun T w => LCMahloTop (mm_base (wm_base (vm_base M))) T w \/
-          (MeasTop (wm_base (vm_base M)) T w \/ (WoodinTop (vm_base M) T w \/ VopenkaTop M T w))))) True (proofSize pf) T v).
-  { intros T v pf h. exact (check_eff_ext_m_sound (dispatch_tier_sound hS) (eq_sym (check_eff_eval H_VOPENKA_l1 H_VOPENKA_l2 h))). }
-  split; [exact (mkRelSound (withUpper_ext_only (plusTop_ext h8)) helem) |].
-  intros pf h. exact (vm_no_self M (vopenka_inv (extElem_extTy_inv (helem _ _ _ h)))).
+  refine (ex_intro _ _ (ex_intro _ True (conj (withUpper_ext_only (plusTop_ext h8)) (conj hS _)))).
+  intro h. exact (vm_no_self M (vopenka_inv h)).
+Qed.
+
+Theorem sound_vopenka_proved : forall M : VopenkaModel,
+    RelSound pVopenka /\ (forall pf, ~ PowerChecks pVopenka tVopenkaUniv tVopenkaUniv pf).
+Proof. intro M. exact (tier_model_sound (vopenka_model M)). Qed.
+
+(* ================================================================ *)
+(* 11. Tier Certificates (`check_power_cert`)                       *)
+(* ================================================================ *)
+
+Definition importEnv (row env deps : Tree) := cert_walk_m (TStem (TFork row env)) deps.
+
+Lemma walk_entry {row env dep rest} (h : is_stem_m (importEnv row env (TFork dep rest)) = TLeaf) :
+  row_subset_m (pair_fst_m dep) row = TLeaf /\ cert_walk_m TLeaf dep = TLeaf /\
+  let next := Ty_assume_verified_m env (pair_fst_m (pair_snd_m (pair_snd_m dep)))
+    (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m dep)))) in
+  is_stem_m (importEnv row next rest) = TLeaf /\
+  importEnv row env (TFork dep rest) = importEnv row next rest.
+Proof.
+  unfold importEnv in h |- *.
+  cbn [cert_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
+  destruct (row_subset_m (pair_fst_m dep) row); try discriminate h.
+  destruct (cert_walk_m TLeaf dep); try discriminate h.
+  exact (conj eq_refl (conj eq_refl (conj h eq_refl))).
+Qed.
+
+Lemma preserves_import v : forall env T, Preserves env (Ty_assume_verified_m env T v).
+Proof.
+  unfold Ty_assume_verified_m.
+  induction v as [|x _|x _ y ih]; intros env T P base push; cbn [Ty_import_product_m];
+    try exact (preserves_base _ _ _ _ P base push).
+  refine (selT_ind (P := fun e => P (extFacts e)) (fun _ => _) (fun _ => _)).
+  - exact (ih _ _ P (preserves_base _ _ _ _ P base push) push).
+  - exact (preserves_base _ _ _ _ P base push).
+Qed.
+
+Lemma preserves_walk {row deps} : forall env,
+  is_stem_m (importEnv row env deps) = TLeaf -> Preserves env (pair_fst_m (importEnv row env deps)).
+Proof.
+  induction deps as [|x _|dep _ rest ih]; intros env h.
+  - exact (fun _ base _ => base).
+  - discriminate h.
+  - intros P base push. destruct (walk_entry h) as [_ [_ [ht e]]]. rewrite e.
+    exact (ih _ ht P (preserves_import _ _ _ P base push) push).
+Qed.
+
+(* Core imports hold in every tier's model: they add only core facts. *)
+Lemma imports_sat {U L N row deps} (h : is_stem_m (importEnv row t_empty_env deps) = TLeaf) :
+  ExtEnvSat U L nil N (pair_fst_m (importEnv row t_empty_env deps)).
+Proof.
+  refine (ees_replace extEnvSat_nil _ (preserves_walk _ h)). intro n.
+  exact (envSat_le (size_max_l n (proofSize deps))
+    (proj2 (cert_walk_ok deps (Nat.max n (proofSize deps)) (size_max_r _ _)) row _ ESEmpty h)).
+Qed.
+
+(* The tier check itself, once the imports have built an environment. *)
+Definition tierRun (m deps T v pf : Tree) : Tree :=
+  eff_engine_m (dispatch_tier_c1 m) (dispatch_tier_c2 m) (dispatch_tier_m m) pf
+    (TFork (TFork (pair_fst_m (importEnv t_ROW_FULL t_empty_env deps)) TLeaf)
+      (TFork (goal_call_m (TStem T) (TStem v)) pf)).
+
+Lemma power_cert_shape (m deps T v pf : Tree) :
+  check_power_cert_m (TFork (TStem m) (TFork deps (TFork T (TFork v pf)))) =
+    selT (Nat_m m) (selT (nat_le_m m (natToTree 9))
+      (selT (is_stem_m (importEnv t_ROW_FULL t_empty_env deps)) (tierRun m deps T v pf)
+        (TStem TLeaf)) (TStem TLeaf)) (TStem TLeaf).
+Proof. destruct deps; reflexivity. Qed.
+
+Lemma power_cert_parts {m body} (h : check_power_cert_m (TFork (TStem m) body) = TLeaf) :
+  exists deps T v pf, body = TFork deps (TFork T (TFork v pf)) /\
+    Nat_m m = TLeaf /\ nat_le_m m (natToTree 9) = TLeaf /\
+    is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = TLeaf /\ tierRun m deps T v pf = TLeaf.
+Proof.
+  destruct body as [| | deps rest]; try discriminate h.
+  destruct rest as [| | T rest]; try discriminate h.
+  destruct rest as [| | v pf]; try discriminate h.
+  rewrite power_cert_shape in h.
+  destruct (and_inv h) as [hn h1]. destruct (and_inv h1) as [hle h2]. destruct (and_inv h2) as [hs hr].
+  exists deps, T, v, pf. exact (conj eq_refl (conj hn (conj hle (conj hs hr)))).
+Qed.
+
+Lemma power_cert_eval {c} : EvalsTo ExtTree.t_check_power_cert c tTrue <-> check_power_cert_m c = TLeaf.
+Proof.
+  split; intro h.
+  - exact (evalsTo_det _ _ _ _ (check_power_cert_l1 c) h).
+  - unfold tTrue. rewrite <- h. exact (check_power_cert_l1 c).
+Qed.
+
+Lemma core_cert_eval {c} : EvalsTo KernelTree.t_check_cert c tTrue <-> cert_walk_m TLeaf c = TLeaf.
+Proof.
+  split; intro h.
+  - exact (evalsTo_det _ _ _ _ (check_cert_l1 c) h).
+  - unfold tTrue. rewrite <- h. exact (check_cert_l1 c).
+Qed.
+
+Lemma tier_nat (tier : PowerTier) :
+  Nat_m (natToTree (tierRank tier)) = TLeaf /\ nat_le_m (natToTree (tierRank tier)) (natToTree 9) = TLeaf.
+Proof. destruct tier; split; reflexivity. Qed.
+
+Lemma power_cert_iff {tier deps T v pf} : PowerCertChecks tier deps T v pf <->
+  is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = TLeaf /\
+  tierRun (natToTree (tierRank tier)) deps T v pf = TLeaf.
+Proof.
+  unfold PowerCertChecks. split; intro h.
+  - destruct (power_cert_parts (proj1 power_cert_eval h)) as [d [T' [v' [pf' [e [_ [_ [hs hr]]]]]]]].
+    injection e as -> -> -> ->. exact (conj hs hr).
+  - apply (proj2 power_cert_eval). rewrite power_cert_shape.
+    rewrite (proj1 (tier_nat tier)), (proj2 (tier_nat tier)), (proj1 h). exact (proj2 h).
+Qed.
+
+Lemma tier_of_rank {n} (h : n <= 9) : exists tier, tierRank tier = n.
+Proof.
+  destruct n as [|[|[|[|[|[|[|[|[|[|n]]]]]]]]]].
+  - exists pSuper; reflexivity.
+  - exists pMahlo; reflexivity.
+  - exists pPi3; reflexivity.
+  - exists pImpred; reflexivity.
+  - exists pClassical; reflexivity.
+  - exists pTG; reflexivity.
+  - exists pLCMahlo; reflexivity.
+  - exists pMeas; reflexivity.
+  - exists pWoodin; reflexivity.
+  - exists pVopenka; reflexivity.
+  - exfalso. do 9 apply le_S_n in h. inversion h.
+Qed.
+
+Lemma dep_checked {dep deps row} (hin : DepIn dep deps) : forall env,
+  is_stem_m (importEnv row env deps) = TLeaf ->
+  row_subset_m (pair_fst_m dep) row = TLeaf /\ cert_walk_m TLeaf dep = TLeaf.
+Proof.
+  induction hin as [rest | hd rest hin ih]; intros env h; destruct (walk_entry h) as [hs [hk [ht _]]].
+  - exact (conj hs hk).
+  - exact (ih _ ht).
+Qed.
+
+Theorem cert_core_mode : forall row body, (forall m, row <> TStem m) ->
+  (EvalsTo ExtTree.t_check_power_cert (TFork row body) tTrue <->
+   EvalsTo KernelTree.t_check_cert (TFork row body) tTrue).
+Proof.
+  intros row body hm.
+  assert (e : check_power_cert_m (TFork row body) = cert_walk_m TLeaf (TFork row body)).
+  { destruct row as [| m |]; [reflexivity | exfalso; exact (hm m eq_refl) | reflexivity]. }
+  split; intro h.
+  - apply (proj2 core_cert_eval). rewrite <- e. exact (proj1 power_cert_eval h).
+  - apply (proj2 power_cert_eval). rewrite e. exact (proj1 core_cert_eval h).
+Qed.
+
+Theorem cert_tier_mode : forall m body,
+  EvalsTo ExtTree.t_check_power_cert (TFork (TStem m) body) tTrue ->
+  exists tier deps T v pf, m = natToTree (tierRank tier) /\
+    body = TFork deps (TFork T (TFork v pf)) /\ PowerCertChecks tier deps T v pf.
+Proof.
+  intros m body h.
+  destruct (power_cert_parts (proj1 power_cert_eval h)) as [deps [T [v [pf [-> [hn [hle _]]]]]]].
+  destruct (Nat_inv _ hn) as [n ->].
+  destruct (tier_of_rank (proj1 (le_tree _ _) hle)) as [tier <-].
+  exists tier, deps, T, v, pf. exact (conj eq_refl (conj eq_refl h)).
+Qed.
+
+Theorem cert_core_rejects : forall m body,
+  ~ EvalsTo KernelTree.t_check_cert (TFork (TStem m) body) tTrue.
+Proof.
+  intros m body h. pose proof (proj1 core_cert_eval h) as hc.
+  destruct body as [| | deps [| | T [| | v pf]]]; discriminate hc.
+Qed.
+
+Theorem cert_imports : forall tier deps T v pf dep,
+  PowerCertChecks tier deps T v pf -> DepIn dep deps ->
+  EvalsTo2 KernelTree.t_row_subset (pair_fst_m dep) KernelTree.t_ROW_FULL tTrue /\
+  EvalsTo KernelTree.t_check_cert dep tTrue /\ forall m, pair_fst_m dep <> TStem m.
+Proof.
+  intros tier deps T v pf dep h hin.
+  destruct (dep_checked hin _ (proj1 (proj1 power_cert_iff h))) as [hs hk].
+  split; [| split].
+  - refine (ex_intro _ _ (conj (row_subset_l1 _) _)). unfold tTrue. rewrite <- hs. exact (row_subset_l2 _ _).
+  - exact (proj2 core_cert_eval hk).
+  - intros m e. rewrite e in hs. discriminate hs.
+Qed.
+
+Theorem cert_no_imports : forall tier T v pf,
+  PowerCertChecks tier TLeaf T v pf <-> PowerChecks tier T v pf.
+Proof.
+  intros tier T v pf. unfold PowerChecks. rewrite tier_handler_eq. split; intro h.
+  - pose proof (proj2 (proj1 power_cert_iff h)) as hr.
+    change (check_eff_m (dispatch_tier_c1 (natToTree (tierRank tier))) (dispatch_tier_c2 (natToTree (tierRank tier)))
+      (dispatch_tier_m (natToTree (tierRank tier))) T v pf = TLeaf) in hr.
+    unfold tTrue. rewrite <- hr. exact (check_eff_run (dispatch_tier_l2 _) (dispatch_tier_l3 _) T v pf).
+  - apply (proj2 power_cert_iff). split; [reflexivity |].
+    exact (eq_sym (check_eff_eval (dispatch_tier_l2 _) (dispatch_tier_l3 _) h)).
+Qed.
+
+Theorem cert_monotone : forall t1 t2 deps T v pf,
+  tierLe t1 t2 -> PowerCertChecks t1 deps T v pf -> PowerCertChecks t2 deps T v pf.
+Proof.
+  intros t1 t2 deps T v pf hle h. destruct (proj1 power_cert_iff h) as [hs hr].
+  exact (proj2 power_cert_iff (conj hs (eff_engine_mono _ _ _ _ _ _ (dispatch_mono hle) pf _ hr))).
+Qed.
+
+Lemma cert_elem {tier U L deps T v pf} (hs : ValidTiers U L (S (tierRank tier)))
+  (h : PowerCertChecks tier deps T v pf) : ExtElem U L (proofSize pf) T v.
+Proof.
+  destruct (proj1 power_cert_iff h) as [hi hr].
+  exact (ext_call (eff_engine_ext_sound _ _ _ (dispatch_tier_sound hs) pf (proofSize pf) (nat_le_refl _) nil _
+    (pair_snd_m (goal_call_m (TStem T) (TStem v))) pf hr) (imports_sat hi) (DConc nil T) (DConc nil v)).
+Qed.
+
+Lemma cert_no_eff_pure tier deps T v x : ~ PowerCertChecks tier deps T v (tEffPure x).
+Proof.
+  intro h. destruct (proj1 power_cert_iff h) as [hi hr].
+  unfold tierRun, tEffPure in hr. cbn [eff_engine_m pair_fst_m pair_snd_m triT] in hr. sel_hyp hr hp he.
+  - exact (env_not_pruned (ees_core _ _ _ _ _ (imports_sat (U := UncondUniv) (L := False) (N := 0) hi)) hp).
+  - rewrite tree_eq_refl in he. discriminate he.
+Qed.
+
+Lemma mkCertSound {tier U L} (only : forall T v, U T v -> exists tag dat, T = tExtTy tag dat)
+  (hs : ValidTiers U L (S (tierRank tier))) : CertSound tier.
+Proof.
+  split; [| split; [| split]].
+  - intros deps v pf h. exact (extElem_no_empty only (cert_elem hs h)).
+  - intros deps f pf h. exact (extElem_no_unit_to_empty only (cert_elem hs h)).
+  - intros deps v pf h. exact (extElem_no_false_eq only (cert_elem hs h)).
+  - intros deps T v x. exact (cert_no_eff_pure tier deps T v x).
+Qed.
+
+Lemma valid_uncond {tier} (hle : tierLe tier pImpred) : ValidTiers UncondUniv False (S (tierRank tier)).
+Proof. intros i hi. exact (H_IMPRED_uncond_sound i (nat_le_trans _ _ _ hi (le_n_S _ _ hle))). Qed.
+
+Theorem cert_sound_proved : forall tier deps T v pf,
+  tierLe tier pImpred -> PowerCertChecks tier deps T v pf -> ExtUncondInhabits T v.
+Proof. intros tier deps T v pf hle h. exact (uncond_inhabits (cert_elem (valid_uncond hle) h)). Qed.
+
+Theorem cert_consistent_proved : forall tier, tierLe tier pImpred -> CertSound tier.
+Proof. intros tier hle. exact (mkCertSound uncondUniv_ext_only (valid_uncond hle)). Qed.
+
+Theorem cert_no_self_super : forall tier deps pf,
+  tierLe tier pImpred -> ~ PowerCertChecks tier deps tSuperUniv tSuperUniv pf.
+Proof.
+  intros tier deps pf hle h. exact (no_self_superSem (uncond_super_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+Qed.
+
+Theorem cert_no_self_mahlo : forall tier deps pf,
+  tierLe tier pImpred -> ~ PowerCertChecks tier deps tMahlo tMahlo pf.
+Proof.
+  intros tier deps pf hle h. exact (no_self_mahloSem (uncond_mahlo_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+Qed.
+
+Theorem cert_no_self_pi3 : forall tier deps pf,
+  tierLe tier pImpred -> ~ PowerCertChecks tier deps tPi3Univ tPi3Univ pf.
+Proof.
+  intros tier deps pf hle h. exact (no_self_pi3Sem (uncond_pi3_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+Qed.
+
+Theorem cert_no_self_iprop : forall tier deps pf,
+  tierLe tier pImpred -> ~ PowerCertChecks tier deps tIProp tIProp pf.
+Proof.
+  intros tier deps pf hle h. exact (no_self_ipropSem (uncond_iprop_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+Qed.
+
+Lemma cert_model_sound {tier tag dat} (m : TierModel tier (tExtTy tag dat)) :
+  CertSound tier /\ forall deps pf, ~ PowerCertChecks tier deps (tExtTy tag dat) (tExtTy tag dat) pf.
+Proof.
+  destruct m as [U [L [only [hs no]]]]. split.
+  - exact (mkCertSound only hs).
+  - intros deps pf h. exact (no (extElem_extTy_inv (cert_elem hs h))).
+Qed.
+
+Theorem cert_sound_classical (M : OmegaInaccModel) :
+  CertSound pClassical /\ (forall k deps pf, ~ PowerCertChecks pClassical deps (tSetUniv k) (tSetUniv k) pf).
+Proof.
+  split; [exact (proj1 (cert_model_sound (classical_model M 0))) |].
+  intro k. exact (proj2 (cert_model_sound (classical_model M k))).
+Qed.
+
+Theorem cert_sound_tg (M : TGModel) :
+  CertSound pTG /\ (forall X deps pf, ~ PowerCertChecks pTG deps (tGrothUniv X) (tGrothUniv X) pf).
+Proof.
+  split; [exact (proj1 (cert_model_sound (tg_model M TLeaf))) |].
+  intro X. exact (proj2 (cert_model_sound (tg_model M X))).
 Qed.
 
 (* ================================================================ *)
-(* 11. Module Implementation of `EXT_SPEC` + Axiom Audit            *)
+(* 12. Implementations of `EXT_SPEC`, `EXT_CERT_SPEC`; Axiom Audit  *)
 (* ================================================================ *)
 
 Module ExtProofs <: EXT_SPEC.
@@ -2843,6 +3133,27 @@ Module ExtProofs <: EXT_SPEC.
   Definition sound_vopenka      := sound_vopenka_proved.
 End ExtProofs.
 
+Module ExtCertProofs <: EXT_CERT_SPEC.
+  Definition core_mode       := cert_core_mode.
+  Definition tier_mode       := cert_tier_mode.
+  Definition core_rejects    := cert_core_rejects.
+  Definition imports         := cert_imports.
+  Definition no_imports      := cert_no_imports.
+  Definition monotone        := cert_monotone.
+  Definition cert_sound      := cert_sound_proved.
+  Definition cert_consistent := cert_consistent_proved.
+  Definition no_self_super   := cert_no_self_super.
+  Definition no_self_mahlo   := cert_no_self_mahlo.
+  Definition no_self_pi3     := cert_no_self_pi3.
+  Definition no_self_iprop   := cert_no_self_iprop.
+  Definition sound_classical := cert_sound_classical.
+  Definition sound_tg        := cert_sound_tg.
+  Definition sound_lc_mahlo  := fun M => cert_model_sound (lc_mahlo_model M).
+  Definition sound_meas      := fun M => cert_model_sound (meas_model M).
+  Definition sound_woodin    := fun M => cert_model_sound (woodin_model M).
+  Definition sound_vopenka   := fun M => cert_model_sound (vopenka_model M).
+End ExtCertProofs.
+
 Print Assumptions ExtProofs.ext_not_pred.
 Print Assumptions ExtProofs.ext_ne_univ.
 Print Assumptions ExtProofs.sound_uncond.
@@ -2866,3 +3177,9 @@ Print Assumptions ExtProofs.sound_meas.
 Print Assumptions ExtProofs.sound_woodin.
 Print Assumptions ExtProofs.sound_vopenka.
 
+(* One audit of all 18: each separate `Print Assumptions` re-walks the whole development. *)
+Definition ext_cert_audit := (
+  ExtCertProofs.core_mode, ExtCertProofs.tier_mode, ExtCertProofs.core_rejects, ExtCertProofs.imports, ExtCertProofs.no_imports, ExtCertProofs.monotone,
+  ExtCertProofs.cert_sound, ExtCertProofs.cert_consistent, ExtCertProofs.no_self_super, ExtCertProofs.no_self_mahlo, ExtCertProofs.no_self_pi3, ExtCertProofs.no_self_iprop,
+  ExtCertProofs.sound_classical, ExtCertProofs.sound_tg, ExtCertProofs.sound_lc_mahlo, ExtCertProofs.sound_meas, ExtCertProofs.sound_woodin, ExtCertProofs.sound_vopenka).
+Print Assumptions ext_cert_audit.

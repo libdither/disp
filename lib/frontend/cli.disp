@@ -468,6 +468,7 @@ raw let rec cli_merkle_hash_io := {state, memo} => {
 }
 
 raw let CLI_EXT_PINNED := [
+	"check_power_cert",
 	"check_power",
 	"dispatch_tier",
 	"H_SUPER", "H_MAHLO", "H_PI3", "H_IMPRED", "H_CLASSICAL",
@@ -494,7 +495,7 @@ raw let cli_core_export_cmd := {argv, pins} => {
 	let lock_p := cli_join_path(root, if (is_ext) { "core/power_kernels.lock.json" } else { "core/kernel.lock.json" })
 	let lean_p := cli_join_path(root, if (is_ext) { "core/lean/ExtTree.lean" } else { "core/lean/KernelTree.lean" })
 	let rocq_p := cli_join_path(root, if (is_ext) { "core/rocq/ExtTree.v" } else { "core/rocq/KernelTree.v" })
-	let root_nm := if (is_ext) { "check_power" } else { "check_cert" }
+	let root_nm := if (is_ext) { "check_power_cert" } else { "check_cert" }
 	res <- cli_compile_file_pinned(src_p, false, [], [], false, [], pins)
 	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp core-export: compile failed: ", res.snd])) }
 	else {

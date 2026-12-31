@@ -1,0 +1,61 @@
+// Tests for `lib/theory.disp`: pairs and joins of models, and maps between theories.
+open use "../surface.disp"
+open use "../theory.disp"
+
+let prove := b_check_row(ROW_DATA, 8, 4096)
+
+// One question, always answered with the same Bool.
+let AskSig := (Unit, {_o} => Bool)
+let AskTh := (AskSig, {C, alg} => Record { answer : Bool, ok : {k : Bool -> C} -> Eq(alg(t, k), k(answer)) })
+let ask_true := ({_o, k} => k(true), (true, {_k} => t))
+let ask_false := ({_o, k} => k(false), (false, {_k} => t))
+test prove(Theory, AskTh) = true
+test prove(ModOn(AskTh, Bool), ask_true) = true
+test prove(ModOn(AskTh, Bool), (ask_true.fst, ask_false.snd)) = false
+test prove(Mod(AskTh), (Bool, ask_true)) = true
+
+// Why models combine side by side: `Pin` has a model, but asking one algebra on the
+// summed signature to restrict to two pinned ones is contradictory, because equality compares compiled code.
+let Pin := ((Empty, {_o} => Unit), {_C, alg} => Eq(alg, t))
+let pin_model := (t, t)
+let restrict := {b, alg, o, k} => alg((b, o), k)
+let NaiveSum := {T1, T2} => (SumSig(T1.fst, T2.fst),
+	{C, alg} => Pair(T1.snd(C, restrict(true, alg)), T2.snd(C, restrict(false, alg))))
+test prove(Theory, Pin) = true
+test prove(Theory, NaiveSum(Pin, Pin)) = true
+test prove(ModOn(Pin, Unit), pin_model) = true
+test prove(Mod(NaiveSum(Pin, Pin)) -> Empty, {m} => {
+	let (_, _, absurd, _) := m
+	absurd
+}) = true
+test prove(ModPair(Pin, Pin, Unit), (pin_model, pin_model)) = true
+test prove(ModPair(Pin, Pin, Unit), pair_univ(Pin, Pin, Unit, pin_model, pin_model)) = true
+
+// Pairs project back to their parts and handle both signatures.
+let both := pair_univ(AskTh, AskTh, Bool, ask_true, ask_false)
+test pair_inl(AskTh, AskTh, Bool, both) = ask_true
+test pair_inr(AskTh, AskTh, Bool, both) = ask_false
+test pair_alg(AskTh, AskTh, Bool, both, (true, t), {b} => b) = true
+test pair_alg(AskTh, AskTh, Bool, both, (false, t), {b} => b) = false
+test prove(Alg(SumSig(AskSig, AskSig), Bool), pair_alg(AskTh, AskTh, Bool, both)) = true
+
+// A join also needs its relation to hold.
+let SameAnswer := {_C, m1, m2} => {
+	let (_, a1, _) := m1
+	let (_, a2, _) := m2
+	Eq(a1, a2)
+}
+let joined := (ask_true, (ask_true, t))
+test prove(ModJoin(AskTh, AskTh, SameAnswer, Bool), joined) = true
+test prove(ModJoin(AskTh, AskTh, SameAnswer, Bool), (ask_true, (ask_false, t))) = false
+test join_inl(AskTh, AskTh, SameAnswer, Bool, joined) = ask_true
+test join_inr(AskTh, AskTh, SameAnswer, Bool, joined) = ask_true
+test join_alg(AskTh, AskTh, SameAnswer, Bool, joined, (false, t), {b} => b) = true
+
+// Maps of models compose and run right to left.
+let NoLaw := (AskSig, {_C, _alg} => Unit)
+let forget := {_C, m} => (m.fst, t)
+test prove(ModHom(NoLaw, AskTh), forget) = true
+test hom_id(AskTh, Bool, ask_true) = ask_true
+test hom_comp(NoLaw, AskTh, AskTh, forget, hom_id(AskTh), Bool, ask_true) = (ask_true.fst, t)
+test interp_comp(NoLaw, NoLaw, AskTh, {m} => m, {m} => (m.fst, forget(m.fst, m.snd)), (Bool, ask_false)) = (Bool, (ask_false.fst, t))

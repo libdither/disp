@@ -1,0 +1,60 @@
+// State and logging as effect theories, with logging implemented on top of state.
+open use "surface.disp"
+open use "theory.disp"
+open use "theory_run.disp"
+raw let elab_settings := cons(("seed_row", ROW_ELIM), elab_settings)
+
+/// `(true, t)` reads the state and `(false, s)` writes it.
+StateSig : {S : Type_0} -> Sig :=> (
+	Sigma(Bool, {b} => if (b) { Unit } else { S }),
+	{o} => if (o.fst) { S } else { Unit }
+)
+LogSig : {M : Type_0} -> Sig :=> (M, {_m} => Unit)
+
+/// Observed through `run`: results come back unchanged, reads see the state, writes replace it.
+/// Without `ret` a constant `run` would satisfy the other two laws for any algebra.
+StateLaw : {S : Type_0, R : Type_0, C : Type_0, alg : Alg(StateSig(S), C)} -> Type_0 :=> Record {
+	run      : C -> S -> Pair(R, S)
+	ret      : R -> C
+	ret_ok   : {r : R, s : S} -> Eq(run(ret(r), s), (r, s))
+	read_ok  : {k : S -> C, s : S} -> Eq(run(alg((true, t), k), s), run(k(s), s))
+	write_ok : {s1 : S, k : Unit -> C, s : S} -> Eq(run(alg((false, s1), k), s), run(k(t), s1))
+}
+
+StateTh : {S : Type_0, R : Type_0} -> Theory :=> (StateSig(S), StateLaw(S, R))
+
+state_alg : {S : Type_0, R : Type_0} -> Alg(StateSig(S), S -> Pair(R, S)) :=> {o, k, s} =>
+	if (o.fst) { k(s, s) } else { k(t, o.snd) }
+
+state_mod : {S : Type_0, R : Type_0} -> ModOn(StateTh(S, R), S -> Pair(R, S)) :=> (
+	state_alg(S, R),
+	({c, s} => c(s), {r, s} => (r, s), {_r, _s} => t, {_k, _s} => t, {_s1, _k, _s} => t)
+)
+
+/// Logging a message reads the log and writes it back with the message on the front.
+log_to_state : {M : Type_0} -> SynTrans(LogSig(M), StateSig(WList(M))) :=> {m} =>
+	sup((true, (true, t)), {s} => sup((true, (false, wcons(m, s))), {u} => sup((false, u), {_e} => t)))
+
+LogLaw : {M : Type_0, R : Type_0, C : Type_0, alg : Alg(LogSig(M), C)} -> Type_0 :=> Record {
+	run    : C -> WList(M) -> Pair(R, WList(M))
+	log_ok : {m : M, k : Unit -> C, s : WList(M)} -> Eq(run(alg(m, k), s), run(k(t), wcons(m, s)))
+}
+
+LogTh : {M : Type_0, R : Type_0} -> Theory :=> (LogSig(M), LogLaw(M, R))
+
+/// `eval_op` as proof search sees it, to name the continuations in the state laws exactly.
+raw let core_ev := {alg, ret} => w_rec({a, _f, ih} => if (a.fst) { alg(a.snd, ih) } else { ret(a.snd) })
+
+log_ok : {M : Type_0, R : Type_0} -> PreservesLaws(LogTh(M, R), StateTh(WList(M), R), log_to_state(M)) :=> {C, m2} => {
+	let (alg, run, _, _, reads, writes) := m2
+	(run, {m, k, s} => {
+		let ev := core_ev(alg, k)
+		let node := log_to_state(M, m)
+		let next := node.snd(s)
+		seq(reads(compose(ev, node.snd), s), writes(wcons(m, s), compose(ev, next.snd), s))
+	})
+}
+
+/// Every lawful state model gives a lawful log model.
+log_mod_hom : {M : Type_0, R : Type_0} -> ModHom(LogTh(M, R), StateTh(WList(M), R)) :=>
+	hom_of_trans(LogTh(M, R), StateTh(WList(M), R), log_to_state(M), log_ok(M, R))

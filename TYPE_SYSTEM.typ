@@ -43,7 +43,7 @@
   flat-store reference kernel (`M_sym`) lives in `core/min_kernel.disp` (pinned
   by `core/min_kernel.lock.json`), backed by two standalone C11 checkers in
   `core/chk/`. The ten optional extension tiers in `core/power_kernels.disp`
-  have a separate root, `check_power`, pinned by `core/power_kernels.lock.json`.
+  have a separate root, `check_power_cert`, pinned by `core/power_kernels.lock.json`.
 ]
 
 = From an annotation to a checked claim

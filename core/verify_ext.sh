@@ -103,7 +103,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
       echo "ERROR: --strict failed — sorryAx present in Lean ExtProofs.lean" >&2; exit 1
     fi
-    for thm in DispCore.extUncondProofs DispCore.extRelProofs; do
+    for thm in DispCore.extUncondProofs DispCore.extRelProofs DispCore.extCertUncondProofs DispCore.extCertRelProofs; do
       AX="$(printf '%s\n' "$LEAN_OUT" | tr '\n' ' ' | sed -n "s/.*'$thm' depends on axioms: \[\([^]]*\)\].*/\1/p")"
       if [ -z "$AX" ] && ! printf '%s\n' "$LEAN_OUT" | grep -q "'$thm' does not depend on any axioms"; then
         echo "ERROR: --strict failed — missing axiom audit for $thm" >&2; exit 1
@@ -159,8 +159,8 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    if [ "$CLOSED_COUNT" -ne 22 ]; then
-      echo "ERROR: --strict failed — expected 22 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
+    if [ "$CLOSED_COUNT" -ne 23 ]; then
+      echo "ERROR: --strict failed — expected 23 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1
     fi
   fi

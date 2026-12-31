@@ -1223,13 +1223,14 @@ mod tests {
         let mut a = arena::Arena::new();
         let mut compiler = stage0::Stage0Compiler::default();
         let m = compiler.compile_file(&mut a, &ext_p, false, Vec::new()).unwrap();
-        let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power").unwrap());
+        let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power_cert").unwrap());
         assert_eq!(
             root_h,
-            "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
-            "stage0 compiled core/power_kernels.disp:check_power must match core/power_kernels.lock.json"
+            "b4263b334237c9971efbf88c27bed5af440e9dc838b70bb60d171d9a583a4cb6",
+            "stage0 compiled core/power_kernels.disp:check_power_cert must match core/power_kernels.lock.json"
         );
         for name in [
+            "check_power",
             "dispatch_tier",
             "H_SUPER", "H_MAHLO", "H_PI3", "H_IMPRED", "H_CLASSICAL",
             "H_TG", "H_LC_MAHLO", "H_MEAS", "H_WOODIN", "H_VOPENKA",

@@ -1,0 +1,58 @@
+// Running free programs through handlers, and turning operation translations into maps of models.
+open use "surface.disp"
+open use "theory.disp"
+raw let elab_settings := cons(("seed_row", ROW_ELIM), elab_settings)
+
+/// Fold a program into `C`. The signature stays unpacked so its `Type_0` parts remain symbolic during proof search.
+eval_op : {Op : Type_0, Resp : Op -> Type_0, R : Type_0, C : Type_0, ret : R -> C, alg : {o : Op} -> (Resp(o) -> C) -> C} -> Free(Op, Resp, R) -> C :=>
+	seq(Op, w_rec({a, _f, ih} => if (a.fst) { alg(a.snd, ih) } else { ret(a.snd) }))
+
+eval_alg : {S : Sig, R : Type_0, C : Type_0} -> (R -> C) -> Alg(S, C) -> Free(S.Op, S.Resp, R) -> C :=>
+	eval_op(S.Op, S.Resp, R, C)
+
+/// Run a program in a model, using only the model's algebra.
+run_mod : {T : Theory, R : Type_0, C : Type_0, ret : R -> C, m : ModOn(T, C)} -> Free(T.sig.Op, T.sig.Resp, R) -> C :=>
+	eval_alg(T.sig, R, C, ret, m.alg)
+
+free_pure : {S : Sig, R : Type_0, r : R} -> Free(S.Op, S.Resp, R) :=>
+	sup((false, r), {_e} => t)
+
+/// Programs are themselves an algebra: each operation is a node.
+free_op : {S : Sig, R : Type_0} -> Alg(S, Free(S.Op, S.Resp, R)) :=> {o, k} =>
+	sup((true, o), k)
+
+free_perform : {S : Sig, o : S.Op} -> Free(S.Op, S.Resp, S.Resp(o)) :=>
+	sup((true, o), {r} => sup((false, r), {_e} => t))
+
+free_bind : {S : Sig, A : Type_0, B : Type_0, k : A -> Free(S.Op, S.Resp, B)} -> Free(S.Op, S.Resp, A) -> Free(S.Op, S.Resp, B) :=>
+	eval_op(S.Op, S.Resp, A, Free(S.Op, S.Resp, B), k, {o, r} => sup((true, o), r))
+
+/// Interpret a program with state threaded once through each operation; the handler never sees the continuation.
+run_linear : {Op : Type_0, Resp : Op -> Type_0, R : Type_0, St : Type_0, step : {o : Op} -> St -> Pair(Resp(o), St)} -> Free(Op, Resp, R) -> St -> Pair(R, St) :=>
+	eval_op(Op, Resp, R, St -> Pair(R, St), {r, s} => (r, s),
+		{o, k, s} => k(step(o, s).fst, step(o, s).snd))
+
+/// Reinterpret an `S2` algebra as an `S1` algebra by running each translated operation.
+pull_alg : {S1 : Sig, S2 : Sig, C : Type_0, tr : SynTrans(S1, S2), alg2 : Alg(S2, C)} -> Alg(S1, C) :=> {o, k} =>
+	eval_op(S2.Op, S2.Resp, S1.Resp(o), C, k, alg2, tr(o))
+
+/// The translated operations satisfy `T1`'s laws in every `T2` model.
+PreservesLaws : {T1 : Theory, T2 : Theory, tr : SynTrans(T1.sig, T2.sig)} -> Type_1 :=>
+	{C : Type_0, m2 : ModOn(T2, C)} -> T1.law(C, pull_alg(T1.sig, T2.sig, C, tr, m2.alg))
+
+hom_of_trans : {T1 : Theory, T2 : Theory, tr : SynTrans(T1.sig, T2.sig), pres : PreservesLaws(T1, T2, tr)} -> ModHom(T1, T2) :=> {C, m2} => {
+	let (alg2, _) := m2
+	(pull_alg(T1.sig, T2.sig, C, tr, alg2), pres(C, m2))
+}
+
+/// `free_bind` with the signature unpacked and passed over explicitly.
+bind_op : {Op : Type_0, Resp : Op -> Type_0, A : Type_0, B : Type_0, k : A -> Free(Op, Resp, B)} -> Free(Op, Resp, A) -> Free(Op, Resp, B) :=>
+	seq(Op, eval_op(Op, Resp, A, Free(Op, Resp, B), k, {o, r} => sup((true, o), r)))
+
+peel_step : {S1 : Sig, S2 : Sig, R : Type_0, tr : SynTrans(S1, S2)} -> Alg(S1, Free(S2.Op, S2.Resp, R)) :=> {o, k} =>
+	bind_op(S2.Op, S2.Resp, S1.Resp(o), R, k, tr(o))
+
+/// Rewrite a whole program over `S1` into one over `S2`, one operation at a time.
+peel_free : {S1 : Sig, S2 : Sig, R : Type_0, tr : SynTrans(S1, S2)} -> Free(S1.Op, S1.Resp, R) -> Free(S2.Op, S2.Resp, R) :=>
+	eval_op(S1.Op, S1.Resp, R, Free(S2.Op, S2.Resp, R),
+		{r} => sup((false, r), {_e} => t), peel_step(S1, S2, R, tr))

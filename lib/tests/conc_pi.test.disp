@@ -1,0 +1,47 @@
+// When a recursion-free function builds a W tree, proof search applies its signature to symbolic
+// arguments before trying to unfold it. These cases cover when that rule must stand aside.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+raw open use raw "../theories/auto.disp"
+
+// Later entries may use the types of earlier ones.
+let proves := {entries} => is_stem(certify_imports_row(ROW_ELIM, 8, 4096, [], entries))
+let LB := WList(Bool)
+let single := {b} => wcons(b, wnil)
+let e_single := ("single", Bool -> LB, single)
+let call := {T, v} => ("call", T, v)
+
+test proves([e_single, call(Bool -> LB, {b} => single(b))]) = true
+test proves([e_single, call(Bool -> WList(Unit), {b} => single(b))]) = false
+test proves([e_single, call(LB -> LB, {xs} => single(xs))]) = false
+
+// The signature is needed: this function's body cannot be checked at an abstract type.
+let grow := {_A, xs} => w_rec({a, _f, ih} => if (a.fst) { wcons(a.snd, ih(t)) } else { wnil }, xs)
+let grow_ty := Pi(Type_0, {A} => WList(A) -> WList(A))
+test proves([("grow", grow_ty, grow), call(grow_ty, {A, xs} => grow(A, grow(A, xs)))]) = true
+
+// Two signatures: neither is preferred, and the call still checks.
+let same := {x} => x
+test proves([("s1", LB -> LB, same), ("s2", WList(Unit) -> WList(Unit), same), call(LB -> LB, {xs} => same(xs))]) = true
+test proves([("s1", LB -> LB, same), ("s2", WList(Unit) -> WList(Unit), same), call(LB -> WList(Unit), {xs} => same(xs))]) = false
+
+// A signature that erases its type argument.
+let e_same := ("same", ErasedForall({A} => A -> A), same)
+test proves([e_same, call(LB -> LB, {xs} => same(xs))]) = true
+test proves([e_same, call(LB -> WList(Unit), {xs} => same(xs))]) = false
+
+// The result type depends on the argument.
+let Elem := {b} => if (b) { Bool } else { Unit }
+let empty_of := {_b} => wnil
+let empty_ty := Pi(Bool, {b} => WList(Elem(b)))
+test proves([("empty_of", empty_ty, empty_of), call(empty_ty, {b} => empty_of(b))]) = true
+
+// The argument is known inside each branch.
+let by_case := Pi(Bool, {b} => if (b) { LB } else { Unit })
+test proves([e_single, call(by_case, {b} => if (b) { single(b) } else { t })]) = true
+test proves([e_single, call(by_case, {b} => if (b) { t } else { single(b) })]) = false
+
+// The signature says too little, so the body has to be unfolded.
+let e_weak := ("single", Bool -> Tree, single)
+test proves([e_weak, call(Bool -> LB, {b} => single(b))]) = true
+test proves([e_weak, call(Bool -> WList(Unit), {b} => single(b))]) = false

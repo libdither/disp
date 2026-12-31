@@ -219,3 +219,16 @@ H_WOODIN    := dispatch_tier(Tier.Woodin.fst)
 H_VOPENKA   := dispatch_tier(Tier.Vopenka.fst)
 
 check_power := check_eff
+
+/// A stem mode `t(tier)` checks one claim at that tier, importing only core certificates.
+/// Any other mode is an ordinary core certificate.
+check_power_cert := {c} =>
+	if let Stem(tier) = Cert.row(c) {
+		let (_, deps, ty, val, pf) := c
+		is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
+		Nat(tier) && nat_le(tier, Tier.Vopenka.fst) &&
+		if let Stem(env) = cert_walk(t((ROW_FULL, empty_env)), deps) {
+			let goal := goal_call(v_conc(ty), v_conc(val))
+			eff_engine(dispatch_tier(tier), pf, Req.new(Ctx.new(env, 0), goal, pf))
+		} else { false }
+	} else { check_cert(c) }
