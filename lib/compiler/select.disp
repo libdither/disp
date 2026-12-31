@@ -1,0 +1,71 @@
+// Does an instruction perform a machine step? Driven by a target table, so one checker and one proof serve every
+// two-address target. A register ID indexes the table's register list, and results leave in register 0.
+// Every matching function is a `rec` led by the argument it matches, so in proofs it stays folded until that argument
+// is known.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use "tags.disp"
+raw open use "table.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+
+// A target table is a list: the register names, the IDs of the usable registers, the instruction tags `mov`, `imm`,
+// `cmp`, `cmp_imm`, `jmp`, `jcc` and `ret`, then the tags of d := d o s, of d := d o n for a literal n and of d := d shifted
+// by a constant, each a list of (operation tag, instruction tag).
+raw reg : {tg : Tree, k : Tree} -> Tree :=> row(k, field(tg, 0), t)
+raw usable : {tg : Tree, k : Tree} -> Bool :=> among(k, field(tg, 1))
+raw mov_of : {tg : Tree, d : Tree, s : Tree} -> Tree :=> (field(tg, 2), (reg(tg, d), reg(tg, s)))
+raw imm_of : {tg : Tree, d : Tree, w : Tree} -> Tree :=> (field(tg, 3), (reg(tg, d), w))
+raw cmp_of : {tg : Tree, l : Tree, s : Tree} -> Tree :=> (field(tg, 4), (reg(tg, l), reg(tg, s)))
+raw cmp_imm_of : {tg : Tree, l : Tree, n : Tree} -> Tree :=> (field(tg, 5), (reg(tg, l), n))
+raw jmp_of : {tg : Tree, to : Tree} -> Tree :=> (field(tg, 6), to)
+raw jcc_of : {tg : Tree, cc : Tree, to : Tree} -> Tree :=> (field(tg, 7), (cc, to))
+raw ret_of : {tg : Tree} -> Tree :=> field(tg, 8)
+/// Tables of the target by operand shape.
+raw two : Tree := 9
+raw lit : Tree := 10
+raw shift : Tree := 11
+raw two_tag : {tg : Tree, k : Tree} -> Tree :=> under(field(tg, two), k)
+raw lit_tag : {tg : Tree, k : Tree} -> Tree :=> under(field(tg, lit), k)
+raw shift_tag : {tg : Tree, k : Tree} -> Tree :=> under(field(tg, shift), k)
+
+raw let right : {x : Tree} -> Tree :=> if let Fork(_a, b) = x { b } else { t }
+/// Jump target of an unconditional jump, and of a conditional one.
+raw rec goal : {i : Tree} -> Tree :=> right(i)
+raw rec cond_goal : {j : Tree} -> Tree :=> right(right(j))
+
+/// Is i the instruction that `table` lists for operation k, on register d, which already holds operand a?
+raw updates : {tg : Tree, table : Tree, i : Tree, k : Tree, d : Tree, a : Tree, n : Tree} -> Bool :=> listed(field(tg, table), k, (i, a), (reg(tg, d), n), t(d))
+/// d := (operation k with argument arg)(a, b), by the shape of b: a register, a literal, or nothing.
+raw rec by_literal : {h : Tree, z : Tree, k : Tree, d : Tree, a : Tree, i : Tree, tg : Tree} -> Bool :=>
+	if let Fork(g, n) = h { if ((g, z) == (op_lit, (t, t))) { updates(tg, lit, i, k, d, a, n) } else { false } } else { false }
+raw rec by_operand : {b : Tree, k : Tree, arg : Tree, d : Tree, a : Tree, i : Tree, tg : Tree} -> Bool :=>
+	if let Stem(s) = b { if (usable(tg, s)) { updates(tg, two, i, k, d, a, reg(tg, s)) } else { false } }
+	else if let Fork(h, z) = b { by_literal(h, z, k, d, a, i, tg) }
+	else if (is_leaf(k)) { i == imm_of(tg, d, arg) }
+	else { updates(tg, shift, i, k, d, a, arg) }
+/// Is i an instruction for d := x?
+raw rec writes : {x : Tree, d : Tree, i : Tree, tg : Tree} -> Bool :=>
+	if let Stem(s) = x { if (usable(tg, s)) { i == mov_of(tg, d, s) } else { false } }
+	else if let Fork(o, q) = x { if let Fork(k, arg) = o { if let Fork(a, b) = q { by_operand(b, k, arg, d, a, i, tg) } else { false } } else { false } }
+	else { false }
+
+/// Does i compare register l with operand b?
+raw rec compares : {b : Tree, l : Tree, i : Tree, tg : Tree} -> Bool :=>
+	if let Stem(s) = b { if (usable(tg, s)) { i == cmp_of(tg, l, s) } else { false } }
+	else if let Fork(h, z) = b { if let Fork(g, n) = h { if ((g, z) == (op_lit, (t, t))) { i == cmp_imm_of(tg, l, n) } else { false } } else { false } }
+	else { false }
+/// Do i and j compare and jump when c holds?
+raw rec branches : {c : Tree, i : Tree, j : Tree, tg : Tree} -> Bool :=>
+	if let Fork(o, q) = c { if let Fork(k, cc) = o { if let Fork(a, b) = q { if let Stem(l) = a {
+		if (usable(tg, l)) { if ((k, j) == (op_is, jcc_of(tg, cc, cond_goal(j)))) { compares(b, l, i, tg) } else { false } } else { false }
+	} else { false } } else { false } } else { false } } else { false }
+/// A pair of instructions for the branch on c.
+raw rec branch_pair : {i : Tree, c : Tree, tg : Tree} -> Bool :=> if let Fork(cmp, jcc) = i { branches(c, cmp, jcc, tg) } else { false }
+
+/// `fits` of `layout.disp`: writes, jumps, returns and branches.
+raw rec fits_step : {m : Tree, i : Tree, tg : Tree} -> Bool :=>
+	if let Fork(d, x) = m { if (usable(tg, d)) { writes(x, d, i, tg) } else { false } }
+	else if let Stem(q) = m { if let Fork(_u, c) = q { branch_pair(i, c, tg) } else if (q == t(t(0))) { i == ret_of(tg) } else { false } }
+	else { i == jmp_of(tg, goal(i)) }
+raw fits : {tg : Tree, i : Tree, m : Tree} -> Bool :=> fits_step(m, i, tg)

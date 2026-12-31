@@ -40,32 +40,43 @@ raw let tv_cond_of_nib := {n} =>
 	else if (n == 15) { ("Some", Cond.G) }
 	else { ("None", t) }
 
-raw let tv_byte_to_u8 := {b} => {
-	let b7 := nat_le(128, b)
-	let r7 := if (b7) { raw_nat_sub(b, 128) } else { b }
-	let b6 := nat_le(64, r7)
-	let r6 := if (b6) { raw_nat_sub(r7, 64) } else { r7 }
-	let b5 := nat_le(32, r6)
-	let r5 := if (b5) { raw_nat_sub(r6, 32) } else { r6 }
-	let b4 := nat_le(16, r5)
-	let r4 := if (b4) { raw_nat_sub(r5, 16) } else { r5 }
-	let b3 := nat_le(8, r4)
-	let r3 := if (b3) { raw_nat_sub(r4, 8) } else { r4 }
-	let b2 := nat_le(4, r3)
-	let r2 := if (b2) { raw_nat_sub(r3, 4) } else { r3 }
-	let b1 := nat_le(2, r2)
-	let r1 := if (b1) { raw_nat_sub(r2, 2) } else { r2 }
+/// Unsigned `b >= k`, placing `b` first so symbolic bytes do not unroll unary `k`.
+raw rec tv_ge := {b, k} => nat_le(k, b)
+
+/// Subtract weight `k` from `b` when `k <= b`.
+raw rec tv_peel := {b, k} => if (tv_ge(b, k)) { raw_nat_sub(b, k) } else { b }
+
+/// Decode an unsigned byte `0..255` into an 8-bit `U8` bit-tree.
+raw rec tv_byte_to_u8 := {b} => {
+	let b7 := tv_ge(b, 128)
+	let r7 := tv_peel(b, 128)
+	let b6 := tv_ge(r7, 64)
+	let r6 := tv_peel(r7, 64)
+	let b5 := tv_ge(r6, 32)
+	let r5 := tv_peel(r6, 32)
+	let b4 := tv_ge(r5, 16)
+	let r4 := tv_peel(r5, 16)
+	let b3 := tv_ge(r4, 8)
+	let r3 := tv_peel(r4, 8)
+	let b2 := tv_ge(r3, 4)
+	let r2 := tv_peel(r3, 4)
+	let b1 := tv_ge(r2, 2)
+	let r1 := tv_peel(r2, 2)
 	let b0 := not(is_zero(r1))
 	(((b0, b1), b2, b3), (b4, b5), b6, b7)
 }
 
-raw let TV_U8_ZERO := tv_byte_to_u8(0)
-raw let TV_U8_FF := tv_byte_to_u8(255)
-raw let TV_U32_ZERO := ((TV_U8_ZERO, TV_U8_ZERO), TV_U8_ZERO, TV_U8_ZERO)
-raw let TV_U32_FF := ((TV_U8_FF, TV_U8_FF), TV_U8_FF, TV_U8_FF)
+/// Zero 8-bit byte tree.
+raw TV_U8_ZERO := tv_byte_to_u8(0)
+/// All-ones 8-bit byte tree (`0xff`).
+raw TV_U8_FF := tv_byte_to_u8(255)
+/// Zero 32-bit word tree.
+raw TV_U32_ZERO := ((TV_U8_ZERO, TV_U8_ZERO), TV_U8_ZERO, TV_U8_ZERO)
+/// All-ones 32-bit word tree (`0xffffffff`).
+raw TV_U32_FF := ((TV_U8_FF, TV_U8_FF), TV_U8_FF, TV_U8_FF)
 
 raw let tv_take_byte := {xs} =>
-	if (xs.is_nil || not(nat_lt(xs.head, 256))) { ("None", t) } else { ("Some", xs.head, xs.tail) }
+	if (xs.is_nil || tv_ge(xs.head, 256)) { ("None", t) } else { ("Some", xs.head, xs.tail) }
 
 raw let tv_take4 := {xs} => {
 	let r0 := tv_take_byte(xs)
@@ -91,16 +102,18 @@ raw let tv_take4 := {xs} => {
 	}
 }
 
-raw let tv_le4_to_nat := {q} => {
+/// Decode 4 little-endian bytes into a bounded `Nat` (`< 2^18`).
+raw tv_le4_to_nat := {q} => {
 	let (b0, b1, b2, b3) := q
 	if (not(is_zero(b3)) || nat_le(4, b2)) { ("None", t) }
 	else { ("Some", b0 + b1 * 256 + b2 * 65536) }
 }
 
-raw let tv_le4_to_rel32_sext := {q} => {
+/// Decode 4 little-endian bytes into a sign-extended 64-bit `U64` displacement.
+raw tv_le4_to_rel32_sext := {q} => {
 	let (b0, b1, b2, b3) := q
 	let lo32 := ((tv_byte_to_u8(b0), tv_byte_to_u8(b1)), tv_byte_to_u8(b2), tv_byte_to_u8(b3))
-	let hi32 := if (nat_le(128, b3)) { TV_U32_FF } else { TV_U32_ZERO }
+	let hi32 := if (tv_ge(b3, 128)) { TV_U32_FF } else { TV_U32_ZERO }
 	(lo32, hi32)
 }
 
@@ -519,7 +532,7 @@ raw let tv_decode_sse := {pfx, t0} => {
 /// Decode one x86-64 instruction at byte offset `off_u64`.
 /// Returns `Some(((raw_item, byte_len), rest_bytes))` where `raw_item` is `pair("Abs", XInstr)` or
 /// `pair("Rel", pair(tag_str, pair(cond_or_t, target_off_u64)))`.
-raw let tv_decode_one := {off_u64, bytes} => {
+raw tv_decode_one := {off_u64, bytes} => {
 	let r0 := tv_take_byte(bytes)
 	if (r0.fst != "Some") { ("None", t) }
 	else {

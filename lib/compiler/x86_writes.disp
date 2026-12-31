@@ -1,0 +1,56 @@
+// The step laws that `target.disp` asks of a target's register writes, for x86-64: one per form of instruction, on any
+// machine that performs the program.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "tags.disp"
+raw open use raw "x86.disp"
+raw open use "select.disp"
+raw open use "../wire/block.disp"
+raw open use "exits.disp"
+raw open use "check_spec.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+open use "x86_steps.disp"
+open use "x86_acts.disp"
+open use "x86_reach.disp"
+open use "fits_cases.disp"
+open use "target.disp"
+let elab_settings := [("seed_depth", 24), ...elab_settings]
+raw let _names := [word, decode_total, ops_total, is_reg, reg, look, value, When, skip, count, get_total, set_total, code_total, holds_total, nat_word, run_total]
+raw let _code := as(Fn1, Reg.code)
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _holds := as(Fn2, x86_cond_holds)
+
+raw MovX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, S : MovAct(f, alu, prog)} -> MovR(x86, IsReg, ops, Reach(f, alu, prog))
+mov_r : MovX := {f, alu, prog, _ops, S, d, g, s, gs, rest, r, w, K} =>
+	put(f, alu, prog, (x_mov, (reg(x86, d), reg(x86, s))), r, d, g, look(r, s), {rest, pc, h, rs, A, fl, mem} =>
+		seq(reg_code(d, g), seq(reg_code(s, gs), seq(A(s, gs), S(reg(x86, d), reg(x86, s), rest, pc, h, rs, fl, mem)))), rest, w, K)
+raw ImmX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, S : ImmOps(f, alu, prog, ops)} -> ImmR(x86, IsReg, ops, Reach(f, alu, prog))
+imm_r : ImmX := {f, alu, prog, ops, S, d, g, arg, a, rest, r, w, K} => {
+	let y := value(a, look(r), ops)
+	put(f, alu, prog, (x_mov_imm, (reg(x86, d), arg)), r, d, g, ops((t, arg), y, t), {rest, pc, h, rs, _A, fl, mem} =>
+		seq(reg_code(d, g), S(y, reg(x86, d), arg, rest, pc, h, rs, fl, mem)), rest, w, K)
+}
+/// The rows of a table.
+raw RegX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, k : Tree, op : Tree, S : RegOps(f, alu, prog, ops)(k, op)} -> RegR(x86, IsReg, ops, Reach(f, alu, prog))(k, op)
+reg_r : RegX := {f, alu, prog, ops, k, op, S, d, g, arg, s, gs, rest, r, w, K} =>
+	put(f, alu, prog, (op, (reg(x86, d), reg(x86, s))), r, d, g, ops((k, arg), look(r, d), look(r, s)), {rest, pc, h, rs, A, fl, mem} =>
+		seq(reg_code(d, g), seq(reg_code(s, gs), seq(A(d, g), seq(A(s, gs), S(arg, reg(x86, d), reg(x86, s), rest, pc, h, rs, fl, mem))))), rest, w, K)
+raw LitX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, k : Tree, op : Tree, S : LitOps(f, alu, prog, ops)(k, op)} -> LitR(x86, IsReg, ops, Reach(f, alu, prog))(k, op)
+lit_r : LitX := {f, alu, prog, ops, k, op, S, d, g, arg, n, rest, r, w, K} =>
+	put(f, alu, prog, (op, (reg(x86, d), n)), r, d, g, ops((k, arg), look(r, d), ops((op_lit, n), t, t)), {rest, pc, h, rs, A, fl, mem} =>
+		seq(reg_code(d, g), seq(A(d, g), S(arg, reg(x86, d), n, rest, pc, h, rs, fl, mem))), rest, w, K)
+raw ShiftX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, k : Tree, op : Tree, S : ShiftOps(f, alu, prog, ops)(k, op)} -> ShiftR(x86, IsReg, ops, Reach(f, alu, prog))(k, op)
+shift_r : ShiftX := {f, alu, prog, ops, k, op, S, d, g, arg, rest, r, w, K} =>
+	put(f, alu, prog, (op, (reg(x86, d), arg)), r, d, g, ops((k, arg), look(r, d), t), {rest, pc, h, rs, A, fl, mem} =>
+		seq(reg_code(d, g), seq(A(d, g), S(reg(x86, d), arg, rest, pc, h, rs, fl, mem))), rest, w, K)
+/// All of them together.
+raw OpX := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, M : MovAct(f, alu, prog), I : ImmOps(f, alu, prog, ops),
+	regs : All(reg_table, RegOps(f, alu, prog, ops)), lits : All(lit_table, LitOps(f, alu, prog, ops)), shifts : All(shift_table, ShiftOps(f, alu, prog, ops)), src : Tree, hints : Tree} -> Open({k} => OpR(k, ops, unit(src, prog, hints), Reach(f, alu, prog)))
+op_r : OpX := {f, alu, prog, ops, M, I, regs, lits, shifts, src, hints} =>
+	writes_ok(unit(src, prog, hints), IsReg, to_reg, ops, Reach(f, alu, prog), mov_r(f, alu, prog, ops, M), imm_r(f, alu, prog, ops, I), (RegOps(f, alu, prog, ops), (regs, reg_r(f, alu, prog, ops))),
+		(LitOps(f, alu, prog, ops), (lits, lit_r(f, alu, prog, ops))), (ShiftOps(f, alu, prog, ops), (shifts, shift_r(f, alu, prog, ops))))

@@ -1,0 +1,324 @@
+// Universal algebraic roundtrip proofs for the x86-64 byte encoder (`emit.disp`) and independent decoder (`decode.disp`).
+// Proves every 8-bit byte (`u8_to_nat` / `tv_byte_to_u8`), every 32-bit signed displacement (`x86_u64_le32` /
+// `tv_le4_to_rel32_sext`, all 2^32 cases), and every 64-bit immediate (`x86_u64_le64` / `tv_byte_to_u8`, all 2^64 cases)
+// directly under `core/kernel.disp` (zero axioms).
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../nat.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+raw open use raw "decode.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+
+let add_tot : Nat -> Nat -> Nat := Nat.add
+let raw_add_tot : Nat -> Nat -> Nat := raw_nat_add
+let le_tot : Nat -> Nat -> Bool := nat_le
+let lt_tot : Nat -> Nat -> Bool := nat_lt
+let sub_tot : Nat -> Nat -> Nat := raw_nat_sub
+
+raw let U2 := Pair(Bool, Bool)
+raw let U4 := Pair(U2, U2)
+raw let U8T := Pair(U4, U4)
+raw let U16T := Pair(U8T, U8T)
+raw let U32T := Pair(U16T, U16T)
+raw let U64T := Pair(U32T, U32T)
+
+// ---- 1. Unary Nat arithmetic laws for power-of-2 bit peeling
+
+let rec add_succ_r : {a : Nat, b : Nat} -> Eq(a + succ(b), succ(a + b)) := {a, b} =>
+	if (is_zero(a)) { qed } else { add_succ_r(nat_pred(a), b) }
+
+let rec raw_add_eq_nat : {a : Nat, b : Nat} -> Eq(raw_nat_add(a, b), a + b) := {a, b} =>
+	if (is_zero(a)) { qed }
+	else { seq(raw_add_eq_nat(nat_pred(a), succ(b)), seq(add_succ_r(nat_pred(a), b), qed)) }
+
+let rec le_add_l : {k : Nat, n : Nat} -> Eq(nat_le(k, k + n), true) := {k, n} =>
+	if (is_zero(k)) { qed } else { le_add_l(nat_pred(k), n) }
+
+let rec sub_zero_r : {n : Nat} -> Eq(raw_nat_sub(n, 0), n) := {n} =>
+	if (is_zero(n)) { qed } else { qed }
+
+let rec sub_add_l : {k : Nat, n : Nat} -> Eq(raw_nat_sub(k + n, k), n) := {k, n} =>
+	if (is_zero(k)) { sub_zero_r(n) }
+	else { sub_add_l(nat_pred(k), n) }
+
+let rec lt_not_le : {n : Nat, k : Nat, h : Eq(nat_lt(n, k), true)} -> Eq(nat_le(k, n), false) := {n, k, h} =>
+	if (is_zero(n)) { if (is_zero(k)) { h } else { qed } }
+	else if (is_zero(k)) { h }
+	else { lt_not_le(nat_pred(n), nat_pred(k), h) }
+
+let rec lt_add_r_weak : {n : Nat, k : Nat, c : Nat, h : Eq(nat_lt(n, k), true)} -> Eq(nat_lt(n, k + c), true) := {n, k, c, h} =>
+	if (is_zero(n)) { if (is_zero(k)) { h } else { qed } }
+	else if (is_zero(k)) { h }
+	else { lt_add_r_weak(nat_pred(n), nat_pred(k), c, h) }
+
+let rec lt_add_l_shift : {k : Nat, n : Nat, m : Nat, h : Eq(nat_lt(n, m), true)} -> Eq(nat_lt(k + n, k + m), true) := {k, n, m, h} =>
+	if (is_zero(k)) { h }
+	else { lt_add_l_shift(nat_pred(k), n, m, h) }
+
+// ---- 2. Single bit-encoding / bit-peeling step (symbolic in weight `k`, zero enumeration)
+
+let rec bit_bound : {b : Bool, k : Nat, n : Nat, h : Eq(nat_lt(n, k), true)} ->
+	Eq(nat_lt(u8_bstep(b, k, n), k + k), true) := {b, k, n, h} =>
+	if (b) { seq(raw_add_eq_nat(k, n), seq(lt_add_l_shift(k, n, k, h), qed)) }
+	else { lt_add_r_weak(n, k, k, h) }
+
+let rec bit_hi : {b : Bool, k : Nat, n : Nat, h : Eq(nat_lt(n, k), true)} ->
+	Eq(tv_ge(u8_bstep(b, k, n), k), b) := {b, k, n, h} =>
+	if (b) { seq(raw_add_eq_nat(k, n), seq(le_add_l(k, n), if (is_zero(k)) { h } else { qed })) }
+	else { seq(lt_not_le(n, k, h), if (is_zero(n)) { qed } else { qed }) }
+
+let rec bit_rem : {b : Bool, k : Nat, n : Nat, h : Eq(nat_lt(n, k), true)} ->
+	Eq(tv_peel(u8_bstep(b, k, n), k), n) := {b, k, n, h} =>
+	if (b) { seq(raw_add_eq_nat(k, n), seq(le_add_l(k, n), seq(sub_add_l(k, n), if (is_zero(k)) { h } else { qed }))) }
+	else { seq(lt_not_le(n, k, h), if (is_zero(n)) { qed } else { qed }) }
+
+let ge_lt_false : {n : Nat, k : Nat, h : Eq(nat_lt(n, k), true)} ->
+	Eq(tv_ge(n, k), false) := {n, k, h} => lt_not_le(n, k, h)
+
+let bstep_tot : Bool -> Nat -> Nat -> Nat := u8_bstep
+let ge_tot : Nat -> Nat -> Bool := tv_ge
+let peel_tot : Nat -> Nat -> Nat := tv_peel
+let n2 : Nat := 2
+let n4 : Nat := 4
+let n8 : Nat := 8
+let n16 : Nat := 16
+let n32 : Nat := 32
+let n64 : Nat := 64
+let n128 : Nat := 128
+let n256 : Nat := 256
+let n2_dbl : Eq(n2 + n2, n4) := qed
+let n4_dbl : Eq(n4 + n4, n8) := qed
+let n8_dbl : Eq(n8 + n8, n16) := qed
+let n16_dbl : Eq(n16 + n16, n32) := qed
+let n32_dbl : Eq(n32 + n32, n64) := qed
+let n64_dbl : Eq(n64 + n64, n128) := qed
+let n128_dbl : Eq(n128 + n128, n256) := qed
+
+let rec bit_bound2 : {b : Bool, k : Nat, k2 : Nat, n : Nat, h : Eq(nat_lt(n, k), true), hk : Eq(k + k, k2)} ->
+	Eq(nat_lt(u8_bstep(b, k, n), k2), true) := {b, k, _k2, n, h, hk} => seq(hk, bit_bound(b, k, n, h))
+
+let rec bit0_nz : {b0 : Bool} -> Eq(not(is_zero(if (b0) { 1 } else { 0 })), b0) := {b0} => if (b0) { qed } else { qed }
+let rec b0_lt_2 : {b0 : Bool} -> Eq(nat_lt(if (b0) { 1 } else { 0 }, n2), true) := {b0} => if (b0) { qed } else { qed }
+
+let rec pair_eq : {A : Type_0, B : Type_0, a1 : A, a2 : A, b1 : B, b2 : B} ->
+	Eq(a1, a2) -> Eq(b1, b2) -> Eq((a1, b1), (a2, b2)) :=> {_ha, _hb} => qed
+let rec eq_tr_n : {a : Nat, b : Nat, c : Nat, h1 : Eq(a, b), h2 : Eq(b, c)} -> Eq(a, c) := {_a, _b, _c, h1, h2} => seq(h1, h2)
+let rec eq_tr_b : {a : Bool, b : Bool, c : Bool, h1 : Eq(a, b), h2 : Eq(b, c)} -> Eq(a, c) := {_a, _b, _c, h1, h2} => seq(h2, h1)
+let rec peel_cong : {x : Nat, y : Nat, k : Nat, hx : Eq(x, y)} -> Eq(tv_peel(x, k), tv_peel(y, k)) := {_x, _y, _k, hx} => seq(hx, qed)
+let rec ge_cong : {x : Nat, y : Nat, hx : Eq(x, y), k : Nat} -> Eq(tv_ge(x, k), tv_ge(y, k)) := {_x, _y, hx, _k} => seq(hx, qed)
+let rec b0_cong : {x : Nat, y : Nat, hx : Eq(x, y)} -> Eq(not(is_zero(x)), not(is_zero(y))) := {_x, _y, hx} => seq(hx, qed)
+
+// Generic one-bit and two-bit peel/extract lemmas (symbolic in weight `k`, zero bit enumeration).
+let peel_step : {x : Nat, y : Nat, k : Nat, n : Nat, hx : Eq(x, y), hr : Eq(tv_peel(y, k), n)} ->
+	Eq(tv_peel(x, k), n) := {x, y, k, n, hx, hr} => eq_tr_n(tv_peel(x, k), tv_peel(y, k), n, peel_cong(x, y, k, hx), hr)
+
+let ge_step : {x : Nat, y : Nat, k : Nat, b : Bool, hx : Eq(x, y), hh : Eq(tv_ge(y, k), b)} ->
+	Eq(tv_ge(x, k), b) := {x, y, k, b, hx, hh} => eq_tr_b(tv_ge(x, k), tv_ge(y, k), b, ge_cong(x, y, hx, k), hh)
+
+let b0_step : {x : Nat, y : Nat, b : Bool, hx : Eq(x, y), h0 : Eq(not(is_zero(y)), b)} ->
+	Eq(not(is_zero(x)), b) := {x, y, b, hx, h0} => eq_tr_b(not(is_zero(x)), not(is_zero(y)), b, b0_cong(x, y, hx), h0)
+
+let rec peel_hi : {b_lo : Bool, b_hi : Bool, k : Nat, k2 : Nat, n_lo : Nat, r_hi : Nat,
+	hn : Eq(nat_lt(n_lo, k), true), hk : Eq(k + k, k2),
+	hr : Eq(r_hi, u8_bstep(b_hi, k2, u8_bstep(b_lo, k, n_lo)))} ->
+	Eq(tv_peel(r_hi, k2), u8_bstep(b_lo, k, n_lo)) := {b_lo, b_hi, k, k2, n_lo, r_hi, hn, hk, hr} => {
+	let n_mid := u8_bstep(b_lo, k, n_lo)
+	let h_mid := bit_bound2(b_lo, k, k2, n_lo, hn, hk)
+	peel_step(r_hi, u8_bstep(b_hi, k2, n_mid), k2, n_mid, hr, bit_rem(b_hi, k2, n_mid, h_mid))
+}
+
+let rec peel2_rem : {b_lo : Bool, b_hi : Bool, k : Nat, k2 : Nat, n_lo : Nat, r_hi : Nat,
+	hn : Eq(nat_lt(n_lo, k), true), hk : Eq(k + k, k2),
+	hr : Eq(r_hi, u8_bstep(b_hi, k2, u8_bstep(b_lo, k, n_lo)))} ->
+	Eq(tv_peel(tv_peel(r_hi, k2), k), n_lo) := {b_lo, b_hi, k, k2, n_lo, r_hi, hn, hk, hr} =>
+	peel_step(tv_peel(r_hi, k2), u8_bstep(b_lo, k, n_lo), k, n_lo,
+		peel_hi(b_lo, b_hi, k, k2, n_lo, r_hi, hn, hk, hr), bit_rem(b_lo, k, n_lo, hn))
+
+let rec peel2_ok : {b_lo : Bool, b_hi : Bool, k : Nat, k2 : Nat, n_lo : Nat, r_hi : Nat,
+	hn : Eq(nat_lt(n_lo, k), true), hk : Eq(k + k, k2),
+	hr : Eq(r_hi, u8_bstep(b_hi, k2, u8_bstep(b_lo, k, n_lo)))} ->
+	Eq((tv_ge(tv_peel(r_hi, k2), k), tv_ge(r_hi, k2)), (b_lo, b_hi)) := {b_lo, b_hi, k, k2, n_lo, r_hi, hn, hk, hr} => {
+	let n_mid := u8_bstep(b_lo, k, n_lo)
+	let h_mid := bit_bound2(b_lo, k, k2, n_lo, hn, hk)
+	let hb_hi := ge_step(r_hi, u8_bstep(b_hi, k2, n_mid), k2, b_hi, hr, bit_hi(b_hi, k2, n_mid, h_mid))
+	let hb_lo := ge_step(tv_peel(r_hi, k2), n_mid, k, b_lo,
+		peel_hi(b_lo, b_hi, k, k2, n_lo, r_hi, hn, hk, hr), bit_hi(b_lo, k, n_lo, hn))
+	pair_eq(Bool, Bool, tv_ge(tv_peel(r_hi, k2), k), b_lo, tv_ge(r_hi, k2), b_hi, hb_lo, hb_hi)
+}
+
+let rec peel01_ok : {b0 : Bool, b1 : Bool, r2 : Nat, hr2 : Eq(r2, u8_bstep(b1, n2, if (b0) { 1 } else { 0 }))} ->
+	Eq((not(is_zero(tv_peel(r2, n2))), tv_ge(r2, n2)), (b0, b1)) := {b0, b1, r2, hr2} => {
+	let n0 := if (b0) { 1 } else { 0 }
+	let h0 := b0_lt_2(b0)
+	let r1 := tv_peel(r2, n2)
+	let hr1 := peel_step(r2, u8_bstep(b1, n2, n0), n2, n0, hr2, bit_rem(b1, n2, n0, h0))
+	let hb1 := ge_step(r2, u8_bstep(b1, n2, n0), n2, b1, hr2, bit_hi(b1, n2, n0, h0))
+	let hb0 := b0_step(r1, n0, b0, hr1, bit0_nz(b0))
+	pair_eq(Bool, Bool, not(is_zero(r1)), b0, tv_ge(r2, n2), b1, hb0, hb1)
+}
+
+// ---- 3. Universal 8-bit byte laws on `u8_to_nat` and `tv_byte_to_u8` (all 256 bytes)
+
+let U2_t : Type_0 := U2
+let U4_t : Type_0 := U4
+let U8_t : Type_0 := U8T
+let U16_t : Type_0 := U16T
+let U32_t : Type_0 := U32T
+let U64_t : Type_0 := U64T
+
+let rec u8_bits_lt : {b0 : Bool, b1 : Bool, b2 : Bool, b3 : Bool, b4 : Bool, b5 : Bool, b6 : Bool, b7 : Bool} ->
+	Eq(nat_lt(u8_to_nat((((b0, b1), (b2, b3)), ((b4, b5), (b6, b7)))), n256), true) := {b0, b1, b2, b3, b4, b5, b6, b7} => {
+	let n0 := if (b0) { 1 } else { 0 }
+	let n1 := u8_bstep(b1, n2, n0)
+	let n2v := u8_bstep(b2, n4, n1)
+	let n3v := u8_bstep(b3, n8, n2v)
+	let n4v := u8_bstep(b4, n16, n3v)
+	let n5v := u8_bstep(b5, n32, n4v)
+	let n6v := u8_bstep(b6, n64, n5v)
+	let h0 := b0_lt_2(b0)
+	let h1 := bit_bound2(b1, n2, n4, n0, h0, n2_dbl)
+	let h2 := bit_bound2(b2, n4, n8, n1, h1, n4_dbl)
+	let h3 := bit_bound2(b3, n8, n16, n2v, h2, n8_dbl)
+	let h4 := bit_bound2(b4, n16, n32, n3v, h3, n16_dbl)
+	let h5 := bit_bound2(b5, n32, n64, n4v, h4, n32_dbl)
+	let h6 := bit_bound2(b6, n64, n128, n5v, h5, n64_dbl)
+	bit_bound2(b7, n128, n256, n6v, h6, n128_dbl)
+}
+
+let rec u8_bits_msb : {b0 : Bool, b1 : Bool, b2 : Bool, b3 : Bool, b4 : Bool, b5 : Bool, b6 : Bool, b7 : Bool} ->
+	Eq(tv_ge(u8_to_nat((((b0, b1), (b2, b3)), ((b4, b5), (b6, b7)))), n128), b7) := {b0, b1, b2, b3, b4, b5, b6, b7} => {
+	let n0 := if (b0) { 1 } else { 0 }
+	let n1 := u8_bstep(b1, n2, n0)
+	let n2v := u8_bstep(b2, n4, n1)
+	let n3v := u8_bstep(b3, n8, n2v)
+	let n4v := u8_bstep(b4, n16, n3v)
+	let n5v := u8_bstep(b5, n32, n4v)
+	let n6v := u8_bstep(b6, n64, n5v)
+	let h0 := b0_lt_2(b0)
+	let h1 := bit_bound2(b1, n2, n4, n0, h0, n2_dbl)
+	let h2 := bit_bound2(b2, n4, n8, n1, h1, n4_dbl)
+	let h3 := bit_bound2(b3, n8, n16, n2v, h2, n8_dbl)
+	let h4 := bit_bound2(b4, n16, n32, n3v, h3, n16_dbl)
+	let h5 := bit_bound2(b5, n32, n64, n4v, h4, n32_dbl)
+	let h6 := bit_bound2(b6, n64, n128, n5v, h5, n64_dbl)
+	bit_hi(b7, n128, n6v, h6)
+}
+
+let rec u8_bits_rt : {b0 : Bool, b1 : Bool, b2 : Bool, b3 : Bool, b4 : Bool, b5 : Bool, b6 : Bool, b7 : Bool} ->
+	Eq(tv_byte_to_u8(u8_to_nat((((b0, b1), (b2, b3)), ((b4, b5), (b6, b7))))), (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7)))) := {b0, b1, b2, b3, b4, b5, b6, b7} => {
+	let n0 := if (b0) { 1 } else { 0 }
+	let n1 := u8_bstep(b1, n2, n0)
+	let n2v := u8_bstep(b2, n4, n1)
+	let n3v := u8_bstep(b3, n8, n2v)
+	let n4v := u8_bstep(b4, n16, n3v)
+	let n5v := u8_bstep(b5, n32, n4v)
+	let n6v := u8_bstep(b6, n64, n5v)
+	let nv := u8_bstep(b7, n128, n6v)
+	let h0 := b0_lt_2(b0)
+	let h1 := bit_bound2(b1, n2, n4, n0, h0, n2_dbl)
+	let h2 := bit_bound2(b2, n4, n8, n1, h1, n4_dbl)
+	let h3 := bit_bound2(b3, n8, n16, n2v, h2, n8_dbl)
+	let h4 := bit_bound2(b4, n16, n32, n3v, h3, n16_dbl)
+	let h5 := bit_bound2(b5, n32, n64, n4v, h4, n32_dbl)
+	let r6 := tv_peel(tv_peel(nv, n128), n64)
+	let r4 := tv_peel(tv_peel(r6, n32), n16)
+	let r2 := tv_peel(tv_peel(r4, n8), n4)
+	let h67 := peel2_ok(b6, b7, n64, n128, n5v, nv, h5, n64_dbl, qed)
+	let hr6 := peel2_rem(b6, b7, n64, n128, n5v, nv, h5, n64_dbl, qed)
+	let h45 := peel2_ok(b4, b5, n16, n32, n3v, r6, h3, n16_dbl, hr6)
+	let hr4 := peel2_rem(b4, b5, n16, n32, n3v, r6, h3, n16_dbl, hr6)
+	let h23 := peel2_ok(b2, b3, n4, n8, n1, r4, h1, n4_dbl, hr4)
+	let hr2 := peel2_rem(b2, b3, n4, n8, n1, r4, h1, n4_dbl, hr4)
+	let h01 := peel01_ok(b0, b1, r2, hr2)
+	let hlo := pair_eq(U2, U2, (not(is_zero(tv_peel(r2, n2))), tv_ge(r2, n2)), (b0, b1), (tv_ge(tv_peel(r4, n8), n4), tv_ge(r4, n8)), (b2, b3), h01, h23)
+	let hhi := pair_eq(U2, U2, (tv_ge(tv_peel(r6, n32), n16), tv_ge(r6, n32)), (b4, b5), (tv_ge(tv_peel(nv, n128), n64), tv_ge(nv, n128)), (b6, b7), h45, h67)
+	pair_eq(U4, U4,
+		((not(is_zero(tv_peel(r2, n2))), tv_ge(r2, n2)), (tv_ge(tv_peel(r4, n8), n4), tv_ge(r4, n8))), ((b0, b1), (b2, b3)),
+		((tv_ge(tv_peel(r6, n32), n16), tv_ge(r6, n32)), (tv_ge(tv_peel(nv, n128), n64), tv_ge(nv, n128))), ((b4, b5), (b6, b7)),
+		hlo, hhi)
+}
+
+let u8_to_nat_tot : U8T -> Nat := u8_to_nat
+let dec8_tot : Nat -> U8T := tv_byte_to_u8
+
+/// Every encoded `U8` byte is strictly less than 256.
+rec u8_lt_256 : {u : U8T} -> Eq(nat_lt(u8_to_nat(u), n256), true) := {u} => {
+	let (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7))) := u
+	u8_bits_lt(b0, b1, b2, b3, b4, b5, b6, b7)
+}
+
+/// Every encoded `U8` byte passes the decoder's byte-range guard (`tv_ge(u8_to_nat(u), 256) == false`).
+rec u8_ge_256_false : {u : U8T} -> Eq(tv_ge(u8_to_nat(u), n256), false) := {u} => {
+	let (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7))) := u
+	ge_lt_false(u8_to_nat((((b0, b1), (b2, b3)), ((b4, b5), (b6, b7)))), n256, u8_bits_lt(b0, b1, b2, b3, b4, b5, b6, b7))
+}
+
+raw u8_hi_bit := {u} => {
+	let (_lo, hi) := u
+	let (_b45, b67) := hi
+	b67.snd
+}
+
+/// The sign bit (`>= 128`) of `u8_to_nat(u)` equals the MSB of `u`.
+rec u8_msb : {u : U8T} -> Eq(tv_ge(u8_to_nat(u), n128), u8_hi_bit(u)) := {u} => {
+	let (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7))) := u
+	u8_bits_msb(b0, b1, b2, b3, b4, b5, b6, b7)
+}
+
+/// Independent decoder `tv_byte_to_u8` is the exact left inverse of `u8_to_nat` for every `U8`.
+rec u8_roundtrip : {u : U8T} -> Eq(tv_byte_to_u8(u8_to_nat(u)), u) := {u} => {
+	let (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7))) := u
+	u8_bits_rt(b0, b1, b2, b3, b4, b5, b6, b7)
+}
+
+// ---- 4. Universal 32-bit signed displacement & 64-bit immediate roundtrip (all 2^32 / 2^64 values)
+
+/// Sign-extended 64-bit value of a 32-bit little-endian displacement `lo32`.
+raw sext32 := {lo32} => {
+	let (_lo16, (_b2, b3)) := lo32
+	(lo32, if (u8_hi_bit(b3)) { TV_U32_FF } else { TV_U32_ZERO })
+}
+
+/// Extract the 4-byte tuple consumed by `tv_le4_to_rel32_sext` from a 4-byte list.
+raw le4_list_to_quad := {bs} => (bs.head, bs.tail.head, bs.tail.tail.head, bs.tail.tail.tail.head)
+
+/// Decode an 8-byte little-endian immediate list into a `U64` (matching `tv_decode_rex_movimm`).
+raw decode_u64_le64 := {bs} => {
+	let b0 := bs.head
+	let t1 := bs.tail
+	let b1 := t1.head
+	let t2 := t1.tail
+	let b2 := t2.head
+	let t3 := t2.tail
+	let b3 := t3.head
+	let t4 := t3.tail
+	let b4 := t4.head
+	let t5 := t4.tail
+	let b5 := t5.head
+	let t6 := t5.tail
+	let b6 := t6.head
+	let b7 := t6.tail.head
+	let lo32 := ((tv_byte_to_u8(b0), tv_byte_to_u8(b1)), tv_byte_to_u8(b2), tv_byte_to_u8(b3))
+	let hi32 := ((tv_byte_to_u8(b4), tv_byte_to_u8(b5)), tv_byte_to_u8(b6), tv_byte_to_u8(b7))
+	(lo32, hi32)
+}
+
+/// `tv_le4_to_rel32_sext` recovers the exact sign-extended `U64` from `x86_u64_le32` across all `2^32` signed displacements.
+rel32_sext_roundtrip : {lo32 : U32T, hi32 : Tree} ->
+	Eq(tv_le4_to_rel32_sext(le4_list_to_quad(x86_u64_le32((lo32, hi32)))), sext32(lo32)) := {lo32, _hi32} => {
+	let ((a0, a1), (a2, a3)) := lo32
+	seq(u8_roundtrip(a0), seq(u8_roundtrip(a1), seq(u8_roundtrip(a2), seq(u8_roundtrip(a3), seq(u8_msb(a3), qed)))))
+}
+
+/// Decoding the 8 bytes emitted by `x86_u64_le64(w)` recovers the exact 64-bit `U64` across all `2^64` immediates.
+u64_le64_roundtrip : {w : U64T} ->
+	Eq(decode_u64_le64(x86_u64_le64(w)), w) := {w} => {
+	let (((a0, a1), (a2, a3)), ((c0, c1), (c2, c3))) := w
+	seq(u8_roundtrip(a0), seq(u8_roundtrip(a1), seq(u8_roundtrip(a2), seq(u8_roundtrip(a3),
+		seq(u8_roundtrip(c0), seq(u8_roundtrip(c1), seq(u8_roundtrip(c2), seq(u8_roundtrip(c3), qed))))))))
+}

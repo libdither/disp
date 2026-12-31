@@ -133,6 +133,27 @@ let source := pack_cert(ROW_IND, [], [hint], hint_proofs.fst).fst
 let calls_helper := [("wrapper", map_nat, wrapped)]
 test b_check_imports(4, 2048, [source], calls_helper) = true
 test b_check_imports_row(ROW_BASE, 4, 2048, [source], calls_helper) = false
+
+// A lemma passed as a value is used at its proved type. Its body is not looked at, so here it is nonsense.
+let opaque := {_n} => (false, false)
+let lemma_env := Ty.assume_verified(empty_env, map_nat, opaque)
+test is_stem(auto_cert_env(ROW_BASE, 4, 512, lemma_env, map_nat, opaque)) = true
+test auto_cert_env(ROW_BASE, 4, 512, lemma_env, Fn(Nat, Bool), opaque) = t
+test auto_cert(4, 512, map_nat, opaque) = t
+// Also at the same type built in another way.
+let opaque2 := {_m, _n} => (false, false)
+let via := {G} => Pi(Nat, {m} => Pi(Nat, {n} => G(n, m)))
+let via_env := Ty.assume_verified(empty_env, Fn(Nat, Fn(Nat, Nat)), opaque2)
+test is_stem(auto_cert_env(ROW_BASE, 4, 512, via_env, via({_n, _m} => Nat), opaque2)) = true
+test auto_cert_env(ROW_BASE, 4, 512, via_env, via({_n, _m} => Bool), opaque2) = t
+
+// A closed type is proved to be a type once, before the proof that uses it twice.
+let map_pair := Pair(map_nat, map_nat)
+let reuse_ty := Fn(Fn(map_pair, Nat), Fn(map_pair, Pair(Nat, Nat)))
+let reuse := {h, p} => (h(p), succ(h(p)))
+let reuse_pf := auto_cert(4, 4096, reuse_ty, reuse).fst
+test check_eff(H_FULL, reuse_ty, reuse, reuse_pf) = true
+test eff_op_val(reuse_pf) = eff_op_val(ProofOp.Pure_Cut(Universe(8), map_pair))
 let bogus := ((t("CutHint"), "helper"), Fn(Nat, Empty), copy_nat)
 let invalid := pack_cert(ROW_IND, [], [bogus], hint_proofs.fst).fst
 test b_check_imports(4, 2048, [invalid], [("absurd", Fn(Nat, Empty), {n} => copy_nat(n))]) = false
@@ -497,3 +518,75 @@ test via_keys([("n", Unit)], good_mod) = false
 test via_keys([("n", Nat), ("ok", Unit)], ragged) = false
 test via_keys([("x", Unit), ("x", Empty)], surface_core.make_record(["x"], [t])) = false
 test via_keys([("x", Unit), ("y", Unit), ("x", Unit)], surface_core.make_record(["x", "y"], [t, t])) = false
+
+// ---- Known calls inside types, and proved lemmas, are used at their type ----
+
+// Nothing is known about `wild`, so a proof cannot look into `mixed`: its calls are used at their type.
+let rec wild := {b} => if (is_leaf(b)) { 0 } else { wild(b.snd) }
+let mixed := {n, b} => (wild(b), wild(n))
+let rec twice := {n} => if (is_zero(n)) { 0 } else { succ(succ(twice(nat_pred(n)))) }
+let LawAt := {f} => Pi(Nat, {n} => Pi(Tree, {b} => Eq(f(n), mixed(twice(n), b))))
+let given_law := {C} => Pi(Fn(Nat, Nat), {f} => Pi(LawAt(f), {_law} => C(f)))
+let then := {C, f} => Pi(Type_0, {Z} => Fn(Fn(C(f), Z), Z))
+let law_env := Ty.assume_verified(Ty.assume_verified(empty_env, Fn(Nat, Nat), twice), Fn(Nat, Fn(Tree, Nat)), mixed)
+let proves := {env, T, v} => if let Stem(pf) = auto_cert_env(ROW_FULL, 4, 2048, env, T, v) {
+	eff_engine(H_FULL, pf, Req.new(Ctx.new(env, 0), goal_call(v_conc(T), v_conc(v)), pf))
+} else { "no proof" }
+test proves(law_env, given_law(then(LawAt)), {_f, law, _Z, k} => k(law)) = true
+// Showing that a pair of such laws is a type does not look into the calls either.
+test proves(law_env, given_law({f} => Pair(LawAt(f), LawAt(f))), {_f, law} => (law, law)) = true
+
+// A call of a proved lemma is not looked into. The body is nonsense, and too long to be mistaken for ordinary code.
+let Keeps := {f} => Pi(Nat, {n} => Eq(f(n), n))
+let keeps := {f, _law, n} => ("not a proof", (f, n))
+let keeps_env := Ty.assume_verified(law_env, given_law(Keeps), keeps)
+test proves(keeps_env, given_law(Keeps), keeps) = true
+test proves(keeps_env, given_law(Keeps), {f, law, n} => keeps(f, law, n)) = true
+test proves(keeps_env, given_law(then(Keeps)), {f, law, _Z, k} => k(keeps(f, law))) = true
+test proves(keeps_env, given_law({f} => Pi(Nat, {n} => Eq(f(n), succ(n)))), {f, law, n} => keeps(f, law, n)) = "no proof"
+test proves(law_env, given_law(Keeps), {f, law, n} => keeps(f, law, n)) = "no proof"
+// The same if its claim is one closed equation for every argument that is tried.
+let Zero := {b} => Eq(wild(b), 0)
+let zero := {b} => ("not a proof", (b, "either"))
+let zero_env := Ty.assume_verified(Ty.assume_verified(law_env, Fn(Tree, Nat), wild), Pi(Tree, Zero), zero)
+test proves(zero_env, Pi(Pi(Tree, {b} => Fn(Zero(b), Tree)), {_k} => Fn(Tree, Tree)), {k, b} => k(b, zero(b))) = true
+// It is looked into if the claim is about its value.
+let next_of := {n} => (succ(n), (t, "some more nodes"))
+let NextT := Pi(Nat, {n} => Pair(Nat, Pair(Eq(n, n), Tree)))
+let next_env := Ty.assume_verified(empty_env, NextT, next_of)
+test proves(next_env, Pi(Nat, {n} => Eq((next_of(n)).fst, succ(n))), {_n} => t) = true
+// Lemmas that a proof does not mention do not slow it down.
+let rec unrelated := {k, env} => if (is_zero(k)) { env } else {
+	unrelated(nat_pred(k), Ty.assume_verified(env, Pi(Nat, {n} => Eq(mixed(n, k), n)), {n} => ("not a proof", (k, n))))
+}
+test proves(unrelated(40, law_env), given_law(then(LawAt)), {_f, law, _Z, k} => k(law)) = true
+// A hypothesis about a known call is used as it is, not by cases of the call.
+let Mixed := {n, b} => Eq(mixed(n, b), t)
+test proves(law_env, Pi(Nat, {n} => Pi(Tree, {b} => Pi(Mixed(n, b), {_h} => Mixed(n, b)))), {_n, _b, h} => h) = true
+// In a type that also compares variables, only the comparison is split.
+let both := {b, c} => (wild(c), wild(b))
+let both_env := Ty.assume_verified(law_env, Fn(Tree, Fn(Tree, Tree)), both)
+let Differ := {C} => Pi(Tree, {b} => Pi(Tree, {c} => Pi(C(b, c), {_h} => Pi(Eq(b == c, false), {_ne} => C(b, c)))))
+test proves(both_env, Differ({b, c} => Eq(both((b, c), c), t)), {_b, _c, h, _ne} => h) = true
+// The body of a tiny function is looked into: here its call has to be known as b, while `mixed` stays folded.
+let second := {p} => p.snd
+let tiny_env := Ty.assume_verified(law_env, Fn(Tree, Tree), second)
+test proves(tiny_env, Pi(Nat, {n} => Pi(Tree, {b} => Pi(Mixed(n, b), {_h} => Pi(Eq(second((n, b)), t), {_e} => Pair(Mixed(n, b), Eq(b, t)))))),
+	{_n, _b, h, e} => (h, e)) = true
+// A law whose claim compares variables is applied at its type, and only then is the comparison split.
+let Picks := {d, k} => Pi(Nat, {n} => Mixed(n, if (k == d) { k } else { d }))
+test proves(law_env, Pi(Tree, {d} => Pi(Pi(Tree, {k} => Picks(d, k)), {_A} => Pi(Tree, {k} => Picks(d, k)))), {_d, A, k, n} => A(k, n)) = true
+// A hypothesis that is a function, but no equality test, is not tried as one.
+let NoTest := {w} => Pi(Tree, {v} => Pi(Eq(w, v), {_e} => Tree))
+test proves(empty_env, Pi(Tree, {w} => Pi(NoTest(w), {_K} => Pi(Tree, {k} => Pi(Tree, {d} => Eq(if (k == d) { w } else { w }, w))))), {_w, _K, _k, _d} => t) = true
+// Proofs of different claims can be equal. What is known of one says nothing about the other.
+let Same := {p, q} => Pair(Eq(p.fst, q.fst), Eq(p.snd, q.snd))
+let entry := {k, e, p} => (p.fst, ((k, e), p.snd))
+let Moves := {f} => Pi(Tree, {p} => Pi(Tree, {q} => Pi(Same(p, q), {_r} => Same(f(p), f(q)))))
+let Enters := {k} => Pi(Tree, {e} => Moves(entry(k, e)))
+let enters := {_e, _p, _q, r} => (r.fst, surface_core.seq(r.snd, t))
+let one_env := Ty.assume_verified(law_env, Enters("one"), enters)
+test proves(one_env, Enters("two"), enters) = true
+test proves(one_env, Pi(Tree, {_k} => Enters("two")), {_k} => enters) = true
+test proves(Ty.assume_verified(one_env, Enters("two"), enters), Pi(Tree, {a} => Pi(Tree, {b} => Moves({p} => entry("one", a, entry("two", b, p))))),
+	{a, b, p, q, r} => enters(a, entry("two", b, p), entry("two", b, q), enters(b, p, q, r))) = true

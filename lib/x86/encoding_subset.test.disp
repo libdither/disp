@@ -1,0 +1,53 @@
+// The instructions the new compiler emits (`lib/compiler/x86.disp`), encoded and read back by the independent decoder.
+// Registers, canonical shift counts (0..63), and conditions are exhaustively checked here; universal `U8` byte, 32-bit signed `rel32`
+// (`2^32`), and 64-bit `U64` (`2^64`) byte-encoding roundtrips are proved under `core/kernel.disp` in
+// `encoding_proofs.disp` (`encoding_proofs.test.disp`). Unary `AddImm32`/`SubImm32`/`CmpImm32` immediates and
+// multi-instruction two-pass jump patching are checked here by examples.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "isa.disp"
+raw open use raw "emit.disp"
+raw open use raw "decode.disp"
+
+raw let regs := [Reg.RAX, Reg.RCX, Reg.RDX, Reg.RBX, Reg.RSP, Reg.RBP, Reg.RSI, Reg.RDI, Reg.R8, Reg.R9, Reg.R10, Reg.R11, Reg.R12, Reg.R13, Reg.R14, Reg.R15]
+raw let conds := [Cond.E, Cond.NE, Cond.B, Cond.BE, Cond.A, Cond.AE, Cond.L, Cond.LE, Cond.G, Cond.GE]
+raw let rec below := {n, acc} => if (is_zero(n)) { acc } else { let k := nat_pred(n); below(k, cons(k, acc)) }
+raw let rec flat := {xs, f} => if let Fork(h, rest) = xs { append(f(h), flat(rest, f)) } else { [] }
+/// f(a, b) for every a and b.
+raw let pairs := {xs, ys, f} => flat(xs, {a} => map(ys, {b} => f(a, b)))
+raw let back := {prog} => x86_verify_encoded(prog, x86_emit(prog))
+
+// every pair of registers
+test back(pairs(regs, regs, XInstr.MovReg)) = true
+test back(pairs(regs, regs, XInstr.Add)) = true
+test back(pairs(regs, regs, XInstr.Sub)) = true
+test back(pairs(regs, regs, XInstr.IMul)) = true
+test back(pairs(regs, regs, XInstr.And)) = true
+test back(pairs(regs, regs, XInstr.Or)) = true
+test back(pairs(regs, regs, XInstr.Xor)) = true
+test back(pairs(regs, regs, XInstr.Cmp)) = true
+
+// every register with every shift count
+test back(pairs(regs, below(64, []), XInstr.ShlImm)) = true
+test back(pairs(regs, below(64, []), XInstr.ShrImm)) = true
+
+// every register with immediates around the byte boundaries; `Nat` is unary, so not up to the 31-bit limit
+raw let imms := [0, 1, 127, 128, 255, 256, 4095, 65535, 65536]
+test back(pairs(regs, imms, XInstr.AddImm32)) = true
+test back(pairs(regs, imms, XInstr.SubImm32)) = true
+test back(pairs(regs, imms, XInstr.CmpImm32)) = true
+// every byte value in every byte of a 64-bit immediate, and every register
+raw let at_byte := {i, b} => XInstr.MovImm(Reg.R11, U64.shl(U64.of_nat(b), U64.of_nat(8 * i)))
+test back(pairs(below(8, []), below(256, []), at_byte)) = true
+test back(pairs(regs, [U64.zero, U64.max], XInstr.MovImm)) = true
+
+// every condition, forward and backward, and a jump to itself
+test back(append(pairs(conds, [0, 5, 19, 20], XInstr.Jcc), [XInstr.Jmp(0), XInstr.Jmp(41), XInstr.Jmp(43), XInstr.Ret])) = true
+
+// a changed byte is noticed
+raw let one := [XInstr.Add(Reg.RAX, Reg.RCX), XInstr.Ret]
+test x86_emit(one) = [72, 1, 200, 195]
+test map([[72, 1, 201, 195], [72, 41, 200, 195], [73, 1, 200, 195], [72, 1, 200]], {bs} => x86_verify_encoded(one, bs)) = [false, false, false, false]

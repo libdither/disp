@@ -1,0 +1,62 @@
+// Does code run one register block? Machine bodies are straight-line writes up to one exit: a jump, a return or one
+// two-way branch.
+//
+// A unit u = (target table, (source bodies, (code, (register blocks, (register maps, entry offsets))))) is everything
+// the check reads. Every function is a `rec`, so in proofs it stays folded until its first argument is known.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+raw open use "../wire/block.disp"
+raw open use "select.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+
+raw let left : {x : Tree} -> Tree :=> if let Fork(a, _b) = x { a } else { t }
+raw let right : {x : Tree} -> Tree :=> if let Fork(_a, b) = x { b } else { t }
+raw rec tg_of : {u : Tree} -> Tree :=> left(u)
+raw rec code_of : {u : Tree} -> Tree :=> left(right(u))
+raw rec prog_of : {u : Tree} -> Tree :=> left(right(right(u)))
+raw rec mach_of : {u : Tree} -> Tree :=> left(right(right(right(u))))
+raw rec maps_of : {u : Tree} -> Tree :=> left(right(right(right(right(u)))))
+raw rec pcs_of : {u : Tree} -> Tree :=> right(right(right(right(right(u)))))
+
+raw rec skip : {n : Tree, xs : Tree} -> Tree :=>
+	if let Fork(_z, m) = n { if let Fork(_x, rest) = xs { skip(m, rest) } else { t } } else if (is_leaf(n)) { xs } else { t }
+/// The code from index n on.
+raw rec code_at : {n : Tree, u : Tree} -> Tree :=> skip(n, prog_of(u))
+/// The code of block l.
+raw rec entry_at : {l : Tree, u : Tree} -> Tree :=> skip(look(pcs_of(u), l), prog_of(u))
+
+/// Match the leading register writes of a machine body against the code; what is left of both is its exit.
+raw rec strip : {b : Tree, is : Tree, u : Tree} -> Tree :=>
+	if let Fork(h, q) = b { if let Fork(d, x) = h {
+		if let Fork(i, rest) = is { if (fits(tg_of(u), i, (d, x))) { strip(q, rest, u) } else { t } } else { t }
+	} else { (b, is) } } else { (b, is) }
+/// Code `is` stands at a jump's target block with its parameters in place, or returns.
+raw rec stands_at : {e : Tree, is : Tree, u : Tree} -> Bool :=>
+	if let Stem(q) = e {
+		if let Fork(l, bs) = q { (is, bs) == (entry_at(l, u), look(maps_of(u), l)) }
+		else if let Fork(i, _r) = is { fits(tg_of(u), i, e) } else { false }
+	} else { false }
+/// The same, after an explicit jump.
+raw rec ends_at : {b : Tree, is : Tree, u : Tree} -> Bool :=>
+	if let Fork(h, q) = b { if let Fork(i, _r) = is { if (is_leaf(h)) { if (fits(tg_of(u), i, t)) { stands_at(q, code_at(goal(i), u), u) } else { false } } else { false } } else { false } }
+	else { stands_at(b, is, u) }
+/// A two-way branch on c.
+raw rec forks : {q : Tree, c : Tree, is : Tree, u : Tree} -> Bool :=>
+	if let Fork(yes, no) = q { if let Fork(i, w) = is { if let Fork(j, more) = w {
+		if (fits(tg_of(u), (i, j), t((t, c)))) { if (stands_at(yes, code_at(cond_goal(j), u), u)) { ends_at(no, more, u) } else { false } } else { false }
+	} else { false } } else { false } } else { false }
+/// Straight-line code up to one exit: a branch, or a jump or return.
+raw rec exits : {o : Tree, u : Tree} -> Bool :=>
+	if let Fork(b, is) = o {
+		if let Fork(h, q) = b { if let Stem(c) = h { forks(q, c, is, u) } else { ends_at(b, is, u) } } else { ends_at(b, is, u) }
+	} else { false }
+
+// ---- Types in the statements of `check_spec.disp`, folded for the same reason
+/// What is left to run, a pair (body, code).
+raw rec Rest : {o : Tree, R : Tree -> Tree -> Type_0} -> Type_0 :=> if let Fork(b, is) = o { R(b, is) } else { Empty }
+/// Y if b is a leaf, else N.
+raw rec When : {b : Tree, Y : Type_0, N : Type_0} -> Type_0 :=> if (is_leaf(b)) { Y } else { N }
+/// H(is, r, w): from registers r, code `is` ends with outcome w, where a leaf is a run that did not return.
+raw Hold := Tree -> Tree -> Tree -> Type_0
+/// Code `is` does from any registers what body b does.
+raw rec Does : {b : Tree, is : Tree, alu : Alu, F : Next, H : Hold} -> Type_0 :=> {r : Tree} -> H(is, r, exec(b, r, alu, F))

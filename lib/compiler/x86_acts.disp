@@ -1,0 +1,95 @@
+// What each instruction the compiler emits does to an actual run, one fact per instruction. The step laws build on these
+// facts only, so they never look into the decoder.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "tags.disp"
+raw open use raw "x86.disp"
+raw open use raw "select.disp"
+raw open use "../wire/block.disp"
+raw open use "exits.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+open use "x86_steps.disp"
+open use "fits_cases.disp"
+let elab_settings := [("seed_depth", 24), ...elab_settings]
+raw let _names := [word, decode_total, get_total, holds_total, set_total, code_total, run_total, skip, count, nat_word]
+raw let _code := as(Fn1, Reg.code)
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _holds := as(Fn2, x86_cond_holds)
+
+// ---- 1. The shape of a fact
+/// The word operations the compiler is given.
+raw word_ops := {alu} => word_alu(alu, x86_cond_holds, U64.of_nat)
+ops_total : AluTotal -> Alu := word_ops
+let ops_from := {alu} => {_} => Alu(word_ops(alu))
+let ops_any : Pi(AluTotal, ops_from) := {_alu} => t
+ops64 : Alu := word_ops(u64_total) by at_start(AluTotal, ops_any, ops_from, u64_total, Alu, word_ops(u64_total))
+/// The machine between two steps, with no call in flight, and after a return from the program.
+raw now := {rs, fl, mem, pc} => (rs, (fl, (mem, (pc, (t, (t, false))))))
+raw done := {rs, fl, mem, pc} => (rs, (fl, (mem, (pc, (t, (t, true))))))
+/// Instruction `i` at any index takes the machine to `next`.
+raw Acts := {f : Tree -> Step, alu : AluTotal, prog : Tree, i : Tree, next : Tree -> Tree -> Tree -> Tree -> Tree} =>
+	{rest : Tree, pc : Tree, h : Eq(skip(pc, prog), (i, rest)), rs : Tree, fl : Tree, mem : Tree} -> Eq(f(pc, alu, now(rs, fl, mem, pc)), (true, next(rs, fl, mem, count(pc, 0))))
+/// The same for a register write: register `a` gets `val(rs)`, and the flags are not described.
+raw Puts := {f : Tree -> Step, alu : AluTotal, prog : Tree, i : Tree, a : Tree, val : Tree -> Tree} =>
+	{rest : Tree, pc : Tree, h : Eq(skip(pc, prog), (i, rest)), rs : Tree, fl : Tree, mem : Tree} -> Sigma(Tree, {fl2} => Eq(f(pc, alu, now(rs, fl, mem, pc)), (true, now(x86_set_at(Reg.code(a))(rs, val(rs)), fl2, mem, succ(count(pc, 0))))))
+/// Two registers; a register and a literal.
+raw PutsReg := {f : Tree -> Step, alu : AluTotal, prog : Tree, tag : Tree, fn : Fn2} => {a : Tree, b : Tree} -> Puts(f, alu, prog, (tag, (a, b)), a, {rs} => fn(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs)))
+raw PutsLit := {f : Tree -> Step, alu : AluTotal, prog : Tree, tag : Tree, fn : Fn2} => {a : Tree, n : Tree} -> Puts(f, alu, prog, (tag, (a, n)), a, {rs} => fn(x86_get_at(Reg.code(a))(rs), n))
+raw MovAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => PutsReg(f, alu, prog, x_mov, {_x, y} => y)
+// The meaning of an instruction in terms of the word operations `ops`, the flags `flags(x, y)` that a comparison leaves,
+// and the test `holds(cc, fl)` of a condition. The laws are proved for unknown ones, which keeps their types small.
+/// The immediate operation ignores its operands, whatever they are.
+raw ImmOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu} => {y : Tree} -> PutsLit(f, alu, prog, x_mov_imm, {_x, n} => ops((t, n), y, t))
+/// One row of the target table: instruction tag op computes operation k of `ops` on two registers, on a register and a
+/// literal, or by a constant shift.
+raw RegOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu} => {k : Tree, op : Tree} => {arg : Tree} -> PutsReg(f, alu, prog, op, ops((k, arg)))
+raw LitOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu} => {k : Tree, op : Tree} => {arg : Tree} -> PutsLit(f, alu, prog, op, {x, n} => ops((k, arg), x, ops((op_lit, n), t, t)))
+raw ShiftOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu} => {k : Tree, op : Tree} => PutsLit(f, alu, prog, op, {x, n} => ops((k, n), x, t))
+raw CmpOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, flags : Fn2} => {a : Tree, b : Tree} -> Acts(f, alu, prog, (x_cmp, (a, b)), {rs, _fl, mem, n} => now(rs, flags(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs)), mem, succ(n)))
+raw CmpLitOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, ops : Alu, flags : Fn2} => {a : Tree, n : Tree} -> Acts(f, alu, prog, (x_cmp_imm, (a, n)), {rs, _fl, mem, k} => now(rs, flags(x86_get_at(Reg.code(a))(rs), ops((op_lit, n), t, t)), mem, succ(k)))
+raw JmpAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => {n : Tree} -> Acts(f, alu, prog, (x_jmp, n), {rs, fl, mem, _k} => now(rs, fl, mem, n))
+raw JccOps := {f : Tree -> Step, alu : AluTotal, prog : Tree, holds : Fn2} => {cc : Tree, n : Tree} -> Acts(f, alu, prog, (x_jcc, (cc, n)), {rs, fl, mem, k} => now(rs, fl, mem, if (holds(cc, fl)) { n } else { succ(k) }))
+/// The condition the compiler reads off a comparison is the one the conditional jump tests.
+raw CondOps := {ops : Alu, flags : Fn2, holds : Fn2} => {cc : Tree, x : Tree, y : Tree} -> Eq(ops((op_is, cc), x, y), holds(cc, flags(x, y)))
+raw RetAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => Acts(f, alu, prog, XInstr.Ret, done)
+/// A fact T about every machine f that performs `prog`.
+raw FactT := (Tree -> Step) -> AluTotal -> Tree -> Type_0
+raw Law := {T : FactT} => {f : Tree -> Step, prog : Tree, F : Fetches(f, prog), alu : AluTotal} -> T(f, alu, prog)
+/// The same with the arithmetic of the machine.
+raw ImmAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => ImmOps(f, alu, prog, word_ops(alu))
+raw RegAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => RegOps(f, alu, prog, word_ops(alu))
+raw LitAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => LitOps(f, alu, prog, word_ops(alu))
+raw ShiftAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => ShiftOps(f, alu, prog, word_ops(alu))
+raw CmpAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => CmpOps(f, alu, prog, XAlu.fl_sub(alu))
+raw CmpLitAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => CmpLitOps(f, alu, prog, word_ops(alu), XAlu.fl_sub(alu))
+raw JccAct := {f : Tree -> Step, alu : AluTotal, prog : Tree} => JccOps(f, alu, prog, x86_cond_holds)
+/// One fact per row (operation tag, instruction tag) of a table.
+raw RowT := (Tree -> Step) -> AluTotal -> Tree -> Tree -> Tree -> Type_0
+raw Row := {K : RowT, k : Tree, op : Tree} => {f, alu, prog} => K(f, alu, prog)(k, op)
+
+// ---- 2. Register writes
+mov : Law(MovAct) := {f, prog, F, alu, a, b, rest, pc, h, rs, fl, mem} => (fl, F((x_mov, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+imm : Law(ImmAct) := {f, prog, F, alu, _y, a, n, rest, pc, h, rs, fl, mem} => (fl, F((x_mov_imm, (a, n)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+add : Law(Row(RegAct, op_add, x_add)) := {f, prog, F, alu, _arg, a, b, rest, pc, h, rs, fl, mem} => (XAlu.fl_add(alu)(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs)), F((x_add, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+sub : Law(Row(RegAct, op_sub, x_sub)) := {f, prog, F, alu, _arg, a, b, rest, pc, h, rs, fl, mem} => (XAlu.fl_sub(alu)(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs)), F((x_sub, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+mul : Law(Row(RegAct, op_mul, x_mul)) := {f, prog, F, alu, _arg, a, b, rest, pc, h, rs, fl, mem} => (fl, F((x_mul, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+and : Law(Row(RegAct, op_and, x_and)) := {f, prog, F, alu, _arg, a, b, rest, pc, h, rs, fl, mem} => (XAlu.fl_logic(alu)(XAlu.bit_and(alu)(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs))), F((x_and, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+or : Law(Row(RegAct, op_or, x_or)) := {f, prog, F, alu, _arg, a, b, rest, pc, h, rs, fl, mem} => (XAlu.fl_logic(alu)(XAlu.bit_or(alu)(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs))), F((x_or, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+xor : Law(Row(RegAct, op_xor, x_xor)) := {f, prog, F, alu, _arg, a, b, rest, pc, h, rs, fl, mem} => (XAlu.fl_logic(alu)(XAlu.bit_xor(alu)(x86_get_at(Reg.code(a))(rs), x86_get_at(Reg.code(b))(rs))), F((x_xor, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+add_imm : Law(Row(LitAct, op_add, x_add_imm)) := {f, prog, F, alu, _arg, a, n, rest, pc, h, rs, fl, mem} => (XAlu.fl_add(alu)(x86_get_at(Reg.code(a))(rs), U64.of_nat(n)), F((x_add_imm, (a, n)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+sub_imm : Law(Row(LitAct, op_sub, x_sub_imm)) := {f, prog, F, alu, _arg, a, n, rest, pc, h, rs, fl, mem} => (XAlu.fl_sub(alu)(x86_get_at(Reg.code(a))(rs), U64.of_nat(n)), F((x_sub_imm, (a, n)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+shl : Law(Row(ShiftAct, op_shl, x_shl)) := {f, prog, F, alu, a, n, rest, pc, h, rs, fl, mem} => (fl, F((x_shl, (a, n)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+shr : Law(Row(ShiftAct, op_shr, x_shr)) := {f, prog, F, alu, a, n, rest, pc, h, rs, fl, mem} => (fl, F((x_shr, (a, n)), pc, rest, h, alu, now(rs, fl, mem, pc)))
+
+// ---- 3. Comparisons, jumps and returns
+cmp : Law(CmpAct) := {f, prog, F, alu, a, b, rest, pc, h, rs, fl, mem} => F((x_cmp, (a, b)), pc, rest, h, alu, now(rs, fl, mem, pc))
+cmp_imm : Law(CmpLitAct) := {f, prog, F, alu, a, n, rest, pc, h, rs, fl, mem} => F((x_cmp_imm, (a, n)), pc, rest, h, alu, now(rs, fl, mem, pc))
+jmp : Law(JmpAct) := {f, prog, F, alu, n, rest, pc, h, rs, fl, mem} => F((x_jmp, n), pc, rest, h, alu, now(rs, fl, mem, pc))
+jcc : Law(JccAct) := {f, prog, F, alu, cc, n, rest, pc, h, rs, fl, mem} => F((x_jcc, (cc, n)), pc, rest, h, alu, now(rs, fl, mem, pc))
+ret : Law(RetAct) := {f, prog, F, alu, rest, pc, h, rs, fl, mem} => F(XInstr.Ret, pc, rest, h, alu, now(rs, fl, mem, pc))
+cond_is : {alu : AluTotal} -> CondOps(word_ops(alu), XAlu.fl_sub(alu), x86_cond_holds) := {_alu, _cc, _x, _y} => qed

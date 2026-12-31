@@ -1,0 +1,171 @@
+// Every operation of the concrete x86-64 ALU returns on all trees, not only on 64-bit words.
+//
+// Some operations start a recursion at a closed word, which proof search would unfold to 64 bits. Such a recursion is
+// proved for an unknown start first and then applied to the closed one (`at_start`).
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/eval.disp"
+open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../theories/auto.disp"
+let elab_settings := [("seed_depth", 24), ...elab_settings]
+
+raw Fn1 := Tree -> Tree
+raw Fn2 := Tree -> Tree -> Tree
+raw Fn3 := Tree -> Tree -> Tree -> Tree
+raw Fn4 := Tree -> Tree -> Tree -> Tree -> Tree
+
+// ---- 1. Copies of the private recursions of `u64.disp`. If a copy differs from the original, the proofs below fail.
+raw let rec bits_add_c := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
+		else {
+			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
+			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
+	else { (U64.bit_xor(b, c), b && c) }
+raw let rec bits_sub_b := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else {
+			let lo := bits_sub_b(z.fst, a.fst, b.fst, c)
+			let hi := bits_sub_b(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b && c) }
+	else { (U64.bit_xor(b, c), b || c) }
+raw let rec bits_shift_up := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
+	else {
+		let lo := bits_shift_up(nat_pred(d), fill, w.fst)
+		let hi := bits_shift_up(nat_pred(d), lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
+	}
+raw let rec bits_shift_down := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
+	else {
+		let hi := bits_shift_down(nat_pred(d), fill, w.snd)
+		let lo := bits_shift_down(nat_pred(d), hi.snd, w.fst)
+		((lo.fst, hi.fst), lo.snd)
+	}
+raw let rec bits_barrel := {shift, bits, blocks, w} =>
+	if (bits.is_nil) { w }
+	else {
+		let w2 := if (bits.head) { shift(blocks.head.fst, blocks.head.snd, w).fst } else { w }
+		bits_barrel(shift, bits.tail, blocks.tail, w2)
+	}
+raw let nat_add8 := {q} => succ(succ(succ(succ(succ(succ(succ(succ(q))))))))
+raw let nat_sub2_opt := {n} =>
+	triage(t, {_} => t, {_, n1} => triage(t, {_} => t, {_, n2} => t(n2), n1), n)
+raw let nat_sub4_opt := {n} =>
+	triage(t, {n2} => nat_sub2_opt(n2), {_, _} => t, nat_sub2_opt(n))
+raw let nat_sub8_opt := {n} =>
+	triage(t, {n4} => nat_sub4_opt(n4), {_, _} => t, nat_sub4_opt(n))
+raw let nat_sub16_opt := {n} =>
+	triage(t, {n8} => nat_sub8_opt(n8), {_, _} => t, nat_sub8_opt(n))
+raw let rec nat_halve_small := {n} =>
+	if (is_zero(n)) { (false, zero) }
+	else if (is_zero(nat_pred(n))) { (true, zero) }
+	else {
+		let r := nat_halve_small(nat_pred(nat_pred(n)))
+		(r.fst, succ(r.snd))
+	}
+raw let rec nat_halve := {n} =>
+	if (is_zero(n)) { (false, zero) }
+	else if let Stem(rest) = nat_sub16_opt(n) {
+		let r := nat_halve(rest)
+		(r.fst, nat_add8(r.snd))
+	}
+	else { nat_halve_small(n) }
+raw let rec bits_mul_go := {b, z, d, st} =>
+	if (st.snd == U64.zero) { st }
+	else if (b == z) { (st.fst, bits_shift_up(d, z, st.snd).fst) }
+	else if (is_fork(b)) { bits_mul_go(b.snd, z.fst, succ(d), bits_mul_go(b.fst, z.fst, succ(d), st)) }
+	else { (U64.add(st.fst, st.snd), bits_shift_up(d, false, st.snd).fst) }
+
+// ---- 2. Each recursion returns. Halving a number looks 16 levels into it.
+let small_total : Fn1 := nat_halve_small
+let halve_total : Fn1 := nat_halve
+let fill_total : Fn2 := Bits.of_nat
+// From here on, a projection of an unknown tree is one unknown tree.
+fst_total : Fn1 := pair_fst
+snd_total : Fn1 := pair_snd
+not_total : Fn1 := not
+raw let _fst := as(Fn1, pair_fst)
+raw let _snd := as(Fn1, pair_snd)
+xor_total : Fn2 := U64.bit_xor
+and_total : Fn2 := U64.bit_and
+or_total : Fn2 := U64.bit_or
+let lt_total : Fn2 := U64.lt_u
+let add_total : Fn4 := bits_add_c
+let sub_total : Fn4 := bits_sub_b
+let up_total : Fn3 := bits_shift_up
+let down_total : Fn3 := bits_shift_down
+let barrel_total : Fn3 -> Fn3 := bits_barrel
+
+// ---- 3. The same at the closed starts the operations use
+/// Apply `lemma : {z : A} -> ({_} => T(f(z)))` at a closed z, which gives v = f(z) the type T.
+raw at_start := {A, lemma, family, z, T, v} => {
+	let ctx := Ctx.new(Ty.assume_verified(Ty.assume_verified(empty_env, A, z), Pi(A, family), lemma), 0)
+	let next := Ctx.new(Ops.call_env(ctx, v_conc(lemma), v_conc(z), v_conc(family(z))), 1)
+	let value_pf := auto_cert_goal(ROW_BASE, 10, 8192, next, goal_call(v_conc(T), v_conc(v)))
+	let arg_pf := auto_cert_goal(ROW_BASE, 10, 8192, ctx, goal_call(v_conc(A), v_conc(z)))
+	ProofOp.Pi_App(v_conc(lemma), (v_conc(A), v_conc(family)), v_conc(z), 4096).with_k((stem_child(arg_pf), stem_child(value_pf)))
+}
+let add_from := {z} => {_} => Fn3(bits_add_c(z))
+let sub_from := {z} => {_} => Fn3(bits_sub_b(z))
+let fill_from := {z} => {_} => Fn1(Bits.of_nat(z))
+let barrel_from := {shift} => {_} => Fn3(bits_barrel(shift))
+let add_any : Pi(Tree, add_from) := {_z} => t
+let sub_any : Pi(Tree, sub_from) := {_z} => t
+let fill_any : Pi(Tree, fill_from) := {_z} => t
+let barrel_any : Pi(Fn3, barrel_from) := {_shift} => t
+let add64 : Fn3 := bits_add_c(U64.zero) by at_start(Tree, add_any, add_from, U64.zero, Fn3, bits_add_c(U64.zero))
+let sub64 : Fn3 := bits_sub_b(U64.zero) by at_start(Tree, sub_any, sub_from, U64.zero, Fn3, bits_sub_b(U64.zero))
+let fill64 : Fn1 := Bits.of_nat(U64.zero) by at_start(Tree, fill_any, fill_from, U64.zero, Fn1, Bits.of_nat(U64.zero))
+let barrel_up : Fn3 := bits_barrel(bits_shift_up) by at_start(Fn3, barrel_any, barrel_from, bits_shift_up, Fn3, bits_barrel(bits_shift_up))
+let barrel_down : Fn3 := bits_barrel(bits_shift_down) by at_start(Fn3, barrel_any, barrel_from, bits_shift_down, Fn3, bits_barrel(bits_shift_down))
+raw let _add64 := as(Fn3, bits_add_c(U64.zero))
+raw let _sub64 := as(Fn3, bits_sub_b(U64.zero))
+raw let _fill64 := as(Fn1, Bits.of_nat(U64.zero))
+raw let _up := as(Fn3, bits_barrel(bits_shift_up))
+raw let _down := as(Fn3, bits_barrel(bits_shift_down))
+
+// ---- 4. The operations
+nat_word : Fn1 := U64.of_nat
+add_ok : Fn2 := U64.add
+let carry_ok : Fn2 := U64.add_carry
+sub_ok : Fn2 := U64.sub
+let low_ok : Fn1 := U64.low6
+raw let _low := as(Fn1, U64.low6)
+shl_ok : Fn2 := U64.shl
+shr_ok : Fn2 := U64.shr_u
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _shr := as(Fn2, U64.shr_u)
+let bit_ok : Fn2 := U64.bit_at
+raw let _bit := as(Fn2, U64.bit_at)
+raw let _add := as(Fn2, U64.add)
+raw let _carry := as(Fn2, U64.add_carry)
+raw let _sub := as(Fn2, U64.sub)
+let mul_total : Fn4 := bits_mul_go
+mul_ok : Fn2 := U64.mul
+let zero_ok : Fn1 := U64.is_zero
+raw let _zero := as(Fn1, U64.is_zero)
+raw let u64_sign := {w} => U64.bit_at(w, 63)
+let sign_ok : Fn1 := u64_sign
+raw let _sign := as(Fn1, u64_sign)
+flags_add_ok : Fn2 := x86_flags_add
+flags_sub_ok : Fn2 := x86_flags_sub
+flags_logic_ok : Fn1 := x86_flags_logic
+/// An ALU whose operations return on all trees, laid out like `XAlu`.
+raw AluTotal : Type_0 := Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Pair(Fn2, Fn1))))))))))
+/// The ALU of `x86_step` and `x86_exec` is one.
+u64_total : AluTotal := XAlu.u64

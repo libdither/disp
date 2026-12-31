@@ -1,0 +1,62 @@
+// What the certificate check means, stated once for every target table: the relation "code runs body", its laws and
+// the statements proved in `check_proofs.disp` and `run_proofs.disp`. `u` is a unit, see `exits.disp`.
+//
+// `k` is a lock: a law unfolds only at k = t. A lemma that uses a law is stated for an open lock (`Open`); one that only
+// passes laws on does not, and there a law is one opaque name that costs nothing to pass.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../surface.disp"
+raw open use "../wire/block.disp"
+raw open use "../wire/block_sym.disp"
+raw open use "select.disp"
+raw open use "exits.disp"
+raw open use "check.disp"
+let elab_settings := [("seed_depth", 12), ...elab_settings]
+
+// ---- 1. The relation between bodies and code
+raw Yes := {b : Bool} => Eq(b, true)
+/// R(b, is): code `is` runs body b. One law per kind of step.
+raw Runs := Tree -> Tree -> Type_0
+/// F, given that the lock is open. The condition is folded too: an equation k = t would open every lock in sight.
+raw Open := {F : Tree -> Type_0} => {k : Tree, o : When(k, Unit, Empty)} -> F(k)
+raw rec WriteLaw : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {i : Tree, d : Tree, x : Tree, q : Tree, rest : Tree, f : Yes(fits(tg_of(u), i, (d, x))), K : R(q, rest)} -> R(((d, x), q), (i, rest))
+raw rec JumpLaw : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {i : Tree, q : Tree, rest : Tree, f : Yes(fits(tg_of(u), i, t)), K : R(q, code_at(goal(i), u))} -> R((t, q), (i, rest))
+raw rec BranchLaw : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {i : Tree, j : Tree, c : Tree, yes : Tree, no : Tree, more : Tree, f : Yes(fits(tg_of(u), (i, j), t((t, c)))), Y : R(yes, code_at(cond_goal(j), u)), N : R(no, more)} -> R((t(c), (yes, no)), (i, (j, more)))
+raw rec ReturnLaw : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {i : Tree, x : Tree, rest : Tree, f : Yes(fits(tg_of(u), i, t(t(x))))} -> R(t(t(x)), (i, rest))
+raw rec EnterLaw : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {l : Tree} -> R(t((l, look(maps_of(u), l))), entry_at(l, u))
+
+// ---- 2. What each check gives once the laws hold
+raw rec Stands : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {e : Tree, is : Tree, h : Yes(stands_at(e, is, u))} -> R(e, is)
+raw rec Ends : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {b : Tree, is : Tree, h : Yes(ends_at(b, is, u))} -> R(b, is)
+raw rec Forks : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {q : Tree, c : Tree, is : Tree, h : Yes(forks(q, c, is, u))} -> R((t(c), q), is)
+raw rec Exits : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {o : Tree, h : Yes(exits(o, u))} -> Rest(o, R)
+raw rec Strips : {k : Tree, u : Tree, R : Runs} -> Type_0 :=> {b : Tree, is : Tree, K : Rest(strip(b, is, u), R)} -> R(b, is)
+/// A checked block: the symbolic exits agree and the code at its entry runs its register block.
+raw BlockFits := {k : Tree} => {u : Tree, R : Runs, W : WriteLaw(k, u, R), J : JumpLaw(k, u, R), B : BranchLaw(k, u, R), K : ReturnLaw(k, u, R), I : EnterLaw(k, u, R), l : Tree, h : Yes(block_checks(l, u)), Q : Type_0,
+	done : {e : Eq(sym_exec(look(code_of(u), l), look(maps_of(u), l), false), sym_exec(look(mach_of(u), l), t, true)), m : R(look(mach_of(u), l), entry_at(l, u))} -> Q} -> Q
+
+// ---- 3. The relation for actual runs, and what a target must supply
+/// Nothing is promised about a run that did not return.
+raw StopR := {H : Hold} => {is : Tree, r : Tree} -> H(is, r, t)
+raw rec OpR : {k : Tree, alu : Alu, u : Tree, H : Hold} -> Type_0 :=> {i : Tree, d : Tree, x : Tree, rest : Tree, r : Tree, w : Tree, f : Yes(fits(tg_of(u), i, (d, x)))} -> H(rest, ((d, value(x, look(r), alu)), r), w) -> H((i, rest), r, w)
+raw rec JmpR : {k : Tree, u : Tree, H : Hold} -> Type_0 :=> {i : Tree, rest : Tree, r : Tree, w : Tree, f : Yes(fits(tg_of(u), i, t))} -> H(code_at(goal(i), u), r, w) -> H((i, rest), r, w)
+raw rec BrR : {k : Tree, alu : Alu, u : Tree, H : Hold} -> Type_0 :=> {i : Tree, j : Tree, c : Tree, more : Tree, r : Tree, w : Tree, f : Yes(fits(tg_of(u), (i, j), t((t, c))))} ->
+	When(value(c, look(r), alu), H(code_at(cond_goal(j), u), r, w), H(more, r, w)) -> H((i, (j, more)), r, w)
+raw rec RetR : {k : Tree, alu : Alu, u : Tree, H : Hold} -> Type_0 :=> {i : Tree, rest : Tree, r : Tree, x : Tree, f : Yes(fits(tg_of(u), i, t(t(x))))} -> H((i, rest), r, t(value(x, look(r), alu)))
+/// The relation "code runs body" for actual runs.
+raw Ran := {alu : Alu, F : Next, H : Hold} => {b : Tree, is : Tree} => Does(b, is, alu, F, H)
+/// Every block that checks drives the machine to the outcome of its source block, given that for the blocks it enters.
+raw BlocksRun := {k : Tree, alu : Alu, H : Hold, u : Tree} =>
+	{F : Next, I : EnterLaw(k, u, Ran(alu, F, H)), l : Tree, h : Yes(block_checks(l, u)), r : Tree} -> H(entry_at(l, u), r, exec(look(code_of(u), l), moves(look(maps_of(u), l), look(r), alu, t), alu, F))
+raw FromLaws := {k : Tree} => {alu : Alu, H : Hold, u : Tree, O : OpR(k, alu, u, H), J : JmpR(k, u, H), B : BrR(k, alu, u, H), K : RetR(k, alu, u, H)} -> BlocksRun(k, alu, H, u)
+/// The same for every block, checked or undefined.
+raw Drives := {k : Tree, alu : Alu, H : Hold, u : Tree} =>
+	{F : Next, I : EnterLaw(k, u, Ran(alu, F, H)), l : Tree, r : Tree} -> H(entry_at(l, u), r, exec(look(code_of(u), l), moves(look(maps_of(u), l), look(r), alu, t), alu, F))
+/// Whatever the source returns, the machine reaches from the entry of the same block.
+raw RunOk := {k : Tree} => {alu : Alu, H : Hold, u : Tree, Z : StopR(H), D : Drives(k, alu, H, u)} -> {n : Tree, l : Tree, r : Tree} -> H(entry_at(l, u), r, run(n, code_of(u), alu, l, moves(look(maps_of(u), l), look(r), alu, t)))
+/// Accepted code returns whatever the source returns, from any registers that hold the arguments.
+/// The whole-program check accepted, locked like the laws.
+raw rec Checked : {k : Tree, entry : Tree, u : Tree} -> Type_0 :=> Yes(code_checks(entry, u))
+raw AcceptedFor := {k : Tree, alu : Alu} => {H : Hold, u : Tree, Z : StopR(H), O : OpR(k, alu, u, H), J : JmpR(k, u, H), B : BrR(k, alu, u, H), K : RetR(k, alu, u, H), entry : Tree, h : Checked(k, entry, u)} ->
+	{n : Tree, r : Tree} -> H(prog_of(u), r, run(n, code_of(u), alu, 0, moves(entry, look(r), alu, t)))
+raw Accepted := {alu : Alu} -> AcceptedFor(t, alu)

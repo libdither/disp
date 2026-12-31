@@ -1,0 +1,52 @@
+// Structured blocks over word IDs: one body per label, where a label is a join point or a loop head.
+//
+//   ((d, x), rest)          let d := x, then rest
+//   (Stem(c), (yes, no))    run `yes` if c is a leaf (`true`), else `no`; arms are bodies and nest freely
+//   (t, rest)               jump marker of machine code, no effect
+//   Stem((l, binds))        go to block l, which sees only the parameters bound here
+//   Stem(Stem(x))           return x
+//
+// An operand x is Stem(id) for a value or (op, (a, b)) for one ALU operation, so a body and its symbolic
+// exit share a syntax. An environment is a list of (id, value) pairs, newest first.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+let elab_settings := [("seed_depth", 8), ...elab_settings]
+
+/// The types of an ALU, a lookup and a continuation.
+raw Alu := Tree -> Tree -> Tree -> Tree
+raw Look := Tree -> Tree
+raw Next := Tree -> Tree -> Tree
+
+/// An unbound ID reads as itself in an open environment, else as a leaf.
+raw rec read : {env : Tree, k : Tree, open_ : Bool} -> Tree :=>
+	if let Fork(h, rest) = env { if let Fork(id, v) = h { if (k == id) { v } else { read(rest, k, open_) } } else if (open_) { t(k) } else { t } }
+	else if (open_) { t(k) } else { t }
+
+raw let look0 := {go, env, k} => go(env, k, false)
+/// Closed lookup.
+raw look : Tree -> Tree -> Tree := look0(read)
+
+/// Evaluate an operand under a register or value lookup.
+raw rec value : {x : Tree, get : Tree -> Tree, alu : Tree -> Tree -> Tree -> Tree} -> Tree :=>
+	if let Fork(o, q) = x { if let Fork(a, b) = q { alu(o, value(a, get, alu), value(b, get, alu)) } else { t } }
+	else if let Stem(k) = x { get(k) } else { t }
+
+/// Parallel copy: bind each parameter to its value under `get`, on top of `base`.
+raw rec moves : {bs : Tree, get : Tree -> Tree, alu : Tree -> Tree -> Tree -> Tree, base : Tree} -> Tree :=>
+	if let Fork(h, rest) = bs { if let Fork(p, x) = h { ((p, value(x, get, alu)), moves(rest, get, alu, base)) } else { base } } else { base }
+
+/// Run one body; `next` continues at the label it goes to.
+raw rec exec : {b : Tree, env : Tree, alu : Tree -> Tree -> Tree -> Tree, next : Tree -> Tree -> Tree} -> Tree :=>
+	if let Fork(h, q) = b {
+		if let Fork(d, x) = h { exec(q, ((d, value(x, look(env), alu)), env), alu, next) }
+		else if let Stem(c) = h { if let Fork(yes, no) = q { if (is_leaf(value(c, look(env), alu))) { exec(yes, env, alu, next) } else { exec(no, env, alu, next) } } else { t } }
+		else { exec(q, env, alu, next) }
+	} else if let Stem(e) = b {
+		if let Fork(l, bs) = e { next(l, moves(bs, look(env), alu, t)) } else if let Stem(x) = e { t(value(x, look(env), alu)) } else { t }
+	} else { t }
+
+/// The continuation `run` passes on: go on at label l with n blocks left.
+raw run_from := {go, n, code, alu, l, env} => go(n, code, alu, l, env)
+/// Enter at most n blocks from label l. Stem(v) is a result; a leaf means none within n.
+raw rec run : {n : Tree, code : Tree, alu : Tree -> Tree -> Tree -> Tree, l : Tree, env : Tree} -> Tree :=>
+	if let Fork(_z, j) = n { exec(look(code, l), env, alu, run_from(run, j, code, alu)) } else { t }

@@ -317,6 +317,12 @@ rec elim_memo_go := {ctx, goal, pf} =>
 						eff_op(op, (k0, (k1, k2)))
 					} else { pf }
 				}
+			} else if (tag == 4 && is_fork(arg) && is_fork(k)) {
+				let (T, v) := arg
+				let k0 := elim_memo_go(ctx, goal_call(v_conc(T), v_conc(v)), k.fst)
+				let next := ctx.with_env(Ty.assume_val(ctx, v_conc(T), v_conc(v)))
+				let k1 := elim_memo_go(next, goal, k.snd)
+				eff_op(op, (k0, k1))
 			} else if (tag == 5 && Goal.is_eff(goal)) {
 				eff_op(op, elim_memo_go(ctx, Goal.Eff(to_call(arg, ctx.env, goal.snd)), k))
 			} else { pf }

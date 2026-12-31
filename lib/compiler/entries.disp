@@ -1,0 +1,6 @@
+// The functions of the M1 compiler that run natively, see `scripts/test-compiler-native.disp`.
+raw open use raw "../wire/block_check.disp"
+raw open use raw "passes.disp"
+raw open use raw "lower.disp"
+raw open use raw "check.disp"
+raw open use raw "driver.disp"

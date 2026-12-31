@@ -1,0 +1,109 @@
+// When does compiled code refine its source? A run ends in one of three outcomes, each with its trace of visible IO:
+//
+//   t((v, tr))    returned v
+//   (true, tr)    trapped: gave up so that the source evaluator can take over
+//   (false, tr)   runs forever, having emitted tr
+//
+// Traces are finite lists, so a source that emits forever is not covered yet.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+let elab_settings := [("seed_depth", 8), ...elab_settings]
+
+/// How a source value and a compiled value are related.
+raw Rel := Tree -> Tree -> Type_0
+raw returned := {v, tr} => t((v, tr))
+raw trapped := {tr} => (true, tr)
+raw diverged := {tr} => (false, tr)
+
+/// Outcome c of the compiled run refines outcome s of the source run. `div` lets the source run forever and `trap`
+/// lets the compiled code give up; it may do so only before any visible IO. `pre(a, b)`: trace a is a prefix of b.
+raw Refines : {R : Rel, pre : Rel, div : Bool, trap : Bool, s : Tree, c : Tree} -> Type_0 :=>
+	if let Stem(p) = s { if let Fork(v, tr) = p {
+		if let Stem(q) = c { if let Fork(w, tr2) = q { Pair(R(v, w), Eq(tr, tr2)) } else { Empty } }
+		else if let Fork(k, tr2) = c { if (k == true) { if (trap) { Eq(tr2, t) } else { Empty } } else { Empty } }
+		else { Empty }
+	} else { Empty } }
+	else if let Fork(k, tr) = s {
+		if (k == true) { if (trap) { Pair(Eq(tr, t), Eq(c, (true, t))) } else { Empty } }
+		else if (div) {
+			if let Stem(q) = c { if let Fork(_w, tr2) = q { pre(tr2, tr) } else { Empty } }
+			else if let Fork(k2, tr2) = c { if (k2 == true) { if (trap) { Eq(tr2, t) } else { Empty } } else { pre(tr2, tr) } }
+			else { Empty }
+		} else { Empty }
+	} else { Empty }
+/// Nothing lost: every source run returns, and so does the compiled one.
+raw ExactRefines : {R : Rel, pre : Rel, s : Tree, c : Tree} -> Type_0 :=> Refines(R, pre, false, false, s, c)
+
+// ---- 1. What the two permissions mean
+
+/// A compiled run that never ends refines no source run that returns, whatever is allowed.
+no_hang : {R : Rel, pre : Rel, div : Bool, trap : Bool, v : Tree, tr : Tree, tr2 : Tree, h : Refines(R, pre, div, trap, returned(v, tr), diverged(tr2))} -> Empty := {_R, _pre, _div, _trap, _v, _tr, _tr2, h} => h
+/// Without the trap permission, compiled code never traps on a source run that returns.
+no_trap : {R : Rel, pre : Rel, div : Bool, v : Tree, tr : Tree, tr2 : Tree, h : Refines(R, pre, div, false, returned(v, tr), trapped(tr2))} -> Empty := {_R, _pre, _div, _v, _tr, _tr2, h} => h
+/// A trap leaves a clean boundary: nothing visible has happened.
+clean_trap : {R : Rel, pre : Rel, div : Bool, v : Tree, tr : Tree, tr2 : Tree, h : Refines(R, pre, div, true, returned(v, tr), trapped(tr2))} -> Eq(tr2, t) := {_R, _pre, _div, _v, _tr, _tr2, h} => h
+/// An exact refinement is a refinement under any permissions.
+exact_weaken : {R : Rel, pre : Rel, s : Tree, c : Tree, h : ExactRefines(R, pre, s, c), div : Bool, trap : Bool} -> Refines(R, pre, div, trap, s, c) := {_R, _pre, s, c} =>
+	if let Stem(p) = s { if let Fork(_v, _tr) = p {
+		if let Stem(q) = c { if let Fork(_w, _tr2) = q { {h, _div, _trap} => h } else { {h, _div, _trap} => h } }
+		else if let Fork(k, _tr2) = c { if (k == true) { {h, _div, _trap} => h } else { {h, _div, _trap} => h } }
+		else { {h, _div, _trap} => h }
+	} else { {h, _div, _trap} => h } }
+	else if let Fork(k, _tr) = s { if (k == true) { {h, _div, _trap} => h } else { {h, _div, _trap} => h } }
+	else { {h, _div, _trap} => h }
+
+// ---- 2. Refinements compose, also across different representations
+
+/// A value related by R1 and then by R2 is related by R3.
+raw Joins := {R1 : Rel, R2 : Rel, R3 : Rel} => {a : Tree, b : Tree, c : Tree, p : R1(a, b), q : R2(b, c)} -> R3(a, c)
+raw Chains := {pre : Rel} => {a : Tree, b : Tree, c : Tree, p : pre(a, b), q : pre(b, c)} -> pre(a, c)
+/// Move a relation along the trace equality of a returned run. It binds the relation last: one bound before the
+/// equality is not rewritten by it.
+let MoveT := {a : Tree, b : Tree, X : Type_0, h : Pair(X, Eq(a, b)), pre : Rel, c : Tree, q : pre(a, c)} -> pre(b, c)
+move : MoveT := {_a, _b, _X, h, _pre, _c, q} => seq(h.snd, q)
+/// Refinements compose, whatever the source does. One lemma: a separate one per source outcome costs more to put together.
+let TransT := {R1 : Rel, R2 : Rel, R3 : Rel, pre : Rel, J : Joins(R1, R2, R3), T : Chains(pre), div : Bool, trap : Bool, s : Tree, m : Tree, c : Tree, h1 : Refines(R1, pre, div, trap, s, m), h2 : Refines(R2, pre, div, trap, m, c)} -> Refines(R3, pre, div, trap, s, c)
+refines_trans : TransT := {_R1, R2, _R3, pre, J, T, div, trap, s, m, c} =>
+	if let Stem(p) = s { if let Fork(v, _tr) = p {
+		if let Stem(q) = m { if let Fork(w, _tr2) = q {
+			if let Stem(o) = c { if let Fork(u, _tr3) = o { {h1, h2} => (J(v, w, u, h1.fst, h2.fst), seq(h1.snd, h2.snd)) } else { {_h1, h2} => h2 } }
+			else if let Fork(k, _tr3) = c { if (k == true) { if (trap) { {_h1, h2} => h2 } else { {_h1, h2} => h2 } } else { {_h1, h2} => h2 } }
+			else { {_h1, h2} => h2 }
+		} else { {h1, _h2} => h1 } }
+		else if let Fork(k, _tr2) = m { if (k == true) { if (trap) { if (c == (true, t)) { {_h1, _h2} => qed } else { {_h1, h2} => h2.snd } } else { {h1, _h2} => h1 } } else { {h1, _h2} => h1 } }
+		else { {h1, _h2} => h1 }
+	} else { {h1, _h2} => h1 } }
+	else if let Fork(k, tr) = s {
+		if (k == true) { if (trap) { if (m == (true, t)) { {h1, h2} => (h1.fst, h2.snd) } else { {h1, _h2} => h1.snd } } else { {h1, _h2} => h1 } }
+		else if (div) {
+			if let Stem(q) = m { if let Fork(w, tr2) = q {
+				if let Stem(o) = c { if let Fork(u, tr3) = o { {h1, h2} => as(MoveT, move)(tr2, tr3, R2(w, u), h2, pre, tr, h1) } else { {_h1, h2} => h2 } }
+				else if let Fork(k3, _tr3) = c { if (k3 == true) { if (trap) { {_h1, h2} => h2 } else { {_h1, h2} => h2 } } else { {_h1, h2} => h2 } }
+				else { {_h1, h2} => h2 }
+			} else { {h1, _h2} => h1 } }
+			else if let Fork(k2, tr2) = m {
+				if (k2 == true) { if (trap) { if (c == (true, t)) { {_h1, _h2} => qed } else { {_h1, h2} => h2.snd } } else { {h1, _h2} => h1 } }
+				else if let Stem(o) = c { if let Fork(_u, tr3) = o { {h1, h2} => T(tr3, tr2, tr, h2, h1) } else { {_h1, h2} => h2 } }
+				else if let Fork(k3, tr3) = c { if (k3 == true) { if (trap) { {_h1, h2} => h2 } else { {_h1, h2} => h2 } } else { {h1, h2} => T(tr3, tr2, tr, h2, h1) } }
+				else { {_h1, h2} => h2 }
+			}
+			else { {h1, _h2} => h1 }
+		} else { {h1, _h2} => h1 }
+	} else { {h1, _h2} => h1 }
+
+// ---- 3. Checks. A pass or a lowering is untrusted; its check decides.
+
+/// A check between programs of one type: accepted programs run alike on every input.
+raw SameCheck := {run : Tree -> Tree -> Tree, valid : Tree -> Tree -> Bool} => {c1 : Tree, c2 : Tree, h : Eq(valid(c1, c2), true)} -> {x : Tree} -> Eq(run(c1, x), run(c2, x))
+/// Keep the pass's result if it checks, else roll back to the program it was given.
+raw try_with : {valid : Tree -> Tree -> Bool, pass : Tree -> Tree, c : Tree} -> Tree :=> if (valid(c, pass(c))) { pass(c) } else { c }
+/// So any pass at all, even a wrong one, keeps a refinement.
+let TryT := {run : Tree -> Tree -> Tree, valid : Tree -> Tree -> Bool, V : SameCheck(run, valid), pass : Tree -> Tree, c : Tree, x : Tree} -> Eq(run(c, x), run(try_with(valid, pass, c), x))
+try_same : TryT := {_run, valid, V, pass, c, x} => if (valid(c, pass(c))) { V(c, pass(c), qed, x) } else { qed }
+try_refines : {run : Tree -> Tree -> Tree, valid : Tree -> Tree -> Bool, V : SameCheck(run, valid), pass : Tree -> Tree, c : Tree, x : Tree, G : Tree -> Type_0, g : G(run(c, x))} -> G(run(try_with(valid, pass, c), x)) :=
+	{run, valid, V, pass, c, x, _G, g} => seq(as(TryT, try_same)(run, valid, V, pass, c, x), g)
+
+/// A check between representations, helped by untrusted hints: accepted output refines its source on related inputs.
+/// Its type differs from its source's, so there is nothing to roll back to; a rejected lowering is an error.
+raw LowerCheck := {In : Rel, R : Rel, pre : Rel, div : Bool, trap : Bool, source : Tree -> Tree -> Tree, compiled : Tree -> Tree -> Tree, check : Tree -> Tree -> Tree -> Bool} =>
+	{s : Tree, d : Tree, hint : Tree, h : Eq(check(s, d, hint), true)} -> {x : Tree, y : Tree, i : In(x, y)} -> Refines(R, pre, div, trap, source(s, x), compiled(d, y))

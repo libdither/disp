@@ -1,0 +1,111 @@
+// The x86-64 evaluator is total on the instructions the compiler emits: stated as types, so facts about a run can be
+// stated for unknown programs and machine states. Then fetching: at every index the machine performs the instruction
+// that the program holds there.
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+raw open use raw "../prelude.disp"
+raw open use raw "../wasm/u64.disp"
+raw open use raw "../x86/isa.disp"
+raw open use raw "../x86/eval.disp"
+raw open use raw "tags.disp"
+raw open use "exits.disp"
+open use "../wire/word_total.disp"
+open use "x86_total.disp"
+let elab_settings := [("seed_depth", 40), ...elab_settings]
+raw let _known := [nat_word, get_total, set_total, code_total, holds_total, skip]
+raw let _code := as(Fn1, Reg.code)
+raw let _nat := as(Fn1, U64.of_nat)
+raw let _holds := as(Fn2, x86_cond_holds)
+
+// ---- 1. Types of the evaluator on emitted code
+
+/// Machine states, laid out like `XState`: registers, flags, memory, pc, call stack, value stack, halted.
+raw St : Type_0 := Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Pair(Tree, Tree))))))
+/// A step gives the next state or an error.
+raw Res : Type_0 := Sigma(Bool, {ok} => if (ok) { St } else { Tree })
+raw Step := AluTotal -> St -> Res
+
+/// One case per emitted instruction, by its number of operands. The order is the decoder's, which keeps the proof short;
+/// a flat chain, because the kernel reads a type in a bounded number of steps.
+raw by_op := {two, one, none, op} =>
+	if (op == x_mov_imm) { two } else if (op == x_mov) { two } else if (op == x_add) { two } else if (op == x_sub) { two }
+	else if (op == x_add_imm) { two } else if (op == x_sub_imm) { two } else if (op == x_mul) { two } else if (op == x_and) { two }
+	else if (op == x_or) { two } else if (op == x_xor) { two } else if (op == x_shl) { two } else if (op == x_shr) { two }
+	else if (op == x_cmp) { two } else if (op == x_jmp) { one } else if (op == x_jcc) { two } else if (op == XInstr.Ret.fst) { one }
+	else if (op == x_cmp_imm) { two } else { none }
+raw Payload : Tree -> Type_0 := by_op(Pair(Tree, Tree), Tree, Empty)
+/// The instructions the compiler emits, and code made of them.
+raw Instr : Type_0 := Sigma(Tree, Payload)
+raw Code : Type_0 := List(Instr)
+
+decode_total : Tree -> Instr -> Step := x86_decode_instr
+raw let _decode := as(Tree -> Instr -> Step, x86_decode_instr)
+steps_total : Code -> Tree -> List(Step) := x86_decode_prog
+raw let _steps := as(Code -> Tree -> List(Step), x86_decode_prog)
+dispatch_total : List(Step) -> Tree -> Step := x86_dispatch
+raw let _dispatch := as(List(Step) -> Tree -> Step, x86_dispatch)
+run_total : Tree -> (Tree -> Step) -> AluTotal -> St -> Tree := x86_run
+
+// ---- 2. A typed program as a plain tree
+raw let pay : {op : Tree, y : Payload(op)} -> Tree := by_op({y} => (y.fst, y.snd), {y} => y, {y} => y)
+let pay_same : {op : Tree, y : Payload(op)} -> Eq(pay(op, y), y) := by_op({_y} => qed, {_y} => qed, {y} => y)
+raw let _pay := as({op : Tree, y : Payload(op)} -> Tree, pay)
+raw word : {x : Instr} -> Tree := {x} => (x.fst, pay(x.fst, x.snd))
+raw WordSame := {x : Instr} -> Eq(word(x), x)
+word_same : WordSame := {x} => { let (op, y) := x
+	seq(pay_same(op, y), qed) }
+raw let _word := as(Instr -> Tree, word)
+/// The typed program as a plain tree, for the checker. It is the same tree.
+raw rec plain : {xs : Code} -> Tree := {xs} => if let Fork(x, rest) = xs { (word(x), plain(rest)) } else { t }
+rec plain_same : {xs : Code} -> Eq(plain(xs), xs) := {xs} => if let Fork(x, rest) = xs { seq(word_same(x), seq(plain_same(rest), qed)) } else { qed }
+
+// ---- 3. Fetching
+/// Equal pairs have equal parts.
+raw Parts := {a : Tree, b : Tree, c : Tree, d : Tree, h : Eq((a, b), (c, d))} -> Pair(Eq(a, c), Eq(b, d))
+parts : Parts := {a, b, c, d} => if (a == c) { if (b == d) { {_h} => (qed, qed) } else { {h} => h } } else { {h} => h }
+/// The number the decoder gives to index pc when it counts from b.
+raw rec count : {pc : Tree, b : Tree} -> Tree :=> if let Fork(_z, m) = pc { count(m, succ(b)) } else { b }
+raw CountT := {pc : Tree, b : Tree} -> Eq(count(pc, succ(b)), succ(count(pc, b)))
+let rec count_succ : CountT := {pc} => if let Fork(_z, m) = pc { {b} => count_succ(m, succ(b)) } else { {_b} => qed }
+/// The instruction after index pc.
+raw NextT := {pc : Tree, xs : Tree, i : Tree, rest : Tree, h : Eq(skip(pc, xs), (i, rest))} -> Eq(skip(succ(count(pc, 0)), xs), rest)
+rec skip_next : NextT := {pc, xs} =>
+	if let Fork(_z, m) = pc { if let Fork(_x, more) = xs { {i, rest, h} => seq(as(CountT, count_succ)(m, 0), skip_next(m, more, i, rest, h)) } else { {_i, _rest, h} => h } }
+	else if (is_leaf(pc)) { if let Fork(x, more) = xs { {i, rest, h} => (as(Parts, parts)(x, more, i, rest, h)).snd } else { {_i, _rest, h} => h } } else { {_i, _rest, h} => h }
+
+raw Here := {x : Instr, more : Code, i : Tree, rest : Tree, h : Eq((word(x), plain(more)), (i, rest))} -> Eq(word(x), i)
+let here : Here := {x, more, i, rest, h} => (as(Parts, parts)(word(x), plain(more), i, rest, h)).fst
+/// A property of (code, index, first number, instruction found) that holds at index 0 and moves up by one.
+raw At := Code -> Tree -> Tree -> Tree -> Type_0
+raw HereFor := {G : At} => {x : Instr, more : Code, b : Tree} -> G(cons(x, more), 0, b, word(x))
+raw ThereFor := {G : At} => {x : Instr, more : Code, z : Tree, m : Tree, b : Tree, i : Tree, k : G(more, m, succ(b), i)} -> G(cons(x, more), (z, m), b, i)
+raw AtSkip := {G : At} => {xs : Code, pc : Tree, b : Tree, i : Tree, rest : Tree, h : Eq(skip(pc, plain(xs)), (i, rest))} -> G(xs, pc, b, i)
+raw SkipInd := {G : At, H : HereFor(G), T : ThereFor(G)} -> AtSkip(G)
+skip_ind : SkipInd := {G, H, T} => {
+	let rec go : AtSkip(G) := {xs, pc} =>
+		if let Fork(x, more) = xs {
+			if let Fork(z, m) = pc { {b, i, rest, h} => T(x, more, z, m, b, i, go(more, m, succ(b), i, rest, h)) }
+			else if (is_leaf(pc)) { {b, i, rest, h} => seq(as(Here, here)(x, more, i, rest, h), H(x, more, b)) }
+			else { {_b, _i, _rest, h} => h }
+		} else { if let Fork(_z, _m) = pc { {_b, _i, _rest, h} => h } else if (is_leaf(pc)) { {_b, _i, _rest, h} => h } else { {_b, _i, _rest, h} => h } }
+	go
+}
+
+raw InjT := {x : Instr, i : Instr, h : Eq(word(x), word(i))} -> Eq(x, i)
+inj : InjT := {x, i, h} => seq(as(WordSame, word_same)(x), seq(as(WordSame, word_same)(i), h))
+/// The equation comes right after what it equates: bound later, it makes the proof search run away.
+raw FirstT := {x : Instr, j : Instr, q : Eq(word(x), word(j)), more : Code, b : Tree, alu : AluTotal, st : St} -> Eq(x86_dispatch(x86_decode_prog(cons(x, more), b))(0, alu, st), x86_decode_instr(b, j)(alu, st))
+first : FirstT := {x, j, q, _more, _b, _alu, _st} => seq(as(InjT, inj)(x, j, q), qed)
+/// The step at index pc is the decoded form of the instruction found there.
+raw Found := {xs : Code, pc : Tree, b : Tree, i : Tree} => {j : Instr, q : Eq(i, word(j)), alu : AluTotal, st : St} -> Eq(x86_dispatch(x86_decode_prog(xs, b))(pc, alu, st), x86_decode_instr(count(pc, b), j)(alu, st))
+found_here : HereFor(Found) := {x, more, b, j, q} => as(FirstT, first)(x, j, q, more, b)
+found_there : ThereFor(Found) := {_x, _more, _z, _m, _b, _i, k} => k
+/// f(pc) performs the instruction that the program holds at index pc.
+raw Fetches := {f : Tree -> Step, prog : Tree} => {i : Instr, pc : Tree, rest : Tree, h : Eq(skip(pc, prog), (word(i), rest)), alu : AluTotal, st : St} -> Eq(f(pc, alu, st), x86_decode_instr(count(pc, 0), i)(alu, st))
+/// The machine that runs xs: the decoded program, one step per index.
+raw decoded := {xs} => x86_dispatch(x86_decode_prog(xs, 0))
+/// The lemmas are handed over as arguments, behind an unknown one, so that the search uses their types only.
+raw FetchWith := {xs : Code, S : SkipInd, H : HereFor(Found), T : ThereFor(Found)} -> Fetches(decoded(xs), plain(xs))
+fetch_with : FetchWith := {xs, S, H, T, i, pc, rest, h} => S(Found, H, T)(xs, pc, 0, word(i), rest, h, i, qed)
+raw FetchT := {xs : Code} -> Fetches(decoded(xs), plain(xs))
+fetch : FetchT := {xs} => as(FetchWith, fetch_with)(xs, skip_ind, found_here, found_there)
