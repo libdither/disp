@@ -8,7 +8,8 @@
     title: string
     langId: string
     langLabel: string
-    tier?: number
+    assurance?: number
+    assuranceClass?: string
     variant: string
     metrics?: string
     sourceFile?: string
@@ -251,8 +252,8 @@
           <div>
             <div class="modal-title mono">
               <strong>{target.langLabel}</strong>
-              {#if target.tier != null}
-                <span class="tmark" class:t4={target.tier === 4}>T{target.tier}</span>
+              {#if target.assurance != null}
+                <span class="amark" class:hi={target.assurance >= 85} class:mid={target.assurance >= 60 && target.assurance < 85} title={`Continuous assurance ${target.assurance.toFixed(1)}/100${target.assuranceClass ? ` (${target.assuranceClass})` : ''}`}>{target.assurance.toFixed(1)}</span>
               {/if}
               <span class="muted">· {target.variant}</span>
             </div>
@@ -463,16 +464,21 @@
   .state-box p {
     margin: 0 0 0.75rem;
   }
-  .tmark {
+  .amark {
     display: inline-block;
     font-family: var(--font-mono);
     font-size: 0.62rem;
-    padding: 0.02rem 0.26rem;
+    padding: 0.02rem 0.28rem;
     border: 1px solid var(--border);
-    color: var(--fg-muted);
+    border-radius: 3px;
+    color: var(--fg-faint);
   }
-  .tmark.t4 {
-    border-color: var(--ok);
+  .amark.mid {
+    color: var(--fg-muted);
+    border-color: var(--border-strong);
+  }
+  .amark.hi {
+    border-color: color-mix(in oklab, var(--ok) 45%, var(--border));
     color: var(--ok);
     font-weight: 600;
   }

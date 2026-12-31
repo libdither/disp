@@ -1,0 +1,115 @@
+# Continuous Assurance Model (v1)
+# Transparent 4-layer log-hazard reliability model replacing discrete T0-T4 tiers.
+# Every parameter is explicit, versioned, and auditable.
+#
+# Total residual defect hazard per cell:
+#   lambda_total = (lambda_lang_track * ub_check_mult * evidence_mult + evidence_add)
+#                  + lambda_compiler_profile
+# Score mapping:
+#   assurance = clamp(min_score, max_score, a - b * log10(lambda_total))
+# Higher assurance = lower estimated defect/miscompilation hazard.
+# Credible interval [lo, hi] widens with unverified layers and AI inter-rater disagreement.
+
+schema_version = 1
+model_version = "v1"
+
+[mapping]
+# Monotone log-reliability mapping spanning ~25..98 without artificial tier steps:
+#   lambda = 0.65 (C unsafe / unverified)        -> ~24
+#   lambda = 0.25 (C -O2 clean / dynamic JIT)    -> ~44-52
+#   lambda = 0.08 (Go / Java / C# / Zig Safe)    -> ~63-70
+#   lambda = 0.045 (OCaml / Haskell / safe Rust) -> ~73-79
+#   lambda = 0.015 (Dafny/Verus 500k Z3 TCB)     -> ~87-90
+#   lambda = 0.006 (Lean 4 6k-LOC kernel proof)  -> ~93-95
+#   lambda = 0.0025 (Disp 751-LOC kernel proof)  -> ~97-98
+a = 32.0
+b = 26.5
+max_unproved_score = 86.0
+min_score = 1.0
+max_score = 99.0
+
+[lang_hazard.memory_model]
+manual-ub = 0.260
+manual-checked = 0.060
+gc = 0.012
+ownership-affine = 0.007
+verified-kernel = 0.0015
+
+[lang_hazard.type_soundness]
+dynamic = 0.135
+weak-static = 0.060
+sound-static = 0.016
+dependent-verified = 0.002
+
+[lang_hazard.null_safety]
+nullable-ub = 0.055
+nullable-runtime = 0.020
+option-typed = 0.003
+
+[lang_hazard.int_overflow]
+signed-ub = 0.050
+wrapping = 0.012
+checked-trap = 0.005
+arbitrary-precision = 0.002
+
+[lang_hazard.race_freedom]
+unchecked = 0.045
+gc-safe-races = 0.015
+static-send-sync = 0.004
+pure-or-verified = 0.001
+
+[track_modifiers]
+unsafe_hazard = 0.240
+ffi_hazard = 0.095
+par_unchecked_hazard = 0.065
+simd_hazard = 0.035
+# Machine-checked proofs on verified source cut residual source/safety hazard sharply.
+verified_source_multiplier = 0.06
+
+[profile_ub_checks]
+# Runtime UB / bounds / overflow checks mitigate source/safety hazard directly.
+full = 0.68
+partial = 1.00
+none = 1.35
+
+[compiler_hazard.compiler_verified]
+mechanized = 0.0018
+small-kernel = 0.0012
+mature-audited = 0.0090
+experimental-or-jit = 0.0240
+
+[compiler_hazard.known_miscompile_class]
+verified = 0.0004
+minimal = 0.0018
+low = 0.0070
+moderate = 0.0160
+elevated = 0.0420
+
+[compiler_hazard.extras]
+# Log-TCB penalty: coeff * max(0, log10(tcb_loc) - log_floor)
+# Disp (751 LOC -> 2.88): ~0.0004; Lean 4 (6k -> 3.78): ~0.0031;
+# Dafny/Verus (500k -> 5.70): ~0.0088; LLVM/GCC (~3M -> 6.48): ~0.0112.
+tcb_log_floor = 2.75
+tcb_log_coeff = 0.0030
+aggressive_opt_hazard = 0.022
+speculative_jit_hazard = 0.015
+min_compiler_hazard = 0.0010
+
+[verification_evidence]
+# Multiplicative reductions on source+safety hazard when empirical/formal checks pass.
+tier1_3_pass_mult = 0.78
+tier4_equiv_pass_mult = 0.90
+tier5_sanitizer_pass_mult = 0.62
+tier5_sanitizer_fail_add = 0.45
+formal_proof_pass_mult = 0.14
+
+[ai_audit]
+calibrated_weight = 0.45
+uncalibrated_weight = 0.25
+critical_finding_add = 0.18
+uncertainty_prior_only = 7.0
+uncertainty_verified_basic = 5.0
+uncertainty_sanitizer_audited = 3.8
+uncertainty_ai_audited = 3.0
+uncertainty_formal_proof = 1.6
+disagreement_width_scale = 14.0

@@ -16,7 +16,7 @@ export type MetricId =
   | 'webTail'
   | 'proofs'
   | 'tcbLoc'
-  | 'safety'
+  | 'assurance'
 
 export type PlotViewMode = '2d' | 'profile' | '3d'
 
@@ -24,7 +24,7 @@ export interface MetricDef {
   id: MetricId
   label: string
   short: string
-  scale: 'log' | 'linear' | 'tier'
+  scale: 'log' | 'linear'
   min: number
   max: number
   lowerBetter: boolean
@@ -53,7 +53,7 @@ export interface AxisEval {
 
 export interface AxisSpec {
   title: string
-  scale: 'log' | 'linear' | 'tier'
+  scale: 'log' | 'linear'
   min: number
   max: number
   ticks: number[]
@@ -75,7 +75,7 @@ export const ALL_METRIC_IDS: MetricId[] = [
   'webTail',
   'proofs',
   'tcbLoc',
-  'safety',
+  'assurance',
 ]
 
 export const VALID_METRIC_SET = new Set<string>(ALL_METRIC_IDS)
@@ -84,7 +84,7 @@ export const PERF_Y_SET: MetricId[] = ['startup', 'compileTime', 'speed', 'memor
 export const OVERALL_Y_SET: MetricId[] = ['speed', 'memory', 'size', 'startup', 'webRps']
 export const DEFAULT_Y_SET: MetricId[] = PERF_Y_SET
 export const DEFAULT_X_SET: MetricId[] = ['size']
-export const DEFAULT_PROFILE_ORDER: MetricId[] = ['safety', 'speed', 'memory', 'size', 'startup', 'compileTime', 'changeLocality', 'webRps', 'proofs']
+export const DEFAULT_PROFILE_ORDER: MetricId[] = ['assurance', 'speed', 'memory', 'size', 'startup', 'compileTime', 'changeLocality', 'webRps', 'proofs']
 
 export const METRIC_DEFS: Record<MetricId, MetricDef> = {
   speed: {
@@ -230,18 +230,18 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     fmt: v => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${Math.round(v / 1000)}k` : `${Math.round(v)}`),
     fmtTick: v => (v >= 1_000_000 ? `${+(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${+(v / 1000).toFixed(v < 10_000 ? 1 : 0)}k` : `${Math.round(v)}`),
   },
-  safety: {
-    id: 'safety',
-    label: 'Safety Tier',
-    short: 'Safety',
-    scale: 'tier',
+  assurance: {
+    id: 'assurance',
+    label: 'Assurance',
+    short: 'Assurance',
+    scale: 'linear',
     min: 0,
-    max: 4,
+    max: 100,
     lowerBetter: false,
-    ticks: [0, 1, 2, 3, 4],
-    unitHint: 'T0 manual → T1 mem-safe → T2 static → T3 zero-GC → T4 verified',
-    fmt: v => `T${Math.round(v)}`,
-    fmtTick: v => ['T0 Manual', 'T1 Mem-Safe', 'T2 Static', 'T3 Zero-GC', 'T4 Verified'][Math.round(v)] ?? `T${v}`,
+    ticks: [0, 25, 50, 75, 100],
+    unitHint: '0–100 continuous assurance combining language safety, compiler TCB, verification evidence, and calibrated AI audits',
+    fmt: v => v.toFixed(1),
+    fmtTick: v => `${Math.round(v)}`,
   },
 }
 
@@ -254,11 +254,18 @@ export const AXIS_PRESETS: AxisPreset[] = [
     note: 'Lines connect each language’s best trade-offs between Performance (50% speed · 20% RAM · 15% startup · 15% compile/JIT) and compressed code size.',
   },
   {
+    id: 'perf-assurance',
+    label: 'Perf vs assurance',
+    y: PERF_Y_SET,
+    x: ['assurance'],
+    note: 'Lines connect each language’s trade-offs between Performance and continuous 0–100 Assurance across compiler profiles and tracks; whiskers show credible intervals.',
+  },
+  {
     id: 'overall',
-    label: 'Overall vs safety',
+    label: 'Overall vs assurance',
     y: OVERALL_Y_SET,
-    x: ['safety'],
-    note: 'Overall averages available scores for speed, memory, code size, startup and web throughput.',
+    x: ['assurance'],
+    note: 'Overall averages available scores for speed, memory, code size, startup and web throughput against continuous 0–100 Assurance (with credible intervals).',
   },
   {
     id: 'speed-size',
@@ -318,10 +325,10 @@ export const AXIS_PRESETS: AxisPreset[] = [
   },
   {
     id: 'verified-critical',
-    label: 'Verified Critical',
+    label: 'High Assurance',
     y: ['proofs', 'speed'],
-    x: ['safety'],
-    note: 'High-assurance systems combining automated verification reach, native execution speed, and safety tier.',
+    x: ['assurance'],
+    note: 'High-assurance systems combining automated verification reach, native execution speed, and continuous Assurance.',
   },
   {
     id: 'web-tail',
@@ -396,15 +403,15 @@ export function readLangMetric(
       return { raw: v, norm: normMinLog(v, 2, 350) }
     }
     case 'proofs': {
-      const pct = l.tier === 4 && l.d5.passPct != null ? l.d5.passPct : null
+      const pct = l.hasFormalVerifier && l.d5.passPct != null ? l.d5.passPct : null
       return { raw: pct, norm: l.qualities.trust.score }
     }
     case 'tcbLoc': {
-      const v = l.tier === 4 ? l.d5.tcbLoc : null
+      const v = l.hasFormalVerifier ? l.d5.tcbLoc : null
       return { raw: v, norm: normMinLog(v, 200, 5_000_000) }
     }
-    case 'safety':
-      return { raw: l.tier, norm: +((l.tier / 4) * 100).toFixed(1) }
+    case 'assurance':
+      return { raw: l.assurance, norm: l.assurance }
   }
 }
 
@@ -506,10 +513,7 @@ export function buildAxisSpec(set: MetricId[], isX: boolean): AxisSpec {
       ticks: d.ticks,
       fmtTick: d.fmtTick,
       betterHigh,
-      axisLabel:
-        d.scale === 'tier'
-          ? 'SAFETY / ASSURANCE TIER (T0 MANUAL → T4 VERIFIED)'
-          : `${d.label.toUpperCase()} (${d.scale === 'log' ? 'LOG · ' : ''}${dirHint}) →`,
+      axisLabel: `${d.label.toUpperCase()} (${d.scale === 'log' ? 'LOG · ' : ''}${dirHint}) →`,
       isIndex: false,
     }
   }
@@ -599,13 +603,12 @@ export function niceLogTicks(min: number, max: number, targetCount = 6): number[
 
 export function autoFitDomain(
   vals: number[],
-  scale: 'log' | 'linear' | 'tier',
+  scale: 'log' | 'linear',
   fallbackMin: number,
   fallbackMax: number,
   clampBounds?: [number, number],
   padFrac = 0.11,
 ): [number, number] {
-  if (scale === 'tier') return [fallbackMin, fallbackMax]
   const clean = vals.filter(v => Number.isFinite(v) && (scale !== 'log' || v > 0))
   if (clean.length === 0) return [fallbackMin, fallbackMax]
   const dMin = Math.min(...clean)
@@ -640,11 +643,10 @@ export function autoFitDomain(
 export function applyZoomWindow(
   min: number,
   max: number,
-  scale: 'log' | 'linear' | 'tier',
+  scale: 'log' | 'linear',
   t0: number,
   t1: number,
 ): [number, number] {
-  if (scale === 'tier') return [min, max]
   const a = Math.max(0, Math.min(1, t0))
   const b = Math.max(a + 1e-4, Math.min(1, t1))
   if (scale === 'log') {
@@ -655,7 +657,7 @@ export function applyZoomWindow(
   return [min + a * (max - min), min + b * (max - min)]
 }
 
-export type ParetoPairKind = 'suite-ps' | 'clbg-ss' | 'clbg-sm' | 'tfb-web' | 'suite-sc' | null
+export type ParetoPairKind = 'suite-ps' | 'suite-pa' | 'clbg-ss' | 'clbg-sm' | 'tfb-web' | 'suite-sc' | null
 
 /// Detects when X and Y match a co-measured multi-point Pareto frontier pair
 /// (in either normal or swapped orientation).
@@ -665,6 +667,12 @@ export function detectParetoPair(xSet: MetricId[], ySet: MetricId[]): { kind: Pa
   }
   if (ySet.length === 1 && ySet[0] === 'size' && sameMetricSet(xSet, PERF_Y_SET)) {
     return { kind: 'suite-ps', swapped: true }
+  }
+  if (xSet.length === 1 && xSet[0] === 'assurance' && sameMetricSet(ySet, PERF_Y_SET)) {
+    return { kind: 'suite-pa', swapped: false }
+  }
+  if (ySet.length === 1 && ySet[0] === 'assurance' && sameMetricSet(xSet, PERF_Y_SET)) {
+    return { kind: 'suite-pa', swapped: true }
   }
   if (xSet.length !== 1 || ySet.length !== 1) return { kind: null, swapped: false }
   const x = xSet[0]!
@@ -684,7 +692,8 @@ export function parseMetricList(raw: string | null, fallback: MetricId[], minLen
   if (!raw) return [...fallback]
   const out: MetricId[] = []
   for (const part of raw.split(',')) {
-    const id = part.trim()
+    const rawId = part.trim()
+    const id = rawId === 'safety' ? 'assurance' : rawId
     if (VALID_METRIC_SET.has(id) && !out.includes(id as MetricId)) {
       out.push(id as MetricId)
     }

@@ -36,7 +36,9 @@
     type PlotViewMode,
   } from '$lib/status/axis-composer'
   import {
-    TIER_EXPLAINERS,
+    ASSURANCE_THRESHOLDS,
+    ASSURANCE_THRESHOLD_LABELS,
+    type AssuranceThreshold,
     type BenchmarkTaskMeta,
     type BenchmarkVariantRow,
     type BenchmarkVariantsPayload,
@@ -80,7 +82,7 @@
 
   const FAMILIES: { id: FamilyId; label: string; color: string }[] = [
     { id: 'disp', label: 'Disp', color: '#10b981' },
-    { id: 'verified', label: 'Tier-4 Provers', color: '#14b8a6' },
+    { id: 'verified', label: 'Formal Provers', color: '#14b8a6' },
     { id: 'systems', label: 'Systems', color: '#3b82f6' },
     { id: 'functional', label: 'Functional', color: '#8b5cf6' },
     { id: 'compiled-gc', label: 'Compiled GC', color: '#06b6d4' },
@@ -88,7 +90,6 @@
     { id: 'scripting', label: 'Scripting', color: '#ec4899' },
   ]
   const familyColor = (fam: string) => FAMILIES.find(f => f.id === fam)?.color ?? '#64748b'
-  const TIER_LEVELS: (0 | 1 | 2 | 3 | 4)[] = [0, 1, 2, 3, 4]
   const KEY_CURVES = new Set([
     'disp-today', 'disp-ideal', 'nim', 'zig', 'crystal', 'c', 'rust', 'go',
     'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript', 'typescript',
@@ -141,7 +142,7 @@
   let dragOverSlot = $state<'y' | 'x' | null>(null)
 
   // Filter state
-  let minTier = $state<0 | 1 | 2 | 3 | 4>(0)
+  let minAssurance = $state<AssuranceThreshold>(0)
   let strictSafe = $state(false)
   let warmJit = $state(false)
   let showIdeal = $state(false)
@@ -158,7 +159,7 @@
     scripting: true,
   })
   function resetFilters() {
-    minTier = 0
+    minAssurance = 0
     strictSafe = false
     showIdeal = false
     requireFullCov = false
@@ -216,7 +217,14 @@
   function applySearchParams(sp: URLSearchParams) {
     const filters = sp.get('filters')?.split(',') ?? []
     const hidden = sp.get('hide')?.split(',') ?? []
-    minTier = TIER_LEVELS.find(t => String(t) === sp.get('tier')) ?? 0
+    const minAssurRaw = sp.get('minAssur')
+    if (minAssurRaw != null) {
+      minAssurance = ASSURANCE_THRESHOLDS.find(v => String(v) === minAssurRaw) ?? 0
+    } else {
+      // Back-compat with legacy `?tier=` bookmarks
+      const legacyTier = sp.get('tier')
+      minAssurance = legacyTier === '4' ? 70 : legacyTier === '3' || legacyTier === '2' ? 60 : legacyTier === '1' ? 50 : 0
+    }
     strictSafe = filters.includes('safe')
     warmJit = sp.get('jit') === 'warm'
     showIdeal = filters.includes('target')
@@ -247,7 +255,7 @@
       xSet = parseMetricList(sp.get('x'), DEFAULT_X_SET, 1)
       // Keep sets disjoint
       xSet = xSet.filter(id => !ySet.includes(id))
-      if (xSet.length === 0) xSet = [ALL_METRIC_IDS.find(id => !ySet.includes(id)) ?? 'safety']
+      if (xSet.length === 0) xSet = [ALL_METRIC_IDS.find(id => !ySet.includes(id)) ?? 'assurance']
     } else if (!nextBm && plotMode === '2d') {
       // Back-compat with legacy `?m=` links
       const legacyM = sp.get('m')
@@ -273,7 +281,8 @@
     }
 
     const filters = [strictSafe && 'safe', showIdeal && 'target', requireFullCov && 'full', showTopOnly && 'key', localOnly && 'local']
-    param('tier', minTier > 0 && String(minTier))
+    param('minAssur', minAssurance > 0 && String(minAssurance))
+    sp.delete('tier')
     param('filters', filters.filter(Boolean).join(','))
     param('jit', warmJit && 'warm')
     param('hide', FAMILIES.filter(f => !enabledFams[f.id]).map(f => f.id).join(','))
@@ -492,7 +501,7 @@
   const hasAnyWarmJit = $derived(allLangs.some(l => Boolean(l.warmSpeed)))
 
   const activeFiltersCount = $derived.by(() => {
-    let n = minTier > 0 ? 1 : 0
+    let n = minAssurance > 0 ? 1 : 0
     if (showIdeal) n++
     if (strictSafe) n++
     if (requireFullCov) n++
@@ -506,7 +515,7 @@
     allLangs.filter(l => {
       if (!showIdeal && l.isIdeal) return false
       if (localOnly && !l.localMeasured && !l.isIdeal) return false
-      if (l.tier < minTier) return false
+      if (l.assurance < minAssurance) return false
       if (!enabledFams[l.family]) return false
       return true
     }),
@@ -542,13 +551,7 @@
   const inactiveProfileMetrics = $derived(ALL_METRIC_IDS.filter(id => !profileOrder.includes(id)))
 
   const effRankSort = $derived<'y' | 'x' | 'combined'>(
-    rankSortMode !== 'auto'
-      ? rankSortMode
-      : xSpec.scale === 'tier'
-        ? 'y'
-        : ySpec.scale === 'tier'
-          ? 'x'
-          : 'combined',
+    rankSortMode !== 'auto' ? rankSortMode : 'combined',
   )
 
   const phone = new MediaQuery('(max-width: 620px)')
@@ -665,6 +668,7 @@
   interface Curve2D {
     lang: HvLangRow
     pts: { x: number; y: number }[]
+    ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
     isKey: boolean
     score: number | null
   }
@@ -712,11 +716,20 @@
 
   const composedEvalByLang = $derived.by(() => {
     const map = new Map<string, { x: ReturnType<typeof evalAxisSet>; y: ReturnType<typeof evalAxisSet> }>()
+    const pair = paretoPair
     for (const l of allLangs) {
-      map.set(l.id, {
-        x: evalAxisSet(chartX, l, strictSafe, requireFullCov, warmJit),
-        y: evalAxisSet(chartY, l, strictSafe, requireFullCov, warmJit),
-      })
+      let x = evalAxisSet(chartX, l, strictSafe, requireFullCov, warmJit)
+      let y = evalAxisSet(chartY, l, strictSafe, requireFullCov, warmJit)
+      if (pair.kind === 'suite-pa') {
+        const paPts = warmJit && l.d1?.frontierPAWarm?.length ? l.d1.frontierPAWarm : l.d1?.frontierPA
+        if (paPts && paPts.length > 0) {
+          const topAssur = paPts[paPts.length - 1]![0]
+          const paEval = { val: topAssur, norm: topAssur, text: topAssur.toFixed(1), isIndex: false, covCount: 1, covTotal: 1 }
+          if (pair.swapped) y = paEval
+          else x = paEval
+        }
+      }
+      map.set(l.id, { x, y })
     }
     return map
   })
@@ -746,10 +759,13 @@
 
       let rawPts: [number, number][] = []
       const psPts = warmJit && l.d1?.frontierPSWarm?.length ? l.d1.frontierPSWarm : l.d1?.frontierPS
+      const paPts = warmJit && l.d1?.frontierPAWarm?.length ? l.d1.frontierPAWarm : l.d1?.frontierPA
       const ssPts = warmJit && l.d1?.frontierSSWarm?.length ? l.d1.frontierSSWarm : l.d1?.frontierSS
       const smPts = warmJit && l.d1?.frontierSMWarm?.length ? l.d1.frontierSMWarm : l.d1?.frontierSM
       if (pair.kind === 'suite-ps' && psPts && psPts.length > 0) {
         rawPts = pair.swapped ? psPts.map(([a, b]) => [b, a]) : psPts
+      } else if (pair.kind === 'suite-pa' && paPts && paPts.length > 0) {
+        rawPts = pair.swapped ? paPts.map(([a, b]) => [b, a]) : paPts
       } else if (pair.kind === 'clbg-ss' && ssPts && ssPts.length > 0) {
         rawPts = pair.swapped ? ssPts.map(([a, b]) => [b, a]) : ssPts
       } else if (pair.kind === 'clbg-sm' && smPts && smPts.length > 0) {
@@ -839,6 +855,22 @@
     const domainCurves = stableCurves.length > 0 ? stableCurves : rawCurves2d
     const rawXs = domainCurves.flatMap(c => c.rawPts.map(p => p[0]))
     const rawYs = domainCurves.flatMap(c => c.rawPts.map(p => p[1]))
+    const xIsAssur = chartX.length === 1 && chartX[0] === 'assurance'
+    const yIsAssur = chartY.length === 1 && chartY[0] === 'assurance'
+    if (xIsAssur) {
+      for (const c of domainCurves) {
+        const hw = Math.max(0, (c.lang.assuranceHi - c.lang.assuranceLo) / 2)
+        const rx = c.rawPts[c.rawPts.length - 1]?.[0]
+        if (rx != null) rawXs.push(Math.max(0, rx - hw), Math.min(100, rx + hw))
+      }
+    }
+    if (yIsAssur) {
+      for (const c of domainCurves) {
+        const hw = Math.max(0, (c.lang.assuranceHi - c.lang.assuranceLo) / 2)
+        const ry = c.rawPts[c.rawPts.length - 1]?.[1]
+        if (ry != null) rawYs.push(Math.max(0, ry - hw), Math.min(100, ry + hw))
+      }
+    }
     if (showTcbLine && dispTodayRow?.d5.tcbLoc) rawXs.push(dispTodayRow.d5.tcbLoc)
 
     const [fitXMin, fitXMax] = autoFitDomain(
@@ -871,17 +903,17 @@
       xMax: fitXMax,
       yMin: fitYMin,
       yMax: fitYMax,
-      baseXTicks: xs.scale === 'tier' ? xs.ticks : null,
-      baseYTicks: ys.scale === 'tier' ? ys.ticks : null,
+      baseXTicks: null as number[] | null,
+      baseYTicks: null as number[] | null,
       yBetterHigh: ys.betterHigh,
       fmtX: xs.fmtTick,
       fmtY: ys.fmtTick,
-      xPadInset: xs.scale === 'tier' ? (phone.current ? 16 : 36) : 0,
+      xPadInset: 0,
       showDispTcbLine: showTcbLine,
     }
   })
 
-  const canZoom2d = $derived(basePlot2d.xScale !== 'tier' || basePlot2d.yScale !== 'tier')
+  const canZoom2d = true
 
   // Active 2D frame after applying the user's zoom/pan window
   const plot2dMeta = $derived.by(() => {
@@ -904,13 +936,12 @@
 
   const zoomFactor2d = $derived.by(() => {
     if (!zoomView) return 1
-    const zx = basePlot2d.xScale === 'tier' ? 1 : 1 / Math.max(0.01, zoomView.x1 - zoomView.x0)
-    const zy = basePlot2d.yScale === 'tier' ? 1 : 1 / Math.max(0.01, zoomView.y1 - zoomView.y0)
+    const zx = 1 / Math.max(0.01, zoomView.x1 - zoomView.x0)
+    const zy = 1 / Math.max(0.01, zoomView.y1 - zoomView.y0)
     return Math.max(zx, zy)
   })
 
   function axisCaption(label: string, spec: ReturnType<typeof buildAxisSpec>) {
-    if (phone.current && label.startsWith('SAFETY')) return 'SAFETY TIER · T0 MANUAL TO T4 VERIFIED'
     if (spec.isIndex && label.length > 45 && !singleBmData) return 'AVERAGE SCORE (0–100)'
     return label
   }
@@ -940,8 +971,7 @@
   }
 
   const visibleXTicks = $derived.by(() => {
-    const { xTicks, fmtX, xScale } = plot2dMeta
-    if (xScale === 'tier') return xTicks
+    const { xTicks, fmtX } = plot2dMeta
     let edge = -Infinity
     const cw = phone.current ? 3.8 : 3.2
     const gap = phone.current ? 6 : 10
@@ -956,8 +986,7 @@
   })
 
   const visibleYTicks = $derived.by(() => {
-    const { yTicks, yScale } = plot2dMeta
-    if (yScale === 'tier') return yTicks
+    const { yTicks } = plot2dMeta
     const kept: { t: number; y: number }[] = []
     for (const t of yTicks) {
       const y = px2Y(t)
@@ -971,22 +1000,12 @@
   // ── 2D Zoom & Pan Helpers ──────────────────────────────────────────────────
   function clampZoomWindow(w: ZoomWindow): ZoomWindow | null {
     let { x0, x1, y0, y1 } = w
-    if (basePlot2d.xScale === 'tier') {
-      x0 = 0
-      x1 = 1
-    } else {
-      const sx = Math.max(MIN_ZOOM_SPAN, Math.min(1, x1 - x0))
-      x0 = Math.max(0, Math.min(1 - sx, x0))
-      x1 = x0 + sx
-    }
-    if (basePlot2d.yScale === 'tier') {
-      y0 = 0
-      y1 = 1
-    } else {
-      const sy = Math.max(MIN_ZOOM_SPAN, Math.min(1, y1 - y0))
-      y0 = Math.max(0, Math.min(1 - sy, y0))
-      y1 = y0 + sy
-    }
+    const sx = Math.max(MIN_ZOOM_SPAN, Math.min(1, x1 - x0))
+    x0 = Math.max(0, Math.min(1 - sx, x0))
+    x1 = x0 + sx
+    const sy = Math.max(MIN_ZOOM_SPAN, Math.min(1, y1 - y0))
+    y0 = Math.max(0, Math.min(1 - sy, y0))
+    y1 = y0 + sy
     if (x1 - x0 > 0.995 && y1 - y0 > 0.995) return null
     return { x0, x1, y0, y1 }
   }
@@ -1014,10 +1033,10 @@
 
     const ax = cur.x0 + fx * (cur.x1 - cur.x0)
     const ay = cur.y0 + fy * (cur.y1 - cur.y0)
-    const nxSpan = basePlot2d.xScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.x1 - cur.x0) * factor))
-    const nySpan = basePlot2d.yScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.y1 - cur.y0) * factor))
-    const nx0 = basePlot2d.xScale === 'tier' ? 0 : ax - fx * nxSpan
-    const ny0 = basePlot2d.yScale === 'tier' ? 0 : ay - fy * nySpan
+    const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.x1 - cur.x0) * factor))
+    const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.y1 - cur.y0) * factor))
+    const nx0 = ax - fx * nxSpan
+    const ny0 = ay - fy * nySpan
     suppressPlotAnim = true
     zoomView = clampZoomWindow({ x0: nx0, x1: nx0 + nxSpan, y0: ny0, y1: ny0 + nySpan })
   }
@@ -1193,14 +1212,14 @@
         const fy = plot2dMeta.yBetterHigh ? 1 - fyS : fyS
         const ax = sv.x0 + fx * (sv.x1 - sv.x0)
         const ay = sv.y0 + fy * (sv.y1 - sv.y0)
-        const nxSpan = basePlot2d.xScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.x1 - sv.x0) * factor))
-        const nySpan = basePlot2d.yScale === 'tier' ? 1 : Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.y1 - sv.y0) * factor))
+        const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.x1 - sv.x0) * factor))
+        const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.y1 - sv.y0) * factor))
         suppressPlotAnim = true
         zoomView = clampZoomWindow({
-          x0: basePlot2d.xScale === 'tier' ? 0 : ax - fx * nxSpan,
-          x1: basePlot2d.xScale === 'tier' ? 1 : ax - fx * nxSpan + nxSpan,
-          y0: basePlot2d.yScale === 'tier' ? 0 : ay - fy * nySpan,
-          y1: basePlot2d.yScale === 'tier' ? 1 : ay - fy * nySpan + nySpan,
+          x0: ax - fx * nxSpan,
+          x1: ax - fx * nxSpan + nxSpan,
+          y0: ay - fy * nySpan,
+          y1: ay - fy * nySpan + nySpan,
         })
         justDragged2d = true
       } else if (touchGesture2d.kind === 'pan' && ev.touches.length === 1) {
@@ -1244,28 +1263,34 @@
 
   const curves2d = $derived.by<Curve2D[]>(() => {
     const out: Curve2D[] = []
-    const tierBuckets: Curve2D[][] = [[], [], [], [], []]
+    const xIsAssur = !activeBenchmark && chartX.length === 1 && chartX[0] === 'assurance'
+    const yIsAssur = !activeBenchmark && chartY.length === 1 && chartY[0] === 'assurance'
     for (const rc of rawCurves2d) {
-      const rec: Curve2D = {
+      const pts = rc.rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) }))
+      let ciBar: Curve2D['ciBar']
+      const lastRaw = rc.rawPts[rc.rawPts.length - 1]
+      const lastPt = pts[pts.length - 1]
+      if (lastRaw && lastPt && (xIsAssur || yIsAssur)) {
+        const hw = Math.max(0, (rc.lang.assuranceHi - rc.lang.assuranceLo) / 2)
+        if (hw > 0.25) {
+          if (xIsAssur) {
+            const lo = Math.abs(lastRaw[0] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceLo : Math.max(0, lastRaw[0] - hw)
+            const hi = Math.abs(lastRaw[0] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceHi : Math.min(100, lastRaw[0] + hw)
+            ciBar = { x1: px2X(lo), y1: lastPt.y, x2: px2X(hi), y2: lastPt.y, horiz: true }
+          } else {
+            const lo = Math.abs(lastRaw[1] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceLo : Math.max(0, lastRaw[1] - hw)
+            const hi = Math.abs(lastRaw[1] - rc.lang.assurance) < 0.2 ? rc.lang.assuranceHi : Math.min(100, lastRaw[1] + hw)
+            ciBar = { x1: lastPt.x, y1: px2Y(lo), x2: lastPt.x, y2: px2Y(hi), horiz: false }
+          }
+        }
+      }
+      out.push({
         lang: rc.lang,
-        pts: rc.rawPts.map(([rx, ry]) => ({ x: px2X(rx), y: px2Y(ry) })),
+        pts,
+        ...(ciBar ? { ciBar } : {}),
         isKey: rc.isKey,
         score: rc.score,
-      }
-      out.push(rec)
-      if (plot2dMeta.xScale === 'tier') tierBuckets[rc.lang.tier]?.push(rec)
-    }
-
-    // Spread points gently within each Safety Tier column so dots never stack invisibly
-    if (plot2dMeta.xScale === 'tier') {
-      for (const bucket of tierBuckets) {
-        bucket.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-        bucket.forEach((rec, i) => {
-          if (bucket.length <= 1) return
-          const offset = ((i % 3) - 1) * 11 + (i % 2 ? 3 : -3)
-          rec.pts = rec.pts.map(p => ({ x: p.x + offset, y: p.y }))
-        })
-      }
+      })
     }
 
     return out.sort((a, b) => {
@@ -1355,6 +1380,7 @@
   interface AnimCurve {
     lang: HvLangRow
     pts: AnimPoint[]
+    ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
     isKey: boolean
     score: number | null
     alpha: number
@@ -1573,7 +1599,7 @@
   })
 
   const displayCurves2d = $derived<AnimCurve[]>(
-    animCurves ?? curves2d.map(c => ({ lang: c.lang, pts: c.pts, isKey: c.isKey, score: c.score, alpha: 1 })),
+    animCurves ?? curves2d.map(c => ({ lang: c.lang, pts: c.pts, ...(c.ciBar ? { ciBar: c.ciBar } : {}), isKey: c.isKey, score: c.score, alpha: 1 })),
   )
   const displayLabels2d = $derived<AnimLabel[]>(
     animLabels ??
@@ -1984,7 +2010,7 @@
       : ranking && effRankSort === 'y' ? ySet
       : ranking && effRankSort === 'x' ? xSet
       : [...ySet, ...xSet]
-    const available = metrics.filter(id => id !== 'safety' && readLangMetric(lang, id, strictSafe, warmJit).norm != null)
+    const available = metrics.filter(id => id !== 'assurance' && readLangMetric(lang, id, strictSafe, warmJit).norm != null)
     if (!available.length) return null
     return 'Direct'
   }
@@ -2018,6 +2044,19 @@
     return { tab: 'suite', label: 'Suite data ↓' }
   })
 
+  function assuranceTip(l: HvLangRow): string {
+    const b = l.assuranceBreakdown
+    const parts = [
+      `Assurance ${l.assurance.toFixed(1)} [${l.assuranceLo.toFixed(1)}–${l.assuranceHi.toFixed(1)}] (${l.assuranceClass})`,
+      `Lang ${b.lang.toFixed(0)} · Compiler ${b.compiler.toFixed(0)} · Verif ${b.verification.toFixed(0)}${b.aiAudit != null ? ` · AI ${b.aiAudit.toFixed(0)}` : ''}`,
+    ]
+    if (l.assuranceRangeLo != null && l.assuranceRangeHi != null && l.assuranceRangeHi - l.assuranceRangeLo > 1) {
+      parts.push(`Profile span ${l.assuranceRangeLo.toFixed(0)}–${l.assuranceRangeHi.toFixed(0)}`)
+    }
+    if (l.assuranceNote) parts.push(l.assuranceNote)
+    return parts.join(' · ')
+  }
+
   function focusReadout(l: HvLangRow): string {
     if (activeBenchmark) {
       const te = effTask(l, activeBenchmark.id)
@@ -2038,11 +2077,14 @@
     const parts: string[] = []
     if (ev?.y) parts.push(`${ySpec.title} ${ev.y.text}`)
     if (ev?.x) parts.push(`${xSpec.title} ${ev.x.text}`)
-    return parts.join(' · ') || l.tierNote
+    if ((chartX.includes('assurance') || chartY.includes('assurance')) && l.assuranceLo != null && l.assuranceHi != null) {
+      parts.push(`[${l.assuranceLo.toFixed(1)}–${l.assuranceHi.toFixed(1)}]`)
+    }
+    return parts.join(' · ') || l.assuranceNote
   }
 
   // ── Master Scorecard State & Helpers ───────────────────────────────────────
-  type ScorecardSortCol = 'balance' | 'speed' | 'memory' | 'conciseness' | 'compile' | 'locality' | 'startup' | 'web' | 'trust' | 'label'
+  type ScorecardSortCol = 'balance' | 'assurance' | 'speed' | 'memory' | 'conciseness' | 'compile' | 'locality' | 'startup' | 'web' | 'trust' | 'label'
   let scorecardSortCol = $state<ScorecardSortCol>('balance')
   let scorecardSortDir = $state<1 | -1>(-1)
   let scorecardMode = $state<'units' | 'scores'>('units')
@@ -2059,6 +2101,10 @@
     [...visibleLangs].sort((a, b) => {
       if (a.isIdeal !== b.isIdeal) return a.isIdeal ? 1 : -1
       if (scorecardSortCol === 'label') return a.label.localeCompare(b.label) * scorecardSortDir
+      if (scorecardSortCol === 'assurance') {
+        if (a.assurance !== b.assurance) return (a.assurance - b.assurance) * scorecardSortDir
+        return (effExec(b) ?? -1) - (effExec(a) ?? -1)
+      }
       const qa = effQuality(a, scorecardSortCol)
       const qb = effQuality(b, scorecardSortCol)
       const av = qa.score
@@ -2219,10 +2265,10 @@
     {:else if drawer === 'filters'}
       <div class="drawer" onchange={pushUrlState}>
         <div class="drawer-footer">
-          <label>Minimum safety
-            <WheelPicker ariaLabel="Minimum safety" value={minTier}
-              items={TIER_LEVELS.map(id => ({ id, label: TIER_EXPLAINERS[id].label }))}
-              onSelect={id => { minTier = id; pushUrlState() }} />
+          <label>Minimum assurance
+            <WheelPicker ariaLabel="Minimum assurance" value={minAssurance}
+              items={ASSURANCE_THRESHOLDS.map(id => ({ id, label: ASSURANCE_THRESHOLD_LABELS[id] }))}
+              onSelect={id => { minAssurance = id; pushUrlState() }} />
           </label>
           <button type="button" class="action" disabled={!activeFiltersCount} onclick={resetFilters}>Reset</button>
         </div>
@@ -2264,13 +2310,16 @@
         </ul>
       </div>
       <div>
-        <div class="kicker">SAFETY TIERS (T0–T4) &amp; DISP DATA</div>
-        <ul class="tier-legend">
-          {#each TIER_LEVELS as lvl}
-            <li><span class="tmark" class:t4={lvl === 4}>T{lvl}</span> {TIER_EXPLAINERS[lvl].desc}</li>
-          {/each}
+        <div class="kicker">CONTINUOUS ASSURANCE (0–100) &amp; DISP DATA</div>
+        <ul class="assur-legend">
+          <li><strong>Language &amp; profile safety</strong> — memory model, type soundness, null/overflow &amp; race checks, unsafe/FFI flags.</li>
+          <li><strong>Compiler &amp; TCB</strong> — verification status, known miscompile class, and log trusted-codebase size (751 LOC Disp vs. 6k Lean 4 vs. 500k+ Z3/LLVM).</li>
+          <li><strong>Deterministic &amp; formal checks</strong> — oracle parity, dynamic ASan+UBSan / ReleaseSafe audits, and machine-checked proofs.</li>
+          <li>
+            <strong>Calibrated AI audit</strong> — dual frontier reviewers (Astra + Neon){#if summary.assuranceMeta?.calibration} calibrated blind on {summary.assuranceMeta.calibration.nCases} cases (panel ROC-AUC {summary.assuranceMeta.calibration.panelRocAuc?.toFixed(2) ?? '—'}, Brier {summary.assuranceMeta.calibration.panelBrierCal?.toFixed(3) ?? '—'}, {Math.round((summary.assuranceMeta.calibration.agreementRate ?? 0) * 100)}% agreement){/if}. Whiskers show credible intervals.
+          </li>
         </ul>
-        <p><Evidence kind="Direct" /> All Numeric, Dynamic, Startup, Compile Time, and Change Locality measurements run directly on the same bare-metal host via <code>bench/suite/</code> with paired GCC -O2 controls (zero cross-hardware calibration). T4 describes Disp’s 751-LOC proved kernel.</p>
+        <p><Evidence kind="Direct" /> All Numeric, Dynamic, Startup, Compile Time, and Change Locality measurements run directly on the same bare-metal host via <code>bench/suite/</code> with paired GCC -O2 controls.</p>
         <p><Evidence kind="Projected" /> shows the Disp goal as a hollow point. It never affects rankings.</p>
       </div>
     </div>
@@ -2390,12 +2439,12 @@
           {#each visibleYTicks as t}
             {@const y = px2Y(t)}
             <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
-            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.yScale === 'tier' ? `T${t}` : plot2dMeta.fmtY(t)}</text>
+            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.fmtY(t)}</text>
           {/each}
           {#each visibleXTicks as t}
             {@const x = px2X(t)}
             <line x1={x} y1={PAD2.t} x2={x} y2={H2 - PAD2.b} class="gridline" />
-            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{phone.current && plot2dMeta.xScale === 'tier' ? `T${t}` : plot2dMeta.fmtX(t)}</text>
+            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{plot2dMeta.fmtX(t)}</text>
           {/each}
 
           <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.xLabel, xSpec)}</text>
@@ -2442,6 +2491,19 @@
                 onclick={() => { if (!c.exiting && !justDragged2d) pinLanguage(c.lang.id) }}
                 onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
               >
+                {#if c.ciBar && !animCurves}
+                  {@const cb = c.ciBar}
+                  <g class="ci-whisker" opacity={active ? 0.85 : c.lang.isDisp ? 0.65 : 0.38}>
+                    <line x1={cb.x1} y1={cb.y1} x2={cb.x2} y2={cb.y2} stroke={col} stroke-width={active ? 1.5 : 1.1} />
+                    {#if cb.horiz}
+                      <line x1={cb.x1} y1={cb.y1 - 2.6} x2={cb.x1} y2={cb.y1 + 2.6} stroke={col} stroke-width="1" />
+                      <line x1={cb.x2} y1={cb.y2 - 2.6} x2={cb.x2} y2={cb.y2 + 2.6} stroke={col} stroke-width="1" />
+                    {:else}
+                      <line x1={cb.x1 - 2.6} y1={cb.y1} x2={cb.x1 + 2.6} y2={cb.y1} stroke={col} stroke-width="1" />
+                      <line x1={cb.x2 - 2.6} y1={cb.y2} x2={cb.x2 + 2.6} y2={cb.y2} stroke={col} stroke-width="1" />
+                    {/if}
+                  </g>
+                {/if}
                 {#if c.pts.length > 1}
                   <polyline
                     points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
@@ -2670,7 +2732,7 @@
       <!-- Compact 1-Line Headline Ribbon -->
       <div class="stat-ribbon">
         <div class="rib-item">
-          <span class="kicker">TOP ({TIER_EXPLAINERS[minTier].short}+)</span>
+          <span class="kicker">TOP{minAssurance > 0 ? ` (${minAssurance}+)` : ''}</span>
           {#if lensLeader}
             <LangLogo id={lensLeader.lang.id} size={15} />
             <strong class="mono">{lensLeader.primary}</strong>
@@ -2730,7 +2792,7 @@
           <span class="kicker">{hoveredLangId ? 'HOVER' : 'SELECTED'}</span>
           <LangLogo id={focusLang.id} size={14} />
           <strong class:ok={focusLang.isDisp}>{focusLang.label}</strong>
-          <span class="tmark" class:t4={focusLang.tier === 4}>T{focusLang.tier}</span>
+          <span class="amark" class:hi={focusLang.assurance >= 85} class:mid={focusLang.assurance >= 60 && focusLang.assurance < 85} title={assuranceTip(focusLang)}>{focusLang.assurance.toFixed(1)}</span>
           {#if evidence}<Evidence kind={evidence} />{/if}
           <span class="muted focus-vals">{focusReadout(focusLang)}</span>
         </div>
@@ -2779,7 +2841,7 @@
               <div class="rank-name">
                 <LangLogo id={l.id} size={15} />
                 <span class:disp-bold={l.isDisp}>{l.label}</span>
-                <span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span>
+                <span class="amark" class:hi={l.assurance >= 85} class:mid={l.assurance >= 60 && l.assurance < 85} title={assuranceTip(l)}>{Math.round(l.assurance)}</span>
               </div>
               {#if bmTask}
                 <div class="rank-ev-line">
@@ -2858,9 +2920,9 @@
             <thead>
               <tr>
                 <th onclick={() => setScorecardSort('label')}>Language</th>
-                <th>
-                  Tier
-                  <InfoTip align="left" title="Safety Tier (T0–T4)" text="T0 manual/UB · T1 memory-safe dynamic · T2 static memory-safe · T3 zero-GC ownership · T4 formally verified." />
+                <th class="r" onclick={() => setScorecardSort('assurance')}>
+                  Assurance
+                  <InfoTip align="left" title="Continuous Assurance (0–100)" text="4-layer continuous score combining language safety, compiler TCB/miscompile class, deterministic & formal verification, and calibrated Astra+Neon AI audits. Hover any score for credible interval & factor breakdown." />
                 </th>
                 <th class="r" onclick={() => setScorecardSort('speed')}>
                   Speed
@@ -2926,7 +2988,10 @@
                       {#if l.isIdeal}<Evidence kind="Projected" />{/if}
                     </span>
                   </td>
-                  <td class="mono"><span class="tmark" class:t4={l.tier === 4}>T{l.tier}</span></td>
+                  <td class="r mono" data-heat={heatLevel(l.assurance)} title={assuranceTip(l)}>
+                    <span class="assur-val" class:ok={l.assurance >= 85}>{l.assurance.toFixed(1)}</span>
+                    <span class="cov-sup muted">±{((l.assuranceHi - l.assuranceLo) / 2).toFixed(1)}</span>
+                  </td>
                   <td class="r mono" data-heat={heatLevel(qSpd.score)} title={scorecardCellTitle(l, 'speed')}>
                     {#if l.isDisp && !l.isIdeal && qSpd.score != null}
                       <button type="button" class="cell-jump" onclick={ev => { ev.stopPropagation(); openLedger('suite') }}>{scorecardCellDisplay(l, 'speed')}</button>
@@ -3200,11 +3265,11 @@
   }
   @media (max-width: 820px) { .guide-box { grid-template-columns: minmax(0, 1fr); } }
   .guide-box p { margin: 0.22rem 0 0; color: var(--fg-muted); }
-  .map-list, .tier-legend {
+  .map-list, .assur-legend {
     list-style: none; padding: 0; margin: 0.24rem 0 0; color: var(--fg-muted);
     display: flex; flex-direction: column; gap: 0.2rem;
   }
-  .map-list strong { color: var(--fg); }
+  .map-list strong, .assur-legend strong { color: var(--fg); }
 
   /* 2. Studio Grid */
   .studio-grid {
@@ -3379,8 +3444,11 @@
   .rank-ev-line { margin-top: 0.1rem; }
   .rank-val { display: grid; justify-items: end; gap: 0.16rem; font-weight: 600; white-space: nowrap; }
   .disp-bold { font-weight: 600; color: var(--ok); }
-  .tmark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; }
-  .tmark.t4 { color: var(--ok); font-weight: 600; }
+  .amark { font-family: var(--font-mono); font-size: 0.62rem; color: var(--fg-faint); margin-left: 2px; padding: 0 3px; border: 1px solid var(--border); border-radius: 3px; }
+  .amark.mid { color: var(--fg-muted); border-color: var(--border-strong); }
+  .amark.hi { color: var(--ok); border-color: color-mix(in oklab, var(--ok) 45%, var(--border)); font-weight: 600; }
+  .assur-val { font-weight: 600; }
+  .ci-whisker { pointer-events: none; }
   .rank-bar {
     position: absolute;
     left: 0;
