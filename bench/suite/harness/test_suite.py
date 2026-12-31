@@ -970,6 +970,26 @@ class TestVerify(unittest.TestCase):
         _, b_untrusted = verify.analyze_strace_log(beam_untrusted)
         self.assertEqual(len(b_untrusted), 1)
 
+        # Loopback HTTP tasks allow 127.0.0.1 / ::1 sockets when allow_loopback=True,
+        # while still rejecting non-loopback IPs and unexpected subprocess execve.
+        loopback_ok = (
+            '1234 execve("./srv", ["./srv", "200"], 0x7fff) = 0\n'
+            '1234 socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_TCP) = 3\n'
+            '1234 connect(4, {sa_family=AF_INET, sin_port=htons(12345), sin_addr=inet_addr("127.0.0.1")}, 16) = 0\n'
+        )
+        _, lb_default = verify.analyze_strace_log(loopback_ok)
+        self.assertEqual(len(lb_default), 2)
+        _, lb_allowed = verify.analyze_strace_log(loopback_ok, allow_loopback=True)
+        self.assertEqual(lb_allowed, [])
+
+        loopback_external = (
+            '1234 execve("./srv", ["./srv", "200"], 0x7fff) = 0\n'
+            '1234 socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 3\n'
+            '1234 connect(3, {sa_family=AF_INET, sin_port=htons(80), sin_addr=inet_addr("93.184.216.34")}, 16) = 0\n'
+        )
+        _, lb_ext = verify.analyze_strace_log(loopback_external, allow_loopback=True)
+        self.assertEqual(len(lb_ext), 1)
+
         # Float lines comparison
         ok, _ = verify.compare_output(b"-0.169075164\n-0.169087605\n", None, b"-0.169075164\n-0.1690876051\n", "float_lines", 1e-8)
         self.assertTrue(ok)
@@ -1522,7 +1542,7 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 self.assertIsNotNone(em, f"{lid} missing emitter for {tid}")
                 self.assertTrue(em.is_file(), f"{lid} emitter path does not exist: {em}")
 
-        runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime"}
+        runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime" and not t.optional}
         self.assertGreaterEqual(len(runtime_tasks), 15)
         self.assertIn("coro", runtime_tasks)
         all_impls = schema.discover_impls()

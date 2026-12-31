@@ -135,6 +135,8 @@ class TaskSpec:
     scaling_args: list[str] = field(default_factory=list)
     min_output_distinct: int = 2
     float_rtol: float = 1e-9
+    optional: bool = False
+    allow_loopback_sockets: bool = False
 
 
 @dataclass
@@ -321,6 +323,8 @@ def load_task(task_dir: Path) -> TaskSpec:
         scaling_args=[str(a) for a in scaling.get("args", [])],
         min_output_distinct=int(scaling.get("min_output_distinct", 2)),
         float_rtol=float(data.get("float_rtol", 1e-9)),
+        optional=bool(data.get("optional", False)),
+        allow_loopback_sockets=bool(data.get("allow_loopback_sockets", False)),
     )
 
 
