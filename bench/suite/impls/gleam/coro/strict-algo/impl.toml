@@ -1,0 +1,4 @@
+entry = "main.gleam"
+sources = ["../../benchmark.gleam", "main.gleam"]
+tracks = ["strict-algo"]
+jit_harness = true
