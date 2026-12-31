@@ -33,7 +33,7 @@ multi_build_cmd = ["sh", "-c", "for f in \"$@\"; do luajit -bl \"$f\" /dev/null 
 [backends.luajit.profiles.opt]
 kind = "interp"
 run_cmd = ["luajit", "{src}"]
-run_jit_warmup_cmd = ["luajit", "{src}"]
+run_jit_warmup_cmd = ["luajit", "{src}", "{task_args}"]
 
 [backends.lua]
 label = "Lua 5"
