@@ -1,2 +1,2 @@
 { pkgs, isX86 }:
-with pkgs; [ gcc clang tinycc binutils gmp pcre2 ]
+with pkgs; [ gcc gcc.cc.lib clang tinycc zig binutils gmp pcre2 ]
