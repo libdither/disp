@@ -41,7 +41,7 @@ def exportedReplay : Replay activeStore where
   computes := check_cert_l1
   node c := by
     rcases c with _ | _ | ⟨_, _ | _ | ⟨_, _ | _ | ⟨_, _ | _ | _⟩⟩⟩ <;> rfl
-  imports _ _ ds := by cases ds <;> rw [cert_walk_m] <;> rfl
+  imports _ _ ds := by cases ds <;> rw [cert_walk_m, cert_walk_th_m] <;> rfl
 
 variable {s t : SoundStore} {A : Replay s} {B : Replay t}
 

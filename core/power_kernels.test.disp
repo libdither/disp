@@ -283,6 +283,7 @@ let pf_id := ProofOp.Pi_Check(512).with_k(unit_check)
 let id_at := {mode} => Cert.new(mode, [], id_ty, id_val, pf_id)
 let univ_pf := ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 64)
 
+test check_power_cert = cert_walk_th(power_theory, t)
 test check_power_cert(id_at(ROW_FULL)) = true
 test at_tier(Tier.Super.fst, [], SuperUniv, Type_0, univ_pf) = check_eff(H_SUPER, SuperUniv, Type_0, univ_pf)
 test at_tier(Tier.Vopenka.fst, [], VopenkaUniv, WoodinUniv, pf_woodin_in_vopenka) = true

@@ -1128,7 +1128,7 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_cert").unwrap());
         assert_eq!(
             got,
-            "2f0eee5e48c24f52f83ff0bcdfa9c1f6393e0eb597bc5419778497220ffa49be",
+            "0c23f6e0e42fb24e84f028c3ac196ce69830d1063a4504b5916a1484833afb78",
             "stage0 compiled core/kernel.disp:check_cert must match core/kernel.lock.json bit-for-bit"
         );
     }
@@ -1226,7 +1226,7 @@ mod tests {
         let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power_cert").unwrap());
         assert_eq!(
             root_h,
-            "b4263b334237c9971efbf88c27bed5af440e9dc838b70bb60d171d9a583a4cb6",
+            "c96b1941c8c36fad02d2d9aa8bea7adb5d9cc60d9d2db9fe3768ea474f84a648",
             "stage0 compiled core/power_kernels.disp:check_power_cert must match core/power_kernels.lock.json"
         );
         for name in [

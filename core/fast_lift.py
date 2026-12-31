@@ -35,10 +35,6 @@ def collect_lifted_defs(export):
     for node in export.nodes[1:]:
         core_lift.literal(node)
     ev = core_lift.Evaluator()
-    numerals = dict(re.findall(
-        r"^[ \t]*(?:raw\s+)?(?:let\s+)?([A-Z][A-Z0-9_]*)(?:\s*:[^:=\n]+)?\s*:=\s*(\d+)\b",
-        export.source, re.M))
-    method_names = {key.replace(".", "_"): key for key in export.methods}
     collected = []
     for d, imported in core_lift.definitions(export):
         prior = ev.registry.get(d.value.key)
@@ -55,23 +51,7 @@ def collect_lifted_defs(export):
                 collected.append((d, branches))
             else:
                 collected.append((d, cur))
-        ev.registry[d.value.key] = (d, ())
-        if d.varying:
-            closure, _ = core_lift.Evaluator().apply(d.value, core_lift.LEAF)
-            ev.registry.setdefault(closure.key, (d, (core_lift.LEAF,)))
-        if d.rec in (None, 0) and len(d.params) >= 2 and not d.callbacks and not d.handler:
-            source_name = method_names.get(d.name, d.name)
-            calls = re.findall(r"\b" + re.escape(source_name) + r"\((\w+),", export.source)
-            for match in sorted(set(calls)):
-                n = match if match.isdigit() else numerals.get(match)
-                if n is not None:
-                    arg = core_lift.numeral(int(n))
-                elif d.rec is None and match in export.defs:
-                    arg = core_lift.literal(export.defs[match])
-                else:
-                    continue
-                closure, _ = core_lift.Evaluator().apply(d.value, arg)
-                ev.registry.setdefault(closure.key, (d, (arg,)))
+        core_lift.register(ev, export, d)
     return collected
 
 
@@ -81,7 +61,7 @@ def filter_fn_args(stage, args, fn_meta):
     Each element is one of:
       ("val", Value)            - normal Tree argument
       ("cb", Value, Evidence)   - callback `(go_tree, go_ev)` -> fast drops `go_tree`
-      ("hdl", Value, Evidence)  - handler `(h_tree, h_ev)` -> fast keeps `h_tree`, drops `hC1`
+      ("hdl", Value, Evidence)  - handler or theory `(h_tree, h_ev)` -> fast keeps `h_tree`, drops `hC1`
     """
     name = stage.name
     if name == "goM":
@@ -91,7 +71,7 @@ def filter_fn_args(stage, args, fn_meta):
         return [("cb", args[0], args[1]), ("val", args[2])]
     meta = fn_meta.get(name)
     if meta is None:
-        # Local recursive call (`m_xs`, `m_xl`, `m_xr`, `m_fst`, `m_snd`) or `*_c{k}` closure
+        # Theory question `thM`, local recursive call (`m_xs`, `m_xl`, `m_xr`, `m_fst`, `m_snd`) or `*_c{k}` closure
         return [("val", a) for a in args]
     # Walk `d.params` to align `args` (which contain Evidence objects after callback/handler params)
     d = meta
@@ -165,7 +145,7 @@ class FastEmitter:
         return app(self.ctors[2], self.render_closed(v.args[0]), self.render_closed(v.args[1]))
 
     def is_fast_stage(self, stage):
-        return stage.name in self.fn_meta or stage.name in ("goM", "hM") or bool(stage.global_args)
+        return stage.name in self.fn_meta or stage.name in ("goM", "hM", "thM") or bool(stage.global_args)
 
     def value_children(self, v):
         """Yield immediate `Value` subexpressions evaluated in value position."""
@@ -383,6 +363,12 @@ class FastEmitter:
     def emit_handler_evidence(self, ev_obj, env, cur_d, rec_sub_map):
         """Translate a 2-stage handler `Evidence` (`hC1, hM`) into `(fast_hF, orig_hC1, orig_hM, pw_eq_proof)`."""
         st_c1, st_m = ev_obj.stages
+        if st_m.name == "thM":
+            return "thF", "thC1", "thM", "hth"
+        theory = self.fn_meta.get(st_m.name)
+        if theory and not theory.callbacks:
+            # A closed theory takes no callback, so its own equation is the pointwise proof.
+            return theory.name + "_f", st_c1.name, st_m.name, theory.name + "_f_eq"
         # e.g. `dispatch_row_c2 row` / `dispatch_row_m row`, or `hC1` / `hM`
         g0v = self.next_var("g0")
         g1v = self.next_var("g1")
@@ -516,6 +502,14 @@ class FastEmitter:
             p_arg = app("congrArg", app("hM", go_o, goM_fn), frp) if self.lean else app("f_equal", app("hM", go_o, goM_fn), frp)
             return fe, oe, self.mk_trans(p_arg, p_hh), False
 
+        # Theory question `thM tag arg`
+        if name == "thM":
+            res = [self.emit_fast_and_proof(a, env, cur_d, rec_sub_map) for a in args]
+            f_args, o_args = [x[0] for x in res], [x[1] for x in res]
+            p_congr = self.build_congr("thM", [x[1:] for x in res])
+            p_ask = app("hth", *f_args)
+            return app("thF", *f_args), app("thM", *o_args), p_ask if p_congr is None else self.mk_trans(p_congr, p_ask), False
+
         # 4. Call to another lifted `*_m` function
         if name in self.fn_meta:
             d_cal = self.fn_meta[name]
@@ -582,13 +576,18 @@ class FastEmitter:
         lam = f"(fun {' '.join(vars_)} => {orig_fn(vars_)})"
         return self.build_congr(lam, [(x[1], x[2], x[3]) for x in arg_res])
 
+    def handler_type(self, d):
+        """The type of a fast handler: (callback, frame) -> answer, or (question, argument) -> answer."""
+        first = "Tree" if d.handler == "th" else f"(Tree{self.arrow}Tree)"
+        return f"{first}{self.arrow}Tree{self.arrow}Tree"
+
     def fast_binders(self, d, exclude_rec=False):
         parts = []
         for i, p in enumerate(d.params):
             if exclude_rec and i == d.rec:
                 continue
             if i == 0 and d.handler:
-                parts.append(f"({p} : Tree) (hF : (Tree{self.arrow}Tree){self.arrow}Tree{self.arrow}Tree)")
+                parts.append(f"({p} : Tree) ({p}F : {self.handler_type(d)})")
             elif p in d.callbacks:
                 parts.append(f"({p}F : Tree{self.arrow}Tree)")
             else:
@@ -600,7 +599,11 @@ class FastEmitter:
         for i, p in enumerate(d.params):
             if exclude_rec and i == d.rec:
                 continue
-            if i == 0 and d.handler:
+            if i == 0 and d.handler == "th":
+                c = f"Tree{self.arrow}Tree"
+                parts.append(f"(th : Tree) (thC1 : {c}) (thM : {c}{self.arrow}Tree) (thF : {self.handler_type(d)}) "
+                             f"(hth : {self.fa} tag arg, thM tag arg = thF tag arg)")
+            elif i == 0 and d.handler:
                 c = f"Tree{self.arrow}(Tree{self.arrow}Tree){self.arrow}Tree"
                 parts.append(
                     f"({p} : Tree) (hC1 : {c}) (hM : {c}{self.arrow}Tree) "
@@ -620,7 +623,7 @@ class FastEmitter:
         res = []
         for i, p in enumerate(d.params):
             if i == 0 and d.handler:
-                res.extend([p, "hC1", "hM"])
+                res.extend([p, *d.handler_names[:2]])
             elif p in d.callbacks:
                 res.extend([p, p + "M"])
             else:
@@ -631,7 +634,7 @@ class FastEmitter:
         res = []
         for i, p in enumerate(d.params):
             if i == 0 and d.handler:
-                res.extend([p, "hF"])
+                res.extend([p, p + "F"])
             elif p in d.callbacks:
                 res.append(p + "F")
             else:
@@ -869,7 +872,8 @@ class FastEmitter:
         nested = len(branches[2][1]) > 2
         other_params = [p for i, p in enumerate(d.params) if i != r]
         # In `eff_engine`, params = ['h', 'branch', 'req'], r = 1, handler = True.
-        # In `v_wf`, `cert_walk`, params = ['nx'/'state', 'v'/'node'], r = 1, varying = True.
+        # In `v_wf`, params = ['nx', 'v'], r = 1, varying = True.
+        # In `cert_walk_th`, params = ['th', 'state', 'node'], r = 2, varying = True. Only `state` varies.
         # For all other recs, r = 0!
         fb_all = self.fast_binders(d)
         eb_all = self.eq_binders(d)
@@ -877,9 +881,10 @@ class FastEmitter:
         rhs_all = app(d.name + "_f", *self.f_call_args(d))
 
         # Helper to build `rec_sub_map` for a branch
-        prefix_m = [p for i, p in enumerate(d.params[:r]) for p in (([p, "hC1", "hM"] if i == 0 and d.handler else [p, p + "M"] if p in d.callbacks else [p]))]
-        prefix_f = [p for i, p in enumerate(d.params[:r]) for p in (([p, "hF"] if i == 0 and d.handler else [p + "F"] if p in d.callbacks else [p]))]
+        prefix_m = [p for i, p in enumerate(d.params[:r]) for p in (([p, *d.handler_names[:2]] if i == 0 and d.handler else [p, p + "M"] if p in d.callbacks else [p]))]
+        prefix_f = [p for i, p in enumerate(d.params[:r]) for p in (([p, p + "F"] if i == 0 and d.handler else [p + "F"] if p in d.callbacks else [p]))]
         after_params = d.params[r + 1:]
+        fixed_m, fixed_f = prefix_m[:-1], prefix_f[:-1]
 
         def make_sub_map(subs, use_rec_ih):
             """Map local stage names (`m_xs`, `m_xl`, `m_xr`, `m_fst`, `m_snd`) -> (fast_fn, orig_fn, ih_fn)."""
@@ -892,28 +897,28 @@ class FastEmitter:
                 ih_n = ih_names[sub]
                 f_ih_n = f_ih_names[sub]
                 if d.varying:
-                    # `d.params = [state, node]`, `r = 1`; actual call args = `[st_arg]`.
+                    # Actual call args = `[st_arg]`; everything before `state` is fixed.
                     if sub in ("fst", "snd"):
                         slot = "pl" if sub == "fst" else "pr"
                         if self.lean and use_rec_ih:
                             ffn = lambda al, fi=f_ih_n: app(fi, *al)
                         elif not use_rec_ih:
-                            ffn = lambda al, s=sub: app(d.name + "_f", *al, app(f"pair_{s}_m", "xr"))
+                            ffn = lambda al, s=sub: app(d.name + "_f", *fixed_f, *al, app(f"pair_{s}_m", "xr"))
                         else:
                             def ffn(al, s=sub, sl=slot):
                                 lf, st, fk = self.ctors
-                                c_xr = app(d.name + "_f", *al, "xr")
-                                c_pc = app(d.name + "_f", *al, "pc")
-                                c_sl = app(d.name + "_f", *al, sl)
+                                c_xr = app(d.name + "_f", *fixed_f, *al, "xr")
+                                c_pc = app(d.name + "_f", *fixed_f, *al, "pc")
+                                c_sl = app(d.name + "_f", *fixed_f, *al, sl)
                                 return f"(match xr with | {lf} => {c_xr} | {st} pc => {c_pc} | {fk} pl pr => {c_sl} end)"
-                        ofn = lambda al, s=sub: app(d.name + "_m", *al, app(f"pair_{s}_m", "xr"))
+                        ofn = lambda al, s=sub: app(d.name + "_m", *fixed_m, *al, app(f"pair_{s}_m", "xr"))
                         ifn = lambda al, ih=ih_n: app(ih, *al)
                     else:
                         if self.lean and use_rec_ih:
                             ffn = lambda al, fi=f_ih_n: app(fi, *al)
                         else:
-                            ffn = lambda al, s=sub: app(d.name + "_f", *al, s)
-                        ofn = lambda al, s=sub: app(d.name + "_m", *al, s)
+                            ffn = lambda al, s=sub: app(d.name + "_f", *fixed_f, *al, s)
+                        ofn = lambda al, s=sub: app(d.name + "_m", *fixed_m, *al, s)
                         ifn = lambda al, ih=ih_n: app(ih, *al)
                 else:
                     # Fixed prefix + rec arg + `after_params`!
@@ -945,7 +950,7 @@ class FastEmitter:
         # Emit fast bodies and proofs for the 3 branches
         if self.lean:
             # Lean 4: define `d_f` using `Tree.rec` (or `payloadRec` if `nested`) -> ZERO `Tree.brecOn`!
-            var_params = d.params[:r] if d.varying else after_params
+            var_params = d.params[r-1:r] if d.varying else after_params
             motive_ty = self.arrow.join(["Tree"] * (len(var_params) + 1))
             f_bodies, p_bodies = [], []
             for tag, subs, _, stages in branches:
@@ -1033,7 +1038,7 @@ class FastEmitter:
             self.lines.append(f"  | TStem xs => {f_bodies[1]}")
             self.lines.append(f"  | TFork xl xr => {f_bodies[2]}")
             self.lines.append("  end.")
-            var_params = d.params[:r] if d.varying else after_params
+            var_params = d.params[r-1:r] if d.varying else after_params
             self.lines.append(f"Lemma {d.name}_f_eq {eb_all} : {lhs_all} = {rhs_all}.")
             self.lines.append("Proof.")
             if var_params:

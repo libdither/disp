@@ -20,7 +20,7 @@ cd "$ROOT_DIR"
 export DISP_ROOT="${DISP_ROOT:-$ROOT_DIR}"
 
 STRICT="${CORE_STRICT:-0}"
-CERT_AUDIT=(check_cert_entries_sound reject_rogue_univ reject_curry_type reject_curry_inhabitant)
+CERT_AUDIT=(cert_walk_th_sound cert_walk_th_policy check_cert_entries_sound reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 REPLAY=(memo_specialization history_eq history_memo step_specialization history_step steps_specialization
         history_steps ancestors_specialization history_ancestors history_split_input exportedReplay
         engine_agreement walk_agreement replay_of_agreement)
@@ -301,7 +301,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    expected=$((61 + ${#REPLAY[@]} + ${#EQUIV[@]} + ${#ROCQ_SEMANTICS[@]} + ${#TRANSFER[@]} + ${#WITNESS[@]}))
+    expected=$((63 + ${#REPLAY[@]} + ${#EQUIV[@]} + ${#ROCQ_SEMANTICS[@]} + ${#TRANSFER[@]} + ${#WITNESS[@]}))
     if [ "$CLOSED_COUNT" -ne "$expected" ]; then
       echo "ERROR: --strict failed — expected $expected 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1

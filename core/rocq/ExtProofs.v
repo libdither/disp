@@ -2834,22 +2834,6 @@ Proof. intro M. exact (tier_model_sound (vopenka_model M)). Qed.
 (* 11. Tier Certificates (`check_power_cert`)                       *)
 (* ================================================================ *)
 
-Definition importEnv (row env deps : Tree) := cert_walk_m (TStem (TFork row env)) deps.
-
-Lemma walk_entry {row env dep rest} (h : is_stem_m (importEnv row env (TFork dep rest)) = TLeaf) :
-  row_subset_m (pair_fst_m dep) row = TLeaf /\ cert_walk_m TLeaf dep = TLeaf /\
-  let next := Ty_assume_verified_m env (pair_fst_m (pair_snd_m (pair_snd_m dep)))
-    (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m dep)))) in
-  is_stem_m (importEnv row next rest) = TLeaf /\
-  importEnv row env (TFork dep rest) = importEnv row next rest.
-Proof.
-  unfold importEnv in h |- *.
-  cbn [cert_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
-  destruct (row_subset_m (pair_fst_m dep) row); try discriminate h.
-  destruct (cert_walk_m TLeaf dep); try discriminate h.
-  exact (conj eq_refl (conj eq_refl (conj h eq_refl))).
-Qed.
-
 Lemma preserves_import v : forall env T, Preserves env (Ty_assume_verified_m env T v).
 Proof.
   unfold Ty_assume_verified_m.
@@ -2860,50 +2844,63 @@ Proof.
   - exact (preserves_base _ _ _ _ P base push).
 Qed.
 
-Lemma preserves_walk {row deps} : forall env,
-  is_stem_m (importEnv row env deps) = TLeaf -> Preserves env (pair_fst_m (importEnv row env deps)).
+(* The row an importer's mode allows: any tier may import whatever fits in `ROW_FULL`. *)
+Definition modeRow (mode : Tree) : Tree := match mode with TStem _ => t_ROW_FULL | row => row end.
+
+Definition Plain (mode : Tree) := forall m, mode <> TStem m.
+
+Lemma modeRow_plain {mode} (h : Plain mode) : modeRow mode = mode.
+Proof. destruct mode as [| m |]; [reflexivity | exfalso; exact (h m eq_refl) | reflexivity]. Qed.
+
+(* No mode imports a tier certificate, so tier claims never become assumptions. *)
+Lemma power_le {dep mode} (h : power_theory_m askLe (TFork dep mode) = TLeaf) :
+  Plain dep /\ row_subset_m dep (modeRow mode) = TLeaf.
 Proof.
-  induction deps as [|x _|dep _ rest ih]; intros env h.
-  - exact (fun _ base _ => base).
-  - discriminate h.
-  - intros P base push. destruct (walk_entry h) as [_ [_ [ht e]]]. rewrite e.
-    exact (ih _ ht P (preserves_import _ _ _ P base push) push).
+  assert (sub : row_subset_m dep (modeRow mode) = TLeaf) by (destruct mode; exact h).
+  split; [| exact sub]. intros m e. rewrite e in sub. discriminate sub.
 Qed.
 
-(* Core imports hold in every tier's model: they add only core facts. *)
-Lemma imports_sat {U L N row deps} (h : is_stem_m (importEnv row t_empty_env deps) = TLeaf) :
-  ExtEnvSat U L nil N (pair_fst_m (importEnv row t_empty_env deps)).
+(* At a row, the power theory asks the core theory. *)
+Lemma plain_ask {mode} (h : Plain mode) :
+  power_theory_m askAllowed mode = core_theory_m askAllowed mode /\
+  (forall dep, power_theory_m askLe (TFork dep mode) = core_theory_m askLe (TFork dep mode)) /\
+  forall claim, power_theory_m askCheck (TFork mode claim) = core_theory_m askCheck (TFork mode claim).
 Proof.
-  refine (ees_replace extEnvSat_nil _ (preserves_walk _ h)). intro n.
-  exact (envSat_le (size_max_l n (proofSize deps))
-    (proj2 (cert_walk_ok deps (Nat.max n (proofSize deps)) (size_max_r _ _)) row _ ESEmpty h)).
+  destruct mode as [| m |]; [| exfalso; exact (h m eq_refl) |]; repeat split; reflexivity.
 Qed.
 
-(* The tier check itself, once the imports have built an environment. *)
-Definition tierRun (m deps T v pf : Tree) : Tree :=
-  eff_engine_m (dispatch_tier_c1 m) (dispatch_tier_c2 m) (dispatch_tier_m m) pf
-    (TFork (TFork (pair_fst_m (importEnv t_ROW_FULL t_empty_env deps)) TLeaf)
-      (TFork (goal_call_m (TStem T) (TStem v)) pf)).
-
-Lemma power_cert_shape (m deps T v pf : Tree) :
-  check_power_cert_m (TFork (TStem m) (TFork deps (TFork T (TFork v pf)))) =
-    selT (Nat_m m) (selT (nat_le_m m (natToTree 9))
-      (selT (is_stem_m (importEnv t_ROW_FULL t_empty_env deps)) (tierRun m deps T v pf)
-        (TStem TLeaf)) (TStem TLeaf)) (TStem TLeaf).
-Proof. destruct deps; reflexivity. Qed.
-
-Lemma power_cert_parts {m body} (h : check_power_cert_m (TFork (TStem m) body) = TLeaf) :
-  exists deps T v pf, body = TFork deps (TFork T (TFork v pf)) /\
-    Nat_m m = TLeaf /\ nat_le_m m (natToTree 9) = TLeaf /\
-    is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = TLeaf /\ tierRun m deps T v pf = TLeaf.
+Lemma plain_assume {env dep} (h : Plain (pair_fst_m dep)) :
+  power_theory_m askAssume (TFork env dep) = core_theory_m askAssume (TFork env dep).
 Proof.
-  destruct body as [| | deps rest]; try discriminate h.
-  destruct rest as [| | T rest]; try discriminate h.
-  destruct rest as [| | v pf]; try discriminate h.
-  rewrite power_cert_shape in h.
-  destruct (and_inv h) as [hn h1]. destruct (and_inv h1) as [hle h2]. destruct (and_inv h2) as [hs hr].
-  exists deps, T, v, pf. exact (conj eq_refl (conj hn (conj hle (conj hs hr)))).
+  refine (selT_ne' (a := env) _). intro e. change (is_stem_m (pair_fst_m dep) = TLeaf) in e.
+  destruct (pair_fst_m dep) as [| m |]; try discriminate e. exact (h m eq_refl).
 Qed.
+
+(* One model for every mode: a row's claims mean what they mean in the core, and a tier's claims
+   hold in each model of that tier. *)
+Definition powerModel (U : Tree -> Tree -> Prop) (L : Prop) : TheoryModel power_theory_m.
+Proof.
+  refine {| Inv := fun env => forall N, ExtEnvSat U L nil N env;
+    ClaimOk := fun mode T v => match mode with
+      | TStem m => forall tier, m = natToTree (tierRank tier) -> ValidTiers U L (S (tierRank tier)) ->
+          exists N, ExtElem U L N T v
+      | _ => exists n, BLo n T v
+      end |}.
+  - intro N. exact extEnvSat_nil.
+  - intros mode env T v pf _ he ok. destruct mode as [| m | a b].
+    + exists (S (proofSize pf)). exact (check_claim_sound (row := TLeaf) (fun N => ees_core _ _ _ _ _ (he N)) ok).
+    + intros tier -> hs. exists (proofSize pf).
+      exact (ext_call (eff_engine_ext_sound _ _ _ (dispatch_tier_sound hs) pf (proofSize pf) (nat_le_refl _) nil env
+        (pair_snd_m (goal_call_m (TStem T) (TStem v))) pf ok) (he _) (DConc nil T) (DConc nil v)).
+    + exists (S (proofSize pf)). exact (check_claim_sound (row := TFork a b) (fun N => ees_core _ _ _ _ _ (he N)) ok).
+  - intros mode env dep le he ok N. pose proof (proj1 (power_le le)) as plain.
+    rewrite (plain_assume plain).
+    assert (claim : exists n, BLo n (Cert.ty dep) (Cert.val dep)).
+    { destruct (pair_fst_m dep) as [| m |]; [exact ok | exfalso; exact (plain m eq_refl) | exact ok]. }
+    destruct claim as [n claim].
+    exact (ees_replace (he N) (fun k => import_product_sound (ees_all _ _ _ _ _ (he N) k) (BLo_BUp_all claim _))
+      (preserves_import _ _ _)).
+Defined.
 
 Lemma power_cert_eval {c} : EvalsTo ExtTree.t_check_power_cert c tTrue <-> check_power_cert_m c = TLeaf.
 Proof.
@@ -2919,19 +2916,61 @@ Proof.
   - unfold tTrue. rewrite <- h. exact (check_cert_l1 c).
 Qed.
 
-Lemma tier_nat (tier : PowerTier) :
-  Nat_m (natToTree (tierRank tier)) = TLeaf /\ nat_le_m (natToTree (tierRank tier)) (natToTree 9) = TLeaf.
-Proof. destruct tier; split; reflexivity. Qed.
+(* The imports of a tier certificate, and the tier check they feed. *)
+Definition tierImports (m env deps : Tree) := power_cert_walk_m (TStem (TFork (TStem m) env)) deps.
+Definition tierRun (m deps T v pf : Tree) := power_theory_m askCheck
+  (TFork (TStem m) (TFork (pair_fst_m (tierImports m t_empty_env deps)) (TFork T (TFork v pf)))).
+
+Lemma power_cert_parts {m body} (h : check_power_cert_m (TFork (TStem m) body) = TLeaf) :
+  exists deps T v pf, body = TFork deps (TFork T (TFork v pf)) /\
+    Nat_m m = TLeaf /\ nat_le_m m (natToTree 9) = TLeaf /\
+    is_stem_m (tierImports m t_empty_env deps) = TLeaf /\ tierRun m deps T v pf = TLeaf.
+Proof.
+  destruct (walk_cert h) as [mode [deps [T [v [pf [e [allowed [imports checked]]]]]]]].
+  injection e as <- ->.
+  change (selT (Nat_m m) (nat_le_m m (natToTree 9)) (TStem TLeaf) = TLeaf) in allowed.
+  destruct (and_inv allowed) as [hn hle].
+  exists deps, T, v, pf. exact (conj eq_refl (conj hn (conj hle (conj imports checked)))).
+Qed.
 
 Lemma power_cert_iff {tier deps T v pf} : PowerCertChecks tier deps T v pf <->
-  is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = TLeaf /\
+  is_stem_m (tierImports (natToTree (tierRank tier)) t_empty_env deps) = TLeaf /\
   tierRun (natToTree (tierRank tier)) deps T v pf = TLeaf.
 Proof.
-  unfold PowerCertChecks. split; intro h.
+  split; intro h.
   - destruct (power_cert_parts (proj1 power_cert_eval h)) as [d [T' [v' [pf' [e [_ [_ [hs hr]]]]]]]].
     injection e as -> -> -> ->. exact (conj hs hr).
-  - apply (proj2 power_cert_eval). rewrite power_cert_shape.
-    rewrite (proj1 (tier_nat tier)), (proj2 (tier_nat tier)), (proj1 h). exact (proj2 h).
+  - destruct h as [hs hr]. apply (proj2 power_cert_eval). unfold tierRun, tierImports in *.
+    refine (eq_trans (walk_fields _ _ _ _ _) _).
+    assert (allowed : power_theory_m askAllowed (TStem (natToTree (tierRank tier))) = TLeaf)
+      by (destruct tier; reflexivity).
+    rewrite allowed. exact (eq_trans (f_equal (fun c => selT c _ _) hs) hr).
+Qed.
+
+(* An import list means the same at every tier. *)
+Lemma tier_imports_eq m k deps : forall env, tierImports m env deps = tierImports k env deps.
+Proof.
+  induction deps as [| x _ | dep _ rest ih]; intro env; try reflexivity.
+  exact (eq_trans (walk_cons _ env dep rest)
+    (eq_trans (f_equal (fun next => selT _ next TLeaf) (ih _)) (eq_sym (walk_cons _ env dep rest)))).
+Qed.
+
+(* Where no tier is named, the power walk is the core walk. *)
+Lemma plain_walk node :
+  (Plain (pair_fst_m node) -> power_cert_walk_m TLeaf node = cert_walk_m TLeaf node) /\
+  forall row env, Plain row ->
+    power_cert_walk_m (TStem (TFork row env)) node = cert_walk_m (TStem (TFork row env)) node.
+Proof.
+  unfold power_cert_walk_m, cert_walk_m.
+  induction node as [| x _ | l r il ir ideps _] using payloadInd; [split; reflexivity .. |]. split.
+  - intro plain. destruct r as [| | deps [| | T [| | v pf]]]; try reflexivity.
+    destruct (plain_ask plain) as [allowed [_ check]]. pose proof (proj2 ideps l t_empty_env plain) as list.
+    cbn [pair_fst_m triT] in allowed, check, list.
+    rewrite !walk_fields, allowed, list, check. reflexivity.
+  - intros row env plain. rewrite !walk_cons, (proj1 (proj2 (plain_ask plain))).
+    destruct (core_theory_m askLe (TFork (pair_fst_m l) row)) eqn:le; try reflexivity.
+    pose proof (proj1 (power_le (eq_trans (proj1 (proj2 (plain_ask plain)) _) le))) as dep.
+    rewrite (proj1 il dep), (plain_assume dep), (proj2 ir _ _ plain). reflexivity.
 Qed.
 
 Lemma tier_of_rank {n} (h : n <= 9) : exists tier, tierRank tier = n.
@@ -2950,13 +2989,22 @@ Proof.
   - exfalso. do 9 apply le_S_n in h. inversion h.
 Qed.
 
-Lemma dep_checked {dep deps row} (hin : DepIn dep deps) : forall env,
-  is_stem_m (importEnv row env deps) = TLeaf ->
-  row_subset_m (pair_fst_m dep) row = TLeaf /\ cert_walk_m TLeaf dep = TLeaf.
+Lemma dep_edge {dep deps} (h : DepIn dep deps) : row_has_m deps dep = TLeaf.
 Proof.
-  induction hin as [rest | hd rest hin ih]; intros env h; destruct (walk_entry h) as [hs [hk [ht _]]].
-  - exact (conj hs hk).
-  - exact (ih _ ht).
+  induction h as [rest | hd rest h ih]; cbn [row_has_m].
+  - rewrite tree_eq_refl. reflexivity.
+  - destruct (tree_eq_m hd dep); [reflexivity | exact ih | exact ih].
+Qed.
+
+(* Along every import path, capabilities only shrink. Counting a tier as `ROW_FULL`, an import never
+   gains a capability its importer lacks. *)
+Theorem power_import_policy {P : Tree -> Prop} {m dst} (path : ImportPath m dst)
+  (ok : power_cert_walk_m TLeaf m = TLeaf) (safe : RowPolicy P (modeRow (pair_fst_m m))) :
+  RowPolicy P (modeRow (pair_fst_m dst)).
+Proof.
+  refine (cert_walk_th_policy (Safe := fun mode => RowPolicy P (modeRow mode)) _ path ok safe).
+  intros dep mode le own cap has. destruct (power_le le) as [plain sub].
+  rewrite (modeRow_plain plain) in has. exact (own cap (row_has_allowed sub has)).
 Qed.
 
 Theorem cert_core_mode : forall row body, (forall m, row <> TStem m) ->
@@ -2965,7 +3013,7 @@ Theorem cert_core_mode : forall row body, (forall m, row <> TStem m) ->
 Proof.
   intros row body hm.
   assert (e : check_power_cert_m (TFork row body) = cert_walk_m TLeaf (TFork row body)).
-  { destruct row as [| m |]; [reflexivity | exfalso; exact (hm m eq_refl) | reflexivity]. }
+  { exact (proj1 (plain_walk (TFork row body)) hm). }
   split; intro h.
   - apply (proj2 core_cert_eval). rewrite <- e. exact (proj1 power_cert_eval h).
   - apply (proj2 power_cert_eval). rewrite e. exact (proj1 core_cert_eval h).
@@ -2996,11 +3044,10 @@ Theorem cert_imports : forall tier deps T v pf dep,
   EvalsTo KernelTree.t_check_cert dep tTrue /\ forall m, pair_fst_m dep <> TStem m.
 Proof.
   intros tier deps T v pf dep h hin.
-  destruct (dep_checked hin _ (proj1 (proj1 power_cert_iff h))) as [hs hk].
-  split; [| split].
-  - refine (ex_intro _ _ (conj (row_subset_l1 _) _)). unfold tTrue. rewrite <- hs. exact (row_subset_l2 _ _).
-  - exact (proj2 core_cert_eval hk).
-  - intros m e. rewrite e in hs. discriminate hs.
+  destruct (walk_dep (dep_edge hin) _ (proj1 (proj1 power_cert_iff h))) as [le checked].
+  destruct (power_le le) as [plain sub]. split; [| split; [| exact plain]].
+  - refine (ex_intro _ _ (conj (row_subset_l1 _) _)). unfold tTrue. rewrite <- sub. exact (row_subset_l2 _ _).
+  - exact (proj2 core_cert_eval (eq_trans (eq_sym (proj1 (plain_walk dep) plain)) checked)).
 Qed.
 
 Theorem cert_no_imports : forall tier T v pf,
@@ -3019,22 +3066,24 @@ Theorem cert_monotone : forall t1 t2 deps T v pf,
   tierLe t1 t2 -> PowerCertChecks t1 deps T v pf -> PowerCertChecks t2 deps T v pf.
 Proof.
   intros t1 t2 deps T v pf hle h. destruct (proj1 power_cert_iff h) as [hs hr].
+  unfold tierRun in hr. rewrite (tier_imports_eq _ (natToTree (tierRank t2))) in hs, hr.
   exact (proj2 power_cert_iff (conj hs (eff_engine_mono _ _ _ _ _ _ (dispatch_mono hle) pf _ hr))).
 Qed.
 
-Lemma cert_elem {tier U L deps T v pf} (hs : ValidTiers U L (S (tierRank tier)))
-  (h : PowerCertChecks tier deps T v pf) : ExtElem U L (proofSize pf) T v.
-Proof.
-  destruct (proj1 power_cert_iff h) as [hi hr].
-  exact (ext_call (eff_engine_ext_sound _ _ _ (dispatch_tier_sound hs) pf (proofSize pf) (nat_le_refl _) nil _
-    (pair_snd_m (goal_call_m (TStem T) (TStem v))) pf hr) (imports_sat hi) (DConc nil T) (DConc nil v)).
-Qed.
+(* A tier certificate's claim holds in every model of its tier, whatever it imports. *)
+Theorem power_cert_sound_rel {tier U L deps T v pf} (hs : ValidTiers U L (S (tierRank tier)))
+  (h : PowerCertChecks tier deps T v pf) : exists N, ExtElem U L N T v.
+Proof. exact (proj1 (cert_walk_th_sound (powerModel U L) _) (proj1 power_cert_eval h) tier eq_refl hs). Qed.
 
 Lemma cert_no_eff_pure tier deps T v x : ~ PowerCertChecks tier deps T v (tEffPure x).
 Proof.
   intro h. destruct (proj1 power_cert_iff h) as [hi hr].
-  unfold tierRun, tEffPure in hr. cbn [eff_engine_m pair_fst_m pair_snd_m triT] in hr. sel_hyp hr hp he.
-  - exact (env_not_pruned (ees_core _ _ _ _ _ (imports_sat (U := UncondUniv) (L := False) (N := 0) hi)) hp).
+  pose proof (proj2 (cert_walk_th_sound (powerModel UncondUniv False) deps) _ _ (model_empty _) hi 0) as env.
+  match type of hr with tierRun ?m _ ?T ?v ?pf = _ =>
+    change (check_claim_m (dispatch_tier_c1 m) (dispatch_tier_c2 m) (dispatch_tier_m m)
+      (pair_fst_m (tierImports m t_empty_env deps)) (TFork T (TFork v pf)) = TLeaf) in hr end.
+  unfold check_claim_m, tEffPure in hr. cbn [eff_engine_m pair_fst_m pair_snd_m triT] in hr. sel_hyp hr hp he.
+  - exact (env_not_pruned (ees_core _ _ _ _ _ env) hp).
   - rewrite tree_eq_refl in he. discriminate he.
 Qed.
 
@@ -3042,18 +3091,21 @@ Lemma mkCertSound {tier U L} (only : forall T v, U T v -> exists tag dat, T = tE
   (hs : ValidTiers U L (S (tierRank tier))) : CertSound tier.
 Proof.
   split; [| split; [| split]].
-  - intros deps v pf h. exact (extElem_no_empty only (cert_elem hs h)).
-  - intros deps f pf h. exact (extElem_no_unit_to_empty only (cert_elem hs h)).
-  - intros deps v pf h. exact (extElem_no_false_eq only (cert_elem hs h)).
+  - intros deps v pf h. destruct (power_cert_sound_rel hs h) as [N e]. exact (extElem_no_empty only e).
+  - intros deps f pf h. destruct (power_cert_sound_rel hs h) as [N e]. exact (extElem_no_unit_to_empty only e).
+  - intros deps v pf h. destruct (power_cert_sound_rel hs h) as [N e]. exact (extElem_no_false_eq only e).
   - intros deps T v x. exact (cert_no_eff_pure tier deps T v x).
 Qed.
 
 Lemma valid_uncond {tier} (hle : tierLe tier pImpred) : ValidTiers UncondUniv False (S (tierRank tier)).
 Proof. intros i hi. exact (H_IMPRED_uncond_sound i (nat_le_trans _ _ _ hi (le_n_S _ _ hle))). Qed.
 
-Theorem cert_sound_proved : forall tier deps T v pf,
+Theorem power_cert_sound_uncond : forall tier deps T v pf,
   tierLe tier pImpred -> PowerCertChecks tier deps T v pf -> ExtUncondInhabits T v.
-Proof. intros tier deps T v pf hle h. exact (uncond_inhabits (cert_elem (valid_uncond hle) h)). Qed.
+Proof.
+  intros tier deps T v pf hle h. destruct (power_cert_sound_rel (valid_uncond hle) h) as [N e].
+  exact (uncond_inhabits e).
+Qed.
 
 Theorem cert_consistent_proved : forall tier, tierLe tier pImpred -> CertSound tier.
 Proof. intros tier hle. exact (mkCertSound uncondUniv_ext_only (valid_uncond hle)). Qed.
@@ -3061,25 +3113,29 @@ Proof. intros tier hle. exact (mkCertSound uncondUniv_ext_only (valid_uncond hle
 Theorem cert_no_self_super : forall tier deps pf,
   tierLe tier pImpred -> ~ PowerCertChecks tier deps tSuperUniv tSuperUniv pf.
 Proof.
-  intros tier deps pf hle h. exact (no_self_superSem (uncond_super_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+  intros tier deps pf hle h. destruct (power_cert_sound_rel (valid_uncond hle) h) as [N e].
+  exact (no_self_superSem (uncond_super_inv (extElem_extTy_inv e))).
 Qed.
 
 Theorem cert_no_self_mahlo : forall tier deps pf,
   tierLe tier pImpred -> ~ PowerCertChecks tier deps tMahlo tMahlo pf.
 Proof.
-  intros tier deps pf hle h. exact (no_self_mahloSem (uncond_mahlo_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+  intros tier deps pf hle h. destruct (power_cert_sound_rel (valid_uncond hle) h) as [N e].
+  exact (no_self_mahloSem (uncond_mahlo_inv (extElem_extTy_inv e))).
 Qed.
 
 Theorem cert_no_self_pi3 : forall tier deps pf,
   tierLe tier pImpred -> ~ PowerCertChecks tier deps tPi3Univ tPi3Univ pf.
 Proof.
-  intros tier deps pf hle h. exact (no_self_pi3Sem (uncond_pi3_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+  intros tier deps pf hle h. destruct (power_cert_sound_rel (valid_uncond hle) h) as [N e].
+  exact (no_self_pi3Sem (uncond_pi3_inv (extElem_extTy_inv e))).
 Qed.
 
 Theorem cert_no_self_iprop : forall tier deps pf,
   tierLe tier pImpred -> ~ PowerCertChecks tier deps tIProp tIProp pf.
 Proof.
-  intros tier deps pf hle h. exact (no_self_ipropSem (uncond_iprop_inv (extElem_extTy_inv (cert_elem (valid_uncond hle) h)))).
+  intros tier deps pf hle h. destruct (power_cert_sound_rel (valid_uncond hle) h) as [N e].
+  exact (no_self_ipropSem (uncond_iprop_inv (extElem_extTy_inv e))).
 Qed.
 
 Lemma cert_model_sound {tier tag dat} (m : TierModel tier (tExtTy tag dat)) :
@@ -3087,7 +3143,7 @@ Lemma cert_model_sound {tier tag dat} (m : TierModel tier (tExtTy tag dat)) :
 Proof.
   destruct m as [U [L [only [hs no]]]]. split.
   - exact (mkCertSound only hs).
-  - intros deps pf h. exact (no (extElem_extTy_inv (cert_elem hs h))).
+  - intros deps pf h. destruct (power_cert_sound_rel hs h) as [N e]. exact (no (extElem_extTy_inv e)).
 Qed.
 
 Theorem cert_sound_classical (M : OmegaInaccModel) :
@@ -3140,7 +3196,7 @@ Module ExtCertProofs <: EXT_CERT_SPEC.
   Definition imports         := cert_imports.
   Definition no_imports      := cert_no_imports.
   Definition monotone        := cert_monotone.
-  Definition cert_sound      := cert_sound_proved.
+  Definition cert_sound      := power_cert_sound_uncond.
   Definition cert_consistent := cert_consistent_proved.
   Definition no_self_super   := cert_no_self_super.
   Definition no_self_mahlo   := cert_no_self_mahlo.
@@ -3177,9 +3233,10 @@ Print Assumptions ExtProofs.sound_meas.
 Print Assumptions ExtProofs.sound_woodin.
 Print Assumptions ExtProofs.sound_vopenka.
 
-(* One audit of all 18: each separate `Print Assumptions` re-walks the whole development. *)
+(* One audit for all of them: each separate `Print Assumptions` re-walks the whole development. *)
 Definition ext_cert_audit := (
   ExtCertProofs.core_mode, ExtCertProofs.tier_mode, ExtCertProofs.core_rejects, ExtCertProofs.imports, ExtCertProofs.no_imports, ExtCertProofs.monotone,
   ExtCertProofs.cert_sound, ExtCertProofs.cert_consistent, ExtCertProofs.no_self_super, ExtCertProofs.no_self_mahlo, ExtCertProofs.no_self_pi3, ExtCertProofs.no_self_iprop,
-  ExtCertProofs.sound_classical, ExtCertProofs.sound_tg, ExtCertProofs.sound_lc_mahlo, ExtCertProofs.sound_meas, ExtCertProofs.sound_woodin, ExtCertProofs.sound_vopenka).
+  ExtCertProofs.sound_classical, ExtCertProofs.sound_tg, ExtCertProofs.sound_lc_mahlo, ExtCertProofs.sound_meas, ExtCertProofs.sound_woodin, ExtCertProofs.sound_vopenka,
+  @power_cert_sound_rel, @power_import_policy).
 Print Assumptions ext_cert_audit.

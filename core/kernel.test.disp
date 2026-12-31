@@ -617,6 +617,7 @@ dep_succ := Cert.new([Cap.Pi], [], Fn(Nat, Nat), succ, pf_succ)
 dep_twice := {deps} => Cert.new(ROW_FULL, deps, Fn(Nat, Nat), {n} => succ(succ(n)), pf_twice_no_cut)
 bundle := {row, deps} => Cert.new(row, deps, Unit, t, p_check(32))
 test check_cert = cert_walk(t)
+test check_cert = cert_walk_th(core_theory, t)
 test check_cert(dep_succ) = true
 test check_cert(dep_twice([dep_succ])) = true
 test check_cert(dep_twice([])) = false

@@ -103,7 +103,8 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
       echo "ERROR: --strict failed — sorryAx present in Lean ExtProofs.lean" >&2; exit 1
     fi
-    for thm in DispCore.extUncondProofs DispCore.extRelProofs DispCore.extCertUncondProofs DispCore.extCertRelProofs; do
+    for thm in DispCore.power_cert_sound_uncond DispCore.power_cert_sound_rel DispCore.power_import_policy \
+               DispCore.extUncondProofs DispCore.extRelProofs DispCore.extCertUncondProofs DispCore.extCertRelProofs; do
       AX="$(printf '%s\n' "$LEAN_OUT" | tr '\n' ' ' | sed -n "s/.*'$thm' depends on axioms: \[\([^]]*\)\].*/\1/p")"
       if [ -z "$AX" ] && ! printf '%s\n' "$LEAN_OUT" | grep -q "'$thm' does not depend on any axioms"; then
         echo "ERROR: --strict failed — missing axiom audit for $thm" >&2; exit 1

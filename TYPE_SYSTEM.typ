@@ -314,6 +314,12 @@ Only then may `Ty.assume_verified` introduce the verified claim. The
 dependency's private environment stays local. Finally, `eff_engine` checks
 the proposed proof with the handler selected by `dispatch_row`.
 
+The walk itself is `cert_walk_th`, which leaves four questions to a theory:
+whether a mode is allowed, whether one mode may import another, whether a
+claim checks, and how a checked import extends the environment. `core_theory`
+gives the answers above. `power_theory` (`core/power_kernels.disp`) adds the
+tier modes, and `check_power_cert` is the same walk with those answers.
+
 #invariant("Shared imports")[
   Suppose two modules import the same lemma. Its closed check takes the
   same certificate on both paths, even if the callers have different
@@ -473,9 +479,13 @@ Both conclude `SemInhabits`. `Realizability.lean` and `Realizability.v`
 separate type formation from membership so vacuous interpretations are
 explicitly ruled out.
 
-`cert_walk_ok` uses a common upper bound on the height of the finite
-certificate tree, including dependencies. It establishes the invariant of
-the environment built from the checked imports. `check_cert_entries_sound`
+`cert_walk_th_sound` proves the walk sound for any `TheoryModel`: an
+environment invariant and a meaning for accepted claims that the theory's
+answers preserve. `cert_walk_th_policy` proves that a property of modes
+passes along every import path if each single import preserves it.
+`cert_walk_ok` and `import_policy` are the core instances. The tier
+certificates use the same two theorems (`power_cert_sound_uncond`,
+`power_cert_sound_rel`, `power_import_policy`). `check_cert_entries_sound`
 then gives semantic membership for each claim of a correctly packed product.
 `TransferCore` / `Transfer` / `MinTransfer` prove `CertifiedChecker`,
 `certified_transfer`, and transitive `certified_chain`, while `Witness` /

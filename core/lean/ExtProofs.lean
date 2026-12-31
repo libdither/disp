@@ -2790,34 +2790,6 @@ theorem extRelProofs : ExtRelSpec where
 -- 11. Tier Certificates (`check_power_cert`)
 -- ================================================================
 
-private theorem if_true {c a : Tree} (h : selT c a (Tree.stem Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ a = Tree.leaf := by
-  rcases selT_cases h with ⟨hc, ha⟩ | ⟨_, hf⟩
-  · exact ⟨hc, ha⟩
-  · exact Tree.noConfusion hf
-
-private theorem if_some {c a : Tree} (h : is_stem_m (selT c a Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ is_stem_m a = Tree.leaf ∧ selT c a Tree.leaf = a := by
-  cases c with
-  | leaf => exact ⟨rfl, h, rfl⟩
-  | stem | fork => exact Tree.noConfusion h
-
-private abbrev importEnv (row env deps : Tree) := cert_walk_m (.stem (.fork row env)) deps
-
-private theorem walk_entry {row env dep rest : Tree}
-    (h : is_stem_m (importEnv row env (.fork dep rest)) = Tree.leaf) :
-    row_subset_m (pair_fst_m dep) row = Tree.leaf ∧ cert_walk_m Tree.leaf dep = Tree.leaf ∧
-    ∃ next, next = Ty_assume_verified_m env (pair_fst_m (pair_snd_m (pair_snd_m dep)))
-        (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m dep)))) ∧
-      is_stem_m (importEnv row next rest) = Tree.leaf ∧
-      importEnv row env (.fork dep rest) = importEnv row next rest := by
-  unfold importEnv at h ⊢
-  rw [cert_walk_m] at h ⊢
-  simp only [is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at h ⊢
-  obtain ⟨hc, ht, e⟩ := if_some h
-  obtain ⟨hs, hk⟩ := if_true hc
-  exact ⟨hs, hk, _, rfl, ht, e⟩
-
 private theorem preserves_import (v : Tree) :
     ∀ env T, Preserves env (Ty_assume_verified_m env T v) := by
   induction v with
@@ -2830,68 +2802,70 @@ private theorem preserves_import (v : Tree) :
       (fun _ => preserves_base _ _ _ _ P base push)
     exact ih _ _ P (preserves_base _ _ _ _ P base push) push
 
-private theorem preserves_walk {row deps : Tree} : ∀ {env},
-    is_stem_m (importEnv row env deps) = Tree.leaf → Preserves env (pair_fst_m (importEnv row env deps)) := by
-  induction deps with
-  | leaf => exact fun _ _ base _ => base
-  | stem => exact fun h => Tree.noConfusion h
-  | fork dep rest _ ih =>
-    intro env h P base push
-    obtain ⟨_, _, next, hn, ht, e⟩ := walk_entry h
-    rw [e]
-    exact ih ht P (hn ▸ preserves_import _ _ _ P base push) push
+/-- The row an importer's mode allows: any tier may import whatever fits in `ROW_FULL`. -/
+def modeRow : Tree → Tree
+  | .stem _ => t_ROW_FULL
+  | row => row
 
-/-- Core imports hold in every tier's model: they add only core facts. -/
-private theorem imports_sat {U L N row deps}
-    (h : is_stem_m (importEnv row t_empty_env deps) = Tree.leaf) :
-    ExtEnvSat U L [] N (pair_fst_m (importEnv row t_empty_env deps)) :=
-  extEnvSat_nil.replace
-    (fun n => envSat_le (Nat.le_max_left n (proofSize deps))
-      ((cert_walk_ok deps (max n (proofSize deps)) (Nat.le_max_right _ _)).2 row _ EnvSat.empty h))
-    (preserves_walk h)
+private abbrev Plain (mode : Tree) := ∀ m, mode ≠ .stem m
 
-/-- The tier check itself, once the imports have built an environment. -/
-private abbrev tierRun (m deps T v pf : Tree) : Tree :=
-  eff_engine_m (dispatch_tier_c1 m) (dispatch_tier_c2 m) (dispatch_tier_m m) pf
-    (.fork (.fork (pair_fst_m (importEnv t_ROW_FULL t_empty_env deps)) Tree.leaf)
-      (.fork (goal_call_m (.stem T) (.stem v)) pf))
+private theorem modeRow_plain {mode} (h : Plain mode) : modeRow mode = mode := by
+  cases mode with
+  | stem m => exact absurd rfl (h m)
+  | leaf | fork => rfl
 
-private theorem power_cert_shape (m deps T v pf : Tree) :
-    check_power_cert_m (.fork (.stem m) (.fork deps (.fork T (.fork v pf)))) =
-      selT (Nat_m m) (selT (nat_le_m m (natToTree 9))
-        (selT (is_stem_m (importEnv t_ROW_FULL t_empty_env deps)) (tierRun m deps T v pf)
-          (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf)) (Tree.stem Tree.leaf) := by
-  cases deps with
-  | leaf | stem => rfl
-  | fork => simp only [tierRun, importEnv]; rw [cert_walk_m]; rfl
+/-- No mode imports a tier certificate, so tier claims never become assumptions. -/
+private theorem power_le {dep mode} (h : power_theory_m askLe (.fork dep mode) = Tree.leaf) :
+    Plain dep ∧ row_subset_m dep (modeRow mode) = Tree.leaf := by
+  have sub : row_subset_m dep (modeRow mode) = Tree.leaf := by cases mode <;> exact h
+  exact ⟨fun _ e => by subst e; exact Tree.noConfusion sub, sub⟩
 
-private theorem power_cert_parts {m body : Tree}
-    (h : check_power_cert_m (.fork (.stem m) body) = Tree.leaf) :
-    ∃ deps T v pf, body = .fork deps (.fork T (.fork v pf)) ∧
-      Nat_m m = Tree.leaf ∧ nat_le_m m (natToTree 9) = Tree.leaf ∧
-      is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = Tree.leaf ∧ tierRun m deps T v pf = Tree.leaf := by
-  cases body with
-  | leaf | stem => exact Tree.noConfusion h
-  | fork deps rest =>
-    cases rest with
-    | leaf | stem => exact Tree.noConfusion h
-    | fork T rest =>
-      cases rest with
-      | leaf | stem => exact Tree.noConfusion h
-      | fork v pf =>
-        rw [power_cert_shape] at h
-        obtain ⟨hn, h⟩ := if_true h
-        obtain ⟨hle, h⟩ := if_true h
-        obtain ⟨hs, h⟩ := if_true h
-        exact ⟨deps, T, v, pf, rfl, hn, hle, hs, h⟩
+/-- At a row, the power theory asks the core theory. -/
+private theorem plain_ask {mode} (h : Plain mode) :
+    power_theory_m askAllowed mode = core_theory_m askAllowed mode ∧
+    (∀ dep, power_theory_m askLe (.fork dep mode) = core_theory_m askLe (.fork dep mode)) ∧
+    ∀ claim, power_theory_m askCheck (.fork mode claim) = core_theory_m askCheck (.fork mode claim) := by
+  cases mode with
+  | stem m => exact absurd rfl (h m)
+  | leaf | fork => exact ⟨rfl, fun _ => rfl, fun _ => rfl⟩
 
-private theorem power_cert_run {m deps T v pf : Tree}
-    (hn : Nat_m m = Tree.leaf) (hle : nat_le_m m (natToTree 9) = Tree.leaf)
-    (hs : is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = Tree.leaf)
-    (h : tierRun m deps T v pf = Tree.leaf) :
-    check_power_cert_m (.fork (.stem m) (.fork deps (.fork T (.fork v pf)))) = Tree.leaf := by
-  rw [power_cert_shape, selT_pos hn, selT_pos hle, selT_pos hs]
-  exact h
+private theorem plain_assume {env dep} (h : Plain (pair_fst_m dep)) :
+    power_theory_m askAssume (.fork env dep) = core_theory_m askAssume (.fork env dep) := by
+  refine selT_neg (a := env) (fun e => ?_)
+  cases r : pair_fst_m dep with
+  | stem m => exact h m r
+  | leaf | fork => exact Tree.noConfusion ((congrArg is_stem_m r).symm.trans e)
+
+/-- One model for every mode: a row's claims mean what they mean in the core, and a tier's claims
+    hold in each model of that tier. -/
+private def powerModel (U : Tree → Tree → Prop) (L : Prop) : TheoryModel power_theory_m where
+  Inv env := ∀ N, ExtEnvSat U L [] N env
+  ClaimOk
+    | .stem m, T, v => ∀ tier, m = natToTree (tierRank tier) → ValidTiers U L (tierRank tier + 1) →
+        ∃ N, ExtElem U L N T v
+    | _, T, v => ∃ n, BLo n T v
+  empty := fun _ => extEnvSat_nil
+  check := by
+    intro mode env T v pf _ he ok
+    cases mode with
+    | stem m =>
+      rintro tier rfl hs
+      have hg := eff_engine_ext_sound _ _ _ (dispatch_tier_sound hs) (proofSize pf) pf (Nat.le_refl _) []
+        env (pair_snd_m (goal_call_m (.stem T) (.stem v))) pf ok
+      exact ⟨_, hg.call (he _) (.conc _) (.conc _)⟩
+    | leaf => exact ⟨_, check_claim_sound (row := .leaf) (fun N => (he N).core) ok⟩
+    | fork a b => exact ⟨_, check_claim_sound (row := .fork a b) (fun N => (he N).core) ok⟩
+  assume := by
+    intro mode env dep le he ok N
+    have plain := (power_le le).1
+    rw [plain_assume plain]
+    have claim : ∃ n, BLo n (Cert.ty dep) (Cert.val dep) := by
+      cases r : pair_fst_m dep with
+      | stem m => exact absurd r (plain m)
+      | leaf | fork => rw [r] at ok; exact ok
+    obtain ⟨_, claim⟩ := claim
+    exact (he N).replace (fun n => import_product_sound ((he N).allCore n) (BLo_BUp_all claim _))
+      (preserves_import _ _ _)
 
 private theorem power_cert_eval {c : Tree} :
     EvalsTo ExtTree.t_check_power_cert c tTrue ↔ check_power_cert_m c = Tree.leaf :=
@@ -2901,12 +2875,20 @@ private theorem core_cert_eval {c : Tree} :
     EvalsTo KernelTree.t_check_cert c tTrue ↔ cert_walk_m Tree.leaf c = Tree.leaf :=
   ⟨fun h => evalsTo_det (check_cert_l1 c) h, fun h => Eq.mp (congrArg _ h) (check_cert_l1 c)⟩
 
-private theorem power_cert_checked {tier deps T v pf} (h : PowerCertChecks tier deps T v pf) :
-    is_stem_m (importEnv t_ROW_FULL t_empty_env deps) = Tree.leaf ∧
-    tierRun (natToTree (tierRank tier)) deps T v pf = Tree.leaf := by
-  obtain ⟨_, _, _, _, e, _, _, hs, hr⟩ := power_cert_parts (power_cert_eval.mp h)
+/-- The imports of a tier certificate, and the tier check they feed. -/
+private abbrev tierImports (m env deps : Tree) := power_cert_walk_m (.stem (.fork (.stem m) env)) deps
+private abbrev tierRun (m deps T v pf : Tree) := power_theory_m askCheck
+  (.fork (.stem m) (.fork (pair_fst_m (tierImports m t_empty_env deps)) (.fork T (.fork v pf))))
+
+private theorem power_cert_parts {m body : Tree}
+    (h : check_power_cert_m (.fork (.stem m) body) = Tree.leaf) :
+    ∃ deps T v pf, body = .fork deps (.fork T (.fork v pf)) ∧
+      Nat_m m = Tree.leaf ∧ nat_le_m m (natToTree 9) = Tree.leaf ∧
+      is_stem_m (tierImports m t_empty_env deps) = Tree.leaf ∧ tierRun m deps T v pf = Tree.leaf := by
+  obtain ⟨_, deps, T, v, pf, e, allowed, imports, checked⟩ := walk_cert h
   cases e
-  exact ⟨hs, hr⟩
+  obtain ⟨hn, hle⟩ := when_true (c := Nat_m m) allowed
+  exact ⟨deps, T, v, pf, rfl, hn, hle, imports, checked⟩
 
 private theorem tier_nat (tier : PowerTier) :
     Nat_m (natToTree (tierRank tier)) = Tree.leaf ∧
@@ -2920,23 +2902,73 @@ private theorem tier_of_rank {n : Nat} (h : n ≤ 9) : ∃ tier, tierRank tier =
   | 8, _ => ⟨.pWoodin, rfl⟩ | 9, _ => ⟨.pVopenka, rfl⟩
   | n + 10, h => absurd h (Nat.not_le_of_gt (Nat.le_add_left 10 n))
 
-private theorem stem_not_row {m row : Tree} : row_subset_m (.stem m) row ≠ Tree.leaf :=
-  fun h => Tree.noConfusion h
+private theorem power_cert_iff {tier deps T v pf} : PowerCertChecks tier deps T v pf ↔
+    is_stem_m (tierImports (natToTree (tierRank tier)) t_empty_env deps) = Tree.leaf ∧
+    tierRun (natToTree (tierRank tier)) deps T v pf = Tree.leaf := by
+  refine ⟨fun h => ?_, fun ⟨hs, hr⟩ => power_cert_eval.mpr ?_⟩
+  · obtain ⟨_, _, _, _, e, _, _, hs, hr⟩ := power_cert_parts (power_cert_eval.mp h)
+    cases e
+    exact ⟨hs, hr⟩
+  · refine (walk_fields _ _ _ _ _).trans ?_
+    rw [show power_theory_m askAllowed (.stem (natToTree (tierRank tier))) = Tree.leaf by cases tier <;> rfl]
+    exact (selT_pos hs).trans hr
 
-private theorem import_checked {dep deps row : Tree} (hin : DepIn dep deps) : ∀ {env},
-    is_stem_m (importEnv row env deps) = Tree.leaf →
-    row_subset_m (pair_fst_m dep) row = Tree.leaf ∧ cert_walk_m Tree.leaf dep = Tree.leaf := by
-  induction hin with
-  | head => intro _ h; obtain ⟨hs, hk, _⟩ := walk_entry h; exact ⟨hs, hk⟩
-  | tail _ _ ih => intro _ h; obtain ⟨_, _, _, _, ht, _⟩ := walk_entry h; exact ih ht
+/-- An import list means the same at every tier. -/
+private theorem tier_imports_eq (m k deps : Tree) : ∀ env, tierImports m env deps = tierImports k env deps := by
+  induction deps with
+  | leaf | stem => exact fun _ => rfl
+  | fork dep rest _ ih =>
+    intro env
+    have le : power_theory_m askLe (.fork (pair_fst_m dep) (.stem m)) =
+      power_theory_m askLe (.fork (pair_fst_m dep) (.stem k)) := rfl
+    unfold tierImports power_cert_walk_m at ih ⊢
+    rw [walk_cons, walk_cons, le, ih]
+
+/-- Where no tier is named, the power walk is the core walk. -/
+private theorem plain_walk (node : Tree) :
+    (Plain (pair_fst_m node) → power_cert_walk_m .leaf node = cert_walk_m .leaf node) ∧
+    ∀ row env, Plain row → power_cert_walk_m (.stem (.fork row env)) node = cert_walk_m (.stem (.fork row env)) node := by
+  unfold power_cert_walk_m cert_walk_m
+  induction node using payloadInd with
+  | leaf | stem => exact ⟨fun _ => rfl, fun _ _ _ => rfl⟩
+  | fork l r il ir ideps _ =>
+    constructor
+    · intro plain
+      rcases r with _ | _ | ⟨deps, _ | _ | ⟨T, _ | _ | ⟨v, pf⟩⟩⟩ <;> try rfl
+      obtain ⟨allowed, _, check⟩ := plain_ask plain
+      have list := ideps.2 l t_empty_env plain
+      dsimp only [pair_fst_m, triT] at list allowed check
+      rw [walk_fields, walk_fields, allowed, list, check]
+    · intro row env plain
+      rw [walk_cons, walk_cons, (plain_ask plain).2.1]
+      cases le : core_theory_m askLe (.fork (pair_fst_m l) row) with
+      | leaf =>
+        have dep := (power_le ((plain_ask plain).2.1 _ |>.trans le)).1
+        rw [il.1 dep, plain_assume dep, ir.2 _ _ plain]
+      | stem | fork => rfl
+
+private theorem dep_edge {dep deps : Tree} (h : DepIn dep deps) : row_has_m deps dep = Tree.leaf := by
+  induction h with
+  | head rest => rw [row_has_m, tree_eq_refl]; rfl
+  | tail hd _ ih =>
+    rw [row_has_m]
+    exact selT_ind (P := (· = Tree.leaf)) (fun _ => rfl) (fun _ => ih)
+
+/-- Along every import path, capabilities only shrink. Counting a tier as `ROW_FULL`, an import never
+    gains a capability its importer lacks. -/
+theorem power_import_policy {P : Tree → Prop} {m dst : Tree} (path : ImportPath m dst)
+    (ok : power_cert_walk_m .leaf m = Tree.leaf) (safe : RowPolicy P (modeRow (pair_fst_m m))) :
+    RowPolicy P (modeRow (pair_fst_m dst)) := by
+  refine cert_walk_th_policy (Safe := fun mode => RowPolicy P (modeRow mode)) (fun le safe cap has => ?_) path ok safe
+  obtain ⟨plain, sub⟩ := power_le le
+  rw [modeRow_plain plain] at has
+  exact safe cap (row_has_allowed sub has)
 
 theorem powerCertPolicy : PowerCertPolicy where
   core_mode := by
     intro row body hm
     rw [power_cert_eval, core_cert_eval]
-    cases row with
-    | stem m => exact absurd rfl (hm m)
-    | leaf | fork => exact Iff.rfl
+    exact Eq.to_iff (congrArg (· = Tree.leaf) ((plain_walk (.fork row body)).1 hm))
   tier_mode := by
     intro m body h
     have hc := power_cert_eval.mp h
@@ -2955,46 +2987,46 @@ theorem powerCertPolicy : PowerCertPolicy where
       | fork _ rest => cases rest <;> exact Tree.noConfusion hc
   imports := by
     intro tier deps T v pf dep h hin
-    obtain ⟨hs, hk⟩ := import_checked hin (power_cert_checked h).1
-    refine ⟨⟨_, row_subset_l1 _, Eq.mp (congrArg _ hs) (row_subset_l2 _ _)⟩, core_cert_eval.mpr hk, fun m e => ?_⟩
-    rw [e] at hs
-    exact stem_not_row hs
+    obtain ⟨le, checked⟩ := walk_dep (dep_edge hin) (power_cert_iff.mp h).1
+    obtain ⟨plain, sub⟩ := power_le le
+    exact ⟨⟨_, row_subset_l1 _, Eq.mp (congrArg _ sub) (row_subset_l2 _ _)⟩,
+      core_cert_eval.mpr (((plain_walk dep).1 plain).symm.trans checked), plain⟩
   no_imports := by
     intro tier T v pf
     unfold PowerChecks
     rw [tier_handler_eq]
     constructor
     · intro h
-      exact Eq.mp (congrArg _ (power_cert_checked h).2) (check_eff_run (dispatch_tier_l2 _) (dispatch_tier_l3 _) T v pf)
+      exact Eq.mp (congrArg _ (power_cert_iff.mp h).2) (check_eff_run (dispatch_tier_l2 _) (dispatch_tier_l3 _) T v pf)
     · intro h
-      exact power_cert_eval.mpr (power_cert_run (tier_nat tier).1 (tier_nat tier).2 rfl
-        (check_eff_eval (dispatch_tier_l2 _) (dispatch_tier_l3 _) h).symm)
+      exact power_cert_iff.mpr ⟨rfl, (check_eff_eval (dispatch_tier_l2 _) (dispatch_tier_l3 _) h).symm⟩
   monotone := by
     intro t1 t2 deps T v pf hle h
-    obtain ⟨hs, hr⟩ := power_cert_checked h
-    exact power_cert_eval.mpr (power_cert_run (tier_nat t2).1 (tier_nat t2).2 hs
-      (eff_engine_mono _ _ _ _ _ _ (dispatch_mono hle) pf _ hr))
+    obtain ⟨hs, hr⟩ := power_cert_iff.mp h
+    unfold tierRun at hr
+    rw [tier_imports_eq _ (natToTree (tierRank t2))] at hs hr
+    exact power_cert_iff.mpr ⟨hs, eff_engine_mono _ _ _ _ _ _ (dispatch_mono hle) pf _ hr⟩
 
-private theorem power_cert_elem {U : Tree → Tree → Prop} {L : Prop} {tier deps T v pf}
+/-- A tier certificate's claim holds in every model of its tier, whatever it imports. -/
+theorem power_cert_sound_rel {U : Tree → Tree → Prop} {L : Prop} {tier deps T v pf}
     (hs : ValidTiers U L (tierRank tier + 1)) (h : PowerCertChecks tier deps T v pf) :
-    ExtElem U L (proofSize pf) T v := by
-  obtain ⟨hi, hr⟩ := power_cert_checked h
-  have hg := eff_engine_ext_sound _ _ _ (dispatch_tier_sound hs) (proofSize pf) pf (Nat.le_refl _) []
-    _ (pair_snd_m (goal_call_m (.stem T) (.stem v))) pf hr
-  exact hg.call (imports_sat hi) (.conc _) (.conc _)
+    ∃ N, ExtElem U L N T v :=
+  (cert_walk_th_sound (powerModel U L) _).1 (power_cert_eval.mp h) tier rfl hs
 
 private theorem mkCertSound {tier : PowerTier} {U : Tree → Tree → Prop} {L : Prop}
     (only : ∀ T v, U T v → ∃ tag dat, T = tExtTy tag dat)
     (hs : ValidTiers U L (tierRank tier + 1)) : CertSound tier where
-  no_empty         := fun _ _ _ h => extElem_no_empty only (power_cert_elem hs h)
-  no_unit_to_empty := fun _ _ _ h => extElem_no_unit_to_empty only (power_cert_elem hs h)
-  no_false_eq      := fun _ _ _ h => extElem_no_false_eq only (power_cert_elem hs h)
-  no_eff_pure      := fun _ T v x h => by
-    have e := (power_cert_checked h).2
-    unfold tierRun tEffPure at e
+  no_empty         := fun _ _ _ h => have ⟨_, e⟩ := power_cert_sound_rel hs h; extElem_no_empty only e
+  no_unit_to_empty := fun _ _ _ h => have ⟨_, e⟩ := power_cert_sound_rel hs h; extElem_no_unit_to_empty only e
+  no_false_eq      := fun _ _ _ h => have ⟨_, e⟩ := power_cert_sound_rel hs h; extElem_no_false_eq only e
+  no_eff_pure      := fun deps T v x h => by
+    obtain ⟨hs, e⟩ := power_cert_iff.mp h
+    have env := (cert_walk_th_sound (powerModel U L) deps).2 _ _ (powerModel U L).empty hs 0
+    change eff_engine_m _ _ _ (tEffPure x) _ = Tree.leaf at e
+    unfold tEffPure at e
     rw [eff_engine_m] at e
     rcases selT_cases e with ⟨hp, _⟩ | ⟨_, hf⟩
-    · exact env_not_pruned (imports_sat (U := U) (L := L) (N := 0) (power_cert_checked h).1).core hp
+    · exact env_not_pruned env.core hp
     · simp only [pair_snd_m, triT, tree_eq_refl, selT] at hf
       exact Tree.noConfusion hf
 
@@ -3003,47 +3035,54 @@ private theorem valid_uncond : ∀ tier, PowerTier.le tier .pImpred →
   intro tier hle i hi
   exact H_IMPRED_uncond_sound i (Nat.lt_of_lt_of_le hi (Nat.succ_le_succ hle))
 
-theorem power_cert_uncond_sound {tier deps T v pf} (hle : PowerTier.le tier .pImpred)
+theorem power_cert_sound_uncond {tier deps T v pf} (hle : PowerTier.le tier .pImpred)
     (h : PowerCertChecks tier deps T v pf) : ExtUncondInhabits T v :=
-  uncond_inhabits (power_cert_elem (valid_uncond tier hle) h)
+  have ⟨_, e⟩ := power_cert_sound_rel (valid_uncond tier hle) h
+  uncond_inhabits e
 
 theorem extCertUncondProofs : ExtCertUncondSpec where
   policy          := powerCertPolicy
-  cert_sound      := fun _ _ _ _ _ hle h => power_cert_uncond_sound hle h
+  cert_sound      := fun _ _ _ _ _ hle h => power_cert_sound_uncond hle h
   cert_consistent := fun tier hle => mkCertSound uncondUniv_ext_only (valid_uncond tier hle)
-  no_self_super   := fun _ _ _ hle h => superSem_no_self ((power_cert_uncond_sound hle h).2.1 rfl)
-  no_self_mahlo   := fun _ _ _ hle h => mahloSem_no_self ((power_cert_uncond_sound hle h).2.2.2.1 rfl)
-  no_self_pi3     := fun _ _ _ hle h => pi3Sem_no_self ((power_cert_uncond_sound hle h).2.2.2.2.2.1 rfl)
-  no_self_iprop   := fun _ _ _ hle h => ipropSem_no_self ((power_cert_uncond_sound hle h).2.2.2.2.2.2 rfl)
+  no_self_super   := fun _ _ _ hle h => superSem_no_self ((power_cert_sound_uncond hle h).2.1 rfl)
+  no_self_mahlo   := fun _ _ _ hle h => mahloSem_no_self ((power_cert_sound_uncond hle h).2.2.2.1 rfl)
+  no_self_pi3     := fun _ _ _ hle h => pi3Sem_no_self ((power_cert_sound_uncond hle h).2.2.2.2.2.1 rfl)
+  no_self_iprop   := fun _ _ _ hle h => ipropSem_no_self ((power_cert_sound_uncond hle h).2.2.2.2.2.2 rfl)
 
 private theorem upper_inv {U : Tree → Tree → Prop} {L : Prop} {N tg : Nat} {dat v : Tree} (h6 : 6 ≤ tg)
     (h : ExtElem (WithUpper U) L N (tExtTy tg dat) v) : U (tExtTy tg dat) v :=
   withUpper_high_inv h6 (extElem_extTy_inv h)
 
+private theorem cert_inv {U : Tree → Tree → Prop} {L : Prop} {tier : PowerTier} {tg : Nat} {deps dat v pf : Tree}
+    (h6 : 6 ≤ tg) (hs : ValidTiers (WithUpper U) L (tierRank tier + 1))
+    (h : PowerCertChecks tier deps (tExtTy tg dat) v pf) : U (tExtTy tg dat) v :=
+  have ⟨_, e⟩ := power_cert_sound_rel hs h
+  upper_inv h6 e
+
 theorem extCertRelProofs : ExtCertRelSpec where
   sound_classical := fun M => by
     have hs := valid_classical M
     refine ⟨mkCertSound (withUpper_ext_only (classicalUp_ext M)) hs, fun k deps pf h => ?_⟩
-    obtain ⟨j, he, hj⟩ := upper_inv (by decide) (power_cert_elem hs h)
+    obtain ⟨j, he, hj⟩ := cert_inv (by decide) hs h
     have ⟨_, hd⟩ := extTy_inj he; have ej := natToTree_inj hd; subst ej
     exact M.no_self k hj
   sound_tg := fun M => by
     have hs := valid_tg M
     refine ⟨mkCertSound (withUpper_ext_only (tgUp_ext M)) hs, fun X deps pf h => ?_⟩
-    rcases upper_inv (by decide) (power_cert_elem hs h) with ⟨_, he, _⟩ | ⟨X', he, hG⟩
+    rcases cert_inv (by decide) hs h with ⟨_, he, _⟩ | ⟨X', he, hG⟩
     · exact extTy_ne_of_tag (by decide) he
     · have ⟨_, hd⟩ := extTy_inj he; subst hd; exact M.no_groth_self X hG
   sound_lc_mahlo := fun M => by
     have hs := valid_lc_mahlo M
     refine ⟨mkCertSound (withUpper_ext_only (lcMahloUp_ext M)) hs, fun deps pf h => ?_⟩
-    rcases upper_inv (by decide) (power_cert_elem hs h) with (⟨_, he, _⟩ | ⟨_, he, _⟩) | ⟨_, hB⟩
+    rcases cert_inv (by decide) hs h with (⟨_, he, _⟩ | ⟨_, he, _⟩) | ⟨_, hB⟩
     · exact extTy_ne_of_tag (by decide) he
     · exact extTy_ne_of_tag (by decide) he
     · exact M.no_bm_self hB
   sound_meas := fun M => by
     have hs := valid_meas M
     refine ⟨mkCertSound (withUpper_ext_only (measUp_ext M)) hs, fun deps pf h => ?_⟩
-    rcases upper_inv (by decide) (power_cert_elem hs h) with ((⟨_, he, _⟩ | ⟨_, he, _⟩) | ⟨he, _⟩) | ⟨_, hM⟩
+    rcases cert_inv (by decide) hs h with ((⟨_, he, _⟩ | ⟨_, he, _⟩) | ⟨he, _⟩) | ⟨_, hM⟩
     · exact extTy_ne_of_tag (by decide) he
     · exact extTy_ne_of_tag (by decide) he
     · exact extTy_ne_of_tag (by decide) he
@@ -3051,7 +3090,7 @@ theorem extCertRelProofs : ExtCertRelSpec where
   sound_woodin := fun M => by
     have hs := valid_woodin M
     refine ⟨mkCertSound (withUpper_ext_only (woodinUp_ext M)) hs, fun deps pf h => ?_⟩
-    rcases upper_inv (by decide) (power_cert_elem hs h) with
+    rcases cert_inv (by decide) hs h with
       (((⟨_, he, _⟩ | ⟨_, he, _⟩) | ⟨he, _⟩) | ⟨he, _⟩) | ⟨_, hW⟩
     · exact extTy_ne_of_tag (by decide) he
     · exact extTy_ne_of_tag (by decide) he
@@ -3061,7 +3100,7 @@ theorem extCertRelProofs : ExtCertRelSpec where
   sound_vopenka := fun M => by
     have hs := valid_vopenka M
     refine ⟨mkCertSound (withUpper_ext_only (vopenkaUp_ext M)) hs, fun deps pf h => ?_⟩
-    rcases upper_inv (by decide) (power_cert_elem hs h) with
+    rcases cert_inv (by decide) hs h with
       ((((⟨_, he, _⟩ | ⟨_, he, _⟩) | ⟨he, _⟩) | ⟨he, _⟩) | ⟨he, _⟩) | ⟨_, hV⟩
     · exact extTy_ne_of_tag (by decide) he
     · exact extTy_ne_of_tag (by decide) he
@@ -3072,6 +3111,9 @@ theorem extCertRelProofs : ExtCertRelSpec where
 
 #print axioms extUncondProofs
 #print axioms extRelProofs
+#print axioms power_cert_sound_uncond
+#print axioms power_cert_sound_rel
+#print axioms power_import_policy
 #print axioms extCertUncondProofs
 #print axioms extCertRelProofs
 

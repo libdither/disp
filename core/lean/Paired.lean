@@ -18,7 +18,7 @@ def flat : Replay flatStore where
   computes := FlatLift.check_cert_l1
   node c := by
     rcases c with _ | _ | ⟨_, _ | _ | ⟨_, _ | _ | ⟨_, _ | _ | _⟩⟩⟩ <;> rfl
-  imports _ _ ds := by cases ds <;> rw [FlatLift.cert_walk_m] <;> rfl
+  imports _ _ ds := by cases ds <;> rw [FlatLift.cert_walk_m, FlatLift.cert_walk_th_m] <;> rfl
 
 abbrev E := Related bucketStore flatStore
 abbrev V := @Eq Tree

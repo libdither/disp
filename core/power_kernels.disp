@@ -220,15 +220,22 @@ H_VOPENKA   := dispatch_tier(Tier.Vopenka.fst)
 
 check_power := check_eff
 
-/// A stem mode `t(tier)` checks one claim at that tier, importing only core certificates.
-/// Any other mode is an ordinary core certificate.
-check_power_cert := {c} =>
-	if let Stem(tier) = Cert.row(c) {
-		let (_, deps, ty, val, pf) := c
-		is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd) &&
-		Nat(tier) && nat_le(tier, Tier.Vopenka.fst) &&
-		if let Stem(env) = cert_walk(t((ROW_FULL, empty_env)), deps) {
-			let goal := goal_call(v_conc(ty), v_conc(val))
-			eff_engine(dispatch_tier(tier), pf, Req.new(Ctx.new(env, 0), goal, pf))
-		} else { false }
-	} else { check_cert(c) }
+/// Kernel modes keep their meaning. A stem mode `t(tier)` checks one claim at that tier and imports only
+/// kernel certificates within `ROW_FULL`, so no tier's claims become assumptions elsewhere.
+power_theory := {tag, arg} =>
+	if (tag == Ask.Allowed.fst) {
+		if let Stem(tier) = arg { Nat(tier) && nat_le(tier, Tier.Vopenka.fst) } else { row_subset(arg, ROW_INTENSIONAL) }
+	} else if (tag == Ask.Le.fst) {
+		let (dep_mode, mode) := arg
+		row_subset(dep_mode, if (is_stem(mode)) { ROW_FULL } else { mode })
+	} else if (tag == Ask.Check.fst) {
+		let (mode, env, claim) := arg
+		if let Stem(tier) = mode { check_claim(dispatch_tier(tier), env, claim) }
+		else { check_claim(dispatch_row(mode), env, claim) }
+	} else {
+		let (env, dep) := arg
+		if (is_stem(Cert.row(dep))) { env } else { Ty.assume_verified(env, Cert.ty(dep), Cert.val(dep)) }
+	}
+
+power_cert_walk := {state, node} => cert_walk_th(power_theory, state, node)
+check_power_cert := {c} => power_cert_walk(t, c)

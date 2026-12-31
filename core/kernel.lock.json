@@ -10,7 +10,7 @@
   ],
   "primitives": "core/primitives.disp",
   "root": "check_cert",
-  "rootSha256": "2f0eee5e48c24f52f83ff0bcdfa9c1f6393e0eb597bc5419778497220ffa49be",
+  "rootSha256": "0c23f6e0e42fb24e84f028c3ac196ce69830d1063a4504b5916a1484833afb78",
   "handlers": {
     "dispatch_row": "97df41fec29dcb8b2eea0916a8acec4f4d249b7c9b9e31b7b0460ce00a850ebb"
   },
@@ -52,9 +52,9 @@
       "row": "ROW_INTENSIONAL"
     }
   },
-  "uniqueNodes": 18858,
-  "sharedDagBindings": 2105,
-  "exportedDefs": 252,
+  "uniqueNodes": 18947,
+  "sharedDagBindings": 2118,
+  "exportedDefs": 255,
   "defs": {
     "true": "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa",
     "false": "6f7d78be1d7e6e8a26070785618b2e1d6c4b7b6ac28d372e70411c7b106c539e",
@@ -306,7 +306,10 @@
     "eff_engine": "e4f30f140bd2f94b37ed7921248bd99ff3f494ccddc91bbf0046c66910b4548b",
     "check_eff": "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
     "row_subset": "c6fb68d00ec4c69f906d825d88eb43e14d260db9ee980f91d41a90540011f896",
-    "cert_walk": "c6c68b8522c4f59b5788959939002791f61db3ac8a71655f787a65d4bf09effd",
-    "check_cert": "2f0eee5e48c24f52f83ff0bcdfa9c1f6393e0eb597bc5419778497220ffa49be"
+    "cert_walk_th": "3f58edab2be42a84b6c58142da39f93edda8095de2e31a562c2a58dab221eb8a",
+    "check_claim": "a398de676387760622e436970393e0591e16ce18fb489564ec9c441b8f3777ab",
+    "core_theory": "ec3fe9ab2ae764f592a07caf19ea5b968d4a701a4a24aa6b56575ba35abc1360",
+    "cert_walk": "709aabfe14e981a6f9e245ba327924158e5092e70f61f69e53d0ce95c8d1a674",
+    "check_cert": "0c23f6e0e42fb24e84f028c3ac196ce69830d1063a4504b5916a1484833afb78"
   }
 }
