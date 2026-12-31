@@ -37,7 +37,11 @@ test run_log(prog, wnil).fst = true
 test run_log(prog, wnil).snd = wcons(false, wcons(true, wnil))
 test run_log(free_pure(LB, Bool, false), wcons(true, wnil)) = (false, wcons(true, wnil))
 let logged := {m} => {
-	let (log, run, _) := m
+	let (log, run, _, _, _) := m
 	run(log(true, {_u, s} => (false, s)), wnil)
 }
 test logged(lm) = (false, wcons(true, wnil))
+
+// A constant observation fails `LogLaw` too, thanks to `ret` / `ret_ok`.
+let bogus_log_laws := ({_c, _s} => (true, wnil), {_r} => t, {_r, _s} => t, {_m, _k, _s} => t)
+test prove(ModOn(LogTh(Bool, Bool), Unit), ({_m, _k} => t, bogus_log_laws)) = false

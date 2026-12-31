@@ -36,8 +36,8 @@ test see(free_bind(AskSig, Bool, Bool, back, free_bind(AskSig, Bool, Bool, back,
 // State is threaded in order; the handler cannot replay or drop the rest of the program.
 let toggle := {_o, s} => (s, flip(s))
 let two := free_bind(AskSig, Bool, Tree, {a} => free_bind(AskSig, Bool, Tree, {b} => free_pure(AskSig, Tree, (a, b)), ask), ask)
-test run_linear(Unit, {_o} => Bool, Tree, Bool, toggle, two, true) = ((true, false), true)
-test run_linear(Unit, {_o} => Bool, Bool, Bool, toggle, pure_b(true), false) = (true, false)
+test run_linear(AskSig, Tree, Bool, toggle, two, true) = ((true, false), true)
+test run_linear(AskSig, Bool, Bool, toggle, pure_b(true), false) = (true, false)
 test prove({o : Unit} -> Bool -> Pair(Bool, Bool), toggle) = true
 test prove({o : Unit} -> Bool -> Pair(Bool, Bool), explore) = false
 
@@ -60,5 +60,4 @@ test see(peeled(pure_b(true))) = true
 test see(peeled(ask)) = see(ask_and)
 test see(peeled(ask_flip)) = ((false, true), (true, true))
 test see(peeled(ask_and)) = pulled(ask_and)
-test see(bind_op(Unit, {_o} => Bool, Bool, Bool, back, ask_and)) = see(free_bind(AskSig, Bool, Bool, back, ask_and))
 test (see(peeled(ask_flip)) == see(ask_flip)) = false

@@ -36,7 +36,7 @@ test amb_uses(choose(t, branch)) = 3
 test (branch(true)(5).fst == amb_uses(choose(t, branch))) = false
 
 // The file model joins with itself; `no_join` rules out joining with choice on any carrier.
-let Agree := {C, m1, m2} => {c : C} -> Eq(uses_of(m1)(c), uses_of(m2)(c))
+let Agree := {C, p} => {c : C} -> Eq(uses_of(p.fst)(c), uses_of(p.snd)(c))
 let small := (t, ({c} => if (c) { 1 } else { 0 }, true, t, at_most_one_b))
-test prove(ModPair(FileTh, FileTh, Bool), pair_univ(FileTh, FileTh, Bool, small, small)) = true
-test prove(ModJoin(FileTh, FileTh, Agree, Bool), (small, (small, {_c} => t))) = true
+test prove(ModPair(FileTh, FileTh, Bool), (small, small)) = true
+test prove(ModJoin(FileTh, FileTh, Agree, Bool), ((small, small), {_c} => t)) = true

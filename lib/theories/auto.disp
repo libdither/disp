@@ -221,11 +221,14 @@ raw let goal_may_build_w := {env, st, x} =>
 		if let Stem(tv) = frame_exp_ty(env, 1024, fr) { may_build_w(env, 16, x, tv) } else { false }
 	} else { false }
 
+/// A concrete non-recursive, non-triage function applied to a symbolic argument in term position.
+raw let conc_call := {f, x, st} =>
+	v_is_conc(f) && not(is_fix_val(f)) && not(Ops.is_triage_val(f)) && v_is_sym(x) && in_term_pos(st)
+
 /// When building a W tree or a function returning one, apply a concrete function to a symbolic argument through its signature
 /// rather than unfold it. Elsewhere this would hide type constructors behind opaque results.
 raw let conc_pi_ready := {row, env, f, x, st} =>
-	row_has(row, Cap.Pi) && row_has(row, Cap.WRec) && v_is_conc(f) && not(is_fix_val(f)) &&
-	not(Ops.is_triage_val(f)) && v_is_sym(x) && in_term_pos(st) &&
+	row_has(row, Cap.Pi) && row_has(row, Cap.WRec) && conc_call(f, x, st) &&
 	(if let Stem(sig) = one_signature(env.facts, f, t) { Env.has_type(env, x, sig.fst) } else { false }) &&
 	goal_may_build_w(env, st, x)
 
@@ -974,10 +977,10 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 	}
 	// 6. Assumed `LPi(f, A, fam)` -> `ProofOp.Pi_App` (falls through to erased Pi / triage if needed)
 	else {
-		let allow_conc := conc_pi_ready(row, ctx.env, f, x, st) || v_is_conc(f) && not(is_fix_val(f)) && not(Ops.is_triage_val(f)) &&
-			v_is_sym(x) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, x)) &&
-			in_term_pos(st) && is_stem(env_lookup_tagged(ctx.env.facts, ENV_PI, f)) &&
-			is_abstract_goal(ctx, st)
+		let allow_conc := conc_pi_ready(row, ctx.env, f, x, st) || (conc_call(f, x, st) &&
+			is_stem(env_lookup_tagged(ctx.env.facts, ENV_UNIV, x)) &&
+			is_stem(env_lookup_tagged(ctx.env.facts, ENV_PI, f)) &&
+			is_abstract_goal(ctx, st))
 		let r_pi := if (row_has(row, Cap.Pi)) {
 			try_pi_with(allow_conc, row, ctx.env, f, x, {fn, sig} => {
 				let mfam := if (v_k_shaped(sig.snd)) { Mach.MDone(v_right(sig.snd)) }

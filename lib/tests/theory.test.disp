@@ -29,28 +29,24 @@ test prove(Mod(NaiveSum(Pin, Pin)) -> Empty, {m} => {
 	absurd
 }) = true
 test prove(ModPair(Pin, Pin, Unit), (pin_model, pin_model)) = true
-test prove(ModPair(Pin, Pin, Unit), pair_univ(Pin, Pin, Unit, pin_model, pin_model)) = true
 
 // Pairs project back to their parts and handle both signatures.
-let both := pair_univ(AskTh, AskTh, Bool, ask_true, ask_false)
-test pair_inl(AskTh, AskTh, Bool, both) = ask_true
-test pair_inr(AskTh, AskTh, Bool, both) = ask_false
+let both := (ask_true, ask_false)
+test both.fst = ask_true
+test both.snd = ask_false
 test pair_alg(AskTh, AskTh, Bool, both, (true, t), {b} => b) = true
 test pair_alg(AskTh, AskTh, Bool, both, (false, t), {b} => b) = false
 test prove(Alg(SumSig(AskSig, AskSig), Bool), pair_alg(AskTh, AskTh, Bool, both)) = true
 
 // A join also needs its relation to hold.
-let SameAnswer := {_C, m1, m2} => {
-	let (_, a1, _) := m1
-	let (_, a2, _) := m2
+let SameAnswer := {_C, p} => {
+	let ((_, a1, _), (_, a2, _)) := p
 	Eq(a1, a2)
 }
-let joined := (ask_true, (ask_true, t))
+let joined := ((ask_true, ask_true), t)
 test prove(ModJoin(AskTh, AskTh, SameAnswer, Bool), joined) = true
-test prove(ModJoin(AskTh, AskTh, SameAnswer, Bool), (ask_true, (ask_false, t))) = false
-test join_inl(AskTh, AskTh, SameAnswer, Bool, joined) = ask_true
-test join_inr(AskTh, AskTh, SameAnswer, Bool, joined) = ask_true
-test join_alg(AskTh, AskTh, SameAnswer, Bool, joined, (false, t), {b} => b) = true
+test prove(ModJoin(AskTh, AskTh, SameAnswer, Bool), ((ask_true, ask_false), t)) = false
+test pair_alg(AskTh, AskTh, Bool, joined.fst, (false, t), {b} => b) = true
 
 // Maps of models compose and run right to left.
 let NoLaw := (AskSig, {_C, _alg} => Unit)

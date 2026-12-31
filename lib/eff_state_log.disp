@@ -32,23 +32,25 @@ state_mod : {S : Type_0, R : Type_0} -> ModOn(StateTh(S, R), S -> Pair(R, S)) :=
 )
 
 /// Logging a message reads the log and writes it back with the message on the front.
-log_to_state : {M : Type_0} -> SynTrans(LogSig(M), StateSig(WList(M))) :=> {m} =>
-	sup((true, (true, t)), {s} => sup((true, (false, wcons(m, s))), {u} => sup((false, u), {_e} => t)))
+log_to_state : {M : Type_0} -> SynTrans(LogSig(M), StateSig(WList(M))) :=> {m} => {
+	let St := StateSig(WList(M))
+	free_op(St, Unit, (true, t), {s} => free_perform(St, (false, wcons(m, s))))
+}
 
+/// Observed through `run`: results come back unchanged, and logging prepends the message.
 LogLaw : {M : Type_0, R : Type_0, C : Type_0, alg : Alg(LogSig(M), C)} -> Type_0 :=> Record {
 	run    : C -> WList(M) -> Pair(R, WList(M))
+	ret    : R -> C
+	ret_ok : {r : R, s : WList(M)} -> Eq(run(ret(r), s), (r, s))
 	log_ok : {m : M, k : Unit -> C, s : WList(M)} -> Eq(run(alg(m, k), s), run(k(t), wcons(m, s)))
 }
 
 LogTh : {M : Type_0, R : Type_0} -> Theory :=> (LogSig(M), LogLaw(M, R))
 
-/// `eval_op` as proof search sees it, to name the continuations in the state laws exactly.
-raw let core_ev := {alg, ret} => w_rec({a, _f, ih} => if (a.fst) { alg(a.snd, ih) } else { ret(a.snd) })
-
 log_ok : {M : Type_0, R : Type_0} -> PreservesLaws(LogTh(M, R), StateTh(WList(M), R), log_to_state(M)) :=> {C, m2} => {
-	let (alg, run, _, _, reads, writes) := m2
-	(run, {m, k, s} => {
-		let ev := core_ev(alg, k)
+	let (alg, run, ret, ret_ok, reads, writes) := m2
+	(run, ret, ret_ok, {m, k, s} => {
+		let ev := eval_alg(StateSig(WList(M)), Unit, C, k, alg)
 		let node := log_to_state(M, m)
 		let next := node.snd(s)
 		seq(reads(compose(ev, node.snd), s), writes(wcons(m, s), compose(ev, next.snd), s))

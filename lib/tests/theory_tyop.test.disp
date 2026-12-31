@@ -53,11 +53,3 @@ let bad_mod := (
 	)
 )
 test prove(ModOn_1(CoreTyTh, Type_0), bad_mod) = false
-
-// Level-1 model morphisms compose cleanly.
-let NoLaw_1 := (CoreTySig, {_C, _alg} => Unit)
-let forget_1 := {_C, m} => (m.fst, t)
-test prove(ModHom_1(NoLaw_1, CoreTyTh), forget_1) = true
-test hom_id_1(CoreTyTh, Type_0, core_ty_mod) = core_ty_mod
-test hom_comp_1(NoLaw_1, CoreTyTh, CoreTyTh, forget_1, hom_id_1(CoreTyTh), Type_0, core_ty_mod) = (core_ty_alg, t)
-test interp_comp_1(NoLaw_1, NoLaw_1, CoreTyTh, {m} => m, {m} => (m.fst, forget_1(m.fst, m.snd)), (Type_0, core_ty_mod)) = (Type_0, (core_ty_alg, t))

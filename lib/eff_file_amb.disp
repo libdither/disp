@@ -36,17 +36,14 @@ amb_mod : {S : Type_0, s0 : S} -> ModOn(AmbTh, S -> Pair(Nat, S)) :=> (
 )
 
 /// Both models count uses the same way.
-SameUses : {C : Type_0, m1 : ModOn(FileTh, C), m2 : ModOn(AmbTh, C)} -> Type_0 :=> {
-	let (uses1, _, _, _) := m1.ok
-	let (uses2, _) := m2.ok
-	{c : C} -> Eq(uses1(c), uses2(c))
-}
+SameUses : {C : Type_0, p : ModPair(FileTh, AmbTh, C)} -> Type_0 :=>
+	{c : C} -> Eq(p.left.ok.fst(c), p.right.ok.fst(c))
 
 /// Choosing between two copies of the one-use computation would use the resource twice.
 no_join : {C : Type_0, j : ModJoin(FileTh, AmbTh, SameUses, C)} -> Empty :=> {
-	let (_, one, one_ok, at_most_one) := j.left.ok
-	let (_, adds_up) := j.right.ok
+	let (_, one, one_ok, at_most_one) := j.models.left.ok
+	let (_, adds_up) := j.models.right.ok
 	let k := {_b : Bool} => one
-	let body := j.right.alg(t, k)
+	let body := j.models.right.alg(t, k)
 	seq(one_ok, seq(j.rel(one), seq(adds_up(k), seq(j.rel(body), at_most_one(body)))))
 }

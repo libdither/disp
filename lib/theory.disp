@@ -8,6 +8,9 @@ Sig : Type_1 := Record {
 	Resp : Op -> Type_0
 }
 
+/// A free program over a signature returning `R`.
+Prog : {S : Sig, R : Type_0} -> Type_0 :=> Free(S.Op, S.Resp, R)
+
 /// One handler clause per operation, in continuation-passing style, on a carrier `C`.
 Alg : {S : Sig, C : Type_0} -> Type_0 :=>
 	{o : S.Op} -> (S.Resp(o) -> C) -> C
@@ -37,10 +40,9 @@ ModPair : {T1 : Theory, T2 : Theory, C : Type_0} -> Type_0 :=> Record {
 }
 
 /// Two models on one carrier, tied together by a compatibility relation.
-ModJoin : {T1 : Theory, T2 : Theory, Rel : {C : Type_0} -> ModOn(T1, C) -> ModOn(T2, C) -> Type_0, C : Type_0} -> Type_0 :=> Record {
-	left  : ModOn(T1, C)
-	right : ModOn(T2, C)
-	rel   : Rel(C, left, right)
+ModJoin : {T1 : Theory, T2 : Theory, Rel : {C : Type_0} -> ModPair(T1, T2, C) -> Type_0, C : Type_0} -> Type_0 :=> Record {
+	models : ModPair(T1, T2, C)
+	rel    : Rel(C, models)
 }
 
 /// The disjoint union of two signatures.
@@ -49,19 +51,9 @@ SumSig : {S1 : Sig, S2 : Sig} -> Sig :=> (
 	{s} => if (s.fst) { S1.Resp(s.snd) } else { S2.Resp(s.snd) }
 )
 
-pair_inl : {T1 : Theory, T2 : Theory, C : Type_0, p : ModPair(T1, T2, C)} -> ModOn(T1, C) :=> p.left
-pair_inr : {T1 : Theory, T2 : Theory, C : Type_0, p : ModPair(T1, T2, C)} -> ModOn(T2, C) :=> p.right
-/// Any two models on a carrier pair up; no equation between their algebras is needed.
-pair_univ : {T1 : Theory, T2 : Theory, C : Type_0, m1 : ModOn(T1, C), m2 : ModOn(T2, C)} -> ModPair(T1, T2, C) :=> (m1, m2)
 /// The combined handler of a pair of models.
 pair_alg : {T1 : Theory, T2 : Theory, C : Type_0, p : ModPair(T1, T2, C)} -> Alg(SumSig(T1.sig, T2.sig), C) :=> {s, k} =>
 	if (s.fst) { p.left.alg(s.snd, k) } else { p.right.alg(s.snd, k) }
-
-join_inl : {T1 : Theory, T2 : Theory, Rel : {C : Type_0} -> ModOn(T1, C) -> ModOn(T2, C) -> Type_0, C : Type_0, j : ModJoin(T1, T2, Rel, C)} -> ModOn(T1, C) :=> j.left
-join_inr : {T1 : Theory, T2 : Theory, Rel : {C : Type_0} -> ModOn(T1, C) -> ModOn(T2, C) -> Type_0, C : Type_0, j : ModJoin(T1, T2, Rel, C)} -> ModOn(T2, C) :=> j.right
-/// The combined handler of a compatible pair of models.
-join_alg : {T1 : Theory, T2 : Theory, Rel : {C : Type_0} -> ModOn(T1, C) -> ModOn(T2, C) -> Type_0, C : Type_0, j : ModJoin(T1, T2, Rel, C)} -> Alg(SumSig(T1.sig, T2.sig), C) :=> {s, k} =>
-	if (s.fst) { j.left.alg(s.snd, k) } else { j.right.alg(s.snd, k) }
 
 /// Turns every `T2` model into a `T1` model on the same carrier.
 ModHom : {T1 : Theory, T2 : Theory} -> Type_1 :=> {C : Type_0} -> ModOn(T2, C) -> ModOn(T1, C)
@@ -73,4 +65,4 @@ interp_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : Interp(T1, T2), g : In
 
 /// Translates each operation into a program over another signature; says nothing about laws.
 SynTrans : {S1 : Sig, S2 : Sig} -> Type_0 :=>
-	{o : S1.Op} -> Free(S2.Op, S2.Resp, S1.Resp(o))
+	{o : S1.Op} -> Prog(S2, S1.Resp(o))
