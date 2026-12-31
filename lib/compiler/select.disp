@@ -22,9 +22,9 @@ raw jmp_of : {tg : Tree, to : Tree} -> Tree :=> (field(tg, 6), to)
 raw jcc_of : {tg : Tree, cc : Tree, to : Tree} -> Tree :=> (field(tg, 7), (cc, to))
 raw ret_of : {tg : Tree} -> Tree :=> field(tg, 8)
 /// Tables of the target by operand shape.
-raw two : Tree :=> 9
-raw lit : Tree :=> 10
-raw shift : Tree :=> 11
+raw two : Tree := 9
+raw lit : Tree := 10
+raw shift : Tree := 11
 raw two_tag : {tg : Tree, k : Tree} -> Tree :=> under(field(tg, two), k)
 raw lit_tag : {tg : Tree, k : Tree} -> Tree :=> under(field(tg, lit), k)
 raw shift_tag : {tg : Tree, k : Tree} -> Tree :=> under(field(tg, shift), k)

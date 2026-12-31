@@ -241,14 +241,14 @@ Local 16-core Linux x86-64, one process, memory-capped with `systemd-run --user 
 
 ### M1
 
-**Verdict: the end-to-end theorem is proved, but gate (b) fails by a wide margin on time.** Gates (a), (c), (d) pass. "Cold" means every import is proved again; CPU and wall time agree within a few percent.
+**Verdict: the end-to-end theorem is proved, but gate (b) fails by a wide margin on time.** Gates (c) and (d) pass; gate (a) is an estimated pass (backend-only benchmark so far). "Cold" means every import is proved again; CPU and wall time agree within a few percent.
 
 | Gate | Result | Measured |
 |---|---|---|
 | (a) Checking ≤ 10% of an end-to-end build | Estimated pass (backend-only benchmark so far) | about 0.002–0.005 ms per block; 0.18 ms for 41 blocks, compared against 1.3 s for a separate warm `examples/hello.disp` full build (pending a same-workload full build in M2/M3) |
 | (b) Cold check of the M1 proofs ≤ 15 s and ≤ 2 GiB | **Fail on time**, passes on memory | 1,639.8 s CPU (1,651.7 s wall) and 1,119 MiB for everything up to `compile_ok.test.disp` (down from 1,686 s / 1,152 MiB, with in-process `edges` replay cut from 551 s → 0.00 s); 102.5 s and 392 MiB for `run_proofs.disp` alone |
-| (c) Corrupted hints and wrong passes rejected and rolled back | Pass | `lib/compiler/compiler.test.disp`, 47/47 |
-| (d) Checker and pass driver extract to native code | Pass | `scripts/test-compiler-native.disp`: the whole back end is 107 functions, 132,886 bytes; it agrees with the interpreted one, and `sum4`, `mix_loop`, `swap_loop` and `redundant` return the right words on the processor |
+| (c) Corrupted hints and wrong passes rejected and rolled back | Pass | `lib/compiler/compiler.test.disp`, 55/55 |
+| (d) Checker and pass driver extract to native code | Pass | `scripts/test-compiler-native.disp`: the whole back end is 107 functions, 134,344 bytes; it agrees with the interpreted one, and `sum4`, `mix_loop`, `swap_loop` and `redundant` return the right words on the processor |
 
 Gate (a) was first measured against the back end alone, where checking is 31–53% of the time. That is the wrong yardstick: the whole back end takes well under a millisecond, and a build is dominated by parsing, loading and linking. Decision: keep the symbolic check, which covers every pass and the lowering at once, and track its cost per block and as a share of full builds. It is worth revisiting only if a full build gets near the cost of its checks.
 
@@ -263,7 +263,7 @@ The code is checked once, against the program that came in, which also covers ev
 
 Gate (b), before (`101edb38b7e6` on a compiler built from `b4b8c2d08fec`) and after the Step 1–2 runtime/loader/search fixes (`bin/disp-native` rebuilt via `self-build`), each file cold with all its imports (`DISP_MOD_CACHE=0 bin/disp-native test --verify <file>`, capped via `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=1G`):
 
-| File | Before (`b4b8c2d08fec`): CPU, RSS | After: CPU (Wall), Peak RSS |
+| File | Before (`101edb38b7e6` on `b4b8c2d08fec`): CPU, RSS | After: CPU (Wall), Peak RSS |
 |---|---:|---:|
 | `lib/compiler/run_proofs.disp` | 111.8 s, 356 MiB | 102.5 s (103.8 s), 392 MiB |
 | `lib/compiler/compile_ok.test.disp` (with step laws) | 1,686 s, 1,152 MiB | 1,639.8 s (1,651.7 s), 1,119 MiB |

@@ -7,6 +7,7 @@ raw open use raw "../wasm/u64.disp"
 raw open use raw "../x86/isa.disp"
 raw open use raw "../x86/eval.disp"
 raw open use raw "kernels.disp"
+raw open use "compile_ok.disp"
 open use "compile_ok_cases.disp"
 
 // Its two sides, computed
