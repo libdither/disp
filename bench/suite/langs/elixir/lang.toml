@@ -1,0 +1,71 @@
+id = "elixir"
+label = "Elixir"
+family = "functional"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".ex", ".exs"]
+nix_shell = "elixir"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "System\\.(cmd|shell)", "Port\\.open", ":os\\.cmd", ":erlang\\.(load_nif|open_port)",
+    "\\bspawn(_link|_monitor)?\\b", "Task\\.", "Regex\\.", ":re\\.", "JSON\\.", ":json\\.",
+]
+idiomatic_safe_ban = [
+    "System\\.(cmd|shell)", "Port\\.open", ":os\\.cmd", ":erlang\\.(load_nif|open_port)",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.elixir]
+label = "Elixir (BEAM)"
+binary = "elixirc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["elixir", "-e", "IO.puts(System.version())"]
+cache_env = { ERL_FLAGS = "+S 1" }
+
+[backends.elixir.profiles.dev]
+kind = "compile"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/elixir/build_elixir.py", "dev", "{out}", "{srcs}"]
+run_cmd = [
+    "beam.smp", "-S", "1", "--", "-root", "{out}.otp", "-bindir", "{out}.erts", "-progname", "erl",
+    "--", "-home", "{build_dir}", "--", "-mode", "minimal", "-noshell",
+    "-pa", "{out}.ez/ebin", "{out}.elixir",
+    "-eval", "io:setopts([binary, {encoding,latin1}]), 'Elixir.Main':main([list_to_binary(A) || A <- init:get_plain_arguments()]), halt().",
+    "-extra",
+]
+
+[backends.elixir.profiles.opt]
+kind = "compile"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/elixir/build_elixir.py", "opt", "{out}", "{srcs}"]
+run_cmd = [
+    "beam.smp", "-S", "1", "--", "-root", "{out}.otp", "-bindir", "{out}.erts", "-progname", "erl",
+    "--", "-home", "{build_dir}", "--", "-mode", "minimal", "-noshell",
+    "-pa", "{out}.ez/ebin", "{out}.elixir",
+    "-eval", "io:setopts([binary, {encoding,latin1}]), 'Elixir.Main':main([list_to_binary(A) || A <- init:get_plain_arguments()]), halt().",
+    "-extra",
+]
+run_jit_warmup_cmd = [
+    "beam.smp", "-S", "1", "--", "-root", "{out}.otp", "-bindir", "{out}.erts", "-progname", "erl",
+    "--", "-home", "{build_dir}", "--", "-mode", "minimal", "-noshell",
+    "-pa", "{out}.ez/ebin", "{out}.elixir",
+    "-eval", "io:setopts([binary, {encoding,latin1}]), 'Elixir.Main':main([list_to_binary(A) || A <- init:get_plain_arguments()]), halt().",
+    "-extra", "{task_args}",
+]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "arbitrary-precision"
+race_freedom = "pure-or-verified"
+
+[backends.elixir.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 1200000
+speculative_jit = false
+known_miscompile_class = "moderate"

@@ -1,0 +1,78 @@
+id = "kotlin"
+label = "Kotlin"
+family = "jit"
+safety_tier = 2
+runtime_kind = "jit"
+source_extensions = [".kt"]
+nix_shell = "kotlin"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bexternal\\s+fun",
+    "kotlin\\.concurrent",
+    "\\bThread\\s*\\(",
+    "kotlinx\\.coroutines",
+    "sun\\.misc\\.Unsafe",
+    "jdk\\.internal\\.misc\\.Unsafe",
+    "java\\.lang\\.foreign",
+    "System\\.load\\b",
+    "System\\.loadLibrary\\b",
+    "\\bnative\\s+",
+    "Runtime\\.getRuntime\\(\\)\\.exec",
+    "ProcessBuilder",
+    "new\\s+Thread\\b",
+    "ExecutorService",
+    "ForkJoinPool",
+    "parallelStream",
+    "CompletableFuture",
+    "jdk\\.incubator\\.vector",
+]
+idiomatic_safe_ban = [
+    "\\bexternal\\s+fun",
+    "sun\\.misc\\.Unsafe",
+    "jdk\\.internal\\.misc\\.Unsafe",
+    "java\\.lang\\.foreign",
+    "System\\.load\\b",
+    "System\\.loadLibrary\\b",
+    "\\bnative\\s+",
+    "Runtime\\.getRuntime\\(\\)\\.exec",
+    "ProcessBuilder",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.kotlinc]
+label = "Kotlin/JVM"
+binary = "kotlinc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["kotlinc", "-version"]
+
+[backends.kotlinc.profiles.dev]
+kind = "compile"
+build_cmd = ["bash", "{repo_root}/bench/suite/langs/kotlin/build_kotlin.sh", "{out}", "-Xno-optimize", "{srcs}"]
+run_cmd = ["java", "-Xss8m", "-cp", "{out}:{build_dir}/kotlin-stdlib.jar", "MainKt"]
+
+[backends.kotlinc.profiles.opt]
+kind = "compile"
+build_cmd = ["bash", "{repo_root}/bench/suite/langs/kotlin/build_kotlin.sh", "{out}", "{srcs}"]
+run_cmd = ["java", "-Xss8m", "-cp", "{out}:{build_dir}/kotlin-stdlib.jar", "MainKt"]
+run_jit_warmup_cmd = ["java", "-Xss8m", "-cp", "{out}:{build_dir}/kotlin-stdlib.jar", "MainKt", "{task_args}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.kotlinc.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2800000
+speculative_jit = true
+known_miscompile_class = "moderate"

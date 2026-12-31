@@ -1,0 +1,4 @@
+entry = "Main.kt"
+sources = ["../../Benchmark.kt", "Main.kt"]
+tracks = ["strict-algo"]
+jit_harness = true
