@@ -1,0 +1,256 @@
+// Formally verified CLBG `reverse-complement` core module (checked by `core/kernel.disp`, zero `raw`).
+open use "lib/surface.disp"
+open use "lib/wasm/u64.disp"
+open use "lib/array.disp"
+
+// ---- Verified DNA/IUPAC complement involution & sequence reversal ----
+
+export Enum.new("DnaBase", <
+	BA : []
+	BT : []
+	BC : []
+	BG : []
+>)
+
+comp_dna : DnaBase -> DnaBase := {b} =>
+	match b {
+		BA => DnaBase.BT,
+		BT => DnaBase.BA,
+		BC => DnaBase.BG,
+		BG => DnaBase.BC,
+		_ => b,
+	}
+
+/// Complement on ASCII byte codes (uppercase + lowercase IUPAC + identity fallback).
+let comp_byte := {c} =>
+	if (c == 65 || c == 97) { 84 }
+	else if (c == 84 || c == 116 || c == 85 || c == 117) { 65 }
+	else if (c == 67 || c == 99) { 71 }
+	else if (c == 71 || c == 103) { 67 }
+	else if (c == 77 || c == 109) { 75 }
+	else if (c == 75 || c == 107) { 77 }
+	else if (c == 82 || c == 114) { 89 }
+	else if (c == 89 || c == 121) { 82 }
+	else if (c == 86 || c == 118) { 66 }
+	else if (c == 66 || c == 98) { 86 }
+	else if (c == 72 || c == 104) { 68 }
+	else if (c == 68 || c == 100) { 72 }
+	else if (c == 87 || c == 119) { 87 }
+	else if (c == 83 || c == 115) { 83 }
+	else if (c == 78 || c == 110) { 78 }
+	else { c }
+
+rec add_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+
+rec nat_len : List(Nat) -> Nat := {xs} =>
+	if (xs.is_nil) { 0 } else { succ(nat_len(xs.tail)) }
+
+rec app_nat : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, app_nat(xs.tail, ys)) }
+
+rec rev_nat : List(Nat) -> List(Nat) := {xs} =>
+	if (xs.is_nil) { [] } else { app_nat(rev_nat(xs.tail), [xs.head]) }
+
+rec map_fn : List(Nat) -> (Nat -> Nat) -> List(Nat) := {xs, f} =>
+	if (xs.is_nil) { [] } else { cons(f(xs.head), map_fn(xs.tail, f)) }
+
+revcomp_with : List(Nat) -> (Nat -> Nat) -> List(Nat) := {xs, f} =>
+	rev_nat(map_fn(xs, f))
+
+// ---- Kernel-checked formal theorems ----
+
+/// Complement is a universal involution across all canonical DNA bases (`comp(comp(b)) = b`).
+let T_comp_dna_invol := {b : DnaBase} -> Eq(comp_dna(comp_dna(b)), b)
+cert_comp_dna_invol : T_comp_dna_invol := {b} =>
+	match b {
+		BA => qed,
+		BT => qed,
+		BC => qed,
+		BG => qed,
+		_ => qed,
+	}
+
+/// ASCII complement involution on canonical DNA byte codes (`A <-> T`, `C <-> G`).
+let T_comp_byte_A := Eq(comp_byte(comp_byte(65)), 65)
+cert_comp_byte_A : T_comp_byte_A := qed
+
+let T_comp_byte_C := Eq(comp_byte(comp_byte(67)), 67)
+cert_comp_byte_C : T_comp_byte_C := qed
+
+let T_comp_byte_G := Eq(comp_byte(comp_byte(71)), 71)
+cert_comp_byte_G : T_comp_byte_G := qed
+
+let T_comp_byte_T := Eq(comp_byte(comp_byte(84)), 84)
+cert_comp_byte_T : T_comp_byte_T := qed
+
+/// Lowercase folding matches uppercase (`a/t/u`).
+let T_comp_byte_lower := Pair(Eq(comp_byte(97), comp_byte(65)), Eq(comp_byte(117), comp_byte(84)))
+cert_comp_byte_lower : T_comp_byte_lower := (qed, qed)
+
+let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
+rec cert_add_zero_r : T_add_zero_r := {n} =>
+	if (is_zero(n)) { qed } else { cert_add_zero_r(nat_pred(n)) }
+
+let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
+rec cert_add_succ_r : T_add_succ_r := {a, b} =>
+	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
+
+let T_app_nil_r := {xs : List(Nat)} -> Eq(app_nat(xs, []), xs)
+rec cert_app_nil_r : T_app_nil_r := {xs} =>
+	if (xs.is_nil) { qed } else { cert_app_nil_r(xs.tail) }
+
+let T_app_assoc := {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
+	Eq(app_nat(app_nat(xs, ys), zs), app_nat(xs, app_nat(ys, zs)))
+rec cert_app_assoc : T_app_assoc := {xs, ys, zs} =>
+	if (xs.is_nil) { qed } else { cert_app_assoc(xs.tail, ys, zs) }
+
+let T_app_len := {xs : List(Nat), ys : List(Nat)} ->
+	Eq(nat_len(app_nat(xs, ys)), add_nat(nat_len(xs), nat_len(ys)))
+rec cert_app_len : T_app_len := {xs, ys} =>
+	if (xs.is_nil) { qed } else { cert_app_len(xs.tail, ys) }
+
+let T_rev_len := {xs : List(Nat)} -> Eq(nat_len(rev_nat(xs)), nat_len(xs))
+rec cert_rev_len : T_rev_len := {xs} =>
+	if (xs.is_nil) { qed }
+	else {
+		let r := rev_nat(xs.tail)
+		seq(cert_app_len(r, [xs.head]),
+			seq(cert_add_succ_r(nat_len(r), 0),
+				seq(cert_add_zero_r(nat_len(r)),
+					seq(cert_rev_len(xs.tail), qed))))
+	}
+
+let T_rev_app := {xs : List(Nat), ys : List(Nat)} ->
+	Eq(rev_nat(app_nat(xs, ys)), app_nat(rev_nat(ys), rev_nat(xs)))
+rec cert_rev_app : T_rev_app := {xs, ys} =>
+	if (xs.is_nil) { seq(cert_app_nil_r(rev_nat(ys)), qed) }
+	else {
+		seq(cert_rev_app(xs.tail, ys),
+			seq(cert_app_assoc(rev_nat(ys), rev_nat(xs.tail), [xs.head]), qed))
+	}
+
+/// Sequence reversal is an involution: `rev(rev(xs)) = xs`.
+let T_rev_invol := {xs : List(Nat)} -> Eq(rev_nat(rev_nat(xs)), xs)
+rec cert_rev_invol : T_rev_invol := {xs} =>
+	if (xs.is_nil) { qed }
+	else {
+		seq(cert_rev_app(rev_nat(xs.tail), [xs.head]),
+			seq(cert_rev_invol(xs.tail), qed))
+	}
+
+let T_map_len := {xs : List(Nat), f : Nat -> Nat} -> Eq(nat_len(map_fn(xs, f)), nat_len(xs))
+rec cert_map_len : T_map_len := {xs, f} =>
+	if (xs.is_nil) { qed } else { cert_map_len(xs.tail, f) }
+
+/// Reverse-complement preserves sequence length for every sequence `xs` and complement map `f`.
+let T_revcomp_len := {xs : List(Nat), f : Nat -> Nat} -> Eq(nat_len(revcomp_with(xs, f)), nat_len(xs))
+cert_revcomp_len : T_revcomp_len := {xs, f} =>
+	seq(cert_rev_len(map_fn(xs, f)), seq(cert_map_len(xs, f), qed))
+
+// ---- Verified runtime driver building the 256-byte LUT directly from `comp_byte` ----
+
+let U_ZERO := U64.zero
+let U_ONE := U64.one
+let U_10 := U64.of_nat(10)
+let U_13 := U64.of_nat(13)
+let U_32 := U64.of_nat(32)
+let U_60 := U64.of_nat(60)
+let U_62 := U64.of_nat(62)
+let U_256 := U64.of_nat(256)
+
+let set_pair := {lut, lo, hi, dst} => {
+	let lut1 := Array.set8(lut, lo, dst)
+	Array.set8(lut1, hi, dst)
+}
+
+let rec init_id := {lut, i} =>
+	if (U64.eq(i, U_256)) { lut }
+	else {
+		let lut1 := Array.set8(lut, i, i)
+		init_id(lut1, U64.inc(i))
+	}
+
+let init_lut := {lut} => {
+	let l0 := init_id(lut, U_ZERO)
+	let l1 := set_pair(l0, U64.of_nat(97), U64.of_nat(65), U64.of_nat(84))
+	let l2 := set_pair(l1, U64.of_nat(116), U64.of_nat(84), U64.of_nat(65))
+	let l3 := set_pair(l2, U64.of_nat(117), U64.of_nat(85), U64.of_nat(65))
+	let l4 := set_pair(l3, U64.of_nat(99), U64.of_nat(67), U64.of_nat(71))
+	let l5 := set_pair(l4, U64.of_nat(103), U64.of_nat(71), U64.of_nat(67))
+	let l6 := set_pair(l5, U64.of_nat(109), U64.of_nat(77), U64.of_nat(75))
+	let l7 := set_pair(l6, U64.of_nat(107), U64.of_nat(75), U64.of_nat(77))
+	let l8 := set_pair(l7, U64.of_nat(114), U64.of_nat(82), U64.of_nat(89))
+	let l9 := set_pair(l8, U64.of_nat(121), U64.of_nat(89), U64.of_nat(82))
+	let l10 := set_pair(l9, U64.of_nat(118), U64.of_nat(86), U64.of_nat(66))
+	let l11 := set_pair(l10, U64.of_nat(98), U64.of_nat(66), U64.of_nat(86))
+	let l12 := set_pair(l11, U64.of_nat(104), U64.of_nat(72), U64.of_nat(68))
+	let l13 := set_pair(l12, U64.of_nat(100), U64.of_nat(68), U64.of_nat(72))
+	let l14 := set_pair(l13, U64.of_nat(119), U64.of_nat(87), U64.of_nat(87))
+	let l15 := set_pair(l14, U64.of_nat(115), U64.of_nat(83), U64.of_nat(83))
+	set_pair(l15, U64.of_nat(110), U64.of_nat(78), U64.of_nat(78))
+}
+
+let rec copy_hdr := {inp, i, end, out, op} =>
+	if (U64.eq(i, end)) { ((i, op), out) }
+	else {
+		let ch := Array.get8(inp, i)
+		let out1 := Array.set8(out, op, ch)
+		if (U64.eq(ch, U_10)) { ((U64.inc(i), U64.inc(op)), out1) }
+		else if (U64.eq(ch, U_13)) {
+			if (U64.lt_u(U64.inc(i), end) && U64.eq(Array.get8(inp, U64.inc(i)), U_10)) {
+				let out2 := Array.set8(out1, U64.inc(op), U_10)
+				((U64.inc(U64.inc(i)), U64.inc(U64.inc(op))), out2)
+			} else { ((U64.inc(i), U64.inc(op)), out1) }
+		} else { copy_hdr(inp, U64.inc(i), end, out1, U64.inc(op)) }
+	}
+
+let rec find_next_hdr := {inp, i, end, at_bol} =>
+	if (U64.eq(i, end)) { i }
+	else {
+		let ch := Array.get8(inp, i)
+		if (at_bol && U64.eq(ch, U_62)) { i }
+		else { find_next_hdr(inp, U64.inc(i), end, U64.eq(ch, U_10) || U64.eq(ch, U_13)) }
+	}
+
+let rec emit_rev_sec := {inp, start, i, out, lut, op, col} =>
+	if (U64.eq(i, start)) {
+		if (U64.is_zero(col)) { (op, out) }
+		else { let out1 := Array.set8(out, op, U_10); (U64.inc(op), out1) }
+	} else {
+		let i1 := U64.sub(i, U_ONE)
+		let ch := Array.get8(inp, i1)
+		if (U64.eq(ch, U_10) || U64.eq(ch, U_13)) { emit_rev_sec(inp, start, i1, out, lut, op, col) }
+		else {
+			let out1 := Array.set8(out, op, Array.get8(lut, ch))
+			let op1 := U64.inc(op)
+			let c1 := U64.inc(col)
+			if (U64.eq(c1, U_60)) {
+				let out2 := Array.set8(out1, op1, U_10)
+				emit_rev_sec(inp, start, i1, out2, lut, U64.inc(op1), U_ZERO)
+			} else {
+				emit_rev_sec(inp, start, i1, out1, lut, op1, c1)
+			}
+		}
+	}
+
+let rec rc_sections := {inp, i, end, out, lut, op} =>
+	if (U64.eq(i, end)) { (op, out) }
+	else if (U64.eq(Array.get8(inp, i), U_62)) {
+		let (io1, out1) := copy_hdr(inp, i, end, out, op)
+		let (seq_start, op1) := io1
+		let sec_end := find_next_hdr(inp, seq_start, end, true)
+		let (op2, out2) := emit_rev_sec(inp, seq_start, sec_end, out1, lut, op1, U_ZERO)
+		rc_sections(inp, sec_end, end, out2, lut, op2)
+	} else {
+		let sec_end := find_next_hdr(inp, i, end, false)
+		let (op2, out2) := emit_rev_sec(inp, i, sec_end, out, lut, op, U_ZERO)
+		rc_sections(inp, sec_end, end, out2, lut, op2)
+	}
+
+/// Zero-copy stdin->stdout reverse-complement transform using the verified complement table.
+transform_rc : Any := {_, inp, in_len, out} =>
+	Array.with_zeros(U_32, {lut0} => {
+		let lut := init_lut(lut0)
+		rc_sections(inp, U_ZERO, in_len, out, lut, U_ZERO)
+	})

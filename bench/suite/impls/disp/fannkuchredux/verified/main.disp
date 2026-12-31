@@ -1,0 +1,14 @@
+// Entrypoint for kernel-verified CLBG `fannkuch-redux` (zero `raw`).
+open use "lib/surface.disp"
+open use "lib/io.disp"
+open use "./impl.disp"
+
+let eff_bind := IO.bind
+
+solve := solve_fannkuch
+
+main : IO(Unit) := {
+	args <- IO.args
+	let arg := if (args.is_nil || args.head.is_nil) { "7" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

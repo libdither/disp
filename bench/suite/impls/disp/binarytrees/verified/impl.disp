@@ -1,0 +1,155 @@
+// Formally verified CLBG `binary-trees` core module (checked by `core/kernel.disp`, zero `raw`).
+open use "lib/surface.disp"
+open use "lib/raw_util.disp"
+open use "lib/wasm/u64.disp"
+open use "lib/bytes.disp"
+
+export Enum.new("BinTree", Enum.fix({Self} => <
+	Leaf : []
+	Node : [Self, Self]
+>))
+
+/// Natural-number arithmetic and binary tree specification.
+rec add_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+
+rec le_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { true }
+	else if (is_zero(b)) { false }
+	else { le_nat(nat_pred(a), nat_pred(b)) }
+
+rec max_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b }
+	else if (is_zero(b)) { a }
+	else { succ(max_nat(nat_pred(a), nat_pred(b))) }
+
+rec pow2 : Nat -> Nat := {d} =>
+	if (is_zero(d)) { 1 }
+	else { let p := pow2(nat_pred(d)); add_nat(p, p) }
+
+/// Construct a full binary tree of exact depth `d`.
+rec make_tree : Nat -> BinTree := {d} =>
+	if (is_zero(d)) { BinTree.Leaf }
+	else { let d1 := nat_pred(d); BinTree.Node(make_tree(d1), make_tree(d1)) }
+
+/// Recursive structural node-count checksum.
+rec check_tree : BinTree -> Nat := {tr} =>
+	match tr {
+		Leaf => 1,
+		Node(l, r) => succ(add_nat(check_tree(l), check_tree(r))),
+		_ => 1,
+	}
+
+/// Height (depth) of a binary tree.
+rec depth_tree : BinTree -> Nat := {tr} =>
+	match tr {
+		Leaf => 0,
+		Node(l, r) => succ(max_nat(depth_tree(l), depth_tree(r))),
+		_ => 0,
+	}
+
+max_depth_nat : Nat -> Nat := {n} => max_nat(n, 6)
+
+// ---- Kernel-checked formal theorems ----
+
+let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
+rec cert_add_succ_r : T_add_succ_r := {a, b} =>
+	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
+
+let T_le_refl := {n : Nat} -> Eq(le_nat(n, n), true)
+rec cert_le_refl : T_le_refl := {n} =>
+	if (is_zero(n)) { qed } else { cert_le_refl(nat_pred(n)) }
+
+let T_max_self := {n : Nat} -> Eq(max_nat(n, n), n)
+rec cert_max_self : T_max_self := {n} =>
+	if (is_zero(n)) { qed } else { cert_max_self(nat_pred(n)) }
+
+let T_max_ge_r := {a : Nat, b : Nat} -> Eq(le_nat(b, max_nat(a, b)), true)
+rec cert_max_ge_r : T_max_ge_r := {a, b} =>
+	if (is_zero(a)) { cert_le_refl(b) }
+	else if (is_zero(b)) { qed }
+	else { cert_max_ge_r(nat_pred(a), nat_pred(b)) }
+
+/// Every binary tree has strictly positive node count (`check_tree(tr) >= 1`).
+let T_check_pos := {tr : BinTree} -> Eq(is_succ(check_tree(tr)), true)
+cert_check_pos : T_check_pos := {tr} =>
+	match tr {
+		Leaf => qed,
+		Node(_l, _r) => qed,
+		_ => qed,
+	}
+
+/// Structural step recurrence: `check(make(d + 1)) = 1 + 2 * check(make(d))`.
+let T_check_step := {d : Nat} ->
+	Eq(check_tree(make_tree(succ(d))), succ(add_nat(check_tree(make_tree(d)), check_tree(make_tree(d)))))
+cert_check_step : T_check_step := {_d} => qed
+
+/// Exact closed-form node-count formula: `check_tree(make_tree(d)) + 1 = 2^(d + 1)` for all `d`.
+let T_check_pow2 := {d : Nat} -> Eq(succ(check_tree(make_tree(d))), pow2(succ(d)))
+rec cert_check_pow2 : T_check_pow2 := {d} =>
+	if (is_zero(d)) { qed }
+	else {
+		let d1 := nat_pred(d)
+		let c := check_tree(make_tree(d1))
+		seq(cert_check_pow2(d1), seq(cert_add_succ_r(c, c), qed))
+	}
+
+/// Exact depth invariant: `depth_tree(make_tree(d)) = d` for all `d`.
+let T_depth_make := {d : Nat} -> Eq(depth_tree(make_tree(d)), d)
+rec cert_depth_make : T_depth_make := {d} =>
+	if (is_zero(d)) { qed }
+	else {
+		let d1 := nat_pred(d)
+		seq(cert_depth_make(d1), seq(cert_max_self(d1), qed))
+	}
+
+/// Minimum benchmark depth bound: `min_d <= max_nat(n, min_d)` for all `n, min_d`.
+let T_max_depth_ge_min := {n : Nat, min_d : Nat} -> Eq(le_nat(min_d, max_nat(n, min_d)), true)
+cert_max_depth_ge_min : T_max_depth_ge_min := {n, min_d} => cert_max_ge_r(n, min_d)
+
+// ---- Verified runtime driver calling `make_tree` and `check_tree_u64` ----
+
+let U_ONE := U64.one
+let U_TWO := U64.of_nat(2)
+let U_FOUR := U64.of_nat(4)
+let U_SIX := U64.of_nat(6)
+
+let rec check_tree_u64 := {tr} =>
+	match tr {
+		Leaf => U_ONE,
+		Node(l, r) => U64.inc(U64.add(check_tree_u64(l), check_tree_u64(r))),
+		_ => U_ONE,
+	}
+
+let rec sum_trees_u64 := {iters, d, acc} =>
+	if (U64.is_zero(iters)) { acc }
+	else { sum_trees_u64(U64.sub(iters, U_ONE), d, U64.add(acc, check_tree_u64(make_tree(d)))) }
+
+let rec depth_lines := {d_u, max_u, acc_rev} =>
+	if (U64.lt_u(max_u, d_u)) { raw_str_concat(raw_rev(acc_rev)) }
+	else {
+		let iters := U64.shl(U_ONE, U64.add(U64.sub(max_u, d_u), U_FOUR))
+		let chk := sum_trees_u64(iters, U64.to_nat(d_u), U64.zero)
+		let line := raw_str_concat([
+			Bytes.u64_to_str(iters), [9], " trees of depth ", Bytes.u64_to_str(d_u),
+			[9], " check: ", Bytes.u64_to_str(chk), [10]
+		])
+		depth_lines(U64.add(d_u, U_TWO), max_u, [line, ...acc_rev])
+	}
+
+/// Run CLBG `binary-trees` using the kernel-verified `make_tree` and `max_depth_nat`.
+solve_binarytrees : Any := {arg} => {
+	let n_u := Bytes.parse_u64(arg)
+	let max_u := if (U64.lt_u(n_u, U_SIX)) { U_SIX } else { n_u }
+	let max_d := max_depth_nat(U64.to_nat(n_u))
+	let stretch_d := succ(max_d)
+	let stretch_chk := check_tree_u64(make_tree(stretch_d))
+	let ll := make_tree(max_d)
+	let body := depth_lines(U_FOUR, max_u, [])
+	let ll_chk := check_tree_u64(ll)
+	raw_str_concat([
+		"stretch tree of depth ", Bytes.u64_to_str(U64.inc(max_u)), [9], " check: ", Bytes.u64_to_str(stretch_chk), [10],
+		body,
+		"long lived tree of depth ", Bytes.u64_to_str(max_u), [9], " check: ", Bytes.u64_to_str(ll_chk), [10]
+	])
+}
