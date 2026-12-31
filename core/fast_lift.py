@@ -1085,8 +1085,8 @@ def main():
     p.add_argument("--lean-only", action="store_true")
     args = p.parse_args()
     if args.min:
-        import export_min as em
-        core_exp = em.build_min_export(args.compiler)
+        import export as ce
+        core_exp = ce.build_min_export(args.compiler)
         tree_mod, lift_mod, out_mod = "MinTree", "MinLift", "MinFastLift"
     else:
         import export_witness as ew

@@ -88,7 +88,6 @@ FORBIDDEN_PROPOSAL_FIELDS = frozenset({
 WITNESS_EXPORTER_FILES = (
     "core/export_witness.py",
     "core/export.py",
-    "core/export_min.py",
     "core/lift.py",
     "core/fast_lift.py",
 )

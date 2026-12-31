@@ -16,7 +16,6 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import export as core_export
-import export_min as core_export_min
 import lift as core_lift
 
 
@@ -225,7 +224,7 @@ def collect_trace_trees(tr, out):
 
 def load_core_export(compiler, target: WitnessTarget = TARGETS["kernel"]):
     if target.name == "min":
-        return core_export_min.build_min_export(compiler)
+        return core_export.build_min_export(compiler)
     with TemporaryDirectory(prefix="disp-core-exp-") as tmp:
         path = Path(tmp) / "core.trees"
         run = subprocess.run(

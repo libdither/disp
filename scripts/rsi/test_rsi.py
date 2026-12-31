@@ -99,7 +99,7 @@ class RsiPhase0Tests(unittest.TestCase):
         r1_min = classify_diff_paths([
             "core/min_kernel.disp",
             "core/min_kernel.lock.json",
-            "core/export_min.py",
+            "core/export.py",
             "core/verify_min.sh",
             "core/fast_lift.py",
             "core/export_witness.py",

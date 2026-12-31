@@ -515,7 +515,7 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      inspect Lean's axiom reports and Rocq's global assumptions.
 2. *Minimal reference kernel & standalone C checkers (`./core/verify_min.sh --strict`, `python core/chk/test.py`):*
    - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (768 LOC + 70 LOC `core/primitives.disp`,
-     pinned in `core/min_kernel.lock.json` via `core/export_min.py`) drops bucket specialization
+     pinned in `core/min_kernel.lock.json` via `core/export.py --min`) drops bucket specialization
      and eliminable ops (`PureOp.StepGoal`, `IndOp.MemoEval`) to shrink the audited Layer 1 TCB
      by 39%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
      `MinTransfer`, and a 2-hop `MinWitness` chain with zero `sorry`/`Admitted`.
@@ -533,7 +533,7 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
      Lean 4 and 22/22 `Closed under the global context` in Rocq 9.
 4. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
-   `core/export.py` and `core/export_min.py` reconstruct and hash the trees, check the
+   `core/export.py` reconstructs and hashes the trees (core, `--min`, `--ext`), checks the
    committed locks and generate the proof inputs. `scripts/verify-proofs.sh` runs core and
    extension strict checks; run `./core/verify_min.sh --strict`, `./core/verify.sh --paired --strict`,
    `./core/flat.sh`, and `python core/chk/test.py` for minimal-kernel, paired-store, flat-store,
