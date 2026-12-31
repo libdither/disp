@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 116,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1]."
+    }
+  ],
+  "rationale": "Matches the oracle's exact division 'float_of_int s /. 139968.0', exact '>=' cumulative threshold with bounds check '!i < last', exact ALU sequence, and explicit buffer flushing. Only minor gap is empty argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "7db08aef0b134d503ce39f35854e1894eb828985158e958173d5dd9a3aac9ce6"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:lean4:lean:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 1,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The program ignores arguments and prints the exact ASCII literal with a single newline. The compiled executable matched the oracle with an extra argument.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "a03c552fddb01133dbd707eac0c1b8ab6420d3cd527d2ac9cff8bcd6d8b6a9ff"
+}

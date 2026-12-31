@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:zig:zig:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 55,
+      "summary": "A CR-only record such as >X\\rA\\r is treated as one header. The oracle separates and complements the sequence. This is outside normal generator output."
+    }
+  ],
+  "rationale": "The sequence capacity covers the entire input and the output slice includes only initialized bytes. The generated LF stream is handled correctly, but the oracle also recognizes bare CR line endings.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "709a602053a30fbdb476b73b482580a23c4a5c61a60980dc464c217856bd9ead"
+}

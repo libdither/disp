@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:disp:disp:opt:strict-algo",
+  "p_defect": 0.23,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 84,
+      "summary": "Advancing one base after every match counts both starts in agggtaaagggtaaa. The oracle's non-overlapping findall counts one. This example is synthetic, outside the exact generator stream."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 225,
+      "summary": "The native stdin buffer rejects input larger than 67108824 bytes, so large valid FASTA streams can fail before matching."
+    }
+  ],
+  "rationale": "The masks and five substitution passes match the generated FASTA workload. The matcher assumes overlaps never occur, which is false for general DNA, although a scan of the generator cycles and section boundaries found no such pair.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "27a1d0e96e805a6f03cff4b121a202f526c432bbbab96621ea3b894365bd91e4"
+}

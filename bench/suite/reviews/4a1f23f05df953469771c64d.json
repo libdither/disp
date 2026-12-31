@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:java:jdk:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "ByteArrayOutputStream initial capacity 'n * rowBytes + 32' overflows signed 32-bit int at N >= 131072, throwing IllegalArgumentException."
+    }
+  ],
+  "rationale": "Follows strict Java IEEE-754 double semantics (no FMA contraction), matches the oracle's 50 escape checks and PBM bit packing exactly, and writes raw binary bytes. Only risk is int32 overflow in ByteArrayOutputStream capacity at N >= 131072.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "f0b7d3b6eb2624c8228c519a7c940e756fe2a63cba260beb969b5aa885fcb3a8"
+}

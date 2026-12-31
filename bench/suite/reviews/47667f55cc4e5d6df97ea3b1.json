@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:rust:rustc:opt:strict-algo",
+  "p_defect": 0.91,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.91,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 50,
+      "summary": "For N beyond the primes representable in 32 bits the candidate wraps, zero is filtered and 1 passes as a prime."
+    }
+  ],
+  "rationale": "The dummy stage is never used as a divisor and vector indices survive growth. A 32-bit candidate cannot enumerate the full requested range of primes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "b5f46d0b16cdea2c423598f9d1668747ea524dfe2832fded4ae6416c05d5e2a8"
+}

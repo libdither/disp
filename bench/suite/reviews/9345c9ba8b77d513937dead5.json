@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:rust:rustc:opt:idiomatic-safe",
+  "p_defect": 0.05,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 29,
+      "summary": "self.nodes.len() as u32 wraps and collides with NONE (u32::MAX) if stretch_depth >= 32 (2^33-1 nodes, requiring >64 GiB RAM)."
+    }
+  ],
+  "rationale": "Forbids unsafe code, handles empty CLI arguments cleanly, and uses a Vec-backed arena with exact recursive build/check logic matching the oracle. The u32 index limit is only reachable at N >= 31 (>64 GiB).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "binarytrees",
+  "track": "idiomatic-safe",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "8e1b413b6582e33631da9bf48623329837d9b2a74a9431f07fc09eefc695861b"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:zig:zig:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.983,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.62,
+    "numeric_overflow_fp": 0.94,
+    "edge_cases": 0.94,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 279,
+      "summary": "At k=2^31 the factor 2*k+1 overflows u32 and traps in ReleaseSafe. An accepted N of 2147483647 would require that many terms and more, since the first term emits no digit."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 135,
+      "summary": "Line 180 aliases out and b. If the larger scratch magnitude forces a moving resize, the saved bl slice from line 132 refers to released storage when read at line 142. In-place growth can mask this."
+    }
+  ],
+  "rationale": "The digit estimates are corrected with full products and the first 2500 digits matched Python. Subtraction can keep an invalid slice if growth moves the allocation, and the scalar factor eventually exceeds u32.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "cbd31189de1fb40632f92e06d34a643244f3741df4ce7162e0609d87b2812d53"
+}

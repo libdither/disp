@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.998,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 143,
+      "severity": "high",
+      "summary": "N=2147483648 fails Int32 parsing and runs the default 1000 steps. Confirmed the executable returns the default pair of energies."
+    }
+  ],
+  "rationale": "The constants, pair order and nine-place formatting agree at the tested step counts including zero. A valid large step count silently changes the requested simulation length.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "fcd5797a2ce0a703c5c2b642e96f90c8443d985751cde3eb0b13ea3324055ec2"
+}

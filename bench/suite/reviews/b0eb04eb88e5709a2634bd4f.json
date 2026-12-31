@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.986,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Ruby masks the products and rotation before mixing and preserves both child references. Verification propagates a failed subtree and otherwise counts each node once. Depths 0, 1 and 10 matched both oracle fields.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "fde4335aa6949982ab4a42db42343390c8c043547671b19d0a3267ef95e0748f"
+}

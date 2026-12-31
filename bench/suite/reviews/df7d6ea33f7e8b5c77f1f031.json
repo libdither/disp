@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:c:gcc:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 303,
+      "summary": "neg ? -(int64_t)mag : (int64_t)mag would invoke signed overflow UB if parsing INT64_MIN (not emitted by generate_json, which produces only non-negative integers)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 551,
+      "summary": "atoll(argv[1]) parses an empty argument string as 0 instead of defaulting to 50."
+    }
+  ],
+  "rationale": "Hand-written recursive-descent JSON parser, AST walker, serializer, and FNV-1a hasher check every allocation, free all memory on both normal and error paths, and verify byte-for-byte roundtrip equality. The INT64_MIN negation edge case is unreachable on the generated payload.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "e1bfe31115a3a5eba7df256aef72f9221b65bd580c3202ef1faa800e5de655e8"
+}

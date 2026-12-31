@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "int_of_string Sys.argv.(1) raises Failure on an empty or whitespace-padded argument string, whereas the oracle strips and defaults to 10."
+    }
+  ],
+  "rationale": "Clean recursive tree construction and traversal using 63-bit native ints on 64-bit platforms, matching the oracle output exactly. Minor edge-case gap only if an empty string argument is passed.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "3a1c2b42015c7844ca7af817925d519eaf7d2d7792aff943256f567238ed2520"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:node:node:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 181,
+      "summary": "sub4 rescans to the end of the buffer for every unmatched '<' when no '>' follows (lines 179-188), giving O(N^2) worst-case runtime instead of the spec's linear-time pass."
+    }
+  ],
+  "rationale": "Exact 3-bit rolling window variant counter with non-overlapping match tracking, safe 1.5x+4 ping-pong Uint8Array sizing, and exact substitution semantics. Minor worst-case O(N^2) rescanning in sub4 on adversarial unclosed '<' inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "c4d730d9346be17b775bc8c4132e75438357426a72d9d90c1f6654b2e1ba9a6c"
+}

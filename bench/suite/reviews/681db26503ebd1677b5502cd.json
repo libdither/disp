@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:disp:disp:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "The depth-four sum is 31 times 2^N for N at least 6 and exceeds U64 at N=60, far beyond feasible explicit trees."
+    }
+  ],
+  "rationale": "The code builds pairs recursively, walks both children and keeps the long-lived tree through the depth loop. The minimum depth, iteration schedule and tab-separated counts agree with the oracle for materializable trees.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "4e4bf3ac8e987969a97bd2ff89eae0d151bafe8f611654368216a8d145edadce"
+}

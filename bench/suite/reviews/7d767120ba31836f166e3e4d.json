@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact IEEE-754 f64 Mandelbrot iteration, binary-encoded String P4 bit packing, binmode stdout, and strip-aware CLI parsing matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "432d34ceee2886cc9438cfcf672e3ec8a00d46b9ed3ae1cc915472444a665388"
+}

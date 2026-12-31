@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:node:node:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 46,
+      "summary": "Whitespace-only argv[2] passes arg !== \"\" and yields n = NaN, emitting empty output instead of defaulting to 30."
+    }
+  ],
+  "rationale": "Clean Gibbons spigot using native JS BigInt; tmp > 0 and den > 0 are guaranteed before BigInt division (lines 18, 21-22) so truncation matches floor division. Only a minor whitespace-only CLI argument edge case.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "dd4787b7b09b72434fb34aedad8200dd520f6182c76addb2257ddfc0a22c5af5"
+}

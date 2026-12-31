@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:lua:luajit:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 98,
+      "summary": "Whitespace-only arg[1] causes math.floor(tonumber(raw)) to error on nil."
+    }
+  ],
+  "rationale": "Exact ALU sequence, LCG state transitions (seed*IA+IC < 2^30, exact in 53-bit double), seed/IM comparison against cumulative probabilities, and 60-byte line wrapping. Sound for all N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "ab3db242909c5e6ef30dee0eff7b5a2beafa2198c2986703d7ce979015d0d1e6"
+}

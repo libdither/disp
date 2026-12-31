@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:lua:luajit:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The largest generator product fits exactly in binary64 and the final probability sentinel covers every seed. Bounded concatenation excludes stale characters from the partial last line. The full output matched at N=46656, covering a full generator period in each random section.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "ab3db242909c5e6ef30dee0eff7b5a2beafa2198c2986703d7ce979015d0d1e6"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:zig:zig:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 74,
+      "summary": "Out-of-contract N=0 divides 0.0 / 0.0 and prints nan."
+    }
+  ],
+  "rationale": "Uses explicit u64 index arithmetic in evalA, defer-freed slices, and strict f64 summation matching the oracle across all valid positive N. Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "abe940397e0d6f1e3a2ed7e96605d038babc9a30bc81f376774aba0229326cea"
+}

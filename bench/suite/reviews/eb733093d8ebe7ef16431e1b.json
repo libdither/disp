@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:julia:julia:opt:strict-algo",
+  "p_defect": 0.28,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 49,
+      "summary": "extract_three checks for \\r when locating '>' headers (lines 39, 67), but searches only for '\\n' to end the '>THREE' header line; on bare-CR FASTA inputs it skips the entire sequence unlike the oracle's splitlines()."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 111,
+      "summary": "Open-addressed k-mer hash table stores counts in Int32 (overflows if any k-mer occurs >= 2^31 times)."
+    }
+  ],
+  "rationale": "Correct 2-bit rolling k-mer hash table, half-up integer percentage formatting, and tie-breaking sort for LF/CRLF FASTA inputs. Diverges from the oracle on bare-CR (\\r) line endings because '>THREE' header scanning only looks for '\\n'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "d516eb586e7e68928e27132bcad6897656c1fa90d1fe0a9b732dfb63bf9ea1d2"
+}

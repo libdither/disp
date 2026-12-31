@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "line": 59,
+      "severity": "high",
+      "summary": "D=29 exits with failure before allocation, despite the absence of a depth-28 maximum in the contract. Reproduced on the compiled program."
+    }
+  ],
+  "rationale": "Strict fields force the materialized tree and the Word64 shifts and products implement the reference hash. A hard cutoff rejects depths that the specification permits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "ce8216ae9f7561f749cdb296f73370f362be8851b69d296a103b4a156efe6100"
+}

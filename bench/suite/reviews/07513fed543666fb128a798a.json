@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:disp:disp:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The direct map, nonzero slot IDs and doubly linked list handle first insertion, promotion and reuse of the oldest slot. The highest node field is word 1571 of 2048, and both the generator and final traversal use the specified wrapping arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "e202e1d43eb8f844e949a60ee7be130ca20e1ee23dc626b041666b49cb863df7"
+}

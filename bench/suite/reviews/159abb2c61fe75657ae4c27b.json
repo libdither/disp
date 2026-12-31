@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:go:go:opt:strict-algo",
+  "p_defect": 0.016,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Ordered slices retain member order through parsing and serialization, and the walk counts values without counting keys. The generated integers fit int64 for feasible documents and the FNV multiplication wraps as required.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "e251be9fd072f1e884d0d3e8039b12ff61d701270df4b3a6ab4acd2de69a8031"
+}

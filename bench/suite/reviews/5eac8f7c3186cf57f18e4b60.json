@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:lean4:lean:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 4,
+      "summary": "formatFixed9 does not check expBits == 0x7FF (NaN/Inf), so passing N=0 (where 0.0 / 0.0 yields NaN) prints a nonsensical ~300-digit decimal integer instead of NaN or failing cleanly."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 42,
+      "summary": "build_lean.py compiles with leanc -O2 without -ffp-contract=off, risking FMA contraction of sum + evalA * v on aarch64 targets."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "evalA computes s * (s + 1) in USize, which would overflow at N > 32768 on 32-bit platforms (safe on 64-bit platforms)."
+    }
+  ],
+  "rationale": "evalA i j * v.uget j matches the oracle's exact IEEE-754 operation order and formatFixed9 implements exact round-half-to-even decimal formatting for all finite outputs on N >= 1. Minor risks remain from unguarded NaN/Inf formatting (triggered at N=0), missing -ffp-contract=off on FMA targets, and 32-bit USize overflow in evalA.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "db08bae12cd8fbe843c12f1ca4e2e785e7f4037d30587ed4c6475958c90e6092"
+}

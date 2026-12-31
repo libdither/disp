@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:lua:luajit:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.19,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 4,
+      "summary": "B is 16777216 (2^24). This custom limb representation differs from the required 2^32 radix and is not a native BigInt."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "For k at least 2^28, the 2*k+1 multiplier exceeds 2^29. A 24-bit limb product plus carry can then lose low bits in binary64."
+    }
+  ],
+  "rationale": "Lua uses base 2^24 to keep limb products exact for ordinary sizes, and the signed remainder logic matched 1001 digits. The strict track explicitly requires base 2^32 limbs or native arbitrary precision, and large multipliers also exceed the precision budget.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "c97b2d7657cd01c5b148235dd9413efd232f56c126898f0883b7af399b76edaa"
+}

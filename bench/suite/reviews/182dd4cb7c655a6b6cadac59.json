@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 159,
+      "summary": "Rolling k-mer mask '(1 lsl (2 * k)) - 1' uses native OCaml int (36 bits for k=18); sound on 64-bit OCaml (63-bit int) but would overflow 31-bit int on 32-bit targets."
+    }
+  ],
+  "rationale": "Streams >THREE cleanly with CRLF and short/empty sequence safety, maintains <=60% load factor in its open-addressed table, and computes exact half-up percentages and deterministic sorting on 64-bit OCaml.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "660af2cbcd0ac137d2647190c8d09a8dbfe5182ea83b5c9905c7eee817d9382b"
+}

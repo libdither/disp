@@ -1,0 +1,49 @@
+{
+  "case_id": "knucleotide:node:node:opt:strict-algo",
+  "p_defect": 0.29,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.19,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 54,
+      "summary": "The header scan requires LF. On >THREE\\rGGT\\r it returns an empty sequence instead of counting one GGT as the oracle does."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 81,
+      "summary": "Filtering every non-ACGT byte joins bases across ambiguity codes. For GGNT this creates one GGT where the oracle counts zero. Generated THREE sections exclude N."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 192,
+      "summary": "Signed Int32 frequencies wrap negative at 2^31 copies of one base, before conversion to BigInt. Pair and hash counters have the same width."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 142,
+      "summary": "At capacity 2^30, the unsigned shift truncates the product cap * 7 to 32 bits, yielding a limit of 402653184 below the previous trigger. The next growth shifts capacity negative. This requires very high diversity."
+    }
+  ],
+  "rationale": "The 30-bit low word and six high bits retain all 18 bases and BigInt gives exact half-up formatting. The CR-only and ambiguous-base probes differ from the oracle outside the specified generator output. Empty sequences have no defined oracle percentage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "a866268ceefa0470cb4a92f76937bdc8792f1ec31adec5d34b49b67dbf9a1d93"
+}

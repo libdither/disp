@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:rust:rustc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Materializes a Box<Node> binary tree using wrapping_mul and rotate_left(17), then runs an independent verify traversal. Clean, safe, and exact.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "dc00bc7878b0023332e4cee23f93e5007a4dbbeb5e3e26acd85d1eab422cd494"
+}

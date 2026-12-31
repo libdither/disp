@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:zig:zig:opt:idiomatic-safe",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses strict Zig f64 arithmetic without contraction, properly sized 64-byte header buffer and image buffer with defer frees, and safe trailing-bit shifts. Matches the oracle byte-for-byte.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "mandelbrot",
+  "track": "idiomatic-safe",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "b6902e226a53ae527db8ab0677bf90817478f95e117209311ee376ce39687cc2"
+}

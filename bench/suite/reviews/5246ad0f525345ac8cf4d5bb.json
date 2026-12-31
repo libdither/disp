@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:lua:luajit:opt:strict-algo",
+  "p_defect": 0.72,
+  "confidence": 0.95,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.72,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 83,
+      "summary": "FP reassociation vs oracle: advance computes dmj = s[j+6] * mag and dmi = mi * mag then dx * dmj / dx * dmi instead of the oracle's left-associated (dx * mass) * mag, causing cumulative ULP divergence at larger N."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 110,
+      "summary": "Whitespace-only arg[1] crashes math.floor(tonumber(raw)) on nil."
+    }
+  ],
+  "rationale": "Planetary constants and energy calculation match the oracle, but advance reassociates floating-point multiplications to dx * (mass * mag) instead of (dx * mass) * mag. This produces ULP divergence that grows with step count and risks 9-decimal-place mismatch.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "6c6e3d40ac41e558cbe5732b213c15c67dfeda5d336b129d8f84138205578fdb"
+}

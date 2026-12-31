@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:java:jdk:opt:strict-algo",
+  "p_defect": 0.32,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.32,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 39,
+      "summary": "32-bit signed int 'total' (along with 'check()' at line 11 and 'iterations' at line 38) silently overflows for spec-valid N >= 27 (e.g., 31 * 2^27 > Integer.MAX_VALUE)."
+    }
+  ],
+  "rationale": "Recursive Node allocation, traversal, tab-space formatting, and BENCH_ITERS harness match the oracle accurately on standard depths. Using 32-bit int for check totals causes silent wraparound starting at N >= 27.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "7b6dafea6ac39224a6388ddc7010738232338d0e42aeb1894fe43c478bed3540"
+}

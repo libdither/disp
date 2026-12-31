@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:python:cpython:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Python kernels compute the triangular term using exact integer shifts and use the correct offset for each direction. All four passes per iteration and both final dot products preserve the reference order. Sizes 1, 17, 100 and 125 matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "1f7f368110c6413f8205b3d92d3f228bcc0dc5e00cec7e131aedc5792e17f7cc"
+}

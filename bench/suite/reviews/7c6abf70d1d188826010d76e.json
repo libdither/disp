@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:rust:rustc:opt:strict-algo",
+  "p_defect": 0.022,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Case folding applies only to the matcher and last_end is indexed per variant. The alternating vectors grow on demand and the last pass correctly requires a nonempty span between bars.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "236d27cedcd787b9412e8bf22a45d348f779da5af2c61c1dbae7344e882795c7"
+}

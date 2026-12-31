@@ -269,6 +269,7 @@ def load_cached_reviews(
     profile_name: str,
     models: tuple[str, ...] = REQUIRED_MODELS,
     reviews_dir: Path = REVIEWS_DIR,
+    source_fallback_index: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for mid in models:
@@ -286,6 +287,31 @@ def load_cached_reviews(
                 rec = json.loads(p.read_text(encoding="utf-8"))
                 rec.setdefault("model_id", mid)
                 out.append(rec)
+                continue
             except Exception:
                 pass
+        if source_fallback_index is not None:
+            fb = source_fallback_index.get((source_sha256, mid))
+            if fb is not None:
+                out.append(fb)
     return out
+
+
+def build_source_review_index(reviews_dir: Path = REVIEWS_DIR) -> dict[tuple[str, str], dict[str, Any]]:
+    """Index cached non-unsafe reviews by (source_sha256, model_id) so alternate compilers sharing
+    identical source files reuse source-level Astra+Neon audits cleanly."""
+    idx: dict[tuple[str, str], dict[str, Any]] = {}
+    if not reviews_dir.is_dir():
+        return idx
+    for p in sorted(reviews_dir.glob("*.json")):
+        try:
+            rec = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if rec.get("profile") == "unsafe":
+            continue
+        ssha = rec.get("source_sha256")
+        mid = rec.get("model_id")
+        if isinstance(ssha, str) and isinstance(mid, str):
+            idx.setdefault((ssha, mid), rec)
+    return idx

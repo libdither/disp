@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 112,
+      "summary": "std::atoll(argv[1]) returns 0 on an empty string argument and exits 1 instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Clean std::vector/std::array implementation with exact ALU bytes, probability tables, LCG parameters, and cum[K-1] = 2.0 sentinel preventing any search overrun. Produces byte-identical FASTA output to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "284a71eba2f3127dd3f38bb850d43b73e6ff7a4b91084289b0279a36a6731efc"
+}

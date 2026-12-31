@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:node:node:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.986,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The split-word multiplication carries the low product into the high word and normalizes signed imul results. Each node saves both result words before another hash can overwrite them, including in the separate verification pass. Depths 0, 1 and 10 matched both oracle fields.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "2a6172b0ddd443bba89a3b76f1ca40aee70639f2ac048e516c1010f8bfc40277"
+}

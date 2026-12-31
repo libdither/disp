@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:disp:disp:opt:strict-algo",
+  "p_defect": 0.021,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.019,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 58,
+      "summary": "The U64 raster length wraps when N times ceil(N/8) exceeds 2^64-1, a dimension already too large to store."
+    }
+  ],
+  "rationale": "Checking the initial complex coordinate with a counter of 49 gives exactly 50 escape checks. The row writer shifts remaining bits into the high positions, and the coordinate cache lies beyond the header and raster for feasible dimensions.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "eab8ad99dbb0094ba8a12aaf2f15510c587a602791bb0020c8a4ec6b52524ad7"
+}

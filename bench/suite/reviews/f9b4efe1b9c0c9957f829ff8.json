@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "int_of_string Sys.argv.(1) throws on empty string argument."
+    }
+  ],
+  "rationale": "Clean linked-stage filter sieve using 63-bit OCaml ints, matching the oracle for all N (including N <= 0). Only minor edge-case gap is empty-string argv[1] parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "71488d8fa71a32659e0f390ec8151b4cd8e4dedb112755d6e131b58d64db770f"
+}

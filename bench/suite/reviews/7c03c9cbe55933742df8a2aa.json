@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:lean4:lean:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 13,
+      "summary": "The build invokes leanc -O2 without -ffp-contract=off; on targets with baseline FMA (such as aarch64, listed in lang.toml), Clang's default FP contraction may fuse (zr + zr) * zi + ci or x * invN - 1.5 into FMA and flip boundary pixels relative to the non-FMA oracle."
+    }
+  ],
+  "rationale": "iteratePixel executes the exact 50 IEEE-754 escape checks with correct MSB-first bit packing and trailing zero-padding, and matches the oracle on x86-64 SSE2. The main residual risk is that build_lean.py omits -ffp-contract=off under -O2, enabling FMA contraction on FMA-capable targets like aarch64.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "a752aa536546d842c3ed26675f527c56277b335dc4062a91207277a64d0e4ccf"
+}

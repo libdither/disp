@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:java:jdk:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 56,
+      "summary": "Negative argv[1] silently falls back to default N=100 instead of emitting empty output (positive N is specified)."
+    }
+  ],
+  "rationale": "Implements the linked filter-stage sieve cleanly without sqrt shortcuts and matches oracle output including N=0 and BENCH_ITERS. 32-bit int candidate overflow is unreachable in O(N^2) time.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "6368d0563fffbaa3ac7d77be0c39e85a43843c77c692931468075cdad7ba6970"
+}

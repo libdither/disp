@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:disp:disp:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.999,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 62,
+      "summary": "Only LF is skipped. Input >x\\r\\nAC\\r\\n produces >x\\r\\n\\rGT\\n instead of >x\\r\\nGT\\n."
+    }
+  ],
+  "rationale": "The complement table and wrapping agree on LF-only records. The compiled CRLF example retained a carriage return in the reversed sequence despite the explicit requirement to ignore it.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "8db49adec4671b3dce858e93f722d6e11a7ece25564563f0df9f245a12cd5729"
+}

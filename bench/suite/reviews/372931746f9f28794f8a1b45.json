@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:rust:rustc:opt:strict-algo",
+  "p_defect": 0.048,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Each count is initialized before use and the permutation loop terminates by carry. Even if the optimized u64 counter wraps at 21!, only parity is consumed and it is preserved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "4249ba0f21d963e065001c5e3283f9ba64ac0c5409fe3d0a9296ace636ceb9ba"
+}

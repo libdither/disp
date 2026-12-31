@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 35,
+      "summary": "N=2147483647 makes max_depth + 1 overflow signed int before any allocation. UBSan confirmed this overflow at N=2147483647."
+    }
+  ],
+  "rationale": "Unique ownership releases each tree and traversal visits both children. The signed depth increment fails before tree construction at the int boundary.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "6758eb33962492df588578162e9dc800236ec1504dfc3ba1d3968a4641b9c07a"
+}

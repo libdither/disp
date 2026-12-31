@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 18,
+      "summary": "32-bit signed int 'checksum' (and 'permCount' at line 19) overflows for large N (permCount wraps at N >= 13 though bit-0 parity survives two's-complement wrap; checksum overflows int32 around N >= 14-15)."
+    }
+  ],
+  "rationale": "Permutation schedule, prefix flipping, N=1/N=2 edge cases, and output formatting match the oracle exactly. The main risk is using 32-bit int rather than 64-bit long for checksum accumulation.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "8f9997dfe910bca91e99337f35c30f0db4374cae969350b8e5ffca4c19255f17"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:zig:zig:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Open-addressed 64-bit hash table with proper errdefer cleanup, safe <70% load factor growth, exact half-up percentage rounding, and guarded short-sequence denominators. vals slots are only read after keys[idx] matches a written key, so no uninitialized reads occur.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "b6dd8c8077fdc5c30bbca8fefd66cc7e4cd5147b015160e3509ba73054161364"
+}

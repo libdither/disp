@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:node:node:opt:strict-algo",
+  "p_defect": 0.26,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.26,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 388,
+      "summary": "At N=134212321 the exact generated sum is 9007199427683309, an odd integer above 2^53. A double cannot represent it even though it fits uint64. This is an arithmetic bound, not a full-size run."
+    }
+  ],
+  "rationale": "The writer emits only its initialized prefix and the split FNV arithmetic matches the reference. The integer sum uses binary64, which limits exactness on hypothetical very large inputs. The required AST and buffers make this a high-memory case.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "df60924474ffdff0497565687f3bace476a7c17a390fdedbd58e6fb6a17670b4"
+}

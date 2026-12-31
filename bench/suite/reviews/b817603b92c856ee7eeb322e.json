@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:julia:julia:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 179,
+      "summary": "k and k2 = 2*k + 1 use UInt32, which would wrap if k >= 2^31 (infeasible in practice)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 279,
+      "summary": "Whitespace-only ARGS[1] fails parse(Int, ARGS[1]) instead of defaulting to 30."
+    }
+  ],
+  "rationale": "Pure-Julia base-2^32 arbitrary-precision Gibbons spigot with exact quotient correction loops, sound signed-accumulator elimination (acc = 10*(rem - 3*num)), and correct 10-digit line padding. Zero libgmp/C-FFI usage.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "d7e970f60c3b5bd8e8a3d465b10ed3645b2645168b54f39efc77d0d175005e7b"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 45,
+      "summary": "Unchecked 'read s :: Int' throws on empty argv[1], whereas the oracle defaults empty/whitespace args to 200."
+    }
+  ],
+  "rationale": "Sets stdout to binary mode, uses strict IEEE-754 Double arithmetic under GHC native codegen without FMA contraction, and matches the oracle's 50 escape checks and MSB-first packing exactly. Minor gap only on empty argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "2fb0991a92b2b91616427d57e6af0f980386dd63f3148a617f3cdaa29b5c9208"
+}

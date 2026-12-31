@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rust:rustc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 35,
+      "summary": "Out-of-contract N=0 produces 0.0 / 0.0 and prints NaN."
+    }
+  ],
+  "rationale": "Safe Rust implementation matching the oracle's exact IEEE-754 f64 matrix-vector multiplication order and 9-decimal formatting. Sound for all valid positive N on 64-bit targets.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "e49f2931297951f5f2b35717ebf1c46a9ac884d0faac394eabbe479549b0a8e7"
+}

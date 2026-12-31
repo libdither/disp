@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:c:gcc:opt:strict-algo",
+  "p_defect": 0.17,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.17,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "An argument exceeding INT_MAX is outside the range of atoi, which has undefined behavior on unrepresentable results."
+    }
+  ],
+  "rationale": "The initial zero check is harmless and the final check includes iterate fifty. Streaming individual bytes avoids an overflow-prone row size calculation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "3903b916f0d02b83a8b20c3f68775999ed80e39637220ef9fe7b3d3ce412f8d1"
+}

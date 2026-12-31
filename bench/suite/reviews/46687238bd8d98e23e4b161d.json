@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:julia:julia:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.986,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "UInt64 multiplication and logical shifts implement the required wraparound and rotation. The root starts at index zero and verification separately checks the stored children. Depths 0, 1 and 10 matched both oracle fields.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "891350f6b07619d5c8f752fc3c4a8eb48c71acaab378f93a433acde0977a583e"
+}

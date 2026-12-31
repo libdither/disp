@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:julia:julia:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 183,
+      "summary": "sub4 rescans to end-of-buffer on every unmatched '<' when no closing '>' exists (lines 181-194), giving O(N^2) worst-case time instead of the spec's linear-time substitution pass."
+    }
+  ],
+  "rationale": "Exact 3-bit rolling window variant matcher with non-overlapping next_allowed tracking, exact header/newline stripping, safe 1.5x+4 ping-pong buffer sizing, and exact substitution outputs. Minor worst-case quadratic behavior in sub4 on inputs with many unclosed '<'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "87376125d28231de0b0bf8a9776021e8a7f2405d4b6d1612056df8ab3b9ea5f5"
+}

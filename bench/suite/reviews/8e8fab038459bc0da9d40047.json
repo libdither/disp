@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:rust:rustc:opt:idiomatic-safe",
+  "p_defect": 0.048,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Inclusive reversal and rotation match the oracle schedule. Sign alternation also covers the identity permutation and n=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "fannkuchredux",
+  "track": "idiomatic-safe",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "46ae2836930b27069744941e1cec7094a35bedb8bcf9c06af8afa1c4e333e900"
+}

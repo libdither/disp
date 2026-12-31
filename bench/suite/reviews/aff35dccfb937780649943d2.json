@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:zig:zig:opt:idiomatic-safe",
+  "p_defect": 0.27,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.27,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 113,
+      "summary": "FP reassociation vs oracle: subScaled(d, bj.mass * mag) and addScaled(d, bi.mass * mag) evaluate d * (mass * mag) instead of the oracle's (d * mass) * mag, introducing accumulating IEEE-754 drift at larger N."
+    }
+  ],
+  "rationale": "Clean Zig Vec3 implementation with exact CLBG constants and no memory issues, but pre-multiplying mass * mag reassociates floating-point multiplication relative to the oracle and drifts at large step counts.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "nbody",
+  "track": "idiomatic-safe",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "bfbc17f8edcc26db7bf93c9db48630e6cacf48b7f48b8d8455635ecaa84370bf"
+}

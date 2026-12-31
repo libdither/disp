@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 245,
+      "summary": "Unchecked 'read s :: Int64' throws if argv[1] is an empty string."
+    }
+  ],
+  "rationale": "Faithful ByteString generator, recursive-descent parser preserving key order, Word64 node/int walk, canonical ByteString serializer, roundtrip equality check, and FNV-1a 64-bit hash matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "742ba80968a2a18974c8bea5e477d3143a6641076e16feefe526d49f554c8814"
+}

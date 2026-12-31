@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:disp:disp:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 131,
+      "summary": "For 9684 A bases out of 32000, binary64 division puts 30.2625 just below the tie. The executable prints 30.262 instead of the required integer half-up result 30.263."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 94,
+      "summary": "Above 262144 bases, the 12- and 18-mer passes insert only windows sharing the requested prefix. The strict algorithm requires counting all windows before lookup."
+    }
+  ],
+  "rationale": "The compiled program disagreed with the oracle on the A percentage for FASTA generated at N=6400. Separately, the capped hash table changes the required work for long sequences even when the five reported query counts stay correct.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "9cd74ec2c2dc2f61df7073a001250b7f71d50988e19b4fb9606bc9d604b99103"
+}

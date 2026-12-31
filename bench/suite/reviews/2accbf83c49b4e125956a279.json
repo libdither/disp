@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.013,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 64-bit runtime can represent every masked value and high state word as an OCaml int. Reusing the tail slot and moving it to the front preserves the list and the Int64 checksum matched through repeated evictions.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "05d8771ba86b7b9f7990bf07dfbf873086fe1cbed3d7a014c13f8b44f9f2ffe7"
+}

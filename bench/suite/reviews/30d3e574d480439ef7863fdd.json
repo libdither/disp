@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.028,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "BigInteger handles the signed elimination and growing products. After the guard, the remainder plus numerator test is equivalent to comparing both floor quotients, and partial lines have the required padding.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "5d29eef95193767f2e09a873ea5a67a621e5a68f225f9fa56ee8717ab062d1d9"
+}

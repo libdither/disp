@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:python:cpython:opt:strict-algo",
+  "p_defect": 0.25,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 31,
+      "summary": "extract_three checks for CR/LF before '>' (lines 27, 45) but only searches for b'\\n' to terminate the '>THREE' header line, missing bare-CR line endings handled by the oracle's data.splitlines()."
+    }
+  ],
+  "rationale": "Exact 2-bit rolling k-mer counts, arbitrary-precision half-up percentages, and sorting on LF/CRLF FASTA inputs. Shares the bare-CR '>THREE' header scanning gap relative to the oracle's splitlines().",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "1a0e68076170ff22e8f63738566d876dca33d0da30f20a10ed6f32b7892a4774"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The masks distinguish exact stems from one-base variants, resetting on ambiguous bytes. The header scan retains an unterminated final header and each substitution consumes matches from left to right. Tests covering every DNA eight-mer, overlapping matches, CRLF and empty input matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "23db3aca8b7f0585c86d12c557b606dd43fd0c044589525d3e607a364ce7d196"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:julia:julia:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "A whitespace-only argument reaches parse(Int, ...) and fails. The oracle strips whitespace and uses 200."
+    }
+  ],
+  "rationale": "Julia uses 49 updates from the first iterate and then tests its norm, giving the required 50 checks. Binary output matched at widths 1, 9, 200 and 201, with a discrepancy only for a whitespace argument.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "5a0685631292b1859f5150543ec2fa013b7ae4ed4fbe65c17881e47bdc492641"
+}

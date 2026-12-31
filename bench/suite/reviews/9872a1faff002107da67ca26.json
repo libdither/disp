@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:go:go:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "I compared the reciprocal multiplication and inclusive cutoff against both oracle tables for all 139968 states and found no selection difference. The same seed is carried across sections, and the repeated ALU and 60-byte wrapping match.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "f58d5fff40627a2e0f230fc24858a2ea0e04e6e128edae04a5aa2a5bf9420819"
+}

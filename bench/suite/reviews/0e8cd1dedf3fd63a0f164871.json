@@ -1,0 +1,24 @@
+{
+  "case_id": "coro:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.013,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Each emitted head wraps the remaining lazy stream in a new divisibility filter. The builder emits one line per prime and terminates exactly at the requested count, including a single prime.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "e151ef8492b60f383642b7f3c3f3fa0c015a33ef6cf54cb8fe0a555ac7719ca5"
+}

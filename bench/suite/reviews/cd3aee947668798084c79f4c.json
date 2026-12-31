@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:go:go:opt:strict-algo",
+  "p_defect": 0.25,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 11,
+      "severity": "low",
+      "summary": "The triangular product uses Go int on amd64. At N=1518500251 the last diagonal has s=3037000500, so s \u00d7 (s+1) exceeds 2^63-1 before halving. This requires an impractically large quadratic run."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 11,
+      "severity": "medium",
+      "summary": "On a 32-bit Go target the same intermediate first overflows at N=23172. The tested 64-bit target is unaffected at that size."
+    }
+  ],
+  "rationale": "Explicit float64 conversions separate multiplication from addition in both products and the two dot sums. The denominator has a finite-width product before division, far beyond the tested range on this host.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "7052b69c1efaf001cc54413813b5de27336376b1632fa536dc107e1bf22a529d"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:lua:luajit:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 54,
+      "summary": "Whitespace-only arg[1] crashes math.floor(tonumber(raw)) on nil instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Exact 1-based indexing translation of A(i,j) and A^T(i,j) with exact IEEE-754 f64 operations, 10 power iterations, and %.9f formatting matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "94f8445e42ad8ade9670c55a431b733bcc78ff4c8d4954a379f7e890ab31dbf5"
+}

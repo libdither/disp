@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:d:dmd:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "to!int(args[1]) throws ConvException if passed an empty string argument instead of defaulting to 10."
+    }
+  ],
+  "rationale": "The @safe GC-allocated class Node tree implementation mirrors the oracle's recursive construction and traversal using 64-bit long accumulators. Aside from throwing on an empty argument string, there are no UB or semantic hazards.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "55c43ed6117e5e14901eee8bb1785534ea3b88939278cb32908105e0cab2420a"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:lean4:lean:opt:strict-algo",
+  "p_defect": 0.31,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.31,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 38,
+      "summary": "After 4294967295 the UInt32 candidate wraps to zero, which is filtered, and then one, which passes every stage and is incorrectly emitted as a prime."
+    }
+  ],
+  "rationale": "The array links implement the required filter order and each active stage has a valid index. The number of requested primes uses Nat, while the candidate and stage values have a finite range. Only very large requests expose that difference.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "0bd34ca6003b8726be23970cf1eee3c021bbf2e68496a437117a8bd0c15d4e0d"
+}

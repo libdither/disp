@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:disp:disp:opt:strict-algo",
+  "p_defect": 0.3,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.3,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 16,
+      "summary": "row_sum_A computes src[idx] / float(d) instead of the oracle's (1.0 / d) * src[idx]; verified to cause 1-ULP (2.22e-16) bit-level differences on 7 of 14 tested N values (e.g., N=3, 7, 20), which combined with Bytes.fmt_f64 half-up rounding (line 66) risks a 9th-decimal mismatch near half-way boundaries."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "Empty argv[1]=\"\" parses as 0 instead of default 100, and N=0 evaluates 0.0 / 0.0 producing \"NaN\\n\"."
+    }
+  ],
+  "rationale": "The incremental triangular-number recurrences for A and A^T are algebraically exact, and output strings match across tested sizes up to N=500. However, replacing (1.0 / d) * u[j] with u[j] / d alters IEEE-754 rounding by 1 ULP on many N values, creating a small residual risk of 9th-decimal divergence alongside half-up formatting.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "888847c12e4368066f2366e93ea728ef0aaf2eeca60fbb29daa14890af4666c3"
+}

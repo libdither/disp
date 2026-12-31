@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:d:dmd:opt:strict-algo",
+  "p_defect": 0.15,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.1,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 248,
+      "summary": "A final >X with no LF is discarded, while the oracle requires a terminating LF for header removal and counts those bytes."
+    }
+  ],
+  "rationale": "The end-index cutoff prevents overlap and buffer B covers the maximum expansion. Stripping an unterminated header differs from the regex oracle outside generated streams.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "6a303cca6bc38789f5b45f585f9bdbba6b5e3517276787c3bb06742dd6c711ab"
+}

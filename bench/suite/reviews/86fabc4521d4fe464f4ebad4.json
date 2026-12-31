@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:disp:disp:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.1,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "The oracle rounds 1/d before multiplying by the vector element. Directly dividing the element by d can differ by one rounding unit."
+    }
+  ],
+  "rationale": "The denominator increments correctly implement both matrix orientations and the ten pairs of power iterations. Dividing each element directly can change intermediate binary64 values, though I found no specific nine-decimal output failure.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "888847c12e4368066f2366e93ea728ef0aaf2eeca60fbb29daa14890af4666c3"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:d:dmd:opt:strict-algo",
+  "p_defect": 0.048,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The prefix is copied before reversal and all rotations stop before r reaches an invalid index. The single-element permutation exits with zero checksum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "cf61811c53985ed30092238fcfbe0a69886398d12bbd9204f60d17fc79b14eb8"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:julia:julia:opt:strict-algo",
+  "p_defect": 0.65,
+  "confidence": 0.95,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.5,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.65,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 58,
+      "summary": "Header end scan searches for '\\n' before checking '\\r' (lines 58-64); on bare-CR FASTA inputs followed later by a '\\n' (e.g. '>H1\\rACGT\\r>H2\\rTGCA\\n'), h_end swallows the sequence and next header verbatim instead of breaking at '\\r' like the oracle's splitlines(keepends=True)."
+    }
+  ],
+  "rationale": "Complement table, 60-byte wrapping, and LF/CRLF handling are exact, and buffer sizing is safe. However, bare-CR ('\\r') FASTA headers are misparsed whenever a '\\n' appears anywhere later in the input, silently failing to reverse-complement affected sections.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "ade980bbb91f508a804a2d00ab1d5e00f8e5809c9c638f6170cc14519b72d147"
+}

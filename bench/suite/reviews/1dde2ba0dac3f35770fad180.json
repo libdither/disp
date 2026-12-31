@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:node:node:opt:strict-algo",
+  "p_defect": 0.38,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.38,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 47,
+      "summary": "Empty-string argv[2] (\"\") parses to NaN, propagating NaN into stretchDepth."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 9,
+      "summary": "makeTree checks depth === 0 rather than depth <= 0, so NaN (or negative depth) triggers unbounded recursion and a RangeError stack overflow."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 35,
+      "summary": "1 << (maxDepth - depth + minDepth) uses a 32-bit signed shift that wraps at maxDepth >= 31."
+    }
+  ],
+  "rationale": "Core TreeNode allocation, traversal, and CLBG formatting are exact for valid N >= 0. An empty-string CLI argument produces NaN and crashes via infinite recursion in makeTree because the base case tests strict equality with 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "0d0de8fbd56d0d78b37bb1584bf4115ae28dcf2ea5c590bc73e644952f6e3d5d"
+}

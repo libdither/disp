@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:rust:rustc:opt:idiomatic-safe",
+  "p_defect": 0.3,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.29,
+    "edge_cases": 0.27,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "For N=2^34 the image length is 2^65 bytes. With sufficient coordinate storage the size multiplication wraps in optimized Rust, although Vec growth remains checked."
+    }
+  ],
+  "rationale": "The coordinate table and chunk padding agree with the reference and the pixel loop checks the correct fifty values. Whole-image sizing has a limit far above realistic outputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "mandelbrot",
+  "track": "idiomatic-safe",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "8e67ffd0b24af4aaa96a5fafffb0ebd6c160dfb306c63daae26cd7b3bb6bf997"
+}

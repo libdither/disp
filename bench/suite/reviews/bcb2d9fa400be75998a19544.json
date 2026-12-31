@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:zig:zig:opt:strict-algo",
+  "p_defect": 0.92,
+  "confidence": 0.94,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.92,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 132,
+      "summary": "Heap use-after-free in setSubMag when out aliases b (called from addScaledPos at line 180 as setSubMag(self, allocator, scratch, self)): const bl = b.limbs.items is captured before line 135's out.limbs.resize(allocator, n); whenever self.limbs.capacity < scratch.limbs.items.len, resize reallocates and frees the old buffer, leaving bl dangling when read on line 142."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 279,
+      "summary": "u32 k2 = k * 2 + 1 traps in -OReleaseSafe only above ~6.4e8 digits."
+    }
+  ],
+  "rationale": "Contains a real heap use-after-free bug in BigInt.setSubMag: when called with out == b on line 180 (whenever acc < den * d3 and acc needs to grow to scratch's limb count), resizing out.limbs can reallocate and free the backing buffer while the cached slice bl captured at line 132 is still read on line 142. This triggers undefined behavior / corrupted digits as soon as a sign-flipping subtraction crosses an ArrayList capacity boundary.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "cbd31189de1fb40632f92e06d34a643244f3741df4ce7162e0609d87b2812d53"
+}

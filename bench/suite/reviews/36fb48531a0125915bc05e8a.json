@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:go:go:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Clean O(1) array-backed LRU with exact uint64 LCG/FNV-1a arithmetic, proper tail eviction and head relinking, and exact '%016x' output. No defects found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "6ad8828df539f0a866e720d622293a988cb68596fe6f0afe624ef9454947b3d8"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 390,
+      "severity": "medium",
+      "summary": "At N=19173961 the capacity expression reaches 2147483664 and wraps negative, dropping the initial allocation to 32. At N=25000000 even the compact document exceeds signed 32-bit indexing."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 75,
+      "severity": "medium",
+      "summary": "Single-byte growth doubles a signed array length without checking overflow. Any full buffer of at least 2^30 bytes takes a negative size on this path."
+    }
+  ],
+  "rationale": "The hand-written parser preserves field order and checks exact roundtrip bytes before hashing. The generated ASCII subset passes, but the signed buffer lengths limit valid large inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "37e2208f39350a4ea817c60af2c30335b21105bf8e879f97e2bebca555cd9816"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:c:gcc:opt:idiomatic-safe",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 5,
+      "summary": "atoi(argv[1]) returns 0 on an empty string argument and exits 1 instead of defaulting to 200; (n + 7) / 8 at line 10 would overflow 32-bit int only for n > INT_MAX - 7."
+    }
+  ],
+  "rationale": "Compiled with -ffp-contract=off, performs the exact 50 IEEE-754 f64 checks matching the oracle (including the post-loop z_50 check), packs MSB-first rows with zero-padded trailing bits, and checks malloc and fwrite. Sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "mandelbrot",
+  "track": "idiomatic-safe",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "82c84dfdbd389eeda822eee5c5e5c1eeb000de0c83e92ca98e0de0a1e498f200"
+}

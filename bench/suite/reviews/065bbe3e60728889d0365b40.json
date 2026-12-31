@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:rust:rustc:opt:idiomatic-safe",
+  "p_defect": 0.995,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 29,
+      "summary": "N=31 builds a depth-32 stretch tree with 2^33-1 nodes. Index u32::MAX collides with NONE and subsequent casts reuse earlier slots."
+    }
+  ],
+  "rationale": "The vector keeps indices stable across reallocations only while each index fits u32. The sentinel consumes one of those values.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "binarytrees",
+  "track": "idiomatic-safe",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "8e1b413b6582e33631da9bf48623329837d9b2a74a9431f07fc09eefc695861b"
+}

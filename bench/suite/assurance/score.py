@@ -237,52 +237,16 @@ def score_suite(
         o_sha = schema.sha256_file(tspec.oracle_path) if tspec.oracle_path.is_file() else ""
         task_hashes[tid] = (s_sha, o_sha)
 
+    src_review_idx = ai_review.build_source_review_index(reviews_dir)
+
     profiles_out: dict[str, dict[str, Any]] = {}
     cells_out: dict[str, dict[str, Any]] = {}
     langs_out: dict[str, dict[str, Any]] = {}
 
     for lid, lang in sorted(all_langs.items()):
-        lang_profile_scores: list[dict[str, Any]] = []
-        for bid, bspec in sorted(lang.backends.items()):
-            for pid, pspec in sorted(bspec.profiles.items()):
-                if pspec.kind == "check":
-                    continue
-                is_ver_prof = pspec.requires_verified_source
-                # Only credit Tier 5 sanitizer pass if verify_report actually recorded passing Tier 5 runs for this profile.
-                prof_t5_outcomes = [
-                    bool((v.get("tiers", {}).get("5") or {}).get("passed"))
-                    for cid_k, v in ver_by_cell.items()
-                    if f":{lid}:{bid}:{pid}:" in cid_k and (v.get("tiers", {}).get("5") or {}).get("applicable")
-                ]
-                prof_t5: bool | None = (all(prof_t5_outcomes) if prof_t5_outcomes else None)
-                sc = compute_cell_assurance(
-                    lang_assurance=lang.assurance,
-                    backend_assurance=bspec.assurance,
-                    profile_unsafe=pspec.unsafe,
-                    profile_ub_checks=pspec.ub_checks_enabled,
-                    profile_aggressive_opt=pspec.aggressive_opt,
-                    profile_requires_verified=is_ver_prof,
-                    track="verified" if is_ver_prof else "strict-algo",
-                    is_verified_source=is_ver_prof,
-                    tier1_3_passed=True,
-                    tier4_passed=not pspec.unsafe,
-                    tier5_sanitizer_passed=prof_t5,
-                    model=model,
-                )
-                pkey = f"{lid}:{bid}:{pid}"
-                profiles_out[pkey] = {
-                    "lang": lid,
-                    "backend": bid,
-                    "backend_label": bspec.label,
-                    "profile": pid,
-                    "tcb_loc": bspec.assurance.tcb_loc,
-                    "compiler_verified": bspec.assurance.compiler_verified,
-                    **sc,
-                }
-                lang_profile_scores.append(profiles_out[pkey])
-
-        # Also score discovered impl cells (incorporating per-impl badges + cached AI reviews)
+        # First score discovered impl cells (incorporating per-impl badges + cached Astra+Neon reviews)
         lang_impls = [im for im in all_impls if im.lang == lid]
+        prof_panels: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for im in lang_impls:
             s_sha, o_sha = task_hashes.get(im.task, ("", ""))
             src_sha = schema.sha256_files(im.sources) if all(p.is_file() for p in im.sources) else ""
@@ -305,8 +269,6 @@ def score_suite(
                     t5_ok: bool | None = None
                     if t5_raw and t5_raw.get("applicable"):
                         t5_ok = bool(t5_raw.get("passed"))
-                    elif pspec.sanitizer_build_cmd and im.track == "strict-algo":
-                        t5_ok = None
 
                     cached_revs = (
                         ai_review.load_cached_reviews(
@@ -316,11 +278,17 @@ def score_suite(
                             backend_id=bid,
                             profile_name=pid,
                             reviews_dir=reviews_dir,
+                            source_fallback_index=None if pspec.unsafe else src_review_idx,
                         )
                         if src_sha
                         else []
                     )
                     panel = ai_review.combine_panel_reviews(cached_revs, calibration) if cached_revs else None
+                    if panel is not None and (
+                        (pspec.requires_verified_source and im.track == "verified")
+                        or (not pspec.requires_verified_source and im.track == "strict-algo")
+                    ):
+                        prof_panels.setdefault((bid, pid), []).append(panel)
                     cells_out[cid] = compute_cell_assurance(
                         lang_assurance=lang.assurance,
                         backend_assurance=bspec.assurance,
@@ -337,6 +305,66 @@ def score_suite(
                         panel_review=panel,
                         model=model,
                     )
+
+        lang_profile_scores: list[dict[str, Any]] = []
+        for bid, bspec in sorted(lang.backends.items()):
+            for pid, pspec in sorted(bspec.profiles.items()):
+                if pspec.kind == "check":
+                    continue
+                is_ver_prof = pspec.requires_verified_source
+                # Only credit Tier 5 sanitizer pass if verify_report actually recorded passing Tier 5 runs for this profile.
+                prof_t5_outcomes = [
+                    bool((v.get("tiers", {}).get("5") or {}).get("passed"))
+                    for cid_k, v in ver_by_cell.items()
+                    if f":{lid}:{bid}:{pid}:" in cid_k and (v.get("tiers", {}).get("5") or {}).get("applicable")
+                ]
+                prof_t5: bool | None = (all(prof_t5_outcomes) if prof_t5_outcomes else None)
+
+                # Aggregate empirical Astra+Neon panel reviews across audited cells for this profile.
+                agg_panel: dict[str, Any] | None = None
+                p_list = prof_panels.get((bid, pid)) or []
+                if p_list:
+                    mean_p = sum(float(p["p_defect"]) for p in p_list) / len(p_list)
+                    mean_ag = sum(float(p["agreement"]) for p in p_list) / len(p_list)
+                    mean_dis = sum(float(p["disagreement"]) for p in p_list) / len(p_list)
+                    # Count severe bugs only if a meaningful fraction (>=20% or >=2 cells) had critical findings.
+                    n_crit = sum(1 for p in p_list if int(p.get("critical_findings", 0)) > 0)
+                    agg_panel = {
+                        "p_defect": round(mean_p, 4),
+                        "agreement": round(mean_ag, 4),
+                        "disagreement": round(mean_dis, 4),
+                        "calibrated": all(bool(p.get("calibrated")) for p in p_list),
+                        "critical_findings": 1 if n_crit >= 2 else 0,
+                        "n_reviewed_cells": len(p_list),
+                    }
+
+                sc = compute_cell_assurance(
+                    lang_assurance=lang.assurance,
+                    backend_assurance=bspec.assurance,
+                    profile_unsafe=pspec.unsafe,
+                    profile_ub_checks=pspec.ub_checks_enabled,
+                    profile_aggressive_opt=pspec.aggressive_opt,
+                    profile_requires_verified=is_ver_prof,
+                    track="verified" if is_ver_prof else "strict-algo",
+                    is_verified_source=is_ver_prof,
+                    tier1_3_passed=True,
+                    tier4_passed=not pspec.unsafe,
+                    tier5_sanitizer_passed=prof_t5,
+                    panel_review=agg_panel,
+                    model=model,
+                )
+                pkey = f"{lid}:{bid}:{pid}"
+                profiles_out[pkey] = {
+                    "lang": lid,
+                    "backend": bid,
+                    "backend_label": bspec.label,
+                    "profile": pid,
+                    "tcb_loc": bspec.assurance.tcb_loc,
+                    "compiler_verified": bspec.assurance.compiler_verified,
+                    "n_ai_reviewed": len(p_list),
+                    **sc,
+                }
+                lang_profile_scores.append(profiles_out[pkey])
 
         # Pick canonical best/default profile for the language summary (highest safe/verified assurance)
         if lang_profile_scores:

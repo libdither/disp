@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:d:dmd:opt:idiomatic-safe",
+  "p_defect": 0.3,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.28,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 112,
+      "summary": "FP reassociation vs oracle: computes dmj = s.mass[j] * mag then dx * dmj instead of (dx * mass) * mag, accumulating IEEE-754 drift at larger N."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 130,
+      "summary": "to!long(args[1]) throws ConvException on an empty argument string instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "@safe SoA implementation with exact CLBG constants and energy calculation, but factoring mass * mag reassociates floating-point multiplication relative to the oracle's left-associative expression and drifts at large N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "nbody",
+  "track": "idiomatic-safe",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "456ffa5967879cc4ea459b3c66967d75a9e5488c9a7d2a48e58f0e36caf722aa"
+}

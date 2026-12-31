@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.48,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.48,
+    "edge_cases": 0.47,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 139,
+      "summary": "For N=2^62 the final 5*N count wraps to 2^62 on a 64-bit target, after an impractically large preceding stream."
+    }
+  ],
+  "rationale": "The extended vector covers wraparound lines and the last cumulative entry ends the search. The unbounded input contract exceeds the width of the section length arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "284a71eba2f3127dd3f38bb850d43b73e6ff7a4b91084289b0279a36a6731efc"
+}

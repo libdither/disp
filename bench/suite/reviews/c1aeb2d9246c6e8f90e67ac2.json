@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:d:dmd:opt:strict-algo",
+  "p_defect": 0.987,
+  "confidence": 0.996,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.987,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 46,
+      "summary": "At N=2147483641 the signed int addition n + 7 wraps negative before conversion to size_t, yielding an invalid row size."
+    }
+  ],
+  "rationale": "The escape tests cover iterates one through fifty and the partial byte is left aligned. Row sizing can fail even before rendering starts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "954cc53f22f2f95635499692d0ba2ddf1c9631a48e962ba8722d142fcac1bb27"
+}

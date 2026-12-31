@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:node:node:opt:strict-algo",
+  "p_defect": 0.28,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 54,
+      "summary": "extractThree searches only for byte 10 ('\\n') after '>THREE' despite recognizing '\\r' before '>' (lines 42, 70), skipping the sequence on bare-CR FASTA inputs."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 142,
+      "summary": "Rehash threshold (cap * 7) >>> 3 overflows 32 bits if cap reaches 2^30, and counts uses signed Int32Array (line 110)."
+    }
+  ],
+  "rationale": "Correct 30+6-bit split k-mer encoding (handling 18-mers without 32-bit shift truncation), BigInt half-up percentages, and exact tie-breaking sort on LF/CRLF inputs. Bare-CR '>THREE' headers are misparsed due to scanning only for '\\n'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "a866268ceefa0470cb4a92f76937bdc8792f1ec31adec5d34b49b67dbf9a1d93"
+}

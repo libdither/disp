@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:go:go:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "evalA computes (i+j)*(i+j+1)/2 using platform int, which is 64-bit on 64-bit targets but would overflow 32-bit int at N >= 23171 on 32-bit GOARCH."
+    }
+  ],
+  "rationale": "Explicit float64(...) conversions prevent Go FMA contraction in all dot products, summation order matches the oracle identically, and 64-bit int handles huge N on 64-bit platforms. Clean.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "7052b69c1efaf001cc54413813b5de27336376b1632fa536dc107e1bf22a529d"
+}

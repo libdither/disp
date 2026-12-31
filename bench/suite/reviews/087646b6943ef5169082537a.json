@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:go:go:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.3,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 54,
+      "severity": "high",
+      "summary": "After the last uint32 prime the candidate wraps, 0 is rejected and 1 is emitted. The new divisor 1 then prevents any further progress."
+    },
+    {
+      "category": "spec_fidelity",
+      "line": 35,
+      "severity": "low",
+      "summary": "The linked-stage simulation preserves the data flow, though the strict rule specifically directs Go to use its native channel pipeline."
+    }
+  ],
+  "rationale": "The linked chain checks every preceding prime and streams in a deterministic order. The candidate still has only 32 bits on a 64-bit Go build.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "79279c21852b8062f84b6a1c08369fe4882bc8b0ce7c922ca716138e35b58f48"
+}

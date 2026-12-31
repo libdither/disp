@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:disp:disp:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "The pool size wraps at N=2^63-2. WordBuf bounds semantics then discard stage writes, though a chain of that size cannot fit in memory."
+    }
+  ],
+  "rationale": "Each accepted candidate appends a linked stage, so earlier primes filter first and no square-root shortcut is used. The last link occupies word 2N+1 in a pool of 2N+4 words for ordinary inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "bb145a591247a086e3a56a4cb8b00e512a5eebc700e667256325b151343b180a"
+}

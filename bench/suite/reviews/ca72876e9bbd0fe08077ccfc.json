@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 91,
+      "summary": "String escape parser accepts unrecognized escape characters ('| other -> other') instead of failing (unused on generated JSON)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 295,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1]."
+    }
+  ],
+  "rationale": "Exact JSON generator, recursive-descent AST parser preserving key order, Int64 unsigned sum formatted via '%Lu', roundtrip byte check, and FNV-1a 64-bit hash matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "ab207455d4727a94e9720b1b1a94726abe825a049c468a93b99cfcc578984176"
+}

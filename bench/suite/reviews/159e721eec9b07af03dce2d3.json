@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.017,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The parser reverses its accumulated lists once, restoring the exact insertion order. Word64 hashing and integer totals match the generated records and the final byte comparison rejects a changed roundtrip.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "742ba80968a2a18974c8bea5e477d3143a6641076e16feefe526d49f554c8814"
+}

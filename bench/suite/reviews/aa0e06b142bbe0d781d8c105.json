@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.995,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.995,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 64,
+      "summary": "D=29 is nonnegative but the guard returns failure without producing the root hash or verified count."
+    }
+  ],
+  "rationale": "The vector uses stable integer indices and the depth guard keeps them within int32_t. The explicit depth limit excludes contract inputs independently of available memory.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "23fea76c2b405c3f193eb48d9d9043cdf4af04bd294a0c02e9e7d8b0ba34c500"
+}

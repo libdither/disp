@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:c:gcc:opt:strict-algo",
+  "p_defect": 0.003,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses puts(\"Hello world!\") to emit the exact 13 bytes including LF and exits 0, ignoring CLI arguments. Unchecked puts return value is negligible.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "f4341107e6a87a946d26293ed103cee23482a4871585aea37c7969542502c284"
+}

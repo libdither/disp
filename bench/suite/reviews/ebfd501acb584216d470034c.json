@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:rust:rustc:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "KmerTable stores k-mer counts in Vec<u32> (line 73 wraps silently in release mode if a single k-mer occurs >= 2^32 times, unlike 64-bit counters in the other implementations)."
+    }
+  ],
+  "rationale": "Safe Rust open-addressed hash table with 60% load factor, exact half-up percentage formatting, and safe handling of short/empty sequences. Only the 32-bit k-mer value counter could wrap on multi-gigabyte repetitive inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "452a23294378f7daf8aebcd904265d89b385208bc7e0aebef5f7f7eeda2a6477"
+}

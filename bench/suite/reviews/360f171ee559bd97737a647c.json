@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 166,
+      "summary": "Unchecked 'read s :: Int' throws on empty argv[1], whereas the oracle defaults empty/whitespace args to 1000."
+    }
+  ],
+  "rationale": "All 30 solar-system constants and IEEE-754 operation groupings match the oracle exactly using unboxed STUArray Doubles and no FMA contraction. Handles N=0 cleanly; minor gap only on empty argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "521bec64b2e1efc8ee04e9a851df6b66105b00e301f6d04aedea0d4ef165b380"
+}

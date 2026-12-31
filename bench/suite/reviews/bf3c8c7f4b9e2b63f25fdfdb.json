@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:node:node:opt:strict-algo",
+  "p_defect": 0.38,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.38,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 66,
+      "summary": "Empty-string argv[2] (\"\") passes !== undefined and parses to n = NaN."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 18,
+      "summary": "For n = NaN, new Int32Array(NaN) creates length-0 arrays and while (r !== 1) with r = NaN loops infinitely instead of defaulting to N=7."
+    }
+  ],
+  "rationale": "Exact CLBG fannkuch-redux algorithm using Int32Array buffers for valid N >= 1. However, an empty-string CLI argument yields n = NaN and causes an infinite loop in while (r !== 1).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "473dfd56fa9184ee833e386cd4658b73b37873a463cbfbad4eb0c199b23a74df"
+}

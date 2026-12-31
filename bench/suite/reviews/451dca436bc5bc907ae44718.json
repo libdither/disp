@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:lean4:lean:opt:strict-algo",
+  "p_defect": 0.017,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.016,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 156,
+      "summary": "The build does not explicitly disable contraction in generated C. On an FMA-enabled target the final multiply and subtract could fuse, although no such discrepancy appeared in these runs."
+    }
+  ],
+  "rationale": "The initial body values matched the oracle bit for bit, and the force updates preserve its multiplication order. The integer formatter implements ties to even. The compiled output agreed at zero, 1000 and 136381 steps.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "c06cff6d6552e2fe53ec13663aa587b659cdde573dc2368bb635b0b12d02e913"
+}

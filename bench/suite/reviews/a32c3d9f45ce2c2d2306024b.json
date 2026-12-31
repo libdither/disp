@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:java:jdk:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 54,
+      "summary": "String.format uses HALF_UP rather than round-half-to-even; could theoretically differ by 1e-9 only if sqrt(vBv/vv) lands on an exact binary halfway tie (multiples of 1/1024)."
+    }
+  ],
+  "rationale": "Uses 64-bit long in evalA, strict IEEE-754 double arithmetic with identical summation order to the oracle, and Locale.ROOT formatting. Sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "2d4ac852bac8f04996a3af62e27f70aada5a23da334890b2477c2e2208aca646"
+}

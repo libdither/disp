@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Console.Write includes the explicit LF. The program ignores extra arguments and produced the expected 13 bytes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "00d768737b6f2293f2b3c7233f9aef16ebfc2d56ed5762e04e5bd88f529b055c"
+}

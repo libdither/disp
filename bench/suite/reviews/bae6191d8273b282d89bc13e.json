@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 64,
+      "summary": "depth > 28 cap safely bounds int32_t indices but rejects valid D >= 29; std::atoi(argv[1]) at line 63 maps empty string to 0 instead of 10."
+    }
+  ],
+  "rationale": "Pre-reserves std::vector<Node> and indexes by int32_t (guaranteed <= 2^29-1 by the depth <= 28 check), materializing the full tree before verify_tree. Exact wrapping u64 hash parity with the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "23fea76c2b405c3f193eb48d9d9043cdf4af04bd294a0c02e9e7d8b0ba34c500"
+}
