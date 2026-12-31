@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.014,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The mutation index reverses correctly for the second motif and each pattern tracks its own next legal start. Only pass three can grow the buffer, by at most one byte per two input bytes, which the allocated capacity covers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "c22bf4ac2afaa32d74931404d8d4392e4f9e57c7671b3ca6e3a1e5760e99a194"
+}

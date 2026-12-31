@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:ada:gnat:opt:strict-algo",
+  "p_defect": 0.94,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.93,
+    "edge_cases": 0.91,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 6,
+      "summary": "Natural'Value rejects N=2,147,483,648 before the first operation. Such a run needs only the same 512 cache slots as the default."
+    }
+  ],
+  "rationale": "The direct table, doubly linked updates, modular generator and final hash order are consistent. A 32-bit operation budget limits a fixed-memory algorithm even when its unsigned state remains representable.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "abde9605cf684b67ab6e62c447b514648f1fd82030a12554a03868e629e3b771"
+}

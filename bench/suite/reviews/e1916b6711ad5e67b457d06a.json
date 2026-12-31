@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:elixir:elixir:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Reversing the accumulated pieces restores input order before the backward 60-byte walk, including the partial first fragment. Headers preserve their original line endings, empty sections add no rows and unknown bytes pass through unchanged.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "elixir",
+  "profile": "opt",
+  "source_sha256": "fdc860a26a2a5fe4a0e6b1f62e60c9d641120b726ba9d1bab386eb4d39fb3571"
+}

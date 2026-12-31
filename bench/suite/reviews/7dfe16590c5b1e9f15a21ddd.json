@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:odin:odin:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "os.write(os.stdout, row) ignores returned byte count and error, so short writes or I/O errors are not detected."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 9,
+      "summary": "Unchecked parse_int turns an invalid argv[1] into n = 0, causing 2.0 / f64(n) = +Inf on line 10."
+    }
+  ],
+  "rationale": "Scalar f64 arithmetic matches the oracle's IEEE-754 operations and MSB-first bit packing cleanly (Odin does not auto-contract scalar mul+add into FMA under -o:speed). Only unchecked os.write and invalid-arg parsing present minor edge risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "12c15f8af220a244739d69600067a41d86d7bf87f85c637078e70032623d7f84"
+}

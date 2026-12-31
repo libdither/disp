@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:odin:odin:opt:strict-algo",
+  "p_defect": 0.016,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The compacted output index cannot overtake the unread input and only the selected section contributes bases. Frequency ties use the first remaining key, percentages use i64 and the longest rolling code needs only 36 bits. Missing map entries yield zero.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "b688d3fccea94293be1c608038cf357a012fcb6e1891ef9b91c70cc4cb6b5273"
+}

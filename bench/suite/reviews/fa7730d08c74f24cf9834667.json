@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 41,
+      "summary": "ParseIntAux returns 0 when given a whitespace-only argument (seen == false) instead of falling back to default N=10 as the oracle's arg.strip() check does; leading '-' is also ignored."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 63,
+      "summary": "With --no-verify, (1 as bv64 << shift) as i64 and chk accumulation in i64 silently wrap if maxDepth >= 59 (though unreachable in memory before OOM)."
+    }
+  ],
+  "rationale": "The implementation faithfully constructs recursive heap TreeNode objects and traverses them without closed-form shortcuts, matching the oracle output format and counts across all practical depths. Only minor edge-case discrepancies exist in whitespace-only CLI parsing and unchecked i32/i64 overflow at physically unreachable depths.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "a38053ca88decec5845a87107572dea3b3f5835544fb9df7448a61b8a5b8b73d"
+}

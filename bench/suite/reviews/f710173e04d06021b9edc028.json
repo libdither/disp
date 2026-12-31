@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.89,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.06,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 245,
+      "summary": "Ping-pong buffer capacity cap := clen * 2 + 16 is computed in unchecked i32 under --no-verify and will overflow negative if stripped input exceeds ~1 GiB."
+    }
+  ],
+  "rationale": "Header/newline stripping (including unmatched trailing '>'), 2-bit rolling window variant matching with exact 1-base mutation masks and non-overlapping lastEnd tracking, and all five sequential substitution passes match Python's re semantics accurately. Only unchecked i32 capacity arithmetic at >1 GiB input poses a minor overflow risk.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "f33a53faff81ef47f9b167d64568d73c4fcacbca043dd8c29c60dcb506b50b7b"
+}

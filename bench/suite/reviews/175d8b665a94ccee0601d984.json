@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The two stems differ at more than two positions, so their one-base neighborhoods cannot collide in the lookup table. Each pattern has its own non-overlap boundary, and invalid bases reset the rolling window. The substitution passes preserve case and handle adjacent or unmatched bars like the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "d537494c36cf5020c4128897afa74628bd39aaa43c7c978f34ce0e28d32868ca"
+}

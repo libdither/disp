@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.032,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "For max=59 the depth-four sum would exceed Long.MAX_VALUE at 31*2^59. The required depth-60 stretch tree makes this limit impractical to reach."
+    }
+  ],
+  "rationale": "Both recursive calls allocate fresh child nodes, and the long-lived tree is checked after all temporary trees. Long iteration and traversal counts fix the 32-bit limit for every practical depth.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "4cecd4e468ba2ec6221b398e1f6a742197b81c28ff48fa156fc0e8d15028afa2"
+}

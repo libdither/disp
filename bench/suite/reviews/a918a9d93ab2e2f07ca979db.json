@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The `r`/`count` lazy-reset permutation schedule is mathematically identical to the oracle's CLBG rotation order, handles `n <= 1` cleanly, and executes the exact prefix-reversal flip loop using `Int32Array`. Checksum and flip counts stay far below 2^53 for any computationally feasible N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "a5ce5f7992ce01d2f623275f3454fe1760b9f823197491007418febe87968dda"
+}

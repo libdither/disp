@@ -1,10 +1,16 @@
 fun main(args: Array<String>) = benchmark {
-    var source = generateSequence(2) { it + 1 }.iterator()
+    val filters = IntArray(args.firstOrNull()?.toInt() ?: 100)
+    var stages = 0
+    var candidate = 2
     buildString {
-        repeat(args.firstOrNull()?.toInt() ?: 100) {
-            val prime = source.next()
-            appendLine(prime)
-            source = source.asSequence().filter { it % prime != 0 }.iterator()
+        while (stages < filters.size) {
+            var stage = 0
+            while (stage < stages && candidate % filters[stage] != 0) stage++
+            if (stage == stages) {
+                appendLine(candidate)
+                filters[stages++] = candidate
+            }
+            candidate++
         }
     }
 }

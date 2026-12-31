@@ -1,0 +1,49 @@
+{
+  "case_id": "pidigits:dafny:dafny:verified:verified",
+  "p_defect": 0.72,
+  "confidence": 0.91,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.78
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 45,
+      "summary": "RunSpigot (line 29), its main spigot loop (line 45), and Main (line 94) use decreases * to completely opt out of termination verification on the verified track."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 28,
+      "summary": "RunSpigot has zero functional postconditions and only maintains basic safety invariants (den >= 1, num >= 1, 0 <= col < 10); neither pi-digit correctness nor the rational LFT invariant is formally specified or proved."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 64,
+      "summary": "Instead of proving 0 <= d3 <= 9 from the spigot invariant, the code adds an extra runtime guard (|| d3 > 9) not present in the oracle to satisfy DigitToChar's precondition."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "ParseNatAux stops on the first non-digit character, so leading whitespace in argv[1] yields n=0 instead of parsing the integer."
+    }
+  ],
+  "rationale": "Although the runtime arithmetic matches the oracle using arbitrary-precision int and avoids banned assume/axiom/extern escapes, the formal verification is heavily incomplete for the verified track: termination is explicitly skipped via decreases * across RunSpigot and Main, no functional postconditions exist on RunSpigot, and even the digit range d3 <= 9 is enforced via an extra runtime branch rather than proved.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "pidigits",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "13296e4fdd7292eb04e403c9fec29ee877ae284854bd40bca39ba4f18003f716"
+}

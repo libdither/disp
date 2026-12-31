@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:php:php:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.038,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 22,
+      "summary": "An all-A sequence of 46,116,629,601,126 bases makes the numerator exceed PHP_INT_MAX on 64-bit PHP, promoting it to a float outside intdiv's integer range."
+    }
+  ],
+  "rationale": "The byte string is encoded in place, and each hash contains all valid windows for its query length. The explicit tie comparator and integer quotient match the oracle on 64-bit PHP within the numerator range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "php",
+  "profile": "opt",
+  "source_sha256": "2f580688bc275ed63c21a51746613f78ddba57433252381fcf72110774121e6b"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.09,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 53,
+      "summary": "The positive dimension is narrowed to signed i32 without a bound. N=2147483648 lies outside that type before the arrays are allocated."
+    }
+  ],
+  "rationale": "For representable positive dimensions, the triangular product fits bv64 and the transpose adds the correct row index. The two matrix products, dot products and final rounding follow the oracle in order. The dimension limit affects only exceptionally large inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "716703596d40de43f7167c9e250a17ec52014b6299d26bea78ea7e311ecc8d23"
+}

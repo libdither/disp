@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:dafny:dafny:verified:verified",
+  "p_defect": 0.025,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 97,
+      "summary": "ParseNatAux terminates immediately on any non-digit character, so leading whitespace (e.g. ' 10') parses as 0 (clamped to maxDepth=6) rather than matching Python int(arg)."
+    }
+  ],
+  "rationale": "All core algorithmic properties are formally proved without assume, axiom, extern, or decreases *: MakeTree ensures PerfectTree and exact node count 2^(d+1)-1, CheckTree matches CheckTreeSpec, and Main proves the inner loop sum and termination using unbounded nat arithmetic. The only minor gap is that ParseNatAux does not skip leading whitespace and stdout formatting is outside the proof boundary.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "90dbca16bc8af8a89ba96715cb50a8bf5f1ba8ec8a6762e9482bffb9f74d9924"
+}

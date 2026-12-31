@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The table and section boundaries match the oracle, including CRLF headers and unterminated final sequence lines. Each nonfinal nonempty section already consumes a line ending before the next header, so the extra capacity covers wrapping and a possible missing final LF. Only written bytes are returned.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "0d31c8b3ca9fbc62e2fdf386c7512076edd89e97718cf1bfebab60dc76c40a6b"
+}

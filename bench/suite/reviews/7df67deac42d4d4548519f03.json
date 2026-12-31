@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:scheme:chez:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 45,
+      "summary": "string->number returns #f on empty or whitespace-padded argv[1] instead of defaulting to depth 10."
+    }
+  ],
+  "rationale": "Materializes the full mnode record tree before performing a separate verification pass, using exact arbitrary-precision bitwise/integer operations masked to 64 bits and zero-padded lowercase 16-char hex formatting. Handles D = 0 cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "e659b47339a7353b04657b60a94a9d7aac6a2abb096454782e793460c478ff5d"
+}

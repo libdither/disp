@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:scheme:chez:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 23,
+      "summary": "For N = 0 (outside the N >= 1 contract, though handled by the oracle), (fxvector-ref perm 0) raises an index-out-of-range exception."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 37,
+      "summary": "perm-count uses fx+ and would raise a 61-bit fixnum overflow at N >= 20 instead of flipping a parity bit, though N >= 20 is computationally unreachable."
+    }
+  ],
+  "rationale": "Implements the exact CLBG permutation rotation schedule, prefix flip loop, and alternating-sign checksum, matching N = 1 and N = 2. At optimize-level 2 all fxvector bounds and fixnum checks remain active with no memory UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "44ba2f4179efd58576345c2054741e49cdad1377809be0998b3dd584c24476de"
+}

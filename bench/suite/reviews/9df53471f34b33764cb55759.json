@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:perl:perl:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Perl regexredux implementation removes all regex engine usage in favor of a single-pass 2-bit rolling-window variant matcher with non-overlap tracking and five deterministic linear-time substitution/collapse passes across ping-pong strings. Header/newline stripping matches `>.*\\n|\\n` exactly, including mid-line `>` and final lines without trailing newlines.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "perl",
+  "profile": "opt",
+  "source_sha256": "ce14635df9ee2bf8f798b7f354e741e5fbae51624f587ca858dd33d9310de917"
+}

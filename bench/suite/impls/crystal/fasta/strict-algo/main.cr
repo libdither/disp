@@ -29,11 +29,11 @@ def random_sequence(count, seed, alphabet, probabilities)
   seed
 end
 
-n = ARGV[0]?.try(&.to_i) || 1000
+n = ARGV[0]?.try(&.to_i64) || 1000_i64
 STDOUT.sync = false
 puts ">ONE Homo sapiens alu"
-emit(2 * n) { |i| ALU.byte_at(i % ALU.bytesize) }
+emit(2_i64 * n) { |i| ALU.byte_at(i % ALU.bytesize) }
 puts ">TWO IUB ambiguity codes"
-seed = random_sequence(3 * n, 42, "acgtBDHKMNRSVWY", [0.27, 0.12, 0.12, 0.27] + Array.new(11, 0.02))
+seed = random_sequence(3_i64 * n, 42, "acgtBDHKMNRSVWY", [0.27, 0.12, 0.12, 0.27] + Array.new(11, 0.02))
 puts ">THREE Homo sapiens frequency"
-random_sequence(5 * n, seed, "acgt", [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008])
+random_sequence(5_i64 * n, seed, "acgt", [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008])

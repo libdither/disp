@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The parser copies whole header slices and maps unsigned byte indices through an identity-initialized complement table. It resets the section length at each header and writes exactly one newline after each complete or partial row.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "32657c15168e7b66039c4dc59fe200a4d8e774a5233c4e3aed2037153742608c"
+}

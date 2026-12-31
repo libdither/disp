@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Dart binarytrees implementation genuinely allocates recursive `Node` objects and traverses them recursively with no closed-form shortcut, keeping `longLived` alive across the depth loop. Native 64-bit Dart ints prevent 32-bit overflow on `iters` and `chk`, formatting matches exact CLBG tab-space conventions, and `BENCH_ITERS` is handled properly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "e5edef96f59f2834b1f0a0813715cde87f31dac8706727bf9a3e5edf9f69bba6"
+}

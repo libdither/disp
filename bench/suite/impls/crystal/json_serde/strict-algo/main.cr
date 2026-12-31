@@ -16,7 +16,7 @@ end
 
 # The generated grammar has unescaped ASCII strings and unsigned integers.
 class Parser
-  @pos = 0
+  @pos = 0_i64
 
   def initialize(@input : String)
   end
@@ -119,10 +119,10 @@ def serialize(io, value : Node) : Nil
   end
 end
 
-raw = generate(ARGV[0]?.try(&.to_i) || 50)
+raw = generate(ARGV[0]?.try(&.to_i64) || 50_i64)
 tree = Parser.new(raw).parse
 count, total = walk(tree)
-encoded = String.build { |io| serialize(io, tree) }
+encoded = String.build(raw.bytesize.to_i64) { |io| serialize(io, tree) }
 raise "roundtrip mismatch" unless encoded == raw
 digest = 0xcbf29ce484222325_u64
 encoded.each_byte { |b| digest = (digest ^ b.to_u64) &* 1099511628211_u64 }

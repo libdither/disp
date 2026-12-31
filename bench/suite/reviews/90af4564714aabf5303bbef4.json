@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 42,
+      "summary": "`while value >= limits[i] { i += 1 }` omits an upper-bound guard `i < limits.count - 1`; verified safe across all 139,968 PRNG states because both fixed cumulative tables sum to >= 1.0 > 139967/139968, but fragile if reused with other probability tables."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "The entire ~10.17*N byte output is buffered in a single array rather than streamed, which limits scalability at very large N; negative N also traps at line 28 (`0..<count`)."
+    }
+  ],
+  "rationale": "All three FASTA sections, ALU sequence bytes, PRNG recurrence, cumulative IEEE-754 thresholds (verified exact against the oracle LUT across all 139,968 seeds), and 60-column wrapping match the oracle byte-for-byte. Only minor defensive gaps remain: no explicit upper bound on the linear CDF scan and whole-output memory buffering.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "771d0846f5f54ba3141295f43358e0cd093edf2407a4b45e93009497c21a7ad2"
+}

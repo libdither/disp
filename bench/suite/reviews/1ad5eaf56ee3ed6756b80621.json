@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:ada:gnat:opt:strict-algo",
+  "p_defect": 0.48,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.33,
+    "numeric_overflow_fp": 0.4,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 9,
+      "summary": "The local Filter array needs about 8 bytes per prime on GNAT. At N=1,100,000 it alone exceeds a typical 8 MiB stack if stack-allocated."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 32,
+      "summary": "Positive is 32-bit here. After printing 2,147,483,647 the unconditional increment raises Constraint_Error, even if the quota has been met."
+    }
+  ],
+  "rationale": "The initialized links form a proper ordered sieve, with short-circuit evaluation protecting the null index. Large stage arrays can exhaust the stack, and a signed candidate eventually overflows even if the last requested prime has just been emitted.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "c4041fe35adc0612f2d297bfbb976d80c06288d767ba7e5d2bc82bc6523a2f23"
+}

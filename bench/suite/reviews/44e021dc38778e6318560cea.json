@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Kotlin knucleotide code decodes stdin losslessly with ISO-8859-1, extracts `>THREE` into a flat `ByteArray`, counts 1-mers and 2-mers in direct arrays using stable TimSort (`sortedByDescending`) for lexicographic tie-breaking and `Long` half-up rounding, and populates a full `HashMap<Long, Int>` of rolling 2-bit packed k-mers for every query length before lookup.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "066261ed977676c270f1a68d9eb8902c395177531727f1e6811f36f65a56f0f8"
+}

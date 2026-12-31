@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The scanner isolates the requested FASTA section and encodes the generator's four bases in both cases. The rolling masks cover every overlapping window, and integer half-up rounding and lexical tie breaks match the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "3797801dfddf2ac4154f36399a54e8e7749f464f5ee48a5545b79a836e4712fc"
+}

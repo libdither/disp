@@ -1,0 +1,3 @@
+entry = "Main.ss"
+sources = ["Main.ss"]
+tracks = ["strict-algo"]

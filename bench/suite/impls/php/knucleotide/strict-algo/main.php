@@ -1,23 +1,21 @@
 <?php
 const QUERIES = ['GGT', 'GGTA', 'GGTATT', 'GGTATTTTAATT', 'GGTATTTTAATTTATAGT'];
 
+const CODES = ['A' => 0, 'C' => 1, 'G' => 2, 'T' => 3];
+
 function extract_three(string $data): string {
-    $pos = strpos($data, '>THREE');
-    if ($pos === false) {
-        return '';
+    $collecting = false;
+    $seq = '';
+    for ($pos = 0; $pos < strlen($data); $pos += $len + 1) {
+        $len = strcspn($data, "\r\n", $pos);
+        if ($data[$pos] === '>') {
+            if ($collecting) break;
+            $collecting = substr($data, $pos, 6) === '>THREE';
+        } elseif ($collecting) {
+            $seq .= trim(substr($data, $pos, $len), " \t\v\f");
+        }
     }
-    $nl = strpos($data, "\n", $pos);
-    if ($nl === false) {
-        return '';
-    }
-    $start = $nl + 1;
-    $next = strpos($data, "\n>", $start);
-    if ($next === false) {
-        $chunk = substr($data, $start);
-    } else {
-        $chunk = substr($data, $start, $next - $start);
-    }
-    return strtoupper(str_replace(["\r", "\n", " ", "\t"], '', $chunk));
+    return strtoupper($seq);
 }
 
 function fmt_pct_half_up(int $cnt, int $total): string {
@@ -30,60 +28,47 @@ function solve(string $data): string {
     $n = strlen($seq);
     $out = [];
 
-    $c1 = ['A' => 0, 'C' => 0, 'G' => 0, 'T' => 0];
-    $counts = count_chars($seq, 1);
-    foreach (['A', 'C', 'G', 'T'] as $b) {
-        $c1[$b] = $counts[ord($b)] ?? 0;
+    $single = array_fill(0, 4, 0);
+    $pairs = array_fill(0, 16, 0);
+    $prev = 4;
+    for ($i = 0; $i < $n; $i++) {
+        $base = CODES[$seq[$i]] ?? 4;
+        $seq[$i] = chr($base);
+        if ($base < 4) {
+            $single[$base]++;
+            if ($prev < 4) $pairs[4 * $prev + $base]++;
+        }
+        $prev = $base;
     }
-    $e1 = [];
-    foreach ($c1 as $k => $v) {
-        $e1[] = [$k, $v];
-    }
-    usort($e1, static function ($a, $b) {
-        if ($b[1] !== $a[1]) return $b[1] <=> $a[1];
-        return strcmp($a[0], $b[0]);
-    });
-    $denom1 = $n > 0 ? $n : 1;
-    foreach ($e1 as [$k, $cnt]) {
-        $out[] = "{$k} " . fmt_pct_half_up($cnt, $denom1) . "\n";
-    }
-    $out[] = "\n";
 
-    $c2 = [];
-    foreach (['A', 'C', 'G', 'T'] as $a) {
-        foreach (['A', 'C', 'G', 'T'] as $b) {
-            $c2[$a . $b] = 0;
+    foreach ([$single, $pairs] as $idx => $counts) {
+        $total = max(1, $n - $idx);
+        $keys = array_keys($counts);
+        usort($keys, static fn($a, $b) => ($counts[$b] <=> $counts[$a]) ?: ($a <=> $b));
+        foreach ($keys as $key) {
+            $name = ($idx ? 'ACGT'[$key >> 2] : '') . 'ACGT'[$key & 3];
+            $out[] = "$name " . fmt_pct_half_up($counts[$key], $total) . "\n";
         }
+        $out[] = "\n";
     }
-    $lim = $n - 1;
-    for ($i = 0; $i < $lim; $i++) {
-        $pair = $seq[$i] . $seq[$i + 1];
-        if (isset($c2[$pair])) {
-            $c2[$pair]++;
-        }
-    }
-    $e2 = [];
-    foreach ($c2 as $k => $v) {
-        $e2[] = [$k, $v];
-    }
-    usort($e2, static function ($a, $b) {
-        if ($b[1] !== $a[1]) return $b[1] <=> $a[1];
-        return strcmp($a[0], $b[0]);
-    });
-    $denom2 = $n > 1 ? $n - 1 : 1;
-    foreach ($e2 as [$k, $cnt]) {
-        $out[] = "{$k} " . fmt_pct_half_up($cnt, $denom2) . "\n";
-    }
-    $out[] = "\n";
 
     foreach (QUERIES as $q) {
-        $cnt = 0;
-        $pos = 0;
-        while (($idx = strpos($seq, $q, $pos)) !== false) {
-            $cnt++;
-            $pos = $idx + 1;
+        $k = strlen($q);
+        $mask = (1 << (2 * $k)) - 1;
+        $map = [];
+        $key = $valid = 0;
+        for ($i = 0; $i < $n; $i++) {
+            $base = ord($seq[$i]);
+            if ($base >= 4) {
+                $valid = 0;
+                continue;
+            }
+            $key = (($key << 2) | $base) & $mask;
+            if (++$valid >= $k) $map[$key] = ($map[$key] ?? 0) + 1;
         }
-        $out[] = "{$cnt}\t{$q}\n";
+        $target = 0;
+        foreach (str_split($q) as $c) $target = ($target << 2) | CODES[$c];
+        $out[] = ($map[$target] ?? 0) . "\t$q\n";
     }
 
     return implode('', $out);

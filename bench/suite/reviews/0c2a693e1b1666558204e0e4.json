@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 18,
+      "summary": "ByteBuf.Ensure doubles ncap in unchecked i32 (ncap := ncap * 2); because input and output are buffered completely in memory, exceeding 1 GiB wraps ncap negative and then to 0, causing an infinite loop."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 108,
+      "summary": "Initial output buffer allocation n + 1024 (and FlushSection's (n + 59) / 60 on line 87) uses unchecked i32 under --no-verify and overflows near INT32_MAX."
+    }
+  ],
+  "rationale": "The 256-entry IUB complement table, verbatim header preservation, CRLF/LF stripping, empty-section handling, and 60-character reverse-complement wrapping match the oracle exactly. The main risk is unchecked i32 buffer-doubling overflow (infinite loop above 1 GiB) caused by whole-stream in-memory buffering.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "8fc498b014ffc86bcbb89dc3c4118ad6dfb743761e1208aa58e0b7eb76064d8d"
+}

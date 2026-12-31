@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:odin:odin:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The single string argument contains the exact twelve printable bytes. The standard println appends LF and main has no argument-dependent behavior.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "f78c0865e14ca66883c706e4a2cad8c7d0a4975a9a29c6bb70125ba4851ea2d9"
+}

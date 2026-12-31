@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of defaulting to depth 10."
+    }
+  ],
+  "rationale": "Materializes the full MerkleNode tree (Leaf/Branch) before running a separate verify traversal, matching every u64 constant, rotation, bitmask, and 16-char lowercase hex output of the oracle. Arbitrary-precision BEAM integers eliminate overflow.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "4798d1b676e42a1d75c014e1658a96db4e1638a8b8788dcf263762e5cb2a1c27"
+}

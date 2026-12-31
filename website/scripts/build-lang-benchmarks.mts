@@ -592,7 +592,7 @@ const LANG_META: LangMeta[] = [
   { id: "perl", label: "Perl", family: "scripting", assuranceNote: "Memory-safe, dynamic scripting", suiteLang: "perl", tfbLangs: ["Perl"] },
   { id: "python", label: "Python 3", family: "scripting", assuranceNote: "Memory-safe GC, dynamic scripting (CPython/PyPy)", suiteLang: "python", tfbLangs: ["Python"] },
   { id: "ruby", label: "Ruby", family: "scripting", assuranceNote: "Memory-safe GC, dynamic scripting + YJIT", suiteLang: "ruby", tfbLangs: ["Ruby"] },
-  { id: "dafny", label: "Dafny (Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
+  { id: "dafny", label: "Dafny (Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "SMT-verified language; local strict-algo + Z3-verified tracks, ~500k LOC Z3+Boogie TCB", suiteLang: "dafny" },
   { id: "verus", label: "Verus (Rust+Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
   { id: "lean4", label: "Lean 4", family: "verified", hasFormalVerifier: true, assuranceNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel", suiteLang: "lean4" },
   {

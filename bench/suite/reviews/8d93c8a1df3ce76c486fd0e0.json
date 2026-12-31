@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.21,
+    "edge_cases": 0.23,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 26,
+      "summary": "When k reaches 1,073,741,824, 2*k+1 overflows signed default integer before being passed to scale, despite the wider limb products."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "A 33-digit argument of 31 zeros and 10 becomes 1 in arg, so only one digit is printed."
+    }
+  ],
+  "rationale": "The nonnegative transformed recurrence and remainder test are equivalent to the signed spigot. Subtraction normalizes the high limbs and the output pads correctly. A finite term counter limits the arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "19a4b4588516a978fa157f952a243dd0ec54c0bc8a75f9ce36461e50dc019b6d"
+}

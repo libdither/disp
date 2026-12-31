@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.82,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 30,
+      "summary": "After Int.MAX_VALUE the candidate wraps to Int.MIN_VALUE. All negative values of magnitude at least two have a stored divisor, so -1 becomes the next accepted stage and rejects every subsequent candidate."
+    }
+  ],
+  "rationale": "The iterative arena tests each candidate against successive prime filters until rejection, eliminating recursive iterator depth without a square-root shortcut. The source counter still wraps after the largest positive Int, so a sufficiently long run can accept a negative number and then stall.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "a5772c407a4b1a5cb32c03eebac9e0e92c64e505ac735fe8159c7345ecdaafd7"
+}

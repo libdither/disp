@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.033,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.032,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The body constants, momentum offset, pair order and left-grouped velocity products match the double-precision reference. Positions change only after the pair loop, so zero steps also reproduces the initial energy.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "c4c8e71ec69dae2e60db1dbfb89a653fa341710da977bf49229d589da2d9bc32"
+}

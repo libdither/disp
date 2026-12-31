@@ -2,25 +2,46 @@ defmodule Main do
   @pairs Enum.zip(~c"ABCDGHKMNRSTUVWY", ~c"TVGHCDMKNYSAABWR")
   @complement Map.new(@pairs ++ Enum.map(@pairs, fn {c, v} -> {c + 32, v} end))
 
-  defp section(data) do
-    [header, dna] = :binary.split(data, "\n")
-    seq = :binary.replace(dna, ["\r", "\n"], "", [:global])
+  defp rows(parts) do
+    seq = parts |> Enum.reverse() |> IO.iodata_to_binary()
 
-    rows =
-      for stop <- byte_size(seq)..1//-60 do
-        first = max(0, stop - 60)
-        line = for i <- (stop - 1)..first//-1, do: Map.fetch!(@complement, :binary.at(seq, i))
-        [line, ?\n]
+    for stop <- byte_size(seq)..1//-60 do
+      first = max(0, stop - 60)
+
+      line =
+        for i <- (stop - 1)..first//-1 do
+          c = :binary.at(seq, i)
+          Map.get(@complement, c, c)
+        end
+
+      [line, ?\n]
+    end
+  end
+
+  defp sections("", parts, out), do: Enum.reverse([rows(parts) | out])
+
+  defp sections(data, parts, out) do
+    {size, ending} =
+      case :binary.match(data, ["\r\n", "\r", "\n"]) do
+        :nomatch -> {byte_size(data), 0}
+        match -> match
       end
 
-    [">", header, "\n", rows]
+    <<line::binary-size(^size), eol::binary-size(^ending), rest::binary>> = data
+
+    case line do
+      <<?>, _::binary>> -> sections(rest, [], [[line, eol], rows(parts) | out])
+      _ -> sections(rest, [line | parts], out)
+    end
   end
 
   def main(_) do
-    input = IO.binread(:stdio, :eof)
+    input =
+      case IO.binread(:stdio, :eof) do
+        :eof -> ""
+        data -> data
+      end
 
-    Benchmark.run(fn ->
-      input |> :binary.split(">", [:global, :trim_all]) |> Enum.map(&section/1)
-    end)
+    Benchmark.run(fn -> sections(input, [], []) end)
   end
 end

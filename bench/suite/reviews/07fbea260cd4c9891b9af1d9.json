@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.021,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "The signed verified-node total would become -1 at D=63 instead of the unsigned value 2^64-1. A materialized tree of this size cannot fit the target runtime."
+    }
+  ],
+  "rationale": "The unsigned mix, rotation and child indices match the reference, including a single leaf at depth zero. Verification revisits both stored children and propagates failure before adding their counts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "f003b8fffba042cbe161ab9ea6444331b1431c32651b62bcc1bd2f339f0bb5a3"
+}

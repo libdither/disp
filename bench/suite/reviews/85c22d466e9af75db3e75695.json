@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:ada:gnat:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 22,
+      "summary": "At K=2^31 the factor 2*K+1 exceeds a 32-bit limb. A 64-bit product plus carry can then wrap, and Scale appends at most one carry limb."
+    }
+  ],
+  "rationale": "Storing X as Acc plus three times Num gives the implemented update with correction (K-1)*Num. The remainder test exactly compares the two quotients and the line is reset to spaces. Multiplication assumes a factor fitting one limb.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "4f96dba0c50613150e55f9a55743cea677299f371209ef65540b265d4afc57f8"
+}

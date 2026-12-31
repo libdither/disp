@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Dart regexredux implementation replaces regex library calls with a single-pass 2-bit rolling-window matcher (with non-overlap guards) and five deterministic linear-time substitution/collapse passes over pre-sized ping-pong `Uint8List` buffers. Header/newline stripping matches `>.*\\n|\\n` including edge cases without trailing newlines, and the `3 ~/ 2` buffer sizing is provably sufficient across all five passes.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "f94a3c90edce104b3b254672add690e6efb1f5317847aeb3c99f695daf2bc50f"
+}

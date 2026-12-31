@@ -1,0 +1,5 @@
+entry = "main.ts"
+sources = ["main.ts", "runner.ts"]
+tracks = ["strict-algo"]
+badges = []
+jit_harness = true

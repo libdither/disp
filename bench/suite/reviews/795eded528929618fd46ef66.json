@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:odin:odin:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Reads all of stdin cleanly, safely compacts >THREE bases in place (write cursor n always stays strictly behind read cursor start), breaks ties lexicographically with 64-bit half-up percentages, and counts 2-bit packed k-mers in a map matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "b688d3fccea94293be1c608038cf357a012fcb6e1891ef9b91c70cc4cb6b5273"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "The specified UInt64 sum wraps while the Python oracle uses an unbounded sum. At N = 6100000000 the IDs alone exceed UInt64.max, an extreme oracle discrepancy rather than a violation of the 64-bit rule."
+    }
+  ],
+  "rationale": "The generated grammar needs only unescaped ASCII and unsigned numbers, and ordered pairs preserve object order. The walk excludes keys and booleans from the integer sum, serialization is checked bytewise, and FNV multiplication wraps as required. The only sum discrepancy is beyond the stated unsigned range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "4d490a98b59d79268535e0f1e35f7b68fb21bf0c68f75201fd530c318093c926"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "At N=60 the depth-4 total is 31 \u00d7 2^60, outside the declared unsigned 64-bit range."
+    }
+  ],
+  "rationale": "The implementation builds fresh nodes, retains the long-lived tree and traverses each tree. The declared total has a mathematical limit far beyond feasible tree storage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "3b94e84b1f63211a5e64af44725cee7861d195a65634ab5eded78243d9a4f276"
+}

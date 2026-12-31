@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.995,
+  "confidence": 1.0,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.94,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 245,
+      "summary": "The i32 capacity 2 * clen + 16 exceeds its range at clen=1073741816. FASTA generated with N=110000000 has 1100000000 stripped bytes and fits the input length type."
+    }
+  ],
+  "rationale": "The masks and reverse indexing match all nine patterns across all 65536 possible ACGT windows, and per-pattern endpoints prevent overlapping counts. Both substitution buffers depend on an overflowing capacity even for some inputs whose actual expansion would fit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "f33a53faff81ef47f9b167d64568d73c4fcacbca043dd8c29c60dcb506b50b7b"
+}

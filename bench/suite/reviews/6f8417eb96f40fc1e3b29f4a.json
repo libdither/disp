@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:php:php:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "`($ij * ($ij + 1)) >> 1` (and line 22) relies on 64-bit PHP `int` (standard on 64-bit Linux) and would overflow on 32-bit PHP at large N."
+    }
+  ],
+  "rationale": "The PHP spectralnorm implementation computes exact integer denominators on 64-bit PHP and preserves the oracle's IEEE-754 f64 evaluation order `(1.0 / $denom) * $u[$j]` across all 10 power iterations. CLI default parsing, `BENCH_ITERS` harness, and `%.9f\\n` formatting match the specification.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "php",
+  "profile": "opt",
+  "source_sha256": "0e4264982ed8cd7408554e216eb0f4db5e29b05d178345d6bf30a294fae7be7c"
+}

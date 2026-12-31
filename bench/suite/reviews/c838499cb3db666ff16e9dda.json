@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:odin:odin:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "The depth-4 total at N=59 would exceed i64, but execution first requires materializing a depth-60 tree."
+    }
+  ],
+  "rationale": "Each node starts zeroed, and deferred releases follow the checks of distinct temporary and long-lived trees. The only count limit identified is beyond feasible full-tree storage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "eb2f814e7e86965a081331fbfaf55a7d289242d53301f39cce52b2450be64b7b"
+}

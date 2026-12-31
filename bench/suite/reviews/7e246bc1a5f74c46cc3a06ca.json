@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Both mixing products and the left shifts are masked to 64 bits. Verification recursively checks the stored children and parent hash, with the depth-zero leaf contributing one.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "780ab79701de2887b81a7b8d7492b21eef6697c3bb30b0e71999a9ac74a41e58"
+}

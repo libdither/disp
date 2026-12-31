@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.011,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The extended ALU buffer covers slices crossing the wrap point, and reversing restores chunk and newline order. The adjusted thresholds, character codes and continuous PRNG state agree with the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "e99aa92c804bf45a661358c5a0e34d404897eac520c7845c5bff641bd746b8e9"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The callback returns the exact thirteen-byte ASCII string and ignores all arguments. Both runner paths write stdout once, with optional timing confined to stderr.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "5009d101defff7cbf0f72afc0ba5aa55ce8ed40eb6b6efdfd2c368cdb3f619e1"
+}

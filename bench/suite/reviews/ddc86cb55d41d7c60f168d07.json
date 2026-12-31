@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 61,
+      "summary": "The hand-written parser handles only the generated unescaped-ASCII unsigned-integer grammar (rejecting negative counts if invoked with out-of-contract N < 0), though it terminates cleanly with errors on malformed inputs."
+    }
+  ],
+  "rationale": "The implementation avoids `JSON.parse`/`JSON.stringify`, preserves object key insertion order with `Map`, verifies exact byte-for-byte roundtrip serialization, and uses `BigInt.asUintN(64, ...)` for both `int_sum` and FNV-1a. `Map.forEach` and `Array.forEach` pass values as the first argument to `walk`, matching the oracle's node count and integer sum exactly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "e7fdc779960700630c378112fd09ede590909b050a43e3e8f0cf70635f2a7805"
+}

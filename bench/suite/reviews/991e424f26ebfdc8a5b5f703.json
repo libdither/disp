@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:scheme:chez:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The key and stored value fit the target fixnum vectors, while full-width state and checksum products use masked exact arithmetic. Detach, promotion and eviction maintain the head and tail used by the final traversal.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "bb4f0f679de7ec274ea0f46473b29f73bdc9647ee7ed316d7712ed6aa0e71e08"
+}

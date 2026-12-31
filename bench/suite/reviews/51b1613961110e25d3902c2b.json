@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.1,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "Opens '/dev/stdout' as an unformatted stream, making binary PBM output Linux/Unix-specific."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 34,
+      "summary": "Uses achar/iachar for byte values 128..255, which is processor-dependent in standard Fortran (though 8-bit identity in gfortran)."
+    }
+  ],
+  "rationale": "Compiled with -ffp-contract=off, the real(8) escape-time loop and MSB-first bit packing via ibset match the oracle's IEEE-754 output exactly. Minor portability risks come from opening /dev/stdout and using achar/iachar on high-bit bytes.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "5a2f57fdf69e674f0eeea1d184d3c0dfa8795a2a921763d7babb640e6fc0fa15"
+}

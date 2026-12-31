@@ -47,6 +47,26 @@ defmodule Main do
     Enum.zip_with(@patterns, Tuple.to_list(counts), fn p, {n, _} -> "#{p} #{n}\n" end)
   end
 
+  defp strip(data, out) do
+    case :binary.split(data, "\n") do
+      [line, rest] ->
+        [bases | _] = :binary.split(line, ">")
+        strip(rest, <<out::binary, bases::binary>>)
+
+      [tail] -> <<out::binary, tail::binary>>
+    end
+  end
+
+  defp tags(<<?<, rest::binary>>, out) do
+    case :binary.split(rest, ">") do
+      [_, tail] -> tags(tail, <<out::binary, ?|>>)
+      [_] -> <<out::binary, ?<, rest::binary>>
+    end
+  end
+
+  defp tags(<<c, rest::binary>>, out), do: tags(rest, <<out::binary, c>>)
+  defp tags("", out), do: out
+
   defp bars(<<"|", c, rest::binary>>, out) when c != ?| do
     case :binary.match(rest, "|") do
       {i, 1} -> bars(binary_part(rest, i + 1, byte_size(rest) - i - 1), <<out::binary, ?->>)
@@ -58,20 +78,21 @@ defmodule Main do
   defp bars("", out), do: out
 
   def main(_) do
-    input = IO.binread(:stdio, :eof)
+    input =
+      case IO.binread(:stdio, :eof) do
+        :eof -> ""
+        data -> data
+      end
 
     Benchmark.run(fn ->
-      dna =
-        input |> :binary.split("\n", [:global]) |> Enum.reject(&String.starts_with?(&1, ">"))
-        |> IO.iodata_to_binary()
+      dna = strip(input, "")
 
-      # The only angle-bracketed strings in FASTA are the three replacements.
       final =
         dna
         |> :binary.replace(["tHaN", "tHat"], "<4>", [:global])
         |> :binary.replace(["aND", "caN", "HaD", "HaS", "WaS"], "<3>", [:global])
         |> :binary.replace(["aN", "aS", "at", "BY"], "<2>", [:global])
-        |> :binary.replace(["<4>", "<3>", "<2>"], "|", [:global])
+        |> tags("")
         |> bars("")
 
       [variants(dna), "\n#{byte_size(input)}\n#{byte_size(dna)}\n#{byte_size(final)}\n"]

@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.019,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.014,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The linked maps preserve insertion order, and only parsed integers contribute to the walk sum. The single JVM string reaches its length limit before the 32-bit score product or node counter can overflow, and the checked ASCII round trip feeds an unsigned hash.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "1b678df0f95115a76a7529e3462c0d9b57f37c614f9fa2481d7e25b9e42d6fec"
+}

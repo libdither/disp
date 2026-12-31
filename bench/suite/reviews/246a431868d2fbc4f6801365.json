@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 72,
+      "summary": "The specialized recursive-descent Parser omits EOF bounds checks in `take`, `string`, and the integer scan loop, does not validate full `true`/`false`/`null` tokens or trailing input, and omits JSON escapes/negatives; this is safe only for the self-generated compact grammar verified by the roundtrip check."
+    }
+  ],
+  "rationale": "The implementation satisfies strict-algo with a hand-written recursive-descent JSON parser and canonical serializer preserving Crystal Hash insertion order, exact 64-bit unsigned wrapping `int_sum` (`UInt64` with `&+=`), byte-for-byte roundtrip verification, and exact 64-bit wrapping FNV-1a hashing. All generated payloads for N >= 0 parse and roundtrip accurately. Only minor parser-generality caveats exist outside the generated compact ASCII grammar.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "6b46a07c661e073f5ac7def1b99296af22d10c12a293ce58ef903f8403507057"
+}

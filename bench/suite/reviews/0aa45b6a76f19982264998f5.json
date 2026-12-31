@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:scheme:chez:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "fmt-fixed9 checks (fl< val 0.0), which would drop the minus sign on IEEE-754 -0.0 (unreachable for solar system energies, which are strictly negative around -0.169); finite rounding via exact rationals matches Python's round-half-to-even exactly."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 113,
+      "summary": "The step loop terminates on (fx= s steps), which would not stop on out-of-contract negative steps; empty argv[1] also fails string->number."
+    }
+  ],
+  "rationale": "All orbital constants, solar-mass computation (4.0 * (PI * PI) is bit-identical to (4.0 * PI) * PI since 4.0 is a power of 2), momentum offset, symplectic steps, and energy accumulation match the oracle's IEEE-754 double evaluation order. Exact-rational fmt-fixed9 reproduces Python's %.9f rounding faithfully.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "a6804485054d4f64778ab659e0102540055e9390fb2baf007c2f64c6917d88ee"
+}

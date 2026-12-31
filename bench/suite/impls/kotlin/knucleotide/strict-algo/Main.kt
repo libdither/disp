@@ -1,18 +1,24 @@
 private const val bases = "ACGT"
 
 fun main() {
-    val input = System.`in`.readBytes().decodeToString()
+    val input = System.`in`.readBytes().toString(Charsets.ISO_8859_1)
     benchmark {
         val dna = input.lineSequence().dropWhile { !it.startsWith(">THREE") }.drop(1)
-            .takeWhile { !it.startsWith('>') }.joinToString("")
+            .takeWhile { !it.startsWith('>') }.joinToString("") { it.trim { c -> c == ' ' || c in '\t'..'\r' } }
         val seq = ByteArray(dna.length) { bases.indexOf(dna[it].uppercaseChar()).toByte() }
         buildString {
             for (k in 1..2) {
                 val counts = IntArray(1 shl (2 * k))
                 var code = 0
-                for (i in seq.indices) {
-                    code = ((code shl 2) or seq[i].toInt()) and counts.lastIndex
-                    if (i + 1 >= k) counts[code]++
+                var valid = 0
+                for (base in seq) {
+                    if (base < 0) {
+                        valid = 0
+                        continue
+                    }
+                    valid++
+                    code = ((code shl 2) or base.toInt()) and counts.lastIndex
+                    if (valid >= k) counts[code]++
                 }
                 val total = maxOf(1, seq.size - k + 1)
                 for (key in counts.indices.sortedByDescending { counts[it] }) {
@@ -26,9 +32,15 @@ fun main() {
                 val mask = (1L shl (2 * q.length)) - 1
                 val map = HashMap<Long, Int>()
                 var code = 0L
-                for (i in seq.indices) {
-                    code = ((code shl 2) or seq[i].toLong()) and mask
-                    if (i + 1 >= q.length) map[code] = (map[code] ?: 0) + 1
+                var valid = 0
+                for (base in seq) {
+                    if (base < 0) {
+                        valid = 0
+                        continue
+                    }
+                    valid++
+                    code = ((code shl 2) or base.toLong()) and mask
+                    if (valid >= q.length) map[code] = (map[code] ?: 0) + 1
                 }
                 val key = q.fold(0L) { acc, c -> acc * 4 + bases.indexOf(c) }
                 appendLine("${map[key] ?: 0}\t$q")

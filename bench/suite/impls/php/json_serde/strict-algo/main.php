@@ -17,24 +17,105 @@ function generate_json(int $n): string {
     return implode('', $parts);
 }
 
-function walk_ast(mixed $val): array {
-    if ($val === null || is_bool($val) || is_string($val)) {
-        return [1, 0];
+// The generated grammar uses compact ASCII, unescaped strings and integers.
+final class Parser {
+    private int $pos = 0;
+
+    public function __construct(private string $input) {}
+
+    private function take(string $token): bool {
+        if (substr($this->input, $this->pos, strlen($token)) !== $token) return false;
+        $this->pos += strlen($token);
+        return true;
     }
-    if (is_int($val)) {
-        return [1, $val];
+
+    private function text(): string {
+        if (!$this->take('"')) throw new RuntimeException('expected string');
+        $end = strpos($this->input, '"', $this->pos);
+        if ($end === false) throw new RuntimeException('unterminated string');
+        $s = substr($this->input, $this->pos, $end - $this->pos);
+        $this->pos = $end + 1;
+        return $s;
     }
-    if (is_array($val)) {
-        $cnt = 1;
-        $total = 0;
-        foreach ($val as $v) {
-            [$c, $s] = walk_ast($v);
-            $cnt += $c;
-            $total += $s;
+
+    private function value(): mixed {
+        if ($this->take('{')) {
+            $obj = new stdClass();
+            if ($this->take('}')) return $obj;
+            do {
+                $key = $this->text();
+                if (!$this->take(':')) throw new RuntimeException('expected colon');
+                $obj->$key = $this->value();
+            } while ($this->take(','));
+            if (!$this->take('}')) throw new RuntimeException('expected }');
+            return $obj;
         }
-        return [$cnt, $total];
+        if ($this->take('[')) {
+            $arr = [];
+            if ($this->take(']')) return $arr;
+            do {
+                $arr[] = $this->value();
+            } while ($this->take(','));
+            if (!$this->take(']')) throw new RuntimeException('expected ]');
+            return $arr;
+        }
+        if (($this->input[$this->pos] ?? '') === '"') return $this->text();
+        if ($this->take('true')) return true;
+        if ($this->take('false')) return false;
+        if ($this->take('null')) return null;
+        $len = strspn($this->input, '0123456789', $this->pos);
+        if (!$len) throw new RuntimeException('expected integer');
+        $value = (int)substr($this->input, $this->pos, $len);
+        $this->pos += $len;
+        return $value;
     }
-    throw new RuntimeException('Unsupported JSON value');
+
+    public function parse(): mixed {
+        $ast = $this->value();
+        if ($this->pos !== strlen($this->input)) throw new RuntimeException('trailing input');
+        return $ast;
+    }
+}
+
+// Add in two limbs so PHP never promotes an overflowing signed sum to float.
+function add64(int $a, int $b): int {
+    $lo = ($a & 0xffffffff) + ($b & 0xffffffff);
+    $hi = ($a >> 32) + ($b >> 32) + ($lo >> 32);
+    return ($hi << 32) | ($lo & 0xffffffff);
+}
+
+function walk_ast(mixed $val): array {
+    $count = 1;
+    $sum = is_int($val) ? $val : 0;
+    if (is_array($val) || is_object($val)) {
+        foreach ($val as $child) {
+            [$c, $s] = walk_ast($child);
+            $count += $c;
+            $sum = add64($sum, $s);
+        }
+    }
+    return [$count, $sum];
+}
+
+function serialize_ast(mixed $val, string &$out): void {
+    if (is_array($val) || is_object($val)) {
+        $obj = is_object($val);
+        $out .= $obj ? '{' : '[';
+        $first = true;
+        foreach ($val as $key => $child) {
+            if (!$first) $out .= ',';
+            $first = false;
+            if ($obj) $out .= '"' . $key . '":';
+            serialize_ast($child, $out);
+        }
+        $out .= $obj ? '}' : ']';
+    } elseif (is_string($val)) {
+        $out .= '"' . $val . '"';
+    } elseif (is_bool($val)) {
+        $out .= $val ? 'true' : 'false';
+    } else {
+        $out .= $val === null ? 'null' : (string)$val;
+    }
 }
 
 function fnv1a_64(string $data): array {
@@ -52,14 +133,15 @@ function fnv1a_64(string $data): array {
 
 function solve(int $n): string {
     $raw = generate_json($n);
-    $ast = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+    $ast = (new Parser($raw))->parse();
     [$nodeCount, $intSum] = walk_ast($ast);
-    $reserialized = json_encode($ast, JSON_THROW_ON_ERROR);
+    $reserialized = '';
+    serialize_ast($ast, $reserialized);
     if ($reserialized !== $raw) {
         throw new RuntimeException('roundtrip mismatch');
     }
     [$hh, $hl] = fnv1a_64($reserialized);
-    return sprintf("%d %d %d %08x%08x\n", strlen($reserialized), $nodeCount, $intSum, $hh, $hl);
+    return sprintf("%d %d %u %08x%08x\n", strlen($reserialized), $nodeCount, $intSum, $hh, $hl);
 }
 
 $n = ($argc > 1 && trim($argv[1]) !== '') ? (int)$argv[1] : 50;

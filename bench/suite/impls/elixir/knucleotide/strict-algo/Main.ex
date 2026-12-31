@@ -6,12 +6,25 @@ defmodule Main do
   defp base(c) when c in [?g, ?G], do: 2
   defp base(c) when c in [?t, ?T], do: 3
 
+  defp base(_), do: 4
+
+  defp sequence(input) do
+    input
+    |> :binary.split(["\r", "\n"], [:global])
+    |> Enum.drop_while(&(not String.starts_with?(&1, ">THREE")))
+    |> Enum.drop(1)
+    |> Enum.take_while(&(not String.starts_with?(&1, ">")))
+    |> Enum.map(&String.trim/1)
+    |> IO.iodata_to_binary()
+  end
+
   defp frequencies(seq, k) do
     size = 1 <<< (2 * k)
     total = max(1, byte_size(seq) - k + 1)
 
     {_, _, counts} =
       for <<c <- seq>>, reduce: {0, 0, Tuple.duplicate(0, size)} do
+        {_, _, counts} when c >= 4 -> {0, 0, counts}
         {prev, i, counts} ->
           key = band(prev * 4 + c, size - 1)
           next = if i + 1 >= k, do: put_elem(counts, key, elem(counts, key) + 1), else: counts
@@ -39,6 +52,7 @@ defmodule Main do
 
     {_, _, counts} =
       for <<c <- seq>>, reduce: {0, 0, %{}} do
+        {_, _, counts} when c >= 4 -> {0, 0, counts}
         {prev, i, counts} ->
           key = band(prev * 4 + c, mask)
           next = if i + 1 >= k, do: Map.update(counts, key, 1, &(&1 + 1)), else: counts
@@ -49,13 +63,15 @@ defmodule Main do
   end
 
   def main(_) do
-    input = IO.binread(:stdio, :eof)
+    input =
+      case IO.binread(:stdio, :eof) do
+        :eof -> ""
+        data -> data
+      end
 
     Benchmark.run(fn ->
-      [_, section] = :binary.split(input, ">THREE")
-      [_, body] = :binary.split(section, "\n")
-      [dna | _] = :binary.split(body, ">")
-      seq = for <<c <- dna>>, c not in [?\n, ?\r], into: <<>>, do: <<base(c)>>
+      dna = sequence(input)
+      seq = for <<c <- dna>>, into: <<>>, do: <<base(c)>>
       queries = ["GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT"]
       [frequencies(seq, 1), frequencies(seq, 2), Enum.map(queries, &query(seq, &1))]
     end)

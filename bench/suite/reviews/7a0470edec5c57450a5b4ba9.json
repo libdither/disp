@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses native JS `BigInt` (zero C-FFI) for a 1-to-1 implementation of Gibbons' unbounded spigot matching the oracle. The `num > acc` guard guarantees `tmp > 0n` and `den > 0n` so `BigInt` truncating division `/` equals floor division `//`, and partial final lines are right-padded to width 10 identically.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "896436ad906bcf06bb14d362ffa9438bf7aa4b472cc11a381b09e5b63805bfd5"
+}

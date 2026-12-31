@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 25,
+      "summary": "Loop term index k and scale factor 2*k+1 use 32-bit signed integer, overflowing signed int if k >= 2^30 (far beyond practical runtime)."
+    }
+  ],
+  "rationale": "Uses the exact shifted representation x = acc + 3*num so all base-2^32 limbs stay nonnegative, with clean allocatable array resizing, proper borrow propagation, and Fortran space-padded 10-character output lines.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "19a4b4588516a978fa157f952a243dd0ec54c0bc8a75f9ce36461e50dc019b6d"
+}

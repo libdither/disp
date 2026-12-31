@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:ada:gnat:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.09,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 10,
+      "summary": "Vectors U, V, and Tmp (lines 10-11) are stack-allocated (24*N bytes), risking stack overflow (Storage_Error) at very large N (e.g., N >= 350_000 on an 8 MiB stack)."
+    }
+  ],
+  "rationale": "Uses 64-bit Long_Long_Integer denominators, -ffp-contract=off, and exact matrix/transpose indexing matching the oracle's IEEE-754 evaluation order. The main hazard is stack-allocating three N-element Long_Float arrays instead of heap allocation.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "679cc3c60e90fb45bba33b352913c9caa54692d693fbcac7c74481ee1580af64"
+}

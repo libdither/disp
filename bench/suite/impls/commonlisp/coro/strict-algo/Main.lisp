@@ -1,0 +1,43 @@
+(defstruct (stage (:constructor make-stage (prime prev)))
+  (prime 0 :type fixnum)
+  (prev nil :type (or null stage)))
+
+(defun next-prime (head counter)
+  (declare (type (or null stage) head)
+           (type (simple-array fixnum (1)) counter))
+  (loop
+    (let ((cand (aref counter 0)))
+      (declare (type fixnum cand))
+      (setf (aref counter 0) (1+ cand))
+      (let ((cur head)
+            (ok t))
+        (loop while cur do
+          (when (zerop (rem cand (stage-prime cur)))
+            (setf ok nil)
+            (return))
+          (setf cur (stage-prev cur)))
+        (when ok
+          (return cand))))))
+
+(defun main ()
+  (let* ((arg (second sb-ext:*posix-argv*))
+         (n (if arg (parse-integer arg) 100))
+         (counter (make-array 1 :element-type 'fixnum :initial-element 2))
+         (head nil)
+         (tail nil))
+    (declare (type fixnum n))
+    (with-output-to-string (out)
+      (dotimes (i n)
+        (declare (ignore i))
+        (let ((p (next-prime head counter)))
+          (declare (type fixnum p))
+          (format out "~d~%" p)
+          (let ((st (make-stage p nil)))
+            (if (null head)
+                (setf head st tail st)
+                (progn
+                  (setf (stage-prev tail) st)
+                  (setf tail st))))))
+      (write-string (get-output-stream-string out)))))
+
+(main)

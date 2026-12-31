@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.1,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 276,
+      "summary": "parse_digits returns #(0, pos) when zero digits are present instead of rejecting non-numeric tokens, allowing malformed JSON integers to parse silently as 0."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 361,
+      "summary": "parse_val accepts 't'/'f'/'n' by skipping 4/5/4 bytes without validating the literal spelling ('true'/'false'/'null') or checking remaining buffer length."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 336,
+      "summary": "parse_val calls binary:at(buf, p) without verifying p < len, raising badarg on truncated input; scan_string (line 254) also skips escapes without unescaping/re-escaping."
+    }
+  ],
+  "rationale": "JSON generation, AST walk with 64-bit unsigned int_sum, canonical serialization, roundtrip equality check (panicking on mismatch), and 64-bit FNV-1a match the oracle on all N >= 0. However, the hand-written parser omits digit-presence validation in parse_digits, keyword spelling/bounds checks, and string escape handling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "0f9df89dfeb660bd0c577a6054ef54d3d9894365e9a1662a16d0bc3172369c84"
+}

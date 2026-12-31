@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 28 solar-system constants parse to the exact same IEEE-754 binary64 values as the oracle, momentum offsetting, symplectic Euler updates, and energy summation follow the exact oracle operation order without FMA contraction, and output uses `Locale.ROOT` formatting for deterministic decimal points.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "966a743270cd46d77bc6fe293724ab563d5f3066916246151f1409025a3466e2"
+}

@@ -1,0 +1,55 @@
+{
+  "case_id": "lru:dafny:dafny:verified:verified",
+  "p_defect": 0.993,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.993
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 382,
+      "summary": "Put specifies the new head, value, eviction flag and size bounds, but leaves the surviving keys, their relative order and other values underconstrained. An eviction of the wrong key can meet this contract."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 452,
+      "summary": "The loop bounds the counters without relating them, state or checksum to a reference operation history. Incorrect checksum updates could satisfy every loop invariant."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 487,
+      "summary": "The final traversal proves cursor position in the list but has no invariant for the checksum of the processed prefix."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 421,
+      "summary": "FormatHex16 constrains only the string length. Sixteen incorrect digits would satisfy its postcondition."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 413,
+      "summary": "The wrapper reads +1 as zero, skipping the first operation that the oracle performs."
+    }
+  ],
+  "rationale": "The ghost order and link lemmas establish meaningful representation properties and safe traversal. They leave the full recency policy, counters and printed checksum unproved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "lru",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "ed0859cd0333a97a61551bad2768c340845819b57a10d35d34a0bf9bf8748fac"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.95,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.93,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 17,
+      "summary": "N=2,147,483,648 overflows the default integer read, although the fixed-capacity simulation has no such operation limit."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "The input buffer silently reduces 31 leading zeros followed by 10 to the value 1."
+    }
+  ],
+  "rationale": "The by-value unlink key avoids aliasing the changing tail, and unsigned arithmetic implements the specified wrap. The operation count and loop index are only 32 bits on this profile.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "0a075293bdc421545273a1e1ea4e616de6fd9d94f734fce49b706f95c34950f7"
+}

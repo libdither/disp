@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.24,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 51,
+      "summary": "For N = 5*2^60 the products on lines 47, 49 and 51 all wrap negative. Each range is empty, so the program immediately prints just the three headers."
+    }
+  ],
+  "rationale": "Long counts and chunked output remove the former 32-bit limits, and each iteration rebuilds the probability tables and seed. A sufficiently large positive Long can still make the generator skip all three sections of bases.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "a9a330df070a31df748e4573d096f04bce2a3c41da223f0fdde50869bc842db6"
+}

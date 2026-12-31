@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 16 case-insensitive IUB complement pairs, identity mapping for unmapped bytes, verbatim header echoing, 60-column wrapping, and `\\r`/`\\n` handling match the oracle exactly. Edge cases including empty stdin, bare `\\r`, `\\r\\n`, leading sequence data, and headers without trailing newlines are handled cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "d3d5d55208a9e57bdda315a577b3553fcc074afe9852dca0545d9c96df01eeb7"
+}

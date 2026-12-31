@@ -6,19 +6,6 @@ binmode STDOUT;
 
 my @QUERIES = ('GGT', 'GGTA', 'GGTATT', 'GGTATTTTAATT', 'GGTATTTTAATTTATAGT');
 
-sub extract_three {
-    my ($data) = @_;
-    my $pos = index($data, '>THREE');
-    return '' if $pos < 0;
-    my $nl = index($data, "\n", $pos);
-    return '' if $nl < 0;
-    my $start = $nl + 1;
-    my $next = index($data, "\n>", $start);
-    my $chunk = ($next < 0) ? substr($data, $start) : substr($data, $start, $next - $start);
-    $chunk =~ tr/\r\n \t//d;
-    return uc($chunk);
-}
-
 sub fmt_pct_half_up {
     my ($cnt, $total) = @_;
     my $val;
@@ -29,50 +16,60 @@ sub fmt_pct_half_up {
     return sprintf('%d.%03d', int($val / 1000), $val % 1000);
 }
 
-local $/;
-my $data = <STDIN>;
-$data = '' unless defined $data;
-
-my $seq = extract_three($data);
-my $n = length($seq);
-
-my %c1 = (A => 0, C => 0, G => 0, T => 0);
-$c1{A} = ($seq =~ tr/A//);
-$c1{C} = ($seq =~ tr/C//);
-$c1{G} = ($seq =~ tr/G//);
-$c1{T} = ($seq =~ tr/T//);
-
-my $denom1 = ($n > 0) ? $n : 1;
-for my $k (sort { $c1{$b} <=> $c1{$a} || $a cmp $b } keys %c1) {
-    print "$k ", fmt_pct_half_up($c1{$k}, $denom1), "\n";
-}
-print "\n";
-
-my %c2;
-for my $a ('A', 'C', 'G', 'T') {
-    for my $b ('A', 'C', 'G', 'T') {
-        $c2{$a . $b} = 0;
+my %codes = (A => 0, C => 1, G => 2, T => 3);
+my $seq = '';
+my $collecting = 0;
+LINES: while (my $line = <STDIN>) {
+    for my $part (split /\r|\n/, $line) {
+        if (substr($part, 0, 1) eq '>') {
+            last LINES if $collecting;
+            $collecting = substr($part, 0, 6) eq '>THREE';
+        } elsif ($collecting) {
+            $part =~ s/^\s+|\s+$//g;
+            $seq .= uc($part);
+        }
     }
 }
-my $lim = $n - 1;
-for (my $i = 0; $i < $lim; $i++) {
-    my $p = substr($seq, $i, 2);
-    $c2{$p}++ if exists $c2{$p};
+
+my $n = length($seq);
+my @single = (0) x 4;
+my @pairs = (0) x 16;
+my $prev = 4;
+for (my $i = 0; $i < $n; $i++) {
+    my $base = $codes{substr($seq, $i, 1)} // 4;
+    vec($seq, $i, 8) = $base;
+    if ($base < 4) {
+        $single[$base]++;
+        $pairs[4 * $prev + $base]++ if $prev < 4;
+    }
+    $prev = $base;
 }
-my $denom2 = ($n > 1) ? ($n - 1) : 1;
-for my $k (sort { $c2{$b} <=> $c2{$a} || $a cmp $b } keys %c2) {
-    print "$k ", fmt_pct_half_up($c2{$k}, $denom2), "\n";
+
+for my $counts (\@single, \@pairs) {
+    my $pair = @$counts == 16;
+    my $total = $n - ($pair ? 1 : 0);
+    for my $i (sort { $counts->[$b] <=> $counts->[$a] || $a <=> $b } 0 .. $#$counts) {
+        my $key = ($pair ? substr('ACGT', $i >> 2, 1) : '') . substr('ACGT', $i & 3, 1);
+        print "$key ", fmt_pct_half_up($counts->[$i], $total > 0 ? $total : 1), "\n";
+    }
+    print "\n";
 }
-print "\n";
 
 for my $q (@QUERIES) {
-    my $cnt = 0;
-    my $pos = 0;
-    while (1) {
-        my $idx = index($seq, $q, $pos);
-        last if $idx < 0;
-        $cnt++;
-        $pos = $idx + 1;
+    my $k = length($q);
+    my $mask = (1 << (2 * $k)) - 1;
+    my %counts;
+    my ($key, $valid) = (0, 0);
+    for (my $i = 0; $i < $n; $i++) {
+        my $base = vec($seq, $i, 8);
+        if ($base >= 4) {
+            $valid = 0;
+            next;
+        }
+        $key = (($key << 2) | $base) & $mask;
+        $counts{$key}++ if ++$valid >= $k;
     }
-    print "$cnt\t$q\n";
+    my $target = 0;
+    $target = ($target << 2) | $codes{$_} for split //, $q;
+    print (($counts{$target} // 0), "\t$q\n");
 }

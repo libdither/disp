@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:php:php:opt:strict-algo",
+  "p_defect": 0.15,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "At i=j=1,518,500,250 the product exceeds PHP_INT_MAX on 64-bit PHP. Promotion to float followed by integer conversion for >> 1 loses the intended positive value here and at line 22."
+    }
+  ],
+  "rationale": "Both loops now multiply by the rounded reciprocal and sum in index order. The remaining boundary comes from promoting an oversized integer product before applying a signed shift.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "php",
+  "profile": "opt",
+  "source_sha256": "0e4264982ed8cd7408554e216eb0f4db5e29b05d178345d6bf30a294fae7be7c"
+}

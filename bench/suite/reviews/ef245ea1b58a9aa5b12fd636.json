@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:elixir:elixir:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The two small tuples count exactly the valid one- and two-base windows. The per-length maps tally every longer window, reset at invalid bytes and use exact integer division with explicit count and key ordering.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "elixir",
+  "profile": "opt",
+  "source_sha256": "6f5b7496e51de0ffc007adc3da10f8810c50139695b52147576952159dab1ce0"
+}

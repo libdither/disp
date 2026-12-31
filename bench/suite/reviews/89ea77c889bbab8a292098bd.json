@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The raw byte scan copies headers with their original terminators, drops sequence line endings and handles a final unterminated line. Both cases of each base map to the correct complement, and empty or exactly full rows produce no extra newline.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "d6be309b38d3552f154178773a4b2928efdd65ea19d2f4d7cf3b8a475ad620fb"
+}

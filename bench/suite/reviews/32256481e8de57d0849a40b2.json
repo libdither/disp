@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 213,
+      "summary": "For N = 0 (outside the N >= 1 contract, though accepted by the oracle), elem(1, p) calls erlang:element(1, {}) and crashes with badarg."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of defaulting to 7."
+    }
+  ],
+  "rationale": "Uses 1-indexed Erlang tuples via make_tuple/element/setelement with exact 1-based index translation for fill_cnt, reverse_prefix, rotate_left, and advance_perm, matching N = 1 and N = 2 edge cases and arbitrary-precision BEAM arithmetic. Only out-of-contract N = 0 and empty-string CLI input fail.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "37f97d65304a55b5539b9c6277e9613293af4eea7457952606a643e2a1ca5120"
+}

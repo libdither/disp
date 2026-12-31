@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of defaulting to 2000."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 44,
+      "summary": "benchmark.put_bits discards the return value of file:write(standard_io, b)."
+    }
+  ],
+  "rationale": "Implements the bounded 256-entry LRU cache using Erlang maps for vals/prev/next with exact detach, push_front, eviction, 64-bit wrapping LCG, and FNV-1a checksum transitions. Arbitrary-precision BEAM integers prevent overflow and all edge cases (N = 0, 1, full cache) match the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "c1aa9b5c9d505ba8c69343eeced802c43eeb58eb645ab5b8d4df8481e37527e7"
+}

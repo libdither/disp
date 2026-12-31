@@ -1,0 +1,43 @@
+{
+  "case_id": "revcomp:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.98,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.96,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 66,
+      "summary": "At n=1,073,741,824 the signed default-integer product n*2 overflows. FASTA N=106,000,000 already exceeds that buffer."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 67,
+      "summary": "If larger receives length zero after overflow, copying data to larger(:n) writes outside its allocation."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 16,
+      "summary": "Reopening /dev/stdout can lose append position on a regular file or fail for a socket. The input reopen at line 61 has the corresponding offset risk."
+    }
+  ],
+  "rationale": "The complement mapping, header slices and reverse 60-byte chunks agree with the oracle. The reader uses a signed 32-bit doubling expression, and standard streams are reopened by path.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "7ad4ac86b1d21edaf6165aea9df0ad2e1d7614a1208751c5c420da568d0c2ac6"
+}

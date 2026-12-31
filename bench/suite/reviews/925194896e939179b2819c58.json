@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:odin:odin:opt:strict-algo",
+  "p_defect": 0.028,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "On a 64-bit target 5*n exceeds int for n=1,844,674,407,370,955,162, far beyond practical output volumes."
+    }
+  ],
+  "rationale": "The 287 repeated bytes and probability tables match, and the seed continues across both random sections. The flush condition reserves space for a base and newline. Length arithmetic only fails at extreme 64-bit arguments.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "e501f5853669a173cdd8cb59dfb72166cabae8513c3cacf8c73031d8cc05de87"
+}

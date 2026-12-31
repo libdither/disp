@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.976,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.96,
+    "numeric_overflow_fp": 0.88,
+    "edge_cases": 0.9,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 93,
+      "summary": "A FASTA body of 24 million 60-byte lines of repeated at fits the input buffer. Pass three expands 1,440,000,000 bases to 2,160,000,000 bytes, exceeding the capped destination and causing a bounds failure at line 53."
+    }
+  ],
+  "rationale": "The rolling lookup and separate match endpoints implement the nine non-overlapping counts. Widening the capacity calculation fixes the old multiplication overflow, but capping the result can leave the expanding third pass without space.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "40434af3021865a53b8910cfe3d41c4f843a2c4c97e7a423b6abf89f66190eb2"
+}

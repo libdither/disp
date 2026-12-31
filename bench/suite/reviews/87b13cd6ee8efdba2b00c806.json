@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:ada:gnat:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "The signed Integer checksum is updated before cancellation by later permutations. No bound protects intermediate sums above 2,147,483,647, though no specific overflowing permutation was established."
+    }
+  ],
+  "rationale": "The prefix swap bounds and overlapping slice assignment implement the required reversals and rotations. Alternating the sign avoids a factorial index, although the running checksum has only 32 signed bits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "203ddcfade1e17f9137a68c467fdb370eed3d6cf3155cc10425054bd485674f6"
+}

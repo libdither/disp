@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:elixir:elixir:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "`System.get_env(\"BENCH_ITERS\", \"0\")` returns `\"\"` if `BENCH_ITERS` is set to an empty string, causing `String.to_integer/1` to raise `ArgumentError`."
+    }
+  ],
+  "rationale": "The Elixir knucleotide implementation matches strict-algo: it extracts `>THREE` into a flat encoded binary, counts 1-mers and 2-mers in fixed tuples of sizes 4 and 16 with arbitrary-precision exact half-up percentage math, and populates a full Map of rolling 2-bit packed k-mers for each query length before lookup. Only a minor harness edge case exists when `BENCH_ITERS` is set to an empty string.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "elixir",
+  "profile": "opt",
+  "source_sha256": "6f5b7496e51de0ffc007adc3da10f8810c50139695b52147576952159dab1ce0"
+}

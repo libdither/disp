@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:odin:odin:opt:strict-algo",
+  "p_defect": 0.055,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "All pre-scaled components agree with the oracle at binary64 precision. The pair loop updates disjoint bodies and the position loop follows all force updates. The source preserves product grouping and provides no evidence of actual FMA contraction.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "11b54ad05d3351623d4d133e68f7806a34e3f44dab79b77c458f1e1bbc00f5b0"
+}

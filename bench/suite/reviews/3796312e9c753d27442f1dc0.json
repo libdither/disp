@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "5*n (and 3*n on line 30, 2*n on line 21) uses 32-bit signed integer, causing signed integer overflow UB if N > 429_496_729."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 52,
+      "summary": "After the search loop for r < cum(k), k is indexed into letters without an explicit clamp; safe only because the fixed tables sum to >= 1.0 > 139967/139968."
+    }
+  ],
+  "rationale": "Matches the ALU string, PRNG sequence, cumulative tables, and 60-byte wrapping of the oracle accurately for practical N. Risks are limited to 32-bit signed integer overflow in 5*n at extreme N and relying implicitly on cumulative sum >= 1.0 to avoid post-loop k = size(prob)+1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "ec921c20dbdf44bf7c585781d12022f76f3749c25fcc855d26e48cca34fd626b"
+}

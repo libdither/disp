@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Kotlin merkletrees implementation uses `ULong` with `rotateLeft(17)` for exact 64-bit unsigned `mix64` and `node_hash`, materializes the complete binary tree prior to a separate `verify()` traversal, and returns a 64-bit `Long` node count to avoid 32-bit overflow.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "3086a902a24dddc4a9261b94d33c760680d0fd4a9330b97e1eb205b7daa6f4ac"
+}

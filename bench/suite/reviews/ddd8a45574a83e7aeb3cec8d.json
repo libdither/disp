@@ -1,0 +1,24 @@
+{
+  "case_id": "coro:scheme:chez:opt:strict-algo",
+  "p_defect": 0.016,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.014,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The candidate increases before testing the linked stages, so a rejection resumes at the next integer. Appending each new prime at the tail preserves smallest-factor order, with ample fixnum range for feasible runs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "58c86c55e17d2b91125e53dc9e50baac29e3fadfacaea6022f01815c7997b681"
+}

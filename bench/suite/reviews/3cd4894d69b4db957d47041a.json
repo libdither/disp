@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "`STDIN.each_line` splits on LF/CRLF rather than standalone CR bytes, unlike Python `splitlines()`, though standard FASTA inputs use LF or CRLF."
+    }
+  ],
+  "rationale": "The Crystal knucleotide implementation follows strict-algo by encoding >THREE into a flat byte array, counting 1-mers and 2-mers in direct arrays of sizes 4 and 16 with exact Int64 half-up rounding, and populating a Hash(UInt64, Int64) of all rolling 2-bit packed k-mers for k in {3, 4, 6, 12, 18} before querying each pattern. Non-ACGT bases properly reset rolling validity while preserving total sequence length, and empty sequences guard against division by zero.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "e131b98d41273850cc980f0a6f4fcdf628326d9af4da9c32ba04b788be454ac2"
+}

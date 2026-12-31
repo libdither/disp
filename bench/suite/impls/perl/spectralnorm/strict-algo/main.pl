@@ -9,7 +9,8 @@ sub mul_av {
         my $s = 0.0;
         for (my $j = 0; $j < $n; $j++) {
             my $ij = $i + $j;
-            $s += $u->[$j] / ((($ij * ($ij + 1)) >> 1) + $i + 1);
+            my $denom = (($ij * ($ij + 1)) >> 1) + $i + 1;
+            $s += (1.0 / $denom) * $u->[$j];
         }
         $out[$i] = $s;
     }
@@ -24,7 +25,8 @@ sub mul_atv {
         my $s = 0.0;
         for (my $j = 0; $j < $n; $j++) {
             my $ij = $i + $j;
-            $s += $u->[$j] / ((($ij * ($ij + 1)) >> 1) + $j + 1);
+            my $denom = (($ij * ($ij + 1)) >> 1) + $j + 1;
+            $s += (1.0 / $denom) * $u->[$j];
         }
         $out[$i] = $s;
     }

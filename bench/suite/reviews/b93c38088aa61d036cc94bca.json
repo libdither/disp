@@ -1,0 +1,43 @@
+{
+  "case_id": "regexredux:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0.98,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.96,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 145,
+      "summary": "The 1 GiB growth step computes 2,147,483,648 in signed default integer. A FASTA stream with N=106,000,000 exceeds that buffer."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 146,
+      "summary": "If the overflow creates a zero-length larger string, copying the prior 1 GiB into larger(:n) is out of bounds."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 140,
+      "summary": "Reopening /dev/stdin can rewind a regular file or fail for a socket-backed descriptor."
+    }
+  ],
+  "rationale": "The lookup table and separate match boundaries encode the nine expressions, and the larger substitution buffer receives the expanding pass. The reader overflows while growing a valid large input.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "cbc03af34e0acf4e9ebd6a75f9df3fbfbba3133120a59d8b1bf17d7a63eff806"
+}

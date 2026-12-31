@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:scheme:chez:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "string->number returns #f on empty or whitespace-padded argv[1], failing at (fx< i n) instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Implements McIlroy's prime sieve via a linked list of heap-allocated stage records tested in ascending prime order without a sqrt shortcut, matching the oracle including N <= 0. Fixnum operations are runtime-checked at optimize-level 2 and stay far below 61-bit limits.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "58c86c55e17d2b91125e53dc9e50baac29e3fadfacaea6022f01815c7997b681"
+}
