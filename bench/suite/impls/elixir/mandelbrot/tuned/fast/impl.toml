@@ -1,0 +1,7 @@
+entry = "Main.ex"
+sources = ["Main.ex"]
+tracks = ["tuned"]
+variant = "fast"
+badges = []
+backends = ["elixir"]
+profiles = ["opt"]
