@@ -1226,7 +1226,7 @@ mod tests {
         let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power_cert").unwrap());
         assert_eq!(
             root_h,
-            "c96b1941c8c36fad02d2d9aa8bea7adb5d9cc60d9d2db9fe3768ea474f84a648",
+            "260961a0e3096ada6b14c868e0947bcec4dc65779f3dca5ebc0af16b7c1752c4",
             "stage0 compiled core/power_kernels.disp:check_power_cert must match core/power_kernels.lock.json"
         );
         for name in [

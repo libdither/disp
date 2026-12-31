@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "source": "core/power_kernels.disp",
   "rootDef": "check_power_cert",
-  "rootSha256": "c96b1941c8c36fad02d2d9aa8bea7adb5d9cc60d9d2db9fe3768ea474f84a648",
+  "rootSha256": "260961a0e3096ada6b14c868e0947bcec4dc65779f3dca5ebc0af16b7c1752c4",
   "handlers": {
     "check_power": "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
     "dispatch_tier": "34f464f97489c9b701cfaacd34f4cb913a4c829636f9b87ae502a5f15117c1da"
@@ -118,6 +118,6 @@
       "summary": "Vopěnka universe above WoodinUniv closed under GrothUniv(X)."
     }
   },
-  "sharedDagBindings": 795,
+  "sharedDagBindings": 792,
   "exportedDefs": 47
 }

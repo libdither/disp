@@ -2869,12 +2869,9 @@ Proof.
   destruct mode as [| m |]; [| exfalso; exact (h m eq_refl) |]; repeat split; reflexivity.
 Qed.
 
-Lemma plain_assume {env dep} (h : Plain (pair_fst_m dep)) :
+Lemma plain_assume {env dep} :
   power_theory_m askAssume (TFork env dep) = core_theory_m askAssume (TFork env dep).
-Proof.
-  refine (selT_ne' (a := env) _). intro e. change (is_stem_m (pair_fst_m dep) = TLeaf) in e.
-  destruct (pair_fst_m dep) as [| m |]; try discriminate e. exact (h m eq_refl).
-Qed.
+Proof. reflexivity. Qed.
 
 (* One model for every mode: a row's claims mean what they mean in the core, and a tier's claims
    hold in each model of that tier. *)
@@ -2894,7 +2891,7 @@ Proof.
         (pair_snd_m (goal_call_m (TStem T) (TStem v))) pf ok) (he _) (DConc nil T) (DConc nil v)).
     + exists (S (proofSize pf)). exact (check_claim_sound (row := TFork a b) (fun N => ees_core _ _ _ _ _ (he N)) ok).
   - intros mode env dep le he ok N. pose proof (proj1 (power_le le)) as plain.
-    rewrite (plain_assume plain).
+    rewrite plain_assume.
     assert (claim : exists n, BLo n (Cert.ty dep) (Cert.val dep)).
     { destruct (pair_fst_m dep) as [| m |]; [exact ok | exfalso; exact (plain m eq_refl) | exact ok]. }
     destruct claim as [n claim].
@@ -2970,7 +2967,7 @@ Proof.
   - intros row env plain. rewrite !walk_cons, (proj1 (proj2 (plain_ask plain))).
     destruct (core_theory_m askLe (TFork (pair_fst_m l) row)) eqn:le; try reflexivity.
     pose proof (proj1 (power_le (eq_trans (proj1 (proj2 (plain_ask plain)) _) le))) as dep.
-    rewrite (proj1 il dep), (plain_assume dep), (proj2 ir _ _ plain). reflexivity.
+    rewrite (proj1 il dep), plain_assume, (proj2 ir _ _ plain). reflexivity.
 Qed.
 
 Lemma tier_of_rank {n} (h : n <= 9) : exists tier, tierRank tier = n.

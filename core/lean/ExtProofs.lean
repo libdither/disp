@@ -2829,12 +2829,8 @@ private theorem plain_ask {mode} (h : Plain mode) :
   | stem m => exact absurd rfl (h m)
   | leaf | fork => exact ⟨rfl, fun _ => rfl, fun _ => rfl⟩
 
-private theorem plain_assume {env dep} (h : Plain (pair_fst_m dep)) :
-    power_theory_m askAssume (.fork env dep) = core_theory_m askAssume (.fork env dep) := by
-  refine selT_neg (a := env) (fun e => ?_)
-  cases r : pair_fst_m dep with
-  | stem m => exact h m r
-  | leaf | fork => exact Tree.noConfusion ((congrArg is_stem_m r).symm.trans e)
+private theorem plain_assume {env dep} :
+    power_theory_m askAssume (.fork env dep) = core_theory_m askAssume (.fork env dep) := rfl
 
 /-- One model for every mode: a row's claims mean what they mean in the core, and a tier's claims
     hold in each model of that tier. -/
@@ -2858,7 +2854,7 @@ private def powerModel (U : Tree → Tree → Prop) (L : Prop) : TheoryModel pow
   assume := by
     intro mode env dep le he ok N
     have plain := (power_le le).1
-    rw [plain_assume plain]
+    rw [plain_assume]
     have claim : ∃ n, BLo n (Cert.ty dep) (Cert.val dep) := by
       cases r : pair_fst_m dep with
       | stem m => exact absurd r (plain m)
@@ -2944,7 +2940,7 @@ private theorem plain_walk (node : Tree) :
       cases le : core_theory_m askLe (.fork (pair_fst_m l) row) with
       | leaf =>
         have dep := (power_le ((plain_ask plain).2.1 _ |>.trans le)).1
-        rw [il.1 dep, plain_assume dep, ir.2 _ _ plain]
+        rw [il.1 dep, plain_assume, ir.2 _ _ plain]
       | stem | fork => rfl
 
 private theorem dep_edge {dep deps : Tree} (h : DepIn dep deps) : row_has_m deps dep = Tree.leaf := by
