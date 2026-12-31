@@ -2219,6 +2219,127 @@ class TestStage0SwarmInfra(unittest.TestCase):
             self.assertEqual(rc_ok, 0)
             self.assertTrue(logp.is_file())
 
+    def test_assurance_model_ordering_and_invariants(self) -> None:
+        assurance_dir = schema.SUITE_ROOT / "assurance"
+        if str(assurance_dir) not in sys.path:
+            sys.path.insert(0, str(assurance_dir))
+        import score as assur_score  # type: ignore[import-not-found]
+
+        out = assur_score.score_suite()
+        self.assertTrue(out["calibration_present"])
+        langs = out["languages"]
+        profs = out["profiles"]
+        self.assertGreaterEqual(len(langs), 17)
+        for lid, rec in langs.items():
+            self.assertGreater(rec["assurance"], 0.0, lid)
+            self.assertLessEqual(rec["assurance"], 100.0, lid)
+            self.assertLessEqual(rec["assurance_lo"], rec["assurance"], lid)
+            self.assertLessEqual(rec["assurance"], rec["assurance_hi"], lid)
+
+        # Structural ordering emerges organically from language safety, TCB size, and formal proofs.
+        self.assertGreater(profs["disp:disp:verified"]["assurance"], profs["lean4:lean:verified"]["assurance"])
+        self.assertGreater(profs["lean4:lean:verified"]["assurance"], profs["rust:rustc:dev"]["assurance"])
+        self.assertGreater(profs["rust:rustc:dev"]["assurance"], profs["go:go:dev"]["assurance"])
+        self.assertGreater(profs["go:go:dev"]["assurance"], profs["c:gcc:opt"]["assurance"])
+        self.assertGreater(profs["c:gcc:opt"]["assurance"], profs["c:gcc:unsafe"]["assurance"])
+        self.assertGreater(profs["zig:zig:opt"]["assurance"], profs["zig:zig:unsafe"]["assurance"])
+
+        # Unproved code stays capped below max_unproved_score even with optimistic AI audit,
+        # while higher Astra/Neon disagreement widens the credible interval.
+        c_lang = schema.load_lang(schema.SUITE_ROOT / "langs" / "c")
+        gcc = c_lang.backends["gcc"]
+        clean_agree = assur_score.compute_cell_assurance(
+            lang_assurance=c_lang.assurance,
+            backend_assurance=gcc.assurance,
+            tier1_3_passed=True,
+            tier5_sanitizer_passed=True,
+            panel_review={"p_defect": 0.001, "agreement": 0.98, "disagreement": 0.02, "calibrated": True, "critical_findings": 0},
+        )
+        clean_disagree = assur_score.compute_cell_assurance(
+            lang_assurance=c_lang.assurance,
+            backend_assurance=gcc.assurance,
+            tier1_3_passed=True,
+            tier5_sanitizer_passed=True,
+            panel_review={"p_defect": 0.001, "agreement": 0.40, "disagreement": 0.60, "calibrated": True, "critical_findings": 0},
+        )
+        san_fail = assur_score.compute_cell_assurance(
+            lang_assurance=c_lang.assurance,
+            backend_assurance=gcc.assurance,
+            tier1_3_passed=True,
+            tier5_sanitizer_passed=False,
+        )
+        self.assertLessEqual(clean_agree["assurance"], 86.0)
+        self.assertGreater(
+            clean_disagree["assurance_hi"] - clean_disagree["assurance_lo"],
+            clean_agree["assurance_hi"] - clean_agree["assurance_lo"],
+        )
+        self.assertLess(san_fail["assurance"], profs["c:gcc:opt"]["assurance"])
+
+    def test_assurance_review_validation_cache_and_calibration(self) -> None:
+        assurance_dir = schema.SUITE_ROOT / "assurance"
+        if str(assurance_dir) not in sys.path:
+            sys.path.insert(0, str(assurance_dir))
+        import review as ai_review  # type: ignore[import-not-found]
+
+        # Validation accepts valid payload with grounded line numbers and rejects out-of-range lines.
+        valid = {
+            "case_id": "test-cell",
+            "p_defect": 0.08,
+            "confidence": 0.9,
+            "verdict": "clean",
+            "hazards": {c: 0.02 for c in ai_review.HAZARD_CATEGORIES},
+            "findings": [{"category": "memory_ub", "severity": "low", "line": 3, "summary": "Pointer arithmetic looks safe."}],
+            "rationale": "Clean C implementation matching spec.",
+        }
+        self.assertEqual(ai_review.validate_review_payload(valid, max_line=10), [])
+        bad_line = dict(valid, findings=[{"category": "memory_ub", "severity": "high", "line": 99, "summary": "Ghost line."}])
+        self.assertTrue(len(ai_review.validate_review_payload(bad_line, max_line=10)) > 0)
+
+        # Cache round-trip + calibrated Astra/Neon panel combination.
+        cal_path = assurance_dir / "calibration.json"
+        self.assertTrue(cal_path.is_file())
+        cal = json.loads(cal_path.read_text(encoding="utf-8"))
+        self.assertEqual(cal["n_calibration_cases"], 50)
+        self.assertIn("gpt-6.3-astra", cal["per_model"])
+        self.assertIn("gemini-4-neon", cal["per_model"])
+        self.assertGreaterEqual(cal["panel"]["roc_auc"], 0.90)
+
+        with tempfile.TemporaryDirectory(prefix="bench_rev_cache_") as td:
+            rdir = Path(td)
+            for model_id, p in [("gpt-6.3-astra", 0.12), ("gemini-4-neon", 0.04)]:
+                ck = ai_review.review_cache_key(
+                    source_sha256="a" * 64,
+                    spec_sha256="b" * 64,
+                    oracle_sha256="c" * 64,
+                    backend_id="gcc",
+                    profile_name="opt",
+                    model_id=model_id,
+                )
+                ai_review.save_review(ck, dict(valid, model_id=model_id, p_defect=p), reviews_dir=rdir)
+            loaded = ai_review.load_cached_reviews(
+                source_sha256="a" * 64,
+                spec_sha256="b" * 64,
+                oracle_sha256="c" * 64,
+                backend_id="gcc",
+                profile_name="opt",
+                reviews_dir=rdir,
+            )
+            self.assertEqual(len(loaded), 2)
+            panel = ai_review.combine_panel_reviews(loaded, cal)
+            self.assertTrue(panel["calibrated"])
+            self.assertEqual(panel["n_models"], 2)
+            self.assertGreater(panel["p_defect"], 0.0)
+            self.assertLess(panel["p_defect"], 0.5)
+
+        # Verify 50-case blind calibration set integrity on disk.
+        manifest = json.loads((assurance_dir / "calibration_set" / "manifest.json").read_text(encoding="utf-8"))
+        cases = manifest["cases"]
+        self.assertEqual(len(cases), 50)
+        self.assertEqual(sum(1 for c in cases if c["has_bug"]), 25)
+        self.assertEqual(sum(1 for c in cases if not c["has_bug"]), 25)
+        for c in cases:
+            self.assertTrue((assurance_dir / "calibration_set" / c["source_file"]).is_file(), c["source_file"])
+
 
 if __name__ == "__main__":
     unittest.main()

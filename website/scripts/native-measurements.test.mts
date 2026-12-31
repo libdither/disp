@@ -2,9 +2,11 @@ import { existsSync, readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  ALL_METRIC_IDS,
   AXIS_PRESETS,
   DEFAULT_X_SET,
   DEFAULT_Y_SET,
+  METRIC_DEFS,
   PERF_Y_SET,
   applyZoomWindow,
   autoFitDomain,
@@ -12,6 +14,7 @@ import {
   detectParetoPair,
   niceLinearTicks,
   niceLogTicks,
+  parseMetricList,
 } from "../src/lib/status/axis-composer.js"
 
 const website = (file: string) => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"))
@@ -26,6 +29,35 @@ test("default /status plot is Performance (startup + compile + speed + memory) v
   assert.equal(buildAxisSpec(DEFAULT_X_SET, true).title, "Code Size")
   assert.deepEqual(detectParetoPair(["size"], PERF_Y_SET), { kind: "suite-ps", swapped: false })
   assert.deepEqual(detectParetoPair(PERF_Y_SET, ["size"]), { kind: "suite-ps", swapped: true })
+  assert.deepEqual(detectParetoPair(["assurance"], PERF_Y_SET), { kind: "suite-pa", swapped: false })
+  assert.deepEqual(detectParetoPair(PERF_Y_SET, ["assurance"]), { kind: "suite-pa", swapped: true })
+})
+
+test("discrete T0-T4 safety tiers are retired in favor of Continuous Assurance (0-100)", () => {
+  assert.equal((ALL_METRIC_IDS as string[]).includes("safety"), false, "legacy safety metric removed")
+  assert.ok(ALL_METRIC_IDS.includes("assurance"), "continuous assurance metric present")
+  assert.equal(METRIC_DEFS.assurance.scale, "linear")
+  assert.equal(METRIC_DEFS.assurance.min, 0)
+  assert.equal(METRIC_DEFS.assurance.max, 100)
+  assert.deepEqual(parseMetricList("safety", ["size"]), ["assurance"], "legacy ?x=safety maps to assurance")
+  assert.ok(AXIS_PRESETS.some(p => p.id === "perf-assurance" && p.x[0] === "assurance"))
+
+  const summary = website("src/lib/status/lang-hypervolume.json")
+  assert.ok(summary.assuranceMeta?.calibrationPresent, "blind Astra+Neon calibration present")
+  assert.equal(summary.assuranceMeta?.calibration?.nCases, 50)
+  for (const l of summary.languages) {
+    assert.equal("tier" in l, false, `${l.id} has no legacy discrete tier`)
+    assert.ok(l.assurance >= 0 && l.assurance <= 100, `${l.id} assurance in [0,100]`)
+    assert.ok(l.assuranceLo <= l.assurance && l.assurance <= l.assuranceHi, `${l.id} valid CI`)
+    assert.ok(l.assuranceBreakdown && typeof l.assuranceBreakdown.lang === "number", `${l.id} breakdown present`)
+  }
+  const byId = new Map<string, { assurance: number; d1?: { frontierPA?: [number, number][] } }>(
+    summary.languages.map((l: { id: string; assurance: number; d1?: { frontierPA?: [number, number][] } }) => [l.id, l]),
+  )
+  assert.ok(byId.get("disp-today")!.assurance > byId.get("lean4")!.assurance)
+  assert.ok(byId.get("lean4")!.assurance > byId.get("rust")!.assurance)
+  assert.ok(byId.get("rust")!.assurance > byId.get("c")!.assurance)
+  assert.ok((byId.get("c")!.d1?.frontierPA?.length ?? 0) >= 2, "C exposes multi-profile Perf vs Assurance trade-off")
 })
 
 test("autoFitDomain, applyZoomWindow, and adaptive tick generators tighten plot real estate", () => {

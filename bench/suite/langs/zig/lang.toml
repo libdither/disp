@@ -47,7 +47,8 @@ multi_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "--cache-dir", "{build_d
 run_cmd = ["{out}"]
 
 [backends.zig.profiles.max]
-ub_checks_enabled = "none"
+ub_checks_enabled = "full"
+aggressive_opt = true
 kind = "compile"
 build_cmd = ["zig", "build-exe", "-OReleaseSafe", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 multi_build_cmd = ["zig", "build-exe", "-OReleaseSafe", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]

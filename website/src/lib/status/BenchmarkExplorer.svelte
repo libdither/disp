@@ -299,7 +299,8 @@
       title: bm.name,
       langId: r.langId,
       langLabel: r.langLabel,
-      tier: r.tier,
+      assurance: r.assurance,
+      assuranceClass: r.assuranceClass,
       variant: r.variant,
       metrics: formatVariantMetrics(bm, r) + (r.calibrated ? ' · Calibrated time and RAM · Direct code size' : ''),
       sourceFile: r.sourceFile,
@@ -496,7 +497,7 @@
                           <span class="lang-cell">
                             <LangLogo id={r.langId} size={16} />
                             <span class="mono" class:disp-bold={r.isDisp}>{r.langLabel}</span>
-                            <span class="tmark" class:t4={r.tier === 4}>T{r.tier}</span>
+                            <span class="amark" class:hi={r.assurance >= 85} class:mid={r.assurance >= 60 && r.assurance < 85} title={`Assurance ${r.assurance.toFixed(1)}${r.assuranceLo != null && r.assuranceHi != null ? ` [${r.assuranceLo.toFixed(1)}–${r.assuranceHi.toFixed(1)}]` : ''}${r.assuranceClass ? ` · ${r.assuranceClass}` : ''}`}>{Math.round(r.assurance)}</span>
                           </span>
                           {#if r.isDisp}
                             <div><Evidence kind={r.calibrated ? 'Calibrated' : 'Direct'} /></div>
@@ -917,16 +918,21 @@
     border-color: #d97706;
     color: #d97706;
   }
-  .tmark {
+  .amark {
     display: inline-block;
     font-family: var(--font-mono);
     font-size: 0.62rem;
     padding: 0.02rem 0.26rem;
     border: 1px solid var(--border);
-    color: var(--fg-muted);
+    border-radius: 3px;
+    color: var(--fg-faint);
   }
-  .tmark.t4 {
-    border-color: var(--ok);
+  .amark.mid {
+    color: var(--fg-muted);
+    border-color: var(--border-strong);
+  }
+  .amark.hi {
+    border-color: color-mix(in oklab, var(--ok) 45%, var(--border));
     color: var(--ok);
     font-weight: 600;
   }

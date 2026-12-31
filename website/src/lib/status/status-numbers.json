@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T07:30:19.540Z",
+  "generatedAt": "2026-12-31T01:08:15.103Z",
   "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (17 languages, 23,848 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
