@@ -428,6 +428,20 @@ raw let p_checked_type := {p_e, p_law, toks} => {
 	} else { p_ok((ty, []), rem) }
 }
 
+/// Whether a parsed type expression starts with a named `{x : A} ->` binder (ignoring leading `Implicit` wrappers).
+raw let rec has_leading_named_binder := {ty} => {
+	let (tag, pay) := ty
+	if (tag == "Pi" || tag == "PiEnd") { true }
+	else if (tag == "ImplicitBinder") { has_leading_named_binder(pay.snd) }
+	else if (tag == "App") {
+		let (fn_e, arg_e) := pay
+		if ((fn_e.fst == "Var" || fn_e.fst == "Sugar") && fn_e.snd == "Implicit" && arg_e.fst == "Lam") {
+			let (_, lam_body) := arg_e.snd
+			has_leading_named_binder(lam_body)
+		} else { false }
+	} else { false }
+}
+
 raw let p_binding_rhs := {p_e, p_law, nm, is_rec, toks} => ({
 	is_doc <- maybe_sym("::")
 	is_chk <- if (is_doc) { pure(false) } else { maybe_sym(":") }
@@ -439,7 +453,11 @@ raw let p_binding_rhs := {p_e, p_law, nm, is_rec, toks} => ({
 		pure((t(ty_e), law))
 	} else { pure((t, [])) }
 	is_arrow <- maybe_sym(":=>")
-	if (is_arrow) { pure(":=>") } else { sym(":=") }
+	if (is_arrow) {
+		if (!is_stem(opt_ty)) { {_} => p_err("':=>' requires a ':' or '::' annotation to bind parameters from") }
+		else if (!has_leading_named_binder(opt_ty.fst)) { {_} => p_err("':=>' needs leading named binder parameters ({x : A} -> ...) to bind from") }
+		else { pure(":=>") }
+	} else { sym(":=") }
 	raw_val <- p_e
 	// An unchecked `::` type rides as `pair(t, ty)` (not a stem), kept for picking fields by type.
 	let chk_ty := if (is_chk) { opt_ty } else if (is_doc) { (t, opt_ty.fst) } else { t }

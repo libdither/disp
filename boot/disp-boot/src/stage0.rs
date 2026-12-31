@@ -1065,12 +1065,49 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn has_leading_named_binder(mut ty: &Expr) -> bool {
+        loop {
+            match ty {
+                Expr::Pi { .. } => return true,
+                Expr::ImplicitBinder(_, body) => ty = body,
+                Expr::App(f, a) => {
+                    if let (Expr::Var(fnm) | Expr::Sugar(fnm), Expr::Lam(_, body)) =
+                        (f.as_ref(), a.as_ref())
+                    {
+                        if fnm == "Implicit" {
+                            ty = body;
+                            continue;
+                        }
+                    }
+                    return false;
+                }
+                _ => return false,
+            }
+        }
+    }
+
     fn parse_binding_rhs(&mut self, nm: &str, is_rec: bool) -> Result<(Option<Expr>, Expr), String> {
         let is_doc = self.maybe_sym("::");
         let is_chk = if is_doc { false } else { self.maybe_sym(":") };
         let opt_ty = if is_doc || is_chk { Some(self.parse_expr()?) } else { None };
         let is_arrow = self.maybe_sym(":=>");
-        if !is_arrow {
+        if is_arrow {
+            match opt_ty.as_ref() {
+                None => {
+                    return Err(
+                        "parse: ':=>' requires a ':' or '::' annotation to bind parameters from"
+                            .into(),
+                    );
+                }
+                Some(ty) if !Self::has_leading_named_binder(ty) => {
+                    return Err(
+                        "parse: ':=>' needs leading named binder parameters ({x : A} -> ...) to bind from"
+                            .into(),
+                    );
+                }
+                Some(_) => {}
+            }
+        } else {
             self.expect_sym(":=")?;
         }
         let raw_val = self.parse_expr()?;
