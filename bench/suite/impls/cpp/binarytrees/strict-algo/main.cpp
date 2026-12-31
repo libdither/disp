@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cinttypes>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -10,7 +12,7 @@ struct Node {
     std::unique_ptr<Node> right;
 };
 
-std::unique_ptr<Node> make_tree(int depth) {
+std::unique_ptr<Node> make_tree(int64_t depth) {
     auto node = std::make_unique<Node>();
     if (depth > 0) {
         node->left = make_tree(depth - 1);
@@ -19,7 +21,7 @@ std::unique_ptr<Node> make_tree(int depth) {
     return node;
 }
 
-long long check_tree(const Node *node) {
+uint64_t check_tree(const Node *node) {
     if (!node->left) {
         return 1;
     }
@@ -29,28 +31,39 @@ long long check_tree(const Node *node) {
 } // namespace
 
 int main(int argc, char **argv) {
-    int n = (argc > 1) ? std::atoi(argv[1]) : 10;
-    constexpr int min_depth = 4;
-    const int max_depth = std::max(min_depth + 2, n);
-    const int stretch_depth = max_depth + 1;
+    int64_t n = 10;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = nullptr;
+        long long parsed = std::strtoll(argv[1], &end, 10);
+        if (end != argv[1]) {
+            n = static_cast<int64_t>(parsed);
+        }
+    }
+    constexpr int64_t min_depth = 4;
+    const int64_t max_depth = std::max(min_depth + 2, n);
+    if (max_depth >= 62) {
+        return 1;
+    }
+    const int64_t stretch_depth = max_depth + 1;
 
     {
         auto stretch = make_tree(stretch_depth);
-        std::printf("stretch tree of depth %d\t check: %lld\n", stretch_depth, check_tree(stretch.get()));
+        std::printf("stretch tree of depth %" PRId64 "\t check: %" PRIu64 "\n", stretch_depth, check_tree(stretch.get()));
     }
 
     auto long_lived = make_tree(max_depth);
 
-    for (int depth = min_depth; depth <= max_depth; depth += 2) {
-        long long iterations = 1LL << (max_depth - depth + min_depth);
-        long long total = 0;
-        for (long long i = 0; i < iterations; i++) {
+    for (int64_t depth = min_depth; depth <= max_depth; depth += 2) {
+        const unsigned shift = static_cast<unsigned>(max_depth - depth + min_depth);
+        const uint64_t iterations = uint64_t{1} << shift;
+        uint64_t total = 0;
+        for (uint64_t i = 0; i < iterations; i++) {
             auto tree = make_tree(depth);
             total += check_tree(tree.get());
         }
-        std::printf("%lld\t trees of depth %d\t check: %lld\n", iterations, depth, total);
+        std::printf("%" PRIu64 "\t trees of depth %" PRId64 "\t check: %" PRIu64 "\n", iterations, depth, total);
     }
 
-    std::printf("long lived tree of depth %d\t check: %lld\n", max_depth, check_tree(long_lived.get()));
+    std::printf("long lived tree of depth %" PRId64 "\t check: %" PRIu64 "\n", max_depth, check_tree(long_lived.get()));
     return 0;
 }

@@ -4,14 +4,24 @@
 #include <vector>
 
 int main(int argc, char **argv) {
-    int n = (argc > 1) ? std::atoi(argv[1]) : 200;
+    int n = 200;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = nullptr;
+        long parsed = std::strtol(argv[1], &end, 10);
+        if (end != argv[1]) {
+            if (parsed < 1 || parsed > 2147483647L) {
+                return 1;
+            }
+            n = static_cast<int>(parsed);
+        }
+    }
     if (n < 1) {
         return 1;
     }
 
     std::printf("P4\n%d %d\n", n, n);
     const double inv_n = 2.0 / static_cast<double>(n);
-    const size_t row_bytes = static_cast<size_t>((n + 7) / 8);
+    const size_t row_bytes = (static_cast<size_t>(n) / 8) + ((static_cast<size_t>(n) % 8) != 0 ? 1 : 0);
     std::vector<uint8_t> row(row_bytes);
 
     for (int y = 0; y < n; y++) {

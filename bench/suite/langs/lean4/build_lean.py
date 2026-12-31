@@ -68,6 +68,8 @@ def main() -> int:
 
     src_dir = Path(args.src_dir).resolve() if args.src_dir else lean_sources[0].parent
     copt_flags = shlex.split(args.copt)
+    if not any(f.startswith("-ffp-contract=") for f in copt_flags):
+        copt_flags = [*copt_flags, "-ffp-contract=off"]
     lean_extra = ["-DwarningAsError=true"] if args.verified else []
 
     env = os.environ.copy()

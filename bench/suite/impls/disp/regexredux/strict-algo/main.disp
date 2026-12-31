@@ -1,0 +1,244 @@
+// Pure ordinary Disp CLBG `regex-redux` using zero-copy `IO.with_stdin_buf`, multi-buffer `Array`, and `Bytes`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec copy_rest := {src, i, end, dst, out} =>
+	if (U64.eq(i, end)) { (out, dst) }
+	else {
+		let dst1 := Array.set8(dst, out, Array.get8(src, i))
+		copy_rest(src, i + 1u, end, dst1, out + 1u)
+	}
+
+raw let rec strip_to_buf := {inp, i, end, dst, clen} =>
+	if (U64.eq(i, end)) { (clen, dst) }
+	else {
+		let ch := Array.get8(inp, i)
+		if (U64.eq(ch, 62u)) {
+			let nl := Bytes.find_u8(inp, i + 1u, end, 10u)
+			if (nl < end) { strip_to_buf(inp, nl + 1u, end, dst, clen) }
+			else { copy_rest(inp, i, end, dst, clen) }
+		} else if (U64.eq(ch, 10u)) {
+			strip_to_buf(inp, i + 1u, end, dst, clen)
+		} else {
+			let dst1 := Array.set8(dst, clen, ch)
+			strip_to_buf(inp, i + 1u, end, dst1, clen + 1u)
+		}
+	}
+
+raw let base_id := {c} =>
+	if (U64.eq(c, 97u) || U64.eq(c, 65u)) { 1u }
+	else if (U64.eq(c, 99u) || U64.eq(c, 67u)) { 2u }
+	else if (U64.eq(c, 103u) || U64.eq(c, 71u)) { 3u }
+	else if (U64.eq(c, 116u) || U64.eq(c, 84u)) { 4u }
+	else { 0u }
+
+// 8-base 3-bit-per-base rolling window for `agggtaaa` / `tttaccct` and 1-base variants.
+raw let WIN_MASK := 0xffffffu
+raw let FWD_STEM := 0x2db849u
+raw let REV_STEM := 0x921494u
+
+// `st` packs `cnt[0..8]` at words 0..8 and non-overlapping `last_end[0..8]` at words 9..17.
+raw let hit_pat := {st, p, start, match_end} =>
+	if (Array.get(st, 9u + p) <= start) {
+		let st1 := Array.inc(st, p)
+		Array.set(st1, 9u + p, match_end)
+	} else { st }
+
+raw let check_fwd := {st, df, start, match_end} =>
+	if (U64.is_zero(df)) { hit_pat(st, 0u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0x1fffffu))) { hit_pat(st, 1u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xe3ffffu))) { hit_pat(st, 2u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xfc7fffu))) { hit_pat(st, 3u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xff8fffu))) { hit_pat(st, 4u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xfff1ffu))) { hit_pat(st, 5u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xfffe3fu))) { hit_pat(st, 6u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xffffc7u))) { hit_pat(st, 7u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(df, 0xfffff8u))) { hit_pat(st, 8u, start, match_end) }
+	else { st }
+
+raw let check_rev := {st, dr, start, match_end} =>
+	if (U64.is_zero(dr)) { hit_pat(st, 0u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xfffff8u))) { hit_pat(st, 1u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xffffc7u))) { hit_pat(st, 2u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xfffe3fu))) { hit_pat(st, 3u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xfff1ffu))) { hit_pat(st, 4u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xff8fffu))) { hit_pat(st, 5u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xfc7fffu))) { hit_pat(st, 6u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0xe3ffffu))) { hit_pat(st, 7u, start, match_end) }
+	else if (U64.is_zero(U64.bit_and(dr, 0x1fffffu))) { hit_pat(st, 8u, start, match_end) }
+	else { st }
+
+raw let rec count9 := {src, st, i, end, win, ok} =>
+	if (U64.eq(i, end)) { st }
+	else {
+		let bid := base_id(Array.get8(src, i))
+		if (U64.is_zero(bid)) { count9(src, st, i + 1u, end, 0u, 0u) }
+		else {
+			let win1 := U64.bit_and(U64.bit_or(U64.shl(win, 3u), bid), WIN_MASK)
+			let ok1 := ok + 1u
+			let st1 :=
+				if (ok1 < 8u) { st }
+				else {
+					let start := i - 7u
+					let match_end := i + 1u
+					let df := U64.bit_xor(win1, FWD_STEM)
+					let dr := U64.bit_xor(win1, REV_STEM)
+					let sa :=
+						if (U64.is_zero(U64.bit_and(df, 0xfffu)) || U64.is_zero(U64.shr_u(df, 12u))) {
+							check_fwd(st, df, start, match_end)
+						} else { st }
+					if (U64.is_zero(U64.bit_and(dr, 0xfffu)) || U64.is_zero(U64.shr_u(dr, 12u))) {
+						check_rev(sa, dr, start, match_end)
+					} else { sa }
+				}
+			count9(src, st1, i + 1u, end, win1, ok1)
+		}
+	}
+
+raw let write3 := {b, pos, c0, c1, c2} => {
+	let b1 := Array.set8(b, pos, c0)
+	let b2 := Array.set8(b1, pos + 1u, c1)
+	Array.set8(b2, pos + 2u, c2)
+}
+
+raw let rec sub1 := {src, dst, i, end, out} =>
+	if (U64.eq(i, end)) { (out, dst) }
+	else {
+		let c0 := Array.get8(src, i)
+		if (U64.eq(c0, 116u) && i + 4u <= end
+			&& U64.eq(Array.get8(src, i + 1u), 72u) && U64.eq(Array.get8(src, i + 2u), 97u)) {
+			let c3 := Array.get8(src, i + 3u)
+			if (U64.eq(c3, 78u) || U64.eq(c3, 116u)) {
+				let dst1 := write3(dst, out, 60u, 52u, 62u)
+				sub1(src, dst1, i + 4u, end, out + 3u)
+			} else {
+				let dst1 := Array.set8(dst, out, c0)
+				sub1(src, dst1, i + 1u, end, out + 1u)
+			}
+		} else {
+			let dst1 := Array.set8(dst, out, c0)
+			sub1(src, dst1, i + 1u, end, out + 1u)
+		}
+	}
+
+raw let rec sub2 := {src, dst, i, end, out} =>
+	if (U64.eq(i, end)) { (out, dst) }
+	else {
+		let c0 := Array.get8(src, i)
+		let hit :=
+			if (i + 3u <= end && (U64.eq(c0, 97u) || U64.eq(c0, 99u) || U64.eq(c0, 72u) || U64.eq(c0, 87u))) {
+				let c1 := Array.get8(src, i + 1u)
+				let c2 := Array.get8(src, i + 2u)
+				(U64.eq(c0, 97u) && U64.eq(c1, 78u) && U64.eq(c2, 68u))
+					|| (U64.eq(c0, 99u) && U64.eq(c1, 97u) && U64.eq(c2, 78u))
+					|| (U64.eq(c0, 72u) && U64.eq(c1, 97u) && (U64.eq(c2, 68u) || U64.eq(c2, 83u)))
+					|| (U64.eq(c0, 87u) && U64.eq(c1, 97u) && U64.eq(c2, 83u))
+			} else { false }
+		if (hit) {
+			let dst1 := write3(dst, out, 60u, 51u, 62u)
+			sub2(src, dst1, i + 3u, end, out + 3u)
+		} else {
+			let dst1 := Array.set8(dst, out, c0)
+			sub2(src, dst1, i + 1u, end, out + 1u)
+		}
+	}
+
+raw let rec sub3 := {src, dst, i, end, out} =>
+	if (U64.eq(i, end)) { (out, dst) }
+	else {
+		let c0 := Array.get8(src, i)
+		let hit :=
+			if (i + 2u <= end && (U64.eq(c0, 97u) || U64.eq(c0, 66u))) {
+				let c1 := Array.get8(src, i + 1u)
+				(U64.eq(c0, 97u) && (U64.eq(c1, 78u) || U64.eq(c1, 83u) || U64.eq(c1, 116u)))
+					|| (U64.eq(c0, 66u) && U64.eq(c1, 89u))
+			} else { false }
+		if (hit) {
+			let dst1 := write3(dst, out, 60u, 50u, 62u)
+			sub3(src, dst1, i + 2u, end, out + 3u)
+		} else {
+			let dst1 := Array.set8(dst, out, c0)
+			sub3(src, dst1, i + 1u, end, out + 1u)
+		}
+	}
+
+raw let rec sub4 := {src, dst, i, end, out} =>
+	if (U64.eq(i, end)) { (out, dst) }
+	else {
+		let c0 := Array.get8(src, i)
+		if (U64.eq(c0, 60u)) {
+			let gt := Bytes.find_u8(src, i + 1u, end, 62u)
+			if (gt < end) {
+				let dst1 := Array.set8(dst, out, 124u)
+				sub4(src, dst1, gt + 1u, end, out + 1u)
+			} else {
+				copy_rest(src, i, end, dst, out)
+			}
+		} else {
+			let dst1 := Array.set8(dst, out, c0)
+			sub4(src, dst1, i + 1u, end, out + 1u)
+		}
+	}
+
+raw let rec sub5_len := {src, i, end, acc} =>
+	if (U64.eq(i, end)) { acc }
+	else if (U64.eq(Array.get8(src, i), 124u) && i + 1u < end && not(U64.eq(Array.get8(src, i + 1u), 124u))) {
+		let nxt := Bytes.find_u8(src, i + 2u, end, 124u)
+		if (nxt < end) { sub5_len(src, nxt + 1u, end, acc + 1u) }
+		else { acc + (end - i) }
+	} else { sub5_len(src, i + 1u, end, acc + 1u) }
+
+raw let rec fmt_counts := {cnts, pats, idx, acc} =>
+	if (pats.is_nil) { raw_str_concat(raw_rev(acc)) }
+	else {
+		let row := raw_str_concat([pats.head, " ", Bytes.u64_to_str(Array.get(cnts, idx)), [10]])
+		fmt_counts(cnts, pats.tail, idx + 1u, [row, ...acc])
+	}
+
+raw let PATS := [
+	"agggtaaa|tttaccct",
+	"[cgt]gggtaaa|tttaccc[acg]",
+	"a[act]ggtaaa|tttacc[agt]t",
+	"ag[act]gtaaa|tttac[agt]ct",
+	"agg[act]taaa|ttta[agt]cct",
+	"aggg[acg]aaa|ttt[cgt]ccct",
+	"agggt[cgt]aa|tt[acg]accct",
+	"agggta[cgt]a|t[acg]taccct",
+	"agggtaa[cgt]|[acg]ttaccct"
+]
+
+raw solve_regex := {_, inp, in_len} => {
+	let cap := in_len / 4u + 64u
+	Array.with_zeros(cap, {buf_a0} => {
+		let (clen, buf_a) := strip_to_buf(inp, 0u, in_len, buf_a0, 0u)
+		let cnt_txt := Array.with_zeros(18u, {c0} => {
+			let c1 := count9(buf_a, c0, 0u, clen, 0u, 0u)
+			fmt_counts(c1, PATS, 0u, [])
+		})
+		Array.with_zeros(cap, {buf_b0} => {
+			let (l1, buf_b1) := sub1(buf_a, buf_b0, 0u, clen, 0u)
+			let (l2, buf_a1) := sub2(buf_b1, buf_a, 0u, l1, 0u)
+			let (l3, buf_b2) := sub3(buf_a1, buf_b1, 0u, l2, 0u)
+			let (l4, buf_a2) := sub4(buf_b2, buf_a1, 0u, l3, 0u)
+			let flen := sub5_len(buf_a2, 0u, l4, 0u)
+			raw_str_concat([
+				cnt_txt, [10],
+				Bytes.u64_to_str(in_len), [10],
+				Bytes.u64_to_str(clen), [10],
+				Bytes.u64_to_str(flen), [10]
+			])
+		})
+	})
+}
+
+raw main := {
+	out <- IO.with_stdin_buf(t, solve_regex)
+	IO.write_bytes(out)
+}

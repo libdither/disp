@@ -7,6 +7,7 @@ const Node = struct {
 
 fn makeTree(allocator: std.mem.Allocator, depth: usize) !*Node {
     const node = try allocator.create(Node);
+    errdefer allocator.destroy(node);
     if (depth == 0) {
         node.* = .{ .left = null, .right = null };
     } else {
@@ -44,7 +45,7 @@ pub fn main(init: std.process.Init) !void {
 
     const min_depth: usize = 4;
     const max_depth: usize = @max(min_depth + 2, n);
-    const stretch_depth: usize = max_depth + 1;
+    const stretch_depth: usize = try std.math.add(usize, max_depth, 1);
 
     var out_buf: [4096]u8 = undefined;
     var w = std.Io.File.stdout().writerStreaming(init.io, &out_buf);

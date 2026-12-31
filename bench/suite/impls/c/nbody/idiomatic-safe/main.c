@@ -98,14 +98,13 @@ static void advance(System *s, double dt) {
             double dz = zi - s->z[j];
             double d2 = dx * dx + dy * dy + dz * dz;
             double mag = dt / (d2 * sqrt(d2));
-            double dmj = s->mass[j] * mag;
-            double dmi = mi * mag;
-            s->vx[i] -= dx * dmj;
-            s->vy[i] -= dy * dmj;
-            s->vz[i] -= dz * dmj;
-            s->vx[j] += dx * dmi;
-            s->vy[j] += dy * dmi;
-            s->vz[j] += dz * dmi;
+            double mj = s->mass[j];
+            s->vx[i] -= (dx * mj) * mag;
+            s->vy[i] -= (dy * mj) * mag;
+            s->vz[i] -= (dz * mj) * mag;
+            s->vx[j] += (dx * mi) * mag;
+            s->vy[j] += (dy * mi) * mag;
+            s->vz[j] += (dz * mi) * mag;
         }
     }
     for (int i = 0; i < NBODIES; i++) {
@@ -116,7 +115,14 @@ static void advance(System *s, double dt) {
 }
 
 int main(int argc, char **argv) {
-    long long n = (argc > 1) ? atoll(argv[1]) : 1000;
+    long long n = 1000;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = NULL;
+        long long parsed = strtoll(argv[1], &end, 10);
+        if (end != argv[1]) {
+            n = parsed;
+        }
+    }
     if (n < 0) {
         return 1;
     }

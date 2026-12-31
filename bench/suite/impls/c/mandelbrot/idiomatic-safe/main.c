@@ -2,12 +2,22 @@
 #include <stdlib.h>
 
 int main(int argc, char **argv) {
-    int n = (argc > 1) ? atoi(argv[1]) : 200;
+    int n = 200;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = NULL;
+        long parsed = strtol(argv[1], &end, 10);
+        if (end != argv[1]) {
+            if (parsed < 1 || parsed > 2147483647L) {
+                return 1;
+            }
+            n = (int)parsed;
+        }
+    }
     if (n < 1) {
         return 1;
     }
 
-    size_t row_bytes = (size_t)((n + 7) / 8);
+    size_t row_bytes = ((size_t)n / 8) + (((size_t)n % 8) != 0 ? 1 : 0);
     unsigned char *row = malloc(row_bytes);
     if (!row) {
         return 1;

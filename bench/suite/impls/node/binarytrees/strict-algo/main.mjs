@@ -6,7 +6,7 @@ class TreeNode {
 }
 
 function makeTree(depth) {
-  if (depth === 0) {
+  if (depth <= 0) {
     return new TreeNode(null, null);
   }
   const next = depth - 1;
@@ -32,7 +32,7 @@ function solve(n) {
   const longLivedTree = makeTree(maxDepth);
 
   for (let depth = minDepth; depth <= maxDepth; depth += 2) {
-    const iterations = 1 << (maxDepth - depth + minDepth);
+    const iterations = 2 ** (maxDepth - depth + minDepth);
     let check = 0;
     for (let i = 0; i < iterations; i++) {
       check += checkTree(makeTree(depth));
@@ -44,7 +44,9 @@ function solve(n) {
   return lines.join("\n") + "\n";
 }
 
-const n = process.argv[2] !== undefined ? parseInt(process.argv[2], 10) : 10;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? parseInt(rawArg, 10) : 10;
+const n = Number.isInteger(parsed) ? parsed : 10;
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

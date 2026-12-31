@@ -2,6 +2,7 @@
 module Main where
 
 import Data.Bits (shiftL, shiftR, xor, (.|.))
+import Data.Char (isSpace)
 import Data.Word (Word64)
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
@@ -54,9 +55,11 @@ main :: IO ()
 main = do
   args <- getArgs
   let !depth = case args of
-        (s:_) -> read s :: Int
-        []    -> 10
-  if depth < 0 || depth > 28
+        (s:_) -> case dropWhile isSpace s of
+          "" -> 10
+          t  -> read t :: Int
+        [] -> 10
+  if depth < 0
     then exitFailure
     else do
       let !root = buildTree depth 0

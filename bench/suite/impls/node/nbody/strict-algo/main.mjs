@@ -89,14 +89,13 @@ function advance(s, steps) {
         const dz = zi - s[j + 2];
         const d2 = dx * dx + dy * dy + dz * dz;
         const mag = DT / (d2 * Math.sqrt(d2));
-        const dmj = s[j + 6] * mag;
-        const dmi = mi * mag;
-        s[i + 3] -= dx * dmj;
-        s[i + 4] -= dy * dmj;
-        s[i + 5] -= dz * dmj;
-        s[j + 3] += dx * dmi;
-        s[j + 4] += dy * dmi;
-        s[j + 5] += dz * dmi;
+        const mj = s[j + 6];
+        s[i + 3] -= (dx * mj) * mag;
+        s[i + 4] -= (dy * mj) * mag;
+        s[i + 5] -= (dz * mj) * mag;
+        s[j + 3] += (dx * mi) * mag;
+        s[j + 4] += (dy * mi) * mag;
+        s[j + 5] += (dz * mi) * mag;
       }
     }
     for (let i = 0; i < 35; i += 7) {
@@ -115,7 +114,9 @@ function solve(steps) {
   return `${e0.toFixed(9)}\n${e1.toFixed(9)}\n`;
 }
 
-const n = process.argv[2] !== undefined ? parseInt(process.argv[2], 10) : 1000;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? parseInt(rawArg, 10) : 1000;
+const n = Number.isInteger(parsed) && parsed >= 0 ? parsed : 1000;
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

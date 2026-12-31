@@ -16,10 +16,10 @@ class Program
             Right = right;
         }
 
-        public int Check()
+        public long Check()
         {
-            if (Left == null) return 1;
-            return 1 + Left.Check() + Right.Check();
+            if (Left == null) return 1L;
+            return 1L + Left.Check() + Right.Check();
         }
     }
 
@@ -46,9 +46,9 @@ class Program
 
         for (int depth = minDepth; depth <= maxDepth; depth += 2)
         {
-            int iterations = 1 << (maxDepth - depth + minDepth);
-            int total = 0;
-            for (int i = 0; i < iterations; i++)
+            long iterations = 1L << (maxDepth - depth + minDepth);
+            long total = 0L;
+            for (long i = 0; i < iterations; i++)
             {
                 total += Build(depth).Check();
             }

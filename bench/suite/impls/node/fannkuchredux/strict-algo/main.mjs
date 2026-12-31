@@ -11,7 +11,7 @@ function solve(n) {
 
   let maxFlips = 0;
   let checksum = 0;
-  let permCount = 0;
+  let sign = 1;
   let r = n;
 
   while (true) {
@@ -39,8 +39,8 @@ function solve(n) {
     if (flips > maxFlips) {
       maxFlips = flips;
     }
-    checksum += (permCount & 1) === 0 ? flips : -flips;
-    permCount++;
+    checksum += sign * flips;
+    sign = -sign;
 
     while (true) {
       if (r === n) {
@@ -63,7 +63,9 @@ function solve(n) {
   }
 }
 
-const n = process.argv[2] !== undefined ? parseInt(process.argv[2], 10) : 7;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? parseInt(rawArg, 10) : 7;
+const n = Number.isInteger(parsed) ? parsed : 7;
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

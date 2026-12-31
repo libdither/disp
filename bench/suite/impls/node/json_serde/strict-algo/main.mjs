@@ -21,15 +21,16 @@ const DIGIT_BUF = new Uint8Array(24);
 
 class ByteWriter {
   constructor(initialCap) {
-    this.buf = Buffer.allocUnsafe(initialCap);
+    const cap = Number.isFinite(initialCap) && initialCap > 0 ? Math.floor(initialCap) : 64;
+    this.buf = Buffer.allocUnsafe(cap);
     this.len = 0;
   }
 
   ensure(extra) {
     const need = this.len + extra;
     if (need <= this.buf.length) return;
-    let cap = this.buf.length;
-    while (cap < need) cap <<= 1;
+    let cap = this.buf.length > 0 ? this.buf.length : 64;
+    while (cap < need) cap *= 2;
     const next = Buffer.allocUnsafe(cap);
     this.buf.copy(next, 0, 0, this.len);
     this.buf = next;
@@ -52,6 +53,10 @@ class ByteWriter {
   }
 
   writeInt(v) {
+    if (typeof v === "bigint") {
+      this.writeAscii(v.toString());
+      return;
+    }
     if (v === 0) {
       this.writeByte(48);
       return;
@@ -113,9 +118,34 @@ class ByteWriter {
       } else if (ch < 32) {
         const hex = ch.toString(16).padStart(4, "0");
         this.writeAscii(`\\u${hex}`);
-      } else {
+      } else if (ch < 128) {
         this.ensure(1);
         this.buf[this.len++] = ch;
+      } else {
+        let cp = ch;
+        if (ch >= 0xd800 && ch <= 0xdbff && i + 1 < slen) {
+          const lo = str.charCodeAt(i + 1);
+          if (lo >= 0xdc00 && lo <= 0xdfff) {
+            cp = 0x10000 + ((ch - 0xd800) << 10) + (lo - 0xdc00);
+            i++;
+          }
+        }
+        if (cp < 0x800) {
+          this.ensure(2);
+          this.buf[this.len++] = 0xc0 | (cp >> 6);
+          this.buf[this.len++] = 0x80 | (cp & 0x3f);
+        } else if (cp < 0x10000) {
+          this.ensure(3);
+          this.buf[this.len++] = 0xe0 | (cp >> 12);
+          this.buf[this.len++] = 0x80 | ((cp >> 6) & 0x3f);
+          this.buf[this.len++] = 0x80 | (cp & 0x3f);
+        } else {
+          this.ensure(4);
+          this.buf[this.len++] = 0xf0 | (cp >> 18);
+          this.buf[this.len++] = 0x80 | ((cp >> 12) & 0x3f);
+          this.buf[this.len++] = 0x80 | ((cp >> 6) & 0x3f);
+          this.buf[this.len++] = 0x80 | (cp & 0x3f);
+        }
       }
     }
     this.writeByte(34);
@@ -249,12 +279,29 @@ class Parser {
     if (p >= len || b[p] < 48 || b[p] > 57) {
       throw new Error(`invalid number at ${p}`);
     }
+    const start = p;
     let val = 0;
-    while (p < len) {
+    let digits = 0;
+    while (p < len && digits < 15) {
       const d = b[p] - 48;
       if (d < 0 || d > 9) break;
       val = val * 10 + d;
       p++;
+      digits++;
+    }
+    if (p < len && b[p] >= 48 && b[p] <= 57) {
+      let big = BigInt(val);
+      while (p < len) {
+        const d = b[p] - 48;
+        if (d < 0 || d > 9) break;
+        big = big * 10n + BigInt(d);
+        p++;
+      }
+      this.pos = p;
+      return new JsonNode(TAG_INT, neg ? -big : big, null);
+    }
+    if (p === start) {
+      throw new Error(`invalid number at ${p}`);
     }
     this.pos = p;
     return new JsonNode(TAG_INT, neg ? -val : val, null);
@@ -272,7 +319,7 @@ class Parser {
       const c = b[p];
       if (c === 34) {
         this.pos = p + 1;
-        return b.toString("latin1", start, p);
+        return b.toString("utf8", start, p);
       }
       if (c === 92) {
         return this.parseEscapedString(start);
@@ -282,18 +329,37 @@ class Parser {
     throw new Error("unterminated string");
   }
 
+  parseHex4(p) {
+    const b = this.bytes;
+    if (p + 4 > this.len) throw new Error("invalid unicode escape");
+    let code = 0;
+    for (let k = 0; k < 4; k++) {
+      const c = b[p + k];
+      let d;
+      if (c >= 48 && c <= 57) d = c - 48;
+      else if (c >= 65 && c <= 70) d = c - 55;
+      else if (c >= 97 && c <= 102) d = c - 87;
+      else throw new Error("invalid hex digit in unicode escape");
+      code = (code << 4) | d;
+    }
+    return code;
+  }
+
   parseEscapedString(start) {
     const b = this.bytes;
     const len = this.len;
     let p = start;
+    let segStart = start;
     let out = "";
     while (p < len) {
       const c = b[p++];
       if (c === 34) {
+        if (p - 1 > segStart) out += b.toString("utf8", segStart, p - 1);
         this.pos = p;
         return out;
       }
       if (c === 92) {
+        if (p - 1 > segStart) out += b.toString("utf8", segStart, p - 1);
         if (p >= len) throw new Error("unterminated escape");
         const esc = b[p++];
         if (esc === 34) out += '"';
@@ -305,15 +371,23 @@ class Parser {
         else if (esc === 114) out += "\r";
         else if (esc === 116) out += "\t";
         else if (esc === 117) {
-          if (p + 4 > len) throw new Error("invalid unicode escape");
-          const code = parseInt(b.toString("ascii", p, p + 4), 16);
-          out += String.fromCharCode(code);
+          const code = this.parseHex4(p);
           p += 4;
+          if (code >= 0xd800 && code <= 0xdbff && p + 6 <= len && b[p] === 92 && b[p + 1] === 117) {
+            const lo = this.parseHex4(p + 2);
+            if (lo >= 0xdc00 && lo <= 0xdfff) {
+              out += String.fromCodePoint(0x10000 + ((code - 0xd800) << 10) + (lo - 0xdc00));
+              p += 6;
+            } else {
+              out += String.fromCharCode(code);
+            }
+          } else {
+            out += String.fromCharCode(code);
+          }
         } else {
           throw new Error(`invalid escape ${esc}`);
         }
-      } else {
-        out += String.fromCharCode(c);
+        segStart = p;
       }
     }
     throw new Error("unterminated string");
@@ -378,14 +452,15 @@ class Parser {
   }
 }
 
+const U64_MASK = 0xffffffffffffffffn;
 let walkNodes = 0;
-let walkIntSum = 0;
+let walkIntSum = 0n;
 
 function walkAst(node) {
   walkNodes++;
   const tag = node.tag;
   if (tag === TAG_INT) {
-    walkIntSum += node.val;
+    walkIntSum = (walkIntSum + BigInt(node.val)) & U64_MASK;
   } else if (tag === TAG_ARR) {
     const arr = node.val;
     for (let i = 0; i < arr.length; i++) {
@@ -450,7 +525,7 @@ function solve(n) {
   const ast = new Parser(raw).parse();
 
   walkNodes = 0;
-  walkIntSum = 0;
+  walkIntSum = 0n;
   walkAst(ast);
 
   const w = new ByteWriter(raw.length);
@@ -470,8 +545,9 @@ function solve(n) {
   return `${w.len} ${walkNodes} ${walkIntSum} ${hex}\n`;
 }
 
-const arg = process.argv[2];
-const n = arg !== undefined && arg !== "" ? parseInt(arg, 10) : 50;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? parseInt(rawArg, 10) : 50;
+const n = Number.isInteger(parsed) && parsed >= 0 ? parsed : 50;
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {
