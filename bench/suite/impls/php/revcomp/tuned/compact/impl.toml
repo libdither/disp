@@ -1,0 +1,7 @@
+entry = "main.php"
+sources = ["main.php"]
+tracks = ["tuned"]
+variant = "compact"
+profiles = ["opt"]
+badges = []
+jit_harness = true
