@@ -1,0 +1,59 @@
+// Verified certificate checkers as `Theory` models, with transitive `CertifiedTransfer` as `ModHom`.
+open use "surface.disp"
+open use "theory.disp"
+raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
+
+/// A checker takes a certificate `Tree` and returns a verdict in the carrier.
+CheckSig : Sig := (Tree, {_c} => Unit)
+
+/// Soundness of a checker relative to a reference checker `M` and claim-preservation relation `sc`.
+CheckerLaw : {M : Tree -> Bool, sc : Tree -> Tree -> Bool, C : Type_0, alg : Alg(CheckSig, C)} -> Type_0 :=> Record {
+	accept : C -> Bool
+	top    : C
+	trans  : Tree -> Tree
+	sound  : {c : Tree} -> Eq(accept(alg(c, {_u} => top)), true) -> Pair(Eq(M(trans(c)), true), Eq(sc(c, trans(c)), true))
+}
+
+/// The theory of certificate checkers sound relative to `(M, sc)`.
+CheckerTh : {M : Tree -> Bool, sc : Tree -> Tree -> Bool} -> Theory :=> (CheckSig, CheckerLaw(M, sc))
+
+/// Package any boolean checker `F` and translator `D` with its soundness proof as a `CheckerTh` model.
+checker_mod : {
+	M : Tree -> Bool,
+	sc : Tree -> Tree -> Bool,
+	F : Tree -> Bool,
+	D : Tree -> Tree,
+	sound : {c : Tree} -> Eq(F(c), true) -> Pair(Eq(M(D(c)), true), Eq(sc(c, D(c)), true))
+} -> ModOn(CheckerTh(M, sc), Bool) :=> (
+	{c, _k} => F(c),
+	({b} => b, true, D, sound)
+)
+
+/// Any reference checker `M` models its own `CheckerTh(M, sc)` when `sc` is reflexive.
+self_checker : {M : Tree -> Bool, sc : Tree -> Tree -> Bool, refl : {c : Tree} -> Eq(sc(c, c), true)} -> ModOn(CheckerTh(M, sc), Bool) :=>
+	checker_mod(M, sc, M, {c} => c, {c, h} => (h, refl(c)))
+
+/// Transitive `CertifiedTransfer` as a contravariant `ModHom`: any checker sound wrt `F` becomes sound wrt `M`.
+transfer_hom : {
+	M : Tree -> Bool,
+	F : Tree -> Bool,
+	sc : Tree -> Tree -> Bool,
+	sc_trans : {a : Tree, b : Tree, c : Tree} -> Eq(sc(a, b), true) -> Eq(sc(b, c), true) -> Eq(sc(a, c), true),
+	D1 : Tree -> Tree,
+	h1 : {c : Tree} -> Eq(F(c), true) -> Pair(Eq(M(D1(c)), true), Eq(sc(c, D1(c)), true))
+} -> ModHom(CheckerTh(M, sc), CheckerTh(F, sc)) :=> {C, m2} => {
+	let (alg, accept, top, D2, sound2) := m2
+	(
+		alg,
+		(
+			accept,
+			top,
+			{c} => D1(D2(c)),
+			{c, ok} => {
+				let (f_ok, sc2) := sound2(c, ok)
+				let (m_ok, sc1) := h1(D2(c), f_ok)
+				(m_ok, sc_trans(c, D2(c), D1(D2(c)), sc2, sc1))
+			}
+		)
+	)
+}

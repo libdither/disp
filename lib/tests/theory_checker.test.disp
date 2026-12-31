@@ -1,0 +1,57 @@
+// Tests for `lib/theory_checker.disp`: verified checkers as `ModOn` and transitive chaining via `hom_comp`.
+open use "../surface.disp"
+open use "../theory.disp"
+open use "../theory_checker.disp"
+
+let prove := b_check_row(ROW_FULL, 8, 4096)
+
+// Reference checker `M`: accepts `(claim, tag)` iff `tag == 0`.
+// Same-claim relation `sc`: preserves the first field (the claim).
+let sc := {a, b} => a.fst == b.fst
+let sc_refl := {_c} => t
+let sc_trans := {_a, _b, _c, _h1, _h2} => t
+
+let M := {c} => is_fork(c) && is_zero(c.snd)
+// Hop 1 checker `F1`: accepts `(claim, 1)`, translating to `(claim, 0)`.
+let F1 := {c} => is_fork(c) && c.snd == 1
+let D1 := {c} => (c.fst, 0)
+let h1 := {c, _ok} => (t, t)
+
+// Hop 2 checker `F2`: accepts `(claim, 2)`, translating to `(claim, 1)`.
+let F2 := {c} => is_fork(c) && c.snd == 2
+let D2 := {c} => (c.fst, 1)
+let h2 := {c, _ok} => (t, t)
+
+// Verify `self_checker`, `checker_mod`, and single-hop `transfer_hom`.
+let m_self := self_checker(M, sc, sc_refl)
+let f1_mod := checker_mod(M, sc, F1, D1, h1)
+let f2_on_f1 := checker_mod(F1, sc, F2, D2, h2)
+test prove(ModOn(CheckerTh(M, sc), Bool), m_self) = true
+test prove(ModOn(CheckerTh(M, sc), Bool), f1_mod) = true
+test prove(ModOn(CheckerTh(F1, sc), Bool), f2_on_f1) = true
+
+// Compose two transfer hops via `hom_comp` from `lib/theory.disp`!
+let hop1 := transfer_hom(M, F1, sc, sc_trans, D1, h1)
+let hop2 := transfer_hom(F1, F2, sc, sc_trans, D2, h2)
+let chain := hom_comp(CheckerTh(M, sc), CheckerTh(F1, sc), CheckerTh(F2, sc), hop1, hop2)
+let f2_on_m := chain(Bool, self_checker(F2, sc, sc_refl))
+test prove(ModOn(CheckerTh(M, sc), Bool), f2_on_m) = true
+
+// Run the composed model and check its composed translator `D1(D2(c))`.
+let run_f2 := {c} => {
+	let (alg, accept, top, _, _) := f2_on_m
+	accept(alg(c, {_u} => top))
+}
+let trans_f2 := {c} => {
+	let (_, _, _, trans, _) := f2_on_m
+	trans(c)
+}
+test run_f2((42, 2)) = true
+test run_f2((42, 0)) = false
+test trans_f2((42, 2)) = (42, 0)
+test M(trans_f2((42, 2))) = true
+test sc((42, 2), trans_f2((42, 2))) = true
+
+// Reject an unsound checker that accepts everything (`{_c} => true`).
+let bogus := ({_c, _k} => true, ({b} => b, true, {c} => c, {_c, _ok} => (t, t)))
+test prove(ModOn(CheckerTh(M, sc), Bool), bogus) = false
