@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Ignores all CLI arguments and writes the exact 13 ASCII bytes 'Hello world!\\n' using explicit LF without platform newline translation. No memory, numeric, or concurrency hazards exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "00d768737b6f2293f2b3c7233f9aef16ebfc2d56ed5762e04e5bd88f529b055c"
+}

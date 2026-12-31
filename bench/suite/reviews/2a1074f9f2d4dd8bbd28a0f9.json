@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:go:go:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 53,
+      "severity": "low",
+      "summary": "Reproduced with >Hi\\rAC\\r>Two\\rACG\\r. Header scanning waits for LF and echoes the entire input as one header, while splitlines recognizes two records."
+    }
+  ],
+  "rationale": "The complement table, 60-column wrapping, empty input and verbatim CRLF headers matched. Bare CR separators differ from the oracle, although the specified generator uses LF.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "b35b1ca76c848590c7818cd0d43f5c370ce62c6bb7a88506f832bede6bdc9b4c"
+}

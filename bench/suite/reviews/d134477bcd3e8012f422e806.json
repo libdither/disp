@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:ada:gnat:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 86,
+      "summary": "Parser advances 4 or 5 bytes on 't'/'f'/'n' without verifying the remaining literal bytes, and the digit loop (line 92) lacks an EOF check; mitigated on task inputs by the full roundtrip check on line 155."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 148,
+      "summary": "Generator computes I * 37 + 11 in 32-bit signed Integer, overflowing at N > 58_039_909."
+    }
+  ],
+  "rationale": "The generator, preorder AST parser, recursive walk, canonical serializer, roundtrip check, and wrapping 64-bit FNV-1a hash match the spec and oracle including N=0. Parser shortcuts on literal tails are benign for the self-generated JSON grammar and guarded by byte-for-byte roundtrip verification.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "d41297b64b6feed2ec0febd051b71f9560ef35d3d881e67e7fc750da32ac3e60"
+}

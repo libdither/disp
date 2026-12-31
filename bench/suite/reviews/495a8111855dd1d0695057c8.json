@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 128,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1], whereas the oracle defaults empty/whitespace args to 1000."
+    }
+  ],
+  "rationale": "All 30 constants and parenthesized IEEE-754 expressions match the oracle bit-for-bit, and N=0 executes zero advance steps cleanly. Only minor edge-case gap is empty-string CLI parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "a0830e3f7a771b6b6c4d9dd7d817fee63ef914b9a2100c729aa171055aefdeb5"
+}

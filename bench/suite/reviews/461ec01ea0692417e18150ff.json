@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:odin:odin:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The direct array is stable throughout unlinking and promotion, including singleton updates and full-cache eviction. State and checksum use u64 throughout and the final traversal starts at the most recent entry.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "c361e2e9b9005cdd49620dc95369e3101c7bb91a679005c0651ef0d4d4c08178"
+}

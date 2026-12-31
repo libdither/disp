@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.09,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.88,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 317,
+      "summary": "At N=16777216 the i32 expression n * 128 + 64 requires 2147483712 bytes. The generated records at this size still fit in a signed 32-bit byte count."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 20,
+      "summary": "After a wrapped estimate falls back to 64, growing a full 2^30-byte buffer doubles past i32. Further unchecked doubling at line 22 can get stuck at zero."
+    }
+  ],
+  "rationale": "The generated grammar is covered by the parser, and serialization preserves field order and compares all bytes before reporting the hash. The initial size estimate and buffer growth fail for large record counts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "2f5899c86a5857c616707246644c35896b5a3717ba68bdd16cc0b665c375e1dc"
+}

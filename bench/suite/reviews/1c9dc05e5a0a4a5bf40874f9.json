@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.31,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.3,
+    "edge_cases": 0.27,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 228,
+      "summary": "At N=6100000000 the IDs alone sum above 2^64-1. The implementation wraps as a 64-bit sum while Python prints the full value, an ambiguity at enormous sizes."
+    }
+  ],
+  "rationale": "The parser view remains backed by the original string and vectors preserve field order through serialization. The specified unsigned sum agrees with the unbounded oracle only while it fits in 64 bits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "07b9fe8e701d73d58d495ffa95791cc607c735169e3b07453815101696025258"
+}

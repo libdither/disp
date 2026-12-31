@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "53406456d133cc316fe6b18d",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "regexredux:fsharp:fsharp:opt:strict-algo",
+  "task": "regexredux",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "93c87edc8d17132a22f22be527576c69631ec6d562cc2c8ced9f899b0a7c8205",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "p_defect": 0.11,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.11,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 65,
+      "summary": "Regex.Replace returns successive strings and gives no guarantee of the two alternating byte buffers named by the strict algorithm."
+    }
+  ],
+  "rationale": "All 65,536 eight-base windows classify as in the oracle, and ambiguous symbols invalidate the next seven windows. The nonbacktracking replacements preserve case and order, including the nonempty bar match. The source leaves intermediate buffer allocation to the library."
+}

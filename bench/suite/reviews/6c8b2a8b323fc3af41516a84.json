@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "6c8b2a8b323fc3af41516a84",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:node:bun:opt:idiomatic-safe",
+  "task": "nbody",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "efce0081d553871dc3c0776bf08f85dd32a606e1950b259ba3e7df2b47b0adbd",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.17,
+    "edge_cases": 0.09,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 92,
+      "summary": "With N=9007199254740994 the Number counter stalls at 2^53 because adding one rounds back to the same value."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 123,
+      "summary": "toFixed rounds exact decimal ties away from zero, unlike Python's half-even rule. No such trajectory value was identified."
+    }
+  ],
+  "rationale": "The object-based simulation recreates all bodies and applies both pair updates before position drift. The remaining limits are Number counter precision and a conditional decimal tie difference."
+}

@@ -1,0 +1,3 @@
+entry = "Main.fs"
+sources = ["Main.fs"]
+tracks = ["strict-algo"]

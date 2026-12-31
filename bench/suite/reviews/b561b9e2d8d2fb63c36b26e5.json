@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:java:jdk:opt:strict-algo",
+  "p_defect": 0.029,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The signed BigInteger recurrence tests the exact remainder before emitting a digit. The counter, decimal suffix and space padding matched both full and incomplete groups, including N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "3f18238fffa0336bb0d0ecf73ebae8eef303970a4896a719ca6bd0d18858397f"
+}

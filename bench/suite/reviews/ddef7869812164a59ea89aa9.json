@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ddef7869812164a59ea89aa9",
+  "model_id": "gemini-4-neon",
+  "case_id": "lru:crystal:crystal:opt:strict-algo",
+  "task": "lru",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "19b5e0f69846f8201ffe42af4592db274797b62f70dacd14700f7494ba743fe1",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "Step count N and hit/miss/eviction counters (lines 4, 58) use Int32, limiting N to <= 2^31 - 1."
+    }
+  ],
+  "rationale": "The array-backed circular sentinel doubly-linked list and direct value table implement O(1) LRU get/put/evict accurately, and Crystal's truthiness correctly distinguishes stored 0_u64 from nil. All 64-bit LCG and FNV-1a operations use wrapping UInt64 arithmetic matching the oracle exactly."
+}

@@ -1,0 +1,5 @@
+entry = "Main.lean"
+sources = ["Main.lean"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true

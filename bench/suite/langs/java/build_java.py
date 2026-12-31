@@ -56,6 +56,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--incr", action="store_true")
     ap.add_argument("--flags", default="")
+    ap.add_argument("--javac", default="javac")
     ap.add_argument("--main-class", default="Main")
     ap.add_argument("sources", nargs="+")
     args = ap.parse_args()
@@ -78,7 +79,7 @@ def main() -> int:
         if classes_dir.exists():
             shutil.rmtree(classes_dir, ignore_errors=True)
         classes_dir.mkdir(parents=True, exist_ok=True)
-        cmd = ["javac", "-proc:none", *flags, "-d", str(classes_dir), *(str(s) for s in java_sources)]
+        cmd = [args.javac, "-proc:none", *flags, "-d", str(classes_dir), *(str(s) for s in java_sources)]
         res = subprocess.run(cmd)
         if res.returncode != 0:
             return res.returncode
@@ -95,7 +96,7 @@ def main() -> int:
         except (OSError, json.JSONDecodeError):
             pass
 
-    flags_key = " ".join(flags)
+    flags_key = f"{args.javac} {' '.join(flags)}"
     cur_hashes: dict[str, str] = {str(s): file_digest(s) for s in java_sources}
     prev_files: dict[str, str] = state.get("files") if isinstance(state.get("files"), dict) else {}
 
@@ -119,7 +120,7 @@ def main() -> int:
             for old_cf in classes_dir.glob(f"{stem}$*.class"):
                 old_cf.unlink(missing_ok=True)
 
-        cmd = ["javac", "-proc:none", *flags, "-cp", str(classes_dir), "-d", str(classes_dir), *(str(s) for s in changed)]
+        cmd = [args.javac, "-proc:none", *flags, "-cp", str(classes_dir), "-d", str(classes_dir), *(str(s) for s in changed)]
         res = subprocess.run(cmd)
         if res.returncode != 0:
             for s in changed:
@@ -144,7 +145,7 @@ def main() -> int:
             jar_parts.extend([str(s), cur_hashes[str(s)]])
         jsig = sig_hash(jar_parts)
         if changed or not out_path.is_file() or state.get("jar_sig") != jsig:
-            write_runnable_jar(classes_dir, out_path, args.main_class)
+            write_runnable_jar(classes_dir, out_path, args.main_class, java_sources)
             state["jar_sig"] = jsig
             state_dirty = True
 

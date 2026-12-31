@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:java:jdk:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Java long wrap and logical shifts give the unsigned bit patterns required by both mixing rounds. Verification traverses the built nodes separately, and hexadecimal formatting preserves negative long bit patterns.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "4b0adaefead0d267394234a83463651eb3aa72d07c2bc09c2d441248c9f5de81"
+}

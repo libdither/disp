@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:scheme:chez:opt:strict-algo",
+  "p_defect": 0.013,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The window is reset on ambiguity codes, and independent stop indices prevent overlap for each pattern. The two buffers cover the worst third-pass expansion and the last pass correctly requires a nonempty span between bars.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "3bf5cb4dc81f47c8309f2e233cd1bf238fb876046e7d67455da9e67772f2f2f7"
+}

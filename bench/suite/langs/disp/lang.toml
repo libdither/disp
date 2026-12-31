@@ -45,8 +45,22 @@ multi_build_cmd = ["{disp_bin}", "build", "--raw", "--mode=io", "-o", "{out}", "
 run_cmd = ["{out}"]
 
 [backends.disp.profiles.verified]
+ub_checks_enabled = "full"
 kind = "compile"
 build_cmd = ["{disp_bin}", "build", "--mode=io", "-o", "{out}", "{src}"]
 multi_build_cmd = ["{disp_bin}", "build", "--mode=io", "-o", "{out}", "{src}"]
 run_cmd = ["{out}"]
 requires_verified_source = true
+
+[assurance]
+memory_model = "verified-kernel"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "arbitrary-precision"
+race_freedom = "pure-or-verified"
+
+[backends.disp.assurance]
+compiler_verified = "small-kernel"
+tcb_loc = 751
+speculative_jit = false
+known_miscompile_class = "minimal"

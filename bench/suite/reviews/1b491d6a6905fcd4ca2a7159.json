@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1b491d6a6905fcd4ca2a7159",
+  "model_id": "gemini-4-neon",
+  "case_id": "knucleotide:nim:nim:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "659aa13af01d64ded8ad8917ad74dd1b7b2f8cd03ffc40dae5402e16b7234aba",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.1,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "byte(bases.find(c.toUpperAscii)) raises RangeDefect if any non-ACGT byte appears in >THREE (find returns -1), and would wrap to 255 causing OOB indexing on lines 29-30 if ever compiled with -d:danger."
+    }
+  ],
+  "rationale": "FASTA >THREE extraction, 1-mer/2-mer arrays, half-up integer percentage rounding in 64-bit int, lexicographic tie-breaking sort, and rolling 2-bit uint64 CountTable lookups match the oracle exactly on valid FASTA inputs. The only minor risk is unhandled non-ACGT bytes in >THREE."
+}

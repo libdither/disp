@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 220,
+      "summary": "Hand-written parser omits \\uXXXX escapes and floating-point numbers; sufficient for the task's self-generated integer/ASCII-string schema."
+    }
+  ],
+  "rationale": "Exact JSON generator, hand-written recursive-descent parser preserving object key order, ulong AST walk, canonical serializer with byte-for-byte roundtrip check, and FNV-1a 64-bit hash match the oracle cleanly, including N=0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "37e2208f39350a4ea817c60af2c30335b21105bf8e879f97e2bebca555cd9816"
+}

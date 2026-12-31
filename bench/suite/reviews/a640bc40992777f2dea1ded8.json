@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:lean4:lean:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each valid base fits two bits within its three-bit lane, so the mask detects exactly the mismatching positions. Per-pattern end offsets enforce non-overlap for both orientations, and the ordered substitution passes preserve unmatched suffixes. The generated FASTA comparison passed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "eebb4eff92f8c25fea8956d2f024edb85f777e442ce3775798795ada5b742240"
+}

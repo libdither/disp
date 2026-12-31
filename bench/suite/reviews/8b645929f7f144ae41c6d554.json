@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "8b645929f7f144ae41c6d554",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:c:clang:opt:idiomatic-safe",
+  "task": "mandelbrot",
+  "lang": "c",
+  "backend": "clang",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "603c9bced9ac754483a780a28389b40bdc3f05793f55f8c2bc36f1ecb58cc6c3",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 50-iteration loop from (0,0) followed by the final escape check performs the exact 50 checks on z_1..z_50 as the Python oracle under -ffp-contract=off. Row buffer sizing avoids (n+7)/8 overflow, bit packing handles non-multiples of 8 cleanly, and input bounds are validated."
+}

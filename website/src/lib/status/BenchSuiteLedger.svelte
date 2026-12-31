@@ -270,8 +270,8 @@
       out.push({
         id: 'scaleTypes',
         taskId: 'scale_types',
-        label: 'Nominal Types + T4 Proofs',
-        desc: 'chained nominal wrapper types plus kernel-checked proof leaves on T4 Disp & Lean 4',
+        label: 'Nominal Types + Kernel Proofs',
+        desc: 'chained nominal wrapper types plus kernel-checked proof leaves on Disp & Lean 4',
         data: suite.scaleTypes,
       })
     }
@@ -655,7 +655,7 @@
         <div class="sc-head"><span class="mono bold">Languages &amp; Backends ({suite.coverage.backends.length})</span></div>
         <div class="cov-list mono">
           {#each suite.coverage.backends as b (b.id)}
-            <span class="cov-item">{b.langLabel} / {b.label} <span class="muted">(T{b.safetyTier ?? '?'})</span></span>
+            <span class="cov-item">{b.langLabel} / {b.label} <span class="muted">({b.runtimeKind})</span></span>
           {/each}
         </div>
       </div>

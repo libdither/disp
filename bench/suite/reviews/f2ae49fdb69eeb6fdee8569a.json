@@ -1,0 +1,49 @@
+{
+  "case_id": "binarytrees:disp:disp:verified:verified",
+  "p_defect": 0.32,
+  "confidence": 0.85,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.38
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 132,
+      "summary": "The proved `check_tree : BinTree -> Nat` (line 51) is not executed; runtime calls an untyped `let rec check_tree_u64` with no refinement or no-overflow proof linking it to `check_tree`."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 156,
+      "summary": "`solve_binarytrees : Any` (along with `sum_trees_u64` at line 139 and `depth_lines` at line 143) bypasses `core/kernel.disp` checking via `Any`/unannotated `let`; `max_u` (line 158) is recomputed independently from `max_depth_nat` (line 159) and loop sum totals are unproved."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "Empty or whitespace `argv[1]` is not guarded (`args.is_nil` only checks missing arg); passing `\"\"` yields `N = 0` (`max_depth = 6`) via `Bytes.parse_u64` instead of defaulting to `10` as in the oracle."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 146,
+      "summary": "`U64.shl` and `U64.add` in `depth_lines` and `check_tree_u64` wrap silently for `N >= 60` (and `d_u + 2` at line 152 wraps if `max_u >= 2^64 - 2`, though physically unreachable in RAM)."
+    }
+  ],
+  "rationale": "Unlike the other Disp verified implementations, `binarytrees` actually executes its kernel-checked `make_tree` and `max_depth_nat` at runtime and follows the CLBG allocation/traversal contract cleanly. However, the executed checksum (`check_tree_u64`), depth loop (`sum_trees_u64`/`depth_lines`), and `solve_binarytrees : Any` driver are unverified and disconnected from the proved `check_tree`, and empty-string CLI input is not defaulted to 10.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "63dccb88a392811eeba02ba89a9fd2bfe4d51427af1a6e34cfbdadc3276909f1"
+}

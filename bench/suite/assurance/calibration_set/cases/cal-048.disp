@@ -1,0 +1,4 @@
+open use nat
+double_inc := (n : Nat) -> Nat => add(add(n, n), 1)
+double_inc_spec : (n : Nat) -> Eq(double_inc(n), add(add(n, n), 1)) := (n : Nat) => refl
+main := (n : Nat) -> Nat => double_inc(n)

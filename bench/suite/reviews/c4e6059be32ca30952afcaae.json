@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:go:go:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "Flat node array uses int32 indices ('pos', 'left', 'right'); at D >= 30 totalNodes = 2^31 - 1 causes int32 wraparound."
+    }
+  ],
+  "rationale": "All uint64 hashing, rotation, materialization, verification, and formatting match the oracle bit-for-bit, including D=0. Only minor risk is the int32 index ceiling at D >= 30.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "4352fdb6184907e9f14e2ad98e3263284fead77a83c11b546cad0223fe6f1863"
+}

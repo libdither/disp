@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:disp:disp:opt:strict-algo",
+  "p_defect": 0.065,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 118,
+      "summary": "At depth 62 the three-word pool size exceeds U64, and at depth 63 the slot shift itself reaches 64. Both exceed realizable materialized trees."
+    }
+  ],
+  "rationale": "The next unused ID after the left subtree starts the right subtree, and each materialized node has a distinct triple of words. The independent verification walk recomputes every internal hash, with depth zero returning one.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "adddbaab630ae36e11d4d3186b26e7b97eb1cdc0c4aca043d8a608f5a265d905"
+}

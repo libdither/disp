@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 75,
+      "summary": "Uses 'probs[j] < r' instead of 'probs[j] <= r' as in the oracle; exhaustive check over all 139,968 LCG states confirms zero states hit an exact boundary for IUB/HS tables."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 105,
+      "summary": "32-bit int expressions 'n * 11' and '5 * n' (line 108) overflow for N >= 195,225,787 (already near the 2 GiB byte[] ceiling)."
+    }
+  ],
+  "rationale": "ALU sequence, LCG parameters, cumulative tables, 60-char wrapping, and seed reset across BENCH_ITERS match the oracle byte-for-byte. Exhaustive verification over all 139,968 PRNG states shows zero boundary divergence from using '<' vs '<='.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "d55b9f20844399d0a6ea356376766e2656f21b3771257a072dd42ac7b7e8dff2"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "2c663329a1022d9b9268aa41",
+  "model_id": "gemini-4-neon",
+  "case_id": "fasta:php:php:opt:strict-algo",
+  "task": "fasta",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "f834f2878935992144bb43b874ff6f6ea4cc239e54532ec5bbd7fb1efa4ff8aa",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact ALU sequence, IUB and Homo sapiens tables, IEEE-754 LUT adjustment loop, continuous by-reference PRNG seed across sections, copy-on-write 60-byte line chunking, and BENCH_ITERS support match the oracle."
+}

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T15:43:18.552Z",
+  "generatedAt": "2026-12-31T07:44:51.405Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -149,9 +149,9 @@
       "question": "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
       "why": "Tests only catch bugs you think to test; Disp's 751-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.",
       "measures": "Automated Vericoding spec pass rate (% of 12,504 specs, higher is better) coupled with auditable trusted kernel size (LOC, smaller is better) and verified runtime speed.",
-      "coMeasured": "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (T0–T3 languages have no formal verifier and score None).",
+      "coMeasured": "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (languages without a formal verifier score None).",
       "unitHint": "higher spec reach % + smaller trusted kernel LOC",
-      "explainer": "Tier-4 formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. T0–T3 languages score 0.",
+      "explainer": "Formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. Languages without a built-in formal verifier score 0.",
       "defaultPlot": "d5-ver",
       "feeds": "Vericoding Table 3 (12,504 specs) + audited kernel LOC + Disp 12-theorem pilot"
     }
@@ -176,7 +176,7 @@
       "dims": 3,
       "axes": "Throughput (req/s) × Avg Latency × Max Tail Latency",
       "plain": "High-concurrency HTTP servers and database queries under load on TechEmpower's 28-core cluster (external domain).",
-      "source": "TechEmpower Round 23 ph.json (692 realistic frameworks · json, fortune, db)",
+      "source": "TechEmpower Round 23 ph.json (761 realistic frameworks · json, fortune, db)",
       "sourceUrl": "https://www.techempower.com/benchmarks/#section=data-r23"
     },
     {
@@ -219,7 +219,7 @@
       "status": "active",
       "dims": 2,
       "axes": "Cold Build CPU ms × Single-Leaf Incremental Edit CPU ms",
-      "plain": "Multi-module compilation scaling (functions, generics, nominal types + T4 proof leaves) measuring cold builds and single-leaf incremental rebuilds (measured on shared host — NOISY caveat applies).",
+      "plain": "Multi-module compilation scaling (functions, generics, nominal types + kernel proof leaves) measuring cold builds and single-leaf incremental rebuilds (measured on shared host — NOISY caveat applies).",
       "source": "Local bench/suite D6 (3 compile-scaling suites · CPU time)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     }
@@ -1228,8 +1228,8 @@
       "id": "d6:scale_types",
       "domain": "d6",
       "key": "scale_types",
-      "name": "Nominal Types + T4 Proofs Scaling (N=64)",
-      "summary": "Chained nominal wrapper types (plus T4 kernel proof leaves on Disp & Lean 4) cold and leaf rebuild CPU time. (CPU time, min 3 trials, shared-host NOISY caveat).",
+      "name": "Nominal Types + Kernel Proofs Scaling (N=64)",
+      "summary": "Chained nominal wrapper types (plus kernel-checked proof leaves on Disp & Lean 4) cold and leaf rebuild CPU time. (CPU time, min 3 trials, shared-host NOISY caveat).",
       "qualities": [
         "balance",
         "locality",
@@ -1359,6 +1359,37 @@
     "recordedAt": "2026-12-29T07:07:48Z",
     "localLangCount": 17
   },
+  "assuranceMeta": {
+    "modelVersion": "v1",
+    "calibrationPresent": true,
+    "nCellsScored": 2900,
+    "nAiReviewedCells": 2304,
+    "calibration": {
+      "nCases": 50,
+      "panelBrierCal": 0.0147,
+      "panelEceCal": 0.0498,
+      "panelRocAuc": 1,
+      "panelAccuracy": 0.96,
+      "agreementRate": 0.82,
+      "meanAbsDisagreement": 0.2055,
+      "models": {
+        "gemini-4-neon": {
+          "brierRaw": 0.0013,
+          "brierCal": 0.0007,
+          "eceCal": 0.0135,
+          "rocAuc": 1,
+          "accuracy": 1
+        },
+        "gpt-6.3-astra": {
+          "brierRaw": 0.1667,
+          "brierCal": 0.1105,
+          "eceCal": 0.1436,
+          "rocAuc": 0.936,
+          "accuracy": 0.82
+        }
+      }
+    }
+  },
   "sources": [
     {
       "domain": "Metric",
@@ -1391,8 +1422,20 @@
       "id": "c",
       "label": "C (gcc/clang/tcc)",
       "family": "systems",
-      "tier": 0,
-      "tierNote": "Manual memory, UB allowed",
+      "assurance": 47.5,
+      "assuranceLo": 40.5,
+      "assuranceHi": 54.4,
+      "assuranceRangeLo": 29.6,
+      "assuranceRangeHi": 54.5,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Manual memory, signed-int & pointer UB allowed (GCC/Clang/TCC)",
+      "assuranceBreakdown": {
+        "lang": 37.2,
+        "compiler": 73.5,
+        "verification": 62,
+        "aiAudit": 94,
+        "raterAgreement": 0.718
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -1485,7 +1528,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T0",
+          "subline": "Assurance 48",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -1549,6 +1592,28 @@
             88.5
           ]
         ],
+        "frontierPA": [
+          [
+            46.1,
+            88.5
+          ],
+          [
+            48.1,
+            88
+          ],
+          [
+            48.6,
+            87.6
+          ],
+          [
+            49.6,
+            85.9
+          ],
+          [
+            50,
+            85
+          ]
+        ],
         "bestPerf": 88.5
       },
       "d2": {
@@ -1589,7 +1654,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 79.7,
@@ -1810,10 +1875,10 @@
         },
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 95.3,
+          "hv": 95.2,
           "primaryVal": 3118331,
           "primaryDisplay": "3.12M/s",
-          "secondaryDisplay": "0.1 ms avg · 4.4 ms tail",
+          "secondaryDisplay": "0.2 ms avg · 4.4 ms tail",
           "latAvgMs": 0.15,
           "latMaxMs": 4.37,
           "variant": "libreactor-server",
@@ -2008,8 +2073,20 @@
       "id": "cpp",
       "label": "C++ (g++)",
       "family": "systems",
-      "tier": 0,
-      "tierNote": "Manual/RAII memory, UB allowed",
+      "assurance": 48.2,
+      "assuranceLo": 41.4,
+      "assuranceHi": 55,
+      "assuranceRangeLo": 29.5,
+      "assuranceRangeHi": 55,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Manual/RAII memory, UB allowed (G++/Clang++)",
+      "assuranceBreakdown": {
+        "lang": 37.2,
+        "compiler": 70.1,
+        "verification": 62,
+        "aiAudit": 95.6,
+        "raterAgreement": 0.729
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -2098,7 +2175,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T0",
+          "subline": "Assurance 48",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -2162,6 +2239,24 @@
             81.6
           ]
         ],
+        "frontierPA": [
+          [
+            46.9,
+            81.6
+          ],
+          [
+            47.6,
+            81.4
+          ],
+          [
+            49,
+            80.4
+          ],
+          [
+            49.5,
+            79.4
+          ]
+        ],
         "bestPerf": 81.6
       },
       "d2": {
@@ -2206,7 +2301,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 50.7,
@@ -2455,7 +2550,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 88,
+          "hv": 88.1,
           "primaryVal": 1073846,
           "primaryDisplay": "1.07M/s",
           "secondaryDisplay": "7.4 ms avg · 6900.0 ms tail",
@@ -2637,8 +2732,20 @@
       "id": "zig",
       "label": "Zig",
       "family": "systems",
-      "tier": 0,
-      "tierNote": "Manual memory, debug safety checks, comptime",
+      "assurance": 59,
+      "assuranceLo": 51.4,
+      "assuranceHi": 66.6,
+      "assuranceRangeLo": 36.3,
+      "assuranceRangeHi": 66.6,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Manual memory with optional ReleaseSafe bounds/overflow traps vs. ReleaseFast",
+      "assuranceBreakdown": {
+        "lang": 60,
+        "compiler": 70.1,
+        "verification": 62,
+        "aiAudit": 94.6,
+        "raterAgreement": 0.673
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -2727,7 +2834,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T0",
+          "subline": "Assurance 59",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -2795,6 +2902,28 @@
             81.8
           ]
         ],
+        "frontierPA": [
+          [
+            56.2,
+            81.8
+          ],
+          [
+            57.5,
+            81.4
+          ],
+          [
+            58.4,
+            80.8
+          ],
+          [
+            59.9,
+            78.9
+          ],
+          [
+            60.1,
+            77.8
+          ]
+        ],
         "bestPerf": 81.8
       },
       "d2": {
@@ -2835,7 +2964,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 31.2,
@@ -3258,8 +3387,20 @@
       "id": "rust",
       "label": "Rust",
       "family": "systems",
-      "tier": 3,
-      "tierNote": "Ownership + data-race safe (unsafe entries audited as T0)",
+      "assurance": 65.1,
+      "assuranceLo": 57.1,
+      "assuranceHi": 73.1,
+      "assuranceRangeLo": 52,
+      "assuranceRangeHi": 73.1,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Ownership + data-race safe (unsafe blocks & FFI variants scored lower)",
+      "assuranceBreakdown": {
+        "lang": 72.9,
+        "compiler": 73.4,
+        "verification": 62,
+        "aiAudit": 92.8,
+        "raterAgreement": 0.642
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -3348,7 +3489,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T3",
+          "subline": "Assurance 65",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -3404,6 +3545,28 @@
             85.2
           ]
         ],
+        "frontierPA": [
+          [
+            63,
+            85.2
+          ],
+          [
+            64.8,
+            84.3
+          ],
+          [
+            65.2,
+            82.4
+          ],
+          [
+            66,
+            73.4
+          ],
+          [
+            66.2,
+            66.6
+          ]
+        ],
         "bestPerf": 85.2
       },
       "d2": {
@@ -3456,7 +3619,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 52.4,
@@ -3684,7 +3847,7 @@
           "hv": 95.9,
           "primaryVal": 3102063,
           "primaryDisplay": "3.10M/s",
-          "secondaryDisplay": "0.1 ms avg · 4.4 ms tail",
+          "secondaryDisplay": "0.2 ms avg · 4.4 ms tail",
           "latAvgMs": 0.15,
           "latMaxMs": 4.37,
           "variant": "may-minihttp",
@@ -3879,8 +4042,20 @@
       "id": "go",
       "label": "Go",
       "family": "compiled-gc",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, static types, goroutines",
+      "assurance": 58.9,
+      "assuranceLo": 53,
+      "assuranceHi": 64.8,
+      "assuranceRangeLo": 49.7,
+      "assuranceRangeHi": 64.9,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, static types, goroutines (data races unchecked)",
+      "assuranceBreakdown": {
+        "lang": 61.8,
+        "compiler": 73.5,
+        "verification": 62,
+        "aiAudit": 88.4,
+        "raterAgreement": 0.792
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -3965,7 +4140,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 59",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -4033,6 +4208,28 @@
             82.8
           ]
         ],
+        "frontierPA": [
+          [
+            62.3,
+            82.8
+          ],
+          [
+            63,
+            82.5
+          ],
+          [
+            63.4,
+            82.1
+          ],
+          [
+            63.6,
+            81.2
+          ],
+          [
+            63.9,
+            80.3
+          ]
+        ],
         "bestPerf": 82.8
       },
       "d2": {
@@ -4077,7 +4274,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 46.9,
@@ -4318,7 +4515,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 79.7,
+          "hv": 79.6,
           "primaryVal": 959399,
           "primaryDisplay": "959k/s",
           "secondaryDisplay": "0.6 ms avg · 11.3 ms tail",
@@ -4500,8 +4697,20 @@
       "id": "csharp",
       "label": "C# (.NET / AOT)",
       "family": "compiled-gc",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, static types, JIT + NativeAOT",
+      "assurance": 59.1,
+      "assuranceLo": 50.1,
+      "assuranceHi": 68.1,
+      "assuranceRangeLo": 46.2,
+      "assuranceRangeHi": 68.1,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, static types, JIT + NativeAOT",
+      "assuranceBreakdown": {
+        "lang": 61.8,
+        "compiler": 73.7,
+        "verification": 62,
+        "aiAudit": 85.8,
+        "raterAgreement": 0.573
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -4586,7 +4795,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 59",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -4655,6 +4864,24 @@
             49.3
           ]
         ],
+        "frontierPA": [
+          [
+            56.3,
+            49.3
+          ],
+          [
+            56.4,
+            49.2
+          ],
+          [
+            56.6,
+            48.1
+          ],
+          [
+            56.8,
+            46.5
+          ]
+        ],
         "bestPerf": 49.3,
         "warmFastestSpeed": 1.95,
         "warmHv": 63.1,
@@ -4686,6 +4913,20 @@
           [
             996,
             70.6
+          ]
+        ],
+        "frontierPAWarm": [
+          [
+            56.3,
+            70.6
+          ],
+          [
+            56.4,
+            68.2
+          ],
+          [
+            56.8,
+            50.7
           ]
         ],
         "bestPerfWarm": 70.6
@@ -4736,7 +4977,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 39.1,
@@ -5159,8 +5400,20 @@
       "id": "java",
       "label": "Java (JVM/Graal)",
       "family": "jit",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, static types, HotSpot + Graal AOT",
+      "assurance": 55.1,
+      "assuranceLo": 46.8,
+      "assuranceHi": 63.4,
+      "assuranceRangeLo": 46.8,
+      "assuranceRangeHi": 63.5,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, static types, HotSpot + Graal AOT",
+      "assuranceBreakdown": {
+        "lang": 61.8,
+        "compiler": 63.2,
+        "verification": 62,
+        "aiAudit": 86.9,
+        "raterAgreement": 0.619
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -5230,7 +5483,7 @@
           "lowerBetter": true
         },
         "web": {
-          "score": 91.3,
+          "score": 91.4,
           "rawValue": 1040600,
           "headline": "1.04M/s",
           "subline": "4.1 ms tail · 133 fws",
@@ -5249,7 +5502,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 55",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -5322,6 +5575,28 @@
             38.3
           ]
         ],
+        "frontierPA": [
+          [
+            56.4,
+            38.3
+          ],
+          [
+            56.6,
+            38.1
+          ],
+          [
+            56.7,
+            37.8
+          ],
+          [
+            56.8,
+            37.1
+          ],
+          [
+            56.9,
+            35.6
+          ]
+        ],
         "bestPerf": 38.3,
         "warmFastestSpeed": 1.71,
         "warmHv": 60.3,
@@ -5363,10 +5638,24 @@
             68.7
           ]
         ],
+        "frontierPAWarm": [
+          [
+            56.4,
+            68.7
+          ],
+          [
+            56.6,
+            65.9
+          ],
+          [
+            56.9,
+            49.1
+          ]
+        ],
         "bestPerfWarm": 68.7
       },
       "d2": {
-        "hv": 91.3,
+        "hv": 91.4,
         "tasksCovered": 3,
         "fws": 133,
         "bestFortuneFw": "vertx-postgres",
@@ -5403,7 +5692,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 31.4,
@@ -5660,7 +5949,7 @@
         },
         "d2:db": {
           "benchmarkId": "d2:db",
-          "hv": 91.1,
+          "hv": 91.2,
           "primaryVal": 1372101,
           "primaryDisplay": "1.37M/s",
           "secondaryDisplay": "0.4 ms avg · 7.3 ms tail",
@@ -5826,8 +6115,20 @@
       "id": "kotlin",
       "label": "Kotlin",
       "family": "jit",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, null-safe static types (JVM/Native)",
+      "assurance": 56,
+      "assuranceLo": 50.6,
+      "assuranceHi": 61.4,
+      "assuranceRangeLo": 50.6,
+      "assuranceRangeHi": 61.4,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, null-safe static types (JVM/Native)",
+      "assuranceBreakdown": {
+        "lang": 64.8,
+        "compiler": 63.3,
+        "verification": 62,
+        "aiAudit": 89.3,
+        "raterAgreement": 0.829
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -5900,7 +6201,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 56",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -5932,7 +6233,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -5954,7 +6255,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 81.6,
+          "hv": 81.7,
           "primaryVal": 826012,
           "primaryDisplay": "826k/s",
           "secondaryDisplay": "0.6 ms avg · 6.2 ms tail",
@@ -5990,8 +6291,20 @@
       "id": "ocaml",
       "label": "OCaml",
       "family": "functional",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, ML static types + ADTs",
+      "assurance": 62.5,
+      "assuranceLo": 57.6,
+      "assuranceHi": 67.3,
+      "assuranceRangeLo": 53.7,
+      "assuranceRangeHi": 67.3,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, sound ML static types + ADTs",
+      "assuranceBreakdown": {
+        "lang": 64.8,
+        "compiler": 78.2,
+        "verification": 62,
+        "aiAudit": 92,
+        "raterAgreement": 0.868
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -6065,7 +6378,7 @@
           "lowerBetter": true
         },
         "web": {
-          "score": 42.5,
+          "score": 42.6,
           "rawValue": 168645,
           "headline": "169k/s",
           "subline": "db only · 7520 ms tail · 3 fws",
@@ -6084,7 +6397,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 63",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -6144,10 +6457,36 @@
             77.6
           ]
         ],
+        "frontierPA": [
+          [
+            62.9,
+            77.6
+          ],
+          [
+            63.5,
+            77.1
+          ],
+          [
+            63.7,
+            76.9
+          ],
+          [
+            63.8,
+            76.7
+          ],
+          [
+            63.9,
+            75.6
+          ],
+          [
+            64,
+            66.8
+          ]
+        ],
         "bestPerf": 77.6
       },
       "d2": {
-        "hv": 42.5,
+        "hv": 42.6,
         "tasksCovered": 2,
         "fws": 3,
         "bestFortuneFw": null,
@@ -6179,7 +6518,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 60.6,
@@ -6400,10 +6739,10 @@
         },
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 85.1,
+          "hv": 85.2,
           "primaryVal": 2055443,
           "primaryDisplay": "2.06M/s",
-          "secondaryDisplay": "0.3 ms avg · 7.3 ms tail",
+          "secondaryDisplay": "0.2 ms avg · 7.3 ms tail",
           "latAvgMs": 0.25,
           "latMaxMs": 7.29,
           "variant": "httpaf",
@@ -6582,8 +6921,20 @@
       "id": "haskell",
       "label": "Haskell (GHC)",
       "family": "functional",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, pure static types + typeclasses",
+      "assurance": 64.6,
+      "assuranceLo": 59.9,
+      "assuranceHi": 69.3,
+      "assuranceRangeLo": 56,
+      "assuranceRangeHi": 69.3,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, pure static types + typeclasses",
+      "assuranceBreakdown": {
+        "lang": 67.9,
+        "compiler": 74.3,
+        "verification": 62,
+        "aiAudit": 96.2,
+        "raterAgreement": 0.88
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -6672,7 +7023,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 65",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -6720,6 +7071,20 @@
             66.4
           ]
         ],
+        "frontierPA": [
+          [
+            65,
+            66.4
+          ],
+          [
+            65.2,
+            63.1
+          ],
+          [
+            65.3,
+            61.7
+          ]
+        ],
         "bestPerf": 66.4
       },
       "d2": {
@@ -6760,7 +7125,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 36.8,
@@ -7179,8 +7544,20 @@
       "id": "fsharp",
       "label": "F# (.NET)",
       "family": "functional",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, ML static types on .NET",
+      "assurance": 57.9,
+      "assuranceLo": 53,
+      "assuranceHi": 62.9,
+      "assuranceRangeLo": 53,
+      "assuranceRangeHi": 62.9,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, ML static types on .NET",
+      "assuranceBreakdown": {
+        "lang": 64.8,
+        "compiler": 63.3,
+        "verification": 62,
+        "aiAudit": 96.4,
+        "raterAgreement": 0.862
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -7253,7 +7630,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 58",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -7289,13 +7666,13 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 86.3,
+          "hv": 86.2,
           "primaryVal": 2120259,
           "primaryDisplay": "2.12M/s",
           "secondaryDisplay": "0.2 ms avg · 9.1 ms tail",
@@ -7347,8 +7724,20 @@
       "id": "swift",
       "label": "Swift",
       "family": "compiled-gc",
-      "tier": 2,
-      "tierNote": "ARC memory-safe, static types",
+      "assurance": 65.1,
+      "assuranceLo": 60.2,
+      "assuranceHi": 70,
+      "assuranceRangeLo": 56.4,
+      "assuranceRangeHi": 70,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "ARC memory-safe, sound static types + optionals",
+      "assuranceBreakdown": {
+        "lang": 73.5,
+        "compiler": 70,
+        "verification": 62,
+        "aiAudit": 98,
+        "raterAgreement": 0.867
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -7421,7 +7810,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 65",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -7453,7 +7842,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -7511,8 +7900,20 @@
       "id": "dart",
       "label": "Dart (AOT/JIT)",
       "family": "compiled-gc",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, sound null-safe static types",
+      "assurance": 64.6,
+      "assuranceLo": 60.1,
+      "assuranceHi": 69.1,
+      "assuranceRangeLo": 54.2,
+      "assuranceRangeHi": 69.1,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, sound null-safe static types",
+      "assuranceBreakdown": {
+        "lang": 64.8,
+        "compiler": 73.9,
+        "verification": 62,
+        "aiAudit": 97.7,
+        "raterAgreement": 0.891
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -7585,7 +7986,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 65",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -7617,7 +8018,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -7675,8 +8076,20 @@
       "id": "nim",
       "label": "Nim",
       "family": "systems",
-      "tier": 2,
-      "tierNote": "ARC/ORC memory-safe compiled static types",
+      "assurance": 62.7,
+      "assuranceLo": 58.6,
+      "assuranceHi": 66.8,
+      "assuranceRangeLo": 53.6,
+      "assuranceRangeHi": 66.8,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "ARC/ORC memory-safe compiled static types",
+      "assuranceBreakdown": {
+        "lang": 65.4,
+        "compiler": 70.2,
+        "verification": 62,
+        "aiAudit": 97.3,
+        "raterAgreement": 0.923
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -7749,7 +8162,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 63",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -7772,7 +8185,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -7798,22 +8211,34 @@
       "id": "crystal",
       "label": "Crystal",
       "family": "compiled-gc",
-      "tier": 2,
-      "tierNote": "Memory-safe GC, Ruby-like static types (LLVM)",
+      "assurance": 62.4,
+      "assuranceLo": 55,
+      "assuranceHi": 69.9,
+      "assuranceRangeLo": 51.9,
+      "assuranceRangeHi": 69.9,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, Ruby-like static types (LLVM)",
+      "assuranceBreakdown": {
+        "lang": 70.7,
+        "compiler": 70.1,
+        "verification": 62,
+        "aiAudit": 92.3,
+        "raterAgreement": 0.682
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
       "compileMs": null,
       "execDomsCount": 1,
-      "execHv": 80.5,
-      "execSafeHv": 80.5,
-      "univHv": 67.1,
-      "univSafeHv": 67.1,
+      "execHv": 80.6,
+      "execSafeHv": 80.6,
+      "univHv": 67.2,
+      "univSafeHv": 67.2,
       "qualities": {
         "balance": {
-          "score": 80.5,
-          "rawValue": 80.5,
-          "headline": "80.5",
+          "score": 80.6,
+          "rawValue": 80.6,
+          "headline": "80.6",
           "subline": "1/5 suites",
           "tasksCount": 1,
           "lowerBetter": false
@@ -7854,7 +8279,7 @@
           "lowerBetter": true
         },
         "web": {
-          "score": 80.5,
+          "score": 80.6,
           "rawValue": 429637,
           "headline": "430k/s",
           "subline": "6 ms tail · 8 fws",
@@ -7872,14 +8297,14 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T2",
+          "subline": "Assurance 62",
           "tasksCount": 0,
           "lowerBetter": false
         }
       },
       "d1": null,
       "d2": {
-        "hv": 80.5,
+        "hv": 80.6,
         "tasksCovered": 3,
         "fws": 8,
         "bestFortuneFw": "crystal-radix",
@@ -7908,7 +8333,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -7946,7 +8371,7 @@
         },
         "d2:db": {
           "benchmarkId": "d2:db",
-          "hv": 78.5,
+          "hv": 78.6,
           "primaryVal": 388760,
           "primaryDisplay": "389k/s",
           "secondaryDisplay": "0.6 ms avg · 4.3 ms tail",
@@ -7966,8 +8391,20 @@
       "id": "d",
       "label": "D (LDC/DMD)",
       "family": "systems",
-      "tier": 1,
-      "tierNote": "Optional GC + @safe subset (manual/unsafe allowed)",
+      "assurance": 54.6,
+      "assuranceLo": 45.8,
+      "assuranceHi": 63.4,
+      "assuranceRangeLo": 35.4,
+      "assuranceRangeHi": 63.4,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Optional GC + @safe subset (manual/unsafe profiles scored lower)",
+      "assuranceBreakdown": {
+        "lang": 53.9,
+        "compiler": 73.4,
+        "verification": 62,
+        "aiAudit": 86.1,
+        "raterAgreement": 0.587
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -8060,7 +8497,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 55",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -8128,6 +8565,12 @@
             73.1
           ]
         ],
+        "frontierPA": [
+          [
+            56.4,
+            73.1
+          ]
+        ],
         "bestPerf": 73.1
       },
       "d2": {
@@ -8168,7 +8611,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": {
         "hv": 39.5,
@@ -8587,8 +9030,20 @@
       "id": "julia",
       "label": "Julia",
       "family": "jit",
-      "tier": 1,
-      "tierNote": "Memory-safe GC, dynamic dispatch + LLVM JIT",
+      "assurance": 52.1,
+      "assuranceLo": 47.3,
+      "assuranceHi": 56.9,
+      "assuranceRangeLo": 47.3,
+      "assuranceRangeHi": 56.9,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, dynamic dispatch + LLVM JIT",
+      "assuranceBreakdown": {
+        "lang": 50.9,
+        "compiler": 63.2,
+        "verification": 62,
+        "aiAudit": 92.5,
+        "raterAgreement": 0.869
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -8666,7 +9121,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 52",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -8747,6 +9202,24 @@
             25.6
           ]
         ],
+        "frontierPA": [
+          [
+            50.8,
+            25.6
+          ],
+          [
+            52,
+            25.4
+          ],
+          [
+            53.2,
+            24.9
+          ],
+          [
+            53.8,
+            23.7
+          ]
+        ],
         "bestPerf": 25.6,
         "warmFastestSpeed": 1.44,
         "warmHv": 52.8,
@@ -8800,6 +9273,16 @@
             64.9
           ]
         ],
+        "frontierPAWarm": [
+          [
+            53.5,
+            64.9
+          ],
+          [
+            53.8,
+            60.1
+          ]
+        ],
         "bestPerfWarm": 64.9
       },
       "d2": {
@@ -8840,7 +9323,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -9182,8 +9665,20 @@
       "id": "elixir",
       "label": "Elixir (BEAM)",
       "family": "functional",
-      "tier": 1,
-      "tierNote": "Memory-safe isolated actors, preemptive BEAM",
+      "assurance": 58.6,
+      "assuranceLo": 54.8,
+      "assuranceHi": 62.3,
+      "assuranceRangeLo": 54.8,
+      "assuranceRangeHi": 62.3,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe isolated actors, preemptive BEAM VM",
+      "assuranceBreakdown": {
+        "lang": 52.4,
+        "compiler": 66.5,
+        "verification": 62,
+        "aiAudit": 98.5,
+        "raterAgreement": 0.946
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -9256,7 +9751,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 59",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -9284,7 +9779,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -9342,8 +9837,20 @@
       "id": "javascript",
       "label": "JavaScript (V8)",
       "family": "jit",
-      "tier": 1,
-      "tierNote": "Memory-safe GC, dynamic JS + V8 JIT",
+      "assurance": 56.3,
+      "assuranceLo": 50.2,
+      "assuranceHi": 62.3,
+      "assuranceRangeLo": 44.9,
+      "assuranceRangeHi": 62.3,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, dynamic JS + V8 speculative JIT",
+      "assuranceBreakdown": {
+        "lang": 50.9,
+        "compiler": 75.5,
+        "verification": 62,
+        "aiAudit": 94.6,
+        "raterAgreement": 0.783
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -9421,7 +9928,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 56",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -9506,6 +10013,24 @@
             52.6
           ]
         ],
+        "frontierPA": [
+          [
+            53.7,
+            52.6
+          ],
+          [
+            54.1,
+            52.3
+          ],
+          [
+            54.7,
+            51.3
+          ],
+          [
+            54.8,
+            49.8
+          ]
+        ],
         "bestPerf": 52.6,
         "warmFastestSpeed": 2.1,
         "warmHv": 61.5,
@@ -9567,6 +10092,12 @@
             72.3
           ]
         ],
+        "frontierPAWarm": [
+          [
+            54.8,
+            72.3
+          ]
+        ],
         "bestPerfWarm": 72.3
       },
       "d2": {
@@ -9615,7 +10146,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -9957,8 +10488,20 @@
       "id": "typescript",
       "label": "TypeScript",
       "family": "jit",
-      "tier": 1,
-      "tierNote": "Erased static types over JS/Deno/Bun runtime",
+      "assurance": 54.9,
+      "assuranceLo": 50.4,
+      "assuranceHi": 59.4,
+      "assuranceRangeLo": 50.4,
+      "assuranceRangeHi": 59.4,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Erased static types over JS/Deno/Bun runtime",
+      "assuranceBreakdown": {
+        "lang": 56.5,
+        "compiler": 63.3,
+        "verification": 62,
+        "aiAudit": 94.5,
+        "raterAgreement": 0.891
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -10031,7 +10574,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 55",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -10079,13 +10622,13 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
         "d2:json": {
           "benchmarkId": "d2:json",
-          "hv": 81.4,
+          "hv": 81.3,
           "primaryVal": 2097129,
           "primaryDisplay": "2.10M/s",
           "secondaryDisplay": "0.3 ms avg · 10.8 ms tail",
@@ -10137,8 +10680,20 @@
       "id": "lua",
       "label": "Lua / LuaJIT",
       "family": "scripting",
-      "tier": 1,
-      "tierNote": "Memory-safe GC, tiny embeddable interpreter/JIT",
+      "assurance": 56.5,
+      "assuranceLo": 50.5,
+      "assuranceHi": 62.4,
+      "assuranceRangeLo": 46.7,
+      "assuranceRangeHi": 62.4,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, small embeddable interpreter / tracing JIT",
+      "assuranceBreakdown": {
+        "lang": 50.9,
+        "compiler": 79.6,
+        "verification": 62,
+        "aiAudit": 93.7,
+        "raterAgreement": 0.786
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -10216,7 +10771,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 57",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -10293,6 +10848,32 @@
             76.4
           ]
         ],
+        "frontierPA": [
+          [
+            52.4,
+            76.4
+          ],
+          [
+            53.3,
+            76.3
+          ],
+          [
+            53.9,
+            76
+          ],
+          [
+            55.8,
+            74.4
+          ],
+          [
+            56.8,
+            72.9
+          ],
+          [
+            59,
+            62
+          ]
+        ],
         "bestPerf": 76.4,
         "warmFastestSpeed": 4.22,
         "warmHv": 63.5,
@@ -10366,6 +10947,32 @@
             80.3
           ]
         ],
+        "frontierPAWarm": [
+          [
+            53.7,
+            80.3
+          ],
+          [
+            54,
+            80.2
+          ],
+          [
+            54.3,
+            80.1
+          ],
+          [
+            55.3,
+            79.1
+          ],
+          [
+            56.4,
+            77.1
+          ],
+          [
+            59,
+            62
+          ]
+        ],
         "bestPerfWarm": 80.3
       },
       "d2": {
@@ -10406,7 +11013,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -10748,8 +11355,20 @@
       "id": "php",
       "label": "PHP",
       "family": "scripting",
-      "tier": 1,
-      "tierNote": "Memory-safe, dynamic scripting + OPcache JIT",
+      "assurance": 57.6,
+      "assuranceLo": 52.8,
+      "assuranceHi": 62.5,
+      "assuranceRangeLo": 49.2,
+      "assuranceRangeHi": 62.5,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe, dynamic scripting + OPcache JIT",
+      "assuranceBreakdown": {
+        "lang": 50.9,
+        "compiler": 74.2,
+        "verification": 62,
+        "aiAudit": 96.2,
+        "raterAgreement": 0.869
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -10822,7 +11441,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 58",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -10862,7 +11481,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -10884,7 +11503,7 @@
         },
         "d2:fortune": {
           "benchmarkId": "d2:fortune",
-          "hv": 80.3,
+          "hv": 80.4,
           "primaryVal": 785962,
           "primaryDisplay": "786k/s",
           "secondaryDisplay": "0.7 ms avg · 70.0 ms tail",
@@ -10920,8 +11539,20 @@
       "id": "perl",
       "label": "Perl",
       "family": "scripting",
-      "tier": 1,
-      "tierNote": "Memory-safe, dynamic scripting",
+      "assurance": 57.6,
+      "assuranceLo": 52.8,
+      "assuranceHi": 62.5,
+      "assuranceRangeLo": 52.8,
+      "assuranceRangeHi": 62.5,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe, dynamic scripting",
+      "assuranceBreakdown": {
+        "lang": 50.9,
+        "compiler": 74.5,
+        "verification": 62,
+        "aiAudit": 96.2,
+        "raterAgreement": 0.869
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -10994,7 +11625,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 58",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -11030,7 +11661,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -11088,8 +11719,20 @@
       "id": "python",
       "label": "Python 3",
       "family": "scripting",
-      "tier": 1,
-      "tierNote": "Memory-safe GC, dynamic scripting",
+      "assurance": 59.3,
+      "assuranceLo": 55,
+      "assuranceHi": 63.5,
+      "assuranceRangeLo": 51.1,
+      "assuranceRangeHi": 63.5,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, dynamic scripting (CPython/PyPy)",
+      "assuranceBreakdown": {
+        "lang": 51.5,
+        "compiler": 74.6,
+        "verification": 62,
+        "aiAudit": 97.2,
+        "raterAgreement": 0.913
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -11167,7 +11810,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 59",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -11256,6 +11899,24 @@
             50.4
           ]
         ],
+        "frontierPA": [
+          [
+            58.6,
+            50.4
+          ],
+          [
+            61.4,
+            49.9
+          ],
+          [
+            62,
+            49.7
+          ],
+          [
+            62.6,
+            49.1
+          ]
+        ],
         "bestPerf": 50.4,
         "warmFastestSpeed": 3.12,
         "warmHv": 61.8,
@@ -11325,6 +11986,28 @@
             64.3
           ]
         ],
+        "frontierPAWarm": [
+          [
+            56.9,
+            64.3
+          ],
+          [
+            58.5,
+            64.1
+          ],
+          [
+            59.1,
+            63.1
+          ],
+          [
+            60.5,
+            59.7
+          ],
+          [
+            62.6,
+            49.1
+          ]
+        ],
         "bestPerfWarm": 64.3
       },
       "d2": {
@@ -11381,7 +12064,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -11723,8 +12406,20 @@
       "id": "ruby",
       "label": "Ruby",
       "family": "scripting",
-      "tier": 1,
-      "tierNote": "Memory-safe GC, dynamic scripting + YJIT",
+      "assurance": 56.9,
+      "assuranceLo": 52.6,
+      "assuranceHi": 61.3,
+      "assuranceRangeLo": 49,
+      "assuranceRangeHi": 61.3,
+      "assuranceClass": "ai-audited",
+      "assuranceNote": "Memory-safe GC, dynamic scripting + YJIT",
+      "assuranceBreakdown": {
+        "lang": 51.5,
+        "compiler": 75.5,
+        "verification": 62,
+        "aiAudit": 94.4,
+        "raterAgreement": 0.905
+      },
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -11802,7 +12497,7 @@
           "score": 0,
           "rawValue": 0,
           "headline": "None",
-          "subline": "Tier T1",
+          "subline": "Assurance 57",
           "tasksCount": 0,
           "lowerBetter": false
         }
@@ -11891,6 +12586,24 @@
             44.6
           ]
         ],
+        "frontierPA": [
+          [
+            54.6,
+            44.6
+          ],
+          [
+            55.3,
+            44.4
+          ],
+          [
+            56,
+            43.9
+          ],
+          [
+            56.7,
+            43.2
+          ]
+        ],
         "bestPerf": 44.6,
         "warmFastestSpeed": 21.44,
         "warmHv": 50,
@@ -11964,6 +12677,28 @@
             49.4
           ]
         ],
+        "frontierPAWarm": [
+          [
+            54.3,
+            49.4
+          ],
+          [
+            55.1,
+            49.3
+          ],
+          [
+            55.8,
+            49.2
+          ],
+          [
+            56.4,
+            49
+          ],
+          [
+            56.7,
+            47.2
+          ]
+        ],
         "bestPerfWarm": 49.4
       },
       "d2": {
@@ -12012,7 +12747,7 @@
         "passPct": 0,
         "tcbLoc": null,
         "verifSpeed": null,
-        "src": "No built-in formal functional spec verifier (T0–T3)"
+        "src": "No built-in formal functional spec verifier"
       },
       "d6": null,
       "tasks": {
@@ -12354,8 +13089,21 @@
       "id": "dafny",
       "label": "Dafny (Z3)",
       "family": "verified",
-      "tier": 4,
-      "tierNote": "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB",
+      "assurance": 68.9,
+      "assuranceLo": 61.4,
+      "assuranceHi": 76.3,
+      "assuranceRangeLo": 55,
+      "assuranceRangeHi": 76.3,
+      "assuranceClass": "formal-proof",
+      "assuranceNote": "SMT-verified language; local strict-algo + Z3-verified tracks, ~500k LOC Z3+Boogie TCB",
+      "assuranceBreakdown": {
+        "lang": 99,
+        "compiler": 69.1,
+        "verification": 100,
+        "aiAudit": 66.2,
+        "raterAgreement": 0.581
+      },
+      "hasFormalVerifier": true,
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -12467,8 +13215,19 @@
       "id": "verus",
       "label": "Verus (Rust+Z3)",
       "family": "verified",
-      "tier": 4,
-      "tierNote": "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB",
+      "assurance": 74.5,
+      "assuranceLo": 72.9,
+      "assuranceHi": 76.1,
+      "assuranceClass": "formal-proof",
+      "assuranceNote": "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB",
+      "assuranceBreakdown": {
+        "lang": 99,
+        "compiler": 74.5,
+        "verification": 100,
+        "aiAudit": null,
+        "raterAgreement": null
+      },
+      "hasFormalVerifier": true,
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": false,
@@ -12580,8 +13339,21 @@
       "id": "lean4",
       "label": "Lean 4",
       "family": "verified",
-      "tier": 4,
-      "tierNote": "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel",
+      "assurance": 89.1,
+      "assuranceLo": 82.6,
+      "assuranceHi": 95.6,
+      "assuranceRangeLo": 62.6,
+      "assuranceRangeHi": 95.6,
+      "assuranceClass": "formal-proof",
+      "assuranceNote": "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel",
+      "assuranceBreakdown": {
+        "lang": 99,
+        "compiler": 90.7,
+        "verification": 100,
+        "aiAudit": 66.8,
+        "raterAgreement": 0.651
+      },
+      "hasFormalVerifier": true,
       "isDisp": false,
       "isIdeal": false,
       "localMeasured": true,
@@ -12759,6 +13531,20 @@
           [
             1208,
             62.4
+          ]
+        ],
+        "frontierPA": [
+          [
+            76.2,
+            62.4
+          ],
+          [
+            76.7,
+            62
+          ],
+          [
+            76.8,
+            60.2
           ]
         ],
         "bestPerf": 62.4
@@ -13174,8 +13960,21 @@
       "id": "disp-today",
       "label": "Disp (today)",
       "family": "disp",
-      "tier": 4,
-      "tierNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (4), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware",
+      "assurance": 94.5,
+      "assuranceLo": 89.3,
+      "assuranceHi": 99,
+      "assuranceRangeLo": 71.8,
+      "assuranceRangeHi": 99,
+      "assuranceClass": "formal-proof",
+      "assuranceNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (4), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware",
+      "assuranceBreakdown": {
+        "lang": 99,
+        "compiler": 97.5,
+        "verification": 100,
+        "aiAudit": 29.5,
+        "raterAgreement": 0.737
+      },
+      "hasFormalVerifier": true,
       "isDisp": true,
       "isIdeal": false,
       "localMeasured": true,
@@ -13332,6 +14131,12 @@
           ],
           [
             1546,
+            67.5
+          ]
+        ],
+        "frontierPA": [
+          [
+            84.2,
             67.5
           ]
         ],
@@ -13755,8 +14560,19 @@
       "id": "disp-ideal",
       "label": "Disp (goal)",
       "family": "disp",
-      "tier": 4,
-      "tierNote": "Unmeasured north-star goal: 751-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust",
+      "assurance": 98.5,
+      "assuranceLo": 97.5,
+      "assuranceHi": 99,
+      "assuranceClass": "formal-proof",
+      "assuranceNote": "Unmeasured north-star goal: 751-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust",
+      "assuranceBreakdown": {
+        "lang": 99,
+        "compiler": 98.5,
+        "verification": 100,
+        "aiAudit": null,
+        "raterAgreement": null
+      },
+      "hasFormalVerifier": true,
       "isDisp": true,
       "isIdeal": true,
       "localMeasured": false,
@@ -13870,6 +14686,12 @@
         "frontierPS": [
           [
             520,
+            94.4
+          ]
+        ],
+        "frontierPA": [
+          [
+            98.5,
             94.4
           ]
         ],

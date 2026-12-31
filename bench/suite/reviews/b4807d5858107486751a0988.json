@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:odin:odin:opt:strict-algo",
+  "p_defect": 0.055,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The row starts at zero, each surviving pixel sets one MSB-first bit and partial bytes retain zero padding. The f64 recurrence follows the oracle through all 50 checks, with no explicit fused operation or reassociation in the source.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "12c15f8af220a244739d69600067a41d86d7bf87f85c637078e70032623d7f84"
+}

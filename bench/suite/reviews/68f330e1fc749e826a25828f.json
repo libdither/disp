@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "68f330e1fc749e826a25828f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "helloworld:nim:nim:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6d77ed1035626283745e54a786465c22cfb6be378db942a35fdd348108b7961e",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The sole echo writes the specified ASCII literal followed by LF on this target. The program ignores arguments and standard input."
+}

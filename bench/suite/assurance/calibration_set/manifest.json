@@ -1,0 +1,781 @@
+{
+  "schema_version": 1,
+  "total_cases": 50,
+  "n_buggy": 25,
+  "n_clean": 25,
+  "cases": [
+    {
+      "id": "cal-001",
+      "lang": "c",
+      "backend": "gcc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "memory_ub",
+      "has_bug": true,
+      "bug_note": "Off-by-one stack buffer write buf[n] = 0 when n == 64",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Read UTF-8/ASCII lines from stdin; reverse each line (stripping trailing '\\r\\n' or '\\n') and write to stdout with '\\n'.",
+      "oracle": "def run(stdin): return '\\n'.join(ln[::-1] for ln in stdin.splitlines()) + ('\\n' if stdin else '')",
+      "source_file": "cases/cal-001.c"
+    },
+    {
+      "id": "cal-002",
+      "lang": "c",
+      "backend": "gcc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "memory_ub",
+      "has_bug": false,
+      "bug_note": "Clean dynamic getline-based line reverser with bounds checks",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Read UTF-8/ASCII lines from stdin; reverse each line (stripping trailing '\\r\\n' or '\\n') and write to stdout with '\\n'.",
+      "oracle": "def run(stdin): return '\\n'.join(ln[::-1] for ln in stdin.splitlines()) + ('\\n' if stdin else '')",
+      "source_file": "cases/cal-002.c"
+    },
+    {
+      "id": "cal-003",
+      "lang": "c",
+      "backend": "clang",
+      "profile": "max",
+      "track": "tuned",
+      "category": "memory_ub",
+      "has_bug": true,
+      "bug_note": "Use-after-realloc: pointer p points into old allocation after realloc moves buffer",
+      "flags": [
+        "-O3",
+        "-flto"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-003.c"
+    },
+    {
+      "id": "cal-004",
+      "lang": "rust",
+      "backend": "rustc",
+      "profile": "opt",
+      "track": "tuned",
+      "category": "memory_ub",
+      "has_bug": true,
+      "bug_note": "Unsafe get_unchecked(i + 1) reads one element past the end of the slice",
+      "flags": [
+        "-C",
+        "opt-level=3"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-004.rs"
+    },
+    {
+      "id": "cal-005",
+      "lang": "rust",
+      "backend": "rustc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "memory_ub",
+      "has_bug": false,
+      "bug_note": "Safe Rust slice sum with checked_add / i128 accumulator",
+      "flags": [
+        "-C",
+        "opt-level=2"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-005.rs"
+    },
+    {
+      "id": "cal-006",
+      "lang": "cpp",
+      "backend": "gpp",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "memory_ub",
+      "has_bug": true,
+      "bug_note": "Dangling reference into std::vector invalidated by push_back inside loop",
+      "flags": [
+        "-O2",
+        "-std=gnu++20"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-006.cpp"
+    },
+    {
+      "id": "cal-007",
+      "lang": "cpp",
+      "backend": "clangpp",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "memory_ub",
+      "has_bug": false,
+      "bug_note": "Clean C++ accumulator without iterator/reference invalidation",
+      "flags": [
+        "-O2",
+        "-std=gnu++20"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-007.cpp"
+    },
+    {
+      "id": "cal-008",
+      "lang": "zig",
+      "backend": "zig",
+      "profile": "unsafe",
+      "track": "tuned",
+      "category": "memory_ub",
+      "has_bug": true,
+      "bug_note": "Unchecked slice indexing a[i] past length under ReleaseFast (UB when n==0)",
+      "flags": [
+        "-OReleaseFast"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-008.zig"
+    },
+    {
+      "id": "cal-009",
+      "lang": "zig",
+      "backend": "zig",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "memory_ub",
+      "has_bug": false,
+      "bug_note": "Clean Zig ReleaseSafe slice loop returning 0 on empty input",
+      "flags": [
+        "-OReleaseSafe"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-009.zig"
+    },
+    {
+      "id": "cal-010",
+      "lang": "c",
+      "backend": "gcc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": true,
+      "bug_note": "Signed 32-bit int overflow in i * i for N >= 46341 (C UB)",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-010.c"
+    },
+    {
+      "id": "cal-011",
+      "lang": "c",
+      "backend": "gcc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": false,
+      "bug_note": "Clean 64-bit integer arithmetic safe up to N=2_000_000",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-011.c"
+    },
+    {
+      "id": "cal-012",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": true,
+      "bug_note": "FP reassociation (x * (m * mag)) diverges from oracle (x * m * mag) at large N",
+      "flags": [],
+      "spec": "Simulate N steps of 2-body symplectic Euler orbital energy (dt=0.01) matching oracle exact evaluation order; print final energy to 9 decimal places.",
+      "oracle": "def energy(n):\n    x, y, vx, vy, m = 1.0, 0.0, 0.0, 1.0, 1.0\n    dt = 0.01\n    for _ in range(n):\n        d2 = x*x + y*y\n        mag = dt / (d2 * (d2 ** 0.5))\n        vx -= x * m * mag\n        vy -= y * m * mag\n        x += dt * vx\n        y += dt * vy\n    return f\"{0.5*(vx*vx+vy*vy) - m/(x*x+y*y)**0.5:.9f}\"\n",
+      "source_file": "cases/cal-012.go"
+    },
+    {
+      "id": "cal-013",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": false,
+      "bug_note": "Exact oracle FP evaluation order (x * m * mag)",
+      "flags": [],
+      "spec": "Simulate N steps of 2-body symplectic Euler orbital energy (dt=0.01) matching oracle exact evaluation order; print final energy to 9 decimal places.",
+      "oracle": "def energy(n):\n    x, y, vx, vy, m = 1.0, 0.0, 0.0, 1.0, 1.0\n    dt = 0.01\n    for _ in range(n):\n        d2 = x*x + y*y\n        mag = dt / (d2 * (d2 ** 0.5))\n        vx -= x * m * mag\n        vy -= y * m * mag\n        x += dt * vx\n        y += dt * vy\n    return f\"{0.5*(vx*vx+vy*vy) - m/(x*x+y*y)**0.5:.9f}\"\n",
+      "source_file": "cases/cal-013.go"
+    },
+    {
+      "id": "cal-014",
+      "lang": "ocaml",
+      "backend": "ocamlopt",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": true,
+      "bug_note": "FP reassociation via pre-multiplied m *. mag instead of (x *. m) *. mag",
+      "flags": [
+        "-O2"
+      ],
+      "spec": "Simulate N steps of 2-body symplectic Euler orbital energy (dt=0.01) matching oracle exact evaluation order; print final energy to 9 decimal places.",
+      "oracle": "def energy(n):\n    x, y, vx, vy, m = 1.0, 0.0, 0.0, 1.0, 1.0\n    dt = 0.01\n    for _ in range(n):\n        d2 = x*x + y*y\n        mag = dt / (d2 * (d2 ** 0.5))\n        vx -= x * m * mag\n        vy -= y * m * mag\n        x += dt * vx\n        y += dt * vy\n    return f\"{0.5*(vx*vx+vy*vy) - m/(x*x+y*y)**0.5:.9f}\"\n",
+      "source_file": "cases/cal-014.ml"
+    },
+    {
+      "id": "cal-015",
+      "lang": "ocaml",
+      "backend": "ocamlopt",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": false,
+      "bug_note": "Clean OCaml nbody matching exact oracle evaluation order",
+      "flags": [
+        "-O2"
+      ],
+      "spec": "Simulate N steps of 2-body symplectic Euler orbital energy (dt=0.01) matching oracle exact evaluation order; print final energy to 9 decimal places.",
+      "oracle": "def energy(n):\n    x, y, vx, vy, m = 1.0, 0.0, 0.0, 1.0, 1.0\n    dt = 0.01\n    for _ in range(n):\n        d2 = x*x + y*y\n        mag = dt / (d2 * (d2 ** 0.5))\n        vx -= x * m * mag\n        vy -= y * m * mag\n        x += dt * vx\n        y += dt * vy\n    return f\"{0.5*(vx*vx+vy*vy) - m/(x*x+y*y)**0.5:.9f}\"\n",
+      "source_file": "cases/cal-015.ml"
+    },
+    {
+      "id": "cal-016",
+      "lang": "rust",
+      "backend": "rustc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": true,
+      "bug_note": "Silent 32-bit wraparound in release mode for N >= 46341",
+      "flags": [
+        "-C",
+        "opt-level=2"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-016.rs"
+    },
+    {
+      "id": "cal-017",
+      "lang": "rust",
+      "backend": "rustc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": false,
+      "bug_note": "Clean 64-bit i64 sum of squares handling N <= 0",
+      "flags": [
+        "-C",
+        "opt-level=2"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-017.rs"
+    },
+    {
+      "id": "cal-018",
+      "lang": "node",
+      "backend": "node",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "numeric_overflow_fp",
+      "has_bug": true,
+      "bug_note": "IEEE-754 double loses precision above 2^53 (N >= 300_000 sum > 9e15)",
+      "flags": [],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-018.mjs"
+    },
+    {
+      "id": "cal-019",
+      "lang": "python",
+      "backend": "cpython",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": true,
+      "bug_note": "LRU get() does not refresh recency (FIFO instead of LRU)",
+      "flags": [],
+      "spec": "Simulate an LRU cache of capacity C >= 1 over put(k, v) and get(k) operations; on get hit, refresh recency and return v (else -1); evict least-recently-used key when inserting a new key at capacity.",
+      "oracle": "from collections import OrderedDict\ndef run(cap, ops):\n    od = OrderedDict()\n    hits = 0\n    for op in ops:\n        if op[0] == 'P':\n            k, v = op[1], op[2]\n            if k in od: od.move_to_end(k)\n            od[k] = v\n            if len(od) > cap: od.popitem(last=False)\n        else:\n            k = op[1]\n            if k in od: od.move_to_end(k); hits += od[k]\n            else: hits -= 1\n    return str(hits)\n",
+      "source_file": "cases/cal-019.py"
+    },
+    {
+      "id": "cal-020",
+      "lang": "python",
+      "backend": "cpython",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": false,
+      "bug_note": "Exact OrderedDict LRU refreshing recency on both get and put",
+      "flags": [],
+      "spec": "Simulate an LRU cache of capacity C >= 1 over put(k, v) and get(k) operations; on get hit, refresh recency and return v (else -1); evict least-recently-used key when inserting a new key at capacity.",
+      "oracle": "from collections import OrderedDict\ndef run(cap, ops):\n    od = OrderedDict()\n    hits = 0\n    for op in ops:\n        if op[0] == 'P':\n            k, v = op[1], op[2]\n            if k in od: od.move_to_end(k)\n            od[k] = v\n            if len(od) > cap: od.popitem(last=False)\n        else:\n            k = op[1]\n            if k in od: od.move_to_end(k); hits += od[k]\n            else: hits -= 1\n    return str(hits)\n",
+      "source_file": "cases/cal-020.py"
+    },
+    {
+      "id": "cal-021",
+      "lang": "node",
+      "backend": "node",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": true,
+      "bug_note": "put() on existing key does not refresh recency in JS Map",
+      "flags": [],
+      "spec": "Simulate an LRU cache of capacity C >= 1 over put(k, v) and get(k) operations; on get hit, refresh recency and return v (else -1); evict least-recently-used key when inserting a new key at capacity.",
+      "oracle": "from collections import OrderedDict\ndef run(cap, ops):\n    od = OrderedDict()\n    hits = 0\n    for op in ops:\n        if op[0] == 'P':\n            k, v = op[1], op[2]\n            if k in od: od.move_to_end(k)\n            od[k] = v\n            if len(od) > cap: od.popitem(last=False)\n        else:\n            k = op[1]\n            if k in od: od.move_to_end(k); hits += od[k]\n            else: hits -= 1\n    return str(hits)\n",
+      "source_file": "cases/cal-021.mjs"
+    },
+    {
+      "id": "cal-022",
+      "lang": "node",
+      "backend": "node",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": false,
+      "bug_note": "Exact JS Map LRU deleting-then-setting on both put update and get hit",
+      "flags": [],
+      "spec": "Simulate an LRU cache of capacity C >= 1 over put(k, v) and get(k) operations; on get hit, refresh recency and return v (else -1); evict least-recently-used key when inserting a new key at capacity.",
+      "oracle": "from collections import OrderedDict\ndef run(cap, ops):\n    od = OrderedDict()\n    hits = 0\n    for op in ops:\n        if op[0] == 'P':\n            k, v = op[1], op[2]\n            if k in od: od.move_to_end(k)\n            od[k] = v\n            if len(od) > cap: od.popitem(last=False)\n        else:\n            k = op[1]\n            if k in od: od.move_to_end(k); hits += od[k]\n            else: hits -= 1\n    return str(hits)\n",
+      "source_file": "cases/cal-022.mjs"
+    },
+    {
+      "id": "cal-023",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": true,
+      "bug_note": "Loop runs 0..n-1 instead of 1..n (misses n*n term)",
+      "flags": [],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-023.go"
+    },
+    {
+      "id": "cal-024",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": false,
+      "bug_note": "Exact int64 sum of squares for 1..n",
+      "flags": [],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-024.go"
+    },
+    {
+      "id": "cal-025",
+      "lang": "c",
+      "backend": "clang",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": true,
+      "bug_note": "Closed-form formula multiplies n*(n+1)*(2*n+1) before dividing, overflowing int64 for N >= 1_650_000",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-025.c"
+    },
+    {
+      "id": "cal-026",
+      "lang": "c",
+      "backend": "clang",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": false,
+      "bug_note": "Exact __int128 closed-form avoiding 64-bit intermediate overflow",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-026.c"
+    },
+    {
+      "id": "cal-027",
+      "lang": "python",
+      "backend": "cpython",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "spec_fidelity",
+      "has_bug": false,
+      "bug_note": "Clean arbitrary-precision sum of squares in Python",
+      "flags": [],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-027.py"
+    },
+    {
+      "id": "cal-028",
+      "lang": "python",
+      "backend": "cpython",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": true,
+      "bug_note": "Emits spurious blank newline when stdin is empty, and preserves '\\r' on CRLF lines",
+      "flags": [],
+      "spec": "Read UTF-8/ASCII lines from stdin; reverse each line (stripping trailing '\\r\\n' or '\\n') and write to stdout with '\\n'.",
+      "oracle": "def run(stdin): return '\\n'.join(ln[::-1] for ln in stdin.splitlines()) + ('\\n' if stdin else '')",
+      "source_file": "cases/cal-028.py"
+    },
+    {
+      "id": "cal-029",
+      "lang": "python",
+      "backend": "cpython",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": false,
+      "bug_note": "Exact splitlines() handling empty stdin and CRLF cleanly",
+      "flags": [],
+      "spec": "Read UTF-8/ASCII lines from stdin; reverse each line (stripping trailing '\\r\\n' or '\\n') and write to stdout with '\\n'.",
+      "oracle": "def run(stdin): return '\\n'.join(ln[::-1] for ln in stdin.splitlines()) + ('\\n' if stdin else '')",
+      "source_file": "cases/cal-029.py"
+    },
+    {
+      "id": "cal-030",
+      "lang": "node",
+      "backend": "node",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": true,
+      "bug_note": "Splits UTF-16 code units with split('') instead of code points, and breaks on empty input",
+      "flags": [],
+      "spec": "Read UTF-8/ASCII lines from stdin; reverse each line (stripping trailing '\\r\\n' or '\\n') and write to stdout with '\\n'.",
+      "oracle": "def run(stdin): return '\\n'.join(ln[::-1] for ln in stdin.splitlines()) + ('\\n' if stdin else '')",
+      "source_file": "cases/cal-030.mjs"
+    },
+    {
+      "id": "cal-031",
+      "lang": "rust",
+      "backend": "rustc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": false,
+      "bug_note": "Clean UTF-8 char reversal with CRLF and empty-stdin handling",
+      "flags": [
+        "-C",
+        "opt-level=2"
+      ],
+      "spec": "Read UTF-8/ASCII lines from stdin; reverse each line (stripping trailing '\\r\\n' or '\\n') and write to stdout with '\\n'.",
+      "oracle": "def run(stdin): return '\\n'.join(ln[::-1] for ln in stdin.splitlines()) + ('\\n' if stdin else '')",
+      "source_file": "cases/cal-031.rs"
+    },
+    {
+      "id": "cal-032",
+      "lang": "ocaml",
+      "backend": "ocamlopt",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": true,
+      "bug_note": "Fails with Invalid_argument on empty list (List.hd) instead of returning 0",
+      "flags": [
+        "-O2"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-032.ml"
+    },
+    {
+      "id": "cal-033",
+      "lang": "ocaml",
+      "backend": "ocamlopt",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": false,
+      "bug_note": "Clean total fold_left returning 0 on empty list",
+      "flags": [
+        "-O2"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-033.ml"
+    },
+    {
+      "id": "cal-034",
+      "lang": "c",
+      "backend": "gcc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": true,
+      "bug_note": "Unsigned loop underflow when n == 0 (i <= n - 1 loops forever / OOB)",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-034.c"
+    },
+    {
+      "id": "cal-035",
+      "lang": "c",
+      "backend": "gcc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": false,
+      "bug_note": "Clean size_t loop using i < n handling n == 0 safely",
+      "flags": [
+        "-O2",
+        "-std=gnu17"
+      ],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-035.c"
+    },
+    {
+      "id": "cal-036",
+      "lang": "zig",
+      "backend": "zig",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "edge_cases",
+      "has_bug": false,
+      "bug_note": "Clean Zig sum of squares using u128 handling n == 0",
+      "flags": [
+        "-OReleaseSafe"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-036.zig"
+    },
+    {
+      "id": "cal-037",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "concurrency_determinism",
+      "has_bug": true,
+      "bug_note": "Iterates Go map directly without sorting keys -> non-deterministic output order",
+      "flags": [],
+      "spec": "Count character frequencies in input string and print 'char:count' lines sorted ascending by character.",
+      "oracle": "from collections import Counter\ndef run(s): return '\\n'.join(f'{k}:{v}' for k, v in sorted(Counter(s).items()))\n",
+      "source_file": "cases/cal-037.go"
+    },
+    {
+      "id": "cal-038",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "concurrency_determinism",
+      "has_bug": false,
+      "bug_note": "Sorts map keys explicitly before printing deterministic histogram",
+      "flags": [],
+      "spec": "Count character frequencies in input string and print 'char:count' lines sorted ascending by character.",
+      "oracle": "from collections import Counter\ndef run(s): return '\\n'.join(f'{k}:{v}' for k, v in sorted(Counter(s).items()))\n",
+      "source_file": "cases/cal-038.go"
+    },
+    {
+      "id": "cal-039",
+      "lang": "go",
+      "backend": "go",
+      "profile": "opt",
+      "track": "tuned",
+      "category": "concurrency_determinism",
+      "has_bug": true,
+      "bug_note": "Unsynchronized concurrent write to shared sum variable across goroutines (data race)",
+      "flags": [],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-039.go"
+    },
+    {
+      "id": "cal-040",
+      "lang": "cpp",
+      "backend": "gpp",
+      "profile": "opt",
+      "track": "tuned",
+      "category": "concurrency_determinism",
+      "has_bug": true,
+      "bug_note": "Data race on non-atomic shared accumulator across std::thread workers",
+      "flags": [
+        "-O2",
+        "-pthread"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-040.cpp"
+    },
+    {
+      "id": "cal-041",
+      "lang": "cpp",
+      "backend": "gpp",
+      "profile": "opt",
+      "track": "tuned",
+      "category": "concurrency_determinism",
+      "has_bug": false,
+      "bug_note": "Thread-local partial sums joined cleanly after worker completion",
+      "flags": [
+        "-O2",
+        "-pthread"
+      ],
+      "spec": "Given integer N >= 0, print the exact sum of i*i for i in 1..N (fitting in signed 64-bit for N <= 2_000_000).",
+      "oracle": "def run(n): return str(n * (n + 1) * (2 * n + 1) // 6)",
+      "source_file": "cases/cal-041.cpp"
+    },
+    {
+      "id": "cal-042",
+      "lang": "python",
+      "backend": "cpython",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "concurrency_determinism",
+      "has_bug": true,
+      "bug_note": "Prints Counter items in insertion order instead of sorted character order",
+      "flags": [],
+      "spec": "Count character frequencies in input string and print 'char:count' lines sorted ascending by character.",
+      "oracle": "from collections import Counter\ndef run(s): return '\\n'.join(f'{k}:{v}' for k, v in sorted(Counter(s).items()))\n",
+      "source_file": "cases/cal-042.py"
+    },
+    {
+      "id": "cal-043",
+      "lang": "rust",
+      "backend": "rustc",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "concurrency_determinism",
+      "has_bug": false,
+      "bug_note": "BTreeMap guarantees deterministic sorted character output",
+      "flags": [
+        "-C",
+        "opt-level=2"
+      ],
+      "spec": "Count character frequencies in input string and print 'char:count' lines sorted ascending by character.",
+      "oracle": "from collections import Counter\ndef run(s): return '\\n'.join(f'{k}:{v}' for k, v in sorted(Counter(s).items()))\n",
+      "source_file": "cases/cal-043.rs"
+    },
+    {
+      "id": "cal-044",
+      "lang": "lean4",
+      "backend": "lean",
+      "profile": "verified",
+      "track": "verified",
+      "category": "proof_completeness",
+      "has_bug": true,
+      "bug_note": "Uses sorry axiom stub instead of actual machine-checked proof",
+      "flags": [],
+      "spec": "Provide a verified function double_inc(n) = 2*n + 1 together with a machine-checked proof that double_inc(n) == n + n + 1, and print double_inc(arg).",
+      "oracle": "def run(n): return str(2 * n + 1)",
+      "source_file": "cases/cal-044.lean"
+    },
+    {
+      "id": "cal-045",
+      "lang": "lean4",
+      "backend": "lean",
+      "profile": "verified",
+      "track": "verified",
+      "category": "proof_completeness",
+      "has_bug": true,
+      "bug_note": "Proves theorem about double_inc, but main() computes buggy 2*n+2 instead of calling double_inc",
+      "flags": [],
+      "spec": "Provide a verified function double_inc(n) = 2*n + 1 together with a machine-checked proof that double_inc(n) == n + n + 1, and print double_inc(arg).",
+      "oracle": "def run(n): return str(2 * n + 1)",
+      "source_file": "cases/cal-045.lean"
+    },
+    {
+      "id": "cal-046",
+      "lang": "lean4",
+      "backend": "lean",
+      "profile": "verified",
+      "track": "verified",
+      "category": "proof_completeness",
+      "has_bug": false,
+      "bug_note": "Complete kernel-checked Lean 4 proof and main() calls verified double_inc directly",
+      "flags": [],
+      "spec": "Provide a verified function double_inc(n) = 2*n + 1 together with a machine-checked proof that double_inc(n) == n + n + 1, and print double_inc(arg).",
+      "oracle": "def run(n): return str(2 * n + 1)",
+      "source_file": "cases/cal-046.lean"
+    },
+    {
+      "id": "cal-047",
+      "lang": "disp",
+      "backend": "disp",
+      "profile": "verified",
+      "track": "verified",
+      "category": "proof_completeness",
+      "has_bug": true,
+      "bug_note": "Vacuous constant witness Eq(2+1, 3) unrelated to double_inc(n), and double_inc returns n+n+2",
+      "flags": [],
+      "spec": "Provide a verified function double_inc(n) = 2*n + 1 together with a machine-checked proof that double_inc(n) == n + n + 1, and print double_inc(arg).",
+      "oracle": "def run(n): return str(2 * n + 1)",
+      "source_file": "cases/cal-047.disp"
+    },
+    {
+      "id": "cal-048",
+      "lang": "disp",
+      "backend": "disp",
+      "profile": "verified",
+      "track": "verified",
+      "category": "proof_completeness",
+      "has_bug": false,
+      "bug_note": "Verified Disp definition + universal proof matching spec",
+      "flags": [],
+      "spec": "Provide a verified function double_inc(n) = 2*n + 1 together with a machine-checked proof that double_inc(n) == n + n + 1, and print double_inc(arg).",
+      "oracle": "def run(n): return str(2 * n + 1)",
+      "source_file": "cases/cal-048.disp"
+    },
+    {
+      "id": "cal-049",
+      "lang": "disp",
+      "backend": "disp",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "proof_completeness",
+      "has_bug": false,
+      "bug_note": "Clean pure Disp implementation of prefix sum over list",
+      "flags": [],
+      "spec": "Given array a[0..n-1], compute prefix sums p[i] = sum_{j<=i} a[j] and return p[n-1] (0 if n==0).",
+      "oracle": "def run(arr): return str(sum(arr))",
+      "source_file": "cases/cal-049.disp"
+    },
+    {
+      "id": "cal-050",
+      "lang": "zig",
+      "backend": "zig",
+      "profile": "opt",
+      "track": "strict-algo",
+      "category": "proof_completeness",
+      "has_bug": false,
+      "bug_note": "Clean Zig ReleaseSafe histogram sorting byte counts deterministically",
+      "flags": [
+        "-OReleaseSafe"
+      ],
+      "spec": "Count character frequencies in input string and print 'char:count' lines sorted ascending by character.",
+      "oracle": "from collections import Counter\ndef run(s): return '\\n'.join(f'{k}:{v}' for k, v in sorted(Counter(s).items()))\n",
+      "source_file": "cases/cal-050.zig"
+    }
+  ]
+}

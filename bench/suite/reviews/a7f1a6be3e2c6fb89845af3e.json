@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:lua:luajit:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.11,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 91,
+      "summary": "A binary64 step cannot advance by one once it reaches 2^53. Counts above this scale can round at input or fail to terminate even though state and checksum use exact split words."
+    }
+  ],
+  "rationale": "The generator uses 16-bit products with explicit carries and FNV uses 435 plus a shift of 40 bits. All such intermediate integers fit binary64 and the final traversal combines key and value in separate halves. Runs through 100000 operations matched, with only a remote limit on the loop counter.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "13d0fb56826c463332311f38cf75bed4c99fd1d67c615333b77e658d2baa4305"
+}

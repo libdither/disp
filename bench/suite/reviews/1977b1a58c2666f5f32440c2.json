@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1977b1a58c2666f5f32440c2",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "nbody:lua:lua:opt:strict-algo",
+  "task": "nbody",
+  "lang": "lua",
+  "backend": "lua",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "335b8be1708b37db176ededa3d422be87366a427c86bc530e458f099dc60d79a",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "p_defect": 0.045,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 109,
+      "summary": "For a decimal count above the Lua integer range, tonumber can return an inexact floating value, losing unit precision."
+    }
+  ],
+  "rationale": "The one-based loops include Neptune and all ten distinct pairs, with the correct grouping in every velocity update. Integer zero is truthy in Lua and correctly runs no steps. Only counts beyond Lua's integer range risk a floating conversion."
+}

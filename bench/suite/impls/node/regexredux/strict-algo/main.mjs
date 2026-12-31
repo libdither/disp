@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 const VARIANTS = [
   "agggtaaa|tttaccct",
   "[cgt]gggtaaa|tttaccc[acg]",
@@ -183,8 +181,8 @@ function sub4(src, len, dst) {
         dst[o++] = 124;
         i = j + 1;
       } else {
-        dst[o++] = c0;
-        i++;
+        while (i < len) dst[o++] = src[i++];
+        break;
       }
     } else {
       dst[o++] = c0;
@@ -207,8 +205,8 @@ function sub5(src, len, dst) {
         dst[o++] = 45;
         i = j + 1;
       } else {
-        dst[o++] = c0;
-        i++;
+        while (i < len) dst[o++] = src[i++];
+        break;
       }
     } else {
       dst[o++] = c0;
@@ -259,7 +257,9 @@ function solve(input) {
   return out.join("");
 }
 
-const input = readFileSync(0);
+const input = globalThis.std
+  ? new Buffer(std.in.readAsArrayBuffer())
+  : (await import("node:fs")).readFileSync(0);
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

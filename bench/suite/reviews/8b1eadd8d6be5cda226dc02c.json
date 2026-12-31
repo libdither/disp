@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:c:gcc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "cand and Stage.prime are 32-bit unsigned int; for astronomically large N (>2.03e8 primes), cand wraps past 2^32 and emits 1 followed by an infinite loop."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 29,
+      "summary": "Returning 1 on malloc failure exits without freeing previously allocated Stage nodes (benign at process termination)."
+    }
+  ],
+  "rationale": "Faithfully builds a dynamically linked Stage filter chain without sqrt shortcuts, checks malloc, and frees all nodes on normal exit. Only unreachable 32-bit prime overflow and empty-arg atoi(argv[1])==0 behavior present negligible risk.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "a7a969c414006c445939e39d5fc7509e3f7408a780f82ce504b842619f81a1d7"
+}

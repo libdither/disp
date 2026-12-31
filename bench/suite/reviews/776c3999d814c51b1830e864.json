@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:rust:rustc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Dynamic Vec<u8> ping-pong buffers eliminate expansion-sizing risk, strip_headers_and_newlines matches the oracle's regex even without a trailing newline, and the 3-bit rolling matcher enforces non-overlapping semantics. Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "236d27cedcd787b9412e8bf22a45d348f779da5af2c61c1dbae7344e882795c7"
+}

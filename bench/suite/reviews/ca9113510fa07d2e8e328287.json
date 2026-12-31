@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "ca9113510fa07d2e8e328287",
+  "model_id": "gemini-4-neon",
+  "case_id": "fannkuchredux:node:bun:opt:idiomatic-safe",
+  "task": "fannkuchredux",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "1a21a2bb416633b16e5237ce91c992b4553492c7bd778d180764b5b9555aedc5",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The prefix-flip loop and CLBG permutation schedule match the oracle's exact permutation order and alternating-sign checksum, with explicit handling for N <= 1 and N = 2. All integer arithmetic stays well within JS safe-integer range for feasible N."
+}

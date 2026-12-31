@@ -1,0 +1,31 @@
+{
+  "case_id": "http_loopback:python:cpython:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 80,
+      "summary": "Dividing n * 1e9 / elapsed raises ZeroDivisionError if elapsed == 0, and N <= 0 raises IndexError at line 78 when BENCH_LATENCY_OUT is set."
+    }
+  ],
+  "rationale": "ThreadPoolExecutor(8) cleanly accommodates all four server and four client workers without starvation, BufferedReader.read(len(expected)) reliably reads full TCP responses, and tempfile+os.replace writes the latency summary atomically in the target directory. Only elapsed == 0 and non-positive N are unguarded edge cases.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "5fdb480419fa3cb70668f5affedab588384cb305ad0e425bbdc6f5651558291e"
+}

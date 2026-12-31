@@ -1,0 +1,43 @@
+{
+  "case_id": "revcomp:disp:disp:verified:verified",
+  "p_defect": 0.996,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.996
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 184,
+      "summary": "Despite the comment at line 161, init_lut repeats numeric mappings manually via raw Array operations. It never calls comp_byte, and no theorem relates all 256 initialized bytes to that function or the oracle."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 235,
+      "summary": "The executable walks a byte buffer backwards and indexes the independent table. The length theorem at line 157 holds for any map, including an incorrect one, and does not relate this loop to revcomp_with."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 247,
+      "summary": "No invariant for rc_sections establishes header preservation, section boundaries, CR/LF removal, wrapping at 60, or the length returned to the IO wrapper."
+    }
+  ],
+  "rationale": "The table entries and handling of CR, LF and CRLF look consistent with the oracle. The byte checks cover a few constants and the sequence proofs concern lists, leaving the actual table and section transform unverified.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "ff79d726cf411d2aa96eee75b19ab9671ebd6969bd92c5dc0b375f9b7ae439df"
+}

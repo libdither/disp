@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.018,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The parser restores field order before creating arrays and the walk counts only values and containers. The Int64 hash wraps correctly, the sum is printed unsigned and the generated strings need no Unicode escape support.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "ab207455d4727a94e9720b1b1a94726abe825a049c468a93b99cfcc578984176"
+}

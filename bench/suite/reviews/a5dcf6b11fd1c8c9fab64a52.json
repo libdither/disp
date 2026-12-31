@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:ada:gnat:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses an O(1) 512-entry array-backed doubly-linked list with wrapping Unsigned_64 LCG and FNV-1a arithmetic. Head/tail updates, single-element unlink, full-cache eviction, and final MRU-to-LRU traversal match the oracle exactly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "abde9605cf684b67ab6e62c447b514648f1fd82030a12554a03868e629e3b771"
+}

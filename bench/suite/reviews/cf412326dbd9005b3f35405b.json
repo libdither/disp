@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "cf412326dbd9005b3f35405b",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:dart:dart_aot:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "d38e90754cde13ae08d10c40166fc7bfd1ecfefa57eacfc4a0233308f6b8be7d",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 67,
+      "summary": "Optional BENCH_ITERS timing `(sw.elapsedTicks * 1000000000) ~/ freq` can overflow signed 64-bit int if an iteration runs >9.2s at a 1 GHz clock."
+    }
+  ],
+  "rationale": "Performs scalar IEEE-754 double arithmetic in the exact operation order of the oracle without FMA contraction, packs MSB-first PBM rows with zero-padded trailing bits for non-multiples of 8, and writes exact binary P4 output."
+}

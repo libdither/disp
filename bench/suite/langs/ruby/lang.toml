@@ -51,4 +51,51 @@ run_cmd = ["ruby", "{src}"]
 [backends.ruby.profiles.opt]
 kind = "interp"
 run_cmd = ["ruby", "--yjit", "{src}"]
-run_jit_warmup_cmd = ["ruby", "--yjit", "{src}"]
+run_jit_warmup_cmd = ["ruby", "--yjit", "{src}", "{task_args}"]
+
+[backends.ruby_mri]
+label = "Ruby (MRI, interpreter)"
+binary = "ruby"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["ruby", "--disable-yjit", "--version"]
+cache_env = {}
+
+[backends.ruby_mri.profiles.opt]
+kind = "interp"
+run_cmd = ["ruby", "--disable-yjit", "{src}"]
+
+[backends.mruby]
+label = "mruby"
+binary = "mruby"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["mruby", "--version"]
+cache_env = {}
+
+[backends.mruby.profiles.opt]
+kind = "interp"
+run_cmd = ["mruby", "-r", "{repo_root}/bench/suite/langs/ruby/mruby.rb", "{src}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "arbitrary-precision"
+race_freedom = "gc-safe-races"
+
+[backends.ruby.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 750000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.ruby_mri.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 450000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.mruby.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 100000
+speculative_jit = false
+known_miscompile_class = "low"

@@ -1,0 +1,31 @@
+{
+  "case_id": "vm_interp:disp:disp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "parse_u64 does not validate ASCII digits or reject empty/zero arguments (empty string parses as 0 instead of defaulting to 500)."
+    }
+  ],
+  "rationale": "All 26 packed instructions, immediate constants (0xfff1 = 65521, 0xf4243 = 1000003), stack/return-stack buffer regions (0..55), and 64-bit U64 modular operations match the spec and oracle exactly. Only CLI argument validation is missing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "vm_interp",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "5f673e6459603cef4012f226c15059fb9c43819e345ff6f7862b0dd62181cffe"
+}

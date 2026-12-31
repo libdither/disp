@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:elixir:elixir:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "`System.get_env(\"BENCH_ITERS\", \"0\")` returns `\"\"` if `BENCH_ITERS` is set to an empty string, raising `ArgumentError` in `String.to_integer/1`."
+    }
+  ],
+  "rationale": "The Elixir revcomp implementation preserves header lines and their exact line endings (`\\r\\n`, `\\r`, `\\n`, or EOF), maps all 16 IUB codes case-insensitively to uppercase complements while passing unknown bytes through, and reverses and wraps each section at 60 bytes cleanly (including empty sections via the empty decreasing range `0..1//-60`). Only the shared `BENCH_ITERS=\"\"` harness edge case is notable.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "elixir",
+  "profile": "opt",
+  "source_sha256": "fdc860a26a2a5fe4a0e6b1f62e60c9d641120b726ba9d1bab386eb4d39fb3571"
+}

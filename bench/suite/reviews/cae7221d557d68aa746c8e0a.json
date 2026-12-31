@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:node:node:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 117,
+      "summary": "Whitespace-only argv[2] passes arg !== \"\" and yields depth = NaN, causing buildTree (line 85, depth === 0) to recurse infinitely and throw RangeError."
+    }
+  ],
+  "rationale": "Verified 32-bit split emulation of mix64 and nodeHash matches 64-bit unsigned arithmetic exactly, with full MerkleNode tree materialization and separate verifyTree traversal. Single-threaded global resHi/resLo registers are not clobbered across recursion.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "2a6172b0ddd443bba89a3b76f1ca40aee70639f2ac048e516c1010f8bfc40277"
+}

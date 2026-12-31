@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:lean4:lean:verified:verified",
+  "p_defect": 0.91,
+  "confidence": 0.97,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.91
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 127,
+      "summary": "mulAtAv_size constrains only the number of output elements. It would survive replacing every computed entry by zero and does not prove the products or their sequential floating-point sums."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 149,
+      "summary": "There is no value invariant for powIter or dotProdGo. The Nat denominator lemmas do not imply that the computed vv is positive or that the final ratio and square root implement the oracle."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 156,
+      "summary": "The bit-level fixed-point formatter has no theorem connecting its exponent decoding, quotient rounding and padding to the nine-decimal output for reachable results."
+    }
+  ],
+  "rationale": "The executable uses the proved denominator function and preserves vector lengths. Its index order and finite-value ties-to-even formatting look consistent with the oracle, but the proofs stop before the numerical result. No concrete positive-input rounding mismatch was established.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "spectralnorm",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "9042a530b032fc2ea58b89df73c6a02eee64030d3a725e7be09f9eec7f453586"
+}

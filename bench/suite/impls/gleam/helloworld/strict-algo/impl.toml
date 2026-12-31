@@ -1,0 +1,3 @@
+entry = "main.gleam"
+sources = ["main.gleam"]
+tracks = ["strict-algo"]

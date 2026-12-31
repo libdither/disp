@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:julia:julia:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 66,
+      "summary": "A whitespace-only argument reaches parse(Int, ...) and fails. The oracle strips whitespace and uses 7."
+    }
+  ],
+  "rationale": "The one-based array indices implement the correct prefix reversals, with parity advancing even for zero flips. The N=1 and N=2 outputs matched, with a small difference for whitespace in the argument.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "b20baedba95e59d4678a71312c71771c7b3936ca814b1ae9cde166efd31e307a"
+}

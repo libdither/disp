@@ -21,6 +21,9 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gzipSync } from "node:zlib"
 import type {
+  AssuranceBreakdown,
+  AssuranceEvidenceClass,
+  AssuranceMeta,
   BenchmarkTaskMeta,
   BenchmarkVariantRow,
   BenchmarkVariantsPayload,
@@ -55,6 +58,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = resolve(HERE, "..", "..")
 const DISP_SELF_RUNS_PATH = resolve(HERE, "..", "src", "lib", "status", "disp-self-runs.json")
 const BENCH_SUITE_PATH = resolve(HERE, "..", "src", "lib", "status", "bench-suite.json")
+const ASSURANCE_SCORES_PATH = resolve(REPO, "bench", "suite", "assurance", "scores.json")
 const OUT_SUMMARY_PATH = resolve(HERE, "..", "src", "lib", "status", "lang-hypervolume.json")
 const OUT_NUMBERS_PATH = resolve(HERE, "..", "src", "lib", "status", "status-numbers.json")
 const OUT_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
@@ -175,8 +179,61 @@ interface BenchSuiteJson {
   scaleTypes?: SuiteScaleBlock
 }
 
+interface AssuranceScoresFile {
+  schema_version: number
+  model_version: string
+  calibration_present: boolean
+  calibration_summary?: {
+    n_cases?: number
+    models?: Record<string, { brier_raw?: number | null; brier_cal?: number | null; ece_cal?: number | null; roc_auc?: number | null; accuracy?: number | null }>
+    panel?: { brier_cal?: number | null; ece_cal?: number | null; roc_auc?: number | null; accuracy?: number | null; agreement_rate?: number | null; mean_abs_disagreement?: number | null } | null
+  } | null
+  languages: Record<string, {
+    lang: string
+    label: string
+    family: string
+    assurance: number
+    assurance_lo: number
+    assurance_hi: number
+    range_lo: number
+    range_hi: number
+    best_profile: string
+    evidence_class: AssuranceEvidenceClass
+    is_formal_proof: boolean
+    breakdown: {
+      lang: number
+      compiler: number
+      verification: number
+      ai_audit: number | null
+      rater_agreement: number | null
+    }
+  }>
+  profiles: Record<string, {
+    lang: string
+    backend: string
+    profile: string
+    assurance: number
+    assurance_lo: number
+    assurance_hi: number
+    evidence_class: AssuranceEvidenceClass
+    is_formal_proof: boolean
+  }>
+  cells?: Record<string, {
+    assurance: number
+    lo: number
+    hi: number
+    evidence_class: AssuranceEvidenceClass
+    is_formal_proof: boolean
+  }>
+  n_cells_scored: number
+  n_ai_reviewed_cells: number
+}
+
 const selfRuns = JSON.parse(readFileSync(DISP_SELF_RUNS_PATH, "utf8")) as DispSelfRunsFile
 const suiteJson = JSON.parse(readFileSync(BENCH_SUITE_PATH, "utf8")) as BenchSuiteJson
+const assuranceScores: AssuranceScoresFile | null = existsSync(ASSURANCE_SCORES_PATH)
+  ? (JSON.parse(readFileSync(ASSURANCE_SCORES_PATH, "utf8")) as AssuranceScoresFile)
+  : null
 const KERNEL_TCB_LOC = selfRuns.dispD5Summary.tcbLoc
 
 const DISP_GITHUB_BLOB = "https://github.com/libdither/disp/blob/main"
@@ -300,6 +357,20 @@ function paretoMinXMaxY(pts: [number, number][]): [number, number][] {
     }
   }
   return out
+}
+
+function paretoMax2d(pts: [number, number][]): [number, number][] {
+  // Upper-right Pareto frontier (maximize both X and Y), returned ascending in X (descending in Y).
+  const sorted = [...pts].sort((a, b) => b[0] - a[0] || b[1] - a[1])
+  const rev: [number, number][] = []
+  let bestY = -Infinity
+  for (const p of sorted) {
+    if (p[1] > bestY + 1e-9) {
+      rev.push(p)
+      bestY = p[1]
+    }
+  }
+  return rev.reverse()
 }
 
 function fmtRps(rps: number): string {
@@ -470,10 +541,10 @@ const QUALITIES: QualityDef[] = [
     question: "Which languages can machine-check functional correctness proofs with a tiny trusted kernel?",
     why: `Tests only catch bugs you think to test; Disp's ${KERNEL_TCB_LOC}-LOC verified kernel lets proofs guarantee behavior end-to-end. We measure automated spec reach alongside how small the trusted kernel is to audit.`,
     measures: "Automated Vericoding spec pass rate (% of 12,504 specs, higher is better) coupled with auditable trusted kernel size (LOC, smaller is better) and verified runtime speed.",
-    coMeasured: "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (T0–T3 languages have no formal verifier and score None).",
+    coMeasured: "Co-measures Spec Pass Rate, Trusted Kernel Size (LOC), and Verified Speed (languages without a formal verifier score None).",
     unitHint: "higher spec reach % + smaller trusted kernel LOC",
     explainer:
-      "Tier-4 formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. T0–T3 languages score 0.",
+      "Formal verification hypervolume balancing automated Vericoding spec pass rate (12,504 specs), auditable trusted computing base size (TCB LOC), and verified execution speed. Languages without a built-in formal verifier score 0.",
     defaultPlot: "d5-ver",
     feeds: "Vericoding Table 3 (12,504 specs) + audited kernel LOC + Disp 12-theorem pilot",
   },
@@ -485,49 +556,51 @@ interface LangMeta {
   id: string
   label: string
   family: FamilyId
-  tier: 0 | 1 | 2 | 3 | 4
-  tierNote: string
+  hasFormalVerifier?: boolean
+  assuranceNote: string
   isDisp?: boolean
   isIdeal?: boolean
   suiteLang?: string
   tfbLangs?: string[]
 }
 
+const VALID_FAMILIES = new Set<FamilyId>(["disp", "verified", "systems", "functional", "compiled-gc", "jit", "scripting"])
+
 const LANG_META: LangMeta[] = [
-  { id: "c", label: "C (gcc/clang/tcc)", family: "systems", tier: 0, tierNote: "Manual memory, UB allowed", suiteLang: "c", tfbLangs: ["C"] },
-  { id: "cpp", label: "C++ (g++)", family: "systems", tier: 0, tierNote: "Manual/RAII memory, UB allowed", suiteLang: "cpp", tfbLangs: ["C++"] },
-  { id: "zig", label: "Zig", family: "systems", tier: 0, tierNote: "Manual memory, debug safety checks, comptime", suiteLang: "zig", tfbLangs: ["Zig"] },
-  { id: "rust", label: "Rust", family: "systems", tier: 3, tierNote: "Ownership + data-race safe (unsafe entries audited as T0)", suiteLang: "rust", tfbLangs: ["Rust"] },
-  { id: "go", label: "Go", family: "compiled-gc", tier: 2, tierNote: "Memory-safe GC, static types, goroutines", suiteLang: "go", tfbLangs: ["Go"] },
-  { id: "csharp", label: "C# (.NET / AOT)", family: "compiled-gc", tier: 2, tierNote: "Memory-safe GC, static types, JIT + NativeAOT", suiteLang: "csharp", tfbLangs: ["C#"] },
-  { id: "java", label: "Java (JVM/Graal)", family: "jit", tier: 2, tierNote: "Memory-safe GC, static types, HotSpot + Graal AOT", suiteLang: "java", tfbLangs: ["Java"] },
-  { id: "kotlin", label: "Kotlin", family: "jit", tier: 2, tierNote: "Memory-safe GC, null-safe static types (JVM/Native)", suiteLang: "kotlin", tfbLangs: ["Kotlin"] },
-  { id: "ocaml", label: "OCaml", family: "functional", tier: 2, tierNote: "Memory-safe GC, ML static types + ADTs", suiteLang: "ocaml", tfbLangs: ["OCaml"] },
-  { id: "haskell", label: "Haskell (GHC)", family: "functional", tier: 2, tierNote: "Memory-safe GC, pure static types + typeclasses", suiteLang: "haskell", tfbLangs: ["Haskell"] },
-  { id: "fsharp", label: "F# (.NET)", family: "functional", tier: 2, tierNote: "Memory-safe GC, ML static types on .NET", suiteLang: "fsharp", tfbLangs: ["F#"] },
-  { id: "swift", label: "Swift", family: "compiled-gc", tier: 2, tierNote: "ARC memory-safe, static types", suiteLang: "swift", tfbLangs: ["Swift"] },
-  { id: "dart", label: "Dart (AOT/JIT)", family: "compiled-gc", tier: 2, tierNote: "Memory-safe GC, sound null-safe static types", suiteLang: "dart", tfbLangs: ["Dart"] },
-  { id: "nim", label: "Nim", family: "systems", tier: 2, tierNote: "ARC/ORC memory-safe compiled static types", suiteLang: "nim", tfbLangs: ["Nim"] },
-  { id: "crystal", label: "Crystal", family: "compiled-gc", tier: 2, tierNote: "Memory-safe GC, Ruby-like static types (LLVM)", suiteLang: "crystal", tfbLangs: ["Crystal"] },
-  { id: "d", label: "D (LDC/DMD)", family: "systems", tier: 1, tierNote: "Optional GC + @safe subset (manual/unsafe allowed)", suiteLang: "d", tfbLangs: ["D"] },
-  { id: "julia", label: "Julia", family: "jit", tier: 1, tierNote: "Memory-safe GC, dynamic dispatch + LLVM JIT", suiteLang: "julia", tfbLangs: ["Julia"] },
-  { id: "elixir", label: "Elixir (BEAM)", family: "functional", tier: 1, tierNote: "Memory-safe isolated actors, preemptive BEAM", suiteLang: "elixir", tfbLangs: ["Elixir"] },
-  { id: "javascript", label: "JavaScript (V8)", family: "jit", tier: 1, tierNote: "Memory-safe GC, dynamic JS + V8 JIT", suiteLang: "node", tfbLangs: ["JavaScript"] },
-  { id: "typescript", label: "TypeScript", family: "jit", tier: 1, tierNote: "Erased static types over JS/Deno/Bun runtime", suiteLang: "typescript", tfbLangs: ["TypeScript"] },
-  { id: "lua", label: "Lua / LuaJIT", family: "scripting", tier: 1, tierNote: "Memory-safe GC, tiny embeddable interpreter/JIT", suiteLang: "lua", tfbLangs: ["Lua"] },
-  { id: "php", label: "PHP", family: "scripting", tier: 1, tierNote: "Memory-safe, dynamic scripting + OPcache JIT", suiteLang: "php", tfbLangs: ["PHP"] },
-  { id: "perl", label: "Perl", family: "scripting", tier: 1, tierNote: "Memory-safe, dynamic scripting", suiteLang: "perl", tfbLangs: ["Perl"] },
-  { id: "python", label: "Python 3", family: "scripting", tier: 1, tierNote: "Memory-safe GC, dynamic scripting", suiteLang: "python", tfbLangs: ["Python"] },
-  { id: "ruby", label: "Ruby", family: "scripting", tier: 1, tierNote: "Memory-safe GC, dynamic scripting + YJIT", suiteLang: "ruby", tfbLangs: ["Ruby"] },
-  { id: "dafny", label: "Dafny (Z3)", family: "verified", tier: 4, tierNote: "SMT-verified language; 82.2% Vericoding pass rate, ~500k LOC Z3+Boogie TCB" },
-  { id: "verus", label: "Verus (Rust+Z3)", family: "verified", tier: 4, tierNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
-  { id: "lean4", label: "Lean 4", family: "verified", tier: 4, tierNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel", suiteLang: "lean4" },
+  { id: "c", label: "C (gcc/clang/tcc)", family: "systems", assuranceNote: "Manual memory, signed-int & pointer UB allowed (GCC/Clang/TCC)", suiteLang: "c", tfbLangs: ["C"] },
+  { id: "cpp", label: "C++ (g++)", family: "systems", assuranceNote: "Manual/RAII memory, UB allowed (G++/Clang++)", suiteLang: "cpp", tfbLangs: ["C++"] },
+  { id: "zig", label: "Zig", family: "systems", assuranceNote: "Manual memory with optional ReleaseSafe bounds/overflow traps vs. ReleaseFast", suiteLang: "zig", tfbLangs: ["Zig"] },
+  { id: "rust", label: "Rust", family: "systems", assuranceNote: "Ownership + data-race safe (unsafe blocks & FFI variants scored lower)", suiteLang: "rust", tfbLangs: ["Rust"] },
+  { id: "go", label: "Go", family: "compiled-gc", assuranceNote: "Memory-safe GC, static types, goroutines (data races unchecked)", suiteLang: "go", tfbLangs: ["Go"] },
+  { id: "csharp", label: "C# (.NET / AOT)", family: "compiled-gc", assuranceNote: "Memory-safe GC, static types, JIT + NativeAOT", suiteLang: "csharp", tfbLangs: ["C#"] },
+  { id: "java", label: "Java (JVM/Graal)", family: "jit", assuranceNote: "Memory-safe GC, static types, HotSpot + Graal AOT", suiteLang: "java", tfbLangs: ["Java"] },
+  { id: "kotlin", label: "Kotlin", family: "jit", assuranceNote: "Memory-safe GC, null-safe static types (JVM/Native)", suiteLang: "kotlin", tfbLangs: ["Kotlin"] },
+  { id: "ocaml", label: "OCaml", family: "functional", assuranceNote: "Memory-safe GC, sound ML static types + ADTs", suiteLang: "ocaml", tfbLangs: ["OCaml"] },
+  { id: "haskell", label: "Haskell (GHC)", family: "functional", assuranceNote: "Memory-safe GC, pure static types + typeclasses", suiteLang: "haskell", tfbLangs: ["Haskell"] },
+  { id: "fsharp", label: "F# (.NET)", family: "functional", assuranceNote: "Memory-safe GC, ML static types on .NET", suiteLang: "fsharp", tfbLangs: ["F#"] },
+  { id: "swift", label: "Swift", family: "compiled-gc", assuranceNote: "ARC memory-safe, sound static types + optionals", suiteLang: "swift", tfbLangs: ["Swift"] },
+  { id: "dart", label: "Dart (AOT/JIT)", family: "compiled-gc", assuranceNote: "Memory-safe GC, sound null-safe static types", suiteLang: "dart", tfbLangs: ["Dart"] },
+  { id: "nim", label: "Nim", family: "systems", assuranceNote: "ARC/ORC memory-safe compiled static types", suiteLang: "nim", tfbLangs: ["Nim"] },
+  { id: "crystal", label: "Crystal", family: "compiled-gc", assuranceNote: "Memory-safe GC, Ruby-like static types (LLVM)", suiteLang: "crystal", tfbLangs: ["Crystal"] },
+  { id: "d", label: "D (LDC/DMD)", family: "systems", assuranceNote: "Optional GC + @safe subset (manual/unsafe profiles scored lower)", suiteLang: "d", tfbLangs: ["D"] },
+  { id: "julia", label: "Julia", family: "jit", assuranceNote: "Memory-safe GC, dynamic dispatch + LLVM JIT", suiteLang: "julia", tfbLangs: ["Julia"] },
+  { id: "elixir", label: "Elixir (BEAM)", family: "functional", assuranceNote: "Memory-safe isolated actors, preemptive BEAM VM", suiteLang: "elixir", tfbLangs: ["Elixir"] },
+  { id: "javascript", label: "JavaScript (V8)", family: "jit", assuranceNote: "Memory-safe GC, dynamic JS + V8 speculative JIT", suiteLang: "node", tfbLangs: ["JavaScript"] },
+  { id: "typescript", label: "TypeScript", family: "jit", assuranceNote: "Erased static types over JS/Deno/Bun runtime", suiteLang: "typescript", tfbLangs: ["TypeScript"] },
+  { id: "lua", label: "Lua / LuaJIT", family: "scripting", assuranceNote: "Memory-safe GC, small embeddable interpreter / tracing JIT", suiteLang: "lua", tfbLangs: ["Lua"] },
+  { id: "php", label: "PHP", family: "scripting", assuranceNote: "Memory-safe, dynamic scripting + OPcache JIT", suiteLang: "php", tfbLangs: ["PHP"] },
+  { id: "perl", label: "Perl", family: "scripting", assuranceNote: "Memory-safe, dynamic scripting", suiteLang: "perl", tfbLangs: ["Perl"] },
+  { id: "python", label: "Python 3", family: "scripting", assuranceNote: "Memory-safe GC, dynamic scripting (CPython/PyPy)", suiteLang: "python", tfbLangs: ["Python"] },
+  { id: "ruby", label: "Ruby", family: "scripting", assuranceNote: "Memory-safe GC, dynamic scripting + YJIT", suiteLang: "ruby", tfbLangs: ["Ruby"] },
+  { id: "dafny", label: "Dafny (Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "SMT-verified language; local strict-algo + Z3-verified tracks, ~500k LOC Z3+Boogie TCB", suiteLang: "dafny" },
+  { id: "verus", label: "Verus (Rust+Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
+  { id: "lean4", label: "Lean 4", family: "verified", hasFormalVerifier: true, assuranceNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel", suiteLang: "lean4" },
   {
     id: "disp-today",
     label: "Disp (today)",
     family: "disp",
-    tier: 4,
-    tierNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (${suiteD1Count}), Dynamic (${suiteD3Count}), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware`,
+    hasFormalVerifier: true,
+    assuranceNote: `${KERNEL_TCB_LOC}-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (${suiteD1Count}), Dynamic (${suiteD3Count}), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware`,
     suiteLang: "disp",
     isDisp: true,
     isIdeal: false,
@@ -536,17 +609,158 @@ const LANG_META: LangMeta[] = [
     id: "disp-ideal",
     label: "Disp (goal)",
     family: "disp",
-    tier: 4,
-    tierNote: `Unmeasured north-star goal: ${KERNEL_TCB_LOC}-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust`,
+    hasFormalVerifier: true,
+    assuranceNote: `Unmeasured north-star goal: ${KERNEL_TCB_LOC}-LOC verified kernel + clean specs auto-compiling to native AOT matching/beating C and Rust`,
     isDisp: true,
     isIdeal: true,
   },
 ]
 
+// Auto-discover any newly added local bench/suite/langs/* languages from scores.json
+// so onboarding new languages needs zero manual edits here.
+if (assuranceScores) {
+  const knownSuiteLangs = new Set(LANG_META.map(m => m.suiteLang).filter(Boolean))
+  const knownIds = new Set(LANG_META.map(m => m.id))
+  for (const [lid, entry] of Object.entries(assuranceScores.languages)) {
+    if (knownSuiteLangs.has(lid) || knownIds.has(lid)) continue
+    const fam: FamilyId = VALID_FAMILIES.has(entry.family as FamilyId) ? (entry.family as FamilyId) : "systems"
+    LANG_META.push({
+      id: lid,
+      label: entry.label,
+      family: fam,
+      hasFormalVerifier: entry.is_formal_proof,
+      assuranceNote: `Local bench/suite language (${entry.evidence_class}, best profile ${entry.best_profile})`,
+      suiteLang: lid,
+    })
+  }
+}
+
 const langMetaById = new Map(LANG_META.map(m => [m.id, m]))
 const suiteLangToCanonical = new Map<string, string>()
 for (const m of LANG_META) {
   if (m.suiteLang) suiteLangToCanonical.set(m.suiteLang, m.id)
+}
+
+interface ResolvedAssurance {
+  assurance: number
+  assuranceLo: number
+  assuranceHi: number
+  rangeLo?: number
+  rangeHi?: number
+  evidenceClass: AssuranceEvidenceClass
+  breakdown: AssuranceBreakdown
+}
+
+// Model-matched priors for external-only languages not yet onboarded under bench/suite/langs/.
+const EXTERNAL_ASSURANCE_PRIORS: Record<string, ResolvedAssurance> = {
+  dafny: {
+    assurance: 74.5, assuranceLo: 72.9, assuranceHi: 76.1, evidenceClass: "formal-proof",
+    breakdown: { lang: 99.0, compiler: 74.5, verification: 100.0, aiAudit: null, raterAgreement: null },
+  },
+  verus: {
+    assurance: 74.5, assuranceLo: 72.9, assuranceHi: 76.1, evidenceClass: "formal-proof",
+    breakdown: { lang: 99.0, compiler: 74.5, verification: 100.0, aiAudit: null, raterAgreement: null },
+  },
+  swift: {
+    assurance: 63.0, assuranceLo: 56.0, assuranceHi: 70.0, evidenceClass: "prior-only",
+    breakdown: { lang: 66.0, compiler: 72.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  fsharp: {
+    assurance: 60.5, assuranceLo: 53.5, assuranceHi: 67.5, evidenceClass: "prior-only",
+    breakdown: { lang: 64.5, compiler: 63.3, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  nim: {
+    assurance: 59.5, assuranceLo: 52.5, assuranceHi: 66.5, evidenceClass: "prior-only",
+    breakdown: { lang: 61.5, compiler: 71.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  kotlin: {
+    assurance: 58.0, assuranceLo: 51.0, assuranceHi: 65.0, evidenceClass: "prior-only",
+    breakdown: { lang: 64.0, compiler: 63.3, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  dart: {
+    assurance: 58.0, assuranceLo: 51.0, assuranceHi: 65.0, evidenceClass: "prior-only",
+    breakdown: { lang: 64.0, compiler: 64.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  crystal: {
+    assurance: 57.5, assuranceLo: 50.5, assuranceHi: 64.5, evidenceClass: "prior-only",
+    breakdown: { lang: 62.0, compiler: 71.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  elixir: {
+    assurance: 55.5, assuranceLo: 48.5, assuranceHi: 62.5, evidenceClass: "prior-only",
+    breakdown: { lang: 56.5, compiler: 70.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  typescript: {
+    assurance: 52.0, assuranceLo: 45.0, assuranceHi: 59.0, evidenceClass: "prior-only",
+    breakdown: { lang: 54.0, compiler: 63.3, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  php: {
+    assurance: 48.5, assuranceLo: 41.5, assuranceHi: 55.5, evidenceClass: "prior-only",
+    breakdown: { lang: 50.5, compiler: 62.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  perl: {
+    assurance: 49.0, assuranceLo: 42.0, assuranceHi: 56.0, evidenceClass: "prior-only",
+    breakdown: { lang: 50.5, compiler: 68.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  "disp-ideal": {
+    assurance: 98.5, assuranceLo: 97.5, assuranceHi: 99.0, evidenceClass: "formal-proof",
+    breakdown: { lang: 99.0, compiler: 98.5, verification: 100.0, aiAudit: null, raterAgreement: null },
+  },
+}
+
+function getLangAssurance(langId: string): ResolvedAssurance {
+  const meta = langMetaById.get(langId)
+  const localRec = meta?.suiteLang ? assuranceScores?.languages[meta.suiteLang] : undefined
+  if (localRec) {
+    return {
+      assurance: localRec.assurance,
+      assuranceLo: localRec.assurance_lo,
+      assuranceHi: localRec.assurance_hi,
+      rangeLo: localRec.range_lo,
+      rangeHi: localRec.range_hi,
+      evidenceClass: localRec.evidence_class,
+      breakdown: {
+        lang: localRec.breakdown.lang,
+        compiler: localRec.breakdown.compiler,
+        verification: localRec.breakdown.verification,
+        aiAudit: localRec.breakdown.ai_audit,
+        raterAgreement: localRec.breakdown.rater_agreement,
+      },
+    }
+  }
+  return (
+    EXTERNAL_ASSURANCE_PRIORS[langId] ?? {
+      assurance: 50.0,
+      assuranceLo: 43.0,
+      assuranceHi: 57.0,
+      evidenceClass: "prior-only",
+      breakdown: { lang: 50.0, compiler: 65.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+    }
+  )
+}
+
+function getCellAssurance(
+  langId: string,
+  suiteLang: string,
+  backend: string,
+  profile: string,
+  cellId: string,
+  badges: string[] = [],
+): { assurance: number; lo: number; hi: number; evidenceClass: AssuranceEvidenceClass } {
+  const exact = assuranceScores?.cells?.[cellId]
+  if (exact) return { assurance: exact.assurance, lo: exact.lo, hi: exact.hi, evidenceClass: exact.evidence_class }
+  const prof = assuranceScores?.profiles?.[`${suiteLang}:${backend}:${profile}`]
+  if (prof) {
+    // Adjust if variant carries unsafe/ffi badges not already reflected in profile.
+    const penalty = badges.includes("unsafe") || badges.some(b => b.startsWith("ffi:")) ? 12.0 : 0.0
+    return {
+      assurance: +(Math.max(10, prof.assurance - penalty)).toFixed(1),
+      lo: +(Math.max(5, prof.assurance_lo - penalty)).toFixed(1),
+      hi: +(Math.max(15, prof.assurance_hi - penalty)).toFixed(1),
+      evidenceClass: prof.evidence_class,
+    }
+  }
+  const lg = getLangAssurance(langId)
+  return { assurance: lg.assurance, lo: lg.assuranceLo, hi: lg.assuranceHi, evidenceClass: lg.evidenceClass }
 }
 
 // ─── Fetch Helpers ───────────────────────────────────────────────────────────
@@ -593,7 +807,7 @@ const D3_SPECS: { key: "lru" | "merkletrees" | "coro" | "json_serde"; name: stri
 const D6_SPECS: { key: "scale_funcs" | "scale_generics" | "scale_types"; field: "scaleFuncs" | "scaleGenerics" | "scaleTypes"; name: string; summary: string }[] = [
   { key: "scale_funcs", field: "scaleFuncs", name: "Function Scaling (Cold & Leaf Edit)", summary: "Multi-module N-function cold compile and single-leaf incremental rebuild CPU time." },
   { key: "scale_generics", field: "scaleGenerics", name: "Generics Scaling (Cold & Leaf Edit)", summary: "Parametric generic/functor instantiation cold build and single-leaf rebuild CPU time." },
-  { key: "scale_types", field: "scaleTypes", name: "Nominal Types + T4 Proofs Scaling", summary: "Chained nominal wrapper types (plus T4 kernel proof leaves on Disp & Lean 4) cold and leaf rebuild CPU time." },
+  { key: "scale_types", field: "scaleTypes", name: "Nominal Types + Kernel Proofs Scaling", summary: "Chained nominal wrapper types (plus kernel-checked proof leaves on Disp & Lean 4) cold and leaf rebuild CPU time." },
 ]
 
 const D1_MEM_FLOOR = 16
@@ -624,6 +838,10 @@ interface LocalSub {
   variant?: string
   badges: string[]
   safe: boolean
+  assurance: number
+  assuranceLo: number
+  assuranceHi: number
+  assuranceClass: AssuranceEvidenceClass
   effMs: number
   elapsedSec: number
   jitSteadyMs: number | null
@@ -687,6 +905,7 @@ function loadLocalSuite() {
       const gzBytes = Math.max(100, v.gzBytes ?? 400)
       const badges = v.badges ?? []
       const safe = !badges.includes("unsafe") && !badges.some(b => b.startsWith("ffi:"))
+      const cellAssur = getCellAssurance(langId, v.lang, v.backend, v.profile, v.id, badges)
       out.push({
         task: taskKey,
         langId,
@@ -698,6 +917,10 @@ function loadLocalSuite() {
         ...(v.variant ? { variant: v.variant } : {}),
         badges,
         safe,
+        assurance: cellAssur.assurance,
+        assuranceLo: cellAssur.lo,
+        assuranceHi: cellAssur.hi,
+        assuranceClass: cellAssur.evidenceClass,
         effMs,
         elapsedSec: effMs / 1000,
         jitSteadyMs,
@@ -775,6 +998,10 @@ function loadLocalSuite() {
         track: "verified",
         badges: [],
         safe: true,
+        assurance: 98.5,
+        assuranceLo: 97.5,
+        assuranceHi: 99.0,
+        assuranceClass: "formal-proof",
         effMs: tBest * 1000,
         elapsedSec: tBest,
         jitSteadyMs: null,
@@ -925,7 +1152,7 @@ function loadLocalSuite() {
       return parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
     }
 
-    const buildFrontiers = (useWarm: boolean): { ss: [number, number][]; sm: [number, number][]; ps: [number, number][] } => {
+    const buildFrontiers = (useWarm: boolean): { ss: [number, number][]; sm: [number, number][]; ps: [number, number][]; pa: [number, number][] } => {
       const rawSS: [number, number][] = []
       const rawSM: [number, number][] = []
       for (const lam of lambdas) {
@@ -965,15 +1192,21 @@ function loadLocalSuite() {
         rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
       }
       const rawPS: [number, number][] = []
+      const rawPA: [number, number][] = []
       for (const lam of psLambdas) {
         const psGzs: number[] = []
         const psPerfs: number[] = []
+        const paAssurs: number[] = []
+        const paPerfs: number[] = []
         for (const t of activeD1Tasks) {
           const subs = byTask.get(t.key)!
           const tBest = d1BestSecByTask.get(t.key)!
           let bestSub = subs[0]!
           let bestPerf = subPerfScore(bestSub, tBest, useWarm)
           let bestObj = Infinity
+          let bestPaSub = subs[0]!
+          let bestPaPerf = bestPerf
+          let bestPaObj = -Infinity
           for (const s of subs) {
             const p = subPerfScore(s, tBest, useWarm)
             const gzBad = Math.log10(Math.max(100, s.gzBytes) / 100) / Math.log10(40)
@@ -983,14 +1216,25 @@ function loadLocalSuite() {
               bestSub = s
               bestPerf = p
             }
+            const paObj = lam * p + (1 - lam) * s.assurance
+            if (paObj > bestPaObj) {
+              bestPaObj = paObj
+              bestPaSub = s
+              bestPaPerf = p
+            }
           }
           psGzs.push(bestSub.gzBytes)
           psPerfs.push(bestPerf)
+          paAssurs.push(bestPaSub.assurance)
+          paPerfs.push(bestPaPerf)
         }
         const avgPerf = psPerfs.reduce((a, b) => a + b, 0) / psPerfs.length
         rawPS.push([Math.round(geoMean(psGzs)), +avgPerf.toFixed(1)])
+        const avgPaAssur = paAssurs.reduce((a, b) => a + b, 0) / paAssurs.length
+        const avgPaPerf = paPerfs.reduce((a, b) => a + b, 0) / paPerfs.length
+        rawPA.push([+avgPaAssur.toFixed(1), +avgPaPerf.toFixed(1)])
       }
-      return { ss: paretoMin2d(rawSS), sm: paretoMin2d(rawSM), ps: paretoMinXMaxY(rawPS) }
+      return { ss: paretoMin2d(rawSS), sm: paretoMin2d(rawSM), ps: paretoMinXMaxY(rawPS), pa: paretoMax2d(rawPA) }
     }
     const coldFront = buildFrontiers(false)
     const warmFront = hasJit ? buildFrontiers(true) : null
@@ -1011,6 +1255,7 @@ function loadLocalSuite() {
         frontierSS: coldFront.ss,
         frontierSM: coldFront.sm,
         frontierPS: coldFront.ps,
+        frontierPA: coldFront.pa,
         ...(bestPerfCold != null ? { bestPerf: bestPerfCold } : {}),
         ...(hasJit && warmFront
           ? {
@@ -1019,6 +1264,7 @@ function loadLocalSuite() {
               frontierSSWarm: warmFront.ss,
               frontierSMWarm: warmFront.sm,
               frontierPSWarm: warmFront.ps,
+              frontierPAWarm: warmFront.pa,
               ...(bestPerfWarm != null ? { bestPerfWarm } : {}),
             }
           : {}),
@@ -1056,7 +1302,10 @@ function loadLocalSuite() {
           langId,
           langLabel: meta.label,
           family: meta.family,
-          tier: meta.tier,
+          assurance: s.assurance,
+          assuranceLo: s.assuranceLo,
+          assuranceHi: s.assuranceHi,
+          assuranceClass: s.assuranceClass,
           ...(meta.isDisp ? { isDisp: true } : {}),
           ...(s === bestSub ? { isBestForLang: true } : {}),
           variant: s.variant
@@ -1280,7 +1529,10 @@ function loadLocalSuite() {
           langId,
           langLabel: meta.label,
           family: meta.family,
-          tier: meta.tier,
+          assurance: s.assurance,
+          assuranceLo: s.assuranceLo,
+          assuranceHi: s.assuranceHi,
+          assuranceClass: s.assuranceClass,
           ...(meta.isDisp ? { isDisp: true } : {}),
           ...(s === bestSub ? { isBestForLang: true } : {}),
           variant: s.variant
@@ -1418,7 +1670,10 @@ function loadLocalSuite() {
         langId,
         langLabel: meta.label,
         family: meta.family,
-        tier: meta.tier,
+        assurance: s.assurance,
+        assuranceLo: s.assuranceLo,
+        assuranceHi: s.assuranceHi,
+        assuranceClass: s.assuranceClass,
         ...(meta.isDisp ? { isDisp: true } : {}),
         ...(s === bestSub ? { isBestForLang: true } : {}),
         variant: `${s.backendLabel} · ${s.profile} (${s.track})`,
@@ -1497,12 +1752,16 @@ function loadLocalSuite() {
       arr.push({ coldMs: pt.coldMs, incrLeafMs: pt.incrLeafMs, hv, variant: r.label, minTrials: pt.n ?? block.minTrials, metric: block.metric })
       bySuite.set(spec.key, arr)
 
+      const cellAssur = getCellAssurance(langId, r.lang, r.backend, r.profile, `${spec.key}:${r.lang}:${r.backend}:${r.profile}`)
       rows.push({
         id: `${spec.key}:${r.lang}:${r.backend}:${r.profile}`,
         langId,
         langLabel: meta.label,
         family: meta.family,
-        tier: meta.tier,
+        assurance: cellAssur.assurance,
+        assuranceLo: cellAssur.lo,
+        assuranceHi: cellAssur.hi,
+        assuranceClass: cellAssur.evidenceClass,
         ...(meta.isDisp ? { isDisp: true } : {}),
         variant: `${r.label} · N=${maxN}`,
         timeMs: +pt.incrLeafMs.toFixed(1),
@@ -1989,12 +2248,16 @@ async function loadD2TechEmpower() {
         const ghDir = TFB_GITHUB_DIR[langId]
         const proj = fwProjectName.get(e.framework) ?? e.framework.split("-")[0]
         const codeUrl = e.codeUrl ?? (ghDir && proj ? `${TFB_GITHUB_TREE}/${encodeURIComponent(ghDir)}/${encodeURIComponent(proj)}` : taskUrl)
+        const langAssur = getLangAssurance(langId)
         rows.push({
           id: `${langId}:${e.framework}`,
           langId,
           langLabel: meta.label,
           family: meta.family,
-          tier: meta.tier,
+          assurance: langAssur.assurance,
+          assuranceLo: langAssur.assuranceLo,
+          assuranceHi: langAssur.assuranceHi,
+          assuranceClass: langAssur.evidenceClass,
           ...(e === bestFw ? { isBestForLang: true } : {}),
           variant: e.framework,
           rps: Math.round(e.rps),
@@ -2162,7 +2425,7 @@ function buildD5(langId: string) {
     }
   }
   return {
-    stats: { hv: 0.0, passPct: 0.0, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "No built-in formal functional spec verifier (T0–T3)" },
+    stats: { hv: 0.0, passPct: 0.0, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "No built-in formal functional spec verifier" },
     taskEntry: null,
   }
 }
@@ -2179,9 +2442,9 @@ function buildQualityScores(params: {
   d5: ReturnType<typeof buildD5>
   d6: ReturnType<ReturnType<typeof loadLocalSuite>["scoreLangD6"]>
   compileMs: number | null
-  tier: number
+  assurance: number
 }): Record<QualityId, QualityScore> {
-  const { execHv, execDomsCount, d1, d2, d3, d4, d5, d6, compileMs, tier } = params
+  const { execHv, execDomsCount, d1, d2, d3, d4, d5, d6, compileMs, assurance } = params
 
   const balance: QualityScore = {
     score: execHv,
@@ -2325,7 +2588,7 @@ function buildQualityScores(params: {
       lowerBetter: false,
     }
   } else {
-    trust = { score: 0, rawValue: 0, headline: "None", subline: `Tier T${tier}`, tasksCount: 0, lowerBetter: false }
+    trust = { score: 0, rawValue: 0, headline: "None", subline: `Assurance ${assurance.toFixed(0)}`, tasksCount: 0, lowerBetter: false }
   }
 
   return { balance, speed, memory, conciseness, compile, locality, web, startup, trust }
@@ -2348,8 +2611,9 @@ async function main() {
     const d5Res = buildD5(meta.id)
     const d6Res = localPack.scoreLangD6(meta.id)
     const compInfo = localPack.compileByLang.get(meta.id) ?? null
+    const assur = getLangAssurance(meta.id)
 
-    if (meta.tier === 4 && !meta.isDisp) {
+    if (meta.hasFormalVerifier && !meta.isDisp) {
       externalD5.push({
         langId: meta.id,
         langLabel: meta.label,
@@ -2388,7 +2652,7 @@ async function main() {
       d5: d5Res,
       d6: d6Res,
       compileMs: compInfo?.compileMs ?? null,
-      tier: meta.tier,
+      assurance: assur.assurance,
     })
 
     let qualitiesSafe: Partial<Record<QualityId, QualityScore>> | undefined
@@ -2403,7 +2667,7 @@ async function main() {
         d5: d5Res,
         d6: d6Res,
         compileMs: compInfo?.compileMs ?? null,
-        tier: meta.tier,
+        assurance: assur.assurance,
       })
       qualitiesSafe = { balance: qs.balance, speed: qs.speed, memory: qs.memory }
     }
@@ -2454,8 +2718,15 @@ async function main() {
       id: meta.id,
       label: meta.label,
       family: meta.family,
-      tier: meta.tier,
-      tierNote: meta.tierNote,
+      assurance: assur.assurance,
+      assuranceLo: assur.assuranceLo,
+      assuranceHi: assur.assuranceHi,
+      ...(assur.rangeLo != null ? { assuranceRangeLo: assur.rangeLo } : {}),
+      ...(assur.rangeHi != null ? { assuranceRangeHi: assur.rangeHi } : {}),
+      assuranceClass: assur.evidenceClass,
+      assuranceNote: meta.assuranceNote,
+      assuranceBreakdown: assur.breakdown,
+      ...(meta.hasFormalVerifier ? { hasFormalVerifier: true } : {}),
       isDisp: Boolean(meta.isDisp),
       isIdeal: Boolean(meta.isIdeal),
       localMeasured: localPack.localMeasuredLangs.has(meta.id),
@@ -2552,14 +2823,14 @@ async function main() {
       status: "active",
       dims: 2,
       axes: "Cold Build CPU ms × Single-Leaf Incremental Edit CPU ms",
-      plain: `Multi-module compilation scaling (functions, generics, nominal types + T4 proof leaves) measuring cold builds and single-leaf incremental rebuilds${localPack.suiteNoisy ? " (measured on shared host — NOISY caveat applies)" : ""}.`,
+      plain: `Multi-module compilation scaling (functions, generics, nominal types + kernel proof leaves) measuring cold builds and single-leaf incremental rebuilds${localPack.suiteNoisy ? " (measured on shared host — NOISY caveat applies)" : ""}.`,
       source: `Local bench/suite D6 (${localPack.d6TaskMetas.length} compile-scaling suites · CPU time)`,
       sourceUrl: SUITE_README_URL,
     },
   ]
 
   const d5VariantRows: BenchmarkVariantRow[] = languages
-    .filter(l => l.tier === 4 && !l.isIdeal && l.tasks["d5:vericoding"])
+    .filter(l => l.hasFormalVerifier && !l.isIdeal && l.tasks["d5:vericoding"])
     .map(l => {
       const te = l.tasks["d5:vericoding"]!
       return {
@@ -2567,7 +2838,10 @@ async function main() {
         langId: l.id,
         langLabel: l.label,
         family: l.family,
-        tier: l.tier,
+        assurance: l.assurance,
+        assuranceLo: l.assuranceLo,
+        assuranceHi: l.assuranceHi,
+        assuranceClass: l.assuranceClass,
         ...(l.isDisp ? { isDisp: true } : {}),
         isBestForLang: true,
         variant: te.variant ?? l.label,
@@ -2655,6 +2929,40 @@ async function main() {
       }
     : undefined
 
+  const assuranceMeta: AssuranceMeta | undefined = assuranceScores
+    ? {
+        modelVersion: assuranceScores.model_version,
+        calibrationPresent: assuranceScores.calibration_present,
+        nCellsScored: assuranceScores.n_cells_scored,
+        nAiReviewedCells: assuranceScores.n_ai_reviewed_cells,
+        calibration: assuranceScores.calibration_summary
+          ? {
+              nCases: assuranceScores.calibration_summary.n_cases ?? 0,
+              panelBrierCal: assuranceScores.calibration_summary.panel?.brier_cal ?? null,
+              panelEceCal: assuranceScores.calibration_summary.panel?.ece_cal ?? null,
+              panelRocAuc: assuranceScores.calibration_summary.panel?.roc_auc ?? null,
+              panelAccuracy: assuranceScores.calibration_summary.panel?.accuracy ?? null,
+              agreementRate: assuranceScores.calibration_summary.panel?.agreement_rate ?? null,
+              meanAbsDisagreement: assuranceScores.calibration_summary.panel?.mean_abs_disagreement ?? null,
+              models: assuranceScores.calibration_summary.models
+                ? Object.fromEntries(
+                    Object.entries(assuranceScores.calibration_summary.models).map(([m, v]) => [
+                      m,
+                      {
+                        brierRaw: v.brier_raw ?? null,
+                        brierCal: v.brier_cal ?? null,
+                        eceCal: v.ece_cal ?? null,
+                        rocAuc: v.roc_auc ?? null,
+                        accuracy: v.accuracy ?? null,
+                      },
+                    ]),
+                  )
+                : undefined,
+            }
+          : null,
+      }
+    : undefined
+
   const summaryPayload: StatusSummaryPayload = {
     generatedAt,
     metric: {
@@ -2680,6 +2988,7 @@ async function main() {
       recordedAt: suiteJson.latestRecordedAt,
       localLangCount: localPack.localMeasuredLangs.size,
     },
+    ...(assuranceMeta ? { assuranceMeta } : {}),
     sources: [
       { domain: "Metric", name: "Auger, Bader, Brockhoff & Zitzler (TCS 2012)", url: "https://inria.hal.science/inria-00638989/document#page=3" },
       { domain: "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)", name: `Local bench/suite (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString()} trials)`, url: SUITE_README_URL },
@@ -2731,9 +3040,9 @@ async function main() {
   console.log(`Wrote ${OUT_SUMMARY_PATH} (${languages.length} languages: ${localPack.localMeasuredLangs.size} local + external D2/D5, ${benchmarks.length} benchmarks)`)
   console.log(`Wrote ${OUT_VARIANTS_PATH} (${totalVariants} variants across ${Object.keys(variantsPayload.byBenchmark).length} benchmarks)`)
   console.log(`Wrote ${OUT_NUMBERS_PATH} (TFB=${d2Pack.externalSnapshot.length}, D5=${externalD5.length}, external CLBG/PLB removed)`)
-  for (const l of languages.filter(x => x.localMeasured || x.isDisp || x.tier === 4)) {
+  for (const l of languages.filter(x => x.localMeasured || x.isDisp || x.hasFormalVerifier)) {
     console.log(
-      `  ${l.label.padEnd(20)} T${l.tier} | Spd=${l.qualities.speed.headline.padStart(6)} Mem=${l.qualities.memory.headline.padStart(6)} Sz=${l.qualities.conciseness.headline.padStart(6)} Cmp=${l.qualities.compile.headline.padStart(7)} Loc=${l.qualities.locality.headline.padStart(7)} | Exec=${String(l.execHv ?? "—").padStart(4)}`,
+      `  ${l.label.padEnd(20)} A=${l.assurance.toFixed(1).padStart(4)} | Spd=${l.qualities.speed.headline.padStart(6)} Mem=${l.qualities.memory.headline.padStart(6)} Sz=${l.qualities.conciseness.headline.padStart(6)} Cmp=${l.qualities.compile.headline.padStart(7)} Loc=${l.qualities.locality.headline.padStart(7)} | Exec=${String(l.execHv ?? "—").padStart(4)}`,
     )
   }
 }

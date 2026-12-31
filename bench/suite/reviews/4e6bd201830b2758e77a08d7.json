@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 28 orbital constants, Sun momentum cancellation, exact pairwise `(dx * mj) * mag` associativity, symplectic position updates, and energy calculation match the oracle in strict IEEE-754 float64 without FMA contraction. `toFixed(9)` agrees with Python `:.9f` on every finite binary64 value because no dyadic rational is an exact 9-decimal midpoint.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "bfb8f182ff9bfac134026ec13f4eeef54c62839369b1fd3789fc91bcc836c813"
+}

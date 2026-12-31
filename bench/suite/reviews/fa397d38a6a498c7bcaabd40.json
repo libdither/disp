@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:scheme:chez:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 28,
+      "summary": "strip-headers-and-nl rescans to EOF for each '>' lacking a trailing newline (O(n^2) worst case on pathological unterminated headers), though matching the oracle's output."
+    }
+  ],
+  "rationale": "Strips >...\\n headers and newlines, counts all 9 case-insensitive 8-mer variants via a 16-bit fxvector table with per-pattern non-overlapping stops, and applies all 5 linear substitution passes across ping-pong bytevectors. Capacity clen + (clen >> 1) + 64 safely covers the maximum 1.5x expansion in pass 3.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "3bf5cb4dc81f47c8309f2e233cd1bf238fb876046e7d67455da9e67772f2f2f7"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Starting at the pixel coordinates and testing before the last return gives exactly 50 escape checks in oracle order. The widened stride and separate zeroed rows avoid a full-image size product and leave trailing bits clear.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "4fa37621f905bcea54caa9e99a77cd8dfe21c3ff5b1797ff97324aa874b2a98a"
+}

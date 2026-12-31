@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:php:php:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "The specialized recursive-descent Parser targets the compact ASCII generated JSON grammar (no escapes, whitespace, or negative integers), which is sufficient for all generated inputs with N >= 0."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 81,
+      "summary": "`add64` and `fnv1a_64` rely on 64-bit PHP `int` (standard on 64-bit Linux); on 32-bit PHP the two-limb shifts and 435x products would overflow."
+    }
+  ],
+  "rationale": "The PHP json_serde implementation replaces `json_decode`/`json_encode` with a hand-written recursive-descent parser (with trailing-input check) and insertion-order-preserving serializer over `stdClass` and arrays. Its two-limb `add64` + `%u` formatting avoids PHP's signed-int-to-float promotion on overflow, and its split 32-bit `fnv1a_64` (`256*2^32 + 435 = 1099511628211`) computes exact 64-bit FNV-1a without float loss.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "php",
+  "profile": "opt",
+  "source_sha256": "83165147f3a471352eeee4d8b155a1329bc568bff8611cdaffddf782513d7cd9"
+}

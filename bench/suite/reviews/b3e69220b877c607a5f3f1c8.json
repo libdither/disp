@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "b3e69220b877c607a5f3f1c8",
+  "model_id": "gemini-4-neon",
+  "case_id": "fannkuchredux:disp:disp:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "e3c8e34e94951ca0f9f2141b6c6cf2b7775b6ca28afc6c616e36f24b4ed0894e",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Disp fannkuchredux implementation follows the exact CLBG perm1/count rotation order, tracks positive and negative checksum sums cleanly via two's-complement Bytes.i64_to_str(pos - neg), and handles N < 2 edge cases. The fast-path flip_pp logic accurately counts flips without copying index 0, and all array accesses are bounded by n."
+}

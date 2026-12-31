@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.45,
+  "confidence": 0.85,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.45,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 25,
+      "summary": "Rather than using Kotlin's native `sequence { yield(...) }` coroutine/generator pipeline or dynamically linked/closure filter stages as specified by `strict-algo`, this implements an unpruned flat `IntArray` trial-division loop (`candidate % filters[stage] != 0`), eliminating coroutine/stage-chain dispatch overhead."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 19,
+      "summary": "Passing a negative `N` throws `NegativeArraySizeException` and passing `\"\"` throws `NumberFormatException`."
+    }
+  ],
+  "rationale": "The Kotlin coro implementation produces the exact first N primes without a `sqrt` trial-division shortcut or bit-array sieve. However, it collapses McIlroy's daisy-chained filter pipeline into a flat `IntArray` index loop instead of using Kotlin's native `sequence` generators or linked/closure filter stages, creating a notable `strict-algo` spec-fidelity risk.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "a5772c407a4b1a5cb32c03eebac9e0e92c64e505ac735fe8159c7345ecdaafd7"
+}

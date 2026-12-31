@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Recursively allocates, traverses, and deallocates heap tree nodes with default-null pointer components, 64-bit iteration and check counters, and exact CLBG tab-space formatting.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "e9db0013c7cb0bb26d47bc0ec15419c1ba6e57bc4081b9966af1d81e7b766641"
+}

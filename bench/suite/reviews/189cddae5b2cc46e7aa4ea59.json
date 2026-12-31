@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "189cddae5b2cc46e7aa4ea59",
+  "model_id": "gemini-4-neon",
+  "case_id": "merkletrees:crystal:crystal:opt:strict-algo",
+  "task": "merkletrees",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ff575640c1c0299dce0367224f29755db2c6bff98f8ab00eeff2735c0486f5ed",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "Checking depth == 0 instead of depth <= 0 causes infinite recursion on negative D (matching the oracle, though outside the D >= 0 contract)."
+    }
+  ],
+  "rationale": "All SplitMix64/rotation constants, wrapping UInt64 arithmetic, full tree materialization, separate recursive verification returning Int64, and 16-char lowercase hex formatting match the spec and oracle exactly, including D = 0."
+}

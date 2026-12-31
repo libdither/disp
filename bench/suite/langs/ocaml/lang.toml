@@ -250,3 +250,159 @@ incr_build_cmd = [
     "--", "{srcs}",
 ]
 run_cmd = ["{out}"]
+
+[backends.oxcaml]
+label = "OxCaml (Flambda 2)"
+binary = "oxcamlopt"
+arches = ["x86_64"]
+version_cmd = ["oxcamlopt", "-version"]
+cache_env = {}
+
+[backends.oxcaml.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.oxcaml.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-Oclassic",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-Oclassic",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-Oclassic",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.oxcaml.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O2",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O2",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O2",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.oxcaml.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -nodynlink",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -nodynlink",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/ocaml/build_ocaml.py",
+    "--compiler", "oxcamlopt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--flags=-O3 -nodynlink",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[backends.ocamlopt.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 220000
+speculative_jit = false
+known_miscompile_class = "minimal"
+
+[backends.ocamlc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 140000
+speculative_jit = false
+known_miscompile_class = "minimal"
+
+[backends.oxcaml.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 380000
+speculative_jit = false
+known_miscompile_class = "low"

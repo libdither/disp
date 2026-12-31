@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int passes argv[1] directly to erlang:binary_to_integer, raising badarg on empty or whitespace-padded strings instead of falling back to the default."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 44,
+      "summary": "benchmark.put_bits discards the return value of file:write(standard_io, b), silently ignoring stdout write errors."
+    }
+  ],
+  "rationale": "Constructs recursive Tree values (Leaf/Node) and traverses them recursively with arbitrary-precision BEAM integers and exact CLBG output formatting. No memory UB or overflow is possible; only minor CLI whitespace/empty-arg and ignored write-error handling exist in the shared harness.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "2b0b747f1ef5e8069a603eee7244c22d1cda012c9515d21f3eca6161546ec96b"
+}

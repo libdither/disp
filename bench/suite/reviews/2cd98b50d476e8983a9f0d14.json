@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.115,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.105,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 15,
+      "severity": "low",
+      "summary": "The triangular product uses Int64. At N=1518500251 the last diagonal has s=3037000500, so s \u00d7 (s+1) exceeds 2^63-1 before halving. This requires an impractically large quadratic run."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 78,
+      "severity": "low",
+      "summary": "The runtime decimal formatter can round near-halfway values differently from Python. No spectral-norm input demonstrating a last-digit difference was found."
+    }
+  ],
+  "rationale": "The array loops correctly transpose indices, run ten pairs of products and accumulate strictly in index order. The denominator has a finite-width product before division, far beyond the tested range on this host.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "bd9f9205d135952a2b6384ac5ccc765d6adf73d706616c76bafd76d8c68b978b"
+}

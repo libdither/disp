@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "dbd9d5738252a2269a0183c6",
+  "model_id": "gemini-4-neon",
+  "case_id": "helloworld:elixir:elixir:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "66b058676263f510f57715f6024035273004d79f1ac52ba16ab1fb1089ff131a",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Ignores CLI arguments and writes the exact 13 ASCII bytes 'Hello world!\\n' to stdout with no edge-case or runtime hazards."
+}

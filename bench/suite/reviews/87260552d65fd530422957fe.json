@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "87260552d65fd530422957fe",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:perl:perl:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3faa3cc7dcc64d8f637be2c92ba2d7ef53fd4abaecf0e70d849b0dcacfecedf4",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.043,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.043,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "21! exceeds even an unsigned 64-bit scalar. Once the counter promotes to a double, unit increments cannot preserve alternating parity."
+    }
+  ],
+  "rationale": "The working permutation is copied before reversal, and the carry loop stops before indexing past the array. Only extremely long enumerations threaten the parity used in the checksum."
+}

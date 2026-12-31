@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 161,
+      "summary": "-static_cast<int64_t>(mag) has signed overflow UB for INT64_MIN if negative JSON integers were parsed (not generated here)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 296,
+      "summary": "std::atoll(argv[1]) treats an empty argument as 0 rather than default 50."
+    }
+  ],
+  "rationale": "Uses std::variant and std::vector for RAII AST ownership, std::to_chars for exact integer formatting, and checks full roundtrip equality against S before FNV-1a hashing. Clean and sound for all generated workloads.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "07b9fe8e701d73d58d495ffa95791cc607c735169e3b07453815101696025258"
+}

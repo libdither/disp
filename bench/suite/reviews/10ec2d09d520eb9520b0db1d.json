@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "10ec2d09d520eb9520b0db1d",
+  "model_id": "gemini-4-neon",
+  "case_id": "helloworld:perl:perl:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "792e164ee1911b068fb65f8f3556eaf9521b4a8d3f7a261d5966568014fd8e3d",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Writes the exact 13-byte ASCII string `Hello world!\\n` and ignores any CLI arguments."
+}

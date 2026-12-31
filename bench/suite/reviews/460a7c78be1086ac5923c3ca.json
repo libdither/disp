@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:d:dmd:opt:idiomatic-safe",
+  "p_defect": 0.09,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.09,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "No guard for n < 1: passing n == 0 triggers a RangeError at count[r - 1] (line 22) and negative n fails at permBuf[0 .. n] (line 71); also to!int throws on an empty string argument at line 77."
+    }
+  ],
+  "rationale": "The @safe stack-and-heap implementation matches the CLBG permutation order, prefix flips, and 64-bit checksum for every in-contract input N >= 1. Only out-of-contract N <= 0 or empty string arguments trigger runtime exceptions.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "fannkuchredux",
+  "track": "idiomatic-safe",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "8b098e123407931b10269e453e35c161c0cfab1b0fefffb95895d3529aad0039"
+}

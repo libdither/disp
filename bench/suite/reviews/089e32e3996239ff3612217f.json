@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "089e32e3996239ff3612217f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:php:php:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c01b5388ec317fd00b965b2be0d17a57cad01559f20567cc73a68318206a2a0e",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.052,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.052,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 42,
+      "summary": "For N>=21, incrementing past PHP_INT_MAX promotes the index to a double that cannot advance by one, so line 40 loses parity."
+    }
+  ],
+  "rationale": "The count reset and permutation rotation match the reference, including N=1 and the negative checksum at N=2. The sign becomes unreliable only after an impractically large number of permutations."
+}

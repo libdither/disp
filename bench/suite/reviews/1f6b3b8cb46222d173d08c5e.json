@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 18,
+      "summary": "`if depth == 0` recurses infinitely until stack overflow if invoked with negative D (outside the non-negative contract, matching the oracle)."
+    }
+  ],
+  "rationale": "The implementation materializes the entire binary Merkle tree before running a separate verification pass, matching all SplitMix64 constants, wrapping UInt64 multiplications, 64-bit rotation `(right << 17) | (right >> 47)`, and 16-char lowercase zero-padded hex formatting. All valid depths D >= 0 including D = 0 produce exact oracle output.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "be2beca7943729d66de273327abd987ab7ac236fbf1c3998426240b53f78565c"
+}

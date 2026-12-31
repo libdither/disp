@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:c:gcc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 235,
+      "summary": "size_t cap = ilen * 2 + 16 has no overflow check for extreme inputs near SIZE_MAX / 2 (safe for all practical inputs, and 2*ilen safely covers Pass 3's 1.5x max expansion)."
+    }
+  ],
+  "rationale": "Exact 3-bit rolling 8-mer counter with non-overlapping last_end tracking, exact header/newline stripping matching re.sub(r'>.*\\n|\\n', '', text), and verified 5-pass ping-pong substitutions with generous 2*ilen+16 buffers. Clean and sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "2d86e490a35001b91b84260febe90eeb6ff98b9a6c824ee88c4f795dee789643"
+}

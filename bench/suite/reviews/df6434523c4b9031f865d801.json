@@ -1,0 +1,24 @@
+{
+  "case_id": "graph_scc:python:cpython:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The frame position advances before each child is pushed, so a vertex receives exactly one discovery index, including isolated roots. Active edges and completed children update low links separately. Dijkstra starts with the zero-distance source, ignores stale entries and masks the final sum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "graph_scc",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e3733820d95143cb9d6b31c06ed30b421c712367f7eee7f2c1d902da3931581b"
+}

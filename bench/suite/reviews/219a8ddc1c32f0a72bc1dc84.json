@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.043,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.042,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 30,
+      "summary": "At k=1,073,741,824 the expression 2*k+1 overflows Int before conversion to BigInteger. The growing denominator reaches the JVM BigInteger size limit first."
+    }
+  ],
+  "rationale": "The guard makes both extracted quotients nonnegative, so BigInteger division gives the required floors. Digit elimination and final padding are correct, and the fixed-width factor limit is beyond the JVM's practical denominator range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "f8b6b4875ee8befb0cc75fa845da85eb5267309ee552c9f4adcb65eaa04e3eae"
+}

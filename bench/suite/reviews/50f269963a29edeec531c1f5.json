@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:lua:luajit:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 53,
+      "summary": "Whitespace-only or non-numeric arg[1] yields tonumber(raw) == nil, causing math.floor(nil) to throw instead of defaulting to 10."
+    }
+  ],
+  "rationale": "Accurately allocates binary tree tables and recursively sums node counts with exact CLBG output formatting. Power-of-two iteration counts stay well within LuaJIT's 53-bit exact integer range for feasible depths, with only a minor whitespace argument edge case.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "83e99675d1c1705820767e2a2fa6858ef864a35b35702e9ff63e9c9caf990358"
+}

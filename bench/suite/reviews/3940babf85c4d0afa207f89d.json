@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:lean4:lean:verified:verified",
+  "p_defect": 0.05,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.08
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 86,
+      "summary": "`depthLoop` (with an explicit `termination_by` proof at line 92) and `main` IO formatting are unproved, though every computational function they invoke (`makeTree`, `checkTree`, `maxDepthOf`, `sumTreesLoop`) is directly verified."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 95,
+      "summary": "`args.head? >>= String.toNat?` falls back to default `10` on whitespace-padded numeric strings such as `\" 6 \"`, whereas the Python oracle trims whitespace."
+    }
+  ],
+  "rationale": "This implementation is sound and cleanly verified with zero `sorry`, `axiom`, `native_decide`, or unsafe constructs. All node-count, depth, minimum-depth, and `sumTreesLoop` invariants are proved directly on the executed runtime functions over unbounded `Nat`, while `UInt32` node tags ensure actual tree allocation without affecting semantics.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "9c4fb9f828b70739697c2cd36dec259a9382606d82555ea08e1284f37400b21b"
+}

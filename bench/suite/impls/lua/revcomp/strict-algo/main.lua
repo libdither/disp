@@ -50,13 +50,16 @@ local function solve(input)
     if idx > body_start then
       flush_revcomp(sub(input, body_start, idx - 1), out)
     end
-    local nl = find(input, "\n", idx + 1, true)
+    local eol = find(input, "[\r\n]", idx + 1)
     local h_end
-    if nl then
-      h_end = nl
+    if eol then
+      if byte(input, eol) == 13 and eol < len and byte(input, eol + 1) == 10 then
+        h_end = eol + 1
+      else
+        h_end = eol
+      end
     else
-      local cr = find(input, "\r", idx + 1, true)
-      h_end = cr or len
+      h_end = len
     end
     out[#out + 1] = sub(input, idx, h_end)
     body_start = h_end + 1

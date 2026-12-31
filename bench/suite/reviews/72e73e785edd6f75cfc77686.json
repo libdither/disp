@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:go:go:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 28,
+      "severity": "high",
+      "summary": "D=31 needs 4294967295 nodes. The next slot becomes negative after 2147483647 and a subsequent array access panics if the pool fits in memory."
+    }
+  ],
+  "rationale": "The hash operations and separate verification are correct for representable pool indices. The 64-bit length calculation permits a pool larger than the int32 construction cursor can address.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "4352fdb6184907e9f14e2ad98e3263284fead77a83c11b546cad0223fe6f1863"
+}

@@ -1,0 +1,62 @@
+id = "fortran"
+label = "Fortran"
+family = "systems"
+safety_tier = 0
+runtime_kind = "aot"
+source_extensions = [".f90"]
+nix_shell = "fortran"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+memory_model = "manual-ub"
+type_soundness = "weak-static"
+null_safety = "nullable-ub"
+int_overflow = "signed-ub"
+race_freedom = "unchecked"
+
+[policy]
+strict_algo_ban = ["(?i)!\\$(omp|acc)|\\b(iso_c_binding|execute_command_line|system|coarray|asm)\\b|bind\\s*\\(\\s*c\\b"]
+idiomatic_safe_ban = ["(?i)!\\$(omp|acc)|\\b(iso_c_binding|execute_command_line|system|coarray|asm)\\b|bind\\s*\\(\\s*c\\b"]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "libgfortran\\.so", "libgcc_s\\.so", "libquadmath\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "libgfortran\\.so", "libgcc_s\\.so", "libquadmath\\.so", "ld-linux", "linux-vdso"]
+
+[backends.gfortran]
+label = "GNU Fortran"
+binary = "gfortran"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["gfortran", "--version"]
+
+[backends.gfortran.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 2700000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.gfortran.profiles.check]
+kind = "check"
+build_cmd = ["gfortran", "-funsigned", "-J{build_dir}", "-fsyntax-only", "{srcs}"]
+
+[backends.gfortran.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["gfortran", "-funsigned", "-J{build_dir}", "-O0", "-fcheck=all", "-ffp-contract=off", "{srcs}", "-o", "{out}"]
+run_cmd = ["{out}"]
+
+[backends.gfortran.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "none"
+build_cmd = ["gfortran", "-funsigned", "-J{build_dir}", "-O2", "-ffp-contract=off", "{srcs}", "-o", "{out}"]
+sanitizer_build_cmd = ["gfortran", "-funsigned", "-J{build_dir}", "-O1", "-g", "-ffp-contract=off", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all", "-fcheck=all", "{src}", "-o", "{out}"]
+run_cmd = ["{out}"]
+
+[backends.gfortran.profiles.max]
+kind = "compile"
+ub_checks_enabled = "none"
+aggressive_opt = true
+build_cmd = ["gfortran", "-funsigned", "-J{build_dir}", "-O3", "-march=native", "-ffp-contract=off", "{srcs}", "-o", "{out}"]
+run_cmd = ["{out}"]

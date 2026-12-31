@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:lean4:lean:opt:strict-algo",
+  "p_defect": 0.017,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.016,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 13,
+      "summary": "The build passes -O2 without explicitly disabling floating-point contraction. A target permitting fused multiply-add could round this expression differently, though the tested executable matched."
+    }
+  ],
+  "rationale": "Starting at zero, the recursion makes 50 updates and checks the final squared magnitude in its base case. The packed rows have zero low-bit padding and matched the oracle at widths 1, 9 and 200.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "a752aa536546d842c3ed26675f527c56277b335dc4062a91207277a64d0e4ccf"
+}

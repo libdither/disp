@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:scheme:chez:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Exact denominator construction precedes flonum division and each dot product accumulates in order. The final formatter rounds the exact rational value of the square root to nine decimal places.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "d6d59b9c4848ac743e67430de079263e7b5bf9c470a72e00c3daaf38ec4aa22e"
+}

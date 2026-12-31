@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 33,
+      "summary": "With n=2,147,483,647 the final DO increment would require 2,147,483,648. That signed overflow is undefined, and larger arguments already overflow the read."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "A decimal with 31 zeros followed by 10 is silently read as 1, changing the number of integration steps."
+    }
+  ],
+  "rationale": "The pre-scaled constants match binary64 evaluation of the oracle, the force products keep their grouping and contraction is disabled. The signed step counter can overflow for an accepted argument.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "85c495e2c927568d61ae190dc025e403f136b81850443427ac0279b81c084488"
+}

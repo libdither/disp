@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:d:dmd:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 135,
+      "summary": "Arena.addNode casts nodeLen to signed 32-bit int; overflows only above ~195M items (>100 GiB RAM)."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 445,
+      "summary": "serializeStr does not re-escape \\b and \\f despite parseRawString decoding them at lines 237-238 (benign on generated ASCII payloads)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 515,
+      "summary": "to!ulong(args[1]) throws ConvException on an empty argument string instead of defaulting to 50."
+    }
+  ],
+  "rationale": "@safe arena-based recursive-descent JSON parser and serializer using sound stack-discipline temporary slices (base..tmpLen) across recursion. Exact match to the oracle with only minor parser/serializer escape asymmetry and unreachable 32-bit arena index limits.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "2590f44a04aa8ca7cca069283c58b3da67ea7dc11a1c5481013baf8d2f068922"
+}

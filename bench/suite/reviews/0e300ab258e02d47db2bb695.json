@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:rust:rustc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 20,
+      "summary": "Passing out-of-contract N=0 enters while r != 1, wraps r - 1 to usize::MAX in release mode, and panics on count[r - 1]."
+    }
+  ],
+  "rationale": "Safe manual flip and rotation loops with #![forbid(unsafe_code)] matching the oracle on all in-contract N >= 1. Only out-of-contract N=0 triggers a bounds panic.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "4249ba0f21d963e065001c5e3283f9ba64ac0c5409fe3d0a9296ace636ceb9ba"
+}

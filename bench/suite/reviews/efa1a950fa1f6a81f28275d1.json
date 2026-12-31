@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "efa1a950fa1f6a81f28275d1",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:perl:perl:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "a14aecf18f5651da6494659db8eabb2f9ceb98d8d956886e3f345dfdcc144471",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Sets `binmode STDOUT`, evaluates the exact scalar IEEE-754 double Mandelbrot loop in oracle order, and packs MSB-first PBM bytes with accurate trailing zero padding."
+}

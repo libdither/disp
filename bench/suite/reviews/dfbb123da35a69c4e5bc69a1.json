@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:node:node:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The header and section sizes cover all writes to the allocated buffer. The generator uses exact small integers, compares the divided seed and carries the state into the final section. The full output matched at N=46656, covering a full generator period in each random section.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "ca5807fe143ce69b9cef0f68ca094cb7c05d03f7ac3e0befb3519c8c5bceeac0"
+}

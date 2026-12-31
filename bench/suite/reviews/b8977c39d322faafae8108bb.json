@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 25,
+      "summary": "An empty CLI argument `args[0] == \"\"` throws `NumberFormatException` in `toInt()` rather than falling back to the default 10."
+    }
+  ],
+  "rationale": "The Kotlin binarytrees implementation allocates real `Node` objects and traverses them recursively with no closed-form shortcut, keeps `longLived` alive through the loop, and uses 64-bit `Long` for `iters` (`1L shl ...`) and `check()`/`sum` to avoid 32-bit overflow. Output formatting and the `BENCH_ITERS` harness match the spec.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "4cecd4e468ba2ec6221b398e1f6a742197b81c28ff48fa156fc0e8d15028afa2"
+}

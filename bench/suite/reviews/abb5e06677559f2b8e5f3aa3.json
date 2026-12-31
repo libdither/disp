@@ -1,0 +1,43 @@
+{
+  "case_id": "fasta:disp:disp:verified:verified",
+  "p_defect": 0.998,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.995
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 133,
+      "summary": "The two LCG certificates check only the first two states from 42 and only their range. They do not establish the sequence, cumulative table choices, or the seed passed to the third section."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 233,
+      "summary": "The Nat section and column bounds concern helpers that fill_fasta never calls. No proof relates emit_alu or emit_rand to those helpers or proves the content and bounds of their raw Array writes."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 248,
+      "summary": "At N = 1676976733973595602, 11*N wraps to 6, so only 75 words are requested while even the first section requires over 3 \u00d7 10^18 bytes. The output also overlaps the ALU scratch region at offset 262."
+    }
+  ],
+  "rationale": "The sequence literal and inclusive thresholds match the oracle, and the driver passes the second section\u2019s seed forward. The proofs stop at detached arithmetic and two concrete generator checks. The unchecked size arithmetic can yield a buffer far smaller than the requested stream.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "685b7bf27692d7787ceb3486addd6bc59290cfb1554c7999c195530b36734268"
+}

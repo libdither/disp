@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 2,
+      "summary": "Base-2^30 limb arithmetic ('base = 1 lsl 30') requires 64-bit OCaml int (63-bit) so 'd.(i) * m + carry' does not overflow; would break on 32-bit OCaml."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 287,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1]."
+    }
+  ],
+  "rationale": "Custom pure-OCaml base-2^30 signed bigint avoids external GMP bindings and is mathematically sound on 64-bit OCaml: in Gibbons' spigot (3*num+acc)/den < 80, so nat_divmod_small's float estimate + correction loops always produce exact quotient and remainder.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "294f20773e0ec716a2705526bba6374ca50508b02072a998ad41779fb69a2ad4"
+}

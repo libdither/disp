@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "Operation counters n, step, hits, misses, evictions use 32-bit signed integer, overflowing if N > 2^31-1."
+    }
+  ],
+  "rationale": "Implements the O(1) array-backed LRU cache cleanly with wrapping unsigned(8) LCG/FNV-1a math and passes key by value in unlink() (line 67), properly avoiding aliasing when called as unlink(tail). Matches oracle invariants across all edge cases.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "0a075293bdc421545273a1e1ea4e616de6fd9d94f734fce49b706f95c34950f7"
+}

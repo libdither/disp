@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.23,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "The 32-character argument silently truncates 31 zeros followed by 10 to the value 1, selecting depth 6 instead of 10."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "At N=59 even the depth-4 total would be 31 times 2^59, outside signed integer(8), assuming the stretch tree could be built."
+    }
+  ],
+  "rationale": "Default-null leaf pointers, recursive release and the depth schedule match the oracle. A padded decimal can select the wrong depth, and 64-bit totals would also fail at depths far beyond materializable trees.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "e9db0013c7cb0bb26d47bc0ec15419c1ba6e57bc4081b9966af1d81e7b766641"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:node:node:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.16,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 10,
+      "summary": "Spec explicitly names JS generators as an idiomatic coroutine pipeline, whereas this implementation iterates over a linked list of filter objects instead."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 33,
+      "summary": "Whitespace-only argv[2] parses to NaN and coerces via || 0 to n=0 (empty output) rather than defaulting to 100."
+    }
+  ],
+  "rationale": "Functionally produces the exact first N primes without sqrt or bit-sieve shortcuts and handles N <= 0 properly. Carries minor spec-fidelity risk because the spec explicitly cites JS generators for languages that have them.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "004b4c06ec622dedb6ceeb41e5a8427513515d3bf5f3323146f35d8145a81088"
+}

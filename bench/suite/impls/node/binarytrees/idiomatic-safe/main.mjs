@@ -17,7 +17,7 @@ function solve(n) {
   const longLived = buildTree(maxDepth);
 
   for (let depth = minDepth; depth <= maxDepth; depth += 2) {
-    const iterations = 1 << (maxDepth - depth + minDepth);
+    const iterations = 2 ** (maxDepth - depth + minDepth);
     let total = 0;
     for (let i = 0; i < iterations; i++) {
       total += countNodes(buildTree(depth));
@@ -29,7 +29,9 @@ function solve(n) {
   return `${out.join("\n")}\n`;
 }
 
-const n = process.argv[2] !== undefined ? Number.parseInt(process.argv[2], 10) : 10;
+const rawArg = process.argv[2]?.trim();
+const parsed = rawArg ? Number.parseInt(rawArg, 10) : 10;
+const n = Number.isInteger(parsed) ? parsed : 10;
 const iters = Number.parseInt(process.env.BENCH_ITERS ?? "0", 10);
 if (Number.isInteger(iters) && iters > 0) {
   let out = "";

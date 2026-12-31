@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.45,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.35,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.45,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 55,
+      "summary": "strip_fasta unconditionally skips from '>' to EOF even when no trailing '\\n' exists, diverging from the oracle's re.sub(r'>.*\\n|\\n', '', text) which keeps an unterminated '>...' line verbatim."
+    }
+  ],
+  "rationale": "Exhaustively verified 24-bit rolling XOR variant masks, non-overlapping match tracking, and all 5 substitution passes (including pass3's 1.5x buffer sizing) match the oracle. However, strip_fasta diverges from the oracle when '>' appears on an unterminated final line without '\\n'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "c05f8b6121677d619eb7d26aa690f4845f635b77b4efbc1433d2abca3ffb20a3"
+}

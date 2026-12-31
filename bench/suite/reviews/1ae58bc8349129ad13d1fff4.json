@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1ae58bc8349129ad13d1fff4",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:dart:dart_aot:opt:strict-algo",
+  "task": "coro",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "0e930533ff3affbfccac09af910ceb54269d9dc466fb9c14ba06110cff9333eb",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 58,
+      "summary": "Optional BENCH_ITERS timing `(sw.elapsedTicks * 1000000000) ~/ freq` can overflow signed 64-bit int if an iteration exceeds ~9.2s at a 1 GHz tick frequency."
+    }
+  ],
+  "rationale": "Implements McIlroy's prime sieve as a dynamically grown linked heap chain of Stage nodes with no sqrt or bit-sieve shortcut, matching the strict-algo fallback for languages without stackful coroutines. Handles n <= 0 cleanly and emits identical primes to the oracle."
+}

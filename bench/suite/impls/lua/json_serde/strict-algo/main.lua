@@ -7,6 +7,74 @@ local floor = math.floor
 
 local U32 = 4294967296
 
+local function u64_add(ahi, alo, bhi, blo)
+  local lo = alo + blo
+  local carry = 0
+  if lo >= U32 then
+    lo = lo - U32
+    carry = 1
+  end
+  local hi = (ahi + bhi + carry) % U32
+  return hi, lo
+end
+
+local function u64_neg(hi, lo)
+  if hi == 0 and lo == 0 then return 0, 0 end
+  if lo == 0 then return (U32 - hi) % U32, 0 end
+  return U32 - 1 - hi, U32 - lo
+end
+
+local function u64_mul10_add(hi, lo, d)
+  local lo_sum = lo * 10 + d
+  local carry = floor(lo_sum / U32)
+  local nlo = lo_sum - carry * U32
+  local nhi = (hi * 10 + carry) % U32
+  return nhi, nlo
+end
+
+local function u64_to_dec(hi, lo)
+  if hi == 0 then
+    return format("%d", lo)
+  end
+  local chunks = {}
+  local k = 0
+  while hi > 0 or lo >= 10000 do
+    local q_hi = floor(hi / 10000)
+    local r_hi = hi - q_hi * 10000
+    local combined = r_hi * U32 + lo
+    local q_lo = floor(combined / 10000)
+    local rem = combined - q_lo * 10000
+    local c = floor(q_lo / U32)
+    hi = q_hi + c
+    lo = q_lo - c * U32
+    k = k + 1
+    chunks[k] = format("%04d", rem)
+  end
+  k = k + 1
+  chunks[k] = format("%d", lo)
+  for i = 1, floor(k / 2) do
+    chunks[i], chunks[k - i + 1] = chunks[k - i + 1], chunks[i]
+  end
+  return concat(chunks)
+end
+
+local function utf8_encode(cp)
+  if cp < 0x80 then
+    return char(cp)
+  elseif cp < 0x800 then
+    return char(0xC0 + floor(cp / 64), 0x80 + (cp % 64))
+  elseif cp < 0x10000 then
+    return char(0xE0 + floor(cp / 4096), 0x80 + (floor(cp / 64) % 64), 0x80 + (cp % 64))
+  else
+    return char(
+      0xF0 + floor(cp / 262144),
+      0x80 + (floor(cp / 4096) % 64),
+      0x80 + (floor(cp / 64) % 64),
+      0x80 + (cp % 64)
+    )
+  end
+end
+
 local TAG_NULL = 0
 local TAG_BOOL = 1
 local TAG_INT  = 2
@@ -119,9 +187,20 @@ local function parse_json(src)
             elseif esc == 116 then out[#out + 1] = '\t'
             elseif esc == 117 then
               if q + 3 > len then error("invalid unicode escape") end
-              local code = tonumber(sub(src, q, q + 3), 16)
-              out[#out + 1] = char(code % 256)
+              local hex = sub(src, q, q + 3)
+              if not string.match(hex, "^%x%x%x%x$") then error("invalid unicode escape") end
+              local code = tonumber(hex, 16)
               q = q + 4
+              if code >= 0xD800 and code <= 0xDBFF and q + 5 <= len and byte(src, q) == 92 and byte(src, q + 1) == 117 then
+                local hex2 = sub(src, q + 2, q + 5)
+                if not string.match(hex2, "^%x%x%x%x$") then error("invalid unicode escape") end
+                local lo = tonumber(hex2, 16)
+                if lo >= 0xDC00 and lo <= 0xDFFF then
+                  code = 0x10000 + (code - 0xD800) * 1024 + (lo - 0xDC00)
+                  q = q + 6
+                end
+              end
+              out[#out + 1] = utf8_encode(code)
             else
               error("invalid escape")
             end
@@ -137,6 +216,7 @@ local function parse_json(src)
   end
 
   local function parse_int()
+    local start_p = pos
     local p = pos
     local neg = false
     if byte(src, p) == 45 then
@@ -147,11 +227,31 @@ local function parse_json(src)
     local d0 = byte(src, p)
     if d0 < 48 or d0 > 57 then error("invalid number") end
     local val = 0
-    while p <= len do
+    local digits = 0
+    while p <= len and digits < 15 do
       local d = byte(src, p) - 48
       if d < 0 or d > 9 then break end
       val = val * 10 + d
       p = p + 1
+      digits = digits + 1
+    end
+    if p <= len then
+      local next_d = byte(src, p) - 48
+      if next_d >= 0 and next_d <= 9 then
+        local hi = floor(val / U32)
+        local lo = val - hi * U32
+        while p <= len do
+          local d = byte(src, p) - 48
+          if d < 0 or d > 9 then break end
+          hi, lo = u64_mul10_add(hi, lo, d)
+          p = p + 1
+        end
+        if neg then
+          hi, lo = u64_neg(hi, lo)
+        end
+        pos = p
+        return { TAG_INT, sub(src, start_p, p - 1), { hi, lo } }
+      end
     end
     pos = p
     return { TAG_INT, neg and -val or val, nil }
@@ -249,13 +349,30 @@ local function parse_json(src)
 end
 
 local walk_nodes = 0
-local walk_int_sum = 0
+local walk_sum_hi = 0
+local walk_sum_lo = 0
 
 local function walk_ast(node)
   walk_nodes = walk_nodes + 1
   local tag = node[1]
   if tag == TAG_INT then
-    walk_int_sum = walk_int_sum + node[2]
+    local big = node[3]
+    if big then
+      walk_sum_hi, walk_sum_lo = u64_add(walk_sum_hi, walk_sum_lo, big[1], big[2])
+    else
+      local v = node[2]
+      if v >= 0 then
+        local vhi = floor(v / U32)
+        local vlo = v - vhi * U32
+        walk_sum_hi, walk_sum_lo = u64_add(walk_sum_hi, walk_sum_lo, vhi, vlo)
+      else
+        local av = -v
+        local ahi = floor(av / U32)
+        local alo = av - ahi * U32
+        local vhi, vlo = u64_neg(ahi, alo)
+        walk_sum_hi, walk_sum_lo = u64_add(walk_sum_hi, walk_sum_lo, vhi, vlo)
+      end
+    end
   elseif tag == TAG_ARR or tag == TAG_OBJ then
     local ch = node[2]
     for i = 1, #ch do
@@ -304,7 +421,11 @@ local function serialize_ast(node, out)
   elseif tag == TAG_BOOL then
     out[#out + 1] = node[2] and "true" or "false"
   elseif tag == TAG_INT then
-    out[#out + 1] = format("%d", node[2])
+    if type(node[2]) == "string" then
+      out[#out + 1] = node[2]
+    else
+      out[#out + 1] = format("%d", node[2])
+    end
   elseif tag == TAG_STR then
     write_json_str(node[2], out)
   elseif tag == TAG_ARR then
@@ -351,7 +472,8 @@ local function solve(n)
   local ast = parse_json(raw)
 
   walk_nodes = 0
-  walk_int_sum = 0
+  walk_sum_hi = 0
+  walk_sum_lo = 0
   walk_ast(ast)
 
   local out = {}
@@ -362,11 +484,12 @@ local function solve(n)
   end
 
   local hex = fnv1a64_hex(s2)
-  return format("%d %d %d %s\n", #s2, walk_nodes, walk_int_sum, hex)
+  return format("%d %d %s %s\n", #s2, walk_nodes, u64_to_dec(walk_sum_hi, walk_sum_lo), hex)
 end
 
 local raw = arg and arg[1]
-local n = (raw and raw ~= "") and floor(tonumber(raw)) or 50
+local parsed = raw and tonumber(raw)
+local n = parsed and floor(parsed) or 50
 local raw_iters = os.getenv("BENCH_ITERS")
 local iters = raw_iters and tonumber(raw_iters) or 0
 if iters and iters > 0 then

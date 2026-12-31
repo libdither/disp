@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 40,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1], and a negative depth argument would cause unbounded recursion in build (line 19 checks depth = 0)."
+    }
+  ],
+  "rationale": "Uses Int64.shift_right_logical, Int64.mul, exact salt constants, separate tree build/verify traversals, and '%016Lx' formatting matching the oracle. Only minor gap is unvalidated CLI parsing for empty or out-of-contract negative depths.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "77346ce47d78173e190c524bf18d1bd116912800543a47f8d137b34dc22b31e8"
+}

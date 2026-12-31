@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:ada:gnat:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Reads stdin safely in 64 KiB stream chunks, extracts >THREE cleanly across LF/CRLF lines, breaks frequency ties lexicographically with exact half-up 64-bit arithmetic, and counts 2-bit packed k-mers in a hashed map matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "4c5b555d801024b0c94f01f4f4014d415b730bd5b3ed65fe0157a82e00ea5304"
+}

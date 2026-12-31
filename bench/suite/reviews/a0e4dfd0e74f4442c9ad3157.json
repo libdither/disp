@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:dafny:dafny:verified:verified",
+  "p_defect": 0.001,
+  "confidence": 1.0,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.001
+  },
+  "findings": [],
+  "rationale": "Greeting specifies equality to the complete required string, including the newline. Main prints that value once, and the lemma has a proof body with no assumption or verification bypass.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "aafec3f4be61713fe2ab1fb054eb2d85bab310b206c5ada768bc894f03a84f7d"
+}

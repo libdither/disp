@@ -1,0 +1,16 @@
+id = "dpll_sat"
+name = "dpll-sat"
+category = "symbolic"
+kind = "runtime"
+optional = true
+compare_mode = "exact"
+default_arg = "20"
+
+[workloads]
+smoke = { arg = "20", expected_sha256 = "8ec630af5037d115cd9fd78a5cccfa97939735858fa76735f63ccc52cca667ff" }
+bench = { arg = "200", expected_sha256 = "bb6656987782ef661a72bb0be2b59d71516978cee03bbb77c49d1e4c6db66352" }
+heavy = { arg = "600" }
+
+[scaling]
+args = ["3", "10", "20"]
+min_output_distinct = 3

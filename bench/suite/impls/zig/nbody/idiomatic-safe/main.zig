@@ -23,10 +23,16 @@ const Vec3 = struct {
         v.z += dir.z * s;
     }
 
-    fn subScaled(v: *Vec3, dir: Vec3, s: f64) void {
-        v.x -= dir.x * s;
-        v.y -= dir.y * s;
-        v.z -= dir.z * s;
+    fn addScaled2(v: *Vec3, dir: Vec3, s1: f64, s2: f64) void {
+        v.x += (dir.x * s1) * s2;
+        v.y += (dir.y * s1) * s2;
+        v.z += (dir.z * s1) * s2;
+    }
+
+    fn subScaled2(v: *Vec3, dir: Vec3, s1: f64, s2: f64) void {
+        v.x -= (dir.x * s1) * s2;
+        v.y -= (dir.y * s1) * s2;
+        v.z -= (dir.z * s1) * s2;
     }
 };
 
@@ -110,8 +116,8 @@ fn advance(bodies: *[5]Body, dt: f64) void {
             const d = bi.pos.sub(bj.pos);
             const dsq = d.normSq();
             const mag = dt / (dsq * @sqrt(dsq));
-            bi.vel.subScaled(d, bj.mass * mag);
-            bj.vel.addScaled(d, bi.mass * mag);
+            bi.vel.subScaled2(d, bj.mass, mag);
+            bj.vel.addScaled2(d, bi.mass, mag);
         }
     }
     for (bodies) |*b| {

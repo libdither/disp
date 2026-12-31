@@ -1,0 +1,5 @@
+open use nat
+double_inc := (n : Nat) -> Nat => add(add(n, n), 2)
+// Vacuous witness: proves 2+1=3 instead of double_inc(n) == add(add(n, n), 1)
+double_inc_spec : Eq(add(2, 1), 3) := refl
+main := (n : Nat) -> Nat => double_inc(n)

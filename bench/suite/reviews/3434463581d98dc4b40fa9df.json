@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "`while (x >= limits[j]) j++;` lacks an explicit upper-bound guard `j < limits.length - 1`; verified exact across all 139,968 PRNG seeds for both fixed tables, but fragile if reused with another table whose cumulative sum rounds below 1.0."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "Allocating the full output upfront in one `Uint8Array(10 * n + Math.ceil(10 * n / 60) + 100)` has 21 bytes of headroom for all N >= 0, but hits V8 typed-array memory limits around N ~ 4e8 instead of streaming chunks."
+    }
+  ],
+  "rationale": "All three FASTA sections, ALU sequence, PRNG recurrence, cumulative IEEE-754 thresholds (verified identical to the oracle LUT for all 139,968 seeds), and 60-byte line wrapping match the oracle byte-for-byte. The preallocated buffer size is proven sufficient for all non-negative N, leaving only minor scalability and defensive-guard considerations.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "d514794977e153e4256dcf2b55ef14f1da7cf5341767220156d6ef872e4e945d"
+}

@@ -1,0 +1,72 @@
+id = "typescript"
+label = "TypeScript"
+family = "jit"
+safety_tier = 1
+runtime_kind = "jit"
+source_extensions = [".ts"]
+nix_shell = "typescript"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+memory_model = "gc"
+type_soundness = "weak-static"
+null_safety = "nullable-runtime"
+int_overflow = "wrapping"
+race_freedom = "gc-safe-races"
+
+[policy]
+strict_algo_ban = ['\b(child_process|worker_threads|Worker|WebAssembly|RegExp|JSON|eval)\b', 'node:ffi|bun:ffi|Deno\.(dlopen|Command)']
+idiomatic_safe_ban = ['\b(child_process|worker_threads|Worker|WebAssembly|eval)\b', 'node:ffi|bun:ffi|Deno\.(dlopen|Command)']
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.tsc_node]
+label = "TypeScript (tsc + Node.js)"
+binary = "tsc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["sh", "-c", "tsc --version && node --version"]
+cache_env = { GOMAXPROCS = "2" }
+
+[backends.tsc_node.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2600000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.tsc_node.profiles.check]
+kind = "check"
+build_cmd = ["tsc", "--strict", "--target", "es2022", "--module", "nodenext", "--rewriteRelativeImportExtensions", "--noEmit", "{src}"]
+
+[backends.tsc_node.profiles.opt]
+kind = "compile"
+build_cmd = ["tsc", "--strict", "--target", "es2022", "--module", "nodenext", "--rewriteRelativeImportExtensions", "--outDir", "{build_dir}", "{src}"]
+run_cmd = ["node", "{build_dir}/main.js"]
+run_jit_warmup_cmd = ["node", "{build_dir}/main.js", "{task_args}"]
+
+[backends.deno_ts]
+label = "Deno (TypeScript, V8)"
+binary = "deno"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["deno", "--version"]
+cache_env = { DENO_DIR = "{build_dir}/deno", DENO_NO_UPDATE_CHECK = "1" }
+
+[backends.deno_ts.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 2600000
+speculative_jit = true
+known_miscompile_class = "moderate"
+
+[backends.deno_ts.profiles.check]
+kind = "check"
+build_cmd = ["deno", "check", "--no-config", "--no-lock", "--no-npm", "{src}"]
+
+[backends.deno_ts.profiles.opt]
+kind = "interp"
+run_cmd = ["deno", "run", "--no-config", "--no-lock", "--no-npm", "--allow-env=BENCH_ITERS", "--no-prompt", "{src}"]
+run_jit_warmup_cmd = ["deno", "run", "--no-config", "--no-lock", "--no-npm", "--allow-env=BENCH_ITERS", "--no-prompt", "{src}", "{task_args}"]
+env = { DENO_DIR = "{build_dir}/deno", DENO_NO_UPDATE_CHECK = "1" }

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:d:dmd:opt:idiomatic-safe",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 49,
+      "summary": "No guard for n < 1: negative n wraps cast(size_t) n to a huge allocation at line 51, and empty args[1] throws ConvException."
+    }
+  ],
+  "rationale": "Exact IEEE-754 double arithmetic and MSB-first PBM packing in a @safe renderImage kernel. Only out-of-contract negative or empty CLI arguments are unguarded.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "mandelbrot",
+  "track": "idiomatic-safe",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "c9454ff6cdabf4d443a29a66b0746b61b70a75ddb9a0ae5c07eaf0098b1b68f0"
+}

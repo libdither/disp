@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:lean4:lean:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The largest seed update fits UInt32, and the cumulative comparisons use the oracle's strict less-than rule. The ALU wraps by its own length and the random sections share the seed. Byte comparisons passed across line, table and output-buffer boundaries.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "cce00a4cac6e53f8f89d3edec071ec3d765ce92dba6ef926decf090ad445d1f1"
+}

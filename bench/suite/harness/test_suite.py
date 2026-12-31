@@ -930,6 +930,66 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(cnt2, 2)
         self.assertEqual(len(viols2), 2)
 
+        # BEAM beam.smp -> exact sibling erl_child_setup is allowed once; any
+        # mismatched path, untrusted prefix, or 3rd execve is rejected.
+        erts_bin = "/nix/store/0123456789abcdef-erlang-29.2.1/lib/erlang/erts-16.2.1/bin"
+        beam_ok = (
+            f'1234 execve("{erts_bin}/beam.smp", ["beam.smp", "-S", "1"], 0x7fff) = 0\n'
+            f'[pid 1235] execve("{erts_bin}/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        b_cnt, b_viols = verify.analyze_strace_log(beam_ok)
+        self.assertEqual(b_cnt, 2)
+        self.assertEqual(b_viols, [])
+
+        beam_other_dir = (
+            f'1234 execve("{erts_bin}/beam.smp", ["beam.smp"], 0x7fff) = 0\n'
+            '[pid 1235] execve("/nix/store/ffffffffffffffff-erlang-29.2.1/lib/erlang/erts-16.2.1/bin/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        _, b_bad_dir = verify.analyze_strace_log(beam_other_dir)
+        self.assertEqual(len(b_bad_dir), 1)
+
+        beam_shell = (
+            f'1234 execve("{erts_bin}/beam.smp", ["beam.smp"], 0x7fff) = 0\n'
+            '[pid 1235] execve("/bin/sh", ["sh", "-c", "id"], 0x7fff) = 0\n'
+        )
+        _, b_bad_sh = verify.analyze_strace_log(beam_shell)
+        self.assertEqual(len(b_bad_sh), 1)
+
+        beam_third = (
+            beam_ok
+            + f'[pid 1236] execve("{erts_bin}/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        b3_cnt, b3_viols = verify.analyze_strace_log(beam_third)
+        self.assertEqual(b3_cnt, 3)
+        self.assertEqual(len(b3_viols), 1)
+
+        beam_untrusted = (
+            '1234 execve("/tmp/lib/erlang/erts-16.2.1/bin/beam.smp", ["beam.smp"], 0x7fff) = 0\n'
+            '[pid 1235] execve("/tmp/lib/erlang/erts-16.2.1/bin/erl_child_setup", ["erl_child_setup"], 0x7fff) = 0\n'
+        )
+        _, b_untrusted = verify.analyze_strace_log(beam_untrusted)
+        self.assertEqual(len(b_untrusted), 1)
+
+        # Loopback HTTP tasks allow 127.0.0.1 / ::1 sockets when allow_loopback=True,
+        # while still rejecting non-loopback IPs and unexpected subprocess execve.
+        loopback_ok = (
+            '1234 execve("./srv", ["./srv", "200"], 0x7fff) = 0\n'
+            '1234 socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_TCP) = 3\n'
+            '1234 connect(4, {sa_family=AF_INET, sin_port=htons(12345), sin_addr=inet_addr("127.0.0.1")}, 16) = 0\n'
+        )
+        _, lb_default = verify.analyze_strace_log(loopback_ok)
+        self.assertEqual(len(lb_default), 2)
+        _, lb_allowed = verify.analyze_strace_log(loopback_ok, allow_loopback=True)
+        self.assertEqual(lb_allowed, [])
+
+        loopback_external = (
+            '1234 execve("./srv", ["./srv", "200"], 0x7fff) = 0\n'
+            '1234 socket(AF_INET, SOCK_STREAM, IPPROTO_TCP) = 3\n'
+            '1234 connect(3, {sa_family=AF_INET, sin_port=htons(80), sin_addr=inet_addr("93.184.216.34")}, 16) = 0\n'
+        )
+        _, lb_ext = verify.analyze_strace_log(loopback_external, allow_loopback=True)
+        self.assertEqual(len(lb_ext), 1)
+
         # Float lines comparison
         ok, _ = verify.compare_output(b"-0.169075164\n-0.169087605\n", None, b"-0.169075164\n-0.1690876051\n", "float_lines", 1e-8)
         self.assertTrue(ok)
@@ -1482,12 +1542,15 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                 self.assertIsNotNone(em, f"{lid} missing emitter for {tid}")
                 self.assertTrue(em.is_file(), f"{lid} emitter path does not exist: {em}")
 
-        runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime"}
+        runtime_tasks = {t.id for t in all_tasks.values() if t.kind == "runtime" and not t.optional}
         self.assertGreaterEqual(len(runtime_tasks), 15)
         self.assertIn("coro", runtime_tasks)
         all_impls = schema.discover_impls()
         for lid in ("go", "ocaml", "lean4"):
-            strict_tasks = {im.task for im in all_impls if im.lang == lid and im.track == "strict-algo"}
+            strict_tasks = {
+                im.task for im in all_impls
+                if im.lang == lid and im.track == "strict-algo" and im.task in runtime_tasks
+            }
             self.assertEqual(strict_tasks, runtime_tasks, f"{lid} missing strict-algo tasks")
         for lid in sorted(expected_langs):
             self.assertTrue(
@@ -1585,12 +1648,15 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
         self.assertTrue(any("host count" in r for r in reasons_h))
 
     def test_all_stress_emitters_single_file_leaf_edit(self) -> None:
-        """Every stress emitter (9 langs x 3 suites) must modify exactly 1 file on --edit leaf."""
+        """Every registered stress emitter (and all 3 for static langs) must modify exactly 1 file on --edit leaf."""
         all_langs = schema.load_all_langs()
         stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
         for lid, lspec in sorted(all_langs.items()):
+            is_dynamic = lspec.assurance.type_soundness == "dynamic"
             for tid in stress_tasks:
                 em = lspec.emitter_for(tid)
+                if em is None and is_dynamic and tid != "scale_funcs":
+                    continue
                 self.assertIsNotNone(em, f"missing emitter {lid}:{tid}")
                 with tempfile.TemporaryDirectory() as td:
                     out_dir = Path(td)
@@ -2055,6 +2121,290 @@ class TestMultiVariantAndCache(unittest.TestCase):
             self.assertNotIn("helloworld", plan2["runtime_cells"])
             self.assertIn(base_cid, plan2["cached_skipped"])
             self.assertIn(dev_cid, plan2["cached_skipped"])
+
+
+class TestStage0SwarmInfra(unittest.TestCase):
+    def test_all_langs_pass_manifest_and_assurance_gate(self) -> None:
+        import gate  # type: ignore[import-not-found]
+
+        rep = gate.check_manifests(None, None)
+        self.assertTrue(rep["passed"], rep["errors"])
+        self.assertGreaterEqual(len(rep["checked_langs"]), 17)
+
+    def test_runner_reliability_helpers(self) -> None:
+        caps = runner.HostCaps(
+            machine={},
+            load1=0.2,
+            temp_sensor=None,
+            temp_c=None,
+            freq_sensor=None,
+            throttle_sensor=None,
+            taskset_path=None,
+            pin_cpus="",
+            pin0_cpu=0,
+            use_systemd=False,
+            systemd_no_expand=False,
+            use_pmu=True,
+            use_pmu_extended=False,
+            pmu_mode="split",
+            strip_path=None,
+            disp_bin=None,
+        )
+        self.assertEqual(runner._pmu_group_for_round(caps, 0), "core4")
+        self.assertEqual(runner._pmu_group_for_round(caps, 1), "aux4")
+        self.assertEqual(runner._pmu_group_for_round(caps, 2), "core4")
+
+        caps.pmu_mode = "legacy6"
+        self.assertEqual(runner._pmu_group_for_round(caps, 1), "core6")
+
+        # Tight samples do not need extra rounds; noisy samples do.
+        self.assertFalse(runner._block_needs_more_rounds({"a": [1000, 1002, 999, 1001, 1000]}, 2.0))
+        self.assertTrue(runner._block_needs_more_rounds({"a": [1000, 1450, 820, 1300, 900]}, 2.0))
+
+        # JIT tail CV distinguishes converged vs still-warming series.
+        converged = runner._jit_tail_cv_pct([5000, 2200, 1100, 1010, 1005, 1002, 1004, 1001])
+        warming = runner._jit_tail_cv_pct([5000, 4000, 3000, 2200, 1800, 1400, 1100, 900])
+        self.assertIsNotNone(converged)
+        self.assertIsNotNone(warming)
+        assert converged is not None and warming is not None
+        self.assertLess(converged, 1.0)
+        self.assertGreater(warming, 10.0)
+
+    def test_measure_non_multiplexed_pmu_groups(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="bench_pmu4_") as td:
+            mbin = runner._compile_measure_helper(Path(td))
+            for grp, req_key, null_key in (
+                ("core4", "cache_misses", "cache_references"),
+                ("aux4", "cache_references", "cache_misses"),
+            ):
+                proc = subprocess.run(
+                    [str(mbin), "--pmu-group", grp, "--", sys.executable, "-c", "sum(i*i for i in range(50000))"],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    timeout=30,
+                )
+                data = json.loads(proc.stdout.strip().splitlines()[-1])
+                self.assertEqual(data["exit_code"], 0)
+                pmu = data["pmu"]
+                self.assertIsNone(pmu[null_key])
+                if pmu["pmu_hw_active"] > 0:
+                    self.assertEqual(pmu["pmu_hw_active"], 4)
+                    self.assertIsNotNone(pmu[req_key])
+                    self.assertGreaterEqual(pmu["pmu_min_coverage"], 0.99)
+
+    def test_tier5_sanitizer_catches_seeded_ub_and_passes_clean_c(self) -> None:
+        c_lang = schema.load_lang(schema.LANGS_DIR / "c")
+        gcc_b = c_lang.backends["gcc"]
+        opt_p = gcc_b.profiles["opt"]
+        if schema.probe_backend(c_lang, gcc_b) is None:
+            self.skipTest("gcc not available")
+
+        # 1. Clean C helloworld passes Tier 5 sanitizer build + execution.
+        rep_clean = verify.run_verification(
+            langs=["c"],
+            backends=["gcc"],
+            tasks=["helloworld"],
+            tracks=["strict-algo"],
+            profiles=["opt"],
+            tiers={1, 5},
+            fuzz_count=2,
+        )
+        self.assertTrue(rep_clean["all_passed"], rep_clean)
+        t5 = rep_clean["results"][0]["tiers"]["5"]
+        self.assertTrue(t5["applicable"])
+        self.assertTrue(t5["passed"])
+
+        # 2. Seeded signed-overflow UB C program is caught by Tier 5 ASan+UBSan.
+        with tempfile.TemporaryDirectory(prefix="bench_ub_seed_") as td:
+            wd = Path(td)
+            src = wd / "main.c"
+            src.write_text(
+                "#include <limits.h>\n#include <stdio.h>\n"
+                "int main(void) { volatile int x = INT_MAX; int y = x + 1; printf(\"%d\\n\", y); return 0; }\n"
+            )
+            fake_impl = schema.ImplSpec(
+                lang="c", task="helloworld", track="strict-algo", root_dir=wd, entry=src, sources=[src]
+            )
+            applicable, ok_b, _, rcmd, renv, berr = verify.build_sanitizer_impl(
+                c_lang, gcc_b, opt_p, fake_impl, wd / "run", disp_bin=None, mem_max="1G", timeout_s=30
+            )
+            self.assertTrue(applicable)
+            self.assertTrue(ok_b, berr)
+            ok_run, _, err_run = verify.execute_vector(
+                rcmd, "", b"", cwd=wd / "run", mem_max="1G", timeout_s=15, extra_env=renv
+            )
+            self.assertFalse(ok_run, "UBSan must abort on signed integer overflow")
+            self.assertIn("78", err_run)
+
+    def test_queue_host_gating_and_exclusive_lock(self) -> None:
+        import fcntl
+        import measure_queue as bq  # type: ignore[import-not-found]
+
+        ok, reasons = bq.check_host_ready(
+            {"load1": 0.4, "mem_avail_mb": 8192, "governor": "performance"},
+            max_load=1.0,
+            min_free_mem_mb=2048,
+            allow_powersave=False,
+        )
+        self.assertTrue(ok, reasons)
+
+        ok_bad, reasons_bad = bq.check_host_ready(
+            {"load1": 3.5, "mem_avail_mb": 512, "governor": "powersave"},
+            max_load=1.0,
+            min_free_mem_mb=2048,
+            allow_powersave=False,
+        )
+        self.assertFalse(ok_bad)
+        self.assertEqual(len(reasons_bad), 3)
+
+        with tempfile.TemporaryDirectory(prefix="bench_queue_lock_") as td:
+            lp = Path(td) / "m.lock"
+            logp = Path(td) / "q.jsonl"
+            with lp.open("a+") as fh:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    rc = bq.run_serialized(
+                        [sys.executable, "-c", "print('hi')"],
+                        lock_path=lp,
+                        log_path=logp,
+                        allow_noisy=True,
+                        nonblocking_lock=True,
+                    )
+                    self.assertEqual(rc, 3)
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+            rc_ok = bq.run_serialized(
+                [sys.executable, "-c", "print('hi')"],
+                lock_path=lp,
+                log_path=logp,
+                allow_noisy=True,
+                nonblocking_lock=True,
+            )
+            self.assertEqual(rc_ok, 0)
+            self.assertTrue(logp.is_file())
+
+    def test_assurance_model_ordering_and_invariants(self) -> None:
+        assurance_dir = schema.SUITE_ROOT / "assurance"
+        if str(assurance_dir) not in sys.path:
+            sys.path.insert(0, str(assurance_dir))
+        import score as assur_score  # type: ignore[import-not-found]
+
+        out = assur_score.score_suite()
+        self.assertTrue(out["calibration_present"])
+        langs = out["languages"]
+        profs = out["profiles"]
+        self.assertGreaterEqual(len(langs), 17)
+        for lid, rec in langs.items():
+            self.assertGreater(rec["assurance"], 0.0, lid)
+            self.assertLessEqual(rec["assurance"], 100.0, lid)
+            self.assertLessEqual(rec["assurance_lo"], rec["assurance"], lid)
+            self.assertLessEqual(rec["assurance"], rec["assurance_hi"], lid)
+
+        # Structural ordering emerges organically from language safety, TCB size, and formal proofs.
+        self.assertGreater(profs["disp:disp:verified"]["assurance"], profs["lean4:lean:verified"]["assurance"])
+        self.assertGreater(profs["lean4:lean:verified"]["assurance"], profs["rust:rustc:dev"]["assurance"])
+        self.assertGreater(profs["rust:rustc:dev"]["assurance"], profs["go:go:dev"]["assurance"])
+        self.assertGreater(profs["go:go:dev"]["assurance"], profs["c:gcc:opt"]["assurance"])
+        self.assertGreater(profs["c:gcc:opt"]["assurance"], profs["c:gcc:unsafe"]["assurance"])
+        self.assertGreater(profs["zig:zig:opt"]["assurance"], profs["zig:zig:unsafe"]["assurance"])
+
+        # Unproved code stays capped below max_unproved_score even with optimistic AI audit,
+        # while higher Astra/Neon disagreement widens the credible interval.
+        c_lang = schema.load_lang(schema.SUITE_ROOT / "langs" / "c")
+        gcc = c_lang.backends["gcc"]
+        clean_agree = assur_score.compute_cell_assurance(
+            lang_assurance=c_lang.assurance,
+            backend_assurance=gcc.assurance,
+            tier1_3_passed=True,
+            tier5_sanitizer_passed=True,
+            panel_review={"p_defect": 0.001, "agreement": 0.98, "disagreement": 0.02, "calibrated": True, "critical_findings": 0},
+        )
+        clean_disagree = assur_score.compute_cell_assurance(
+            lang_assurance=c_lang.assurance,
+            backend_assurance=gcc.assurance,
+            tier1_3_passed=True,
+            tier5_sanitizer_passed=True,
+            panel_review={"p_defect": 0.001, "agreement": 0.40, "disagreement": 0.60, "calibrated": True, "critical_findings": 0},
+        )
+        san_fail = assur_score.compute_cell_assurance(
+            lang_assurance=c_lang.assurance,
+            backend_assurance=gcc.assurance,
+            tier1_3_passed=True,
+            tier5_sanitizer_passed=False,
+        )
+        self.assertLessEqual(clean_agree["assurance"], 86.0)
+        self.assertGreater(
+            clean_disagree["assurance_hi"] - clean_disagree["assurance_lo"],
+            clean_agree["assurance_hi"] - clean_agree["assurance_lo"],
+        )
+        self.assertLess(san_fail["assurance"], profs["c:gcc:opt"]["assurance"])
+
+    def test_assurance_review_validation_cache_and_calibration(self) -> None:
+        assurance_dir = schema.SUITE_ROOT / "assurance"
+        if str(assurance_dir) not in sys.path:
+            sys.path.insert(0, str(assurance_dir))
+        import review as ai_review  # type: ignore[import-not-found]
+
+        # Validation accepts valid payload with grounded line numbers and rejects out-of-range lines.
+        valid = {
+            "case_id": "test-cell",
+            "p_defect": 0.08,
+            "confidence": 0.9,
+            "verdict": "clean",
+            "hazards": {c: 0.02 for c in ai_review.HAZARD_CATEGORIES},
+            "findings": [{"category": "memory_ub", "severity": "low", "line": 3, "summary": "Pointer arithmetic looks safe."}],
+            "rationale": "Clean C implementation matching spec.",
+        }
+        self.assertEqual(ai_review.validate_review_payload(valid, max_line=10), [])
+        bad_line = dict(valid, findings=[{"category": "memory_ub", "severity": "high", "line": 99, "summary": "Ghost line."}])
+        self.assertTrue(len(ai_review.validate_review_payload(bad_line, max_line=10)) > 0)
+
+        # Cache round-trip + calibrated Astra/Neon panel combination.
+        cal_path = assurance_dir / "calibration.json"
+        self.assertTrue(cal_path.is_file())
+        cal = json.loads(cal_path.read_text(encoding="utf-8"))
+        self.assertEqual(cal["n_calibration_cases"], 50)
+        self.assertIn("gpt-6.3-astra", cal["per_model"])
+        self.assertIn("gemini-4-neon", cal["per_model"])
+        self.assertGreaterEqual(cal["panel"]["roc_auc"], 0.90)
+
+        with tempfile.TemporaryDirectory(prefix="bench_rev_cache_") as td:
+            rdir = Path(td)
+            for model_id, p in [("gpt-6.3-astra", 0.12), ("gemini-4-neon", 0.04)]:
+                ck = ai_review.review_cache_key(
+                    source_sha256="a" * 64,
+                    spec_sha256="b" * 64,
+                    oracle_sha256="c" * 64,
+                    backend_id="gcc",
+                    profile_name="opt",
+                    model_id=model_id,
+                )
+                ai_review.save_review(ck, dict(valid, model_id=model_id, p_defect=p), reviews_dir=rdir)
+            loaded = ai_review.load_cached_reviews(
+                source_sha256="a" * 64,
+                spec_sha256="b" * 64,
+                oracle_sha256="c" * 64,
+                backend_id="gcc",
+                profile_name="opt",
+                reviews_dir=rdir,
+            )
+            self.assertEqual(len(loaded), 2)
+            panel = ai_review.combine_panel_reviews(loaded, cal)
+            self.assertTrue(panel["calibrated"])
+            self.assertEqual(panel["n_models"], 2)
+            self.assertGreater(panel["p_defect"], 0.0)
+            self.assertLess(panel["p_defect"], 0.5)
+
+        # Verify 50-case blind calibration set integrity on disk.
+        manifest = json.loads((assurance_dir / "calibration_set" / "manifest.json").read_text(encoding="utf-8"))
+        cases = manifest["cases"]
+        self.assertEqual(len(cases), 50)
+        self.assertEqual(sum(1 for c in cases if c["has_bug"]), 25)
+        self.assertEqual(sum(1 for c in cases if not c["has_bug"]), 25)
+        for c in cases:
+            self.assertTrue((assurance_dir / "calibration_set" / c["source_file"]).is_file(), c["source_file"])
 
 
 if __name__ == "__main__":

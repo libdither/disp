@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "02b2c0ad8431354b923ca1d9",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "lru:elixir:elixir:opt:strict-algo",
+  "task": "lru",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "d49bc1674f664fc6b9297dd0d775068133968aac958d992008474767b829ba09",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The root sentinel retains both ends even when a single entry is removed and reinserted. The capacity test includes that sentinel, and the final traversal starts at the most recent key. Both the generator and checksum are masked after each update."
+}

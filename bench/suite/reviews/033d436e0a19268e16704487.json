@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.86,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.78,
+    "numeric_overflow_fp": 0.26,
+    "edge_cases": 0.84,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 26,
+      "summary": "Each pull nests one non-tail call per earlier prime before reaching the source. Large valid N can exhaust the managed stack."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 23,
+      "summary": "The source increments its signed i32 counter even when returning 2147483647. It cannot supply the next larger candidate correctly."
+    }
+  ],
+  "rationale": "The linked stages filter in the required order and handle the first prime directly. Call depth grows with the requested prime count, so a finite stack can fail well before the numeric limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "84421df003b12d43a63b67c58281b04a0d863f7edea1012670dde29535941a5e"
+}

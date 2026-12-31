@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "58ecdf6104db60687b7e7c12",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fasta:perl:perl:opt:strict-algo",
+  "task": "fasta",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "2cc8b5824cc138b546b77e2c0dae7fa68803f659a335bb496d13b184c37f9092",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The repeated sequence and cumulative probability boundaries match the oracle. Both random sections use the same seed reference, and full and partial lines have exactly one LF."
+}

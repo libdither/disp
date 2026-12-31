@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact IEEE-754 f64 evaluation order, integer triangular index formula, 10 power iterations, %.9f formatting, and strip-aware CLI parsing matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "1f7f368110c6413f8205b3d92d3f228bcc0dc5e00cec7e131aedc5792e17f7cc"
+}

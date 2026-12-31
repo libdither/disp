@@ -51,8 +51,16 @@ local function extract_three(input)
       end
     end
     if idx + 5 <= len and string.sub(input, idx + 1, idx + 5) == "THREE" then
-      local nl = find(input, "\n", idx + 6, true)
-      start_idx = nl and (nl + 1) or (len + 1)
+      local eol = find(input, "[\r\n]", idx + 6)
+      if eol then
+        if byte(input, eol) == 13 and eol < len and byte(input, eol + 1) == 10 then
+          start_idx = eol + 2
+        else
+          start_idx = eol + 1
+        end
+      else
+        start_idx = len + 1
+      end
       break
     end
     pos = idx + 1

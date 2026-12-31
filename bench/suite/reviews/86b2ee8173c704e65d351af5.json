@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "86b2ee8173c704e65d351af5",
+  "model_id": "gemini-4-neon",
+  "case_id": "json_serde:fsharp:fsharp:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "523c5def87834dc6a9a260d6330972e598c1d515ab880efb51a28b703ca74297",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 74,
+      "summary": "Parser advances blindly by 4/4/5 bytes for 'n'/'t'/'f' (lines 74-76) without validating literal text, lacks escape/whitespace/negative-number handling, and digit loop at line 79 lacks an i < s.Length bounds check (safe on generated payloads and guarded by roundtrip check at line 108)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 40,
+      "summary": "32-bit int arithmetic in (i*37+11) wraps negative at i >= 58,040,099 (past .NET's 2 GB string limit), and walk accumulates sum as signed int64 (line 106) rather than uint64."
+    }
+  ],
+  "rationale": "Generates the exact JSON payload, parses into a typed AST preserving key order, walks nodes and sums integers accurately, checks byte-exact roundtrip, and computes wrapping uint64 FNV-1a. Only parser shortcuts on non-generated JSON and unreachable 32-bit/signed widths present minor risks."
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.055,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 53,
+      "summary": "A positive argument of 9223372036854775808 fails Int conversion and silently runs the 2000-operation default instead."
+    }
+  ],
+  "rationale": "The optional values distinguish zero from absence, and detach and prepend correctly handle both ends and singleton lists. State and checksum calculations wrap at 64 bits, with the correct final traversal order. Only the operation count has a narrower input range than the contract.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "314468c5b63c95e87801a27ee2790aad32c1344d42d2f6e700986dfc6398329c"
+}

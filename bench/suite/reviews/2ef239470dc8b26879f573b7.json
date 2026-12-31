@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:zig:zig:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 295,
+      "summary": "serializeString does not re-escape \\b/\\f even though parseEscapedString decodes them at lines 166-167 (not triggered by generated JSON)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 201,
+      "summary": "parseInt accumulates into signed i64 under -OReleaseSafe, which would trap on INT64_MIN (not generated here)."
+    }
+  ],
+  "rationale": "Arena-allocated AST with proper lifetime ordering (s1 outlives arena), wrapping u64 int_sum and FNV-1a arithmetic, and exact byte-for-byte roundtrip verification. Clean and sound for the task.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "5889e059b4f5a0fa77846e1dee8c2ab6f75cb1ebb98f8931f376f3a198983cea"
+}

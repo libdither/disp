@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:ada:gnat:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.89,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 22,
+      "summary": "FASTA with N=212,000,000 is 2,155,333,411 bytes. Appending all chunks exceeds GNAT's Natural length limit of 2,147,483,647 before the THREE section can be counted."
+    }
+  ],
+  "rationale": "The packed keys, first-maximum tie handling and 64-bit half-up percentages agree with the oracle. The full input is collected before section selection, so its 32-bit length bound applies even when the needed section fits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "4c5b555d801024b0c94f01f4f4014d415b730bd5b3ed65fe0157a82e00ea5304"
+}

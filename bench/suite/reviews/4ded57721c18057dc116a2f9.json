@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:d:dmd:opt:strict-algo",
+  "p_defect": 0.003,
+  "confidence": 0.997,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The literal ends with the exclamation point. writeln supplies exactly the required LF on this target.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "9669220ea24608c46052b2378bc0d7a13fdceb5594bbe7121919cdac14f3c130"
+}

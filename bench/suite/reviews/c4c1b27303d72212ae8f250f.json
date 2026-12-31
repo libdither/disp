@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:d:dmd:opt:strict-algo",
+  "p_defect": 0.94,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.94,
+    "edge_cases": 0.95,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 32,
+      "summary": "At int.max the stretch depth wraps negative and misses the depth == 0 base case on descent."
+    }
+  ],
+  "rationale": "Class references and leaf checks implement the recursive tree correctly at normal depths. The signed depth calculation has no guard at the largest accepted integer.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "55c43ed6117e5e14901eee8bb1785534ea3b88939278cb32908105e0cab2420a"
+}

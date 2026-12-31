@@ -67,4 +67,23 @@ env = { PYTHONPYCACHEPREFIX = "{build_dir}/pycache" }
 [backends.pypy.profiles.opt]
 kind = "interp"
 run_cmd = ["pypy3", "-B", "{src}"]
-run_jit_warmup_cmd = ["pypy3", "-B", "{src}"]
+run_jit_warmup_cmd = ["pypy3", "-B", "{src}", "{task_args}"]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "dynamic"
+null_safety = "nullable-runtime"
+int_overflow = "arbitrary-precision"
+race_freedom = "gc-safe-races"
+
+[backends.cpython.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 450000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.pypy.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 350000
+speculative_jit = true
+known_miscompile_class = "moderate"

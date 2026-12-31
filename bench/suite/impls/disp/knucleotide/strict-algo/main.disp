@@ -1,0 +1,214 @@
+// Pure ordinary Disp CLBG `k-nucleotide` using zero-copy `IO.with_stdin_buf` and open-addressed hash table
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec skip_line := {inp, i, end} =>
+	if (U64.eq(i, end)) { end }
+	else {
+		let ch := Array.get8(inp, i)
+		if (U64.eq(ch, 10u)) { i + 1u }
+		else if (U64.eq(ch, 13u)) {
+			if (i + 1u < end && U64.eq(Array.get8(inp, i + 1u), 10u)) { i + 2u } else { i + 1u }
+		} else { skip_line(inp, i + 1u, end) }
+	}
+
+raw let rec find_three := {inp, i, end, at_bol} =>
+	if (U64.eq(i, end)) { end }
+	else {
+		let ch := Array.get8(inp, i)
+		if (at_bol && i + 6u <= end
+			&& U64.eq(ch, 62u) && U64.eq(Array.get8(inp, i + 1u), 84u)
+			&& U64.eq(Array.get8(inp, i + 2u), 72u) && U64.eq(Array.get8(inp, i + 3u), 82u)
+			&& U64.eq(Array.get8(inp, i + 4u), 69u) && U64.eq(Array.get8(inp, i + 5u), 69u)) {
+			skip_line(inp, i + 6u, end)
+		} else {
+			find_three(inp, i + 1u, end, U64.eq(ch, 10u) || U64.eq(ch, 13u))
+		}
+	}
+
+raw let base_code := {c} =>
+	if (U64.eq(c, 97u) || U64.eq(c, 65u)) { 0u }
+	else if (U64.eq(c, 116u) || U64.eq(c, 84u)) { 3u }
+	else if (U64.eq(c, 99u) || U64.eq(c, 67u)) { 1u }
+	else if (U64.eq(c, 103u) || U64.eq(c, 71u)) { 2u }
+	else { 4u }
+
+raw let rec decode_seq := {inp, i, end, seq, n, at_bol} =>
+	if (U64.eq(i, end)) { (n, seq) }
+	else {
+		let ch := Array.get8(inp, i)
+		if (at_bol && U64.eq(ch, 62u)) { (n, seq) }
+		else {
+			let bol1 := U64.eq(ch, 10u) || U64.eq(ch, 13u)
+			let code := base_code(ch)
+			if (U64.eq(code, 4u)) { decode_seq(inp, i + 1u, end, seq, n, bol1) }
+			else {
+				let seq1 := Array.set8(seq, n, code)
+				decode_seq(inp, i + 1u, end, seq1, n + 1u, bol1)
+			}
+		}
+	}
+
+raw let rec count_k1 := {seq, cnts, i, end} =>
+	if (U64.eq(i, end)) { cnts }
+	else {
+		let cnts1 := Array.inc(cnts, Array.get8(seq, i))
+		count_k1(seq, cnts1, i + 1u, end)
+	}
+
+raw let rec count_k2 := {seq, cnts, i, end, prev} =>
+	if (U64.eq(i, end)) { cnts }
+	else {
+		let cur := Array.get8(seq, i)
+		let idx := 4u + U64.bit_or(U64.shl(prev, 2u), cur)
+		let cnts1 := Array.inc(cnts, idx)
+		count_k2(seq, cnts1, i + 1u, end, cur)
+	}
+
+raw let rec init_key := {seq, i, end, acc} =>
+	if (U64.eq(i, end)) { acc }
+	else { init_key(seq, i + 1u, end, U64.bit_or(U64.shl(acc, 2u), Array.get8(seq, i))) }
+
+// Golden-ratio 64-bit Fibonacci multiplier 0x9e3779b97f4a7c15
+raw let km_mult := U64.bit_or(0x7f4a7c15u, U64.shl(0x9e3779b9u, 32u))
+raw let km_gen_mask := U64.shl(0xfffffffu, 36u)
+
+raw let rec pow2_ge := {want, cap} =>
+	if (want <= cap) { cap } else { pow2_ge(want, U64.shl(cap, 1u)) }
+
+raw let rec pow2_shift := {cap, sh} =>
+	if (cap <= 1u) { sh } else { pow2_shift(U64.shr_u(cap, 1u), sh - 1u) }
+
+raw let rec km_inc_probe := {ht, slot, mask, tag} => {
+	let off := U64.shl(slot, 1u)
+	let cur := Array.get(ht, off)
+	if (U64.eq(cur, tag)) {
+		Array.set(ht, off + 1u, Array.get(ht, off + 1u) + 1u)
+	} else if (not(U64.eq(U64.bit_and(cur, km_gen_mask), U64.bit_and(tag, km_gen_mask)))) {
+		let ht1 := Array.set(ht, off, tag)
+		Array.set(ht1, off + 1u, 1u)
+	} else {
+		km_inc_probe(ht, U64.bit_and(slot + 1u, mask), mask, tag)
+	}
+}
+
+raw let rec km_get_probe := {ht, slot, mask, tag} => {
+	let off := U64.shl(slot, 1u)
+	let cur := Array.get(ht, off)
+	if (U64.eq(cur, tag)) { Array.get(ht, off + 1u) }
+	else if (not(U64.eq(U64.bit_and(cur, km_gen_mask), U64.bit_and(tag, km_gen_mask)))) { 0u }
+	else { km_get_probe(ht, U64.bit_and(slot + 1u, mask), mask, tag) }
+}
+
+raw let rec build_ht := {seq, ht, i, end, mask, key, hm_mask, hm_shift, gen_hi} =>
+	if (U64.eq(i, end)) { ht }
+	else {
+		let key1 := U64.bit_and(U64.bit_or(U64.shl(key, 2u), Array.get8(seq, i)), mask)
+		let slot := U64.bit_and(U64.shr_u(U64.mul(key1, km_mult), hm_shift), hm_mask)
+		let ht1 := km_inc_probe(ht, slot, hm_mask, U64.bit_or(gen_hi, key1))
+		build_ht(seq, ht1, i + 1u, end, mask, key1, hm_mask, hm_shift, gen_hi)
+	}
+
+raw let query_kmer := {seq, ht, hm_mask, hm_shift, gen, len_u, k, pat} =>
+	if (len_u < k) { (0u, ht) }
+	else {
+		let mask := U64.shl(1u, k * 2u) - 1u
+		let km1 := k - 1u
+		let key0 := init_key(seq, 0u, km1, 0u)
+		let gen_hi := U64.shl(gen, 36u)
+		let ht1 := build_ht(seq, ht, km1, len_u, mask, key0, hm_mask, hm_shift, gen_hi)
+		let slot := U64.bit_and(U64.shr_u(U64.mul(pat, km_mult), hm_shift), hm_mask)
+		(km_get_probe(ht1, slot, hm_mask, U64.bit_or(gen_hi, pat)), ht1)
+	}
+
+raw let entry_before := {a, b} => {
+	let (ka, _, ca) := a
+	let (kb, _, cb) := b
+	if (cb < ca) { true } else if (ca < cb) { false } else { nat_lt(ka, kb) }
+}
+
+raw let rec sort_insert := {x, ys} =>
+	if (ys.is_nil) { [x] }
+	else if (entry_before(x, ys.head)) { [x, ...ys] }
+	else { [ys.head, ...sort_insert(x, ys.tail)] }
+
+raw let rec sort_entries := {xs, acc} =>
+	if (xs.is_nil) { acc } else { sort_entries(xs.tail, sort_insert(xs.head, acc)) }
+
+raw let base_char := {b} =>
+	if (is_zero(b)) { 65 } else if (b == 1) { 67 } else if (b == 2) { 71 } else { 84 }
+
+raw let rec collect_k2 := {cnts, i, j, acc} =>
+	if (i == 4) { acc }
+	else if (j == 4) { collect_k2(cnts, succ(i), 0, acc) }
+	else {
+		let id := raw_nat_add(raw_nat_add(raw_nat_add(i, i), raw_nat_add(i, i)), j)
+		let cnt := Array.get(cnts, 4u + U64.of_nat(id))
+		collect_k2(cnts, i, succ(j), [(id, [base_char(i), base_char(j)], cnt), ...acc])
+	}
+
+raw let fmt_pct_half_up := {cnt, total} =>
+	if (U64.is_zero(total)) { "0.000" }
+	else {
+		let val := (200000u * cnt + total) / (2u * total)
+		raw_str_concat([Bytes.u64_to_str(val / 1000u), ".", Bytes.fmt_fixed(3u, val % 1000u)])
+	}
+
+raw let rec render_table := {entries, total, acc} =>
+	if (entries.is_nil) { raw_str_concat(raw_rev(acc)) }
+	else {
+		let (_, ks, cnt) := entries.head
+		let pct := fmt_pct_half_up(cnt, total)
+		render_table(entries.tail, total, [raw_str_concat([ks, " ", pct, [10]]), ...acc])
+	}
+
+raw let fmt_query := {cnt, pat} => raw_str_concat([Bytes.u64_to_str(cnt), [9], pat, [10]])
+
+raw solve_knuc := {_, inp, in_len} => {
+	let start := find_three(inp, 0u, in_len, true)
+	let seq_words := (in_len - start + 7u) / 8u + 1u
+	Array.with_zeros(seq_words, {seq0} => {
+		let (len_u, seq) := decode_seq(inp, start, in_len, seq0, 0u, true)
+		let (e1, e2) := Array.with_zeros(20u, {c0} => {
+			let c1 := count_k1(seq, c0, 0u, len_u)
+			let c2 := if (len_u < 2u) { c1 } else { count_k2(seq, c1, 1u, len_u, Array.get8(seq, 0u)) }
+			let s1 := sort_entries([
+				(0, "A", Array.get(c2, 0u)), (1, "C", Array.get(c2, 1u)),
+				(2, "G", Array.get(c2, 2u)), (3, "T", Array.get(c2, 3u))
+			], [])
+			(s1, sort_entries(collect_k2(c2, 0, 0, []), []))
+		})
+		let want_cap := if (len_u * 2u < 256u) { 256u } else { len_u * 2u }
+		let cap := pow2_ge(want_cap, 256u)
+		let hm_mask := cap - 1u
+		let hm_shift := pow2_shift(cap, 64u)
+		Array.with_zeros(U64.shl(cap, 1u), {ht0} => {
+			let (c3, ht1) := query_kmer(seq, ht0, hm_mask, hm_shift, 1u, len_u, 3u, 0x2bu)
+			let (c4, ht2) := query_kmer(seq, ht1, hm_mask, hm_shift, 2u, len_u, 4u, 0xacu)
+			let (c6, ht3) := query_kmer(seq, ht2, hm_mask, hm_shift, 3u, len_u, 6u, 0xacfu)
+			let (c12, ht4) := query_kmer(seq, ht3, hm_mask, hm_shift, 4u, len_u, 12u, 0xacff0fu)
+			let (c18, _) := query_kmer(seq, ht4, hm_mask, hm_shift, 5u, len_u, 18u, 0xacff0fccbu)
+			raw_str_concat([
+				render_table(e1, len_u, []), [10],
+				render_table(e2, if (len_u < 2u) { 0u } else { len_u - 1u }, []), [10],
+				fmt_query(c3, "GGT"),
+				fmt_query(c4, "GGTA"),
+				fmt_query(c6, "GGTATT"),
+				fmt_query(c12, "GGTATTTTAATT"),
+				fmt_query(c18, "GGTATTTTAATTTATAGT")
+			])
+		})
+	})
+}
+
+raw main := {
+	out <- IO.with_stdin_buf(t, solve_knuc)
+	IO.write_bytes(out)
+}

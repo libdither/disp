@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "1b197b1ce98170de2fc28cdc",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:node:bun:opt:idiomatic-safe",
+  "task": "binarytrees",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "1c9dae74278c6fe8f00ce0df10a7c9b5b7eb290db35cd4fe55d02aa518da5907",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Node allocation, recursive traversal, longLived lifetime, and CLBG tab-space formatting all match the oracle verbatim. Using 2 ** (maxDepth - depth + minDepth) avoids 32-bit JS bitwise shift overflow and handles all valid N >= 0 including N=0."
+}

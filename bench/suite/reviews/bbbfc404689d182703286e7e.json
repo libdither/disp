@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "bbbfc404689d182703286e7e",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:nim:nim:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "ac9ddd540ea569cd1eedbe2a9b016336ac503bcc6f3996b418818f0539a8e56f",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.006,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The copy and prefix swaps preserve a permutation, so every flip index is in range. The count reset and alternating sign match the oracle even at N=1 and N=2, and the code never stores a factorial-sized permutation counter."
+}

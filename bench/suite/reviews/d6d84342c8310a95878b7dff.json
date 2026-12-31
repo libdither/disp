@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d6d84342c8310a95878b7dff",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:node:bun:opt:idiomatic-safe",
+  "task": "binarytrees",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "idiomatic-safe",
+  "source_sha256": "1c9dae74278c6fe8f00ce0df10a7c9b5b7eb290db35cd4fe55d02aa518da5907",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.026,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.024,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 23,
+      "summary": "At N=49 the depth-four accumulation exceeds safe integer precision, well beyond feasible stretch-tree allocation."
+    }
+  ],
+  "rationale": "Both child objects are built and counted, with the long-lived root referenced after the loop. Powers of two avoid 32-bit coercion, and the final partial depth is correctly omitted for odd N."
+}

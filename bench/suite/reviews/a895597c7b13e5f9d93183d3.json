@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of falling back to 100."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 189,
+      "summary": "pull_filter calls pull(up) non-tail-recursively across the filter chain, consuming O(N) BEAM stack frames (safe on BEAM's heap-backed dynamic stack until RAM exhaustion)."
+    }
+  ],
+  "rationale": "Faithfully models McIlroy's daisy-chained sieve as nested Filter(prime, upstream) stages wrapping Source(next), pulling candidates through all prior filters without a sqrt shortcut. Handles N <= 0 cleanly and uses arbitrary-precision BEAM integers with no overflow risk.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "37e7474ea27a9af2b33351332167e677da5fe47cfa6c37d037f125869fb6289e"
+}

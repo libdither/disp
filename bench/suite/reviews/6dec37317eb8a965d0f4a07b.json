@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "The checked Int increment traps at Int.max before testing that candidate. A request for Int.max primes necessarily needs candidates beyond that bound."
+    }
+  ],
+  "rationale": "Each candidate is tested against the linked filters in insertion order, and only survivors extend the chain. The traversal is iterative and the only arithmetic limit I found is far beyond the supplied counts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "e7ba225beabce479de11afb49bcaba6201e54605a56663d7c369bcda2bbc5332"
+}

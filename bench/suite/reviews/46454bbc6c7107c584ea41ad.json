@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Matches the reference oracle structure, arbitrary-precision integer arithmetic, depth <= 0 guard, whitespace-stripped default argument parsing, and exact CLBG output formatting. No semantic or edge-case defects found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e9dbbd39ffe812f32153c54baee48633d5d38362134731c8fce61787cddfb0e5"
+}

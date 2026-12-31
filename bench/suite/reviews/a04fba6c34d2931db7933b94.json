@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a04fba6c34d2931db7933b94",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "revcomp:nim:nim:opt:strict-algo",
+  "task": "revcomp",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "96fd1f8ff4adb6387faede11f19015cd0212a3517371db4ce103c638cb9c5fee",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "p_defect": 0.004,
+  "confidence": 0.986,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The translation table covers both cases, and the scan preserves each header terminator while excluding CR and LF from sequence data. Flushing on headers and at EOF handles empty sections and emits no extra blank line for exact multiples of sixty."
+}

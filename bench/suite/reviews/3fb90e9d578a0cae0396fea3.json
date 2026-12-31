@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:d:dmd:opt:strict-algo",
+  "p_defect": 0.91,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.91,
+    "edge_cases": 0.9,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 133,
+      "summary": "N=2^63 is accepted on a 64-bit target and 2*N wraps to zero, omitting the first sequence."
+    }
+  ],
+  "rationale": "The output buffer reserves each line plus LF and the seed is passed by reference across sections. The unbounded input contract exceeds the width of the section length arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "0cc5c699509bdba7da100829216feca25f5833e994951fb069892825794b6d03"
+}

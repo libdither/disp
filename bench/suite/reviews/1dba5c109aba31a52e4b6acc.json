@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The nested Ruby loops preserve the order of pairwise velocity updates and defer all position changes until afterward. Nine-decimal energies matched even at 136381 steps, where reassociation in other implementations changed the result.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "2feddd2c9f1574a476a6eea72d177d4dd78b61cde611b13b87ee7cc4b0432fec"
+}

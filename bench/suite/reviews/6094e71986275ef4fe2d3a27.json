@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:go:go:opt:strict-algo",
+  "p_defect": 0.017,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The explicit product conversions preserve the coordinate and imaginary update rounding on the tested Go build. Fifty updates, final radius testing and MSB-first padding all matched the PBM bytes, including partial rows.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "6015223ce0d1c9508e1baf55a2a619544bc00d62d655f14c2bac93bba2de4c32"
+}

@@ -1,0 +1,152 @@
+id = "gleam"
+label = "Gleam"
+family = "functional"
+safety_tier = 2
+runtime_kind = "jit"
+source_extensions = [".gleam"]
+nix_shell = "gleam"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "@external\\(erlang,\\s*\"os\",\\s*\"cmd\"",
+    "@external\\(erlang,\\s*\"erlang\",\\s*\"(load_nif|open_port|spawn|spawn_link|spawn_monitor)\"",
+    "@external\\(erlang,\\s*\"re\",",
+    "@external\\(erlang,\\s*\"json\",",
+    "@external\\(erlang,\\s*\"ets\",",
+]
+idiomatic_safe_ban = [
+    "@external\\(erlang,\\s*\"os\",\\s*\"cmd\"",
+    "@external\\(erlang,\\s*\"erlang\",\\s*\"(load_nif|open_port)\"",
+]
+allowed_shared_libs_strict = []
+allowed_shared_libs_idiomatic = []
+
+[backends.gleam]
+label = "Gleam (BEAM)"
+binary = "gleam"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["gleam", "--version"]
+cache_env = { ERL_FLAGS = "+S 1" }
+
+[backends.gleam.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "check",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--", "{srcs}",
+]
+
+[backends.gleam.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "dev",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "dev",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "beam.smp", "-S", "1", "--", "-root", "{out}.otp", "-bindir", "{out}.erts", "-progname", "erl",
+    "--", "-home", "{build_dir}", "--", "-mode", "minimal", "-noshell",
+    "-pa", "{out}.ez/ebin",
+    "-eval", "io:setopts([binary, {encoding,latin1}]), main:main([list_to_binary(A) || A <- init:get_plain_arguments()]), halt().",
+    "-extra",
+]
+
+[backends.gleam.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "opt",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/gleam/build_gleam.py",
+    "--profile", "opt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = [
+    "beam.smp", "-S", "1", "--", "-root", "{out}.otp", "-bindir", "{out}.erts", "-progname", "erl",
+    "--", "-home", "{build_dir}", "--", "-mode", "minimal", "-noshell",
+    "-pa", "{out}.ez/ebin",
+    "-eval", "io:setopts([binary, {encoding,latin1}]), main:main([list_to_binary(A) || A <- init:get_plain_arguments()]), halt().",
+    "-extra",
+]
+run_jit_warmup_cmd = [
+    "beam.smp", "-S", "1", "--", "-root", "{out}.otp", "-bindir", "{out}.erts", "-progname", "erl",
+    "--", "-home", "{build_dir}", "--", "-mode", "minimal", "-noshell",
+    "-pa", "{out}.ez/ebin",
+    "-eval", "io:setopts([binary, {encoding,latin1}]), main:main([list_to_binary(A) || A <- init:get_plain_arguments()]), halt().",
+    "-extra", "{task_args}",
+]
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "arbitrary-precision"
+race_freedom = "pure-or-verified"
+
+[backends.gleam.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 1250000
+speculative_jit = false
+known_miscompile_class = "moderate"

@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Empty argv[1] raises PARSE-ERROR in parse-integer instead of defaulting to 30."
+    }
+  ],
+  "rationale": "Implements Gibbons's unbounded spigot using native arbitrary-precision SBCL integers for acc, den, and num, matching the oracle's exact step order and quotient extraction. Correctly formats full 10-digit lines, space-padded partial final lines, and N = 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "90707e7184e56bfb5db1a523b2b9230cf2a057bb6818be3aa422e6b2e3d31988"
+}

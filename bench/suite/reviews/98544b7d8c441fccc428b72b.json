@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:lean4:lean:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The table includes both cases of every specified complement, and sequence assembly removes CR and LF while leaving the header intact. Reversing by pre-decrementing the index avoids underflow, and the flush logic adds no extra newline after an exact multiple of 60.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "8ef49577e61528ec41e581936030b89b767a8fd5eb63cf1e86e51be7705ab982"
+}

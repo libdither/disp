@@ -1,0 +1,66 @@
+id = "nim"
+label = "Nim"
+family = "systems"
+safety_tier = 2
+runtime_kind = "aot"
+source_extensions = [".nim"]
+nix_shell = "nim"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "unchecked"
+
+[policy]
+strict_algo_ban = ["(?i)\\b(asm|emit|importc|importcpp|dynlib|unsafeAddr|cast|spawn|createThread|parallel|execShellCmd|execCmd|gmp|nre|re|json|parseJson)\\b"]
+idiomatic_safe_ban = ["(?i)\\b(asm|emit|importc|importcpp|dynlib|unsafeAddr|cast|spawn|createThread|parallel|execShellCmd|execCmd|gmp)\\b"]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "libpthread\\.so", "libdl\\.so", "libgcc_s\\.so", "librt\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "libpthread\\.so", "libdl\\.so", "libgcc_s\\.so", "librt\\.so", "ld-linux", "linux-vdso"]
+
+[backends.nim]
+label = "Nim (ORC, GCC)"
+binary = "nim"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["nim", "--version"]
+cache_env = { NIMCACHE = "{build_dir}/nimcache" }
+
+[backends.nim.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 2900000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.nim.profiles.check]
+kind = "check"
+build_cmd = ["nim", "check", "--mm:orc", "--nimcache:{build_dir}/nimcache", "{src}"]
+multi_build_cmd = ["nim", "check", "--mm:orc", "--nimcache:{build_dir}/nimcache", "{src}"]
+
+[backends.nim.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["nim", "c", "--mm:orc", "--nimcache:{build_dir}/nimcache", "--cc:gcc", "--parallelBuild:2", "--passC:-ffp-contract=off", "--out:{out}", "{src}"]
+multi_build_cmd = ["nim", "c", "--mm:orc", "--nimcache:{build_dir}/nimcache", "--cc:gcc", "--parallelBuild:2", "--passC:-ffp-contract=off", "--out:{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.nim.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["nim", "c", "--mm:orc", "--nimcache:{build_dir}/nimcache", "--cc:gcc", "--parallelBuild:2", "--passC:-ffp-contract=off", "-d:release", "--out:{out}", "{src}"]
+multi_build_cmd = ["nim", "c", "--mm:orc", "--nimcache:{build_dir}/nimcache", "--cc:gcc", "--parallelBuild:2", "--passC:-ffp-contract=off", "-d:release", "--out:{out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.nim.profiles.max]
+kind = "compile"
+ub_checks_enabled = "none"
+aggressive_opt = true
+build_cmd = ["nim", "c", "--mm:orc", "--nimcache:{build_dir}/nimcache", "--cc:gcc", "--parallelBuild:2", "--passC:-ffp-contract=off", "-d:danger", "--passC:-march=native", "--out:{out}", "{src}"]
+multi_build_cmd = ["nim", "c", "--mm:orc", "--nimcache:{build_dir}/nimcache", "--cc:gcc", "--parallelBuild:2", "--passC:-ffp-contract=off", "-d:danger", "--passC:-march=native", "--out:{out}", "{src}"]
+run_cmd = ["{out}"]

@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 52,
+      "summary": "'(newSz * 2) / 3' in KmerTable.Grow would overflow 32-bit signed int if the hash table ever grew to 2^30 slots (unreachable within the 2 GiB array limit)."
+    }
+  ],
+  "rationale": "Extracts >THREE case-insensitively, stops at subsequent '>' headers, computes exact integer half-up percentages with zero-length guard, uses open-addressed 64-bit rolling k-mer hashing (36-bit keys for k=18), and sorts deterministically by count desc then key asc.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "f7b765fe97ec33d668a57b8115216d0c124ec5a9e35836cf73137026ab2b1dbc"
+}

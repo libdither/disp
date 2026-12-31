@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The F# merkletrees code matches the exact `mix64` and `node_hash` wrapping `uint64` arithmetic, materializes the entire binary tree in memory before running a separate `verify` pass, and returns `int64` verified node counts to prevent 32-bit overflow at larger depths. Formatting uses lowercase 16-char zero-padded hex matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "f003b8fffba042cbe161ab9ea6444331b1431c32651b62bcc1bd2f339f0bb5a3"
+}

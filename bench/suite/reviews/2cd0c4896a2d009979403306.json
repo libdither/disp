@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:go:go:opt:strict-algo",
+  "p_defect": 0.2,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 20,
+      "summary": "Flat node pool uses int32 indices ('pos', 'left', 'right'); at N >= 29 (stretchDepth >= 30, count >= 2^31-1), 'pos++' wraps int32 negative and causes a runtime slice-bounds panic at N >= 30."
+    }
+  ],
+  "rationale": "Uses a flat node pool with explicit recursive construction and traversal, matching the strict-algo contract and using 64-bit int for check totals. The only substantive risk is int32 pool indexing wrapping at N >= 29.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "5f0cc5e0e78af3bd8f91bf2990db5bdf3c9a24df706abf9164eeb05a7b06cd04"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:disp:disp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 27,
+      "summary": "parse_u64 does not validate CLI digits or treat empty argv[1]=\"\" as default 2000."
+    }
+  ],
+  "rationale": "The direct key-to-slot table and doubly-linked recency list fit well within the 2048-word WordBuf (max word index 1571), pointer updates on hit, update, insert, and eviction (with fixed CAP=256 >= 2) are sound, and all 64-bit wrapping LCG and FNV-1a operations match the oracle including for N=0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "e202e1d43eb8f844e949a60ee7be130ca20e1ee23dc626b041666b49cb863df7"
+}

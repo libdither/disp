@@ -1,0 +1,31 @@
+{
+  "case_id": "http_loopback:c:clang:opt:strict-algo",
+  "p_defect": 0.84,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.24,
+    "memory_ub": 0.82,
+    "numeric_overflow_fp": 0.84,
+    "edge_cases": 0.84,
+    "concurrency_determinism": 0.014,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 120,
+      "summary": "atoi has undefined behavior if the positive request count exceeds INT_MAX. For example, 4294967297 can be narrowed to 1 and pass the check at line 121."
+    }
+  ],
+  "rationale": "The four clients write disjoint sample slots and private sums, and the main thread joins them before sorting or adding. The expected response fits the fixed buffers and the nearest-rank indices use size_t. The request-count guard cannot prevent overflow in the earlier conversion.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "f5d59368ade3b3595251d736f66666b4b0810b1edab9b902707067b4254ce51b"
+}

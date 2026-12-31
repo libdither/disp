@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:c:gcc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 307,
+      "summary": "uint32_t k2 = k * 2u + 1u would wrap if k >= 2^31 (only reachable above ~6.4e8 pi digits)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 284,
+      "summary": "atoi(argv[1]) returns 0 on an empty string argument (emitting no digits) instead of defaulting to 30."
+    }
+  ],
+  "rationale": "Pure-C base-2^32 BigInt spigot with checked reallocs, clean oom cleanup, exact Knuth-style single-limb quotient estimation plus correction loops, and algebraically sound d4 equivalence (rem + num < den). Sound across all practical N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "a8b53d64ee8960ab6f2d81abe39d523982d7ae3ea51ada944a5204f6933f4fbb"
+}

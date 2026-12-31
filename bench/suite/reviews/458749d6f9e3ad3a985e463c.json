@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of defaulting to 30."
+    }
+  ],
+  "rationale": "Implements Gibbons's spigot using native arbitrary-precision BEAM integers with exact transition formulas, digit extraction, 10-column line formatting, and trailing space padding. Handles N = 0 and non-multiples of 10 cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "7edd33d8170c8840b565b553059e793ed9487fdba8b3120c9a0348b117aa0d99"
+}

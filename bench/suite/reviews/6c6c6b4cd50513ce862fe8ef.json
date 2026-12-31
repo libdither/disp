@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:lean4:lean:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 124,
+      "summary": "A key occurring 2^32 times wraps its count to zero, also the empty-slot sentinel. This loses that key and can terminate a collision lookup early."
+    }
+  ],
+  "rationale": "The implementation extracts the complete section marker, rounds percentages with exact Nat arithmetic and counts every rolling key. Resizing preserves collision chains while the UInt32 counts remain nonzero. Very long sequences can exhaust that count range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "476cd7213aeb5f554d13114e6019db7190f6d847db9d02371d21dd3a7088804e"
+}

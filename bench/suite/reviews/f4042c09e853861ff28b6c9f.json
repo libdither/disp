@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "f4042c09e853861ff28b6c9f",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:c:clang:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "c",
+  "backend": "clang",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "673a6dd904d0a2a1dd2cd89d3f7a832fdee67b8c194d55ce2b8533f9316ac1c0",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Scalar IEEE-754 f64 arithmetic with -ffp-contract=off matches the oracle's 50 escape checks bit-for-bit, and MSB-first PBM bit packing with zero-padded trailing bits handles all N >= 1 including N=1 and non-multiples of 8. Argument bounds are checked via strtol with no dynamic allocation or UB."
+}

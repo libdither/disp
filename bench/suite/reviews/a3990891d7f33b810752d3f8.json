@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 43,
+      "summary": "`letters[prob.indexOfFirst { it > r }]` does not guard against `-1`; it is safe for both spec probability tables whose cumulative sums exceed 139967/139968.0, but fragile if reused with unnormalized probabilities."
+    }
+  ],
+  "rationale": "The Kotlin fasta implementation uses `Long` for `n` and emit counts (`2*n`, `3*n`, `5*n`) to prevent 32-bit overflow, reproduces the exact ALU sequence and LCG PRNG across all 139,968 states, and adds headers directly to the chunk list so even N=0 emits all three headers accurately.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "a9a330df070a31df748e4573d096f04bce2a3c41da223f0fdde50869bc842db6"
+}

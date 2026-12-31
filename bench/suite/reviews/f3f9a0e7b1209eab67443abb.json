@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 25,
+      "summary": "N=1,518,500,251 permits k=3,037,000,500, where k*(k+1) wraps negative as a Long before division by two."
+    }
+  ],
+  "rationale": "The reciprocal, matrix orientation and ten pairs of updates match the oracle, with locale-independent output. Long arithmetic resolves the original index overflow for ordinary dimensions but leaves a pre-division product limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "240e792a06adc02db61463d7c688a8f4b612904f5ff85d2668f6731f3fc48100"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The 24-bit window fits the bitwise operations and the reverse masks map to the mirrored mutation positions. Separate next-allowed positions enforce non-overlap per variant. Only the third substitution expands the data, by at most three bytes per two, which fits the allocated buffers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "e121e86e1db372c4595c563b2a670efde749f6cb51b37447ee74da95234d2ec2"
+}

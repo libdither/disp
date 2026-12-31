@@ -1,0 +1,37 @@
+{
+  "case_id": "http_loopback:rust:rustc:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.2,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 95,
+      "summary": "if let Ok(path) = std::env::var(\"BENCH_LATENCY_OUT\") does not ignore an empty env var (unlike C/Go/Node/Python), writing '.<pid>.tmp' and panicking on fs::rename(tmp, \"\") at line 107."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 103,
+      "summary": "If elapsed == 0.0, n as f64 / elapsed formats as non-JSON 'inf'; and if N = 0, (p * n - 1) at line 97 underflows usize and panics on ns[...] indexing."
+    }
+  ],
+  "rationale": "The four-thread loopback HTTP/1.1 client/server, splitmix64 mix, exact byte verification, and clean socket/listener teardown are race-free and memory-safe. However, setting BENCH_LATENCY_OUT to an empty string triggers a panic on rename, and elapsed == 0.0 or N = 0 are unguarded.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "a7bfcf0b5c84f946e8513bf3120f100f7b570aed5fe7e6ce1fc90759c8799d5e"
+}

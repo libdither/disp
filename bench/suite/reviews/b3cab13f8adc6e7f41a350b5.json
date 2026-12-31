@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The 16-bit window indexes both orientations and all single substitutions, with independent non-overlap limits. Only the two-to-three-byte pass grows the sequence, so the alternating buffers cover the worst case and the final scan handles adjacent bars.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "f94a3c90edce104b3b254672add690e6efb1f5317847aeb3c99f695daf2bc50f"
+}

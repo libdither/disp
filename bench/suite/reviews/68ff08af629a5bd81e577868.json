@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "68ff08af629a5bd81e577868",
+  "model_id": "gemini-4-neon",
+  "case_id": "binarytrees:cpp:clangpp:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "cpp",
+  "backend": "clangpp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "016926dcea4ba8d5ce6cd4131401933442073f736dfad894551530b71a23b812",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The C++ strict-algo implementation allocates every Node via std::make_unique, traverses recursively, drops the stretch tree before the depth loop, and keeps long_lived alive until the end. The max_depth >= 62 guard avoids shift UB and bounds unique_ptr destructor recursion depth to <= 63."
+}

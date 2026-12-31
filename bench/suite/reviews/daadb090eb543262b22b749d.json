@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "daadb090eb543262b22b749d",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "lru:crystal:crystal:opt:strict-algo",
+  "task": "lru",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "19b5e0f69846f8201ffe42af4592db274797b62f70dacd14700f7494ba743fe1",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.98,
+  "confidence": 0.994,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 59,
+      "summary": "String#to_i parses Int32, rejecting N=2147483648 before the first operation even though the workload uses 64-bit state and bounded storage."
+    }
+  ],
+  "rationale": "The circular sentinel handles singletons and evictions, and zero values remain distinguishable from misses. Wrapping state and checksum operations are correct, but the constant-space workload has a narrower argument range than specified."
+}

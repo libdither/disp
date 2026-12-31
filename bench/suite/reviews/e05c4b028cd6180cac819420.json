@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 59,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1], and out-of-contract N <= 0 triggers an out-of-bounds array access at line 12/19."
+    }
+  ],
+  "rationale": "Exact CLBG fannkuch-redux algorithm using 63-bit OCaml ints, matching the oracle on all N >= 1 including N=1 and N=2. Only minor gap is unvalidated empty/non-positive argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "307d71120126d4bcc4e3f0e2d702e29435af4cb91ff694abd9fb91f091fb7569"
+}

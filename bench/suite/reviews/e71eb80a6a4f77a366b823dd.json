@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "e71eb80a6a4f77a366b823dd",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "coro:nim:nim:opt:strict-algo",
+  "task": "coro",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "e4c3cf947ae062b4b6f86a504d1110e9aa71e9ec273134008f0036c154778c31",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.007,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Candidates traverse an ordered list of prior primes and stop at the first exact divisor. Each accepted candidate appends one new stage, and short-circuit evaluation handles the initially empty chain without dereferencing nil."
+}

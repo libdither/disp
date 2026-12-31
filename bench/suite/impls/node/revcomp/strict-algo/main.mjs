@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 const COMP = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   COMP[i] = i;
@@ -47,12 +45,15 @@ function solve(input) {
     if (idx > bodyStart) {
       outPos = flushRevComp(input, bodyStart, idx, out, outPos);
     }
-    let hEnd = input.indexOf(10, idx + 1);
-    if (hEnd === -1) {
-      const cr = input.indexOf(13, idx + 1);
-      hEnd = cr === -1 ? len : cr + 1;
+    const nl = input.indexOf(10, idx + 1);
+    const cr = input.indexOf(13, idx + 1);
+    let hEnd;
+    if (cr !== -1 && (nl === -1 || cr < nl)) {
+      hEnd = cr + 1 < len && input[cr + 1] === 10 ? cr + 2 : cr + 1;
+    } else if (nl !== -1) {
+      hEnd = nl + 1;
     } else {
-      hEnd += 1;
+      hEnd = len;
     }
     input.copy(out, outPos, idx, hEnd);
     outPos += hEnd - idx;
@@ -66,7 +67,9 @@ function solve(input) {
   return out.subarray(0, outPos);
 }
 
-const input = readFileSync(0);
+const input = globalThis.std
+  ? new Buffer(std.in.readAsArrayBuffer())
+  : (await import("node:fs")).readFileSync(0);
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

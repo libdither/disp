@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:lua:luajit:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 74,
+      "summary": "Whitespace-only arg[1] causes floor(tonumber(raw)) to error on nil instead of defaulting to 7."
+    }
+  ],
+  "rationale": "Exact CLBG permutation schedule, prefix reversal, and alternating-sign checksum with proper N <= 1 handling. All counters stay exact within 53-bit doubles for all tractable N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "93917f3b924806b0f739aaaf2aee8ddb639a072fc028514fe758054eedfb1b73"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:odin:odin:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "parse_int error return is ignored, so an invalid argv[1] sets n = 0 and prints NaN via 0.0/0.0 on line 39."
+    }
+  ],
+  "rationale": "Heap-allocates vectors with defer delete, computes denominators in 64-bit i64 with exact transpose indexing and IEEE-754 evaluation order, and formats to 9 decimal places matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "a59019ebac61a7825c702c224dc8ee772f123875e7e88e6d6164a4b7cb7081d5"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Calls Erlang io:put_chars with the exact 13-byte ASCII literal 'Hello world!\\n' while ignoring CLI arguments. Sound with no arithmetic, allocation, or platform hazards.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "8f8cf0125e8d75bd62124952429058b6a8f758b365a0d8d03fe523788e032fc2"
+}

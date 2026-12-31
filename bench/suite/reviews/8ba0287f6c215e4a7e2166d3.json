@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.1,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 61,
+      "summary": "Opens '/dev/stdin' and '/dev/stdout' (line 16) as unformatted streams, which is Linux/Unix-specific."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 66,
+      "summary": "Buffer doubling n*2 uses 32-bit signed integer, causing signed overflow UB if stdin exceeds 1 GiB."
+    }
+  ],
+  "rationale": "Implements the exact IUB complement table, verbatim header echoing across LF/CRLF lines, and 60-character wrapped reverse-complement flushing without OOB accesses on empty lines or EOF. Only /dev/stdin|/dev/stdout portability and 32-bit input sizing > 1 GiB pose minor risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "7ad4ac86b1d21edaf6165aea9df0ad2e1d7614a1208751c5c420da568d0c2ac6"
+}

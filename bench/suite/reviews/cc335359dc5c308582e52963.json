@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "cc335359dc5c308582e52963",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "json_serde:fsharp:fsharp:opt:strict-algo",
+  "task": "json_serde",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "523c5def87834dc6a9a260d6330972e598c1d515ab880efb51a28b703ca74297",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "p_defect": 0.24,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.24,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "The whole document must fit one string. For example, 30 million records exceed even a signed 32-bit character count before parsing."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 40,
+      "summary": "The int expression i*37+11 first overflows at i=58,040,099, before taking the remainder. The current full-string limit intervenes earlier."
+    }
+  ],
+  "rationale": "The generated ASCII subset fits the parser, the list reversal restores order and the hash uses wrapping uint64 arithmetic. A single .NET string bounds the input well before the score formula would overflow, so the latter is a latent arithmetic limit."
+}

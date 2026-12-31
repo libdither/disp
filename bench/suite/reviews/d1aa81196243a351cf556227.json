@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:ada:gnat:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Put_Line writes the twelve ASCII characters followed by LF on this target. The procedure ignores arguments and returns normally.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "2a80709521f62f974aef9e5778e6aecd0f854e4720b3ad1afe1d732f54d8040b"
+}

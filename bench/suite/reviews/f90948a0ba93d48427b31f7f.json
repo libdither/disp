@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.033,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 64,
+      "summary": "For an all-A section of 46,116,629,601,126 bases, 200001 times the length exceeds signed 64 bits before division. This requires tens of terabytes of sequence storage."
+    }
+  ],
+  "rationale": "The signed byte view preserves invalid-base markers, and all complete windows populate the maps before each target lookup. Native 64-bit counters cover ordinary inputs, including the 36-bit key and the one-base denominator edge.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "dceadc7f3e8bb5938d9390e9fcaa4d3fc86fcefcf3dda06a3ac53d328e1c6260"
+}

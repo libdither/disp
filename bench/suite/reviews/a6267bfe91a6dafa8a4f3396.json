@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a6267bfe91a6dafa8a4f3396",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "lru:dart:dart_aot:opt:strict-algo",
+  "task": "lru",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "5b2fa8a6868517c2770c9d823599d5b23ede6c4ea70dcba5a9c60d29b9334f5b",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.008,
+  "confidence": 0.985,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Native Dart wrapping products and logical shifts implement the specified unsigned bit patterns. A separate presence array handles zero values, unlinking repairs both ends, and the final checksum follows the list from the head."
+}

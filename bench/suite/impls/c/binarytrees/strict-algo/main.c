@@ -1,3 +1,5 @@
+#include <inttypes.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -6,12 +8,12 @@ typedef struct Node {
     struct Node *right;
 } Node;
 
-static Node *make_tree(int depth) {
+static Node *make_tree(int64_t depth) {
     Node *node = malloc(sizeof(Node));
     if (!node) {
         exit(1);
     }
-    if (depth == 0) {
+    if (depth <= 0) {
         node->left = NULL;
         node->right = NULL;
     } else {
@@ -21,7 +23,7 @@ static Node *make_tree(int depth) {
     return node;
 }
 
-static long long check_tree(const Node *node) {
+static uint64_t check_tree(const Node *node) {
     if (!node->left) {
         return 1;
     }
@@ -38,29 +40,40 @@ static void free_tree(Node *node) {
 }
 
 int main(int argc, char **argv) {
-    int n = (argc > 1) ? atoi(argv[1]) : 10;
-    const int min_depth = 4;
-    const int max_depth = (min_depth + 2 > n) ? (min_depth + 2) : n;
-    const int stretch_depth = max_depth + 1;
+    int64_t n = 10;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = NULL;
+        long long parsed = strtoll(argv[1], &end, 10);
+        if (end != argv[1]) {
+            n = (int64_t)parsed;
+        }
+    }
+    const int64_t min_depth = 4;
+    const int64_t max_depth = (min_depth + 2 > n) ? (min_depth + 2) : n;
+    if (max_depth >= 62) {
+        return 1;
+    }
+    const int64_t stretch_depth = max_depth + 1;
 
     Node *stretch = make_tree(stretch_depth);
-    printf("stretch tree of depth %d\t check: %lld\n", stretch_depth, check_tree(stretch));
+    printf("stretch tree of depth %" PRId64 "\t check: %" PRIu64 "\n", stretch_depth, check_tree(stretch));
     free_tree(stretch);
 
     Node *long_lived = make_tree(max_depth);
 
-    for (int depth = min_depth; depth <= max_depth; depth += 2) {
-        long long iterations = 1LL << (max_depth - depth + min_depth);
-        long long total = 0;
-        for (long long i = 0; i < iterations; i++) {
+    for (int64_t depth = min_depth; depth <= max_depth; depth += 2) {
+        unsigned shift = (unsigned)(max_depth - depth + min_depth);
+        uint64_t iterations = (uint64_t)1 << shift;
+        uint64_t total = 0;
+        for (uint64_t i = 0; i < iterations; i++) {
             Node *tree = make_tree(depth);
             total += check_tree(tree);
             free_tree(tree);
         }
-        printf("%lld\t trees of depth %d\t check: %lld\n", iterations, depth, total);
+        printf("%" PRIu64 "\t trees of depth %" PRId64 "\t check: %" PRIu64 "\n", iterations, depth, total);
     }
 
-    printf("long lived tree of depth %d\t check: %lld\n", max_depth, check_tree(long_lived));
+    printf("long lived tree of depth %" PRId64 "\t check: %" PRIu64 "\n", max_depth, check_tree(long_lived));
     free_tree(long_lived);
     return 0;
 }

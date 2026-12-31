@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:perl:perl:opt:strict-algo",
+  "p_defect": 0.064,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.061,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 12,
+      "summary": "At i=j=2^31 the pre-shift product exceeds even a 64-bit unsigned integer. Converting that product for the native right shift cannot preserve the triangular number here or at line 28."
+    }
+  ],
+  "rationale": "The two loops now multiply by the rounded reciprocal in the correct orientation. The shift is exact while the product fits the native unsigned width, which covers all practical matrix dimensions.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "perl",
+  "profile": "opt",
+  "source_sha256": "d116f1b79e47b628d39868c10395eadb31b29942971bae9278ed6a7863d1256c"
+}

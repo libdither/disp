@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.012,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The recurrence preserves the previous components and tests the same 50 magnitudes as the oracle. Row packing is MSB-first, shifts partial bytes into place and reverses the row list with the header first.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "d99e90d10449471302b5916c6a9b9dc026317ff5e399d48e8e24fbd295d2b8e2"
+}

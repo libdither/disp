@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 15,
+      "summary": "If invoked with out-of-contract N <= 0, N = 0 silently produces `P4\\n0 0\\n` (oracle raises ZeroDivisionError) and N < 0 traps at line 18."
+    }
+  ],
+  "rationale": "The implementation matches the oracle's IEEE-754 double operations in exact order and is compiled with `-Xllvm -fp-contract=off` to prevent FMA divergence. MSB-first PBM bit packing (`128 >> (x % 8)` on unsigned UInt8) handles trailing partial bytes identically for all N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "e00574605ef3d597d8ca74a805c8faa496a2968c8218dc038e406daf2185483b"
+}

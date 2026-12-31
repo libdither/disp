@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "c3fbac205415c284ffdfd77c",
+  "model_id": "gemini-4-neon",
+  "case_id": "pidigits:crystal:crystal:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8216a03138b59c85cead7e5651ed37335818f6495583fcf617658f1bfd2ac801",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.08,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "k is Int32, so 2 * k + 1 overflows Int32 for k >= 1,073,741,824 (infeasible ~300M digits)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 34,
+      "summary": "add_multiple does not strip trailing zero limbs if called with factor == 0 when other has more limbs than self; safe here because at k = 1 both biased and num have length 1 and factor >= 1 thereafter."
+    }
+  ],
+  "rationale": "The biased accumulator (biased = acc + 3*num) algebraically matches Gibbons' spigot while keeping all base-2^32 limbs non-negative, with exact line-padding and pure-language arithmetic. Only latent helper-invariant and unreachable Int32 k-bound caveats exist."
+}

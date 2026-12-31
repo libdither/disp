@@ -1,0 +1,43 @@
+{
+  "case_id": "http_loopback:node:bun:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.08,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 88,
+      "summary": "If elapsed === 0, n * 1e9 / elapsed evaluates to Infinity, which JSON.stringify serializes as null rather than a numeric req_per_sec field."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 21,
+      "summary": "serve assumes requests arrive individually ending with '\\r\\n\\r\\n' (would drop data if chunks ever coalesced two requests), and neither server nor client attaches socket 'error' handlers; client's end handler (line 46) also leaves the 'data' listener attached on premature EOF."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 98,
+      "summary": "parseInt(arg, 10) does not validate positive N (N=0 accesses lat[-1] yielding undefined quantiles; negative N throws RangeError at line 70)."
+    }
+  ],
+  "rationale": "Under the non-pipelined loopback protocol, the four async workers, BigInt splitmix64 hashing, exact response verification, clean server.close awaiting, and atomic temp-file rename work reliably. Minor risks are elapsed === 0 serializing req_per_sec as JSON null, brittle request framing without socket error handlers, and unvalidated N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "55a579b9e156fb1014b521f791897bc7f09cc4d05efe0849376f253eb753b300"
+}

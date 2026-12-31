@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:dafny:dafny:verified:verified",
+  "p_defect": 0.83,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.77,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.82,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.08
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 29,
+      "summary": "Passes recurses to Empty before checking remainders. Even a rejected candidate needs stack depth proportional to the number of primes already emitted."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 265,
+      "summary": "For +1 the parser returns zero and emits nothing, while the oracle emits 2."
+    }
+  ],
+  "rationale": "ValidChain covers all earlier primes, and the product bound supplies a termination argument for NextPrime. That mathematical proof leaves the compiled non-tail recursion exposed to stack exhaustion for large N.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "coro",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "2ce875b1d64c715da0da6760538fc4cc5610deaa5ac3c9dfcb82d1f523a4f1d2"
+}

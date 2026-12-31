@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:d:dmd:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Unlink updates both neighbors and clears stale links before reinsertion. Keys stay below 512 and ulong multiplication supplies the required wraparound.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "aa5c9de678dbad1702e5e6e2a1f07d0a880b23054f4fbaee612349260a71f83c"
+}

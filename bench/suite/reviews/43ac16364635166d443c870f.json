@@ -1,0 +1,43 @@
+{
+  "case_id": "fannkuchredux:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.38,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.36,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 61,
+      "summary": "permIdx is declared as i32 (line 28) and compiled with --no-verify; at N >= 13 (13! = 6,227,020,800 > 2^31-1), permIdx := permIdx + 1 overflows signed 32-bit int and silently wraps in unchecked C# arithmetic."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 56,
+      "summary": "checksum is a 32-bit signed i32 (lines 17, 56, 58) without overflow checking under --no-verify, risking silent wraparound at larger N where cumulative alternating flip counts exceed 2^31-1."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "ParseIntAux maps whitespace-only arguments to 0 instead of the default N=7 and ignores leading '-'."
+    }
+  ],
+  "rationale": "The permutation-rotation schedule and prefix-flip loop match the CLBG oracle exactly, including N=1 and N=2 edge cases. However, storing permIdx and checksum in unchecked 32-bit i32 under --no-verify causes definite signed 32-bit wraparound on permIdx at N >= 13 and potential checksum wraparound at larger N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "55752fea063a4a7ee1f97452508a43a42a17f54ce3acad93808ba48bc20d3055"
+}

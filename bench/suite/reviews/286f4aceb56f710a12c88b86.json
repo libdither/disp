@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:rust:rustc:opt:strict-algo",
+  "p_defect": 0.31,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.3,
+    "edge_cases": 0.27,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 259,
+      "summary": "At N=6100000000 the IDs alone sum above 2^64-1. The implementation wraps as a 64-bit sum while Python prints the full value, an ambiguity at enormous sizes."
+    }
+  ],
+  "rationale": "The safe parser and ordered field vectors cover the generated ASCII subset and the byte comparison precedes hashing. The specified unsigned sum agrees with the unbounded oracle only while it fits in 64 bits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "46d964a15090fc809e2720bcda5be6b42b8b55746a5924fd869e0a251680076d"
+}

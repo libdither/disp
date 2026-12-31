@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:rust:rustc:opt:strict-algo",
+  "p_defect": 0.91,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.91,
+    "edge_cases": 0.9,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 134,
+      "summary": "N=2^63 is accepted on a 64-bit target and 2*N wraps to zero, omitting the first sequence."
+    }
+  ],
+  "rationale": "Strict cumulative comparisons and the last-symbol fallback match the lookup table, and seed progression is continuous. The unbounded input contract exceeds the width of the section length arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "db3bab565c85a024a60f3363acf0cb53a2e54ccc2a9efe7c24da715431f5d858"
+}

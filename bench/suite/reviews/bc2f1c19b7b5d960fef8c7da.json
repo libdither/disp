@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "bc2f1c19b7b5d960fef8c7da",
+  "model_id": "gemini-4-neon",
+  "case_id": "lru:dart:dart_aot:opt:strict-algo",
+  "task": "lru",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "5b2fa8a6868517c2770c9d823599d5b23ede6c4ea70dcba5a9c60d29b9334f5b",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 127,
+      "summary": "Optional BENCH_ITERS timing `(sw.elapsedTicks * 1000000000) ~/ freq` can overflow signed 64-bit int if an iteration runs >9.2s at a 1 GHz stopwatch clock."
+    }
+  ],
+  "rationale": "Uses an O(1) direct-indexed array lookup with a doubly-linked recency list, exact wrapping 64-bit LCG and FNV-1a arithmetic with unsigned `>>>` shifts, and `Int64List` storage for unsigned 32-bit values. Edge cases including n = 0 and capacity-256 eviction match the oracle."
+}

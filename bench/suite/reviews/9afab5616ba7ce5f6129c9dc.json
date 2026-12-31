@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Clean std::vector/std::array streaming implementation with exact IUB complement mapping, verbatim header emission, and 60-byte reversed output lines. Matches the oracle cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "cc850404c96200233ea657599e673a107b486fbb4ddb03380a4e1f248a196091"
+}

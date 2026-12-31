@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:julia:julia:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 18,
+      "summary": "Uses an explicit linked-list FilterNode scan rather than Julia's native Task/Channel coroutine pipeline, though the spec permits linked filter stages for languages without stackful coroutines."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "Whitespace-only ARGS[1] fails parse(Int, ARGS[1]) instead of falling back to 100."
+    }
+  ],
+  "rationale": "Produces the exact first N primes with no sqrt or bit-sieve shortcut and handles N <= 0 cleanly. Minor track-rule risk because Julia supports native Tasks/Channels yet uses a linked-list filter loop.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "ac0af430feb9a8d6a6fe2ee8366e22d03afb1311250717749139d008469f28ed"
+}

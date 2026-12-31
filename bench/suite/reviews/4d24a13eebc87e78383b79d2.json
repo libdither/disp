@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 59,
+      "severity": "low",
+      "summary": "An explicit empty argument raises a parse error where the oracle uses 7. Omission itself works and the contract only specifies omission."
+    }
+  ],
+  "rationale": "The count array is reset on carry and each flip mutates only the working copy. The low parity bit survives any counter wrap and both boundary cases match.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "307d71120126d4bcc4e3f0e2d702e29435af4cb91ff694abd9fb91f091fb7569"
+}

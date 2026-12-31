@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "39fd27d6da1d16cd656ff5ce",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:crystal:crystal:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "8216a03138b59c85cead7e5651ed37335818f6495583fcf617658f1bfd2ac801",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.12,
+  "confidence": 0.955,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.118,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "The factor 2*k+1 overflows Int32 at k=1073741824, independently of the arbitrary-precision limb representation."
+    }
+  ],
+  "rationale": "Storing acc plus three times num yields the implemented next-term recurrence, and adding num to the remainder tests equality of the two quotients. Copies isolate trial subtraction and the limb intermediates fit UInt64 while the factors fit Int32. Very large term indices exceed that assumption."
+}

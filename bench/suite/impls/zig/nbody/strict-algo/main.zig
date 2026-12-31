@@ -105,14 +105,14 @@ fn advance(bodies: *[5]Body, dt: f64) void {
             const dist = @sqrt(dsq);
             const mag = dt / (dsq * dist);
 
-            const dmj = bodies[j].mass * mag;
-            const dmi = bodies[i].mass * mag;
-            bodies[i].vx -= dx * dmj;
-            bodies[i].vy -= dy * dmj;
-            bodies[i].vz -= dz * dmj;
-            bodies[j].vx += dx * dmi;
-            bodies[j].vy += dy * dmi;
-            bodies[j].vz += dz * dmi;
+            const mj = bodies[j].mass;
+            const mi = bodies[i].mass;
+            bodies[i].vx -= (dx * mj) * mag;
+            bodies[i].vy -= (dy * mj) * mag;
+            bodies[i].vz -= (dz * mj) * mag;
+            bodies[j].vx += (dx * mi) * mag;
+            bodies[j].vy += (dy * mi) * mag;
+            bodies[j].vz += (dz * mi) * mag;
         }
     }
     for (bodies) |*b| {

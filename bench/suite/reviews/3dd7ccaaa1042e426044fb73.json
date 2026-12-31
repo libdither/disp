@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 180,
+      "summary": "parse_escaped_string uses String#to_i(16) on \\uXXXX, which silently parses invalid hex digits as 0 (NUL byte) instead of raising a parse error, and omits UTF-16 surrogate pair handling."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "generate_json passes capacity: n * 128 + 32 without clamping, raising ArgumentError if n < 0."
+    }
+  ],
+  "rationale": "Hand-written parser, arbitrary-precision integer handling with MASK64 wrapping, canonical serializer, roundtrip check, and FNV-1a hash are exact for all valid N >= 0. Minor parser bug where invalid \\uXXXX hex silently becomes NUL via Ruby's to_i(16).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "fa4cdaaebe2b19bd48173fddea2c69bd688c9e11f220e08a542d5d6d319dd1d9"
+}

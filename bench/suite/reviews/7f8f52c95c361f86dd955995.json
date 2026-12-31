@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "7f8f52c95c361f86dd955995",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "knucleotide:lua:lua:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "lua",
+  "backend": "lua",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "bc5b105ee562cb6e545ff097bbf678bc07328d5bcb189c792ae0640e10cc9fbd",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.14,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.009,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 127,
+      "summary": "With count 99995611106 and total 100000111111, binary64 division rounds the scaled value up to 99996 before floor. Exact integer division gives 99995."
+    }
+  ],
+  "rationale": "Rolling codes fit exactly in 36 bits and the sort handles all zero-count ties. Floating division before floor can give a different percentage from the oracle's integer division on extremely large sequences."
+}

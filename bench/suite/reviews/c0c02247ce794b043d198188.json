@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "`Benchmark.number` calls `int args[0]` without trimming/empty check, so an empty string argument raises `FormatException` instead of using the default."
+    }
+  ],
+  "rationale": "The F# binarytrees implementation allocates genuine recursive `Tree` nodes and traverses them recursively without any closed-form shortcut, retaining `tree` across the depth loop. Shifting with `1L <<< (depth - d + 4)` and summing in `int64` resolves 32-bit overflow, and output formatting matches the exact CLBG specification.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "ef14263ab2303acf75e84b2a1171e6c83d7478e4c5f11830ebc916d5ba8c2750"
+}

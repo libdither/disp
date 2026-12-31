@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 5,
+      "summary": "Tree.init checks `depth == 0` rather than `depth <= 0`; unreachable from top-level code since `maxDepth >= 6` and `depth >= 4`, so it cannot trigger under valid invocation."
+    }
+  ],
+  "rationale": "The Swift implementation faithfully allocates recursive binary tree nodes, traverses them recursively without closed-form shortcuts, and matches the oracle's exact depth schedule and TAB-space formatting. Handling of missing or small N (including N=0) matches `max(6, N)` and 64-bit Int arithmetic cannot overflow at any memory-feasible tree depth.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "4e287cba541cb7a093a896571c2ea6f74218135e0c91f6058422fa6a682d2733"
+}

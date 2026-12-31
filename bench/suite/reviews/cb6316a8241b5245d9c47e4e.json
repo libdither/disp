@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:scheme:chez:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.013,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The flonum operations preserve the specified grouping and test the strict escape threshold before each update. The ceiling row length covers the partial byte, which is shifted and stored even for N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "26813c7ba79dde6d28e17e6f1d890c856f6dba94a95432e54e9f14d8f201916e"
+}

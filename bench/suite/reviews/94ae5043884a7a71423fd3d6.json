@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "94ae5043884a7a71423fd3d6",
+  "model_id": "gemini-4-neon",
+  "case_id": "knucleotide:disp:disp:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "6cc08a7280e53e217209736b6476f3c9506a00f61ecb1593d8da093aa925b4ef",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Disp knucleotide implementation extracts the >THREE section handling LF/CRLF, counts 1-mers and 2-mers in direct arrays, and hashes all 5 target k-mers (up to 36 bits) with non-overlapping 28-bit generation tags at <= 0.5 load factor. All 5 hex pattern encodings and half-up percentage rounding match the oracle."
+}

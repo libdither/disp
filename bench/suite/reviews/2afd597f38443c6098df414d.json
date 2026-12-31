@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Heap-allocates u, v, and tmp, computes A(i,j) denominators in 64-bit integer(8) with exact transpose indexing and -ffp-contract=off, and prints with '(f0.9)' which always includes a leading digit since spectral norm >= 1.0 for all N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "bcc03628d19134a3e45b5d63815260c71c7a816c238e5c36e8ddcd66b28d8afb"
+}

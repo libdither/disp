@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "22a6d1f84f32433e2079fe89",
+  "model_id": "gemini-4-neon",
+  "case_id": "coro:elixir:elixir:opt:strict-algo",
+  "task": "coro",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "887667565eb1354d3fd282a4bf8e953e07e96ce428be7bb68ec2d8ba1ee32400",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 25,
+      "summary": "sieve/3 only matches 0 in its base clause (line 23), so an out-of-contract negative N recurses indefinitely instead of returning empty output like the oracle."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "System.get_env(\"BENCH_ITERS\", \"0\") returns \"\" when BENCH_ITERS is set to an empty string, raising ArgumentError in String.to_integer."
+    }
+  ],
+  "rationale": "Faithfully implements McIlroy's daisy-chained prime sieve via chained closures with arbitrary-precision integers and dynamically growing BEAM stacks. For all positive N (and N=0) it produces exact output; only negative N or empty env/arg strings cause errors."
+}

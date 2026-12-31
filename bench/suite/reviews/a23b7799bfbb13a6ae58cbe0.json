@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 110,
+      "summary": "benchmark.fmt_fixed9 uses erlang:float_to_binary(val, [{decimals, 9}]), which rounds exact halfway decimal ties away from zero rather than Python's round-half-to-even."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 254,
+      "summary": "Because Gleam's float division /. returns 0.0 on 0.0 /. 0.0, out-of-contract N = 0 silently prints 0.000000000 instead of signaling division by zero."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Computes A(i, j) with arbitrary-precision BEAM integer denominators and runs 10 iterations of A^T(A u) and A^T(A v) in exact left-to-right IEEE-754 double order. Minor risks are float_to_binary's rounding tie-breaker versus Python's %.9f and Gleam's total /. hiding divide-by-zero for N = 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "9afd6401d80e5038e627756bead950b8e3dd0d809794ff55515a2187079c5996"
+}

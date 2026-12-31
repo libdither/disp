@@ -1,0 +1,31 @@
+{
+  "case_id": "sha256:node:bun:opt:strict-algo",
+  "p_defect": 0.56,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.42,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.56,
+    "edge_cases": 0.56,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 83,
+      "summary": "For N=2^49 the padding block has index 2^53. Incrementing that Number leaves it unchanged, so the inclusive loop compresses padding repeatedly and never returns."
+    }
+  ],
+  "rationale": "The 32-bit typed arrays, imul and unsigned shifts preserve the schedule and round reductions, and multiplying a valid length by a power of two is exact here. The inclusive block loop can stall even for a bit length that fits the specified 64-bit field.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "sha256",
+  "track": "strict-algo",
+  "backend": "bun",
+  "profile": "opt",
+  "source_sha256": "df3fdee07afe9e71dc754a0d542ce45c50ed7398a9f165eee6018ae9d09bec8b"
+}

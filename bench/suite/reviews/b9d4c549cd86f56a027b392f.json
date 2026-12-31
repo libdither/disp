@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:zig:zig:opt:strict-algo",
+  "p_defect": 0.038,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The arena lives through verification and output. The wrapping multiplications, rotate and leaf handling agree with the oracle including a single node.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "080d8d1ef72b21eab9942d8ba558ecff02fb84b73724f31ef2c74bca3e83c14e"
+}

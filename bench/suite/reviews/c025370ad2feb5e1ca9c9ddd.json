@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:go:go:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The rolling lookup matched a stream containing every possible eight-base word and enforces independent non-overlap for each pattern. Separate growing slices preserve the order and case sensitivity of all five substitutions, including empty input.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "9ccdfed36863740ade9069594b73b2290e1b5ecd53fc14035a65e7b81f234d28"
+}

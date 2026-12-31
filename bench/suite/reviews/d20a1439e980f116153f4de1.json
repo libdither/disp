@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Byte-for-byte identical algorithm to the reference oracle with strict IEEE-754 f64 operations, exact P4 bit packing, and binary stdout output.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e37b34b1d4c9748024f7f7480fa600d0514d4e4ac91d9afbd643d68f14f5ef0a"
+}

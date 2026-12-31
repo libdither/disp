@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.23,
+  "confidence": 0.995,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.23,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 15,
+      "summary": "At N = 1518500251, i = j = 1518500250 gives ij * (ij + 1) = 9223372040037250500, above Int.max even though the denominator after halving fits."
+    }
+  ],
+  "rationale": "The normal and transposed products use the correct index, reciprocal order and left-to-right sums under disabled contraction. The copy-on-write temporary is distinct on mutation, and N = 1 yields one. The triangular-number intermediate can overflow before division.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "52e0285780d35fcbb7d52b406e18950ec75b3d0f47bac4a91987bd2ef735f27c"
+}

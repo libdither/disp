@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:java:jdk:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 99,
+      "severity": "high",
+      "summary": "A single int-indexed byte buffer cannot hold N=220000000, which needs over 2.2 billion bytes. The N \u00d7 11 capacity estimate also overflows."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 102,
+      "severity": "medium",
+      "summary": "At N=429496730 the third section length 5 \u00d7 N becomes negative, independently of the whole-output buffer limit."
+    }
+  ],
+  "rationale": "All 139968 possible seed values give the same selections as the oracle for both tables, despite the alternate comparison. The large-input failure is in output storage and length arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "c43ac9d50436bd5ffccb549051a9b4242257b1769f93fe438247ceaab754e217"
+}

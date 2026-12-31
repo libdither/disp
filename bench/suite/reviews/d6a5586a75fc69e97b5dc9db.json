@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "d6a5586a75fc69e97b5dc9db",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:elixir:elixir:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3538b193556039dff6377f9738e454f351bcc97c8621addccbec1389e09b0e9a",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Starting at c and testing escape before the last-step return checks exactly the 50 required states. The recurrence preserves the scalar operation order. Appending the low three bits of negative N as a padding length gives zero to seven trailing zero bits per row."
+}

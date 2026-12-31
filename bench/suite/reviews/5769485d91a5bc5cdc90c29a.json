@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 89,
+      "summary": "Empty or non-numeric argv[1] raises PARSE-ERROR in parse-integer instead of falling back to default 1000."
+    }
+  ],
+  "rationale": "ALU string, IUB/Homo sapiens double-float tables, LUT boundary adjustment, LCG PRNG, and 60-byte line wrapping match the oracle verbatim. Intermediate LCG values stay under 5.43e8 (well inside 63-bit fixnum) and binary fd-stream output is explicitly flushed.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "bb8c00a166851a28a10a732312e09ee1d093c70be282a2fcdd0c4949ffbab6f5"
+}

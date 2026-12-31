@@ -1,0 +1,3 @@
+open use nat
+open use list
+prefix_last := (xs : List(Nat)) -> Nat => fold(xs, 0, (acc : Nat, x : Nat) => add(acc, x))

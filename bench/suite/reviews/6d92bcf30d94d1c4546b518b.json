@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:lua:luajit:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "Base-2^24 limb multiplication a[i] * m + carry uses 53-bit doubles, which would lose precision if k2 >= 2^29 (~2^28 terms, infeasible in runtime)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 289,
+      "summary": "Whitespace-only arg[1] crashes floor(tonumber(raw)) on nil."
+    }
+  ],
+  "rationale": "Pure-Lua base-2^24 limb Gibbons spigot with exact two-limb quotient estimation (< 2^48 < 2^53) and correction loops, sound signed-accumulator updates, and exact 10-digit line padding.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "c97b2d7657cd01c5b148235dd9413efd232f56c126898f0883b7af399b76edaa"
+}

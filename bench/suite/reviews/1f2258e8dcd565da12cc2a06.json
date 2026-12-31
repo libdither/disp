@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 24,
+      "summary": "160*n+64 (and 12*n+3 on line 25, i*37+11 on line 34) uses 32-bit signed integer; for N >= 13_421_773, 160*n+64 overflows to negative (UB), allocating a 0-length string and causing OOB writes in put()."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 114,
+      "summary": "Parser skips 4/5 bytes on 't'/'f'/'n' without verifying literal tails, lacks an EOF check on raw(pos:pos) in the digit loop (line 118), and quoted() (line 78) does not reject unclosed quotes immediately; caught on valid runs by the roundtrip check on line 50."
+    }
+  ],
+  "rationale": "For realistic N, the fixed capacity bounds (<=106 bytes/item < 160, 11 nodes/item < 12), preorder AST, unsigned(8) FNV-1a/sums, and roundtrip check match the oracle exactly. At large N >= 13.4M, 32-bit signed overflow in 160*n+64 leads to UB and out-of-bounds buffer writes.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "fdc5f45796c0f1467b0bcc4481872a40bb8b487d25f565731ceeb1e7d8ad3c6c"
+}

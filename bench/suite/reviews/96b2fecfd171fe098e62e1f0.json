@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.3,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.15,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.3,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 105,
+      "summary": "If sequence bytes appear before the first '>' header, '!has_section' is false so 'slen' is neither flushed nor reset when '>' arrives, causing leading bytes to corrupt the first section's reverse complement (and headerless stdin outputs empty at line 130)."
+    }
+  ],
+  "rationale": "Complement table, streaming 60-byte wrapping, and CRLF handling are exact on standard FASTA inputs starting with '>'. However, the 'has_section' guard drops headerless input and fails to clear 'slen' if data precedes the first '>' header, diverging from the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "7e3650a5d0ef697bde3860d30201312ece5ee560f5547e53de8d8fdf3ac18f56"
+}

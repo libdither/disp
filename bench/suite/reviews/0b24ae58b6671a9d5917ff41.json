@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:lean4:lean:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "cand and Stage.prime (line 2) use 32-bit UInt32, which would wrap modulo 2^32 if N > 203,280,221 (computationally unreachable for an O(N^2) filter chain)."
+    }
+  ],
+  "rationale": "The linked Stage array accurately models McIlroy's daisy-chained prime filter pipeline without sqrt shortcuts, safely handles N=0 and N=1, and formats output identically to the oracle. Only the unreachable 32-bit prime limit is worth noting.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "0bd34ca6003b8726be23970cf1eee3c021bbf2e68496a437117a8bd0c15d4e0d"
+}

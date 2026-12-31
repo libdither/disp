@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:julia:julia:opt:strict-algo",
+  "p_defect": 0.23,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.23,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 58,
+      "summary": "On >x\\rac\\n the LF-based header scan echoes ac as header text. The oracle ends the header at CR and emits GT followed by LF."
+    }
+  ],
+  "rationale": "The reverse traversal skips both newline bytes and the table covers both cases. Empty input and CRLF matched, but a bare CR ending a header followed by an LF-terminated sequence exposes a difference outside normal generator output.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "ade980bbb91f508a804a2d00ab1d5e00f8e5809c9c638f6170cc14519b72d147"
+}

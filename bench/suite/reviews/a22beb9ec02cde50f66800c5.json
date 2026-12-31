@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "a22beb9ec02cde50f66800c5",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "lru:perl:perl:opt:strict-algo",
+  "task": "lru",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "7dcf3ec3f31feb910427f9f9b369852a7204db86322aeb9923518da027b33d0b",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "p_defect": 0.024,
+  "confidence": 0.955,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.022,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "With 64-bit Perl integers, the masks remove sign extension before the operation and value extractions. Both promotion paths and tail eviction repair the links, and the final walk hashes keys in the high word and values in the low word."
+}

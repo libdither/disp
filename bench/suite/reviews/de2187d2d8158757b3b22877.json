@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:odin:odin:opt:strict-algo",
+  "p_defect": 0.018,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.007,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The 16-bit rolling key forgets stale bases after eight valid characters and match exclusions are tracked per pattern. The passes alternate distinct dynamic buffers, preserving case and treating adjacent bars as an empty interval. A final unterminated line is retained like the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "78c3859ccc2061b5d4578501381bdd6da8261ae43e852bebd8208876f6f8fcdd"
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "c7e0455d483eef55644801ac",
+  "model_id": "gemini-4-neon",
+  "case_id": "mandelbrot:php:php:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "1e65b92c0857066bc74b4bd612fd66ca1e1f4d23d2ef0125e9470d39dbcd897f",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Evaluates the scalar IEEE-754 double Mandelbrot loop in exact oracle order, packs MSB-first rows safely using copy-on-write PHP strings with trailing zero padding, and outputs exact binary P4 PBM bytes."
+}

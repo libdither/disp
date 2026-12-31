@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:java:jdk:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 204,
+      "summary": "Hand-written parser omits \\uXXXX escapes and floats; exact for the benchmark's generated ASCII/integer schema."
+    }
+  ],
+  "rationale": "Properly formats int_sum with Long.toUnsignedString, masks bytes with '& 0xFFL' in FNV-1a, resets static walk accumulators across BENCH_ITERS, verifies exact byte roundtrip, and handles N=0 cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "ce8ae863169494a727cd5bbcb271a99d541e9214cd2dcfe8bb19f0f797a71b69"
+}

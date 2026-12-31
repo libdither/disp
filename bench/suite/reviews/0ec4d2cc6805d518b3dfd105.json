@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.21,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The contract gives no upper bound. atoi has undefined behavior for a decimal N outside int range, though completing that many permutations is impractical."
+    }
+  ],
+  "rationale": "Vector lengths match the permutation size and the half-prefix swaps stay in bounds. The sign alternates for every visited permutation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "1c304e36dccb07dbc2952afa64d3769f72c9f3abd116114ff75385bdf8938c88"
+}

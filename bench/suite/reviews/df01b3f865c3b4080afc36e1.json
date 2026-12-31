@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Implements the exact 16-letter case-insensitive IUB complement table, verbatim header echo (preserving CRLF/LF endings), sequence reverse-complementing, and 60-character line wrapping over raw binary fd streams. Handles empty input, empty sections, CRLF, and missing trailing newlines identically to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "9d4e5cb4f6c1b5c3e630873cba840538b9356c34e169c2178126a760f08f6b60"
+}

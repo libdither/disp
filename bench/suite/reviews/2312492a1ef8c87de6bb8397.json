@@ -1,0 +1,43 @@
+{
+  "case_id": "http_loopback:c:clang:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.05,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.1,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 83,
+      "summary": "recv(..., MSG_WAITALL) (and send at line 42) does not retry on EINTR, so any signal interrupting the blocking syscall causes a short/negative return and immediate exit(1)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 113,
+      "summary": "n * 1e9 / elapsed divides by zero if elapsed == 0, causing fprintf to emit non-standard JSON 'inf' into BENCH_LATENCY_OUT."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 120,
+      "summary": "atoi(argv[1]) has undefined behavior on signed int overflow before the range check at line 121."
+    }
+  ],
+  "rationale": "The loopback TCP setup, HTTP/1.1 framing, splitmix64 mix, per-worker disjoint latency/sum updates, and mkstemp+rename atomic reporting are race-free and spec-faithful. Minor reliability risks stem from missing EINTR retry loops on send/recv, unguarded elapsed == 0 JSON formatting, and atoi overflow UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "http_loopback",
+  "track": "strict-algo",
+  "backend": "clang",
+  "profile": "opt",
+  "source_sha256": "f5d59368ade3b3595251d736f66666b4b0810b1edab9b902707067b4254ce51b"
+}

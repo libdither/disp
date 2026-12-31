@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:lean4:lean:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 9,
+      "summary": "At N=257 index 256 converts to UInt8 zero, duplicating the first element. Counters above 256 also cease to represent the required rotation periods."
+    }
+  ],
+  "rationale": "The prefix reversals, carry schedule and Int checksum match the oracle, including N=1 and N=2. Byte storage limits the permutation alphabet at sizes far beyond feasible factorial enumeration.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "8432fa04d44e2298dc0192303cd99ef33ccd382189e01600c78a2e181308e820"
+}

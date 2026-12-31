@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.04,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 67,
+      "summary": "Buffer allocation 2*n+1 and read_all doubling n*2 (line 145) use 32-bit signed integer, causing signed overflow UB on inputs > 1 GiB."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 140,
+      "summary": "read_all opens '/dev/stdin' as an unformatted stream, which is Linux/Unix-specific."
+    }
+  ],
+  "rationale": "The 65536-entry 8-mer lookup table, non-overlapping match tracking, header stripping, and 5 ping-pong substitutions match the oracle accurately (including Pass 3 expansion <= 1.5*clen fitting in 2*clen+1 and Pass 4 shrinking every '<2>' back to <= clen <= len(a)). Minor risks are Linux /dev/stdin dependence and 32-bit sizing above 1 GiB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "cbc03af34e0acf4e9ebd6a75f9df3fbfbba3133120a59d8b1bf17d7a63eff806"
+}

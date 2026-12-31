@@ -57,12 +57,25 @@ static uint64_t verify_tree(const Node *node) {
 }
 
 int main(int argc, char **argv) {
-    int depth = (argc > 1) ? atoi(argv[1]) : 10;
-    if (depth < 0 || depth > 28) {
+    int depth = 10;
+    if (argc > 1 && argv[1][0] != '\0') {
+        char *end = NULL;
+        long parsed = strtol(argv[1], &end, 10);
+        if (end != argv[1]) {
+            if (parsed < 0 || parsed > 62) {
+                return 1;
+            }
+            depth = (int)parsed;
+        }
+    }
+    if (depth < 0 || (size_t)(depth + 1) >= sizeof(size_t) * 8) {
         return 1;
     }
 
-    size_t total_nodes = ((size_t)1 << (depth + 1)) - 1;
+    size_t total_nodes = ((size_t)1 << (unsigned)(depth + 1)) - 1;
+    if (total_nodes > SIZE_MAX / sizeof(Node)) {
+        return 1;
+    }
     Arena arena;
     arena.pool = (Node *)malloc(total_nodes * sizeof(Node));
     arena.next = 0;

@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.08,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.89,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 166,
+      "summary": "At N=195225763 the i32 capacity estimate is 2147483649, although the exact wrapped output is only 1984795336 bytes."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 22,
+      "summary": "If the initial estimate wraps to a small buffer, doubling a 2^30 capacity to meet a larger need exceeds i32. Unchecked repeated doubling can reach zero and stall."
+    }
+  ],
+  "rationale": "The ALU literal, cumulative thresholds and seed handoff agree with the oracle. Signed capacity arithmetic can fail even when the final byte stream fits a signed 32-bit length.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "d42e6a5ea4085df21ae9a229a87fb24ce26d90986333ad77992879feff29c0ff"
+}

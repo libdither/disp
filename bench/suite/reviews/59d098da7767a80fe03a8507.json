@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "59d098da7767a80fe03a8507",
+  "model_id": "gemini-4-neon",
+  "case_id": "knucleotide:fsharp:fsharp:opt:strict-algo",
+  "task": "knucleotide",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "c7cd31c1e48c77abb3b93d020ccd00b3dab59c59c939a9c49d5b1d93e67575b5",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "p_defect": 0.06,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 41,
+      "summary": "byte (encode dna[i]) silently wraps -1 to 255uy if any non-ACGT character appears in >THREE, corrupting rolling 2-bit k-mer keys rather than rejecting or skipping it."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 37,
+      "summary": "Seq.skip 1 throws InvalidOperationException if >THREE is missing from stdin, and AppendLine (line 54) emits platform Environment.NewLine."
+    }
+  ],
+  "rationale": "Uses line-start >THREE matching with Trim(), 64-bit half-up percentage math (avoiding 32-bit overflow), exact tie-breaking, and uint64 Dictionary rolling counts matching the oracle on all valid FASTA inputs."
+}

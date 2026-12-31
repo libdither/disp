@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:python:cpython:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 164,
+      "summary": "parse_escaped_string uses int(..., 16) on \\uXXXX without rejecting signs/spaces or decoding UTF-16 surrogate pairs, and decode('ascii') at line 139 assumes ASCII-only inputs per task spec."
+    }
+  ],
+  "rationale": "Clean hand-written recursive-descent JSON parser, AST walker, canonical serializer, roundtrip check, and exact 64-bit FNV-1a + MASK64 int_sum. Only minor \\uXXXX leniency outside the generated ASCII corpus.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "8c50bf9219eb75bed2fe10db2c91f4fa44451694d9b17d6ffc8ba630d914481a"
+}

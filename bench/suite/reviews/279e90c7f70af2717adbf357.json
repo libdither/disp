@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:zig:zig:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Undefined key and value slots are initialized before being published through the lookup table. The sentinel is distinct from every valid slot and arithmetic wraps explicitly.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "08d97507ce0e5945da9c569a4b11fae5821b847b64f4727f26fb60a7bfb3b8ad"
+}

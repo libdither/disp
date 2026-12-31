@@ -1,0 +1,15 @@
+// Entrypoint for kernel-verified CLBG `fasta` (zero `raw`).
+open use "lib/surface.disp"
+open use "lib/io.disp"
+open use "lib/bytes.disp"
+open use "./impl.disp"
+
+let eff_bind := IO.bind
+
+fill := fill_fasta
+
+main : IO(Unit) := {
+	args <- IO.args
+	let n := Bytes.parse_u64(if (args.is_nil) { "1000" } else { args.head })
+	IO.write_buf(fasta_buf_words(n), n, fill)
+}

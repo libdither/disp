@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:d:dmd:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 45,
+      "summary": "Missing n < 1 validation allows negative n to wrap cast(size_t)((n + 7) / 8) on line 46, and empty args[1] throws ConvException."
+    }
+  ],
+  "rationale": "Row-streaming @safe renderRow kernel matching the oracle's exact 50 IEEE-754 f64 checks and trailing-bit padding. Clean for all valid inputs N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "954cc53f22f2f95635499692d0ba2ddf1c9631a48e962ba8722d142fcac1bb27"
+}

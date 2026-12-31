@@ -420,20 +420,20 @@ async function runProfile(name: string, viewport: { width: number; height: numbe
         const family = page.getByLabel('Scripting', { exact: true })
         await family.uncheck()
         const customUrl = page.url()
-        const safety = page.getByRole('combobox', { name: 'Minimum safety' })
-        await safety.click()
-        await page.getByRole('option', { name: 'Static Safe (T2+)' }).click()
+        const assurance = page.getByRole('combobox', { name: 'Minimum assurance' })
+        await assurance.click()
+        await page.getByRole('option', { name: '60+' }).click()
         const filteredUrl = page.url()
         const params = new URL(filteredUrl).searchParams
         recordCheck(`${name}: Status link keeps custom axes and filters`,
-          params.get('tier') === '2' && params.get('hide') === 'scripting' && params.get('x') === 'size,webTail')
+          params.get('minAssur') === '60' && params.get('hide') === 'scripting' && params.get('x') === 'size,webTail')
         await page.goBack()
         await page.waitForURL(customUrl)
         recordCheck(`${name}: Back restores the previous filters`,
-          (await safety.getAttribute('data-value')) === '0' && !(await family.isChecked()))
+          (await assurance.getAttribute('data-value')) === '0' && !(await family.isChecked()))
         await page.goForward()
         await page.waitForURL(filteredUrl)
-        recordCheck(`${name}: Forward restores minimum safety`, (await safety.getAttribute('data-value')) === '2')
+        recordCheck(`${name}: Forward restores minimum assurance`, (await assurance.getAttribute('data-value')) === '60')
         await page.getByRole('button', { name: 'Reset', exact: true }).click()
         await page.getByRole('button', { name: 'Filters' }).click()
       }

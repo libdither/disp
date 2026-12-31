@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.115,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.105,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 3,
+      "severity": "low",
+      "summary": "The triangular product uses OCaml int with logical halving. At N=1518500251 the last diagonal has s=3037000500, so s \u00d7 (s+1) exceeds 2^63-1 before halving. This requires an impractically large quadratic run."
+    }
+  ],
+  "rationale": "The transposed product swaps indices correctly and the ten double applications and ordered dot products match. The denominator has a finite-width product before division, far beyond the tested range on this host.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "b6a9ce12dba92de933ec5009470da51bf67bfe004bb5048ca16b681da42b620f"
+}

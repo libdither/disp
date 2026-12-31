@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 83,
+      "summary": "The valid nonnegative decimal 9223372036854775808 cannot parse as Int and is silently treated as the default 1000 steps."
+    }
+  ],
+  "rationale": "The constants, momentum offset, ordered pair updates and energy accumulation agree with the oracle under the stated no-contraction flags. Zero steps prints the initial energy twice. The only concrete discrepancy I found is the fallback for counts outside signed Int.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "cf2922c214a985b170b0e3205b71c10b8e5de6dd08cdfc3b2cbf0aae3c88104e"
+}

@@ -1,0 +1,73 @@
+// Pure ordinary Disp CLBG `spectral-norm` using `Array`, `F64` operators, and multi-buffer `BufPair`
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/f64.disp"
+raw open use raw "lib/u64_ops.disp"
+raw open use raw "lib/array.disp"
+raw open use raw "lib/bytes.disp"
+raw let eff_bind := IO.bind
+
+raw let rec row_sum_A := {src, idx, n, d, step, acc} =>
+	if (U64.eq(idx, n)) { acc }
+	else {
+		let acc1 := acc +. (1.0 /. F64.from_i64(d)) *. Array.get(src, idx)
+		row_sum_A(src, idx + 1u, n, d + step, step + 1u, acc1)
+	}
+
+raw let rec mul_A := {src, dst, i, n, d0, step0} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum_A(src, 0u, n, d0, step0, 0.0)
+		let step1 := step0 + 1u
+		let dst1 := Array.set(dst, i, s)
+		mul_A(src, dst1, i + 1u, n, d0 + step1, step1)
+	}
+
+raw let rec mul_At := {src, dst, i, n, d0, step0} =>
+	if (U64.eq(i, n)) { dst }
+	else {
+		let s := row_sum_A(src, 0u, n, d0, step0, 0.0)
+		let dst1 := Array.set(dst, i, s)
+		mul_At(src, dst1, i + 1u, n, d0 + (step0 - 1u), step0 + 1u)
+	}
+
+raw let mul_AtA := {src, dst, tmp, n} => {
+	let tmp1 := mul_A(src, tmp, 0u, n, 1u, 1u)
+	let dst1 := mul_At(tmp1, dst, 0u, n, 1u, 2u)
+	(dst1, tmp1)
+}
+
+raw let rec dot_prod := {a, b, i, n, acc} =>
+	if (U64.eq(i, n)) { acc }
+	else { dot_prod(a, b, i + 1u, n, acc +. Array.get(a, i) *. Array.get(b, i)) }
+
+raw let rec pow_iter := {u, v, tmp, k, n} =>
+	if (U64.is_zero(k)) {
+		F64.sqrt(dot_prod(u, v, 0u, n, 0.0) /. dot_prod(v, v, 0u, n, 0.0))
+	} else {
+		let (v1, tmp1) := mul_AtA(u, v, tmp, n)
+		let (u1, tmp2) := mul_AtA(v1, u, tmp1, n)
+		pow_iter(u1, v1, tmp2, k - 1u, n)
+	}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let val := Array.with_zeros(n, {u} =>
+		Array.with_zeros(n, {v} =>
+			Array.with_zeros(n, {tmp} => {
+				let u1 := Array.fill(u, 0u, n, 1.0)
+				pow_iter(u1, v, tmp, 10u, n)
+			})
+		)
+	)
+	raw_append(Bytes.fmt_f64(val, 9u), [10])
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil || args.head.is_nil) { "100" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "3838b7539ecbcf5cb7979f72",
+  "model_id": "gemini-4-neon",
+  "case_id": "helloworld:fsharp:fsharp:opt:strict-algo",
+  "task": "helloworld",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "13f71d5166749d82e8d38654947e20d1d109da307b8ac6878cecaee126f9f82c",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 1,
+      "summary": "printfn emits Environment.NewLine ('\\n' on Linux, '\\r\\n' on Windows), matching the 13-byte LF contract on Linux."
+    }
+  ],
+  "rationale": "Prints exact 'Hello world!\\n' on Linux while ignoring CLI arguments, with zero memory or numeric hazards."
+}

@@ -112,8 +112,9 @@ class HostCaps:
     systemd_no_expand: bool
     use_pmu: bool
     use_pmu_extended: bool
-    strip_path: str | None
-    disp_bin: Path | None
+    pmu_mode: str = "split"  # "split" (core4/aux4 non-multiplexed) | "legacy6" | "extended"
+    strip_path: str | None = None
+    disp_bin: Path | None = None
 
 
 @dataclass
@@ -339,6 +340,7 @@ def _probe_pmu(
         systemd_no_expand=caps.systemd_no_expand,
         use_pmu=True,
         use_pmu_extended=caps.use_pmu_extended,
+        pmu_mode="split" if not caps.use_pmu_extended else "extended",
         strip_path=caps.strip_path,
         disp_bin=caps.disp_bin,
     )
@@ -351,6 +353,7 @@ def _probe_pmu(
         swap_max=swap_max,
         timeout_s=15.0,
         allow_pmu=True,
+        pmu_group="core4" if not caps.use_pmu_extended else "ext",
         capture_telemetry=False,
     )
     pmu = res.get("pmu") or {}
@@ -620,6 +623,7 @@ def _invoke_measure(
     cwd: Path | None = None,
     fadvise_paths: list[Path] | None = None,
     allow_pmu: bool = True,
+    pmu_group: str | None = None,
     allow_pin: bool = True,
     capture_telemetry: bool = True,
 ) -> dict[str, Any]:
@@ -640,7 +644,14 @@ def _invoke_measure(
                 seen.add(sp)
                 m_cmd.extend(["--fadvise", sp])
     if allow_pmu and caps.use_pmu:
-        m_cmd.append("--pmu-extended" if caps.use_pmu_extended else "--pmu")
+        if caps.use_pmu_extended or caps.pmu_mode == "extended" or pmu_group == "ext":
+            m_cmd.append("--pmu-extended")
+        elif pmu_group in ("core4", "aux4", "core6"):
+            m_cmd.extend(["--pmu-group", pmu_group])
+        elif caps.pmu_mode == "legacy6":
+            m_cmd.extend(["--pmu-group", "core6"])
+        else:
+            m_cmd.extend(["--pmu-group", "core4"])
     if caps.use_systemd:
         m_cmd.append("--cgroup-peak")
     if timeout_s > 0:
@@ -773,6 +784,70 @@ def _invoke_measure(
         "pmu": dict(EMPTY_PMU),
         **telemetry,
     }
+
+
+def _pmu_group_for_round(caps: HostCaps, round_idx: int) -> str | None:
+    if not caps.use_pmu:
+        return None
+    if caps.use_pmu_extended or caps.pmu_mode == "extended":
+        return "ext"
+    if caps.pmu_mode == "legacy6":
+        return "core6"
+    return "core4" if (round_idx % 2 == 0) else "aux4"
+
+
+def _wait_quiet_between_blocks(args: argparse.Namespace) -> None:
+    """Optionally pause between blocks when transient host load spikes above threshold."""
+    wait_s = float(getattr(args, "wait_quiet_s", 0.0) or 0.0)
+    if args.allow_noisy or wait_s <= 0:
+        return
+    limit = min(args.max_load, 1.5) if args.strict_host else args.max_load
+    deadline = time.monotonic() + wait_s
+    while True:
+        ld = _read_load1()
+        if ld is None or ld <= limit:
+            return
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            print(f"[runner] WARN inter-block host load1={ld:.2f} still > {limit:.2f} after {wait_s:.0f}s wait", file=sys.stderr)
+            return
+        print(f"[runner] pausing for quiet host (load1={ld:.2f} > {limit:.2f}; {rem:.0f}s left)", file=sys.stderr)
+        time.sleep(min(3.0, rem))
+
+
+def _block_needs_more_rounds(cell_wall_ns: dict[str, list[int]], target_ci_pct: float) -> bool:
+    """Return True if any cell's intra-block relative 95% CI half-width exceeds target_ci_pct."""
+    if target_ci_pct <= 0:
+        return False
+    for vals in cell_wall_ns.values():
+        clean = sorted(v for v in vals if v is not None and v > 0)
+        n = len(clean)
+        if n < 3:
+            continue
+        med = clean[n // 2] if (n % 2 == 1) else 0.5 * (clean[n // 2 - 1] + clean[n // 2])
+        if med <= 0:
+            continue
+        mean = sum(clean) / n
+        var = sum((v - mean) ** 2 for v in clean) / max(1, n - 1)
+        half_width_pct = (1.96 * (var ** 0.5) / (n ** 0.5)) / med * 100.0
+        if half_width_pct > target_ci_pct:
+            return True
+    return False
+
+
+def _jit_tail_cv_pct(iter_ns_vals: list[int]) -> float | None:
+    """Compute coefficient of variation (%) over the second half of a JIT iteration series."""
+    n = len(iter_ns_vals)
+    if n < 4:
+        return None
+    tail = [v for v in iter_ns_vals[n // 2 :] if v > 0]
+    if len(tail) < 2:
+        return None
+    mean = sum(tail) / len(tail)
+    if mean <= 0:
+        return None
+    var = sum((v - mean) ** 2 for v in tail) / (len(tail) - 1)
+    return (var ** 0.5) / mean * 100.0
 
 
 def _make_trial_row(
@@ -1378,6 +1453,7 @@ def _run_runtime_task(
 
         if not args.skip_runtime:
             for block in range(args.blocks):
+                _wait_quiet_between_blocks(args)
                 env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
                 block_dir = campaign_tmp / f"rt_{task.id}_b{block}"
                 block_dir.mkdir(parents=True, exist_ok=True)
@@ -1523,22 +1599,36 @@ def _run_runtime_task(
                     if args.aa_control:
                         sched_base.append((prepared[0], True))
 
-                    for rnd in range(args.rounds):
+                    max_rounds = max(args.rounds, int(getattr(args, "max_rounds", 0) or 0))
+                    target_ci_pct = float(getattr(args, "target_ci_pct", 0.0) or 0.0)
+                    block_cell_ns: dict[str, list[int]] = {}
+                    rnd = 0
+                    while rnd < max_rounds:
+                        pmu_grp = _pmu_group_for_round(caps, rnd)
                         perm = _fisher_yates(sched_base, rng)
                         for order_idx, ((cell, r_cmd, run_env, cwd_d), is_twin) in enumerate(perm):
+                            lat_path: Path | None = None
+                            trial_env = run_env
+                            if task.allow_loopback_sockets and not is_twin:
+                                lat_path = block_dir / f"lat_{rnd}_{order_idx}.json"
+                                trial_env = dict(run_env)
+                                trial_env["BENCH_LATENCY_OUT"] = str(lat_path)
                             meas = _invoke_measure(
                                 measure_bin,
                                 r_cmd,
                                 caps=caps,
-                                env=run_env,
+                                env=trial_env,
                                 mem_max=args.mem_max,
                                 swap_max=args.swap_max,
                                 timeout_s=args.timeout,
                                 env_pad=env_pad,
                                 stdin_path=stdin_path,
                                 cwd=cwd_d,
+                                pmu_group=pmu_grp,
                                 allow_pin=not _has_parallel_badge(cell.impl),
                             )
+                            if not is_twin and meas.get("exit_code") == 0 and meas.get("wall_ns"):
+                                block_cell_ns.setdefault(cell.cell_id, []).append(int(meas["wall_ns"]))
                             row = _make_trial_row(
                                 kind="aa_control" if is_twin else "runtime",
                                 phase="exec",
@@ -1559,7 +1649,24 @@ def _run_runtime_task(
                                 meas=meas,
                                 caps=caps,
                             )
+                            if lat_path is not None and lat_path.is_file():
+                                try:
+                                    lraw = json.loads(lat_path.read_text(encoding="utf-8"))
+                                    if isinstance(lraw, dict):
+                                        lclean = {
+                                            k: float(lraw[k])
+                                            for k in ("p50_us", "p95_us", "p99_us", "req_per_sec")
+                                            if isinstance(lraw.get(k), (int, float))
+                                        }
+                                        if lclean:
+                                            row["latency_stats"] = lclean
+                                except Exception:
+                                    pass
+                                lat_path.unlink(missing_ok=True)
                             write_row(row)
+                        rnd += 1
+                        if rnd >= args.rounds and not _block_needs_more_rounds(block_cell_ns, target_ci_pct):
+                            break
                 finally:
                     shutil.rmtree(block_dir, ignore_errors=True)
     finally:
@@ -1615,58 +1722,77 @@ def _run_runtime_task(
                         if b_meas.get("exit_code") != 0:
                             continue
 
-                    j_cmd = _expand_run_cmd(
-                        cell.profile,
-                        src=entry,
-                        srcs=srcs,
-                        src_dir=cwd_d,
-                        out=out_p,
-                        build_dir=bld_d,
-                        disp_bin=caps.disp_bin,
-                        extra_flags=extra_flags,
-                        task_args=task_args,
-                        jit_iters=args.jit_iters,
-                    )
-                    err_path = j_dir / "jit_stderr.txt"
-                    verify_jit = inv == 0 and manifest_cells[cell.cell_id].get("verified") is None
-                    chk_out = (j_dir / "jit_stdout.bin") if verify_jit else None
-                    env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
-                    meas = _invoke_measure(
-                        measure_bin,
-                        j_cmd,
-                        caps=caps,
-                        env=jit_env,
-                        mem_max=args.mem_max,
-                        swap_max=args.swap_max,
-                        timeout_s=args.timeout,
-                        env_pad=env_pad,
-                        stdin_path=stdin_path,
-                        stdout_path=chk_out,
-                        stderr_path=err_path,
-                        cwd=cwd_d,
-                    )
-                    if verify_jit and chk_out is not None:
-                        if chk_out.is_file():
-                            chk_data = chk_out.read_bytes()
-                            manifest_cells[cell.cell_id]["stdout_sha256"] = sha256_bytes(chk_data)
-                            manifest_cells[cell.cell_id]["sample_output"] = _format_sample_output(chk_data)
-                        ok = (meas.get("exit_code") == 0) and oracle.verify_runtime(
-                            task, workload, stdin_path, chk_out
+                    jit_max_iters = max(args.jit_iters, int(getattr(args, "jit_max_iters", 0) or 0))
+                    cur_iters = args.jit_iters
+                    final_meas: dict[str, Any] = {}
+                    final_iter_ns: list[int] = []
+                    while True:
+                        jit_env["BENCH_ITERS"] = str(cur_iters)
+                        j_cmd = _expand_run_cmd(
+                            cell.profile,
+                            src=entry,
+                            srcs=srcs,
+                            src_dir=cwd_d,
+                            out=out_p,
+                            build_dir=bld_d,
+                            disp_bin=caps.disp_bin,
+                            extra_flags=extra_flags,
+                            task_args=task_args,
+                            jit_iters=cur_iters,
                         )
-                        manifest_cells[cell.cell_id]["verified"] = ok
-                        if not ok:
-                            print(
-                                f"[runner] WARN JIT verification mismatch/failure for {cell.cell_id} (rc={meas.get('exit_code')})",
-                                file=sys.stderr,
+                        err_path = j_dir / f"jit_stderr_{cur_iters}.txt"
+                        verify_jit = inv == 0 and manifest_cells[cell.cell_id].get("verified") is None
+                        chk_out = (j_dir / "jit_stdout.bin") if verify_jit else None
+                        env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
+                        meas = _invoke_measure(
+                            measure_bin,
+                            j_cmd,
+                            caps=caps,
+                            env=jit_env,
+                            mem_max=args.mem_max,
+                            swap_max=args.swap_max,
+                            timeout_s=args.timeout,
+                            env_pad=env_pad,
+                            stdin_path=stdin_path,
+                            stdout_path=chk_out,
+                            stderr_path=err_path,
+                            cwd=cwd_d,
+                        )
+                        if verify_jit and chk_out is not None:
+                            if chk_out.is_file():
+                                chk_data = chk_out.read_bytes()
+                                manifest_cells[cell.cell_id]["stdout_sha256"] = sha256_bytes(chk_data)
+                                manifest_cells[cell.cell_id]["sample_output"] = _format_sample_output(chk_data)
+                            ok = (meas.get("exit_code") == 0) and oracle.verify_runtime(
+                                task, workload, stdin_path, chk_out
                             )
-                        chk_out.unlink(missing_ok=True)
-                    if not err_path.is_file():
+                            manifest_cells[cell.cell_id]["verified"] = ok
+                            if not ok:
+                                print(
+                                    f"[runner] WARN JIT verification mismatch/failure for {cell.cell_id} (rc={meas.get('exit_code')})",
+                                    file=sys.stderr,
+                                )
+                            chk_out.unlink(missing_ok=True)
+                        iter_ns_vals = []
+                        if err_path.is_file():
+                            for ln in err_path.read_text(errors="replace").splitlines():
+                                m = ITER_NS_RE.match(ln)
+                                if m:
+                                    iter_ns_vals.append(int(round(float(m.group(1)))))
+                        final_meas = meas
+                        final_iter_ns = iter_ns_vals
+                        tail_cv = _jit_tail_cv_pct(iter_ns_vals)
+                        if (
+                            cur_iters >= jit_max_iters
+                            or meas.get("exit_code") != 0
+                            or (tail_cv is not None and tail_cv <= 3.0)
+                        ):
+                            break
+                        cur_iters = min(jit_max_iters, cur_iters * 2)
+                    meas = final_meas
+                    iter_ns_vals = final_iter_ns
+                    if not iter_ns_vals:
                         continue
-                    iter_ns_vals: list[int] = []
-                    for ln in err_path.read_text(errors="replace").splitlines():
-                        m = ITER_NS_RE.match(ln)
-                        if m:
-                            iter_ns_vals.append(int(round(float(m.group(1)))))
                     for iter_idx, ns_val in enumerate(iter_ns_vals):
                         iter_meas = {
                             "wall_ns": ns_val,
@@ -1862,8 +1988,10 @@ def _run_scale_funcs_task(
 
     c_rounds = args.compile_rounds or args.rounds
     for block in range(args.blocks):
+        _wait_quiet_between_blocks(args)
         env_pad = rng.randint(0, args.env_pad_max) if args.env_pad_max > 0 else 0
         for rnd in range(c_rounds):
+            pmu_grp = _pmu_group_for_round(caps, rnd)
             perm = _fisher_yates(unified_sched, rng)
             for order_idx, (mode, scale_n, cell, is_twin) in enumerate(perm):
                 emitter = cell.lang.emitter_for(task.id)
@@ -1913,6 +2041,7 @@ def _run_scale_funcs_task(
                             env_pad=env_pad,
                             cwd=work_dir,
                             fadvise_paths=fadvise,
+                            pmu_group=pmu_grp,
                         )
                         if not is_twin and block == 0 and rnd == 0:
                             s_met = source_metrics(srcs)
@@ -2292,6 +2421,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="In-process iteration count for JIT steady-state runs (0 disables)",
     )
     ap.add_argument(
+        "--jit-max-iters",
+        type=int,
+        default=0,
+        help="Auto-extend JIT iterations up to this cap when tail CV > 3%% (0 disables)",
+    )
+    ap.add_argument(
+        "--target-ci-pct",
+        type=float,
+        default=0.0,
+        help="Adaptive runtime round extension target 95%% half-width %% per block (0 disables)",
+    )
+    ap.add_argument(
+        "--max-rounds",
+        type=int,
+        default=0,
+        help="Maximum rounds per block when --target-ci-pct is enabled (0 uses --rounds)",
+    )
+    ap.add_argument(
+        "--wait-quiet-s",
+        type=float,
+        default=0.0,
+        help="Pause up to N seconds between blocks if host load1 spikes above --max-load",
+    )
+    ap.add_argument(
         "--pin-cpus",
         default=None,
         help='CPU list for taskset (default: "0" when taskset is available; "" disables)',
@@ -2317,6 +2470,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--dry-run", action="store_true", help="Print planned cells and exit without running")
     ap.add_argument("--no-pmu", action="store_true", help="Disable Linux perf_event_open PMU counters")
+    ap.add_argument(
+        "--pmu-mode",
+        choices=("split", "legacy6", "extended"),
+        default="split",
+        help="PMU scheduling mode: split alternates 4-PMC core4/aux4 groups for 100%% coverage (default: split)",
+    )
     ap.add_argument(
         "--pmu-extended",
         action="store_true",
@@ -2411,7 +2570,8 @@ def main(argv: list[str] | None = None) -> int:
         use_systemd=use_systemd,
         systemd_no_expand=systemd_no_expand,
         use_pmu=False,
-        use_pmu_extended=bool(args.pmu_extended and not args.no_pmu),
+        use_pmu_extended=bool((args.pmu_extended or args.pmu_mode == "extended") and not args.no_pmu),
+        pmu_mode="extended" if args.pmu_extended else args.pmu_mode,
         strip_path=shutil.which("strip"),
         disp_bin=resolve_disp_binary(),
     )
@@ -2783,6 +2943,11 @@ def main(argv: list[str] | None = None) -> int:
             "timeout_s": args.timeout,
             "aa_control": args.aa_control,
             "jit_iters": args.jit_iters,
+            "jit_max_iters": args.jit_max_iters,
+            "target_ci_pct": args.target_ci_pct,
+            "max_rounds": max(args.rounds, args.max_rounds),
+            "wait_quiet_s": args.wait_quiet_s,
+            "pmu_mode": caps.pmu_mode,
             "pmu_extended": caps.use_pmu_extended,
             "compress_raw": args.compress_raw,
             "compile_scenarios": active_scenarios,

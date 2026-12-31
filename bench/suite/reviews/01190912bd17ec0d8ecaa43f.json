@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:java:jdk:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 39,
+      "summary": "'data.length << 1' overflows 32-bit signed int if a buffer exceeds 1 GiB."
+    }
+  ],
+  "rationale": "Exhaustively verified 8-mer LUT with '& 0xFF' byte masking and non-overlapping lastEnd tracking, exact re.sub-equivalent stripping, exact 5 substitution passes, and clean BENCH_ITERS support.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "2f0bc23a82235b070bd354de4c3d247f193eeb0a1aa3bc49e7e19fa9cee242f5"
+}

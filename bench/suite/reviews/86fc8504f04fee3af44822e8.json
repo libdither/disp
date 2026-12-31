@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "86fc8504f04fee3af44822e8",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "pidigits:elixir:elixir:opt:strict-algo",
+  "task": "pidigits",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "5e4102c1279f7b2b7e492e2c67fb9ac263a3d231e63b62b19f6578db62348d0b",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Starting k at one correctly incorporates the oracle's first increment. The guard makes the division operands positive, and the elimination uses the updated denominator. Chunking and the capped line index give correct spaces and counts for partial and full lines."
+}

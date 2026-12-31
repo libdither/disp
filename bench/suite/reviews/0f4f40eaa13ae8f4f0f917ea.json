@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.62,
+  "confidence": 0.95,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.45,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.62,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 27,
+      "summary": "data.each_line splits only on '\\n' and never on bare '\\r'; bare-CR FASTA inputs (e.g. '>H1\\rACGT\\r>H2\\n') merge header and sequence lines together instead of matching the oracle's splitlines(keepends=True)."
+    }
+  ],
+  "rationale": "Complement translation, 60-byte wrapping, and LF/CRLF handling match the oracle in binary mode. However, Ruby's default each_line does not split on bare '\\r', causing header/sequence corruption on CR-delimited FASTA inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "93d07c594b4fb1dd5b766a918c85f0c49d8a4480fb3b814d91193b36fe0c4a14"
+}

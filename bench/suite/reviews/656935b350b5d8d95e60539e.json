@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.012,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 42,
+      "summary": "toFixed and Python fixed formatting can disagree on exact halfway values because Python rounds ties to even. No such norm was identified for the specified matrix."
+    }
+  ],
+  "rationale": "The bigint fallback computes large triangular denominators exactly before the conversion to binary64. Both matrix passes and the final dot products preserve the oracle's order, including N = 1. I found no input giving a different ninth decimal.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "21d42e839157982be2607d02ae33e522769bef005a2a49f240b7e7a13c592d4a"
+}

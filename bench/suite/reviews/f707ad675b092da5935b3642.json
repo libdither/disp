@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:julia:julia:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 24-bit window and per-variant restart indices implement case-insensitive nonoverlap. Both buffers accommodate the third pass expanding every two bytes to three. Tests covering every DNA eight-mer, overlapping matches, CRLF and empty input matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "87376125d28231de0b0bf8a9776021e8a7f2405d4b6d1612056df8ab3b9ea5f5"
+}

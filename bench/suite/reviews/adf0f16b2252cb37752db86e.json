@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:go:go:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 74,
+      "summary": "Computes 'float64(s) * invIM' (reciprocal multiply) instead of 'float64(s) / float64(im)' and compares 'table[j].p < r' (line 76) instead of '<='; exhaustive check over all 139,968 seeds confirms zero bucket differences for both tables."
+    }
+  ],
+  "rationale": "Streams all three FASTA sections cleanly with exact ALU string, LCG state progression, and 60-char line wrapping. Reciprocal multiplication differs by 1 ULP on some seeds but never crosses any IUB or Homo sapiens cumulative threshold.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "f58d5fff40627a2e0f230fc24858a2ea0e04e6e128edae04a5aa2a5bf9420819"
+}

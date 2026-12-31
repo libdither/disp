@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "At N = 9223372036854775807 the checked maxDepth + 1 traps before any tree is built."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 23,
+      "summary": "At N = 59 the depth-four total would be 31 \u00d7 2^59, above Int.max even though the iteration count fits."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "At depth four the shift is by N. Shifting signed 1 by 63 yields Int.min and by 64 yields zero, so neither would produce the required iteration count if construction could complete."
+    }
+  ],
+  "rationale": "The implementation constructs and traverses separate trees, keeps the long-lived tree reachable, and handles N below six correctly. The signed depth and totals have hard limits, although the total would require an impractically large tree first.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "4e287cba541cb7a093a896571c2ea6f74218135e0c91f6058422fa6a682d2733"
+}

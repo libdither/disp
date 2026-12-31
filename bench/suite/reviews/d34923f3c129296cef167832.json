@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:zig:zig:opt:strict-algo",
+  "p_defect": 0.96,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.96,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 66,
+      "summary": "21! exceeds u64, so ReleaseSafe will trap on this increment if enumeration gets that far."
+    }
+  ],
+  "rationale": "The explicit reversal and rotation schedule handle small inputs correctly. Tracking a full permutation index introduces an avoidable limit even though the code only needs parity.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "1f48d4f975fefba99f113caba6cc2c7a96a1983ac26ba3e020344529e8b10780"
+}

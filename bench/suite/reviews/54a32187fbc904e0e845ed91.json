@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:c:gcc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 259,
+      "summary": "seq_cap *= 2 has no overflow check before realloc (only reachable near SIZE_MAX / 2)."
+    }
+  ],
+  "rationale": "Streaming >THREE extractor, open-addressed power-of-2 hash table (load factor <= 0.5, EMPTY_KEY=UINT64_MAX cannot collide with 36-bit k-mers), exact half-up integer percentage rounding, and guarded denom1/denom2 for empty sequences. Clean and memory-safe.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "bde58ece3cbaac57972ff2973cfbf1684fb57dde5792e2d9fbad2e75599cae43"
+}

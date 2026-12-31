@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "aaa19cc71eee25eb3319f917",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "binarytrees:zig:zig:opt:strict-algo",
+  "task": "binarytrees",
+  "lang": "zig",
+  "backend": "zig",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "cc9009daf1337a785277b1370858bd5ce1e4eea5a81589df6a3ee63ad391e309",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.14,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.09,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "On a 64-bit target N=18446744073709551616 overflows usize and selects depth 10 instead."
+    }
+  ],
+  "rationale": "Recursive error cleanup frees a completed left subtree if right construction fails, and normal postorder cleanup is balanced. The checked stretch increment protects usize addition, but argument overflow still substitutes depth 10."
+}

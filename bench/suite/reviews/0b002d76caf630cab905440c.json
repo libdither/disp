@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "0b002d76caf630cab905440c",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "fannkuchredux:crystal:crystal:opt:strict-algo",
+  "task": "fannkuchredux",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "4749908c97e938fe0d2c8c8907c377d595510c043fec3d5950ebf2a5e8bfd52a",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.065,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.063,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "The signed checksum is Int32 with no bound on intermediate partial sums. Alternating signs prevent inferring a specific failing N from N! alone."
+    }
+  ],
+  "rationale": "The working copy keeps flips separate from prefix rotation, and the sign changes even for zero flips. N=1 and N=2 give the specified results. The width of the running checksum is the only material uncertainty."
+}

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prompt_version": "v1",
+  "cache_key": "3ff8a0efb3a23ba09eddc04f",
+  "model_id": "gpt-6.3-astra",
+  "case_id": "mandelbrot:node:bun:opt:strict-algo",
+  "task": "mandelbrot",
+  "lang": "node",
+  "backend": "bun",
+  "profile": "opt",
+  "track": "strict-algo",
+  "source_sha256": "3960b178e709df4628cd2c4a3374f3b997b51b4bdd7c68656c18f1aea1b7cb44",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The header copy and precisely ceiling-sized rows initialize the entire output buffer before use. The coordinate table retains double precision and the separate final test checks iterate 50."
+}

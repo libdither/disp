@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.24,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.22,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "line": 278,
+      "severity": "low",
+      "summary": "Each pass allocates a separate result instead of alternating the two scratch buffers named in the strict algorithm. The computed lengths matched valid generated data."
+    },
+    {
+      "category": "edge_cases",
+      "line": 55,
+      "severity": "low",
+      "summary": "An unterminated final header is stripped through EOF. For >NO_LF the oracle retains all six bytes and the executable reports zero cleaned bytes. Generated headers always end in LF."
+    }
+  ],
+  "rationale": "The bit masks matched a stream covering all eight-base words and the five substitution passes agreed on generated FASTA. There is a strict buffer-reuse discrepancy and a separate edge difference for a truncated header.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "c05f8b6121677d619eb7d26aa690f4845f635b77b4efbc1433d2abca3ffb20a3"
+}
