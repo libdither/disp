@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:python:cpython:opt:strict-algo",
+  "p_defect": 0.44,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.44,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 10,
+      "summary": "CPython reuses the constant (None, None) tuple. Identity testing confirmed both children of a depth-one tree are the same object, reducing the required node allocations."
+    }
+  ],
+  "rationale": "Python follows the reference calculation exactly, including its use of a constant leaf tuple. That sharing raises a strict allocation question because internal nodes are distinct but all leaf positions share one object.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "e9dbbd39ffe812f32153c54baee48633d5d38362134731c8fce61787cddfb0e5"
+}

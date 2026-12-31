@@ -62,6 +62,29 @@ build_cmd = ["zig", "build-exe", "-OReleaseFast", "-mcpu=native", "--cache-dir",
 multi_build_cmd = ["zig", "build-exe", "-OReleaseFast", "-mcpu=native", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
 run_cmd = ["{out}"]
 
+[backends.zig_self]
+label = "Zig (self-hosted)"
+binary = "zig"
+arches = ["x86_64"]
+version_cmd = ["zig", "version"]
+cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+incr_cache_env = { ZIG_GLOBAL_CACHE_DIR = "{global_cache_dir}/zig", ZIG_LOCAL_CACHE_DIR = "{build_dir}/zig-local" }
+
+[backends.zig_self.profiles.dev]
+ub_checks_enabled = "full"
+kind = "compile"
+build_cmd = ["zig", "build-exe", "-fno-llvm", "-ODebug", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+multi_build_cmd = ["zig", "build-exe", "-fno-llvm", "-ODebug", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+run_cmd = ["{out}"]
+
+[backends.zig_self.profiles.opt]
+ub_checks_enabled = "full"
+sanitizer_build_cmd = ["zig", "build-exe", "-fno-llvm", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+kind = "compile"
+build_cmd = ["zig", "build-exe", "-fno-llvm", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+multi_build_cmd = ["zig", "build-exe", "-fno-llvm", "-OReleaseSafe", "--cache-dir", "{build_dir}/zig-local", "--global-cache-dir", "{global_cache_dir}/zig", "-femit-bin={out}", "{src}"]
+run_cmd = ["{out}"]
+
 [assurance]
 memory_model = "manual-checked"
 type_soundness = "sound-static"
@@ -74,3 +97,9 @@ compiler_verified = "mature-audited"
 tcb_loc = 3600000
 speculative_jit = false
 known_miscompile_class = "moderate"
+
+[backends.zig_self.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 450000
+speculative_jit = false
+known_miscompile_class = "elevated"

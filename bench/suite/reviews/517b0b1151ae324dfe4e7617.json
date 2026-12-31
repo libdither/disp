@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:d:dmd:opt:strict-algo",
+  "p_defect": 0.94,
+  "confidence": 0.983,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.94,
+    "edge_cases": 0.94,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 227,
+      "summary": "At k=2^31 the factor 2*k+1 wraps to 1 in 32 bits, corrupting the recurrence. An accepted N of 2147483647 would require that many terms and more, since the first term emits no digit."
+    }
+  ],
+  "rationale": "The digit extractor uses a conservative divisor estimate and full subtraction. The signed accumulator tracks cancellation correctly. The scalar term multiplier limits otherwise arbitrary-precision arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "5a59ca1a1f88d5b0a13a36093c3c48310ba2907571fd2b53d2d3df0ccb5c81d2"
+}

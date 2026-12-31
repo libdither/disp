@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:lua:luajit:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Writes the exact 13 ASCII bytes 'Hello world!\\n' to stdout and ignores CLI arguments. Optional BENCH_ITERS harness safely handles unset or invalid values.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "cee38a826feadc0d189942c9c3948b7d46e8070cc31a2dbc7c2a9e45c4b1909f"
+}

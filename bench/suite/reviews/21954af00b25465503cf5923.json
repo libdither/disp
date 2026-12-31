@@ -1,0 +1,43 @@
+{
+  "case_id": "knucleotide:disp:disp:opt:strict-algo",
+  "p_defect": 0.85,
+  "confidence": 0.95,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.7,
+    "memory_ub": 0.05,
+    "numeric_overflow_fp": 0.82,
+    "edge_cases": 0.55,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 131,
+      "summary": "render_table formats percentages via floating-point Bytes.fmt_f64(100.0 * cnt / total, 3u) instead of the spec's exact integer half-up formula (200000 * count + total) // (2 * total); binary64 division rounds below exact .xxx5 midpoints (e.g., cnt=3, total=8000 yields 0.037 instead of oracle 0.038)."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 17,
+      "summary": "find_three only checks the 4-byte prefix \">THR\" anywhere in stdin instead of line-anchored \">THREE\", so an earlier header containing \">THR\" matches the wrong section."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 94,
+      "summary": "Because ht_cap is capped at 524288 (line 152), for len_u > 262144 (fasta N > 52428) query_kmer switches to build_ht_part and filters out k-mers whose prefix disagrees with pat >> rem_bits rather than counting all k-mers in the hash table as required by strict-algo."
+    }
+  ],
+  "rationale": "This implementation has a concrete numeric spec bug: using IEEE-754 f64 division before Bytes.fmt_f64 diverges from exact half-up integer rounding on realistic counts (such as 3/8000, matching fasta(1600)'s >THREE length). In addition, find_three only matches unanchored \">THR\" and large inputs (len_u > 262144) shortcut full k-mer counting by prefix-filtering against the target pattern.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "9cd74ec2c2dc2f61df7073a001250b7f71d50988e19b4fb9606bc9d604b99103"
+}

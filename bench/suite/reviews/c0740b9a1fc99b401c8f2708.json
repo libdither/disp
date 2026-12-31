@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:lua:luajit:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 54,
+      "summary": "The header scan requires LF. On >THREE\\rGGT\\r it returns an empty sequence instead of counting one GGT as the oracle does."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 89,
+      "summary": "Filtering every non-ACGT byte joins bases across ambiguity codes. For GGNT this creates one GGT where the oracle counts zero. Generated THREE sections exclude N."
+    }
+  ],
+  "rationale": "The largest pre-reduction rolling value needs only 38 bits, so Lua doubles preserve every key. The CR-only and ambiguous-base probes differ from the oracle outside the specified generator output. Empty sequences have no defined oracle percentage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "35812dfbc57e4874d9f1646fd9a335a0c557d54680e8331a888aba98872ecbf5"
+}

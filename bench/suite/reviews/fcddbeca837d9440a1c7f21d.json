@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 83,
+      "summary": "Unchecked 'read s :: Int' throws on an empty string argv[1], whereas the oracle defaults empty/whitespace args to 7."
+    }
+  ],
+  "rationale": "Uses STUArray and Int64 checksum with exact CLBG permutation order and handles N=1 and N=2 properly. Only minor edge-case gap is empty-string CLI argument handling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "1a3becda246db09ab09652eb496884af3ec6f15d76a86e8ca431701bcf291102"
+}

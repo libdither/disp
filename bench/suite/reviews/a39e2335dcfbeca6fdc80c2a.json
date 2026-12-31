@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:d:dmd:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact IUB complement table, full-stdin reader, trailing \\r/\\n stripping matching the oracle's rstrip(b'\\r\\n'), and buffered 60-byte reversed section output. Sound and clean.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "5fd20bb6568e20b2363913b2e10f233b1028ba3ea99f5ab915eb5ffa05059f76"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:c:gcc:opt:idiomatic-safe",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 66,
+      "summary": "atoi(argv[1]) parses an empty argv[1] as 0 (clamping max_depth to 6) rather than falling back to the default N=10 as the oracle does."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 62,
+      "summary": "((size_t)1 << (depth + 1)) - 1 and 1LL << (max_depth - depth + min_depth) at line 85 would exhibit shift UB if N >= 62 (unreachable before memory exhaustion)."
+    }
+  ],
+  "rationale": "The arena-backed binary tree allocator checks malloc and bounds on every allocation, resets and frees all three arenas cleanly, and matches the CLBG tree structure and output format exactly. Only unreachable huge-depth shifts and empty-string CLI parsing differ marginally from the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "binarytrees",
+  "track": "idiomatic-safe",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "ebf4f09da2b87f1efa6ab3e82e1cf1f66b317a7d3ca2cf86c9ea4e9b46943a6c"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:rust:rustc:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 109,
+      "summary": "Computing delta * (mass * mag) changes the oracle's (delta * mass) * mag. At N=136381 this prints -0.169042491 instead of -0.169042490."
+    }
+  ],
+  "rationale": "The indexed loop groups the two multiplications differently from Python. This changes accumulated rounding despite strict floating-point operations.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "c01dd1431b34141439265822cdd2f9a7175eb7d22677d45680b0f324eb9e462b"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:lua:luajit:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 164,
+      "summary": "Whitespace-only arg[1] crashes floor(tonumber(raw)) on nil; negative depth would recurse infinitely at line 127."
+    }
+  ],
+  "rationale": "Verified 32-bit split emulation of mix64 (M1/M2 multiplications, shifts 30/27/31) and 64-bit left-rotate-17 stays exact within 53-bit doubles, with full tree materialization and separate verification pass.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "9caa9cb10772478a7a131a66d2c4a2a09a33c9efa3a7bba264c9a18ff21f869f"
+}

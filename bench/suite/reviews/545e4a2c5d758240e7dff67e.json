@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Ruby write emits the specified capitalization, space, punctuation and LF. It ignores extra arguments and adds no second newline.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "5f5dc11afcccb13087abb3fa12c36ceeb880ceacc2d5c2d32f5c914e7ddd6a1c"
+}

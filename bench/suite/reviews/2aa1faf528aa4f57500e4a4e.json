@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:julia:julia:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Julia kernels exchange the row offset for the column offset in the transpose. The triangular product and half scaling are exact at tested dimensions, with sequential sums and nine-place output. Sizes 1, 17, 100 and 125 matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "a13ba57ebbdd819a7a300862e4b09b20e2299289e3d9f92d235878dde3ae60b4"
+}

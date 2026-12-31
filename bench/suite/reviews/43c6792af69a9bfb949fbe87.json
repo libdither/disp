@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:lua:luajit:opt:strict-algo",
+  "p_defect": 0.26,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 54,
+      "summary": "extract_three checks for \\r before '>' (lines 48, 78) yet only searches for '\\n' to end the '>THREE' header, dropping the sequence on bare-CR FASTA inputs unlike the oracle's splitlines()."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 107,
+      "summary": "Rolling 18-mer key reaches 4^19 = 2^38 before modulo 4^18 (exact within 53-bit double), and fmt_pct_half_up (line 119) stays exact for all feasible sequence lengths."
+    }
+  ],
+  "rationale": "Rolling 2-bit k-mer keys (up to 38 bits intermediate, exact in LuaJIT 53-bit doubles), half-up percentage formatting, and sorting match the oracle on LF/CRLF FASTA inputs. Bare-CR '>THREE' headers fail due to searching only for '\\n'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "35812dfbc57e4874d9f1646fd9a335a0c557d54680e8331a888aba98872ecbf5"
+}

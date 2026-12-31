@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:d:dmd:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 103,
+      "summary": "to!ulong(args[1]) throws ConvException on empty or negative arguments instead of defaulting to 2000."
+    }
+  ],
+  "rationale": "@safe pure nothrow @nogc fixed-size O(1) LRU cache with clean unlink/pushFront invariants and exact wrapping ulong LCG and FNV-1a arithmetic. Byte-identical to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "aa5c9de678dbad1702e5e6e2a1f07d0a880b23054f4fbaee612349260a71f83c"
+}

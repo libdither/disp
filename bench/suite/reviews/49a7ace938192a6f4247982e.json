@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:julia:julia:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 66,
+      "summary": "Whitespace-only ARGS[1] throws ArgumentError in parse(Int, ARGS[1]) instead of defaulting to 7."
+    }
+  ],
+  "rationale": "Exact 1-based translation of the CLBG prefix-rotation and prefix-reversal schedule with 64-bit checksum and proper N <= 1 handling. Only a negligible whitespace-only CLI argument edge case.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "b20baedba95e59d4678a71312c71771c7b3936ca814b1ae9cde166efd31e307a"
+}

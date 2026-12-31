@@ -1,2 +1,2 @@
 { pkgs, isX86 }:
-with pkgs; [ ruby ]
+with pkgs; [ ruby mruby ]

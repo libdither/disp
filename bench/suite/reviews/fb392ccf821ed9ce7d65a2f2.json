@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 29,
+      "severity": "high",
+      "summary": "Reproduced N=357913942 throwing at construction because N \u00d7 6 wraps to -2147483644."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 50,
+      "severity": "medium",
+      "summary": "A uint candidate wraps after 4294967295. The filter accepts 1 after wrap and that stage rejects all later numbers."
+    }
+  ],
+  "rationale": "The linked filters reject composites in ascending prime order and the zero case is empty. Large positive inputs can fail even before the first candidate is processed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "d76487f0e1cbbcb15f65c7169e147d5b26fa9dd930c8ff4fd2b979d394ea0f15"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 15,
+      "severity": "high",
+      "summary": "Reproduced N=131072 failing immediately. The 16384-byte rows make the initial capacity 2147483680, which becomes -2147483616 as a signed int."
+    }
+  ],
+  "rationale": "The zero-start recurrence checks the correct final radius, and partial bytes are padded on the right. Whole-image capacity arithmetic fails on a valid dimension before any pixel is evaluated.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "4d7ce6a6e0be11c751f385214e6d496fc428b4e6a7c8057dae374b61cdaa2fd8"
+}

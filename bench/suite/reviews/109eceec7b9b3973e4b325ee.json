@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:disp:disp:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 61,
+      "summary": "Computing mass times magnitude first changes displacement times mass times magnitude from the oracle's left-associated evaluation. The accumulated error crosses a nine-decimal rounding boundary at N=136381."
+    }
+  ],
+  "rationale": "Factoring the mass and magnitude product changes IEEE-754 rounding in each velocity update. The compiled Disp program at 136381 steps prints -0.169042491 for the final energy, while the oracle prints -0.169042490.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "b5a234c5fe792187934b16463e0dff68f7853eef92df09b60599257a36bdeb5c"
+}

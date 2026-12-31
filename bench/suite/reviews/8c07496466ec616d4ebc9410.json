@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:disp:disp:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.85,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.06,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 231,
+      "summary": "skip_ws_go treats every byte <= 0x20 (all ASCII control chars) as JSON whitespace rather than only RFC 8259 whitespace (0x20, 0x09, 0x0A, 0x0D)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 264,
+      "summary": "scan_str_go skips two bytes on backslash without validating or decoding escape sequences, and scan_int_go (line 283) only parses non-negative integers; sufficient for the generated workload but not general JSON."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 555,
+      "summary": "parse_u64 does not validate CLI input, and WordBuf sizing (lines 508-513) would wrap U64 only at infeasible N >= 2^56."
+    }
+  ],
+  "rationale": "Template offsets, buffer capacities (160*n+512 bytes per slice and 16*n+64 AST nodes for 11*n+3 actual nodes), recursive-descent AST construction, recursive walk, canonical serialization, byte-for-byte verification, and 64-bit FNV-1a all match the oracle including for N=0. Only minor parser-generality shortcuts (control-char whitespace, unsigned-only numbers, raw escape skip) present low residual risk.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "3377a67f8e9e6a0b48219e0067a90a05459a3543ef491acaaa468c37ea2d27ce"
+}

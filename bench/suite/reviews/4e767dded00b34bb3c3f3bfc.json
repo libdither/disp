@@ -1,0 +1,24 @@
+{
+  "case_id": "coro:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Every candidate walks the linked stages in order until rejected, and accepted primes are appended to the tail. The 63-bit counters and buffered output cover the feasible range without reordering.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "71488d8fa71a32659e0f390ec8151b4cd8e4dedb112755d6e131b58d64db770f"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:d:dmd:opt:idiomatic-safe",
+  "p_defect": 0.992,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 23,
+      "summary": "At N=30 the stretch tree has 2^32-1 nodes. Its final index narrows from 4294967294 to -2, invalid for the lookup at line 39."
+    }
+  ],
+  "rationale": "The postorder arena uses a wider allocation count than its child and root indices. A large but representable arena can therefore produce a negative root.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "binarytrees",
+  "track": "idiomatic-safe",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "3dcd172f6e7052f6364ba53cfdb5e5d458d8116756cc8dd7f17e5059c5f2f372"
+}

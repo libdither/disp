@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:lua:luajit:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 53,
+      "summary": "A whitespace-only argument reaches floor(nil) and fails. The oracle strips whitespace and uses 10."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 43,
+      "summary": "At N=49 the depth-four running sum crosses 2^53 in increments of 31, which binary64 cannot always represent. Tree storage would normally fail first."
+    }
+  ],
+  "rationale": "The Lua tables form distinct trees, and repeated doubling gives the prescribed iteration count. The small discrepancy involves the whitespace default, with loss of exact accumulation possible much later.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "83e99675d1c1705820767e2a2fa6858ef864a35b35702e9ff63e9c9caf990358"
+}

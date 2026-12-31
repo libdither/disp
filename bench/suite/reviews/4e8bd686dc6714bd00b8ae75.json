@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.998,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 105,
+      "severity": "high",
+      "summary": "A single int-indexed byte buffer cannot hold N=220000000, which needs over 2.2 billion bytes. The N \u00d7 11 capacity estimate also overflows."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 108,
+      "severity": "medium",
+      "summary": "At N=429496730 the third section length 5 \u00d7 N becomes negative, independently of the whole-output buffer limit."
+    }
+  ],
+  "rationale": "All 139968 possible seed values give the same selections as the oracle for both tables, despite the alternate comparison. The large-input failure is in output storage and length arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "d55b9f20844399d0a6ea356376766e2656f21b3771257a072dd42ac7b7e8dff2"
+}

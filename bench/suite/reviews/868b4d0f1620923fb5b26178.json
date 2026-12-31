@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact match with the oracle using bisect_right(probs, s / im) (equivalent to first index with s/im < cum), exact ALU and probability tables, and raw binary stdout writes.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "87b5176b1ce3d3aae3a3d72673fab84e0e9f2922aad8e689201f919986e1847f"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:disp:disp:verified:verified",
+  "p_defect": 0.04,
+  "confidence": 0.88,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.08
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 8,
+      "summary": "Typechecking main : IO(Unit) verifies effect well-typedness under core/kernel.disp with zero raw in this file, but does not include an explicit specification theorem proving the emitted 13-byte sequence equals \"Hello world!\\n\", and IO.print is defined via raw impl IO in lib/io.disp (line 5)."
+    }
+  ],
+  "rationale": "The program contains no raw escapes, is checked by Disp's core kernel, ignores CLI arguments, and writes \"Hello world!\\n\" via IO.print and exits 0. The only verification nuance is that the annotation checks IO(Unit) rather than an explicit byte-level postcondition, placing IO.print's newline behavior in the stdlib/runtime TCB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "75432090bb79c5bed2aef6d90031b89453554932c3c4eba969d06a5b39f62140"
+}

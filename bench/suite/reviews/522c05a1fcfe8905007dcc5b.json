@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:d:dmd:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 16,
+      "summary": "At N=2^57 the capacity request at line 66 exceeds 2^63. Successive size_t doublings wrap to zero and the loop cannot finish. The optimized D build timed out on this argument."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 135,
+      "summary": "Each record creates 11 nodes. At N=200000000 the node count exceeds INT_MAX and cast(int) yields negative IDs, including the root rejected at line 524."
+    }
+  ],
+  "rationale": "The temporary field and element slices preserve nested object order. Both initial capacity rounding and signed node identifiers have limits below the accepted input range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "2590f44a04aa8ca7cca069283c58b3da67ea7dc11a1c5481013baf8d2f068922"
+}

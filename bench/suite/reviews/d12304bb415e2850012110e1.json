@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:lean4:lean:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.011,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "The verified-node count fits UInt64 through depth 63 and wraps at depth 64, where materialization is already infeasible."
+    }
+  ],
+  "rationale": "Both children and their hashes are stored in the tree before a separate recursive verification. Hash shifts, salts and wrapping multipliers agree with the reference, including a single leaf at depth zero.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "99966ee0dc7fd766e658268df8cf1bb68957410c15d1040421e625ee36d0fece"
+}

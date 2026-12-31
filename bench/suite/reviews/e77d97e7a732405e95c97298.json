@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:lean4:lean:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The sentinel lies outside the 256 node slots and the direct map spans all 512 keys. Full-cache eviction clears the old map entry and reuses the tail at the head. Wrapping checksums and recency order matched the oracle through 100000 operations.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "527d7454ab57ad6692b6ff840647f7c1af958a65795672253f47f5797ad2d43c"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:java:jdk:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "System.out.print emits the explicit LF. The program ignores extra arguments and produced the expected 13 bytes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "bfbb65d85750e927a836998b013ae9cf127a093bef664c57433aeaf09888e383"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:go:go:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "K-mer counts in kmerTable.vals are uint32, which would wrap only if >THREE exceeded 4 GiB of identical k-mers."
+    }
+  ],
+  "rationale": "Streams stdin via ReadBytes('\\n'), parses >THREE cleanly, uses 64-bit rolling keys with open-addressed hash table, exact integer half-up percentages, and deterministic sorting. Very clean.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "e1b9f0ddf9442da670414ca95cf47043246468a539c32e089138496839a0d384"
+}

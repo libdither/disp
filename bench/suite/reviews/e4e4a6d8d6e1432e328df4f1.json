@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.94,
+    "numeric_overflow_fp": 0.91,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 51,
+      "summary": "For N beyond the primes representable in 32 bits the candidate wraps, zero is filtered and 1 passes as a prime."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 57,
+      "summary": "Moving head->next into head destroys the enclosing Stage during reset. The subsequent unique_ptr deleter assignment uses a source subobject whose lifetime has ended, even if the empty deleter hides this."
+    }
+  ],
+  "rationale": "The linked stages preserve prime order, but list teardown also has a lifetime issue. A 32-bit candidate cannot enumerate the full requested range of primes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "8534fe88d4a23000e79cbe3a6054847a1b0a99cc368152a41983f13b2946c944"
+}

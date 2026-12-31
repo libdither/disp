@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:c:gcc:opt:strict-algo",
+  "p_defect": 0.91,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.91,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 40,
+      "summary": "For N beyond the primes representable in 32 bits the candidate wraps, zero is filtered and 1 passes as a prime."
+    }
+  ],
+  "rationale": "The checked linked stages filter candidates in prime order and are destroyed iteratively. A 32-bit candidate cannot enumerate the full requested range of primes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "a7a969c414006c445939e39d5fc7509e3f7408a780f82ce504b842619f81a1d7"
+}

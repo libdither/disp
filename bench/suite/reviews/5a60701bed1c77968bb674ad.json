@@ -1,0 +1,43 @@
+{
+  "case_id": "nbody:node:node:opt:strict-algo",
+  "p_defect": 0.78,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.72,
+    "edge_cases": 0.3,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 92,
+      "summary": "FP reassociation vs oracle: advance computes dmj = s[j+6] * mag and dmi = mi * mag then dx * dmj / dx * dmi instead of the oracle's left-associated (dx * mass) * mag, causing cumulative ULP drift."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 118,
+      "summary": "Empty-string argv[2] (\"\") passes !== undefined and yields n = NaN, silently executing 0 steps instead of defaulting to 1000."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 115,
+      "summary": "Number.prototype.toFixed(9) differs on exact decimal ties from round-half-to-even %.9f."
+    }
+  ],
+  "rationale": "Contains both a floating-point reassociation bug in advance (dx * (mass * mag) vs oracle's (dx * mass) * mag) violating strict IEEE-754 oracle parity, and an empty-string CLI argument bug that silently runs 0 steps.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "0bb8723e2010840f66d9372190a5b6042eac05229fe5337ad1f006116314283c"
+}

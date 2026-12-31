@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.987,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 14,
+      "summary": "At N=2147483641 the signed addition n + 7 overflows before the size_t cast, invoking UB. UBSan confirmed this overflow at N=2147483647."
+    }
+  ],
+  "rationale": "The escape tests cover iterates one through fifty and the partial byte is left aligned. Row sizing can fail even before rendering starts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "1f51f6b13d3371293372b299a5a9c27633cc00ce53b6165d64eb7299655853c9"
+}

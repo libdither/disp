@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Clean TreeNode allocation and recursive traversal matching the oracle with arbitrary-precision integers, depth <= 0 guard, and strip-aware CLI default parsing. No defects found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "7422161bbdc9ea199bb23e1356ffc9a7f2ed324e902470e95dfffb56d56c6f7f"
+}

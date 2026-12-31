@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:go:go:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exhaustively verified 8-mer LUT with non-overlapping lastEnd tracking, exact header/newline stripping matching Python's re.sub (including unterminated '>' and empty input), and exact linear-time ping-pong implementations of all 5 regex substitutions.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "9ccdfed36863740ade9069594b73b2290e1b5ecd53fc14035a65e7b81f234d28"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:c:gcc:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.21,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "The contract gives no upper bound. atoi has undefined behavior for a decimal N outside int range, though completing that many permutations is impractical."
+    }
+  ],
+  "rationale": "The allocation failure path frees all three buffers. Rotation tests r against n before indexing and the sign changes even on zero flips.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "9d7490a439c83cfa8aaa0e75e5c469daa2d9f4171706eef8c3504ff666e1713c"
+}

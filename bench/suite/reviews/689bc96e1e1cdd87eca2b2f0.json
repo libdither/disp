@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:java:jdk:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Prints the exact 13 ASCII bytes 'Hello world!\\n' with explicit LF and ignores CLI arguments. Sound with no defects.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "bfbb65d85750e927a836998b013ae9cf127a093bef664c57433aeaf09888e383"
+}

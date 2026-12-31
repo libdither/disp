@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.022,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Forward and reversed position masks map to the correct variants and the end guards prevent overlap. The two vectors have capacity for all five passes, including expansion in pass three.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "8c73ce582815c9f792c787a926469c8cc552f0013c88512e51f6b444b5a56f9b"
+}

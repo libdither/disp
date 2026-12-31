@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:lean4:lean:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 9,
+      "summary": "perm, perm1, and count store UInt8 elements in ByteArray (also r.toUInt8 at line 17), which would wrap modulo 256 if N > 255 (infeasible since 256! cannot terminate)."
+    }
+  ],
+  "rationale": "The prefix-rotation schedule, flip reversal loop, arbitrary-precision Int checksum, and N <= 1 / N = 2 edge cases match the reference oracle exactly with no unsafe operations. Only the theoretical N > 255 ByteArray element width limit exists.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "8432fa04d44e2298dc0192303cd99ef33ccd382189e01600c78a2e181308e820"
+}

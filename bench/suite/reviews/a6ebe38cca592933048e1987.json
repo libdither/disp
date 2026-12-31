@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 40,
+      "severity": "low",
+      "summary": "An explicit empty argument raises a parse error where the oracle uses 200. Omission itself works and the contract only specifies omission."
+    }
+  ],
+  "rationale": "Starting at the first iterate and performing 49 more updates tests exactly the same 50 radii. The row loop writes the correct zero-padded final byte and matches odd dimensions.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "cf2836cde242d73fd4098510d239d7b4aba11d2a7c893363458bd189a453d4aa"
+}

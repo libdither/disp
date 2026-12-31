@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:zig:zig:opt:idiomatic-safe",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses ArenaAllocator with retain_capacity resets and checked -OReleaseSafe arithmetic; checkTree's node.right.? unwrap is guaranteed by makeTree always populating both children for depth > 0. Cleanly matches the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "binarytrees",
+  "track": "idiomatic-safe",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "07095d24cada24a3f1c22b3f0544032b31a12a81d479a9cef946a78a93aadadf"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:node:node:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 138,
+      "summary": "Whitespace-only argv[2] passes arg !== \"\" and yields n = NaN, running 0 steps instead of defaulting to 2000."
+    }
+  ],
+  "rationale": "Verified 32-bit hi/lo emulation of 64-bit LCG and FNV-1a using Math.imul and unsigned >>> 0 stays exact within 53-bit intermediates, paired with a correct typed-array O(1) doubly-linked LRU cache.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "ce313e8798cff18b45b8037bf96d2b633c3c3990f31d4679a08641adffd99a89"
+}

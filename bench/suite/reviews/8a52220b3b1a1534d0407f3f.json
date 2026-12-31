@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:disp:disp:opt:strict-algo",
+  "p_defect": 0.045,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 437,
+      "summary": "At N=6100000000 the IDs alone sum above 2^64-1. The specified U64 total wraps while the Python oracle uses unbounded integers, beyond practical pool sizes here."
+    }
+  ],
+  "rationale": "The generated ASCII subset fits the parser, with saved key spans and sibling links preserving order. Each record needs 11 nodes within the 16-per-record budget, and the serializer compares both length and bytes before hashing. The sum follows the specified unsigned width.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "3377a67f8e9e6a0b48219e0067a90a05459a3543ef491acaaa468c37ea2d27ce"
+}

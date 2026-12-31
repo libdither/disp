@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:python:cpython:opt:strict-algo",
+  "p_defect": 0.003,
+  "confidence": 0.997,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Splitting bytes with line endings retained exactly matches the oracle for LF, CRLF, bare CR and unterminated headers. The translation table and reverse slice cover all ambiguity codes and wrapping emits no spurious empty line.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "c6deccc8ec6de078fb15064a2207d0bb53cb3f017f3f44dcbcc5c3561a40477d"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Ruby forms the triangular denominator in integers and divides into a floating reciprocal before multiplying by the vector entry. The temporary vector prevents aliasing and each sum follows the reference order. Sizes 1, 17, 100 and 125 matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "7230fef09051afb91cc36109c1ddaea21b9731396e66fb886464dfb7841a847f"
+}

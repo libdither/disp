@@ -1,0 +1,49 @@
+{
+  "case_id": "json_serde:node:node:opt:strict-algo",
+  "p_defect": 0.78,
+  "confidence": 0.95,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.45,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.65,
+    "edge_cases": 0.68,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 388,
+      "summary": "walkIntSum accumulates in a 53-bit JS Number rather than BigInt 64-bit unsigned arithmetic as required by the spec, losing precision above 2^53 and never wrapping mod 2^64."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 32,
+      "summary": "ByteWriter.ensure uses signed 32-bit cap <<= 1: if initialCap is 0 (triggered by whitespace/non-numeric argv[2] -> n=NaN at line 474 -> Math.max(64, NaN)=NaN at line 126 -> 0-byte Buffer at line 24) or if need > 1 GiB, the loop hangs infinitely."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 118,
+      "summary": "writeJsonString writes UTF-16 code unit ch into a single byte (this.buf[this.len++] = ch), silently truncating any decoded \\uXXXX > 0xFF modulo 256; parseEscapedString (line 309) also uses lenient parseInt(..., 16)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 256,
+      "summary": "Parser.parseInt accumulates in 53-bit JS Number, losing precision on 64-bit integers > 2^53."
+    }
+  ],
+  "rationale": "Works on small valid N with exact 64-bit FNV-1a, but has multiple real bugs: 53-bit Number instead of 64-bit unsigned int_sum, a reachable infinite loop in ByteWriter.ensure on NaN/0-capacity or >1 GiB growth, and silent byte truncation of non-ASCII \\uXXXX characters.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "df60924474ffdff0497565687f3bace476a7c17a390fdedbd58e6fb6a17670b4"
+}

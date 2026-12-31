@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:lean4:lean:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.03
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 98,
+      "summary": "parseString only decodes \\n, \\r, \\t (copying other escaped characters verbatim, omitting \\b, \\f, \\uXXXX), serializeInto (line 222) does not re-escape string contents, and parseUInt (line 112) only parses unsigned integers; sound for the benchmark's generated JSON but not general RFC 8259 inputs."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 130,
+      "summary": "parseValue, walkAst (line 196), and serializeInto (line 218) are marked partial, bypassing Lean's termination checker (acceptable on the opt/strict-algo track)."
+    }
+  ],
+  "rationale": "The JSON generator, hand-written recursive-descent parser, AST walk, canonical serializer, byte-for-byte roundtrip check with non-zero exit on mismatch, and 64-bit FNV-1a hash match the reference oracle exactly including for N=0. Only minor JSON-subset limitations in string escaping and unsigned-only number parsing remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "d1733b078ea7cc680c1a99627935c5dd1fe0f1ed5452437f80912800e248be3b"
+}

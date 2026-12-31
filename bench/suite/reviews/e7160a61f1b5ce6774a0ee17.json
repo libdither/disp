@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:disp:disp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 69,
+      "summary": "Bytes.parse_u64 parses an empty argv[1]=\"\" as 0 instead of default 200, and pbm_bytes (line 58) does not guard against U64 overflow for extreme N."
+    }
+  ],
+  "rationale": "mand_iter(49u, cr, ci, cr, ci) performs the exact 50 IEEE-754 scalar escape checks matching the oracle without FMA contraction, bit packing and trailing zero-padding are exact, and cr_off*8 >= pbm_bytes+33 keeps the cr scratch array safely past the PBM header and pixel data for all feasible N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "eab8ad99dbb0094ba8a12aaf2f15510c587a602791bb0020c8a4ec6b52524ad7"
+}

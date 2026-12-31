@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:go:go:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All orbital constants match the oracle exactly, and every multiply-add/sub expression is wrapped in explicit float64(...) conversions to forbid Go FMA contraction. Exact IEEE-754 parity including N=0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "0b4ad7767def048312d70457282a9ec9e36da0e599e65fb2a32f8d63d17ef433"
+}

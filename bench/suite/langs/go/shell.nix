@@ -1,2 +1,2 @@
 { pkgs, isX86 }:
-with pkgs; [ go ]
+with pkgs; [ go gccgo tinygo ]

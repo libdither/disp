@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:lua:luajit:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 224,
+      "summary": "Whitespace-only arg[1] crashes floor(tonumber(raw)) on nil instead of defaulting to 2000."
+    }
+  ],
+  "rationale": "Verified 32-bit limb emulation of 64-bit wrapping LCG and FNV-1a multiplication stays well below 2^53 (~1.87e12 max intermediate) with exact constants and table-backed O(1) doubly-linked LRU list. Sound for all feasible N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "13d0fb56826c463332311f38cf75bed4c99fd1d67c615333b77e658d2baa4305"
+}

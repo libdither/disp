@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "MemoryStream initial capacity 'n * rowBytes + 32' overflows signed 32-bit int at N >= 131072, throwing ArgumentOutOfRangeException."
+    }
+  ],
+  "rationale": "Exact IEEE-754 double arithmetic (no automatic FMA in RyuJIT), 50-check escape equivalence, MSB-first bit packing with zero-padded trailing bits, and binary stdout output match the oracle byte-for-byte. Only risk is int32 overflow in the preallocated MemoryStream capacity at huge N >= 131072.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "4d7ce6a6e0be11c751f385214e6d496fc428b4e6a7c8057dae374b61cdaa2fd8"
+}

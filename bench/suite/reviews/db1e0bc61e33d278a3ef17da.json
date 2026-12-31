@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:go:go:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The temporary big.Int values do not overwrite any live spigot state. QuoRem runs after the nonnegative guard, the remainder test is exact, and complete and partial output lines matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "0a76a9a19b62ba844128d2b944c7a0f22d2c6b00bab07c534f642820c2d76948"
+}

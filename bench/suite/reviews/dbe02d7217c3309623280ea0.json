@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:julia:julia:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 43,
+      "summary": "Uses internal Base.Ryu.writefixed API, which is exact on current Julia but undocumented across major versions; line 47 also fails on whitespace-only ARGS[1]."
+    }
+  ],
+  "rationale": "Exact IEEE-754 f64 matrix-vector evaluation (ij*(ij+1)*0.5 is exact up to 2^53) without FMA contraction, 10 power iterations, and round-half-to-even 9-decimal formatting matching the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "a13ba57ebbdd819a7a300862e4b09b20e2299289e3d9f92d235878dde3ae60b4"
+}

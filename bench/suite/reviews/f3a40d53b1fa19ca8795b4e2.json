@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:lua:luajit:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.986,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 16-bit partial products, carries and byte XOR table preserve both 32-bit halves within exact double range. The rotation exchanges the proper high bits, and the second traversal recomputes internal hashes. Depths 0, 1 and 10 matched both oracle fields.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "9caa9cb10772478a7a131a66d2c4a2a09a33c9efa3a7bba264c9a18ff21f869f"
+}

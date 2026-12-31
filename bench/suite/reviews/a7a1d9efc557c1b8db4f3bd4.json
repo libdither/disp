@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:rust:rustc:opt:idiomatic-safe",
+  "p_defect": 0.27,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.27,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 136,
+      "summary": "FP reassociation vs oracle: sub_scaled(d, bj.mass * mag) and add_scaled(d, bi.mass * mag) evaluate d * (mass * mag) instead of the oracle's left-associative (d * mass) * mag, accumulating IEEE-754 rounding drift at larger N."
+    }
+  ],
+  "rationale": "Memory-safe #![forbid(unsafe_code)] Vec3 design with exact constants and clean CLI handling, but computing mass * mag first reassociates IEEE-754 multiplication relative to the oracle and drifts at large step counts.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "nbody",
+  "track": "idiomatic-safe",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "519fef30e04fd1b433c6b303585ac8a9746a1e9736f9cfec78c73f79e1d15656"
+}

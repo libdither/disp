@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 40,
+      "summary": "Converts 32-bit unsigned values ('hi32' at line 40 and 'v' at line 55) to OCaml 'int'; exact on 64-bit OCaml (63-bit int) but would truncate bit 31 on 32-bit OCaml."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 102,
+      "summary": "int_of_string Sys.argv.(1) throws on empty argv[1]."
+    }
+  ],
+  "rationale": "O(1) array-backed LRU with clean tail-reuse eviction (sound for cap=256 >= 2) and exact Int64 LCG/FNV-1a arithmetic on 64-bit OCaml. Minor portability note for 32-bit OCaml and empty argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "05d8771ba86b7b9f7990bf07dfbf873086fe1cbed3d7a014c13f8b44f9f2ffe7"
+}

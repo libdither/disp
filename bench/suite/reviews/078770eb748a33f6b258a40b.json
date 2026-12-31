@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:go:go:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 143,
+      "summary": "Hand-written parser omits \\uXXXX escapes and floating-point numbers; completely adequate for the benchmark's generated schema."
+    }
+  ],
+  "rationale": "Exact JSON generation, recursive-descent AST construction with order-preserving object slices, uint64 walk sums, roundtrip verification via bytes.Equal, and FNV-1a 64-bit hashing. Handles N=0 cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "e251be9fd072f1e884d0d3e8039b12ff61d701270df4b3a6ab4acd2de69a8031"
+}

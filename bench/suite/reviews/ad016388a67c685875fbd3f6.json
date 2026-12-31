@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:c:gcc:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 48,
+      "summary": "repeat_fasta hardcodes char ext[287 + LINE_LEN] despite accepting an arbitrary seq_len parameter (safe for the 287-byte ALU constant, but fragile if reused)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 108,
+      "summary": "atoll(argv[1]) parses an empty argument string as 0 and exits 1 rather than defaulting to 1000."
+    }
+  ],
+  "rationale": "Exact ALU sequence, IUB and Homo sapiens cumulative probabilities, u32 LCG arithmetic (max intermediate ~5.4e8 < 2^30), and cum[j] <= r selection match the oracle byte-for-byte. Buffers are checked and freed cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "a7023a00606487381bf61e1e38abab93fe9c7de7271aa8fc083d7dd967650d8f"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:node:node:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "Whitespace-only argv[2] passes arg !== \"\" and yields n = NaN, allocating 0-length Float64Arrays and outputting 'NaN\\n' instead of defaulting to 100."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "toFixed(9) rounds exact midpoint ties away from zero rather than Python's round-half-to-even (negligible risk for irrational spectral norms)."
+    }
+  ],
+  "rationale": "Exact IEEE-754 f64 matrix-vector products and 10 power iterations matching the oracle for all valid N >= 1, with only minor whitespace-arg and toFixed tie-rounding caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "a7417c26ce3ba1ade53a7bdb6ac04cc5f6d89a78d8e6ce0e79a688bb81c27393"
+}

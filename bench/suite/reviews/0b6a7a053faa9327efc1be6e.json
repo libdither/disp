@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses Data.ByteString.Char8.putStr to emit the exact 13 ASCII bytes 'Hello world!\\n' while ignoring CLI arguments. Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "3d954ed54ef50056968a1f0fa7ff0e88c85426576a788e120df8cf6051dd5b1c"
+}

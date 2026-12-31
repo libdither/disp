@@ -1,2 +1,2 @@
 { pkgs, isX86 }:
-with pkgs; [ nodejs ]
+with pkgs; [ nodejs bun deno quickjs-ng ]

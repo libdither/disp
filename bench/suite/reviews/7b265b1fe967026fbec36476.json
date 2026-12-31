@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:c:gcc:opt:idiomatic-safe",
+  "p_defect": 0.28,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.28,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 101,
+      "summary": "FP reassociation vs oracle: computes dmj = s->mass[j] * mag; s->vx[i] -= dx * dmj (i.e. dx * (mass * mag)) instead of the oracle's left-associative (dx * mass) * mag, causing growing IEEE-754 rounding drift (~5e-15 by N=20k) that can flip the 9th decimal digit at larger N."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 119,
+      "summary": "atoll(argv[1]) returns 0 on an empty argument string instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "All solar-system constants, momentum offset, and energy formulas match the oracle and -ffp-contract=off prevents FMA contraction. However, pre-multiplying mass * mag reassociates the three-factor product relative to the oracle's (dx * mass) * mag, producing measurable IEEE-754 drift at large step counts.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "nbody",
+  "track": "idiomatic-safe",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "6b18e2985a040bed2f62ac1cbe510316d4d721caa1ab7f1da054b1cc9546bfb4"
+}

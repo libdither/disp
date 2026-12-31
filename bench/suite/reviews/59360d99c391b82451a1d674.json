@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:rust:rustc:opt:strict-algo",
+  "p_defect": 0.95,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.95,
+    "edge_cases": 0.96,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 44,
+      "summary": "At usize maximum, max_depth + 1 wraps to zero under optimized rustc, producing a single-node stretch tree."
+    }
+  ],
+  "rationale": "Boxes give the three tree lifetimes distinct ownership and the counters cover practical depths. An accepted maximum depth breaks the stretch calculation before allocation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "c93443c95375620a65ea8327c42097e0194160d2fcaa3b0ebe47879c7ce01a6b"
+}

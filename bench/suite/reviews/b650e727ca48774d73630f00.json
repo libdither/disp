@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.011,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Int64 multiplication and logical shifts reproduce the two wrapping hash rounds. The tree retains both children through verification, and OCaml int counts cover physically materializable depths.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "77346ce47d78173e190c524bf18d1bd116912800543a47f8d137b34dc22b31e8"
+}

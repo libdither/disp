@@ -26,7 +26,7 @@ def sig_hash(parts: list[str]) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Out-of-tree OCaml builder")
-    ap.add_argument("--compiler", choices=("ocamlopt", "ocamlc"), required=True)
+    ap.add_argument("--compiler", choices=("ocamlopt", "ocamlc", "oxcamlopt"), required=True)
     ap.add_argument("--build-dir", required=True)
     ap.add_argument("--out", default="")
     ap.add_argument("--check", action="store_true")
@@ -55,8 +55,8 @@ def main() -> int:
         return 2
 
     flags = shlex.split(args.flags)
-    ext = ".cmx" if args.compiler == "ocamlopt" else ".cmo"
-    is_native = args.compiler == "ocamlopt"
+    is_native = args.compiler in ("ocamlopt", "oxcamlopt")
+    ext = ".cmx" if is_native else ".cmo"
     state_dirty = False
 
     if args.check:

@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:lean4:lean:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "All 16 case-insensitive IUB complement mappings match the oracle, both CR and LF are properly stripped inside sequence lines, header detection is line-anchored, and empty/headerless sections as well as 60-character wrapping and 64KB buffered I/O are handled cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "8ef49577e61528ec41e581936030b89b767a8fd5eb63cf1e86e51be7705ab982"
+}

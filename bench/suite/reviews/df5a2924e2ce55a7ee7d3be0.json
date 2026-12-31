@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact 64-bit masked LCG and FNV-1a checksum with array-backed O(1) doubly-linked LRU list matching the oracle's OrderedDict behavior across all edge cases.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "3bf1c6e6389a3d6b43f60e8cf8b06cbea6bf89d2a49e81ce9595c69977b36729"
+}

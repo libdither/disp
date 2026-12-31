@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:cpp:gpp:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 118,
+      "summary": "std::atoll(argv[1]) parses an empty argument string as 0 instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Uniquely among the nbody implementations, this preserves the oracle's exact left-associative dx * bj.mass * mag evaluation order under -ffp-contract=off, yielding bit-for-bit IEEE-754 parity with the oracle at any step count. No memory or numeric defects.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cpp",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "gpp",
+  "profile": "opt",
+  "source_sha256": "9a2e1b48960ea778afab67080b72bb6c56109d0c2603e5e374abaf9b3ca6b7f4"
+}

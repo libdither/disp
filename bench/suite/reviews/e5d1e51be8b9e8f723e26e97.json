@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:zig:zig:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "parseInt(usize, arg, 10) catch 100 silently defaults to 100 on negative arguments instead of returning empty output."
+    }
+  ],
+  "rationale": "Uses an ArenaAllocator-backed linked Stage chain with checked -OReleaseSafe arithmetic (u32 overflow would trap rather than silently corrupt) and buffered streaming output. Matches the oracle cleanly across valid inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "5d34767bf3d1b29789bf7b4036283bcf9b8af6fb8a6eac5fe395f958a236c6b8"
+}

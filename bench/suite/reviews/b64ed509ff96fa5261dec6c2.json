@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:c:gcc:opt:idiomatic-safe",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.997,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 62,
+      "summary": "N=62 gives stretch depth 63 and shifts a 64-bit size_t by 64, undefined in C. UBSan confirmed this shift at N=62."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 69,
+      "summary": "N=INT_MAX overflows signed int in max_depth + 1."
+    }
+  ],
+  "rationale": "The arenas have correct capacities for ordinary depths and reset only after traversal. The stretch size calculation can already invoke UB before the first allocation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "binarytrees",
+  "track": "idiomatic-safe",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "ebf4f09da2b87f1efa6ab3e82e1cf1f66b317a7d3ca2cf86c9ea4e9b46943a6c"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:rust:rustc:opt:strict-algo",
+  "p_defect": 0.987,
+  "confidence": 0.996,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.987,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 13,
+      "summary": "At usize::MAX the optimized n + 7 wraps to 6. The zero-byte row panics on the first complete output byte."
+    }
+  ],
+  "rationale": "The escape tests cover iterates one through fifty and the partial byte is left aligned. Row sizing can fail even before rendering starts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "e63a54f576d2e1a391f76bb16855ccf0da4dc75f77ae9d7a4692743d2a4c92f3"
+}

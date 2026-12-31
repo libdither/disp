@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Zero-regex linear-time implementation matching the oracle across all 9 variants, FASTA header/newline stripping, and all 5 linear-time substitution passes on binary strings.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "aaae61a87795fb3ab2effaa3051ea562a59fae73d596988b5fac384870ba7793"
+}

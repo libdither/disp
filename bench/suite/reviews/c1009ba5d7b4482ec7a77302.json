@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:python:cpython:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Zero-regex linear-time implementation matching the oracle across all 9 variants (with proper non-overlapping next_allowed tracking), FASTA stripping, and all 5 linear-time substitution passes (including O(N) early break on unclosed '<' in sub4).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "23db3aca8b7f0585c86d12c557b606dd43fd0c044589525d3e607a364ce7d196"
+}

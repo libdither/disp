@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "line": 1,
+      "severity": "medium",
+      "summary": "The custom implementation explicitly uses radix 2^30. The strict contract requires base-2^32 limbs or a native standard-library BigInt."
+    }
+  ],
+  "rationale": "The floating quotient estimate is corrected in both directions using exact magnitude comparisons and subtraction. Tested digits agree, but the custom limb representation differs from the strict rule.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "294f20773e0ec716a2705526bba6374ca50508b02072a998ad41779fb69a2ad4"
+}

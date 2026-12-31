@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:node:node:opt:idiomatic-safe",
+  "p_defect": 0.24,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.24,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 44,
+      "summary": "An empty argument becomes NaN, producing a P4 header with NaN dimensions and no body instead of the default 200 by 200 image."
+    }
+  ],
+  "rationale": "The scalar expression order, final escape test and low-bit padding match the oracle for positive sizes. Omitting the argument works, but the empty argument produced a malformed PBM header.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "mandelbrot",
+  "track": "idiomatic-safe",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "4f50d460bb82416306ffaa019ee88e026256c7a599586beb69f5512784a9f27c"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:d:dmd:opt:idiomatic-safe",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "@safe main writing the exact 13-byte ASCII string 'Hello world!\\n' to stdout and ignoring arguments. Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "helloworld",
+  "track": "idiomatic-safe",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "eabd303ba27420370ca8d3e945c44636be18a7da4f46393d53153f69eb63733e"
+}

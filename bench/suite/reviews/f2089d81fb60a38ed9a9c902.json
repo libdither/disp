@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:java:jdk:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Logical right shifts and unsigned loop comparison preserve the state and operation schedule. The value mask prevents sign extension in the final packed key, and traversal follows explicit links.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "543e5792ae4c5553303a46e78b4b4681f201caf5e0731278997c164c42ce57f9"
+}

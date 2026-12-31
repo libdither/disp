@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact ALU sequence, LCG PRNG, IEEE-754 s / IM_F cumulative lookup, binary-encoded output buffer, and binmode stdout. Completely sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "0fd05340d198a9a24c0a041c6dfd5961d03c21609a997b1fabc23573cd551ebf"
+}

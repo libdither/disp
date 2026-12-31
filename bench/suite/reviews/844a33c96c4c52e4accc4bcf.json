@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:lua:luajit:opt:strict-algo",
+  "p_defect": 0.65,
+  "confidence": 0.95,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.5,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.65,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 53,
+      "summary": "Header end scan searches for '\\n' before '\\r' (lines 53-60); a bare-CR FASTA header followed later by any '\\n' swallows subsequent sequence data and headers verbatim instead of splitting on '\\r' like the oracle's splitlines(keepends=True)."
+    }
+  ],
+  "rationale": "Complement mapping and LF/CRLF reverse-complementing match the oracle. However, searching for '\\n' before '\\r' corrupts bare-CR FASTA streams by swallowing sequence lines into the preceding header.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "b9201faa7d349ababa09492db02374e1eb5c2132ca77503b1f99f92201e505ff"
+}

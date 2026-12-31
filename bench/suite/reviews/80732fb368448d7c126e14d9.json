@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:zig:zig:opt:idiomatic-safe",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "Passing out-of-contract N=0 traps on perm[0] out of bounds in -OReleaseSafe."
+    }
+  ],
+  "rationale": "Uses std.mem.reverse and std.mem.rotate over properly deferred allocations with exact CLBG checksum and max_flips calculation. Completely sound for all valid inputs N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "fannkuchredux",
+  "track": "idiomatic-safe",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "dbca15e9583e1a236fae30f618e869b0a1e6e3862470fbeb87affa3f585e3c4b"
+}

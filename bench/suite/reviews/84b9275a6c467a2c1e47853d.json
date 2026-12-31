@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:java:jdk:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 41,
+      "severity": "high",
+      "summary": "At N=27 the depth-4 sum is 31 \u00d7 134217728 = 4160749568, which wraps to -134217728."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 15,
+      "severity": "medium",
+      "summary": "At N=30 the stretch check needs 4294967295 nodes and returns -1 in signed 32-bit arithmetic."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 38,
+      "severity": "medium",
+      "summary": "At N=31 the depth-4 iteration count is negative, and at N=32 the masked shift count gives one iteration."
+    }
+  ],
+  "rationale": "The tree construction and order of checks agree for small depths, including N=0. Signed 32-bit totals fail before the iteration count or an individual tree count overflows.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "7b6dafea6ac39224a6388ddc7010738232338d0e42aeb1894fe43c478bed3540"
+}

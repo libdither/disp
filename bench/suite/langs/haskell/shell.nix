@@ -1,2 +1,2 @@
 { pkgs, isX86 }:
-with pkgs; [ ghc ]
+[ pkgs.ghc pkgs.ghc.llvmPackages.llvm pkgs.ghc.llvmPackages.clang-unwrapped ]

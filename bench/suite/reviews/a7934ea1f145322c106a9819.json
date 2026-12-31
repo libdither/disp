@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:java:jdk:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Properly uses unsigned right shifts ('>>>') on 64-bit long for mix64 and rotation, wrapping 64-bit multiplication, separate build/verify passes, and Locale.ROOT '%016x' formatting. Exact match with the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "4b0adaefead0d267394234a83463651eb3aa72d07c2bc09c2d441248c9f5de81"
+}

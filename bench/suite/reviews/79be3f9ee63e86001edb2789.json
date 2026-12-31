@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:node:node:opt:strict-algo",
+  "p_defect": 0.76,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.73,
+    "edge_cases": 0.31,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 35,
+      "summary": "At N=31 and depth 4 the signed JS shift gives -2147483648 instead of 2147483648, skipping the loop. Shift counts also wrap modulo 32."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 47,
+      "summary": "An empty argument parses as NaN and the program recurses on NaN until stack exhaustion. The oracle defaults to depth 10."
+    }
+  ],
+  "rationale": "For normal inputs the tree shape, recursive checks and output spacing agree. The signed iteration shift has a definite large-depth failure if the stretch tree fits, and an explicit empty string already fails the oracle default.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "0d0de8fbd56d0d78b37bb1584bf4115ae28dcf2ea5c590bc73e644952f6e3d5d"
+}

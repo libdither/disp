@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:java:jdk:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 11,
+      "summary": "32-bit signed int 'checksum' (and 'permCount' at line 12) wraps on large N (permCount wraps at N >= 13; checksum overflows int32 at larger N)."
+    }
+  ],
+  "rationale": "Permutation generation, flipping, N=1/N=2 handling, and BENCH_ITERS harness match the oracle exactly. Main risk is 32-bit int width for checksum rather than 64-bit long.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "35d62af2703ab7ea6ced434ee81e5c8d698d03f7512058140445e539b890e6dd"
+}

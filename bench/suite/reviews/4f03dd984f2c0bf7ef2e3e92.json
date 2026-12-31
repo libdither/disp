@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:d:dmd:opt:strict-algo",
+  "p_defect": 0.91,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.74,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.91,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 44,
+      "summary": "For N beyond the primes representable in 32 bits the candidate wraps, zero is filtered and 1 passes as a prime."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 27,
+      "summary": "The D implementation uses an explicit list walk even though the track explicitly names D fibers for native pipelines."
+    }
+  ],
+  "rationale": "The chain tests all preceding primes in insertion order, though D uses a linked loop instead of the requested native fiber pipeline. A 32-bit candidate cannot enumerate the full requested range of primes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "d",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "dmd",
+  "profile": "opt",
+  "source_sha256": "ed9bf3d5cab540cf839556a39d23414832878eb630d951e71b82ac8eee33b8f3"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:julia:julia:opt:strict-algo",
+  "p_defect": 0.72,
+  "confidence": 0.9,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.72,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 27,
+      "summary": "Each prime adds a passive list node visited by one loop. This bypasses the native pipeline requested for languages with Julia Tasks or Channels."
+    }
+  ],
+  "rationale": "The linked stages reject candidates in increasing prime order and produced the correct prefix for one and 100 primes. The concern is the strict algorithm rule, which directs languages with native suspension support to use it and describes linked stages as a fallback.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "julia",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "julia",
+  "profile": "opt",
+  "source_sha256": "ac0af430feb9a8d6a6fe2ee8366e22d03afb1311250717749139d008469f28ed"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "line": 324,
+      "severity": "medium",
+      "summary": "With FASTA N=200000000, clen is 2000000000 and the raw stream still fits signed int. Adding one eighth plus 16 overflows and leaves a minimal scratch buffer."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "line": 46,
+      "severity": "medium",
+      "summary": "Growing the scratch buffer from 2^30 bytes with a signed left shift requests a negative array length. At FASTA N=200000000 the first pass crosses this limit in the lowercase THREE section, where bytes are appended individually."
+    }
+  ],
+  "rationale": "The lookup table matched all 65536 possible eight-base strings in a separated test stream, and per-pattern endpoints prevent overlap. Signed buffer arithmetic fails on large valid FASTA inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "12b0148a121983838094afad6ff5fdf52f718c2fa453ac0ae75da7e1d17938e7"
+}

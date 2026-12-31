@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:lua:luajit:opt:strict-algo",
+  "p_defect": 0.15,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.13,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 13,
+      "summary": "Lua natively supports stackful coroutines (coroutine.create/yield), yet the implementation uses an explicit linked-table filter loop rather than a coroutine pipeline."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 37,
+      "summary": "Whitespace-only arg[1] yields tonumber(raw) == nil and crashes math.floor(nil)."
+    }
+  ],
+  "rationale": "Output matches the oracle for all N >= 0 and avoids bit-sieve and sqrt shortcuts. Minor spec-fidelity risk since Lua has native stackful coroutines that the spec encourages using when available.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "8b34b75fcbc708e193fac1f53382e2421bc285fdc30b9060c96cb951b87a3227"
+}

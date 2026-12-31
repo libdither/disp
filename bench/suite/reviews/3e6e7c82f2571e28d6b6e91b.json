@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:go:go:opt:strict-algo",
+  "p_defect": 0.52,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.52,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 9,
+      "summary": "The strict-algo contract explicitly requires Go to use its native goroutine/channel pipeline ('Go channels'), but this implementation uses a sequential linked-list loop ('type stage struct') with zero goroutines or channels."
+    }
+  ],
+  "rationale": "Produces the exact right prime sequence for all N (including N <= 0) without a sqrt shortcut. However, it directly violates the strict-algo track rule that specifically instructs Go to use channels/goroutines for the daisy-chained sieve.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "79279c21852b8062f84b6a1c08369fe4882bc8b0ce7c922ca716138e35b58f48"
+}

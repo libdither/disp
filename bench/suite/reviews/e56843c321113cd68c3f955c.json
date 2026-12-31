@@ -1,0 +1,49 @@
+{
+  "case_id": "json_serde:lua:luajit:opt:strict-algo",
+  "p_defect": 0.75,
+  "confidence": 0.94,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.45,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.65,
+    "edge_cases": 0.55,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 258,
+      "summary": "walk_int_sum accumulates in a 53-bit IEEE-754 double instead of wrapping 64-bit unsigned arithmetic as specified, losing precision above 2^53 and failing %d formatting above 2^63-1 (line 365)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 153,
+      "summary": "parse_int accumulates integers in 53-bit double precision, silently rounding integers > 2^53."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 123,
+      "summary": "parse_string handles \\uXXXX by char(code % 256), silently corrupting any code point >= 0x100 modulo 256 and crashing on invalid hex when tonumber returns nil."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 369,
+      "summary": "Whitespace-only arg[1] crashes floor(tonumber(raw)) on nil."
+    }
+  ],
+  "rationale": "Exact 64-bit FNV-1a and correct output on small benchmark N, but has concrete precision and parser bugs: int_sum uses 53-bit floating-point rather than 64-bit unsigned arithmetic, and \\uXXXX escape decoding silently truncates code points modulo 256.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lua",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "luajit",
+  "profile": "opt",
+  "source_sha256": "a152d95dad0564d71543f0968723eb7c4c92740a9b6da55b7a6f0bcafb21ec31"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:node:node:opt:idiomatic-safe",
+  "p_defect": 0.3,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.3,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 60,
+      "summary": "Empty-string argv[2] (\"\") passes !== undefined and yields n = NaN."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 22,
+      "summary": "n <= 1 is false for NaN, so new Array(NaN) throws RangeError: Invalid array length instead of defaulting to N=7."
+    }
+  ],
+  "rationale": "Permutation schedule, flip counting, and checksum match the oracle for all valid N >= 1. Passing an empty-string CLI argument produces NaN and crashes with RangeError.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "fannkuchredux",
+  "track": "idiomatic-safe",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "fc94684b3d7a8f7456f99878b1d86d2e12e77d1b73b5f112127621fa9be11db4"
+}

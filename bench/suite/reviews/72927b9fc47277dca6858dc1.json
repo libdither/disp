@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:zig:zig:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Row-streaming scalar f64 implementation with safe u4 bit counter (never overflows 0..8) and exact 50-iteration escape logic. Matches the oracle byte-for-byte.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "c46dcbd727e15e95c4e44f3aa68c03a9161376e4c20692c168748863ce5416a2"
+}

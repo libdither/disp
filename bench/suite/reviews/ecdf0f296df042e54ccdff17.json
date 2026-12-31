@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:ocaml:ocamlopt:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Writes 'Hello world!\\n' to stdout and explicitly flushes it while ignoring CLI arguments. Exact byte parity with the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ocaml",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "ocamlopt",
+  "profile": "opt",
+  "source_sha256": "edd724c3f0b42371e87c8197339b212b91f7a1bdc48a33b271a2004b8d9fa80c"
+}

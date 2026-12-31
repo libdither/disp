@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:python:cpython:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Matches the reference oracle line-for-line, including splitlines(keepends=True) handling of LF, CRLF, and bare-CR endings, exact IUB complement table, and 60-char wrapping.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "c6deccc8ec6de078fb15064a2207d0bb53cb3f017f3f44dcbcc5c3561a40477d"
+}

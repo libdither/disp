@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:zig:zig:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 34,
+      "summary": "Passing out-of-contract N=0 enters while (r != 1) and traps on usize subtraction underflow r - 1 in -OReleaseSafe."
+    }
+  ],
+  "rationale": "Manual swap and prefix-rotation implementation with proper defer frees and exact CLBG permutation ordering. Sound across all valid N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "zig",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "zig",
+  "profile": "opt",
+  "source_sha256": "1f48d4f975fefba99f113caba6cc2c7a96a1983ac26ba3e020344529e8b10780"
+}

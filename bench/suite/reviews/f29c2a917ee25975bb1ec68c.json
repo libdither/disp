@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:node:node:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The typed arrays hold doubles and the matrix and transpose differ in the required offset. The code multiplies by the reciprocal before adding and rounds only the final square root for printing. Sizes 1, 17, 100 and 125 matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "a7417c26ce3ba1ade53a7bdb6ac04cc5f6d89a78d8e6ce0e79a688bb81c27393"
+}

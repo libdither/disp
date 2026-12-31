@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:haskell:ghc:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "line": 14,
+      "severity": "high",
+      "summary": "GHC emits one recursive call and passes the same subtree to both Node fields, so the full binary tree is never allocated."
+    },
+    {
+      "category": "spec_fidelity",
+      "line": 25,
+      "severity": "high",
+      "summary": "GHC hoists checkTree (makeTree depth) out of the iteration loop. The loop only adds the cached result instead of constructing and traversing separate trees."
+    },
+    {
+      "category": "edge_cases",
+      "line": 32,
+      "severity": "low",
+      "summary": "An explicit empty argument raises a parse error where the oracle uses 10. Omission itself works and the contract only specifies omission."
+    }
+  ],
+  "rationale": "Printed checks agree at small depths, but the optimized program does much less work than required. Both forms of sharing are visible in the simplified Core from GHC 9.10.3 with -O2.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "haskell",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "ghc",
+  "profile": "opt",
+  "source_sha256": "5d0d3b41a6eca300e3cc840323e83620ef08a36ae8df68722a14e02a8faca5cc"
+}

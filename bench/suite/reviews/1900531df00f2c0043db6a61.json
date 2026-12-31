@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rust:rustc:opt:strict-algo",
+  "p_defect": 0.92,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.92,
+    "edge_cases": 0.89,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 4,
+      "summary": "At i=j=2147483648 the product (i+j)(i+j+1) wraps optimized 64-bit usize before division."
+    }
+  ],
+  "rationale": "The ten alternating products, summation order and final ratio match the oracle. The triangular index multiplies before halving, so very large dimensions can overflow even when the quotient fits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "e49f2931297951f5f2b35717ebf1c46a9ac884d0faac394eabbe479549b0a8e7"
+}

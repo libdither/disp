@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.01,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Direct match to the reference oracle with arbitrary-precision Ruby Integers, exact Gibbons spigot updates, space-padded partial final line, and strip-aware CLI parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "ruby",
+  "profile": "opt",
+  "source_sha256": "806c1b18dba1fc41264c59ee6eec6cdc8c9cdd09c2b9b227c0236cd5b0fb6273"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:java:jdk:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 63,
+      "summary": "'seq.length << 1' overflows 32-bit signed int if a single FASTA section exceeds 1 GiB."
+    }
+  ],
+  "rationale": "Properly masks signed bytes with '& 0xFF' when indexing comp[], matches all 16 IUB complements, preserves headers verbatim, strips '\\r'/'\\n' in sequences, and leaves input buffer unmodified across BENCH_ITERS.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "java",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "jdk",
+  "profile": "opt",
+  "source_sha256": "80b4e495f17a6f3dd36e5c8e16d044130d5e2ae830587431da18969864726cb4"
+}

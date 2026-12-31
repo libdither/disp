@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:csharp:dotnet:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "'Data.Length << 1' overflows 32-bit signed int if a buffer exceeds 1 GiB."
+    }
+  ],
+  "rationale": "Exhaustively verified 65536-entry 8-mer LUT matches all 9 variants with zero collisions, enforces non-overlapping counts via lastEnd[], strips '>...\\n' and '\\n' identically to re.sub (preserving unterminated '>' lines), and implements all 5 substitution passes accurately.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "csharp",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "dotnet",
+  "profile": "opt",
+  "source_sha256": "12b0148a121983838094afad6ff5fdf52f718c2fa453ac0ae75da7e1d17938e7"
+}
