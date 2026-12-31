@@ -1,0 +1,62 @@
+id = "odin"
+label = "Odin"
+family = "systems"
+safety_tier = 1
+runtime_kind = "aot"
+source_extensions = [".odin"]
+nix_shell = "odin"
+stress_emitter = "stress_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[assurance]
+memory_model = "manual-ub"
+type_soundness = "sound-static"
+null_safety = "nullable-ub"
+int_overflow = "wrapping"
+race_freedom = "unchecked"
+
+[policy]
+strict_algo_ban = ["\\b(foreign|asm|intrinsics|transmute|rawptr)\\b|core:(simd|thread|encoding/json|text/regex)"]
+idiomatic_safe_ban = ["\\b(foreign|asm|intrinsics|transmute|rawptr)\\b|core:(simd|thread|encoding/json|text/regex)"]
+allowed_shared_libs_strict = ["libc\\.so", "libm\\.so", "ld-linux", "linux-vdso"]
+allowed_shared_libs_idiomatic = ["libc\\.so", "libm\\.so", "ld-linux", "linux-vdso"]
+
+[backends.odin]
+label = "Odin"
+binary = "odin"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["odin", "version"]
+
+[backends.odin.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 3200000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.odin.profiles.check]
+kind = "check"
+build_cmd = ["odin", "check", "{src_dir}", "-thread-count:2"]
+
+[backends.odin.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "partial"
+build_cmd = ["odin", "build", "{src_dir}", "-thread-count:2", "-o:none", "-out:{out}"]
+run_cmd = ["{out}"]
+
+[backends.odin.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "partial"
+build_cmd = ["odin", "build", "{src_dir}", "-thread-count:2", "-o:speed", "-out:{out}"]
+run_cmd = ["{out}"]
+
+[backends.odin.profiles.max]
+kind = "compile"
+ub_checks_enabled = "none"
+aggressive_opt = true
+unsafe = true
+build_cmd = ["odin", "build", "{src_dir}", "-thread-count:2", "-o:aggressive", "-out:{out}", "-no-bounds-check"]
+run_cmd = ["{out}"]
