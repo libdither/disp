@@ -82,6 +82,10 @@ C_PREPROC_RE = re.compile(
 RUST_ATTR_RE = re.compile(r"^\s*#!?\[")
 READELF_NEEDED_RE = re.compile(r"\(NEEDED\)\s+Shared library:\s+\[([^\]]+)\]")
 STRACE_SYSCALL_RE = re.compile(r"^(?:\[pid\s+\d+\]\s+|\d+\s+)?(execve|socket|connect)\(")
+STRACE_EXECVE_PATH_RE = re.compile(r'^(?:\[pid\s+\d+\]\s+|\d+\s+)?execve\("([^"]+)"')
+BEAM_SMP_DIR_RE = re.compile(
+    r"^((?:/nix/store/[^/]+-erlang-[^/]+/lib|/usr/(?:local/)?lib)/erlang/erts-[^/]+/bin)/beam\.smp$"
+)
 PTRACE_DENIED_MARKERS = (
     "Operation not permitted",
     "PTRACE_TRACEME",
@@ -285,14 +289,17 @@ def analyze_strace_log(trace_text: str) -> tuple[int, list[str]]:
     """Parse strace log for execve/socket/connect violations.
 
     Allows benign local runtime startup probes (AF_UNIX socket creation and
-    connect to /var/run/nscd/socket or lttng-ust-sock-*) and NixOS's single
-    wrapper-to-dotnet execve handoff. Rejects all AF_INET/AF_INET6 sockets,
-    non-allowlisted AF_UNIX connects, and unexpected subprocess execve calls.
+    connect to /var/run/nscd/socket or lttng-ust-sock-*), NixOS's single
+    wrapper-to-dotnet execve handoff, and BEAM's single unconditional
+    beam.smp -> sibling erl_child_setup spawn. Rejects all AF_INET/AF_INET6
+    sockets, non-allowlisted AF_UNIX connects, and unexpected subprocess
+    execve calls.
 
     Returns (execve_count, violations).
     """
     execve_count = 0
     first_exec_nix_dotnet_wrapper = False
+    allowed_beam_child: str | None = None
     violations: list[str] = []
     for line in trace_text.splitlines():
         s = line.strip()
@@ -302,10 +309,17 @@ def analyze_strace_log(trace_text: str) -> tuple[int, list[str]]:
         sc = m.group(1)
         if sc == "execve":
             execve_count += 1
+            m_path = STRACE_EXECVE_PATH_RE.match(s)
+            exec_path = m_path.group(1) if m_path else ""
             if execve_count == 1:
                 if "/nix/store/" in s and "dotnet" in s and "/bin/dotnet" in s:
                     first_exec_nix_dotnet_wrapper = True
+                m_beam = BEAM_SMP_DIR_RE.match(exec_path)
+                if m_beam and ".." not in exec_path.split("/"):
+                    allowed_beam_child = f"{m_beam.group(1)}/erl_child_setup"
             elif execve_count == 2 and first_exec_nix_dotnet_wrapper and "/share/dotnet/dotnet" in s:
+                continue
+            elif execve_count == 2 and allowed_beam_child and exec_path == allowed_beam_child:
                 continue
             else:
                 violations.append(f"unexpected subprocess execve (#{execve_count}): {s[:120]}")
