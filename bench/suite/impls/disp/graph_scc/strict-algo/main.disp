@@ -1,0 +1,220 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/raw_util.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/wasm/u64.disp"
+raw open use raw "lib/buf.disp"
+raw let eff_bind := IO.bind
+
+raw let U_ZERO := U64.zero
+raw let U_ONE := U64.one
+raw let U_TWO := U64.of_nat(2)
+raw let U_THREE := U64.of_nat(3)
+raw let U_FOUR := U64.of_nat(4)
+raw let U_FIVE := U64.of_nat(5)
+raw let U_SIX := U64.of_nat(6)
+raw let U_EIGHT := U64.of_nat(8)
+raw let U_NINE := U64.of_nat(9)
+raw let U_TEN := U64.of_nat(10)
+raw let U_15 := U64.of_nat(15)
+raw let U_32 := U64.of_nat(32)
+
+raw let rec parse_u64 := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_u64(xs.tail, U64.add(U64.mul(acc, U_TEN), U64.of_nat(raw_nat_sub(xs.head, 48)))) }
+
+raw let rec u64_hex_go := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else {
+		let c := xs.head
+		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
+		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+	}
+
+raw let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+
+raw let rec u64_to_str_go := {v, acc} =>
+	if (U64.is_zero(v)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let d := U64.to_nat(U64.rem_u(v, U_TEN))
+		u64_to_str_go(U64.div_u(v, U_TEN), [raw_nat_add(48, d), ...acc])
+	}
+
+raw let rec hex16_go := {k, v, acc} =>
+	if (is_zero(k)) { acc }
+	else {
+		let nib := U64.to_nat(U64.bit_and(v, U_15))
+		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
+		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
+	}
+
+raw let U_7 := U64.of_nat(7)
+raw let U_13 := U64.of_nat(13)
+raw let U_17 := U64.of_nat(17)
+
+raw let COUNT := U_ZERO
+raw let LARGEST := U_ONE
+raw let TOP := U_TWO
+raw let HEAP_SIZE := U_THREE
+raw let FINISHED := u64_hex("ffffffffffffffff")
+raw let MASK32 := u64_hex("ffffffff")
+raw let THOUSAND := parse_u64("1000", U_ZERO)
+
+// Vertex records contain head, index, low, stack link, parent, edge cursor and distance + 1.
+raw let vertex := {id} => U64.shl(U64.inc(id), U_THREE)
+raw let draw := {x} => {
+	let y := U64.bit_xor(x, U64.shl(x, U_13))
+	let z := U64.bit_xor(y, U64.shr_u(y, U_7))
+	U64.bit_xor(z, U64.shl(z, U_17))
+}
+
+// Each edge stores destination, weight and the previous head of this adjacency list.
+raw let rec generate := {b, n, pos, end, state} =>
+	if (U64.eq(pos, end)) { b }
+	else {
+		let x := draw(state)
+		let y := draw(x)
+		let z := draw(y)
+		let u := vertex(U64.rem_u(x, n))
+		let v := vertex(U64.rem_u(y, n))
+		let head := WordBuf.get(b, u)
+		let b1 := WordBuf.set(b, pos, v)
+		let b2 := WordBuf.set(b1, U64.inc(pos), U64.inc(U64.rem_u(z, THOUSAND)))
+		let b3 := WordBuf.set(b2, U64.add(pos, U_TWO), head)
+		generate(WordBuf.set(b3, u, pos), n, U64.add(pos, U_THREE), end, z)
+	}
+
+raw let discover := {b, u, parent, clock} => {
+	let head := WordBuf.get(b, u)
+	let top := WordBuf.get(b, TOP)
+	let b1 := WordBuf.set(b, U64.inc(u), clock)
+	let b2 := WordBuf.set(b1, U64.add(u, U_TWO), clock)
+	let b3 := WordBuf.set(b2, U64.add(u, U_THREE), top)
+	let b4 := WordBuf.set(b3, U64.add(u, U_FOUR), parent)
+	let b5 := WordBuf.set(b4, U64.add(u, U_FIVE), head)
+	WordBuf.set(b5, TOP, u)
+}
+
+raw let lower := {b, u, value} => {
+	let pos := U64.add(u, U_TWO)
+	if (U64.lt_u(value, WordBuf.get(b, pos))) { WordBuf.set(b, pos, value) } else { b }
+}
+
+raw let rec pop_component := {b, root, u, size} => {
+	let next := WordBuf.get(b, U64.add(u, U_THREE))
+	let b1 := WordBuf.set(b, U64.inc(u), FINISHED)
+	if (U64.eq(u, root)) {
+		let b2 := WordBuf.set(b1, TOP, next)
+		let b3 := WordBuf.set(b2, COUNT, U64.inc(WordBuf.get(b2, COUNT)))
+		if (U64.lt_u(WordBuf.get(b3, LARGEST), size)) { WordBuf.set(b3, LARGEST, size) } else { b3 }
+	} else { pop_component(b1, root, next, U64.inc(size)) }
+}
+
+raw let rec tarjan := {b, root, end, u, clock} =>
+	if (U64.is_zero(u)) {
+		if (U64.eq(root, end)) { b }
+		else if (U64.is_zero(WordBuf.get(b, U64.inc(root)))) {
+			let b1 := discover(b, root, U_ZERO, U64.inc(clock))
+			tarjan(b1, U64.add(root, U_EIGHT), end, root, U64.inc(clock))
+		} else { tarjan(b, U64.add(root, U_EIGHT), end, U_ZERO, clock) }
+	} else {
+		let cursor := U64.add(u, U_FIVE)
+		let edge := WordBuf.get(b, cursor)
+		if (U64.is_zero(edge)) {
+			let parent := WordBuf.get(b, U64.add(u, U_FOUR))
+			let low := WordBuf.get(b, U64.add(u, U_TWO))
+			let b1 := if (U64.eq(low, WordBuf.get(b, U64.inc(u)))) { pop_component(b, u, WordBuf.get(b, TOP), U_ONE) } else { b }
+			let b2 := if (U64.is_zero(parent)) { b1 } else { lower(b1, parent, low) }
+			tarjan(b2, root, end, parent, clock)
+		} else {
+			let v := WordBuf.get(b, edge)
+			let index := WordBuf.get(b, U64.inc(v))
+			let b1 := WordBuf.set(b, cursor, WordBuf.get(b, U64.add(edge, U_TWO)))
+			if (U64.is_zero(index)) {
+				let b2 := discover(b1, v, u, U64.inc(clock))
+				tarjan(b2, root, end, v, U64.inc(clock))
+			} else { tarjan(lower(b1, u, index), root, end, u, clock) }
+		}
+	}
+
+// A heap key packs a 32-bit distance above a 32-bit vertex offset.
+raw let rec sift_up := {b, base, i, key} => {
+	let parent := U64.shr_u(i, U_ONE)
+	let prev := WordBuf.get(b, U64.add(base, parent))
+	if (U64.lt_u(U_ONE, i) && U64.lt_u(key, prev)) {
+		let b1 := WordBuf.set(b, U64.add(base, i), prev)
+		sift_up(b1, base, parent, key)
+	} else { WordBuf.set(b, U64.add(base, i), key) }
+}
+
+raw let rec sift_down := {b, base, size, i, key} => {
+	let left := U64.shl(i, U_ONE)
+	if (U64.lt_u(size, left)) { WordBuf.set(b, U64.add(base, i), key) }
+	else {
+		let pos := U64.add(base, left)
+		let right_smaller := U64.lt_u(left, size) && U64.lt_u(WordBuf.get(b, U64.inc(pos)), WordBuf.get(b, pos))
+		let child := if (right_smaller) { U64.inc(left) } else { left }
+		let value := WordBuf.get(b, U64.add(base, child))
+		if (U64.lt_u(value, key)) {
+			let b1 := WordBuf.set(b, U64.add(base, i), value)
+			sift_down(b1, base, size, child, key)
+		} else { WordBuf.set(b, U64.add(base, i), key) }
+	}
+}
+
+raw let rec relax := {b, base, edge, d} =>
+	if (U64.is_zero(edge)) { b }
+	else {
+		let v := WordBuf.get(b, edge)
+		let dist := U64.add(d, WordBuf.get(b, U64.inc(edge)))
+		let next := WordBuf.get(b, U64.add(edge, U_TWO))
+		let pos := U64.add(v, U_SIX)
+		let old := WordBuf.get(b, pos)
+		if (U64.is_zero(old) || U64.lt_u(U64.inc(dist), old)) {
+			let size := U64.inc(WordBuf.get(b, HEAP_SIZE))
+			let b1 := WordBuf.set(b, pos, U64.inc(dist))
+			let b2 := WordBuf.set(b1, HEAP_SIZE, size)
+			let b3 := sift_up(b2, base, size, U64.bit_or(U64.shl(dist, U_32), v))
+			relax(b3, base, next, d)
+		} else { relax(b, base, next, d) }
+	}
+
+raw let rec dijkstra := {b, base, reachable, sum} => {
+	let size := WordBuf.get(b, HEAP_SIZE)
+	if (U64.is_zero(size)) {
+		raw_str_concat([u64_to_str_go(WordBuf.get(b, COUNT), []), " ", u64_to_str_go(WordBuf.get(b, LARGEST), []), " ",
+			u64_to_str_go(reachable, []), " ", hex16_go(16, sum, []), [10]])
+	} else {
+		let key := WordBuf.get(b, U64.inc(base))
+		let u := U64.bit_and(key, MASK32)
+		let d := U64.shr_u(key, U_32)
+		let last := WordBuf.get(b, U64.add(base, size))
+		let b1 := WordBuf.set(b, HEAP_SIZE, U64.sub(size, U_ONE))
+		let b2 := sift_down(b1, base, U64.sub(size, U_ONE), U_ONE, last)
+		if (U64.eq(WordBuf.get(b2, U64.add(u, U_SIX)), U64.inc(d))) {
+			let b3 := relax(b2, base, WordBuf.get(b2, u), d)
+			dijkstra(b3, base, U64.inc(reachable), U64.add(sum, d))
+		} else { dijkstra(b2, base, reachable, sum) }
+	}
+}
+
+raw solve := {arg} => {
+	let n := parse_u64(arg, U_ZERO)
+	let edges := vertex(n)
+	let base := U64.add(edges, U64.mul(n, U_NINE))
+	let words := U64.add(U64.add(base, U64.mul(n, U_THREE)), U_TWO)
+	WordBuf.with_zeros(words, {b} => {
+		let b1 := generate(b, n, edges, base, u64_hex("123456789abcdef0"))
+		let b2 := tarjan(b1, vertex(U_ZERO), edges, U_ZERO, U_ZERO)
+		let b3 := WordBuf.set(b2, U64.add(vertex(U_ZERO), U_SIX), U_ONE)
+		let b4 := WordBuf.set(b3, HEAP_SIZE, U_ONE)
+		let b5 := WordBuf.set(b4, U64.inc(base), vertex(U_ZERO))
+		dijkstra(b5, base, U_ZERO, U_ZERO)
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "2000" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

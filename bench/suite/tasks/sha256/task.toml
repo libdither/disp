@@ -1,0 +1,16 @@
+id = "sha256"
+name = "sha256"
+category = "crypto"
+kind = "runtime"
+optional = true
+compare_mode = "exact"
+default_arg = "64"
+
+[workloads]
+smoke = { arg = "64", expected_sha256 = "5420e4c3badc3a46c5a0ef415ba64ffd569b3e79ad7b42aec630cee71833981a" }
+bench = { arg = "4096", expected_sha256 = "755d112aaa27f11fd1cc514d6251350d4df3d7ee4fb3200ade1442dd81ee947d" }
+heavy = { arg = "16384" }
+
+[scaling]
+args = ["1", "16", "64"]
+min_output_distinct = 3
