@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-31T07:44:51.405Z",
-  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (17 languages, 23,848 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
+  "generatedAt": "2026-12-31T19:18:32.048Z",
+  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (34 languages, 40,284 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
       "memFloorMb": 16,
@@ -9,16 +9,16 @@
       "gzMaxB": 4000,
       "timeSpanX": 100,
       "taskBestSec": {
-        "binarytrees": 0.0036,
-        "fannkuchredux": 0.0164,
-        "fasta": 0.0041,
-        "knucleotide": 0.0336,
-        "mandelbrot": 0.0071,
-        "nbody": 0.0008,
-        "pidigits": 0.0058,
-        "regexredux": 0.0105,
-        "revcomp": 0.0051,
-        "spectralnorm": 0.0084
+        "binarytrees": 0.0029,
+        "fannkuchredux": 0.0035,
+        "fasta": 0.003,
+        "knucleotide": 0.0195,
+        "mandelbrot": 0.0039,
+        "nbody": 0.0005,
+        "pidigits": 0.0042,
+        "regexredux": 0.0076,
+        "revcomp": 0.0043,
+        "spectralnorm": 0.0082
       }
     },
     "d2": {
@@ -42,10 +42,10 @@
       "memMaxMb": 800,
       "timeSpanX": 100,
       "taskBestMs": {
-        "lru": 2.29,
-        "merkletrees": 2.77,
-        "coro": 2.21,
-        "json_serde": 4.12
+        "lru": 2.6,
+        "merkletrees": 2.66,
+        "coro": 3.9,
+        "json_serde": 2.76
       },
       "plbNodeMs": {}
     },
@@ -302,10 +302,10 @@
     {
       "key": "helloworld",
       "mode": "x86-64 ELF64 (bench/suite verified)",
-      "startupMs": 1.05,
-      "minRamMb": 0.65,
+      "startupMs": 0.9,
+      "minRamMb": 0.62,
       "sourceFile": "bench/helloworld.disp",
-      "note": "Direct local bench/suite measurement on baremetal-x86_64 (23,848 total suite trials)."
+      "note": "Direct local bench/suite measurement on baremetal-x86_64 (40,284 total suite trials)."
     }
   ],
   "dispNativeElf": [
@@ -315,15 +315,15 @@
       "category": "startup",
       "isClbg": false,
       "sourceFile": "bench/helloworld.disp",
-      "medianMs": 1.298,
-      "cMedianMs": 0.81,
-      "ratioVsC": 1.605,
+      "medianMs": 1.788,
+      "cMedianMs": 1.15,
+      "ratioVsC": 1.555,
       "ratio95": [
-        1.26,
-        1.78
+        1,
+        2.16
       ],
-      "compileMs": 23740.7,
-      "maxRssMb": 0.65,
+      "compileMs": 17663.1,
+      "maxRssMb": 0.62,
       "dispGzBytes": 281,
       "elfBytes": 62247,
       "track": "verified"
@@ -334,15 +334,15 @@
       "category": "allocation",
       "isClbg": true,
       "sourceFile": "bench/clbg/binarytrees.disp",
-      "medianMs": 8.585,
-      "cMedianMs": 28.24,
-      "ratioVsC": 0.304,
+      "medianMs": 5.161,
+      "cMedianMs": 13.55,
+      "ratioVsC": 0.381,
       "ratio95": [
-        0.26,
-        0.35
+        0.35,
+        0.43
       ],
-      "compileMs": 5628.9,
-      "maxRssMb": 1.12,
+      "compileMs": 3585.2,
+      "maxRssMb": 1.25,
       "dispGzBytes": 717,
       "elfBytes": 83881,
       "track": "strict-algo"
@@ -352,18 +352,18 @@
       "name": "fannkuch-redux",
       "category": "numeric",
       "isClbg": true,
-      "sourceFile": "bench/clbg/fannkuchredux.disp",
-      "medianMs": 85.466,
-      "cMedianMs": 19.88,
-      "ratioVsC": 4.299,
+      "sourceFile": "bench/suite/impls/disp/fannkuchredux/strict-algo/main.disp",
+      "medianMs": 13249.768,
+      "cMedianMs": 15.74,
+      "ratioVsC": 841.73,
       "ratio95": [
-        2,
-        5.5
+        787.15,
+        903.67
       ],
-      "compileMs": 9955.6,
-      "maxRssMb": 1.12,
-      "dispGzBytes": 991,
-      "elfBytes": 108316,
+      "compileMs": 14247.8,
+      "maxRssMb": 117.02,
+      "dispGzBytes": 1068,
+      "elfBytes": 148040,
       "track": "strict-algo"
     },
     {
@@ -372,14 +372,14 @@
       "category": "text-io",
       "isClbg": true,
       "sourceFile": "bench/clbg/fasta.disp",
-      "medianMs": 29.764,
-      "cMedianMs": 13.56,
-      "ratioVsC": 2.196,
+      "medianMs": 12.411,
+      "cMedianMs": 12.52,
+      "ratioVsC": 0.991,
       "ratio95": [
-        1.01,
-        3.42
+        0.93,
+        1.24
       ],
-      "compileMs": 16355,
+      "compileMs": 8908.2,
       "maxRssMb": 2.25,
       "dispGzBytes": 1274,
       "elfBytes": 120204,
@@ -390,18 +390,18 @@
       "name": "k-nucleotide",
       "category": "text-io",
       "isClbg": true,
-      "sourceFile": "bench/clbg/knucleotide.disp",
-      "medianMs": 69.997,
-      "cMedianMs": 41.91,
-      "ratioVsC": 1.67,
+      "sourceFile": "bench/suite/impls/disp/knucleotide/strict-algo/main.disp",
+      "medianMs": 53.982,
+      "cMedianMs": 42.23,
+      "ratioVsC": 1.278,
       "ratio95": [
-        1.3,
-        1.86
+        1.01,
+        1.54
       ],
-      "compileMs": 41161.5,
-      "maxRssMb": 14.05,
-      "dispGzBytes": 1992,
-      "elfBytes": 199682,
+      "compileMs": 26682.7,
+      "maxRssMb": 10.02,
+      "dispGzBytes": 2319,
+      "elfBytes": 147523,
       "track": "strict-algo"
     },
     {
@@ -410,15 +410,15 @@
       "category": "numeric",
       "isClbg": true,
       "sourceFile": "bench/clbg/mandelbrot.disp",
-      "medianMs": 34.083,
-      "cMedianMs": 11.68,
-      "ratioVsC": 2.919,
+      "medianMs": 31.145,
+      "cMedianMs": 10.39,
+      "ratioVsC": 2.998,
       "ratio95": [
-        2.01,
-        3.13
+        2.27,
+        3.55
       ],
-      "compileMs": 18233,
-      "maxRssMb": 1.38,
+      "compileMs": 11656.8,
+      "maxRssMb": 1.5,
       "dispGzBytes": 892,
       "elfBytes": 133014,
       "track": "strict-algo"
@@ -428,18 +428,18 @@
       "name": "n-body",
       "category": "numeric",
       "isClbg": true,
-      "sourceFile": "bench/clbg/nbody.disp",
-      "medianMs": 6.189,
-      "cMedianMs": 1.38,
-      "ratioVsC": 4.474,
+      "sourceFile": "bench/suite/impls/disp/nbody/strict-algo/main.disp",
+      "medianMs": 5.332,
+      "cMedianMs": 1.09,
+      "ratioVsC": 4.885,
       "ratio95": [
-        1.88,
-        6.54
+        3.41,
+        5.53
       ],
-      "compileMs": 18102.3,
-      "maxRssMb": 1.27,
-      "dispGzBytes": 1711,
-      "elfBytes": 163213,
+      "compileMs": 11771,
+      "maxRssMb": 1.4,
+      "dispGzBytes": 1717,
+      "elfBytes": 163530,
       "track": "strict-algo"
     },
     {
@@ -447,18 +447,18 @@
       "name": "pidigits",
       "category": "numeric",
       "isClbg": true,
-      "sourceFile": "bench/clbg/pidigits.disp",
-      "medianMs": 164.994,
-      "cMedianMs": 12.37,
-      "ratioVsC": 13.343,
+      "sourceFile": "bench/suite/impls/disp/pidigits/strict-algo/main.disp",
+      "medianMs": 119.496,
+      "cMedianMs": 11.35,
+      "ratioVsC": 10.529,
       "ratio95": [
-        10.82,
-        13.95
+        9.19,
+        10.87
       ],
-      "compileMs": 16962.6,
-      "maxRssMb": 1.38,
-      "dispGzBytes": 1195,
-      "elfBytes": 136644,
+      "compileMs": 16132.7,
+      "maxRssMb": 1.5,
+      "dispGzBytes": 1342,
+      "elfBytes": 137375,
       "track": "strict-algo"
     },
     {
@@ -466,18 +466,18 @@
       "name": "regex-redux",
       "category": "text-io",
       "isClbg": true,
-      "sourceFile": "bench/clbg/regexredux.disp",
-      "medianMs": 30.074,
-      "cMedianMs": 6.98,
-      "ratioVsC": 4.309,
+      "sourceFile": "bench/suite/impls/disp/regexredux/strict-algo/main.disp",
+      "medianMs": 29.084,
+      "cMedianMs": 6.93,
+      "ratioVsC": 4.196,
       "ratio95": [
-        4.1,
-        4.47
+        4,
+        4.26
       ],
-      "compileMs": 22487.9,
+      "compileMs": 29589.5,
       "maxRssMb": 2.75,
-      "dispGzBytes": 1965,
-      "elfBytes": 134484,
+      "dispGzBytes": 2141,
+      "elfBytes": 137592,
       "track": "strict-algo"
     },
     {
@@ -485,18 +485,18 @@
       "name": "reverse-complement",
       "category": "text-io",
       "isClbg": true,
-      "sourceFile": "bench/clbg/revcomp.disp",
-      "medianMs": 22.809,
-      "cMedianMs": 7.43,
-      "ratioVsC": 3.068,
+      "sourceFile": "bench/suite/impls/disp/revcomp/strict-algo/main.disp",
+      "medianMs": 14.156,
+      "cMedianMs": 3.38,
+      "ratioVsC": 4.191,
       "ratio95": [
-        1.56,
-        5.03
+        3.77,
+        5.63
       ],
-      "compileMs": 13472.2,
-      "maxRssMb": 3,
-      "dispGzBytes": 961,
-      "elfBytes": 101669,
+      "compileMs": 11144.3,
+      "maxRssMb": 3.12,
+      "dispGzBytes": 1052,
+      "elfBytes": 105354,
       "track": "strict-algo"
     },
     {
@@ -504,18 +504,18 @@
       "name": "spectral-norm",
       "category": "numeric",
       "isClbg": true,
-      "sourceFile": "bench/clbg/spectralnorm.disp",
-      "medianMs": 44.397,
-      "cMedianMs": 15.42,
-      "ratioVsC": 2.879,
+      "sourceFile": "bench/suite/impls/disp/spectralnorm/strict-algo/main.disp",
+      "medianMs": 32.156,
+      "cMedianMs": 11.83,
+      "ratioVsC": 2.718,
       "ratio95": [
-        2.8,
-        3.41
+        1.84,
+        2.83
       ],
-      "compileMs": 19221.8,
-      "maxRssMb": 1.26,
-      "dispGzBytes": 782,
-      "elfBytes": 148816,
+      "compileMs": 9580.7,
+      "maxRssMb": 1.38,
+      "dispGzBytes": 790,
+      "elfBytes": 149003,
       "track": "strict-algo"
     },
     {
@@ -524,14 +524,14 @@
       "category": "realworld",
       "isClbg": false,
       "sourceFile": "bench/suite/impls/disp/lru/strict-algo/main.disp",
-      "medianMs": 4.53,
-      "cMedianMs": 1.54,
-      "ratioVsC": 2.938,
+      "medianMs": 4.09,
+      "cMedianMs": 1.43,
+      "ratioVsC": 2.87,
       "ratio95": [
-        2.64,
-        3.21
+        2.4,
+        3.13
       ],
-      "compileMs": 5212.4,
+      "compileMs": 4097,
       "maxRssMb": 1.12,
       "dispGzBytes": 2069,
       "elfBytes": 104644,
@@ -543,14 +543,14 @@
       "category": "realworld",
       "isClbg": false,
       "sourceFile": "bench/suite/impls/disp/merkletrees/strict-algo/main.disp",
-      "medianMs": 6.497,
-      "cMedianMs": 3.09,
-      "ratioVsC": 2.103,
+      "medianMs": 6.225,
+      "cMedianMs": 2.81,
+      "ratioVsC": 2.216,
       "ratio95": [
-        1.94,
-        2.23
+        1.9,
+        2.5
       ],
-      "compileMs": 4305.4,
+      "compileMs": 6074.4,
       "maxRssMb": 4.12,
       "dispGzBytes": 1503,
       "elfBytes": 98795,
@@ -562,14 +562,14 @@
       "category": "realworld",
       "isClbg": false,
       "sourceFile": "bench/suite/impls/disp/coro/strict-algo/main.disp",
-      "medianMs": 23.455,
-      "cMedianMs": 7.96,
-      "ratioVsC": 2.947,
+      "medianMs": 11.041,
+      "cMedianMs": 3.73,
+      "ratioVsC": 2.963,
       "ratio95": [
-        2.06,
-        6.42
+        2.71,
+        3.57
       ],
-      "compileMs": 5584.9,
+      "compileMs": 2831.7,
       "maxRssMb": 1.38,
       "dispGzBytes": 923,
       "elfBytes": 90630,
@@ -581,15 +581,15 @@
       "category": "realworld",
       "isClbg": false,
       "sourceFile": "bench/suite/impls/disp/json_serde/strict-algo/main.disp",
-      "medianMs": 31.124,
-      "cMedianMs": 8.37,
-      "ratioVsC": 3.717,
+      "medianMs": 31.213,
+      "cMedianMs": 7.95,
+      "ratioVsC": 3.925,
       "ratio95": [
-        3.32,
-        4.32
+        3.13,
+        6.23
       ],
-      "compileMs": 10984.6,
-      "maxRssMb": 5.9,
+      "compileMs": 15621.7,
+      "maxRssMb": 6.02,
       "dispGzBytes": 4714,
       "elfBytes": 156344,
       "track": "strict-algo"
@@ -695,7 +695,7 @@
       {
         "task": "json",
         "langId": "c",
-        "langLabel": "C (gcc/clang/tcc)",
+        "langLabel": "C (gcc/clang/zig)",
         "framework": "libreactor-server",
         "rps": 3118331,
         "latAvgMs": 0.15,
@@ -705,7 +705,7 @@
       {
         "task": "fortune",
         "langId": "c",
-        "langLabel": "C (gcc/clang/tcc)",
+        "langLabel": "C (gcc/clang/zig)",
         "framework": "h2o",
         "rps": 1226814,
         "latAvgMs": 0.41,
@@ -715,7 +715,7 @@
       {
         "task": "db",
         "langId": "c",
-        "langLabel": "C (gcc/clang/tcc)",
+        "langLabel": "C (gcc/clang/zig)",
         "framework": "h2o",
         "rps": 1348681,
         "latAvgMs": 0.38,
@@ -725,7 +725,7 @@
       {
         "task": "json",
         "langId": "cpp",
-        "langLabel": "C++ (g++)",
+        "langLabel": "C++ (g++/clang++)",
         "framework": "ffead-cpp-v-picov",
         "rps": 2857765,
         "latAvgMs": 0.17,
@@ -735,7 +735,7 @@
       {
         "task": "fortune",
         "langId": "cpp",
-        "langLabel": "C++ (g++)",
+        "langLabel": "C++ (g++/clang++)",
         "framework": "lithium-postgres",
         "rps": 1073846,
         "latAvgMs": 7.36,
@@ -745,7 +745,7 @@
       {
         "task": "db",
         "langId": "cpp",
-        "langLabel": "C++ (g++)",
+        "langLabel": "C++ (g++/clang++)",
         "framework": "lithium-postgres",
         "rps": 1040676,
         "latAvgMs": 21.95,
@@ -1205,7 +1205,7 @@
       {
         "task": "json",
         "langId": "javascript",
-        "langLabel": "JavaScript (V8)",
+        "langLabel": "JavaScript (V8/Bun)",
         "framework": "just",
         "rps": 2868205,
         "latAvgMs": 1.34,
@@ -1215,7 +1215,7 @@
       {
         "task": "fortune",
         "langId": "javascript",
-        "langLabel": "JavaScript (V8)",
+        "langLabel": "JavaScript (V8/Bun)",
         "framework": "just",
         "rps": 982024,
         "latAvgMs": 1.66,
@@ -1225,7 +1225,7 @@
       {
         "task": "db",
         "langId": "javascript",
-        "langLabel": "JavaScript (V8)",
+        "langLabel": "JavaScript (V8/Bun)",
         "framework": "just",
         "rps": 1289247,
         "latAvgMs": 1.6,

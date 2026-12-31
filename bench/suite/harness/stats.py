@@ -1340,6 +1340,20 @@ def summarize_campaign(
 
         noise = compute_noise_decomposition(rows)
         pmu_medians = _summarize_pmu(rows)
+        lat_rows = [r["latency_stats"] for r in rows if isinstance(r.get("latency_stats"), dict)]
+        latency_stats: dict[str, float] | None = None
+        if lat_rows:
+            lat_acc: dict[str, float] = {}
+            for lk in ("p50_us", "p95_us", "p99_us", "req_per_sec"):
+                lvs = [
+                    float(d[lk])
+                    for d in lat_rows
+                    if d.get(lk) is not None and math.isfinite(float(d[lk]))
+                ]
+                if lvs:
+                    lat_acc[lk] = round(_median(lvs), 3)
+            if lat_acc:
+                latency_stats = lat_acc
         track = sample0.get("track") or (cell_id.split(":")[4] if cell_id.count(":") >= 4 else "")
         variant = sample0.get("variant") or (cell_id.split(":")[5] if cell_id.count(":") >= 5 else "")
         ambiguity = compute_ambiguity_budget(rows, track, med_ms, noise, pmu_medians)
@@ -1380,6 +1394,7 @@ def summarize_campaign(
             "cgroup_peak_mb": round(_median(cg_vals), 3) if cg_vals else None,
             "cpu_ms": round(_median(cpu_vals), 6) if cpu_vals else None,
             "pmu_medians": pmu_medians,
+            **({"latency_stats": latency_stats} if latency_stats else {}),
             "ambiguity": ambiguity,
             "intra_block_cv": noise["intra_block_cv"],
             "inter_block_cv": noise["inter_block_cv"],

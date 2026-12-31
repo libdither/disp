@@ -567,8 +567,8 @@ interface LangMeta {
 const VALID_FAMILIES = new Set<FamilyId>(["disp", "verified", "systems", "functional", "compiled-gc", "jit", "scripting"])
 
 const LANG_META: LangMeta[] = [
-  { id: "c", label: "C (gcc/clang/tcc)", family: "systems", assuranceNote: "Manual memory, signed-int & pointer UB allowed (GCC/Clang/TCC)", suiteLang: "c", tfbLangs: ["C"] },
-  { id: "cpp", label: "C++ (g++)", family: "systems", assuranceNote: "Manual/RAII memory, UB allowed (G++/Clang++)", suiteLang: "cpp", tfbLangs: ["C++"] },
+  { id: "c", label: "C (gcc/clang/zig)", family: "systems", assuranceNote: "Manual memory, signed-int & pointer UB allowed (GCC/Clang/Zig cc/TCC)", suiteLang: "c", tfbLangs: ["C"] },
+  { id: "cpp", label: "C++ (g++/clang++)", family: "systems", assuranceNote: "Manual/RAII memory, UB allowed (G++/Clang++/Zig c++)", suiteLang: "cpp", tfbLangs: ["C++"] },
   { id: "zig", label: "Zig", family: "systems", assuranceNote: "Manual memory with optional ReleaseSafe bounds/overflow traps vs. ReleaseFast", suiteLang: "zig", tfbLangs: ["Zig"] },
   { id: "rust", label: "Rust", family: "systems", assuranceNote: "Ownership + data-race safe (unsafe blocks & FFI variants scored lower)", suiteLang: "rust", tfbLangs: ["Rust"] },
   { id: "go", label: "Go", family: "compiled-gc", assuranceNote: "Memory-safe GC, static types, goroutines (data races unchecked)", suiteLang: "go", tfbLangs: ["Go"] },
@@ -585,7 +585,7 @@ const LANG_META: LangMeta[] = [
   { id: "d", label: "D (LDC/DMD)", family: "systems", assuranceNote: "Optional GC + @safe subset (manual/unsafe profiles scored lower)", suiteLang: "d", tfbLangs: ["D"] },
   { id: "julia", label: "Julia", family: "jit", assuranceNote: "Memory-safe GC, dynamic dispatch + LLVM JIT", suiteLang: "julia", tfbLangs: ["Julia"] },
   { id: "elixir", label: "Elixir (BEAM)", family: "functional", assuranceNote: "Memory-safe isolated actors, preemptive BEAM VM", suiteLang: "elixir", tfbLangs: ["Elixir"] },
-  { id: "javascript", label: "JavaScript (V8)", family: "jit", assuranceNote: "Memory-safe GC, dynamic JS + V8 speculative JIT", suiteLang: "node", tfbLangs: ["JavaScript"] },
+  { id: "javascript", label: "JavaScript (V8/Bun)", family: "jit", assuranceNote: "Memory-safe GC, dynamic JS + V8/Bun/Deno/QuickJS runtimes", suiteLang: "node", tfbLangs: ["JavaScript"] },
   { id: "typescript", label: "TypeScript", family: "jit", assuranceNote: "Erased static types over JS/Deno/Bun runtime", suiteLang: "typescript", tfbLangs: ["TypeScript"] },
   { id: "lua", label: "Lua / LuaJIT", family: "scripting", assuranceNote: "Memory-safe GC, small embeddable interpreter / tracing JIT", suiteLang: "lua", tfbLangs: ["Lua"] },
   { id: "php", label: "PHP", family: "scripting", assuranceNote: "Memory-safe, dynamic scripting + OPcache JIT", suiteLang: "php", tfbLangs: ["PHP"] },
@@ -1330,12 +1330,10 @@ function loadLocalSuite() {
               }
             : {}),
           hv,
-          ...(s.sourceFile ? { codeUrl: `${DISP_GITHUB_BLOB}/${s.sourceFile}`, sourceFile: s.sourceFile } : {}),
+          ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
           provenance: {
             kind: "local",
             label: `${s.backendLabel} (${s.profile})`,
-            cellId: s.id,
-            ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
           },
         })
       }
@@ -1556,12 +1554,10 @@ function loadLocalSuite() {
               }
             : {}),
           hv,
-          ...(s.sourceFile ? { codeUrl: `${DISP_GITHUB_BLOB}/${s.sourceFile}`, sourceFile: s.sourceFile } : {}),
+          ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
           provenance: {
             kind: "local",
             label: `${s.backendLabel} (${s.profile})`,
-            cellId: s.id,
-            ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
           },
         })
       }
@@ -1772,7 +1768,6 @@ function loadLocalSuite() {
         provenance: {
           kind: "local",
           label: `${r.label} (${block.metric === "cpu_ms" ? "CPU ms" : "wall ms"})`,
-          cellId: `${spec.key}:${r.lang}:${r.backend}:${r.profile}:N=${maxN}`,
         },
       })
     }
@@ -2265,7 +2260,7 @@ async function loadD2TechEmpower() {
           latMaxMs: +e.latMaxMs.toFixed(2),
           hv,
           codeUrl,
-          provenance: { kind: "external", label: `TFB · ${e.framework}`, url: taskUrl, taskUrl },
+          provenance: { kind: "external", label: `TFB · ${e.framework}`, url: taskUrl },
         })
       }
     }

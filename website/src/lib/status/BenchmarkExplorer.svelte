@@ -294,7 +294,13 @@
 
   function openVariantCode(bm: BenchmarkTaskMeta, r: BenchmarkVariantRow) {
     onPinLang(r.langId)
-    const codeUrl = r.codeUrl ?? (r.provenance.kind === 'external' ? r.provenance.url : undefined)
+    const codeUrl =
+      r.codeUrl ??
+      (r.sourceFile
+        ? `https://github.com/libdither/disp/blob/main/${r.sourceFile}`
+        : r.provenance.kind === 'external'
+          ? r.provenance.url
+          : undefined)
     onOpenCode({
       title: bm.name,
       langId: r.langId,
