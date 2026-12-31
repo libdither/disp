@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.021,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 31,
+      "summary": "Long cannot represent the unsigned verified count 2^64-1 at D=63. The required full tree is already beyond JVM addressability at that depth."
+    }
+  ],
+  "rationale": "The ULong operations implement the required wrapping hashes and rotation. The root retains both subtrees, and the separate verification checks child results and recomputes each internal hash.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "3086a902a24dddc4a9261b94d33c760680d0fd4a9330b97e1eb205b7daa6f4ac"
+}

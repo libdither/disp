@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:fsharp:fsharp:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The F# revcomp implementation handles raw stdin bytes cleanly, preserves header lines and exact line endings verbatim, strips CR/LF from sequence lines, maps all 16 IUB codes case-insensitively to uppercase complements via a 256-byte lookup table, and outputs reversed 60-byte-wrapped lines matching the oracle on empty, single-line, and CRLF edge inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "fsharp",
+  "profile": "opt",
+  "source_sha256": "d6be309b38d3552f154178773a4b2928efdd65ea19d2f4d7cf3b8a475ad620fb"
+}

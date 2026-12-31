@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:perl:perl:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The byte scan discards header suffixes only on LF-terminated lines, and the per-pattern positions enforce non-overlap. Each pass consumes exactly its matched width, alternating two scalars and preserving unmatched delimiters.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "perl",
+  "profile": "opt",
+  "source_sha256": "ce14635df9ee2bf8f798b7f354e741e5fbae51624f587ca858dd33d9310de917"
+}

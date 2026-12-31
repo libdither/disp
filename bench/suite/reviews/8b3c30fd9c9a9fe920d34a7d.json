@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:ada:gnat:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.96,
+    "edge_cases": 0.84,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 145,
+      "summary": "At N=25,000,000 the last 24 million items alone each need at least 92 bytes. Appending them exceeds GNAT's 2,147,483,647-byte Unbounded_String length limit."
+    }
+  ],
+  "rationale": "The preorder subtree boundaries preserve key order and count each value once. Parsing only the generated JSON subset is sufficient here. The entire document must fit a Natural-indexed string before parsing starts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "d41297b64b6feed2ec0febd051b71f9560ef35d3d881e67e7fc750da32ac3e60"
+}

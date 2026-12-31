@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:ada:gnat:opt:strict-algo",
+  "p_defect": 0.19,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.16,
+    "numeric_overflow_fp": 0.09,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 13,
+      "summary": "The local row exceeds 8 MiB at N=67,108,865 if placed on a conventional 8 MiB stack."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 13,
+      "summary": "For N=2,147,483,641 the addition N+7 overflows Integer before division even though the byte width fits."
+    }
+  ],
+  "rationale": "The implementation checks 50 states beginning at c, clears each row and sets only the bits used by the image. The GNAT flags disable contraction. The local buffer and its width expression become problematic for extremely large dimensions.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "d42be1e4b56121ecfd8bac07945f7a9cac71668cdbd9417e309a935f0d2e5000"
+}

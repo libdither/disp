@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.25,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.22,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "With 31 zeros followed by 10 the 32-character field selects N=1 instead of 10, giving a different norm."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 39,
+      "summary": "For N=1,518,500,251 the largest k*(k+1) exceeds signed integer(8) before division, even though the triangular number fits."
+    }
+  ],
+  "rationale": "The zero-based dummy arrays and merge select the correct denominator for both orientations. Sequential reductions and disabled contraction match the oracle, subject to argument truncation and a remote product limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "bcc03628d19134a3e45b5d63815260c71c7a816c238e5c36e8ddcd66b28d8afb"
+}

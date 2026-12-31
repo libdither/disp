@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.29,
+  "confidence": 0.995,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.29,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 66,
+      "summary": "At term k = 2147483648 the UInt32 expression 2 * k + 1 traps. A request for 2147483648 digits must reach at least this term because each term emits at most one digit."
+    }
+  ],
+  "rationale": "The signed limb arithmetic has room for carries, and comparing the remainder plus num against den correctly tests whether the two quotients agree. The implementation pads the last line properly. Its fixed-width term multiplier bounds the otherwise arbitrary-precision spigot.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "ea895ed9d634932657b3097752fc860c8206fdc33303dcaa8d0aa131b489bfe6"
+}

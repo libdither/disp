@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:odin:odin:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 39,
+      "summary": "Discards the parse_int ok flag, so an empty or malformed argv[1] silently becomes n = 0 (clamped to 6) instead of defaulting to 10 or failing."
+    }
+  ],
+  "rationale": "Recursively allocates, checks, and frees binary trees using defer release, 64-bit i64 counters, and exact CLBG tab-space formatting. Memory management and depth iteration match the spec cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "eb2f814e7e86965a081331fbfaf55a7d289242d53301f39cce52b2450be64b7b"
+}

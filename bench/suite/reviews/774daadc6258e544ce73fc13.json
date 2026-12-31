@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "Empty argv[1] raises PARSE-ERROR in parse-integer instead of falling back to default 2000."
+    }
+  ],
+  "rationale": "Implements a 512-slot direct-mapped table and doubly-linked MRU/LRU list with exact 64-bit unsigned LCG state, bit extraction, eviction, and FNV-1a checksum updates. All detach/push-front boundary transitions (empty, single-node, head, tail) are sound.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "886864a43fad93f5abe6c58c9555482d8178be5281bc435dfd71421b39b89464"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:ada:gnat:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Complement lookup covers all 256 Character values with the exact IUB mapping, echoes headers verbatim (including CRLF or missing trailing newline), strips CR/LF from sequences, and writes 60-character wrapped reverse complements cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "2f25f17bdf96434b6c9dae264d7f3d5aaf767381566d3a3e1c4fba296961994f"
+}

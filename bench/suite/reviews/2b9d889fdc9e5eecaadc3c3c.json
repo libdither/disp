@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 23,
+      "summary": "For N = 9007199254740994, step++ stops advancing at 2^53 and the loop never terminates. Conversion to BigInt inside the loop cannot recover the missing step."
+    }
+  ],
+  "rationale": "The linked indices, explicit undefined checks, and bigint masks preserve recency, zero values and the required checksum. The operation counter uses Number even though the per-step value calculation uses bigint.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "b2a032519671d96c3675e9a2d742bb19c819180395e95c9673f126c031af9c05"
+}

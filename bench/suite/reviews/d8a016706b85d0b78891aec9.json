@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:ada:gnat:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "Pools uses 32-bit Positive indices, raising Constraint_Error if stretch tree node count exceeds 2^31-1 (N >= 30)."
+    }
+  ],
+  "rationale": "The Ada implementation allocates and recursively checks binary trees in a controlled vector pool, matching the CLBG depth schedule, tab-space formatting, and release lifecycle. Only unreachable depths (N >= 30, >2^31 nodes) would exceed Positive index bounds.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "239faca19a46dde9b841541c251864cc8e25446bc7d2a0344b9fd19bcc578f62"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "`modulus = 4 ** query.length` stores rolling 2-bit k-mers in JS `number`, which is exact for all five fixed queries (max 38-bit intermediate < 2^53) but would lose precision if generalized to k >= 26."
+    }
+  ],
+  "rationale": "Section `>THREE` extraction, 1-mer/2-mer direct arrays, 36-bit exact rolling k-mer keys, `BigInt` half-up percentage formatting (immune to overflow), and lexicographic tie-breaking match the oracle exactly. Input bytes are never mutated across `BENCH_ITERS` repeats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "7de72f2fc072b8171213a96d4f2ee2724c12ac9b8be37802875dd6e3ef9b5066"
+}

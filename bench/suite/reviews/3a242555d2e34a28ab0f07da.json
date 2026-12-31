@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.44,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.44,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 38,
+      "summary": "The increment must reach 21! for N=21, exceeding the declared 64-bit SBCL fixnum range long before completion."
+    }
+  ],
+  "rationale": "The prefix rotations, reversal bounds and parity agree with the oracle, including N=1 and N=2. Counting every permutation in a fixnum introduces an eventual range failure even though only parity is needed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "8f7d1b5c3fee111b2e2d490baed6b05455bcb8047b9fca215d16423e56425413"
+}

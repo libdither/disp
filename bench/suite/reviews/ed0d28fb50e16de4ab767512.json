@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 66,
+      "summary": "`k` is a 32-bit `UInt32` (line 61), so `2 * k + 1` traps on overflow if `k >= 2^31` (corresponding to ~6.4e8 digits, infeasible in quadratic time)."
+    }
+  ],
+  "rationale": "The pure-Swift base-2^32 signed `Integer` preserves canonical zero normalization, performs exact Int64 carry/borrow arithmetic with arithmetic right shift (even at the -2^32 extreme), and avoids C-FFI/libgmp. The remainder check `r3 + num < den` is mathematically equivalent to `d3 == d4`, and output padding matches the oracle for all N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "ea895ed9d634932657b3097752fc860c8206fdc33303dcaa8d0aa131b489bfe6"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Header/newline stripping, the 3-bit-per-base rolling window matcher with per-variant `nextAllowed` non-overlap tracking (exhaustively verified exact across all 4^8 8-mers), and all five zero-FFI byte substitution passes match the oracle exactly. The ping-pong buffer size `Math.ceil(ilen * 1.5)` is mathematically sufficient because `sub3` is the only expanding pass (max 3/2x growth) and `input` is never mutated.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "e121e86e1db372c4595c563b2a670efde749f6cb51b37447ee74da95234d2ec2"
+}

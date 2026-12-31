@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 105,
+      "summary": "Empty argv[1] raises PARSE-ERROR in parse-integer instead of falling back to 1000 steps."
+    }
+  ],
+  "rationale": "All orbital constants, solar-mass calculation, momentum offset, pairwise velocity updates, position updates, and energy summation match the oracle's IEEE-754 double-float evaluation order without FMA contraction. SBCL's ~,9f formatting matches Python's round-half-to-even output including leading zeros.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "c4c8e71ec69dae2e60db1dbfb89a653fa341710da977bf49229d589da2d9bc32"
+}

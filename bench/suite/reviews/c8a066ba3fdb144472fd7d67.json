@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The guard ensures positive dividend and denominator, so integer truncation gives the required floor for both tests. The recurrence uses arbitrary-precision integers and only a partial last line receives spaces.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "7edd33d8170c8840b565b553059e793ed9487fdba8b3120c9a0348b117aa0d99"
+}

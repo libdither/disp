@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Header/newline stripping matches `re.sub(r\">.*\\n|\\n\", \"\", text)` including unclosed trailing `>` lines, and the 65,536-entry 8-mer lookup table with per-variant `nextEnd` non-overlap tracking was exhaustively verified against all 9 regex variants across all 4^8 8-mers. All five zero-FFI substitution passes match the oracle's regex semantics, including empty `< >`, adjacent `||a|`, and unclosed delimiters.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "d537494c36cf5020c4128897afa74628bd39aaa43c7c978f34ce0e28d32868ca"
+}

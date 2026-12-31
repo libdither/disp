@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each pixel starts at its coordinates and sets its bit only after 50 successful radius checks using the oracle's arithmetic order. The stride is widened before adding seven, and independent zeroed rows preserve MSB-first padding without a whole-image Int product.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "a5cb10c21dc5a22535953858df6387b7d3745cc16cdfc33cf4e2032333cd3710"
+}

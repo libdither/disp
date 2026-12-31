@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:scheme:chez:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.0,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Displays the exact 13 ASCII bytes 'Hello world!\\n' while ignoring all command-line arguments. Completely sound with no edge-case or runtime hazards.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "d04162a7787d968f3cb3470ba9a6d9c1c071761381b8405689e27912299ee829"
+}

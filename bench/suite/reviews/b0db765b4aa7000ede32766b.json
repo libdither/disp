@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 51,
+      "summary": "build() checks depth == 0 rather than depth <= 0, so a negative CLI argument (outside the non-negative D contract) causes infinite recursion."
+    }
+  ],
+  "rationale": "Materializes the full binary tree and runs a separate verification pass that checks p%hash against children before recursive verify/deallocate, preventing both use-after-free and memory leaks. All wrapping unsigned(8) mix64, ishftc(17), and salt constants match the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "cb374831abbf89345425edc2eb4b76da6b23037cd857bffb4412093fb75adbaf"
+}

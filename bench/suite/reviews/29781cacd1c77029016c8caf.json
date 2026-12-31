@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "With >THREE\\rGGT\\r as a single LF-delimited line, the bases are swallowed by the header. The oracle splits on bare CR too. Generated FASTA uses LF."
+    }
+  ],
+  "rationale": "The widened counts and percentage arithmetic cover every sequence that fits the byte array. The rolling mask discards any stale key bits before counting resumes, but section extraction assumes LF-delimited records.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "e131b98d41273850cc980f0a6f4fcdf628326d9af4da9c32ba04b788be454ac2"
+}

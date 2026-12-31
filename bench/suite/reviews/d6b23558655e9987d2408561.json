@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.033,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "The depth-four total would be 31*2^59 at N=59, beyond signed 64 bits. Building the mandated stretch tree already exceeds practical memory by then."
+    }
+  ],
+  "rationale": "Each leaf is newly allocated and every tree is traversed recursively, including the retained tree after the loop. The minimum-depth clamp handles zero and the only aggregate range issue lies far beyond materializable tree sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "e5edef96f59f2834b1f0a0813715cde87f31dac8706727bf9a3e5edf9f69bba6"
+}

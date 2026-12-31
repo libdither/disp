@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:scheme:chez:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 69,
+      "summary": "(fx* ss IA) reaches up to 542,652,059, which fits safely in 64-bit Chez's 61-bit fixnums (both supported arches) but would overflow 30-bit fixnums on a 32-bit Chez build."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 78,
+      "summary": "string->number returns #f on empty or whitespace-padded argv[1] instead of falling back to default 1000."
+    }
+  ],
+  "rationale": "ALU bytes, IUB/Homo sapiens cumulative LUT construction, LCG PRNG, and 60-byte line wrapping match the oracle verbatim using binary standard-output-port writes with explicit flush. All arithmetic stays well inside 64-bit Chez fixnums at optimize-level 2.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "d3e10c83cb8aed08f9bd816c7cee32ce51fe043540e10069339d9829381c167f"
+}

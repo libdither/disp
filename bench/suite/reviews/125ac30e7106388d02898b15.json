@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:php:php:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The lookup distinguishes a zero pattern index from a missing match and tracks separate start limits for all nine variants. The sequential passes alternate source and destination, with explicit handling of adjacent bars and unterminated suffixes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "php",
+  "profile": "opt",
+  "source_sha256": "f5d44a35920ea758f771fac7cccf7bb6ecce3d78a7f91baa04c1f874b7ebd2a6"
+}

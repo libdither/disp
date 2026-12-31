@@ -1,0 +1,24 @@
+{
+  "case_id": "coro:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "A pull returns the candidate and the advanced upstream state together. Each rejection continues from that state, and wrapping each survivor in a new filter preserves the sieve order.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "37e7474ea27a9af2b33351332167e677da5fe47cfa6c37d037f125869fb6289e"
+}

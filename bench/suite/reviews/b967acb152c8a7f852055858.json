@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:odin:odin:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.04,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.09,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 39,
+      "summary": "os.write(os.stdout, out[:]) writes the entire accumulated output in a single call and ignores the returned byte count and error, risking silent truncation on short writes (e.g., EINTR, EPIPE, or outputs exceeding Linux's 2 GiB single-write cap)."
+    }
+  ],
+  "rationale": "Complement mapping, verbatim header echoing across LF/CRLF lines, and 60-character wrapped reverse-complement generation match the oracle cleanly. The only notable hazard is discarding (written, err) when writing the full output buffer in one os.write call.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "odin",
+  "profile": "opt",
+  "source_sha256": "a06080aa98ee06ca5052a67598d1d21c5a3964e76a9c1c12461d90cecb6e2587"
+}

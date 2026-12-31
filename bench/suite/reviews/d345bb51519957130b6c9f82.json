@@ -1,0 +1,43 @@
+{
+  "case_id": "knucleotide:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.98,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.95,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 117,
+      "summary": "At n=1,073,741,824 the signed default-integer product n*2 overflows. FASTA with N=106,000,000 already needs this growth."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 118,
+      "summary": "If the overflow produces a zero-length allocation, copying the existing 1 GiB into larger(:n) writes beyond its bounds."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 112,
+      "summary": "Reopening /dev/stdin can restart a seekable input at byte zero or fail for a socket instead of reading the inherited stream."
+    }
+  ],
+  "rationale": "The rolling mask, bounded table load and first-maximum tie rule are sound. Buffer growth overflows before the counts or packed keys reach their limits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "6cdbb4e29d414f946ddc8a938238e96d56f3d1f6196967aa52ac6f33ce6efece"
+}

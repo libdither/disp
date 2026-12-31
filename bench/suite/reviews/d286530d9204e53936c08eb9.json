@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.018,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.016,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Double-float coordinates and the old squared components feed 50 escape checks starting at c. Every complete byte and any padded last byte are overwritten before the binary row is written.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "1b43c3571747ef0e50a0389a15a93b9d732a2760abe90a783f54fa9851b16690"
+}

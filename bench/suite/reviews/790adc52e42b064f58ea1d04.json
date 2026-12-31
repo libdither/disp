@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "`ij * (ij + 1)` uses signed 64-bit Int and would trap on overflow at infeasible N >= 1.5e9; line 39 also prints `nan` for out-of-contract N = 0."
+    }
+  ],
+  "rationale": "Matrix evaluation `A(i, j)` and `A^T(i, j)`, the 10 power-iteration rounds, dot products, and `%.9f` formatting match the oracle under `-Xllvm -fp-contract=off` with exact IEEE-754 double arithmetic. No semantic or memory-safety flaws exist for contract inputs N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "52e0285780d35fcbb7d52b406e18950ec75b3d0f47bac4a91987bd2ef735f27c"
+}

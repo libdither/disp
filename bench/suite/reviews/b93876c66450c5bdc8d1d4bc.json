@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.1,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.04,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 112,
+      "summary": "read_all opens '/dev/stdin' explicitly as an unformatted stream, which is Linux/Unix-specific and fails on environments without /dev/stdin."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 117,
+      "summary": "Buffer growth n*2 and byte lengths use 32-bit signed integer, causing signed overflow UB if stdin exceeds 1 GiB."
+    }
+  ],
+  "rationale": "Frequency sorting via Fortran MAXLOC breaks ties lexicographically, half-up percentages use 64-bit arithmetic, and the open-addressed hash table maintains load factor <= 0.5 without overflowing 64-bit hash products (max ~6.9e16 < 2^63). Only OS-specific /dev/stdin and 32-bit stdin sizing (>1 GiB) pose minor risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "6cdbb4e29d414f946ddc8a938238e96d56f3d1f6196967aa52ac6f33ce6efece"
+}

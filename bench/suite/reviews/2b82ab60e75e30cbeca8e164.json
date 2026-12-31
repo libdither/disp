@@ -1,0 +1,37 @@
+{
+  "case_id": "merkletrees:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "At depth 53 the exact count 2^54 \u2212 1 rounds to 2^54 in Number arithmetic."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "At depth 65 an index can contain bit 64. Unlike the oracle, the leaf expression does not mask it before mix, so its high bit can feed the first right shift."
+    }
+  ],
+  "rationale": "The masks retain the correct 64-bit products and rotation, and the separate verification walk handles a single leaf correctly. The remaining precision limits occur only at depths far beyond materializable trees.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "a12c05573c954d9f29593bbf1473f13e37e7457ff7d5a9516985073b7a4d5373"
+}

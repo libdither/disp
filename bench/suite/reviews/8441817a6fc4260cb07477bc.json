@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:fortran:gfortran:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 32,
+      "summary": "Fixed-width format '(f12.9)' (and line 47) assumes total energy stays in (-10, 0) with 12 characters; sound for this conserved solar-system initial condition, though rigid if energy magnitude ever changed."
+    }
+  ],
+  "rationale": "Initial planetary vectors and masses are bit-identical to the oracle, -ffp-contract=off disables FMA, and arithmetic association matches the oracle's symplectic Euler step and energy calculation.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "gfortran",
+  "profile": "opt",
+  "source_sha256": "85c495e2c927568d61ae190dc025e403f136b81850443427ac0279b81c084488"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:scheme:chez:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 65,
+      "summary": "count-kmer uses make-eq-hashtable and (fxsll 1 (fx* 2 k)), which rely on 36-bit keys (k = 18) fitting in 64-bit Chez's 61-bit fixnums; this is valid on all supported 64-bit arches but would fail on 32-bit Chez or k >= 30."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "extract-three ignores non-ACGT bytes inside >THREE whereas the oracle includes them in sequence length (only relevant on non-FASTA input)."
+    }
+  ],
+  "rationale": "Reads stdin as a raw bytevector, extracts >THREE, counts 1-mers/2-mers in fxvectors and 3..18-mers via 2-bit rolling keys, and formats half-up percentages with exact arbitrary-precision integer arithmetic. Handles n = 0 and n = 1 safely under optimize-level 2.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "chez",
+  "profile": "opt",
+  "source_sha256": "fab58e53879c5742e93040f6d1247c2a7394a22f6a571dc6e3b0e3dd52eaf669"
+}

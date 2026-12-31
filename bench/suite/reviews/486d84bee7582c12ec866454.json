@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.24,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 69,
+      "summary": "At N=59 the depth-4 total is 31 \u00d7 2^59, beyond signed i64. The stretch tree would already require impractical memory."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 63,
+      "summary": "At N=63 the first iteration count is 2^63, outside i64 even though the shifted bit fits bv64."
+    }
+  ],
+  "rationale": "The code allocates both children, traverses each tree and retains the long-lived root through the loop. The signed totals limit the mathematical input range well beyond feasible materialized trees.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "a38053ca88decec5845a87107572dea3b3f5835544fb9df7448a61b8a5b8b73d"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "At D=63 the successful traversal would return 2^64 \u2212 1. The signed i64 return type cannot represent that unsigned count, although materialization is impractical."
+    }
+  ],
+  "rationale": "The leaf salt, rotation, wrapping multiplications and independent traversal agree with the oracle, including the single leaf at D=0. The signed count is narrower than the specified unsigned result at extreme depth.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "f5db094032ae6900d4b0f42790825db02b95584e766cf0296962da58d409fb2d"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The signed accumulator and products can grow into bignums, and extraction compares both floor quotients after the guard. The final padding loop clears every unused position in the reused line buffer.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "90707e7184e56bfb5db1a523b2b9230cf2a057bb6818be3aa422e6b2e3d31988"
+}

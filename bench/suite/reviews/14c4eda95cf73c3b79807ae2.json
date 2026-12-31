@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "The hand-written Parser targets the benchmark's compact ASCII grammar (no JSON string escapes, whitespace, or negative integers), which is sufficient for all generated inputs with N >= 0."
+    }
+  ],
+  "rationale": "The Dart json_serde implementation replaces stdlib JSON calls with a hand-written recursive-descent parser (including trailing-input validation) and canonical serializer over Dart's insertion-ordered Map. It computes exact 64-bit wrapping FNV-1a via native 64-bit Dart arithmetic and `>>>` formatting, formats `int_sum` as unsigned 64-bit via `BigInt.from(intSum).toUnsigned(64)`, and verifies exact byte-for-byte roundtrip equality.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "4313c1eff7ff11827168770f0a686d3325be95359e81c47a6796480faafe378f"
+}

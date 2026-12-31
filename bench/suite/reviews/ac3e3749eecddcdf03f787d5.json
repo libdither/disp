@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.45,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.45,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 8,
+      "summary": "Synchronously chaining N stackless ES6 generators (`for (const value of source)` here and `source = filter(source, prime)` at line 19) uses O(N) JS call-stack frames per `.next()` call, throwing `RangeError: Maximum call stack size exceeded` at larger N (around N ~ 4,000-5,000 in V8/Deno) despite passing small vectors (N <= 300)."
+    }
+  ],
+  "rationale": "While the generator pipeline matches the spec's idiomatic JS guidance and produces exact primes on small inputs (N <= 300), JS generators resume synchronously on the caller's call stack rather than owning independent stacks. At realistic larger benchmark sizes (N ~ 4,000-5,000+), pulling from the N-deep filter chain deterministically crashes with a V8 stack overflow.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "cafdf56ca9523088a9237c9bd092ecd4835a196d74c1a86724602da82ba961a7"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.105,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.105,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "N = 8589934592 makes n * ((n + 7) / 8) equal 2^63, so the signed Int product traps before allocation."
+    }
+  ],
+  "rationale": "Starting at the complex coordinate and checking before each of 50 updates gives exactly the oracle's escape decisions. The compiler flags disable contraction and the byte reset preserves zero row padding. Only enormous image dimensions exceed the checked size calculation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "e00574605ef3d597d8ca74a805c8faa496a2968c8218dc038e406daf2185483b"
+}

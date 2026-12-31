@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 23,
+      "summary": "For N = 0 (outside the N >= 1 contract, though handled by the oracle), (aref perm 0) raises an index-out-of-bounds error under safety 1."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "perm-count is declared fixnum (63-bit signed) and would overflow at N >= 21 rather than tracking a 1-bit parity flag, though N >= 21 is computationally unreachable."
+    }
+  ],
+  "rationale": "Follows the exact CLBG prefix-rotation schedule, flip reversal, and alternating-sign checksum, matching N = 1 and N = 2 edge cases. Under SBCL safety 1 there is no memory UB; only out-of-contract N = 0 and unreachable N >= 21 fixnum limits exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "8f7d1b5c3fee111b2e2d490baed6b05455bcb8047b9fca215d16423e56425413"
+}

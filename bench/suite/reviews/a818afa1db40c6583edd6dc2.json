@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.024,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 31,
+      "summary": "At k = 2147483647 the signed right shift converts k + 1 to a negative value, skipping the reversal. Reaching such a permutation would require an infeasible enumeration."
+    }
+  ],
+  "rationale": "Resetting exhausted counters on the next descent reproduces the oracle's carry order, and the sign toggles for every permutation. The small cases and all feasible prefix lengths fit the integer operations.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "a5ce5f7992ce01d2f623275f3454fe1760b9f823197491007418febe87968dda"
+}

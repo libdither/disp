@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 23,
+      "summary": "Passing an empty or whitespace-only argv[1] calls parse-integer on it and signals PARSE-ERROR, whereas the oracle falls back to default 10."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "iterations and total are declared (unsigned-byte 64), which would signal TYPE-ERROR at depth >= 60 (unreachable in memory)."
+    }
+  ],
+  "rationale": "Allocates actual node structs and traverses them recursively with exact CLBG depth bounds and tab-separated formatting. Under SBCL opt (safety 1), type declarations are runtime-checked with no memory UB; only minor CLI empty-string and unreachable u64-depth limits exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "3b94e84b1f63211a5e64af44725cee7861d195a65634ab5eded78243d9a4f276"
+}

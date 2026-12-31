@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "ParseIntAux maps whitespace-only argv[1] to 0 instead of default N=30 and ignores leading '-'."
+    }
+  ],
+  "rationale": "The Gibbons spigot uses Dafny's native arbitrary-precision int (BigInteger) with exact non-negative division semantics and proper 10-column right-space padding for partial final lines, matching the oracle for all N >= 0. No overflow, bounds, or algorithmic flaws were found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "02ad4b8b0d171e64a390b1225405fcd60172c6ca1b014e714902af465c23d08a"
+}

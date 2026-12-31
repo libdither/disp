@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The TypeScript implementation allocates real recursive `TreeNode` objects, traverses them recursively, and uses `BigInt` for `checkTree` and `iterations`, eliminating any 53-bit integer precision risk. Depth bounds, `N = 0` parsing via `argument(10)` (where `\"0\"` is truthy), and TAB-space formatting match the oracle exactly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "0e3ba5e30dd6a3dac29ef547c9350889f4ee5d2481199bdf373d14008de38bd1"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The handwritten parser consumes the complete generated input into ordered maps and lists before the recursive walk and checked serialization. Native Dart wraps the hash at 64 bits, and the unsigned halves preserve leading zeros and the high bit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "4313c1eff7ff11827168770f0a686d3325be95359e81c47a6796480faafe378f"
+}

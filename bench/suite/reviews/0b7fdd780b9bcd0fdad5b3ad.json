@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 73,
+      "summary": "Parser loops (`quoted`, `value`, array/object loops at lines 73, 80, 88, 97) index `bytes[pos]` without explicit `pos < bytes.count` checks; sound on all valid self-generated JSON for N >= 0, though malformed input would trap via bounds check and `n < 0` traps at line 3."
+    }
+  ],
+  "rationale": "The generator, hand-written recursive-descent parser (preserving object key insertion order without external libraries), recursive AST walk with 64-bit wrapping unsigned sum, canonical re-serializer with byte-for-byte roundtrip check, and 64-bit FNV-1a hash all match the specification and oracle exactly. No semantic bugs exist on valid inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "4d490a98b59d79268535e0f1e35f7b68fb21bf0c68f75201fd530c318093c926"
+}

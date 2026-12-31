@@ -1,0 +1,43 @@
+{
+  "case_id": "fasta:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.14,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 22,
+      "summary": "ByteWriter.Ensure doubles ncap in unchecked i32 (ncap := ncap * 2); because all output is buffered in memory, any total output exceeding 1 GiB (need > 0x4000_0000) overflows ncap to negative and then 0, causing an infinite loop."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 166,
+      "summary": "estCap := n * 11 + 256 (and 5 * n on line 174) uses unchecked i32 arithmetic under --no-verify, silently overflowing for large N (>= ~195M for estCap, ~429M for 5*n)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 138,
+      "summary": "ParseIntAux returns 0 for whitespace-only argv[1] instead of default 1000 and ignores leading '-'."
+    }
+  ],
+  "rationale": "The ALU sequence, IUB and Homo sapiens tables, LCG PRNG (safe from i32 overflow since max seed*IA+IC < 5.5e8), and BuildLut boundary adjustments match the oracle byte-for-byte. However, buffering the entire FASTA output in an i32-indexed ByteWriter introduces unchecked i32 capacity overflow and an infinite doubling loop if output exceeds 1 GiB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "d42e6a5ea4085df21ae9a229a87fb24ce26d90986333ad77992879feff29c0ff"
+}

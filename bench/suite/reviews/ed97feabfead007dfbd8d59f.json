@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 16 case-insensitive IUB complement mappings, verbatim header emission, 60-column line wrapping, and `\\r`/`\\n` handling match the oracle cleanly while leaving `input` unmodified for `BENCH_ITERS`. The preallocated output size `input.length + Math.ceil(input.length / 60) + 1` is provably sufficient for any byte input because every non-final section has at least one input line terminator.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "0d31c8b3ca9fbc62e2fdf386c7512076edd89e97718cf1bfebab60dc76c40a6b"
+}

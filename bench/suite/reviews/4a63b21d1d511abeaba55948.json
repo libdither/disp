@@ -1,0 +1,24 @@
+{
+  "case_id": "json_serde:crystal:crystal:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The recursive parser covers all strings and numbers the generator can produce, and ordered hash traversal preserves field order. The walk counts values only, the re-encoding is checked bytewise and the digest uses explicit wrapping multiplication.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "crystal",
+  "profile": "opt",
+  "source_sha256": "6b46a07c661e073f5ac7def1b99296af22d10c12a293ce58ef903f8403507057"
+}

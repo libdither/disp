@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 22,
+      "summary": "ByteBuf.Ensure doubles newCap in unchecked i32 (newCap := newCap * 2), which wraps negative and then to 0 (infinite loop) if buffer need exceeds 1 GiB; similarly GenerateJson computes n * 128 + 64 in i32 on line 317."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 69,
+      "summary": "ByteBuf.PushInt negates v := -v in unchecked i64, which silently overflows for INT64_MIN (-2^63) and emits only '-' (latent, as GenerateJson only produces non-negative integers)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 365,
+      "summary": "ParseIntAux maps whitespace-only argv[1] to 0 instead of default N=50 and ignores leading '-'."
+    }
+  ],
+  "rationale": "The hand-written recursive-descent JSON parser, key-order-preserving AST, recursive WalkAst, canonical serializer, byte-for-byte roundtrip expect check, and 64-bit FNV-1a hash faithfully match the specification and oracle. Risks are confined to unchecked i32 buffer-growth overflow above 1 GiB, a latent INT64_MIN negation flaw in PushInt, and minor whitespace CLI parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "2f5899c86a5857c616707246644c35896b5a3717ba68bdd16cc0b665c375e1dc"
+}

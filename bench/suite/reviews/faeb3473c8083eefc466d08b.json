@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 1.0,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.0,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Main ignores its arguments and prints exactly the 13 required ASCII characters including LF. There is no conditional path or second write.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "c344a51d8874685add79567301b41a562aff7fc4b99c47020c3cf6a80c721432"
+}

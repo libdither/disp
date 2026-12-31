@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Single-line Swift program writing the exact 13 ASCII bytes `Hello world!\\n` to stdout while ignoring all CLI arguments and exiting 0. No semantic, memory, numeric, or edge-case risks exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "5c3248b95b3353ab9265512f9c0e32228c5f670a96088b12c42eeb0dba676cd0"
+}

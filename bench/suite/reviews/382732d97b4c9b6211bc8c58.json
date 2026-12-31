@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.11,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 272,
+      "summary": "N=16777216 exceeds BEAM's maximum tuple arity, so allocation fails immediately for this otherwise positive input."
+    }
+  ],
+  "rationale": "The one-based tuple operations correctly reverse k+1 elements, carry the rotation counts and handle N=1. The runtime bounds tuple size independently of the arbitrary-precision checksum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "37f97d65304a55b5539b9c6277e9613293af4eea7457952606a643e2a1ca5120"
+}

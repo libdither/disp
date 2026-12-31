@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "ParseIntAux maps whitespace-only argv[1] to 0 instead of default N=100, resulting in 0.0/0.0 (NaN) on line 77 rather than defaulting cleanly."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 78,
+      "summary": "BenchF64.ToFixed9 uses .NET F9 formatting (round-half-away-from-zero) rather than Python's round-half-to-even, creating a negligible theoretical tie-rounding difference."
+    }
+  ],
+  "rationale": "MulAv, MulAtv, 10 power-iteration steps, and final Rayleigh quotient evaluation match the oracle's IEEE-754 double evaluation order exactly without FMA, and using bv64 for triangular matrix indices cleanly avoids i32 overflow. Only minor edge-case issues exist for whitespace-only CLI args and theoretical .NET decimal tie rounding.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "716703596d40de43f7167c9e250a17ec52014b6299d26bea78ea7e311ecc8d23"
+}

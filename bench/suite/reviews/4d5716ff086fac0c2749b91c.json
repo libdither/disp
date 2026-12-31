@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:swift:swiftc:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 1.0,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The literal supplies exactly the twelve required ASCII characters and print appends one LF. Arguments and stdin are ignored.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "swiftc",
+  "profile": "opt",
+  "source_sha256": "5c3248b95b3353ab9265512f9c0e32228c5f670a96088b12c42eeb0dba676cd0"
+}

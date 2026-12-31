@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Kotlin revcomp implementation operates directly on raw input bytes, preserves header lines and their exact terminators verbatim, ignores CR/LF inside sequences, applies the full 16-code case-insensitive complement table with unsigned byte masking (`and 255`), and emits reversed 60-byte wrapped output cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "32657c15168e7b66039c4dc59fe200a4d8e774a5233c4e3aed2037153742608c"
+}

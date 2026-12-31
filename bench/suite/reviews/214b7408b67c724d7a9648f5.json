@@ -1,0 +1,49 @@
+{
+  "case_id": "merkletrees:dafny:dafny:verified:verified",
+  "p_defect": 0.975,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.975
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 36,
+      "summary": "ValidMerkle accepts every leaf hash. The build contract would still hold with constant leaf hashes or incorrect child indices, so it cannot establish the required root hash."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 88,
+      "summary": "The composition lemma establishes internal consistency and node count only. It never relates the root hash to the prescribed depth and starting index."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 111,
+      "summary": "FormatHex16 proves length alone. It does not establish lowercase digits, their order or their relation to the input hash."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 103,
+      "summary": "A depth of +1 is parsed as zero, giving one verified node where the oracle gives three."
+    }
+  ],
+  "rationale": "The separate verification pass has meaningful success and failure contracts, and the executable hash formulas match the oracle on inspection. The proofs admit incorrect leaf initialization and arbitrary 16-character output, leaving the main hash result unproved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "dafny",
+  "profile": "verified",
+  "source_sha256": "0e0854b5c01a9b7547f1097c0f681f323b5915a6a37ab6b32e95cd4792982293"
+}

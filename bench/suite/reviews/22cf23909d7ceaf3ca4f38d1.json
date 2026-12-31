@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:ada:gnat:opt:strict-algo",
+  "p_defect": 0.24,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.22,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 11,
+      "summary": "Together U, V and Tmp need 24*N bytes of local storage. At N=350,000 that exceeds an 8 MiB stack if allocated there."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 22,
+      "summary": "At N=1,518,500,251 the largest K is 3,037,000,500. K*(K+1) overflows signed 64-bit before division by two."
+    }
+  ],
+  "rationale": "The four ordered products implement two full applications of the normal matrix per iteration. Accumulations follow source order with contraction disabled. Local vector storage may fail before the much higher arithmetic limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "gnat",
+  "profile": "opt",
+  "source_sha256": "679cc3c60e90fb45bba33b352913c9caa54692d693fbcac7c74481ee1580af64"
+}

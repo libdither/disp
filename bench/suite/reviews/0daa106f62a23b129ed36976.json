@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:dafny:dafny:opt:strict-algo",
+  "p_defect": 0.995,
+  "confidence": 1.0,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.95,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 56,
+      "summary": "N=131072 gives 16384 bytes per row and 2147483648 body bytes before the extra 32 bytes. The allocation expression and output cursor are signed i32."
+    }
+  ],
+  "rationale": "The floating-point operation order, 50 escape checks and low-bit padding match the oracle. A legal image width can overflow the whole-image allocation before any pixel is computed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "dafny",
+  "profile": "opt",
+  "source_sha256": "1924a59bebdf8cd1311e94d7c3c4655826da67c01ede9d49e2a39b8d706e88d9"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:kotlin:kotlinc:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "The signed checksum is accumulated as Int with unchecked addition. A final checksum outside signed 32 bits would wrap, though no failing N is established by this source review."
+    }
+  ],
+  "rationale": "The overlapping copy rotates each prefix in the correct order, and alternating the sign even on zero flips gives the required results at N=1 and N=2. The checksum has no demonstrated 32-bit bound for larger factorial workloads.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "source_sha256": "355875a72b158d3c620b456d0e1bd0306542a49b5133b0ea593419b525dce7da"
+}

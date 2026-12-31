@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 110,
+      "summary": "benchmark.fmt_fixed9 delegates to erlang:float_to_binary(val, [{decimals, 9}]), whose fast formatter rounds exact halfway decimal ties away from zero rather than IEEE-754 round-half-to-even used by Python's %.9f, risking a 1-ULP last-digit difference on rare dyadic ties."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 104,
+      "summary": "benchmark.arg_int raises badarg on empty or whitespace-padded argv[1] instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "All 5-body initial constants, momentum offset, pairwise velocity updates, position steps, and energy accumulation match the oracle's IEEE-754 double evaluation order without FMA contraction. The only numerical risk is Erlang float_to_binary's half-away-from-zero tie-breaking versus Python's round-half-to-even.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "0966857c0cc2c86b655a5d299456a3f731901d179ef4b9a7346bb4f37547b0fa"
+}

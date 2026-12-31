@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:dart:dart_aot:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The Dart knucleotide code faithfully extracts `>THREE` handling LF, CR, CRLF, and ASCII whitespace, stores encoded bases in a flat `Int8List`, counts 1-mers and 2-mers in `Int64List` arrays with exact half-up integer rounding, and counts all rolling 2-bit packed 64-bit k-mers in a hash map before querying each pattern. Non-ACGT symbols reset rolling validity without distorting sequence length, and empty sequences avoid divide-by-zero.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "source_sha256": "dceadc7f3e8bb5938d9390e9fcaa4d3fc86fcefcf3dda06a3ac53d328e1c6260"
+}

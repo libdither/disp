@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:gleam:gleam:opt:strict-algo",
+  "p_defect": 0.012,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each build produces a recursive tree with explicit branches and a leaf value at depth zero. The long-lived tree survives the depth loop, and reversing the accumulated lines restores the specified order.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "gleam",
+  "profile": "opt",
+  "source_sha256": "2b0b747f1ef5e8069a603eee7244c22d1cda012c9515d21f3eca6161546ec96b"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:typescript:deno_ts:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The O(1) array-backed direct map and `Int32Array` doubly-linked list cleanly maintain MRU/LRU links across hits, updates, inserts, and capacity-256 evictions, including `N = 0`. All 64-bit unsigned wrapping LCG and FNV-1a operations use `BigInt.asUintN(64, ...)` with exact oracle constants.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "deno_ts",
+  "profile": "opt",
+  "source_sha256": "b2a032519671d96c3675e9a2d742bb19c819180395e95c9673f126c031af9c05"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:commonlisp:sbcl:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The direct table separates presence from zero values, and detach repairs both neighbors and the endpoints before reinsertion. State and checksum updates are masked to 64 bits and the final walk follows next links from the head.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "sbcl",
+  "profile": "opt",
+  "source_sha256": "886864a43fad93f5abe6c58c9555482d8178be5281bc435dfd71421b39b89464"
+}
