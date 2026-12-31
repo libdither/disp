@@ -48,11 +48,15 @@ raw let rec ready := {ms, all} => if let Fork(m, rest) = ms { if (reads(all, m.f
 raw let rec drop_move := {ms, m} => if let Fork(h, rest) = ms { if (h == m) { rest } else { cons(h, drop_move(rest, m)) } } else { [] }
 raw let rec rename := {ms, r, tmp} =>
 	if let Fork(h, rest) = ms { cons((h.fst, if (h.snd == r) { tmp } else { h.snd }), rename(rest, r, tmp)) } else { [] }
-/// Write out a parallel copy [(target, source)] before `tail`, breaking cycles through register `tmp`.
-raw let rec copies := {ms, tmp, tail} =>
-	if (ms.is_nil) { tail }
-	else if let Stem(m) = ready(ms, ms) { ((m.fst, t(m.snd)), copies(drop_move(ms, m), tmp, tail)) }
-	else { let s := ms.head.snd; ((tmp, t(s)), copies(rename(ms, s, tmp), tmp, tail)) }
+/// Write out a parallel copy [(target, source)] before `tail`, breaking cycles through `tmp_opt` if present.
+raw let rec copies := {ms, tmp_opt, tail} =>
+	if (ms.is_nil) { t(tail) }
+	else if let Stem(m) = ready(ms, ms) {
+		if let Stem(rest) = copies(drop_move(ms, m), tmp_opt, tail) { t(((m.fst, t(m.snd)), rest)) } else { t }
+	} else if let Stem(tmp) = tmp_opt {
+		let s := ms.head.snd
+		if let Stem(rest) = copies(rename(ms, s, tmp), tmp_opt, tail) { t(((tmp, t(s)), rest)) } else { t }
+	} else { t }
 
 /// The register bound to each parameter of an edge.
 raw let rec sources := {bs, loc} =>
@@ -127,10 +131,10 @@ raw let rec body := {b, loc, maps, next} =>
 		if let Fork(l, bs) = e {
 			if let Stem((ms, (map, maps2))) = edge(l, bs, loc, maps) {
 				let tmp := spare(pool, append(map, loc))
-				t((copies(ms, if let Stem(r) = tmp { r } else { 0 }, jump_to(l, map, next)), maps2))
+				if let Stem(cs) = copies(ms, tmp, jump_to(l, map, next)) { t((cs, maps2)) } else { t }
 			} else { t }
 		} else if let Stem(x) = e { if let Stem(id) = x { if let Stem(r) = reg_at(loc, id) {
-			t((copies(if (r == 0) { [] } else { [(0, r)] }, t, done), maps))
+			if let Stem(cs) = copies(if (r == 0) { [] } else { [(0, r)] }, t, done) { t((cs, maps)) } else { t }
 		} else { t } } else { t } } else { t }
 	} else { t }
 
@@ -159,7 +163,7 @@ raw let write := {d, x} =>
 		else if (is_leaf(k)) { imm_of(x86, d, arg) }
 		else { (shift_tag(x86, k), (reg(x86, d), arg)) }
 	}
-raw let compare := {l, b} => if let Stem(s) = b { cmp_of(x86, l, s) } else { cmp_imm_of(x86, l, b.fst.snd) }
+raw let compare := {l, b} => if let Stem(s) = b { cmp_of(x86, l, s) } else { let (lit, _) := b; cmp_imm_of(x86, l, lit.snd) }
 raw let offset := {e, pcs} => if let Stem(q) = e { if let Stem(pc) = assoc(pcs, q.fst) { pc } else { 0 } } else { 0 }
 
 raw let rec emit := {m, pcs, tail} =>

@@ -32,7 +32,10 @@ raw let _holds := as(Fn2, x86_cond_holds)
 // ---- 1. The two programs
 /// The first n of four argument words, by value ID.
 raw params := {n, a0, a1, a2, a3} => prefix(n, [(0, a0), (1, a1), (2, a2), (3, a3)])
-raw arity := {ps} => ps.head.snd.snd.fst
+raw arity := {ps} => {
+	let (_l, (_loop, (a, _b))) := ps.head
+	a
+}
 /// The outcome of n blocks of program `ps` on four argument words, with the machine's own arithmetic.
 raw source := {ps, alu : AluTotal, n, a0, a1, a2, a3} => run(n, bodies(ps), word_ops(alu), 0, params(arity(ps), a0, a1, a2, a3))
 /// The machine before the first instruction.

@@ -86,7 +86,7 @@ raw let emit_cut := {go_cut, ctx, cut, cont} => {
 	if let Stem(pf) = go_cut(sub, goal_call(v_conc(T), v_conc(v))) {
 		let next := ctx.with_env(Ty.assume_val(ctx, v_conc(T), v_conc(v)))
 		if let Stem(rest) = cont(next) {
-			t(ProofOp.Pure_Cut(T, v).with_k((pf, rest)))
+			t(Eff.with_k(ProofOp.Pure_Cut(T, v), (pf, rest)))
 		} else { t }
 	} else { t }
 }
@@ -266,7 +266,7 @@ raw auto_search_run := {row, mode, ctx, budget, used, m} => {
 
 raw let with_step_goal := {steps, proof} =>
 	if (is_zero(steps) || not(is_stem(proof))) { proof }
-	else { t(ProofOp.Pure_StepGoal(steps).with_k(proof.fst)) }
+	else { t(Eff.with_k(ProofOp.Pure_StepGoal(steps), proof.fst)) }
 
 /// Backtrack over verified signatures if the argument or the continuation fails.
 // A miss only survives within this invocation of attempt. Its closure fixes
@@ -299,7 +299,7 @@ raw let emit_app := {go_arg, cont, depth, fl, ctx, fn, sig, x, rty} =>
 		let r := ctx.next
 		let env1 := Ops.call_env(ctx, fn, x, Env.resolve(ctx.env, rty))
 		if let Stem(rest) = cont(Ctx.new(env1, succ(r))) {
-			t(ProofOp.Pi_App(fn, sig, x, fl).with_k((px, rest)))
+			t(Eff.with_k(ProofOp.Pi_App(fn, sig, x, fl), (px, rest)))
 		} else { t }
 	} else { t }
 
@@ -485,10 +485,6 @@ raw let proves := {f, sig} => {
 	v_is_conc(f) && not(is_fix_val(f)) && not(is_tiny(f)) && not(is_stem(inspect_family(ctx, 1, sig.fst))) && is_lemma(32, ctx, known_type(sig))
 }
 
-/// Is x a part of y?
-raw rec occurs := {x, y} =>
-	x == y || if let Fork(l, r) = y { occurs(x, l) || occurs(x, r) } else if let Stem(c) = y { occurs(x, c) } else { false }
-
 raw let trie_expand := {expected, next} =>
 	match expected {
 		Leaf => (t(next), (t, t)),
@@ -597,13 +593,6 @@ raw let rec trie_of_list := {xs, tr} =>
 /// Return every tree in `xs` that occurs as a subtree of `T`, in one memoized DAG pass.
 raw occurring_in := {xs, T} => occurring_in_trie(trie_of_list(xs, t), T)
 
-/// The known lemmas, without what the claim T itself is about.
-raw let rec lemmas_in := {T, facts} =>
-	if let Fork((tag, (f, sig)), older) = facts {
-		let rest := lemmas_in(T, older)
-		if (tag == ENV_PI && not(row_has(rest, f)) && proves(f, sig) && not(occurs(v_conc_val(f), T))) { cons(f, rest) } else { rest }
-	} else { [] }
-
 /// Is it the same type, perhaps built in another way? Function types are compared at fresh arguments, also where they are
 /// stuck. With `claims`, only what they return has to be the same.
 raw let rec same_type := {claims, n, fl, ctx, S, T} =>
@@ -621,15 +610,6 @@ raw let rec same_type := {claims, n, fl, ctx, S, T} =>
 	} else { false }
 
 raw let same_claim := same_type(true, 32, 1024)
-
-/// Known proofs of more than one claim.
-raw let rec ambiguous := {facts} =>
-	if let Fork((tag, (f, sig)), older) = facts {
-		let rest := ambiguous(older)
-		let known := if (tag == ENV_PI) { env_lookup_tagged(older, ENV_PI, f) } else { t }
-		if (is_stem(known) && not(row_has(rest, f)) && not(same_claim(Ctx.new(empty_env, 0), known_type(sig), known_type(stem_child(known)))) &&
-			proves(f, sig) && proves(f, stem_child(known))) { cons(f, rest) } else { rest }
-	} else { [] }
 
 /// Prove the result type of an indexed recursive field before replaying StepHyp.
 raw let refine_app := {row, go, go_cut, depth, fl, ctx, f, x, cont} => {
@@ -879,7 +859,7 @@ raw let decide_pair := {row, go, go_cut, depth, fl, ctx, goal, a, b} => {
 				if (env_has_pair(env.facts, "ShareCuts", t, t)) {
 					let next := ctx.with_env(Ty.assume_val(ctx, v_conc(cut_ty), fn))
 					if let Stem(rest) = use_thunk(next, T, cut_ty) {
-						t(ProofOp.Pure_Cut(cut_ty, thunk).with_k((t(A), rest)))
+						t(Eff.with_k(ProofOp.Pure_Cut(cut_ty, thunk), (t(A), rest)))
 					} else { t }
 				} else {
 					let sub := {c, g} => go_cut(c.with_env(c.env.push_fact(("CuttingDecEq", A, t))), g)
@@ -1264,7 +1244,7 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 						let env1 := Ops.call_env(ctx, f, x, Env.resolve(ctx.env, rty0))
 						let rest := go(depth, Ctx.new(env1, succ(r)), goal)
 						if (is_stem(rest)) {
-							t(ProofOp.Ind_App(f, x, fl).with_k((stem_child(rx), stem_child(rest))))
+							t(Eff.with_k(ProofOp.Ind_App(f, x, fl), (stem_child(rx), stem_child(rest))))
 						}
 						else { t }
 					}
@@ -1360,7 +1340,7 @@ raw let rec handle_stuck := {go, go_cut, row, depth, fl, ctx, goal, f, x, st} =>
 					Ty.assume_base(Ctx.new(next, succ(succ(n))), Ops.children(A, B, pos), v_sym(succ(n)))
 				} else { next }
 				if let Stem(pf) = go(depth, Ctx.new(env, succ(succ(n))), goal) {
-					t(ProofOp.W_Unpack(u, fl).with_k(pf))
+					t(Eff.with_k(ProofOp.W_Unpack(u, fl), pf))
 				} else { t }
 			} else { split_symbol(row, go, go_cut, depth, fl, ctx, goal, x) }
 		}
@@ -1402,7 +1382,7 @@ raw let rec find_transfer := {descend, choices, fl, depth, ctx, tv, lvl} =>
 	if (is_zero(choices)) { t } else {
 		let left := nat_pred(choices)
 		let rt := descend(left, depth, ctx, goal_call(v_conc(Universe(lvl)), tv))
-		if (is_stem(rt)) { t(ProofOp.Univ_Transfer(fl, lvl).with_k(stem_child(rt))) }
+		if (is_stem(rt)) { t(Eff.with_k(ProofOp.Univ_Transfer(fl, lvl), stem_child(rt))) }
 		else if (nat_lt(lvl, max_level)) { find_transfer(descend, left, fl, depth, ctx, tv, succ(lvl)) }
 		else { t }
 	}
@@ -1419,7 +1399,7 @@ raw let synth_tree_rec := {row, go, depth, fl, ctx, A, fam, fn} => {
 	if (not(Ops.triage_domain(ctx, A, ctx.next, fl))) { t }
 	else if let Stem(l) = branch(leaf) {
 		if let Stem(s) = branch(stem) {
-			if let Stem(f) = branch(fork) { t(ProofOp.TreeRec_Check(fl).with_k(branch3(l, s, f))) } else { t }
+			if let Stem(f) = branch(fork) { t(Eff.with_k(ProofOp.TreeRec_Check(fl), branch3(l, s, f))) } else { t }
 		} else { t }
 	} else { t }
 }
@@ -1440,7 +1420,7 @@ raw let by_signature := {row, go, depth, fl, ctx, A, fam, fn} => {
 		if let Stem(sig) = own_signature(fl, ctx, A, fam, fn) {
 			let c := Ctx.new(Ty.assume(ctx.env, A, u), succ(u))
 			let rest := {next} => go(depth, next, goal_body(fam, fn, arg))
-			if let Stem(pf) = apply_known(row, go, depth, fl, c, fn, sig, arg, rest) { t(ProofOp.Pi_Check(fl).with_k(pf)) } else { t }
+			if let Stem(pf) = apply_known(row, go, depth, fl, c, fn, sig, arg, rest) { t(Eff.with_k(ProofOp.Pi_Check(fl), pf)) } else { t }
 		} else { t }
 	} else { t }
 }
@@ -1459,21 +1439,21 @@ raw let synth_pi := {row, go, choice, depth, fl, ctx, A, fam, fn} => {
 	else if (row_has(row, Cap.TreeRec) && is_wait_of(tree_rec_h, fn)) {
 		synth_tree_rec(row, go, depth, fl, ctx, A, fam, fn)
 	} else if let Stem(step) = w_step {
-		if let Stem(pf) = go(depth, ctx, step) { t(ProofOp.WRec_Check(fl).with_k(pf)) } else { t }
+		if let Stem(pf) = go(depth, ctx, step) { t(Eff.with_k(ProofOp.WRec_Check(fl), pf)) } else { t }
 	} else if (fn == v_conc(tree_eq) && is_fix_val(A) && row_has(row, Cap.Ind)) {
 		let env := e.push_fact(Layer.LRec(fn, (A, fam), v_sym(u)))
-		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), body) { t(ProofOp.Ind_Check(fl).with_k(pf)) } else { t }
+		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), body) { t(Eff.with_k(ProofOp.Ind_Check(fl), pf)) } else { t }
 	} else if (is_fix_val(fn) && fn != v_conc(tree_eq) &&
 		not(is_opaque_fix(fn)) && row_has(row, Cap.Ind)) {
 		let env := e.push_fact(Layer.LRec(fn, (A, fam), v_sym(u)))
 		let g := Goal.Eff(m_step_core_go(false, fn, v_sym(u), [MFrame.FFam(fam, v_sym(u))]))
-		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), g) { t(ProofOp.Ind_Check(fl).with_k(ProofOp.Pure_StepGoal(1).with_k(pf))) } else { t }
+		if let Stem(pf) = go(depth, Ctx.new(env, succ(u)), g) { t(Eff.with_k(ProofOp.Ind_Check(fl), Eff.with_k(ProofOp.Pure_StepGoal(1), pf))) } else { t }
 	} else if (is_fix_val(fn) && is_opaque_fix(fn) && row_has(row, Cap.Pi)) {
 		let g := Goal.Eff(m_step_core_go(false, fn, v_sym(u), [MFrame.FFam(fam, v_sym(u))]))
-		if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), g) { t(ProofOp.Pi_Check(fl).with_k(ProofOp.Pure_StepGoal(1).with_k(pf))) } else { t }
+		if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), g) { t(Eff.with_k(ProofOp.Pi_Check(fl), Eff.with_k(ProofOp.Pure_StepGoal(1), pf))) } else { t }
 	} else if (row_has(row, Cap.Pi)) {
 		let intro := {goal} =>
-			if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), goal) { t(ProofOp.Pi_Check(fl).with_k(pf)) } else { t }
+			if let Stem(pf) = go(depth, Ctx.new(e, succ(u)), goal) { t(Eff.with_k(ProofOp.Pi_Check(fl), pf)) } else { t }
 		let prefix := {value} => if (is_stem(choice) && row_has(row, Cap.Ind)) {
 			if let Stem((f, x, y)) = find_prefix(fl, ctx.env, value, ctx.env.facts) {
 				let v := succ(u)
@@ -1481,7 +1461,7 @@ raw let synth_pi := {row, go, choice, depth, fl, ctx, A, fam, fn} => {
 				let env := Ty.assume(memo, A, v).push_fact(Layer.LRec(v_sym(u), Sig.new(A, fam), v_sym(v)))
 				let g := goal_body(fam, y, v_sym(v))
 				if let Stem(pf) = stem_child(choice)(depth, Ctx.new(env, succ(v)), g) {
-					t(ProofOp.Ind_MemoEval(f, x, fl).with_k(ProofOp.Ind_Check(fl).with_k(pf)))
+					t(Eff.with_k(ProofOp.Ind_MemoEval(f, x, fl), Eff.with_k(ProofOp.Ind_Check(fl), pf)))
 				} else { t }
 			} else { t }
 		} else { t }
@@ -1524,7 +1504,7 @@ raw let synth_operation := {row, go, choice, depth, fl, ctx, goal, tag, A, rest}
 			if let Stem(pos) = eval_mach(ctx.env, fl, Mach.MRun(F, a, nil)) {
 				if let Stem(l) = go(depth, ctx, goal_call(A, a)) {
 					if let Stem(r) = go(depth, ctx, goal_call(Ops.children(A, F, pos), v_right(v))) {
-						t(ProofOp.W_Check(fl).with_k((l, r)))
+						t(Eff.with_k(ProofOp.W_Check(fl), (l, r)))
 					} else { t }
 				} else { t }
 			} else { t }
@@ -1543,7 +1523,7 @@ raw let synth_effect := {row, go, choice, stuck, init_d, depth, fl, ctx, goal, s
 		let call := Mach.MRun(thunk, v_leaf, nil)
 		let right := with_mach(goal, call)
 		if let Stem(l) = go(depth, ctx, left) {
-			if let Stem(r) = go(depth, next, right) { t(ProofOp.Pure_AndThen(fl).with_k((l, r))) } else { t }
+			if let Stem(r) = go(depth, next, right) { t(Eff.with_k(ProofOp.Pure_AndThen(fl), (l, r))) } else { t }
 		} else { t }
 	} else {
 		let run := if (valid) { scan.snd } else { scan }
@@ -1663,7 +1643,7 @@ raw let check_value := {opts, row, go, choice, descend, choices, stuck, init_d, 
 		t(ProofOp.Univ_Transfer(fl, env_lookup_tagged(ctx.env.facts, ENV_UNIV, T).fst))
 	} else if (known && decides(ctx, T, fl)) { t(ProofOp.Pure_Check(fl)) }
 	else if (transfer && (is_fix_val(T) || is_stem(sigma_parts(T)) || is_stem(inspect_family(ctx, 2, T)))) {
-		if (shares_formations(opts) && v_is_conc(T)) { t(ProofOp.Univ_Transfer(fl, max_level).with_k(T)) }
+		if (shares_formations(opts) && v_is_conc(T)) { t(Eff.with_k(ProofOp.Univ_Transfer(fl, max_level), T)) }
 		else { find_transfer(descend, choices, fl, init_d, ctx, T, 0) }
 	} else {
 		let erased := if (not(known) && is_stem(choice)) {
@@ -1876,7 +1856,7 @@ raw let try_witness_closed_value := {synth, opts, row, fl, init_d, depth, choice
 				let cut_fam := lazy_val_eq(v_conc_val(fn), v_conc_val(arg), v_conc_val(V))
 				let cut_T := Pi(Unit, cut_fam)
 				let cut_v := {_u} => t
-				let pf_cut := ProofOp.Pi_Check(512).with_k(ProofOp.Pure_Check(2048))
+				let pf_cut := Eff.with_k(ProofOp.Pi_Check(512), ProofOp.Pure_Check(2048))
 				let c1 := ctx.with_env(Ty.assume_val(ctx, v_conc(cut_T), v_conc(cut_v)))
 				let lv_spec := if (nat_lt(16, levels)) { 16 } else { nat_pred(levels) }
 				let ch_spec := if (nat_lt(4, choices)) { 4 } else { choices }
@@ -1891,11 +1871,10 @@ raw let try_witness_closed_value := {synth, opts, row, fl, init_d, depth, choice
 								if let Stem(pf_x) = run_spec(c3, goal_call(r_sig.fst, x)) {
 									let c4 := Ctx.new(Ops.call_env(c3, V, x, rty_x), succ(c3.next))
 									if let Stem(pf_rest) = run_spec(c4, Goal.Eff(m)) {
-										let p4 := ProofOp.Pi_App(V, r_sig, x, 1024).with_k((pf_x, pf_rest))
-										let p3 := ProofOp.Pi_App(v_conc(cut_v), sig_eq, v_leaf, 1024)
-											.with_k((ProofOp.Pure_Check(64), p4))
-										let p2 := ProofOp.Pi_App(fn, sig, arg, 1024).with_k((pf_arg, p3))
-										t(ProofOp.Pure_Cut(cut_T, cut_v).with_k((pf_cut, p2)))
+										let p4 := Eff.with_k(ProofOp.Pi_App(V, r_sig, x, 1024), (pf_x, pf_rest))
+										let p3 := Eff.with_k(ProofOp.Pi_App(v_conc(cut_v), sig_eq, v_leaf, 1024), (ProofOp.Pure_Check(64), p4))
+										let p2 := Eff.with_k(ProofOp.Pi_App(fn, sig, arg, 1024), (pf_arg, p3))
+										t(Eff.with_k(ProofOp.Pure_Cut(cut_T, cut_v), (pf_cut, p2)))
 									} else { t }
 								} else { t }
 							} else { t }
@@ -2059,14 +2038,14 @@ raw let rec collect_shared := {pf, types, cuts} =>
 raw let rec cut_hoisted := {solve_in, base_env, cuts, pf} =>
 	if let Fork((A, (T, v)), rest) = cuts {
 		if let Stem(lemma) = solve_in(base_env.push_fact(("CuttingDecEq", A, t)), T, v) {
-			cut_hoisted(solve_in, base_env, rest, ProofOp.Pure_Cut(T, v).with_k((lemma, pf)))
+			cut_hoisted(solve_in, base_env, rest, Eff.with_k(ProofOp.Pure_Cut(T, v), (lemma, pf)))
 		} else { t }
 	} else { t(pf) }
 
 /// Recursive types are tried in the lowest universe first: most of them live there.
 raw let rec cut_formations := {prove, types, pf} =>
 	if let Fork(T, rest) = types {
-		let cut := {U, lemma} => cut_formations(prove, rest, ProofOp.Pure_Cut(U, T).with_k((lemma, pf)))
+		let cut := {U, lemma} => cut_formations(prove, rest, Eff.with_k(ProofOp.Pure_Cut(U, T), (lemma, pf)))
 		let top := Universe(max_level)
 		if let Stem(low) = if (is_fix_val(v_conc(T))) { prove(Type_0, T) } else { t } { cut(Type_0, low) }
 		else if let Stem(lemma) = prove(top, T) { cut(top, lemma) }
@@ -2113,19 +2092,6 @@ raw let rec differs := {claims, f, sig} =>
 		(g == f && not(same_claim(ctx, T, known_type(sig)))) || differs(rest, f, sig)
 	} else { false }
 
-/// Proofs of different claims can be equal. The facts without those for which a call could be taken for a wrong one.
-raw let clear_facts := {facts, T, v} => {
-	let claims := claims_of(Ctx.new(empty_env, 0), v_conc(T), v_conc(v))
-	let twins := ambiguous(facts)
-	let rec keep := {facts} =>
-		if let Fork(fact, rest) = facts {
-			let (tag, (f, sig)) := fact
-			let older := keep(rest)
-			if (tag == ENV_PI && (row_has(twins, f) || differs(claims, f, sig))) { older } else { cons(fact, older) }
-		} else { facts }
-	keep(facts)
-}
-
 raw let meta_add_pi := {f, sig, m} => {
 	let (twins, (prov, prov_trie)) := m
 	if (proves(f, sig)) {
@@ -2152,8 +2118,9 @@ raw let rec meta_of := {facts} =>
 	} else { ([], ([], t)) }
 
 raw let env_with_meta := {env} =>
-	if (is_fork(env.facts) && env.facts.fst.fst == meta_tag) { env }
-	else { env.push_fact((meta_tag, meta_of(env.facts))) }
+	if let Fork(hd, _) = env.facts {
+		if (hd.fst == meta_tag) { env } else { env.push_fact((meta_tag, meta_of(env.facts))) }
+	} else { env.push_fact((meta_tag, meta_of(env.facts))) }
 
 raw let rec claims_overlap := {claims, facts} =>
 	if let Fork((tag, pay), rest) = facts {
@@ -2185,7 +2152,8 @@ raw auto_cert_env_with := {share_form, row, depth, fuel, env0, T, v} => {
 	let claims := claims_of(Ctx.new(empty_env, 0), v_conc(T), v_conc(v))
 	let need_clean := is_fork(twins) || claims_overlap(claims, env0.facts)
 	let env := if (need_clean) { env0.with_facts(filter_facts_meta(twins, claims, env0.facts)) } else { env0 }
-	let folded := if (row_has(row, Cap.Pi) && is_fork(env.facts)) {
+	let has_facts := if let Fork(hd, tl) = env.facts { hd.fst != meta_tag || is_fork(tl) } else { false }
+	let folded := if (row_has(row, Cap.Pi) && has_facts) {
 		let occ := if (is_fork(prov)) { occurring_in_trie(prov_trie, T) } else { [] }
 		let lemmas := filter_prov_lemmas(twins, claims, occ, prov, [])
 		search_with(share_form, row, depth, fuel, env.push_fact((fold_tag, v_leaf, lemmas)), T, v)
@@ -2259,7 +2227,7 @@ raw rec pack_claims := {entries, proofs} =>
 			let (_, T, v) := entry
 			if let Fork(pf, ps) = proofs {
 				if let Stem((rest, vs, k)) = pack_claims(es, ps) {
-					t((Pair(T, rest), (v, vs), ProofOp.Pure_AndThen(512).with_k((pf, k))))
+					t((Pair(T, rest), (v, vs), Eff.with_k(ProofOp.Pure_AndThen(512), (pf, k))))
 				} else { t }
 			} else { t }
 		} else { t }

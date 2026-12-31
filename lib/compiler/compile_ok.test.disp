@@ -1,27 +1,15 @@
 // The end-to-end theorem of `compile_ok.disp` applies to compiled programs.
+// `compile_ok_cases.disp` is `open use`d so ordinary `disp test` kernel-verifies all six `Code`/`Accepts` witnesses.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../x86/isa.disp"
 raw open use raw "../x86/eval.disp"
-raw open use raw "driver.disp"
 raw open use raw "kernels.disp"
-open use "x86_steps.disp"
-raw open use "compile_ok.disp"
+open use "compile_ok_cases.disp"
 
-// ---- 1. Its hypotheses hold: the code is well typed and accepted
-raw let sum4_c := compile(sum4).fst
-raw let mix_c := compile(mix_loop).fst
-raw let swap_c := compile(swap_loop).fst
-let sum4_code : Code := sum4_c.fst
-let mix_code : Code := mix_c.fst
-let swap_code : Code := swap_c.fst
-let _sum4 : Accepts(sum4, sum4_code, sum4_c.snd) := qed
-let _mix : Accepts(mix_loop, mix_code, mix_c.snd) := qed
-let _swap : Accepts(swap_loop, swap_code, swap_c.snd) := qed
-
-// ---- 2. Its two sides, computed
+// Its two sides, computed
 raw let u := U64.of_nat
 test source(sum4, XAlu.u64, 3, u(1), u(20), u(300), u(4000)) = t(u(4321))
 test x86_exec(sum4_code, [u(1), u(20), u(300), u(4000)], [], 40) = XStatus.Done(u(4321), [])

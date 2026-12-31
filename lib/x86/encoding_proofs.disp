@@ -258,8 +258,14 @@ rec u8_ge_256_false : {u : U8T} -> Eq(tv_ge(u8_to_nat(u), n256), false) := {u} =
 	ge_lt_false(u8_to_nat((((b0, b1), (b2, b3)), ((b4, b5), (b6, b7)))), n256, u8_bits_lt(b0, b1, b2, b3, b4, b5, b6, b7))
 }
 
+raw u8_hi_bit := {u} => {
+	let (_lo, hi) := u
+	let (_b45, b67) := hi
+	b67.snd
+}
+
 /// The sign bit (`>= 128`) of `u8_to_nat(u)` equals the MSB of `u`.
-rec u8_msb : {u : U8T} -> Eq(tv_ge(u8_to_nat(u), n128), u.snd.snd.snd) := {u} => {
+rec u8_msb : {u : U8T} -> Eq(tv_ge(u8_to_nat(u), n128), u8_hi_bit(u)) := {u} => {
 	let (((b0, b1), (b2, b3)), ((b4, b5), (b6, b7))) := u
 	u8_bits_msb(b0, b1, b2, b3, b4, b5, b6, b7)
 }
@@ -273,8 +279,10 @@ rec u8_roundtrip : {u : U8T} -> Eq(tv_byte_to_u8(u8_to_nat(u)), u) := {u} => {
 // ---- 4. Universal 32-bit signed displacement & 64-bit immediate roundtrip (all 2^32 / 2^64 values)
 
 /// Sign-extended 64-bit value of a 32-bit little-endian displacement `lo32`.
-raw sext32 := {lo32} =>
-	(lo32, if (lo32.snd.snd.snd.snd.snd) { TV_U32_FF } else { TV_U32_ZERO })
+raw sext32 := {lo32} => {
+	let (_lo16, (_b2, b3)) := lo32
+	(lo32, if (u8_hi_bit(b3)) { TV_U32_FF } else { TV_U32_ZERO })
+}
 
 /// Extract the 4-byte tuple consumed by `tv_le4_to_rel32_sext` from a 4-byte list.
 raw le4_list_to_quad := {bs} => (bs.head, bs.tail.head, bs.tail.tail.head, bs.tail.tail.tail.head)

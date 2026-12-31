@@ -9,7 +9,8 @@ raw open use raw "passes.disp"
 
 /// Lower `qs` to Stem((code, hints)) and check the code against `ps`. A leaf means `qs` is unsupported or the check failed.
 raw let checked := {ps, qs} => {
-	if let Stem(out) = lower(qs) { if (x86_checks(ps, entry_map(ps.head.snd.snd.fst), out)) { t(out) } else { t } } else { t }
+	let (_l, (_loop, (arity, _b))) := ps.head
+	if let Stem(out) = lower(qs) { if (x86_checks(ps, entry_map(arity), out)) { t(out) } else { t } } else { t }
 }
 raw compile := {ps} => checked(ps, ps)
 
@@ -17,5 +18,5 @@ raw compile := {ps} => checked(ps, ps)
 /// too. If it fails, check pass by pass, which rolls back only the wrong ones.
 raw build := {ids, ps} => {
 	let r := checked(ps, apply_passes(ids, ps))
-	if (is_leaf(r)) { compile(run_passes(ids, ps)) } else { r }
+	if (is_leaf(r)) { checked(ps, run_passes(ids, ps)) } else { r }
 }

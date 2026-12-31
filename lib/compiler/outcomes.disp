@@ -29,6 +29,9 @@ refined : RefinedT := {_out, z, mem, w} =>
 raw let ExactT := {mem : Tree, w : Tree, r : Eq(returns(w), true), s : Tree, h : Refined(mem, w)(s)} -> Exact(mem, w)(s)
 let exact : ExactT := {_mem, w} => if let Stem(_v) = w { {_r, _s, h} => h } else if let Fork(_a, _b) = w { {r, _s, _h} => r } else { {r, _s, _h} => r }
 raw let WeakenT := {out : Tree -> Tree, P : Tree -> Type_0, Q : Tree -> Type_0, f : {s : Tree} -> P(s) -> Q(s), S : Some(out, P)} -> Some(out, Q)
-let weaken : WeakenT := {_out, _P, _Q, f, S} => (S.fst, (S.snd.fst, (S.snd.snd.fst, f(S.snd.fst, S.snd.snd.snd))))
+let weaken : WeakenT := {_out, _P, _Q, f, S} => {
+	let (n, (s, (eq_s, p_s))) := S
+	(n, (s, (eq_s, f(s, p_s))))
+}
 raw SharpenT := {out : Tree -> Tree, mem : Tree, w : Tree, r : Eq(returns(w), true), S : Some(out, Refined(mem, w))} -> Some(out, Exact(mem, w))
 sharpen : SharpenT := {out, mem, w, r, S} => weaken(out, Refined(mem, w), Exact(mem, w), exact(mem, w, r), S)

@@ -6691,7 +6691,7 @@ raw let RT_IO_STAGE4_C_ASM := [
 	ElfAsm.EIns(XInstr.AddImm32(Reg.RCX, 1)),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_BENCH_ARG1, Reg.RCX)),
 	ElfAsm.EJmp(LBL_OP_PD_ROOT_LOOP),
-	// All roots packed: save k_words, bump GC_EPOCH, write words[0..k) to dag_path, return Ok(pair(k_u64, root_ids_u64))
+	// All roots packed: save k_words, bump OFF_FWD_EPOCH, write words[0..k) to dag_path, return Ok(pair(k_u64, root_ids_u64))
 	ElfAsm.ELbl(LBL_OP_PD_ROOTS_DONE),
 	ElfAsm.EIns(XInstr.Xor(Reg.RAX, Reg.RAX)),
 	ElfAsm.EIns(XInstr.Store(Reg.R13, OFF_PACK_ACTIVE, Reg.RAX)),

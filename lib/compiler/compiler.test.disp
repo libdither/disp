@@ -40,9 +40,9 @@ test both(swap_loop, swap_c, [(0, u(4)), (1, u(9)), (2, u(3))], u(5)) = true
 let mix_args := if let Stem(q) = mix_c { q } else { t }
 let checks := {prog, mach, maps, pcs} => x86_checks(mix_loop, entry_map(1), (prog, (mach, (maps, pcs))))
 let prog := mix_args.fst
-let mach := mix_args.snd.fst
-let maps := mix_args.snd.snd.fst
-let pcs := mix_args.snd.snd.snd
+let mach := { let (_, (m, _)) := mix_args; m }
+let maps := { let (_, (_, (mp, _))) := mix_args; mp }
+let pcs := { let (_, (_, (_, pc))) := mix_args; pc }
 let rec replace := {xs, i, x} => if (is_zero(i)) { cons(x, xs.tail) } else { cons(xs.head, replace(xs.tail, nat_pred(i), x)) }
 test checks(prog, mach, maps, pcs) = true
 // a wrong register map, a wrong entry offset, a swapped register block
@@ -52,7 +52,8 @@ test checks(prog, replace(mach, 3, (3, mach.tail.tail.tail.tail.head.snd)), maps
 // one wrong instruction: another register, another operation, a callee-saved target, a wrong jump
 test map([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], {i} => checks(replace(prog, i, XInstr.Nop), mach, maps, pcs)) = map([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], {_i} => false)
 test checks(replace(prog, 0, XInstr.MovImm(Reg.RBX, u(0))), mach, maps, pcs) = false
-test checks(replace(prog, 2, XInstr.Jcc(Cond.NE, prog.tail.tail.head.snd.snd)), mach, maps, pcs) = false
+let jcc_target := { let (_op, (_cc, dst)) := prog.tail.tail.head; dst }
+test checks(replace(prog, 2, XInstr.Jcc(Cond.NE, jcc_target)), mach, maps, pcs) = false
 
 // ---- 3. The structural check rejects malformed programs
 let one := {arity, b} => [(0, (false, (arity, b)))]
@@ -71,15 +72,35 @@ test well_formed([(0, (false, (1, goto(1, [(0, v(0)), (1, v(0))])))), (1, (false
 test well_formed(mix_loop, stage(true, false, false, false)) = false
 test well_formed(one(1, ((1, op(AnyOp.Machine(XInstr.Nop), v(0), t)), ret(1))), source_stage) = false
 test well_formed(one(1, ((1, op(AnyOp.Machine(XInstr.Nop), v(0), t)), ret(1))), stage(true, true, false, true)) = true
-// more live values than registers, or a branch arm that needs copies, is refused
+// more live values than registers, a cycle with no spare register, or a branch arm that needs copies, is refused
 test compile(one(2, choose(Cond.B, v(0), v(1), ret(0), ret(1)))) = t
+let full_cycle := [
+	(0, (false, (1,
+		((1, const(1)), ((2, const(2)), ((3, const(3)), ((4, const(4)),
+		((5, const(5)), ((6, const(6)), ((7, const(7)), ((8, const(8)),
+		goto(1, [(0, v(0)), (1, v(1)), (2, v(2)), (3, v(3)), (4, v(4)), (5, v(5)), (6, v(6)), (7, v(7)), (8, v(8))])))))))))))),
+	(1, (true, (9,
+		choose(Cond.E, v(0), lit(0),
+			goto(3, [(0, v(0))]),
+			goto(2, [(0, v(0)), (1, v(1)), (2, v(2)), (3, v(3)), (4, v(4)), (5, v(5)), (6, v(6)), (7, v(7)), (8, v(8))]))))),
+	(2, (false, (9,
+		goto(1, [(0, v(1)), (1, v(0)), (2, v(2)), (3, v(3)), (4, v(4)), (5, v(5)), (6, v(6)), (7, v(7)), (8, v(8))])))),
+	(3, (false, (1, ret(0))))
+]
+test well_formed(full_cycle, source_stage) = true
+test compile(full_cycle) = t
+// noncanonical shift counts (>= 64) are rejected
+test well_formed(one(1, ((1, op(AnyOp.Shl(63), v(0), t)), ret(1))), source_stage) = true
+test well_formed(one(1, ((1, op(AnyOp.Shl(64), v(0), t)), ret(1))), source_stage) = false
+test well_formed(one(1, ((1, op(AnyOp.Shr(64), v(0), t)), ret(1))), source_stage) = false
+test compile(one(1, ((1, op(AnyOp.Shl(64), v(0), t)), ret(1)))) = t
 
 // ---- 4. Passes: good ones are kept, wrong ones roll back
 let exec2 := {r, a, b} => x86_exec(code(r), [u(a), u(b)], [], 50)
 let tidy := try_pass(PassId.Tidy, redundant)
 let shared := try_pass(PassId.Share, redundant)
 let rec size := {b} => if let Fork(_h, q) = b { succ(size(q)) } else { 0 }
-let first_body := {ps} => ps.head.snd.snd.snd
+let first_body := {ps} => { let (_l, (_loop, (_arity, b))) := ps.head; b }
 test map([redundant, tidy, shared], {ps} => size(first_body(ps))) = [6, 4, 3]
 test try_pass(PassId.Flip, redundant) = redundant
 test run_pass(redundant, PassId.Flip) == redundant = false
@@ -88,6 +109,10 @@ test try_pass(PassId.Flip, mix_loop) = mix_loop
 test exec2(compile(redundant), 7, 8) = XStatus.Done(u(63), [])
 test exec2(build([PassId.Tidy, PassId.Flip, PassId.Share], redundant), 7, 8) = XStatus.Done(u(63), [])
 test build([PassId.Flip], sum4) = sum4_c
+// build fallback still checks against the original program, so malformed skipped-ID input stays rejected even after Tidy
+let bad_skip := one(1, ((2, v(0)), ret(2)))
+test well_formed(bad_skip, source_stage) = false
+test build([PassId.Tidy], bad_skip) = t
 // the final check is against the program that came in, so an unchecked wrong pass cannot get through it
 test x86_checks(sum4, entry_map(4), code_and_hints(lower(run_pass(sum4, PassId.Flip)))) = false
 // a larger program: 16 blocks, three loops in a row

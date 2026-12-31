@@ -42,9 +42,9 @@ raw WriteFrom := {tg : Tree, U : Tree -> Type_0, up : Usable(tg, U), alu : Alu, 
 write_from : WriteFrom := {tg, U, up, alu, H, mv, im, xs, ys, zs, i, d, x, f} => {
 	let p := fits_write(d, tg, U, up, i, x, f)
 	writes_is(x, tg, U, up, d, i, p.snd, Performs(alu, H, d), mv(d, p.fst), im(d, p.fst),
-		{k, arg, a, s, g, i, l} => by_table(field(tg, two), k, i, a, (reg(tg, d), reg(tg, s)), t(d), l, xs.fst, xs.snd.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, t(s)))), {op, q} => xs.snd.snd(k, op, q, d, p.fst, arg, s, g)),
-		{k, arg, a, n, i, l} => by_table(field(tg, lit), k, i, a, (reg(tg, d), n), t(d), l, ys.fst, ys.snd.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, ((op_lit, n), (t, t))))), {op, q} => ys.snd.snd(k, op, q, d, p.fst, arg, n)),
-		{k, arg, a, i, l} => by_table(field(tg, shift), k, i, a, (reg(tg, d), arg), t(d), l, zs.fst, zs.snd.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, t))), {op, q} => zs.snd.snd(k, op, q, d, p.fst, arg)))
+		{k, arg, a, s, g, i, l} => { let xs2 := xs.snd; by_table(field(tg, two), k, i, a, (reg(tg, d), reg(tg, s)), t(d), l, xs.fst, xs2.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, t(s)))), {op, q} => xs2.snd(k, op, q, d, p.fst, arg, s, g)) },
+		{k, arg, a, n, i, l} => { let ys2 := ys.snd; by_table(field(tg, lit), k, i, a, (reg(tg, d), n), t(d), l, ys.fst, ys2.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, ((op_lit, n), (t, t))))), {op, q} => ys2.snd(k, op, q, d, p.fst, arg, n)) },
+		{k, arg, a, i, l} => { let zs2 := zs.snd; by_table(field(tg, shift), k, i, a, (reg(tg, d), arg), t(d), l, zs.fst, zs2.fst, {i, a} => Performs(alu, H, d)(i, ((k, arg), (a, t))), {op, q} => zs2.snd(k, op, q, d, p.fst, arg)) })
 }
 /// Instructions i and j run a branch on c.
 raw let Decides := {prog : Tree, alu : Alu, H : Hold, i : Tree} => {c : Tree, j : Tree} =>

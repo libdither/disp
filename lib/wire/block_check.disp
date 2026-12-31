@@ -12,14 +12,19 @@ raw open use raw "any_op.disp"
 raw stage := {word, ctl, mach, x86} => (word, (ctl, (mach, x86)))
 raw source_stage := stage(true, true, false, false)
 
-raw let allows := {mask, d} =>
-	if (d == Dialect.Word) { mask.fst } else if (d == Dialect.Ctl) { mask.snd.fst } else if (d == Dialect.Mach) { mask.snd.snd.fst } else { mask.snd.snd.snd }
+raw let allows := {mask, d} => {
+	let (w, (c, (m, x))) := mask
+	if (d == Dialect.Word) { w } else if (d == Dialect.Ctl) { c } else if (d == Dialect.Mach) { m } else { x }
+}
+
+raw let op_ok := {o, mask} =>
+	allows(mask, AnyOp.dialect(o)) && ((o.fst != 8 && o.fst != 9) || nat_lt(o.snd, 64))
 
 /// Every value ID in x is below `next`, and every operation is allowed at this stage.
 raw let rec operand_ok := {x, next, mask} =>
 	if let Fork(o, q) = x {
 		if let Fork(a, b) = q {
-			if (allows(mask, AnyOp.dialect(o))) { if (operand_ok(a, next, mask)) { operand_ok(b, next, mask) } else { false } } else { false }
+			if (op_ok(o, mask)) { if (operand_ok(a, next, mask)) { operand_ok(b, next, mask) } else { false } } else { false }
 		} else { false }
 	} else if let Stem(id) = x { nat_lt(id, next) } else { true }
 /// Parameters p, p + 1, ... below `arity` are bound in order.
@@ -28,21 +33,27 @@ raw let rec binds_ok := {bs, p, arity, next, mask} =>
 		if (h.fst == p) { if (nat_lt(p, arity)) { if (operand_ok(h.snd, next, mask)) { binds_ok(rest, succ(p), arity, next, mask) } else { false } } else { false } } else { false }
 	} else { p == arity }
 /// The header of label l, as Stem((loop flag, arity)).
-raw let rec header := {ps, l} => if let Fork(p, rest) = ps { if (p.fst == l) { t((p.snd.fst, p.snd.snd.fst)) } else { header(rest, l) } } else { t }
+raw let rec header := {ps, l} =>
+	if let Fork(p, rest) = ps {
+		let (label, (loop, (arity, _b))) := p
+		if (label == l) { t((loop, arity)) } else { header(rest, l) }
+	} else { t }
 
-raw let rec body_ok := {b, next, here, ps, mask} =>
+raw let rec body_ok := {b, next, here, ps, mask} => {
+	let (_w, (ctl, _rest)) := mask
 	if let Fork(h, q) = b {
 		if let Fork(d, x) = h { if (d == next) { if (operand_ok(x, next, mask)) { body_ok(q, succ(next), here, ps, mask) } else { false } } else { false } }
 		else if let Stem(c) = h {
-			if (mask.snd.fst) { if (operand_ok(c, next, mask)) { if (body_ok(q.fst, next, here, ps, mask)) { body_ok(q.snd, next, here, ps, mask) } else { false } } else { false } } else { false }
+			if (ctl) { if (operand_ok(c, next, mask)) { if (body_ok(q.fst, next, here, ps, mask)) { body_ok(q.snd, next, here, ps, mask) } else { false } } else { false } } else { false }
 		} else { false }
 	} else if let Stem(e) = b {
-		if (mask.snd.fst) {
+		if (ctl) {
 			if let Fork(l, bs) = e {
 				if let Stem((loop, arity)) = header(ps, l) { if (if (loop) { true } else { nat_lt(here, l) }) { binds_ok(bs, 0, arity, next, mask) } else { false } } else { false }
 			} else if let Stem(x) = e { operand_ok(x, next, mask) } else { false }
 		} else { false }
 	} else { false }
+}
 
 raw let rec blocks_ok := {ps, l, all, mask} =>
 	if let Fork(p, rest) = ps {
@@ -53,4 +64,8 @@ raw let rec blocks_ok := {ps, l, all, mask} =>
 raw well_formed := {ps, mask} => if (is_leaf(ps)) { false } else { blocks_ok(ps, 0, ps, mask) }
 
 /// The label table that `run` executes.
-raw rec bodies := {ps} => if let Fork(p, rest) = ps { cons((p.fst, p.snd.snd.snd), bodies(rest)) } else { [] }
+raw rec bodies := {ps} =>
+	if let Fork(p, rest) = ps {
+		let (l, (_loop, (_arity, b))) := p
+		cons((l, b), bodies(rest))
+	} else { [] }

@@ -541,12 +541,19 @@ raw let rec unref_makes_types := {n, ty} =>
 		v_k_shaped(fam) && unref_makes_types(nat_pred(n), v_right(fam))
 	} else { is_stem(inspect_family(Ctx.new(empty_env, 0), 1, ty)) }
 
+raw let is_cert_shape := {x} =>
+	if let Fork(_, r1) = x {
+		if let Fork(_, r2) = r1 {
+			if let Fork(_, r3) = r2 { is_fork(r3) } else { false }
+		} else { false }
+	} else { false }
+
 raw let rec collect_unref_owners := {allowed, in_scope, refs, acc} =>
 	if (refs.is_nil) { acc }
 	else {
 		let (raw_owner, ref) := refs.head
 		let owner := if (is_stem(raw_owner)) { raw_owner.fst } else { raw_owner }
-		let ok := is_fork(ref) && is_fork(ref.snd) && is_fork(ref.snd.snd) && is_fork(ref.snd.snd.snd) &&
+		let ok := is_cert_shape(ref) &&
 			is_fork(owner) &&
 			row_subset(Cert.row(ref), allowed) &&
 			not(raw_mem(in_scope, ref)) &&
