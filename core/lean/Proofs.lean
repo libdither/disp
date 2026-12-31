@@ -7,6 +7,7 @@
 import Tree
 import KernelTree
 import Lift
+import WalkTh
 import KernelLift
 import Spec
 import Sem
@@ -226,16 +227,10 @@ theorem size_r {l r : Tree} {N : Nat} (h : proofSize (Tree.fork l r) ≤ N) : pr
   Nat.le_trans (Nat.le_max_right (proofSize l) _) (Nat.le_of_lt h)
 
 theorem when_true {c a : Tree} (h : selT c a (Tree.stem Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ a = Tree.leaf := by
-  rcases selT_cases h with ⟨hc, ha⟩ | ⟨_, hf⟩
-  · exact ⟨hc, ha⟩
-  · exact Tree.noConfusion hf
+    c = Tree.leaf ∧ a = Tree.leaf := WalkTh.when_true h
 
 theorem when_some {c a : Tree} (h : is_stem_m (selT c a Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ is_stem_m a = Tree.leaf ∧ selT c a Tree.leaf = a := by
-  cases c with
-  | leaf => exact ⟨rfl, h, rfl⟩
-  | stem | fork => exact Tree.noConfusion h
+    c = Tree.leaf ∧ is_stem_m a = Tree.leaf ∧ selT c a Tree.leaf = a := WalkTh.when_some h
 
 set_option maxRecDepth 4096 in
 theorem import_product_sound {N env T v} (he : EnvSat [] N env)
@@ -257,30 +252,27 @@ theorem import_product_sound {N env T v} (he : EnvSat [] N env)
 
 /-! ### One walker for every theory
 
-`cert_walk_th` asks a theory four questions. A model of the theory interprets its answers, and the
-walk is sound for that interpretation. The core and the power kernels are two instances. -/
+`cert_walk_th` asks a theory four questions. The generic soundness and import-policy proofs live
+in `WalkTh.lean`, shared by `core/kernel.disp`, `core/power_kernels.disp`, and `core/min_kernel.disp`. -/
 
-abbrev askAllowed : Tree := .leaf
-abbrev askLe : Tree := .fork .leaf askAllowed
-abbrev askCheck : Tree := .fork .leaf askLe
-abbrev askAssume : Tree := .fork .leaf askCheck
+abbrev askAllowed : Tree := WalkTh.askAllowed
+abbrev askLe : Tree := WalkTh.askLe
+abbrev askCheck : Tree := WalkTh.askCheck
+abbrev askAssume : Tree := WalkTh.askAssume
+abbrev TheoryModel := WalkTh.TheoryModel t_empty_env
+abbrev ImportPath := WalkTh.ImportPath row_has_m
 
-/-- What environments and accepted claims mean, as preserved by a theory's answers. -/
-structure TheoryModel (ask : Tree → Tree → Tree) where
-  Inv : Tree → Prop
-  ClaimOk : Tree → Tree → Tree → Prop
-  empty : Inv t_empty_env
-  check : ∀ {mode env T v pf}, ask askAllowed mode = .leaf → Inv env →
-    ask askCheck (.fork mode (.fork env (.fork T (.fork v pf)))) = .leaf → ClaimOk mode T v
-  assume : ∀ {mode env dep}, ask askLe (.fork (pair_fst_m dep) mode) = .leaf → Inv env →
-    ClaimOk (pair_fst_m dep) (Cert.ty dep) (Cert.val dep) → Inv (ask askAssume (.fork env dep))
-
-inductive ImportPath : Tree → Tree → Prop where
-  | here (m) : ImportPath m m
-  | step {row deps T v pf dep dst}
-      (edge : row_has_m deps dep = Tree.leaf)
-      (path : ImportPath dep dst) :
-      ImportPath (.fork row (.fork deps (.fork T (.fork v pf)))) dst
+private theorem row_has_mem (deps dep : Tree) :
+    row_has_m deps dep = .leaf →
+    match deps with | .fork hd tl => hd = dep ∨ row_has_m tl dep = .leaf | _ => False := by
+  intro edge
+  cases deps with
+  | leaf | stem => exact Tree.noConfusion edge
+  | fork hd tl =>
+    rw [row_has_m] at edge
+    rcases selT_cases edge with ⟨eq, _⟩ | ⟨_, tail⟩
+    · exact Or.inl (tree_eq_inv _ _ eq)
+    · exact Or.inr tail
 
 section Walk
 variable {th : Tree} {c1 : Tree → Tree} {ask : Tree → Tree → Tree}
@@ -298,6 +290,25 @@ theorem walk_cons (mode env dep rest : Tree) :
         (cert_walk_th_m th c1 ask (.stem (.fork mode (ask askAssume (.fork env dep)))) rest) .leaf := by
   rw [cert_walk_th_m]; rfl
 
+private theorem walk_spec : WalkTh.WalkSpec t_empty_env ask (cert_walk_th_m th c1 ask) where
+  dep_leaf _ _ _ := rfl
+  dep_stem _ _ _ h := Tree.noConfusion h
+  cert_shape c ok := by
+    cases c with
+    | leaf | stem => exact Tree.noConfusion ok
+    | fork mode r =>
+      cases r with
+      | leaf | stem => exact Tree.noConfusion ok
+      | fork deps r =>
+        cases r with
+        | leaf | stem => exact Tree.noConfusion ok
+        | fork T r =>
+          cases r with
+          | leaf | stem => exact Tree.noConfusion ok
+          | fork v pf => exact ⟨mode, deps, T, v, pf, rfl⟩
+  on_cert := walk_fields
+  on_cons := walk_cons
+
 /-- An accepted certificate has five fields, an allowed mode, checked imports, and a checked claim. -/
 theorem walk_cert {c} (ok : cert_walk_th_m th c1 ask .leaf c = .leaf) :
     ∃ mode deps T v pf, c = .fork mode (.fork deps (.fork T (.fork v pf))) ∧
@@ -305,23 +316,8 @@ theorem walk_cert {c} (ok : cert_walk_th_m th c1 ask .leaf c = .leaf) :
       is_stem_m (cert_walk_th_m th c1 ask (.stem (.fork mode t_empty_env)) deps) = .leaf ∧
       ask askCheck (.fork mode (.fork
         (pair_fst_m (cert_walk_th_m th c1 ask (.stem (.fork mode t_empty_env)) deps))
-        (.fork T (.fork v pf)))) = .leaf := by
-  cases c with
-  | leaf | stem => exact Tree.noConfusion ok
-  | fork mode r =>
-    cases r with
-    | leaf | stem => exact Tree.noConfusion ok
-    | fork deps r =>
-      cases r with
-      | leaf | stem => exact Tree.noConfusion ok
-      | fork T r =>
-        cases r with
-        | leaf | stem => exact Tree.noConfusion ok
-        | fork v pf =>
-          rw [walk_fields] at ok
-          obtain ⟨allowed, rest⟩ := when_true ok
-          obtain ⟨imports, checked⟩ := when_true rest
-          exact ⟨mode, deps, T, v, pf, rfl, allowed, imports, checked⟩
+        (.fork T (.fork v pf)))) = .leaf :=
+  WalkTh.walk_cert walk_spec ok
 
 /-- An accepted import list admits its head, checks it, and extends the environment by it. -/
 theorem walk_import {mode env dep rest}
@@ -329,58 +325,29 @@ theorem walk_import {mode env dep rest}
     let next := cert_walk_th_m th c1 ask (.stem (.fork mode (ask askAssume (.fork env dep)))) rest
     ask askLe (.fork (pair_fst_m dep) mode) = .leaf ∧ cert_walk_th_m th c1 ask .leaf dep = .leaf ∧
       is_stem_m next = .leaf ∧
-      cert_walk_th_m th c1 ask (.stem (.fork mode env)) (.fork dep rest) = next := by
-  rw [walk_cons] at ok ⊢
-  obtain ⟨hc, ht, e⟩ := when_some ok
-  exact ⟨(when_true hc).1, (when_true hc).2, ht, e⟩
+      cert_walk_th_m th c1 ask (.stem (.fork mode env)) (.fork dep rest) = next :=
+  WalkTh.walk_import walk_spec ok
 
 theorem cert_walk_th_sound (M : TheoryModel ask) (node : Tree) :
     (cert_walk_th_m th c1 ask .leaf node = .leaf →
       M.ClaimOk (pair_fst_m node) (Cert.ty node) (Cert.val node)) ∧
     ∀ mode env, M.Inv env →
       is_stem_m (cert_walk_th_m th c1 ask (.stem (.fork mode env)) node) = .leaf →
-      M.Inv (pair_fst_m (cert_walk_th_m th c1 ask (.stem (.fork mode env)) node)) := by
-  induction node using payloadInd with
-  | leaf => exact ⟨fun h => Tree.noConfusion h, fun _ _ he _ => he⟩
-  | stem => exact ⟨fun h => Tree.noConfusion h, fun _ _ _ h => Tree.noConfusion h⟩
-  | fork l r il ir ideps _ =>
-    constructor
-    · intro h
-      obtain ⟨_, _, _, _, _, e, allowed, imports, checked⟩ := walk_cert h
-      cases e
-      exact M.check allowed (ideps.2 _ _ M.empty imports) checked
-    · intro mode env he h
-      obtain ⟨le, checked, rest, e⟩ := walk_import h
-      rw [e]
-      exact ir.2 _ _ (M.assume le he (il.1 checked)) rest
+      M.Inv (pair_fst_m (cert_walk_th_m th c1 ask (.stem (.fork mode env)) node)) :=
+  WalkTh.cert_walk_th_sound walk_spec M node
 
 /-- Every listed import is admitted by the importer's mode and is itself accepted. -/
 theorem walk_dep {mode deps dep} (edge : row_has_m deps dep = .leaf) : ∀ {env},
     is_stem_m (cert_walk_th_m th c1 ask (.stem (.fork mode env)) deps) = .leaf →
-    ask askLe (.fork (pair_fst_m dep) mode) = .leaf ∧ cert_walk_th_m th c1 ask .leaf dep = .leaf := by
-  induction deps with
-  | leaf | stem => exact Tree.noConfusion edge
-  | fork hd tl _ ih =>
-    intro env ok
-    obtain ⟨le, checked, rest, _⟩ := walk_import ok
-    rw [row_has_m] at edge
-    rcases selT_cases edge with ⟨eq, _⟩ | ⟨_, tail⟩
-    · rw [← tree_eq_inv _ _ eq]
-      exact ⟨le, checked⟩
-    · exact ih tail rest
+    ask askLe (.fork (pair_fst_m dep) mode) = .leaf ∧ cert_walk_th_m th c1 ask .leaf dep = .leaf :=
+  WalkTh.walk_dep walk_spec row_has_mem edge
 
 /-- A property of modes that imports inherit holds along every import path. -/
 theorem cert_walk_th_policy {Safe : Tree → Prop}
     (inherit : ∀ {dep mode}, ask askLe (.fork dep mode) = .leaf → Safe mode → Safe dep) {m dst}
     (path : ImportPath m dst) (ok : cert_walk_th_m th c1 ask .leaf m = .leaf)
-    (safe : Safe (pair_fst_m m)) : Safe (pair_fst_m dst) := by
-  induction path with
-  | here => exact safe
-  | step edge _ ih =>
-    obtain ⟨_, _, _, _, _, e, _, imports, _⟩ := walk_cert ok
-    cases e
-    obtain ⟨le, checked⟩ := walk_dep edge imports
-    exact ih checked (inherit le safe)
+    (safe : Safe (pair_fst_m m)) : Safe (pair_fst_m dst) :=
+  WalkTh.cert_walk_th_policy walk_spec row_has_mem inherit path ok safe
 
 end Walk
 

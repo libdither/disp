@@ -6,8 +6,9 @@
   Zero `Store`, `StoreReplay`, `Replay`, `Paired`, or `Equivalence` dependency.
 *)
 From Corelib Require Import Init.Prelude Setoids.Setoid.
-From DispCore Require Import Tree Lift Semantics Sem MinTree MinLift MinSpec MinModel MinRecursors MinSound.
+From DispCore Require Import Tree Lift WalkTh Semantics Sem MinTree MinLift MinSpec MinModel MinRecursors MinSound.
 Import MinTree MinLift MinCore Effects Sequencing.
+Export WalkTh.
 
 (* ================================================================ *)
 (* 1. `check_eff` Evaluation Bridge & Soundness                     *)
@@ -224,34 +225,20 @@ Proof.
 Qed.
 
 (* ---------------------------------------------------------------- *)
-(* One walker for every theory. `cert_walk_th` asks a theory four   *)
-(* questions. A model of the theory interprets its answers, and the *)
-(* walk is sound for that interpretation, as in `Proofs.v`.         *)
+(* One walker for every theory. Generic soundness and policy proofs *)
+(* live in `WalkTh.v`, shared with `Proofs.v` and `ExtProofs.v`.    *)
 (* ---------------------------------------------------------------- *)
 
-Notation askAllowed := TLeaf (only parsing).
-Notation askLe := (TFork TLeaf TLeaf) (only parsing).
-Notation askCheck := (TFork TLeaf (TFork TLeaf TLeaf)) (only parsing).
-Notation askAssume := (TFork TLeaf (TFork TLeaf (TFork TLeaf TLeaf))) (only parsing).
+Definition TheoryModel := WalkTh.TheoryModel t_empty_env.
+Definition ImportPath := WalkTh.ImportPath row_has_m.
 
-(* What environments and accepted claims mean, as preserved by a theory's answers. *)
-Record TheoryModel (ask : Tree -> Tree -> Tree) := {
-  Inv : Tree -> Prop;
-  ClaimOk : Tree -> Tree -> Tree -> Prop;
-  model_empty : Inv t_empty_env;
-  model_check : forall mode env T v pf, ask askAllowed mode = TLeaf -> Inv env ->
-    ask askCheck (TFork mode (TFork env (TFork T (TFork v pf)))) = TLeaf -> ClaimOk mode T v;
-  model_assume : forall mode env dep, ask askLe (TFork (pair_fst_m dep) mode) = TLeaf -> Inv env ->
-    ClaimOk (pair_fst_m dep) (Cert.ty dep) (Cert.val dep) -> Inv (ask askAssume (TFork env dep))
-}.
-Arguments Inv {ask}. Arguments ClaimOk {ask}. Arguments model_empty {ask}.
-Arguments model_check {ask} _ {mode env T v pf}. Arguments model_assume {ask} _ {mode env dep}.
-
-Inductive ImportPath : Tree -> Tree -> Prop :=
-  | PathHere (m : Tree) : ImportPath m m
-  | PathStep {row deps T v pf dep dst}
-      (edge : row_has_m deps dep = TLeaf) (path : ImportPath dep dst) :
-      ImportPath (TFork row (TFork deps (TFork T (TFork v pf)))) dst.
+Lemma row_has_mem deps dep (edge : row_has_m deps dep = TLeaf) :
+  match deps with TFork hd tl => hd = dep \/ row_has_m tl dep = TLeaf | _ => False end.
+Proof.
+  destruct deps as [| | hd tl]; try discriminate edge.
+  cbn [row_has_m] in edge. sel_hyp edge heq later; [| right; exact later].
+  left. exact (tree_eq_inv _ _ heq).
+Qed.
 
 Section Walk.
 Context {th : Tree} {c1 : Tree -> Tree} {ask : Tree -> Tree -> Tree}.
@@ -271,71 +258,27 @@ Lemma walk_cons mode env dep rest :
       (walk (TStem (TFork mode (ask askAssume (TFork env dep)))) rest) TLeaf.
 Proof. reflexivity. Qed.
 
-(* An accepted certificate has five fields, an allowed mode, checked imports, and a checked claim. *)
-Lemma walk_cert {c} (ok : walk TLeaf c = TLeaf) :
-  exists mode deps T v pf, c = TFork mode (TFork deps (TFork T (TFork v pf))) /\
-    ask askAllowed mode = TLeaf /\
-    is_stem_m (walk (TStem (TFork mode t_empty_env)) deps) = TLeaf /\
-    ask askCheck (TFork mode (TFork (pair_fst_m (walk (TStem (TFork mode t_empty_env)) deps))
-      (TFork T (TFork v pf)))) = TLeaf.
+Lemma walk_spec : WalkTh.WalkSpec t_empty_env ask walk.
 Proof.
-  destruct c as [| | mode [| | deps [| | T [| | v pf]]]]; try discriminate ok.
-  rewrite walk_fields in ok.
-  destruct (and_inv ok) as [allowed rest]. destruct (and_inv rest) as [imports checked].
-  exists mode, deps, T, v, pf. exact (conj eq_refl (conj allowed (conj imports checked))).
-Qed.
-
-(* An accepted import list admits its head, checks it, and extends the environment by it. *)
-Lemma walk_import {mode env dep rest}
-    (ok : is_stem_m (walk (TStem (TFork mode env)) (TFork dep rest)) = TLeaf) :
-  let next := walk (TStem (TFork mode (ask askAssume (TFork env dep)))) rest in
-  ask askLe (TFork (pair_fst_m dep) mode) = TLeaf /\ walk TLeaf dep = TLeaf /\
-    is_stem_m next = TLeaf /\ walk (TStem (TFork mode env)) (TFork dep rest) = next.
-Proof.
-  rewrite walk_cons in ok |- *.
-  destruct (ask askLe (TFork (pair_fst_m dep) mode)); try discriminate ok.
-  destruct (walk TLeaf dep); try discriminate ok.
-  exact (conj eq_refl (conj eq_refl (conj ok eq_refl))).
+  refine {| WalkTh.on_cert := walk_fields; WalkTh.on_cons := walk_cons |}.
+  - intros mode env _. reflexivity.
+  - intros mode env x h. discriminate h.
+  - intros c ok.
+    destruct c as [| | mode [| | deps [| | T [| | v pf]]]]; try discriminate ok.
+    exists mode, deps, T, v, pf. reflexivity.
 Qed.
 
 Theorem cert_walk_th_sound (M : TheoryModel ask) (node : Tree) :
   (walk TLeaf node = TLeaf -> ClaimOk M (pair_fst_m node) (Cert.ty node) (Cert.val node)) /\
   forall mode env, Inv M env -> is_stem_m (walk (TStem (TFork mode env)) node) = TLeaf ->
     Inv M (pair_fst_m (walk (TStem (TFork mode env)) node)).
-Proof.
-  induction node as [| x _ | l r il ir ideps _] using payloadInd.
-  - split; [discriminate | intros mode env he _; exact he].
-  - split; [discriminate | intros mode env _ h; discriminate h].
-  - split.
-    + intro h. destruct (walk_cert h) as [mode [deps [T [v [pf [e [allowed [imports checked]]]]]]]].
-      injection e as -> ->.
-      exact (model_check M allowed (proj2 ideps _ _ (model_empty M) imports) checked).
-    + intros mode env he h. destruct (walk_import h) as [le [checked [rest e]]]. rewrite e.
-      exact (proj2 ir _ _ (model_assume M le he (proj1 il checked)) rest).
-Qed.
+Proof. exact (WalkTh.cert_walk_th_sound walk_spec M node). Qed.
 
-(* Every listed import is admitted by the importer's mode and is itself accepted. *)
-Lemma walk_dep {mode deps dep} (edge : row_has_m deps dep = TLeaf) : forall env,
-  is_stem_m (walk (TStem (TFork mode env)) deps) = TLeaf ->
-  ask askLe (TFork (pair_fst_m dep) mode) = TLeaf /\ walk TLeaf dep = TLeaf.
-Proof.
-  revert edge. induction deps as [| x _ | hd _ tl ih]; intros edge env ok; try discriminate edge.
-  destruct (walk_import ok) as [le [checked [rest _]]].
-  cbn [row_has_m] in edge. sel_hyp edge heq later; [|exact (ih later _ rest)].
-  apply tree_eq_inv in heq. subst hd. exact (conj le checked).
-Qed.
-
-(* A property of modes that imports inherit holds along every import path. *)
 Theorem cert_walk_th_policy {Safe : Tree -> Prop}
     (inherit : forall dep mode, ask askLe (TFork dep mode) = TLeaf -> Safe mode -> Safe dep) {m dst}
     (path : ImportPath m dst) (ok : walk TLeaf m = TLeaf) (safe : Safe (pair_fst_m m)) :
   Safe (pair_fst_m dst).
-Proof.
-  induction path as [| row deps T v pf dep dst edge path ih]; [exact safe |].
-  destruct (walk_cert ok) as [mode' [deps' [T' [v' [pf' [e [_ [imports _]]]]]]]].
-  injection e as <- <- _ _ _. destruct (walk_dep edge _ imports) as [le checked].
-  exact (ih checked (inherit _ _ le safe)).
-Qed.
+Proof. exact (WalkTh.cert_walk_th_policy walk_spec row_has_mem inherit path ok safe). Qed.
 End Walk.
 
 (* A lower bound at one size gives the upper bound at every size. *)

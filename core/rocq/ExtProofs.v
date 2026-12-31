@@ -7,7 +7,7 @@
 *)
 
 From Corelib Require Import Init.Prelude Init.Nat Init.Peano Lists.ListDef.
-From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store Model Sound Proofs
+From DispCore Require Import Tree KernelTree Lift WalkTh KernelLift Spec Sem Store Model Sound Proofs
                              ExtTree ExtLift ExtSpec.
 Import KernelTree KernelLift ExtTree ExtLift Effects Sequencing.
 Open Scope list_scope.
@@ -2893,7 +2893,7 @@ Proof.
   - intros mode env dep le he ok N. pose proof (proj1 (power_le le)) as plain.
     rewrite plain_assume.
     assert (claim : exists n, BLo n (Cert.ty dep) (Cert.val dep)).
-    { destruct (pair_fst_m dep) as [| m |]; [exact ok | exfalso; exact (plain m eq_refl) | exact ok]. }
+    { destruct (WalkTh.fst dep) as [| m |]; [exact ok | exfalso; exact (plain m eq_refl) | exact ok]. }
     destruct claim as [n claim].
     exact (ees_replace (he N) (fun k => import_product_sound (ees_all _ _ _ _ _ (he N) k) (BLo_BUp_all claim _))
       (preserves_import _ _ _)).

@@ -2856,7 +2856,7 @@ private def powerModel (U : Tree → Tree → Prop) (L : Prop) : TheoryModel pow
     have plain := (power_le le).1
     rw [plain_assume]
     have claim : ∃ n, BLo n (Cert.ty dep) (Cert.val dep) := by
-      cases r : pair_fst_m dep with
+      cases r : WalkTh.fst dep with
       | stem m => exact absurd r (plain m)
       | leaf | fork => rw [r] at ok; exact ok
     obtain ⟨_, claim⟩ := claim

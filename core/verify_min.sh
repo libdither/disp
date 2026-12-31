@@ -122,7 +122,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
   fi
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-min-lean-XXXXXX")"
-  for m in Tree Lift Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
+  for m in Tree Lift WalkTh Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   lean_min_witness() {
@@ -217,7 +217,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
       fi
     done
   fi
-  for m in Tree Lift Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
+  for m in Tree Lift WalkTh Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   rocq_min_witness() {
