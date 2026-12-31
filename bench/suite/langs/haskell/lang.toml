@@ -200,6 +200,109 @@ incr_build_cmd = [
 ]
 run_cmd = ["{out}"]
 
+[backends.ghc_llvm]
+label = "GHC (LLVM)"
+binary = "ghc"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["ghc", "--version"]
+cache_env = {}
+
+[backends.ghc_llvm.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -fllvm",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -fllvm",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O0 -fllvm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ghc_llvm.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -fllvm",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -fllvm",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -fllvm",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.ghc_llvm.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -fllvm -funbox-strict-fields",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -fllvm -funbox-strict-fields",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/haskell/build_haskell.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--flags=-O2 -fllvm -funbox-strict-fields",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
 [assurance]
 memory_model = "gc"
 type_soundness = "sound-static"
@@ -210,5 +313,11 @@ race_freedom = "pure-or-verified"
 [backends.ghc.assurance]
 compiler_verified = "mature-audited"
 tcb_loc = 750000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.ghc_llvm.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3800000
 speculative_jit = false
 known_miscompile_class = "low"

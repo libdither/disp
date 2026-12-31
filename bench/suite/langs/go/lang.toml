@@ -30,6 +30,9 @@ idiomatic_safe_ban = [
 ]
 allowed_shared_libs_strict = [
     "libc\\.so",
+    "libm\\.so",
+    "libgo\\.so",
+    "libgcc_s\\.so",
     "libpthread\\.so",
     "libdl\\.so",
     "ld-linux",
@@ -37,6 +40,9 @@ allowed_shared_libs_strict = [
 ]
 allowed_shared_libs_idiomatic = [
     "libc\\.so",
+    "libm\\.so",
+    "libgo\\.so",
+    "libgcc_s\\.so",
     "libpthread\\.so",
     "libdl\\.so",
     "ld-linux",
@@ -172,6 +178,232 @@ incr_build_cmd = [
 ]
 run_cmd = ["{out}"]
 
+[backends.gccgo]
+label = "gccgo"
+binary = "gccgo"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["gccgo", "--version"]
+cache_env = { CGO_ENABLED = "0", GOCACHE = "{global_cache_dir}/gccgo", GOPATH = "{build_dir}/gopath", GOMODCACHE = "{build_dir}/gomodcache" }
+incr_cache_env = { CGO_ENABLED = "0", GOCACHE = "{global_cache_dir}/gccgo", GOPATH = "{build_dir}/gopath", GOMODCACHE = "{build_dir}/gomodcache" }
+
+[backends.gccgo.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O0 -ffp-contract=off",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O0 -ffp-contract=off",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O0 -ffp-contract=off",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gccgo.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O2 -ffp-contract=off",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O2 -ffp-contract=off",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O2 -ffp-contract=off",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.gccgo.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O3 -march=native -ffp-contract=off",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O3 -march=native -ffp-contract=off",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "gccgo",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--gccgoflags=-O3 -march=native -ffp-contract=off",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.tinygo]
+label = "TinyGo (LLVM)"
+binary = "tinygo"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["tinygo", "version"]
+cache_env = { CGO_ENABLED = "0", GOCACHE = "{global_cache_dir}/tinygo-go", GOPATH = "{build_dir}/gopath", GOMODCACHE = "{build_dir}/gomodcache", XDG_CACHE_HOME = "{global_cache_dir}/tinygo-xdg" }
+incr_cache_env = { CGO_ENABLED = "0", GOCACHE = "{global_cache_dir}/tinygo-go", GOPATH = "{build_dir}/gopath", GOMODCACHE = "{build_dir}/gomodcache", XDG_CACHE_HOME = "{global_cache_dir}/tinygo-xdg" }
+
+[backends.tinygo.profiles.dev]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=0",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=0",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=0",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.tinygo.profiles.opt]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=2",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=2",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=2",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.tinygo.profiles.max]
+kind = "compile"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=2 -no-debug",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=2 -no-debug",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/go/build_go.py",
+    "--compiler", "tinygo",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--out", "{out}",
+    "--tinygoflags=-opt=2 -no-debug",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
 [assurance]
 memory_model = "gc"
 type_soundness = "sound-static"
@@ -184,3 +416,15 @@ compiler_verified = "mature-audited"
 tcb_loc = 400000
 speculative_jit = false
 known_miscompile_class = "low"
+
+[backends.gccgo.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 2800000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.tinygo.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 3400000
+speculative_jit = false
+known_miscompile_class = "moderate"

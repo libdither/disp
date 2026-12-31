@@ -32,12 +32,8 @@ def partition(n: int, m: int) -> list[range]:
     return ranges
 
 
-def emit_module(m_idx: int, mod_count: int, tag_range: range, n: int, edit: str) -> str:
+def emit_tags_module(m_idx: int, tag_range: range, n: int, edit: str) -> str:
     lines: list[str] = [f"package mod_{m_idx}", ""]
-
-    needs_bad = m_idx == mod_count - 1 and edit == "bad"
-    if m_idx > 0 and (len(tag_range) > 0 or needs_bad):
-        lines.extend(['import "stress/mod_0"', ""])
 
     if m_idx == 0:
         c_hex = "0x2545f4914f6cdd1d" if edit == "shared" else "0x94d049bb133111eb"
@@ -47,14 +43,7 @@ def emit_module(m_idx: int, mod_count: int, tag_range: range, n: int, edit: str)
                 "\tSalt() uint64",
                 "}",
                 "",
-                "func Step[T Salt](acc uint64) uint64 {",
-                "\tvar tag T",
-                "\ts := tag.Salt()",
-                f"\tconst c uint64 = {c_hex}",
-                "\ta := (acc ^ (acc >> 13)) + s + c",
-                "\tb := (a ^ (a << 7)) * (s | 1)",
-                "\treturn b ^ (b >> 17)",
-                "}",
+                f"const StepC uint64 = {c_hex}",
                 "",
             ]
         )
@@ -71,19 +60,61 @@ def emit_module(m_idx: int, mod_count: int, tag_range: range, n: int, edit: str)
             ]
         )
 
+    return "\n".join(lines)
+
+
+def emit_run_module(m_idx: int, mod_count: int, tag_range: range, edit: str, *, gccgo: bool) -> str:
+    tag_line = "//go:build gccgo" if gccgo else "//go:build !gccgo"
+    lines: list[str] = [tag_line, "", f"package mod_{m_idx}", ""]
+
+    needs_bad = m_idx == mod_count - 1 and edit == "bad"
+    if m_idx > 0 and (len(tag_range) > 0 or needs_bad):
+        lines.extend(['import "stress/mod_0"', ""])
+
+    if m_idx == 0:
+        if gccgo:
+            lines.extend(
+                [
+                    "func Step(tag Salt, acc uint64) uint64 {",
+                    "\ts := tag.Salt()",
+                    "\ta := (acc ^ (acc >> 13)) + s + StepC",
+                    "\tb := (a ^ (a << 7)) * (s | 1)",
+                    "\treturn b ^ (b >> 17)",
+                    "}",
+                    "",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    "func Step[T Salt](acc uint64) uint64 {",
+                    "\tvar tag T",
+                    "\ts := tag.Salt()",
+                    "\ta := (acc ^ (acc >> 13)) + s + StepC",
+                    "\tb := (a ^ (a << 7)) * (s | 1)",
+                    "\treturn b ^ (b >> 17)",
+                    "}",
+                    "",
+                ]
+            )
+
     step_call = "Step" if m_idx == 0 else "mod_0.Step"
     lines.append("func Run(acc uint64) uint64 {")
     for i in tag_range:
-        lines.append(f"\tacc = {step_call}[Tag_{i}](acc) ^ ((acc << 1) + {i})")
+        if gccgo:
+            lines.append(f"\tacc = {step_call}(Tag_{i}{{}}, acc) ^ ((acc << 1) + {i})")
+        else:
+            lines.append(f"\tacc = {step_call}[Tag_{i}](acc) ^ ((acc << 1) + {i})")
     lines.extend(["\treturn acc", "}", ""])
 
     if needs_bad:
+        bad_call = f"{step_call}(BadTag{{}}, 0)" if gccgo else f"{step_call}[BadTag](0)"
         lines.extend(
             [
                 "type BadTag struct{}",
                 "",
                 "func BadGenericError() uint64 {",
-                f"\treturn {step_call}[BadTag](0)",
+                f"\treturn {bad_call}",
                 "}",
                 "",
             ]
@@ -150,11 +181,23 @@ def main() -> int:
     total_loc = 0
 
     for m_idx in range(m):
-        mod_path = out_dir / f"mod_{m_idx}" / f"mod_{m_idx}.go"
-        content = emit_module(m_idx, m, ranges[m_idx], n, args.edit)
-        write_if_changed(mod_path, content)
-        sources.append(str(mod_path))
-        total_loc += len(content.splitlines())
+        mod_dir = out_dir / f"mod_{m_idx}"
+        tags_path = mod_dir / f"mod_{m_idx}.go"
+        tags_content = emit_tags_module(m_idx, ranges[m_idx], n, args.edit)
+        write_if_changed(tags_path, tags_content)
+        sources.append(str(tags_path))
+        total_loc += len(tags_content.splitlines())
+
+        gc_path = mod_dir / "run_gc.go"
+        gc_content = emit_run_module(m_idx, m, ranges[m_idx], args.edit, gccgo=False)
+        write_if_changed(gc_path, gc_content)
+        sources.append(str(gc_path))
+        total_loc += len(gc_content.splitlines())
+
+        gccgo_path = mod_dir / "run_gccgo.go"
+        gccgo_content = emit_run_module(m_idx, m, ranges[m_idx], args.edit, gccgo=True)
+        write_if_changed(gccgo_path, gccgo_content)
+        sources.append(str(gccgo_path))
 
     main_path = out_dir / "main.go"
     main_content = emit_main(m)

@@ -7,6 +7,7 @@ import argparse
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import uuid
@@ -29,7 +30,10 @@ def main() -> int:
     ap.add_argument("--out", default="")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--incr", action="store_true")
+    ap.add_argument("--compiler", choices=("gc", "gccgo", "tinygo"), default="gc")
     ap.add_argument("--gcflags", default="")
+    ap.add_argument("--gccgoflags", default="")
+    ap.add_argument("--tinygoflags", default="")
     ap.add_argument("--ldflags", default="")
     ap.add_argument("--extra", default="")
     ap.add_argument("sources", nargs="+")
@@ -80,13 +84,32 @@ def main() -> int:
         targets = [str(s) for s in go_sources]
 
     trim_salt = f"incr_{build_dir}" if args.incr else f"cold_{uuid.uuid4().hex}"
-    gc_parts = shlex.split(args.gcflags)
-    gc_parts.append(f"-trimpath={trim_salt}")
-    gc_arg = f"{pkg_pattern}={' '.join(gc_parts)}"
-
-    cmd = ["go", "build", f"-gcflags={gc_arg}"]
-    if args.ldflags.strip():
-        cmd.append(f"-ldflags={args.ldflags.strip()}")
+    if args.compiler == "tinygo":
+        # TinyGo interprets a `.bin` suffix as a raw firmware image rather than a Linux ELF executable.
+        raw_out = build_dir / f"{out_path.stem}_tinygo_exe"
+        tg_parts = shlex.split(args.tinygoflags)
+        cmd = ["tinygo", "build", *tg_parts]
+        if args.ldflags.strip():
+            cmd.append(f"-ldflags={args.ldflags.strip()}")
+        if args.extra.strip():
+            cmd.extend(shlex.split(args.extra))
+        cmd.extend(["-o", str(raw_out), *targets])
+        rc = subprocess.run(cmd, cwd=cwd, env=env).returncode
+        if rc == 0:
+            shutil.move(str(raw_out), str(out_path))
+        return rc
+    if args.compiler == "gccgo":
+        gccgo_parts = shlex.split(args.gccgoflags)
+        gccgo_parts.append(f"-fdebug-prefix-map=/bench_cold_salt=/{trim_salt}")
+        gccgo_arg = f"{pkg_pattern}={' '.join(gccgo_parts)}"
+        cmd = ["go", "build", "-compiler", "gccgo", f"-gccgoflags={gccgo_arg}"]
+    else:
+        gc_parts = shlex.split(args.gcflags)
+        gc_parts.append(f"-trimpath={trim_salt}")
+        gc_arg = f"{pkg_pattern}={' '.join(gc_parts)}"
+        cmd = ["go", "build", f"-gcflags={gc_arg}"]
+        if args.ldflags.strip():
+            cmd.append(f"-ldflags={args.ldflags.strip()}")
     if args.extra.strip():
         cmd.extend(shlex.split(args.extra))
     cmd.extend(["-o", str(out_path), *targets])
