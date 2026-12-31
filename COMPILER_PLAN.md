@@ -246,7 +246,7 @@ Local 16-core Linux x86-64, one process, memory-capped with `systemd-run --user 
 | Gate | Result | Measured |
 |---|---|---|
 | (a) Checking ≤ 10% of an end-to-end build | Pass | about 0.002–0.005 ms per block; 0.18 ms for 41 blocks, against 1.3 s for the smallest full build (`examples/hello.disp`, warm) |
-| (b) Cold check of the M1 proofs ≤ 15 s and ≤ 2 GiB | **Fail on time**, passes on memory | 1,686 s CPU and 1.1 GiB for everything up to the x86-64 theorem, of which 551 s are final kernel checks; 112 s and 0.4 GiB for `accept_ok` alone |
+| (b) Cold check of the M1 proofs ≤ 15 s and ≤ 2 GiB | **Fail on time**, passes on memory | 1,639.8 s CPU (1,651.7 s wall) and 1,119 MiB for everything up to `compile_ok.test.disp` (down from 1,686 s / 1,152 MiB, with in-process `edges` replay cut from 551 s → 0.00 s); 102.5 s and 392 MiB for `run_proofs.disp` alone |
 | (c) Corrupted hints and wrong passes rejected and rolled back | Pass | `lib/compiler/compiler.test.disp`, 47/47 |
 | (d) Checker and pass driver extract to native code | Pass | `scripts/test-compiler-native.disp`: the whole back end is 107 functions, 132,886 bytes; it agrees with the interpreted one, and `sum4`, `mix_loop`, `swap_loop` and `redundant` return the right words on the processor |
 
@@ -282,9 +282,9 @@ Profiling the 16× post-import trivial-declaration slowdown and the 1,686 s cold
 3. **Silent loops on missing `_names` entries.** Fixed with `missing_names_hint` in `lib/frontend/loader.disp` (and an equation-fallback depth cap `eq_d = 4` in `lib/theories/auto.disp`), so omitting an imported typed helper reports `missing typing facts in scope — add to _names: <name>` instead of searching silently (`scripts/test-native-cli.py` regression test).
 4. **Where the remaining 1,640 s cold time actually goes (data-driven Step 2.3 & Step 3 decisions).** In the cold `compile_ok.test.disp` profile, `compile_ok.disp` accounts for 826.0 s (482.3 s elaboration, 44.1 s `c1`, 271.0 s `c2`, 28.5 s `edges`), dominated by `runs` (162.3 s), `reaches` (231.2 s), `return_halts` (99.4 s), `exactly` (74.7 s), `accepted` (51.3 s), `x86_exact` (48.8 s), and `x86_refines` (30.0 s), all running interpreted in the pure-Disp `auto` searcher and `core/kernel.disp` `eff_engine`.
    - **Layer-2 Trie checker (Step 3) skipped:** profiling `SixBucketStore` (`Env` linear scans in `core/kernel.disp`) measured **0.015%** of `eff_engine(ret_law)` and **0.22%** of the full run. Linear `Env` lookups are not a bottleneck, so wiring a trie-backed Layer-2 checker would add complexity without moving cold time.
-   - **Optional C dev fast-checker (`core/chk/disp_chk.c`, Step 2.3) skipped:** `disp_chk.c` currently only implements `Pure` ops (missing all other 16 `ProofOp` constructors including `Pi`/`Sigma`/`W`/`Univ`/`Ind`/`StepGoal`/`MemoEval`); reimplementing the full kernel in C carries high drift risk. The clean path to bring Gate (b) under 10 min is JIT-compiling `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` paths) as `@x86` views in `CLI_SELF_JIT_TARGETS`, plus keeping `runs`/`reaches` from re-elaborating with 226–312 transitive deps.
+   - **Optional C dev fast-checker (`core/chk/disp_chk.c`, Step 2.3) deferred:** `disp_chk.c` implements all 17 `min_kernel.disp` rules (omitting production `StepGoal` tag 5 and `MemoEval` tag 12, and targeting `min_kernel.lock.json` over standalone `.dcert` files rather than `core/kernel.disp` in-process). Adding a parallel non-canonical production C checker carries drift risk and still wouldn't touch the ~482 s `auto.disp` elaboration phase. The cleaner native path to cut Gate (b) time is JIT-compiling `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` paths) as `@x86` views in `CLI_SELF_JIT_TARGETS`, plus keeping `runs`/`reaches` from re-elaborating with 226–312 transitive deps.
 
-Gate (b) honest status: **still fails the `< 10 min` cold target** (`1,640 s` / `27.3 min` cold, though the 16× trivial-decl slowdown and in-process `edges` replay regressions are fixed).
+Gate (b) honest status: **still fails the `≤ 15 s` cold target** (`1,639.8 s` / `27.3 min` cold, though the 16× trivial-decl slowdown and in-process `edges` replay regressions are fixed).
 
 What is proved:
 
@@ -306,5 +306,5 @@ What is not proved:
 
 Before M2:
 
-1. Get Gate (b) under 10 min cold: JIT-compile `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` loops) as `@x86` views in `CLI_SELF_JIT_TARGETS`, and eliminate the `retry=2` / 226–312 transitive-dep blowup on `runs`, `reaches`, `return_halts`, `accepted`, `exactly`, `x86_refines`, and `x86_exact` in `lib/compiler/compile_ok.disp`.
+1. Cut Gate (b) cold time dramatically: JIT-compile `core/kernel.disp`'s `eff_engine` (and hot `auto.disp` loops) as `@x86` views in `CLI_SELF_JIT_TARGETS`, and eliminate the `retry=2` / 226–312 transitive-dep blowup on `runs`, `reaches`, `return_halts`, `accepted`, `exactly`, `x86_refines`, and `x86_exact` in `lib/compiler/compile_ok.disp`.
 2. Close the remaining byte-encoder gap from `XInstr` to emitted bytes (`tv_decode_one` instruction dispatch + two-pass offset patching + unary `imm32`).
