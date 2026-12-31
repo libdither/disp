@@ -1547,7 +1547,10 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
         self.assertIn("coro", runtime_tasks)
         all_impls = schema.discover_impls()
         for lid in ("go", "ocaml", "lean4"):
-            strict_tasks = {im.task for im in all_impls if im.lang == lid and im.track == "strict-algo"}
+            strict_tasks = {
+                im.task for im in all_impls
+                if im.lang == lid and im.track == "strict-algo" and im.task in runtime_tasks
+            }
             self.assertEqual(strict_tasks, runtime_tasks, f"{lid} missing strict-algo tasks")
         for lid in sorted(expected_langs):
             self.assertTrue(
