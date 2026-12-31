@@ -1,7 +1,7 @@
 // State and logging as effect theories, with logging implemented on top of state.
-open use "surface.disp"
-open use "theory.disp"
-open use "theory_run.disp"
+open use "../surface.disp"
+open use "core.disp"
+open use "run.disp"
 raw let elab_settings := cons(("seed_row", ROW_ELIM), elab_settings)
 
 /// `(true, t)` reads the state and `(false, s)` writes it.

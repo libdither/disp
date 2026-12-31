@@ -1,8 +1,8 @@
-// Tests for `lib/eff_state_log.disp`: the state model, and logging derived from it.
+// Tests for `lib/theory/state_log.disp`: the state model, and logging derived from it.
 open use "../surface.disp"
-open use "../theory.disp"
-open use "../theory_run.disp"
-open use "../eff_state_log.disp"
+open use "../theory/core.disp"
+open use "../theory/run.disp"
+open use "../theory/state_log.disp"
 
 let prove := b_check_row(ROW_ELIM, 8, 4096)
 let BB := StateSig(Bool)

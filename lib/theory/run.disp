@@ -1,6 +1,6 @@
 // Running free programs through handlers, and turning operation translations into maps of models.
-open use "surface.disp"
-open use "theory.disp"
+open use "../surface.disp"
+open use "core.disp"
 raw let elab_settings := cons(("seed_row", ROW_ELIM), elab_settings)
 
 /// Fold a program into `C`. Unpacked signature + `seq(Op, ...)` keep `Op` live so `pull_alg` stays symbolic in proof search.

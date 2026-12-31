@@ -1,8 +1,8 @@
-// Tests for `lib/eff_file_amb.disp`: both theories have models, but no joint one.
+// Tests for `lib/theory/file_amb.disp`: both theories have models, but no joint one.
 open use "../surface.disp"
 open use "../nat.disp"
-open use "../theory.disp"
-open use "../eff_file_amb.disp"
+open use "../theory/core.disp"
+open use "../theory/file_amb.disp"
 
 let prove := b_check_row(ROW_FULL, 8, 4096)
 

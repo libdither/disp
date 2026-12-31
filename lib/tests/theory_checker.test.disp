@@ -1,7 +1,7 @@
-// Tests for `lib/theory_checker.disp`: verified checkers as `ModOn` and transitive chaining via `hom_comp`.
+// Tests for `lib/theory/checker.disp`: verified checkers as `ModOn` and transitive chaining via `hom_comp`.
 open use "../surface.disp"
-open use "../theory.disp"
-open use "../theory_checker.disp"
+open use "../theory/core.disp"
+open use "../theory/checker.disp"
 
 let prove := b_check_row(ROW_FULL, 8, 4096)
 
@@ -30,7 +30,7 @@ test prove(ModOn(CheckerTh(M, same), Bool), m_self) = true
 test prove(ModOn(CheckerTh(M, same), Bool), f1_mod) = true
 test prove(ModOn(CheckerTh(F1, same), Bool), f2_on_f1) = true
 
-// Compose two transfer hops via `hom_comp` from `lib/theory.disp`!
+// Compose two transfer hops via `hom_comp` from `lib/theory/core.disp`!
 let hop1 := transfer_hom(M, F1, same, same_trans, D1, h1)
 let hop2 := transfer_hom(F1, F2, same, same_trans, D2, h2)
 let chain := hom_comp(CheckerTh(M, same), CheckerTh(F1, same), CheckerTh(F2, same), hop1, hop2)

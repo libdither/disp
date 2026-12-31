@@ -1,6 +1,6 @@
-// Tests for `lib/theory.disp`: pairs and joins of models, and maps between theories.
+// Tests for `lib/theory/core.disp`: pairs and joins of models, and maps between theories.
 open use "../surface.disp"
-open use "../theory.disp"
+open use "../theory/core.disp"
 
 let prove := b_check_row(ROW_DATA, 8, 4096)
 

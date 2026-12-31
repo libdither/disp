@@ -1,7 +1,7 @@
-// Tests for `lib/theory_run.disp`: running programs, translating operations and carrying laws across.
+// Tests for `lib/theory/run.disp`: running programs, translating operations and carrying laws across.
 open use "../surface.disp"
-open use "../theory.disp"
-open use "../theory_run.disp"
+open use "../theory/core.disp"
+open use "../theory/run.disp"
 
 let prove := b_check_row(ROW_ELIM, 8, 4096)
 let AskSig := (Unit, {_o} => Bool)

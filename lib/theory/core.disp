@@ -1,5 +1,5 @@
 // Effect theories (operations plus laws), their models, and maps between them.
-open use "surface.disp"
+open use "../surface.disp"
 raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
 
 /// A signature: operations and the response type of each.

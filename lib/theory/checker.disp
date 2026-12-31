@@ -1,6 +1,6 @@
 // Verified certificate checkers as `Theory` models, with transitive `CertifiedTransfer` as `ModHom`.
-open use "surface.disp"
-open use "theory.disp"
+open use "../surface.disp"
+open use "core.disp"
 raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
 
 /// A checker takes a certificate `Tree` and returns a verdict in the carrier.

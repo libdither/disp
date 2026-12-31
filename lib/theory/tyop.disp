@@ -1,6 +1,6 @@
 // Level-1 effect theories (`Theory_1` / `Mod_1` over `Type_1` carriers) and an internal model of `disp`'s core `TyOp`.
-open use "surface.disp"
-open use "theory.disp"
+open use "../surface.disp"
+open use "core.disp"
 raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
 
 /// A level-1 signature: operations and response types in `Type_1`.

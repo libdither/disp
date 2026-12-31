@@ -1,7 +1,7 @@
 // A handle that must be used at most once cannot share a carrier with nondeterministic choice.
-open use "surface.disp"
-open use "nat.disp"
-open use "theory.disp"
+open use "../surface.disp"
+open use "../nat.disp"
+open use "core.disp"
 
 NoSig : Sig := (Empty, {_o} => Unit)
 AmbSig : Sig := (Unit, {_o} => Bool)
