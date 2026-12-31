@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 const VARIANTS = [
   "agggtaaa|tttaccct",
   "[cgt]gggtaaa|tttaccc[acg]",
@@ -259,7 +257,9 @@ function solve(input) {
   return out.join("");
 }
 
-const input = readFileSync(0);
+const input = globalThis.std
+  ? new Buffer(std.in.readAsArrayBuffer())
+  : (await import("node:fs")).readFileSync(0);
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {
