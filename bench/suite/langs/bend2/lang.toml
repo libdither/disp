@@ -1,0 +1,72 @@
+id = "bend2"
+label = "Bend 2"
+family = "verified"
+safety_tier = 4
+runtime_kind = "aot"
+source_extensions = [".bend"]
+nix_shell = "bend2"
+stress_emitter = "stress_funcs_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_funcs_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = ['@unsafe', '\bdef\s+[\w.]+\?', '\bimport\s+"', '\bProcess\.run\b', '\?TODO']
+idiomatic_safe_ban = ['@unsafe', '\bdef\s+[\w.]+\?', '\bimport\s+"', '\bProcess\.run\b', '\?TODO']
+allowed_shared_libs_strict = ['libc\.so', 'libm\.so', 'libpthread\.so', 'ld-linux', 'linux-vdso']
+allowed_shared_libs_idiomatic = ['libc\.so', 'libm\.so', 'libpthread\.so', 'ld-linux', 'linux-vdso']
+
+[assurance]
+memory_model = "ownership-affine"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "wrapping"
+race_freedom = "pure-or-verified"
+
+[backends.bend2]
+label = "Bend 2.0.41 (BendRT / Clang)"
+binary = "bend"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["bend", "version"]
+
+[backends.bend2.assurance]
+# BendTT checks source proofs. Base, translation to BendTT, BendRT and Clang
+# remain trusted. Estimate covers the kernel, Base and native runtime.
+compiler_verified = "small-kernel"
+tcb_loc = 15000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.bend2.profiles.check]
+kind = "check"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "check", "{build_dir}", "{src}", "{out}"]
+multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "check", "{build_dir}", "{src}", "{out}"]
+incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "check", "{build_dir}", "{src}", "{out}"]
+
+[backends.bend2.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "dev", "{build_dir}", "{src}", "{out}"]
+multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "dev", "{build_dir}", "{src}", "{out}"]
+incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "dev", "{build_dir}", "{src}", "{out}"]
+run_cmd = ["{out}", "+RTS", "--threads", "1", "-RTS"]
+
+[backends.bend2.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "opt", "{build_dir}", "{src}", "{out}"]
+multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "opt", "{build_dir}", "{src}", "{out}"]
+incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "opt", "{build_dir}", "{src}", "{out}"]
+run_cmd = ["{out}", "+RTS", "--threads", "1", "-RTS"]
+
+[backends.bend2.profiles.verified]
+kind = "compile"
+ub_checks_enabled = "full"
+requires_verified_source = true
+build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "verified", "{build_dir}", "{src}", "{out}"]
+multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "verified", "{build_dir}", "{src}", "{out}"]
+incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "verified", "{build_dir}", "{src}", "{out}"]
+run_cmd = ["{out}", "+RTS", "--threads", "1", "-RTS"]

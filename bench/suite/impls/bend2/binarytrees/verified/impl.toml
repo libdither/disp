@@ -1,0 +1,11 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.bend"
+find = '''== size(d) : Nat'''
+replace = '''== 1n+size(d) : Nat'''
+timeout_s = 180
