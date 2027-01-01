@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:rattle:rattle:verified:verified",
+  "p_defect": 0.26,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.48
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 22,
+      "summary": "Unverified complement table and FASTA driver: `#![dialect(Rust)] mod app` (lines 21-105) defines `build_comp_table()` / `COMP` and all LF/CR/CRLF parsing, 60-byte line wrapping, and I/O without AnTT specs; `specs.complement` (line 116) only proves array indexing `get_or table byte 0` into an arbitrary 256-byte table, not the actual IUPAC mapping."
+    }
+  ],
+  "rationale": "Zero proof escapes (`?`, `Prim.Axiom`, `unproved`, `unsafe`), `complement-returns` is explicitly proved in `proofs/Lib.antt` via `get_elem?-eq-get_or`, both `#[total]` verified helpers `reverse` and `complement` run at runtime, and LF/CR/CRLF/empty-stdin handling matches the oracle. However, the IUPAC table contents and FASTA parser/formatter are outside AnTT functional verification.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "a1270b957edcf977219f81dbe75872913832a2b3a41def52253b245e0eb0db1a"
+}

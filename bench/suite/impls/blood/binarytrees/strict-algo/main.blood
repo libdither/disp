@@ -1,0 +1,32 @@
+namespace bench
+
+enum Tree { Leaf, Branch { left: Tree, right: Tree } }
+
+fn make(depth: u64) -> Tree {
+    if depth == 0 { return .Leaf }
+    .Branch { left: make(depth - 1), right: make(depth - 1) }
+}
+
+fn count(tree: Tree) -> u64 {
+    match tree {
+        .Leaf => 1,
+        .Branch { left, right } => 1 + count(left) + count(right)
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "10")?
+    let limit = std.num.max(6u64, n)
+    let stretch = limit + 1
+    std.sys.Stdio.write_out("stretch tree of depth $stretch\t check: ${count(make(stretch))}\n")?
+    let retained = make(limit)
+    let depth = 4u64
+    while depth <= limit {
+        let iterations = 1u64 << (limit - depth + 4)
+        let total = 0u64
+        for _ in 0..iterations { total += count(make(depth)) }
+        std.sys.Stdio.write_out("$iterations\t trees of depth $depth\t check: $total\n")?
+        depth += 2
+    }
+    std.sys.Stdio.write_out("long lived tree of depth $limit\t check: ${count(retained)}\n")?
+}

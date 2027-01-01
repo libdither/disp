@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+from stress_funcs_emitter import literal
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LIB_SURFACE = str(REPO_ROOT / "lib/surface.disp")
@@ -52,7 +55,7 @@ def paired(items: list[str], constructor: str) -> str:
     return f"{constructor}({paired(items[:mid], constructor)}, {paired(items[mid:], constructor)})"
 
 
-def emit_rec_lift_and_proof(i: int, edit: str, num_funcs: int) -> list[str]:
+def emit_rec_lift_and_proof(i: int, edit: str, num_funcs: int, seed: int) -> list[str]:
     is_leaf = i == num_funcs - 1
     extra = 1 if (edit == "leaf" and is_leaf) else 0
     k = (i * 17 + 3 + extra) & U64_MASK
@@ -87,7 +90,7 @@ def emit_rec_lift_and_proof(i: int, edit: str, num_funcs: int) -> list[str]:
             lines.append("leaf_edit_witness : {x : Nat} -> Eq(scale_add(2, succ(x)), succ(succ(succ(x)))) := {_x} => qed")
         else:
             lines.append("leaf_edit_witness : {x : Nat} -> Eq(scale_add(2, x), succ(succ(x))) := {_x} => qed")
-    lines.append(f'raw let k_{i} := u64_hex("{k:x}")')
+    lines.append(f'raw let k_{i} := {literal(k, seed, "u64_hex")}')
     if i == 0:
         lines.extend([
             "raw lift_0 := {seed} => {",
@@ -116,7 +119,7 @@ def emit_join_proofs(num_funcs: int) -> list[str]:
     return lines
 
 
-def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
+def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str, seed: int) -> str:
     combine_c = "bf58476d1ce4e5b9" if edit == "shared" else "9e3779b97f4a7c15"
     add_step = (
         "scale_add(nat_pred(a), succ(b))"
@@ -164,7 +167,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_rec_lift_and_proof(i, edit, num_funcs))
+        lines.extend(emit_rec_lift_and_proof(i, edit, num_funcs, seed))
         lines.append("")
     if num_modules == 1:
         lines.extend(emit_join_proofs(num_funcs))
@@ -179,6 +182,7 @@ def emit_mod_k(
     num_funcs: int,
     edit: str,
     buckets: list[list[int]],
+    seed: int,
 ) -> str:
     lines = [
         f'open use "{LIB_SURFACE}"',
@@ -199,7 +203,7 @@ def emit_mod_k(
     lines.append("")
 
     for i in func_ids:
-        lines.extend(emit_rec_lift_and_proof(i, edit, num_funcs))
+        lines.extend(emit_rec_lift_and_proof(i, edit, num_funcs, seed))
         lines.append("")
     if not func_ids:
         lines.append(f"mod_{mod_idx}_marker : Eq(scale_add(2, 1), 3) := qed")
@@ -334,6 +338,7 @@ def main() -> None:
     parser.add_argument("--funcs", type=int, required=True, help="Number of generated wrapper types N")
     parser.add_argument("--modules", type=int, required=True, help="Number of modules M")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
+    parser.add_argument("--seed", type=int, default=os.getenv("DISP_STRESS_SEED", "0"))
     parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
     args = parser.parse_args()
 
@@ -349,9 +354,9 @@ def main() -> None:
     for m_idx in range(num_modules):
         path = out_dir / f"mod_{m_idx}.disp"
         if m_idx == 0:
-            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit)
+            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit, args.seed)
         else:
-            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit, buckets)
+            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit, buckets, args.seed)
         write_if_changed(path, content)
         sources.append(path)
         total_loc += sum(1 for ln in content.splitlines() if ln.strip())

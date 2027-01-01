@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 53,
+      "summary": "buckets = 2 * min n range + 1 allocates two full-size word arrays (keys and counts, ~32*n bytes total alongside input and bases) for k = 12 and k = 18; under lang.toml's fixed CML_HEAP_SIZE=384 MiB (~192 MiB live copying heap), sequences above ~5.5M bases (fasta ~1.1M, well below CLBG's 25M scale) exhaust the heap."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "collect skips every Char.isSpace character inside >THREE rather than only leading/trailing line whitespace like oracle.py's ln.strip(), which would diverge on non-FASTA lines containing internal spaces."
+    }
+  ],
+  "rationale": "Extracts >THREE cleanly across LF/CRLF/CR, computes exact arbitrary-precision half-up percentages ((200000*c + total) div (2*total)), sorts ties lexicographically, handles empty/short inputs without division by zero, and counts 3..18-mers with rolling 2-bit keys in a linear-probing hash table. The primary risk is allocating 2*n+1 bucket arrays for k=12/18, which exhausts the fixed 384 MiB CakeML copying heap at multi-million-base inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "7cf748f92ee15e6c0005f01d8ff2c7a8485431890ac3106e2b7649fa820c6b1a"
+}

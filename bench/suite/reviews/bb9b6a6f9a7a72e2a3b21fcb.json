@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1]."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 30,
+      "summary": "run terminates on i = n rather than i >= n, so an out-of-contract negative N causes an infinite loop."
+    }
+  ],
+  "rationale": "Clean O(1) direct-table + circular sentinel doubly-linked list (prev/next with root=512) that avoids self-loops on single-element touch and preserves exact MRU-to-LRU order and eviction semantics (since old=None guarantees evicted tail != key). All LCG, shift, mask, and FNV-1a operations use exact wrapping 64-bit unsigned Word64 semantics matching oracle.py.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "cb299ab56866188aae6d4b5dcbd7518e8869b98ad1966de513478e72e3789744"
+}

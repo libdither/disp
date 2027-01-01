@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:omega:omega:verified:verified",
+  "p_defect": 0.35,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.44
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 160,
+      "summary": "No proof escapes (`sorry`/`axiom`), and `run_steps` proves `st.len <= CAP` and termination (`n - step`), but `detach` (line 160), `push_front` (line 194), `move_to_front` (line 218), and `run_steps` (line 229) carry zero contracts proving doubly-linked list acyclicity, `prev`/`next` symmetry, `table <-> nodes` bijection, LRU eviction order, or FNV checksum correctness."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 65,
+      "summary": "`trace_total`, `theorem_trace_hit_step`, and `theorem_trace_miss_step` (lines 58-93) are disconnected Peano `Nat` lemmas never linked to `run_steps`'s `hits`/`misses` counters."
+    }
+  ],
+  "rationale": "The executed O(1) LRU cache matches the oracle cleanly and statically verifies key/op ranges, `st.len <= 256`, and loop termination with zero proof escapes. However, doubly-linked list integrity, map-to-list bijection, and functional LRU/checksum correctness are unproved (relying on defensive `< 256` checks), and the Peano hit/miss trace theorems are disconnected.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "lru",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "e98b78f252b07a7cb5890f347b345da8d64f7f276cc436224ccfbd239feddc1c"
+}

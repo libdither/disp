@@ -1,0 +1,24 @@
+{
+  "case_id": "verify_lcp:disp:disp:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "At r=0 the new branch assigns group one before any predecessor lookup, including for N=1. The two stable passes preserve the zero-padded rank tails, and distinct suffixes stop at a mismatch or the single text sentinel. The Kasai carry, row checks and hash match the oracle for representable buffer sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "cd87ad81267126d6d0118f00a1f94cbb3d8b163567e4aa18e047ec43177b4222"
+}

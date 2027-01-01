@@ -1,0 +1,582 @@
+use {system}/console/console.omg;
+use {system}/filesystem/filesystem.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+data HtEntry [copy] {
+    key: u64;
+    count: u64;
+}
+
+data FreqItem [copy] {
+    code: u64;
+    count: u64;
+}
+
+machine read_all_stdin(dst: @mutable |db|::DynamicBuffer<u8>)
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |vm|::OsPageMemory {
+    mutable chunk: [u8; 65536];
+    blocks? read_loop(dst, @mutable chunk[..]);
+
+    machine read_loop(dst: @mutable |db|::DynamicBuffer<u8>, chunk: @mutable [u8])
+        requires chunk.length == 65536u64
+        terminates?
+        blocks?
+        reaches |streams|::StandardInput + |vm|::OsPageMemory {
+        match blocks? |console|::Console::read_stdin_bytes(chunk) {
+            |filesystem|::IoResult::Ok { count } -> {
+                transition count == 0u64 {
+                    true -> {},
+                    false -> {
+                        match count <= 65536u64 {
+                            true -> { _ = |db|::extend_bytes_in_place(dst, @chunk[0..count]); },
+                            false -> {}
+                        };
+                        blocks? read_loop(dst, chunk)
+                    }
+                }
+            },
+            |filesystem|::IoResult::Error { kind } -> {}
+        }
+    }
+}
+
+machine encode_base(b: u8) -> u8
+    reaches none {
+    match b {
+        65u8 -> 0u8,
+        97u8 -> 0u8,
+        67u8 -> 1u8,
+        99u8 -> 1u8,
+        71u8 -> 2u8,
+        103u8 -> 2u8,
+        84u8 -> 3u8,
+        116u8 -> 3u8,
+        _ -> 4u8
+    }
+}
+
+machine base_char(code: u64) -> u8
+    reaches none {
+    match code {
+        0u64 -> 65u8,
+        1u64 -> 67u8,
+        2u64 -> 71u8,
+        _ -> 84u8
+    }
+}
+
+machine find_eol(data: @[u8], pos: u64) -> u64
+    requires pos <= data.length
+    ensures result >= pos && result <= data.length
+    terminates by data.length - pos
+    reaches none {
+    transition pos < data.length {
+        false -> pos,
+        true -> {
+            let b: u8 = data[pos];
+            transition b == 10u8 || b == 13u8 {
+                true -> pos,
+                false -> find_eol(data, pos + 1u64)
+            }
+        }
+    }
+}
+
+machine is_three_header(data: @[u8], pos: u64, eol: u64) -> bool8
+    requires pos <= eol && eol <= data.length
+    reaches none {
+    transition data.length >= 6u64 && pos <= data.length - 6u64 && eol - pos >= 6u64 {
+        false -> false,
+        true -> data[pos] == 62u8
+            && data[pos + 1u64] == 84u8
+            && data[pos + 2u64] == 72u8
+            && data[pos + 3u64] == 82u8
+            && data[pos + 4u64] == 69u8
+            && data[pos + 5u64] == 69u8
+    }
+}
+
+machine extract_three(
+    data: @[u8],
+    pos: u64,
+    collecting: bool8,
+    seq: @mutable |db|::DynamicBuffer<u8>
+)
+    requires pos <= data.length
+    terminates by data.length - pos
+    reaches |vm|::OsPageMemory {
+    transition pos < data.length {
+        false -> {},
+        true -> {
+            let eol: u64 = find_eol(data, pos);
+            let next_pos: u64 = match eol < data.length {
+                false -> eol,
+                true -> match data[eol] == 13u8 {
+                    true -> match eol + 1u64 < data.length && data[eol + 1u64] == 10u8 {
+                        true -> eol + 2u64,
+                        false -> eol + 1u64
+                    },
+                    false -> eol + 1u64
+                }
+            };
+            transition data[pos] == 62u8 {
+                true -> {
+                    transition collecting {
+                        true -> {},
+                        false -> extract_three(data, next_pos, is_three_header(data, pos, eol), seq)
+                    }
+                },
+                false -> {
+                    match collecting {
+                        true -> { append_line(data, pos, eol, seq); },
+                        false -> {}
+                    };
+                    extract_three(data, next_pos, collecting, seq)
+                }
+            }
+        }
+    }
+
+    machine append_line(data: @[u8], i: u64, eol: u64, seq: @mutable |db|::DynamicBuffer<u8>)
+        requires i <= eol && eol <= data.length
+        terminates by eol - i
+        reaches |vm|::OsPageMemory {
+        transition i < eol {
+            false -> {},
+            true -> {
+                let code: u8 = encode_base(data[i]);
+                match code < 4u8 {
+                    true -> { _ = |db|::push_in_place::<u8>(seq, code); },
+                    false -> {}
+                };
+                append_line(data, i + 1u64, eol, seq)
+            }
+        }
+    }
+}
+
+machine append_u64(out: @mutable |db|::DynamicBuffer<u8>, val: u64)
+    reaches |vm|::OsPageMemory {
+    transition val == 0u64 {
+        true -> { _ = |db|::push_in_place::<u8>(out, 48u8); },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            emit_rev(out, @tmp[..], cnt);
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, pos: u64) -> u64
+        requires tmp.length == 24u64 && pos <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - pos
+        reaches none {
+        transition v == 0u64 || pos == 24u64 {
+            true -> pos,
+            false -> {
+                tmp[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, pos + 1u64)
+            }
+        }
+    }
+
+    machine emit_rev(out: @mutable |db|::DynamicBuffer<u8>, tmp: @[u8], rem: u64)
+        requires rem <= tmp.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let idx: u64 = rem - 1u64;
+                _ = |db|::push_in_place::<u8>(out, tmp[idx]);
+                emit_rev(out, tmp, idx)
+            }
+        }
+    }
+}
+
+machine append_pct_half_up(out: @mutable |db|::DynamicBuffer<u8>, cnt: u64, total: u64)
+    reaches |vm|::OsPageMemory {
+    let val: u64 = match total > 0u64 {
+        false -> 0u64,
+        true -> {
+            let d2: u64 = 2u64 *% total;
+            match d2 > 0u64 {
+                true -> (200000u64 *% cnt +% total) / d2,
+                false -> 0u64
+            }
+        }
+    };
+    let whole: u64 = val / 1000u64;
+    let frac: u64 = val % 1000u64;
+    append_u64(out, whole);
+    _ = |db|::push_in_place::<u8>(out, 46u8);
+    _ = |db|::push_in_place::<u8>(out, |numeric|::narrow_u64_to_u8_wrapping(48u64 +% ((frac / 100u64) % 10u64)));
+    _ = |db|::push_in_place::<u8>(out, |numeric|::narrow_u64_to_u8_wrapping(48u64 +% ((frac / 10u64) % 10u64)));
+    _ = |db|::push_in_place::<u8>(out, |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (frac % 10u64)));
+}
+
+machine sort_items(items: @mutable [FreqItem], n: u64)
+    requires items.length == n
+    reaches none {
+    outer(items, n, 0u64);
+
+    machine outer(items: @mutable [FreqItem], n: u64, i: u64)
+        requires items.length == n && i <= n
+        terminates by n - i
+        reaches none {
+        transition i < n {
+            false -> {},
+            true -> {
+                inner(items, n, i, i + 1u64);
+                outer(items, n, i + 1u64)
+            }
+        }
+    }
+
+    machine inner(items: @mutable [FreqItem], n: u64, i: u64, j: u64)
+        requires items.length == n && i < n && j <= n
+        terminates by n - j
+        reaches none {
+        transition j < n {
+            false -> {},
+            true -> {
+                let a: FreqItem = items[i];
+                let b: FreqItem = items[j];
+                let swap: bool8 = (b.count > a.count) || (b.count == a.count && b.code < a.code);
+                match swap {
+                    true -> {
+                        items[i] = b;
+                        items[j] = a;
+                    },
+                    false -> {}
+                };
+                inner(items, n, i, j + 1u64)
+            }
+        }
+    }
+}
+
+machine count_1mers(seq: @[u8], counts: @mutable [u64], i: u64)
+    requires counts.length == 4u64 && i <= seq.length
+    terminates by seq.length - i
+    reaches none {
+    transition i < seq.length {
+        false -> {},
+        true -> {
+            let c: u64 = |numeric|::widen_u8_to_u64(seq[i]);
+            match c < 4u64 {
+                true -> { counts[c] = counts[c] +% 1u64; },
+                false -> {}
+            };
+            count_1mers(seq, counts, i + 1u64)
+        }
+    }
+}
+
+machine count_2mers(seq: @[u8], counts: @mutable [u64], i: u64)
+    requires counts.length == 16u64 && i <= seq.length
+    terminates by seq.length - i
+    reaches none {
+    transition seq.length >= 2u64 && i <= seq.length - 2u64 {
+        false -> {},
+        true -> {
+            let a: u64 = |numeric|::widen_u8_to_u64(seq[i]);
+            let b: u64 = |numeric|::widen_u8_to_u64(seq[i + 1u64]);
+            let idx: u64 = (a <<% 2u64) | b;
+            match idx < 16u64 {
+                true -> { counts[idx] = counts[idx] +% 1u64; },
+                false -> {}
+            };
+            count_2mers(seq, counts, i + 1u64)
+        }
+    }
+}
+
+machine next_pow2(min_cap: u64, cur: u64) -> u64
+    terminates?
+    reaches none {
+    transition cur >= min_cap || cur >= 0x4000000000000000u64 {
+        true -> cur,
+        false -> next_pow2(min_cap, cur <<% 1u64)
+    }
+}
+
+machine ht_inc(table: @mutable [HtEntry], mask: u64, key: u64)
+    requires table.length > 0u64 && mask == table.length - 1u64
+    terminates?
+    reaches none {
+    let start: u64 = ((key ^ (key >>% 17u64)) *% 0x9E3779B97F4A7C15u64) & mask;
+    probe(table, mask, key, start, table.length);
+
+    machine probe(table: @mutable [HtEntry], mask: u64, key: u64, idx: u64, fuel: u64)
+        requires table.length > 0u64 && mask == table.length - 1u64
+        terminates by fuel
+        reaches none {
+        transition fuel == 0u64 || idx >= table.length {
+            true -> {},
+            false -> {
+                let e: HtEntry = table[idx];
+                transition e.count == 0u64 {
+                    true -> {
+                        table[idx] = HtEntry { key: key, count: 1u64 };
+                    },
+                    false -> {
+                        transition e.key == key {
+                            true -> {
+                                table[idx] = HtEntry { key: key, count: e.count +% 1u64 };
+                            },
+                            false -> probe(table, mask, key, (idx +% 1u64) & mask, fuel - 1u64)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+machine ht_get(table: @[HtEntry], mask: u64, key: u64) -> u64
+    requires table.length > 0u64 && mask == table.length - 1u64
+    reaches none {
+    let start: u64 = ((key ^ (key >>% 17u64)) *% 0x9E3779B97F4A7C15u64) & mask;
+    probe(table, mask, key, start, table.length)
+
+    machine probe(table: @[HtEntry], mask: u64, key: u64, idx: u64, fuel: u64) -> u64
+        requires table.length > 0u64 && mask == table.length - 1u64
+        terminates by fuel
+        reaches none {
+        transition fuel == 0u64 || idx >= table.length {
+            true -> 0u64,
+            false -> {
+                let e: HtEntry = table[idx];
+                transition e.count == 0u64 {
+                    true -> 0u64,
+                    false -> {
+                        transition e.key == key {
+                            true -> e.count,
+                            false -> probe(table, mask, key, (idx +% 1u64) & mask, fuel - 1u64)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+machine encode_query(pat: @[u8], i: u64, acc: u64) -> u64
+    requires i <= pat.length
+    terminates by pat.length - i
+    reaches none {
+    transition i < pat.length {
+        false -> acc,
+        true -> {
+            let c: u64 = |numeric|::widen_u8_to_u64(encode_base(pat[i]));
+            encode_query(pat, i + 1u64, (acc <<% 2u64) | c)
+        }
+    }
+}
+
+machine count_kmer_query(
+    seq: @[u8],
+    ht: @mutable |db|::DynamicBuffer<HtEntry>,
+    pat: @[u8]
+) -> u64
+    terminates?
+    reaches |vm|::OsPageMemory {
+    let k: u64 = pat.length;
+    transition k == 0u64 || seq.length < k {
+        true -> 0u64,
+        false -> {
+            let max_distinct: u64 = match k <= 6u64 {
+                true -> 1u64 <<% (k <<% 1u64),
+                false -> seq.length - k + 1u64
+            };
+            let target_cap: u64 = next_pow2(max_distinct *% 2u64 +% 16u64, 256u64);
+            |db|::clear::<HtEntry>(ht);
+            let ok: bool8 = |db|::resize_zeroed_in_place::<HtEntry>(ht, target_cap);
+            transition ok && target_cap > 0u64 {
+                false -> 0u64,
+                true -> {
+                    let tbl: @mutable [HtEntry] = |db|::as_mut_slice::<HtEntry>(ht);
+                    transition tbl.length == target_cap {
+                        false -> 0u64,
+                        true -> {
+                            let mask: u64 = target_cap - 1u64;
+                            let key_mask: u64 = (1u64 <<% (k <<% 1u64)) -% 1u64;
+                            let init_key: u64 = build_init(seq, 0u64, k, 0u64);
+                            ht_inc(tbl, mask, init_key);
+                            scan_kmers(seq, tbl, mask, key_mask, k, init_key);
+                            let qkey: u64 = encode_query(pat, 0u64, 0u64);
+                            ht_get(@tbl[..], mask, qkey)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine build_init(seq: @[u8], i: u64, k: u64, acc: u64) -> u64
+        requires i <= k && k <= seq.length
+        terminates by k - i
+        reaches none {
+        transition i < k {
+            false -> acc,
+            true -> build_init(seq, i + 1u64, k, (acc <<% 2u64) | |numeric|::widen_u8_to_u64(seq[i]))
+        }
+    }
+
+    machine scan_kmers(
+        seq: @[u8],
+        tbl: @mutable [HtEntry],
+        mask: u64,
+        key_mask: u64,
+        i: u64,
+        cur_key: u64
+    )
+        requires tbl.length > 0u64 && mask == tbl.length - 1u64 && i <= seq.length
+        terminates?
+        reaches none {
+        transition i < seq.length {
+            false -> {},
+            true -> {
+                let next_key: u64 = ((cur_key <<% 2u64) | |numeric|::widen_u8_to_u64(seq[i])) & key_mask;
+                ht_inc(tbl, mask, next_key);
+                scan_kmers(seq, tbl, mask, key_mask, i + 1u64, next_key)
+            }
+        }
+    }
+}
+
+machine emit_1mers(out: @mutable |db|::DynamicBuffer<u8>, items: @[FreqItem], total: u64, i: u64)
+    requires items.length == 4u64 && i <= 4u64
+    terminates by 4u64 - i
+    reaches |vm|::OsPageMemory {
+    transition i < 4u64 {
+        false -> {},
+        true -> {
+            let it: FreqItem = items[i];
+            _ = |db|::push_in_place::<u8>(out, base_char(it.code));
+            _ = |db|::push_in_place::<u8>(out, 32u8);
+            append_pct_half_up(out, it.count, total);
+            _ = |db|::push_in_place::<u8>(out, 10u8);
+            emit_1mers(out, items, total, i + 1u64)
+        }
+    }
+}
+
+machine emit_2mers(out: @mutable |db|::DynamicBuffer<u8>, items: @[FreqItem], total: u64, i: u64)
+    requires items.length == 16u64 && i <= 16u64
+    terminates by 16u64 - i
+    reaches |vm|::OsPageMemory {
+    transition i < 16u64 {
+        false -> {},
+        true -> {
+            let it: FreqItem = items[i];
+            _ = |db|::push_in_place::<u8>(out, base_char((it.code >>% 2u64) & 3u64));
+            _ = |db|::push_in_place::<u8>(out, base_char(it.code & 3u64));
+            _ = |db|::push_in_place::<u8>(out, 32u8);
+            append_pct_half_up(out, it.count, total);
+            _ = |db|::push_in_place::<u8>(out, 10u8);
+            emit_2mers(out, items, total, i + 1u64)
+        }
+    }
+}
+
+machine emit_query_line(
+    seq: @[u8],
+    ht: @mutable |db|::DynamicBuffer<HtEntry>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    pat: @[u8]
+)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    let cnt: u64 = count_kmer_query(seq, ht, pat);
+    append_u64(out, cnt);
+    _ = |db|::push_in_place::<u8>(out, 9u8);
+    _ = |db|::extend_bytes_in_place(out, pat);
+    _ = |db|::push_in_place::<u8>(out, 10u8);
+}
+
+machine fill_freq_items(counts: @[u64], items: @mutable [FreqItem], i: u64, n: u64)
+    requires counts.length == n && items.length == n && i <= n
+    terminates by n - i
+    reaches none {
+    transition i < n {
+        false -> {},
+        true -> {
+            items[i] = FreqItem { code: i, count: counts[i] };
+            fill_freq_items(counts, items, i + 1u64, n)
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |streams|::StandardOutput + |vm|::OsPageMemory {
+    match |db|::allocate::<u8>(65536u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as in_buf } -> {
+            mutable input: |db|::DynamicBuffer<u8> = move in_buf;
+            blocks? read_all_stdin(@mutable input);
+            match |db|::allocate::<u8>(65536u64) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move input); },
+                |db|::CreateOutcome::Ok { buffer as seq_buf } -> {
+                    mutable seq: |db|::DynamicBuffer<u8> = move seq_buf;
+                    extract_three(|db|::as_slice::<u8>(@input), 0u64, false, @mutable seq);
+                    |db|::release::<u8>(move input);
+                    match |db|::allocate::<HtEntry>(1024u64) {
+                        |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move seq); },
+                        |db|::CreateOutcome::Ok { buffer as ht_buf } -> {
+                            mutable ht: |db|::DynamicBuffer<HtEntry> = move ht_buf;
+                            match |db|::allocate::<u8>(4096u64) {
+                                |db|::CreateOutcome::Failed -> {
+                                    |db|::release::<HtEntry>(move ht);
+                                    |db|::release::<u8>(move seq);
+                                },
+                                |db|::CreateOutcome::Ok { buffer as out_buf } -> {
+                                    mutable out: |db|::DynamicBuffer<u8> = move out_buf;
+                                    let s: @[u8] = |db|::as_slice::<u8>(@seq);
+                                    let n: u64 = s.length;
+
+                                    mutable c1: [u64; 4];
+                                    count_1mers(s, @mutable c1[..], 0u64);
+                                    mutable e1: [FreqItem; 4];
+                                    fill_freq_items(@c1[..], @mutable e1[..], 0u64, 4u64);
+                                    sort_items(@mutable e1[..], 4u64);
+                                    emit_1mers(@mutable out, @e1[..], n, 0u64);
+                                    _ = |db|::push_in_place::<u8>(@mutable out, 10u8);
+
+                                    mutable c2: [u64; 16];
+                                    count_2mers(s, @mutable c2[..], 0u64);
+                                    mutable e2: [FreqItem; 16];
+                                    fill_freq_items(@c2[..], @mutable e2[..], 0u64, 16u64);
+                                    sort_items(@mutable e2[..], 16u64);
+                                    let denom2: u64 = match n > 1u64 { true -> n - 1u64, false -> 1u64 };
+                                    emit_2mers(@mutable out, @e2[..], denom2, 0u64);
+                                    _ = |db|::push_in_place::<u8>(@mutable out, 10u8);
+
+                                    emit_query_line(s, @mutable ht, @mutable out, "GGT");
+                                    emit_query_line(s, @mutable ht, @mutable out, "GGTA");
+                                    emit_query_line(s, @mutable ht, @mutable out, "GGTATT");
+                                    emit_query_line(s, @mutable ht, @mutable out, "GGTATTTTAATT");
+                                    emit_query_line(s, @mutable ht, @mutable out, "GGTATTTTAATTTATAGT");
+
+                                    _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@out));
+                                    |db|::release::<u8>(move out);
+                                    |db|::release::<HtEntry>(move ht);
+                                    |db|::release::<u8>(move seq);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

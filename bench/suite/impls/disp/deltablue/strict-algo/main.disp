@@ -1,0 +1,111 @@
+raw open use raw "lib/prelude.disp"
+raw open use raw "lib/list.disp"
+raw open use raw "lib/io.disp"
+raw open use raw "lib/bytes.disp"
+raw open use raw "lib/buf.disp"
+raw open use raw "lib/wasm/u64.disp"
+
+raw let eff_bind := IO.bind
+raw let z := U64.zero
+raw let one := U64.one
+raw let ten := U64.of_nat(10)
+raw let thousand := Bytes.parse_u64("1000")
+raw let add := U64.add
+raw let sub := U64.sub
+raw let inc := U64.inc
+raw let get := WordBuf.get
+raw let put := WordBuf.set
+raw let twice := {n} => add(n, n)
+raw let scale := {n} => inc(add(twice(n), n))
+raw let offset := {n} => inc(scale(n))
+raw let owners := {n} => inc(offset(n))
+raw let plan := {n} => twice(owners(n))
+raw let stay := {n} => add(plan(n), n)
+raw let checksum := {n} => inc(stay(n))
+
+raw let rec populate := {b, n, i} =>
+	if (U64.eq(i, n)) {
+		let b1 := put(b, add(owners(n), n), n)
+		let b2 := put(b1, scale(n), ten)
+		let b3 := put(b2, offset(n), thousand)
+		let b4 := put(b3, add(owners(n), scale(n)), scale(n))
+		put(b4, add(owners(n), offset(n)), offset(n))
+	} else {
+		let src := add(n, inc(i))
+		let dst := add(src, n)
+		let b1 := put(b, add(owners(n), i), inc(i))
+		let b2 := put(b1, add(owners(n), src), src)
+		let b3 := put(b2, add(owners(n), dst), src)
+		let b4 := put(b3, src, inc(i))
+		let b5 := put(b4, dst, add(U64.mul(inc(i), ten), thousand))
+		populate(b5, n, inc(i))
+	}
+
+// Reverse the determining path and record its plan and displaced stay.
+raw let rec redirect := {b, n, root, prev, pos} => {
+	let slot := add(owners(n), root)
+	let parent := get(b, slot)
+	let b1 := put(b, slot, prev)
+	if (U64.eq(root, parent)) { put(b1, stay(n), root) } else {
+		redirect(put(b1, pos, parent), n, parent, root, inc(pos))
+	}
+}
+
+raw let rec fanout := {b, pos, dst, end} =>
+	if (U64.eq(dst, end)) { b }
+	else { fanout(put(b, pos, dst), inc(pos), inc(dst), end) }
+
+raw let rec execute := {b, n, pos, end, sum} =>
+	if (U64.eq(pos, end)) { put(b, checksum(n), sum) } else {
+		let dst := get(b, pos)
+		let x := get(b, get(b, add(owners(n), dst)))
+		let y := if (U64.lt_u(twice(n), dst)) {
+			add(U64.mul(x, get(b, scale(n))), get(b, offset(n)))
+		} else if (U64.lt_u(n, dst)) {
+			U64.div_u(sub(x, get(b, offset(n))), get(b, scale(n)))
+		} else { x }
+		execute(put(b, dst, y), n, inc(pos), end, add(sum, y))
+	}
+
+raw let rec changes := {b, n, edit, target, end, step, steps} =>
+	if (U64.eq(step, steps)) {
+		let root := get(b, stay(n))
+		redirect(b, n, root, root, plan(n))
+	} else {
+		let sum := get(b, checksum(n))
+		let b1 := put(b, edit, if (U64.is_zero(edit)) { step } else { target })
+		let b2 := execute(b1, n, plan(n), end, sum)
+		changes(b2, n, edit, target, end, inc(step), steps)
+	}
+
+raw let change := {b, n, edit, target} => {
+	let b1 := redirect(b, n, edit, edit, plan(n))
+	let b2 := if (U64.le_u(scale(n), edit)) {
+		fanout(b1, plan(n), inc(twice(n)), scale(n))
+	} else if (U64.eq(edit, twice(n))) { put(b1, plan(n), add(edit, n)) } else { b1 }
+	let size := if (U64.is_zero(edit) || U64.le_u(scale(n), edit)) { n } else { one }
+	let steps := if (U64.is_zero(edit)) { U64.of_nat(100) } else { ten }
+	changes(b2, n, edit, target, add(plan(n), size), z, steps)
+}
+
+raw solve := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	let src := twice(n)
+	let dst := add(src, n)
+	WordBuf.with_zeros(inc(checksum(n)), {b} => {
+		let b1 := populate(b, n, z)
+		let b2 := change(b1, n, z, z)
+		let b3 := change(b2, n, src, U64.of_nat(17))
+		let b4 := change(b3, n, dst, Bytes.parse_u64("1050"))
+		let b5 := change(b4, n, scale(n), U64.of_nat(5))
+		let b6 := change(b5, n, offset(n), Bytes.parse_u64("2000"))
+		concat([Bytes.u64_to_str(get(b6, checksum(n))), " ", Bytes.u64_to_str(get(b6, n)), " ",
+			Bytes.u64_to_str(get(b6, src)), " ", Bytes.u64_to_str(get(b6, dst)), [10]])
+	})
+}
+
+raw main := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "50" } else { args.head }
+	IO.write_bytes(solve(arg))
+}

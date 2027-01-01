@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.07,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.069,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "At N=2^31+1, i=j=2^31 makes the checked usize product s*(s+1) overflow before halving. The Python reference constructs that denominator with arbitrary-precision integers."
+    }
+  ],
+  "rationale": "The transpose flag changes exactly the row term of the denominator, and the four scalar passes per iteration preserve summation order. The ratio, square root and nine-place output match the oracle. No badge-requiring operation appears.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "299d39fd04b3dc8eb43ca387ff7484de34f0b70361165cf28c36f72cb4496baf"
+}

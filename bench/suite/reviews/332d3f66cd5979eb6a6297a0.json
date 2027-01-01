@@ -1,0 +1,37 @@
+{
+  "case_id": "deltablue:go:go:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "`n, _ = strconv.Atoi(os.Args[1])` discards parse errors, silently running with `n = 0` (outputting `0 99 99 99`) for empty or non-numeric arguments, while negative `n` panics in `make` on L29."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 77,
+      "summary": "`int64` `checksum` wraps silently in two's complement for `n > 4.29e8` (unreachable in RAM due to slice size `3*n+3`)."
+    }
+  ],
+  "rationale": "The Go implementation accurately models the DeltaBlue equality chain, projection network, owner-path reversal, plan reuse, stay restoration, and signed 64-bit checksum accumulation. All slice accesses are bounds-safe for positive `n`, leaving only minor CLI error-handling and unreachable `int64` overflow notes.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "55a65bb3e52b37d16e0350d16d48e6ce17e0e21b5ac5fe1a2fb6fe776a46ad44"
+}

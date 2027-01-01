@@ -1,0 +1,49 @@
+{
+  "case_id": "fasta:omega:omega:verified:verified",
+  "verdict": "likely_buggy",
+  "p_defect": 0.993,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.09,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.992
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 83,
+      "summary": "The Nat distributivity theorem states a length identity only. It does not establish the byte count or content emitted by run_fasta at lines 364\u2013372."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 296,
+      "summary": "Only a seed range is guaranteed. Neither exact seed progression through the lookup tables nor output correspondence is proved, and line_chunk permits shorter nonfinal lines."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 371,
+      "summary": "The third section uses wrapping 5 \u00d7 N, which becomes 4 for N=3689348814741910324. This is beyond feasible output sizes but the CLI has no explicit bound."
+    },
+    {
+      "category": "edge_cases",
+      "line": 128,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The executable uses the contracted cursor, chunk and seed helpers, with no explicit proof escape. The proof of total length operates on Nat, and the driver uses wrapping machine products without a refinement proof.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "0f8cfb5d9658d1f60bb700ec69aaff875eef54537b02d10206f159f55f2087b0"
+}

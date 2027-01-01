@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:omega:omega:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 78,
+      "summary": "Node counts `(1u64 <<% (sd +% 1u64)) -% 1u64` (lines 78-79, 64) wrap modulo 64 for `N >= 62` (`sd = 63` yields `sn = 0`), causing silent allocation of 0 bytes and wrong `check: 0` output instead of failing."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 90,
+      "summary": "Output is staged in a fixed `[u8; 4096]` stack buffer (`pu`/`ps` silently stop appending when full) and OOM in `resize_zeroed_in_place` / `allocate` (lines 82-83, 114) exits 0 with empty stdout; badges `[]` are honest (single-threaded, safe Omega)."
+    }
+  ],
+  "rationale": "Implicit heap-indexed byte-array tree construction and DFS stack traversal match exact CLBG output for all practical depths, with honest empty badges (single-threaded, safe Omega). At `N >= 62`, wrapping shifts produce `sn = 0` and silently emit wrong `check: 0` output rather than failing cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "19d6ed8a5dbde665b79396e99b277480b76d16b239f2c3a1504a8602e3920113"
+}

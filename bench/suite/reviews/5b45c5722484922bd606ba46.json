@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.023,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.021,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 1,
+      "summary": "The fixed output buffer does not bound input memory. TextIO.inputAll concatenates buffered chunks into a full string, so the chunks and result together can exceed the 192 MiB active heap at fasta(10000000)."
+    }
+  ],
+  "rationale": "Backward scans exclude headers and ignore both CR and LF while keeping header bytes intact. The 256-entry lookup matches the oracle and the 61-byte stride reserves the newline on each row. Full buffer boundaries, empty input and empty sections add no extra line.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "85ab83e4097fba5a5b2140ebbd86b327286baade35d8131a7fa6aaee42fbc74e"
+}

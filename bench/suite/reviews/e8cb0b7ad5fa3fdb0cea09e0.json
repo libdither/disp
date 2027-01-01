@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:verus:verus:opt:tuned:par",
+  "p_defect": 0.14,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 24,
+      "summary": "`self.nodes.len() as u32` (also line 30) silently truncates node indices and collides with sentinel `LEAF = u32::MAX` (line 8) at depth >= 32 (N >= 31 stretch tree), bypassing `-C overflow-checks=on`."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 89,
+      "summary": "Nested `thread::scope` inside per-depth threads spawns up to `depths.len() * 8` concurrent OS threads, though each thread owns a private Arena and writes deterministic output slots."
+    }
+  ],
+  "rationale": "Parallel flat-arena implementation with honest `['par', 'arena']` badges and deterministic output ordering. The main correctness risk is silent `usize as u32` index truncation colliding with `LEAF = u32::MAX` if run at depth >= 32 (N >= 31).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "d09ec2f2e5ce980a835a4cd98816708fe54f835d67cc50cad5abff3a1dbb31cc"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The masks test the forward and reversed mutation positions, reject ambiguity bytes and track the last consumed end independently for each variant. This preserves non-overlap even when matches share a boundary base. The five ordered, case-sensitive buffer passes handle adjacent bars and unmatched tails like the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "236d27cedcd787b9412e8bf22a45d348f779da5af2c61c1dbae7344e882795c7"
+}

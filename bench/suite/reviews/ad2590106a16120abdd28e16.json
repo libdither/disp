@@ -1,0 +1,37 @@
+{
+  "case_id": "verify_lcp:disp:disp:verified:verified",
+  "p_defect": 0.2,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.35
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 121,
+      "summary": "On the verified track, only the 2-line lcp_fits helper has kernel-checked proofs (cert_sym, cert_bounds at lines 38-52); all core routines (generate, sort_by, assign_ranks, doubling, kasai, verify_rows, solve_lcp at lines 78-189) use unchecked :: annotations over untyped Tree aliases (lines 22-23), leaving buffer bounds, termination, and SA/LCP correctness unproved by the kernel."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 181,
+      "summary": "Bytes.parse_u64(arg) does not validate that the CLI argument is a positive decimal integer, so non-digit or zero inputs are not rejected with a non-zero exit."
+    }
+  ],
+  "rationale": "The r == 0 guard in assign_ranks (line 125) cleanly resolves the prior runtime underflow/OOB defect, and the algorithm itself is sound and matches the oracle. However, for the verified track, proof coverage remains narrow because every algorithmic function uses unchecked :: annotations and only lcp_fits is kernel-proved, relying on runtime verify_rows checks for suffix-array and LCP validity.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "cd87ad81267126d6d0118f00a1f94cbb3d8b163567e4aa18e047ec43177b4222"
+}

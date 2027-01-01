@@ -1,0 +1,43 @@
+{
+  "case_id": "pidigits:omega:omega:opt:strict-algo",
+  "verdict": "minor_risk",
+  "p_defect": 0.36,
+  "confidence": 0.975,
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0.009,
+    "numeric_overflow_fp": 0.34,
+    "edge_cases": 0.26,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 435,
+      "summary": "At k=2^31, k2=2^32+1 exceeds the single-limb multiplier assumption. The wrapping product at line 144 and one-limb carry at line 125 cannot in general represent this multiplication exactly."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 159,
+      "summary": "A failed resize is ignored, so add_limbs can silently use a shorter destination. Copies and carry pushes likewise discard failure status."
+    },
+    {
+      "category": "edge_cases",
+      "line": 17,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "Sign handling, normalized limb comparisons and the strict upper bound for the fourth extraction implement the spigot for ordinary sizes. Final partial lines are padded correctly. The limb multiply assumes a smaller multiplier than the unbounded driver guarantees.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "c34f2ac70041c593b4fadae06940223c3888fa59866962419f2d96253a8e38a9"
+}

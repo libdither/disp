@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:verus:verus:opt:strict-algo",
+  "p_defect": 0.19,
+  "confidence": 0.995,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.19,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 319,
+      "summary": "Even with arbitrary-length magnitudes, k is u32. At term 2147483648, 2*k overflows before forming the multiplier, limiting very large digit requests."
+    }
+  ],
+  "rationale": "Limb products plus carry fit in u64, and the quotient estimate is corrected against full magnitudes. Testing remainder plus numerator against the denominator implements the second extraction, and subtracting three numerators from the remainder gives the signed elimination result. Partial lines are space-padded to ten.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "3deb64136eba53c2f216e33941363f73ba55e8d59215a638c4c8414ad8affe19"
+}

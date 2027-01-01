@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:c:gcc:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.999,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 66,
+      "summary": "The oracle checksum is 50*N*N + 34900*N + 12250. At N=429496381 it reaches 9223372054028567200, above INT64_MAX. Line 27 accepts up to 715827881 for 32-bit int, so successful allocation can lead to signed addition overflow and undefined behavior."
+    }
+  ],
+  "rationale": "The strtoll checks prevent range errors, partial parses and unsafe narrowing of the argument. The plan fits N entries and the projections match the oracle, but the index limit is too high to protect the signed checksum. Its largest safe N is 429496380.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "b491748a665c38a293729a9c3a9615c0d5c72dcc73453c429db3be2f50ccc86c"
+}

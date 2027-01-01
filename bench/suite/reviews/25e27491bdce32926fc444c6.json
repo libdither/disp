@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Reversal includes the element at the first value, and each prefix rotates before its carry is tested. Toggling the sign even on zero-flip permutations gives the correct N=2 checksum and avoids a factorial-sized index. The slice operations require no badge.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "0350ef12e5a008189e9d3bba051a17b0eab69b777d844e7e4d3a7682fcec314e"
+}

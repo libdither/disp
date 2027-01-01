@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:blood:blood:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The local last represents position zero, while work[last] receives the old head and the interior swaps finish the flip. All read slots are refreshed before use, and a zero at the far endpoint guarantees one flip. An independent arithmetic check matched every nonzero-leading permutation through N=8.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "29c16ad30382e4ea0eb801942b06e397813c8920c2d4a8d8685cc8284a5eef5a"
+}

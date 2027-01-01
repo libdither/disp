@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:omega:omega:verified:verified",
+  "verdict": "likely_buggy",
+  "p_defect": 0.988,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.012,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.988
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 106,
+      "summary": "Commutativity of Nat addition neither mentions the sequence nor proves that the executed reverse complement preserves its length."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 235,
+      "summary": "process_input has no postcondition relating records, header bytes or output order to the input. The bounds on fill_rev_comp and line_chunk_len alone would permit forward indexing or prematurely short lines."
+    }
+  ],
+  "rationale": "The contracted complement function populates the actual lookup table and correctly excludes U from the involution domain. CRLF, lone CR, empty input and reverse chunk boundaries look correct by inspection. No explicit escape was found, but the proof does not establish the full transformation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "35b63db6ff02b8acf2a6592edb00227d14d6dd8635c533a8caf1efd5b9c9f0fb"
+}

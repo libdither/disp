@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:omega:omega:verified:verified",
+  "p_defect": 0.3,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.38
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 83,
+      "summary": "No proof escapes (`sorry`/`axiom`), but `theorem_fasta_total_bases` (lines 45-91) is a disconnected Peano `Nat` lemma (`2n + 3n + 5n == 10n`) never linked to `run_fasta`, which actually computes wrapping `n *% 2u64`, `n *% 3u64`, `n *% 5u64` (lines 365, 368, 371)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 237,
+      "summary": "`adjust_up` (line 206) and `build_lut` (line 237) carry `terminates?` and zero postconditions proving LUT completeness or probability-threshold equivalence; `OutBuf` emission and I/O errors remain unverified."
+    }
+  ],
+  "rationale": "Executed helpers `lcg_next` (`< 139968`), `wrap_pos`, and `line_chunk` (`1..60`) carry kernel-checked range/termination contracts directly enforced in `repeat_fasta` and `random_fasta`, with zero proof escapes and exact oracle parity. Remaining verification gaps are the unproved `build_lut` (`terminates?`) and the disconnected Peano `2n+3n+5n==10n` lemma.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "0f8cfb5d9658d1f60bb700ec69aaff875eef54537b02d10206f159f55f2087b0"
+}

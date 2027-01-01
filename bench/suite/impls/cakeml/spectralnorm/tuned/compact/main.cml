@@ -1,0 +1,26 @@
+val n = case CommandLine.arguments () of [] => 100 | s::_ => Option.valOf (Int.fromString s);
+val a = Double.+;
+val m = Double.*;
+val d = Double./;
+val f = Double.fromInt;
+val z = f 0;
+fun tab f = Vector.tabulate n f;
+fun dot x y = Vector.foldli (fn i => fn t => fn b =>
+  a b (m t (Vector.sub y i))) z x;
+val diag = Vector.tabulate (2*n) (fn i => f (i*(i+1) div 2+1));
+val ix = tab f;
+val one = f 1;
+fun times t u = tab (fn i => Vector.foldli (fn j => fn x => fn b =>
+  a b (m x (d one (a (Vector.sub diag (i+j))
+                       (Vector.sub ix (if t then j else i)))))) z u);
+fun step u = times True (times False u);
+val v = funpow step 19 (tab (fn i => f 1));
+val x = Double.sqrt (d (dot (step v) v) (dot v v));
+val b = Word64.toInt (Double.toWord x);
+val u = exp 2 52;
+val k = exp 2 (1075 - b div u);
+val y = (u+b mod u)*1000000000;
+val q = y div k;
+val r = y mod k*2;
+val s = Int.toString (q + (if r>k orelse (r=k andalso odd q) then 1 else 0));
+print (String.substring s 0 1 ^ "." ^ String.substring s 1 9 ^ "\n");

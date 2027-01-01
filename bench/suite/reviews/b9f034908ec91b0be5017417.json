@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:omega:omega:opt:strict-algo",
+  "verdict": "likely_buggy",
+  "p_defect": 0.985,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.96,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 136,
+      "summary": "At N=31 the depth-32 stretch tree needs 2^33\u22121 nodes. Wrapping child indices into u32 collides with NONE at 2^32\u22121 and then aliases earlier nodes."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 137,
+      "summary": "A failed node append is discarded while set_children and expand continue with the planned indices. This can silently produce a partial count."
+    },
+    {
+      "category": "edge_cases",
+      "line": 33,
+      "severity": "low",
+      "summary": "The digit-only parser reads +7 as zero, although the oracle accepts it as 7. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The explicit stacks build and visit actual node pools, with a distinct long-lived pool and the correct depth schedule. Large stretch trees exceed the link representation even if allocation succeeds.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "faa5377e33bedd8508b9a4f17b7ea482678b60a860d11aef9bc086f1c5e26209"
+}

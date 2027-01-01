@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:blood:blood:opt:strict-algo",
+  "p_defect": 0.085,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.083,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 82,
+      "summary": "At N=6100000000 the IDs alone sum to more than u64.MAX. On a sufficiently large machine the checked sum traps while the Python oracle continues with arbitrary precision."
+    }
+  ],
+  "rationale": "The generated grammar needs only ASCII strings and unsigned number tokens, and the parser clones string slices and preserves object order. The recursive walk excludes keys, serialization is checked byte for byte, and only FNV multiplication wraps. The checked integer sum has a distant upper limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "31fcb74a6c949c09e9c1cabef3b37b94737c94cfd20017926f0971b61ba0f752"
+}

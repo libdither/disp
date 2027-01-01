@@ -1,0 +1,37 @@
+{
+  "case_id": "deltablue:lean4:lean:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "`value` and `checksum` use unbounded unsigned `Nat` with saturating subtraction `(x - value[offset]!) / value[scale]!` rather than signed 64-bit `Int64`; this matches the oracle identically for all `n >= 1` (since `1050 >= 1000` and all outputs are positive) and avoids overflow rather than wrapping at `2^63`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 52,
+      "summary": "Passing `\"0\"` is accepted by `toNat?` and outputs `0 99 99 99` rather than rejecting non-positive `N`; array accesses use panicking `!` indexing (in-bounds for all `n >= 1`)."
+    }
+  ],
+  "rationale": "The Lean 4 `deltablue` implementation faithfully executes owner-path reversal (bounded by `owner.size`, always terminating on the acyclic path), plan extraction, stay restoration, and all five edit phases. All `Nat` operations are exact for this non-negative workload and agree bit-for-bit with the reference oracle for all positive `n`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "02e4115f8566c7eaa62d9d07917ba80eed9c0c0d15e510bd5a3c6ebd3baf5098"
+}

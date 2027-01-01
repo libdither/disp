@@ -1330,7 +1330,7 @@ def summarize_campaign(
 
         rss_vals = [float(r["peak_rss_kib"]) / 1024.0 for r in rows if r.get("peak_rss_kib") is not None]
         cg_vals = [
-            float(r["cgroup_mem_peak_kib"]) / 1024.0 for r in rows if r.get("cgroup_mem_peak_kib") is not None
+            float(r["cgroup_mem_peak_kib"]) / 1024.0 for r in rows if (r.get("cgroup_mem_peak_kib") or 0) > 0
         ]
         cpu_vals = [
             (float(r.get("cpu_user_us", 0) or 0) + float(r.get("cpu_sys_us", 0) or 0)) / 1000.0

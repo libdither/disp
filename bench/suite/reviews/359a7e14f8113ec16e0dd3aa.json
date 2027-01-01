@@ -1,0 +1,37 @@
+{
+  "case_id": "deltablue:node:node:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 30,
+      "summary": "`checksum` is a JS IEEE-754 `Number` (53-bit integer precision, paired with `Float64Array` `value` on L18) rather than a signed 64-bit integer (`BigInt`). Because the exact checksum grows as `50*n^2 + 34900*n + 12250`, it exceeds `Number.MAX_SAFE_INTEGER` and silently loses integer precision at `n >= 13421425` (~480 MB RAM, reachable on commodity machines)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 56,
+      "summary": "If `process.argv[2]` is non-numeric, `parseInt(arg, 10)` yields `NaN`, creating empty typed arrays so `redirect` (L5) loops infinitely on `owner[0] !== 0` (`undefined !== 0`)."
+    }
+  ],
+  "rationale": "The Node.js DeltaBlue solver implements the exact owner-path reversal, plan reuse, and five edit phases for benchmark-scale `n`. However, accumulating the specified signed 64-bit checksum in a 53-bit IEEE-754 `Number` (L30) introduces silent precision loss for reachable `n >= 1.34e7` (where `BigInt` would stay exact), and non-numeric CLI input triggers an infinite loop in `redirect`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "95fe09042eca383aedb25962b3e3a82d0c69ae13f9208ecf2aeceb977218252d"
+}

@@ -1,0 +1,4 @@
+entry = "main.go"
+sources = ["main.go"]
+tracks = ["strict-algo"]
+badges = []

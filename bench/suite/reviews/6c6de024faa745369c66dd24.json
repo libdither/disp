@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:verus:verus:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.035,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.19,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 336,
+      "summary": "The only result guarantee applies to N <= 1. Neither the outer invariant nor the result relates the returned pair to the CLBG sequence or its alternating fold."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 279,
+      "summary": "count_flips proves zero versus positive and scratch length only. The standalone reverse involution lemma at line 165 does not prove the number of flips."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 325,
+      "summary": "A wrapped negative flip count is reset to 1, and lines 381\u2013383 wrap the signed checksum. No bound proves that these operations preserve exact integer results. The wrapping index alone preserves parity."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 469,
+      "summary": "The unverified caller accepts usize::MAX despite the strict upper bound on fannkuch."
+    }
+  ],
+  "rationale": "The live prefix operations and ranking proofs establish permutation preservation and progress. They do not establish the requested checksum or maximum for any nontrivial input.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "41f279033cb9a77b764163db1c6e7d5566182f8c54eea8e002829e19beaad698"
+}

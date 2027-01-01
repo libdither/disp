@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 40,
+      "summary": "SWAR newline probe `word.wrapping_sub(0x0e0e...) & !word & 0x8080...` (lines 38-44) was verified with zero false negatives across all 2-byte borrow combinations for LF/CR, and `rchunks(60)` + LF/CR/CRLF/empty-stdin handling matches the oracle; `badges = []` is honest (portable safe `u64` arithmetic, no `Simd`/unsafe/threads)."
+    }
+  ],
+  "rationale": "Uses safe portable 8-byte SWAR newline scanning, exact IUPAC lookup, and reverse chunk emission via `rchunks(60)` to avoid a separate reverse pass. Correctly handles empty stdin, LF, CRLF, lone CR, and missing trailing newlines with honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "7872f535159b1025a0f3b72d80e013e832bfe11b51d0fff80081a80b90022d26"
+}

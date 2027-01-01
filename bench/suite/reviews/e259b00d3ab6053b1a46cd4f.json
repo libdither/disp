@@ -1,0 +1,24 @@
+{
+  "case_id": "coro:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The array is an arena of filter stages with the successor implicit in the next index. Every candidate starts at stage zero and advances until its first divisor or the end of the chain, with no square-root cutoff. The count guard protects the append index and all stage transitions are tail calls.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "ab92be06e57ea1feef50b1c9699b75061de76bfda402428fe7b2807c40cb7cac"
+}

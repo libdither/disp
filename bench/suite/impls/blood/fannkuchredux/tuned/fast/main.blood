@@ -1,0 +1,50 @@
+namespace bench
+
+fn flips(order: [u64], mut work: Vec<u64>) -> i64 {
+    let last = order[0]
+    if order[last] == 0 { return 1 }
+    for i in 1..order.len() { work[i] = order[i] }
+    let total = 0i64
+    while last != 0 {
+        let next = work[last]
+        work[last] = last
+        for i in 1..((last + 1) / 2) { work.swap(i, last - i) }
+        total += 1
+        last = next
+    }
+    total
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "7")?
+    let work = Vec.filled(n, 0u64)
+    let perm = Vec.new<u64>()
+    let count = Vec.new<u64>()
+    for i in 0..n {
+        perm.push(i)
+        count.push(i + 1)
+    }
+    let checksum = 0i64
+    let best = 0i64
+    let sign = 1i64
+    while n > 1 {
+        if perm[0] != 0 {
+            let f = flips(perm, mut work)
+            checksum += sign * f
+            best = std.num.max(best, f)
+        }
+        sign = -sign
+        let r = 1u64
+        while r < n {
+            let first = perm[0]
+            for i in 0..r { perm[i] = perm[i + 1] }
+            perm[r] = first
+            count[r] -= 1
+            if count[r] != 0 { break }
+            count[r] = r + 1
+            r += 1
+        }
+        if r == n { break }
+    }
+    std.sys.Stdio.write_out("$checksum\nPfannkuchen($n) = $best\n")?
+}

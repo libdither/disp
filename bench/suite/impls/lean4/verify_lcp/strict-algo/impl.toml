@@ -1,0 +1,3 @@
+source_ref = "../verified/Main.lean"
+tracks = ["strict-algo"]
+badges = []

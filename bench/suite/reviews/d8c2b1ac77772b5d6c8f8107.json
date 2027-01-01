@@ -1,0 +1,37 @@
+{
+  "case_id": "verify_lcp:lean4:lean:verified:verified",
+  "p_defect": 0.975,
+  "confidence": 0.989,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.975
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 5,
+      "summary": "validPair_sound proves inequalities about provided Nat values. It has no array or generator hypotheses and no conclusion about suffixArray, kasai or solve, so it cannot certify the output."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 83,
+      "summary": "Actual runtime linkage is present, but the check admits a false LCP. For N=2 (CA), j=1, i=0, a hypothetical k=1 satisfies A < C and sentinel < A even though the first symbols already differ. No proof shows Kasai supplies the true length."
+    }
+  ],
+  "rationale": "The proof uses decide elimination and omega with no apparent axiom stub, and solve calls that exact predicate. It proves an implication on supplied numbers, leaving the relation between those numbers, the computed suffixes and the final answer unproved. The code appears correct for the configured workloads.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "verify_lcp",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "6a7080d73f10457b6f94c91a2fad26f1b7589b8ab9cba6bb33f3bd151219daac"
+}

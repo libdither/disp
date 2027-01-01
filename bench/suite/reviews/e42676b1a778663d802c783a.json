@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:verus:verus:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [],
+  "rationale": "Writes the exact 13 ASCII bytes `Hello world!\\n` to stdout, ignores all CLI arguments, and forbids unsafe code.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "d08b95c565527ab01b3f4c3d2df082b62bda7ab0db41f4e34b37466d44484352"
+}

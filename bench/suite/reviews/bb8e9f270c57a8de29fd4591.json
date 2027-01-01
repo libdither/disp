@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:omega:omega:opt:tuned:compact",
+  "verdict": "minor_risk",
+  "p_defect": 0.15,
+  "confidence": 0.96,
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 57,
+      "summary": "Iteration totals use modular addition. At N=60 the depth-4 total is 31 \u00d7 2^60, beyond u64, although the stretch allocation would already be impractical."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 78,
+      "summary": "The wrapping shift cannot represent the stretch size once mx + 2 reaches 64."
+    },
+    {
+      "category": "edge_cases",
+      "line": 9,
+      "severity": "low",
+      "summary": "The digit-only parser reads +7 as zero, although the oracle accepts it as 7. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The shifts size implicit heaps, while mk and wk still fill and traverse the nodes on every iteration. The two separate slices, 64-slot stack and decimal buffer are adequate for feasible depths. This scalar layout needs no extra badges.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "19d6ed8a5dbde665b79396e99b277480b76d16b239f2c3a1504a8602e3920113"
+}

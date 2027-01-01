@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:blood:blood:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 1,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The single raw stdout write contains exactly the 13 required ASCII bytes including LF. No argument handling or other output changes the result.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "e7cfe359282c28977e6cc2173b94a8bf8059b7bd35efa27d96418c86d18755a5"
+}

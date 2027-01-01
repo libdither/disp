@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+from stress_funcs_emitter import literal
 
 M64 = 0xFFFFFFFFFFFFFFFF
 COMBINE_C_NORMAL = 0x9E3779B97F4A7C15
@@ -26,6 +29,7 @@ def emit_mod(
     owner_mod: list[int],
     edit: str,
     is_last: bool,
+    seed: int,
 ) -> str:
     lines: list[str] = []
     if m == 0:
@@ -70,18 +74,18 @@ def emit_mod(
             lines.append("pub fn lift_0(seed: u64) -> Rec_0 {")
             lines.append("    let base0 = NodeBase { a: seed, b: seed ^ 0x5555555555555555_u64 };")
             if is_bad:
-                lines.append(f"    WrongRec {{ inner: combine(base0, {k}_u64) }}")
+                lines.append(f"    WrongRec {{ inner: combine(base0, {literal(k, seed)}) }}")
             else:
-                lines.append(f"    Rec_0 {{ inner: combine(base0, {k}_u64) }}")
+                lines.append(f"    Rec_0 {{ inner: combine(base0, {literal(k, seed)}) }}")
             lines.extend(["}", ""])
         else:
             prev_m = owner_mod[i - 1]
             prev_ty = f"Rec_{i - 1}" if prev_m == m else f"crate::mod_{prev_m}::Rec_{i - 1}"
             lines.append(f"pub fn lift_{i}(prev: {prev_ty}) -> Rec_{i} {{")
             if is_bad:
-                lines.append(f"    WrongRec {{ inner: combine(prev.inner, {k}_u64) }}")
+                lines.append(f"    WrongRec {{ inner: combine(prev.inner, {literal(k, seed)}) }}")
             else:
-                lines.append(f"    Rec_{i} {{ inner: combine(prev.inner, {k}_u64) }}")
+                lines.append(f"    Rec_{i} {{ inner: combine(prev.inner, {literal(k, seed)}) }}")
             lines.extend(["}", ""])
 
     return "\n".join(lines)
@@ -131,6 +135,7 @@ def main() -> None:
     parser.add_argument("--funcs", type=int, required=True)
     parser.add_argument("--modules", type=int, default=4)
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=os.getenv("DISP_STRESS_SEED", "0"))
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
     args = parser.parse_args()
 
@@ -161,7 +166,7 @@ def main() -> None:
         lo = (m * n_funcs) // n_mods
         hi = ((m + 1) * n_funcs) // n_mods
         mod_path = out_dir / f"mod_{m}.rs"
-        content = emit_mod(m, lo, hi, n_funcs, owner_mod, args.edit, is_last=(m == n_mods - 1))
+        content = emit_mod(m, lo, hi, n_funcs, owner_mod, args.edit, is_last=(m == n_mods - 1), seed=args.seed)
         write_if_changed(mod_path, content)
         sources.append(str(mod_path))
         texts.append(content)

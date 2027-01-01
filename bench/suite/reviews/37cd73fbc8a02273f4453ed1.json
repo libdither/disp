@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:omega:omega:verified:verified",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.06
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 56,
+      "summary": "No proof escapes; `greeting_bytes()` (lines 7-22) proves all 12 emitted ASCII bytes and is called directly by `main()` (line 94), while `theorem_greeting_len_comm`/`theorem_greeting_len_assoc` (lines 56-75) are auxiliary disconnected Peano `Nat` lemmas and `Console::write_line` LF emission is a trusted system boundary."
+    }
+  ],
+  "rationale": "The executed `greeting_bytes()` function carries a complete kernel-checked byte-by-byte postcondition for all 12 bytes of `Hello world!` and is called directly by `main()` with no proof escapes. Only the auxiliary Peano length lemmas are disconnected and the trailing LF relies on the trusted `Console::write_line` boundary.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "8b62b58dc21658eda49a239d09823e2f210656d785a77481ef3cf0978e453b67"
+}

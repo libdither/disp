@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:omega:omega:verified:verified",
+  "p_defect": 0.58,
+  "confidence": 0.93,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.65
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 33,
+      "summary": "No proof escapes (`sorry`/`axiom`), but `theorem_check_make_plus_one` (lines 33-54) and `theorem_sum_trees_step` (lines 57-63) are completely disconnected Peano `Nat` lemmas never linked to `build_tree`, `check_tree`, `run_iters`, or `depth_loop`."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 160,
+      "summary": "All core executed tree routines (`build_tree` line 160, `check_tree` line 228, `run_iters` line 277, `depth_loop` line 297) use `terminates?` and carry zero functional `ensures` postconditions; even `stretch_depth_of`'s `<= 60` bound is bypassed with wrapping `max_depth +% 1u64` at line 333."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 190,
+      "summary": "Retains the unproved `u32` narrowing wraparound colliding with `NONE` at `N >= 30` (lines 190, 193), wrapping `1u64 <<% shift` (line 312), and silently ignored `push_in_place` OOM failures (lines 169-198, 257-258)."
+    }
+  ],
+  "rationale": "While free of `sorry`/`axiom` escapes, this verified implementation's sMLTT proofs are disconnected dead Peano `Nat` lemmas that verify none of the executed tree construction, traversal, or accumulation routines. Only trivial depth-clamping helpers are contracted, leaving `terminates?` loops, `u32` index wraparound at `N >= 30`, and silent OOM drops unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "0874c2a77f8f3a2562bd9548cf44a96ed3298d65704dd9b54be2930062b82b85"
+}

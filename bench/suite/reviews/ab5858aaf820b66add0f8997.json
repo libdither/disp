@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "Holding both input (size bytes) and sequence (size bytes) live in CML_HEAP_SIZE=384 MiB (~192 MiB live in the copying GC) caps stdin at roughly 95 MiB."
+    }
+  ],
+  "rationale": "Exact parity with oracle.py's complement table, verbatim header echoing across LF/CRLF/CR/unterminated-EOF headers, embedded CR handling, empty stdin, empty sections, and 60-byte reversed wrapping. Only minor limit is the ~95 MiB stdin ceiling imposed by holding input and sequence simultaneously in the fixed 384 MiB copying heap.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d46f4b9e6c364f4f23a953a994bb8d9cf2174381fce6f1afa4d50a13a81c907c"
+}

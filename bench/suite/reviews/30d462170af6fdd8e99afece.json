@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:blood:blood:opt:tuned:fast",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Only a greater-than sign at a line start opens a header, whose original ending is copied intact. The backward scan skips both CR and LF, translates through a fully initialized 256-byte table and appends LF only for a partial final line after complete groups. The zero-length slice is safe for empty stdin.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "ed63b9f99d0b2708ab3928e237fd69d81164c0ac9205688daa3e8e8b7aacc574"
+}

@@ -1,0 +1,9 @@
+from Prim.Native.Nat use ℕ
+from native.List use drop, take
+from std.List use List, reverse, ◌++◌
+
+abbrev pub flip : ℕ → List ℕ → List ℕ
+flip n xs = reverse (take n xs) ++ drop n xs
+
+abbrev pub advance : ℕ → List ℕ → List ℕ
+advance n xs = (drop 1 (take n xs) ++ take 1 (take n xs)) ++ drop n xs

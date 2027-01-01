@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:verus:verus:opt:tuned:compact",
+  "p_defect": 0.003,
+  "confidence": 0.998,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The identity-initialized table uses the exact case-insensitive translation strings and the sequence is reversed before translation. The parser consumes CRLF together, handles lone CR and EOF, preserves header bytes, and writes no chunks on empty input. The empty badges fit this serial safe code.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "4a19da2379e7c54ded990b321a97984e11c5ee796b0a8d49522da3abee6fd5a0"
+}

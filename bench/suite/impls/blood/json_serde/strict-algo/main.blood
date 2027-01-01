@@ -1,0 +1,139 @@
+namespace bench
+
+enum Value {
+    Null,
+    Bool { flag: bool },
+    Int { number: u64 },
+    Text { text: str },
+    Array { items: Vec<Value> },
+    Object { keys: Vec<str>, values: Vec<Value> }
+}
+
+fn generate(n: u64) -> str {
+    let raw = "{\"items\":["
+    for i in 0..n {
+        if i != 0 { raw.push(",") }
+        let active = i % 2 == 0
+        let opt = if i % 5 == 0 { "null" } else { "${(i * 17 + 3) % 1000}" }
+        raw.push("{\"id\":$i,\"active\":$active,\"name\":\"item_$i\",")
+        raw.push("\"tags\":[${i % 7},${(i + 1) % 7},${(i + 2) % 7}],")
+        raw.push("\"meta\":{\"score\":${(i * 37 + 11) % 10000},\"opt\":$opt}}")
+    }
+    raw.push("],\"count\":$n}")
+    raw
+}
+
+// Generated strings are unescaped ASCII.
+fn string_value(raw: str, mut pos: u64) -> str {
+    assert raw.byte(pos) == 34
+    pos += 1
+    let start = pos
+    while raw.byte(pos) != 34 { pos += 1 }
+    pos += 1
+    raw[start..(pos - 1)].clone()
+}
+
+fn parse(raw: str, mut pos: u64) -> Value {
+    let token = raw.byte(pos)
+    if token == 34 { return .Text(string_value(raw, mut pos)) }
+    if token == '[' || token == '{' {
+        let object = token == '{'
+        let end = if object { 125u8 } else { 93u8 }
+        let keys = Vec.new<str>()
+        let values = Vec.new<Value>()
+        pos += 1
+        while raw.byte(pos) != end {
+            if !values.is_empty() {
+                assert raw.byte(pos) == ','
+                pos += 1
+            }
+            if object {
+                keys.push(string_value(raw, mut pos))
+                assert raw.byte(pos) == ':'
+                pos += 1
+            }
+            values.push(parse(raw, mut pos))
+        }
+        pos += 1
+        if object { return .Object { keys, values } }
+        return .Array(values)
+    }
+    if token == 'n' || token == 't' || token == 'f' {
+        let literal = if token == 'n' { "null" } else if token == 't' { "true" } else { "false" }
+        let end = pos + literal.len()
+        assert raw[pos..end] == literal
+        pos = end
+        if token == 'n' { return .Null }
+        return .Bool(token == 't')
+    }
+    let start = pos
+    let number = 0u64
+    while pos < raw.len() && raw.byte(pos) >= 48 && raw.byte(pos) <= 57 {
+        number = number * 10 + (raw.byte(pos) - 48).to_u64()
+        pos += 1
+    }
+    assert pos > start
+    .Int(number)
+}
+
+fn walk(value: Value, mut count: u64, mut sum: u64) {
+    count += 1
+    match value {
+        .Int(n) => { sum += n },
+        .Array(items) => { for item in items { walk(item, mut count, mut sum) } },
+        .Object { keys: _, values } => { for item in values { walk(item, mut count, mut sum) } },
+        _ => {}
+    }
+}
+
+fn serialize(value: Value, mut out: str) {
+    match value {
+        .Null => out.push("null"),
+        .Bool(b) => out.push(if b { "true" } else { "false" }),
+        .Int(n) => std.text.push_u64(mut out, n),
+        .Text(s) => out.push("\"$s\""),
+        .Array(items) => {
+            out.push("[")
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                serialize(items[i], mut out)
+            }
+            out.push("]")
+        },
+        .Object { keys, values } => {
+            out.push("{")
+            for i in 0..values.len() {
+                if i > 0 { out.push(",") }
+                out.push("\"${keys[i]}\":")
+                serialize(values[i], mut out)
+            }
+            out.push("}")
+        }
+    }
+}
+
+@overflow(wrap)
+fn fnv(data: [u8]) -> u64 {
+    let hash = 0xcbf29ce484222325u64
+    for b in data { hash = (hash ^ b.to_u64()) * 1099511628211 }
+    hash
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "50")?
+    let raw = generate(n)
+    let pos = 0u64
+    let tree = parse(raw, mut pos)
+    assert pos == raw.len()
+    let nodes = 0u64
+    let sum = 0u64
+    walk(tree, mut nodes, mut sum)
+    let text = ""
+    serialize(tree, mut text)
+    assert text == raw
+    let out = std.bytes.Bytes.new()
+    out.push_str("${text.len()} $nodes $sum ")
+    out.push_hex(fnv(text), 16, .Lower)
+    out.push_byte(10)
+    std.sys.Stdio.write_out(out)?
+}

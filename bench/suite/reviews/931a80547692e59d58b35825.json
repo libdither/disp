@@ -1,0 +1,55 @@
+{
+  "case_id": "binarytrees:omega:omega:verified:verified",
+  "verdict": "likely_buggy",
+  "p_defect": 0.999,
+  "confidence": 0.995,
+  "hazards": {
+    "spec_fidelity": 0.97,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 33,
+      "summary": "Neither tree_nodes_nat nor theorem_sum_trees_step is related by a postcondition to build_tree, check_tree or run_iters. These runtime machines also use terminates? without a totality proof."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 333,
+      "summary": "Above depth 60 the driver bypasses stretch_depth_of and uses wrapping addition, including a zero stretch depth at u64 maximum."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 190,
+      "summary": "At N=31 the depth-32 stretch tree needs 2^33\u22121 nodes. Wrapping child indices into u32 collides with NONE at 2^32\u22121 and then aliases earlier nodes."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 191,
+      "summary": "Failed pushes leave scheduled nodes missing, yet construction still installs child links."
+    },
+    {
+      "category": "edge_cases",
+      "line": 101,
+      "severity": "low",
+      "summary": "The digit-only parser reads +7 as zero, although the oracle accepts it as 7. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The Nat proofs establish identities for abstract sizes, while the executed depth helpers only bound max_depth and conditionally establish stretch depth. No explicit escape was found. The actual pool walk can violate the model.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "0874c2a77f8f3a2562bd9548cf44a96ed3298d65704dd9b54be2930062b82b85"
+}

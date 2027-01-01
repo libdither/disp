@@ -1,0 +1,464 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/proof/foundation.omg as proof;
+use {omega}/language/core/math/nat.omg as nat;
+
+const FNV_OFFSET: u64 = 0xCBF29CE484222325u64;
+const FNV_PRIME: u64 = 1099511628211u64;
+const LCG_A: u64 = 6364136223846793005u64;
+const LCG_C: u64 = 1442695040888963407u64;
+const CAP: u64 = 256u64;
+const NONE: u32 = 256u32;
+
+// --- Verified domain contracts directly executed in the LRU engine ---
+machine key_from_rng(rng: u64) -> u64
+    reaches none
+    ensures result < 512u64 {
+    (rng >>% 16u64) & 511u64
+}
+
+machine op_from_rng(rng: u64) -> u64
+    reaches none
+    ensures result < 10u64 {
+    (rng >>% 32u64) % 10u64
+}
+
+machine fnv_step(chk: u64, v: u64) -> u64
+    reaches none {
+    (chk ^ v) *% FNV_PRIME
+}
+
+machine next_len_on_insert(len: u64) -> u64
+    requires len <= CAP
+    reaches none
+    ensures result <= CAP && ((len == CAP && result == CAP) || (len < CAP && result == len + 1u64)) {
+    transition len >= CAP {
+        true -> CAP,
+        false -> len + 1u64
+    }
+}
+
+// Kernel-checked capacity preservation & growth on executed next_len_on_insert.
+public machine theorem_insert_bounds_full() -> u64
+    reaches none
+    ensures result == CAP {
+    next_len_on_insert(CAP)
+}
+
+public machine theorem_insert_bounds_grow(len: u64) -> u64
+    requires len < CAP
+    reaches none
+    ensures result == len + 1u64 && result <= CAP {
+    next_len_on_insert(len)
+}
+
+// Inductive sMLTT proof: hit/miss accounting conservation over arbitrary Nat traces.
+public machine trace_total(hits: |nat|::Nat, misses: |nat|::Nat) -> |nat|::Nat
+    reaches none {
+    transition {
+        _ -> (|nat|::add(hits, misses))
+    }
+}
+
+public machine theorem_trace_hit_step(hits: |nat|::Nat, misses: |nat|::Nat)
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(
+        trace_total(|nat|::Nat::Succ { prev: hits }, misses),
+        |nat|::Nat::Succ { prev: trace_total(hits, misses) }
+    ) {
+}
+
+public machine theorem_trace_miss_step(hits: |nat|::Nat, misses: |nat|::Nat)
+    terminates by hits
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(
+        trace_total(hits, |nat|::Nat::Succ { prev: misses }),
+        |nat|::Nat::Succ { prev: trace_total(hits, misses) }
+    ) {
+    transition hits {
+        |nat|::Nat::Zero -> base_case(),
+        |nat|::Nat::Succ { prev } -> step_case(prev, misses)
+    }
+
+    machine base_case()
+        reaches none {
+    }
+
+    machine step_case(prev: |nat|::Nat, misses: |nat|::Nat)
+        reaches none {
+        theorem_trace_miss_step(prev, misses);
+    }
+}
+
+// --- Executed O(1) bounded LRU cache with statically checked len <= CAP invariant ---
+data LruNode [copy] {
+    key: u64;
+    val: u64;
+    prev: u32;
+    next: u32;
+}
+
+data LruState {
+    nodes: [LruNode; 256];
+    table: [u32; 512];
+    head: u32;
+    tail: u32;
+    len: u64;
+}
+
+data RunStats [copy] {
+    hits: u64;
+    misses: u64;
+    evictions: u64;
+    len: u64;
+    checksum: u64;
+}
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine init_table(table: @mutable [u32], i: u64)
+    requires table.length == 512u64 && i <= 512u64
+    terminates by 512u64 - i
+    reaches none {
+    transition i < 512u64 {
+        false -> {},
+        true -> {
+            table[i] = NONE;
+            init_table(table, i + 1u64)
+        }
+    }
+}
+
+machine detach(st: @mutable LruState, slot: u32)
+    reaches none {
+    let idx: u64 = |numeric|::widen_u32_to_u64(slot);
+    transition idx < 256u64 {
+        false -> {},
+        true -> {
+            let p: u32 = st.nodes[idx].prev;
+            let n: u32 = st.nodes[idx].next;
+            match p != NONE {
+                true -> {
+                    let pi: u64 = |numeric|::widen_u32_to_u64(p);
+                    match pi < 256u64 {
+                        true -> { st.nodes[pi].next = n; },
+                        false -> {}
+                    };
+                },
+                false -> { st.head = n; }
+            };
+            match n != NONE {
+                true -> {
+                    let ni: u64 = |numeric|::widen_u32_to_u64(n);
+                    match ni < 256u64 {
+                        true -> { st.nodes[ni].prev = p; },
+                        false -> {}
+                    };
+                },
+                false -> { st.tail = p; }
+            };
+            st.nodes[idx].prev = NONE;
+            st.nodes[idx].next = NONE;
+        }
+    }
+}
+
+machine push_front(st: @mutable LruState, slot: u32)
+    reaches none {
+    let idx: u64 = |numeric|::widen_u32_to_u64(slot);
+    transition idx < 256u64 {
+        false -> {},
+        true -> {
+            let old_head: u32 = st.head;
+            st.nodes[idx].prev = NONE;
+            st.nodes[idx].next = old_head;
+            match old_head != NONE {
+                true -> {
+                    let hi: u64 = |numeric|::widen_u32_to_u64(old_head);
+                    match hi < 256u64 {
+                        true -> { st.nodes[hi].prev = slot; },
+                        false -> {}
+                    };
+                },
+                false -> { st.tail = slot; }
+            };
+            st.head = slot;
+        }
+    }
+}
+
+machine move_to_front(st: @mutable LruState, slot: u32)
+    reaches none {
+    transition st.head == slot {
+        true -> {},
+        false -> {
+            detach(st, slot);
+            push_front(st, slot);
+        }
+    }
+}
+
+machine run_steps(
+    st: @mutable LruState,
+    step: u64,
+    n: u64,
+    rng: u64,
+    checksum: u64,
+    hits: u64,
+    misses: u64,
+    evictions: u64
+) -> RunStats
+    requires step <= n && st.len <= CAP
+    ensures result.len <= CAP
+    terminates by n - step
+    reaches none {
+    transition step < n {
+        false -> {
+            let final_chk: u64 = hash_items(st, st.head, checksum, st.len);
+            RunStats { hits: hits, misses: misses, evictions: evictions, len: st.len, checksum: final_chk }
+        },
+        true -> {
+            let next_rng: u64 = rng *% LCG_A +% LCG_C;
+            let op: u64 = op_from_rng(next_rng);
+            let key: u64 = key_from_rng(next_rng);
+            transition op < 6u64 {
+                true -> {
+                    let slot: u32 = st.table[key];
+                    transition slot != NONE {
+                        true -> {
+                            let si: u64 = |numeric|::widen_u32_to_u64(slot);
+                            let val: u64 = match si < 256u64 {
+                                true -> st.nodes[si].val,
+                                false -> 0u64
+                            };
+                            move_to_front(st, slot);
+                            run_steps(st, step + 1u64, n, next_rng, fnv_step(checksum, val), hits +% 1u64, misses, evictions)
+                        },
+                        false -> {
+                            run_steps(st, step + 1u64, n, next_rng, fnv_step(checksum, key +% 1u64), hits, misses +% 1u64, evictions)
+                        }
+                    }
+                },
+                false -> {
+                    let val: u64 = ((next_rng >>% 8u64) ^ step) & 0xFFFFFFFFu64;
+                    let slot: u32 = st.table[key];
+                    transition slot != NONE {
+                        true -> {
+                            let si: u64 = |numeric|::widen_u32_to_u64(slot);
+                            match si < 256u64 {
+                                true -> { st.nodes[si].val = val; },
+                                false -> {}
+                            };
+                            move_to_front(st, slot);
+                            run_steps(st, step + 1u64, n, next_rng, checksum, hits, misses, evictions)
+                        },
+                        false -> {
+                            transition st.len >= CAP {
+                                true -> {
+                                    let victim: u32 = st.tail;
+                                    let vi: u64 = |numeric|::widen_u32_to_u64(victim);
+                                    match vi < 256u64 {
+                                        true -> {
+                                            let old_key: u64 = st.nodes[vi].key;
+                                            match old_key < 512u64 {
+                                                true -> { st.table[old_key] = NONE; },
+                                                false -> {}
+                                            };
+                                            detach(st, victim);
+                                            st.nodes[vi].key = key;
+                                            st.nodes[vi].val = val;
+                                            push_front(st, victim);
+                                            st.table[key] = victim;
+                                        },
+                                        false -> {}
+                                    };
+                                    run_steps(st, step + 1u64, n, next_rng, checksum, hits, misses, evictions +% 1u64)
+                                },
+                                false -> {
+                                    let new_idx: u64 = st.len;
+                                    let new_slot: u32 = |numeric|::narrow_u64_to_u32_wrapping(new_idx);
+                                    st.len = next_len_on_insert(new_idx);
+                                    st.nodes[new_idx] = LruNode { key: key, val: val, prev: NONE, next: NONE };
+                                    push_front(st, new_slot);
+                                    st.table[key] = new_slot;
+                                    run_steps(st, step + 1u64, n, next_rng, checksum, hits, misses, evictions)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine hash_items(st: @mutable LruState, cur: u32, chk: u64, fuel: u64) -> u64
+        terminates by fuel
+        reaches none {
+        transition cur == NONE || fuel == 0u64 {
+            true -> chk,
+            false -> {
+                let ci: u64 = |numeric|::widen_u32_to_u64(cur);
+                transition ci < 256u64 {
+                    false -> chk,
+                    true -> {
+                        let k: u64 = st.nodes[ci].key;
+                        let v: u64 = st.nodes[ci].val;
+                        let mixed: u64 = (k <<% 32u64) | v;
+                        let nxt: u32 = st.nodes[ci].next;
+                        hash_items(st, nxt, fnv_step(chk, mixed), fuel - 1u64)
+                    }
+                }
+            }
+        }
+    }
+}
+
+machine hex_char(nib: u64) -> u8
+    reaches none {
+    transition nib < 10u64 {
+        true -> |numeric|::narrow_u64_to_u8_wrapping(48u64 +% nib),
+        false -> |numeric|::narrow_u64_to_u8_wrapping(87u64 +% nib)
+    }
+}
+
+machine fmt_u64(buf: @mutable [u8], pos: u64, val: u64) -> u64
+    requires pos <= buf.length
+    ensures result <= buf.length
+    reaches none {
+    transition val == 0u64 {
+        true -> {
+            transition pos < buf.length {
+                true -> {
+                    buf[pos] = 48u8;
+                    pos + 1u64
+                },
+                false -> pos
+            }
+        },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            copy_rev(buf, pos, @tmp[..], cnt, 0u64)
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, p: u64) -> u64
+        requires tmp.length == 24u64 && p <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - p
+        reaches none {
+        transition v == 0u64 || p == 24u64 {
+            true -> p,
+            false -> {
+                tmp[p] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, p + 1u64)
+            }
+        }
+    }
+
+    machine copy_rev(buf: @mutable [u8], pos: u64, tmp: @[u8], cnt: u64, i: u64) -> u64
+        requires pos <= buf.length && tmp.length == 24u64 && cnt <= 24u64 && i <= cnt
+        ensures result <= buf.length
+        terminates by cnt - i
+        reaches none {
+        transition i < cnt {
+            false -> pos,
+            true -> {
+                transition pos < buf.length {
+                    true -> {
+                        buf[pos] = tmp[cnt - 1u64 - i];
+                        copy_rev(buf, pos + 1u64, tmp, cnt, i + 1u64)
+                    },
+                    false -> pos
+                }
+            }
+        }
+    }
+}
+
+machine fmt_hex16(buf: @mutable [u8], pos: u64, v: u64, i: u64) -> u64
+    requires pos <= buf.length && i <= 16u64
+    ensures result <= buf.length
+    terminates by 16u64 - i
+    reaches none {
+    transition i < 16u64 {
+        false -> pos,
+        true -> {
+            let shift: u64 = (15u64 - i) * 4u64;
+            let nib: u64 = (v >>% shift) & 15u64;
+            transition pos < buf.length {
+                true -> {
+                    buf[pos] = hex_char(nib);
+                    fmt_hex16(buf, pos + 1u64, v, i + 1u64)
+                },
+                false -> pos
+            }
+        }
+    }
+}
+
+machine push_space(buf: @mutable [u8], pos: u64) -> u64
+    requires pos <= buf.length
+    ensures result <= buf.length
+    reaches none {
+    transition pos < buf.length {
+        true -> {
+            buf[pos] = 32u8;
+            pos + 1u64
+        },
+        false -> pos
+    }
+}
+
+public machine main()
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments {
+    let n: u64 = read_arg_u64(2000u64);
+    mutable st: LruState;
+    init_table(@mutable st.table[..], 0u64);
+    st.head = NONE;
+    st.tail = NONE;
+    st.len = 0u64;
+    let res: RunStats = run_steps(@mutable st, 0u64, n, 0x123456789ABCDEF0u64, FNV_OFFSET, 0u64, 0u64, 0u64);
+    mutable out: [u8; 128];
+    let p0: u64 = fmt_u64(@mutable out[..], 0u64, res.hits);
+    let p1: u64 = push_space(@mutable out[..], p0);
+    let p2: u64 = fmt_u64(@mutable out[..], p1, res.misses);
+    let p3: u64 = push_space(@mutable out[..], p2);
+    let p4: u64 = fmt_u64(@mutable out[..], p3, res.evictions);
+    let p5: u64 = push_space(@mutable out[..], p4);
+    let p6: u64 = fmt_u64(@mutable out[..], p5, res.len);
+    let p7: u64 = push_space(@mutable out[..], p6);
+    let p8: u64 = fmt_hex16(@mutable out[..], p7, res.checksum, 0u64);
+    transition p8 <= 128u64 {
+        true -> { |console|::Console::write_line(@out[0..p8]); },
+        false -> {}
+    }
+}

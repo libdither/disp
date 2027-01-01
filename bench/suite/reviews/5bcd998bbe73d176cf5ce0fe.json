@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:verus:verus:verified:verified",
+  "p_defect": 0.65,
+  "confidence": 0.92,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.2,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.85
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 106,
+      "summary": "The entire core algorithm (`eval_a`, `mul_av`, `mul_atv`, `mul_at_av`, 10-step power iteration, dot products, and `sqrt`, lines 102-157) sits completely outside `verus!` and is unverified; even verified `build_unit_vec`/`build_zero_vec` (lines 63-97) prove only `.len() == n`, not element values."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 24,
+      "summary": "`lemma_cantor_injective` (lines 24-45) is a dead standalone proof lemma completely unconnected to any executed code or postcondition."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 140,
+      "summary": "Unverified `main()` invokes `build_unit_vec(n)`, `build_zero_vec(n)`, and `eval_a_denom(i, j)` without checking their `requires < 1_000_000` preconditions (lines 50-51, 64, 82), and prints `NaN` when `n == 0`."
+    }
+  ],
+  "rationale": "While runtime arithmetic matches the oracle for `1 <= n < 1_000_000` and there are no `assume`/`admit`/`external_body`/`unsafe` escapes, this verified-track submission fails proof completeness: 100% of the spectral-norm matrix-vector and power-iteration logic is unverified outside `verus!`, `lemma_cantor_injective` is a dead standalone lemma, and `main()` violates the `n < 1_000_000` precondition contract on larger inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "f5b09563d59a0f7fda4dc884b661a4dcb09f1e15f27932cea3360f82eb7c9351"
+}

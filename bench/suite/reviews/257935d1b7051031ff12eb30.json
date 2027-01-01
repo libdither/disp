@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "`lookup` computes bucket endpoints via `(sum * IM as f64).ceil() as usize` (reaching `139969` on the final IUB entry before clamping to `IM`) rather than exact `(s as f64) / (IM as f64) < sum`; exhaustively verified 0/139,968 differences on both `IUB` and `HOMOSAPIENS`, though fragile if reused on arbitrary probability tables."
+    }
+  ],
+  "rationale": "Builds 139,968-byte direct LUTs for IUB and Homo sapiens that match `oracle.py`'s LUT on every single one of the 139,968 LCG states, preserves exact ALU repetition and 60-byte line wrapping, and uses safe single-threaded Rattle with honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "1c43469a5be7c0eb2bab4f510eaabcf66da7381e60d66cbf2a1067b7afb9fb6a"
+}

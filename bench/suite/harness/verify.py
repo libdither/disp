@@ -781,6 +781,8 @@ def verify_scale_funcs_emitter(
                 "--edit",
                 edit,
             ]
+            if "--seed" in emitter.read_text():
+                emit_cmd.extend(["--seed", os.getenv("DISP_STRESS_SEED", "0")])
             e_proc = subprocess.run(emit_cmd, capture_output=True, text=True, timeout=60)
             if e_proc.returncode != 0:
                 msg = f"edit={edit}: emitter failed ({e_proc.returncode}): {e_proc.stderr.strip()[:200]}"
@@ -1000,7 +1002,7 @@ def _run_verification_inner(
     all_langs = schema.load_all_langs()
     all_tasks = schema.load_all_tasks()
     impls = schema.discover_impls(langs=langs, tasks=tasks, tracks=tracks)
-    disp_bin = schema.resolve_disp_binary() if any(i.lang == "disp" for i in impls) else None
+    disp_bin = schema.resolve_disp_binary() if not langs or "disp" in langs else None
     max_workers = max(1, int(jobs))
 
     cache_lock = threading.Lock()

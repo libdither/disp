@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:omega:omega:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "`pf9` multiplies `(mg - ip0) * 1000000000.0` in `f64` before half-to-even rounding (lines 68-71), carrying the same rare double-rounding edge case near exact halfway 9-decimal values; badges `[]` are honest."
+    }
+  ],
+  "rationale": "Compact stack-only N-body simulation with verified exact constants, exact left-associative `(dx * mass) * mg` updates, exact energy order, and honest empty badges. Only the `pf9` float scaling has a theoretical double-rounding edge case near exact halfway points.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "a93a93a36824e56ac7a192e9fdbde8e6c17bf08950c6eb81aec011228c269f4b"
+}

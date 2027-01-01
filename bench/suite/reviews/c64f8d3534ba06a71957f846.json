@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The parsed constants match the oracle and scaling the squared pi by four gives the same binary64 solar mass. Pair order and the two successive products of displacement, mass and magnitude are preserved before positions change. Integer significand scaling and the odd-quotient tie test round the expected energies to nine places, including both reports at zero steps.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "9b76c01ddde3233ea7b1881878d088a3107a94c3f4682341d64e2837d55a0d90"
+}

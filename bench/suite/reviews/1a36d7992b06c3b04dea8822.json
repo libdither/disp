@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:omega:omega:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 286,
+      "summary": "Section lengths `n *% 2u64`, `n *% 3u64`, `n *% 5u64` (lines 280, 283, 286) wrap silently if `n > u64::MAX / 5` (unreachable in practice)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 299,
+      "summary": "Allocation failure for the 139,968-byte LUT silently exits 0 with empty stdout (line 299), and `Console::write_stdout_bytes` errors are ignored (line 60)."
+    }
+  ],
+  "rationale": "Matches the 287-byte ALU literal, LCG parameters (`3877`, `29573`, `139968`), cumulative LUT boundary refinement (`adjust_up`/`adjust_down`), and 60-column wrapping identically to `oracle.py`. Only unreachable `u64` length wraparound and silent OOM/write-error handling remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "5a8f580b73e718480000f6d22b1fc8b8ebec2a44ea2efbc3a7403ba9b05d7b32"
+}

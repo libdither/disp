@@ -62,15 +62,42 @@
         "race_freedom": "unchecked"
       }
     },
+    "blood": {
+      "lang": "blood",
+      "label": "Blood",
+      "family": "systems",
+      "assurance": 62.2,
+      "assurance_lo": 58.2,
+      "assurance_hi": 66.1,
+      "range_lo": 55.2,
+      "range_hi": 66.1,
+      "best_profile": "blood:dev",
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "breakdown": {
+        "lang": 75.0,
+        "compiler": 65.7,
+        "verification": 62.0,
+        "ai_audit": 97.6,
+        "rater_agreement": 0.932
+      },
+      "lang_assurance": {
+        "memory_model": "ownership-affine",
+        "type_soundness": "sound-static",
+        "null_safety": "option-typed",
+        "int_overflow": "checked-trap",
+        "race_freedom": "static-send-sync"
+      }
+    },
     "c": {
       "lang": "c",
       "label": "C",
       "family": "systems",
-      "assurance": 47.5,
-      "assurance_lo": 40.5,
-      "assurance_hi": 54.4,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 54.0,
       "range_lo": 29.6,
-      "range_hi": 54.5,
+      "range_hi": 54.0,
       "best_profile": "clang:dev",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
@@ -78,8 +105,8 @@
         "lang": 37.2,
         "compiler": 73.5,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       },
       "lang_assurance": {
         "memory_model": "manual-ub",
@@ -87,6 +114,33 @@
         "null_safety": "nullable-ub",
         "int_overflow": "signed-ub",
         "race_freedom": "unchecked"
+      }
+    },
+    "cakeml": {
+      "lang": "cakeml",
+      "label": "CakeML",
+      "family": "functional",
+      "assurance": 74.9,
+      "assurance_lo": 71.2,
+      "assurance_hi": 78.6,
+      "range_lo": 71.2,
+      "range_hi": 78.6,
+      "best_profile": "cakeml:opt",
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "breakdown": {
+        "lang": 75.4,
+        "compiler": 92.9,
+        "verification": 62.0,
+        "ai_audit": 97.7,
+        "rater_agreement": 0.948
+      },
+      "lang_assurance": {
+        "memory_model": "gc",
+        "type_soundness": "sound-static",
+        "null_safety": "option-typed",
+        "int_overflow": "arbitrary-precision",
+        "race_freedom": "pure-or-verified"
       }
     },
     "commonlisp": {
@@ -282,10 +336,10 @@
       "lang": "disp",
       "label": "Disp",
       "family": "disp",
-      "assurance": 95.8,
-      "assurance_lo": 89.4,
+      "assurance": 96.2,
+      "assurance_lo": 88.8,
       "assurance_hi": 99.0,
-      "range_lo": 71.8,
+      "range_lo": 72.0,
       "range_hi": 99.0,
       "best_profile": "disp:verified",
       "evidence_class": "formal-proof",
@@ -294,8 +348,8 @@
         "lang": 99.0,
         "compiler": 97.5,
         "verification": 100.0,
-        "ai_audit": 71.4,
-        "rater_agreement": 0.653
+        "ai_audit": 69.0,
+        "rater_agreement": 0.586
       },
       "lang_assurance": {
         "memory_model": "verified-kernel",
@@ -417,11 +471,11 @@
       "lang": "go",
       "label": "Go",
       "family": "systems-gc",
-      "assurance": 58.9,
-      "assurance_lo": 53.0,
-      "assurance_hi": 64.8,
-      "range_lo": 49.7,
-      "range_hi": 64.9,
+      "assurance": 59.1,
+      "assurance_lo": 53.1,
+      "assurance_hi": 65.0,
+      "range_lo": 49.9,
+      "range_hi": 65.1,
       "best_profile": "gccgo:dev",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
@@ -429,8 +483,8 @@
         "lang": 61.8,
         "compiler": 73.5,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       },
       "lang_assurance": {
         "memory_model": "gc",
@@ -553,10 +607,10 @@
       "label": "Lean 4",
       "family": "verified",
       "assurance": 89.2,
-      "assurance_lo": 82.8,
-      "assurance_hi": 95.5,
-      "range_lo": 62.6,
-      "range_hi": 95.5,
+      "assurance_lo": 82.7,
+      "assurance_hi": 95.8,
+      "range_lo": 62.9,
+      "range_hi": 95.8,
       "best_profile": "lean:verified",
       "evidence_class": "formal-proof",
       "is_formal_proof": true,
@@ -564,8 +618,8 @@
         "lang": 99.0,
         "compiler": 90.7,
         "verification": 100.0,
-        "ai_audit": 76.1,
-        "rater_agreement": 0.66
+        "ai_audit": 73.5,
+        "rater_agreement": 0.645
       },
       "lang_assurance": {
         "memory_model": "gc",
@@ -633,11 +687,11 @@
       "lang": "node",
       "label": "JavaScript",
       "family": "jit",
-      "assurance": 56.3,
-      "assurance_lo": 50.2,
-      "assurance_hi": 62.3,
-      "range_lo": 44.9,
-      "range_hi": 62.3,
+      "assurance": 56.4,
+      "assurance_lo": 50.5,
+      "assurance_hi": 62.4,
+      "range_lo": 45.1,
+      "range_hi": 62.4,
       "best_profile": "quickjs:opt",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
@@ -645,8 +699,8 @@
         "lang": 50.9,
         "compiler": 75.5,
         "verification": 62.0,
-        "ai_audit": 94.6,
-        "rater_agreement": 0.783
+        "ai_audit": 94.8,
+        "rater_agreement": 0.789
       },
       "lang_assurance": {
         "memory_model": "gc",
@@ -710,6 +764,33 @@
         "race_freedom": "unchecked"
       }
     },
+    "omega": {
+      "lang": "omega",
+      "label": "Omega",
+      "family": "verified",
+      "assurance": 75.5,
+      "assurance_lo": 67.9,
+      "assurance_hi": 83.1,
+      "range_lo": 60.9,
+      "range_hi": 83.1,
+      "best_profile": "omega:verified",
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 75.9,
+        "verification": 100.0,
+        "ai_audit": 42.0,
+        "rater_agreement": 0.571
+      },
+      "lang_assurance": {
+        "memory_model": "ownership-affine",
+        "type_soundness": "dependent-verified",
+        "null_safety": "option-typed",
+        "int_overflow": "checked-trap",
+        "race_freedom": "static-send-sync"
+      }
+    },
     "perl": {
       "lang": "perl",
       "label": "Perl",
@@ -768,11 +849,11 @@
       "lang": "python",
       "label": "Python 3",
       "family": "scripting",
-      "assurance": 59.3,
-      "assurance_lo": 55.0,
-      "assurance_hi": 63.5,
-      "range_lo": 51.1,
-      "range_hi": 63.5,
+      "assurance": 59.5,
+      "assurance_lo": 55.4,
+      "assurance_hi": 63.7,
+      "range_lo": 51.3,
+      "range_hi": 63.7,
       "best_profile": "cpython:opt",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
@@ -780,8 +861,8 @@
         "lang": 51.5,
         "compiler": 74.6,
         "verification": 62.0,
-        "ai_audit": 97.2,
-        "rater_agreement": 0.913
+        "ai_audit": 97.4,
+        "rater_agreement": 0.917
       },
       "lang_assurance": {
         "memory_model": "gc",
@@ -789,6 +870,33 @@
         "null_safety": "nullable-runtime",
         "int_overflow": "arbitrary-precision",
         "race_freedom": "gc-safe-races"
+      }
+    },
+    "rattle": {
+      "lang": "rattle",
+      "label": "Rattle",
+      "family": "verified",
+      "assurance": 88.9,
+      "assurance_lo": 79.8,
+      "assurance_hi": 97.9,
+      "range_lo": 40.7,
+      "range_hi": 97.9,
+      "best_profile": "rattle:verified",
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 89.7,
+        "verification": 100.0,
+        "ai_audit": 61.6,
+        "rater_agreement": 0.466
+      },
+      "lang_assurance": {
+        "memory_model": "ownership-affine",
+        "type_soundness": "dependent-verified",
+        "null_safety": "option-typed",
+        "int_overflow": "checked-trap",
+        "race_freedom": "static-send-sync"
       }
     },
     "ruby": {
@@ -822,11 +930,11 @@
       "lang": "rust",
       "label": "Rust",
       "family": "systems",
-      "assurance": 65.1,
-      "assurance_lo": 57.1,
-      "assurance_hi": 73.1,
-      "range_lo": 52.0,
-      "range_hi": 73.1,
+      "assurance": 65.2,
+      "assurance_lo": 57.7,
+      "assurance_hi": 72.8,
+      "range_lo": 52.6,
+      "range_hi": 72.8,
       "best_profile": "rustc:dev",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
@@ -834,8 +942,8 @@
         "lang": 72.9,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 92.8,
-        "rater_agreement": 0.642
+        "ai_audit": 93.8,
+        "rater_agreement": 0.675
       },
       "lang_assurance": {
         "memory_model": "ownership-affine",
@@ -924,6 +1032,33 @@
         "null_safety": "nullable-runtime",
         "int_overflow": "wrapping",
         "race_freedom": "gc-safe-races"
+      }
+    },
+    "verus": {
+      "lang": "verus",
+      "label": "Verus",
+      "family": "verified",
+      "assurance": 74.3,
+      "assurance_lo": 65.3,
+      "assurance_hi": 83.2,
+      "range_lo": 65.3,
+      "range_hi": 83.2,
+      "best_profile": "verus:verified",
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 74.5,
+        "verification": 100.0,
+        "ai_audit": 53.7,
+        "rater_agreement": 0.474
+      },
+      "lang_assurance": {
+        "memory_model": "ownership-affine",
+        "type_soundness": "dependent-verified",
+        "null_safety": "option-typed",
+        "int_overflow": "checked-trap",
+        "race_freedom": "static-send-sync"
       }
     },
     "zig": {
@@ -1021,6 +1156,72 @@
         "rater_agreement": 0.53
       }
     },
+    "blood:blood:dev": {
+      "lang": "blood",
+      "backend": "blood",
+      "backend_label": "Blood (LLVM)",
+      "profile": "dev",
+      "tcb_loc": 15000000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 62.2,
+      "assurance_lo": 58.2,
+      "assurance_hi": 66.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.072623,
+      "breakdown": {
+        "lang": 75.0,
+        "compiler": 65.7,
+        "verification": 62.0,
+        "ai_audit": 97.6,
+        "rater_agreement": 0.932
+      }
+    },
+    "blood:blood:max": {
+      "lang": "blood",
+      "backend": "blood",
+      "backend_label": "Blood (LLVM)",
+      "profile": "max",
+      "tcb_loc": 15000000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 59.1,
+      "assurance_lo": 55.2,
+      "assurance_hi": 63.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.094623,
+      "breakdown": {
+        "lang": 75.0,
+        "compiler": 61.8,
+        "verification": 62.0,
+        "ai_audit": 97.6,
+        "rater_agreement": 0.932
+      }
+    },
+    "blood:blood:opt": {
+      "lang": "blood",
+      "backend": "blood",
+      "backend_label": "Blood (LLVM)",
+      "profile": "opt",
+      "tcb_loc": 15000000,
+      "compiler_verified": "experimental-or-jit",
+      "n_ai_reviewed": 15,
+      "assurance": 62.2,
+      "assurance_lo": 58.2,
+      "assurance_hi": 66.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.072623,
+      "breakdown": {
+        "lang": 75.0,
+        "compiler": 65.7,
+        "verification": 62.0,
+        "ai_audit": 97.6,
+        "rater_agreement": 0.932
+      }
+    },
     "c:clang:dev": {
       "lang": "c",
       "backend": "clang",
@@ -1028,19 +1229,19 @@
       "profile": "dev",
       "tcb_loc": 3200000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 47.5,
-      "assurance_lo": 40.5,
-      "assurance_hi": 54.4,
+      "n_ai_reviewed": 22,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 54.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.260286,
+      "lambda_total": 0.277189,
       "breakdown": {
         "lang": 37.2,
         "compiler": 73.5,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:clang:max": {
@@ -1050,19 +1251,19 @@
       "profile": "max",
       "tcb_loc": 3200000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 46.6,
-      "assurance_lo": 39.6,
-      "assurance_hi": 53.5,
+      "n_ai_reviewed": 22,
+      "assurance": 45.9,
+      "assurance_lo": 38.7,
+      "assurance_hi": 53.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.282286,
+      "lambda_total": 0.299189,
       "breakdown": {
         "lang": 37.2,
         "compiler": 66.6,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:clang:opt": {
@@ -1072,19 +1273,19 @@
       "profile": "opt",
       "tcb_loc": 3200000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 47.5,
-      "assurance_lo": 40.5,
-      "assurance_hi": 54.4,
+      "n_ai_reviewed": 22,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 54.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.260286,
+      "lambda_total": 0.277189,
       "breakdown": {
         "lang": 37.2,
         "compiler": 73.5,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:clang:unsafe": {
@@ -1116,19 +1317,19 @@
       "profile": "dev",
       "tcb_loc": 2500000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 47.5,
-      "assurance_lo": 40.6,
-      "assurance_hi": 54.5,
+      "n_ai_reviewed": 22,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 54.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.259965,
+      "lambda_total": 0.276868,
       "breakdown": {
         "lang": 37.2,
         "compiler": 73.6,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:gcc:max": {
@@ -1138,19 +1339,19 @@
       "profile": "max",
       "tcb_loc": 2500000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 46.6,
-      "assurance_lo": 39.6,
-      "assurance_hi": 53.5,
+      "n_ai_reviewed": 22,
+      "assurance": 45.9,
+      "assurance_lo": 38.7,
+      "assurance_hi": 53.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.281965,
+      "lambda_total": 0.298868,
       "breakdown": {
         "lang": 37.2,
         "compiler": 66.7,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:gcc:opt": {
@@ -1160,19 +1361,19 @@
       "profile": "opt",
       "tcb_loc": 2500000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 47.5,
-      "assurance_lo": 40.6,
-      "assurance_hi": 54.5,
+      "n_ai_reviewed": 22,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 54.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.259965,
+      "lambda_total": 0.276868,
       "breakdown": {
         "lang": 37.2,
         "compiler": 73.6,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:gcc:unsafe": {
@@ -1204,19 +1405,19 @@
       "profile": "dev",
       "tcb_loc": 65000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 20,
-      "assurance": 45.7,
-      "assurance_lo": 38.7,
-      "assurance_hi": 52.6,
+      "n_ai_reviewed": 22,
+      "assurance": 45.0,
+      "assurance_lo": 37.9,
+      "assurance_hi": 52.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.30521,
+      "lambda_total": 0.322112,
       "breakdown": {
         "lang": 37.2,
         "compiler": 62.3,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:tcc:opt": {
@@ -1226,19 +1427,19 @@
       "profile": "opt",
       "tcb_loc": 65000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 20,
-      "assurance": 45.7,
-      "assurance_lo": 38.7,
-      "assurance_hi": 52.6,
+      "n_ai_reviewed": 22,
+      "assurance": 45.0,
+      "assurance_lo": 37.9,
+      "assurance_hi": 52.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.30521,
+      "lambda_total": 0.322112,
       "breakdown": {
         "lang": 37.2,
         "compiler": 62.3,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:zigcc:dev": {
@@ -1248,19 +1449,19 @@
       "profile": "dev",
       "tcb_loc": 3600000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 47.5,
-      "assurance_lo": 40.5,
-      "assurance_hi": 54.4,
+      "n_ai_reviewed": 22,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 53.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.26044,
+      "lambda_total": 0.277343,
       "breakdown": {
         "lang": 37.2,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:zigcc:max": {
@@ -1270,19 +1471,19 @@
       "profile": "max",
       "tcb_loc": 3600000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 46.6,
-      "assurance_lo": 39.6,
-      "assurance_hi": 53.5,
+      "n_ai_reviewed": 22,
+      "assurance": 45.9,
+      "assurance_lo": 38.7,
+      "assurance_hi": 53.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.28244,
+      "lambda_total": 0.299343,
       "breakdown": {
         "lang": 37.2,
         "compiler": 66.6,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
       }
     },
     "c:zigcc:opt": {
@@ -1292,19 +1493,41 @@
       "profile": "opt",
       "tcb_loc": 3600000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 47.5,
-      "assurance_lo": 40.5,
-      "assurance_hi": 54.4,
+      "n_ai_reviewed": 22,
+      "assurance": 46.8,
+      "assurance_lo": 39.6,
+      "assurance_hi": 53.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.26044,
+      "lambda_total": 0.277343,
       "breakdown": {
         "lang": 37.2,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 94.0,
-        "rater_agreement": 0.718
+        "ai_audit": 92.9,
+        "rater_agreement": 0.701
+      }
+    },
+    "cakeml:cakeml:opt": {
+      "lang": "cakeml",
+      "backend": "cakeml",
+      "backend_label": "CakeML v3757",
+      "profile": "opt",
+      "tcb_loc": 5000,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 15,
+      "assurance": 74.9,
+      "assurance_lo": 71.2,
+      "assurance_hi": 78.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.024052,
+      "breakdown": {
+        "lang": 75.4,
+        "compiler": 92.9,
+        "verification": 62.0,
+        "ai_audit": 97.7,
+        "rater_agreement": 0.948
       }
     },
     "commonlisp:sbcl:dev": {
@@ -2150,19 +2373,19 @@
       "profile": "dev",
       "tcb_loc": 751,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 18,
-      "assurance": 77.6,
-      "assurance_lo": 71.8,
-      "assurance_hi": 83.4,
+      "n_ai_reviewed": 20,
+      "assurance": 77.7,
+      "assurance_lo": 72.0,
+      "assurance_hi": 83.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.019014,
+      "lambda_total": 0.018804,
       "breakdown": {
         "lang": 85.6,
         "compiler": 97.5,
         "verification": 62.0,
-        "ai_audit": 92.9,
-        "rater_agreement": 0.8
+        "ai_audit": 93.2,
+        "rater_agreement": 0.804
       }
     },
     "disp:disp:opt": {
@@ -2172,19 +2395,19 @@
       "profile": "opt",
       "tcb_loc": 751,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 18,
-      "assurance": 77.6,
-      "assurance_lo": 71.8,
-      "assurance_hi": 83.4,
+      "n_ai_reviewed": 20,
+      "assurance": 77.7,
+      "assurance_lo": 72.0,
+      "assurance_hi": 83.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.019014,
+      "lambda_total": 0.018804,
       "breakdown": {
         "lang": 85.6,
         "compiler": 97.5,
         "verification": 62.0,
-        "ai_audit": 92.9,
-        "rater_agreement": 0.8
+        "ai_audit": 93.2,
+        "rater_agreement": 0.804
       }
     },
     "disp:disp:verified": {
@@ -2194,19 +2417,19 @@
       "profile": "verified",
       "tcb_loc": 751,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 8,
-      "assurance": 95.8,
-      "assurance_lo": 89.4,
+      "n_ai_reviewed": 4,
+      "assurance": 96.2,
+      "assurance_lo": 88.8,
       "assurance_hi": 99.0,
       "evidence_class": "formal-proof",
       "is_formal_proof": true,
-      "lambda_total": 0.003901,
+      "lambda_total": 0.003787,
       "breakdown": {
         "lang": 99.0,
         "compiler": 97.5,
         "verification": 100.0,
-        "ai_audit": 71.4,
-        "rater_agreement": 0.653
+        "ai_audit": 69.0,
+        "rater_agreement": 0.586
       }
     },
     "elixir:elixir:dev": {
@@ -2414,19 +2637,19 @@
       "profile": "dev",
       "tcb_loc": 2800000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 58.9,
-      "assurance_lo": 53.0,
-      "assurance_hi": 64.8,
+      "n_ai_reviewed": 21,
+      "assurance": 59.1,
+      "assurance_lo": 53.1,
+      "assurance_hi": 65.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.096758,
+      "lambda_total": 0.095011,
       "breakdown": {
         "lang": 61.8,
         "compiler": 73.5,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       }
     },
     "go:gccgo:max": {
@@ -2436,19 +2659,19 @@
       "profile": "max",
       "tcb_loc": 2800000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 56.5,
-      "assurance_lo": 50.6,
-      "assurance_hi": 62.4,
+      "n_ai_reviewed": 21,
+      "assurance": 56.7,
+      "assurance_lo": 50.7,
+      "assurance_hi": 62.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.118758,
+      "lambda_total": 0.117011,
       "breakdown": {
         "lang": 61.8,
         "compiler": 66.7,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       }
     },
     "go:gccgo:opt": {
@@ -2458,19 +2681,19 @@
       "profile": "opt",
       "tcb_loc": 2800000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 58.9,
-      "assurance_lo": 53.0,
-      "assurance_hi": 64.8,
+      "n_ai_reviewed": 21,
+      "assurance": 59.1,
+      "assurance_lo": 53.1,
+      "assurance_hi": 65.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.096758,
+      "lambda_total": 0.095011,
       "breakdown": {
         "lang": 61.8,
         "compiler": 73.5,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       }
     },
     "go:go:dev": {
@@ -2480,19 +2703,19 @@
       "profile": "dev",
       "tcb_loc": 400000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 58.6,
-      "assurance_lo": 52.4,
-      "assurance_hi": 64.9,
+      "n_ai_reviewed": 22,
+      "assurance": 58.8,
+      "assurance_lo": 52.6,
+      "assurance_hi": 65.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.098962,
+      "lambda_total": 0.097131,
       "breakdown": {
         "lang": 61.8,
         "compiler": 74.7,
         "verification": 62.0,
-        "ai_audit": 85.7,
-        "rater_agreement": 0.769
+        "ai_audit": 86.7,
+        "rater_agreement": 0.768
       }
     },
     "go:go:max": {
@@ -2502,19 +2725,19 @@
       "profile": "max",
       "tcb_loc": 400000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 56.3,
-      "assurance_lo": 50.1,
-      "assurance_hi": 62.5,
+      "n_ai_reviewed": 22,
+      "assurance": 56.5,
+      "assurance_lo": 50.2,
+      "assurance_hi": 62.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.120962,
+      "lambda_total": 0.119131,
       "breakdown": {
         "lang": 61.8,
         "compiler": 67.3,
         "verification": 62.0,
-        "ai_audit": 85.7,
-        "rater_agreement": 0.769
+        "ai_audit": 86.7,
+        "rater_agreement": 0.768
       }
     },
     "go:go:opt": {
@@ -2524,19 +2747,19 @@
       "profile": "opt",
       "tcb_loc": 400000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 58.6,
-      "assurance_lo": 52.4,
-      "assurance_hi": 64.9,
+      "n_ai_reviewed": 22,
+      "assurance": 58.8,
+      "assurance_lo": 52.6,
+      "assurance_hi": 65.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.098962,
+      "lambda_total": 0.097131,
       "breakdown": {
         "lang": 61.8,
         "compiler": 74.7,
         "verification": 62.0,
-        "ai_audit": 85.7,
-        "rater_agreement": 0.769
+        "ai_audit": 86.7,
+        "rater_agreement": 0.768
       }
     },
     "go:tinygo:dev": {
@@ -2546,19 +2769,19 @@
       "profile": "dev",
       "tcb_loc": 3400000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 57.8,
-      "assurance_lo": 51.9,
-      "assurance_hi": 63.7,
+      "n_ai_reviewed": 21,
+      "assurance": 58.0,
+      "assurance_lo": 52.1,
+      "assurance_hi": 64.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.106011,
+      "lambda_total": 0.104264,
       "breakdown": {
         "lang": 61.8,
         "compiler": 70.1,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       }
     },
     "go:tinygo:max": {
@@ -2568,19 +2791,19 @@
       "profile": "max",
       "tcb_loc": 3400000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 55.7,
-      "assurance_lo": 49.7,
-      "assurance_hi": 61.6,
+      "n_ai_reviewed": 21,
+      "assurance": 55.8,
+      "assurance_lo": 49.9,
+      "assurance_hi": 61.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.128011,
+      "lambda_total": 0.126264,
       "breakdown": {
         "lang": 61.8,
         "compiler": 64.7,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       }
     },
     "go:tinygo:opt": {
@@ -2590,19 +2813,19 @@
       "profile": "opt",
       "tcb_loc": 3400000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 57.8,
-      "assurance_lo": 51.9,
-      "assurance_hi": 63.7,
+      "n_ai_reviewed": 21,
+      "assurance": 58.0,
+      "assurance_lo": 52.1,
+      "assurance_hi": 64.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.106011,
+      "lambda_total": 0.104264,
       "breakdown": {
         "lang": 61.8,
         "compiler": 70.1,
         "verification": 62.0,
-        "ai_audit": 88.4,
-        "rater_agreement": 0.792
+        "ai_audit": 89.2,
+        "rater_agreement": 0.79
       }
     },
     "haskell:ghc:dev": {
@@ -2942,19 +3165,19 @@
       "profile": "dev",
       "tcb_loc": 6000,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 15,
-      "assurance": 73.7,
-      "assurance_lo": 69.5,
-      "assurance_hi": 77.8,
+      "n_ai_reviewed": 17,
+      "assurance": 73.9,
+      "assurance_lo": 69.9,
+      "assurance_hi": 78.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.026795,
+      "lambda_total": 0.026122,
       "breakdown": {
         "lang": 77.0,
         "compiler": 90.7,
         "verification": 62.0,
-        "ai_audit": 96.4,
-        "rater_agreement": 0.92
+        "ai_audit": 96.7,
+        "rater_agreement": 0.925
       }
     },
     "lean4:lean:max": {
@@ -2964,19 +3187,19 @@
       "profile": "max",
       "tcb_loc": 6000,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 15,
-      "assurance": 66.8,
-      "assurance_lo": 62.6,
-      "assurance_hi": 70.9,
+      "n_ai_reviewed": 17,
+      "assurance": 66.9,
+      "assurance_lo": 62.9,
+      "assurance_hi": 71.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.048795,
+      "lambda_total": 0.048122,
       "breakdown": {
         "lang": 77.0,
         "compiler": 73.1,
         "verification": 62.0,
-        "ai_audit": 96.4,
-        "rater_agreement": 0.92
+        "ai_audit": 96.7,
+        "rater_agreement": 0.925
       }
     },
     "lean4:lean:opt": {
@@ -2986,19 +3209,19 @@
       "profile": "opt",
       "tcb_loc": 6000,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 15,
-      "assurance": 73.7,
-      "assurance_lo": 69.5,
-      "assurance_hi": 77.8,
+      "n_ai_reviewed": 17,
+      "assurance": 73.9,
+      "assurance_lo": 69.9,
+      "assurance_hi": 78.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.026795,
+      "lambda_total": 0.026122,
       "breakdown": {
         "lang": 77.0,
         "compiler": 90.7,
         "verification": 62.0,
-        "ai_audit": 96.4,
-        "rater_agreement": 0.92
+        "ai_audit": 96.7,
+        "rater_agreement": 0.925
       }
     },
     "lean4:lean:verified": {
@@ -3008,19 +3231,19 @@
       "profile": "verified",
       "tcb_loc": 6000,
       "compiler_verified": "small-kernel",
-      "n_ai_reviewed": 8,
+      "n_ai_reviewed": 9,
       "assurance": 89.2,
-      "assurance_lo": 82.8,
-      "assurance_hi": 95.5,
+      "assurance_lo": 82.7,
+      "assurance_hi": 95.8,
       "evidence_class": "formal-proof",
       "is_formal_proof": true,
-      "lambda_total": 0.006948,
+      "lambda_total": 0.006927,
       "breakdown": {
         "lang": 99.0,
         "compiler": 90.7,
         "verification": 100.0,
-        "ai_audit": 76.1,
-        "rater_agreement": 0.66
+        "ai_audit": 73.5,
+        "rater_agreement": 0.645
       }
     },
     "lua:lua:opt": {
@@ -3140,19 +3363,19 @@
       "profile": "opt",
       "tcb_loc": 1800000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 19,
-      "assurance": 52.8,
-      "assurance_lo": 46.8,
-      "assurance_hi": 58.8,
+      "n_ai_reviewed": 21,
+      "assurance": 52.9,
+      "assurance_lo": 47.0,
+      "assurance_hi": 58.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.164066,
+      "lambda_total": 0.162317,
       "breakdown": {
         "lang": 50.9,
         "compiler": 63.4,
         "verification": 62.0,
-        "ai_audit": 94.6,
-        "rater_agreement": 0.783
+        "ai_audit": 94.8,
+        "rater_agreement": 0.789
       }
     },
     "node:deno:opt": {
@@ -3162,19 +3385,19 @@
       "profile": "opt",
       "tcb_loc": 2200000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 19,
-      "assurance": 52.8,
-      "assurance_lo": 46.7,
-      "assurance_hi": 58.8,
+      "n_ai_reviewed": 21,
+      "assurance": 52.9,
+      "assurance_lo": 47.0,
+      "assurance_hi": 58.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.164328,
+      "lambda_total": 0.162579,
       "breakdown": {
         "lang": 50.9,
         "compiler": 63.3,
         "verification": 62.0,
-        "ai_audit": 94.6,
-        "rater_agreement": 0.783
+        "ai_audit": 94.8,
+        "rater_agreement": 0.789
       }
     },
     "node:node:dev": {
@@ -3184,19 +3407,19 @@
       "profile": "dev",
       "tcb_loc": 2200000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 20,
-      "assurance": 52.5,
-      "assurance_lo": 46.3,
-      "assurance_hi": 58.6,
+      "n_ai_reviewed": 22,
+      "assurance": 52.6,
+      "assurance_lo": 46.5,
+      "assurance_hi": 58.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.169157,
+      "lambda_total": 0.167182,
       "breakdown": {
         "lang": 50.9,
         "compiler": 63.3,
         "verification": 62.0,
-        "ai_audit": 93.8,
-        "rater_agreement": 0.774
+        "ai_audit": 94.1,
+        "rater_agreement": 0.78
       }
     },
     "node:node:max": {
@@ -3206,19 +3429,19 @@
       "profile": "max",
       "tcb_loc": 2200000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 20,
-      "assurance": 51.0,
-      "assurance_lo": 44.9,
+      "n_ai_reviewed": 22,
+      "assurance": 51.2,
+      "assurance_lo": 45.1,
       "assurance_hi": 57.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.191157,
+      "lambda_total": 0.189182,
       "breakdown": {
         "lang": 50.9,
         "compiler": 60.0,
         "verification": 62.0,
-        "ai_audit": 93.8,
-        "rater_agreement": 0.774
+        "ai_audit": 94.1,
+        "rater_agreement": 0.78
       }
     },
     "node:node:opt": {
@@ -3228,19 +3451,19 @@
       "profile": "opt",
       "tcb_loc": 2200000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 20,
-      "assurance": 52.5,
-      "assurance_lo": 46.3,
-      "assurance_hi": 58.6,
+      "n_ai_reviewed": 22,
+      "assurance": 52.6,
+      "assurance_lo": 46.5,
+      "assurance_hi": 58.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.169157,
+      "lambda_total": 0.167182,
       "breakdown": {
         "lang": 50.9,
         "compiler": 63.3,
         "verification": 62.0,
-        "ai_audit": 93.8,
-        "rater_agreement": 0.774
+        "ai_audit": 94.1,
+        "rater_agreement": 0.78
       }
     },
     "node:quickjs:opt": {
@@ -3250,19 +3473,19 @@
       "profile": "opt",
       "tcb_loc": 100000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 19,
-      "assurance": 56.3,
-      "assurance_lo": 50.2,
-      "assurance_hi": 62.3,
+      "n_ai_reviewed": 21,
+      "assurance": 56.4,
+      "assurance_lo": 50.5,
+      "assurance_hi": 62.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.121301,
+      "lambda_total": 0.119552,
       "breakdown": {
         "lang": 50.9,
         "compiler": 75.5,
         "verification": 62.0,
-        "ai_audit": 94.6,
-        "rater_agreement": 0.783
+        "ai_audit": 94.8,
+        "rater_agreement": 0.789
       }
     },
     "ocaml:ocamlc:dev": {
@@ -3507,6 +3730,72 @@
         "rater_agreement": 0.929
       }
     },
+    "omega:omega:dev": {
+      "lang": "omega",
+      "backend": "omega",
+      "backend_label": "Omega 0.1.0 (Direct Native + sMLTT + PCC)",
+      "profile": "dev",
+      "tcb_loc": 22400,
+      "compiler_verified": "small-kernel",
+      "n_ai_reviewed": 15,
+      "assurance": 68.2,
+      "assurance_lo": 60.9,
+      "assurance_hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.042871,
+      "breakdown": {
+        "lang": 80.9,
+        "compiler": 75.9,
+        "verification": 62.0,
+        "ai_audit": 89.4,
+        "rater_agreement": 0.692
+      }
+    },
+    "omega:omega:opt": {
+      "lang": "omega",
+      "backend": "omega",
+      "backend_label": "Omega 0.1.0 (Direct Native + sMLTT + PCC)",
+      "profile": "opt",
+      "tcb_loc": 22400,
+      "compiler_verified": "small-kernel",
+      "n_ai_reviewed": 15,
+      "assurance": 68.2,
+      "assurance_lo": 60.9,
+      "assurance_hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.042871,
+      "breakdown": {
+        "lang": 80.9,
+        "compiler": 75.9,
+        "verification": 62.0,
+        "ai_audit": 89.4,
+        "rater_agreement": 0.692
+      }
+    },
+    "omega:omega:verified": {
+      "lang": "omega",
+      "backend": "omega",
+      "backend_label": "Omega 0.1.0 (Direct Native + sMLTT + PCC)",
+      "profile": "verified",
+      "tcb_loc": 22400,
+      "compiler_verified": "small-kernel",
+      "n_ai_reviewed": 7,
+      "assurance": 75.5,
+      "assurance_lo": 67.9,
+      "assurance_hi": 83.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "lambda_total": 0.022815,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 75.9,
+        "verification": 100.0,
+        "ai_audit": 42.0,
+        "rater_agreement": 0.571
+      }
+    },
     "perl:perl:opt": {
       "lang": "perl",
       "backend": "perl",
@@ -3580,19 +3869,19 @@
       "profile": "opt",
       "tcb_loc": 450000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 59.3,
-      "assurance_lo": 55.0,
-      "assurance_hi": 63.5,
+      "n_ai_reviewed": 22,
+      "assurance": 59.5,
+      "assurance_lo": 55.4,
+      "assurance_hi": 63.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.093631,
+      "lambda_total": 0.091453,
       "breakdown": {
         "lang": 51.5,
         "compiler": 74.6,
         "verification": 62.0,
-        "ai_audit": 97.2,
-        "rater_agreement": 0.913
+        "ai_audit": 97.4,
+        "rater_agreement": 0.917
       }
     },
     "python:pypy:opt": {
@@ -3602,19 +3891,85 @@
       "profile": "opt",
       "tcb_loc": 350000,
       "compiler_verified": "experimental-or-jit",
-      "n_ai_reviewed": 20,
-      "assurance": 55.3,
-      "assurance_lo": 51.1,
-      "assurance_hi": 59.5,
+      "n_ai_reviewed": 22,
+      "assurance": 55.5,
+      "assurance_lo": 51.3,
+      "assurance_hi": 59.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.132303,
+      "lambda_total": 0.130125,
       "breakdown": {
         "lang": 51.5,
         "compiler": 63.7,
         "verification": 62.0,
-        "ai_audit": 97.2,
-        "rater_agreement": 0.913
+        "ai_audit": 97.4,
+        "rater_agreement": 0.917
+      }
+    },
+    "rattle:rattle:dev": {
+      "lang": "rattle",
+      "backend": "rattle",
+      "backend_label": "Rattle x86-64",
+      "profile": "dev",
+      "tcb_loc": 17238,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 0,
+      "assurance": 45.7,
+      "assurance_lo": 40.7,
+      "assurance_hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false,
+      "lambda_total": 0.303492,
+      "breakdown": {
+        "lang": 44.0,
+        "compiler": 72.9,
+        "verification": 62.0,
+        "ai_audit": null,
+        "rater_agreement": null
+      }
+    },
+    "rattle:rattle:opt": {
+      "lang": "rattle",
+      "backend": "rattle",
+      "backend_label": "Rattle x86-64",
+      "profile": "opt",
+      "tcb_loc": 17238,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 15,
+      "assurance": 78.6,
+      "assurance_lo": 74.5,
+      "assurance_hi": 82.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.017384,
+      "breakdown": {
+        "lang": 80.9,
+        "compiler": 89.7,
+        "verification": 62.0,
+        "ai_audit": 98.8,
+        "rater_agreement": 0.92
+      }
+    },
+    "rattle:rattle:verified": {
+      "lang": "rattle",
+      "backend": "rattle",
+      "backend_label": "Rattle x86-64",
+      "profile": "verified",
+      "tcb_loc": 17238,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 7,
+      "assurance": 88.9,
+      "assurance_lo": 79.8,
+      "assurance_hi": 97.9,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "lambda_total": 0.007152,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 89.7,
+        "verification": 100.0,
+        "ai_audit": 61.6,
+        "rater_agreement": 0.466
       }
     },
     "ruby:mruby:opt": {
@@ -3712,19 +4067,19 @@
       "profile": "dev",
       "tcb_loc": 3700000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 65.1,
-      "assurance_lo": 57.1,
-      "assurance_hi": 73.1,
+      "n_ai_reviewed": 22,
+      "assurance": 65.2,
+      "assurance_lo": 57.7,
+      "assurance_hi": 72.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.056485,
+      "lambda_total": 0.055754,
       "breakdown": {
         "lang": 72.9,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 92.8,
-        "rater_agreement": 0.642
+        "ai_audit": 93.8,
+        "rater_agreement": 0.675
       }
     },
     "rust:rustc:max": {
@@ -3734,19 +4089,19 @@
       "profile": "max",
       "tcb_loc": 3700000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 60.0,
-      "assurance_lo": 52.0,
-      "assurance_hi": 68.0,
+      "n_ai_reviewed": 22,
+      "assurance": 60.2,
+      "assurance_lo": 52.6,
+      "assurance_hi": 67.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.087645,
+      "lambda_total": 0.086467,
       "breakdown": {
         "lang": 68.5,
         "compiler": 66.6,
         "verification": 62.0,
-        "ai_audit": 92.8,
-        "rater_agreement": 0.642
+        "ai_audit": 93.8,
+        "rater_agreement": 0.675
       }
     },
     "rust:rustc:opt": {
@@ -3756,19 +4111,19 @@
       "profile": "opt",
       "tcb_loc": 3700000,
       "compiler_verified": "mature-audited",
-      "n_ai_reviewed": 20,
-      "assurance": 63.3,
-      "assurance_lo": 55.3,
-      "assurance_hi": 71.4,
+      "n_ai_reviewed": 22,
+      "assurance": 63.4,
+      "assurance_lo": 55.6,
+      "assurance_hi": 71.3,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.065645,
+      "lambda_total": 0.065164,
       "breakdown": {
         "lang": 68.5,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 92.8,
-        "rater_agreement": 0.642
+        "ai_audit": 93.2,
+        "rater_agreement": 0.653
       }
     },
     "scheme:chez:dev": {
@@ -3947,6 +4302,72 @@
         "rater_agreement": 0.891
       }
     },
+    "verus:verus:dev": {
+      "lang": "verus",
+      "backend": "verus",
+      "backend_label": "Verus",
+      "profile": "dev",
+      "tcb_loc": 500000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 70.0,
+      "assurance_lo": 65.8,
+      "assurance_hi": 74.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.036834,
+      "breakdown": {
+        "lang": 80.9,
+        "compiler": 74.5,
+        "verification": 62.0,
+        "ai_audit": 98.5,
+        "rater_agreement": 0.912
+      }
+    },
+    "verus:verus:opt": {
+      "lang": "verus",
+      "backend": "verus",
+      "backend_label": "Verus",
+      "profile": "opt",
+      "tcb_loc": 500000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 15,
+      "assurance": 70.0,
+      "assurance_lo": 65.8,
+      "assurance_hi": 74.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.036834,
+      "breakdown": {
+        "lang": 80.9,
+        "compiler": 74.5,
+        "verification": 62.0,
+        "ai_audit": 98.5,
+        "rater_agreement": 0.912
+      }
+    },
+    "verus:verus:verified": {
+      "lang": "verus",
+      "backend": "verus",
+      "backend_label": "Verus",
+      "profile": "verified",
+      "tcb_loc": 500000,
+      "compiler_verified": "mature-audited",
+      "n_ai_reviewed": 8,
+      "assurance": 74.3,
+      "assurance_lo": 65.3,
+      "assurance_hi": 83.2,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "lambda_total": 0.025377,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 74.5,
+        "verification": 100.0,
+        "ai_audit": 53.7,
+        "rater_agreement": 0.474
+      }
+    },
     "zig:zig:dev": {
       "lang": "zig",
       "backend": "zig",
@@ -4113,6 +4534,69 @@
       "assurance": 47.5,
       "lo": 33.7,
       "hi": 61.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:dev:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.4,
+      "hi": 67.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:dev:tuned:compact": {
+      "assurance": 63.2,
+      "lo": 59.4,
+      "hi": 67.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:dev:tuned:fast": {
+      "assurance": 60.2,
+      "lo": 55.1,
+      "hi": 65.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:max:strict-algo": {
+      "assurance": 59.9,
+      "lo": 56.1,
+      "hi": 63.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:max:tuned:compact": {
+      "assurance": 59.9,
+      "lo": 56.1,
+      "hi": 63.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:max:tuned:fast": {
+      "assurance": 57.6,
+      "lo": 52.4,
+      "hi": 62.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:opt:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.4,
+      "hi": 67.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:opt:tuned:compact": {
+      "assurance": 63.2,
+      "lo": 59.4,
+      "hi": 67.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:blood:blood:opt:tuned:fast": {
+      "assurance": 60.2,
+      "lo": 55.1,
+      "hi": 65.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -4309,6 +4793,27 @@
       "assurance": 54.2,
       "lo": 49.7,
       "hi": 58.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 75.3,
+      "lo": 70.9,
+      "hi": 79.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 75.3,
+      "lo": 70.9,
+      "hi": 79.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 74.9,
+      "lo": 70.6,
+      "hi": 79.3,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -4775,9 +5280,9 @@
       "is_formal_proof": false
     },
     "binarytrees:disp:disp:dev:verified": {
-      "assurance": 96.0,
-      "lo": 88.3,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
@@ -4803,15 +5308,15 @@
       "is_formal_proof": false
     },
     "binarytrees:disp:disp:opt:verified": {
-      "assurance": 96.0,
-      "lo": 88.3,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
     "binarytrees:disp:disp:verified:verified": {
-      "assurance": 96.4,
-      "lo": 88.6,
+      "assurance": 97.4,
+      "lo": 95.8,
       "hi": 99.0,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
@@ -5565,6 +6070,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "binarytrees:omega:omega:dev:strict-algo": {
+      "assurance": 69.6,
+      "lo": 56.9,
+      "hi": 82.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:omega:omega:dev:verified": {
+      "assurance": 75.3,
+      "lo": 68.9,
+      "hi": 81.6,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "binarytrees:omega:omega:opt:strict-algo": {
+      "assurance": 69.6,
+      "lo": 56.9,
+      "hi": 82.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:omega:omega:opt:tuned:compact": {
+      "assurance": 66.8,
+      "lo": 62.6,
+      "hi": 71.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:omega:omega:opt:tuned:fast": {
+      "assurance": 69.3,
+      "lo": 57.1,
+      "hi": 81.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:omega:omega:opt:verified": {
+      "assurance": 75.3,
+      "lo": 68.9,
+      "hi": 81.6,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "binarytrees:omega:omega:verified:verified": {
+      "assurance": 75.3,
+      "lo": 68.9,
+      "hi": 81.6,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "binarytrees:perl:perl:opt:strict-algo": {
       "assurance": 61.6,
       "lo": 57.6,
@@ -5683,6 +6237,41 @@
       "hi": 56.0,
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:opt:strict-algo": {
+      "assurance": 78.9,
+      "lo": 75.1,
+      "hi": 82.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.0,
+      "lo": 75.3,
+      "hi": 82.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:opt:tuned:fast": {
+      "assurance": 74.0,
+      "lo": 70.4,
+      "hi": 77.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:verified:verified": {
+      "assurance": 88.8,
+      "lo": 79.9,
+      "hi": 97.7,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "binarytrees:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
@@ -5901,6 +6490,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "binarytrees:verus:verus:dev:strict-algo": {
+      "assurance": 70.1,
+      "lo": 65.7,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:verus:verus:dev:verified": {
+      "assurance": 74.4,
+      "lo": 63.2,
+      "hi": 85.6,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "binarytrees:verus:verus:opt:strict-algo": {
+      "assurance": 70.1,
+      "lo": 65.7,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:verus:verus:opt:tuned:compact": {
+      "assurance": 70.1,
+      "lo": 65.7,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:verus:verus:opt:tuned:par": {
+      "assurance": 69.3,
+      "lo": 55.2,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:verus:verus:opt:verified": {
+      "assurance": 74.4,
+      "lo": 63.2,
+      "hi": 85.6,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "binarytrees:verus:verus:verified:verified": {
+      "assurance": 74.4,
+      "lo": 63.2,
+      "hi": 85.6,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "binarytrees:zig:zig:dev:idiomatic-safe": {
       "assurance": 61.0,
       "lo": 55.3,
@@ -6020,6 +6658,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "coro:blood:blood:dev:strict-algo": {
+      "assurance": 58.8,
+      "lo": 54.0,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:blood:blood:max:strict-algo": {
+      "assurance": 56.5,
+      "lo": 51.7,
+      "hi": 61.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:blood:blood:opt:strict-algo": {
+      "assurance": 58.8,
+      "lo": 54.0,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "coro:c:clang:dev:strict-algo": {
       "assurance": 43.4,
       "lo": 32.1,
@@ -6108,6 +6767,13 @@
       "assurance": 43.4,
       "lo": 32.1,
       "hi": 54.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 75.2,
+      "lo": 71.7,
+      "hi": 78.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -6881,6 +7547,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "coro:omega:omega:dev:strict-algo": {
+      "assurance": 70.0,
+      "lo": 65.7,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:omega:omega:opt:strict-algo": {
+      "assurance": 70.0,
+      "lo": 65.7,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "coro:perl:perl:opt:strict-algo": {
       "assurance": 61.4,
       "lo": 57.7,
@@ -6942,6 +7622,20 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "coro:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "coro:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.6,
+      "lo": 75.8,
+      "hi": 83.3,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "coro:ruby:mruby:opt:strict-algo": {
@@ -7063,6 +7757,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "coro:verus:verus:dev:strict-algo": {
+      "assurance": 69.9,
+      "lo": 66.1,
+      "hi": 73.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "coro:verus:verus:opt:strict-algo": {
+      "assurance": 69.9,
+      "lo": 66.1,
+      "hi": 73.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "coro:zig:zig:dev:strict-algo": {
       "assurance": 58.0,
       "lo": 46.6,
@@ -7102,6 +7810,272 @@
       "assurance": 54.4,
       "lo": 43.1,
       "hi": 65.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:clang:dev:strict-algo": {
+      "assurance": 40.8,
+      "lo": 25.4,
+      "hi": 56.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:clang:max:strict-algo": {
+      "assurance": 40.3,
+      "lo": 24.9,
+      "hi": 55.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:clang:opt:strict-algo": {
+      "assurance": 40.8,
+      "lo": 25.4,
+      "hi": 56.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:clang:unsafe:strict-algo": {
+      "assurance": 34.6,
+      "lo": 29.6,
+      "hi": 39.6,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "deltablue:c:gcc:dev:strict-algo": {
+      "assurance": 40.8,
+      "lo": 25.4,
+      "hi": 56.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:gcc:max:strict-algo": {
+      "assurance": 40.3,
+      "lo": 24.9,
+      "hi": 55.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:gcc:opt:strict-algo": {
+      "assurance": 40.8,
+      "lo": 25.4,
+      "hi": 56.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:gcc:unsafe:strict-algo": {
+      "assurance": 34.6,
+      "lo": 29.6,
+      "hi": 39.6,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "deltablue:c:tcc:dev:strict-algo": {
+      "assurance": 39.8,
+      "lo": 24.4,
+      "hi": 55.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:tcc:opt:strict-algo": {
+      "assurance": 39.8,
+      "lo": 24.4,
+      "hi": 55.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:zigcc:dev:strict-algo": {
+      "assurance": 40.8,
+      "lo": 25.4,
+      "hi": 56.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:zigcc:max:strict-algo": {
+      "assurance": 40.3,
+      "lo": 24.9,
+      "hi": 55.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:c:zigcc:opt:strict-algo": {
+      "assurance": 40.8,
+      "lo": 25.4,
+      "hi": 56.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:disp:disp:dev:strict-algo": {
+      "assurance": 79.1,
+      "lo": 72.0,
+      "hi": 86.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:disp:disp:opt:strict-algo": {
+      "assurance": 79.1,
+      "lo": 72.0,
+      "hi": 86.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:gccgo:dev:strict-algo": {
+      "assurance": 62.1,
+      "lo": 56.0,
+      "hi": 68.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:gccgo:max:strict-algo": {
+      "assurance": 59.1,
+      "lo": 53.0,
+      "hi": 65.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:gccgo:opt:strict-algo": {
+      "assurance": 62.1,
+      "lo": 56.0,
+      "hi": 68.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:go:dev:strict-algo": {
+      "assurance": 62.5,
+      "lo": 56.4,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:go:max:strict-algo": {
+      "assurance": 59.4,
+      "lo": 53.3,
+      "hi": 65.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:go:opt:strict-algo": {
+      "assurance": 62.5,
+      "lo": 56.4,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:tinygo:dev:strict-algo": {
+      "assurance": 60.8,
+      "lo": 54.6,
+      "hi": 66.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:tinygo:max:strict-algo": {
+      "assurance": 58.0,
+      "lo": 51.9,
+      "hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:go:tinygo:opt:strict-algo": {
+      "assurance": 60.8,
+      "lo": 54.6,
+      "hi": 66.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:lean4:lean:dev:strict-algo": {
+      "assurance": 77.9,
+      "lo": 74.4,
+      "hi": 81.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:lean4:lean:max:strict-algo": {
+      "assurance": 68.9,
+      "lo": 65.4,
+      "hi": 72.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:lean4:lean:opt:strict-algo": {
+      "assurance": 77.9,
+      "lo": 74.4,
+      "hi": 81.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:node:bun:opt:strict-algo": {
+      "assurance": 55.5,
+      "lo": 51.1,
+      "hi": 59.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:node:deno:opt:strict-algo": {
+      "assurance": 55.5,
+      "lo": 51.0,
+      "hi": 59.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:node:node:dev:strict-algo": {
+      "assurance": 55.5,
+      "lo": 51.0,
+      "hi": 59.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:node:node:max:strict-algo": {
+      "assurance": 53.7,
+      "lo": 49.2,
+      "hi": 58.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:node:node:opt:strict-algo": {
+      "assurance": 55.5,
+      "lo": 51.0,
+      "hi": 59.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:node:quickjs:opt:strict-algo": {
+      "assurance": 60.1,
+      "lo": 55.6,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:python:cpython:opt:strict-algo": {
+      "assurance": 64.2,
+      "lo": 60.8,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:python:pypy:opt:strict-algo": {
+      "assurance": 58.6,
+      "lo": 55.1,
+      "hi": 62.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:rust:rustc:dev:strict-algo": {
+      "assurance": 66.6,
+      "lo": 60.4,
+      "hi": 72.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:rust:rustc:max:strict-algo": {
+      "assurance": 61.4,
+      "lo": 55.2,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "deltablue:rust:rustc:opt:strict-algo": {
+      "assurance": 65.2,
+      "lo": 59.0,
+      "hi": 71.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -7385,6 +8359,69 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "fannkuchredux:blood:blood:dev:strict-algo": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:dev:tuned:compact": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:dev:tuned:fast": {
+      "assurance": 63.1,
+      "lo": 59.4,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:max:strict-algo": {
+      "assurance": 60.1,
+      "lo": 56.4,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:max:tuned:compact": {
+      "assurance": 60.1,
+      "lo": 56.4,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:max:tuned:fast": {
+      "assurance": 59.8,
+      "lo": 56.1,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:opt:strict-algo": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:opt:tuned:compact": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:blood:blood:opt:tuned:fast": {
+      "assurance": 63.1,
+      "lo": 59.4,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "fannkuchredux:c:clang:dev:idiomatic-safe": {
       "assurance": 49.7,
       "lo": 43.4,
@@ -7599,6 +8636,27 @@
       "assurance": 49.7,
       "lo": 43.4,
       "hi": 55.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 77.4,
+      "lo": 74.0,
+      "hi": 80.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 77.0,
+      "lo": 73.5,
+      "hi": 80.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 76.9,
+      "lo": 73.2,
+      "hi": 80.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -8750,6 +9808,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "fannkuchredux:omega:omega:dev:strict-algo": {
+      "assurance": 70.6,
+      "lo": 55.8,
+      "hi": 85.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:omega:omega:dev:verified": {
+      "assurance": 75.7,
+      "lo": 66.1,
+      "hi": 85.2,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fannkuchredux:omega:omega:opt:strict-algo": {
+      "assurance": 70.6,
+      "lo": 55.8,
+      "hi": 85.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:omega:omega:opt:tuned:compact": {
+      "assurance": 70.6,
+      "lo": 55.8,
+      "hi": 85.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:omega:omega:opt:tuned:fast": {
+      "assurance": 70.6,
+      "lo": 55.8,
+      "hi": 85.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:omega:omega:opt:verified": {
+      "assurance": 75.7,
+      "lo": 66.1,
+      "hi": 85.2,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fannkuchredux:omega:omega:verified:verified": {
+      "assurance": 75.7,
+      "lo": 66.1,
+      "hi": 85.2,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "fannkuchredux:perl:perl:opt:strict-algo": {
       "assurance": 60.4,
       "lo": 55.8,
@@ -8854,6 +9961,41 @@
       "hi": 56.0,
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:opt:strict-algo": {
+      "assurance": 77.7,
+      "lo": 72.4,
+      "hi": 83.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:opt:tuned:fast": {
+      "assurance": 77.1,
+      "lo": 71.9,
+      "hi": 82.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:verified:verified": {
+      "assurance": 89.0,
+      "lo": 79.1,
+      "hi": 98.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "fannkuchredux:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
@@ -9065,6 +10207,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "fannkuchredux:verus:verus:dev:strict-algo": {
+      "assurance": 69.4,
+      "lo": 63.4,
+      "hi": 75.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:verus:verus:dev:verified": {
+      "assurance": 74.4,
+      "lo": 63.3,
+      "hi": 85.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fannkuchredux:verus:verus:opt:strict-algo": {
+      "assurance": 69.4,
+      "lo": 63.4,
+      "hi": 75.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:verus:verus:opt:tuned:compact": {
+      "assurance": 69.4,
+      "lo": 63.4,
+      "hi": 75.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:verus:verus:opt:tuned:par": {
+      "assurance": 69.5,
+      "lo": 53.9,
+      "hi": 85.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:verus:verus:opt:verified": {
+      "assurance": 74.4,
+      "lo": 63.3,
+      "hi": 85.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fannkuchredux:verus:verus:verified:verified": {
+      "assurance": 74.4,
+      "lo": 63.3,
+      "hi": 85.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "fannkuchredux:zig:zig:dev:idiomatic-safe": {
       "assurance": 60.1,
       "lo": 55.7,
@@ -9195,6 +10386,69 @@
       "assurance": 49.2,
       "lo": 33.9,
       "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:dev:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.5,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:dev:tuned:compact": {
+      "assurance": 62.6,
+      "lo": 59.2,
+      "hi": 66.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:dev:tuned:fast": {
+      "assurance": 63.0,
+      "lo": 59.4,
+      "hi": 66.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:max:strict-algo": {
+      "assurance": 59.9,
+      "lo": 56.2,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:max:tuned:compact": {
+      "assurance": 59.5,
+      "lo": 56.0,
+      "hi": 62.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:max:tuned:fast": {
+      "assurance": 59.8,
+      "lo": 56.1,
+      "hi": 63.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:opt:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.5,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:opt:tuned:compact": {
+      "assurance": 62.6,
+      "lo": 59.2,
+      "hi": 66.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:blood:blood:opt:tuned:fast": {
+      "assurance": 63.0,
+      "lo": 59.4,
+      "hi": 66.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -9335,6 +10589,27 @@
       "assurance": 47.0,
       "lo": 39.3,
       "hi": 54.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 77.4,
+      "lo": 74.0,
+      "hi": 80.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 77.2,
+      "lo": 73.7,
+      "hi": 80.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 77.0,
+      "lo": 73.5,
+      "hi": 80.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -9731,9 +11006,9 @@
       "is_formal_proof": false
     },
     "fasta:disp:disp:dev:verified": {
-      "assurance": 95.6,
-      "lo": 88.6,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
@@ -9759,15 +11034,15 @@
       "is_formal_proof": false
     },
     "fasta:disp:disp:opt:verified": {
-      "assurance": 95.6,
-      "lo": 88.6,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
     "fasta:disp:disp:verified:verified": {
-      "assurance": 96.1,
-      "lo": 89.0,
+      "assurance": 97.4,
+      "lo": 95.8,
       "hi": 99.0,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
@@ -10451,6 +11726,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "fasta:omega:omega:dev:strict-algo": {
+      "assurance": 70.0,
+      "lo": 64.8,
+      "hi": 75.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:omega:omega:dev:verified": {
+      "assurance": 75.7,
+      "lo": 66.1,
+      "hi": 85.3,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fasta:omega:omega:opt:strict-algo": {
+      "assurance": 70.0,
+      "lo": 64.8,
+      "hi": 75.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:omega:omega:opt:tuned:compact": {
+      "assurance": 70.5,
+      "lo": 65.2,
+      "hi": 75.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:omega:omega:opt:tuned:fast": {
+      "assurance": 70.2,
+      "lo": 65.0,
+      "hi": 75.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:omega:omega:opt:verified": {
+      "assurance": 75.7,
+      "lo": 66.1,
+      "hi": 85.3,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fasta:omega:omega:verified:verified": {
+      "assurance": 75.7,
+      "lo": 66.1,
+      "hi": 85.3,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "fasta:perl:perl:opt:strict-algo": {
       "assurance": 62.5,
       "lo": 58.8,
@@ -10570,6 +11894,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fasta:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:opt:tuned:fast": {
+      "assurance": 78.4,
+      "lo": 74.7,
+      "hi": 82.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:verified:verified": {
+      "assurance": 89.0,
+      "lo": 78.9,
+      "hi": 99.0,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "fasta:ruby:mruby:opt:strict-algo": {
       "assurance": 64.6,
       "lo": 60.8,
@@ -10620,16 +11979,16 @@
       "is_formal_proof": false
     },
     "fasta:rust:rustc:dev:strict-algo": {
-      "assurance": 65.9,
-      "lo": 54.4,
-      "hi": 77.4,
+      "assurance": 66.1,
+      "lo": 54.6,
+      "hi": 77.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fasta:rust:rustc:max:strict-algo": {
-      "assurance": 60.5,
-      "lo": 49.0,
-      "hi": 72.0,
+      "assurance": 60.7,
+      "lo": 49.2,
+      "hi": 72.3,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -10779,6 +12138,55 @@
       "hi": 61.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
+    },
+    "fasta:verus:verus:dev:strict-algo": {
+      "assurance": 70.2,
+      "lo": 66.1,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:verus:verus:dev:verified": {
+      "assurance": 74.4,
+      "lo": 62.5,
+      "hi": 86.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fasta:verus:verus:opt:strict-algo": {
+      "assurance": 70.2,
+      "lo": 66.1,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:verus:verus:opt:tuned:compact": {
+      "assurance": 70.2,
+      "lo": 66.1,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:verus:verus:opt:tuned:fast": {
+      "assurance": 70.2,
+      "lo": 66.1,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:verus:verus:opt:verified": {
+      "assurance": 74.4,
+      "lo": 62.5,
+      "hi": 86.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "fasta:verus:verus:verified:verified": {
+      "assurance": 74.4,
+      "lo": 62.5,
+      "hi": 86.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "fasta:zig:zig:dev:strict-algo": {
       "assurance": 58.6,
@@ -11102,6 +12510,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "helloworld:blood:blood:dev:strict-algo": {
+      "assurance": 64.3,
+      "lo": 61.0,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:blood:blood:max:strict-algo": {
+      "assurance": 60.7,
+      "lo": 57.4,
+      "hi": 64.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:blood:blood:opt:strict-algo": {
+      "assurance": 64.3,
+      "lo": 61.0,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "helloworld:c:clang:dev:idiomatic-safe": {
       "assurance": 63.2,
       "lo": 59.6,
@@ -11281,6 +12710,13 @@
       "assurance": 62.2,
       "lo": 58.6,
       "hi": 65.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 84.7,
+      "lo": 81.4,
+      "hi": 86.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -12117,6 +13553,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "helloworld:omega:omega:dev:strict-algo": {
+      "assurance": 73.5,
+      "lo": 70.1,
+      "hi": 76.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:omega:omega:dev:verified": {
+      "assurance": 75.6,
+      "lo": 72.0,
+      "hi": 79.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "helloworld:omega:omega:opt:strict-algo": {
+      "assurance": 73.5,
+      "lo": 70.1,
+      "hi": 76.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:omega:omega:opt:verified": {
+      "assurance": 75.6,
+      "lo": 72.0,
+      "hi": 79.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "helloworld:omega:omega:verified:verified": {
+      "assurance": 75.6,
+      "lo": 72.0,
+      "hi": 79.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "helloworld:perl:perl:opt:strict-algo": {
       "assurance": 67.1,
       "lo": 63.7,
@@ -12151,6 +13622,27 @@
       "hi": 63.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
+    },
+    "helloworld:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "helloworld:rattle:rattle:opt:strict-algo": {
+      "assurance": 83.0,
+      "lo": 79.6,
+      "hi": 86.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:rattle:rattle:verified:verified": {
+      "assurance": 88.9,
+      "lo": 83.2,
+      "hi": 94.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "helloworld:ruby:mruby:opt:strict-algo": {
       "assurance": 67.7,
@@ -12277,6 +13769,41 @@
       "hi": 64.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
+    },
+    "helloworld:verus:verus:dev:strict-algo": {
+      "assurance": 72.3,
+      "lo": 69.0,
+      "hi": 75.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:verus:verus:dev:verified": {
+      "assurance": 74.3,
+      "lo": 72.3,
+      "hi": 76.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "helloworld:verus:verus:opt:strict-algo": {
+      "assurance": 72.3,
+      "lo": 69.0,
+      "hi": 75.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:verus:verus:opt:verified": {
+      "assurance": 74.3,
+      "lo": 72.3,
+      "hi": 76.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "helloworld:verus:verus:verified:verified": {
+      "assurance": 74.3,
+      "lo": 72.3,
+      "hi": 76.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "helloworld:zig:zig:dev:idiomatic-safe": {
       "assurance": 66.7,
@@ -12551,6 +14078,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:blood:blood:dev:strict-algo": {
+      "assurance": 62.0,
+      "lo": 56.9,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:blood:blood:max:strict-algo": {
+      "assurance": 59.0,
+      "lo": 53.9,
+      "hi": 64.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:blood:blood:opt:strict-algo": {
+      "assurance": 62.0,
+      "lo": 56.9,
+      "hi": 67.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:c:clang:dev:strict-algo": {
       "assurance": 47.8,
       "lo": 41.1,
@@ -12639,6 +14187,13 @@
       "assurance": 47.8,
       "lo": 41.1,
       "hi": 54.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 74.5,
+      "lo": 70.1,
+      "hi": 78.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -13321,6 +14876,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:omega:omega:dev:strict-algo": {
+      "assurance": 70.3,
+      "lo": 55.1,
+      "hi": 85.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:omega:omega:opt:strict-algo": {
+      "assurance": 70.3,
+      "lo": 55.1,
+      "hi": 85.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:perl:perl:opt:strict-algo": {
       "assurance": 58.0,
       "lo": 54.4,
@@ -13353,6 +14922,20 @@
       "assurance": 56.1,
       "lo": 52.6,
       "hi": 59.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "json_serde:rattle:rattle:opt:strict-algo": {
+      "assurance": 76.9,
+      "lo": 72.1,
+      "hi": 81.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -13461,6 +15044,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:verus:verus:dev:strict-algo": {
+      "assurance": 69.1,
+      "lo": 63.9,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "json_serde:verus:verus:opt:strict-algo": {
+      "assurance": 69.1,
+      "lo": 63.9,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:zig:zig:dev:strict-algo": {
       "assurance": 57.9,
       "lo": 45.4,
@@ -13521,6 +15118,27 @@
       "assurance": 58.3,
       "lo": 44.8,
       "hi": 71.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:blood:blood:dev:strict-algo": {
+      "assurance": 62.1,
+      "lo": 57.2,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:blood:blood:max:strict-algo": {
+      "assurance": 59.1,
+      "lo": 54.2,
+      "hi": 64.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:blood:blood:opt:strict-algo": {
+      "assurance": 62.1,
+      "lo": 57.2,
+      "hi": 67.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -13612,6 +15230,13 @@
       "assurance": 48.1,
       "lo": 41.2,
       "hi": 54.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 69.8,
+      "lo": 66.0,
+      "hi": 73.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -14294,6 +15919,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "knucleotide:omega:omega:dev:strict-algo": {
+      "assurance": 69.6,
+      "lo": 64.5,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:omega:omega:opt:strict-algo": {
+      "assurance": 69.6,
+      "lo": 64.5,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "knucleotide:perl:perl:opt:strict-algo": {
       "assurance": 59.4,
       "lo": 54.8,
@@ -14334,6 +15973,20 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "knucleotide:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "knucleotide:rattle:rattle:opt:strict-algo": {
+      "assurance": 77.5,
+      "lo": 72.7,
+      "hi": 82.2,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "knucleotide:ruby:mruby:opt:strict-algo": {
@@ -14441,6 +16094,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "knucleotide:verus:verus:dev:strict-algo": {
+      "assurance": 70.8,
+      "lo": 67.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "knucleotide:verus:verus:opt:strict-algo": {
+      "assurance": 70.8,
+      "lo": 67.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "knucleotide:zig:zig:dev:strict-algo": {
       "assurance": 59.3,
       "lo": 51.8,
@@ -14501,6 +16168,27 @@
       "assurance": 58.7,
       "lo": 46.6,
       "hi": 70.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:blood:blood:dev:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.9,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:blood:blood:max:strict-algo": {
+      "assurance": 60.1,
+      "lo": 56.5,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:blood:blood:opt:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.9,
+      "hi": 67.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -14592,6 +16280,13 @@
       "assurance": 50.1,
       "lo": 44.1,
       "hi": 56.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 76.2,
+      "lo": 72.8,
+      "hi": 79.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -14883,9 +16578,9 @@
       "is_formal_proof": false
     },
     "lru:disp:disp:dev:verified": {
-      "assurance": 95.0,
-      "lo": 88.7,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
@@ -14897,15 +16592,15 @@
       "is_formal_proof": false
     },
     "lru:disp:disp:opt:verified": {
-      "assurance": 95.0,
-      "lo": 88.7,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
     "lru:disp:disp:verified:verified": {
-      "assurance": 95.6,
-      "lo": 89.2,
+      "assurance": 97.4,
+      "lo": 95.8,
       "hi": 99.0,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
@@ -15344,6 +17039,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "lru:omega:omega:dev:strict-algo": {
+      "assurance": 71.2,
+      "lo": 66.6,
+      "hi": 75.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:omega:omega:dev:verified": {
+      "assurance": 75.6,
+      "lo": 66.9,
+      "hi": 84.3,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "lru:omega:omega:opt:strict-algo": {
+      "assurance": 71.2,
+      "lo": 66.6,
+      "hi": 75.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:omega:omega:opt:verified": {
+      "assurance": 75.6,
+      "lo": 66.9,
+      "hi": 84.3,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "lru:omega:omega:verified:verified": {
+      "assurance": 75.6,
+      "lo": 66.9,
+      "hi": 84.3,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "lru:perl:perl:opt:strict-algo": {
       "assurance": 59.6,
       "lo": 55.5,
@@ -15379,6 +17109,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "lru:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "lru:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:rattle:rattle:verified:verified": {
+      "assurance": 89.1,
+      "lo": 78.8,
+      "hi": 99.0,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "lru:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
       "lo": 60.4,
@@ -15408,15 +17159,15 @@
       "is_formal_proof": false
     },
     "lru:rust:rustc:dev:strict-algo": {
-      "assurance": 67.9,
-      "lo": 63.9,
-      "hi": 72.0,
+      "assurance": 68.5,
+      "lo": 64.9,
+      "hi": 72.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "lru:rust:rustc:max:strict-algo": {
-      "assurance": 62.6,
-      "lo": 58.5,
+      "assurance": 63.0,
+      "lo": 59.4,
       "hi": 66.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
@@ -15483,6 +17234,41 @@
       "hi": 62.3,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
+    },
+    "lru:verus:verus:dev:strict-algo": {
+      "assurance": 70.8,
+      "lo": 67.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:verus:verus:dev:verified": {
+      "assurance": 74.4,
+      "lo": 60.8,
+      "hi": 88.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "lru:verus:verus:opt:strict-algo": {
+      "assurance": 70.8,
+      "lo": 67.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:verus:verus:opt:verified": {
+      "assurance": 74.4,
+      "lo": 60.8,
+      "hi": 88.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "lru:verus:verus:verified:verified": {
+      "assurance": 74.4,
+      "lo": 60.8,
+      "hi": 88.1,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "lru:zig:zig:dev:strict-algo": {
       "assurance": 62.9,
@@ -15558,6 +17344,69 @@
       "assurance": 41.5,
       "lo": 26.9,
       "hi": 56.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:dev:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.9,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:dev:tuned:compact": {
+      "assurance": 63.4,
+      "lo": 59.7,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:dev:tuned:fast": {
+      "assurance": 62.7,
+      "lo": 58.6,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:max:strict-algo": {
+      "assurance": 60.1,
+      "lo": 56.5,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:max:tuned:compact": {
+      "assurance": 60.0,
+      "lo": 56.3,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:max:tuned:fast": {
+      "assurance": 59.5,
+      "lo": 55.4,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:opt:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.9,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:opt:tuned:compact": {
+      "assurance": 63.4,
+      "lo": 59.7,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:blood:blood:opt:tuned:fast": {
+      "assurance": 62.7,
+      "lo": 58.6,
+      "hi": 66.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -15754,6 +17603,27 @@
       "assurance": 57.4,
       "lo": 53.9,
       "hi": 61.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 76.8,
+      "lo": 73.3,
+      "hi": 80.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 77.0,
+      "lo": 73.5,
+      "hi": 80.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 75.4,
+      "lo": 71.6,
+      "hi": 79.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -16835,6 +18705,34 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "mandelbrot:omega:omega:dev:strict-algo": {
+      "assurance": 70.4,
+      "lo": 66.0,
+      "hi": 74.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:omega:omega:opt:strict-algo": {
+      "assurance": 70.4,
+      "lo": 66.0,
+      "hi": 74.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:omega:omega:opt:tuned:compact": {
+      "assurance": 70.9,
+      "lo": 66.4,
+      "hi": 75.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:omega:omega:opt:tuned:fast": {
+      "assurance": 70.2,
+      "lo": 65.8,
+      "hi": 74.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:perl:perl:opt:strict-algo": {
       "assurance": 62.0,
       "lo": 58.0,
@@ -16952,6 +18850,34 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:opt:tuned:compact": {
+      "assurance": 80.0,
+      "lo": 76.4,
+      "hi": 83.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:opt:tuned:fast": {
+      "assurance": 77.7,
+      "lo": 73.6,
+      "hi": 81.8,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "mandelbrot:ruby:mruby:opt:strict-algo": {
@@ -17157,6 +19083,34 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "mandelbrot:verus:verus:dev:strict-algo": {
+      "assurance": 70.3,
+      "lo": 66.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:verus:verus:opt:strict-algo": {
+      "assurance": 70.3,
+      "lo": 66.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:verus:verus:opt:tuned:compact": {
+      "assurance": 70.3,
+      "lo": 66.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:verus:verus:opt:tuned:par": {
+      "assurance": 69.2,
+      "lo": 64.9,
+      "hi": 73.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:zig:zig:dev:idiomatic-safe": {
       "assurance": 60.3,
       "lo": 53.4,
@@ -17276,6 +19230,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:blood:blood:dev:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.6,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:blood:blood:max:strict-algo": {
+      "assurance": 59.9,
+      "lo": 56.3,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:blood:blood:opt:strict-algo": {
+      "assurance": 63.2,
+      "lo": 59.6,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "merkletrees:c:clang:dev:strict-algo": {
       "assurance": 57.1,
       "lo": 53.6,
@@ -17364,6 +19339,13 @@
       "assurance": 57.1,
       "lo": 53.5,
       "hi": 60.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 74.3,
+      "lo": 69.8,
+      "hi": 78.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -17655,9 +19637,9 @@
       "is_formal_proof": false
     },
     "merkletrees:disp:disp:dev:verified": {
-      "assurance": 95.2,
-      "lo": 91.4,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
@@ -17669,15 +19651,15 @@
       "is_formal_proof": false
     },
     "merkletrees:disp:disp:opt:verified": {
-      "assurance": 95.2,
-      "lo": 91.4,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
     "merkletrees:disp:disp:verified:verified": {
-      "assurance": 95.7,
-      "lo": 91.8,
+      "assurance": 97.4,
+      "lo": 95.8,
       "hi": 99.0,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
@@ -18116,6 +20098,41 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:omega:omega:dev:strict-algo": {
+      "assurance": 69.9,
+      "lo": 56.4,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:omega:omega:dev:verified": {
+      "assurance": 75.1,
+      "lo": 69.4,
+      "hi": 80.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "merkletrees:omega:omega:opt:strict-algo": {
+      "assurance": 69.9,
+      "lo": 56.4,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:omega:omega:opt:verified": {
+      "assurance": 75.1,
+      "lo": 69.4,
+      "hi": 80.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "merkletrees:omega:omega:verified:verified": {
+      "assurance": 75.1,
+      "lo": 69.4,
+      "hi": 80.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "merkletrees:perl:perl:opt:strict-algo": {
       "assurance": 59.5,
       "lo": 55.3,
@@ -18151,6 +20168,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "merkletrees:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:rattle:rattle:verified:verified": {
+      "assurance": 89.0,
+      "lo": 79.1,
+      "hi": 98.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "merkletrees:ruby:mruby:opt:strict-algo": {
       "assurance": 63.3,
       "lo": 59.7,
@@ -18180,16 +20218,16 @@
       "is_formal_proof": false
     },
     "merkletrees:rust:rustc:dev:strict-algo": {
-      "assurance": 67.4,
-      "lo": 62.9,
-      "hi": 72.0,
+      "assurance": 67.8,
+      "lo": 63.2,
+      "hi": 72.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "merkletrees:rust:rustc:max:strict-algo": {
-      "assurance": 62.1,
-      "lo": 57.6,
-      "hi": 66.7,
+      "assurance": 62.4,
+      "lo": 57.8,
+      "hi": 67.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -18255,6 +20293,41 @@
       "hi": 61.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
+    },
+    "merkletrees:verus:verus:dev:strict-algo": {
+      "assurance": 70.6,
+      "lo": 66.9,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:verus:verus:dev:verified": {
+      "assurance": 74.4,
+      "lo": 62.4,
+      "hi": 86.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "merkletrees:verus:verus:opt:strict-algo": {
+      "assurance": 70.6,
+      "lo": 66.9,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:verus:verus:opt:verified": {
+      "assurance": 74.4,
+      "lo": 62.4,
+      "hi": 86.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "merkletrees:verus:verus:verified:verified": {
+      "assurance": 74.4,
+      "lo": 62.4,
+      "hi": 86.4,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "merkletrees:zig:zig:dev:strict-algo": {
       "assurance": 62.2,
@@ -18330,6 +20403,69 @@
       "assurance": 54.2,
       "lo": 47.0,
       "hi": 61.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:dev:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.9,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:dev:tuned:compact": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:dev:tuned:fast": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:max:strict-algo": {
+      "assurance": 60.1,
+      "lo": 56.5,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:max:tuned:compact": {
+      "assurance": 60.1,
+      "lo": 56.4,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:max:tuned:fast": {
+      "assurance": 60.1,
+      "lo": 56.4,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:opt:strict-algo": {
+      "assurance": 63.5,
+      "lo": 59.9,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:opt:tuned:compact": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:blood:blood:opt:tuned:fast": {
+      "assurance": 63.4,
+      "lo": 59.8,
+      "hi": 67.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -18568,6 +20704,27 @@
       "assurance": 53.0,
       "lo": 47.9,
       "hi": 58.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 76.9,
+      "lo": 73.2,
+      "hi": 80.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 76.6,
+      "lo": 72.9,
+      "hi": 80.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 76.9,
+      "lo": 73.2,
+      "hi": 80.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -19775,6 +21932,34 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "nbody:omega:omega:dev:strict-algo": {
+      "assurance": 69.8,
+      "lo": 64.0,
+      "hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:omega:omega:opt:strict-algo": {
+      "assurance": 69.8,
+      "lo": 64.0,
+      "hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:omega:omega:opt:tuned:compact": {
+      "assurance": 69.8,
+      "lo": 64.0,
+      "hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:omega:omega:opt:tuned:fast": {
+      "assurance": 69.8,
+      "lo": 64.0,
+      "hi": 75.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:perl:perl:opt:strict-algo": {
       "assurance": 61.6,
       "lo": 57.5,
@@ -19892,6 +22077,34 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:opt:tuned:fast": {
+      "assurance": 74.6,
+      "lo": 70.9,
+      "hi": 78.4,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "nbody:ruby:mruby:opt:strict-algo": {
@@ -20125,6 +22338,34 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "nbody:verus:verus:dev:strict-algo": {
+      "assurance": 70.9,
+      "lo": 67.4,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:verus:verus:opt:strict-algo": {
+      "assurance": 70.9,
+      "lo": 67.4,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:verus:verus:opt:tuned:compact": {
+      "assurance": 70.8,
+      "lo": 67.3,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:verus:verus:opt:tuned:fast": {
+      "assurance": 70.9,
+      "lo": 67.4,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:zig:zig:dev:idiomatic-safe": {
       "assurance": 60.3,
       "lo": 53.3,
@@ -20244,6 +22485,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "pidigits:blood:blood:dev:strict-algo": {
+      "assurance": 63.1,
+      "lo": 59.4,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:blood:blood:max:strict-algo": {
+      "assurance": 59.8,
+      "lo": 56.1,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:blood:blood:opt:strict-algo": {
+      "assurance": 63.1,
+      "lo": 59.4,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:c:clang:dev:strict-algo": {
       "assurance": 42.9,
       "lo": 31.0,
@@ -20346,6 +22608,13 @@
       "assurance": 42.9,
       "lo": 31.0,
       "hi": 54.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 77.4,
+      "lo": 74.0,
+      "hi": 80.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -21196,6 +23465,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "pidigits:omega:omega:dev:strict-algo": {
+      "assurance": 69.3,
+      "lo": 62.3,
+      "hi": 76.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:omega:omega:opt:strict-algo": {
+      "assurance": 69.3,
+      "lo": 62.3,
+      "hi": 76.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:perl:perl:opt:strict-algo": {
       "assurance": 52.2,
       "lo": 36.7,
@@ -21245,6 +23528,20 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "pidigits:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "pidigits:rattle:rattle:opt:strict-algo": {
+      "assurance": 76.5,
+      "lo": 71.1,
+      "hi": 81.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:ruby:mruby:opt:strict-algo": {
       "assurance": 64.9,
       "lo": 61.3,
@@ -21288,16 +23585,16 @@
       "is_formal_proof": false
     },
     "pidigits:rust:rustc:dev:strict-algo": {
-      "assurance": 65.7,
-      "lo": 53.7,
-      "hi": 77.8,
+      "assurance": 66.6,
+      "lo": 61.2,
+      "hi": 72.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "pidigits:rust:rustc:max:strict-algo": {
-      "assurance": 60.3,
-      "lo": 48.3,
-      "hi": 72.4,
+      "assurance": 61.4,
+      "lo": 56.1,
+      "hi": 66.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -21378,6 +23675,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "pidigits:verus:verus:dev:strict-algo": {
+      "assurance": 68.9,
+      "lo": 62.9,
+      "hi": 75.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "pidigits:verus:verus:opt:strict-algo": {
+      "assurance": 68.9,
+      "lo": 62.9,
+      "hi": 75.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:zig:zig:dev:strict-algo": {
       "assurance": 61.0,
       "lo": 55.3,
@@ -21438,6 +23749,27 @@
       "assurance": 58.3,
       "lo": 44.1,
       "hi": 72.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:blood:blood:dev:strict-algo": {
+      "assurance": 63.1,
+      "lo": 59.4,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:blood:blood:max:strict-algo": {
+      "assurance": 59.8,
+      "lo": 56.1,
+      "hi": 63.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:blood:blood:opt:strict-algo": {
+      "assurance": 63.1,
+      "lo": 59.4,
+      "hi": 66.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -21536,6 +23868,13 @@
       "assurance": 53.3,
       "lo": 49.2,
       "hi": 57.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 71.2,
+      "lo": 67.8,
+      "hi": 74.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -22302,6 +24641,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "regexredux:omega:omega:dev:strict-algo": {
+      "assurance": 70.5,
+      "lo": 66.4,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:omega:omega:opt:strict-algo": {
+      "assurance": 70.5,
+      "lo": 66.4,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "regexredux:perl:perl:opt:strict-algo": {
       "assurance": 62.0,
       "lo": 58.0,
@@ -22349,6 +24702,20 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "regexredux:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "regexredux:rattle:rattle:opt:strict-algo": {
+      "assurance": 78.9,
+      "lo": 75.1,
+      "hi": 82.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "regexredux:ruby:mruby:opt:strict-algo": {
@@ -22477,6 +24844,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "regexredux:verus:verus:dev:strict-algo": {
+      "assurance": 70.7,
+      "lo": 67.1,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "regexredux:verus:verus:opt:strict-algo": {
+      "assurance": 70.7,
+      "lo": 67.1,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "regexredux:zig:zig:dev:strict-algo": {
       "assurance": 61.1,
       "lo": 56.3,
@@ -22551,6 +24932,69 @@
       "assurance": 46.9,
       "lo": 33.8,
       "hi": 60.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:dev:strict-algo": {
+      "assurance": 63.5,
+      "lo": 60.0,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:dev:tuned:compact": {
+      "assurance": 63.5,
+      "lo": 60.0,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:dev:tuned:fast": {
+      "assurance": 63.3,
+      "lo": 59.7,
+      "hi": 66.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:max:strict-algo": {
+      "assurance": 60.2,
+      "lo": 56.7,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:max:tuned:compact": {
+      "assurance": 60.2,
+      "lo": 56.7,
+      "hi": 63.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:max:tuned:fast": {
+      "assurance": 60.0,
+      "lo": 56.4,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:opt:strict-algo": {
+      "assurance": 63.5,
+      "lo": 60.0,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:opt:tuned:compact": {
+      "assurance": 63.5,
+      "lo": 60.0,
+      "hi": 67.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:blood:blood:opt:tuned:fast": {
+      "assurance": 63.3,
+      "lo": 59.7,
+      "hi": 66.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -22698,6 +25142,27 @@
       "assurance": 50.7,
       "lo": 45.0,
       "hi": 56.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 76.1,
+      "lo": 71.8,
+      "hi": 80.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 70.5,
+      "lo": 66.4,
+      "hi": 74.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 76.7,
+      "lo": 72.5,
+      "hi": 81.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -23765,6 +26230,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "revcomp:omega:omega:dev:strict-algo": {
+      "assurance": 70.7,
+      "lo": 66.8,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:omega:omega:dev:verified": {
+      "assurance": 75.7,
+      "lo": 65.9,
+      "hi": 85.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "revcomp:omega:omega:opt:strict-algo": {
+      "assurance": 70.7,
+      "lo": 66.8,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:omega:omega:opt:tuned:compact": {
+      "assurance": 70.7,
+      "lo": 66.8,
+      "hi": 74.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:omega:omega:opt:tuned:fast": {
+      "assurance": 70.3,
+      "lo": 66.5,
+      "hi": 74.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:omega:omega:opt:verified": {
+      "assurance": 75.7,
+      "lo": 65.9,
+      "hi": 85.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "revcomp:omega:omega:verified:verified": {
+      "assurance": 75.7,
+      "lo": 65.9,
+      "hi": 85.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "revcomp:perl:perl:opt:strict-algo": {
       "assurance": 61.4,
       "lo": 57.3,
@@ -23883,6 +26397,41 @@
       "hi": 56.0,
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:opt:strict-algo": {
+      "assurance": 80.0,
+      "lo": 76.4,
+      "hi": 83.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:opt:tuned:fast": {
+      "assurance": 79.0,
+      "lo": 75.3,
+      "hi": 82.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:verified:verified": {
+      "assurance": 88.8,
+      "lo": 79.9,
+      "hi": 97.7,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "revcomp:ruby:mruby:opt:strict-algo": {
       "assurance": 50.6,
@@ -24065,6 +26614,55 @@
       "hi": 62.2,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
+    },
+    "revcomp:verus:verus:dev:strict-algo": {
+      "assurance": 71.0,
+      "lo": 67.7,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:verus:verus:dev:verified": {
+      "assurance": 74.0,
+      "lo": 69.5,
+      "hi": 78.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "revcomp:verus:verus:opt:strict-algo": {
+      "assurance": 71.0,
+      "lo": 67.7,
+      "hi": 74.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:verus:verus:opt:tuned:compact": {
+      "assurance": 70.9,
+      "lo": 67.4,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:verus:verus:opt:tuned:fast": {
+      "assurance": 70.9,
+      "lo": 67.4,
+      "hi": 74.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:verus:verus:opt:verified": {
+      "assurance": 74.0,
+      "lo": 69.5,
+      "hi": 78.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "revcomp:verus:verus:verified:verified": {
+      "assurance": 74.0,
+      "lo": 69.5,
+      "hi": 78.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "revcomp:zig:zig:dev:strict-algo": {
       "assurance": 61.0,
@@ -24402,6 +27000,69 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "spectralnorm:blood:blood:dev:strict-algo": {
+      "assurance": 62.7,
+      "lo": 57.8,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:dev:tuned:compact": {
+      "assurance": 59.8,
+      "lo": 55.7,
+      "hi": 64.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:dev:tuned:fast": {
+      "assurance": 59.6,
+      "lo": 55.7,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:max:strict-algo": {
+      "assurance": 59.6,
+      "lo": 54.7,
+      "hi": 64.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:max:tuned:compact": {
+      "assurance": 57.3,
+      "lo": 53.2,
+      "hi": 61.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:max:tuned:fast": {
+      "assurance": 57.1,
+      "lo": 53.2,
+      "hi": 61.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:opt:strict-algo": {
+      "assurance": 62.7,
+      "lo": 57.8,
+      "hi": 67.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:opt:tuned:compact": {
+      "assurance": 59.8,
+      "lo": 55.7,
+      "hi": 64.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:blood:blood:opt:tuned:fast": {
+      "assurance": 59.6,
+      "lo": 55.7,
+      "hi": 63.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:c:clang:dev:strict-algo": {
       "assurance": 44.0,
       "lo": 32.3,
@@ -24532,6 +27193,27 @@
       "assurance": 44.0,
       "lo": 32.3,
       "hi": 55.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:cakeml:cakeml:opt:strict-algo": {
+      "assurance": 76.6,
+      "lo": 73.1,
+      "hi": 80.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:cakeml:cakeml:opt:tuned:compact": {
+      "assurance": 76.0,
+      "lo": 72.4,
+      "hi": 79.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:cakeml:cakeml:opt:tuned:fast": {
+      "assurance": 76.5,
+      "lo": 72.9,
+      "hi": 80.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -24914,9 +27596,9 @@
       "is_formal_proof": false
     },
     "spectralnorm:disp:disp:dev:verified": {
-      "assurance": 95.6,
-      "lo": 88.2,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
@@ -24942,15 +27624,15 @@
       "is_formal_proof": false
     },
     "spectralnorm:disp:disp:opt:verified": {
-      "assurance": 95.6,
-      "lo": 88.2,
-      "hi": 99.0,
+      "assurance": 97.3,
+      "lo": 95.7,
+      "hi": 98.9,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
     "spectralnorm:disp:disp:verified:verified": {
-      "assurance": 96.1,
-      "lo": 88.7,
+      "assurance": 97.4,
+      "lo": 95.8,
       "hi": 99.0,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
@@ -25634,6 +28316,34 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "spectralnorm:omega:omega:dev:strict-algo": {
+      "assurance": 69.9,
+      "lo": 64.2,
+      "hi": 75.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:omega:omega:opt:strict-algo": {
+      "assurance": 69.9,
+      "lo": 64.2,
+      "hi": 75.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:omega:omega:opt:tuned:compact": {
+      "assurance": 69.9,
+      "lo": 64.2,
+      "hi": 75.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:omega:omega:opt:tuned:fast": {
+      "assurance": 65.8,
+      "lo": 60.9,
+      "hi": 70.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:perl:perl:opt:strict-algo": {
       "assurance": 59.0,
       "lo": 54.1,
@@ -25753,6 +28463,34 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "spectralnorm:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "spectralnorm:rattle:rattle:opt:strict-algo": {
+      "assurance": 77.8,
+      "lo": 72.7,
+      "hi": 82.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:rattle:rattle:opt:tuned:compact": {
+      "assurance": 77.8,
+      "lo": 72.7,
+      "hi": 82.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:rattle:rattle:opt:tuned:fast": {
+      "assurance": 77.4,
+      "lo": 73.5,
+      "hi": 81.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:ruby:mruby:opt:strict-algo": {
       "assurance": 64.0,
       "lo": 60.0,
@@ -25803,16 +28541,16 @@
       "is_formal_proof": false
     },
     "spectralnorm:rust:rustc:dev:strict-algo": {
-      "assurance": 65.7,
-      "lo": 54.1,
-      "hi": 77.3,
+      "assurance": 66.1,
+      "lo": 54.4,
+      "hi": 77.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "spectralnorm:rust:rustc:max:strict-algo": {
-      "assurance": 60.3,
-      "lo": 48.7,
-      "hi": 71.9,
+      "assurance": 60.7,
+      "lo": 49.0,
+      "hi": 72.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -25942,6 +28680,55 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "spectralnorm:verus:verus:dev:strict-algo": {
+      "assurance": 69.1,
+      "lo": 63.6,
+      "hi": 74.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:verus:verus:dev:verified": {
+      "assurance": 73.7,
+      "lo": 68.5,
+      "hi": 78.9,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "spectralnorm:verus:verus:opt:strict-algo": {
+      "assurance": 69.1,
+      "lo": 63.6,
+      "hi": 74.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:verus:verus:opt:tuned:compact": {
+      "assurance": 69.5,
+      "lo": 64.1,
+      "hi": 75.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:verus:verus:opt:tuned:par": {
+      "assurance": 66.6,
+      "lo": 60.2,
+      "hi": 73.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:verus:verus:opt:verified": {
+      "assurance": 73.7,
+      "lo": 68.5,
+      "hi": 78.9,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "spectralnorm:verus:verus:verified:verified": {
+      "assurance": 73.7,
+      "lo": 68.5,
+      "hi": 78.9,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "spectralnorm:zig:zig:dev:strict-algo": {
       "assurance": 58.2,
       "lo": 46.6,
@@ -25995,6 +28782,286 @@
       "assurance": 54.6,
       "lo": 43.0,
       "hi": 66.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:clang:dev:strict-algo": {
+      "assurance": 57.9,
+      "lo": 54.2,
+      "hi": 61.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:clang:max:strict-algo": {
+      "assurance": 55.7,
+      "lo": 52.1,
+      "hi": 59.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:clang:opt:strict-algo": {
+      "assurance": 57.9,
+      "lo": 54.2,
+      "hi": 61.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:clang:unsafe:strict-algo": {
+      "assurance": 34.6,
+      "lo": 29.6,
+      "hi": 39.6,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:gcc:dev:strict-algo": {
+      "assurance": 57.9,
+      "lo": 54.3,
+      "hi": 61.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:gcc:max:strict-algo": {
+      "assurance": 55.7,
+      "lo": 52.1,
+      "hi": 59.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:gcc:opt:strict-algo": {
+      "assurance": 57.9,
+      "lo": 54.3,
+      "hi": 61.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:gcc:unsafe:strict-algo": {
+      "assurance": 34.6,
+      "lo": 29.6,
+      "hi": 39.6,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:tcc:dev:strict-algo": {
+      "assurance": 53.8,
+      "lo": 50.2,
+      "hi": 57.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:tcc:opt:strict-algo": {
+      "assurance": 53.8,
+      "lo": 50.2,
+      "hi": 57.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:zigcc:dev:strict-algo": {
+      "assurance": 57.9,
+      "lo": 54.2,
+      "hi": 61.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:zigcc:max:strict-algo": {
+      "assurance": 55.7,
+      "lo": 52.0,
+      "hi": 59.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:c:zigcc:opt:strict-algo": {
+      "assurance": 57.9,
+      "lo": 54.2,
+      "hi": 61.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:disp:disp:dev:strict-algo": {
+      "assurance": 81.5,
+      "lo": 77.9,
+      "hi": 85.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:disp:disp:opt:strict-algo": {
+      "assurance": 81.5,
+      "lo": 77.9,
+      "hi": 85.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:disp:disp:verified:verified": {
+      "assurance": 96.9,
+      "lo": 86.6,
+      "hi": 99.0,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "verify_lcp:go:gccgo:dev:strict-algo": {
+      "assurance": 62.3,
+      "lo": 55.8,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:gccgo:max:strict-algo": {
+      "assurance": 59.2,
+      "lo": 52.8,
+      "hi": 65.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:gccgo:opt:strict-algo": {
+      "assurance": 62.3,
+      "lo": 55.8,
+      "hi": 68.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:go:dev:strict-algo": {
+      "assurance": 62.7,
+      "lo": 56.2,
+      "hi": 69.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:go:max:strict-algo": {
+      "assurance": 59.5,
+      "lo": 53.1,
+      "hi": 65.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:go:opt:strict-algo": {
+      "assurance": 62.7,
+      "lo": 56.2,
+      "hi": 69.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:tinygo:dev:strict-algo": {
+      "assurance": 60.9,
+      "lo": 54.4,
+      "hi": 67.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:tinygo:max:strict-algo": {
+      "assurance": 58.1,
+      "lo": 51.7,
+      "hi": 64.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:go:tinygo:opt:strict-algo": {
+      "assurance": 60.9,
+      "lo": 54.4,
+      "hi": 67.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:lean4:lean:dev:strict-algo": {
+      "assurance": 77.5,
+      "lo": 73.9,
+      "hi": 81.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:lean4:lean:max:strict-algo": {
+      "assurance": 68.7,
+      "lo": 65.1,
+      "hi": 72.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:lean4:lean:opt:strict-algo": {
+      "assurance": 77.5,
+      "lo": 73.9,
+      "hi": 81.2,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:lean4:lean:verified:verified": {
+      "assurance": 89.6,
+      "lo": 81.3,
+      "hi": 97.9,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
+    "verify_lcp:node:bun:opt:strict-algo": {
+      "assurance": 53.7,
+      "lo": 47.9,
+      "hi": 59.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:node:deno:opt:strict-algo": {
+      "assurance": 53.7,
+      "lo": 47.9,
+      "hi": 59.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:node:node:dev:strict-algo": {
+      "assurance": 53.7,
+      "lo": 47.9,
+      "hi": 59.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:node:node:max:strict-algo": {
+      "assurance": 52.1,
+      "lo": 46.3,
+      "hi": 58.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:node:node:opt:strict-algo": {
+      "assurance": 53.7,
+      "lo": 47.9,
+      "hi": 59.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:node:quickjs:opt:strict-algo": {
+      "assurance": 57.5,
+      "lo": 51.7,
+      "hi": 63.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:python:cpython:opt:strict-algo": {
+      "assurance": 63.9,
+      "lo": 60.4,
+      "hi": 67.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:python:pypy:opt:strict-algo": {
+      "assurance": 58.4,
+      "lo": 54.8,
+      "hi": 62.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:rust:rustc:dev:strict-algo": {
+      "assurance": 66.5,
+      "lo": 60.2,
+      "hi": 72.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:rust:rustc:max:strict-algo": {
+      "assurance": 61.3,
+      "lo": 55.0,
+      "hi": 67.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "verify_lcp:rust:rustc:opt:strict-algo": {
+      "assurance": 65.1,
+      "lo": 58.8,
+      "hi": 71.5,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -26244,6 +29311,6 @@
       "is_formal_proof": false
     }
   },
-  "n_cells_scored": 3166,
-  "n_ai_reviewed_cells": 2570
+  "n_cells_scored": 3544,
+  "n_ai_reviewed_cells": 2914
 }

@@ -1,0 +1,49 @@
+{
+  "case_id": "verify_lcp:disp:disp:verified:verified",
+  "p_defect": 0.36,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.09,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.62
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 78,
+      "summary": "All core algorithmic and verification functions (`generate` L78, `clear_counts` L87, `histogram` L90, `prefix_sum` L97, `scatter` L103, `sort_by` L112, `assign_ranks` L121, `doubling` L133, `extend_prefix` L142, `kasai` L145, `ordered` L154, `verify_rows` L159, `solve_lcp` L178) carry unchecked `::` annotations or untyped `let`s; none of suffix-array sortedness, bijection, Kasai correctness, linear-verifier soundness, or buffer bounds safety are proved."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 38,
+      "summary": "Only the 2-line boolean helper `lcp_fits` (L38) and two trivial conjunction tautologies (`cert_sym` L42, `cert_bounds` L49) are kernel-checked, over type-erased `U64 := Tree` (L22) and uninterpreted `U64.le_u : Tree -> Tree -> Tree` (L34). Although `lcp_fits` is called at runtime in `verify_rows` (L168), `sub(n, j)` and `sub(n, i)` are not proved free of `U64` underflow (an untrusted `j > n` would wrap `sub(n, j)` and satisfy `lcp_fits` spuriously)."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 125,
+      "summary": "`assign_ranks` evaluates `at_idx(b, sa(n), dec(r))` at `r = 0`, underflowing `U64` to `2^64 - 1` so `add(sa(n), dec(0))` wraps modulo `2^64` to index `n` and reads `text[n]` as `sa[-1]`; output stays correct only because `text[n] == 0` and L129 ignores `same` when `U64.is_zero(r)`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 175,
+      "summary": "Verification failure writes `\"invalid\"` with exit status 0 (L175), and L10/L179 do not validate `args.head` against empty string `\"\"`, non-digits, or `n = 0`."
+    }
+  ],
+  "rationale": "The runtime `WordBuf` suffix-array, Kasai, and linear-checker driver computes oracle-exact outputs and invokes `lcp_fits` directly at runtime (L168), though `assign_ranks` (L125) has an unintentional `dec(0)` wraparound read into `text[n]`. On the verified track, proof coverage is very thin: only two boolean-AND tautologies on an uninterpreted `U64.le_u` are kernel-checked, while the entire SA/LCP/verification pipeline and buffer bounds remain unchecked under `::`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "a7df1a7452ce1ea055dbc5e8b803ae14808f5e943cc37a3999c4a8b722b9788e"
+}

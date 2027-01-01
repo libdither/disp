@@ -1,0 +1,49 @@
+{
+  "case_id": "json_serde:omega:omega:opt:strict-algo",
+  "verdict": "likely_buggy",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.008,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 814,
+      "summary": "After hashing S2, the driver clears it without comparing it to S or exiting nonzero on mismatch. The oracle explicitly checks equality."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 212,
+      "summary": "At N=42956683 the last item's name key begins at byte 2^32 + 13. Its u32 offset becomes 13, so serialization copies unrelated bytes from the first item."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 819,
+      "summary": "The int_sum field, wrapping accumulation and decimal printer are signed i64 despite the unsigned contract. Earlier offset limits already constrain the usable range."
+    },
+    {
+      "category": "edge_cases",
+      "line": 62,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The generated grammar, ordered child links and stack-driven walk reproduce the intended small documents. The required byte comparison is absent, so corrupt output can still be reported as a successful roundtrip.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "13dbfa0dcc21499eaeffdb0684ac46ebb154fdd15dbd972ecda52bea04dca867"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of defaulting to 200."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 28,
+      "summary": "Out-of-contract negative N causes an infinite loop in render (y = n never holds for -7 <= n <= -1) or Subscript in Word8Array.array for n <= -8."
+    }
+  ],
+  "rationale": "Exact scalar IEEE-754 Double arithmetic with no FMA contraction and identical operation ordering to oracle.py, MSB-first bit packing with zero-padded trailing bits when N mod 8 != 0, and raw binary output via POSIX write. Only minor edge cases are unchecked CLI parsing and negative N handling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "3521d6d71e6a7ab61dc95aec5dcc28437230c19f6c812c3bf0a0b0c51bb6379c"
+}

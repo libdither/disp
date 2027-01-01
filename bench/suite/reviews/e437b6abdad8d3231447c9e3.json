@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:blood:blood:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Zero external regex FFI; strip matches re.sub(r'>.*\\n|\\n', '', text) byte-for-byte including missing trailing newlines and mid-line '>' bytes, and the 65,536-entry 8-mer table matches all 9 CLBG patterns with 0 discrepancies and accurate per-pattern non-overlapping tracking (next[id] = i + 8). All 5 deterministic substitution and collapse passes match oracle.py across edge inputs like '<>', '||a|', and '|||'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "5aa920c4e0767297b259d7fede64dc4025f863cfbdc7615ff4a0f8a0f600be4e"
+}

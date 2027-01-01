@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:omega:omega:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 255,
+      "summary": "`print_f64_9` scales `rem * 1000000000.0` in `f64` before the half-to-even check (lines 255-261), introducing a theoretical double-rounding edge case within ~1e-16 of exact `x.xxxxxxxxx5` halfway values (and lacks `NaN`/`Inf`/`>= 2^64` handling, not reached for solar-system energy)."
+    }
+  ],
+  "rationale": "Matches all 28 solar-system constants, momentum offset, energy summation order, and explicit left-associative `(dx * mass) * mag` velocity updates bit-for-bit against `oracle.py`. Only the custom `print_f64_9` formatter carries a minor `rem * 1e9` double-rounding edge case near exact halfway decimal points.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "d1e8a16251fb8bc73744d339abdfef8f086015212aedae47a171990f356c13d6"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:rattle:rattle:verified:verified",
+  "p_defect": 0.24,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.44
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 16,
+      "summary": "Only the 1-line LCG transition `next_seed` (lines 2-8) is functionally verified in AnTT; all of `#![dialect(Rust)] mod app` (lines 15-165)\u2014ALU/IUB/HOMOSAPIENS constants, `CumTable` lookup, `repeat_fasta`, `random_fasta` `f64` conversion, 60-byte wrapping, and `2*n`/`3*n`/`5*n` dispatch\u2014has no functional specs."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 125,
+      "summary": "`random_fasta` re-checks `assert!(s < IM)` on every character because `#![dialect(Rust)]` does not propagate `next_seed`'s postcondition `result < 139968` across the unverified loop."
+    }
+  ],
+  "rationale": "Zero proof escapes (`?`, `Prim.Axiom`, `unproved`, `unsafe`), and `#[total] next_seed` is genuinely called on every generated random base while proving both LCG correctness and absence of `u32` overflow. However, functional verification covers only the LCG step while the rest of FASTA generation lives in unverified `#![dialect(Rust)] mod app`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "ae17e2fd5a5ab12428ccd00b20d9eb421077992f47ee2d55f951b014860eea61"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:verus:verus:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "Compact safe implementation whose hardcoded integer IUB and Homo sapiens thresholds exactly match the oracle's `_build_lut` boundary points and ALU literal; `u32` LCG intermediate maxes at 542,681,632 (< u32::MAX). Empty badges are honest.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "e45e7f9aed22a20a8141acfd42323b4a66c71677148d712073baf7cc4b5397c7"
+}

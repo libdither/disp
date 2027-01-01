@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:verus:verus:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "Negative CLI arguments fail `usize` parsing and silently fall back to default `100` rather than emitting empty output, though the spec defines N as a positive integer."
+    }
+  ],
+  "rationale": "Faithfully implements McIlroy's daisy-chained prime filter pipeline using linked `Stage` nodes with no `sqrt` shortcut, single-threaded safe Rust, and verified non-zero divisor check in `is_divisible`. Handles `N=0` cleanly and matches the oracle for all valid positive N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "714bfc99a76d8c0f879436a8ba2e2684a66b0facad49d42cc1c6458090310821"
+}

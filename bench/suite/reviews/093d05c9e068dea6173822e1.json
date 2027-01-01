@@ -1,0 +1,37 @@
+{
+  "case_id": "deltablue:c:gcc:opt:strict-algo",
+  "p_defect": 0.995,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 21,
+      "summary": "N=10000001 returns status 1 without stdout despite a representable oracle checksum of 5000350000047200. The positive-N spec sets no such ceiling."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 20,
+      "summary": "atoi runs before the range check. A positive decimal such as 2147483648 exceeds the target int range and makes this conversion undefined under C17."
+    }
+  ],
+  "rationale": "Reversing from the saved stay restores each path, and at most N destinations enter the plan. Within the accepted range both indices and the signed checksum fit, but the guard excludes valid inputs and follows an unsafe conversion.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "69fdd5ac953e9b3be973a3278f0dc6a26b90cb72ccec038ee64e9376237fd755"
+}

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
@@ -15,6 +15,7 @@ import {
   niceLinearTicks,
   niceLogTicks,
   parseMetricList,
+  readLangMetric,
 } from "../src/lib/status/axis-composer.js"
 
 const website = (file: string) => JSON.parse(readFileSync(new URL("../" + file, import.meta.url), "utf8"))
@@ -88,7 +89,11 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
   const summary = website("src/lib/status/lang-hypervolume.json")
   const ledger = website("src/lib/status/status-numbers.json")
   const suite = website("src/lib/status/bench-suite.json")
-  const variants = website("src/lib/status/benchmark-variants.json").byBenchmark
+  assert.equal(existsSync(new URL("../src/lib/status/benchmark-variants.json", import.meta.url)), false, "monolithic benchmark-variants.json removed")
+  const variants: Record<string, { id: string; langId: string; elapsedSec: number; calibrated?: boolean; gzBytes: number }[]> = {}
+  for (const dom of ["d1", "d2", "d3", "d4", "d5", "d6"]) {
+    Object.assign(variants, website(`src/lib/status/variants/${dom}.json`).byBenchmark)
+  }
 
   assert.deepEqual(ledger.external.clbg, [])
   assert.deepEqual(ledger.external.plb, [])
@@ -157,4 +162,58 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
     assert.equal(ll.d1.bestPerf, pts.at(-1)![1], `${ll.id} bestPerf matches top of frontierPS`)
   }
   assert.ok(multiPsCount >= 34, `expected >= 34 multi-point frontierPS languages, got ${multiPsCount}`)
+})
+
+test("per-domain variants/d{1..6}.json files exist, parse cleanly, cover all benchmarks, and stay under 1.5 MiB each", () => {
+  const MAX_BYTES = 1.5 * 1024 * 1024
+  const summary = website("src/lib/status/lang-hypervolume.json")
+  const domains = ["d1", "d2", "d3", "d4", "d5", "d6"] as const
+  const mergedKeys = new Set<string>()
+
+  for (const dom of domains) {
+    const fileUrl = new URL(`../src/lib/status/variants/${dom}.json`, import.meta.url)
+    assert.equal(existsSync(fileUrl), true, `variants/${dom}.json exists`)
+    const bytes = statSync(fileUrl).size
+    assert.ok(bytes > 0 && bytes < MAX_BYTES, `variants/${dom}.json size ${bytes} bytes must be < 1.5 MiB`)
+    const parsed = JSON.parse(readFileSync(fileUrl, "utf8")) as {
+      generatedAt: string
+      byBenchmark: Record<string, unknown[]>
+    }
+    assert.ok(typeof parsed.generatedAt === "string" && parsed.generatedAt.length > 0)
+    const keys = Object.keys(parsed.byBenchmark)
+    assert.ok(keys.length >= 1, `variants/${dom}.json has at least one benchmark`)
+    for (const k of keys) {
+      assert.ok(k.startsWith(`${dom}:`), `${k} belongs to ${dom}`)
+      assert.ok(Array.isArray(parsed.byBenchmark[k]), `${k} rows is an array`)
+      mergedKeys.add(k)
+    }
+  }
+
+  for (const bm of summary.benchmarks as { id: string; domain: string }[]) {
+    assert.ok(mergedKeys.has(bm.id), `benchmark ${bm.id} present in variants/${bm.domain}.json`)
+  }
+})
+
+test("insRatio, compileRssMb metrics and Wave 7 language registry have zero duplicate IDs", () => {
+  assert.ok(ALL_METRIC_IDS.includes("insRatio"))
+  assert.ok(ALL_METRIC_IDS.includes("compileRssMb"))
+  assert.equal(METRIC_DEFS.insRatio.label, "Retired Instructions")
+  assert.equal(METRIC_DEFS.insRatio.lowerBetter, true)
+  assert.equal(METRIC_DEFS.insRatio.scale, "log")
+  assert.equal(METRIC_DEFS.compileRssMb.label, "Compile Peak RSS")
+  assert.equal(METRIC_DEFS.compileRssMb.lowerBetter, true)
+  assert.equal(METRIC_DEFS.compileRssMb.scale, "log")
+
+  const summary = website("src/lib/status/lang-hypervolume.json")
+  const ids = (summary.languages as { id: string }[]).map(l => l.id)
+  assert.equal(new Set(ids).size, ids.length, "zero duplicate language IDs in lang-hypervolume.json")
+  assert.equal(ids.filter(id => id === "verus").length, 1, "verus appears exactly once")
+
+  const sampleWithOptional = { ...summary.languages[0], insRatio: 1.45, compileRssMb: 128 }
+  const insCell = readLangMetric(sampleWithOptional, "insRatio", false)
+  const rssCell = readLangMetric(sampleWithOptional, "compileRssMb", false)
+  assert.equal(insCell.raw, 1.45)
+  assert.ok(insCell.norm != null && insCell.norm > 0 && insCell.norm <= 100)
+  assert.equal(rssCell.raw, 128)
+  assert.ok(rssCell.norm != null && rssCell.norm > 0 && rssCell.norm <= 100)
 })

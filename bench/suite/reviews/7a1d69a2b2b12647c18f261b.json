@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:verus:verus:verified:verified",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.15
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 546,
+      "summary": "`get` (line 525) and `put` (line 546) postconditions verify `wf()`, head placement, value update, and eviction trigger, but omit full frame/order clauses proving specifically that `old(self).tail` is evicted and untouched entries retain their values and relative recency order; `run_lru` does not functionally specify the FNV checksum."
+    }
+  ],
+  "rationale": "Strong end-to-end Verus proof with zero axioms/cheats: `VerifiedLruCache` maintains a complete doubly-linked list bijection with ghost sequence `order`, and `run_lru(n: u64)` verifies panic-freedom, no counter overflow even at `u64::MAX`, and termination of both loops with no unchecked precondition at `main()`. Only minor gap is omitted frame/LRU-order postconditions on `get`/`put` and checksum functional spec.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "lru",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "3446153adce1684b615fe610d6dd324a6b32ee7b77980ff3056765cab667b7ed"
+}

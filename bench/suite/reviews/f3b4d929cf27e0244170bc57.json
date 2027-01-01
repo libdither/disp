@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.086,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.084,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 54,
+      "summary": "The checked u64 permutation index reaches its limit before 21! permutations have been visited. Only its low bit is used."
+    }
+  ],
+  "rationale": "The separate k holds the logical first element, so writing k at the far endpoint and reversing the interior reproduces each flip. A zero endpoint ends the loop after counting the final flip. The scalar optimization needs no badge.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "a2a7393ec47cbb0d38cf292784b9eab74945377315c3446a2b5fe1fc7a32c7a7"
+}

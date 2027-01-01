@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of defaulting to 1000."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 52,
+      "summary": "fixed assumes a normal finite double with |x| < 2^52 (bits div 2^52 <= 1075); valid for all nbody solar-system energies (~-0.169), though non-general outside that range."
+    }
+  ],
+  "rationale": "Unrolls the 10 pairwise interactions and 5 position updates in exact oracle order using mutable Ref cells to avoid per-step tuple allocations while keeping left-associative (d * mass) * mag IEEE-754 math and exact half-to-even %.9f formatting. Pure safe CakeML with honest badges=[] and safe handling of N <= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "f98a5e5822716f96f181eaf9f9c960ddc6628cb771c9c12297ee4e649f92c540"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of defaulting to 200."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "Out-of-contract negative N raises Subscript in Array.tabulate n."
+    }
+  ],
+  "rationale": "Precomputes column coordinates and adds strict-inequality (<) main-cardioid and period-2-bulb interior tests (lines 31-32) whose orbits stay well within |z| <= 1.25 and cannot escape past |z|^2 > 4.0 in 50 iterations even at float64 boundary rounding. Pure safe CakeML with honest badges=[] and exact P4 byte parity.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "017978dcf23c892e44df11a00184c284eaeca14e61baa8cd5c3cc6fb3ce391b7"
+}

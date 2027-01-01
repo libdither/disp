@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Fifty updates from zero followed by escape checks inspect the same iterates as the oracle starting at c. The scalar arithmetic retains the required operation order. Full bytes and the shifted, zero-padded remainder overwrite every row slot, including at N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "54b678065c4b979e45ba90dfa3bf53b0b3c652acb742bb6bfe1e6d01efc8371c"
+}

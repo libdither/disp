@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:verus:verus:opt:tuned:par",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.996,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.995,
+    "concurrency_determinism": 0.002,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 30,
+      "summary": "N=31 builds a depth-32 stretch tree. Its root index 8589934590 truncates to 4294967294, the left subtree root. The traversal counts 4294967295 nodes instead of 8589934591."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 24,
+      "summary": "Leaf indices also narrow to u32, so high indices alias earlier nodes and can collide with the LEAF sentinel."
+    }
+  ],
+  "rationale": "The par and arena badges match private node pools, exact quotient/remainder splits and ordered joins. The arena can hold more nodes than its child and root IDs can represent, giving a wrong stretch count even if allocation succeeds.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "d09ec2f2e5ce980a835a4cd98816708fe54f835d67cc50cad5abff3a1dbb31cc"
+}

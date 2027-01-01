@@ -1,0 +1,10 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.rs"
+find = "1 <= final(self).size <= CAP,"
+replace = "1 <= final(self).size < CAP,"

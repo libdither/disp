@@ -1,0 +1,43 @@
+{
+  "case_id": "merkletrees:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1]."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 20,
+      "summary": "build checks depth = 0 rather than depth <= 0, so an out-of-contract negative D recurses infinitely until stack exhaustion."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 30,
+      "summary": "Materializing the full tree of boxed Word64 leaves and nodes under CML_HEAP_SIZE=384 MiB (~192 MiB live in the copying GC) exhausts the heap once D >= 22."
+    }
+  ],
+  "rationale": "Matches every 64-bit SplitMix64 constant, right-rotation by 47 (equivalent to (rh << 17) | (rh >> 47)), leaf/node salts, full tree materialization, separate verification pass, and 16-char zero-padded lowercase hex formatting. Handles D = 0 cleanly with only minor CLI/negative-D and fixed-heap limits.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "4795ca88a32f45defde7158eece01859ec4c465a0140ad24bb7cb210af73db88"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:omega:omega:opt:strict-algo",
+  "verdict": "clean",
+  "p_defect": 0.035,
+  "confidence": 0.985,
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.018,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 208,
+      "summary": "The PBM size estimate is modular. It can underallocate for a body beyond u64, and render_row ignores failed dynamic appends. Such output exceeds practical memory."
+    },
+    {
+      "category": "edge_cases",
+      "line": 22,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The scalar loop starts at c and checks exactly 50 iterates in oracle operation order. Rows reset the accumulator and shift a partial byte into the high bits, including at N=1. The capacity estimate includes header space for feasible sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "8c243352f7998f6f8c8723840bf124c9301174566a5d98a6e4a0a6a2a6ae53d3"
+}

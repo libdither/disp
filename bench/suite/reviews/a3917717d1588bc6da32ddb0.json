@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "Compact scalar IEEE-754 f64 implementation matching all 28 solar-system constants, body/pair loop order, left-associative `(d * b[j][6]) * mag` velocity updates (lines 86-87), `N = 0` handling, and `{:.9}` half-to-even formatting with honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "3dc88374108c798ed8aeef15c08a33018a531a281ff26b135af4b333cd63e9e8"
+}

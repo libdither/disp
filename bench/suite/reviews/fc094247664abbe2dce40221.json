@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:verus:verus:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The packed masks select the exact stem or one substitution, with mirrored positions for the reverse strand and independent nonoverlap boundaries for each pattern. Invalid bases reset the window, and the five case-sensitive passes preserve order and require a nonempty span between bars. Header and LF stripping match the oracle on generated FASTA.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "0a3e7f62d7347d2f06578590d874f1100281d035304653a5f1cdb4a5b5aa8ba0"
+}

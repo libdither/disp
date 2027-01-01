@@ -1,0 +1,11 @@
+entry = "main.rt"
+sources = ["main.rt", "specs/Lib.antt", "proofs/Lib.antt"]
+tracks = ["verified"]
+profiles = ["verified"]
+is_verified_source = true
+
+[negative_mutation]
+file = "specs/Lib.antt"
+find = "rotate_left 64 r 17"
+replace = "rotate_left 64 r 18"
+timeout_s = 180

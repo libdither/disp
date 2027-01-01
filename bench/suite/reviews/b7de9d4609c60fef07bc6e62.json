@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The zero-based counter carries on the rotation that completes each cycle of length r+1. List reversal takes exactly the first k+1 values and preserves the suffix without touching the permutation generator. The sign, maximum and final formatting include the singleton case.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "24381304ae7612cf38229d2ff517d0b6e24df22bae4696f28beccebbced0b549"
+}

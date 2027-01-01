@@ -1,0 +1,275 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/float/float_operations.omg as float_ops;
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine write_u64(buf: @mutable [u8], pos: u64, val: u64) -> u64
+    requires pos <= buf.length
+    ensures result <= buf.length
+    reaches none {
+    transition val == 0u64 {
+        true -> match pos < buf.length { true -> { buf[pos] = 48u8; pos + 1u64 }, false -> pos },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            copy_rev(buf, pos, @tmp[..], cnt, 0u64)
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, p: u64) -> u64
+        requires tmp.length == 24u64 && p <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - p
+        reaches none {
+        transition v == 0u64 || p == 24u64 {
+            true -> p,
+            false -> {
+                tmp[p] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, p + 1u64)
+            }
+        }
+    }
+
+    machine copy_rev(buf: @mutable [u8], pos: u64, tmp: @[u8], cnt: u64, i: u64) -> u64
+        requires pos <= buf.length && tmp.length == 24u64 && cnt <= 24u64 && i <= cnt
+        ensures result <= buf.length
+        terminates by cnt - i
+        reaches none {
+        transition i < cnt {
+            false -> pos,
+            true -> match pos < buf.length {
+                true -> { buf[pos] = tmp[cnt - 1u64 - i]; copy_rev(buf, pos + 1u64, tmp, cnt, i + 1u64) },
+                false -> pos
+            }
+        }
+    }
+}
+
+machine fill_crs(crs: @mutable [f64], n: u64, inv_n: f64, x: u64)
+    requires crs.length == n && x <= n
+    terminates by n - x
+    reaches none {
+    transition x < n {
+        false -> {},
+        true -> {
+            crs[x] = |float_ops|::F64::from_u64(x) * inv_n - 1.5;
+            fill_crs(crs, n, inv_n, x + 1u64)
+        }
+    }
+}
+
+// Fast Mandelbrot: exact cardioid + period-2 bulb early accept, 2-iteration unrolled
+// escape check, and direct 8-pixel byte writes into a pre-sized output slice.
+machine eval_pixel(cr: f64, ci: f64, ci2: f64) -> u64
+    reaches none {
+    let cm: f64 = cr - 0.25;
+    let q: f64 = cm * cm + ci2;
+    let cp: f64 = cr + 1.0;
+    transition q * (q + cm) < 0.25 * ci2 - 0.000000000001 || (cp * cp + ci2) < 0.062499999999 {
+        true -> 1u64,
+        false -> pixel_bit_fast(cr, ci, cr, ci, 25u64)
+    }
+}
+
+machine pixel_bit_fast(cr: f64, ci: f64, zr0: f64, zi0: f64, rem_pairs: u64) -> u64
+    terminates by rem_pairs
+    reaches none {
+    transition rem_pairs == 0u64 {
+        true -> 1u64,
+        false -> {
+            let tr0: f64 = zr0 * zr0;
+            let ti0: f64 = zi0 * zi0;
+            transition tr0 + ti0 > 4.0 {
+                true -> 0u64,
+                false -> {
+                    let zi1: f64 = (zr0 + zr0) * zi0 + ci;
+                    let zr1: f64 = tr0 - ti0 + cr;
+                    let tr1: f64 = zr1 * zr1;
+                    let ti1: f64 = zi1 * zi1;
+                    transition tr1 + ti1 > 4.0 {
+                        true -> 0u64,
+                        false -> pixel_bit_fast(cr, ci, tr1 - ti1 + cr, (zr1 + zr1) * zi1 + ci, rem_pairs - 1u64)
+                    }
+                }
+            }
+        }
+    }
+}
+
+machine render_row_fast(
+    crs: @[f64],
+    out: @mutable [u8],
+    out_pos: u64,
+    n: u64,
+    ci: f64,
+    ci2: f64,
+    x: u64
+) -> u64
+    requires crs.length == n && x <= n && out_pos <= out.length
+    ensures result <= out.length
+    terminates by n - x
+    reaches none {
+    transition n >= 8u64 && x <= n - 8u64 {
+        true -> {
+            let b0: u64 = eval_pixel(crs[x], ci, ci2);
+            let b1: u64 = eval_pixel(crs[x + 1u64], ci, ci2);
+            let b2: u64 = eval_pixel(crs[x + 2u64], ci, ci2);
+            let b3: u64 = eval_pixel(crs[x + 3u64], ci, ci2);
+            let b4: u64 = eval_pixel(crs[x + 4u64], ci, ci2);
+            let b5: u64 = eval_pixel(crs[x + 5u64], ci, ci2);
+            let b6: u64 = eval_pixel(crs[x + 6u64], ci, ci2);
+            let b7: u64 = eval_pixel(crs[x + 7u64], ci, ci2);
+            let byte_val: u64 = (b0 <<% 7u64) | (b1 <<% 6u64) | (b2 <<% 5u64) | (b3 <<% 4u64)
+                | (b4 <<% 3u64) | (b5 <<% 2u64) | (b6 <<% 1u64) | b7;
+            let next_pos: u64 = match out_pos < out.length {
+                true -> {
+                    out[out_pos] = |numeric|::narrow_u64_to_u8_wrapping(byte_val);
+                    out_pos + 1u64
+                },
+                false -> out_pos
+            };
+            render_row_fast(crs, out, next_pos, n, ci, ci2, x + 8u64)
+        },
+        false -> {
+            transition x < n {
+                false -> out_pos,
+                true -> {
+                    let tail_rem: u64 = n - x;
+                    let acc: u64 = render_tail(crs, n, ci, ci2, x, 0u64);
+                    let shift: u64 = match tail_rem < 8u64 { true -> 8u64 - tail_rem, false -> 0u64 };
+                    let padded: u64 = acc <<% shift;
+                    match out_pos < out.length {
+                        true -> {
+                            out[out_pos] = |numeric|::narrow_u64_to_u8_wrapping(padded);
+                            out_pos + 1u64
+                        },
+                        false -> out_pos
+                    }
+                }
+            }
+        }
+    }
+
+    machine render_tail(crs: @[f64], n: u64, ci: f64, ci2: f64, x: u64, acc: u64) -> u64
+        requires crs.length == n && x <= n
+        terminates by n - x
+        reaches none {
+        transition x < n {
+            false -> acc,
+            true -> {
+                let bit: u64 = eval_pixel(crs[x], ci, ci2);
+                render_tail(crs, n, ci, ci2, x + 1u64, (acc <<% 1u64) | bit)
+            }
+        }
+    }
+}
+
+machine render_rows_fast(
+    crs: @[f64],
+    out: @mutable [u8],
+    out_pos: u64,
+    n: u64,
+    inv_n: f64,
+    y: u64
+) -> u64
+    requires crs.length == n && y <= n && out_pos <= out.length
+    ensures result <= out.length
+    terminates by n - y
+    reaches none {
+    transition y < n {
+        false -> out_pos,
+        true -> {
+            let ci: f64 = |float_ops|::F64::from_u64(y) * inv_n - 1.0;
+            let np: u64 = render_row_fast(crs, out, out_pos, n, ci, ci * ci, 0u64);
+            render_rows_fast(crs, out, np, n, inv_n, y + 1u64)
+        }
+    }
+}
+
+machine run_mandelbrot(
+    crs: @mutable |db|::DynamicBuffer<f64>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    n: u64
+)
+    reaches |streams|::StandardOutput + |vm|::OsPageMemory {
+    let row_bytes: u64 = (n +% 7u64) >>% 3u64;
+    let total_cap: u64 = n *% row_bytes +% 64u64;
+    let ok_c: bool8 = |db|::resize_zeroed_in_place::<f64>(crs, n);
+    let ok_o: bool8 = |db|::resize_zeroed_in_place::<u8>(out, total_cap);
+    transition ok_c && ok_o && n > 0u64 {
+        false -> {},
+        true -> {
+            let inv_n: f64 = 2.0 / |float_ops|::F64::from_u64(n);
+            let cs: @mutable [f64] = |db|::as_mut_slice::<f64>(crs);
+            let os: @mutable [u8] = |db|::as_mut_slice::<u8>(out);
+            transition cs.length == n && os.length == total_cap && os.length >= 4u64 {
+                false -> {},
+                true -> {
+                    fill_crs(cs, n, inv_n, 0u64);
+                    os[0] = 80u8;
+                    os[1] = 52u8;
+                    os[2] = 10u8;
+                    let p0: u64 = write_u64(os, 3u64, n);
+                    let p1: u64 = match p0 < os.length { true -> { os[p0] = 32u8; p0 + 1u64 }, false -> p0 };
+                    let p2: u64 = write_u64(os, p1, n);
+                    let p3: u64 = match p2 < os.length { true -> { os[p2] = 10u8; p2 + 1u64 }, false -> p2 };
+                    let final_len: u64 = render_rows_fast(@cs[..], os, p3, n, inv_n, 0u64);
+                    _ = |console|::Console::write_stdout_bytes(@os[0..final_len]);
+                }
+            }
+        }
+    }
+}
+
+public machine main()
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = read_arg_u64(200u64);
+    let alloc_n: u64 = match n == 0u64 { true -> 1u64, false -> n };
+    match |db|::allocate::<f64>(alloc_n) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as crs_buf } -> {
+            mutable crs: |db|::DynamicBuffer<f64> = move crs_buf;
+            let est: u64 = n *% ((n +% 7u64) >>% 3u64) +% 64u64;
+            match |db|::allocate::<u8>(est) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<f64>(move crs); },
+                |db|::CreateOutcome::Ok { buffer as out_buf } -> {
+                    mutable out: |db|::DynamicBuffer<u8> = move out_buf;
+                    run_mandelbrot(@mutable crs, @mutable out, n);
+                    |db|::release::<u8>(move out);
+                    |db|::release::<f64>(move crs);
+                }
+            }
+        }
+    }
+}

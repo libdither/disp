@@ -1,0 +1,8 @@
+entry = "main.omg"
+sources = ["main.omg"]
+tracks = ["tuned"]
+variant = "fast"
+badges = []
+backends = ["omega"]
+profiles = ["opt"]
+is_verified_source = false

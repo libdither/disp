@@ -1,0 +1,5 @@
+entry = "../verified/main.disp"
+sources = ["../verified/main.disp", "../verified/impl.disp"]
+tracks = ["strict-algo"]
+badges = []
+raw_disp_mode = false

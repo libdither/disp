@@ -1,0 +1,86 @@
+val n = case CommandLine.arguments () of [] => 1000 | s::_ => Option.valOf (Int.fromString s);
+val plus = Double.+;
+val minus = Double.-;
+val p = Double.*;
+val dv = Double./;
+val real = Double.fromInt;
+val z0 = real 0;
+fun sq x = p x x;
+
+fun f s = Option.valOf (Double.fromString s);
+val pi = f "3.141592653589793";
+val sm = p (real 4) (sq pi);
+val yr = f "365.24";
+val dt = f "0.01";
+val half = f "0.5";
+fun planet x y z vx vy vz m =
+ (f x, f y, f z, p yr (f vx),
+ p yr (f vy), p yr (f vz), p sm (f m));
+val ps = [
+ planet "4.84143144246472090" "-1.16032004402742839" "-1.03622044471123109e-1"
+  "1.66007664274403694e-3" "7.69901118419740425e-3" "-6.90460016972063023e-5" "9.54791938424326609e-4",
+ planet "8.34336671824457987" "4.12479856412430479" "-4.03523417114321381e-1"
+  "-2.76742510726862411e-3" "4.99852801234917238e-3" "2.30417297573763929e-5" "2.85885980666130812e-4",
+ planet "1.28943695621391310e1" "-1.51111514016986312e1" "-2.23307578892655734e-1"
+  "2.96460137564761618e-3" "2.37847173959480950e-3" "-2.96589568540237556e-5" "4.36624404335156298e-5",
+ planet "1.53796971148509165e1" "-2.59193146099879641e1" "1.79258772950371181e-1"
+  "2.68067772490389322e-3" "1.62824170038242295e-3" "-9.51592254519715870e-5" "5.15138902046611451e-5"];
+fun mom (_,_,_,u,v,w,m) (a,b,c) =
+ (plus a (p u m), plus b (p v m), plus c (p w m));
+val (px,py,pz) = List.foldl mom (z0,z0,z0) ps;
+fun off p = dv (minus z0 p) sm;
+val sun = (z0,z0,z0,off px,off py,off pz,sm);
+fun len x y z = plus (plus (sq x) (sq y)) (sq z);
+
+fun en bodies =
+ let
+  fun sum xs tot =
+   case xs of [] => tot
+   | (x,y,z,u,v,w,m)::rest =>
+    let
+     fun pe (a,b,c,_,_,_,mass) e =
+      minus e (dv (p m mass) (Double.sqrt (len (minus x a) (minus y b) (minus z c))))
+     val ke = p (p half m) (len u v w)
+    in sum rest (List.foldl pe (plus tot ke) rest) end
+ in sum bodies z0 end;
+
+fun fixed x =
+ let
+  val bt = Word64.toInt (Double.toWord (Double.abs x))
+  val un = exp 2 52
+  val sc = exp 2 (1075 - bt div un)
+  val num = (un + bt mod un) * 1000000000
+  val q = num div sc
+  val r = 2 * (num mod sc)
+  val y = if r > sc orelse (r = sc andalso odd q) then q+1 else q
+  val frac = Int.toString (1000000000 + y mod 1000000000)
+ in
+  (if Double.< x z0 then "-" else "") ^ Int.toString (y div 1000000000) ^
+  "." ^ String.substring frac 1 9 ^ "\n"
+ end;
+
+fun move (x,y,z,u,v,w,m) =
+ (plus x (p dt u), plus y (p dt v), plus z (p dt w), u,v,w,m);
+
+fun push (x,y,z,u,v,w,m) (a,b,c,r,s,t,h) =
+ let
+  val dx = minus x a
+  val dy = minus y b
+  val dz = minus z c
+  val d2 = len dx dy dz
+  val mag = dv dt (p d2 (Double.sqrt d2))
+  fun k d mass = p (p d mass) mag
+ in
+  ((x,y,z,minus u (k dx h),minus v (k dy h),minus w (k dz h),m),
+  (a,b,c,plus r (k dx m),plus s (k dy m),plus t (k dz m),h))
+ end;
+
+fun step xs =
+ case xs of [] => []
+ | x::ys =>
+  let fun pair y (a,l) = let val (b,c) = push a y in (b,c::l) end
+    val (z,l) = List.foldl pair (x,[]) ys
+  in move z :: step (List.rev l) end;
+val start = sun::ps;
+print (fixed (en start));
+print (fixed (en (funpow step n start)));

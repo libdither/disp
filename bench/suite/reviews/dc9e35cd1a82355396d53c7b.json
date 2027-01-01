@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:blood:blood:opt:tuned:fast",
+  "p_defect": 0.28,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.28,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 44,
+      "summary": "Preallocates a flat Vec<Node> pool once per depth and reuses it across all iterations without declaring the 'arena' badge (manifest has badges = [])."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 19,
+      "summary": "allocate(depth) uses 1u64 << (depth + 1), which reserves one unused trailing slot and traps on shift_out_of_bounds for depth >= 63 (unreachable in practice due to memory)."
+    }
+  ],
+  "rationale": "The flat heap-indexed tree builder and recursive counter are memory-safe and produce exact node counts (left = 2*index + 1 >= 1 distinguishes internal nodes from leaves cleanly). However, reusing a single preallocated Vec<Node> pool across all iterations of a depth without an 'arena' badge under-reports the optimization compared with other tuned/fast arena submissions in the suite.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "9b1bce0404039f111a4965d5f72f76f2ea336dc9f3746a77be03f0f38fec3f38"
+}

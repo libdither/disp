@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1]."
+    }
+  ],
+  "rationale": "Exact tail-recursive Gibbons unbounded spigot using CakeML's built-in arbitrary-precision int (zero external libgmp C-FFI), exact 10-digit line grouping with ASCII space right-padding on partial final lines, and safe empty output for N <= 0. Only minor edge case is unchecked CLI argument parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "8eaab747ebf4bef9a7b022dbcf7ea591e9d8b24f469e70043c2d0bd1ec8051b4"
+}

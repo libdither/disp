@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The direct key map and doubly linked list remain consistent on first insertion, head hits, tail promotion and full-cache slot reuse. Eviction clears the old mapping before promotion. The masked operation stream, wrapping state and hash products, and final head-to-tail fold agree with the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "1c11a145d8c0d264e79bb5e9377db4cd7725f36ac1deb05907bb3d735b36a4f3"
+}

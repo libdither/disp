@@ -1,0 +1,26 @@
+val n = case CommandLine.arguments () of [] => 7 | s::_ => Option.valOf (Int.fromString s);
+val p = Array.tabulate n id;
+val c = Array.array n 0;
+val g = Array.sub;
+val put = Array.update;
+fun next r = if r>=n then False else
+  let val x = g p 0
+      fun move i = if i=r then put p i x
+        else (put p i (g p (i+1)); move (i+1))
+  in move 0;
+     if g c r=r then (put c r 0; next (r+1))
+     else (put c r (g c r+1); True)
+  end;
+fun flip xs a = case xs of
+    [] => a | 0::_ => a
+  | k::_ => flip (List.rev (List.take xs (k+1)) @ List.drop xs (k+1)) (a+1);
+val s = Int.toString;
+fun go i a b =
+  let val f = flip (List.tabulate n (g p)) 0
+      val x = a+i*f
+      val y = max b f
+  in if next 1 then go (~i) x y
+     else print ((if x<0 then "-" else "") ^ s (Int.abs x) ^
+                 "\nPfannkuchen(" ^ s n ^ ") = " ^ s y ^ "\n")
+  end;
+go 1 0 0;

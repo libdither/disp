@@ -1,0 +1,98 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as sa;
+use {omega}/language/core/numeric/numeric_conversion.omg as nc;
+use {omega}/language/core/math/math.omg;
+use {omega}/language/core/float/float.omg;
+use {omega}/language/core/float/float_operations.omg as fo;
+
+const SM: f64 = 4.0 * 3.141592653589793 * 3.141592653589793;
+const DY: f64 = 365.24;
+data B [copy] { x: f64; y: f64; z: f64; vx: f64; vy: f64; vz: f64; m: f64; }
+machine p64(b: @[u8], i: u64, a: u64) -> u64 requires i <= b.length terminates by b.length - i reaches none {
+    transition i < b.length { false -> a, true -> { let c: u8 = b[i]; transition c >= 48u8 && c <= 57u8 { true -> p64(b, i + 1u64, a *% 10u64 +% |nc|::widen_u8_to_u64(c - 48u8)), false -> a } } }
+}
+machine arg(d: u64) -> u64 reaches |sa|::ProcessArguments {
+    mutable b: [u8; 32];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable b[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 32u64 { true -> p64(@b[0..length], 0u64, 0u64), false -> d },
+        _ -> d
+    }
+}
+machine ini(bs: @mutable [B]) requires bs.length == 5u64 reaches none {
+    bs[0] = B { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, m: SM };
+    bs[1] = B { x: 4.84143144246472090, y: -1.16032004402742839, z: -0.103622044471123109, vx: 0.00166007664274403694 * DY, vy: 0.00769901118419740425 * DY, vz: -0.0000690460016972063023 * DY, m: 0.000954791938424326609 * SM };
+    bs[2] = B { x: 8.34336671824457987, y: 4.12479856412430479, z: -0.403523417114321381, vx: -0.00276742510726862411 * DY, vy: 0.00499852801234917238 * DY, vz: 0.0000230417297573763929 * DY, m: 0.000285885980666130812 * SM };
+    bs[3] = B { x: 12.8943695621391310, y: -15.1111514016986312, z: -0.223307578892655734, vx: 0.00296460137564761618 * DY, vy: 0.00237847173959480950 * DY, vz: -0.0000296589568540237556 * DY, m: 0.0000436624404335156298 * SM };
+    bs[4] = B { x: 15.3796971148509165, y: -25.9193146099879641, z: 0.179258772950371181, vx: 0.00268067772490389322 * DY, vy: 0.00162824170038242295 * DY, vz: -0.0000951592254519715870 * DY, m: 0.0000515138902046611451 * SM };
+    off(bs, 0u64, 0.0, 0.0, 0.0);
+    machine off(bs: @mutable [B], i: u64, px: f64, py: f64, pz: f64) requires bs.length == 5u64 && i <= 5u64 terminates by 5u64 - i reaches none {
+        transition i < 5u64 {
+            false -> { bs[0].vx = (0.0 - px) / SM; bs[0].vy = (0.0 - py) / SM; bs[0].vz = (0.0 - pz) / SM; },
+            true -> { let b: B = bs[i]; off(bs, i + 1u64, px + b.vx * b.m, py + b.vy * b.m, pz + b.vz * b.m) }
+        }
+    }
+}
+machine en(bs: @[B], i: u64, e: f64) -> f64 requires bs.length == 5u64 && i <= 5u64 terminates by 5u64 - i reaches none {
+    transition i < 5u64 { false -> e, true -> { let b: B = bs[i]; en(bs, i + 1u64, pe(bs, b, i + 1u64, e + 0.5 * b.m * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz))) } }
+    machine pe(bs: @[B], b: B, j: u64, e: f64) -> f64 requires bs.length == 5u64 && j <= 5u64 terminates by 5u64 - j reaches none {
+        transition j < 5u64 { false -> e, true -> { let c: B = bs[j]; let dx: f64 = b.x - c.x; let dy: f64 = b.y - c.y; let dz: f64 = b.z - c.z; pe(bs, b, j + 1u64, e - (b.m * c.m) / |math|::sqrt_f64(dx * dx + dy * dy + dz * dz)) } }
+    }
+}
+machine adv(bs: @mutable [B], r: u64) requires bs.length == 5u64 terminates by r reaches none {
+    transition r == 0u64 { true -> {}, false -> { o(bs, 0u64); mv(bs, 0u64); adv(bs, r - 1u64) } }
+    machine o(bs: @mutable [B], i: u64) requires bs.length == 5u64 && i <= 5u64 terminates by 5u64 - i reaches none {
+        transition i < 5u64 { false -> {}, true -> { k(bs, i, i + 1u64); o(bs, i + 1u64) } }
+    }
+    machine k(bs: @mutable [B], i: u64, j: u64) requires bs.length == 5u64 && i < 5u64 && j <= 5u64 terminates by 5u64 - j reaches none {
+        transition j < 5u64 {
+            false -> {},
+            true -> {
+                let dx: f64 = bs[i].x - bs[j].x; let dy: f64 = bs[i].y - bs[j].y; let dz: f64 = bs[i].z - bs[j].z;
+                let d2: f64 = dx * dx + dy * dy + dz * dz; let mg: f64 = 0.01 / (d2 * |math|::sqrt_f64(d2));
+                let bm: f64 = bs[i].m; let jm: f64 = bs[j].m;
+                bs[i].vx = bs[i].vx - (dx * jm) * mg; bs[i].vy = bs[i].vy - (dy * jm) * mg; bs[i].vz = bs[i].vz - (dz * jm) * mg;
+                bs[j].vx = bs[j].vx + (dx * bm) * mg; bs[j].vy = bs[j].vy + (dy * bm) * mg; bs[j].vz = bs[j].vz + (dz * bm) * mg;
+                k(bs, i, j + 1u64)
+            }
+        }
+    }
+    machine mv(bs: @mutable [B], i: u64) requires bs.length == 5u64 && i <= 5u64 terminates by 5u64 - i reaches none {
+        transition i < 5u64 { false -> {}, true -> { bs[i].x = bs[i].x + 0.01 * bs[i].vx; bs[i].y = bs[i].y + 0.01 * bs[i].vy; bs[i].z = bs[i].z + 0.01 * bs[i].vz; mv(bs, i + 1u64) } }
+    }
+}
+machine pf9(v: f64) reaches |sa|::StandardOutput {
+    let neg: bool8 = (|float|::to_bits(v) >>% 63u64) != 0u64;
+    let mg: f64 = |math|::abs_f64(v);
+    let ip0: u64 = tr(mg);
+    let sc: f64 = (mg - |fo|::F64::from_u64(ip0)) * 1000000000.0;
+    let q0: u64 = tr(sc);
+    let df: f64 = sc - |fo|::F64::from_u64(q0);
+    let q1: u64 = match df > 0.5 || (df == 0.5 && (q0 & 1u64) == 1u64) { true -> q0 +% 1u64, false -> q0 };
+    let ip: u64 = match q1 >= 1000000000u64 { true -> ip0 +% 1u64, false -> ip0 };
+    let fp: u64 = match q1 >= 1000000000u64 { true -> q1 -% 1000000000u64, false -> q1 };
+    mutable b: [u8; 32];
+    let p0: u64 = match neg { true -> { b[0] = 45u8; 1u64 }, false -> 0u64 };
+    let p1: u64 = pu(@mutable b[..], p0, ip);
+    let p2: u64 = match p1 < 32u64 { true -> { b[p1] = 46u8; p1 + 1u64 }, false -> p1 };
+    let p3: u64 = ff(@mutable b[..], p2, fp, 100000000u64, 9u64);
+    transition p3 <= 32u64 { true -> { |console|::Console::write_line(@b[0..p3]); }, false -> {} }
+    machine tr(x: f64) -> u64 reaches none { transition x == x && x > -1.0 && x < 18446744073709551616.0 { true -> |fo|::U64::from_f64(x), false -> 0u64 } }
+    machine pu(o: @mutable [u8], p: u64, x: u64) -> u64 requires p <= o.length ensures result <= o.length reaches none {
+        transition x == 0u64 { true -> { transition p < o.length { true -> { o[p] = 48u8; p + 1u64 }, false -> p } }, false -> { mutable t: [u8; 24]; let k: u64 = fr(@mutable t[..], x, 0u64); cr(o, p, @t[..], k, 0u64) } }
+        machine fr(t: @mutable [u8], x: u64, k: u64) -> u64 requires t.length == 24u64 && k <= 24u64 ensures result <= 24u64 terminates by 24u64 - k reaches none {
+            transition x == 0u64 || k == 24u64 { true -> k, false -> { t[k] = |nc|::narrow_u64_to_u8_wrapping(48u64 +% (x % 10u64)); fr(t, x / 10u64, k + 1u64) } }
+        }
+        machine cr(o: @mutable [u8], p: u64, t: @[u8], k: u64, i: u64) -> u64 requires p <= o.length && t.length == 24u64 && k <= 24u64 && i <= k ensures result <= o.length terminates by k - i reaches none {
+            transition i < k { false -> p, true -> { transition p < o.length { true -> { o[p] = t[k - 1u64 - i]; cr(o, p + 1u64, t, k, i + 1u64) }, false -> p } } }
+        }
+    }
+    machine ff(o: @mutable [u8], p: u64, x: u64, dv: u64, d: u64) -> u64 requires p <= o.length ensures result <= o.length terminates by d reaches none {
+        transition d == 0u64 || dv == 0u64 { true -> p, false -> { let np: u64 = match p < o.length { true -> { o[p] = |nc|::narrow_u64_to_u8_wrapping(48u64 +% ((x / dv) % 10u64)); p + 1u64 }, false -> p }; ff(o, np, x % dv, dv / 10u64, d - 1u64) } }
+    }
+}
+public machine main() reaches |sa|::StandardOutput + |sa|::ProcessArguments {
+    let n: u64 = arg(1000u64);
+    mutable bs: [B; 5]; ini(@mutable bs[..]);
+    pf9(en(@bs[..], 0u64, 0.0)); adv(@mutable bs[..], n); pf9(en(@bs[..], 0u64, 0.0));
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:omega:omega:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [],
+  "rationale": "Calls `Console::write_line(\"Hello world!\")` directly, emitting the exact 13 bytes `Hello world!\\n`, ignoring CLI arguments, and declaring only `StandardOutput` authority. No semantic, memory, or edge-case defects exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "d0703e64e7f7e3c92e066b4bd28eee2919cd33572186590f3e070b150ee2b12f"
+}

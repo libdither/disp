@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+from stress_funcs_emitter import literal
 
 M64 = 0xFFFFFFFFFFFFFFFF
 COMBINE_C_NORMAL = 0x9E3779B97F4A7C15
@@ -32,6 +35,7 @@ def main() -> int:
     ap.add_argument("--funcs", type=int, required=True)
     ap.add_argument("--modules", type=int, default=4)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--seed", type=int, default=os.getenv("DISP_STRESS_SEED", "0"))
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
     args = ap.parse_args()
 
@@ -114,19 +118,19 @@ def main() -> int:
                 c_lines.append("Rec_0 lift_0(uint64_t seed) {")
                 c_lines.append("    NodeBase base0 = { seed, seed ^ (uint64_t)0x5555555555555555ULL };")
                 if is_bad:
-                    c_lines.append(f"    WrongRec bad = {{ combine(base0, (uint64_t){k}ULL) }};")
+                    c_lines.append(f"    WrongRec bad = {{ combine(base0, (uint64_t){literal(k, args.seed)}) }};")
                     c_lines.append("    return bad;")
                 else:
-                    c_lines.append(f"    Rec_0 out = {{ combine(base0, (uint64_t){k}ULL) }};")
+                    c_lines.append(f"    Rec_0 out = {{ combine(base0, (uint64_t){literal(k, args.seed)}) }};")
                     c_lines.append("    return out;")
                 c_lines.extend(["}", ""])
             else:
                 c_lines.append(f"Rec_{i} lift_{i}(Rec_{i - 1} prev) {{")
                 if is_bad:
-                    c_lines.append(f"    WrongRec bad = {{ combine(prev.inner, (uint64_t){k}ULL) }};")
+                    c_lines.append(f"    WrongRec bad = {{ combine(prev.inner, (uint64_t){literal(k, args.seed)}) }};")
                     c_lines.append("    return bad;")
                 else:
-                    c_lines.append(f"    Rec_{i} out = {{ combine(prev.inner, (uint64_t){k}ULL) }};")
+                    c_lines.append(f"    Rec_{i} out = {{ combine(prev.inner, (uint64_t){literal(k, args.seed)}) }};")
                     c_lines.append("    return out;")
                 c_lines.extend(["}", ""])
 

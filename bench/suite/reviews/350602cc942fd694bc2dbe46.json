@@ -1,0 +1,49 @@
+{
+  "case_id": "merkletrees:omega:omega:verified:verified",
+  "verdict": "likely_buggy",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 203,
+      "summary": "verify_tree has no postcondition tying its result to the constructed nodes or hashes. The Nat identities at lines 56 and 76 and projection at line 100 establish neither that relation nor traversal termination."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 360,
+      "summary": "At depth 32 the root index is 2^33\u22122. Narrowing to u32 selects leaf 2^32\u22122, so verification returns 1 while the printed hash comes from the true root."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 178,
+      "summary": "At depth 32 internal links can collide with the NONE sentinel or wrap into the leaf range. Slice guards cannot detect these valid-looking low indices."
+    },
+    {
+      "category": "edge_cases",
+      "line": 122,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The Nat recurrences and record projection are independent of the executed tree. No explicit proof escape was found. At depth 32 the driver itself exhibits the missing index invariant.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "dd99d6256923d4ad351d05122093d7a6b243143ae0052fe522ad7d359a080b68"
+}

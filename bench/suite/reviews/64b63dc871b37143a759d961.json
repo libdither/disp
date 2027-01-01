@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:rattle:rattle:verified:verified",
+  "p_defect": 0.975,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.975
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 116,
+      "summary": "The complement specification reads an arbitrary supplied table. Even an identity table would satisfy the lookup theorem, so it does not establish the required DNA mapping constructed at lines 28\u201345."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 48,
+      "summary": "The unconfined flush and input driver compose the helpers without proving one complement per byte, section boundaries, header preservation, 60-column wrapping or final output."
+    }
+  ],
+  "rationale": "The executed reverse and complement calls are linked to their contracts. The question mark in get_elem?-eq-get_or belongs to a lemma name, and the write suffixes propagate I/O errors. The runtime scanner handles empty input, CRLF and CR, but those behaviors lack a corresponding theorem.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "a1270b957edcf977219f81dbe75872913832a2b3a41def52253b245e0eb0db1a"
+}

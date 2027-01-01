@@ -1,0 +1,10 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.rs"
+find = "valid_merkle(*node) ==> cnt as nat == node_count(*node) && cnt >= 1,"
+replace = "valid_merkle(*node) ==> cnt as nat == node_count(*node) + 1 && cnt >= 1,"

@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:c:gcc:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 20,
+      "summary": "`atoi(argv[1])` parses empty or non-numeric arguments as `0` (returning exit code 1) and invokes UB if `argv[1]` overflows `int`, while line 21 imposes an extra upper cap `n > 10000000` (which also guards `3*n+2` against 32-bit `int` overflow)."
+    }
+  ],
+  "rationale": "The C implementation faithfully executes the acyclic single-edit DeltaBlue owner-path reversals, plan extraction/reuse, stay restoration, and all five edit schedules with exact `int64_t` checksum accumulation. Buffer allocations (`offset+1` for `value`/`owner`, `n` for `plan`) stay strictly in bounds for every `1 <= n <= 10000000`, all allocations are checked and freed, and only minor CLI parsing/cap edge cases remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "69fdd5ac953e9b3be973a3278f0dc6a26b90cb72ccec038ee64e9376237fd755"
+}

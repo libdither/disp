@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:blood:blood:opt:strict-algo",
+  "p_defect": 0.055,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.054,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "For N=2147483649 and i=j=2147483648, k is 2^32. The checked k*(k+1) exceeds u64 before halving even though the final denominator fits."
+    }
+  ],
+  "rationale": "Four passes per iteration implement both normal-matrix products on disjoint buffers. The reciprocal is rounded before multiplication, accumulation order is preserved and the output rounds ties to even. Only an extremely large matrix reaches the integer product limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "d1347c7ceac0f888f952ec5a24837b2ed7ae03485620832674876bcdfbf8298c"
+}

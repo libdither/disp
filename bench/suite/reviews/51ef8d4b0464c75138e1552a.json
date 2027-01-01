@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:blood:blood:opt:tuned:fast",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The five copied bodies have exactly the oracle's initial binary64 fields, and all ten distinct pairs are kicked in lexicographic order. Each drift follows the last use of that position, and all five bodies are written back even for zero steps. The mass product precedes multiplication by mag and both energies round ties to even at nine places.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "00493b8f96363fce53ebe70a6c6b54ab3fc528b41b00a921d59beddd8e55c4f7"
+}

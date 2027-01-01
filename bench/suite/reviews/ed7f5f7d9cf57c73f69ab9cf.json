@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:verus:verus:verified:verified",
+  "p_defect": 0.28,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.1,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.5
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 334,
+      "summary": "`fannkuch(n)` only ensures `n <= 1 ==> res.0 == 0 && res.1 == 0`; for `n >= 2` it proves panic-freedom and termination, but proves no functional postcondition on `(checksum, max_flips)` nor that all `n!` distinct permutations are visited."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 325,
+      "summary": "`count_flips` uses `flips.wrapping_add(1)` with `if flips < 0 { flips = 1; }` (lines 325-328), and `fannkuch` uses `wrapping_add`/`wrapping_sub` for `checksum` and `perm_idx` (lines 381-385) instead of proving non-overflow."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 165,
+      "summary": "`lemma_reverse_involution` is a dead standalone lemma not called by any proof or exec function."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 469,
+      "summary": "Unverified `main()` passes parsed `n: usize` directly to `fannkuch(n)` without checking its `requires n < usize::MAX` precondition (line 335)."
+    }
+  ],
+  "rationale": "Zero `assume`/`admit`/`external_body`/`unsafe`, and genuinely proves permutation preservation and termination of both flip and enumeration loops on the executed runtime code. However, `fannkuch` lacks any functional postcondition for `n >= 2`, uses wrapping-arithmetic workarounds to discharge overflow obligations, and includes an unused involution lemma.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "41f279033cb9a77b764163db1c6e7d5566182f8c54eea8e002829e19beaad698"
+}

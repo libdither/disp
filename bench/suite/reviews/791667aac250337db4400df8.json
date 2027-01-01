@@ -1,0 +1,37 @@
+{
+  "case_id": "revcomp:omega:omega:verified:verified",
+  "p_defect": 0.25,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.34
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 106,
+      "summary": "No proof escapes (`sorry`/`axiom`), and `comp_byte` (32-entry IUB spec) + `line_chunk_len` (`1..60`) are executed directly, but `theorem_rev_concat_len` (lines 106-110) is a disconnected Peano `Nat` `add_comm` lemma unlinked to reversal."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 168,
+      "summary": "`init_comp` (line 124) does not prove a postcondition `lut[i] == comp_byte(i)`, and `flush_seq`/`fill_rev_comp`/`process_input` (lines 168-274) lack functional postconditions proving reversal ordering, CRLF/CR stripping, or verbatim header preservation; `read_all_stdin` (`terminates?`) and OOM/I/O errors remain unverified."
+    }
+  ],
+  "rationale": "Stronger than most verified peers: the complete 32-entry `comp_byte` contract, its 15-base involution theorem, and 60-col `line_chunk_len` are directly executed with zero proof escapes and exact CRLF/CR/empty-stdin parity. However, `theorem_rev_concat_len` is disconnected and reversal/parsing/I/O end-to-end correctness remains unproved.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "revcomp",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "35b63db6ff02b8acf2a6592edb00227d14d6dd8635c533a8caf1efd5b9c9f0fb"
+}

@@ -1,0 +1,4 @@
+entry = "main.disp"
+sources = ["main.disp"]
+tracks = ["strict-algo"]
+badges = []

@@ -1,0 +1,31 @@
+val n = case CommandLine.arguments () of [] => 10 | s::_ => Option.valOf (Int.fromString s);
+val word = Word64.fromInt;
+val int = Word64.toInt;
+val xor = Word64.xorb;
+fun hex x n digits =
+  if n = 0 then String.implode digits
+  else hex (Word64.>> x (word 4)) (n-1)
+           (String.sub "0123456789abcdef" (int x mod 16)::digits);
+
+fun scramble x k factor = word (int (xor x (Word64.>> x (word k))) * factor);
+fun mix x =
+  let val a = scramble x 30 0xbf58476d1ce4e5b9
+      val b = scramble a 27 0x94d049bb133111eb
+  in xor b (Word64.>> b (word 31)) end;
+datatype tree = Leaf Word64.word | Node Word64.word tree tree;
+fun hash t = case t of Leaf h => h | Node h _ _ => h;
+fun combine l r =
+  mix (xor (xor (hash l) (Word64.ror (hash r) (word 47))) (word 0xd1b54a32d192ed03));
+fun build depth i =
+  if depth = 0 then Leaf (mix (xor (word i) (word 0x9e3779b97f4a7c15))) else
+  let val l = build (depth-1) (2*i)
+      val r = build (depth-1) (2*i+1)
+  in Node (combine l r) l r end;
+fun verify t =
+  case t of Leaf _ => 1
+  | Node h l r =>
+    let val a = verify l
+        val b = verify r
+    in if a = 0 orelse b = 0 orelse h <> combine l r then 0 else 1+a+b end;
+val root = build n 0;
+print (hex (hash root) 16 [] ^ " " ^ Int.toString (verify root) ^ "\n");

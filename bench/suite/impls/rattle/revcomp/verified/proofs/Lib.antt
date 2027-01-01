@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.bench.crate.needs use complement-returns-goal
+from native.List use get_elem?-eq-get_or
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub complement-returns {𝓁} : complement-returns-goal {𝓁}
+complement-returns known = grind (get_elem?-eq-get_or known.args.table.now 0 {n = known.args.byte})

@@ -1,0 +1,10 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.rs"
+find = "perm1[0] != 0 ==> flips >= 1,"
+replace = "perm1[0] != 0 ==> flips >= 2,"

@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 3,
+      "summary": "Uses a flat int array (filters) scanned sequentially by stage index rather than linked stage records or chained closures, though CakeML lacks native coroutines and this executes the exact un-short-circuited daisy-chain divisibility pipeline without a sqrt shortcut."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception if argv[1] is empty, whitespace-padded, or non-numeric."
+    }
+  ],
+  "rationale": "Tail-recursive daisy-chain prime filter using arbitrary-precision CakeML integers (no overflow on large primes) and safe handling of N <= 0 via max 0 n and count >= n. Minor notes are representing the filter arena as a flat int array instead of stage closures/records and unchecked CLI argument parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "ab92be06e57ea1feef50b1c9699b75061de76bfda402428fe7b2807c40cb7cac"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:omega:omega:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 221,
+      "summary": "`print_f64_9` scales `rem * 1000000000.0` in `f64` before half-to-even rounding (lines 221-227), risking 1-digit drift only within ~1e-16 of an exact `x.xxxxxxxxx5` midpoint; all 10 unrolled pairs preserve exact `(dx * m) * mag` left-associativity and lexicographic order, and badges `[]` are honest."
+    }
+  ],
+  "rationale": "Fully unrolled 10-pair Structure-of-Arrays integrator preserves exact lexicographic pair order, exact `(dx * mass) * mag` left-associativity, and exact energy evaluation order, with honest empty badges. Only the custom `print_f64_9` scaling carries a minor double-rounding edge case.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "fce12872089976a43fcc7d9c5067dcedc6c86074dc6d772f21f1c41244f4ac8a"
+}

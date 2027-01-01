@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:node:node:opt:strict-algo",
+  "p_defect": 0.17,
+  "confidence": 0.965,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "At N=2^32 the final one-based class 2^32 would be stored as zero in Uint32Array, colliding with the sentinel. Engines with smaller typed-array limits may reject the 2N+1 text allocation first."
+    }
+  ],
+  "rationale": "Math.imul and the unsigned shifts implement the recurrence, and the hash products stay below the binary64 exact integer limit at suite sizes. The stable sort, padded Kasai scan and independent row checks handle N=1 and repeated symbols. The rank representation limits larger inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "9fd9d209cdb7bd535013a13f717bb732f6b7ab473d185b767009374a723ab840"
+}

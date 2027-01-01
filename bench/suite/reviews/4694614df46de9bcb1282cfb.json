@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of falling back to default 1000."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 52,
+      "summary": "fixed computes scale = exp 2 (1075 - bits div unit) assuming a normal finite double with |x| < 2^52 (and adds the implicit leading bit even for 0.0/subnormals); safe for nbody solar-system energies (~-0.169), though not a general %.9f formatter."
+    }
+  ],
+  "rationale": "All 28 planetary constants match oracle.py bit-for-bit, 4*(pi*pi) equals (4*pi)*pi exactly in IEEE-754 because 4 is a power of two, impulse uses exact left-associative (d * mass) * mag without FMA, and fixed implements exact binary64 significand scaling with round-half-to-even. Handles N = 0 and N < 0 safely without hanging.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "9b76c01ddde3233ea7b1881878d088a3107a94c3f4682341d64e2837d55a0d90"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "For out-of-spec `N = 0`, `2.0 / 0.0` yields `inf` and emits an empty `P4\\n0 0\\n` header instead of trapping like the Python oracle's `ZeroDivisionError`; all `N >= 1` match the oracle bit-for-bit."
+    }
+  ],
+  "rationale": "Scalar IEEE-754 f64 Mandelbrot iteration matches the oracle's exact 50-step escape check and MSB-first zero-padded PBM packing across both multiple-of-8 and non-multiple-of-8 widths. Rattle `theorem` + `verdict -O3` preserves strict IEEE-754 semantics and memory safety.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "54b678065c4b979e45ba90dfa3bf53b0b3c652acb742bb6bfe1e6d01efc8371c"
+}

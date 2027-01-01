@@ -1,0 +1,49 @@
+{
+  "case_id": "binarytrees:verus:verus:verified:verified",
+  "p_defect": 0.25,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.4
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 212,
+      "summary": "`run_binarytrees` omits any postcondition on `results.2` (`rows`) and its depth loop (lines 231-243) has no invariant over `rows`, leaving the depth-sweep schedule and row contents unverified at the top-level contract."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 258,
+      "summary": "Unverified `main()` passes arbitrary CLI `n: u32` to `run_binarytrees(n)` without enforcing its `requires n <= 29` precondition (line 213), allowing unverified/overflowing behavior for N >= 30."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 224,
+      "summary": "`stretch_tree` remains live until `run_binarytrees` returns instead of being dropped before allocating `long_lived_tree` (line 227), slightly deviating from the spec's drop-before-long-lived lifecycle."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 72,
+      "summary": "`lemma_tree_size_pos` is an unused standalone proof lemma."
+    }
+  ],
+  "rationale": "Zero `assume`/`admit`/`external_body`/`unsafe`, and core kernels (`make_tree`, `check_tree`, `compute_pow2`, `sum_trees_at_depth`) are genuinely verified and executed at runtime with exact oracle output. However, `run_binarytrees` leaves the `rows` vector completely unspecified in its postcondition and `main()` fails to guard its `n <= 29` precondition.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "e86c886ad10eaf5f7fb590816b7a779a99e8f2bf1367fdbbe52474f66ad6e870"
+}

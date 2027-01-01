@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.035,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.032,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 8,
+      "summary": "At N=23 the stretch tree alone needs roughly 384 MiB of branch blocks before traversal, beyond the 192 MiB active heap."
+    }
+  ],
+  "rationale": "Each application of the accumulator function builds and checks another tree, and the retained tree is checked last. The iteration count and formatting match even for N below six. The compact code uses ordinary scalar library operations.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "7ab881f8bbd0fa38d3c8777adafde587035ac247702f14d10f774702ec04a113"
+}

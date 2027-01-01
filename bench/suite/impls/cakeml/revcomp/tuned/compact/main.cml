@@ -1,0 +1,22 @@
+val input = TextIO.inputAll (TextIO.openStdIn ());
+val size = String.size input;
+val at = String.sub input;
+fun nl c = c = #"\n" orelse c = #"\r";
+fun stop i =
+  if i = size then i
+  else if at i = #"\r" andalso i+1 < size andalso at (i+1) = #"\n" then i+2
+  else if nl (at i) then i+1 else stop (i+1);
+val bases = "ABCDGHKMNRSTUVWYabcdghkmnrstuvwy";
+val pairs = "TVGHCDMKNYSAABWRTVGHCDMKNYSAABWR";
+fun comp c =
+  case String.findi (fn x => x = c) 0 bases of
+    None => c
+  | Some i => String.sub pairs i;
+fun emit l = if l=[] then () else
+  (print (String.implode (List.take l 60) ^ "\n"); emit (List.drop l 60));
+fun read i l =
+  if i=size then emit l
+  else if at i = #">" andalso (i=0 orelse nl (at (i-1))) then
+    let val j = stop i in emit l; print (String.substring input i (j-i)); read j [] end
+  else read (i+1) (if nl (at i) then l else comp (at i)::l);
+read 0 [];

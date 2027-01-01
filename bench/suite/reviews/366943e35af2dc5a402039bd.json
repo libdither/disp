@@ -1,0 +1,43 @@
+{
+  "case_id": "fannkuchredux:omega:omega:opt:strict-algo",
+  "verdict": "likely_buggy",
+  "p_defect": 0.995,
+  "confidence": 0.995,
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.995,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 164,
+      "summary": "N=65 immediately returns a zero maximum. The first swap already requires a flip for every N \u2265 2, and the specification has no 64-element limit."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 201,
+      "summary": "The signed checksum wraps modulo 2^64 with no bound establishing equivalence to the oracle's exact integer sum. Wrapping the index alone preserves parity."
+    },
+    {
+      "category": "edge_cases",
+      "line": 24,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "Within the fixed array limit, the carry schedule, prefix reversal and alternating signs reproduce the oracle, including the negative checksum for N=2. The oversized-input branch emits a provably false result.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "b4ce30fce749d5cb4870a08ec1ece7ad776e817596bebff855f7e186f8bc6a6f"
+}

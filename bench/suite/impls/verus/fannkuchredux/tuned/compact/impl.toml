@@ -1,0 +1,7 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["tuned"]
+variant = "compact"
+backends = ["verus"]
+profiles = ["opt"]
+badges = []

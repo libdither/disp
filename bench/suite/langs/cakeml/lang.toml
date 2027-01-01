@@ -1,0 +1,74 @@
+id = "cakeml"
+label = "CakeML"
+family = "functional"
+safety_tier = 2
+runtime_kind = "aot"
+source_extensions = [".cml"]
+nix_shell = "cakeml"
+stress_emitter = "stress_funcs_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_funcs_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = ['\bUnsafe\.', '\bRuntime\.customFFI', '\bSocketIO\.', '#\s*\(']
+idiomatic_safe_ban = ['\bUnsafe\.', '\bRuntime\.customFFI', '#\s*\(']
+allowed_shared_libs_strict = ['libc\.so', 'libm\.so', 'ld-linux', 'linux-vdso']
+allowed_shared_libs_idiomatic = ['libc\.so', 'libm\.so', 'ld-linux', 'linux-vdso']
+
+[assurance]
+memory_model = "gc"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "arbitrary-precision"
+race_freedom = "pure-or-verified"
+
+[backends.cakeml]
+label = "CakeML v3757"
+binary = "cake"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["cake", "--version"]
+cache_env = {}
+
+[backends.cakeml.assurance]
+compiler_verified = "mechanized"
+# Model estimate for the proof kernel and runtime glue. System tools remain trusted.
+tcb_loc = 5000
+speculative_jit = false
+known_miscompile_class = "verified"
+
+[backends.cakeml.profiles.check]
+kind = "check"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/cakeml/build_cakeml.py",
+    "--check", "--build-dir", "{build_dir}", "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/cakeml/build_cakeml.py",
+    "--check", "--build-dir", "{build_dir}", "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/cakeml/build_cakeml.py",
+    "--check", "--build-dir", "{build_dir}", "--", "{srcs}",
+]
+
+[backends.cakeml.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/cakeml/build_cakeml.py",
+    "--out", "{out}", "--build-dir", "{build_dir}", "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/cakeml/build_cakeml.py",
+    "--out", "{out}", "--build-dir", "{build_dir}", "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/cakeml/build_cakeml.py",
+    "--out", "{out}", "--build-dir", "{build_dir}", "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+env = { CML_HEAP_SIZE = "384", CML_STACK_SIZE = "64" }

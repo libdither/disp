@@ -1,0 +1,37 @@
+{
+  "case_id": "verify_lcp:node:node:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 72,
+      "summary": "Non-numeric `process.argv[2]` parses to `NaN` via `parseInt(arg, 10)`, allocating zero-length `Uint32Array`s and causing `if (classes === n) break` (L36) to loop infinitely (`0 === NaN` is always false)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 65,
+      "summary": "`total` accumulates in a 53-bit JS `Number` (exact for LCG DNA strings up to any RAM-reachable `n`; `hash` stays below `257 * 1e9 + n << 2^53`)."
+    }
+  ],
+  "rationale": "The Node.js suffix-array and Kasai implementation uses exact 32-bit LCG arithmetic (`(Math.imul(1664525, state) + 1013904223) >>> 0`), stable counting passes over `Uint32Array`, Kasai LCP, and the full linear verification pass. All numeric operations remain exact for positive `n` fitting in `Uint32Array` memory, with only a minor non-numeric CLI `NaN` infinite-loop edge case.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "9fd9d209cdb7bd535013a13f717bb732f6b7ab473d185b767009374a723ab840"
+}

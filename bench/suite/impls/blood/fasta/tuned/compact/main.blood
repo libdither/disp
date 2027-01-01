@@ -1,0 +1,34 @@
+namespace bench
+
+fn random(mut out: std.bytes.Bytes, n: u64, mut s: u64, b: [u8], p: [f64]) {
+  for i in 0..n {
+    s = (s * 3877 + 29573) % 139968
+    let r = s.to_f64() / 139968.0
+    let j = 0u64
+    while r >= p[j] {
+      r -= p[j]
+      j += 1
+    }
+    out.push_byte(b[j])
+    if i % 60 == 59 || i + 1 == n { out.push_byte(10) }
+  }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+  let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "1000")?
+  let alu = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+  let out = std.bytes.Bytes.with_capacity(11 * n + 100)
+  out.push_str(">ONE Homo sapiens alu\n")
+  for i in 0..(2 * n) {
+    out.push_byte(alu.byte(i % alu.len()))
+    if i % 60 == 59 || i + 1 == 2 * n { out.push_byte(10) }
+  }
+  let s = 42u64
+  out.push_str(">TWO IUB ambiguity codes\n")
+  random(mut out, 3 * n, mut s, "acgtBDHKMNRSVWY",
+    [0.27, 0.12, 0.12, 0.27, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02])
+  out.push_str(">THREE Homo sapiens frequency\n")
+  random(mut out, 5 * n, mut s, "acgt",
+    [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008])
+  std.sys.Stdio.write_out(out)?
+}

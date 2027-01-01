@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.038,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.035,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 75,
+      "summary": "The full AST remains live alongside the input. At 500,000 records even seven field pairs and their list cells per record plus the tag list cells require about 194.5 MiB, beyond a 192 MiB semispace."
+    }
+  ],
+  "rationale": "The generated grammar needs only unescaped strings and nonnegative integers, and each token has a delimiter before the end of the input. The parser restores insertion order, the walk excludes keys, and the program checks the serialization before hashing it with wrapping Word64 conversions. The supplied record counts are small enough for the materialized AST.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "50161e9a556084f4fd9360f5e42c75280fb7b2e63713d959b4f5176bcbfa2fa3"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:blood:blood:opt:tuned:fast",
+  "p_defect": 0.018,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.012,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The pool has one spare slot, children have positive indices, and every iteration overwrites all reachable nodes before the recursive traversal. Reusing a standard vector leaves the retained tree independent and needs no custom allocator badge. At N=62 the stretch allocation would shift by 64, beyond practical tree sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "9b1bce0404039f111a4965d5f72f76f2ea336dc9f3746a77be03f0f38fec3f38"
+}

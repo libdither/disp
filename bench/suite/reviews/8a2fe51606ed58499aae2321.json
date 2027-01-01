@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:verus:verus:opt:tuned:compact",
+  "p_defect": 0.11,
+  "confidence": 0.993,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.11,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 4,
+      "summary": "Multiplying before halving overflows usize for i=j=2147483648 on 64-bit targets, or i=j=32768 on 32-bit targets. The oracle computes the product as an unbounded integer."
+    }
+  ],
+  "rationale": "The transpose flag exchanges the correct indices, and the ordered iterator sums and final fold preserve scalar accumulation. The N=1 result and nine-place ties-to-even formatting match, with no undeclared optimization escape.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "8ec9497b271d0c3bc223ccb97cc50cfe4f0d3b078bdc555f1f6dc1a9028a551a"
+}

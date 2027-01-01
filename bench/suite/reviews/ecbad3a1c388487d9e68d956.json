@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:omega:omega:opt:strict-algo",
+  "p_defect": 0.7,
+  "confidence": 0.93,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.72,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 811,
+      "summary": "Mandatory spec Step 5 (`Verify S2 == S byte-for-byte (exit non-zero on mismatch)`) is completely omitted in `run_json_serde` (lines 805-823): `out_s` is never compared against `raw_s`, so any roundtrip or OOM corruption silently exits 0."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 39,
+      "summary": "`WalkRes.int_sum` uses signed wrapping `i64` (lines 39, 553, 819) instead of the spec's 64-bit unsigned sum, and `str_off`/`key_off`/`node_idx` use `u32` (lines 17-23, 212, 350), wrapping past 4 GiB JSON (~37M items)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 354,
+      "summary": "OOM failures from `push_in_place`/`extend_bytes_in_place` are silently discarded throughout generation, parsing, walking, and serialization; `scan_string` (line 227) omits `\\\"` escapes and `nd.key_len > 0` (line 638) cannot serialize empty keys (not triggered by the fixed schema)."
+    }
+  ],
+  "rationale": "Generates, parses into a flat-arena AST, walks, and re-serializes the exact compact JSON schema with matching FNV-1a hashing for normal `N`. However, it omits mandatory spec Step 5 (verifying `S2 == S` byte-for-byte and exiting non-zero on mismatch) and uses signed `i64` for `int_sum` plus `u32` string/node indices.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "13dbfa0dcc21499eaeffdb0684ac46ebb154fdd15dbd972ecda52bea04dca867"
+}

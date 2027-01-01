@@ -1,0 +1,4 @@
+entry = "main.c"
+sources = ["main.c"]
+tracks = ["strict-algo"]
+badges = []

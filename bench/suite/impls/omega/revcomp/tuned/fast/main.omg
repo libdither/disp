@@ -1,0 +1,288 @@
+use {system}/console/console.omg;
+use {system}/filesystem/filesystem.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/collections/slice.omg as slice_ops;
+
+machine init_comp(lut: @mutable [u8], i: u64)
+    requires lut.length == 256u64 && i <= 256u64
+    terminates by 256u64 - i
+    reaches none {
+    transition i < 256u64 {
+        false -> {
+            let src: @[u8] = "ABCDGHKMNRSTUVWYabcdghkmnrstuvwy";
+            let dst: @[u8] = "TVGHCDMKNYSAABWRTVGHCDMKNYSAABWR";
+            apply_pairs(lut, src, dst, 0u64);
+        },
+        true -> {
+            lut[i] = |numeric|::narrow_u64_to_u8_wrapping(i);
+            init_comp(lut, i + 1u64)
+        }
+    }
+
+    machine apply_pairs(lut: @mutable [u8], src: @[u8], dst: @[u8], k: u64)
+        requires lut.length == 256u64 && src.length == dst.length && k <= src.length
+        terminates by src.length - k
+        reaches none {
+        transition k < src.length {
+            false -> {},
+            true -> {
+                lut[|numeric|::widen_u8_to_u64(src[k])] = dst[k];
+                apply_pairs(lut, src, dst, k + 1u64)
+            }
+        }
+    }
+}
+
+machine read_all_stdin(dst: @mutable |db|::DynamicBuffer<u8>)
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |vm|::OsPageMemory {
+    mutable chunk: [u8; 65536];
+    blocks? read_loop(dst, @mutable chunk[..]);
+
+    machine read_loop(dst: @mutable |db|::DynamicBuffer<u8>, chunk: @mutable [u8])
+        requires chunk.length == 65536u64
+        terminates?
+        blocks?
+        reaches |streams|::StandardInput + |vm|::OsPageMemory {
+        match blocks? |console|::Console::read_stdin_bytes(chunk) {
+            |filesystem|::IoResult::Ok { count } -> {
+                transition count == 0u64 {
+                    true -> {},
+                    false -> {
+                        match count <= 65536u64 {
+                            true -> { _ = |db|::extend_bytes_in_place(dst, @chunk[0..count]); },
+                            false -> {}
+                        };
+                        blocks? read_loop(dst, chunk)
+                    }
+                }
+            },
+            |filesystem|::IoResult::Error { kind } -> {}
+        }
+    }
+}
+
+const MAX_BUF: u64 = 0x0000FFFFFFFFFFFFu64;
+
+// Fast direct-slice reverse-complement into pre-allocated output slice (zero per-line copies, 4x unrolled).
+machine emit_rev_direct(
+    seq: @[u8],
+    out: @mutable [u8],
+    out_len: u64,
+    out_pos: u64,
+    lut: @[u8],
+    rem: u64
+) -> u64
+    requires lut.length == 256u64 && rem <= seq.length && out.length == out_len && out_len <= MAX_BUF && out_pos <= out_len
+    ensures result <= out_len
+    terminates by rem
+    reaches none {
+    transition rem == 0u64 {
+        true -> out_pos,
+        false -> {
+            let take: u64 = match rem >= 60u64 { true -> 60u64, false -> rem };
+            transition take > 0u64 && take <= 60u64 && take <= rem {
+                false -> out_pos,
+                true -> {
+                    let nl: u64 = out_pos + take;
+                    transition nl < out_len {
+                        false -> out_pos,
+                        true -> {
+                            write_rev4(seq, out, lut, out_pos, nl, rem);
+                            out[nl] = 10u8;
+                            let next_pos: u64 = nl + 1u64;
+                            let next_rem: u64 = rem - take;
+                            transition out.length == out_len && next_pos <= out_len && next_rem <= seq.length {
+                                false -> out_pos,
+                                true -> emit_rev_direct(seq, out, out_len, next_pos, lut, next_rem)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine write_rev4(
+        s: @[u8],
+        out: @mutable [u8],
+        lut: @[u8],
+        p: u64,
+        end_pos: u64,
+        r: u64
+    )
+        requires lut.length == 256u64 && p <= end_pos && end_pos <= out.length && end_pos <= MAX_BUF && r >= end_pos - p && r <= s.length
+        terminates by end_pos - p
+        reaches none {
+        transition p + 4u64 <= end_pos {
+            true -> {
+                out[p] = lut[|numeric|::widen_u8_to_u64(s[r - 1u64])];
+                out[p + 1u64] = lut[|numeric|::widen_u8_to_u64(s[r - 2u64])];
+                out[p + 2u64] = lut[|numeric|::widen_u8_to_u64(s[r - 3u64])];
+                out[p + 3u64] = lut[|numeric|::widen_u8_to_u64(s[r - 4u64])];
+                write_rev4(s, out, lut, p + 4u64, end_pos, r - 4u64)
+            },
+            false -> {
+                transition p < end_pos {
+                    false -> {},
+                    true -> {
+                        out[p] = lut[|numeric|::widen_u8_to_u64(s[r - 1u64])];
+                        write_rev4(s, out, lut, p + 1u64, end_pos, r - 1u64)
+                    }
+                }
+            }
+        }
+    }
+}
+
+machine find_eol(data: @[u8], pos: u64) -> u64
+    requires pos <= data.length
+    ensures result >= pos && result <= data.length
+    terminates by data.length - pos
+    reaches none {
+    transition pos < data.length {
+        false -> pos,
+        true -> {
+            let b: u8 = data[pos];
+            transition b == 10u8 || b == 13u8 {
+                true -> pos,
+                false -> find_eol(data, pos + 1u64)
+            }
+        }
+    }
+}
+
+machine process_direct(
+    data: @[u8],
+    pos: u64,
+    seq: @mutable [u8],
+    seq_len: u64,
+    out: @mutable [u8],
+    out_len: u64,
+    out_pos: u64,
+    lut: @[u8]
+) -> u64
+    requires pos <= data.length && seq.length <= MAX_BUF && seq_len <= seq.length && out.length == out_len && out_len <= MAX_BUF && out_pos <= out_len && lut.length == 256u64
+    ensures result <= out_len
+    terminates by data.length - pos
+    reaches none {
+    transition pos < data.length {
+        false -> emit_rev_direct(@seq[0..seq_len], out, out_len, out_pos, lut, seq_len),
+        true -> {
+            let eol: u64 = find_eol(data, pos);
+            let next_pos: u64 = match eol < data.length {
+                false -> eol,
+                true -> match data[eol] == 13u8 {
+                    true -> match eol + 1u64 < data.length && data[eol + 1u64] == 10u8 {
+                        true -> eol + 2u64,
+                        false -> eol + 1u64
+                    },
+                    false -> eol + 1u64
+                }
+            };
+            transition data[pos] == 62u8 {
+                true -> {
+                    let op1: u64 = emit_rev_direct(@seq[0..seq_len], out, out_len, out_pos, lut, seq_len);
+                    let hlen: u64 = next_pos - pos;
+                    let op2: u64 = match hlen <= out_len - op1 {
+                        true -> {
+                            _ = |slice_ops|::copy_bytes_range(@data[pos..next_pos], out, 0u64, op1, hlen);
+                            op1 + hlen
+                        },
+                        false -> op1
+                    };
+                    process_direct(data, next_pos, seq, 0u64, out, out_len, op2, lut)
+                },
+                false -> {
+                    let llen: u64 = eol - pos;
+                    let next_sl: u64 = match llen > 0u64 && llen <= seq.length - seq_len {
+                        true -> {
+                            _ = |slice_ops|::copy_bytes_range(@data[pos..eol], seq, 0u64, seq_len, llen);
+                            seq_len + llen
+                        },
+                        false -> seq_len
+                    };
+                    process_direct(data, next_pos, seq, next_sl, out, out_len, out_pos, lut)
+                }
+            }
+        }
+    }
+}
+
+machine run_revcomp(
+    input: @|db|::DynamicBuffer<u8>,
+    seq: @mutable |db|::DynamicBuffer<u8>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    lut: @[u8]
+)
+    requires lut.length == 256u64
+    reaches |streams|::StandardOutput + |vm|::OsPageMemory {
+    let data: @[u8] = |db|::as_slice::<u8>(input);
+    let in_len: u64 = data.length;
+    transition in_len == 0u64 {
+        true -> {},
+        false -> {
+            let cap: u64 = in_len +% (in_len >>% 4u64) +% 128u64;
+            let ok1: bool8 = |db|::resize_zeroed_in_place::<u8>(seq, cap);
+            let ok2: bool8 = |db|::resize_zeroed_in_place::<u8>(out, cap);
+            transition ok1 && ok2 {
+                false -> {},
+                true -> {
+                    let ss: @mutable [u8] = |db|::as_mut_slice::<u8>(seq);
+                    let os: @mutable [u8] = |db|::as_mut_slice::<u8>(out);
+                    let olen: u64 = os.length;
+                    transition ss.length <= MAX_BUF && olen <= MAX_BUF {
+                        false -> {},
+                        true -> {
+                            let total_out: u64 = process_direct(data, 0u64, ss, 0u64, os, olen, 0u64, lut);
+                            match total_out > 0u64 {
+                                true -> { _ = |console|::Console::write_stdout_bytes(@os[0..total_out]); },
+                                false -> {}
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |streams|::StandardOutput + |vm|::OsPageMemory {
+    mutable lut: [u8; 256];
+    init_comp(@mutable lut[..], 0u64);
+    match |db|::allocate::<u8>(65536u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as in_buf } -> {
+            mutable input: |db|::DynamicBuffer<u8> = move in_buf;
+            blocks? read_all_stdin(@mutable input);
+            let in_len: u64 = |db|::len::<u8>(@input);
+            let cap: u64 = match in_len > 65536u64 { true -> in_len +% 4096u64, false -> 65536u64 };
+            match |db|::allocate::<u8>(cap) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move input); },
+                |db|::CreateOutcome::Ok { buffer as seq_buf } -> {
+                    mutable seq: |db|::DynamicBuffer<u8> = move seq_buf;
+                    match |db|::allocate::<u8>(cap) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<u8>(move seq);
+                            |db|::release::<u8>(move input);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as out_buf } -> {
+                            mutable out: |db|::DynamicBuffer<u8> = move out_buf;
+                            run_revcomp(@input, @mutable seq, @mutable out, @lut[..]);
+                            |db|::release::<u8>(move out);
+                            |db|::release::<u8>(move seq);
+                            |db|::release::<u8>(move input);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

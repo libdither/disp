@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:omega:omega:opt:tuned:fast",
+  "p_defect": 0.22,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.26,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 60,
+      "summary": "Inner loops compute `u[j] / F64::from_u64(denom)` (lines 60-61, 66, 94-95, 100) instead of the oracle's `(1.0 / denom) * u[j]`; in IEEE-754 `f64` these differ by up to 1 ULP per term (empirically 28 of 131 tested `N` in `1..500` yield a 1-ULP different final `f64`), risking a 9th-decimal rounding boundary mismatch under `compare_mode = \"exact\"`."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 149,
+      "summary": "`print_f64_9` carries the `rem * 1e9` double-rounding edge case (lines 149-152), triangular `d0` (lines 47, 81) wraps `u64` at `N >= 2^31 + 1`, and OOM exits 0 (line 258); badges `[]` are honest."
+    }
+  ],
+  "rationale": "The incremental triangular-denominator recurrence and 2-way unrolling are algebraically exact with honest empty badges, but replacing `(1.0 / denom) * u[j]` with `u[j] / denom` introduces 1-ULP IEEE-754 rounding drift against `oracle.py` on many `N`, creating a real risk of crossing a 9th-decimal formatting boundary under exact comparison.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "0823ec1f84016870b19d216f62a05bd9486e0568ba24018d27ab2742c6b741da"
+}

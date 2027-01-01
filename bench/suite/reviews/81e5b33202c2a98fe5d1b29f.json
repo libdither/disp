@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:verus:verus:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "Shift `1u64 << (m - d + 4)` and `m + 1` overflow only at unreachable depths (N >= 64 / u32::MAX); badges `[]` are honest (single-threaded, safe Rust)."
+    }
+  ],
+  "rationale": "Compact single-threaded safe Rust matching the oracle's exact tree construction, drop ordering, traversal counts, and output formatting. Empty badges are honest since no parallelism, arena, SIMD, or unsafe code is used.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "9cc44d093c60820ec8479580a2842ff38f111cb96819504d0e8c381af49cf1f2"
+}

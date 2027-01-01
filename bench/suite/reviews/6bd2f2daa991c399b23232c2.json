@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.019,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.016,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The scalar shortcut uses strict interior tests for the main cardioid and period-two bulb, with a conservative 1e-14 margin. Other points retain all 50 ordered escape checks, and skipped points retain zero squares and set the interior bit. No incorrect pixel or undeclared optimization escape was identified.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "0e76abf2278461af9ef4f71a8256622f33d864d3c9bcc30d9d1fd2bd1ef2b19e"
+}

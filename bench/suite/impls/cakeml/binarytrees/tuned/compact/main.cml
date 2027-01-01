@@ -1,0 +1,16 @@
+val n = case CommandLine.arguments () of [] => 10 | s::_ => Option.valOf (Int.fromString s);
+datatype t = L | B t t;
+fun b d = if d=0 then L else B (b (d-1)) (b (d-1));
+fun c x = case x of L => 1 | B l r => 1+c l+c r;
+val m = max 6 n;
+val s = Int.toString;
+fun p t d x = print (t ^ " of depth " ^ s d ^ "\t check: " ^ s x ^ "\n");
+p "stretch tree" (m+1) (c (b (m+1)));
+val t = b m;
+fun loop d = if d>m then () else
+  let val k = exp 2 (m-d+4) in
+    p (s k ^ "\t trees") d (funpow (fn a => a+c (b d)) k 0);
+    loop (d+2)
+  end;
+loop 4;
+p "long lived tree" m (c t);

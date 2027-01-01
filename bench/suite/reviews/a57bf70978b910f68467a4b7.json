@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The initial denominators are the triangular number plus one and, for untransposed rows, the row index. Successive differences start at i+1 or i+2 and increase by one, remaining exact for feasible vector sizes. The code retains reciprocal-then-multiply order, forward sums, ten pairs of applications and exact ties-to-even output rounding.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "f51e4d1567e91ae599a927e28276232722a909e4cd602635318687ebf1b4e35e"
+}

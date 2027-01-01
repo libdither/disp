@@ -1,0 +1,4 @@
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌
+
+abbrev pub next : ℕ → ℕ
+next s = (s * 3877 + 29573) % 139968

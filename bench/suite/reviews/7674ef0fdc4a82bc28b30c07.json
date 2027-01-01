@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:omega:omega:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 136,
+      "summary": "Node child indices are narrowed via `narrow_u64_to_u32_wrapping` (lines 136, 139); for `stretch_depth >= 31` (`N >= 30`, 2^32 - 1 nodes), indices wrap and collide with `NONE = 0xFFFFFFFFu32`, silently corrupting the tree."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 278,
+      "summary": "Wrapping arithmetic `1u64 <<% shift` (line 278), `depth +% 2u64` (line 286), and `max_depth +% 1u64` (line 300) silently wrap modulo 64/2^64 at `N >= 60` or `u64::MAX`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 137,
+      "summary": "OOM growth failures from `|db|::push_in_place` (lines 115-116, 137, 140, 143-144, 192, 217-218) and initial `allocate` failures (line 303) are silently discarded, producing truncated/wrong counts with exit status 0."
+    }
+  ],
+  "rationale": "Materializes explicit flat-pool binary tree nodes and traverses them iteratively in exact CLBG order with matching tab-separated formatting and linear buffer cleanup. Residual risks are `u32` node-index wraparound colliding with `NONE` at `N >= 30`, wrapping shifts at `N >= 60`, and silently ignored `DynamicBuffer` OOM failures.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "faa5377e33bedd8508b9a4f17b7ea482678b60a860d11aef9bc086f1c5e26209"
+}

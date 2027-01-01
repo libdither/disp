@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:go:go:opt:strict-algo",
+  "p_defect": 0.2,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 77,
+      "summary": "At N=429496381 the exact checksum is 9223372054028567200. Go int64 addition wraps to -9223372019680984416 with no domain check, beyond the signed range and far above suite sizes."
+    }
+  ],
+  "rationale": "The saved stay precedes fanout, and each plan is reused in the correct direction before restoration. The checksum is exact throughout the representable signed domain. Beyond that domain the spec's signed result cannot encode the oracle's unbounded integer.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "55a65bb3e52b37d16e0350d16d48e6ce17e0e21b5ac5fe1a2fb6fe776a46ad44"
+}

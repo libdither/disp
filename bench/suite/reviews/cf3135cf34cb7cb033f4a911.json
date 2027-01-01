@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:blood:blood:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The 287 ALU bytes, both probability arrays and continuous seed match the oracle. Both cumulative sums exceed the largest possible seed fraction, and each section ends complete and partial lines exactly once. The 11*N+100 reserve can overflow only at sizes beyond addressable benchmark buffers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "4692abe6f4f0883e9a6530e3beeaff2365772cdd914af07bd5784e86af0c1bac"
+}

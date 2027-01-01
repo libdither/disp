@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:disp:disp:verified:verified",
+  "p_defect": 0.985,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.985
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 180,
+      "summary": "The solve_lcp signature specifies only a byte-list transformation. The certificates at lines 41\u201352 prove symmetry and bound extraction for lcp_fits, leaving suffix ordering, exact common-prefix lengths and the printed aggregates without a correctness theorem. The boundary check alone does not establish equality of the preceding k symbols."
+    }
+  ],
+  "rationale": "The verified build shares the corrected first-rank branch and the same sound executable algorithm as the strict build. The checked helper is used by the runtime verifier, but its two lemmas do not establish that the driver computes the specified result. This finding concerns proof coverage only.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "cd87ad81267126d6d0118f00a1f94cbb3d8b163567e4aa18e047ec43177b4222"
+}

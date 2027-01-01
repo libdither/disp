@@ -1,0 +1,10 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.rs"
+find = "tree_size(*t) == pow2((depth as nat) + 1) - 1,"
+replace = "tree_size(*t) == pow2((depth as nat) + 1),"

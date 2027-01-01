@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:rattle:rattle:verified:verified",
+  "p_defect": 0.985,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.985
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 80,
+      "summary": "The put path has no invariant proving that prev[512] is a live least-recently-used key at capacity, or that unlinking and prepending preserve the cache abstraction. The helper contracts specify individual array edits."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 135,
+      "summary": "No traversal invariant proves that the chain terminates at 512, visits each live value once in MRU order and justifies the unwrap. The unconfined driver also lacks an output contract."
+    }
+  ],
+  "rationale": "The executed state, fold, unlink and prepend helpers match their AnTT arithmetic and list-update definitions. Those are local identities, and the caller must maintain the relationship between sentinel links, membership and recency. The driver appears consistent by inspection.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "lru",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "65b95c0a9c341a1c6b3253bf22a40fcf04501f7328fd94b18ba067e1d7eb1923"
+}

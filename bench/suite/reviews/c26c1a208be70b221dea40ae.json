@@ -1,0 +1,43 @@
+{
+  "case_id": "deltablue:disp:disp:opt:strict-algo",
+  "p_defect": 0.045,
+  "confidence": 0.88,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 65,
+      "summary": "Constraint values, inverse projection (`U64.div_u(sub(...), ...)`), and checksum formatting (`Bytes.u64_to_str` at L102) use unsigned 64-bit arithmetic rather than signed 64-bit; all values are non-negative and agree identically with signed 64-bit for all `1 <= n < 4.29e8`, diverging only above the unreachable signed overflow threshold."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 86,
+      "summary": "`change` hardcodes plan length `size` from `edit` (`n` for `0` or `>= scale`, else `1`) rather than tracking the count emitted by `redirect`, which is exact for the five specified edits but assumes this fixed network topology."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 109,
+      "summary": "`args.head` is passed directly to `Bytes.parse_u64` (L92) without guarding an empty string `\"\"`, whitespace, non-digits, or `n = 0`."
+    }
+  ],
+  "rationale": "The linear `WordBuf` layout (`value`, `owner`, `plan`, `stay`, `checksum` in `7*n+8` words) is disjoint and single-threaded, and every edit, reversal, fanout, and restoration matches the DeltaBlue spec and oracle for all positive `n` within memory. Remaining issues are minor: unsigned `U64` arithmetic instead of signed `i64`, hardcoded plan size for the fixed edit list, and unvalidated CLI input.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "a28626212af5760da373db0342a75a790363b4a2faf23fbe94ab267109c2be4e"
+}

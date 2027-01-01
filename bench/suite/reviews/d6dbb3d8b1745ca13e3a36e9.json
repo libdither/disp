@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:blood:blood:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Matches oracle.py operation-for-operation: computes A(i, j) = 1.0 / (k*(k+1)/2 + i + 1) first and then multiplies by src[j] with no FMA contraction, runs 10 A^T A iterations, and formats sqrt(uv / vv) via fmt_f64_fixed_ties_even(..., 9). Safe u64 indexing and integer arithmetic.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "d1347c7ceac0f888f952ec5a24837b2ed7ae03485620832674876bcdfbf8298c"
+}

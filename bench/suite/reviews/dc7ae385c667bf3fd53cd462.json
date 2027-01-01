@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:verus:verus:opt:tuned:par",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 37,
+      "summary": "8-lane unrolled loop continues iterating already-escaped lanes until all 8 exceed 4.0; an escaped lane can overflow to Inf/NaN, which keeps `tr[k] + ti[k] <= 4.0` false (correct output bit 0) because `|c| < 1.803 < 2` prevents re-entry, though `NaN > 4.0` disables the early break."
+    }
+  ],
+  "rationale": "Parallel row-chunked PBM renderer using disjoint `chunks_mut` slices, exact scalar IEEE-754 arithmetic, and honest `['par']` badge. Because `|c| <= sqrt(3.25) < 2`, escaped lanes diverge monotonically and cannot falsely re-enter `<= 4.0`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "03051d9a3ba081afb7546fe9c66c710058fcc7fd5998ab4d754a368582a7deea"
+}

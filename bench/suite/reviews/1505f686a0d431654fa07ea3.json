@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 62,
+      "summary": "Shift `1usize << (max_depth - depth + min_depth)` (and `max_depth + 1` on line 42) traps under checked arithmetic for N >= 64 / usize::MAX, though RAM is exhausted far earlier."
+    }
+  ],
+  "rationale": "Recursively constructs and traverses boxed binary trees in exact CLBG order, drops `stretch_tree` in an inner scope before allocating `long_lived_tree`, and matches exact tab-separated output formatting. Rattle `theorem` + `verdict -O3` eliminates memory UB and unsafe code, leaving only unreachable shift overflow at N >= 64.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "f2abc19cdd99731d9843ff52d0cddcab8f1b0c73cbfc8884fdba4ff9413ee42c"
+}

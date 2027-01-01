@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:rust:rustc:opt:strict-algo",
+  "p_defect": 0.22,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 81,
+      "summary": "For P=2^32 and N=P+6074001000, each i<N-P has the shorter prefix suffix i+P by generator periodicity. Its predecessor shares at least N-P-i characters, so the total is at least 18446744077037500500, exceeding 64-bit usize if memory permits."
+    }
+  ],
+  "rationale": "The explicit wrapping generator, separate rank snapshots and stable counting passes preserve the intended suffix order. Padding and saturating carry handle the singleton and suffix ends safely. The total has a finite usize limit even on the configured 64-bit targets.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "f538064e0aaf9c17256f00d89bdb7bf470ac48b683753b2e8e581b531ab30973"
+}

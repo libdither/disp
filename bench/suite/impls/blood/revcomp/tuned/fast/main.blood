@@ -1,0 +1,55 @@
+namespace bench
+
+fn flush(data: [u8], table: [u8], mut out: std.bytes.Bytes) {
+    let pos = data.len()
+    let column = 0u64
+    while pos > 0 {
+        pos -= 1
+        let c = data[pos]
+        if c == 13 || c == 10 { continue }
+        out.push_byte(table[c.to_u64()])
+        column += 1
+        if column == 60 {
+            out.push_byte(10)
+            column = 0
+        }
+    }
+    if column != 0 { out.push_byte(10) }
+}
+
+fn reverse(data: [u8]) -> std.bytes.Bytes {
+    let table = Vec.new<u8>()
+    for i in 0..256u64 { table.push(i.to_u8()) }
+    let bases = "ABCDGHKMNRSTUVWY"
+    let to = "TVGHCDMKNYSAABWR"
+    for i in 0..bases.len() {
+        let c = bases.byte(i).to_u64()
+        table[c] = to.byte(i)
+        table[c + 32] = to.byte(i)
+    }
+    let out = std.bytes.Bytes.with_capacity(data.len() + data.len() / 60 + 1)
+    let start = 0u64
+    let pos = 0u64
+    while pos < data.len() {
+        pos = std.bytes.find_byte(data, pos, data.len(), 62)
+        if pos == data.len() { break }
+        if pos > 0 && data[pos - 1] != 10 && data[pos - 1] != 13 {
+            pos += 1
+            continue
+        }
+        flush(data[start..pos], table, mut out)
+        let header = pos
+        while pos < data.len() && data[pos] != 10 && data[pos] != 13 { pos += 1 }
+        if pos < data.len() && data[pos] == 13 { pos += 1 }
+        if pos < data.len() && data[pos] == 10 { pos += 1 }
+        out.push_bytes(data[header..pos])
+        start = pos
+    }
+    flush(data[start..], table, mut out)
+    out
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    std.sys.Stdio.write_out(reverse(data))?
+}

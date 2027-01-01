@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of defaulting to 1000."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 51,
+      "summary": "fixed assumes a normal finite double with |x| < 2^52 (bits div 2^52 <= 1075); valid for all nbody solar-system energies (~-0.169), though non-general outside that range."
+    }
+  ],
+  "rationale": "Pure safe CakeML (badges=[] is honest) using a purely functional list fold that applies all (i, j) velocity updates in exact oracle order before moving body i (which never interacts again that step), preserving bit-identical IEEE-754 results and exact half-to-even %.9f formatting.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d73337b4fdc6295b5c20e2718bd32074be80b6637e0ccac023b08c16e07ff119"
+}

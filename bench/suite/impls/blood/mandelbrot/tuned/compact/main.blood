@@ -1,0 +1,34 @@
+namespace bench
+
+fn pixel(cr: f64, ci: f64) -> u8 {
+  let x = cr
+  let y = ci
+  for _ in 0..50u64 {
+    let a = x * x
+    let b = y * y
+    if a + b > 4.0 { return 0 }
+    y = (x + x) * y + ci
+    x = a - b + cr
+  }
+  1
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+  let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "200")?
+  let s = 2.0 / n.to_f64()
+  let out = std.bytes.Bytes.new()
+  out.push_str("P4\n$n $n\n")
+  for y in 0..n {
+    let ci = y.to_f64() * s - 1.0
+    for g in 0..((n + 7) / 8) {
+      let b = 0u8
+      for i in 0..8u64 {
+        let x = g * 8 + i
+        b = b << 1
+        if x < n { b = b | pixel(x.to_f64() * s - 1.5, ci) }
+      }
+      out.push_byte(b)
+    }
+  }
+  std.sys.Stdio.write_out(out)?
+}

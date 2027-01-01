@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:blood:blood:opt:strict-algo",
+  "p_defect": 0.065,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.064,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 43,
+      "summary": "The checked u64 numerator can overflow before division. For a THREE sequence of 370000000000000 ACGT bases, at least one count is at least 92500000000000, making 200000 times that count exceed u64.MAX."
+    }
+  ],
+  "rationale": "The extractor handles CR and LF, the tie scan retains the earliest unused key, and the percentage expression implements exact integer half-up rounding within range. The rolling masks use at most 36 bits and an invalid base suppresses hits until a full fresh window has arrived. The only identified numerical limit requires an exceptionally large input.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "34235a9bdae46e64f46f44f9f6fdeb795b2ef4a45a9df939cb6a1011606dd202"
+}

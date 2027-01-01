@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.11,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 6,
+      "summary": "Allocating seq and scratch at 1.5*size bytes each alongside raw holds 4*size live bytes; under lang.toml's fixed CML_HEAP_SIZE=384 MiB (~192 MiB live in CakeML's copying GC), inputs larger than ~48 MiB (just below CLBG's ~50.8 MiB fasta 5M input) exhaust the heap."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 81,
+      "summary": "span calls Word8Array.scanEq (i+1) n on every unmatched '<' (or '|'), causing O(N^2) worst-case runtime on adversarial inputs containing many unmatched '<' characters rather than strictly linear-time substitution."
+    }
+  ],
+  "rationale": "Accurately mirrors oracle.py's re.sub(r\">.*\\n|\\n\", \"\", text) (including unterminated '>' at EOF), counts all 9 case-insensitive 8-mers via a disjoint 65536-entry LUT with per-pattern non-overlapping allowed guards, and applies all 5 substitutions within the proven 1.5x worst-case buffer bound. The main risk is fixed-heap exhaustion around ~48 MiB stdin under the 384 MiB copying GC, plus quadratic worst-case scan behavior on unmatched '<' inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "453dc111be9f534eee1f61ea4adca8f914439b04d975b76494ee2008bd28e707"
+}

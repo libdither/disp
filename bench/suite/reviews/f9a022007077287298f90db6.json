@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.085,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.084,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 53,
+      "summary": "The checked u64 permutation count increments even when there are no flips. For N=21 the required 21! iterations exceed u64, although only parity is needed."
+    }
+  ],
+  "rationale": "Count resets before the next flip loop reproduce the oracle's prefix rotations, and swapping inward handles both odd and even prefixes. The only concrete limit identified is far beyond practical permutation workloads.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "ba7eb1ac290565d05a86410836773ccc701d1c29a6ccc9b37fa1e759e3720cc5"
+}

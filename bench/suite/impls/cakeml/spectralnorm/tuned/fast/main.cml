@@ -1,0 +1,48 @@
+val n = case CommandLine.arguments () of [] => 100 | s::_ => Option.valOf (Int.fromString s);
+val add = Double.+;
+val sub = Double.-;
+val mul = Double.*;
+val divide = Double./;
+val real = Double.fromInt;
+val zero = real 0;
+val one = real 1;
+(* Scale the exact significand before rounding to nearest, ties to even. *)
+fun fixed x =
+  let
+    val bits = Word64.toInt (Double.toWord (Double.abs x))
+    val unit = exp 2 52
+    val scale = exp 2 (1075 - bits div unit)
+    val num = (unit + bits mod unit) * 1000000000
+    val q = num div scale
+    val r = 2 * (num mod scale)
+    val y = if r > scale orelse (r = scale andalso odd q) then q+1 else q
+    val frac = Int.toString (1000000000 + y mod 1000000000)
+  in
+    (if Double.< x zero then "-" else "") ^ Int.toString (y div 1000000000) ^
+    "." ^ String.substring frac 1 9 ^ "\n"
+  end;
+
+(* Each row's denominator has constant second difference one. *)
+fun multiply transposed input =
+  let
+    fun row i =
+      let
+        fun sum j denom delta total =
+          if j = n then total
+          else sum (j+1) (add denom delta) (add delta one)
+                 (add total (mul (divide one denom) (Array.sub input j)))
+        val start = i*(i+1) div 2 + 1
+      in sum 0 (real (if transposed then start else start+i))
+               (real (if transposed then i+2 else i+1)) zero end
+  in Array.tabulate n row end;
+fun apply input = multiply True (multiply False input);
+
+fun dot u v = Array.foldli (fn i => fn x => fn acc =>
+  add acc (mul x (Array.sub v i))) zero u;
+fun iterate count u =
+  let val v = apply u
+      val next = apply v
+  in if count = 1 then print (fixed (Double.sqrt (divide (dot next v) (dot v v))))
+     else iterate (count-1) next
+  end;
+iterate 10 (Array.array n one);

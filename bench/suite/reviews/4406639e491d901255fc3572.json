@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:omega:omega:opt:tuned:compact",
+  "verdict": "clean",
+  "p_defect": 0.035,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 9,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The scalar recurrence uses the oracle coordinates, strict escape test and 50 checks. The streaming writer flushes before capacity, resets the bit count per row and pads the low bits. No explicit SIMD, foreign calls or other badge-requiring escape is present.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "ff4c28dfa423d11e912dd94a5656c139e7a9a962b2b688ad01917637e4aff47d"
+}

@@ -1,0 +1,12 @@
+val n = case CommandLine.arguments () of [] => 100 | s::_ => Option.valOf (Int.fromString s);
+
+val filters = Array.array (max 0 n) 0;
+fun sieve x count stage =
+  if count >= n then ()
+  else if stage = count then
+    (print (Int.toString x ^ "\n");
+     Array.update filters count x;
+     sieve (x+1) (count+1) 0)
+  else if x mod Array.sub filters stage = 0 then sieve (x+1) count 0
+  else sieve x count (stage+1);
+sieve 2 0 0;

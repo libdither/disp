@@ -1,0 +1,37 @@
+{
+  "case_id": "merkletrees:rattle:rattle:verified:verified",
+  "p_defect": 0.988,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.988
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 36,
+      "summary": "The build function has no contract relating depth and index to the stored tree, leaf salt, branch structure or root. Proving mix64 and node_hash alone leaves their inputs unconstrained by tree semantics."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 55,
+      "summary": "The verifier has no postcondition for mismatch propagation or the count 2^(D+1) \u2212 1. The unconfined driver at line 71 prints both results without proving their relation to D."
+    }
+  ],
+  "rationale": "The actual leaf and parent computations invoke the contracted mixing helpers, whose decimal constants agree with the hexadecimal code. The recursive construction and independent verification match the oracle by inspection. Their semantics are absent from the supplied AnTT specification.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "d5aef9d882d37c425d1b7105ebf57255c6fe0cf74423b498a8c50e7cb75b148f"
+}

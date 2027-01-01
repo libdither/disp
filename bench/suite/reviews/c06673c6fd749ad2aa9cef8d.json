@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:rust:rustc:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "`s.parse().unwrap()` panics on empty or non-numeric CLI arguments, `n = 0` is not rejected (`0 99 99 99`), and `i64` `checksum` wraps silently under `-C opt-level=2` at unreachable `n > 4.29e8` (L53)."
+    }
+  ],
+  "rationale": "The Rust implementation is completely memory-safe, matches the DeltaBlue owner-path reversal, plan reuse, stay restoration, and all five edit phases, and uses signed `i64` values and checksum as specified. All slice indices remain in bounds for every positive `n`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "0ffd719e99ec075a5182e49303292e3f932208ff580ca3e58aa4e0de323003cf"
+}

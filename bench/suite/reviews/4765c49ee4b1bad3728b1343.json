@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:blood:blood:opt:tuned:fast",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Unrolls the 5-body kick/drift loop over scalar locals in the exact (i, j) pair order of oracle.py with bit-identical initial constants, non-contracted left-associative f64 operations, and ties-to-even 9-decimal formatting. Empty badges are accurate for safe scalar unrolling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "00493b8f96363fce53ebe70a6c6b54ab3fc528b41b00a921d59beddd8e55c4f7"
+}

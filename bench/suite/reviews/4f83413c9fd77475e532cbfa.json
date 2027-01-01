@@ -1,0 +1,43 @@
+{
+  "case_id": "fannkuchredux:omega:omega:opt:tuned:fast",
+  "verdict": "likely_buggy",
+  "p_defect": 0.995,
+  "confidence": 0.995,
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.995,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 139,
+      "summary": "N=33 immediately returns a zero maximum. The first swap already requires a flip for every N \u2265 2, and the specification has no 32-element limit."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 176,
+      "summary": "The signed checksum wraps modulo 2^64 with no bound establishing equivalence to the oracle's exact integer sum. Wrapping the index alone preserves parity."
+    },
+    {
+      "category": "edge_cases",
+      "line": 20,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "Carrying the first element in k, reversing just the interior and recognizing one-flip cases preserves the schedule. These scalar shortcuts fit the empty badges. Larger inputs take the same path as N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "7cc814fb100b42aaef877285d15080815f9f7c876aa5098dbbc0db531331f708"
+}

@@ -1,0 +1,111 @@
+id = "rattle"
+label = "Rattle"
+family = "verified"
+safety_tier = 4
+runtime_kind = "aot"
+source_extensions = [".rs", ".rt", ".antt"]
+nix_shell = "rattle"
+stress_emitter = "stress_funcs_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_funcs_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = ['\bunsafe\b', '\bextern\b', '\basm\b', 'Prim\.Axiom', '\bSimd\b', 'std::thread']
+idiomatic_safe_ban = ['\bunsafe\b', '\bextern\b', '\basm\b', 'Prim\.Axiom']
+# An empty list disables the ELF audit. Match no library.
+allowed_shared_libs_strict = ["(?!)"]
+allowed_shared_libs_idiomatic = ["(?!)"]
+
+[assurance]
+memory_model = "ownership-affine"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "static-send-sync"
+
+[backends.rattle]
+label = "Rattle x86-64"
+binary = "rattle"
+arches = ["x86_64"]
+version_cmd = ["rattle", "--version"]
+
+[backends.rattle.assurance]
+compiler_verified = "mechanized"
+tcb_loc = 17238
+speculative_jit = false
+known_miscompile_class = "verified"
+
+[backends.rattle.profiles.check]
+kind = "check"
+unsafe = false
+ub_checks_enabled = "full"
+build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "check", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+multi_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "check", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+incr_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "check", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+
+[backends.rattle.profiles.dev]
+kind = "compile"
+unsafe = true
+ub_checks_enabled = "none"
+build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "dev", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+multi_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "dev", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+incr_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "dev", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+run_cmd = ["{out}"]
+
+[backends.rattle.profiles.opt]
+kind = "compile"
+unsafe = false
+ub_checks_enabled = "full"
+build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "opt", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+multi_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "opt", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+incr_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "opt", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+run_cmd = ["{out}"]
+
+[backends.rattle.profiles.verified]
+kind = "compile"
+requires_verified_source = true
+unsafe = false
+ub_checks_enabled = "full"
+build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "verified", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+multi_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "verified", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+incr_build_cmd = [
+    "python", "{repo_root}/bench/suite/langs/rattle/build_rattle.py",
+    "--profile", "verified", "--build-dir", "{build_dir}", "--out", "{out}", "{src}",
+]
+run_cmd = ["{out}"]

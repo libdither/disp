@@ -1,0 +1,47 @@
+namespace bench
+
+fn flips(p: [u64]) -> i64 {
+  let a = p.to_vec()
+  let n = 0i64
+  while a[0] != 0 {
+    let k = a[0]
+    for i in 0..((k + 1) / 2) {
+      a.swap(i, k - i)
+    }
+    n += 1
+  }
+  n
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+  let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "7")?
+  let p = Vec.new<u64>()
+  let c = Vec.new<u64>()
+  for i in 0..n {
+    p.push(i)
+    c.push(i + 1)
+  }
+  let sum = 0i64
+  let best = 0i64
+  let sign = 1i64
+  while n > 1 {
+    if p[0] != 0 {
+      let f = flips(p)
+      sum += sign * f
+      best = std.num.max(best, f)
+    }
+    sign = -sign
+    let r = 1u64
+    while r < n {
+      let x = p[0]
+      for i in 0..r { p[i] = p[i + 1] }
+      p[r] = x
+      c[r] -= 1
+      if c[r] != 0 { break }
+      c[r] = r + 1
+      r += 1
+    }
+    if r == n { break }
+  }
+  std.sys.Stdio.write_out("$sum\nPfannkuchen($n) = $best\n")?
+}

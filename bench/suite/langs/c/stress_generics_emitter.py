@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+from stress_funcs_emitter import literal
 
 M64 = 0xFFFFFFFFFFFFFFFF
 STEP_C_NORMAL = 0x94D049BB133111EB
@@ -35,6 +38,7 @@ def main() -> int:
     ap.add_argument("--funcs", type=int, required=True)
     ap.add_argument("--modules", type=int, default=4)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--seed", type=int, default=os.getenv("DISP_STRESS_SEED", "0"))
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
     args = ap.parse_args()
 
@@ -117,7 +121,7 @@ def main() -> int:
             extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
             salt = (i * SALT_MUL + SALT_ADD + extra) & M64
             c_lines.extend([
-                f"uint64_t salt_Tag_{i}(void) {{ return (uint64_t)0x{salt:016x}ULL; }}",
+                f"uint64_t salt_Tag_{i}(void) {{ return (uint64_t){literal(salt, args.seed, hex_format=True)}; }}",
                 f"DEFINE_STEP(Tag_{i})",
                 "",
             ])

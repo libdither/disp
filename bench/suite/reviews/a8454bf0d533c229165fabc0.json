@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.016,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 34,
+      "summary": "The two tables together allocate 64*N*ceil(N/4) bytes before the iterations. At N=32768 this is 16 GiB, so memory-limited runs can fail at sizes where the streaming implementations still fit."
+    }
+  ],
+  "rationale": "Four independent scalar sums retain ascending column order and only active rows are copied from the final block. The two packed tables correctly interchange the matrix indices, with no explicit SIMD. Their quadratic storage limits large runs even though the calculation and nine-place formatting agree.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "ff84eb3ac66d3d0385679ecba82182bb88142301e2d2c587ce85be11abb876c9"
+}

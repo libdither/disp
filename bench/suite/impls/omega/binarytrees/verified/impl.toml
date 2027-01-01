@@ -1,0 +1,11 @@
+entry = "main.omg"
+sources = ["main.omg"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.omg"
+find = """        theorem_check_make_plus_one(prev);
+        |nat|::add_comm(tree_nodes_nat(prev), |nat|::Nat::Succ { prev: tree_nodes_nat(prev) });"""
+replace = "        // mutated: dropped inductive proof citations"

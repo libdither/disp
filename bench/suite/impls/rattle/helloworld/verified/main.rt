@@ -1,0 +1,13 @@
+use std::io::{self, Write};
+
+#[total]
+fn greeting() -> &'static [u8]
+    ensures { result.now ≡ specs.greeting }
+{
+    b"Hello world!\n"
+}
+
+#[unconfined]
+fn main() {
+    io::stdout().write_all(greeting()).unwrap();
+}

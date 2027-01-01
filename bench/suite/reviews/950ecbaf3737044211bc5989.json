@@ -1,0 +1,49 @@
+{
+  "case_id": "spectralnorm:omega:omega:opt:tuned:fast",
+  "verdict": "minor_risk",
+  "p_defect": 0.39,
+  "confidence": 0.98,
+  "hazards": {
+    "spec_fidelity": 0.33,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.38,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 95,
+      "summary": "At N=2, first transpose row, j=1, the input is 0.5333333333333333. Dividing by 3 gives 0.17777777777777778 versus 0.17777777777777776 with the oracle's rounded reciprocal. Both matrix kernels use direct division."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 149,
+      "summary": "The binary64 value written as 1.2742200035 scales to a false tie and prints 1.274220004 instead of 1.274220003. This illustrates the formatter risk without establishing a reachable N."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "For row i=2^32 the initial triangular product wraps before the shift, although the halved value still fits u64."
+    },
+    {
+      "category": "edge_cases",
+      "line": 20,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The incremental denominators, odd tail and unrolled summation order are correct and scalar. Direct division changes intermediate rounding relative to the oracle, although a changed nine-place result has not been established.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "0823ec1f84016870b19d216f62a05bd9486e0568ba24018d27ab2742c6b741da"
+}

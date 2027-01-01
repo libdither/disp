@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:omega:omega:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 125,
+      "summary": "OOM failures from `push_in_place`/`resize_zeroed_in_place`/`extend_from_slice_in_place` (lines 68, 76, 125, 159, 162) are discarded; dropping a carry limb in `big_mul_u64` on OOM would corrupt limbs or cause `find_hi` (line 284) to loop indefinitely."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 434,
+      "summary": "`big_mul_u64` requires `m < 2^32`, so `k2 = 2*k + 1` (lines 412, 434-435) overflows only at `k >= 2^31` (computationally unreachable); `big_rev_sub_mul` (line 236) is unused dead code."
+    }
+  ],
+  "rationale": "Clean pure-Omega base-2^32 Gibbons spigot with exact signed-`acc` handling (avoiding `-0`), exact `d3 == d4` verification via `4*num + acc < (d3+1)*den`, and exact 10-digit space-padded `\\t:<count>` formatting including `N = 0` and partial final lines. Only silent OOM handling and unreachable `k >= 2^31` wraparound remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "c34f2ac70041c593b4fadae06940223c3888fa59866962419f2d96253a8e38a9"
+}

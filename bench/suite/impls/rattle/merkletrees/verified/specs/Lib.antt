@@ -1,0 +1,11 @@
+from Prim.Native.Nat use ℕ, bit_xor, ◌%◌, ◌*◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use rotate_left
+
+abbrev pub mix : ℕ → ℕ
+mix x =
+    let y = (bit_xor x (x / 2 ^ 30) * 13787848793156543929) % 2 ^ 64 in
+    let z = (bit_xor y (y / 2 ^ 27) * 10723151780598845931) % 2 ^ 64 in
+    bit_xor z (z / 2 ^ 31)
+
+abbrev pub parent : ℕ → ℕ → ℕ
+parent l r = mix (bit_xor (bit_xor l (rotate_left 64 r 17)) 15111065706836454659)

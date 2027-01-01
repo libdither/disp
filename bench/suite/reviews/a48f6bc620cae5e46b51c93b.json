@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:omega:omega:opt:tuned:fast",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 229,
+      "summary": "Pre-allocated capacity `in_len +% (in_len >>% 4u64) +% 128u64` (line 229) strictly bounds valid FASTA output expansion (`61/60 < 17/16`) up to `MAX_BUF = 2^48 - 1`, above which line 238 exits silently with empty stdout; stdin/stdout/OOM errors (lines 57, 64, 243, 261) are silently ignored. Badges `[]` are honest."
+    }
+  ],
+  "rationale": "Direct-slice 4x-unrolled reverse-complement (`write_rev4`) eliminates per-line copies while preserving exact CRLF/CR/empty-stdin behavior and safe bounds contracts, with honest empty badges. Pre-sized output capacity strictly covers maximum FASTA wrapping expansion for all tractable inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "e2c85fa076f2710bb818bdbe0358064aabda9d06ac34c5f7910503d162a50a1a"
+}

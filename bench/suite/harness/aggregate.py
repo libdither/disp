@@ -790,11 +790,59 @@ def _select_suite_cell(
     return hit
 
 
+def _compile_rss(cell: dict[str, Any] | None) -> float | None:
+    for key in ("cgroup_peak_mb", "peak_rss_mb"):
+        value = (cell or {}).get(key)
+        if _positive_finite(value):
+            return round(float(value), 3)
+    return None
+
+
+def _pmu_coverage(cell: dict[str, Any]) -> float | None:
+    pmu = cell.get("pmu_medians") or cell.get("pmu") or {}
+    coverage = (cell.get("ambiguity") or {}).get("pmu_min_coverage", cell.get("pmu_coverage"))
+    if coverage is None:
+        coverage = pmu.get("pmu_min_coverage")
+    if isinstance(coverage, (float, int)) and 0 <= coverage <= 1:
+        return float(coverage)
+    return None
+
+
+def _instruction_metrics(cell: dict[str, Any]) -> dict[str, float]:
+    coverage = _pmu_coverage(cell)
+    count = (cell.get("pmu_medians") or {}).get("instructions")
+    if coverage is None or coverage < PMU_RELIABLE_MIN_COV or not _positive_finite(count):
+        return {}
+    metrics = {"insM": round(count / 1e6, 6)}
+    comparison = _gcc_comparison(cell) or {}
+    baseline = comparison.get("pmu") or {}
+    base_cov = _pmu_coverage(comparison)
+    base_count = baseline.get("instructions")
+    if base_cov is not None and base_cov >= PMU_RELIABLE_MIN_COV and _positive_finite(base_count):
+        ratio = count / base_count
+        if _positive_finite(ratio):
+            metrics["insRatio"] = float(f"{ratio:.6g}")
+    return metrics
+
+
+def _resource_summary(points: list[dict[str, Any]]) -> dict[str, float]:
+    rss = [p["compileRssMb"] for p in points if _positive_finite(p.get("compileRssMb"))]
+    ratios = [p["insRatio"] for p in points if _positive_finite(p.get("insRatio"))]
+    result = {}
+    if rss:
+        result["compileRssMb"] = round(stats._median(rss), 3)
+    if ratios:
+        gm = math.exp(sum(math.log(r) for r in ratios) / len(ratios))
+        result["insRatio"] = float(f"{gm:.6g}")
+    return result
+
+
 def _build_suite_pareto(
     ordered_tasks: list[str],
     backend_meta: list[dict[str, Any]],
     p_rt: dict[tuple[str, str, str, str, str], dict[str, Any]],
     p_comp: dict[tuple[str, str, str, str, str], dict[str, Any]],
+    all_comp: dict[tuple[str, str, str, str, str], dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     pareto_raw: list[dict[str, Any]] = []
     n_total = len(ordered_tasks)
@@ -816,6 +864,7 @@ def _build_suite_pareto(
             ratios: list[float] = []
             comp_ratios: list[float] = []
             rss_vals: list[float] = []
+            resources = []
             verified_tasks = 0
             for t in ordered_tasks:
                 cc = _select_suite_cell(p_rt, t, lang, bkd, mode)
@@ -830,6 +879,8 @@ def _build_suite_pareto(
                 if cc.get("peak_rss_mb") is not None:
                     rss_vals.append(float(cc["peak_rss_mb"]))
                 comp = _select_suite_cell(p_comp, t, lang, bkd, mode)
+                memory = _select_suite_cell(all_comp or p_comp, t, lang, bkd, mode)
+                resources.append({"compileRssMb": _compile_rss(memory), **_instruction_metrics(cc)})
                 if comp and comp.get("median_ms"):
                     ccmp = comp.get("gcc_opt_compile_comparison")
                     if isinstance(ccmp, dict) and _positive_finite(ccmp.get("ratio")):
@@ -853,6 +904,7 @@ def _build_suite_pareto(
                     "safetyTier": bm["safetyTier"],
                     "nTasks": len(ratios),
                     "verifiedTasks": verified_tasks,
+                    **_resource_summary(resources),
                     "geomeanRatio": round(gm, 3),
                     "medianCompileMs": round(med_comp, 2) if med_comp is not None else None,
                     "medianRssMb": round(med_rss, 2) if med_rss is not None else None,
@@ -953,6 +1005,8 @@ def _build_suite_matrix_and_pmu(
                 if isinstance(vr_ci, list) and len(vr_ci) == 2
                 else None,
                 "compileMs": round(float(vcomp["median_ms"]), 1) if vcomp and vcomp.get("median_ms") else None,
+                "compileRssMb": _compile_rss(vcomp),
+                **_instruction_metrics(vc),
                 "rssMb": round(float(vc["peak_rss_mb"]), 2) if vc.get("peak_rss_mb") is not None else None,
                 "gzBytes": int(gz_v) if gz_v is not None else None,
                 "loc": int(loc_v) if loc_v is not None else None,
@@ -1004,6 +1058,8 @@ def _build_suite_matrix_and_pmu(
                 else None,
                 "pairedBaselineMs": round(float(paired_base), 2) if paired_base is not None else None,
                 "compileMs": round(float(comp["median_ms"]), 1) if comp and comp.get("median_ms") else None,
+                "compileRssMb": _compile_rss(comp),
+                **_instruction_metrics(cc),
                 "rssMb": round(float(cc["peak_rss_mb"]), 2) if cc.get("peak_rss_mb") is not None else None,
                 "gzBytes": int(gz_b) if gz_b is not None else None,
                 "loc": int(loc_n) if loc_n is not None else None,
@@ -1039,14 +1095,12 @@ def _build_suite_matrix_and_pmu(
             continue
         gcc_ms = float(dcmp["baseline_ms"])
         gp = dcmp.get("pmu") if isinstance(dcmp.get("pmu"), dict) else {}
-        g_cov = dcmp.get("pmu_coverage")
+        g_cov = _pmu_coverage(dcmp)
         dp = dc.get("pmu_medians") or {}
         d_amb = dc.get("ambiguity") or {}
-        d_cov = d_amb.get("pmu_min_coverage")
+        d_cov = _pmu_coverage(dc)
         cov_vals = [float(v) for v in (d_cov, g_cov) if v is not None]
         min_cov = min(cov_vals) if cov_vals else None
-        g_ins = float(gp.get("instructions") or 0)
-        d_ins = float(dp.get("instructions") or 0)
         t_ratio = float(dcmp["ratio"])
         pmu_disp_vs_gcc.append(
             {
@@ -1054,7 +1108,7 @@ def _build_suite_matrix_and_pmu(
                 "gccMs": round(float(gcc_ms), 2),
                 "dispMs": round(float(dc["median_ms"]), 2),
                 "timeRatio": round(t_ratio, 2),
-                "insRatio": round(d_ins / g_ins, 2) if (g_ins > 0 and d_ins > 0) else None,
+                **_instruction_metrics(dc),
                 "gccCycM": round(float(gp["cycles"]) / 1e6, 2) if gp.get("cycles") else None,
                 "dispCycM": round(float(dp["cycles"]) / 1e6, 2) if dp.get("cycles") else None,
                 "gccIpc": round(float(gp["ipc"]), 2) if gp.get("ipc") is not None else None,
@@ -1068,7 +1122,7 @@ def _build_suite_matrix_and_pmu(
                 "dispPmuCoverage": round(float(d_cov), 2) if d_cov is not None else None,
                 "gccPmuCoverage": round(float(g_cov), 2) if g_cov is not None else None,
                 "pmuCoverage": round(min_cov, 2) if min_cov is not None else None,
-                "pmuReliable": bool(min_cov is not None and min_cov >= PMU_RELIABLE_MIN_COV),
+                "pmuReliable": bool(len(cov_vals) == 2 and min_cov >= PMU_RELIABLE_MIN_COV),
                 "dominantSource": d_amb.get("dominant_source"),
             }
         )
@@ -1105,6 +1159,7 @@ def _build_suite_scale(
                     all_ns.append(min_n)
                 sizes_map[str(sn)] = {
                     "coldMs": round(float(cold[metric_key]), 1) if cold else None,
+                    "compileRssMb": _compile_rss(cold),
                     "incrUnchangedMs": round(float(unch[metric_key]), 1) if unch else None,
                     "incrLeafMs": round(float(leaf[metric_key]), 1) if leaf else None,
                     "incrSharedMs": round(float(shrd[metric_key]), 1) if shrd else None,
@@ -1119,6 +1174,7 @@ def _build_suite_scale(
                     "backend": bkd,
                     "profile": prof,
                     "sizes": sizes_map,
+                    **_resource_summary(list(sizes_map.values())),
                 }
             )
     scale_rows.sort(
@@ -1288,7 +1344,7 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     ]
 
     core_tasks = [t for t in ordered_tasks if not (t in all_tasks and getattr(all_tasks[t], "optional", False))]
-    pareto_raw = _build_suite_pareto(core_tasks or ordered_tasks, backend_meta, p_rt, p_comp_paired)
+    pareto_raw = _build_suite_pareto(core_tasks or ordered_tasks, backend_meta, p_rt, p_comp_paired, p_comp)
     runtime_matrix, pmu_disp_vs_gcc = _build_suite_matrix_and_pmu(
         ordered_tasks, backend_meta, all_tasks, p_rt, p_comp, p_jit, p_all_rt, p_all_comp, p_jit_by_cid
     )
@@ -1580,6 +1636,7 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
         prev_p = pmap.get(pid)
         ratios: list[float] = []
         rss_vals: list[float] = []
+        resources = []
         verified_tasks = 0
         for row in core_rows:
             chosen = None
@@ -1599,6 +1656,7 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
             if chosen is None:
                 continue
             ratios.append(float(chosen["ratio"]))
+            resources.append(chosen)
             if chosen.get("track") == "verified":
                 verified_tasks += 1
             if chosen.get("rssMb") is not None:
@@ -1618,6 +1676,7 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
                 "safetyTier": dp.get("safetyTier", prev_p.get("safetyTier") if prev_p else None),
                 "nTasks": len(ratios),
                 "verifiedTasks": verified_tasks,
+                **_resource_summary(resources),
                 "geomeanRatio": round(gm, 3),
                 "medianCompileMs": prev_p.get("medianCompileMs") if prev_p is not None else dp.get("medianCompileMs"),
                 "medianRssMb": round(stats._median(rss_vals), 2) if rss_vals else None,

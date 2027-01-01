@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:blood:blood:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "Short-circuits pixels strictly inside the main cardioid and period-2 bulb with a 1e-12 inward margin; mathematically sound and verified to yield 0 pixel differences against the 50-iteration oracle across grids up to N = 500."
+    }
+  ],
+  "rationale": "Analytic cardioid and period-2 bulb early acceptance with a conservative 1e-12 inward safety margin keeps all accepted orbits well inside the escape radius and matches the 50-iteration IEEE-754 oracle bit-for-bit. Empty badges are accurate for this safe scalar algorithmic optimization.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "99e8a578d31f26a805158652c95d287cf5c895f9fea0b62b9c01f310bce56d3c"
+}

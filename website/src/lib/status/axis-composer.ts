@@ -11,6 +11,8 @@ export type MetricId =
   | 'startup'
   | 'idleRam'
   | 'compileTime'
+  | 'compileRssMb'
+  | 'insRatio'
   | 'changeLocality'
   | 'webRps'
   | 'webTail'
@@ -18,7 +20,7 @@ export type MetricId =
   | 'tcbLoc'
   | 'assurance'
 
-export type PlotViewMode = '2d' | 'profile' | '3d'
+export type PlotViewMode = '2d' | 'profile' | '3d' | 'crossover'
 
 export interface MetricDef {
   id: MetricId
@@ -70,6 +72,8 @@ export const ALL_METRIC_IDS: MetricId[] = [
   'startup',
   'idleRam',
   'compileTime',
+  'compileRssMb',
+  'insRatio',
   'changeLocality',
   'webRps',
   'webTail',
@@ -164,6 +168,32 @@ export const METRIC_DEFS: Record<MetricId, MetricDef> = {
     unitHint: 'lower ms = faster cold compilation across 15 local runtime tasks',
     fmt: v => (v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(2)} s`),
     fmtTick: v => (v >= 1000 ? `${+(v / 1000).toFixed(1)}s` : `${Math.round(v)}ms`),
+  },
+  compileRssMb: {
+    id: 'compileRssMb',
+    label: 'Compile Peak RSS',
+    short: 'Comp RAM',
+    scale: 'log',
+    min: 10,
+    max: 8_000,
+    lowerBetter: true,
+    ticks: [16, 64, 256, 1024, 4096],
+    unitHint: 'lower MB = smaller peak compiler process-tree RSS',
+    fmt: v => (v < 10 ? `${v.toFixed(1)} MB` : v >= 1024 ? `${(v / 1024).toFixed(2)} GB` : `${Math.round(v)} MB`),
+    fmtTick: v => (v >= 1024 ? `${+(v / 1024).toFixed(1)}GB` : `${Math.round(v)}MB`),
+  },
+  insRatio: {
+    id: 'insRatio',
+    label: 'Retired Instructions',
+    short: 'Instr',
+    scale: 'log',
+    min: 0.5,
+    max: 500,
+    lowerBetter: true,
+    ticks: [0.5, 1, 3, 10, 30, 100, 300],
+    unitHint: 'lower × = fewer retired CPU instructions vs. GCC -O2 (hardware PMU)',
+    fmt: v => `${v < 10 ? v.toFixed(2) : v.toFixed(1)}×`,
+    fmtTick: v => `${v < 10 && !Number.isInteger(v) ? +v.toFixed(2) : Math.round(v)}×`,
   },
   changeLocality: {
     id: 'changeLocality',
@@ -389,6 +419,14 @@ export function readLangMetric(
     case 'compileTime': {
       const v = l.compileMs ?? l.qualities.compile?.rawValue ?? null
       return { raw: v, norm: normMinLog(v, 10, 30_000) }
+    }
+    case 'compileRssMb': {
+      const v = l.compileRssMb ?? null
+      return { raw: v, norm: normMinLog(v, 16, 4_096) }
+    }
+    case 'insRatio': {
+      const v = l.insRatio ?? null
+      return { raw: v, norm: normMinLog(v, 0.5, 100) }
     }
     case 'changeLocality': {
       const v = l.d6?.incrLeafMs ?? l.qualities.locality?.rawValue ?? null

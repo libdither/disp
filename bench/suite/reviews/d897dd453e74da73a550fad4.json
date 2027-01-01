@@ -1,0 +1,31 @@
+{
+  "case_id": "pidigits:verus:verus:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 319,
+      "summary": "`k: u32` and `k * 2 + 1` overflow `u32` at `k >= 2^31` (around 6.4e8 digits), which is computationally unreachable in O(N^2) spigot time."
+    }
+  ],
+  "rationale": "Pure-Rust base-2^32 `BigUint`/`SignedBigInt` Gibbons spigot with exact remainder-based `d3 == d4` extraction (`rem + num < den`) and `acc = 10*(rem - 3*num)` elimination, handling N=0 and partial-line space padding identically to the oracle without C-FFI.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "3deb64136eba53c2f216e33941363f73ba55e8d59215a638c4c8414ad8affe19"
+}

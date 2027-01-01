@@ -1,0 +1,37 @@
+{
+  "case_id": "verify_lcp:disp:disp:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.09,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 125,
+      "summary": "In `assign_ranks`, `let j := at_idx(b, sa(n), dec(r))` runs unconditionally at `r = 0`: `dec(0)` underflows `U64` to `2^64 - 1`, so `add(sa(n), dec(0))` wraps modulo `2^64` to index `n` and reads `text[n]` (the sentinel `0`) as `sa[-1]`. It avoids corrupting output only because `text[n] == 0`, `rank[0]`/`rank[span]` happen to be in bounds, and `U64.is_zero(r)` overrides `same` on L129."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 175,
+      "summary": "On verification failure `verify_rows` returns `\"invalid\"` (without trailing newline) and exits with status 0 instead of failing with a non-zero exit code; additionally, L10/L179 pass `args.head` directly to `Bytes.parse_u64` without guarding `\"\"`, whitespace, or `n = 0`."
+    }
+  ],
+  "rationale": "The prefix-doubling counting passes, Kasai LCP computation, linear verification pass, and rolling hash match the specification and oracle for all positive `n` with a clean disjoint `WordBuf` layout. However, `assign_ranks` (L125) performs an unconditional `U64` underflow `dec(0)` that wraps `sa(n) + (2^64 - 1)` to `text[n]` on every round's first element, relying accidentally on `text[n] == 0` and short-circuiting on L129.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "a7df1a7452ce1ea055dbc5e8b803ae14808f5e943cc37a3999c4a8b722b9788e"
+}

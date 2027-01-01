@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 50,
+      "summary": "`1 + lc + rc` in `verify` traps under checked `u64` addition only at unreachable `depth >= 64` (2^65 - 1 heap nodes)."
+    }
+  ],
+  "rationale": "Materializes the full `Box<Node>` binary Merkle tree before performing a separate verification traversal, matches every SplitMix/rotate/salt constant in exact wrapping 64-bit arithmetic, handles `depth = 0`, and formats `{:016x} {}` identically to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "dc00bc7878b0023332e4cee23f93e5007a4dbbeb5e3e26acd85d1eab422cd494"
+}

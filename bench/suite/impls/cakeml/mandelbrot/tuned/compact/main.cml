@@ -1,0 +1,24 @@
+val n = case CommandLine.arguments () of [] => 200 | s::_ => Option.valOf (Int.fromString s);
+val f = Double.fromInt;
+val p = Double.*;
+val a = Double.+;
+val s = Double.-;
+val d = Double./ (f 2) (f n);
+val h = Double./ (f 3) (f 2);
+val limit = f 4;
+fun bit i j =
+  let val u = s (p (f i) d) h
+      val v = s (p (f j) d) (f 1)
+      fun go k x y =
+        if k=0 then 1 else if Double.> (a (p x x) (p y y)) limit then 0
+        else go (k-1) (a (s (p x x) (p y y)) u) (a (p (a x x) y) v)
+  in go 50 u v end;
+val t = Int.toString n;
+print ("P4\n" ^ t ^ " " ^ t ^ "\n");
+fun row j =
+  let fun byte i =
+    let fun pack k b = if k=8 then Char.chr b else
+          pack (k+1) (2*b + (if 8*i+k<n then bit (8*i+k) j else 0))
+    in pack 0 0 end
+  in print (String.implode (List.tabulate ((n+7) div 8) byte)) end;
+List.app row (List.tabulate n id);

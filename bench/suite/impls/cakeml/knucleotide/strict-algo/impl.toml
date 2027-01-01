@@ -1,0 +1,5 @@
+entry = "main.cml"
+sources = ["main.cml"]
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false

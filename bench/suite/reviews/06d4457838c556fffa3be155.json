@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:blood:blood:opt:tuned:compact",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The swap range reverses exactly the first k+1 entries of the copied permutation. Prefix rotations use the same carry schedule as the oracle, and the i64 sign alternates on every visit including the identity. The N=1 guard avoids any rotation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "a4d09bad3698eabdada3a31975fd97c10cbddda52393ba9bbce6682b2795d129"
+}

@@ -1,0 +1,44 @@
+namespace bench
+
+fn comp(c: u8) -> u8 {
+  let a = "ABCDGHKMNRSTUVWY"
+  for i in 0..a.len() {
+    if (c | 32) == a.byte(i) + 32 { return "TVGHCDMKNYSAABWR".byte(i) }
+  }
+  c
+}
+
+fn flush(seq: [u8], mut out: std.bytes.Bytes) {
+  let n = seq.len()
+  for i in 0..n {
+    out.push_byte(comp(seq[n - 1 - i]))
+    if i % 60 == 59 || i + 1 == n { out.push_byte(10) }
+  }
+}
+
+fn reverse(d: [u8]) -> std.bytes.Bytes {
+  let seq = std.bytes.Bytes.new()
+  let out = std.bytes.Bytes.with_capacity(d.len())
+  let j = 0u64
+  while j < d.len() {
+    let i = j
+    while j < d.len() && d[j] != 10 && d[j] != 13 { j += 1 }
+    let k = j
+    if j < d.len() && d[j] == 13 { j += 1 }
+    if j < d.len() && d[j] == 10 { j += 1 }
+    if d[i] == 62 {
+      flush(seq, mut out)
+      seq.clear()
+      out.push_bytes(d[i..j])
+    } else {
+      seq.push_bytes(d[i..k])
+    }
+  }
+  flush(seq, mut out)
+  out
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+  let d = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+  std.sys.Stdio.write_out(reverse(d))?
+}

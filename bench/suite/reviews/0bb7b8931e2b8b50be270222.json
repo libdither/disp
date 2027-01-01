@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.032,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 7,
+      "summary": "Both buffers are allocated before cleaning, alongside the raw string. For fasta(6000000) their combined live storage with the input exceeds 232 MiB, above the 192 MiB active heap."
+    }
+  ],
+  "rationale": "All 65,536 possible DNA windows agree with the nine oracle expressions, and separate next-allowed positions enforce non-overlap per pattern. Cleaning removes only LF-terminated headers and LF bytes, retaining bare CR and unterminated headers as the oracle does. Empty input is safe and only the third replacement can expand the data, by at most half.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "453dc111be9f534eee1f61ea4adca8f914439b04d975b76494ee2008bd28e707"
+}

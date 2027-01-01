@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:blood:blood:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Follows the exact IEEE-754 f64 Mandelbrot recurrence (50 checks starting from (cr, ci), no FMA contraction in Blood 0.0.30) and MSB-first PBM bit packing with zero-padded trailing bits when N % 8 != 0. Shift counts are strictly in 1..7 and all bounds are safe.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "d953153f7227c35c8350e214574cbed23173f645484d0cc060309cf457c05dac"
+}

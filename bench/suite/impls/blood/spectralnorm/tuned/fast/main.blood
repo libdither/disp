@@ -1,0 +1,40 @@
+namespace bench
+
+fn multiply(src: [f64], mut dst: [f64], transpose: bool) {
+    // Adjacent columns differ by i + j + 1 (one more for the transpose).
+    let offset = if transpose { 2.0f64 } else { 1.0f64 }
+    for i in 0..src.len() {
+        let row = i.to_f64()
+        let denom = row * (row + 1.0) * 0.5 + 1.0
+        if !transpose { denom += row }
+        let step = row + offset
+        let sum = 0.0f64
+        for x in src {
+            sum += x / denom
+            denom += step
+            step += 1.0
+        }
+        dst[i] = sum
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "100")?
+    let u = Vec.filled(n, 1.0f64)
+    let v = Vec.filled(n, 0.0f64)
+    let temp = Vec.filled(n, 0.0f64)
+    for _ in 0..10u64 {
+        multiply(u, mut temp.view_of_mut(), false)
+        multiply(temp, mut v.view_of_mut(), true)
+        multiply(v, mut temp.view_of_mut(), false)
+        multiply(temp, mut u.view_of_mut(), true)
+    }
+    let uv = 0.0f64
+    let vv = 0.0f64
+    for i in 0..n {
+        uv += u[i] * v[i]
+        vv += v[i] * v[i]
+    }
+    let result = std.text.fmt_f64_fixed_ties_even(std.f64.sqrt(uv / vv), 9)
+    std.sys.Stdio.write_out("$result\n")?
+}

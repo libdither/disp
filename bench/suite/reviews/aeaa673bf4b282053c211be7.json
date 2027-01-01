@@ -1,0 +1,49 @@
+{
+  "case_id": "fannkuchredux:omega:omega:verified:verified",
+  "verdict": "likely_buggy",
+  "p_defect": 0.999,
+  "confidence": 0.995,
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.07,
+    "edge_cases": 0.995,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.998
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 219,
+      "summary": "The factorial identity at line 77 does not connect to loop_perms or advance_perm. No invariant proves unique coverage of N! permutations or relates count_flips to the required reversals."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 30,
+      "summary": "The executed checksum contract specifies wrapping arithmetic. Even/odd cancellation does not establish that the signed result represents the exact sum."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 208,
+      "summary": "N=65 immediately returns a zero maximum. The first swap already requires a flip for every N \u2265 2, and the specification has no 64-element limit."
+    },
+    {
+      "category": "edge_cases",
+      "line": 95,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The driver uses the contracted swap, maximum and modular checksum helpers. No explicit escape was found, but those local contracts leave enumeration, flip termination and the final answer unproved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "700fcdfac5cd2e8eb31662efd26c5113970cda79458cc0cd956259a9bfc42de4"
+}

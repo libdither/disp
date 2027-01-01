@@ -1,0 +1,52 @@
+val n = case CommandLine.arguments () of [] => 7 | s::_ => Option.valOf (Int.fromString s);
+
+val perm = Array.tabulate n id;
+val count = Array.tabulate n (fn i => i+1);
+fun rotate r =
+  let
+    val first = Array.sub perm 0
+    fun shift i =
+      if i = r then Array.update perm r first
+      else (Array.update perm i (Array.sub perm (i+1)); shift (i+1))
+  in shift 0 end;
+
+fun advance r =
+  if r >= n then False else
+  let val left = Array.sub count r - 1 in
+    rotate r;
+    if left > 0 then (Array.update count r left; True)
+    else (Array.update count r (r+1); advance (r+1))
+  end;
+
+val copy = Array.array n 0;
+fun reverse i j =
+  if i >= j then () else
+  let val tmp = Array.sub copy i in
+    Array.update copy i (Array.sub copy j);
+    Array.update copy j tmp;
+    reverse (i+1) (j-1)
+  end;
+
+(* Carry the leading value in k and only reverse the interior. *)
+fun flip k total =
+  let val next = Array.sub copy k in
+    if next = 0 then total+1
+    else (Array.update copy k k; reverse 1 (k-1); flip next (total+1))
+  end;
+fun flips () =
+  let val k = Array.sub perm 0 in
+    if Array.sub perm k = 0 then 1
+    else (Array.copy perm copy 0; flip k 0)
+  end;
+
+fun run sign checksum best =
+  let
+    val f = if n < 2 orelse Array.sub perm 0 = 0 then 0 else flips ()
+    val sum = checksum + sign*f
+    val largest = max best f
+  in
+    if advance 1 then run (~sign) sum largest
+    else print ((if sum < 0 then "-" else "") ^ Int.toString (Int.abs sum) ^
+                "\nPfannkuchen(" ^ Int.toString n ^ ") = " ^ Int.toString largest ^ "\n")
+  end;
+run 1 0 0;

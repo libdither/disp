@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:omega:omega:opt:strict-algo",
+  "verdict": "clean",
+  "p_defect": 0.015,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.013,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "If an input buffer extension fails the read loop still consumes the next chunk, so memory pressure can silently omit input."
+    }
+  ],
+  "rationale": "The identity-initialized table maps both cases of every specified IUB base, including U. Splitting consumes CRLF as a unit and lone CR or LF separately, preserving header bytes while stripping sequence endings. Empty input and adjacent headers add no sequence lines.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "722e0abd3a857bc3b18880c27084c9d16eb224b3eb9fdbd099f9c7b6257a3554"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:omega:omega:opt:strict-algo",
+  "verdict": "minor_risk",
+  "p_defect": 0.14,
+  "confidence": 0.965,
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.135,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 143,
+      "summary": "The binary64 value written as 1.2742200035 scales to a false tie and prints 1.274220004 instead of 1.274220003. This illustrates the formatter risk without establishing a reachable N."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "At N=2^31+1 the last diagonal has i+j=2^32. The triangular product wraps before halving, producing a different denominator. This is far beyond feasible matrix workloads."
+    },
+    {
+      "category": "edge_cases",
+      "line": 24,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The two scalar kernels use the correct index order and reciprocal multiplication with separate temporary storage. Ten paired iterations and increasing-index dots give the expected N=1 result. Fixed-width triangular arithmetic and decimal conversion have edge risks.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "d5a7ae13b20344689d41670ed43fb595abfad7da68bf62f0b0ecc4f4fc9fb76d"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:blood:blood:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 9,
+      "summary": "LUT fill loop does not explicitly force the final weight bucket to fill through index 139967, relying on cumulative f64 sums >= 1.0 (verified final k == 139968 with 0 mismatches for both fixed tables)."
+    }
+  ],
+  "rationale": "Precomputes a 139,968-byte LUT and uses an extended ALU buffer for 60-byte chunked writes, matching oracle.py across every PRNG state and line boundary including N = 0. Empty badges match suite convention for safe single-threaded LUT variants.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "27a7d9853cc5b58890051825f5a07d9d1f6dcfe4074cdad0a48a065ebf5e733e"
+}

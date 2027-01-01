@@ -1,0 +1,88 @@
+use {system}/console/console.omg;
+use {system}/filesystem/filesystem.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as sa;
+use {omega}/language/core/numeric/numeric_conversion.omg as nc;
+
+machine il(t: @mutable [u8], i: u64) requires t.length == 256u64 && i <= 256u64 terminates by 256u64 - i reaches none {
+    transition i < 256u64 {
+        false -> ap(t, "ABCDGHKMNRSTUVWYabcdghkmnrstuvwy", "TVGHCDMKNYSAABWRTVGHCDMKNYSAABWR", 0u64),
+        true -> { t[i] = |nc|::narrow_u64_to_u8_wrapping(i); il(t, i + 1u64) }
+    }
+    machine ap(t: @mutable [u8], s: @[u8], d: @[u8], k: u64) requires t.length == 256u64 && s.length == d.length && k <= s.length terminates by s.length - k reaches none {
+        transition k < s.length { false -> {}, true -> { t[|nc|::widen_u8_to_u64(s[k])] = d[k]; ap(t, s, d, k + 1u64) } }
+    }
+}
+machine rd(d: @mutable |db|::DynamicBuffer<u8>) terminates? blocks? reaches |sa|::StandardInput + |vm|::OsPageMemory {
+    mutable c: [u8; 65536]; blocks? lp(d, @mutable c[..]);
+    machine lp(d: @mutable |db|::DynamicBuffer<u8>, c: @mutable [u8]) requires c.length == 65536u64 terminates? blocks? reaches |sa|::StandardInput + |vm|::OsPageMemory {
+        match blocks? |console|::Console::read_stdin_bytes(c) {
+            |filesystem|::IoResult::Ok { count } -> { transition count == 0u64 {
+                true -> {},
+                false -> { match count <= 65536u64 { true -> { _ = |db|::extend_bytes_in_place(d, @c[0..count]); }, false -> {} }; blocks? lp(d, c) }
+            } },
+            |filesystem|::IoResult::Error { kind } -> {}
+        }
+    }
+}
+machine fl(q: @mutable |db|::DynamicBuffer<u8>, o: @mutable |db|::DynamicBuffer<u8>, t: @[u8]) requires t.length == 256u64 reaches |vm|::OsPageMemory {
+    let s: @[u8] = |db|::as_slice::<u8>(@($q));
+    mutable ln: [u8; 61];
+    em(s, o, t, @mutable ln[..], s.length);
+    |db|::clear::<u8>(q);
+    machine em(s: @[u8], o: @mutable |db|::DynamicBuffer<u8>, t: @[u8], ln: @mutable [u8], r: u64) requires t.length == 256u64 && ln.length == 61u64 && r <= s.length terminates by r reaches |vm|::OsPageMemory {
+        transition r == 0u64 {
+            true -> {},
+            false -> { let tk: u64 = match r >= 60u64 { true -> 60u64, false -> r }; rc(s, t, ln, r, 0u64, tk); ln[tk] = 10u8; _ = |db|::extend_bytes_in_place(o, @ln[0..tk + 1u64]); em(s, o, t, ln, r - tk) }
+        }
+    }
+    machine rc(s: @[u8], t: @[u8], ln: @mutable [u8], r: u64, k: u64, tk: u64) requires t.length == 256u64 && ln.length == 61u64 && tk <= 60u64 && tk <= r && r <= s.length && k <= tk terminates by tk - k reaches none {
+        transition k < tk { false -> {}, true -> { ln[k] = t[|nc|::widen_u8_to_u64(s[r - 1u64 - k])]; rc(s, t, ln, r, k + 1u64, tk) } }
+    }
+}
+machine eol(d: @[u8], p: u64) -> u64 requires p <= d.length ensures result >= p && result <= d.length terminates by d.length - p reaches none {
+    transition p < d.length { false -> p, true -> { let b: u8 = d[p]; transition b == 10u8 || b == 13u8 { true -> p, false -> eol(d, p + 1u64) } } }
+}
+machine pr(d: @[u8], p: u64, q: @mutable |db|::DynamicBuffer<u8>, o: @mutable |db|::DynamicBuffer<u8>, t: @[u8]) requires p <= d.length && t.length == 256u64 terminates by d.length - p reaches |vm|::OsPageMemory {
+    transition p < d.length {
+        false -> fl(q, o, t),
+        true -> {
+            let e: u64 = eol(d, p);
+            let np: u64 = match e < d.length {
+                false -> e,
+                true -> match d[e] == 13u8 && e + 1u64 < d.length && d[e + 1u64] == 10u8 { true -> e + 2u64, false -> e + 1u64 }
+            };
+            match d[p] == 62u8 {
+                true -> { fl(q, o, t); _ = |db|::extend_bytes_in_place(o, @d[p..np]); },
+                false -> match e > p { true -> { _ = |db|::extend_bytes_in_place(q, @d[p..e]); }, false -> {} }
+            };
+            pr(d, np, q, o, t)
+        }
+    }
+}
+public machine main() terminates? blocks? reaches |sa|::StandardInput + |sa|::StandardOutput + |vm|::OsPageMemory {
+    mutable t: [u8; 256]; il(@mutable t[..], 0u64);
+    match |db|::allocate::<u8>(65536u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as ib } -> {
+            mutable inp: |db|::DynamicBuffer<u8> = move ib; blocks? rd(@mutable inp);
+            match |db|::allocate::<u8>(65536u64) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move inp); },
+                |db|::CreateOutcome::Ok { buffer as qb } -> {
+                    mutable q: |db|::DynamicBuffer<u8> = move qb;
+                    match |db|::allocate::<u8>(65536u64) {
+                        |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move q); |db|::release::<u8>(move inp); },
+                        |db|::CreateOutcome::Ok { buffer as ob } -> {
+                            mutable o: |db|::DynamicBuffer<u8> = move ob;
+                            pr(|db|::as_slice::<u8>(@inp), 0u64, @mutable q, @mutable o, @t[..]);
+                            let r: @[u8] = |db|::as_slice::<u8>(@o);
+                            match r.length > 0u64 { true -> { _ = |console|::Console::write_stdout_bytes(r); }, false -> {} };
+                            |db|::release::<u8>(move o); |db|::release::<u8>(move q); |db|::release::<u8>(move inp);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

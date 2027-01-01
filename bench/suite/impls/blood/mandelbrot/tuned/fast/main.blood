@@ -1,0 +1,40 @@
+namespace bench
+
+fn inside(cr: f64, ci: f64) -> u8 {
+    // Main cardioid and period-two bulb, with a margin near the boundary.
+    let x = cr - 0.25
+    let y2 = ci * ci
+    let q = x * x + y2
+    if q * (q + x) + 0.000000000001 < 0.25 * y2 ||
+        (cr + 1.0) * (cr + 1.0) + y2 < 0.062499999999 { return 1 }
+    let zr = cr
+    let zi = ci
+    for _ in 0..50u64 {
+        let tr = zr * zr
+        let ti = zi * zi
+        if tr + ti > 4.0 { return 0 }
+        zi = (zr + zr) * zi + ci
+        zr = tr - ti + cr
+    }
+    1
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "200")?
+    let scale = 2.0 / n.to_f64()
+    let out = std.bytes.Bytes.new()
+    out.push_str("P4\n$n $n\n")
+    for y in 0..n {
+        let ci = y.to_f64() * scale - 1.0
+        let byte = 0u8
+        for x in 0..n {
+            byte = (byte << 1) | inside(x.to_f64() * scale - 1.5, ci)
+            if x % 8 == 7 {
+                out.push_byte(byte)
+                byte = 0
+            }
+        }
+        if n % 8 != 0 { out.push_byte(byte << (8 - n % 8).to_u8()) }
+    }
+    std.sys.Stdio.write_out(out)?
+}

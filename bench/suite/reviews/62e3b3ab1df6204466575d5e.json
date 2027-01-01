@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:blood:blood:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "Line trimming checks data[i] <= 32, which strips all ASCII control bytes 0x00..0x20 rather than only ASCII whitespace (\\t\\n\\x0b\\x0c\\r ) as in oracle.py's ln.strip(); negligible on valid FASTA inputs."
+    }
+  ],
+  "rationale": "Correctly extracts >THREE across LF, CRLF, and CR line endings, encodes A/C/G/T case-insensitively, sorts 1-mers and 2-mers descending by count then ascending lexicographically, formats exact integer half-up percentages via (200000 * count + total) / (2 * total), and counts all 5 query k-mers with 2-bit packed u64 keys in Map<u64, u64>. Safely guards empty >THREE sequences against division by zero.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "34235a9bdae46e64f46f44f9f6fdeb795b2ef4a45a9df939cb6a1011606dd202"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The closure leaves the seed untouched for ALU and advances it once per random base across both remaining sections. Advancing while the cumulative probability is at most the sample implements the oracle's strict comparison. The single newline condition also handles exact multiples of 60, using no special optimization.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "c3814bbde16959f1e5ed89ddffd0a404a690df124ff2fec103e1d9805cb29c81"
+}

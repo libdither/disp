@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:blood:blood:opt:tuned:fast",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each lookup table covers every reachable state using the oracle's strict cumulative comparison. The cloned 287-byte sequence has 60 extra bytes, enough for every slice from an offset below 287. The seed continues across sections and width never exceeds the remaining count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "27a7d9853cc5b58890051825f5a07d9d1f6dcfe4074cdad0a48a065ebf5e733e"
+}

@@ -1,0 +1,9 @@
+from Prim.Native.Nat use ℕ
+from native.List use get_or
+from std.List use List, reverse
+
+abbrev pub reversed : List ℕ → List ℕ
+reversed bytes = reverse bytes
+
+abbrev pub complement : ℕ → List ℕ → ℕ
+complement byte table = get_or table byte 0

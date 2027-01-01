@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 62,
+      "summary": "`strip_headers_and_newlines` mirrors `re.sub(r'>.*\\n|\\n', '', text)` (including retaining trailing `>` without `\\n` and `\\r` on sequence lines), and all 9 rolling 3-bit masks plus `record_hit` non-overlap tracking were exhaustively verified over all 65,536 4-base 8-mers with zero mismatches."
+    }
+  ],
+  "rationale": "Zero external regex libraries; implements exact header/newline stripping, an exhaustively verified rolling 3-bit-per-base matcher with non-overlapping `last_end` enforcement matching `re.findall`, and 5 exact linear-time ping-pong substitution passes (`sub1`-`sub5`) including unclosed `<`/`|` and empty-stdin edge cases.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "236d27cedcd787b9412e8bf22a45d348f779da5af2c61c1dbae7344e882795c7"
+}

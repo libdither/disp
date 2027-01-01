@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:disp:disp:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 181,
+      "summary": "Bytes.parse_u64(arg) does not validate that the CLI argument is a positive decimal integer, so non-digit or zero inputs are not rejected with a non-zero exit."
+    }
+  ],
+  "rationale": "The r == 0 guard in assign_ranks (line 125) cleanly eliminates the prior U64 underflow and out-of-bounds sa(n) + dec(0) read. The single-buffer layout (8*N + 6 words with zero sentinels), two stable counting-sort passes, prefix doubling, Kasai LCP, and linear verification pass match the spec and oracle across all positive N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "disp",
+  "profile": "opt",
+  "source_sha256": "cd87ad81267126d6d0118f00a1f94cbb3d8b163567e4aa18e047ec43177b4222"
+}

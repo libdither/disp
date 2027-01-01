@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:verus:verus:verified:verified",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.995,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.96,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.997
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 224,
+      "summary": "The owning stretch_tree binding lives in the function scope through the final check. Rust ends the borrow after use but drops the Box at scope exit, violating the required release before long_lived_tree."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 215,
+      "summary": "The contract covers the stretch and long-lived fields only. No postcondition on results.2 or loop invariant ties row coverage, order, iterations and totals to N."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 258,
+      "summary": "Plain Rust main passes N without establishing the required N <= 29. N=30 already falls outside the proof."
+    }
+  ],
+  "rationale": "The executed constructors, traversals and per-depth sums have meaningful contracts. The stretch allocation survives the depth loop, and the top-level proof leaves the emitted rows and caller input bound unchecked.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "e86c886ad10eaf5f7fb590816b7a779a99e8f2bf1367fdbbe52474f66ad6e870"
+}

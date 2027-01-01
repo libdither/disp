@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 71,
+      "summary": "Handles empty stdin, LF, CRLF (`\\r\\n`), lone CR (`\\r`), header-only sections, and missing trailing EOF newlines identically to `oracle.py`; only differs on exotic non-FASTA Unicode/ASCII control separators (`\\x0b`, `\\x0c`, `\\x1c`-`\\x1e`) that Python `bytes.splitlines` splits."
+    }
+  ],
+  "rationale": "Exact IUPAC 32-entry complement table, in-place two-pointer reverse-complement, 60-byte line wrapping, and clean LF/CR/CRLF/empty-stdin section handling matching the oracle. Single-threaded safe Rattle with zero UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "ea35dcc297b2df303d9d7d4102a91ad49146b2244bb9f8d58b18605b03a0b89b"
+}

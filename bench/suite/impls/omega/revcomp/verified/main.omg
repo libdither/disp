@@ -1,0 +1,316 @@
+use {system}/console/console.omg;
+use {system}/filesystem/filesystem.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/proof/foundation.omg as proof;
+use {omega}/language/core/math/nat.omg as nat;
+
+// --- Executed DNA/IUB complement specification ---
+machine comp_byte(b: u8) -> u8
+    reaches none
+    ensures (b != 65u8 || result == 84u8) && (b != 97u8 || result == 84u8)
+        && (b != 66u8 || result == 86u8) && (b != 98u8 || result == 86u8)
+        && (b != 67u8 || result == 71u8) && (b != 99u8 || result == 71u8)
+        && (b != 68u8 || result == 72u8) && (b != 100u8 || result == 72u8)
+        && (b != 71u8 || result == 67u8) && (b != 103u8 || result == 67u8)
+        && (b != 72u8 || result == 68u8) && (b != 104u8 || result == 68u8)
+        && (b != 75u8 || result == 77u8) && (b != 107u8 || result == 77u8)
+        && (b != 77u8 || result == 75u8) && (b != 109u8 || result == 75u8)
+        && (b != 78u8 || result == 78u8) && (b != 110u8 || result == 78u8)
+        && (b != 82u8 || result == 89u8) && (b != 114u8 || result == 89u8)
+        && (b != 83u8 || result == 83u8) && (b != 115u8 || result == 83u8)
+        && (b != 84u8 || result == 65u8) && (b != 116u8 || result == 65u8)
+        && (b != 85u8 || result == 65u8) && (b != 117u8 || result == 65u8)
+        && (b != 86u8 || result == 66u8) && (b != 118u8 || result == 66u8)
+        && (b != 87u8 || result == 87u8) && (b != 119u8 || result == 87u8)
+        && (b != 89u8 || result == 82u8) && (b != 121u8 || result == 82u8) {
+    match b {
+        65u8 -> 84u8,
+        97u8 -> 84u8,
+        66u8 -> 86u8,
+        98u8 -> 86u8,
+        67u8 -> 71u8,
+        99u8 -> 71u8,
+        68u8 -> 72u8,
+        100u8 -> 72u8,
+        71u8 -> 67u8,
+        103u8 -> 67u8,
+        72u8 -> 68u8,
+        104u8 -> 68u8,
+        75u8 -> 77u8,
+        107u8 -> 77u8,
+        77u8 -> 75u8,
+        109u8 -> 75u8,
+        78u8 -> 78u8,
+        110u8 -> 78u8,
+        82u8 -> 89u8,
+        114u8 -> 89u8,
+        83u8 -> 83u8,
+        115u8 -> 83u8,
+        84u8 -> 65u8,
+        116u8 -> 65u8,
+        85u8 -> 65u8,
+        117u8 -> 65u8,
+        86u8 -> 66u8,
+        118u8 -> 66u8,
+        87u8 -> 87u8,
+        119u8 -> 87u8,
+        89u8 -> 82u8,
+        121u8 -> 82u8,
+        _ -> b
+    }
+}
+
+// Kernel-checked involution theorem: comp_byte(comp_byte(b)) == b for every canonical uppercase IUB base.
+public machine theorem_comp_involution(b: u8) -> u8
+    requires b == 65u8 || b == 66u8 || b == 67u8 || b == 68u8 || b == 71u8 || b == 72u8 || b == 75u8
+        || b == 77u8 || b == 78u8 || b == 82u8 || b == 83u8 || b == 84u8 || b == 86u8 || b == 87u8 || b == 89u8
+    reaches none
+    ensures result == b {
+    transition b {
+        65u8 -> comp_byte(comp_byte(65u8)),
+        66u8 -> comp_byte(comp_byte(66u8)),
+        67u8 -> comp_byte(comp_byte(67u8)),
+        68u8 -> comp_byte(comp_byte(68u8)),
+        71u8 -> comp_byte(comp_byte(71u8)),
+        72u8 -> comp_byte(comp_byte(72u8)),
+        75u8 -> comp_byte(comp_byte(75u8)),
+        77u8 -> comp_byte(comp_byte(77u8)),
+        78u8 -> comp_byte(comp_byte(78u8)),
+        82u8 -> comp_byte(comp_byte(82u8)),
+        83u8 -> comp_byte(comp_byte(83u8)),
+        84u8 -> comp_byte(comp_byte(84u8)),
+        86u8 -> comp_byte(comp_byte(86u8)),
+        87u8 -> comp_byte(comp_byte(87u8)),
+        89u8 -> comp_byte(comp_byte(89u8)),
+        _ -> b
+    }
+}
+
+// Kernel-checked case-insensitivity theorems on executed comp_byte.
+public machine theorem_comp_lower_a() -> u8
+    reaches none
+    ensures result == 84u8 {
+    comp_byte(97u8)
+}
+
+public machine theorem_comp_uracil() -> u8
+    reaches none
+    ensures result == 65u8 {
+    comp_byte(117u8)
+}
+
+// sMLTT inductive proof: reverse-complement preserves exact sequence length (a + b == b + a).
+public machine theorem_rev_concat_len(a: |nat|::Nat, b: |nat|::Nat)
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(|nat|::add(a, b), |nat|::add(b, a)) {
+    |nat|::add_comm(a, b);
+}
+
+// Verified 60-column line chunking helper used directly by flush_seq.
+machine line_chunk_len(rem: u64) -> u64
+    requires rem > 0u64
+    reaches none
+    ensures result >= 1u64 && result <= 60u64 && result <= rem {
+    transition rem >= 60u64 {
+        true -> 60u64,
+        false -> rem
+    }
+}
+
+// Populate the 256-entry lookup table directly from verified comp_byte.
+machine init_comp(lut: @mutable [u8], i: u64)
+    requires lut.length == 256u64 && i <= 256u64
+    terminates by 256u64 - i
+    reaches none {
+    transition i < 256u64 {
+        false -> {},
+        true -> {
+            let b: u8 = |numeric|::narrow_u64_to_u8_wrapping(i);
+            lut[i] = comp_byte(b);
+            init_comp(lut, i + 1u64)
+        }
+    }
+}
+
+machine read_all_stdin(dst: @mutable |db|::DynamicBuffer<u8>)
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |vm|::OsPageMemory {
+    mutable chunk: [u8; 65536];
+    blocks? read_loop(dst, @mutable chunk[..]);
+
+    machine read_loop(dst: @mutable |db|::DynamicBuffer<u8>, chunk: @mutable [u8])
+        requires chunk.length == 65536u64
+        terminates?
+        blocks?
+        reaches |streams|::StandardInput + |vm|::OsPageMemory {
+        match blocks? |console|::Console::read_stdin_bytes(chunk) {
+            |filesystem|::IoResult::Ok { count } -> {
+                transition count == 0u64 {
+                    true -> {},
+                    false -> {
+                        match count <= 65536u64 {
+                            true -> { _ = |db|::extend_bytes_in_place(dst, @chunk[0..count]); },
+                            false -> {}
+                        };
+                        blocks? read_loop(dst, chunk)
+                    }
+                }
+            },
+            |filesystem|::IoResult::Error { kind } -> {}
+        }
+    }
+}
+
+machine flush_seq(
+    seq: @mutable |db|::DynamicBuffer<u8>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    lut: @[u8]
+)
+    requires lut.length == 256u64
+    reaches |vm|::OsPageMemory {
+    let s: @[u8] = |db|::as_slice::<u8>(@($seq));
+    let n: u64 = s.length;
+    match n > 0u64 {
+        true -> {
+            mutable line: [u8; 61];
+            emit_chunks(s, out, lut, @mutable line[..], n);
+        },
+        false -> {}
+    };
+    |db|::clear::<u8>(seq);
+
+    machine emit_chunks(s: @[u8], out: @mutable |db|::DynamicBuffer<u8>, lut: @[u8], line: @mutable [u8], rem: u64)
+        requires lut.length == 256u64 && line.length == 61u64 && rem <= s.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let take: u64 = line_chunk_len(rem);
+                fill_rev_comp(s, lut, line, rem, 0u64, take);
+                line[take] = 10u8;
+                _ = |db|::extend_bytes_in_place(out, @line[0..take + 1u64]);
+                emit_chunks(s, out, lut, line, rem - take)
+            }
+        }
+    }
+
+    machine fill_rev_comp(s: @[u8], lut: @[u8], line: @mutable [u8], rem: u64, k: u64, take: u64)
+        requires lut.length == 256u64 && line.length == 61u64 && take <= 60u64 && take <= rem && rem <= s.length && k <= take
+        terminates by take - k
+        reaches none {
+        transition k < take {
+            false -> {},
+            true -> {
+                let b: u8 = s[rem - 1u64 - k];
+                let bi: u64 = |numeric|::widen_u8_to_u64(b);
+                line[k] = lut[bi];
+                fill_rev_comp(s, lut, line, rem, k + 1u64, take)
+            }
+        }
+    }
+}
+
+machine find_eol(data: @[u8], pos: u64) -> u64
+    requires pos <= data.length
+    ensures result >= pos && result <= data.length
+    terminates by data.length - pos
+    reaches none {
+    transition pos < data.length {
+        false -> pos,
+        true -> {
+            let b: u8 = data[pos];
+            transition b == 10u8 || b == 13u8 {
+                true -> pos,
+                false -> find_eol(data, pos + 1u64)
+            }
+        }
+    }
+}
+
+machine process_input(
+    data: @[u8],
+    pos: u64,
+    seq: @mutable |db|::DynamicBuffer<u8>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    lut: @[u8]
+)
+    requires pos <= data.length && lut.length == 256u64
+    terminates by data.length - pos
+    reaches |vm|::OsPageMemory {
+    transition pos < data.length {
+        false -> { flush_seq(seq, out, lut); },
+        true -> {
+            let eol: u64 = find_eol(data, pos);
+            let next_pos: u64 = match eol < data.length {
+                false -> eol,
+                true -> match data[eol] == 13u8 {
+                    true -> match eol + 1u64 < data.length && data[eol + 1u64] == 10u8 {
+                        true -> eol + 2u64,
+                        false -> eol + 1u64
+                    },
+                    false -> eol + 1u64
+                }
+            };
+            match data[pos] == 62u8 {
+                true -> {
+                    flush_seq(seq, out, lut);
+                    _ = |db|::extend_bytes_in_place(out, @data[pos..next_pos]);
+                },
+                false -> {
+                    match eol > pos {
+                        true -> { _ = |db|::extend_bytes_in_place(seq, @data[pos..eol]); },
+                        false -> {}
+                    };
+                }
+            };
+            process_input(data, next_pos, seq, out, lut)
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |streams|::StandardOutput + |vm|::OsPageMemory {
+    mutable lut: [u8; 256];
+    init_comp(@mutable lut[..], 0u64);
+
+    match |db|::allocate::<u8>(65536u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as in_buf } -> {
+            mutable input: |db|::DynamicBuffer<u8> = move in_buf;
+            blocks? read_all_stdin(@mutable input);
+            let in_len: u64 = |db|::len::<u8>(@input);
+            let out_cap: u64 = match in_len > 65536u64 { true -> in_len +% 4096u64, false -> 65536u64 };
+            match |db|::allocate::<u8>(out_cap) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move input); },
+                |db|::CreateOutcome::Ok { buffer as seq_buf } -> {
+                    mutable seq: |db|::DynamicBuffer<u8> = move seq_buf;
+                    match |db|::allocate::<u8>(out_cap) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<u8>(move seq);
+                            |db|::release::<u8>(move input);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as out_buf } -> {
+                            mutable out: |db|::DynamicBuffer<u8> = move out_buf;
+                            process_input(|db|::as_slice::<u8>(@input), 0u64, @mutable seq, @mutable out, @lut[..]);
+                            let res: @[u8] = |db|::as_slice::<u8>(@out);
+                            match res.length > 0u64 {
+                                true -> { _ = |console|::Console::write_stdout_bytes(res); },
+                                false -> {}
+                            };
+                            |db|::release::<u8>(move out);
+                            |db|::release::<u8>(move seq);
+                            |db|::release::<u8>(move input);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

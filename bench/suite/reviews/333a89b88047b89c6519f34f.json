@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:python:cpython:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 37,
+      "summary": "`j = order[r - 1]` reads `order[-1]` when `r == 0` (benign in Python because `order` is non-empty for `n >= 1` and `not r` short-circuits on L38); L76 also does not reject `n <= 0`."
+    }
+  ],
+  "rationale": "The Python suffix-array, Kasai, and linear verification implementation is clean, overflow-free, and faithfully matches the LCG generator, two-pass stable counting sort with 0-sentinel tails, linear verification invariants, and rolling hash specified by the task and oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "185a273f594b55c8e0369636d399607360acb807a2819e57a6bf6113ff26e015"
+}

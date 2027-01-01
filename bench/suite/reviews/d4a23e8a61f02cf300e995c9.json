@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:c:gcc:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "`atoi(argv[1])` has UB on out-of-range integer strings and maps empty/non-numeric inputs to `0` (exiting 1); line 15 caps `n <= 10000000` (preventing `2*n+1` `int` overflow)."
+    }
+  ],
+  "rationale": "The C suffix-array and Kasai implementation matches the LCG generator, 1-based symbols with 0 sentinels, two-pass stable counting sort, Kasai LCP loop, linear verification pass, and 64-bit (`long long`) hash/LCP-sum outputs cleanly. Both `rank` and `next` retain zeroed sentinel tails (`n..2*n`) across pointer swaps, `counts` (`n+5`) covers initial `classes=4` even at `n=1`, and all heap allocations are checked and freed with no UB for `1 <= n <= 10000000`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "94cb9262f11248a2a79ae977dc4a744d87f0dd45c33c2eee4000500e5bbeec9c"
+}

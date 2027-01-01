@@ -1,0 +1,391 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/float/float_operations.omg as float_ops;
+use {omega}/language/core/proof/foundation.omg as proof;
+use {omega}/language/core/math/nat.omg as nat;
+
+const IM: u64 = 139968u64;
+const IA: u64 = 3877u64;
+const IC: u64 = 29573u64;
+const IM_F: f64 = 139968.0;
+
+// --- Kernel-verified LCG range, cursor wrap, and chunking contracts ---
+machine lcg_next(s: u64) -> u64
+    reaches none
+    ensures result < IM {
+    (s *% IA +% IC) % IM
+}
+
+machine wrap_pos(pos: u64, len: u64) -> u64
+    requires len > 0u64 && pos < len
+    reaches none
+    ensures result < len && ((pos + 1u64 == len && result == 0u64) || (pos + 1u64 < len && result == pos + 1u64)) {
+    let np: u64 = pos + 1u64;
+    transition np == len {
+        true -> 0u64,
+        false -> np
+    }
+}
+
+machine line_chunk(rem: u64) -> u64
+    requires rem > 0u64
+    reaches none
+    ensures result >= 1u64 && result <= 60u64 && result <= rem {
+    transition rem >= 60u64 {
+        true -> 60u64,
+        false -> rem
+    }
+}
+
+// Inductive sMLTT proof: total FASTA payload bases across the 3 sections (2n + 3n + 5n == 10n).
+public machine nat_two() -> |nat|::Nat
+    reaches none {
+    transition { _ -> (|nat|::Nat::Succ { prev: |nat|::Nat::Succ { prev: |nat|::Nat::Zero } }) }
+}
+
+public machine nat_three() -> |nat|::Nat
+    reaches none {
+    transition { _ -> (|nat|::Nat::Succ { prev: nat_two() }) }
+}
+
+public machine nat_five() -> |nat|::Nat
+    reaches none {
+    transition { _ -> (|nat|::add(nat_two(), nat_three())) }
+}
+
+public machine lemma_mul_distrib_right(a: |nat|::Nat, b: |nat|::Nat, c: |nat|::Nat)
+    terminates by a
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(
+        |nat|::mul(|nat|::add(a, b), c),
+        |nat|::add(|nat|::mul(a, c), |nat|::mul(b, c))
+    ) {
+    transition a {
+        |nat|::Nat::Zero -> base_case(),
+        |nat|::Nat::Succ { prev } -> step_case(prev, b, c)
+    }
+
+    machine base_case()
+        reaches none {
+    }
+
+    machine step_case(prev: |nat|::Nat, b: |nat|::Nat, c: |nat|::Nat)
+        reaches none {
+        lemma_mul_distrib_right(prev, b, c);
+        |nat|::add_assoc(c, |nat|::mul(prev, c), |nat|::mul(b, c));
+    }
+}
+
+public machine theorem_fasta_total_bases(n: |nat|::Nat)
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(
+        |nat|::add(|nat|::add(|nat|::mul(nat_two(), n), |nat|::mul(nat_three(), n)), |nat|::mul(nat_five(), n)),
+        |nat|::mul(|nat|::add(nat_five(), nat_five()), n)
+    ) {
+    lemma_mul_distrib_right(nat_two(), nat_three(), n);
+    lemma_mul_distrib_right(nat_five(), nat_five(), n);
+}
+
+// Kernel-checked wraparound boundary theorem on executed wrap_pos.
+public machine theorem_wrap_pos_end(len: u64) -> u64
+    requires len > 0u64
+    reaches none
+    ensures result == 0u64 {
+    wrap_pos(len - 1u64, len)
+}
+
+// Kernel-checked LCG range invariant on executed lcg_next.
+public machine theorem_lcg_range(s: u64) -> u64
+    reaches none
+    ensures result < IM {
+    lcg_next(s)
+}
+
+// --- Executed FASTA generator ---
+data ProbEntry [copy] {
+    ch: u8;
+    p: f64;
+}
+
+data OutBuf {
+    buf: [u8; 65536];
+    len: u64;
+}
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine flush_buf(ob: @mutable OutBuf)
+    reaches |streams|::StandardOutput {
+    transition ob.len > 0u64 && ob.len <= 65536u64 {
+        true -> {
+            _ = |console|::Console::write_stdout_bytes(@ob.buf[0..ob.len]);
+            ob.len = 0u64;
+        },
+        false -> {}
+    }
+}
+
+machine write_bytes(ob: @mutable OutBuf, src: @[u8], idx: u64)
+    requires idx <= src.length
+    terminates by src.length - idx
+    reaches |streams|::StandardOutput {
+    transition idx < src.length {
+        false -> {},
+        true -> {
+            match ob.len >= 65536u64 {
+                true -> { flush_buf(ob); },
+                false -> {}
+            };
+            let cur: u64 = ob.len;
+            match cur < 65536u64 {
+                true -> {
+                    ob.buf[cur] = src[idx];
+                    ob.len = cur + 1u64;
+                },
+                false -> {}
+            };
+            write_bytes(ob, src, idx + 1u64)
+        }
+    }
+}
+
+machine write_byte(ob: @mutable OutBuf, b: u8)
+    reaches |streams|::StandardOutput {
+    match ob.len >= 65536u64 {
+        true -> { flush_buf(ob); },
+        false -> {}
+    };
+    let cur: u64 = ob.len;
+    transition cur < 65536u64 {
+        true -> {
+            ob.buf[cur] = b;
+            ob.len = cur + 1u64;
+        },
+        false -> {}
+    }
+}
+
+machine trunc_f64_u64(v: f64) -> u64
+    reaches none {
+    transition v == v && v > -1.0 && v < 18446744073709551616.0 {
+        true -> |float_ops|::U64::from_f64(v),
+        false -> 0u64
+    }
+}
+
+machine adjust_up(lim: u64, cum: f64) -> u64
+    terminates?
+    reaches none {
+    transition lim < IM && (|float_ops|::F64::from_u64(lim) / IM_F) < cum {
+        true -> adjust_up(lim + 1u64, cum),
+        false -> lim
+    }
+}
+
+machine adjust_down(lim: u64, cum: f64) -> u64
+    terminates by lim
+    reaches none {
+    transition lim > 0u64 && (|float_ops|::F64::from_u64(lim - 1u64) / IM_F) >= cum {
+        true -> adjust_down(lim - 1u64, cum),
+        false -> lim
+    }
+}
+
+machine fill_range(lut: @mutable [u8], pos: u64, end_pos: u64, ch: u8)
+    requires pos <= end_pos && end_pos <= lut.length
+    terminates by end_pos - pos
+    reaches none {
+    transition pos < end_pos {
+        false -> {},
+        true -> {
+            lut[pos] = ch;
+            fill_range(lut, pos + 1u64, end_pos, ch)
+        }
+    }
+}
+
+machine build_lut(lut: @mutable [u8], table: @[ProbEntry], idx: u64, cum: f64, prev: u64)
+    requires lut.length == IM && idx <= table.length && prev <= IM
+    terminates?
+    reaches none {
+    transition idx < table.length {
+        false -> {},
+        true -> {
+            let entry: ProbEntry = table[idx];
+            let next_cum: f64 = cum + entry.p;
+            let raw_end: u64 = match idx + 1u64 == table.length {
+                true -> IM,
+                false -> {
+                    let l0: u64 = trunc_f64_u64(next_cum * IM_F);
+                    let l1: u64 = adjust_up(l0, next_cum);
+                    let l2: u64 = adjust_down(l1, next_cum);
+                    match l2 < IM { true -> l2, false -> IM }
+                }
+            };
+            let next_prev: u64 = match raw_end > prev {
+                true -> {
+                    fill_range(lut, prev, raw_end, entry.ch);
+                    raw_end
+                },
+                false -> prev
+            };
+            build_lut(lut, table, idx + 1u64, next_cum, next_prev)
+        }
+    }
+}
+
+machine repeat_fasta(ob: @mutable OutBuf, seq: @[u8], rem: u64, pos: u64)
+    requires seq.length > 0u64 && pos < seq.length
+    terminates by rem
+    reaches |streams|::StandardOutput {
+    transition rem == 0u64 {
+        true -> {},
+        false -> {
+            let m: u64 = line_chunk(rem);
+            let next_pos: u64 = emit_line(ob, seq, pos, m);
+            write_byte(ob, 10u8);
+            repeat_fasta(ob, seq, rem - m, next_pos)
+        }
+    }
+
+    machine emit_line(ob: @mutable OutBuf, seq: @[u8], pos: u64, count: u64) -> u64
+        requires seq.length > 0u64 && pos < seq.length
+        ensures result < seq.length
+        terminates by count
+        reaches |streams|::StandardOutput {
+        transition count == 0u64 {
+            true -> pos,
+            false -> {
+                write_byte(ob, seq[pos]);
+                emit_line(ob, seq, wrap_pos(pos, seq.length), count - 1u64)
+            }
+        }
+    }
+}
+
+machine random_fasta(ob: @mutable OutBuf, lut: @[u8], rem: u64, seed: u64) -> u64
+    requires lut.length == IM && seed < IM
+    ensures result < IM
+    terminates by rem
+    reaches |streams|::StandardOutput {
+    transition rem == 0u64 {
+        true -> seed,
+        false -> {
+            let m: u64 = line_chunk(rem);
+            let next_seed: u64 = emit_line(ob, lut, seed, m);
+            write_byte(ob, 10u8);
+            random_fasta(ob, lut, rem - m, next_seed)
+        }
+    }
+
+    machine emit_line(ob: @mutable OutBuf, lut: @[u8], s: u64, count: u64) -> u64
+        requires lut.length == IM && s < IM
+        ensures result < IM
+        terminates by count
+        reaches |streams|::StandardOutput {
+        transition count == 0u64 {
+            true -> s,
+            false -> {
+                let ns: u64 = lcg_next(s);
+                write_byte(ob, lut[ns]);
+                emit_line(ob, lut, ns, count - 1u64)
+            }
+        }
+    }
+}
+
+machine run_fasta(lut: @mutable |db|::DynamicBuffer<u8>, n: u64)
+    terminates?
+    reaches |streams|::StandardOutput + |vm|::OsPageMemory {
+    let alu: @[u8] = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA";
+    let iub: [ProbEntry; 15] = [
+        ProbEntry { ch: 97u8, p: 0.27 },
+        ProbEntry { ch: 99u8, p: 0.12 },
+        ProbEntry { ch: 103u8, p: 0.12 },
+        ProbEntry { ch: 116u8, p: 0.27 },
+        ProbEntry { ch: 66u8, p: 0.02 },
+        ProbEntry { ch: 68u8, p: 0.02 },
+        ProbEntry { ch: 72u8, p: 0.02 },
+        ProbEntry { ch: 75u8, p: 0.02 },
+        ProbEntry { ch: 77u8, p: 0.02 },
+        ProbEntry { ch: 78u8, p: 0.02 },
+        ProbEntry { ch: 82u8, p: 0.02 },
+        ProbEntry { ch: 83u8, p: 0.02 },
+        ProbEntry { ch: 86u8, p: 0.02 },
+        ProbEntry { ch: 87u8, p: 0.02 },
+        ProbEntry { ch: 89u8, p: 0.02 }
+    ];
+    let hs: [ProbEntry; 4] = [
+        ProbEntry { ch: 97u8, p: 0.3029549426680 },
+        ProbEntry { ch: 99u8, p: 0.1979883004921 },
+        ProbEntry { ch: 103u8, p: 0.1975473066391 },
+        ProbEntry { ch: 116u8, p: 0.3015094502008 }
+    ];
+    let ok_l: bool8 = |db|::resize_zeroed_in_place::<u8>(lut, IM);
+    transition ok_l {
+        false -> {},
+        true -> {
+            let lslice: @mutable [u8] = |db|::as_mut_slice::<u8>(lut);
+            transition lslice.length == IM {
+                false -> {},
+                true -> {
+                    mutable ob: OutBuf;
+                    ob.len = 0u64;
+                    write_bytes(@mutable ob, ">ONE Homo sapiens alu\n", 0u64);
+                    repeat_fasta(@mutable ob, alu, n *% 2u64, 0u64);
+                    write_bytes(@mutable ob, ">TWO IUB ambiguity codes\n", 0u64);
+                    build_lut(lslice, @iub[..], 0u64, 0.0, 0u64);
+                    let seed1: u64 = random_fasta(@mutable ob, @lslice[..], n *% 3u64, 42u64);
+                    write_bytes(@mutable ob, ">THREE Homo sapiens frequency\n", 0u64);
+                    build_lut(lslice, @hs[..], 0u64, 0.0, 0u64);
+                    _ = random_fasta(@mutable ob, @lslice[..], n *% 5u64, seed1);
+                    flush_buf(@mutable ob);
+                }
+            }
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = read_arg_u64(1000u64);
+    match |db|::allocate::<u8>(IM) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as lut_buf } -> {
+            mutable lut: |db|::DynamicBuffer<u8> = move lut_buf;
+            run_fasta(@mutable lut, n);
+            |db|::release::<u8>(move lut);
+        }
+    }
+}

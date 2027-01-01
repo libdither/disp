@@ -3,3 +3,8 @@ sources = ["Main.lean"]
 tracks = ["verified"]
 badges = []
 is_verified_source = true
+
+[negative_mutation]
+file = "Main.lean"
+find = "theorem none_idx_toNat : NONE_IDX.toNat = CAP"
+replace = "theorem none_idx_toNat : NONE_IDX.toNat = CAP + 1"

@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "For every supplied cumulative probability the clamped ceiling is exactly the first excluded integer seed, as checked against division on both sides of the cutoff. Clamping handles the final IUB sum slightly above one. Lookup uses the continued seed and ordinary vector storage, with no badge needed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "1c43469a5be7c0eb2bab4f510eaabcf66da7381e60d66cbf2a1067b7afb9fb6a"
+}

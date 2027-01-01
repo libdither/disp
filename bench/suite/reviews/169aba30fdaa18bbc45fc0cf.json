@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Recomputing the squares uses the same operands and rounding as the oracle, and the escape check includes iteration 50. Each eight-step pack produces a valid byte, padding only past N. The character string retains all byte values including zero.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d5bba7332121cbb766d8d7597af9ea755ff856e8832f4e0fcebc5fb696e18957"
+}

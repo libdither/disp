@@ -1,0 +1,4 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["strict-algo"]
+badges = []

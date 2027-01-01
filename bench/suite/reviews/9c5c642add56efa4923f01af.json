@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1]."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 25,
+      "summary": "write checks i = length rather than i >= length, causing an infinite loop on out-of-contract negative N."
+    }
+  ],
+  "rationale": "Precomputes the exact 139,968-entry Word8Array lookup tables and batches 512 lines (31,232 bytes) in a pre-newlined Word8Array buffer whose pos mod 61 = col invariant keeps every 61st newline slot intact across flushes and section calls. Pure safe CakeML with honest badges=[] and exact oracle parity.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "1d0784d2288cdf236eee2cb85381ce0e05235a0e03893d127dba5431c0f95d88"
+}

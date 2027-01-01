@@ -14,9 +14,9 @@
 /// Writes:
 ///   - `website/src/lib/status/lang-hypervolume.json` (summary, qualities, Pareto curves, per-task links for `/status`)
 ///   - `website/src/lib/status/status-numbers.json`   (full self-run tables + external snapshots for the Status ledger)
-///   - `website/src/lib/status/benchmark-variants.json` (per-benchmark variant rows for single-task drilldowns)
+///   - `website/src/lib/status/variants/d{1..6}.json` (per-domain variant rows for single-task drilldowns)
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gzipSync } from "node:zlib"
@@ -39,6 +39,7 @@ import type {
   DispD5Theorem,
   DispNativeElfRun,
   DispNativeSummary,
+  DomainId,
   DomainMeta,
   ExternalClbgSnapshotRow,
   ExternalD5SnapshotRow,
@@ -61,7 +62,9 @@ const BENCH_SUITE_PATH = resolve(HERE, "..", "src", "lib", "status", "bench-suit
 const ASSURANCE_SCORES_PATH = resolve(REPO, "bench", "suite", "assurance", "scores.json")
 const OUT_SUMMARY_PATH = resolve(HERE, "..", "src", "lib", "status", "lang-hypervolume.json")
 const OUT_NUMBERS_PATH = resolve(HERE, "..", "src", "lib", "status", "status-numbers.json")
-const OUT_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
+const OUT_VARIANTS_DIR = resolve(HERE, "..", "src", "lib", "status", "variants")
+const LEGACY_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
+const DOMAIN_IDS: DomainId[] = ["d1", "d2", "d3", "d4", "d5", "d6"]
 
 const OFFLINE = process.argv.includes("--offline")
 
@@ -94,6 +97,8 @@ interface SuiteVariant {
   sourceFile: string | null
   jitSteadyMs?: number | null
   jitClass?: string | null
+  insRatio?: number | null
+  compileRssMb?: number | null
 }
 
 interface SuiteMatrixRow {
@@ -116,6 +121,8 @@ interface SuiteMatrixRow {
     sourceFile?: string | null
     jitSteadyMs?: number | null
     jitClass?: string | null
+    insRatio?: number | null
+    compileRssMb?: number | null
   }>
   variants?: SuiteVariant[]
 }
@@ -132,6 +139,10 @@ interface SuiteParetoRow {
   geomeanRatio: number
   medianCompileMs: number | null
   medianRssMb: number | null
+  insRatio?: number | null
+  medianInsRatio?: number | null
+  compileRssMb?: number | null
+  medianCompileRssMb?: number | null
   isParetoOptimal: boolean
 }
 
@@ -149,6 +160,7 @@ interface SuiteScaleBlock {
       incrUnchangedMs: number | null
       incrLeafMs: number | null
       incrSharedMs: number | null
+      compileRssMb?: number | null
       n: number | null
     }>
   }[]
@@ -332,6 +344,11 @@ function hv3d(pts: [number, number, number][]): number {
 
 const rootPct = (hv: number, d: number): number => +(100 * Math.pow(Math.max(0, hv), 1 / d)).toFixed(1)
 const geoMean = (xs: number[]): number => Math.exp(xs.reduce((s, x) => s + Math.log(Math.max(1e-9, x)), 0) / xs.length)
+const medianNum = (xs: number[]): number => {
+  const s = [...xs].sort((a, b) => a - b)
+  const mid = Math.floor(s.length / 2)
+  return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2
+}
 
 function paretoMin2d(pts: [number, number][]): [number, number][] {
   const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
@@ -593,8 +610,12 @@ const LANG_META: LangMeta[] = [
   { id: "python", label: "Python 3", family: "scripting", assuranceNote: "Memory-safe GC, dynamic scripting (CPython/PyPy)", suiteLang: "python", tfbLangs: ["Python"] },
   { id: "ruby", label: "Ruby", family: "scripting", assuranceNote: "Memory-safe GC, dynamic scripting + YJIT", suiteLang: "ruby", tfbLangs: ["Ruby"] },
   { id: "dafny", label: "Dafny (Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "SMT-verified language; local strict-algo + Z3-verified tracks, ~500k LOC Z3+Boogie TCB", suiteLang: "dafny" },
-  { id: "verus", label: "Verus (Rust+Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB" },
+  { id: "verus", label: "Verus (Rust+Z3)", family: "verified", hasFormalVerifier: true, assuranceNote: "Linear-ghost SMT verifier over Rust; native Rust speed, ~500k+ LOC Z3+rustc TCB", suiteLang: "verus" },
   { id: "lean4", label: "Lean 4", family: "verified", hasFormalVerifier: true, assuranceNote: "Dependent-type prover + C/LLVM compiler; ~6k LOC auditable C++ kernel", suiteLang: "lean4" },
+  { id: "blood", label: "Blood", family: "systems", assuranceNote: "Generational-reference memory safety without GC + algebraic effects (LLVM AOT)", suiteLang: "blood" },
+  { id: "cakeml", label: "CakeML", family: "verified", hasFormalVerifier: true, assuranceNote: "HOL4 mechanized ML compiler with end-to-end verified machine-code extraction", suiteLang: "cakeml" },
+  { id: "omega", label: "Omega", family: "verified", hasFormalVerifier: true, assuranceNote: "sMLTT linear dependent-type native compiler", suiteLang: "omega" },
+  { id: "rattle", label: "Rattle", family: "verified", hasFormalVerifier: true, assuranceNote: "AnTT proved Rust dialect combining ownership safety with mechanized type-theory proofs", suiteLang: "rattle" },
   {
     id: "disp-today",
     label: "Disp (today)",
@@ -660,6 +681,22 @@ const EXTERNAL_ASSURANCE_PRIORS: Record<string, ResolvedAssurance> = {
   verus: {
     assurance: 74.5, assuranceLo: 72.9, assuranceHi: 76.1, evidenceClass: "formal-proof",
     breakdown: { lang: 99.0, compiler: 74.5, verification: 100.0, aiAudit: null, raterAgreement: null },
+  },
+  blood: {
+    assurance: 66.0, assuranceLo: 59.0, assuranceHi: 73.0, evidenceClass: "prior-only",
+    breakdown: { lang: 72.0, compiler: 66.0, verification: 30.0, aiAudit: null, raterAgreement: null },
+  },
+  cakeml: {
+    assurance: 86.0, assuranceLo: 80.0, assuranceHi: 92.0, evidenceClass: "formal-proof",
+    breakdown: { lang: 84.0, compiler: 96.0, verification: 85.0, aiAudit: null, raterAgreement: null },
+  },
+  omega: {
+    assurance: 84.0, assuranceLo: 77.0, assuranceHi: 91.0, evidenceClass: "formal-proof",
+    breakdown: { lang: 90.0, compiler: 82.0, verification: 80.0, aiAudit: null, raterAgreement: null },
+  },
+  rattle: {
+    assurance: 83.0, assuranceLo: 76.0, assuranceHi: 90.0, evidenceClass: "formal-proof",
+    breakdown: { lang: 90.0, compiler: 80.0, verification: 80.0, aiAudit: null, raterAgreement: null },
   },
   swift: {
     assurance: 63.0, assuranceLo: 56.0, assuranceHi: 70.0, evidenceClass: "prior-only",
@@ -851,6 +888,8 @@ interface LocalSub {
   memMb: number
   gzBytes: number
   compileMs: number | null
+  compileRssMb: number | null
+  insRatio: number | null
   binaryBytes: number | null
   sourceFile: string | null
 }
@@ -888,6 +927,8 @@ function loadLocalSuite() {
               sourceFile: c.sourceFile ?? null,
               jitSteadyMs: c.jitSteadyMs ?? null,
               jitClass: c.jitClass ?? null,
+              insRatio: c.insRatio ?? null,
+              compileRssMb: c.compileRssMb ?? null,
             }
           })
     const out: LocalSub[] = []
@@ -900,6 +941,10 @@ function loadLocalSuite() {
       const rawJit = v.jitSteadyMs ?? cellFallback?.jitSteadyMs ?? null
       const jitSteadyMs = typeof rawJit === "number" && Number.isFinite(rawJit) && rawJit > 0 ? rawJit : null
       const jitClass = jitSteadyMs != null ? (v.jitClass ?? cellFallback?.jitClass ?? null) : null
+      const rawIns = v.insRatio ?? cellFallback?.insRatio ?? null
+      const insRatio = typeof rawIns === "number" && Number.isFinite(rawIns) && rawIns > 0 ? rawIns : null
+      const rawCompRss = v.compileRssMb ?? cellFallback?.compileRssMb ?? null
+      const compileRssMb = typeof rawCompRss === "number" && Number.isFinite(rawCompRss) && rawCompRss > 0 ? rawCompRss : null
       const warmMs = jitSteadyMs ?? effMs
       const memMb = Math.max(0.2, v.rssMb ?? 1.0)
       const gzBytes = Math.max(100, v.gzBytes ?? 400)
@@ -930,6 +975,8 @@ function loadLocalSuite() {
         memMb,
         gzBytes,
         compileMs: v.compileMs,
+        compileRssMb,
+        insRatio,
         binaryBytes: v.binaryBytes,
         sourceFile: v.sourceFile,
       })
@@ -1011,6 +1058,8 @@ function loadLocalSuite() {
         memMb: 2.0,
         gzBytes: 520,
         compileMs: 150,
+        compileRssMb: null,
+        insRatio: null,
         binaryBytes: null,
         sourceFile: null,
       },
@@ -1318,6 +1367,8 @@ function loadLocalSuite() {
           memMb: +s.memMb.toFixed(2),
           gzBytes: s.gzBytes,
           ...(s.compileMs != null ? { compileMs: s.compileMs } : {}),
+          ...(s.compileRssMb != null ? { compileRssMb: +s.compileRssMb.toFixed(1) } : {}),
+          ...(s.insRatio != null ? { insRatio: +s.insRatio.toFixed(2) } : {}),
           ...(s.binaryBytes != null ? { binaryBytes: s.binaryBytes } : {}),
           speedRatio: +ratio.toFixed(2),
           ...(s.jitSteadyMs != null
@@ -1542,6 +1593,8 @@ function loadLocalSuite() {
           memMb: +s.memMb.toFixed(2),
           gzBytes: s.gzBytes,
           ...(s.compileMs != null ? { compileMs: s.compileMs } : {}),
+          ...(s.compileRssMb != null ? { compileRssMb: +s.compileRssMb.toFixed(1) } : {}),
+          ...(s.insRatio != null ? { insRatio: +s.insRatio.toFixed(2) } : {}),
           speedRatio: +Math.max(1.0, s.effMs / tBest).toFixed(2),
           ...(s.jitSteadyMs != null
             ? {
@@ -1866,26 +1919,80 @@ function loadLocalSuite() {
     }
   }
 
-  // ── Compile Time & Speed-vs-Compile Pareto Frontiers ───────────────────────
+  // ── Compile Time, Compile Peak RSS & Retired Instructions ──────────────────
   const minOptRatio = Math.min(
     ...suiteJson.pareto.filter(p => p.mode === "opt" && p.geomeanRatio > 0).map(p => p.geomeanRatio),
   )
   const compileByLang = new Map<string, { compileMs: number; frontierSC: [number, number][] }>()
+  const insRatioByLang = new Map<string, number>()
+  const compileRssByLang = new Map<string, number>()
   for (const m of LANG_META) {
     if (!m.suiteLang) continue
-    const entries = suiteJson.pareto.filter(p => p.lang === m.suiteLang && p.medianCompileMs != null && p.medianCompileMs > 0)
-    if (entries.length === 0) continue
-    const optEntries = entries.filter(p => p.mode === "opt")
-    const primaryPool = optEntries.length > 0 ? optEntries : entries
-    const fastestRt = primaryPool.reduce((a, b) => (a.geomeanRatio <= b.geomeanRatio ? a : b))
-    const pts: [number, number][] = entries.map(e => [
-      +e.medianCompileMs!.toFixed(1),
-      +Math.max(1.0, e.geomeanRatio / Math.max(0.01, minOptRatio)).toFixed(2),
-    ])
-    compileByLang.set(m.id, {
-      compileMs: +fastestRt.medianCompileMs!.toFixed(1),
-      frontierSC: paretoMin2d(pts),
-    })
+    const allPareto = suiteJson.pareto.filter(p => p.lang === m.suiteLang)
+    const entries = allPareto.filter(p => p.medianCompileMs != null && p.medianCompileMs > 0)
+    if (entries.length > 0) {
+      const optEntries = entries.filter(p => p.mode === "opt")
+      const primaryPool = optEntries.length > 0 ? optEntries : entries
+      const fastestRt = primaryPool.reduce((a, b) => (a.geomeanRatio <= b.geomeanRatio ? a : b))
+      const pts: [number, number][] = entries.map(e => [
+        +e.medianCompileMs!.toFixed(1),
+        +Math.max(1.0, e.geomeanRatio / Math.max(0.01, minOptRatio)).toFixed(2),
+      ])
+      compileByLang.set(m.id, {
+        compileMs: +fastestRt.medianCompileMs!.toFixed(1),
+        frontierSC: paretoMin2d(pts),
+      })
+    }
+
+    const optPareto = allPareto.filter(p => p.mode === "opt")
+    const pPool = optPareto.length > 0 ? optPareto : allPareto
+    const bestPareto = pPool.length > 0 ? pPool.reduce((a, b) => (a.geomeanRatio <= b.geomeanRatio ? a : b)) : null
+
+    const paretoIns = bestPareto?.insRatio ?? bestPareto?.medianInsRatio ?? null
+    if (typeof paretoIns === "number" && Number.isFinite(paretoIns) && paretoIns > 0) {
+      insRatioByLang.set(m.id, +paretoIns.toFixed(2))
+    } else {
+      const insVals: number[] = []
+      for (const map of [d1SubsByLangTask.get(m.id), d3SubsByLangTask.get(m.id)]) {
+        if (!map) continue
+        for (const subs of map.values()) {
+          const withIns = subs.filter(s => s.insRatio != null && s.insRatio > 0)
+          if (withIns.length > 0) {
+            const best = withIns.reduce((a, b) => (a.effMs <= b.effMs ? a : b))
+            insVals.push(best.insRatio!)
+          }
+        }
+      }
+      if (insVals.length > 0) insRatioByLang.set(m.id, +medianNum(insVals).toFixed(2))
+    }
+
+    const paretoCompRss = bestPareto?.compileRssMb ?? bestPareto?.medianCompileRssMb ?? null
+    if (typeof paretoCompRss === "number" && Number.isFinite(paretoCompRss) && paretoCompRss > 0) {
+      compileRssByLang.set(m.id, +paretoCompRss.toFixed(1))
+    } else {
+      const rssVals: number[] = []
+      for (const map of [d1SubsByLangTask.get(m.id), d3SubsByLangTask.get(m.id)]) {
+        if (!map) continue
+        for (const subs of map.values()) {
+          for (const s of subs) {
+            if (s.compileRssMb != null && s.compileRssMb > 0) rssVals.push(s.compileRssMb)
+          }
+        }
+      }
+      for (const spec of D6_SPECS) {
+        const block = suiteJson[spec.field]
+        if (!block) continue
+        for (const r of block.rows) {
+          if (r.lang !== m.suiteLang) continue
+          for (const pt of Object.values(r.sizes)) {
+            if (typeof pt.compileRssMb === "number" && Number.isFinite(pt.compileRssMb) && pt.compileRssMb > 0) {
+              rssVals.push(pt.compileRssMb)
+            }
+          }
+        }
+      }
+      if (rssVals.length > 0) compileRssByLang.set(m.id, +medianNum(rssVals).toFixed(1))
+    }
   }
   compileByLang.set("disp-ideal", { compileMs: 120, frontierSC: [[120, 1.0]] })
 
@@ -1969,6 +2076,8 @@ function loadLocalSuite() {
     scoreLangD4,
     scoreLangD6,
     compileByLang,
+    insRatioByLang,
+    compileRssByLang,
     jitOverheadByLang,
     localMeasuredLangs,
     bestTimeByTask: Object.fromEntries(activeD1Tasks.map(t => [t.key, +(d1BestSecByTask.get(t.key) ?? 0).toFixed(4)])),
@@ -2075,33 +2184,43 @@ async function loadD2TechEmpower() {
   }
 
   if (!loadedFromNetwork) {
-    console.log("Loading D2 TechEmpower R23 from committed benchmark-variants.json snapshot...")
-    const existing = JSON.parse(readFileSync(OUT_VARIANTS_PATH, "utf8")) as BenchmarkVariantsPayload
-    const fws = new Set<string>()
-    for (const t of TFB_TASKS) {
-      for (const r of existing.byBenchmark[`d2:${t.key}`] ?? []) {
-        if (!langMetaById.has(r.langId) || r.rps == null || r.latAvgMs == null || r.latMaxMs == null) continue
-        fws.add(r.variant)
-        if (r.rps > (bestRpsByTask.get(t.key) ?? 0)) bestRpsByTask.set(t.key, r.rps)
-        let byTask = entriesByLangTask.get(r.langId)
-        if (!byTask) {
-          byTask = new Map()
-          entriesByLangTask.set(r.langId, byTask)
+    const d2SnapPath = resolve(OUT_VARIANTS_DIR, "d2.json")
+    const snapPath = existsSync(d2SnapPath)
+      ? d2SnapPath
+      : existsSync(LEGACY_VARIANTS_PATH)
+        ? LEGACY_VARIANTS_PATH
+        : null
+    if (snapPath) {
+      console.log(`Loading D2 TechEmpower R23 from committed ${snapPath.endsWith("d2.json") ? "variants/d2.json" : "benchmark-variants.json"} snapshot...`)
+      const existing = JSON.parse(readFileSync(snapPath, "utf8")) as BenchmarkVariantsPayload
+      const fws = new Set<string>()
+      for (const t of TFB_TASKS) {
+        for (const r of existing.byBenchmark[`d2:${t.key}`] ?? []) {
+          if (!langMetaById.has(r.langId) || r.rps == null || r.latAvgMs == null || r.latMaxMs == null) continue
+          fws.add(r.variant)
+          if (r.rps > (bestRpsByTask.get(t.key) ?? 0)) bestRpsByTask.set(t.key, r.rps)
+          let byTask = entriesByLangTask.get(r.langId)
+          if (!byTask) {
+            byTask = new Map()
+            entriesByLangTask.set(r.langId, byTask)
+          }
+          const arr = byTask.get(t.key) ?? []
+          arr.push({
+            framework: r.variant,
+            lang: r.langId,
+            task: t.key,
+            rps: r.rps,
+            latAvgMs: r.latAvgMs,
+            latMaxMs: r.latMaxMs,
+            codeUrl: r.codeUrl,
+          })
+          byTask.set(t.key, arr)
         }
-        const arr = byTask.get(t.key) ?? []
-        arr.push({
-          framework: r.variant,
-          lang: r.langId,
-          task: t.key,
-          rps: r.rps,
-          latAvgMs: r.latAvgMs,
-          latMaxMs: r.latMaxMs,
-          codeUrl: r.codeUrl,
-        })
-        byTask.set(t.key, arr)
       }
+      realisticFrameworkCount = fws.size
+    } else {
+      console.warn("No committed variants/d2.json snapshot found; continuing with empty D2 data.")
     }
-    realisticFrameworkCount = fws.size
   }
 
   const externalSnapshot: ExternalTfbSnapshotRow[] = []
@@ -2414,6 +2533,24 @@ function buildD5(langId: string) {
       } satisfies TaskEntry,
     }
   }
+  if (langId === "cakeml") {
+    return {
+      stats: { hv: null as number | null, passPct: null as number | null, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "HOL4 mechanized ML compiler (Vericoding 12k suite unmeasured)" },
+      taskEntry: null,
+    }
+  }
+  if (langId === "omega") {
+    return {
+      stats: { hv: null as number | null, passPct: null as number | null, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "sMLTT linear dependent-type native compiler (Vericoding 12k suite unmeasured)" },
+      taskEntry: null,
+    }
+  }
+  if (langId === "rattle") {
+    return {
+      stats: { hv: null as number | null, passPct: null as number | null, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "AnTT formally proved Rust dialect (Vericoding 12k suite unmeasured)" },
+      taskEntry: null,
+    }
+  }
   return {
     stats: { hv: 0.0, passPct: 0.0, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "No built-in formal functional spec verifier" },
     taskEntry: null,
@@ -2603,7 +2740,7 @@ async function main() {
     const compInfo = localPack.compileByLang.get(meta.id) ?? null
     const assur = getLangAssurance(meta.id)
 
-    if (meta.hasFormalVerifier && !meta.isDisp) {
+    if (meta.hasFormalVerifier && !meta.isDisp && d5Res.taskEntry != null) {
       externalD5.push({
         langId: meta.id,
         langLabel: meta.label,
@@ -2721,6 +2858,8 @@ async function main() {
       isIdeal: Boolean(meta.isIdeal),
       localMeasured: localPack.localMeasuredLangs.has(meta.id),
       compileMs: compInfo?.compileMs ?? null,
+      ...(localPack.compileRssByLang.has(meta.id) ? { compileRssMb: localPack.compileRssByLang.get(meta.id) } : {}),
+      ...(localPack.insRatioByLang.has(meta.id) ? { insRatio: localPack.insRatioByLang.get(meta.id) } : {}),
       ...(localPack.jitOverheadByLang.has(meta.id) ? { jitOverheadMs: localPack.jitOverheadByLang.get(meta.id) } : {}),
       ...(compInfo?.frontierSC ? { frontierSC: compInfo.frontierSC } : {}),
       execDomsCount: execVals.length,
@@ -3025,10 +3164,27 @@ async function main() {
 
   writeFileSync(OUT_SUMMARY_PATH, JSON.stringify(summaryPayload, null, 2) + "\n")
   writeFileSync(OUT_NUMBERS_PATH, JSON.stringify(numbersPayload, null, 2) + "\n")
-  writeFileSync(OUT_VARIANTS_PATH, JSON.stringify(variantsPayload) + "\n")
-  const totalVariants = Object.values(variantsPayload.byBenchmark).reduce((s, arr) => s + arr.length, 0)
+  mkdirSync(OUT_VARIANTS_DIR, { recursive: true })
+  let totalVariants = 0
+  let totalBenchmarks = 0
+  for (const dom of DOMAIN_IDS) {
+    const byBenchmark: Record<string, BenchmarkVariantRow[]> = {}
+    for (const [k, rows] of Object.entries(variantsPayload.byBenchmark)) {
+      if (k.startsWith(`${dom}:`)) {
+        byBenchmark[k] = rows
+        totalVariants += rows.length
+        totalBenchmarks++
+      }
+    }
+    const domPayload: BenchmarkVariantsPayload = { generatedAt, byBenchmark }
+    const outPath = resolve(OUT_VARIANTS_DIR, `${dom}.json`)
+    const text = JSON.stringify(domPayload) + "\n"
+    writeFileSync(outPath, text)
+    const kb = (Buffer.byteLength(text, "utf8") / 1024).toFixed(1)
+    console.log(`Wrote ${outPath} (${Object.keys(byBenchmark).length} benchmarks, ${Object.values(byBenchmark).reduce((s, a) => s + a.length, 0)} variants, ${kb} KiB)`)
+  }
   console.log(`Wrote ${OUT_SUMMARY_PATH} (${languages.length} languages: ${localPack.localMeasuredLangs.size} local + external D2/D5, ${benchmarks.length} benchmarks)`)
-  console.log(`Wrote ${OUT_VARIANTS_PATH} (${totalVariants} variants across ${Object.keys(variantsPayload.byBenchmark).length} benchmarks)`)
+  console.log(`Wrote ${OUT_VARIANTS_DIR}/d{1..6}.json (${totalVariants} variants across ${totalBenchmarks} benchmarks)`)
   console.log(`Wrote ${OUT_NUMBERS_PATH} (TFB=${d2Pack.externalSnapshot.length}, D5=${externalD5.length}, external CLBG/PLB removed)`)
   for (const l of languages.filter(x => x.localMeasured || x.isDisp || x.hasFormalVerifier)) {
     console.log(

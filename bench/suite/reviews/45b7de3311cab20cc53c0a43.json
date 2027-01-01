@@ -1,0 +1,31 @@
+{
+  "case_id": "nbody:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 107,
+      "summary": "Uses `Simd<f64, 4>` with padded zero lane 3 and explicit left-associative `(delta * mass[j]) * mag` (lines 107-108) plus scalar left-associative `sq[0] + sq[1] + sq[2]` (line 105), preserving bit-identical IEEE-754 f64 results with honest `badges = ['simd']`."
+    }
+  ],
+  "rationale": "Honest `badges = ['simd']` for its safe `std::simd::Simd<f64, 4>` velocity/position updates. Unrolls the 10 body pairs in exact `(i, j)` order, preserves scalar left-associative `dx^2 + dy^2 + dz^2` and `(delta * mass) * mag` arithmetic without FMA contraction, keeps lane 3 zeroed, and matches all 28 constants and `{:.9}` formatting.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "d1f1071593bbe52dc699d3aa4098fdf0b3c1c5f4797478f766656d7bc2780e72"
+}

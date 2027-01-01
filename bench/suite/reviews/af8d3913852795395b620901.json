@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:blood:blood:opt:tuned:compact",
+  "p_defect": 0.003,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The paired strings encode all 16 uppercase complements and setting bit 5 accepts the lowercase forms. The scanner copies complete header terminators, including CRLF and bare CR, and leaves an unterminated header unchanged. Empty input and empty sections perform no reverse indexing or extra writes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "b38a8e7013013c72bce81dd1651892c3245ba50f0ce505593c49d4cb92e99ae9"
+}

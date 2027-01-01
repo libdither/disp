@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of falling back to default 7."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 2,
+      "summary": "Out-of-contract negative N causes Array.tabulate n id to raise Subscript."
+    }
+  ],
+  "rationale": "Pure safe CakeML (badges=[] is honest) using an equivalent upward-counting rotation schedule (0..r) and functional list prefix reversal with exact ASCII '-' negative checksum formatting. Handles N=0 and N=1 safely with no integer overflow or memory UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "24381304ae7612cf38229d2ff517d0b6e24df22bae4696f28beccebbced0b549"
+}

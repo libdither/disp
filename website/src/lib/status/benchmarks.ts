@@ -158,6 +158,8 @@ export interface BenchmarkVariantRow {
   warmElapsedSec?: number
   warmTimeMs?: number
   warmSpeedRatio?: number
+  insRatio?: number
+  compileRssMb?: number
   hv: number | null
   codeUrl?: string
   sourceFile?: string
@@ -301,6 +303,8 @@ export interface HvLangRow {
   isIdeal: boolean
   localMeasured?: boolean
   compileMs?: number | null
+  compileRssMb?: number | null
+  insRatio?: number | null
   jitOverheadMs?: number | null
   frontierSC?: [number, number][]
   execDomsCount: number

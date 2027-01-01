@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:omega:omega:opt:tuned:fast",
+  "verdict": "clean",
+  "p_defect": 0.016,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.014,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "The initial input extension can fail silently under memory pressure before the checked output allocation."
+    }
+  ],
+  "rationale": "Each four-byte group and its scalar tail read in reverse within the current record. The extra capacity covers one additional LF per 60 bases and the final partial line, while header terminators are copied verbatim for LF, CRLF and lone CR. Empty input exits early, and bounded scalar copies need no special badge.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "e2c85fa076f2710bb818bdbe0358064aabda9d06ac34c5f7910503d162a50a1a"
+}

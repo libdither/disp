@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:node:node:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.96,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 47,
+      "summary": "For N=13421424 the checksum before the final five additions is 9007199248660195. Adding 67109100, 67109105, 67109110, 67109115 and 2025 as Numbers gives 9007199517098648 instead of 9007199517098650."
+    }
+  ],
+  "rationale": "Path reversal and edit order match the oracle, but binary64 addition loses units within the required signed range. The example follows from exact summation up to the last few additions and rounding those additions to nearest even.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "95fe09042eca383aedb25962b3e3a82d0c69ae13f9208ecf2aeceb977218252d"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "TextIO.inputAll loads all of stdin into memory at once, capping total input size at ~190 MiB under lang.toml's fixed CML_HEAP_SIZE=384 MiB copying heap."
+    }
+  ],
+  "rationale": "Streams each section backward directly from input through a 256-entry complement LUT into a reusable 61*1024-byte pre-newlined Word8Array buffer whose pos mod 61 = col invariant stays sound across flushes, exact multiples of 60/61440, empty sections, and LF/CRLF/CR line endings. Pure safe CakeML with honest badges=[] and exact oracle parity.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "85ab83e4097fba5a5b2140ebbd86b327286baade35d8131a7fa6aaee42fbc74e"
+}

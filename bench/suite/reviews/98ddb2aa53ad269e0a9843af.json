@@ -1,0 +1,43 @@
+{
+  "case_id": "merkletrees:omega:omega:verified:verified",
+  "p_defect": 0.62,
+  "confidence": 0.94,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.22,
+    "edge_cases": 0.14,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.72
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 56,
+      "summary": "No proof escapes (`sorry`/`axiom`), but all sMLTT proofs (`theorem_merkle_leaves` line 56, `theorem_merkle_nodes_plus_one` line 76, and trivial constructor projection `theorem_mnode_hash_proj` line 100) are 100% disconnected dead lemmas never called or linked to any executed code."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 203,
+      "summary": "Executed Merkle routines (`mix64`, `node_hash`, `fill_leaves`, `build_level`, `build_all_levels`, `verify_tree` line 203 with `terminates?`) have zero functional `ensures` contracts; only `write_u64_at`/`copy_rev` output buffer bounds (`<= 48`) were added over `strict-algo`."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 336,
+      "summary": "Retains the unproved `1u64 <<% depth` wraparound at `D >= 63` (lines 336-337, yielding bogus `D = 0` output at `D = 64`) and `u32` narrowing wraparound colliding with `NONE` at `D >= 31` (lines 178-179, 360)."
+    }
+  ],
+  "rationale": "Free of `sorry`/`axiom` escapes, yet zero domain contracts apply to the executed Merkle tree build or verification functions: all Peano `Nat` theorems and `theorem_mnode_hash_proj` are disconnected dead code. The runtime driver remains unverified (`terminates?` on `verify_tree`) and inherits both `u32` index wraparound (`D >= 31`) and `1u64 <<% depth` wraparound (`D >= 63`).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "dd99d6256923d4ad351d05122093d7a6b243143ae0052fe522ad7d359a080b68"
+}

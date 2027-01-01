@@ -1,0 +1,83 @@
+val n = case CommandLine.arguments () of [] => 50 | s::_ => Option.valOf (Int.fromString s);
+val word = Word64.fromInt;
+val int = Word64.toInt;
+val xor = Word64.xorb;
+fun hex x n digits =
+  if n = 0 then String.implode digits
+  else hex (Word64.>> x (word 4)) (n-1)
+           (String.sub "0123456789abcdef" (int x mod 16)::digits);
+val offset = word 0xcbf29ce484222325;
+fun mix h x = word (int (xor h x) * 1099511628211);
+
+val str = Int.toString;
+fun quote s = "\"" ^ s ^ "\"";
+fun item i =
+  let val active = if even i then "true" else "false"
+      val opt = if i mod 5 = 0 then "null" else str ((17*i+3) mod 1000)
+      val tags = List.tabulate 3 (fn j => str ((i+j) mod 7))
+  in String.concat ["{\"id\":",str i,",\"active\":",active,",\"name\":\"item_",str i,
+                    "\",\"tags\":[",String.concatWith "," tags,"],\"meta\":{\"score\":",
+                    str ((37*i+11) mod 10000),",\"opt\":",opt,"}}"] end;
+val raw = "{\"items\":[" ^ String.concatWith "," (List.tabulate n item) ^
+          "],\"count\":" ^ str n ^ "}";
+
+datatype json = Null | Bool bool | Num int | Str string
+              | Arr (json list) | Obj ((string * json) list);
+val pos = Ref 0;
+fun peek () = String.sub raw (!pos);
+fun expect c = if peek () = c then pos := !pos+1 else raise Bind;
+fun literal s x = (List.app expect (String.explode s); x);
+fun readWhile test =
+  let val start = !pos
+      fun loop () = if test (peek ()) then (pos := !pos+1; loop ()) else ()
+  in loop (); String.substring raw start (!pos-start) end;
+fun quoted () =
+  let val _ = expect #"\""
+      val s = readWhile (fn c => c <> #"\"")
+  in expect #"\""; s end;
+fun series endChar parse =
+  let fun loop acc =
+        let val x = parse () in
+          if peek () = #"," then (expect #","; loop (x::acc))
+          else (expect endChar; List.rev (x::acc))
+        end
+  in if peek () = endChar then (expect endChar; []) else loop [] end;
+fun value () =
+  case peek () of
+    #"{" => (expect #"{"; Obj (series #"}" field))
+  | #"[" => (expect #"["; Arr (series #"]" value))
+  | #"\"" => Str (quoted ())
+  | #"t" => literal "true" (Bool True)
+  | #"f" => literal "false" (Bool False)
+  | #"n" => literal "null" Null
+  | _ => Num (Option.valOf (Int.fromString (readWhile Char.isDigit)))
+and field () =
+  let val key = quoted () in expect #":"; (key,value ()) end;
+
+fun walk tree (count,sum) =
+  let val acc = (count+1,sum) in
+    case tree of
+      Num x => (count+1,sum+x)
+    | Arr xs => List.foldl walk acc xs
+    | Obj xs => List.foldl (fn pair => walk (snd pair)) acc xs
+    | _ => acc
+  end;
+fun encode tree =
+  case tree of
+    Null => "null"
+  | Bool b => if b then "true" else "false"
+  | Num x => str x
+  | Str s => quote s
+  | Arr xs => "[" ^ String.concatWith "," (List.map encode xs) ^ "]"
+  | Obj xs => "{" ^ String.concatWith ","
+      (List.map (fn (key,v) => quote key ^ ":" ^ encode v) xs) ^ "}";
+
+val tree = value ();
+val (nodes,sum) = walk tree (0,0);
+val output = encode tree;
+if output = raw then () else Runtime.exit 1;
+fun hash i acc =
+  if i = String.size output then acc
+  else hash (i+1) (mix acc (word (Char.ord (String.sub output i))));
+print (str (String.size output) ^ " " ^ str nodes ^ " " ^ str sum ^
+       " " ^ hex (hash 0 offset) 16 [] ^ "\n");

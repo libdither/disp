@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:go:go:opt:strict-algo",
+  "p_defect": 0.24,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 92,
+      "summary": "The generator repeats after P=2^32 steps. At N=2P each suffix starting at i<P has a shorter prefix suffix at i+P, so its predecessor LCP is at least P-i. Their sum is at least 9223372039002259456, overflowing int64 if the arrays fit."
+    }
+  ],
+  "rationale": "Fresh rank slices preserve the original symbols and sentinel padding, and the two forward counting passes are stable. The uint32 recurrence, Kasai carry and checks agree with the oracle. Only very large periodic inputs threaten the signed total.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "fb62d7e6c32b2a4cc39ea5c0db45458669447440cba4c7753a5a49c3f19af73d"
+}

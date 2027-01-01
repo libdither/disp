@@ -1,0 +1,133 @@
+namespace bench
+
+fn strip(data: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(data.len())
+    let start = 0u64
+    while start < data.len() {
+        let end = std.bytes.find_byte(data, start, data.len(), 10)
+        let stop = if end < data.len() { std.bytes.find_byte(data, start, end, 62) } else { end }
+        out.push_bytes(data[start..stop])
+        start = end + 1
+    }
+    out
+}
+
+fn code(c: u8) -> u64 {
+    match c | 32 {
+        'a' => 0, 'c' => 1, 'g' => 2, 't' => 3, _ => 4
+    }
+}
+
+// Populate both orientations and their single-base substitutions.
+fn register(mut table: Vec<u8>, text: str, reverse: bool) {
+    let word = 0u64
+    for i in 0..8u64 { word = (word << 2) | code(text.byte(i)) }
+    table[word] = 1
+    for i in 0..8u64 {
+        let shift = if reverse { i * 2 } else { (7 - i) * 2 }
+        for delta in 1..4u64 { table[word ^ (delta << shift)] = (i + 2).to_u8() }
+    }
+}
+
+fn count_matches(data: [u8]) -> Vec<u64> {
+    let table = Vec.filled(65536, 0u8)
+    register(mut table, "agggtaaa", false)
+    register(mut table, "tttaccct", true)
+    let counts = Vec.filled(10, 0u64)
+    let next = Vec.filled(10, 0u64)
+    let word = 0u64
+    let valid = 0u64
+    for i in 0..data.len() {
+        let base = code(data[i])
+        if base == 4 {
+            valid = 0
+            continue
+        }
+        valid += 1
+        word = ((word << 2) | base) & 65535
+        if valid >= 8 {
+            let id = table[word].to_u64()
+            if id != 0 && i >= next[id] {
+                counts[id] += 1
+                next[id] = i + 8
+            }
+        }
+    }
+    counts
+}
+
+fn matches(data: [u8], i: u64, width: u64) -> bool {
+    let a = data[i]
+    let b = data[i + 1]
+    if width == 2 { return (a == 'a' && (b == 'N' || b == 'S' || b == 't')) || (a == 'B' && b == 'Y') }
+    let c = data[i + 2]
+    if width == 3 {
+        return (a == 'a' && b == 'N' && c == 'D') ||
+            (a == 'c' && b == 'a' && c == 'N') ||
+            (a == 'H' && b == 'a' && (c == 'D' || c == 'S')) ||
+            (a == 'W' && b == 'a' && c == 'S')
+    }
+    a == 't' && b == 'H' && c == 'a' && (data[i + 3] == 'N' || data[i + 3] == 't')
+}
+
+fn replace(data: [u8], mut out: std.bytes.Bytes, width: u64, text: str) {
+    out.clear()
+    let i = 0u64
+    while i < data.len() {
+        if i + width <= data.len() && matches(data, i, width) {
+            out.push_str(text)
+            i += width
+        } else {
+            out.push_byte(data[i])
+            i += 1
+        }
+    }
+}
+
+fn collapse(data: [u8], mut out: std.bytes.Bytes, left: u8, right: u8, replacement: u8) {
+    out.clear()
+    let i = 0u64
+    while i < data.len() {
+        let start = std.bytes.find_byte(data, i, data.len(), left)
+        out.push_bytes(data[i..start])
+        if start == data.len() { break }
+        let end = std.bytes.find_byte(data, start + 1, data.len(), right)
+        if end == data.len() {
+            out.push_bytes(data[start..end])
+            break
+        }
+        if left == right && end == start + 1 {
+            out.push_byte(left)
+            i = end
+        } else {
+            out.push_byte(replacement)
+            i = end + 1
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    let a = strip(data)
+    let length = a.len()
+    let counts = count_matches(a)
+    let patterns = [
+        "agggtaaa|tttaccct",
+        "[cgt]gggtaaa|tttaccc[acg]",
+        "a[act]ggtaaa|tttacc[agt]t",
+        "ag[act]gtaaa|tttac[agt]ct",
+        "agg[act]taaa|ttta[agt]cct",
+        "aggg[acg]aaa|ttt[cgt]ccct",
+        "agggt[cgt]aa|tt[acg]accct",
+        "agggta[cgt]a|t[acg]taccct",
+        "agggtaa[cgt]|[acg]ttaccct"
+    ]
+    for i in 0..9u64 { std.sys.Stdio.write_out("${patterns[i]} ${counts[i + 1]}\n")? }
+    let b = std.bytes.Bytes.with_capacity(length)
+    replace(a, mut b, 4, "<4>")
+    replace(b, mut a, 3, "<3>")
+    replace(a, mut b, 2, "<2>")
+    collapse(b, mut a, '<', '>', '|')
+    collapse(a, mut b, '|', '|', '-')
+    std.sys.Stdio.write_out("\n${data.len()}\n$length\n${b.len()}\n")?
+}

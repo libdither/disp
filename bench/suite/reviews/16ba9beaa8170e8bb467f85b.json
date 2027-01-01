@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.034,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.032,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 13,
+      "summary": "At N=23 the depth-24 stretch tree has 16,777,215 two-child branches. At three 64-bit words each this exceeds the roughly 192 MiB active half of the configured heap."
+    }
+  ],
+  "rationale": "The stretch and retained trees are built separately and traversed recursively. The minimum depth, even depth schedule, power of two iteration counts and tab spacing agree with the oracle. Tree size limits the supported depth well before integer arithmetic does.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "15ec5884dff12518d35cc5523f3b90d3144ac9d40d7ca06b8e11f7ed8390146e"
+}

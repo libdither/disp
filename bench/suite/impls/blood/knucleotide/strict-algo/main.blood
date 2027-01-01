@@ -1,0 +1,96 @@
+namespace bench
+
+fn code(c: u8) -> u8 {
+    match c | 32 {
+        'a' => 0, 'c' => 1, 'g' => 2, 't' => 3, _ => 4
+    }
+}
+
+fn extract(data: [u8]) -> Vec<u8> {
+    let sequence = Vec.new<u8>()
+    let active = false
+    let pos = 0u64
+    while pos < data.len() {
+        let start = pos
+        while pos < data.len() && data[pos] != 10 && data[pos] != 13 { pos += 1 }
+        let end = pos
+        if data[start] == 62 {
+            if active { break }
+            active = end - start >= 6 && std.bytes.cmp(data[start..(start + 6)], ">THREE") == .Equal
+        } else if active {
+            let first = start
+            let last = end
+            while first < last && data[first] <= 32 { first += 1 }
+            while first < last && data[last - 1] <= 32 { last -= 1 }
+            for i in first..last { sequence.push(code(data[i])) }
+        }
+        pos += 1
+    }
+    sequence
+}
+
+fn frequency(counts: [u64], total: u64, mut out: std.bytes.Bytes) {
+    let bases = "ACGT"
+    let used = Vec.filled(counts.len(), false)
+    for _ in 0..counts.len() {
+        let best = 0u64
+        for j in 0..counts.len() {
+            if !used[j] && (used[best] || counts[j] > counts[best]) { best = j }
+        }
+        used[best] = true
+        if counts.len() == 16 { out.push_byte(bases.byte(best / 4)) }
+        out.push_byte(bases.byte(best % 4))
+        let pct = (200000 * counts[best] + total) / (2 * total)
+        out.push_str(" ${pct / 1000}.")
+        if pct % 1000 < 100 { out.push_byte(48) }
+        if pct % 1000 < 10 { out.push_byte(48) }
+        out.push_u64(pct % 1000)
+        out.push_byte(10)
+    }
+    out.push_byte(10)
+}
+
+fn query(sequence: [u8], pattern: str) -> u64 {
+    let mask = (1u64 << (2 * pattern.len())) - 1
+    let counts = Map.new<u64, u64>()
+    let key = 0u64
+    let run = 0u64
+    for base in sequence {
+        if base == 4 {
+            run = 0
+            continue
+        }
+        key = ((key << 2) | base.to_u64()) & mask
+        run += 1
+        if run >= pattern.len() {
+            let count = counts.lookup(key) ?? 0
+            counts.insert(key, count + 1)
+        }
+    }
+    let target = 0u64
+    for i in 0..pattern.len() { target = (target << 2) | code(pattern.byte(i)).to_u64() }
+    counts.lookup(target) ?? 0
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    let sequence = extract(data)
+    let singles = Vec.filled(4, 0u64)
+    let pairs = Vec.filled(16, 0u64)
+    let prev = 4u64
+    for base in sequence {
+        let b = base.to_u64()
+        if b < 4 {
+            singles[b] += 1
+            if prev < 4 { pairs[4 * prev + b] += 1 }
+        }
+        prev = b
+    }
+    let out = std.bytes.Bytes.new()
+    frequency(singles, std.num.max(1u64, sequence.len()), mut out)
+    frequency(pairs, std.num.max(2u64, sequence.len()) - 1, mut out)
+    for q in ["GGT", "GGTA", "GGTATT", "GGTATTTTAATT", "GGTATTTTAATTTATAGT"] {
+        out.push_str("${query(sequence, q)}\t$q\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}

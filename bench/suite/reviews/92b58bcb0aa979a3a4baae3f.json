@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:omega:omega:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 208,
+      "summary": "Output capacity estimate `n *% ((n +% 7u64) >>% 3u64) +% 64u64` wraps at huge `N`, and OOM failures in `allocate`/`push_in_place` (lines 130, 142, 205, 210) or `write_stdout_bytes` (line 193) are silently ignored."
+    }
+  ],
+  "rationale": "Performs exact scalar IEEE-754 `f64` Mandelbrot iteration (50 checks from `(cr, ci)` with `(zr + zr) * zi + ci`), MSB-first bit packing, and proper zero-padding when `N % 8 != 0`. All loops have static termination proofs and linear buffers are cleanly released.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "8c243352f7998f6f8c8723840bf124c9301174566a5d98a6e4a0a6a2a6ae53d3"
+}
