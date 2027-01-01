@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T15:32:54.731Z",
+  "generatedAt": "2027-01-01T20:48:02.821Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -22756,7 +22756,7 @@
         "startupMs": 0.83,
         "minRamMb": 0.43,
         "code": "Disp Native (verified)",
-        "url": "https://github.com/libdither/disp/blob/main/bench/helloworld.disp"
+        "url": "https://github.com/libdither/disp/blob/main/lib/bench/helloworld.disp"
       },
       "d5": {
         "hv": null,
@@ -23084,7 +23084,7 @@
             "kind": "local",
             "label": "Disp Native (verified)",
             "cellId": "helloworld:disp:disp:verified:verified",
-            "sourceFile": "bench/helloworld.disp"
+            "sourceFile": "lib/bench/helloworld.disp"
           }
         },
         "d5:vericoding": {
@@ -27222,7 +27222,7 @@
         "name": "helloworld",
         "category": "startup",
         "isClbg": false,
-        "sourceFile": "bench/helloworld.disp",
+        "sourceFile": "lib/bench/helloworld.disp",
         "medianMs": 1.315,
         "cMedianMs": 0.95,
         "ratioVsC": 1.389,
