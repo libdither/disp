@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The 287 ALU bytes match exactly and the 60-byte extension suffices for every wrapped slice. The bounded u32 recurrence feeds strict cumulative f64 comparisons and hands the final IUB seed to the next section. The 61-byte line buffer includes room for LF.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "db3bab565c85a024a60f3363acf0cb53a2e54ccc2a9efe7c24da715431f5d858"
+}

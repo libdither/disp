@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:rattle:rattle:verified:verified",
+  "p_defect": 0.2,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.36
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 43,
+      "summary": "Only the four atomic helpers `next_state`, `fold`, `unlink`, and `prepend` (lines 2-35) have AnTT contracts; `Cache::get`, `Cache::put`, capacity bound `CAP = 256`, eviction policy, doubly-linked sentinel-ring acyclicity/membership invariants, and the `run()` loop live inside unverified `#![dialect(Rust)] mod app` (lines 42-147)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 61,
+      "summary": "`Cache::unlink` (line 61) and `Cache::prepend` (line 67) use runtime `assert!` to satisfy verified preconditions, and the final traversal uses `.unwrap()` on `cache.values[cur]` (line 136), because ring-membership invariants are not statically proved."
+    }
+  ],
+  "rationale": "Zero proof escapes (`?`, `Prim.Axiom`, `unproved`, `unsafe`), all four `#[total]` verified helpers are genuinely executed at runtime, and the sentinel-ring LRU logic matches `oracle.py` identically for N = 0..5000. However, the higher-level LRU eviction semantics and ring invariants remain unverified inside `#![dialect(Rust)] mod app`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "lru",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "65b95c0a9c341a1c6b3253bf22a40fcf04501f7328fd94b18ba067e1d7eb1923"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The simd badge matches Simd<f64, 4>. The fourth lane is excluded from the ordered squared-distance sum, all ten pairs follow the oracle, and the lane products compute displacement times mass before magnitude. Scalar energy and nine-place formatting remain unchanged, including after a zero-step round trip.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "d1f1071593bbe52dc699d3aa4098fdf0b3c1c5f4797478f766656d7bc2780e72"
+}

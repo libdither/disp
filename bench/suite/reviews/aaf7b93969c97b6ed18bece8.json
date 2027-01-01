@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:rattle:rattle:verified:verified",
+  "p_defect": 0.25,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.45
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 24,
+      "summary": "Only the hash primitives `mix64` (line 3) and `node_hash` (line 12) are verified in AnTT; `LEAF_SALT`, recursive tree construction `build(depth, idx)`, Merkle verification traversal `verify(&root)` (and its `2^(D+1) - 1` node-count guarantee), and CLI/output live inside unverified `#![dialect(Rust)] mod app` (lines 23-82)."
+    }
+  ],
+  "rationale": "Zero proof escapes (`?`, `Prim.Axiom`, `unproved`, `unsafe`), exact decimal constants in `specs/Lib.antt` match the hex constants bit-for-bit, and both `#[total]` verified hash functions are genuinely invoked by `build` and `verify` at runtime. However, tree construction and Merkle verification itself remain outside AnTT functional verification.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "d5aef9d882d37c425d1b7105ebf57255c6fe0cf74423b498a8c50e7cb75b148f"
+}

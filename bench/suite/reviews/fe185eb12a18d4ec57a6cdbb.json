@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 54,
+      "summary": "`perm_count: u64` traps on checked overflow only at infeasible N >= 21; `badges = []` is honest (single-threaded, safe, scalar)."
+    }
+  ],
+  "rationale": "Uses the standard CLBG register-`k` inner flip optimization (skipping the final swap when `perm[k] == 0` and only reversing `1..=k-1` when `k >= 1`), verified identical to the oracle across N = 0..8. Checked indexing and arithmetic eliminate memory UB, and empty badges are honest.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "a2a7393ec47cbb0d38cf292784b9eab74945377315c3446a2b5fe1fc7a32c7a7"
+}

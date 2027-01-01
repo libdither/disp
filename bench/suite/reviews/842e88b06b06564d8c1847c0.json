@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "A boxed leaf contributes one and each boxed branch visits both subtrees. The clamp to six, even-depth schedule and final use of the retained tree match the contract, with no special optimization requiring a badge.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "46ebb7624ca580c3383f518ed2c52dadb542e73df472fb3935b89f1659352251"
+}

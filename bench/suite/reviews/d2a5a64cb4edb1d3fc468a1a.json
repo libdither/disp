@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "All 28 planetary literals match, as do the momentum correction, pair order and energy accumulation. Each kick multiplies displacement by mass before magnitude, with no explicit fusion. The two fixed nine-place formats also cover zero steps without an intermediate decimal rounding operation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "89ebcc813e45ddb77f5975158bf555e8fbc8d23a8dd3a65efc424a367d2b59cd"
+}

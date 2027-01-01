@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 9,
+      "summary": "For out-of-spec `N = 0`, `2.0 / 0.0` emits `P4\\n0 0\\n` rather than raising; for all `N >= 1` it matches the oracle byte-for-byte, and `badges = []` is honest."
+    }
+  ],
+  "rationale": "Compact single-threaded scalar IEEE-754 implementation using the exact same initial `(a, b)` and 50-iteration recurrence as the oracle, with clean MSB-first bit-OR packing into zeroed row buffers. Honest empty badges and zero UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "9979040f753425eee1ff599f1df576b53c87e92ef43c75c5946a1e3616fd1954"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.049,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 164,
+      "summary": "The u64 intermediate 200000 * cnt + total can overflow even though the percentage fits. For cnt = total the first failing value is 92,233,259,202,252, far beyond ordinary FASTA workloads."
+    }
+  ],
+  "rationale": "Valid THREE bases produce lexicographically ordered numeric keys and all overlapping windows are counted. The 36-bit maximum key cannot collide with the empty sentinel, and growth preserves probe termination. The percentage formula implements exact integer half-up rounding within its intermediate range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "13c80df7a8a229e9c0903198d8b302d851d01fd382fb375392fa7a47761c2eff"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "For out-of-spec `N = 0`, `v_bv / vv` prints `NaN` rather than raising `ZeroDivisionError`; `s * (s + 1)` on line 4 traps on `usize` overflow only at unreachable `N >= 2^31`."
+    }
+  ],
+  "rationale": "Exact IEEE-754 f64 evaluation of `eval_a(i, j)`, 10 power-iteration pairs `A^T(Au)` / `A^T(Av)`, inner products `v_bv` and `vv`, and round-half-to-even `{:.9}` formatting matching the oracle for all `N >= 1`. Single-threaded safe Rattle with zero UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "e49f2931297951f5f2b35717ebf1c46a9ac884d0faac394eabbe479549b0a8e7"
+}

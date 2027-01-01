@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The coordinate loops accumulate squared terms in x, y, z order and offset momentum independently by axis. Each pair uses the original positions and left-associated mass product before the position pass. Both outputs use fixed nine-place formatting and no explicit SIMD or other badge is needed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "3dc88374108c798ed8aeef15c08a33018a531a281ff26b135af4b333cd63e9e8"
+}

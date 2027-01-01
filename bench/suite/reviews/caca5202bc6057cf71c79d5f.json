@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 153,
+      "summary": "General-JSON helpers `unescape` (lines 153-181, omits `\\uXXXX` and casts `b as char`), `parse_int` (line 106, unsigned only), and `write_escaped_str` (lines 276-289, omits `\\b`/`\\f`/control escapes) are incomplete for arbitrary RFC 8259 inputs, though all task-generated JSON is pure unescaped ASCII with non-negative ints."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 259,
+      "summary": "`walk` accumulates `sum += s` in checked `u64` (overflows only at unreachable N >= 6e9) and `generate_json` computes `n * 112 + 32` (line 16)."
+    }
+  ],
+  "rationale": "Faithfully generates the exact canonical JSON string, parses it via a hand-written recursive-descent parser preserving object key order, walks the AST for node count and integer sum, re-serializes canonically, enforces the mandatory `s2 != s` byte-for-byte roundtrip exit-1 check (lines 354-357), and computes 64-bit FNV-1a identically to the oracle including `N = 0`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "46d964a15090fc809e2720bcda5be6b42b8b55746a5924fd869e0a251680076d"
+}

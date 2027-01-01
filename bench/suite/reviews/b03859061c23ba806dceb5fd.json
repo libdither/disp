@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 126,
+      "summary": "`put` eviction relies on `CAP >= 2` (here `CAP = 256`) so `self.tail != NONE` and `move_to_front(evict_idx)` always operates on a populated ring; safe for the fixed spec capacity."
+    }
+  ],
+  "rationale": "Clean O(1) direct-lookup array plus array-backed doubly-linked list matching every LCG, op dispatch, MRU promotion, LRU tail eviction, wrapping 64-bit FNV-1a checksum, and final MRU-to-LRU traversal step of the oracle (including `N = 0`). Zero unsafe code and full Rattle bounds/overflow checking.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "1c11a145d8c0d264e79bb5e9377db4cd7725f36ac1deb05907bb3d735b36a4f3"
+}

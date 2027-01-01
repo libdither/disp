@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "Shift `1usize << (n - d + 4)` (and `n + 1` on line 24) traps on overflow only at unreachable depths N >= 64 / usize::MAX; `badges = []` is honest (single-threaded, safe boxed trees)."
+    }
+  ],
+  "rationale": "Compact single-threaded safe Rattle using recursive boxed `Tree` nodes, dropping the temporary stretch tree before building `long`, and matching exact oracle formatting for all N >= 0. Empty badges are honest since no arena, SIMD, parallelism, or unsafe code is used.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "46ebb7624ca580c3383f518ed2c52dadb542e73df472fb3935b89f1659352251"
+}

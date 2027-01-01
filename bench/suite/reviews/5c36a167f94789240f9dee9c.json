@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:verified:verified",
+  "p_defect": 0.988,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.084,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.987
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 27,
+      "summary": "The unconfined driver has no invariant showing that the count schedule visits every permutation in order, the flip loop terminates, or the signed checksum and maximum are correct. The assertions guard only local bounds."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 74,
+      "summary": "The driver increments a checked u64 once per permutation. At N=21 the required iteration count exceeds that range."
+    }
+  ],
+  "rationale": "The total flip and advance contracts correspond to the prefix operations called at lines 61 and 82. The automatic tactic targets those operations, with no hole visible. The algorithm that selects and scores permutations lacks a functional proof.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "a2e4e9b3ccf395c68a4eb4423e58b605377c79480f1812c63673b9d3e4ae343c"
+}

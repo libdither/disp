@@ -1,0 +1,37 @@
+{
+  "case_id": "pidigits:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 305,
+      "summary": "`k: u32` and `let k2 = k * 2 + 1` trap on checked `u32` overflow only when `k >= 2^31` (~640M digits of pi, infeasible in O(N^2) time and RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 171,
+      "summary": "`BigUint::div_rem_small` assumes `b > 0` and `a.limbs.len() <= b.limbs.len() + 1` (lines 179-202), which always holds for Gibbons spigot quotients `<= 10` (verified across 2,000 digits) though unsafe to reuse generically."
+    }
+  ],
+  "rationale": "Pure-Rattle base-2^32 `BigUint` + `SignedBigInt` Gibbons spigot with zero FFI/GMP, maintaining canonical trimmed limbs across all operations, mathematically equivalent `rem + num < den` (`d3 == d4`) and `rem - 3*num` (`acc - den*d3`) steps, and exact 10-column right-padded output including `N = 0`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "20837c13ea5d2201c5ebd8154379283e24af44725dfb3d8ac5c2e04c15613cfb"
+}

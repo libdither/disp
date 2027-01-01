@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "`sum += sign * flips` uses checked `i64` arithmetic, overflowing only at infeasible N >= 20; `badges = []` is honest."
+    }
+  ],
+  "rationale": "Compact safe Rattle directly mirroring the oracle's `reverse` and `rotate_left(1)` schedule, handling `N <= 1` and alternating checksum signs accurately. Empty badges are honest (single-threaded, safe, no SIMD or lookup tables).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "0350ef12e5a008189e9d3bba051a17b0eab69b777d844e7e4d3a7682fcec314e"
+}

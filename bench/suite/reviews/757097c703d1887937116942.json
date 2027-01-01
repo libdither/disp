@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:rattle:rattle:verified:verified",
+  "p_defect": 0.01,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.03
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 11,
+      "summary": "`main` is marked `#[unconfined]` solely for the unavoidable `io::stdout().write_all` OS I/O boundary; the emitted 13-byte slice `greeting()` is fully proved total and equal to `specs.greeting` via `refl` (line 31)."
+    }
+  ],
+  "rationale": "End-to-end verified: `#[total] greeting()` is proved equal to the exact 13 ASCII bytes `[72, 101, ..., 10]` (`Hello world!\\n`) in `specs/Lib.antt` with an explicit `refl` proof in `proofs/Lib.antt` and zero escapes, and `main` directly writes `greeting()` to stdout.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "ad73b084b3fe28c695e774874c7340a96bbb683065880eeee4f5287ef7467b1f"
+}

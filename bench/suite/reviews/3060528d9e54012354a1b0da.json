@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Postorder insertion guarantees a nonzero right index on every branch, even when the left child is index zero. The formula reserves storage only. Each iteration clears and rebuilds the vector, then visits the actual nodes using ordinary safe scalar code.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "8ea75513818ed057b89b975c2fcdd6c22e8dbb1b227d3ed9823169d211da6c7b"
+}

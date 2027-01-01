@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 37,
+      "summary": "Out-of-spec `N = 0` prints `NaN`, and `s * (s + 1)` (line 7) overflows `usize` only at unreachable `N >= 2^31`; `badges = []` is honest."
+    }
+  ],
+  "rationale": "Compact unified `mul(..., transpose)` preserves exact scalar IEEE-754 f64 arithmetic, summation order, and `{:.9}` formatting matching the oracle for all `N >= 1`, with honest empty badges and zero UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "299d39fd04b3dc8eb43ca387ff7484de34f0b70361165cf28c36f72cb4496baf"
+}

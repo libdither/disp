@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:rattle:rattle:verified:verified",
+  "p_defect": 0.96,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.96
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 105,
+      "summary": "The ghost branch operation reduces modulo 2^64 and forgets tree shape. The contracts cannot establish perfect shape or exact unbounded counts from this value alone."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 51,
+      "summary": "The unconfined driver selects the depths, retains the long-lived tree, accumulates totals and prints them without a contract relating these operations to the benchmark."
+    }
+  ],
+  "rationale": "The executed constructor and traversal have matching AnTT contracts, with the imported automatic tactic and no placeholder. Their model records only the node count modulo 2^64. The complete output and workload remain unproved even though the driver follows the oracle by inspection.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "0ef9d2ddb66be8ce7e209b048755cef56809486d057058862747831fd5e6b2c4"
+}

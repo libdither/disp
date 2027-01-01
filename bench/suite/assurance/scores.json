@@ -872,6 +872,33 @@
         "race_freedom": "gc-safe-races"
       }
     },
+    "rattle": {
+      "lang": "rattle",
+      "label": "Rattle",
+      "family": "verified",
+      "assurance": 88.9,
+      "assurance_lo": 79.8,
+      "assurance_hi": 97.9,
+      "range_lo": 40.7,
+      "range_hi": 97.9,
+      "best_profile": "rattle:verified",
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 89.7,
+        "verification": 100.0,
+        "ai_audit": 61.6,
+        "rater_agreement": 0.466
+      },
+      "lang_assurance": {
+        "memory_model": "ownership-affine",
+        "type_soundness": "dependent-verified",
+        "null_safety": "option-typed",
+        "int_overflow": "checked-trap",
+        "race_freedom": "static-send-sync"
+      }
+    },
     "ruby": {
       "lang": "ruby",
       "label": "Ruby",
@@ -903,11 +930,11 @@
       "lang": "rust",
       "label": "Rust",
       "family": "systems",
-      "assurance": 65.1,
-      "assurance_lo": 57.3,
-      "assurance_hi": 73.0,
-      "range_lo": 52.2,
-      "range_hi": 73.0,
+      "assurance": 65.2,
+      "assurance_lo": 57.7,
+      "assurance_hi": 72.8,
+      "range_lo": 52.6,
+      "range_hi": 72.8,
       "best_profile": "rustc:dev",
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
@@ -915,8 +942,8 @@
         "lang": 72.9,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 93.2,
-        "rater_agreement": 0.653
+        "ai_audit": 93.8,
+        "rater_agreement": 0.675
       },
       "lang_assurance": {
         "memory_model": "ownership-affine",
@@ -3879,6 +3906,72 @@
         "rater_agreement": 0.917
       }
     },
+    "rattle:rattle:dev": {
+      "lang": "rattle",
+      "backend": "rattle",
+      "backend_label": "Rattle x86-64",
+      "profile": "dev",
+      "tcb_loc": 17238,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 0,
+      "assurance": 45.7,
+      "assurance_lo": 40.7,
+      "assurance_hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false,
+      "lambda_total": 0.303492,
+      "breakdown": {
+        "lang": 44.0,
+        "compiler": 72.9,
+        "verification": 62.0,
+        "ai_audit": null,
+        "rater_agreement": null
+      }
+    },
+    "rattle:rattle:opt": {
+      "lang": "rattle",
+      "backend": "rattle",
+      "backend_label": "Rattle x86-64",
+      "profile": "opt",
+      "tcb_loc": 17238,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 15,
+      "assurance": 78.6,
+      "assurance_lo": 74.5,
+      "assurance_hi": 82.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false,
+      "lambda_total": 0.017384,
+      "breakdown": {
+        "lang": 80.9,
+        "compiler": 89.7,
+        "verification": 62.0,
+        "ai_audit": 98.8,
+        "rater_agreement": 0.92
+      }
+    },
+    "rattle:rattle:verified": {
+      "lang": "rattle",
+      "backend": "rattle",
+      "backend_label": "Rattle x86-64",
+      "profile": "verified",
+      "tcb_loc": 17238,
+      "compiler_verified": "mechanized",
+      "n_ai_reviewed": 7,
+      "assurance": 88.9,
+      "assurance_lo": 79.8,
+      "assurance_hi": 97.9,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true,
+      "lambda_total": 0.007152,
+      "breakdown": {
+        "lang": 99.0,
+        "compiler": 89.7,
+        "verification": 100.0,
+        "ai_audit": 61.6,
+        "rater_agreement": 0.466
+      }
+    },
     "ruby:mruby:opt": {
       "lang": "ruby",
       "backend": "mruby",
@@ -3975,18 +4068,18 @@
       "tcb_loc": 3700000,
       "compiler_verified": "mature-audited",
       "n_ai_reviewed": 22,
-      "assurance": 65.1,
-      "assurance_lo": 57.3,
-      "assurance_hi": 73.0,
+      "assurance": 65.2,
+      "assurance_lo": 57.7,
+      "assurance_hi": 72.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.056175,
+      "lambda_total": 0.055754,
       "breakdown": {
         "lang": 72.9,
         "compiler": 73.4,
         "verification": 62.0,
-        "ai_audit": 93.2,
-        "rater_agreement": 0.653
+        "ai_audit": 93.8,
+        "rater_agreement": 0.675
       }
     },
     "rust:rustc:max": {
@@ -3997,18 +4090,18 @@
       "tcb_loc": 3700000,
       "compiler_verified": "mature-audited",
       "n_ai_reviewed": 22,
-      "assurance": 60.1,
-      "assurance_lo": 52.2,
-      "assurance_hi": 67.9,
+      "assurance": 60.2,
+      "assurance_lo": 52.6,
+      "assurance_hi": 67.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false,
-      "lambda_total": 0.087164,
+      "lambda_total": 0.086467,
       "breakdown": {
         "lang": 68.5,
         "compiler": 66.6,
         "verification": 62.0,
-        "ai_audit": 93.2,
-        "rater_agreement": 0.653
+        "ai_audit": 93.8,
+        "rater_agreement": 0.675
       }
     },
     "rust:rustc:opt": {
@@ -6145,6 +6238,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "binarytrees:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:opt:strict-algo": {
+      "assurance": 78.9,
+      "lo": 75.1,
+      "hi": 82.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.0,
+      "lo": 75.3,
+      "hi": 82.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:opt:tuned:fast": {
+      "assurance": 74.0,
+      "lo": 70.4,
+      "hi": 77.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "binarytrees:rattle:rattle:verified:verified": {
+      "assurance": 88.8,
+      "lo": 79.9,
+      "hi": 97.7,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "binarytrees:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
       "lo": 60.4,
@@ -7494,6 +7622,20 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "coro:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "coro:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.6,
+      "lo": 75.8,
+      "hi": 83.3,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "coro:ruby:mruby:opt:strict-algo": {
@@ -9820,6 +9962,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fannkuchredux:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:opt:strict-algo": {
+      "assurance": 77.7,
+      "lo": 72.4,
+      "hi": 83.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:opt:tuned:fast": {
+      "assurance": 77.1,
+      "lo": 71.9,
+      "hi": 82.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:rattle:rattle:verified:verified": {
+      "assurance": 89.0,
+      "lo": 79.1,
+      "hi": 98.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "fannkuchredux:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
       "lo": 60.4,
@@ -11717,6 +11894,41 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "fasta:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:opt:tuned:fast": {
+      "assurance": 78.4,
+      "lo": 74.7,
+      "hi": 82.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fasta:rattle:rattle:verified:verified": {
+      "assurance": 89.0,
+      "lo": 78.9,
+      "hi": 99.0,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "fasta:ruby:mruby:opt:strict-algo": {
       "assurance": 64.6,
       "lo": 60.8,
@@ -11767,16 +11979,16 @@
       "is_formal_proof": false
     },
     "fasta:rust:rustc:dev:strict-algo": {
-      "assurance": 65.9,
-      "lo": 54.4,
-      "hi": 77.4,
+      "assurance": 66.1,
+      "lo": 54.6,
+      "hi": 77.7,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fasta:rust:rustc:max:strict-algo": {
-      "assurance": 60.5,
-      "lo": 49.0,
-      "hi": 72.0,
+      "assurance": 60.7,
+      "lo": 49.2,
+      "hi": 72.3,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -13411,6 +13623,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "helloworld:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "helloworld:rattle:rattle:opt:strict-algo": {
+      "assurance": 83.0,
+      "lo": 79.6,
+      "hi": 86.0,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "helloworld:rattle:rattle:verified:verified": {
+      "assurance": 88.9,
+      "lo": 83.2,
+      "hi": 94.5,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "helloworld:ruby:mruby:opt:strict-algo": {
       "assurance": 67.7,
       "lo": 64.4,
@@ -14692,6 +14925,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "json_serde:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "json_serde:rattle:rattle:opt:strict-algo": {
+      "assurance": 76.9,
+      "lo": 72.1,
+      "hi": 81.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "json_serde:ruby:mruby:opt:strict-algo": {
       "assurance": 57.4,
       "lo": 53.6,
@@ -15726,6 +15973,20 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "knucleotide:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "knucleotide:rattle:rattle:opt:strict-algo": {
+      "assurance": 77.5,
+      "lo": 72.7,
+      "hi": 82.2,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "knucleotide:ruby:mruby:opt:strict-algo": {
@@ -16848,6 +17109,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "lru:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "lru:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "lru:rattle:rattle:verified:verified": {
+      "assurance": 89.1,
+      "lo": 78.8,
+      "hi": 99.0,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "lru:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
       "lo": 60.4,
@@ -16877,15 +17159,15 @@
       "is_formal_proof": false
     },
     "lru:rust:rustc:dev:strict-algo": {
-      "assurance": 67.9,
-      "lo": 63.9,
-      "hi": 72.0,
+      "assurance": 68.5,
+      "lo": 64.9,
+      "hi": 72.1,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "lru:rust:rustc:max:strict-algo": {
-      "assurance": 62.6,
-      "lo": 58.5,
+      "assurance": 63.0,
+      "lo": 59.4,
       "hi": 66.6,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
@@ -18570,6 +18852,34 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "mandelbrot:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:opt:tuned:compact": {
+      "assurance": 80.0,
+      "lo": 76.4,
+      "hi": 83.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:rattle:rattle:opt:tuned:fast": {
+      "assurance": 77.7,
+      "lo": 73.6,
+      "hi": 81.8,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:ruby:mruby:opt:strict-algo": {
       "assurance": 64.5,
       "lo": 60.6,
@@ -19858,6 +20168,27 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "merkletrees:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "merkletrees:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:rattle:rattle:verified:verified": {
+      "assurance": 89.0,
+      "lo": 79.1,
+      "hi": 98.8,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
+    },
     "merkletrees:ruby:mruby:opt:strict-algo": {
       "assurance": 63.3,
       "lo": 59.7,
@@ -19887,16 +20218,16 @@
       "is_formal_proof": false
     },
     "merkletrees:rust:rustc:dev:strict-algo": {
-      "assurance": 67.4,
-      "lo": 62.9,
-      "hi": 72.0,
+      "assurance": 67.8,
+      "lo": 63.2,
+      "hi": 72.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "merkletrees:rust:rustc:max:strict-algo": {
-      "assurance": 62.1,
-      "lo": 57.6,
-      "hi": 66.7,
+      "assurance": 62.4,
+      "lo": 57.8,
+      "hi": 67.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -21748,6 +22079,34 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "nbody:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:opt:strict-algo": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.7,
+      "lo": 76.0,
+      "hi": 83.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "nbody:rattle:rattle:opt:tuned:fast": {
+      "assurance": 74.6,
+      "lo": 70.9,
+      "hi": 78.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "nbody:ruby:mruby:opt:strict-algo": {
       "assurance": 64.3,
       "lo": 60.4,
@@ -23169,6 +23528,20 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "pidigits:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "pidigits:rattle:rattle:opt:strict-algo": {
+      "assurance": 76.5,
+      "lo": 71.1,
+      "hi": 81.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "pidigits:ruby:mruby:opt:strict-algo": {
       "assurance": 64.9,
       "lo": 61.3,
@@ -23212,16 +23585,16 @@
       "is_formal_proof": false
     },
     "pidigits:rust:rustc:dev:strict-algo": {
-      "assurance": 65.7,
-      "lo": 53.7,
-      "hi": 77.8,
+      "assurance": 66.6,
+      "lo": 61.2,
+      "hi": 72.0,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "pidigits:rust:rustc:max:strict-algo": {
-      "assurance": 60.3,
-      "lo": 48.3,
-      "hi": 72.4,
+      "assurance": 61.4,
+      "lo": 56.1,
+      "hi": 66.8,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -24329,6 +24702,20 @@
       "lo": 46.0,
       "hi": 56.0,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "regexredux:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "regexredux:rattle:rattle:opt:strict-algo": {
+      "assurance": 78.9,
+      "lo": 75.1,
+      "hi": 82.6,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "regexredux:ruby:mruby:opt:strict-algo": {
@@ -26010,6 +26397,41 @@
       "hi": 56.0,
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:opt:strict-algo": {
+      "assurance": 80.0,
+      "lo": 76.4,
+      "hi": 83.6,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:opt:tuned:compact": {
+      "assurance": 79.8,
+      "lo": 76.2,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:opt:tuned:fast": {
+      "assurance": 79.0,
+      "lo": 75.3,
+      "hi": 82.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "revcomp:rattle:rattle:verified:verified": {
+      "assurance": 88.8,
+      "lo": 79.9,
+      "hi": 97.7,
+      "evidence_class": "formal-proof",
+      "is_formal_proof": true
     },
     "revcomp:ruby:mruby:opt:strict-algo": {
       "assurance": 50.6,
@@ -28041,6 +28463,34 @@
       "evidence_class": "oracle-verified",
       "is_formal_proof": false
     },
+    "spectralnorm:rattle:rattle:dev:strict-algo": {
+      "assurance": 45.7,
+      "lo": 40.7,
+      "hi": 50.7,
+      "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "spectralnorm:rattle:rattle:opt:strict-algo": {
+      "assurance": 77.8,
+      "lo": 72.7,
+      "hi": 82.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:rattle:rattle:opt:tuned:compact": {
+      "assurance": 77.8,
+      "lo": 72.7,
+      "hi": 82.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:rattle:rattle:opt:tuned:fast": {
+      "assurance": 77.4,
+      "lo": 73.5,
+      "hi": 81.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:ruby:mruby:opt:strict-algo": {
       "assurance": 64.0,
       "lo": 60.0,
@@ -28091,16 +28541,16 @@
       "is_formal_proof": false
     },
     "spectralnorm:rust:rustc:dev:strict-algo": {
-      "assurance": 65.7,
-      "lo": 54.1,
-      "hi": 77.3,
+      "assurance": 66.1,
+      "lo": 54.4,
+      "hi": 77.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "spectralnorm:rust:rustc:max:strict-algo": {
-      "assurance": 60.3,
-      "lo": 48.7,
-      "hi": 71.9,
+      "assurance": 60.7,
+      "lo": 49.0,
+      "hi": 72.4,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -28861,6 +29311,6 @@
       "is_formal_proof": false
     }
   },
-  "n_cells_scored": 3493,
-  "n_ai_reviewed_cells": 2878
+  "n_cells_scored": 3544,
+  "n_ai_reviewed_cells": 2914
 }

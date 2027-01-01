@@ -1,0 +1,24 @@
+{
+  "case_id": "coro:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The reserved zero slot terminates the list and is never used as a divisor. Each candidate visits the existing stages in discovery order until rejected, and each accepted prime appends exactly one filter. Zero returns immediately and omission selects 100.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "8e7f982f524a13254d662447419c2b86643ea5612706c2d33109cf535704efd0"
+}

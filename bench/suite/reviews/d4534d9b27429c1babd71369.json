@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:rattle:rattle:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "Properly handles empty stdin, LF, CRLF, lone CR, and missing EOF newline without OOB indexing; `badges = []` is honest."
+    }
+  ],
+  "rationale": "Compact single-threaded safe Rattle using the exact IUPAC complement table, preserving header line endings verbatim, handling LF/CR/CRLF/empty stdin cleanly, and wrapping reversed sequences at 60 bytes with honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "c9fde3842646f9f2cfadba04949c26ab2ef00a9924536882916f89acc10ddc05"
+}

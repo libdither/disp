@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 140,
+      "summary": "Section-length multiplications `2 * n`, `3 * n`, `5 * n` (lines 134, 135, 140) trap under checked `usize` arithmetic only for unreachable `n > usize::MAX / 5`."
+    }
+  ],
+  "rationale": "Exact 287-byte ALU sequence, IUB and Homo sapiens probability tables, LCG `(s * 3877 + 29573) % 139968` (max intermediate `542,681,632 < u32::MAX`), cumulative `r < cum[i]` selection, and 60-byte line wrapping match `oracle.py` byte-for-byte including `N = 0`. Single-threaded safe Rattle with zero UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "db3bab565c85a024a60f3363acf0cb53a2e54ccc2a9efe7c24da715431f5d858"
+}

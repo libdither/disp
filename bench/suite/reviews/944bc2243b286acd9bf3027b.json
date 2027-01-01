@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:rattle:rattle:verified:verified",
+  "p_defect": 0.22,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.38
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 44,
+      "summary": "Entire runtime driver `mod app` (`#![dialect(Rust)]`, lines 43-99) is unverified functionally: CLI parsing, `max_depth`/`stretch_depth`, stretch-tree drop lifecycle, the depth-sweep iteration schedule, total accumulation, and tab-separated output formatting have no AnTT contracts."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 17,
+      "summary": "`make_tree` (line 17) and `check_tree` (line 27) omit `#[total]`, so AnTT verifies partial correctness and memory safety rather than termination."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "`check_tree` uses `wrapping_add` and `specs.branch` (line 105) models node counts modulo 2^64 rather than unbounded integers (diverges from the mathematical oracle only at unreachable depth >= 64, where line 80 also traps on `1usize << ...`)."
+    }
+  ],
+  "rationale": "Zero proof escapes (`?`, `Prim.Axiom`, `unproved`, `unsafe`), and verified `make_tree`/`check_tree` are genuinely executed at runtime against `specs.nodes` and `Tree`'s `Model` with exact oracle output. The main assurance gap is that the entire depth-sweep driver in `#![dialect(Rust)] mod app` is outside functional verification and the recursive kernels omit `#[total]`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "0ef9d2ddb66be8ce7e209b048755cef56809486d057058862747831fd5e6b2c4"
+}

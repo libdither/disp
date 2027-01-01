@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The bounded u64 scan for bytes below 14 flags any CR or LF, and a possible false positive merely starts the scalar scan earlier. This is scalar word arithmetic without explicit SIMD. Reverse chunks preserve 60-byte alignment, the scanner retains original header terminators, and empty input writes no bytes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "7872f535159b1025a0f3b72d80e013e832bfe11b51d0fff80081a80b90022d26"
+}

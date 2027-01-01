@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 127,
+      "summary": "`extract_three` silently drops non-ACGT bytes (`code == 255`), whereas `oracle.py` strips only line whitespace and retains any non-ACGT bytes in `len(seq)`; identical on all valid FASTA `>THREE` inputs."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 164,
+      "summary": "`fmt_pct_half_up` computes `(200_000u64 * cnt + total) / (2 * total)` in checked `u64` (overflows only above ~9.2e13 bases, unreachable in RAM)."
+    }
+  ],
+  "rationale": "Implements exact integer half-up 3-decimal percentage rounding (`fmt_pct_half_up`), guards empty/1-base denominators with `.max(1)`, uses direct 4/16 arrays plus a well-sized open-addressed hash table (`EMPTY_KEY = u64::MAX` never collides with `<= 36`-bit packed k-mers, 60% max load guarantees probe termination), and matches the oracle's exact tie-breaking sort order.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "13c80df7a8a229e9c0903198d8b302d851d01fd382fb375392fa7a47761c2eff"
+}

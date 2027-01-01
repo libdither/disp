@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:rattle:rattle:opt:tuned:fast",
+  "p_defect": 0.14,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.22,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 47,
+      "summary": "Declares `badges = []`, omitting the `arena` badge despite using a flat index-addressed node pool (`type Pool = Vec<(usize, usize)>`, line 1) cleared and reused across all trees at each depth (lines 47-52), unlike sibling arena-backed `tuned:fast` implementations across the suite."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 23,
+      "summary": "`(1usize << (d + 1)) - 1` (also line 47) traps on checked shift overflow for d >= 63 (N >= 62 on the stretch tree), unreachable in RAM."
+    }
+  ],
+  "rationale": "The flat-pool post-order tree builder and recursive `visit` traversal are mathematically sound (`r == 0` uniquely identifies leaves because right children are pushed after left children) and match oracle output exactly with Rattle memory safety. However, `badges = []` omits the `arena` badge for its reused flat `Vec` node pool.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "8ea75513818ed057b89b975c2fcdd6c22e8dbb1b227d3ed9823169d211da6c7b"
+}

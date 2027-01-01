@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 53,
+      "summary": "`perm_count: u64` (and `checksum: i64` on lines 49/51) would trap on checked overflow only for infeasible inputs N >= 21 (21! > 2^64)."
+    }
+  ],
+  "rationale": "Follows the exact CLBG `perm1`/`count`/`r` prefix-rotation schedule, handles `N <= 1` cleanly, performs full prefix reversals on each permutation, and tracks signed alternating checksum and max flips matching the oracle. Single-threaded safe Rattle with zero UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "ba7eb1ac290565d05a86410836773ccc701d1c29a6ccc9b37fa1e759e3720cc5"
+}

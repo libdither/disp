@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:rattle:rattle:verified:verified",
+  "p_defect": 0.32,
+  "confidence": 0.995,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.32
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 11,
+      "summary": "The unconfined main has no stdout or exit-status postcondition. The greeting proof establishes the bytes returned, while the write and successful termination rely on the wrapper."
+    }
+  ],
+  "rationale": "The explicit reflexivity proof references the generated greeting obligation, and its 13 byte values agree with the actual slice passed directly to write_all. This covers the entire payload. The remaining proof gap concerns observable I/O and exit only.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "ad73b084b3fe28c695e774874c7340a96bbb683065880eeee4f5287ef7467b1f"
+}

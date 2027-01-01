@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "All 28 solar-system constants match `oracle.py` bit-for-bit, `advance` explicitly preserves left-associative `(dx * mj) * mag` (lines 109-114) with strict scalar IEEE-754 f64 (no FMA contraction under Rattle `verdict -O3`), handles `N = 0`, and formats energies with round-half-to-even `{:.9}` matching Python `%.9f`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "89ebcc813e45ddb77f5975158bf555e8fbc8d23a8dd3a65efc424a367d2b59cd"
+}

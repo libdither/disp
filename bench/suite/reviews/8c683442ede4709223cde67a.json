@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The wrapping multipliers, salts, rotation and child indices match the oracle. Build finishes both boxed children before a separate verification pass checks the parent hash and propagates failed subtree counts. Depth zero directly yields the salted root and count one.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "dc00bc7878b0023332e4cee23f93e5007a4dbbeb5e3e26acd85d1eab422cd494"
+}

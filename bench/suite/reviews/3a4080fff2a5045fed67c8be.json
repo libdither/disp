@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:rattle:rattle:verified:verified",
+  "p_defect": 0.99,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.99
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 110,
+      "summary": "Only the seed transition at line 126 is contracted. The unconfined loop computes probabilities, selects bases, inserts newlines and returns the seed without a sequence-level postcondition."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 139,
+      "summary": "The unconfined driver supplies the ALU, tables, lengths, initial seed and section ordering. Its output is not constrained by the seed theorem."
+    }
+  ],
+  "rationale": "The executed next_seed has a total contract matching the recurrence and range, and the question marks propagate write errors. The supplied AnTT tactic covers this local arithmetic. The generated stream has no corresponding correctness theorem.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "ae17e2fd5a5ab12428ccd00b20d9eb421077992f47ee2d55f951b014860eea61"
+}

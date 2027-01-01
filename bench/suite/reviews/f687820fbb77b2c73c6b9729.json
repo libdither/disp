@@ -1,0 +1,24 @@
+{
+  "case_id": "helloworld:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.001,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The single write_all supplies exactly the 13 specified bytes including LF. There is no argument processing or other output, and normal completion returns success.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "helloworld",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "fbb5f45ce8e48c2a5d8cb66e52ab6087a3ea48c345ae1f6ce0552e48aaed77e3"
+}

@@ -1,5 +1,5 @@
 entry = "main.rs"
 tracks = ["tuned"]
 variant = "fast"
-badges = []
+badges = ["arena"]
 profiles = ["opt"]

@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.055,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.054,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 259,
+      "summary": "The checked u64 array sum can overflow on extremely large datasets. At N=6,100,000,000 the IDs alone exceed u64, while the Python oracle sums unbounded integers. This requires an enormous in-memory AST."
+    }
+  ],
+  "rationale": "The parser builds ordered objects and handles the actual generated grammar. The recursive walk excludes keys and booleans from the integer sum, and lines 354\u2013357 exit on byte mismatch before hashing the reserialization with wrapping FNV-1a. Only extreme record counts expose a numeric limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "46d964a15090fc809e2720bcda5be6b42b8b55746a5924fd869e0a251680076d"
+}

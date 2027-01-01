@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:rattle:rattle:opt:strict-algo",
+  "p_defect": 0.07,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.069,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 4,
+      "summary": "On x86-64, N=2^31+1 permits i=j=2^31. Then s*(s+1) overflows checked usize before division by two even though the resulting denominator fits."
+    }
+  ],
+  "rationale": "Each matrix multiply takes the reciprocal before multiplying the input, with ascending accumulation and the correct transposed index. Ten paired applications and the final dot products match the oracle, including N=1 and fixed nine-place output. The size limit is far above practical quadratic runs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "rattle",
+  "profile": "opt",
+  "source_sha256": "e49f2931297951f5f2b35717ebf1c46a9ac884d0faac394eabbe479549b0a8e7"
+}

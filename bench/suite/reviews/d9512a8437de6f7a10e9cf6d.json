@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:rattle:rattle:verified:verified",
+  "p_defect": 0.25,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.45
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 24,
+      "summary": "Only single-step slice helpers `flip` (line 3) and `advance` (line 11) are verified in AnTT; the entire permutation-enumeration schedule, flip-loop termination (`while k != 0`, line 58), alternating checksum, `max_flips`, and output in `#![dialect(Rust)] mod app` (lines 23-91) have no functional specs."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 60,
+      "summary": "Runtime `assert!(k < perm.len())` (line 60) and `assert!(r < perm1.len())` (line 81) bridge unverified loop state into `flip`/`advance` preconditions instead of statically proving the permutation-range invariant `perm[i] < n`."
+    }
+  ],
+  "rationale": "Zero proof escapes (`?`, `Prim.Axiom`, `unproved`, `unsafe`), and both `#[total]` verified helpers `flip` and `advance` are genuinely called in the runtime hot loops with exact oracle parity. However, the permutation schedule, flip-loop termination, and checksum logic remain unverified inside `#![dialect(Rust)] mod app`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "rattle",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "rattle",
+  "profile": "verified",
+  "source_sha256": "a2e4e9b3ccf395c68a4eb4423e58b605377c79480f1812c63673b9d3e4ae343c"
+}
