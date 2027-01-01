@@ -1,0 +1,53 @@
+namespace bench
+
+@derive(Copy)
+struct Node { left: u64, right: u64 }
+
+fn build(mut pool: [Node], index: u64, depth: u64) {
+    if depth == 0 {
+        pool[index] = Node { left: 0, right: 0 }
+        return
+    }
+    let left = 2 * index + 1
+    let right = left + 1
+    pool[index] = Node { left, right }
+    build(mut pool, left, depth - 1)
+    build(mut pool, right, depth - 1)
+}
+
+fn allocate(depth: u64) -> Vec<Node> {
+    Vec.filled(1u64 << (depth + 1), Node { left: 0, right: 0 })
+}
+
+fn make(depth: u64) -> Vec<Node> {
+    let pool = allocate(depth)
+    build(mut pool.view_of_mut(), 0, depth)
+    pool
+}
+
+fn count(pool: [Node], root: u64) -> u64 {
+    let node = pool[root]
+    if node.left == 0 { return 1 }
+    1 + count(pool, node.left) + count(pool, node.right)
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "10")?
+    let limit = std.num.max(6u64, n)
+    let stretch = limit + 1
+    std.sys.Stdio.write_out("stretch tree of depth $stretch\t check: ${count(make(stretch), 0)}\n")?
+    let retained = make(limit)
+    let depth = 4u64
+    while depth <= limit {
+        let iterations = 1u64 << (limit - depth + 4)
+        let total = 0u64
+        let pool = allocate(depth)
+        for _ in 0..iterations {
+            build(mut pool.view_of_mut(), 0, depth)
+            total += count(pool, 0)
+        }
+        std.sys.Stdio.write_out("$iterations\t trees of depth $depth\t check: $total\n")?
+        depth += 2
+    }
+    std.sys.Stdio.write_out("long lived tree of depth $limit\t check: ${count(retained, 0)}\n")?
+}

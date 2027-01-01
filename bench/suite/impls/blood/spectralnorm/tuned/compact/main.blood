@@ -1,0 +1,33 @@
+namespace bench
+
+fn mul(v: [f64], t: bool) -> Vec<f64> {
+  let out = Vec.new<f64>()
+  for i in 0..v.len() {
+    let sum = 0.0f64
+    for j in 0..v.len() {
+      let k = i + j
+      let r = if t { j } else { i }
+      sum += v[j] / (k * (k + 1) / 2 + r + 1).to_f64()
+    }
+    out.push(sum)
+  }
+  out
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+  let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "100")?
+  let u = Vec.filled(n, 1.0f64)
+  let v = Vec.filled(n, 0.0f64)
+  for _ in 0..10u64 {
+    v = mul(mul(u, false), true)
+    u = mul(mul(v, false), true)
+  }
+  let uv = 0.0f64
+  let vv = 0.0f64
+  for i in 0..n {
+    uv += u[i] * v[i]
+    vv += v[i] * v[i]
+  }
+  let s = std.text.fmt_f64_fixed_ties_even(std.f64.sqrt(uv / vv), 9)
+  std.sys.Stdio.write_out("$s\n")?
+}

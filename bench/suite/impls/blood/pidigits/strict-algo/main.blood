@@ -1,0 +1,32 @@
+namespace bench
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow, std.DivByZero } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "30")?
+    let acc = std.bigint.BigInt.zero()
+    let num = std.bigint.BigInt.one()
+    let den = std.bigint.BigInt.one()
+    let ten = std.bigint.BigInt.from_u64(10)
+    let k = 0u64
+    let count = 0u64
+    let out = std.bytes.Bytes.new()
+    while count < n {
+        k += 1
+        let factor = std.bigint.BigInt.from_u64(2 * k + 1)
+        acc = acc.add(num.add(num)).mul(factor)
+        den = den.mul(factor)
+        num = num.mul(std.bigint.BigInt.from_u64(k))
+        if acc < num { continue }
+        let top = acc.add(num).add(num).add(num)
+        let digit = top.div(den)?
+        if digit != top.add(num).div(den)? { continue }
+        out.push_u64(digit.to_u64_checked()?)
+        count += 1
+        if count % 10 == 0 || count == n {
+            for _ in 0..((10 - count % 10) % 10) { out.push_byte(32) }
+            out.push_str("\t:$count\n")
+        }
+        acc = acc.sub(den.mul(digit)).mul(ten)
+        num = num.mul(ten)
+    }
+    std.sys.Stdio.write_out(out)?
+}

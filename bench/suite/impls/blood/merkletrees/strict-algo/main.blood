@@ -1,0 +1,45 @@
+namespace bench
+
+@overflow(wrap)
+fn mix(x: u64) -> u64 {
+    let a = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+    let b = (a ^ (a >> 27)) * 0x94d049bb133111eb
+    b ^ (b >> 31)
+}
+
+fn combine(left: u64, right: u64) -> u64 {
+    mix(left ^ ((right << 17) | (right >> 47)) ^ 0xd1b54a32d192ed03)
+}
+
+struct Node { hash: u64, left: u64, right: u64 }
+
+fn build(mut nodes: Vec<Node>, depth: u64, index: u64) -> u64 {
+    if depth == 0 {
+        nodes.push(Node { hash: mix(index ^ 0x9e3779b97f4a7c15), left: 0, right: 0 })
+    } else {
+        let left = build(mut nodes, depth - 1, index * 2)
+        let right = build(mut nodes, depth - 1, index * 2 + 1)
+        let hash = combine(nodes[left].hash, nodes[right].hash)
+        nodes.push(Node { hash, left, right })
+    }
+    nodes.len() - 1
+}
+
+fn verify(nodes: [Node], index: u64) -> u64 {
+    let node = nodes[index]
+    if node.right == 0 { return 1 }
+    let a = verify(nodes, node.left)
+    let b = verify(nodes, node.right)
+    if a == 0 || b == 0 || node.hash != combine(nodes[node.left].hash, nodes[node.right].hash) { return 0 }
+    1 + a + b
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let depth = std.num.parse_u64(std.sys.Env.arg(0) ?? "10")?
+    let nodes = Vec.new<Node>()
+    let root = build(mut nodes, depth, 0)
+    let out = std.bytes.Bytes.new()
+    out.push_hex(nodes[root].hash, 16, .Lower)
+    out.push_str(" ${verify(nodes, root)}\n")
+    std.sys.Stdio.write_out(out)?
+}

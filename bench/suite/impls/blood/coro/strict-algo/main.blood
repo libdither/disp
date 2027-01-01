@@ -1,0 +1,28 @@
+namespace bench
+
+struct Filter { prime: u64 }
+
+fn pull(mut source: u64, stages: [Filter]) -> u64 {
+    while true {
+        let value = source
+        source += 1
+        let stage = 0u64
+        while stage < stages.len() && value % stages[stage].prime != 0 { stage += 1 }
+        if stage == stages.len() { return value }
+    }
+    source
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "100")?
+    let source = 2u64
+    let stages = Vec.with_capacity<Filter>(n)
+    let out = std.bytes.Bytes.new()
+    for _ in 0..n {
+        let prime = pull(mut source, stages)
+        out.push_u64(prime)
+        out.push_byte(10)
+        stages.push(Filter { prime })
+    }
+    std.sys.Stdio.write_out(out)?
+}

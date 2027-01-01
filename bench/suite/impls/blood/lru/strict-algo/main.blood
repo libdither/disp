@@ -1,0 +1,68 @@
+namespace bench
+
+@derive(Copy)
+struct Entry { prev: u64, next: u64, value: u64, present: bool }
+
+fn unlink(mut cache: Vec<Entry>, key: u64) {
+    let node = cache[key]
+    cache[node.prev].next = node.next
+    cache[node.next].prev = node.prev
+    cache[key].present = false
+}
+
+@overflow(wrap)
+fn update(hash: u64, value: u64) -> u64 { (hash ^ value) * 1099511628211 }
+
+@overflow(wrap)
+fn next_state(state: u64) -> u64 { state * 6364136223846793005 + 1442695040888963407 }
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "2000")?
+    // Slot 512 joins the tail to the head.
+    let cache = Vec.filled(513, Entry { prev: 512, next: 512, value: 0, present: false })
+    let state = 0x123456789abcdef0u64
+    let hash = 0xcbf29ce484222325u64
+    let hits = 0u64
+    let misses = 0u64
+    let evictions = 0u64
+    let size = 0u64
+    for step in 0..n {
+        state = next_state(state)
+        let key = (state >> 16) & 511
+        let value = cache[key].value
+        if (state >> 32) % 10 < 6 {
+            if !cache[key].present {
+                misses += 1
+                hash = update(hash, key + 1)
+                continue
+            }
+            hits += 1
+            hash = update(hash, value)
+        } else {
+            value = ((state >> 8) ^ step) & 0xffffffff
+        }
+        if cache[key].present {
+            unlink(mut cache, key)
+        } else if size == 256 {
+            let tail = cache[512].prev
+            unlink(mut cache, tail)
+            evictions += 1
+        } else {
+            size += 1
+        }
+        let head = cache[512].next
+        cache[key] = Entry { prev: 512, next: head, value, present: true }
+        cache[head].prev = key
+        cache[512].next = key
+    }
+    let key = cache[512].next
+    while key != 512 {
+        hash = update(hash, (key << 32) | cache[key].value)
+        key = cache[key].next
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str("$hits $misses $evictions $size ")
+    out.push_hex(hash, 16, .Lower)
+    out.push_byte(10)
+    std.sys.Stdio.write_out(out)?
+}

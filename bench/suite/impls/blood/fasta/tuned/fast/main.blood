@@ -1,0 +1,50 @@
+namespace bench
+
+fn random_section(mut out: std.bytes.Bytes, n: u64, mut seed: u64, bases: [u8], weights: [f64]) {
+    let table = Vec.filled(139968, 0u8)
+    let limit = 0.0f64
+    let k = 0u64
+    for i in 0..weights.len() {
+        limit += weights[i]
+        while k < 139968 && k.to_f64() / 139968.0 < limit {
+            table[k] = bases[i]
+            k += 1
+        }
+    }
+    let remaining = n
+    while remaining > 0 {
+        let width = std.num.min(remaining, 60u64)
+        for _ in 0..width {
+            seed = (seed * 3877 + 29573) % 139968
+            out.push_byte(table[seed])
+        }
+        out.push_byte(10)
+        remaining -= width
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "1000")?
+    let alu = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+    let out = std.bytes.Bytes.with_capacity(11 * n + 100)
+    out.push_str(">ONE Homo sapiens alu\n")
+    let offset = 0u64
+    let remaining = 2 * n
+    let extended = alu.clone()
+    extended.push(alu[..60])
+    while remaining > 0 {
+        let width = std.num.min(remaining, 60u64)
+        out.push_bytes(extended[offset..(offset + width)])
+        out.push_byte(10)
+        remaining -= width
+        offset = (offset + width) % alu.len()
+    }
+    let seed = 42u64
+    out.push_str(">TWO IUB ambiguity codes\n")
+    random_section(mut out, 3 * n, mut seed, "acgtBDHKMNRSVWY",
+        [0.27, 0.12, 0.12, 0.27, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02])
+    out.push_str(">THREE Homo sapiens frequency\n")
+    random_section(mut out, 5 * n, mut seed, "acgt",
+        [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008])
+    std.sys.Stdio.write_out(out)?
+}

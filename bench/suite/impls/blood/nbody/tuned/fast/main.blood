@@ -1,0 +1,96 @@
+namespace bench
+
+@derive(Copy)
+struct Body { x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, mass: f64 }
+
+fn initial() -> Vec<Body> {
+    let bodies = Vec.new<Body>()
+    bodies.push(Body { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, mass: 39.47841760435743 })
+    bodies.push(Body { x: 4.841431442464721, y: -1.1603200440274284, z: -0.10362204447112311, vx: 0.606326392995832, vy: 2.81198684491626, vz: -0.02521836165988763, mass: 0.03769367487038949 })
+    bodies.push(Body { x: 8.34336671824458, y: 4.124798564124305, z: -0.4035234171143214, vx: -1.0107743461787924, vy: 1.8256623712304119, vz: 0.008415761376584154, mass: 0.011286326131968767 })
+    bodies.push(Body { x: 12.894369562139131, y: -15.111151401698631, z: -0.22330757889265573, vx: 1.0827910064415354, vy: 0.8687130181696082, vz: -0.010832637401363636, mass: 0.0017237240570597112 })
+    bodies.push(Body { x: 15.379697114850917, y: -25.919314609987964, z: 0.17925877295037118, vx: 0.979090732243898, vy: 0.5946989986476762, vz: -0.034755955504078104, mass: 0.0020336868699246304 })
+    let px = 0.0f64
+    let py = 0.0f64
+    let pz = 0.0f64
+    for b in bodies {
+        px += b.vx * b.mass
+        py += b.vy * b.mass
+        pz += b.vz * b.mass
+    }
+    let solar = bodies[0].mass
+    bodies[0].vx = -px / solar
+    bodies[0].vy = -py / solar
+    bodies[0].vz = -pz / solar
+    bodies
+}
+
+fn energy(bodies: [Body]) -> str {
+    let e = 0.0f64
+    for i in 0..bodies.len() {
+        let a = bodies[i]
+        e += 0.5 * a.mass * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
+        for j in (i + 1)..bodies.len() {
+            let b = bodies[j]
+            let dx = a.x - b.x
+            let dy = a.y - b.y
+            let dz = a.z - b.z
+            e -= a.mass * b.mass / std.f64.sqrt(dx * dx + dy * dy + dz * dz)
+        }
+    }
+    std.text.fmt_f64_fixed_ties_even(e, 9)
+}
+
+fn kick(mut a: Body, mut b: Body) {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    let dz = a.z - b.z
+    let d2 = dx * dx + dy * dy + dz * dz
+    let mag = 0.01 / (d2 * std.f64.sqrt(d2))
+    a.vx -= dx * b.mass * mag
+    a.vy -= dy * b.mass * mag
+    a.vz -= dz * b.mass * mag
+    b.vx += dx * a.mass * mag
+    b.vy += dy * a.mass * mag
+    b.vz += dz * a.mass * mag
+}
+
+fn drift(mut a: Body) {
+    a.x += 0.01 * a.vx
+    a.y += 0.01 * a.vy
+    a.z += 0.01 * a.vz
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "1000")?
+    let bodies = initial()
+    let before = energy(bodies)
+    let a = bodies[0]
+    let b = bodies[1]
+    let c = bodies[2]
+    let d = bodies[3]
+    let e = bodies[4]
+    for _ in 0..n {
+        kick(mut a, mut b)
+        kick(mut a, mut c)
+        kick(mut a, mut d)
+        kick(mut a, mut e)
+        drift(mut a)
+        kick(mut b, mut c)
+        kick(mut b, mut d)
+        kick(mut b, mut e)
+        drift(mut b)
+        kick(mut c, mut d)
+        kick(mut c, mut e)
+        drift(mut c)
+        kick(mut d, mut e)
+        drift(mut d)
+        drift(mut e)
+    }
+    bodies[0] = a
+    bodies[1] = b
+    bodies[2] = c
+    bodies[3] = d
+    bodies[4] = e
+    std.sys.Stdio.write_out("$before\n${energy(bodies)}\n")?
+}

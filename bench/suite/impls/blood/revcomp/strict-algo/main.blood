@@ -1,0 +1,57 @@
+namespace bench
+
+fn complement(base: u8) -> u8 {
+    match base {
+        'A' | 'a' => 'T',
+        'B' | 'b' => 'V',
+        'C' | 'c' => 'G',
+        'D' | 'd' => 'H',
+        'G' | 'g' => 'C',
+        'H' | 'h' => 'D',
+        'K' | 'k' => 'M',
+        'M' | 'm' => 'K',
+        'N' | 'n' => 'N',
+        'R' | 'r' => 'Y',
+        'S' | 's' => 'S',
+        'T' | 't' | 'U' | 'u' => 'A',
+        'V' | 'v' => 'B',
+        'W' | 'w' => 'W',
+        'Y' | 'y' => 'R',
+        _ => base
+    }
+}
+
+fn flush(sequence: [u8], mut out: std.bytes.Bytes) {
+    let n = sequence.len()
+    for i in 0..n {
+        out.push_byte(complement(sequence[n - 1 - i]))
+        if i % 60 == 59 || i + 1 == n { out.push_byte(10) }
+    }
+}
+
+fn reverse(data: [u8]) -> std.bytes.Bytes {
+    let sequence = std.bytes.Bytes.new()
+    let out = std.bytes.Bytes.with_capacity(data.len())
+    let pos = 0u64
+    while pos < data.len() {
+        let start = pos
+        while pos < data.len() && data[pos] != 10 && data[pos] != 13 { pos += 1 }
+        let end = pos
+        if pos < data.len() && data[pos] == 13 { pos += 1 }
+        if pos < data.len() && data[pos] == 10 { pos += 1 }
+        if data[start] == 62 {
+            flush(sequence, mut out)
+            sequence.clear()
+            out.push_bytes(data[start..pos])
+        } else {
+            sequence.push_bytes(data[start..end])
+        }
+    }
+    flush(sequence, mut out)
+    out
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    std.sys.Stdio.write_out(reverse(data))?
+}

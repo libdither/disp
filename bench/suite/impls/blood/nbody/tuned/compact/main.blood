@@ -1,0 +1,75 @@
+namespace bench
+
+@derive(Copy)
+struct B { x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, m: f64 }
+
+fn init() -> Vec<B> {
+  let p = Vec.new<B>()
+  p.push(B { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, m: 39.47841760435743 })
+  p.push(B { x: 4.841431442464721, y: -1.1603200440274284, z: -0.10362204447112311, vx: 0.606326392995832, vy: 2.81198684491626, vz: -0.02521836165988763, m: 0.03769367487038949 })
+  p.push(B { x: 8.34336671824458, y: 4.124798564124305, z: -0.4035234171143214, vx: -1.0107743461787924, vy: 1.8256623712304119, vz: 0.008415761376584154, m: 0.011286326131968767 })
+  p.push(B { x: 12.894369562139131, y: -15.111151401698631, z: -0.22330757889265573, vx: 1.0827910064415354, vy: 0.8687130181696082, vz: -0.010832637401363636, m: 0.0017237240570597112 })
+  p.push(B { x: 15.379697114850917, y: -25.919314609987964, z: 0.17925877295037118, vx: 0.979090732243898, vy: 0.5946989986476762, vz: -0.034755955504078104, m: 0.0020336868699246304 })
+  let px = 0.0f64
+  let py = 0.0f64
+  let pz = 0.0f64
+  for b in p {
+    px += b.vx * b.m
+    py += b.vy * b.m
+    pz += b.vz * b.m
+  }
+  let s = p[0].m
+  p[0].vx = -px / s
+  p[0].vy = -py / s
+  p[0].vz = -pz / s
+  p
+}
+
+fn en(p: [B]) -> str {
+  let e = 0.0f64
+  for i in 0..p.len() {
+    let a = p[i]
+    e += 0.5 * a.m * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
+    for j in (i + 1)..p.len() {
+      let b = p[j]
+      let dx = a.x - b.x
+      let dy = a.y - b.y
+      let dz = a.z - b.z
+      e -= a.m * b.m / std.f64.sqrt(dx * dx + dy * dy + dz * dz)
+    }
+  }
+  std.text.fmt_f64_fixed_ties_even(e, 9)
+}
+
+fn step(mut p: Vec<B>) {
+  for i in 0..p.len() {
+    let a = p[i]
+    for j in (i + 1)..p.len() {
+      let b = p[j]
+      let dx = a.x - b.x
+      let dy = a.y - b.y
+      let dz = a.z - b.z
+      let d2 = dx * dx + dy * dy + dz * dz
+      let mag = 0.01 / (d2 * std.f64.sqrt(d2))
+      a.vx -= dx * b.m * mag
+      a.vy -= dy * b.m * mag
+      a.vz -= dz * b.m * mag
+      b.vx += dx * a.m * mag
+      b.vy += dy * a.m * mag
+      b.vz += dz * a.m * mag
+      p[j] = b
+    }
+    a.x += 0.01 * a.vx
+    a.y += 0.01 * a.vy
+    a.z += 0.01 * a.vz
+    p[i] = a
+  }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+  let n = std.num.parse_u64(std.sys.Env.arg(0) ?? "1000")?
+  let p = init()
+  let e = en(p)
+  for _ in 0..n { step(mut p) }
+  std.sys.Stdio.write_out("$e\n${en(p)}\n")?
+}

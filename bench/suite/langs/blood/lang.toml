@@ -1,0 +1,66 @@
+id = "blood"
+label = "Blood"
+family = "systems"
+safety_tier = 3
+runtime_kind = "aot"
+source_extensions = [".blood"]
+nix_shell = "blood"
+stress_emitter = "stress_funcs_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_funcs_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = ['\bextern\b', '\bunsafe\b', '\bfork\b', 'std\.tasks\.', 'std\.os\.Libc']
+idiomatic_safe_ban = ['\bextern\b', '\bunsafe\b', '\bfork\b', 'std\.tasks\.', 'std\.os\.Libc']
+allowed_shared_libs_strict = ['libc\.so', 'libm\.so', 'ld-linux', 'linux-vdso']
+allowed_shared_libs_idiomatic = ['libc\.so', 'libm\.so', 'ld-linux', 'linux-vdso']
+
+[backends.blood]
+label = "Blood (LLVM)"
+binary = "blood"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["blood", "--version"]
+cache_env = { BLOOD_JOBS = "1" }
+incr_cache_env = { BLOOD_JOBS = "1" }
+
+[backends.blood.profiles.check]
+kind = "check"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/blood/build.py", "{build_dir}", "check", "{srcs}"]
+
+[backends.blood.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/blood/build.py", "{build_dir}", "build", "--dev", "-o", "{out}", "{srcs}"]
+run_cmd = ["{out}"]
+
+[backends.blood.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/blood/build.py", "{build_dir}", "build", "--release", "--opt", "2", "-o", "{out}", "{srcs}"]
+run_cmd = ["{out}"]
+
+[backends.blood.profiles.max]
+kind = "compile"
+ub_checks_enabled = "full"
+aggressive_opt = true
+build_cmd = ["python", "{repo_root}/bench/suite/langs/blood/build.py", "{build_dir}", "build", "--release", "--opt", "3", "--lto", "full", "-o", "{out}", "{srcs}"]
+run_cmd = ["{out}"]
+
+[assurance]
+# Inferred borrows and affine ownership, with opt-in linear types.
+# The pre-alpha checker still has known gaps (release README).
+memory_model = "ownership-affine"
+type_soundness = "sound-static"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+# Scoped tasks restrict shared state and services via Portable and Shareable.
+race_freedom = "static-send-sync"
+
+[backends.blood.assurance]
+compiler_verified = "experimental-or-jit"
+tcb_loc = 15000000
+speculative_jit = false
+known_miscompile_class = "moderate"
