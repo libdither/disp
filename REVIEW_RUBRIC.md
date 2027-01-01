@@ -20,7 +20,7 @@ Classify every changed file before scoring. Review rigor must match the file's a
 |---|---|---|
 | **Tier 1 — TCB & Verification Anchors** | `core/kernel.disp`, `core/min_kernel.disp`, `core/sym_machine.disp`, `core/chk/`, `core/lean/{Semantics,Spec,MinSpec}.lean`, `core/rocq/{Semantics,Spec,MinSpec}.v`, `core/verify.sh`, `core/verify_min.sh`, `core/verify_ext.sh`, `core/export.py`, `core/export_witness.py`, `boot/disp-boot/` evaluator & lock checks | Zero tolerance for soundness holes, weakened specs, vacuity, or trust-boundary drift. |
 | **Tier 2 — Machine-Checked Proofs & Verified Libraries** | `core/lean/*.lean`, `core/rocq/*.v`, checked `lib/**/*.disp` (`open use`d under `core/kernel.disp`) | Verify theorem statements match intent, zero extra axioms / `sorry` / `Admitted`, clean structure, reasonable compile time. |
-| **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `core/paired.py`, `lib/prover/auto.disp`, `lib/prover/tactics.disp`, `scripts/`, benchmarks, docs | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
+| **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `lib/prover/auto.disp`, `lib/prover/tactics.disp`, `scripts/`, benchmarks, docs | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
 
 ---
 
@@ -30,7 +30,7 @@ Score scale: **10** = clean and minimal; **8** = solid with minor rough edges; *
 
 ### 1. Soundness & Trust Boundary (weight 25)
 - Tier 1/2 specifications mean what the PR claims (no vacuous judgments, missing formation premises, or silent scope narrowing).
-- `core/verify.sh --strict`, `core/verify_min.sh --strict`, `core/verify_ext.sh --strict`, `core/flat.sh`, and `python core/chk/test.py` (whichever are touched) pass with zero `sorry`/`Admitted` and zero unapproved axioms.
+- `core/verify.sh --strict`, `core/verify_min.sh --strict`, `core/verify_ext.sh --strict`, and `python core/chk/test.py` (whichever are touched) pass with zero `sorry`/`Admitted` and zero unapproved axioms.
 - Lockfiles (`core/kernel.lock.json`, `core/min_kernel.lock.json`, `core/power_kernels.lock.json`, bootstrap root hashes) and trust-boundary disclosures are accurate and honest.
 
 ### 2. Correctness & Contract Fidelity (weight 20)
@@ -67,7 +67,7 @@ Score scale: **10** = clean and minimal; **8** = solid with minor rough edges; *
 ### Targeted Caps (cap overall score at **8.0** — only when strictly applicable)
 1. **Real contract regression:** Breaks an existing **documented or real-caller contract** in the repo.
    - *Does NOT trigger* for synthetic representation collisions on untagged untyped trees where the documented API provides an explicit tag/marker.
-   - *Does NOT trigger* for synthetic malformed inputs to an untrusted Tier 3 generator (e.g. `core/paired.py`) whose output is independently machine-checked by Lean/Rocq.
+   - *Does NOT trigger* for synthetic malformed inputs to an untrusted Tier 3 generator (e.g. `core/fast_lift.py`) whose output is independently machine-checked by Lean/Rocq.
 2. **Complexity or performance regression:** Introduces an unmotivated **>10% regression** in core suite CPU/steps or Lean/Rocq compile time, **or** resolves edge cases by stacking ad-hoc heuristics (e.g. >2–3× LOC growth in a Tier 3 helper) instead of fixing the underlying representation.
 
 ### Non-Blocking Findings (cannot cap below 9.0)
