@@ -100,7 +100,7 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     hold = ["--heldout-target=lib/nat.disp:Nat.dist", "--heldout-target=lib/nat.disp:Nat.dbl"]
     alias = tmp / "renamed.disp"
     alias.write_bytes((ROOT / "lib/data/parser.disp").read_bytes().replace(b'p_err', b'renamed_problem')
-                      .replace(b'use raw "', f'use raw "{ROOT}/lib/'.encode()).replace(b'use "', f'use "{ROOT}/lib/'.encode()))
+                      .replace(b'use raw "', f'use raw "{ROOT}/lib/data/'.encode()).replace(b'use "', f'use "{ROOT}/lib/data/'.encode()))
     opt(train, valid, f"--heldout-target={alias}:renamed_problem", hold[1], error="reused problem")
     assert not (store / "seen").exists()
     # The model is a local fixture. No model process or external command may run during replay.
