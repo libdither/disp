@@ -9,6 +9,12 @@ raw open use raw "../raw_util.disp"
 raw open use raw "fields.disp"
 raw open use raw "expr.disp"
 
+raw let rec impl_app_spine := {e, acc} =>
+	if (is_fork(e) && e.fst == "App") {
+		let (f, x) := e.snd
+		impl_app_spine(f, cons(x, acc))
+	} else { (e, acc) }
+
 raw let rec impl_names_of := {impls} =>
 	if (impls.is_nil) { [] } else { cons(impls.head.fst, impl_names_of(impls.tail)) }
 
@@ -152,10 +158,11 @@ raw mutual {
 		}
 
 	let impl_app := {env, bound, exp_ty, e0} => {
-		let (hd, args) := ty_app_spine_go(e0, [])
+		let (hd_raw, args) := impl_app_spine(e0, [])
+		let hd := ty_strip(hd_raw)
 		if (hd.fst == "Explicit") {
 			let args1 := impl_list(env, bound, args)?
-			("Ok", wrap_expr_apps(hd, args1))
+			("Ok", wrap_expr_apps(hd_raw, args1))
 		} else if (hd.fst == "Var" || hd.fst == "Field") {
 			let fty := fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, hd)
 			let impl_pair := if (is_stem(fty)) { ty_peel_impls(fty.fst) } else { ([], t) }
@@ -171,18 +178,18 @@ raw mutual {
 				let sols := lookup_impl_sols(q, sub2)
 				if (sols.fst == "Ok") {
 					let args2 := impl_args_with_params(env, bound, param_tys, args1, q, sub2)?
-					("Ok", wrap_expr_apps(("Explicit", hd), raw_append(sols.snd, args2)))
+					("Ok", wrap_expr_apps(("Explicit", hd_raw), raw_append(sols.snd, args2)))
 				} else {
 					("Err", raw_str_concat(["cannot infer implicit argument '", sols.snd, "'; pass explicitly with @"]))
 				}
 			} else {
 				let param_tys := if (is_stem(fty)) { peel_n_params(fty.fst, raw_len(args)).fst } else { [] }
-				let hd1 := impl_go(env, bound, t, hd)?
+				let hd1 := impl_go(env, bound, t, hd_raw)?
 				let args1 := impl_args_with_params(env, bound, param_tys, args, [], [])?
 				("Ok", wrap_expr_apps(hd1, args1))
 			}
 		} else {
-			let hd1 := impl_go(env, bound, t, hd)?
+			let hd1 := impl_go(env, bound, t, hd_raw)?
 			let args1 := impl_list(env, bound, args)?
 			("Ok", wrap_expr_apps(hd1, args1))
 		}

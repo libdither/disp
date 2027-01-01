@@ -2107,7 +2107,7 @@ function parseBraced(binderParser: P<Expr>): P<Expr> {
       const baseR = seq(skipNl, lazy(() => expr))(ts, pos + 1)
       if (!baseR.ok) return baseR
       let p2 = baseR.pos
-      const fields: RecField[] = [{ name: "...", value: baseR.v[1] }]
+      const fields: NamedField[] = [{ name: "...", type: null, value: baseR.v[1] }]
       while (true) {
         const sep = commaP(ts, p2)
         if (sep.ok) p2 = sep.pos
