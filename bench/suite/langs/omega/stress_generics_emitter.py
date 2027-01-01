@@ -34,6 +34,13 @@ def seed_delta(seed: int, idx: int, salt: int) -> int:
     return (x ^ (x >> 29)) & M64
 
 
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:016x}u64"
+    return f"(0x{v ^ mask:016x}u64 ^ 0x{mask:016x}u64)"
+
+
 def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> dict:
     n = max(1, funcs)
     m = max(1, modules)
@@ -46,10 +53,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
         for i in range(lo, hi):
             owner_mod[i] = mod_idx
 
-    shared_c = (
-        (0x2545F4914F6CDD1D if edit == "shared" else 0x94D049BB133111EB)
-        ^ seed_delta(seed, 0, 0x2222)
-    ) & M64
+    shared_c = 0x2545F4914F6CDD1D if edit == "shared" else 0x94D049BB133111EB
 
     sources: list[Path] = []
     total_loc = 0
@@ -71,7 +75,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
                 ") -> u64",
                 "    reaches none {",
                 "    let s: u64 = S::salt();",
-                f"    let c: u64 = 0x{shared_c:016x}u64;",
+                f"    let c: u64 = {u64_lit(shared_c, seed_delta(seed, 0, 0x2222))};",
                 "    let a: u64 = (acc ^ (acc >>% 13u64)) +% s +% c;",
                 "    let b: u64 = (a ^ (a <<% 7u64)) *% (s | 1u64);",
                 "    b ^ (b >>% 17u64)",
@@ -83,14 +87,12 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
         step_ref = "step" if mod_idx == 0 else "|mod0|::step"
         for i in range(lo, hi):
             extra = 1 if (edit == "leaf" and i == n - 1) else 0
-            salt_val = (
-                i * 0x9E3779B97F4A7C15 + 0xBF58476D1CE4E5B9 + extra + seed_delta(seed, i, 7)
-            ) & M64
+            salt_val = (i * 0x9E3779B97F4A7C15 + 0xBF58476D1CE4E5B9 + extra) & M64
             lines.extend([
                 f"public Tag_{i} satisfies {salt_ref} {{",
                 "    machine salt() -> u64",
                 "        reaches none {",
-                f"        0x{salt_val:016x}u64",
+                f"        {u64_lit(salt_val, seed_delta(seed, i, 7))}",
                 "    }",
                 "}",
                 "",

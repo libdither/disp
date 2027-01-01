@@ -27,11 +27,18 @@ def resolve_seed(cli_seed: int | None) -> int:
     return 0
 
 
-def seed_tweak(seed: int, idx: int) -> int:
+def seed_mask(seed: int, idx: int) -> int:
     if seed == 0:
         return 0
     x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
-    return (x >> 17) & 0xFFFF
+    return (x ^ (x >> 29)) & M64
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:016x}_u64"
+    return f"(0x{v ^ mask:016x}_u64 ^ 0x{mask:016x}_u64)"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -63,13 +70,13 @@ def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool, s
 
     for i in range(lo, hi):
         extra = 1 if (edit == "leaf" and i == n_funcs - 1) else 0
-        tw = seed_tweak(seed, i)
-        salt = (i * SALT_MUL + SALT_ADD + extra + tw) & M64
+        mask = seed_mask(seed, i)
+        salt = (i * SALT_MUL + SALT_ADD + extra) & M64
         lines.extend([
             f"pub struct Tag_{i};",
             f"impl Salt for Tag_{i} {{",
             "    fn salt() -> u64 {",
-            f"        0x{salt:016x}_u64",
+            f"        {u64_lit(salt, mask)}",
             "    }",
             "}",
             "",

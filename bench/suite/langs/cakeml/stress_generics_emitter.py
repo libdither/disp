@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-from stress import emit
+from stress import emit, word_lit
 
 
 def shared(edited):
@@ -13,10 +13,10 @@ val acc = seed;
 """
 
 
-def block(i, extra):
+def block(i, extra, mask):
     salt = (i * 0x9E3779B97F4A7C15 + 0xBF58476D1CE4E5B9 + extra) % (1 << 64)
     return f"""datatype tag_{i} = Tag_{i};
-fun salt_{i} Tag_{i} = word {salt};
+fun salt_{i} Tag_{i} = {word_lit(salt, mask)};
 val acc = xor (step salt_{i} Tag_{i} acc) (plus (left acc 1) (word {i}));
 """
 

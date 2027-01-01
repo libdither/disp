@@ -145,7 +145,7 @@
   const W = $derived(compactPhone ? 370 : 660)
   const H = $derived(compactPhone ? 296 : 336)
   const PAD = $derived(
-    compactPhone ? { l: 50, r: 72, t: 22, b: 42 } : { l: 58, r: 96, t: 22, b: 40 },
+    compactPhone ? { l: 64, r: 72, t: 32, b: 42 } : { l: 74, r: 96, t: 34, b: 40 },
   )
 
   const yDomain = $derived.by<[number, number]>(() => {
@@ -396,17 +396,17 @@
         ? 'WORK PER RUN W (C-EQUIV SECONDS, LOG) →'
         : 'NUMBER OF INVOCATIONS N (LOG) →'}
     </text>
-    <text x={13} y={H / 2} transform={`rotate(-90 13 ${H / 2})`} text-anchor="middle" class="ax-title">
+    <text x={12} y={H / 2} transform={`rotate(-90 12 ${H / 2})`} text-anchor="middle" class="ax-title">
       TOTAL TIME (LOG · LOWER IS FASTER)
     </text>
-    <text x={PAD.l + 4} y={13} text-anchor="start" class="ax-ideal">↓ LOWER CURVE = FASTER AMORTIZED TOTAL TIME</text>
+    <text x={PAD.l + 4} y={12} text-anchor="start" class="ax-ideal">↓ LOWER CURVE = FASTER AMORTIZED TOTAL TIME</text>
 
     <!-- Current Operating Point Reference Line -->
     {#if currentXInRange}
       <line x1={currentXPx} y1={PAD.t} x2={currentXPx} y2={H - PAD.b} class="cx-ref-line" />
       <text
         x={Math.min(W - PAD.r - 4, Math.max(PAD.l + 4, currentXPx))}
-        y={PAD.t - 4}
+        y={PAD.t - 6}
         text-anchor="middle"
         class="cx-ref-lbl"
       >{sweepAxis === 'workSec' ? `W=${fmtSweepTick(params.workSec, 'workSec')}` : `N=${params.runs}`}</text>

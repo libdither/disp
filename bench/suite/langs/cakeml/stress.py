@@ -24,6 +24,14 @@ print (hex acc 16 [] ^ "\n");
 """
 
 
+def word_lit(value, mask):
+    v = value & 0xFFFFFFFFFFFFFFFF
+    if not mask:
+        return f"word {v}"
+    m = mask & 0xFFFFFFFFFFFFFFFF
+    return f"(xor (word {v ^ m}) (word {m}))"
+
+
 def emit(shared, block, bad):
     parser = argparse.ArgumentParser()
     parser.add_argument("--funcs", required=True, type=int)
@@ -50,10 +58,9 @@ def emit(shared, block, bad):
     for j in range(m):
         text = PRELUDE + shared(args.edit == "shared") if j == 0 else ""
         for i in range(j * n // m, (j + 1) * n // m):
-            extra = rng.getrandbits(64) if args.seed else 0
-            if args.edit == "leaf" and i == n - 1:
-                extra += 1
-            text += block(i, extra)
+            mask = rng.getrandbits(64) if args.seed else 0
+            extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
+            text += block(i, extra, mask)
         if args.edit == "bad" and j == m - 1:
             text += bad + "\n"
         write(f"mod_{j:04d}.cml", text)

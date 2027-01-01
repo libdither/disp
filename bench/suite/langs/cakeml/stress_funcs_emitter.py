@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-from stress import emit
+from stress import emit, word_lit
 
 
 def shared(edited):
@@ -12,9 +12,9 @@ val acc = seed;
 """
 
 
-def block(i, extra):
+def block(i, extra, mask):
     return f"""fun fn_{i} x =
-  let val v0 = sharedMix x (word {17*i + 3 + extra})
+  let val v0 = sharedMix x ({word_lit(17*i + 3 + extra, mask)})
       val v1 = plus (mix v0 11) (word {31*i + 7})
       val v2 = if Word64.andb v1 (word 1) = word 0
                then xor (plus v1 (word {13*i + 5})) (left v1 5)

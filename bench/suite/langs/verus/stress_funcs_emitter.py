@@ -25,11 +25,18 @@ def resolve_seed(cli_seed: int | None) -> int:
     return 0
 
 
-def seed_tweak(seed: int, idx: int) -> int:
+def seed_mask(seed: int, idx: int) -> int:
     if seed == 0:
         return 0
     x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
-    return (x >> 17) & 0xFFFF
+    return (x ^ (x >> 29)) & M64
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"{v}_u64"
+    return f"(0x{v ^ mask:016x}_u64 ^ 0x{mask:016x}_u64)"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -55,9 +62,9 @@ def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool, s
 
     for i in range(lo, hi):
         extra = 1 if (edit == "leaf" and i == n_funcs - 1) else 0
-        tw = seed_tweak(seed, i)
-        k0 = (i * 17 + 3 + extra + tw) & M64
-        k1 = (i * 31 + 7 + (tw >> 1)) & M64
+        mask = seed_mask(seed, i)
+        k0 = (i * 17 + 3 + extra) & M64
+        k1 = (i * 31 + 7) & M64
         k2 = (i * 13 + 5) & M64
         k3 = (i * 29 + 11) & M64
         lines.append(f"pub fn fn_{i}(x: u64) -> u64 {{")
@@ -66,7 +73,7 @@ def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool, s
             lines.append("    bad_edit")
         else:
             lines.extend([
-                f"    let v0 = shared_mix(x, {k0}_u64);",
+                f"    let v0 = shared_mix(x, {u64_lit(k0, mask)});",
                 f"    let v1 = (v0 ^ (v0 >> 11)).wrapping_add({k1}_u64);",
                 "    let v2 = if (v1 & 1) == 0 {",
                 f"        v1.wrapping_add({k2}_u64) ^ (v1 << 5)",

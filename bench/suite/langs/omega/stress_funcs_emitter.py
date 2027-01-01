@@ -34,6 +34,13 @@ def seed_delta(seed: int, idx: int, salt: int) -> int:
     return (x ^ (x >> 29)) & M64
 
 
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:016x}u64"
+    return f"(0x{v ^ mask:016x}u64 ^ 0x{mask:016x}u64)"
+
+
 def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> dict:
     n = max(1, funcs)
     m = max(1, modules)
@@ -46,10 +53,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
         for i in range(lo, hi):
             owner_mod[i] = mod_idx
 
-    shared_c = (
-        (0xBF58476D1CE4E5B9 if edit == "shared" else 0x9E3779B97F4A7C15)
-        ^ seed_delta(seed, 0, 0x1111)
-    ) & M64
+    shared_c = 0xBF58476D1CE4E5B9 if edit == "shared" else 0x9E3779B97F4A7C15
 
     sources: list[Path] = []
     total_loc = 0
@@ -66,7 +70,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
                 "    k: u64",
                 ") -> u64",
                 "    reaches none {",
-                f"    let c: u64 = 0x{shared_c:016x}u64;",
+                f"    let c: u64 = {u64_lit(shared_c, seed_delta(seed, 0, 0x1111))};",
                 "    let a: u64 = (x ^ (x >>% 13u64)) +% k +% c;",
                 "    let b: u64 = (a ^ (a <<% 7u64)) +% (k *% 3u64 +% 1u64);",
                 "    b ^ (b >>% 17u64)",
@@ -77,20 +81,20 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
         mix_ref = "shared_mix" if mod_idx == 0 else "|mod0|::shared_mix"
         for i in range(lo, hi):
             extra = 1 if (edit == "leaf" and i == n - 1) else 0
-            k0 = (i * 17 + 3 + extra + seed_delta(seed, i, 1)) & M64
-            k1 = (i * 31 + 7 + seed_delta(seed, i, 2)) & M64
-            k2 = (i * 13 + 5 + seed_delta(seed, i, 3)) & M64
-            k3 = (i * 29 + 11 + seed_delta(seed, i, 4)) & M64
+            k0 = (i * 17 + 3 + extra) & M64
+            k1 = (i * 31 + 7) & M64
+            k2 = (i * 13 + 5) & M64
+            k3 = (i * 29 + 11) & M64
             lines.extend([
                 f"public machine fn_{i}(",
                 "    x: u64",
                 ") -> u64",
                 "    reaches none {",
-                f"    let v0: u64 = {mix_ref}(x, 0x{k0:016x}u64);",
-                f"    let v1: u64 = (v0 ^ (v0 >>% 11u64)) +% 0x{k1:016x}u64;",
+                f"    let v0: u64 = {mix_ref}(x, {u64_lit(k0, seed_delta(seed, i, 1))});",
+                f"    let v1: u64 = (v0 ^ (v0 >>% 11u64)) +% {u64_lit(k1, seed_delta(seed, i, 2))};",
                 "    let v2: u64 = match (v1 & 1u64) == 0u64 {",
-                f"        true -> (v1 +% 0x{k2:016x}u64) ^ (v1 <<% 5u64),",
-                f"        false -> (v1 ^ 0x{k3:016x}u64) +% (v1 >>% 3u64)",
+                f"        true -> (v1 +% {u64_lit(k2, seed_delta(seed, i, 3))}) ^ (v1 <<% 5u64),",
+                f"        false -> (v1 ^ {u64_lit(k3, seed_delta(seed, i, 4))}) +% (v1 >>% 3u64)",
                 "    };",
                 "    v2 ^ (v2 >>% 19u64)",
                 "}",

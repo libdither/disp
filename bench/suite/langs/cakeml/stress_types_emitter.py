@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-from stress import emit
+from stress import emit, word_lit
 
 
 def shared(edited):
@@ -16,11 +16,11 @@ val prev = seed;
 """
 
 
-def block(i, extra):
+def block(i, extra, mask):
     arg = f"(Rec_{i-1} x)" if i else "s"
     node = "x" if i else "(Node s (xor s (word 0x5555555555555555)))"
     return f"""datatype rec_{i} = Rec_{i} node;
-fun lift_{i} {arg} = Rec_{i} (combine {node} (word {17*i + 3 + extra}));
+fun lift_{i} {arg} = Rec_{i} (combine {node} ({word_lit(17*i + 3 + extra, mask)}));
 val prev = lift_{i} prev;
 val Rec_{i} value = prev;
 val acc = checksum acc value {i};

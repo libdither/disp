@@ -25,11 +25,18 @@ def resolve_seed(cli_seed: int | None) -> int:
     return 0
 
 
-def seed_tweak(seed: int, idx: int) -> int:
+def seed_mask(seed: int, idx: int) -> int:
     if seed == 0:
         return 0
     x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
-    return (x >> 17) & 0xFFFF
+    return (x ^ (x >> 29)) & M64
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"{v}_u64"
+    return f"(0x{v ^ mask:016x}_u64 ^ 0x{mask:016x}_u64)"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -79,8 +86,9 @@ def emit_mod(
 
     for i in range(lo, hi):
         extra = 1 if (edit == "leaf" and i == n_funcs - 1) else 0
-        tw = seed_tweak(seed, i)
-        k = (i * 17 + 3 + extra + tw) & M64
+        mask = seed_mask(seed, i)
+        k = (i * 17 + 3 + extra) & M64
+        k_expr = u64_lit(k, mask)
         is_bad = is_last and edit == "bad" and i == n_funcs - 1
         lines.extend([
             "#[derive(Clone, Copy)]",
@@ -104,9 +112,9 @@ def emit_mod(
             lines.append("{")
             lines.append("    let base0 = NodeBase { a: seed, b: seed ^ 0x5555555555555555_u64 };")
             if is_bad:
-                lines.append(f"    WrongRec {{ inner: combine(base0, {k}_u64) }}")
+                lines.append(f"    WrongRec {{ inner: combine(base0, {k_expr}) }}")
             else:
-                lines.append(f"    Rec_0 {{ inner: combine(base0, {k}_u64) }}")
+                lines.append(f"    Rec_0 {{ inner: combine(base0, {k_expr}) }}")
             lines.extend(["}", ""])
         else:
             prev_m = owner_mod[i - 1]
@@ -115,9 +123,9 @@ def emit_mod(
             lines.append("    ensures res.inner == res.inner,")
             lines.append("{")
             if is_bad:
-                lines.append(f"    WrongRec {{ inner: combine(prev.inner, {k}_u64) }}")
+                lines.append(f"    WrongRec {{ inner: combine(prev.inner, {k_expr}) }}")
             else:
-                lines.append(f"    Rec_{i} {{ inner: combine(prev.inner, {k}_u64) }}")
+                lines.append(f"    Rec_{i} {{ inner: combine(prev.inner, {k_expr}) }}")
             lines.extend(["}", ""])
 
     lines.append("} // verus!")

@@ -38,6 +38,13 @@ def seed_delta(seed: int, idx: int, salt: int) -> int:
     return (x ^ (x >> 29)) & M64
 
 
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:016x}u64"
+    return f"(0x{v ^ mask:016x}u64 ^ 0x{mask:016x}u64)"
+
+
 def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> dict:
     n = max(1, funcs)
     m = max(1, modules)
@@ -50,10 +57,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
         for i in range(lo, hi):
             owner_mod[i] = mod_idx
 
-    shared_c = (
-        (0xBF58476D1CE4E5B9 if edit == "shared" else 0x9E3779B97F4A7C15)
-        ^ seed_delta(seed, 0, 0x3333)
-    ) & M64
+    shared_c = 0xBF58476D1CE4E5B9 if edit == "shared" else 0x9E3779B97F4A7C15
 
     sources: list[Path] = []
     total_loc = 0
@@ -83,7 +87,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
                 "    k: u64",
                 ") -> NodeBase",
                 "    reaches none {",
-                f"    let c: u64 = 0x{shared_c:016x}u64;",
+                f"    let c: u64 = {u64_lit(shared_c, seed_delta(seed, 0, 0x3333))};",
                 "    let na: u64 = (x.a ^ (x.b >>% 11u64)) +% k +% c;",
                 "    let nb: u64 = (x.b ^ (na <<% 5u64)) +% (k *% 3u64 +% 1u64);",
                 "    NodeBase { a: na ^ (na >>% 17u64), b: nb ^ (nb >>% 19u64) }",
@@ -96,9 +100,8 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
 
         for i in range(lo, hi):
             extra = 1 if (edit == "leaf" and i == n - 1) else 0
-            k_val = (i * 17 + 3 + extra + seed_delta(seed, i, 9)) & M64
-            if k_val == 0:
-                k_val = 1
+            k_val = (i * 17 + 3 + extra) & M64
+            k_expr = u64_lit(k_val, seed_delta(seed, i, 9))
             lines.extend([
                 f"public data Rec_{i} [copy] {{",
                 f"    inner: {nb_ty};",
@@ -112,7 +115,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
                     ") -> Rec_0",
                     "    reaches none {",
                     f"    let base0: {nb_ty} = {nb_ty} {{ a: seed, b: seed ^ 0x5555555555555555u64 }};",
-                    f"    Rec_0 {{ inner: {comb_fn}(base0, 0x{k_val:016x}u64) }}",
+                    f"    Rec_0 {{ inner: {comb_fn}(base0, {k_expr}) }}",
                     "}",
                     "",
                 ])
@@ -123,7 +126,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> d
                     f"    prev: {prev_ty}",
                     f") -> Rec_{i}",
                     "    reaches none {",
-                    f"    Rec_{i} {{ inner: {comb_fn}(prev.inner, 0x{k_val:016x}u64) }}",
+                    f"    Rec_{i} {{ inner: {comb_fn}(prev.inner, {k_expr}) }}",
                     "}",
                     "",
                 ])
