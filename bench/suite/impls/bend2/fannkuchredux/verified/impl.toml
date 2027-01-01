@@ -1,0 +1,11 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.bend"
+find = '''== Con{y, Con{x, t}}'''
+replace = '''== Con{x, Con{y, t}}'''
+timeout_s = 180

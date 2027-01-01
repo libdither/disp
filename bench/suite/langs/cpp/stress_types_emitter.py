@@ -5,11 +5,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
 COMBINE_C_NORMAL = 0x9E3779B97F4A7C15
 COMBINE_C_SHARED = 0xBF58476D1CE4E5B9
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"{v}ULL"
+    return f"(0x{v ^ mask:016x}ULL ^ 0x{mask:016x}ULL)"
 
 
 def write_if_changed(path: Path, content: str) -> bool:
@@ -33,8 +48,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, default=4)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n = max(1, args.funcs)
     m = max(1, args.modules)
     out_dir = Path(args.out_dir).resolve()
@@ -103,7 +120,9 @@ def main() -> int:
 
         for i in range(start, end):
             extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
+            mask = seed_mask(seed, i)
             k = (i * 17 + 3 + extra) & M64
+            k_expr = u64_lit(k, mask)
             is_bad = args.edit == "bad" and mod_idx == m - 1 and i == n - 1
             if is_bad:
                 c_lines.append("struct WrongRec { NodeBase inner; };")
@@ -111,18 +130,18 @@ def main() -> int:
                 c_lines.append("Rec_0 lift_0(uint64_t seed) {")
                 c_lines.append("    NodeBase base0{seed, seed ^ 0x5555555555555555ULL};")
                 if is_bad:
-                    c_lines.append(f"    WrongRec bad{{combine(base0, {k}ULL)}};")
+                    c_lines.append(f"    WrongRec bad{{combine(base0, {k_expr})}};")
                     c_lines.append("    return bad;")
                 else:
-                    c_lines.append(f"    return Rec_0{{combine(base0, {k}ULL)}};")
+                    c_lines.append(f"    return Rec_0{{combine(base0, {k_expr})}};")
                 c_lines.extend(["}", ""])
             else:
                 c_lines.append(f"Rec_{i} lift_{i}(Rec_{i - 1} prev) {{")
                 if is_bad:
-                    c_lines.append(f"    WrongRec bad{{combine(prev.inner, {k}ULL)}};")
+                    c_lines.append(f"    WrongRec bad{{combine(prev.inner, {k_expr})}};")
                     c_lines.append("    return bad;")
                 else:
-                    c_lines.append(f"    return Rec_{i}{{combine(prev.inner, {k}ULL)}};")
+                    c_lines.append(f"    return Rec_{i}{{combine(prev.inner, {k_expr})}};")
                 c_lines.extend(["}", ""])
 
         c_text = "\n".join(c_lines)

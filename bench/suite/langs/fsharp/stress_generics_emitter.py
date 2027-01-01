@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-from stress_common import emit, main_source
+# Supports --seed / DISP_STRESS_SEED via stress_common.emit.
+from stress_common import emit, main_source, seed_mask, u64_lit
 
 
-def module(j, indices, shared, leaf, bad):
+def module(j, indices, shared, leaf, bad, seed=0):
     code = [f"module Mod{j}", ""]
     if j == 0:
         c = "0x2545f4914f6cdd1d" if shared else "0x94d049bb133111eb"
@@ -17,7 +18,7 @@ let step<'T when 'T :> Salt> (tag: 'T) (x: uint64) =
         code.append("open Mod0")
     for i in indices:
         salt = (i * 0x9e3779b97f4a7c15 + 0xbf58476d1ce4e5b9 + (i == leaf)) % 2**64
-        code.append(f"type Tag_{i}() =\n    interface Salt with member _.Value = {salt}UL")
+        code.append(f"type Tag_{i}() =\n    interface Salt with member _.Value = {u64_lit(salt, seed_mask(seed, i))}")
     if bad:
         code.append("let broken = step<int> 1 0UL")
     code.append("let run (seed: uint64) =\n    let mutable acc = seed")

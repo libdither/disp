@@ -5,10 +5,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
 CHUNK_SIZE = 64
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def w64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:x}"
+    return f"(0x{v ^ mask:016x} `xor` 0x{mask:016x})"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -25,7 +40,7 @@ def partition(n: int, m: int) -> list[tuple[int, int]]:
     return [((idx * n) // m, ((idx + 1) * n) // m) for idx in range(m)]
 
 
-def render_module(mod_idx: int, start: int, end: int, n: int, m: int, edit: str) -> str:
+def render_module(mod_idx: int, start: int, end: int, n: int, m: int, edit: str, seed: int = 0) -> str:
     lines: list[str] = [
         "{-# LANGUAGE BangPatterns #-}",
         f"module Mod{mod_idx} where",
@@ -50,6 +65,7 @@ def render_module(mod_idx: int, start: int, end: int, n: int, m: int, edit: str)
 
     for i in range(start, end):
         extra = 1 if (edit == "leaf" and i == n - 1) else 0
+        mask = seed_mask(seed, i)
         k0 = (i * 17 + 3 + extra) & M64
         k1 = (i * 31 + 7) & M64
         k2 = (i * 13 + 5) & M64
@@ -57,7 +73,7 @@ def render_module(mod_idx: int, start: int, end: int, n: int, m: int, edit: str)
         lines.extend([
             f"fn_{i} :: Word64 -> Word64",
             f"fn_{i} !x =",
-            f"  let !v0 = sharedMix x 0x{k0:x}",
+            f"  let !v0 = sharedMix x {w64_lit(k0, mask)}",
             f"      !v1 = (v0 `xor` shiftR v0 11) + 0x{k1:x}",
             "      !v2 =",
             "        if (v1 .&. 1) == 0",
@@ -144,8 +160,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n = max(1, args.funcs)
     m = max(1, args.modules)
     out_dir = Path(args.out_dir).resolve()
@@ -164,7 +182,7 @@ def main() -> int:
     total_loc = 0
 
     for mod_idx, (start, end) in enumerate(ranges):
-        src = render_module(mod_idx, start, end, n, m, args.edit)
+        src = render_module(mod_idx, start, end, n, m, args.edit, seed)
         mod_path = out_dir / f"Mod{mod_idx}.hs"
         write_if_changed(mod_path, src)
         sources.append(mod_path)

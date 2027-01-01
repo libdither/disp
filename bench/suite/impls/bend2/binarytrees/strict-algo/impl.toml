@@ -1,0 +1,4 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["strict-algo"]
+badges = []

@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import gzip
 import json
 import math
+import os
 from pathlib import Path
 import random
 import re
@@ -1859,6 +1861,71 @@ run_cmd = ["{sys.executable}", "-O", "{{src}}"]
                         len(changed), 1,
                         f"{lid}:{tid} --edit leaf modified {len(changed)} files ({changed}), expected exactly 1",
                     )
+
+    def test_all_stress_emitters_seed_support_and_isolation(self) -> None:
+        """Every registered stress emitter must support --seed and DISP_STRESS_SEED with leaf-edit isolation."""
+        all_langs = schema.load_all_langs()
+        stress_tasks = ("scale_funcs", "scale_generics", "scale_types")
+        pairs: list[tuple[str, str, Path]] = []
+        for lid, lspec in sorted(all_langs.items()):
+            is_dynamic = lspec.assurance.type_soundness == "dynamic"
+            for tid in stress_tasks:
+                em = lspec.emitter_for(tid)
+                if em is None and is_dynamic and tid != "scale_funcs":
+                    continue
+                self.assertIsNotNone(em, f"missing emitter {lid}:{tid}")
+                assert em is not None
+                pairs.append((lid, tid, em))
+
+        base_env = {k: v for k, v in os.environ.items() if k != "DISP_STRESS_SEED"}
+
+        def check_one(item: tuple[str, str, Path]) -> str | None:
+            lid, tid, em = item
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                d0a, d0b, d7cli, d7env = (root / "0a", root / "0b", root / "7cli", root / "7env")
+
+                def run_emit(out_dir: Path, edit: str, extra_args: tuple[str, ...] = (), env_extra: dict[str, str] | None = None) -> dict[str, bytes]:
+                    env = dict(base_env)
+                    if env_extra:
+                        env.update(env_extra)
+                    cmd = [
+                        sys.executable, str(em),
+                        "--funcs", "8", "--modules", "2",
+                        "--out-dir", str(out_dir), "--edit", edit,
+                        *extra_args,
+                    ]
+                    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
+                    if proc.returncode != 0:
+                        raise AssertionError(f"{lid}:{tid} ({edit}, {extra_args}) failed: {proc.stderr.strip()}")
+                    return {
+                        str(p.relative_to(out_dir)): p.read_bytes()
+                        for p in sorted(out_dir.rglob("*")) if p.is_file()
+                    }
+
+                f0a = run_emit(d0a, "none", ("--seed", "0"))
+                f0b = run_emit(d0b, "none", ("--seed", "0"))
+                if f0a != f0b:
+                    return f"{lid}:{tid} seed=0 is not deterministic"
+
+                f7_cli = run_emit(d7cli, "none", ("--seed", "7"))
+                f7_env = run_emit(d7env, "none", (), {"DISP_STRESS_SEED": "7"})
+                if f7_cli != f7_env:
+                    return f"{lid}:{tid} --seed 7 and DISP_STRESS_SEED=7 outputs differ"
+                if f7_cli == f0a:
+                    return f"{lid}:{tid} seed=7 output is identical to seed=0"
+
+                f7_leaf = run_emit(d7cli, "leaf", ("--seed", "7"))
+                if set(f7_cli.keys()) != set(f7_leaf.keys()):
+                    return f"{lid}:{tid} file set changed on leaf edit under seed=7"
+                changed = [k for k in f7_cli if f7_cli[k] != f7_leaf[k]]
+                if len(changed) != 1:
+                    return f"{lid}:{tid} --edit leaf under seed=7 modified {len(changed)} files ({changed}), expected 1"
+                return None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as pool:
+            errors = [err for err in pool.map(check_one, pairs) if err is not None]
+        self.assertEqual(errors, [], "\n".join(errors))
 
     def test_scale_by_scale_n_provenance_global_cache_and_pareto_compile_pairing(self) -> None:
         """Per-size metadata survives multi-size stress runs, global caches are detected, and Pareto compile pairs within campaign."""

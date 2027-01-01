@@ -1,0 +1,51 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 68,
+      "summary": "The permutation budget is a native Nat. 17! = 355687428096000 exceeds 2^48 - 1, so the loop cannot enumerate every permutation for N=17."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 59,
+      "summary": "The 2^N flip budget is shifted in U32. At N=32 it becomes zero and even a nonzero leading element gets zero flips."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "Rendering interprets the wrapping checksum as signed 32-bit. A final sum outside that range would differ from the unbounded oracle even if the enumeration were widened."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 7, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "The counter stores one less than the oracle and carries after the appropriate rotation. The 1 and 2 cases work, but the factorial and flip budgets are bounded.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "ef011f940beda187ab57bff157c011653c7471021cc78491a1502de2382c48bf",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

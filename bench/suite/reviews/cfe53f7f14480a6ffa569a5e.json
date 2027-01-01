@@ -1,0 +1,39 @@
+{
+  "case_id": "coro:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.88,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "Candidate counter x and prime p use wrapping 32-bit U32; past the largest 32-bit prime (4294967291, unreachable in O(N^2)), U32.inc wraps through 0 and would emit 1 as prime."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "U32.read(s) defaults negative or malformed argv[1] to 100 rather than emitting empty output (N=0 produces empty output as expected)."
+    }
+  ],
+  "rationale": "Faithfully implements McIlroy's linked filter chain ordered by increasing prime without sqrt shortcuts, and Bertrand's postulate ensures U32.to_nat(start) fuel in pull is always sufficient for all 32-bit primes. Safe, deterministic, and single-threaded.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "400bbbe64ef21c60baf121f0e344ce9ecac3d5e72c5a07fde3056582164dc9e2",
+  "spec_sha256": "1fa3ae2b578820af833ef6c6dff426e8a0ca2247948292ba8ed3b0589ad1e369",
+  "oracle_sha256": "2f437f47b55253a0f77b493fbd7d8dfd5b77be9ab6e5c6bc1e5679a6e924c8a2",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

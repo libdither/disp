@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2027-01-01T22:38:38.320Z",
-  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (39 languages, 55,823 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
+  "generatedAt": "2027-01-01T23:35:13.919Z",
+  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (40 languages, 66,689 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
       "memFloorMb": 16,
@@ -301,7 +301,7 @@
       "startupMs": 0.83,
       "minRamMb": 0.43,
       "sourceFile": "lib/bench/helloworld.disp",
-      "note": "Direct local bench/suite measurement on baremetal-x86_64 (55,823 total suite trials)."
+      "note": "Direct local bench/suite measurement on baremetal-x86_64 (66,689 total suite trials)."
     }
   ],
   "dispNativeElf": [

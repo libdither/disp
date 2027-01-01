@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:bend2:bend2:verified:verified",
+  "p_defect": 0.995,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.017,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.995
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 108,
+      "summary": "The wrap lemma covers T at column 59 and the other lemma covers lowercase u. Neither establishes arbitrary reverse complementation, section parsing, output wrapping or the connection to main."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 87,
+      "summary": "After 1,048,576 nonempty reads the zero-fuel branch silently drops the next chunk. With full 4 MiB reads this only affects streams beyond 4 TiB."
+    }
+  ],
+  "rationale": "The executable scanner and chunk assembly match the ordinary FASTA contract. The verified source proves only two local equalities, leaving the complete input-to-output property open.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "e4400f396cc152c4b25e0a1579f46a8f9876c44ff8df8160f6dc6da54fed5561",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

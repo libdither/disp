@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:bend2:bend2:verified:verified",
+  "p_defect": 0.5,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.5
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 105,
+      "summary": "rna (line 105) and reset_line (line 108) only prove two narrow identities (complement('u') == 'A' and a single col=59n wrap step on 'T' with empty accumulator); the remaining 31 IUPAC mappings, involution, general 60-col wrapping, scan state machine, and chunked stdin reassembly remain unproved."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 99,
+      "summary": "Opens Linux-specific '/dev/stdin' directly, and read_loop (line 87) caps at 1048576n read calls (4 TiB at 4 MiB/read, silently truncating only if >1M short pipe reads occur)."
+    }
+  ],
+  "rationale": "The 4 MiB chunked EOF read_loop eliminates the prior 16 MiB stdin truncation bug, making the runtime implementation clean and oracle-faithful. However, for the verified track, proof coverage remains minimal\u2014only two concrete/one-step identities are verified while the core complement table, wrapping invariants, and FASTA parser stay unproved.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "e4400f396cc152c4b25e0a1579f46a8f9876c44ff8df8160f6dc6da54fed5561",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.05,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 99,
+      "summary": "Opens Linux-specific '/dev/stdin' directly, and read loop b (line 87) caps at 1048576n read calls (4 TiB at 4 MiB/read, silently truncating only if >1M short pipe reads occur)."
+    }
+  ],
+  "rationale": "Alpha-renamed equivalent of revcomp:strict-algo; the 4 MiB chunked EOF loop fixes the prior 16 MiB stdin truncation cleanly, and complement lookup, 60-column wrapping, and FASTA header/newline handling match the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "915abf8c07bd8ab358ab40349cb2f7856b115aa5974d21b5b1a9da5790973e2a",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

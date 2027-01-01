@@ -5,9 +5,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & 0x7FFFFFFF) or 1
+
+
+def lit(val: int, mask: int) -> str:
+    if not mask:
+        return str(val)
+    return f"(logxor {val ^ mask} {mask})"
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -16,7 +30,7 @@ def write_if_changed(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def render_module(j: int, indices: range, shared: bool, leaf: int, bad: bool) -> str:
+def render_module(j: int, indices: range, shared: bool, leaf: int, bad: bool, seed: int = 0) -> str:
     lines: list[str] = [f";; mod_{j}"]
     if j == 0:
         c = 0xBF58476D1CE4E5B9 if shared else 0x9E3779B97F4A7C15
@@ -35,6 +49,7 @@ def render_module(j: int, indices: range, shared: bool, leaf: int, bad: bool) ->
 
     for i in indices:
         extra = 1 if i == leaf else 0
+        mask = seed_mask(seed, i)
         k0 = (i * 17 + 3 + extra) & M64
         k1 = (i * 31 + 7) & M64
         k2 = (i * 13 + 5) & M64
@@ -43,7 +58,7 @@ def render_module(j: int, indices: range, shared: bool, leaf: int, bad: bool) ->
             [
                 f"(defun fn-{i} (x)",
                 "  (declare (type (unsigned-byte 64) x))",
-                f"  (let* ((v0 (shared-mix x {k0}))",
+                f"  (let* ((v0 (shared-mix x {lit(k0, mask)}))",
                 f"         (v1 (logand (+ (logxor v0 (ash v0 -11)) {k1}) #xffffffffffffffff))",
                 "         (v2 (if (zerop (logand v1 1))",
                 f"                 (logand (logxor (logand (+ v1 {k2}) #xffffffffffffffff) "
@@ -89,8 +104,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n, m = max(1, args.funcs), max(1, args.modules)
     root = args.out_dir.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -114,6 +131,7 @@ def main() -> int:
             args.edit == "shared",
             n - 1 if args.edit == "leaf" else -1,
             j == m - 1 and args.edit == "bad",
+            seed,
         )
         emit_file(f"mod_{j}", text)
         start = end

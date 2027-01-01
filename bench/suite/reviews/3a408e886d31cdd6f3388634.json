@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "U32.read(s) defaults malformed or negative argv[1] to 1000; N=0 and 60-char boundaries match oracle."
+    }
+  ],
+  "rationale": "Replaces the Cut list search with an inlined Bool.pick threshold chain and minified identifiers; all 15 IUB and 4 Homo sapiens cutoffs, LCG constants, and ALU sequence match the oracle exactly with honest empty tuned badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "9abe58dd7e17b81c6f7691fbebd4f01d99b907c05dcc930dde8f20a9b8c83253",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
@@ -12,6 +13,20 @@ STEP_C_NORMAL = 0x94D049BB133111EB
 STEP_C_SHARED = 0x2545F4914F6CDD1D
 SALT_MUL = 0x9E3779B97F4A7C15
 SALT_ADD = 0xBF58476D1CE4E5B9
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_hex_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:016x}ULL"
+    return f"(0x{v ^ mask:016x}ULL ^ 0x{mask:016x}ULL)"
 
 
 def write_if_changed(path: Path, content: str) -> bool:
@@ -35,8 +50,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, default=4)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n = max(1, args.funcs)
     m = max(1, args.modules)
     out_dir = Path(args.out_dir).resolve()
@@ -101,9 +118,10 @@ def main() -> int:
         c_lines = [f'#include "mod_{mod_idx}.hpp"', ""]
         for i in range(start, end):
             extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
+            mask = seed_mask(seed, i)
             salt = (i * SALT_MUL + SALT_ADD + extra) & M64
             c_lines.extend([
-                f"uint64_t Tag_{i}::salt() {{ return 0x{salt:016x}ULL; }}",
+                f"uint64_t Tag_{i}::salt() {{ return {u64_hex_lit(salt, mask)}; }}",
                 f"uint64_t run_step_{i}(uint64_t acc) {{ return step<Tag_{i}>(acc); }}",
                 "",
             ])

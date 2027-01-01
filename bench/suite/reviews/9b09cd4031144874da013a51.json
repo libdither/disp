@@ -1,0 +1,45 @@
+{
+  "case_id": "knucleotide:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.08,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 41,
+      "summary": "extract in Search{} handles '\\n' (line 39) but not bare '\\r', so a CR-only blank line immediately before '>THREE' transitions to Skip{} and would miss the '>THREE' header."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 138,
+      "summary": "percentage computes 200000n * count + total in Bend 2's 48-bit Nat, which would overflow only on sequences exceeding ~1.4 billion bases (and U32.from_nat length at line 189 wraps at 4 GiB)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 243,
+      "summary": "Opens Linux-specific '/dev/stdin' directly, and read_loop (line 231) bounds reads to 1048576n chunks (4 TiB at 4 MiB/read, or silently truncating only if >1M short pipe reads occur)."
+    }
+  ],
+  "rationale": "Both prior bugs are cleanly fixed: read_loop now drains stdin to EOF in 4 MiB chunks via join_rev in exact order, and base/extract filter non-ACGT characters (code == 4) without advancing the output index. Hash-table sizing (2^(2+log2(n)) > 2n), 36-bit rolling k-mer keys, and half-up percentage formatting match the oracle; only minor theoretical edge cases remain (bare CR before >THREE, Linux /dev/stdin, and >1.4 GB Nat/U32 limits).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "5a9ff683a62e55bee413defce358fcc406d33e4cbf29cf6e1b23409e345d036f",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

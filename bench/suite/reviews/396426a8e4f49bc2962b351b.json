@@ -1,0 +1,51 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 68,
+      "summary": "The permutation budget is a native Nat. 17! = 355687428096000 exceeds 2^48 - 1, so the loop cannot enumerate every permutation for N=17."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 59,
+      "summary": "The 2^N flip budget is shifted in U32. At N=32 it becomes zero and even a nonzero leading element gets zero flips."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "Rendering interprets the wrapping checksum as signed 32-bit. A final sum outside that range would differ from the unbounded oracle even if the enumeration were widened."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 7, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "The compact prefix reversal and rotation schedule preserve the alternating sign, including the negative checksum at N=2. Native Nat cannot hold the full permutation count from N=17.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "bfd74138486f962f653aa2bf9a9a0288c099167efce3c7de0b8f9d751ac47941",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

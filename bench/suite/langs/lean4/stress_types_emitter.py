@@ -5,10 +5,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
 CHUNK_SIZE = 16
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return str(v)
+    return f"((0x{v ^ mask:016x} : UInt64) ^^^ (0x{mask:016x} : UInt64))"
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -30,7 +45,7 @@ def qual(target_mod: int, cur_mod: int, name: str) -> str:
     return name if target_mod == cur_mod else f"Mod{target_mod}.{name}"
 
 
-def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
+def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> dict:
     n = max(1, funcs)
     m = max(1, modules)
     out_dir = out_dir.resolve()
@@ -87,6 +102,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
 
         for i in range(lo, hi):
             extra = 1 if (edit == "leaf" and i == n - 1) else 0
+            mask = seed_mask(seed, i)
             k_val = (i * 17 + 3 + extra) & M64
             lines.extend([
                 f"structure Rec_{i} where",
@@ -98,7 +114,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
                     "@[noinline]",
                     "def lift_0 (seed : UInt64) : Rec_0 :=",
                     f"  let base0 : {nb_ty} := {{ a := seed, b := seed ^^^ 0x5555555555555555 }}",
-                    f"  {{ inner := {comb_fn} base0 {3 + extra} }}",
+                    f"  {{ inner := {comb_fn} base0 {u64_lit(3 + extra, mask)} }}",
                     "",
                 ])
             else:
@@ -106,7 +122,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
                 lines.extend([
                     "@[noinline]",
                     f"def lift_{i} (prev : {prev_ty}) : Rec_{i} :=",
-                    f"  {{ inner := {comb_fn} prev.inner {k_val} }}",
+                    f"  {{ inner := {comb_fn} prev.inner {u64_lit(k_val, mask)} }}",
                     "",
                 ])
             lines.extend([
@@ -300,8 +316,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, default=1)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
-    manifest = emit(args.funcs, args.modules, args.out_dir, args.edit)
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
+    manifest = emit(args.funcs, args.modules, args.out_dir, args.edit, seed)
     print(json.dumps(manifest))
     return 0
 

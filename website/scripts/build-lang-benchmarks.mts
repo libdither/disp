@@ -634,6 +634,7 @@ const LANG_META: LangMeta[] = [
   { id: "cakeml", label: "CakeML", family: "verified", hasFormalVerifier: true, assuranceNote: "HOL4 mechanized ML compiler with end-to-end verified machine-code extraction", suiteLang: "cakeml" },
   { id: "omega", label: "Omega", family: "verified", hasFormalVerifier: true, assuranceNote: "sMLTT linear dependent-type native compiler", suiteLang: "omega" },
   { id: "rattle", label: "Rattle", family: "verified", hasFormalVerifier: true, assuranceNote: "AnTT proved Rust dialect combining ownership safety with mechanized type-theory proofs", suiteLang: "rattle" },
+  { id: "bend2", label: "Bend 2", family: "verified", hasFormalVerifier: true, assuranceNote: "Dependent-type functional language with Lean-checked BendTT proof kernel (`--verdict`) and native BendRT/C compilation", suiteLang: "bend2" },
   {
     id: "disp-today",
     label: "Disp (today)",
@@ -715,6 +716,10 @@ const EXTERNAL_ASSURANCE_PRIORS: Record<string, ResolvedAssurance> = {
   rattle: {
     assurance: 83.0, assuranceLo: 76.0, assuranceHi: 90.0, evidenceClass: "formal-proof",
     breakdown: { lang: 90.0, compiler: 80.0, verification: 80.0, aiAudit: null, raterAgreement: null },
+  },
+  bend2: {
+    assurance: 76.0, assuranceLo: 68.0, assuranceHi: 84.0, evidenceClass: "formal-proof",
+    breakdown: { lang: 96.0, compiler: 76.0, verification: 85.0, aiAudit: null, raterAgreement: null },
   },
   swift: {
     assurance: 63.0, assuranceLo: 56.0, assuranceHi: 70.0, evidenceClass: "prior-only",
@@ -2832,6 +2837,12 @@ function buildD5(langId: string) {
   if (langId === "rattle") {
     return {
       stats: { hv: null as number | null, passPct: null as number | null, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "AnTT formally proved Rust dialect (Vericoding 12k suite unmeasured)" },
+      taskEntry: null,
+    }
+  }
+  if (langId === "bend2") {
+    return {
+      stats: { hv: null as number | null, passPct: null as number | null, tcbLoc: null as number | null, verifSpeed: null as number | null, src: "BendTT dependent-type prover with Lean-verified kernel rechecker (Vericoding 12k suite unmeasured)" },
       taskEntry: null,
     }
   }

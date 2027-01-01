@@ -445,6 +445,19 @@ const LANG_ERLANG: LangSpec = {
   atoms: wordSet('true false ok error undefined'),
 }
 
+const LANG_BEND: LangSpec = {
+  lineComment: '#',
+  charOrLifetime: 'char',
+  atAnnotations: true,
+  keywords: wordSet(
+    'as assert case def do else fork fold if import in is lambda let match open return try type with',
+  ),
+  types: wordSet(
+    'Array Bool Char Data File IO List Maybe Nat Pair Result String Type U32 Unit',
+  ),
+  atoms: wordSet('True False Nil Con SNil SCon Done Fail None Some'),
+}
+
 const EXT_MAP: Record<string, LangSpec> = {
   '.rs': LANG_RUST,
   '.omg': LANG_RUST,
@@ -501,6 +514,7 @@ const EXT_MAP: Record<string, LangSpec> = {
   '.f90': LANG_FORTRAN,
   '.f95': LANG_FORTRAN,
   '.erl': LANG_ERLANG,
+  '.bend': LANG_BEND,
   '.chpl': LANG_C,
 }
 

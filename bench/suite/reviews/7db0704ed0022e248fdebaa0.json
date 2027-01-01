@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.18,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 372,
+      "summary": "Real.bend show still formats %.9f via double-rounded half-away-from-zero (mul(|a|, 1e9) + 0.5) instead of IEEE-754/Python round-half-to-even, risking a 1-ULP last-digit mismatch at exact decimal midpoints."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 314,
+      "summary": "Real.bend div (line 314), sqrt (line 338), and multiply (line 283) omit zero-numerator normalization and Inf/NaN/subnormal handling (and floor_hi at line 350 overflows 48-bit Nat for |a| >= 281,475); not triggered by this solar-system simulation."
+    }
+  ],
+  "rationale": "Alpha-renamed equivalent of nbody:strict-algo with the updated Nat-based Real.bend fixed, eliminating the prior formatting range bug. All binary64 constants and integration steps match the oracle; only Real.bend show's double-rounded half-away-from-zero rounding and missing special-value guards remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "8c9ba38af31f762f67a82a7481e475c6a1746eb13ba8e5a0f0de4578063f8bed",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

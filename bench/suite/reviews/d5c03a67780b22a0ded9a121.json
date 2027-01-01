@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:bend2:bend2:opt:tuned:fast",
+  "p_defect": 0.04,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 49,
+      "summary": "U32.shln(16, 1n+r) wraps iteration count to 0 in 32-bit U32 if N >= 32 (unreachable in RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "U32.read(s) defaults malformed or negative argv[1] to 10; N=0 is handled accurately."
+    }
+  ],
+  "rationale": "Fuses depth-1 subtrees into a PairOfLeaves constructor counted as 3n, which is exact for all depths d >= 0 and permitted on the tuned track with honest empty badges (no par/simd/unsafe/arena). Only unreachable U32 shift wrap at N >= 32.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "c62c8e7a0bd12a7d4f3ab81f7585fee5e5cbf1c71876060e07c47bf750405479",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "fast"
+}

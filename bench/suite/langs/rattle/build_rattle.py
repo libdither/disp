@@ -2,10 +2,10 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 
 def main():
@@ -17,15 +17,17 @@ def main():
     args = parser.parse_args()
     src = args.src.resolve()
     build = args.build_dir.resolve()
-    build.mkdir(parents=True, exist_ok=True)
     out = args.out.resolve() if args.out else build / "bench"
-    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     root = Path(os.environ.get("RATTLE_TOOLCHAIN_DIR") or cache / "disp-rattle-toolchain").resolve()
     compiler = root / "bin/rattle"
     fast = root / "stdlib-fast"
     proved = root / "stdlib-proved"
     if not compiler.is_file():
         parser.error("set RATTLE_TOOLCHAIN_DIR to the bootstrapped Rattle toolchain")
+    if build.is_relative_to(root) or out.is_relative_to(root):
+        parser.error("the build directory and output must be outside the toolchain")
+    build.mkdir(parents=True, exist_ok=True)
     crates = json.loads((proved / "manifest.json").read_text())
     order = crates["stdlib_order"]
 
@@ -36,7 +38,7 @@ def main():
         Path(f"{local}.cache").mkdir(exist_ok=True)
         cmd = [compiler, step, "--crate-name", "bench", "--output", local,
                "--threads", threads, *flags]
-        rc = subprocess.run(cmd, cwd=build).returncode
+        rc = subprocess.run(cmd, cwd=build, check=False).returncode
         if rc:
             sys.exit(rc if rc > 0 else 128 - rc)
         if local != output:

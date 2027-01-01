@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.18,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 372,
+      "summary": "Real.bend show still formats %.9f via fixed(add(mul(|a|, 1e9), 0.5)), which double-rounds and uses half-away-from-zero instead of IEEE-754/Python round-half-to-even, risking a 1-ULP last-digit mismatch at exact decimal midpoints."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 314,
+      "summary": "Real.bend div (line 314), sqrt (line 338), and multiply (line 283) omit zero-numerator normalization and Inf/NaN/subnormal checks (e.g. div(0, x) wraps U32 exponent to ~2^32 and floor_hi at line 350 overflows 48-bit Nat for |a| >= 281,475); unreachable for the hardcoded solar-system trajectory."
+    }
+  ],
+  "rationale": "The Nat-based floor_nat/fixed rewrite in Real.bend fixes the prior [0.033554432, 4.294967295] range corruption, and all solar-system binary64 constants and symplectic Euler operation order match the oracle exactly. The main remaining risk is Real.bend show using double-rounded half-away-from-zero instead of IEEE-754 round-half-to-even.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "931bef48a39374a220d76100ebf96359d36731a7320dee891d493fb5557aeac3",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

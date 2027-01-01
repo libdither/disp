@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.28,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 17,
+      "summary": "Halving the even factor before multiplying (line 16) raises the overflow threshold from N >= 32769 to N >= 46342, but b and den remain 32-bit U32 and still silently wrap modulo 2^32 for N >= 46342 (wrapping to 0 at i=37074, j=55607)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 299,
+      "summary": "Real.bend show still formats %.9f via double-rounded half-away-from-zero (mul(|a|, 1e9) + 0.5) instead of IEEE-754/Python round-half-to-even."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "For N=0 (outside spec N >= 1), F.div(F.zero(), F.zero()) returns 2.0 and prints '1.414213562' instead of NaN or an error."
+    }
+  ],
+  "rationale": "Alpha-renamed equivalent of spectralnorm:strict-algo with even-factor triangular halving and the updated Nat-based Real.bend fixed. Residual risks are U32 wraparound of den at N >= 46342, Real.bend show's double-rounded half-away-from-zero rounding, and unguarded N=0 division by zero.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "78341b89a3357b55693ff2e15f17e4fabee0bb81ac28f55ea0b5bc241d731192",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

@@ -35,6 +35,7 @@
     cakeml: { bg: '#9333ea', fg: '#fff', text: 'CM', shape: 'hex' },
     omega: { bg: '#4f46e5', fg: '#fff', text: 'Ω', shape: 'hex' },
     rattle: { bg: '#c2410c', fg: '#fff', text: 'Rt', shape: 'hex' },
+    bend2: { bg: '#0891b2', fg: '#fff', text: 'B2', shape: 'hex' },
   }
 
   const badge = $derived(BADGES[id] ?? null)
@@ -177,6 +178,14 @@
       <polygon points="10,1.6 18.2,10 10,18.4 1.8,10" fill="#c2410c" />
       <polygon points="10,5.2 14.6,10 10,14.8 5.4,10" fill="none" stroke="#ffedd5" stroke-width="1.5" />
       <circle cx="10" cy="10" r="1.7" fill="#fff" />
+    </svg>
+  {:else if id === 'bend2'}
+    <!-- Bend 2 dependent interaction-curve mark -->
+    <svg viewBox="0 0 20 20" width={size} height={size}>
+      <rect width="20" height="20" rx="4.5" fill="#0891b2" />
+      <path d="M5.5 14.5C5.5 8.5 14.5 11.5 14.5 5.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" />
+      <circle cx="5.5" cy="14.5" r="2" fill="#cffafe" />
+      <circle cx="14.5" cy="5.5" r="2" fill="#cffafe" />
     </svg>
   {:else if badge}
     <svg viewBox="0 0 20 20" width={size} height={size}>

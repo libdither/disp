@@ -5,10 +5,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
 CHUNK_SIZE = 16
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"({v} : UInt64)"
+    return f"((0x{v ^ mask:016x} : UInt64) ^^^ (0x{mask:016x} : UInt64))"
 
 
 def write_if_changed(path: Path, text: str) -> None:
@@ -26,7 +41,7 @@ def partition_ranges(n: int, m: int) -> list[tuple[int, int]]:
     return [((idx * n) // m, ((idx + 1) * n) // m) for idx in range(m)]
 
 
-def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
+def emit(funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0) -> dict:
     n = max(1, funcs)
     m = max(1, modules)
     out_dir = out_dir.resolve()
@@ -64,6 +79,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
         mix_ref = "shared_mix" if mod_idx == 0 else "Mod0.shared_mix"
         for i in range(lo, hi):
             extra = 1 if (edit == "leaf" and i == n - 1) else 0
+            mask = seed_mask(seed, i)
             k0 = (i * 17 + 3 + extra) & M64
             k1 = (i * 31 + 7) & M64
             k2 = (i * 13 + 5) & M64
@@ -71,7 +87,7 @@ def emit(funcs: int, modules: int, out_dir: Path, edit: str) -> dict:
             lines.extend([
                 "@[noinline]",
                 f"def fn_{i} (x : UInt64) : UInt64 :=",
-                f"  let v0 : UInt64 := {mix_ref} x ({k0} : UInt64)",
+                f"  let v0 : UInt64 := {mix_ref} x {u64_lit(k0, mask)}",
                 f"  let v1 : UInt64 := (v0 ^^^ (v0 >>> 11)) + ({k1} : UInt64)",
                 f"  let v2 : UInt64 := if (v1 &&& 1) == 0 then (v1 + ({k2} : UInt64)) ^^^ (v1 <<< 5) else (v1 ^^^ ({k3} : UInt64)) + (v1 >>> 3)",
                 "  v2 ^^^ (v2 >>> 19)",
@@ -177,8 +193,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, default=1)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
-    manifest = emit(args.funcs, args.modules, args.out_dir, args.edit)
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
+    manifest = emit(args.funcs, args.modules, args.out_dir, args.edit, seed)
     print(json.dumps(manifest))
     return 0
 

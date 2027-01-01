@@ -1,0 +1,6 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["tuned"]
+badges = []
+variant = "compact"
+profiles = ["opt"]

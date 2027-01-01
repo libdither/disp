@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.017,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "A positive dimension above 4,294,967,295 fails U32 parsing and silently selects 200. Such images are far beyond the benchmark sizes."
+    }
+  ],
+  "rationale": "The compact recurrence checks escape before the zero-step branch, including the final orbit value. It preserves binary64 operation order and correctly pads and reverses the packed rows.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "c33825bd4870fe4c449eede59ee624a83e2c0078decf572540f08a1116c61748",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

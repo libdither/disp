@@ -1,0 +1,39 @@
+{
+  "case_id": "merkletrees:bend2:bend2:verified:verified",
+  "p_defect": 0.48,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.1,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.65
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 116,
+      "summary": "stored_hash only proves the 1-step definitional unfolding root(join(l, r)) == digest(root(l), root(r)); build, verify soundness (verify(build(d, 0)) == 2^(d+1) - 1), Wide 64-bit ops, mix, hex, and solve are unproved."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 90,
+      "summary": "build leaf index i and verify count (line 105) are 32-bit U32, wrapping for D >= 31 (unreachable in RAM)."
+    }
+  ],
+  "rationale": "No proof escapes and passes BendTT, and the 64-bit Merkle tree implementation matches the oracle. Proof coverage is thin\u2014only a definitional reflexivity check on root(join(l, r))\u2014leaving tree construction, verification, and 64-bit hashing unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "72fa31a9c2170607b5edf87ca51a9753f731323421e6f08d7e7e901c686f4f31",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

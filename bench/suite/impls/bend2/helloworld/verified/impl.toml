@@ -1,0 +1,11 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "main.bend"
+find = '''== "Hello world!"'''
+replace = '''== "Hello World!"'''
+timeout_s = 180

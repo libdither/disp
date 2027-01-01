@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.28,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 17,
+      "summary": "Halving the even factor before multiplying (line 16) raises the overflow bound from N >= 32769 to N >= 46342, but base and den remain 32-bit U32, still silently wrapping modulo 2^32 for N >= 46342 (and wrapping to 0, dividing by zero, at i=37074, j=55607)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 299,
+      "summary": "Real.bend show still formats %.9f via double-rounded half-away-from-zero (mul(|a|, 1e9) + 0.5) rather than IEEE-754/Python round-half-to-even, risking a 1-ULP last-digit divergence at decimal midpoints."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "For N=0 (outside spec N >= 1), dot returns F.zero() and F.div(F.zero(), F.zero()) returns 2.0 instead of trapping/NaN, causing F.sqrt/F.show to print '1.414213562'."
+    }
+  ],
+  "rationale": "Even-factor halving in entry raises the U32 overflow bound to N >= 46342 (well above standard CLBG N=5500) and the Nat-based Real.bend fixed removes the prior range bug. Residual risks are U32 wraparound of den itself at N >= 46342, double-rounded half-away-from-zero formatting in Real.bend show, and unguarded N=0 division by zero.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "4a58cb613dd942795ebca313cea46b602b777721f2dec240d300de473f12f56a",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

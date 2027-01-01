@@ -1,0 +1,33 @@
+{
+  "case_id": "helloworld:bend2:bend2:verified:verified",
+  "p_defect": 0.015,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.014
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 8,
+      "summary": "exact_greeting covers the string passed to IO.print. The newline, byte encoding and exit status rely on Base and the runtime, outside the equality."
+    }
+  ],
+  "rationale": "The equality proves the complete pure greeting used by main, with no proof escape. Base IO.print supplies exactly one LF, leaving only the ordinary trusted output boundary.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "e4fdad2c3b0370d0f4e713b06a98827055b47efffe984f8467d5200322d189b9",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

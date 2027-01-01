@@ -1,0 +1,45 @@
+{
+  "case_id": "binarytrees:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.96,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.96,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 44,
+      "summary": "The depth-4 row at N=32 needs 2^32 trees. Shifting 16 left by 28 in U32 gives zero before conversion to Nat, so that batch disappears."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 35,
+      "summary": "Widening the shift alone would leave a 48-bit Nat accumulator. At N=44 the depth-4 total should be 31 * 2^44, exceeding that range. The stretch count also exceeds it by N=47."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 10, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "Two recursive builds feed each fork, and traversal consumes each tree. The minimum depth, odd final row and retained tree match the oracle, but the iteration count fails at large depths.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "ed7872652875b67973f5b3e42192f0b2b7d0fa77d8df6b9e32e56a68d74b7c2e",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

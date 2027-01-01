@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.09,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "factorial(size) overflows Bend 2's 48-bit Nat representation at N >= 17 (17! > 2^48), though unreachable in wall time."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "signed(sum) interprets U32 as signed 32-bit two's complement, which wraps at large N (N >= 14) if checksum exceeds 2^31 - 1."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "flips fuel U32.shln(1, n) wraps to 0 in U32 at N >= 32 (unreachable)."
+    }
+  ],
+  "rationale": "Exact CLBG permutation schedule (rotate/advance), prefix-flip loop, signed alternating checksum, and edge cases N=0/1/2 match the oracle. Pure single-threaded safe Bend 2; only large-N integer width limits (N >= 14 for i32 checksum, N >= 17 for 48-bit Nat factorial).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "ef011f940beda187ab57bff157c011653c7471021cc78491a1502de2382c48bf",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

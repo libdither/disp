@@ -5,7 +5,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & 0x7FFFFFFF) or 1
+
+
+def i64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"{v}L"
+    return f"(0x{v ^ mask:016x}L ^ 0x{mask:016x}L)"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -30,7 +47,7 @@ def partition(n: int, m: int) -> list[range]:
     return ranges
 
 
-def emit_module(m_idx: int, mod_count: int, fn_range: range, n: int, edit: str) -> str:
+def emit_module(m_idx: int, mod_count: int, fn_range: range, n: int, edit: str, seed: int = 0) -> str:
     lines: list[str] = [f"public final class Mod{m_idx} {{", ""]
 
     if m_idx == 0:
@@ -50,6 +67,7 @@ def emit_module(m_idx: int, mod_count: int, fn_range: range, n: int, edit: str) 
     mix_call = "sharedMix" if m_idx == 0 else "Mod0.sharedMix"
     for i in fn_range:
         extra = 1 if (edit == "leaf" and i == n - 1) else 0
+        mask = seed_mask(seed, i)
         k0 = i * 17 + 3 + extra
         k1 = i * 31 + 7
         k2 = i * 13 + 5
@@ -57,7 +75,7 @@ def emit_module(m_idx: int, mod_count: int, fn_range: range, n: int, edit: str) 
         lines.extend(
             [
                 f"    public static long fn_{i}(long x) {{",
-                f"        long v0 = {mix_call}(x, {k0}L);",
+                f"        long v0 = {mix_call}(x, {i64_lit(k0, mask)});",
                 f"        long v1 = (v0 ^ (v0 >>> 11)) + {k1}L;",
                 "        long v2;",
                 "        if ((v1 & 1L) == 0L) {",
@@ -126,8 +144,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n = max(1, args.funcs)
     m = max(1, args.modules)
     out_dir = Path(args.out_dir).resolve()
@@ -139,7 +159,7 @@ def main() -> int:
 
     for m_idx in range(m):
         mod_path = out_dir / f"Mod{m_idx}.java"
-        content = emit_module(m_idx, m, ranges[m_idx], n, args.edit)
+        content = emit_module(m_idx, m, ranges[m_idx], n, args.edit, seed)
         write_if_changed(mod_path, content)
         sources.append(str(mod_path))
         total_loc += len(content.splitlines())

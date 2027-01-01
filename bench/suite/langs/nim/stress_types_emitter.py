@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Emit Nim scale_types sources."""
+"""Emit Nim scale_types sources (supports --seed / DISP_STRESS_SEED)."""
 
-from stress_emitter import emit
+from stress_emitter import emit, u64_lit
 
 
 def shared(changed):
@@ -16,11 +16,11 @@ proc combine*(x: NodeBase, k: uint64): NodeBase =
 """
 
 
-def declaration(i, edit):
+def declaration(i, edit, mask=0):
     k = i * 17 + 3 + (edit == "leaf")
     arg = f"Rec_{i - 1}" if i else "uint64"
     base = "prev.inner" if i else "NodeBase(a: prev, b: prev xor 0x5555555555555555'u64)"
-    value = "prev" if edit == "bad" else f"Rec_{i}(inner: combine({base}, {k}'u64))"
+    value = "prev" if edit == "bad" else f"Rec_{i}(inner: combine({base}, {u64_lit(k, mask)}))"
     return f"""type Rec_{i}* = object
   inner*: NodeBase
 

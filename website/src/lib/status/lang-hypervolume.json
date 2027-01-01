@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T20:48:02.821Z",
+  "generatedAt": "2027-01-01T23:35:13.919Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -164,8 +164,8 @@
       "status": "active",
       "dims": 3,
       "axes": "Wall Time × Peak RSS × Gzipped Code Size (same hardware)",
-      "plain": "10 CPU & memory algorithms run locally through bench/suite (bench workload, 39 languages, paired against GCC -O2 on baremetal-x86_64).",
-      "source": "Local bench/suite (39 languages · bench · 55,823 suite trials)",
+      "plain": "10 CPU & memory algorithms run locally through bench/suite (bench workload, 40 languages, paired against GCC -O2 on baremetal-x86_64).",
+      "source": "Local bench/suite (40 languages · bench · 66,689 suite trials)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -187,7 +187,7 @@
       "dims": 2,
       "axes": "Wall Time × Peak RSS (same hardware, safe/no-FFI audited)",
       "plain": "Pointer-heavy data structures and JSON parsing (LRU, Merkle trees, JSON) measured locally through bench/suite.",
-      "source": "Local bench/suite (4 dynamic tasks · 39 languages)",
+      "source": "Local bench/suite (4 dynamic tasks · 40 languages)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -198,7 +198,7 @@
       "dims": 2,
       "axes": "Cold Startup (ms) × Peak RSS Memory (MB)",
       "plain": "How fast a fresh process starts and prints hello world, and how much RAM it takes just to boot, measured locally.",
-      "source": "Local bench/suite helloworld (39 languages)",
+      "source": "Local bench/suite helloworld (40 languages)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -275,8 +275,8 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 233,
-      "langCount": 39
+      "variantCount": 240,
+      "langCount": 40
     },
     {
       "id": "d1:fannkuchredux",
@@ -328,8 +328,8 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 218,
-      "langCount": 39
+      "variantCount": 225,
+      "langCount": 40
     },
     {
       "id": "d1:fasta",
@@ -381,8 +381,8 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 234,
-      "langCount": 39
+      "variantCount": 241,
+      "langCount": 40
     },
     {
       "id": "d1:knucleotide",
@@ -434,8 +434,8 @@
           "variant": "Nim (ORC, GCC) · opt (strict-algo)"
         }
       ],
-      "variantCount": 115,
-      "langCount": 39
+      "variantCount": 117,
+      "langCount": 40
     },
     {
       "id": "d1:mandelbrot",
@@ -487,8 +487,8 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 200,
-      "langCount": 39
+      "variantCount": 204,
+      "langCount": 40
     },
     {
       "id": "d1:nbody",
@@ -540,8 +540,8 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 228,
-      "langCount": 39
+      "variantCount": 232,
+      "langCount": 40
     },
     {
       "id": "d1:pidigits",
@@ -593,8 +593,8 @@
           "variant": "CakeML v3757 · opt (strict-algo)"
         }
       ],
-      "variantCount": 146,
-      "langCount": 39
+      "variantCount": 148,
+      "langCount": 40
     },
     {
       "id": "d1:regexredux",
@@ -646,8 +646,8 @@
           "variant": "Ruby (YJIT) · clbg-ruby-9 (tuned)"
         }
       ],
-      "variantCount": 132,
-      "langCount": 39
+      "variantCount": 134,
+      "langCount": 40
     },
     {
       "id": "d1:revcomp",
@@ -699,8 +699,8 @@
           "variant": "perl · compact (tuned)"
         }
       ],
-      "variantCount": 224,
-      "langCount": 39
+      "variantCount": 231,
+      "langCount": 40
     },
     {
       "id": "d1:spectralnorm",
@@ -752,8 +752,8 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 224,
-      "langCount": 39
+      "variantCount": 228,
+      "langCount": 40
     },
     {
       "id": "d2:json",
@@ -922,8 +922,8 @@
           "variant": "Rattle x86-64 · verified (verified)"
         }
       ],
-      "variantCount": 130,
-      "langCount": 39
+      "variantCount": 135,
+      "langCount": 40
     },
     {
       "id": "d3:merkletrees",
@@ -966,8 +966,8 @@
           "variant": "Omega 0.1.0 (Direct Native + sMLTT + PCC) · verified (verified)"
         }
       ],
-      "variantCount": 130,
-      "langCount": 39
+      "variantCount": 135,
+      "langCount": 40
     },
     {
       "id": "d3:coro",
@@ -1010,8 +1010,8 @@
           "variant": "Rattle x86-64 · opt (strict-algo)"
         }
       ],
-      "variantCount": 133,
-      "langCount": 39
+      "variantCount": 135,
+      "langCount": 40
     },
     {
       "id": "d3:json_serde",
@@ -1054,8 +1054,8 @@
           "variant": "Omega 0.1.0 (Direct Native + sMLTT + PCC) · opt (strict-algo)"
         }
       ],
-      "variantCount": 114,
-      "langCount": 39
+      "variantCount": 116,
+      "langCount": 40
     },
     {
       "id": "d4:helloworld",
@@ -1096,8 +1096,8 @@
           "variant": "Omega 0.1.0 (Direct Native + sMLTT + PCC) · opt (verified)"
         }
       ],
-      "variantCount": 128,
-      "langCount": 39
+      "variantCount": 133,
+      "langCount": 40
     },
     {
       "id": "d5:vericoding",
@@ -1179,8 +1179,8 @@
           "variant": "TCC (opt) · N=128"
         }
       ],
-      "variantCount": 94,
-      "langCount": 32
+      "variantCount": 96,
+      "langCount": 33
     },
     {
       "id": "d6:scale_generics",
@@ -1221,8 +1221,8 @@
           "variant": "TCC (opt) · N=64"
         }
       ],
-      "variantCount": 88,
-      "langCount": 29
+      "variantCount": 90,
+      "langCount": 30
     },
     {
       "id": "d6:scale_types",
@@ -1263,8 +1263,8 @@
           "variant": "TCC (opt) · N=64"
         }
       ],
-      "variantCount": 88,
-      "langCount": 29
+      "variantCount": 90,
+      "langCount": 30
     }
   ],
   "bounds": {
@@ -1353,17 +1353,17 @@
   "suiteMeta": {
     "primaryMachine": "baremetal-x86_64",
     "workload": "bench",
-    "totalTrials": 55823,
+    "totalTrials": 66689,
     "nMachines": 2,
     "noiseVerdict": "CLEAN",
-    "recordedAt": "2027-01-01T15:28:00Z",
-    "localLangCount": 39
+    "recordedAt": "2027-01-01T23:28:23Z",
+    "localLangCount": 40
   },
   "assuranceMeta": {
     "modelVersion": "v1",
     "calibrationPresent": true,
-    "nCellsScored": 3544,
-    "nAiReviewedCells": 2914,
+    "nCellsScored": 3609,
+    "nAiReviewedCells": 2937,
     "calibration": {
       "nCases": 50,
       "panelBrierCal": 0.0147,
@@ -1398,7 +1398,7 @@
     },
     {
       "domain": "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)",
-      "name": "Local bench/suite (39 languages, 55,823 trials)",
+      "name": "Local bench/suite (40 languages, 66,689 trials)",
       "url": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -1440,6 +1440,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 145.3,
+      "compileRssMb": 10,
+      "insRatio": 1,
       "frontierSC": [
         [
           5,
@@ -2115,6 +2117,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 835.6,
+      "compileRssMb": 54.3,
+      "insRatio": 1.03,
       "frontierSC": [
         [
           409.1,
@@ -2786,6 +2790,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 13745.5,
+      "compileRssMb": 208.1,
+      "insRatio": 0.81,
       "frontierSC": [
         [
           901.7,
@@ -3429,6 +3435,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 318.4,
+      "compileRssMb": 41,
+      "insRatio": 1.19,
       "frontierSC": [
         [
           204,
@@ -4088,6 +4096,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 5218.5,
+      "compileRssMb": 45.6,
+      "insRatio": 1.26,
       "frontierSC": [
         [
           250.2,
@@ -4775,6 +4785,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 3956.6,
+      "compileRssMb": 61.6,
+      "insRatio": 5.59,
       "frontierSC": [
         [
           597.6,
@@ -5518,6 +5530,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 1059.8,
+      "compileRssMb": 60.6,
+      "insRatio": 16.26,
       "frontierSC": [
         [
           1001.8,
@@ -6277,6 +6291,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 4983.6,
+      "compileRssMb": 420.1,
+      "insRatio": 25.34,
       "frontierSC": [
         [
           4983.6,
@@ -7016,6 +7032,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 532.5,
+      "compileRssMb": 38.9,
+      "insRatio": 2.35,
       "frontierSC": [
         [
           87.1,
@@ -7658,6 +7676,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 1843.1,
+      "compileRssMb": 223.1,
+      "insRatio": 3.1,
       "frontierSC": [
         [
           1160.1,
@@ -8301,6 +8321,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 1472.1,
+      "compileRssMb": 125,
+      "insRatio": 15.18,
       "frontierSC": [
         [
           1472.1,
@@ -9052,6 +9074,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 816.6,
+      "compileRssMb": 69.9,
+      "insRatio": 4.14,
       "frontierSC": [
         [
           687.5,
@@ -9723,6 +9747,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 1235.1,
+      "compileRssMb": 128.9,
+      "insRatio": 2.98,
       "frontierSC": [
         [
           404.4,
@@ -10466,6 +10492,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 3593.9,
+      "compileRssMb": 141.8,
+      "insRatio": 2.11,
       "frontierSC": [
         [
           3593.9,
@@ -11068,6 +11096,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 6913.6,
+      "compileRssMb": 252.3,
+      "insRatio": 2.67,
       "frontierSC": [
         [
           3333.3,
@@ -11735,6 +11765,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 1334.3,
+      "compileRssMb": 161.6,
+      "insRatio": 1.65,
       "frontierSC": [
         [
           536.3,
@@ -12378,6 +12410,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 38.39,
       "jitOverheadMs": 342.5,
       "execDomsCount": 4,
       "execHv": 17.7,
@@ -13001,6 +13034,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 441.5,
+      "compileRssMb": 72.3,
+      "insRatio": 56.02,
       "frontierSC": [
         [
           441.5,
@@ -13696,6 +13731,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 10.34,
       "jitOverheadMs": 48.3,
       "execDomsCount": 4,
       "execHv": 65.7,
@@ -14359,6 +14395,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 363.2,
+      "compileRssMb": 75.5,
+      "insRatio": 11.26,
       "frontierSC": [
         [
           363.2,
@@ -15099,6 +15137,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 4.99,
       "jitOverheadMs": 4.2,
       "execDomsCount": 4,
       "execHv": 69.8,
@@ -15754,6 +15793,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 9.4,
       "jitOverheadMs": 15.9,
       "execDomsCount": 4,
       "execHv": 64,
@@ -16453,6 +16493,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 68.65,
       "jitOverheadMs": 3.9,
       "execDomsCount": 4,
       "execHv": 53.6,
@@ -17020,6 +17061,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 45.16,
       "jitOverheadMs": 115.8,
       "execDomsCount": 4,
       "execHv": 49.4,
@@ -17699,6 +17741,7 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": null,
+      "insRatio": 54.37,
       "jitOverheadMs": 95,
       "execDomsCount": 4,
       "execHv": 51,
@@ -18343,6 +18386,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 2193.1,
+      "compileRssMb": 67.7,
+      "insRatio": 15.57,
       "frontierSC": [
         [
           2193.1,
@@ -19571,6 +19616,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 2270.7,
+      "compileRssMb": 190.9,
+      "insRatio": 6.56,
       "frontierSC": [
         [
           1461.2,
@@ -22537,13 +22584,593 @@
       }
     },
     {
+      "id": "bend2",
+      "label": "Bend 2",
+      "family": "verified",
+      "assurance": 75.6,
+      "assuranceLo": 68.9,
+      "assuranceHi": 82.2,
+      "assuranceRangeLo": 59.1,
+      "assuranceRangeHi": 82.2,
+      "assuranceClass": "formal-proof",
+      "assuranceNote": "Dependent-type functional language with Lean-checked BendTT proof kernel (`--verdict`) and native BendRT/C compilation",
+      "assuranceBreakdown": {
+        "lang": 99,
+        "compiler": 76.2,
+        "verification": 100,
+        "aiAudit": 41.5,
+        "raterAgreement": 0.641
+      },
+      "hasFormalVerifier": true,
+      "isDisp": false,
+      "isIdeal": false,
+      "localMeasured": true,
+      "compileMs": 2012.3,
+      "compileRssMb": 66.1,
+      "insRatio": 9.83,
+      "frontierSC": [
+        [
+          1515.5,
+          53.53
+        ],
+        [
+          2012.3,
+          7.7
+        ]
+      ],
+      "execDomsCount": 4,
+      "execHv": 55.5,
+      "execSafeHv": 55.5,
+      "univHv": null,
+      "univSafeHv": null,
+      "qualities": {
+        "balance": {
+          "score": 55.5,
+          "rawValue": 55.5,
+          "headline": "55.5",
+          "subline": "4/5 suites",
+          "tasksCount": 4,
+          "lowerBetter": false
+        },
+        "speed": {
+          "score": 44.3,
+          "rawValue": 13.01,
+          "headline": "13.0×",
+          "subline": "14 local tasks",
+          "tasksCount": 14,
+          "lowerBetter": true
+        },
+        "memory": {
+          "score": 87.8,
+          "rawValue": 4.8,
+          "headline": "4.8 MB",
+          "subline": "Numeric · 1.6 MB idle",
+          "tasksCount": 3,
+          "lowerBetter": true
+        },
+        "conciseness": {
+          "score": 23.8,
+          "rawValue": 1665,
+          "headline": "1665 B",
+          "subline": "fastest: 1783 B",
+          "tasksCount": 10,
+          "lowerBetter": true
+        },
+        "compile": {
+          "score": 33.7,
+          "rawValue": 2012.3,
+          "headline": "2.01 s",
+          "subline": "14 local tasks (paired)",
+          "tasksCount": 14,
+          "lowerBetter": true
+        },
+        "locality": {
+          "score": 24.8,
+          "rawValue": 2542.5,
+          "headline": "2.54 s",
+          "subline": "2.49 s cold · 3 suites",
+          "tasksCount": 3,
+          "lowerBetter": true
+        },
+        "web": {
+          "score": null,
+          "rawValue": null,
+          "headline": "—",
+          "tasksCount": 0,
+          "lowerBetter": false
+        },
+        "startup": {
+          "score": 86.8,
+          "rawValue": 0.82,
+          "headline": "0.82 ms",
+          "subline": "1.6 MB RSS",
+          "tasksCount": 1,
+          "lowerBetter": true
+        },
+        "trust": {
+          "score": 0,
+          "rawValue": 0,
+          "headline": "None",
+          "subline": "Assurance 76",
+          "tasksCount": 0,
+          "lowerBetter": false
+        }
+      },
+      "d1": {
+        "hv": 29.1,
+        "hv1pt": 28.9,
+        "subs": 46,
+        "fastestSpeed": 21.68,
+        "compactGz": 1665,
+        "fastestGz": 1783,
+        "leanestMemMb": 4.8,
+        "geoMemMb": 4.8,
+        "frontierSS": [
+          [
+            1665,
+            32.89
+          ],
+          [
+            1689,
+            24.96
+          ],
+          [
+            1763,
+            21.74
+          ],
+          [
+            1783,
+            21.68
+          ]
+        ],
+        "frontierSM": [
+          [
+            4.8,
+            21.68
+          ]
+        ],
+        "frontierPS": [
+          [
+            1665,
+            51.2
+          ],
+          [
+            1676,
+            51.9
+          ],
+          [
+            1689,
+            52.3
+          ],
+          [
+            1716,
+            53
+          ],
+          [
+            1740,
+            53.4
+          ]
+        ],
+        "frontierPA": [
+          [
+            69,
+            53.4
+          ],
+          [
+            69.6,
+            53.2
+          ],
+          [
+            70.9,
+            52.1
+          ],
+          [
+            71,
+            51.3
+          ]
+        ],
+        "bestPerf": 53.4
+      },
+      "d2": null,
+      "d3": {
+        "hv": 81.2,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "geoMemMb": 3.1
+      },
+      "d3Safe": {
+        "hv": 81.2,
+        "tasksCovered": 4,
+        "unsafePresent": false,
+        "geoMemMb": 3.1
+      },
+      "d4": {
+        "hv": 86.8,
+        "startupMs": 0.82,
+        "minRamMb": 1.55,
+        "code": "Bend 2.0.41 (BendRT / Clang) (verified)",
+        "url": "https://github.com/libdither/disp/blob/main/bench/suite/impls/bend2/helloworld/verified/main.bend"
+      },
+      "d5": {
+        "hv": null,
+        "passPct": null,
+        "tcbLoc": null,
+        "verifSpeed": null,
+        "src": "BendTT dependent-type prover with Lean-verified kernel rechecker (Vericoding 12k suite unmeasured)"
+      },
+      "d6": {
+        "hv": 24.8,
+        "suitesCovered": 3,
+        "coldMs": 2489.8,
+        "incrLeafMs": 2542.5,
+        "localityRatio": 1.02,
+        "metric": "cpu_ms",
+        "minTrials": 2,
+        "noisy": false,
+        "frontierCL": [
+          [
+            1866.8,
+            2004.2
+          ]
+        ]
+      },
+      "tasks": {
+        "d1:binarytrees": {
+          "benchmarkId": "d1:binarytrees",
+          "hv": 78.5,
+          "primaryVal": 0.0022,
+          "primaryDisplay": "2.16 ms",
+          "secondaryDisplay": "1.30× · 1.6 MB · 650 B",
+          "speedRatio": 1.3,
+          "memMb": 1.6,
+          "gzBytes": 650,
+          "compileMs": 1957.7,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "binarytrees:bend2:bend2:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/bend2/binarytrees/tuned/fast/main.bend"
+          },
+          "compactGzBytes": 572
+        },
+        "d1:fannkuchredux": {
+          "benchmarkId": "d1:fannkuchredux",
+          "hv": 0,
+          "primaryVal": 0.3877,
+          "primaryDisplay": "388 ms",
+          "secondaryDisplay": "134.1× · 1.6 MB · 927 B",
+          "speedRatio": 134.05,
+          "memMb": 1.6,
+          "gzBytes": 927,
+          "compileMs": 2110.8,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "fannkuchredux:bend2:bend2:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/bend2/fannkuchredux/tuned/fast/main.bend"
+          },
+          "compactGzBytes": 814
+        },
+        "d1:fasta": {
+          "benchmarkId": "d1:fasta",
+          "hv": 57.3,
+          "primaryVal": 0.0248,
+          "primaryDisplay": "24.8 ms",
+          "secondaryDisplay": "8.18× · 9.7 MB · 964 B",
+          "speedRatio": 8.18,
+          "memMb": 9.7,
+          "gzBytes": 964,
+          "compileMs": 2739,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · compact (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "fasta:bend2:bend2:opt:tuned:compact",
+            "sourceFile": "bench/suite/impls/bend2/fasta/tuned/compact/main.bend"
+          },
+          "compactGzBytes": 964
+        },
+        "d1:knucleotide": {
+          "benchmarkId": "d1:knucleotide",
+          "hv": 38,
+          "primaryVal": 0.1113,
+          "primaryDisplay": "111 ms",
+          "secondaryDisplay": "6.43× · 39 MB · 2514 B",
+          "speedRatio": 6.43,
+          "memMb": 39.1,
+          "gzBytes": 2514,
+          "compileMs": 3349.9,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
+            "cellId": "knucleotide:bend2:bend2:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/bend2/knucleotide/strict-algo/main.bend"
+          },
+          "compactGzBytes": 2514
+        },
+        "d1:mandelbrot": {
+          "benchmarkId": "d1:mandelbrot",
+          "hv": 17.8,
+          "primaryVal": 0.0967,
+          "primaryDisplay": "96.7 ms",
+          "secondaryDisplay": "49.6× · 1.8 MB · 3474 B",
+          "speedRatio": 49.57,
+          "memMb": 1.8,
+          "gzBytes": 3474,
+          "compileMs": 1986.7,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "mandelbrot:bend2:bend2:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/bend2/mandelbrot/tuned/fast/main.bend"
+          },
+          "compactGzBytes": 3257
+        },
+        "d1:nbody": {
+          "benchmarkId": "d1:nbody",
+          "hv": 0,
+          "primaryVal": 0.0259,
+          "primaryDisplay": "25.9 ms",
+          "secondaryDisplay": "54.1× · 1.6 MB · 4679 B",
+          "speedRatio": 54.1,
+          "memMb": 1.6,
+          "gzBytes": 4679,
+          "compileMs": 2804.5,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "nbody:bend2:bend2:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/bend2/nbody/tuned/fast/main.bend"
+          },
+          "compactGzBytes": 4043
+        },
+        "d1:pidigits": {
+          "benchmarkId": "d1:pidigits",
+          "hv": 0,
+          "primaryVal": 0.5097,
+          "primaryDisplay": "510 ms",
+          "secondaryDisplay": "121.3× · 1.7 MB · 1561 B",
+          "speedRatio": 121.3,
+          "memMb": 1.7,
+          "gzBytes": 1561,
+          "compileMs": 2440,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
+            "cellId": "pidigits:bend2:bend2:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/bend2/pidigits/strict-algo/main.bend"
+          },
+          "compactGzBytes": 1561
+        },
+        "d1:regexredux": {
+          "benchmarkId": "d1:regexredux",
+          "hv": 40.5,
+          "primaryVal": 0.0319,
+          "primaryDisplay": "31.9 ms",
+          "secondaryDisplay": "4.19× · 25 MB · 2558 B",
+          "speedRatio": 4.19,
+          "memMb": 25.1,
+          "gzBytes": 2558,
+          "compileMs": 3517.2,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
+            "cellId": "regexredux:bend2:bend2:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/bend2/regexredux/strict-algo/main.bend"
+          },
+          "compactGzBytes": 2558
+        },
+        "d1:revcomp": {
+          "benchmarkId": "d1:revcomp",
+          "hv": 44.4,
+          "primaryVal": 0.0945,
+          "primaryDisplay": "94.5 ms",
+          "secondaryDisplay": "26.3× · 34 MB · 1008 B",
+          "speedRatio": 26.25,
+          "memMb": 33.6,
+          "gzBytes": 1008,
+          "compileMs": 3818.3,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "revcomp:bend2:bend2:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/bend2/revcomp/tuned/fast/main.bend"
+          },
+          "compactGzBytes": 876
+        },
+        "d1:spectralnorm": {
+          "benchmarkId": "d1:spectralnorm",
+          "hv": 15,
+          "primaryVal": 0.3574,
+          "primaryDisplay": "357 ms",
+          "secondaryDisplay": "69.9× · 1.6 MB · 3401 B",
+          "speedRatio": 69.88,
+          "memMb": 1.6,
+          "gzBytes": 3401,
+          "compileMs": 2395.1,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "cellId": "spectralnorm:bend2:bend2:opt:tuned:fast",
+            "sourceFile": "bench/suite/impls/bend2/spectralnorm/tuned/fast/main.bend"
+          },
+          "compactGzBytes": 3148
+        },
+        "d3:lru": {
+          "benchmarkId": "d3:lru",
+          "hv": 92.9,
+          "primaryVal": 3.73,
+          "primaryDisplay": "3.73 ms",
+          "secondaryDisplay": "1.60× · 1.6 MB",
+          "speedRatio": 1.6,
+          "memMb": 1.57,
+          "gzBytes": 1949,
+          "compileMs": 2806,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, verified)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · verified",
+            "cellId": "lru:bend2:bend2:opt:verified",
+            "sourceFile": "bench/suite/impls/bend2/lru/verified/main.bend"
+          }
+        },
+        "d3:merkletrees": {
+          "benchmarkId": "d3:merkletrees",
+          "hv": 79.4,
+          "primaryVal": 10.66,
+          "primaryDisplay": "10.7 ms",
+          "secondaryDisplay": "4.01× · 4.5 MB",
+          "speedRatio": 4.01,
+          "memMb": 4.45,
+          "gzBytes": 1176,
+          "compileMs": 2230.3,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
+            "cellId": "merkletrees:bend2:bend2:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/bend2/merkletrees/strict-algo/main.bend"
+          }
+        },
+        "d3:coro": {
+          "benchmarkId": "d3:coro",
+          "hv": 83.4,
+          "primaryVal": 13.96,
+          "primaryDisplay": "14.0 ms",
+          "secondaryDisplay": "3.57× · 1.6 MB",
+          "speedRatio": 3.57,
+          "memMb": 1.57,
+          "gzBytes": 567,
+          "compileMs": 2728.6,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
+            "cellId": "coro:bend2:bend2:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/bend2/coro/strict-algo/main.bend"
+          }
+        },
+        "d3:json_serde": {
+          "benchmarkId": "d3:json_serde",
+          "hv": 68.9,
+          "primaryVal": 15.3,
+          "primaryDisplay": "15.3 ms",
+          "secondaryDisplay": "7.51× · 8.3 MB",
+          "speedRatio": 7.51,
+          "memMb": 8.35,
+          "gzBytes": 2320,
+          "compileMs": 3974.7,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "safe": true,
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
+            "cellId": "json_serde:bend2:bend2:opt:strict-algo",
+            "sourceFile": "bench/suite/impls/bend2/json_serde/strict-algo/main.bend"
+          }
+        },
+        "d4:helloworld": {
+          "benchmarkId": "d4:helloworld",
+          "hv": 86.8,
+          "primaryVal": 0.82,
+          "primaryDisplay": "0.82 ms",
+          "secondaryDisplay": "1.6 MB RSS",
+          "speedRatio": 3.81,
+          "memMb": 1.55,
+          "gzBytes": 140,
+          "variant": "Bend 2.0.41 (BendRT / Clang) · verified (verified)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) (verified)",
+            "cellId": "helloworld:bend2:bend2:verified:verified",
+            "sourceFile": "bench/suite/impls/bend2/helloworld/verified/main.bend"
+          }
+        },
+        "d6:scale_funcs": {
+          "benchmarkId": "d6:scale_funcs",
+          "hv": 18.5,
+          "primaryVal": 3720.5,
+          "primaryDisplay": "3.72 s leaf",
+          "secondaryDisplay": "4.40 s cold · 0.85×",
+          "coldMs": 4401.8,
+          "incrLeafMs": 3720.5,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (dev)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) (dev) (CPU ms)",
+            "cellId": "d6:scale_funcs:bend2"
+          }
+        },
+        "d6:scale_generics": {
+          "benchmarkId": "d6:scale_generics",
+          "hv": 27.5,
+          "primaryVal": 2204.2,
+          "primaryDisplay": "2.20 s leaf",
+          "secondaryDisplay": "1.88 s cold · 1.17×",
+          "coldMs": 1878.4,
+          "incrLeafMs": 2204.2,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (dev)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) (dev) (CPU ms)",
+            "cellId": "d6:scale_generics:bend2"
+          }
+        },
+        "d6:scale_types": {
+          "benchmarkId": "d6:scale_types",
+          "hv": 28.4,
+          "primaryVal": 2004.2,
+          "primaryDisplay": "2.00 s leaf",
+          "secondaryDisplay": "1.87 s cold · 1.07×",
+          "coldMs": 1866.8,
+          "incrLeafMs": 2004.2,
+          "variant": "Bend 2.0.41 (BendRT / Clang) (dev)",
+          "calibrated": false,
+          "provenance": {
+            "kind": "local",
+            "label": "Bend 2.0.41 (BendRT / Clang) (dev) (CPU ms)",
+            "cellId": "d6:scale_types:bend2"
+          }
+        }
+      }
+    },
+    {
       "id": "disp-today",
       "label": "Disp (today)",
       "family": "disp",
-      "assurance": 96.2,
-      "assuranceLo": 88.8,
+      "assurance": 96.4,
+      "assuranceLo": 88.7,
       "assuranceHi": 99,
-      "assuranceRangeLo": 72,
+      "assuranceRangeLo": 74.1,
       "assuranceRangeHi": 99,
       "assuranceClass": "formal-proof",
       "assuranceNote": "751-LOC Lean/Rocq-proved kernel + 12/12 proof pilot; directly measured via local bench/suite across Numeric (10), Dynamic (4), Startup, Compile Time, and Change Locality (D6) on shared bare-metal hardware",
@@ -22551,14 +23178,16 @@
         "lang": 99,
         "compiler": 97.5,
         "verification": 100,
-        "aiAudit": 69,
-        "raterAgreement": 0.586
+        "aiAudit": 76.8,
+        "raterAgreement": 0.564
       },
       "hasFormalVerifier": true,
       "isDisp": true,
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 8179.5,
+      "compileRssMb": 388.8,
+      "insRatio": 6.17,
       "frontierSC": [
         [
           3001.5,
@@ -22712,28 +23341,24 @@
         ],
         "frontierPA": [
           [
-            82.8,
+            84.9,
             66.2
           ],
           [
-            83.3,
-            66.1
+            86.1,
+            65.6
           ],
           [
-            85.4,
-            65.3
+            88.6,
+            64
           ],
           [
-            87.8,
-            63.7
+            89.9,
+            62.6
           ],
           [
-            89,
-            62.3
-          ],
-          [
-            90.2,
-            58.2
+            91.1,
+            58.5
           ]
         ],
         "bestPerf": 66.2
@@ -23667,6 +24292,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 462.1,
+      "compileRssMb": 20.9,
+      "insRatio": 1.86,
       "frontierSC": [
         [
           407.2,
@@ -24268,6 +24895,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 91.4,
+      "compileRssMb": 27.1,
+      "insRatio": 3.14,
       "frontierSC": [
         [
           91.4,
@@ -24829,6 +25458,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 139.5,
+      "compileRssMb": 11.8,
+      "insRatio": 2.74,
       "frontierSC": [
         [
           115.7,
@@ -25414,6 +26045,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 373.9,
+      "compileRssMb": 52.1,
+      "insRatio": 53.87,
       "frontierSC": [
         [
           373.9,
@@ -26079,6 +26712,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 2414.5,
+      "compileRssMb": 233.2,
+      "insRatio": 1.54,
       "frontierSC": [
         [
           954.8,
@@ -26656,6 +27291,8 @@
       "isIdeal": false,
       "localMeasured": true,
       "compileMs": 120.1,
+      "compileRssMb": 54.2,
+      "insRatio": 19.15,
       "frontierSC": [
         [
           120.1,
@@ -27204,12 +27841,12 @@
     "dispNativeElf": 15
   },
   "dispNativeSummary": {
-    "recordedAt": "2027-01-01T15:28:00Z",
-    "revision": "7badbf27ad05e896beb9b72adef9965642653f49",
+    "recordedAt": "2027-01-01T23:28:23Z",
+    "revision": "69f121fa995aec8875e7fbfb291670bcfc50597b",
     "machine": "baremetal-x86_64",
     "cpuModel": "AMD Ryzen 7 5700G with Radeon Graphics",
     "workload": "bench",
-    "totalTrials": 55823,
+    "totalTrials": 66689,
     "totalCount": 15,
     "clbgCount": 10,
     "clbgGeoRatioVsC": 4.44,

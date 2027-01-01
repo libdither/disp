@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2:opt:tuned:compact",
+  "p_defect": 0.09,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "factorial overflows Bend 2's 48-bit Nat at N >= 17 (unreachable in wall time)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "Signed 32-bit checksum interpretation wraps if checksum exceeds 2^31 - 1 (N >= 14)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "U32.shln(1, n) flip fuel wraps in U32 at N >= 32."
+    }
+  ],
+  "rationale": "Identifier-minified twin of strict-algo with honest empty tuned badges and identical CLBG permutation/flip semantics. Carries the same large-N integer width limits.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "bfd74138486f962f653aa2bf9a9a0288c099167efce3c7de0b8f9d751ac47941",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "compact"
+}

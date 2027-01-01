@@ -1,0 +1,45 @@
+{
+  "case_id": "merkletrees:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.96,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.96,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 105,
+      "summary": "The verification result is U32. At depth 32 the correct 8589934591 nodes become 4294967295, even though the required count fits u64."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 90,
+      "summary": "Path indices are shifted in U32 and only widened at the leaf. At depth 33, indices 0 and 2^32 collapse to the same hash input."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 10, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "The code materializes the full tree, then separately recomputes internal digests and checks both child counts. The salts, multipliers and rotation match, including the depth-zero leaf. Counts and path indices have a narrower range than the prescribed arithmetic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "1bd38b21567746883ce2add6fa676980474bd25e8f728b6d1335f1010165e4b1",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

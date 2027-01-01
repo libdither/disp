@@ -3,7 +3,21 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & 0xFFFFFFFFFFFFFFFF
+    return ((x ^ (x >> 29)) & 0x7FFFFFFF) or 1
+
+
+def lit(val: int, mask: int) -> str:
+    if not mask:
+        return str(val)
+    return f"bxor({val ^ mask}, {mask})"
 
 
 def emit(module_source, main_source):
@@ -12,7 +26,9 @@ def emit(module_source, main_source):
     parser.add_argument("--modules", type=int, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n, m = max(1, args.funcs), max(1, args.modules)
     root = args.out_dir.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -33,14 +49,14 @@ def emit(module_source, main_source):
         end = start + size + (j < extra)
         indices = range(start, end)
         text = module_source(j, indices, args.edit == "shared", n - 1 if args.edit == "leaf" else -1,
-                             j == m - 1 and args.edit == "bad")
+                             j == m - 1 and args.edit == "bad", seed)
         write(f"Mod{j}", text)
         start = end
     write("Main", main_source(min(n, m)))
     print(json.dumps(dict(entry=sources[-1], sources=sources, funcs=n, modules=m, loc=loc)))
 
 
-def module(j, indices, shared, leaf, bad):
+def module(j, indices, shared, leaf, bad, seed=0):
     code = [f"defmodule Mod{j} do", "  import Bitwise", "  @mask 0xffffffffffffffff"]
     if j == 0:
         c = "0xbf58476d1ce4e5b9" if shared else "0x9e3779b97f4a7c15"
@@ -51,8 +67,10 @@ def module(j, indices, shared, leaf, bad):
   end
 """)
     for i in indices:
+        mask = seed_mask(seed, i)
+        k0 = lit(17 * i + 3 + (i == leaf), mask)
         code.append(f"""  def fn_{i}(x) do
-    a = Mod0.mix(x, {17*i+3+(i == leaf)})
+    a = Mod0.mix(x, {k0})
     b = band(bxor(a, a >>> 11) + {31*i+7}, @mask)
     c = if band(b, 1) == 0 do
       band(bxor(b + {13*i+5}, b <<< 5), @mask)

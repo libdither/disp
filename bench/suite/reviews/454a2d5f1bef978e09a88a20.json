@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:bend2:bend2:opt:tuned:fast",
+  "p_defect": 0.042,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "The rounded cardioid test bypasses all orbit checks with no margin at the boundary. Signed comparison is correct, but exact agreement with 50 rounded iterations there has not been established."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "A positive dimension above 4,294,967,295 fails U32 parsing and silently selects 200. Such images are far beyond the benchmark sizes."
+    }
+  ],
+  "rationale": "The corrected signed comparison handles negative cardioid products, and doubling a normal coordinate by its exponent is exact. The fallback performs all 50 checks with correct packing. I found no specific pixel mismatch from the interior shortcut.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "1a2ef0793613a332784fe6d3c698ed41cd3b429a536de2f60811b21d79f8ec4d",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "fast"
+}

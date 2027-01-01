@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:bend2:bend2:opt:tuned:fast",
+  "p_defect": 0.098,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 406,
+      "summary": "Scaling in binary64 and adding 0.5 can double-round. For the binary64 value nearest -0.1690750005 this gives -0.169075001 while the oracle formatter gives -0.169075000. No particular step count producing that value is established."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "The step count is parsed as U32. An argument of 4294967296 silently selects the default 1000 steps."
+    }
+  ],
+  "rationale": "The four 14-bit quotient digits retain the remainder for rounding, and the normalized high divisor bounds the estimate error to one digit unit. Constants and pair updates match the oracle. Final decimal rounding remains a separate risk.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "abe0408be3e878514b998492bb91898ce58850e30a2cdeac5df96d078b1b1db9",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "fast"
+}

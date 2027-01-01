@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:bend2:bend2:opt:tuned:fast",
+  "p_defect": 0.28,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 31,
+      "summary": "Even-factor halving in entry (line 30) raises the overflow threshold from N >= 32769 to N >= 46342, but base and den remain 32-bit U32 and still silently wrap modulo 2^32 for N >= 46342 (wrapping to 0 at i=37074, j=55607, causing division by zero in reciprocal)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 313,
+      "summary": "Real.bend show still formats %.9f via double-rounded half-away-from-zero (mul(|a|, 1e9) + 0.5) instead of IEEE-754/Python round-half-to-even."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 64,
+      "summary": "For N=0 (outside spec N >= 1), F.div(F.zero(), F.zero()) returns 2.0 and prints '1.414213562' instead of NaN or an error."
+    }
+  ],
+  "rationale": "The critical 48-bit Nat overflow in reciprocal (previously breaking at N >= 1449) is completely fixed: the 11+15+15+15-bit chunked division keeps every Nat intermediate below 2^47 and matches IEEE-754 1.0/den bit-for-bit across all U32 den >= 1 (including powers of two via pack carry). Remaining risks match strict-algo: U32 den wraparound for N >= 46342, Real.bend show half-away-from-zero double-rounding, and out-of-spec N=0 division.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "d07ebb552c091fda34cd4bdc7bb882eed4e0ab40a7affc6ca05959f2536fe814",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "fast"
+}

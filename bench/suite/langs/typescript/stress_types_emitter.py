@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Emit TypeScript scale_types sources."""
+"""Emit TypeScript scale_types sources (supports --seed / DISP_STRESS_SEED)."""
 
-from stress_emitter import emit
+from stress_emitter import bigint_lit, emit
 
 
 def shared(changed):
@@ -14,11 +14,11 @@ export function combine(x: NodeBase, k: bigint): NodeBase {{
 }}"""
 
 
-def declaration(i, edit, prefix):
+def declaration(i, edit, prefix, mask=0):
     k = i * 17 + 3 + (edit == "leaf")
     arg = f"Rec_{i - 1}" if i else "bigint"
     base = "prev.inner" if i else "{ a: prev, b: prev ^ 0x5555555555555555n }"
-    value = base if edit == "bad" else f"new Rec_{i}({prefix}combine({base}, {k}n))"
+    value = base if edit == "bad" else f"new Rec_{i}({prefix}combine({base}, {bigint_lit(k, mask)}))"
     return f"""export class Rec_{i} {{
   declare private brand: void;
   readonly inner: {prefix}NodeBase;

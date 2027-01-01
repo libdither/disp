@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.31,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 1000, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "The 287 ALU bytes and both cumulative tables match the oracle. The largest LCG intermediate is 542681632, the seed carries across sections and exact 60-byte lines receive one LF. The remaining discrepancy is argument parsing.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "11f989f5be28ffa6bea6cc4ae62042778aa0969c8a986149df257f2006a4bf35",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

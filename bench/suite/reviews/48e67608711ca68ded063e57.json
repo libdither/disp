@@ -1,0 +1,45 @@
+{
+  "case_id": "mandelbrot:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.16,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 219,
+      "summary": "Real.bend multiply computes (e + f - 1024 : U32) without underflow/subnormal/Inf/NaN handling; a normal product below 2^-1024 would wrap U32 to ~2^32 (unreachable for valid mandelbrot grid coordinates, where nonzero residuals stay well above 2^-100)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 62,
+      "summary": "For N=0 (outside spec N >= 1), F.div(F.integer(2), F.integer(0)) divides by zero in Real.bend without trapping, returning a bogus finite Real instead of erroring (though rows emits 0 body bytes)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 65,
+      "summary": "Opens Linux-specific '/dev/stdout' in append mode after IO.print to write raw PBM bytes, relying on IO.print flushing before File.write_bytes."
+    }
+  ],
+  "rationale": "The 50-iteration Mandelbrot loop, MSB-first PBM bit packing, and binary64 Real.bend arithmetic (now with signed Real.less and Nat-based floor_nat) match the reference oracle bit-for-bit across all valid N >= 1. Residual risk is minor and confined to Real.bend omitting subnormal/Inf/NaN/zero-divisor guards and Linux-specific /dev/stdout handling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "2e2673b64027492ce72f9f2c039e40c1857154970923d38011fad0c1c07ed055",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

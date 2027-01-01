@@ -5,7 +5,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & 0x7FFFFFFF) or 1
+
+
+def bv64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return str(v)
+    return f"(0x{v ^ mask:016x} ^ 0x{mask:016x})"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -30,7 +47,7 @@ def partition(n: int, m: int) -> list[range]:
     return ranges
 
 
-def emit_module(m_idx: int, mod_count: int, rec_range: range, n: int, edit: str) -> str:
+def emit_module(m_idx: int, mod_count: int, rec_range: range, n: int, edit: str, seed: int = 0) -> str:
     lines: list[str] = [f"module Mod{m_idx} {{"]
     if m_idx > 0:
         lines.append("  import Mod0")
@@ -62,14 +79,16 @@ def emit_module(m_idx: int, mod_count: int, rec_range: range, n: int, edit: str)
         last = rec_range.stop - 1
         for i in rec_range:
             extra = 1 if (edit == "leaf" and i == n - 1) else 0
+            mask = seed_mask(seed, i)
             k_val = i * 17 + 3 + extra
+            k_expr = bv64_lit(k_val, mask)
             lines.append(f"  datatype Rec_{i} = Rec_{i}(inner: {nb_ty})")
             if i == 0:
                 lines.extend(
                     [
                         "  function Lift_0(seed: bv64): Rec_0 {",
                         f"    var base0 := {nb_ty}(seed, seed ^ 0x5555555555555555);",
-                        f"    Rec_0({comb_call}(base0, {k_val}))",
+                        f"    Rec_0({comb_call}(base0, {k_expr}))",
                         "  }",
                     ]
                 )
@@ -78,7 +97,7 @@ def emit_module(m_idx: int, mod_count: int, rec_range: range, n: int, edit: str)
                 lines.extend(
                     [
                         f"  function Lift_{i}(prev: {prev_ty}): Rec_{i} {{",
-                        f"    Rec_{i}({comb_call}(prev.inner, {k_val}))",
+                        f"    Rec_{i}({comb_call}(prev.inner, {k_expr}))",
                         "  }",
                     ]
                 )
@@ -200,8 +219,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n = max(1, args.funcs)
     m = max(1, args.modules)
     out_dir = Path(args.out_dir).resolve()
@@ -213,7 +234,7 @@ def main() -> int:
 
     for m_idx in range(m):
         mod_path = out_dir / f"mod_{m_idx}.dfy"
-        content = emit_module(m_idx, m, ranges[m_idx], n, args.edit)
+        content = emit_module(m_idx, m, ranges[m_idx], n, args.edit, seed)
         write_if_changed(mod_path, content)
         sources.append(str(mod_path))
         total_loc += len(content.splitlines())
