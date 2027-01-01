@@ -1000,7 +1000,7 @@ def _run_verification_inner(
     all_langs = schema.load_all_langs()
     all_tasks = schema.load_all_tasks()
     impls = schema.discover_impls(langs=langs, tasks=tasks, tracks=tracks)
-    disp_bin = schema.resolve_disp_binary()
+    disp_bin = schema.resolve_disp_binary() if any(i.lang == "disp" for i in impls) else None
     max_workers = max(1, int(jobs))
 
     cache_lock = threading.Lock()

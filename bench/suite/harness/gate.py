@@ -115,7 +115,7 @@ def check_jit_harnesses(
     all_langs = schema.load_all_langs()
     all_tasks = schema.load_all_tasks()
     impls = schema.discover_impls(langs=langs_filter, tasks=tasks_filter, tracks=tracks_filter)
-    disp_bin = schema.resolve_disp_binary()
+    disp_bin = schema.resolve_disp_binary() if any(i.lang == "disp" for i in impls) else None
 
     checked: list[dict[str, Any]] = []
     errors: list[str] = []

@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import tomllib
 from typing import Any
@@ -396,6 +397,28 @@ def discover_impls(
     return out
 
 
+def _run_capture(cmd: list[str], *, cwd: Path | None = None, timeout: int = 15) -> tuple[int, str, str] | None:
+    """Run a probe command in its own process group so timeouts never leak child processes."""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return proc.returncode, out, err
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.communicate()
+        return None
+
+
 def resolve_disp_binary() -> Path | None:
     env_bin = os.environ.get("DISP_NATIVE")
     if env_bin and Path(env_bin).is_file():
@@ -403,10 +426,11 @@ def resolve_disp_binary() -> Path | None:
     disp_sh = REPO_ROOT / "bin/disp"
     if disp_sh.is_file():
         try:
-            out = subprocess.check_output([str(disp_sh), "--compiler-path"], cwd=REPO_ROOT, text=True, timeout=60).strip()
-            p = Path(out)
-            if p.is_file():
-                return p.resolve()
+            res = _run_capture([str(disp_sh), "--compiler-path"], cwd=REPO_ROOT, timeout=60)
+            if res is not None and res[0] == 0:
+                p = Path(res[1].strip())
+                if p.is_file():
+                    return p.resolve()
         except Exception:
             pass
     cached = REPO_ROOT / ".disp-cache/native/disp"
@@ -624,10 +648,11 @@ def probe_backend(lang: LangSpec, backend: BackendSpec, arch: str | None = None)
     version = "unknown"
     try:
         vcmd = expand_template(backend.version_cmd, disp_bin=bin_path)
-        p = subprocess.run(vcmd, capture_output=True, text=True, timeout=15)
-        out = (p.stdout or p.stderr or "").strip().splitlines()
-        if out:
-            version = out[0].strip()
+        res = _run_capture(vcmd, timeout=15)
+        if res is not None:
+            out = (res[1] or res[2] or "").strip().splitlines()
+            if out:
+                version = out[0].strip()
     except Exception:
         pass
     nix_path = str(bin_path) if str(bin_path).startswith("/nix/store/") else None
