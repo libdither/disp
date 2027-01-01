@@ -1,0 +1,206 @@
+id = "verus"
+label = "Verus"
+family = "verified"
+safety_tier = 4
+runtime_kind = "aot"
+source_extensions = [".rs"]
+nix_shell = "verus"
+stress_emitter = "stress_funcs_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_funcs_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bunsafe\\b",
+    "\\bassume\\s*\\(",
+    "\\badmit\\s*\\(",
+    "external_body",
+    "assume_specification",
+    "asm!",
+    "std::arch",
+    "extern\\s+\"C\"",
+    "rayon",
+    "std::thread",
+]
+idiomatic_safe_ban = [
+    "\\bunsafe\\b",
+    "\\bassume\\s*\\(",
+    "\\badmit\\s*\\(",
+    "external_body",
+    "assume_specification",
+    "asm!",
+    "std::arch",
+    "extern\\s+\"C\"",
+    "rayon",
+    "std::thread",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "libgcc_s\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "libgcc_s\\.so",
+    "libpthread\\.so",
+    "libdl\\.so",
+    "librt\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.verus]
+label = "Verus"
+binary = "verus"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["verus", "--version"]
+cache_env = { CARGO_INCREMENTAL = "0" }
+incr_cache_env = { CARGO_INCREMENTAL = "1" }
+
+[backends.verus.profiles.check]
+kind = "check"
+build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "{src}",
+]
+multi_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "{src}",
+]
+
+[backends.verus.profiles.dev]
+ub_checks_enabled = "full"
+kind = "compile"
+build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--compile",
+    "-C", "opt-level=0",
+    "-o", "{out}",
+    "{src}",
+]
+multi_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--compile",
+    "-C", "opt-level=0",
+    "-o", "{out}",
+    "{src}",
+]
+incr_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--compile",
+    "-C", "opt-level=0",
+    "-C", "incremental={build_dir}/incr",
+    "-o", "{out}",
+    "{src}",
+]
+run_cmd = ["{out}"]
+
+[backends.verus.profiles.opt]
+ub_checks_enabled = "full"
+kind = "compile"
+build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--compile",
+    "-C", "opt-level=3",
+    "-C", "overflow-checks=on",
+    "{extra_flags}",
+    "-o", "{out}",
+    "{src}",
+]
+multi_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--compile",
+    "-C", "opt-level=3",
+    "-C", "overflow-checks=on",
+    "{extra_flags}",
+    "-o", "{out}",
+    "{src}",
+]
+incr_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--compile",
+    "-C", "opt-level=3",
+    "-C", "overflow-checks=on",
+    "-C", "incremental={build_dir}/incr",
+    "-o", "{out}",
+    "{src}",
+]
+run_cmd = ["{out}"]
+
+[backends.verus.profiles.verified]
+ub_checks_enabled = "full"
+kind = "compile"
+requires_verified_source = true
+build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--no-cheating",
+    "--compile",
+    "-C", "opt-level=3",
+    "-C", "overflow-checks=on",
+    "-o", "{out}",
+    "{src}",
+]
+multi_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--no-cheating",
+    "--compile",
+    "-C", "opt-level=3",
+    "-C", "overflow-checks=on",
+    "-o", "{out}",
+    "{src}",
+]
+incr_build_cmd = [
+    "verus",
+    "--edition=2021",
+    "--num-threads", "1",
+    "--no-cheating",
+    "--compile",
+    "-C", "opt-level=3",
+    "-C", "overflow-checks=on",
+    "-C", "incremental={build_dir}/incr",
+    "-o", "{out}",
+    "{src}",
+]
+run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "ownership-affine"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "static-send-sync"
+
+[backends.verus.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 500000
+speculative_jit = false
+known_miscompile_class = "low"

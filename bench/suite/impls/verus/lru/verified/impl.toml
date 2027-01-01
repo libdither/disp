@@ -1,0 +1,5 @@
+entry = "main.rs"
+sources = ["main.rs"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true
