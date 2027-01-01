@@ -2478,6 +2478,128 @@ class TestStage0SwarmInfra(unittest.TestCase):
             self.assertAlmostEqual(http_row["cells"]["gcc"]["latencyStats"]["p99Us"], 43.5, places=1)
             self.assertAlmostEqual(http_row["variants"][0]["latencyStats"]["reqPerSec"], 80000.0, places=0)
 
+    def test_pair_gcc_and_delta_status_suite_merge(self) -> None:
+        """--pair-gcc injects c:gcc:opt:strict-algo for tuned/dev/verified shards, and merge_status_suite upgrades cleanly."""
+        import io
+        from contextlib import redirect_stdout
+        import runner  # type: ignore[import-not-found]
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "dry"
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = runner.main([
+                    "--langs", "c",
+                    "--tracks", "tuned",
+                    "--profiles", "opt",
+                    "--tasks", "nbody",
+                    "--pair-gcc",
+                    "--dry-run",
+                    "--out-dir", str(out),
+                ])
+            self.assertEqual(rc, 0)
+            raw_out = buf.getvalue()
+            plan = json.loads(raw_out[raw_out.index("{"):])
+            self.assertIn("nbody:c:gcc:opt:strict-algo", plan["runtime_cells"]["nbody"])
+            self.assertTrue(any(":tuned:" in c for c in plan["runtime_cells"]["nbody"]))
+
+        base = {
+            "schema": "bench-suite-status-v1",
+            "workload": "bench",
+            "generatedAt": "2026-12-31T01:00:00Z",
+            "latestRecordedAt": "2026-12-31T01:00:00Z",
+            "gitRev": "a" * 40,
+            "totalTrials": 100,
+            "nMachines": 2,
+            "nCampaigns": 2,
+            "primaryMachine": "baremetal-x86_64",
+            "coverage": {
+                "tasks": [{"id": "nbody"}, {"id": "knucleotide"}],
+                "backends": [{"id": "gcc", "lang": "c", "backend": "gcc", "label": "GCC"}, {"id": "mruby", "lang": "ruby", "backend": "mruby", "label": "mruby"}],
+                "tracks": ["strict-algo"],
+                "profiles": ["opt"],
+                "scaleSizes": [32],
+                "propertiesMeasured": ["Runtime"],
+            },
+            "machineScorecard": [
+                {"machine": "baremetal-x86_64", "arch": "x86_64", "campaigns": 1, "trials": 80, "aaHalfWidthPct": 1.0, "noiseVerdict": "CLEAN"},
+                {"machine": "baremetal-aarch64", "arch": "aarch64", "campaigns": 1, "trials": 20, "aaHalfWidthPct": 0.2, "noiseVerdict": "CLEAN"},
+            ],
+            "rankCorrelations": [],
+            "pareto": [
+                {"id": "gcc:opt", "lang": "c", "backend": "gcc", "label": "GCC", "mode": "opt", "safetyTier": 0, "nTasks": 2, "verifiedTasks": 0, "geomeanRatio": 1.0, "medianCompileMs": 100.0, "medianRssMb": 2.0, "isParetoOptimal": True},
+                {"id": "mruby:opt", "lang": "ruby", "backend": "mruby", "label": "mruby", "mode": "opt", "safetyTier": 1, "nTasks": 1, "verifiedTasks": 0, "geomeanRatio": 20.0, "medianCompileMs": None, "medianRssMb": 4.0, "isParetoOptimal": False},
+            ],
+            "runtimeMatrix": [
+                {
+                    "task": "nbody", "name": "N-Body", "category": "numeric", "gccMs": 10.0,
+                    "cells": {"gcc": {"ms": 10.0, "ratio": 1.0, "track": "strict-algo"}, "mruby": {"ms": 200.0, "ratio": 20.0, "track": "strict-algo"}},
+                    "variants": [
+                        {"id": "nbody:c:gcc:opt:strict-algo", "lang": "c", "backend": "gcc", "profile": "opt", "track": "strict-algo", "ms": 10.0, "ratio": 1.0, "rssMb": 2.0},
+                        {"id": "nbody:ruby:mruby:opt:strict-algo", "lang": "ruby", "backend": "mruby", "profile": "opt", "track": "strict-algo", "ms": 200.0, "ratio": 20.0, "rssMb": 4.0},
+                    ],
+                },
+                {
+                    "task": "knucleotide", "name": "k-nucleotide", "category": "numeric", "gccMs": 15.0,
+                    "cells": {"gcc": {"ms": 15.0, "ratio": 1.0, "track": "strict-algo"}},
+                    "variants": [
+                        {"id": "knucleotide:c:gcc:opt:strict-algo", "lang": "c", "backend": "gcc", "profile": "opt", "track": "strict-algo", "ms": 15.0, "ratio": 1.0, "rssMb": 2.0},
+                    ],
+                },
+            ],
+            "pmuDispVsGcc": [],
+            "crossArch": {"machines": [], "rows": []},
+            "scaleFuncs": {"sizes": [32], "minTrials": 2, "metric": "cpu_ms", "rows": []},
+        }
+        delta = {
+            "schema": "bench-suite-status-v1",
+            "workload": "bench",
+            "generatedAt": "2026-12-31T02:00:00Z",
+            "latestRecordedAt": "2026-12-31T02:00:00Z",
+            "gitRev": "b" * 40,
+            "totalTrials": 20,
+            "nMachines": 1,
+            "nCampaigns": 1,
+            "primaryMachine": "baremetal-x86_64",
+            "coverage": {
+                "tasks": [{"id": "knucleotide"}],
+                "backends": [{"id": "gcc", "lang": "c", "backend": "gcc", "label": "GCC"}, {"id": "mruby", "lang": "ruby", "backend": "mruby", "label": "mruby"}],
+                "tracks": ["strict-algo", "tuned"],
+                "profiles": ["opt"],
+                "scaleSizes": [],
+                "propertiesMeasured": ["Runtime"],
+            },
+            "machineScorecard": [
+                {"machine": "baremetal-x86_64", "arch": "x86_64", "campaigns": 1, "trials": 20, "aaHalfWidthPct": 1.2, "noiseVerdict": "CLEAN"},
+            ],
+            "rankCorrelations": [],
+            "pareto": [
+                {"id": "mruby:opt", "lang": "ruby", "backend": "mruby", "label": "mruby", "mode": "opt", "safetyTier": 1, "nTasks": 1, "verifiedTasks": 0, "geomeanRatio": 25.0, "medianCompileMs": None, "medianRssMb": 5.0, "isParetoOptimal": False},
+            ],
+            "runtimeMatrix": [
+                {
+                    "task": "knucleotide", "name": "k-nucleotide", "category": "numeric", "gccMs": 15.1,
+                    "cells": {"gcc": {"ms": 15.1, "ratio": 1.0, "track": "strict-algo"}, "mruby": {"ms": 375.0, "ratio": 25.0, "track": "strict-algo"}},
+                    "variants": [
+                        {"id": "knucleotide:c:gcc:opt:strict-algo", "lang": "c", "backend": "gcc", "profile": "opt", "track": "strict-algo", "ms": 15.1, "ratio": 1.0, "rssMb": 2.0},
+                        {"id": "knucleotide:ruby:mruby:opt:strict-algo", "lang": "ruby", "backend": "mruby", "profile": "opt", "track": "strict-algo", "ms": 375.0, "ratio": 25.0, "rssMb": 5.0},
+                    ],
+                },
+            ],
+            "pmuDispVsGcc": [],
+            "crossArch": {"machines": [], "rows": []},
+            "scaleFuncs": {"sizes": [], "minTrials": None, "metric": "cpu_ms", "rows": []},
+        }
+        merged = aggregate.merge_status_suite(base, delta)
+        ok, reasons = aggregate.check_suite_upgrade(merged, base)
+        self.assertTrue(ok, reasons)
+        self.assertEqual(merged["totalTrials"], 120)
+        self.assertEqual(merged["nMachines"], 2)
+        kn = next(r for r in merged["runtimeMatrix"] if r["task"] == "knucleotide")
+        self.assertAlmostEqual(kn["cells"]["mruby"]["ratio"], 25.0)
+        mp = next(p for p in merged["pareto"] if p["id"] == "mruby:opt")
+        self.assertEqual(mp["nTasks"], 2)
+        self.assertAlmostEqual(mp["geomeanRatio"], math.sqrt(20.0 * 25.0), places=2)
+
 
 if __name__ == "__main__":
     unittest.main()

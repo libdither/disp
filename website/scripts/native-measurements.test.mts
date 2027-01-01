@@ -120,7 +120,7 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
       entries.find(v => v.langId === "disp-today" && v.id.includes(":opt:strict-algo")) ??
       entries.find(v => v.langId === "disp-today" && v.id.includes(":strict-algo")) ??
       entries.find(v => v.langId === "disp-today")!
-    assert.equal(dispStrict.calibrated, false)
+    assert.ok(!dispStrict.calibrated)
     assert.ok(Math.abs(dispStrict.elapsedSec - (m.gccMs * dispCell.ratio) / 1000) < 0.002)
     assert.equal(dispStrict.gzBytes, dispCell.gzBytes)
   }
@@ -140,7 +140,7 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
     assert.ok(wl.d1?.frontierPSWarm && wl.d1.frontierPSWarm.length >= 1, `${wl.id} has warm perf frontier`)
     if (wl.d1.frontierPSWarm.length >= 2) multiWarmCount++
   }
-  assert.ok(multiWarmCount >= 7, `expected >= 7 multi-point warm perf frontiers, got ${multiWarmCount}`)
+  assert.ok(multiWarmCount >= 14, `expected >= 14 multi-point warm perf frontiers, got ${multiWarmCount}`)
 
   // Every local bench/suite language has a monotonic weighted Performance Pareto curve
   const localLangs = summary.languages.filter((l: { localMeasured?: boolean; isIdeal?: boolean }) => l.localMeasured && !l.isIdeal)
@@ -156,5 +156,5 @@ test("legacy native.json and scripts/bench-clbg.py are retired and status summar
     }
     assert.equal(ll.d1.bestPerf, pts.at(-1)![1], `${ll.id} bestPerf matches top of frontierPS`)
   }
-  assert.ok(multiPsCount >= 17, `expected >= 17 multi-point frontierPS languages, got ${multiPsCount}`)
+  assert.ok(multiPsCount >= 34, `expected >= 34 multi-point frontierPS languages, got ${multiPsCount}`)
 })

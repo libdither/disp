@@ -150,7 +150,11 @@ def run_serialized(
 
             started = dt.datetime.now(dt.timezone.utc).isoformat()
             t0 = time.monotonic()
-            proc = subprocess.run(cmd)
+            child_env = dict(os.environ)
+            # Strip NixOS python wrapper's nix-ld LD_LIBRARY_PATH so Nix-wrapped toolchains (e.g. swiftc) keep their own ICU/rpath.
+            if child_env.get("LD_LIBRARY_PATH") and child_env.get("LD_LIBRARY_PATH") == child_env.get("NIX_LD_LIBRARY_PATH"):
+                child_env.pop("LD_LIBRARY_PATH", None)
+            proc = subprocess.run(cmd, env=child_env)
             elapsed = round(time.monotonic() - t0, 3)
             rec = {
                 "started_at": started,

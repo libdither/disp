@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-31T19:18:32.048Z",
-  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (34 languages, 40,284 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
+  "generatedAt": "2027-01-01T04:10:05.951Z",
+  "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (34 languages, 49,662 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
       "memFloorMb": 16,
@@ -10,15 +10,15 @@
       "timeSpanX": 100,
       "taskBestSec": {
         "binarytrees": 0.0029,
-        "fannkuchredux": 0.0035,
+        "fannkuchredux": 0.0029,
         "fasta": 0.003,
         "knucleotide": 0.0195,
-        "mandelbrot": 0.0039,
+        "mandelbrot": 0.0035,
         "nbody": 0.0005,
         "pidigits": 0.0042,
         "regexredux": 0.0076,
         "revcomp": 0.0043,
-        "spectralnorm": 0.0082
+        "spectralnorm": 0.0062
       }
     },
     "d2": {
@@ -302,10 +302,10 @@
     {
       "key": "helloworld",
       "mode": "x86-64 ELF64 (bench/suite verified)",
-      "startupMs": 0.9,
-      "minRamMb": 0.62,
+      "startupMs": 0.83,
+      "minRamMb": 0.43,
       "sourceFile": "bench/helloworld.disp",
-      "note": "Direct local bench/suite measurement on baremetal-x86_64 (40,284 total suite trials)."
+      "note": "Direct local bench/suite measurement on baremetal-x86_64 (49,662 total suite trials)."
     }
   ],
   "dispNativeElf": [
@@ -315,17 +315,17 @@
       "category": "startup",
       "isClbg": false,
       "sourceFile": "bench/helloworld.disp",
-      "medianMs": 1.788,
-      "cMedianMs": 1.15,
-      "ratioVsC": 1.555,
+      "medianMs": 1.315,
+      "cMedianMs": 0.95,
+      "ratioVsC": 1.389,
       "ratio95": [
-        1,
-        2.16
+        1.04,
+        1.75
       ],
-      "compileMs": 17663.1,
-      "maxRssMb": 0.62,
+      "compileMs": 18591.2,
+      "maxRssMb": 0.43,
       "dispGzBytes": 281,
-      "elfBytes": 62247,
+      "elfBytes": 62353,
       "track": "verified"
     },
     {
