@@ -1,0 +1,5 @@
+entry = "main.rs"
+tracks = ["tuned"]
+variant = "fast"
+badges = ["simd"]
+profiles = ["opt"]

@@ -1,0 +1,146 @@
+#[total]
+fn next_state(x: u64) -> u64
+    ensures { result ≡ specs.next_state x }
+{
+    x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+}
+
+#[total]
+fn fold(h: u64, x: u64) -> u64
+    ensures { result ≡ specs.fold h x }
+{
+    (h ^ x).wrapping_mul(1_099_511_628_211)
+}
+
+// The sentinel at 512 links the least and most recently used keys.
+#[total]
+fn unlink(next: &mut [u16; 513], prev: &mut [u16; 513], left: u16, right: u16)
+    requires { left ≤ 512 × right ≤ 512 }
+    ensures { next.new ≡ specs.skip next.old left right × prev.new ≡ specs.skip prev.old right left }
+{
+    next[left as usize] = right;
+    prev[right as usize] = left;
+}
+
+#[total]
+fn prepend(next: &mut [u16; 513], prev: &mut [u16; 513], key: u16, head: u16)
+    requires { key < 512 × head ≤ 512 }
+    ensures { next.new ≡ specs.forward next.old key head × prev.new ≡ specs.backward prev.old key head }
+{
+    next[key as usize] = head;
+    prev[head as usize] = key;
+    next[512] = key;
+    prev[key as usize] = 512;
+}
+
+#[unconfined]
+fn main() {
+    app::run();
+}
+
+mod app {
+    #![dialect(Rust)]
+
+    const CAP: usize = 256;
+    const NONE: u16 = 512;
+    const FNV_OFFSET: u64 = 0xCBF2_9CE4_8422_2325;
+
+    struct Cache {
+        values: [Option<u32>; 512],
+        next: [u16; 513],
+        prev: [u16; 513],
+        size: usize,
+        evictions: u64,
+    }
+
+    impl Cache {
+        fn unlink(&mut self, key: u16) {
+            let left = self.prev[key as usize];
+            let right = self.next[key as usize];
+            assert!(left <= NONE && right <= NONE);
+            super::unlink(&mut self.next, &mut self.prev, left, right);
+        }
+
+        fn prepend(&mut self, key: u16) {
+            let head = self.next[NONE as usize];
+            assert!(key < NONE && head <= NONE);
+            super::prepend(&mut self.next, &mut self.prev, key, head);
+        }
+
+        fn get(&mut self, key: u16) -> Option<u32> {
+            let value = self.values[key as usize];
+            if value.is_some() {
+                self.unlink(key);
+                self.prepend(key);
+            }
+            value
+        }
+
+        fn put(&mut self, key: u16, value: u32) {
+            if self.values[key as usize].is_some() {
+                self.unlink(key);
+            } else if self.size == CAP {
+                let tail = self.prev[NONE as usize];
+                self.unlink(tail);
+                self.values[tail as usize] = None;
+                self.evictions += 1;
+            } else {
+                self.size += 1;
+            }
+            self.values[key as usize] = Some(value);
+            self.prepend(key);
+        }
+    }
+
+    #[unconfined]
+    pub fn run() {
+        let n: u64 = std::env::args()
+            .nth(1)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(2000);
+
+        let mut cache = Cache {
+            values: [None; 512],
+            next: [NONE; 513],
+            prev: [NONE; 513],
+            size: 0,
+            evictions: 0,
+        };
+        let mut state: u64 = 0x1234_5678_9ABC_DEF0;
+        let mut checksum: u64 = FNV_OFFSET;
+        let mut hits: u64 = 0;
+        let mut misses: u64 = 0;
+
+        for step in 0..n {
+            state = super::next_state(state);
+            let op = (state >> 32) % 10;
+            let key = ((state >> 16) & 511) as u16;
+            if op < 6 {
+                if let Some(val) = cache.get(key) {
+                    hits += 1;
+                    checksum = super::fold(checksum, val as u64);
+                } else {
+                    misses += 1;
+                    checksum = super::fold(checksum, key as u64 + 1);
+                }
+            } else {
+                let val = (((state >> 8) ^ step) & 0xFFFF_FFFF) as u32;
+                cache.put(key, val);
+            }
+        }
+
+        let mut cur = cache.next[NONE as usize];
+        while cur != NONE {
+            let value = cache.values[cur as usize].unwrap();
+            let mixed = ((cur as u64) << 32) | (value as u64);
+            checksum = super::fold(checksum, mixed);
+            cur = cache.next[cur as usize];
+        }
+
+        println!(
+            "{} {} {} {} {:016x}",
+            hits, misses, cache.evictions, cache.size, checksum
+        );
+    }
+}

@@ -1,0 +1,8 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌%◌, ◌+◌, ◌^◌
+
+abbrev pub branch : ℕ → ℕ → ℕ
+branch l r = ((1 + l) % 2 ^ 64 + r) % 2 ^ 64
+
+abbrev pub nodes : ℕ → ℕ
+nodes zero = 1
+nodes (suc d) = branch (nodes d) (nodes d)

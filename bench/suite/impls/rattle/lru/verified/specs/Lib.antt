@@ -1,0 +1,18 @@
+from native.List use set
+from std.List use List
+from Prim.Native.Nat use ℕ, bit_xor, ◌%◌, ◌*◌, ◌+◌, ◌^◌
+
+abbrev pub next_state : ℕ → ℕ
+next_state x = ((x * 6364136223846793005) % 2 ^ 64 + 1442695040888963407) % 2 ^ 64
+
+abbrev pub fold : ℕ → ℕ → ℕ
+fold h x = (bit_xor h x * 1099511628211) % 2 ^ 64
+
+abbrev pub skip : List ℕ → ℕ → ℕ → List ℕ
+skip links before after = set links before after
+
+abbrev pub forward : List ℕ → ℕ → ℕ → List ℕ
+forward links key head = set (set links key head) 512 key
+
+abbrev pub backward : List ℕ → ℕ → ℕ → List ℕ
+backward links key head = set (set links head key) key 512

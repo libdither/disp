@@ -1,0 +1,5 @@
+from Prim.Native.Nat use ℕ
+from std.List use List, [], ◌∷◌
+
+abbrev pub greeting : List ℕ
+greeting = [ 72, 101, 108, 108, 111, 32, 119, 111, 114, 108, 100, 33, 10 ]

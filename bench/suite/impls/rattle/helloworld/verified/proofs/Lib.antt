@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.bench.crate.needs as needs
+from std.Path use refl
+
+pub greeting {𝓁} : needs.greeting-needs {𝓁}
+greeting = record { returns = λ _. refl }

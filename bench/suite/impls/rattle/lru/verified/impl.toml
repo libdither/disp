@@ -1,0 +1,11 @@
+entry = "main.rt"
+sources = ["main.rt", "specs/Lib.antt", "proofs/Lib.antt"]
+tracks = ["verified"]
+profiles = ["verified"]
+is_verified_source = true
+
+[negative_mutation]
+file = "specs/Lib.antt"
+find = "1099511628211"
+replace = "1099511628213"
+timeout_s = 180

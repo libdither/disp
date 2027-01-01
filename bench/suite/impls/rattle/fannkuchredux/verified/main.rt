@@ -1,0 +1,90 @@
+#[total]
+fn flip(p: &mut [usize], n: usize)
+    requires { n ≤ length p.old }
+    ensures { p.new ≡ specs.flip n p.old }
+{
+    p.split_at_mut(n).0.reverse();
+}
+
+#[total]
+fn advance(p: &mut [usize], n: usize)
+    requires { 0 < n × n ≤ length p.old }
+    ensures { p.new ≡ specs.advance n p.old }
+{
+    p.split_at_mut(n).0.rotate_left(1);
+}
+
+#[unconfined]
+fn main() {
+    app::run();
+}
+
+mod app {
+    #![dialect(Rust)]
+
+    #[unconfined]
+    pub fn run() {
+        let n: usize = std::env::args()
+            .nth(1)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<usize>().ok())
+            .unwrap_or(7);
+
+        if n <= 1 {
+            println!("0\nPfannkuchen({}) = 0", n);
+            return;
+        }
+        let mut perm1: Vec<usize> = (0..n).collect();
+        let mut perm: Vec<usize> = vec![0; n];
+        let mut count: Vec<usize> = vec![0; n];
+
+        let mut max_flips: i64 = 0;
+        let mut checksum: i64 = 0;
+        let mut perm_count: u64 = 0;
+        let mut r = n;
+
+        loop {
+            while r != 1 {
+                count[r - 1] = r;
+                r -= 1;
+            }
+
+            for i in 0..n {
+                perm[i] = perm1[i];
+            }
+
+            let mut flips: i64 = 0;
+            let mut k = perm[0];
+            while k != 0 {
+                assert!(k < perm.len());
+                super::flip(&mut perm, k + 1);
+                flips += 1;
+                k = perm[0];
+            }
+
+            if flips > max_flips {
+                max_flips = flips;
+            }
+            if (perm_count & 1) == 0 {
+                checksum += flips;
+            } else {
+                checksum -= flips;
+            }
+            perm_count += 1;
+
+            loop {
+                if r == n {
+                    println!("{}\nPfannkuchen({}) = {}", checksum, n, max_flips);
+                    return;
+                }
+                assert!(r < perm1.len());
+                super::advance(&mut perm1, r + 1);
+                count[r] -= 1;
+                if count[r] > 0 {
+                    break;
+                }
+                r += 1;
+            }
+        }
+    }
+}
