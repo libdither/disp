@@ -131,10 +131,8 @@ sharing that invariant.
 For the same history of correctly routed writes, `store_observations` in
 Proofs establishes agreement on the flag, tagged lookup, exact membership,
 head and deep substitution, and memo lookup with a common equality context.
-`core/lean/Equivalence.lean` and `core/rocq/Equivalence.v` (`Paired.store_replay`
-and `Paired.flat_transfer`, checked via `./core/verify.sh --paired --strict`)
-lift this to full verdict agreement between the exported `SixBucketStore` and
-`FlatStore` checkers.
+Cross-checker soundness transfer now goes through `TransferCore` / `Transfer` /
+`MinTransfer` (`CertifiedTransfer`) and the in-Disp VDC refinement witnesses.
 
 === When a hypothesis permits inspection
 
@@ -534,10 +532,9 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      Lean 4 and 23/23 `Closed under the global context` in Rocq 9.
 4. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
    `core/export.py` reconstructs and hashes the trees (core, `--min`, `--ext`), checks the
-   committed locks and generate the proof inputs. `scripts/verify-proofs.sh` runs core and
-   extension strict checks; run `./core/verify_min.sh --strict`, `./core/verify.sh --paired --strict`,
-   `./core/flat.sh`, and `python core/chk/test.py` for minimal-kernel, paired-store, flat-store,
-   and C-checker verification.
+   committed locks and generates the proof inputs. `scripts/verify-proofs.sh` runs core and
+   extension strict checks; run `./core/verify_min.sh --strict` and `python core/chk/test.py`
+   for minimal-kernel and C-checker verification.
 
 == Regression coverage and cost
 
