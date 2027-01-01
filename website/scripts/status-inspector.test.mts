@@ -341,6 +341,172 @@ describe("dot-inspector-data scoring identities", () => {
       startupSt.dots[0]!.codeItems.map(it => it.id),
       ["d4:helloworld"],
     )
+
+    // Performance vs startup for Go must list ONLY the 10 D1 frontier picks + d4:helloworld (zero D3 tasks)
+    const perfStartupGo = buildSinglePointInspectorState({
+      lang: go,
+      plotTitle: "Performance vs Startup",
+      chartX: ["startup"],
+      chartY: PERF_Y_SET,
+      strictSafe: false,
+      warmJit: false,
+      xText: "1.0 ms",
+      yText: "79.0",
+      payload: frontierDetails,
+      benchmarkById,
+    })
+    const goIds = perfStartupGo.dots[0]!.codeItems.map(it => it.id)
+    assert.equal(goIds.filter(id => id.startsWith("d1:")).length, 10)
+    assert.equal(goIds.filter(id => id.startsWith("d3:")).length, 0, "D3 tasks leaked into Performance vs Startup")
+    assert.ok(goIds.includes("d4:helloworld"))
+    assert.equal(goIds.length, 11)
+
+    // Locality vs compile for Rust must list the 15 exact strict-algo rustc opt cells (zero tuned tracks)
+    const locCompileRust = buildSinglePointInspectorState({
+      lang: rust,
+      plotTitle: "Locality vs Compile",
+      chartX: ["compileTime"],
+      chartY: ["changeLocality"],
+      strictSafe: false,
+      warmJit: true,
+      xText: "318 ms",
+      yText: "244 ms",
+      payload: frontierDetails,
+      benchmarkById,
+    })
+    const rustCompileItems = locCompileRust.dots[0]!.codeItems
+    assert.equal(rustCompileItems.length, 15)
+    assert.equal(rustCompileItems.filter(it => it.id.startsWith("d1:")).length, 10)
+    assert.equal(rustCompileItems.filter(it => it.id.startsWith("d3:")).length, 4)
+    assert.ok(rustCompileItems.some(it => it.id === "d4:helloworld"))
+    assert.ok(rustCompileItems.every(it => it.track === "strict-algo"), "tuned track leaked into compileTime")
+    assert.ok(rustCompileItems.every(it => !(it.metrics ?? "").includes("warm")), "cold compileTime mislabeled warm")
+
+    // Java & Haskell compilePickIdx work even when opt isn't on the 2D sc frontier
+    for (const lid of ["java", "haskell"]) {
+      const lang = langById.get(lid)!
+      const st = buildSinglePointInspectorState({
+        lang,
+        plotTitle: "Locality vs Compile",
+        chartX: ["compileTime"],
+        chartY: ["changeLocality"],
+        strictSafe: false,
+        warmJit: true,
+        xText: "1 s",
+        yText: "1 s",
+        payload: frontierDetails,
+        benchmarkById,
+      })
+      assert.ok(st.dots[0]!.codeItems.length >= 14, `${lid} missing compileTime picks`)
+      assert.ok(st.dots[0]!.codeItems.every(it => it.track === "strict-algo"))
+    }
+
+    // webRps custom axis must list ONLY d2:fortune (not d2:db or d2:json)
+    const webOnly = buildSinglePointInspectorState({
+      lang: rust,
+      plotTitle: "Web RPS vs Assurance",
+      chartX: ["assurance"],
+      chartY: ["webRps"],
+      strictSafe: false,
+      warmJit: false,
+      xText: "65.2",
+      yText: "1M/s",
+      payload: frontierDetails,
+      benchmarkById,
+    })
+    assert.deepEqual(
+      webOnly.dots[0]!.codeItems.map(it => it.id),
+      ["d2:fortune"],
+    )
+
+    // memory custom axis includes d1, d3, and d4:helloworld
+    const memOnly = buildSinglePointInspectorState({
+      lang: rust,
+      plotTitle: "Memory vs Assurance",
+      chartX: ["assurance"],
+      chartY: ["memory"],
+      strictSafe: false,
+      warmJit: false,
+      xText: "65.2",
+      yText: "2 MB",
+      payload: frontierDetails,
+      benchmarkById,
+    })
+    const memIds = memOnly.dots[0]!.codeItems.map(it => it.id)
+    assert.equal(memIds.filter(id => id.startsWith("d1:")).length, 10)
+    assert.equal(memIds.filter(id => id.startsWith("d3:")).length, 4)
+    assert.ok(memIds.includes("d4:helloworld"))
+  })
+
+  it("never labels cold compile-time or AOT fallback curves as warm when Warm JIT is toggled on", () => {
+    for (const l of summary.languages) {
+      if (l.frontierSC?.length) {
+        const sc = buildFrontierInspectorState({
+          lang: l,
+          dotIdx: 0,
+          plotTitle: "Speed vs Compile",
+          pairKind: "suite-sc",
+          swapped: false,
+          warmJit: true,
+          xLabel: "Compile",
+          yLabel: "Speed",
+          fmtX: String,
+          fmtY: String,
+          rawPts: l.frontierSC,
+          payload: frontierDetails,
+          bounds: summary.bounds,
+          benchmarkById,
+        })
+        for (const d of sc.dots) {
+          assert.ok(d.components.every(c => !/warm/i.test(c.label)), `${l.id} sc component labeled warm`)
+          assert.ok(d.codeItems.every(it => !/\bwarm\b/i.test(it.metrics ?? "")), `${l.id} sc pick labeled warm`)
+        }
+      }
+      // AOT language without warm frontier must never label cold ps picks/components as warm
+      if (l.d1?.frontierPS?.length && !l.d1.frontierPSWarm?.length) {
+        const ps = buildFrontierInspectorState({
+          lang: l,
+          dotIdx: 0,
+          plotTitle: "Perf vs Size",
+          pairKind: "suite-ps",
+          swapped: false,
+          warmJit: true,
+          xLabel: "Size",
+          yLabel: "Perf",
+          fmtX: String,
+          fmtY: String,
+          rawPts: l.d1.frontierPS,
+          payload: frontierDetails,
+          bounds: summary.bounds,
+          benchmarkById,
+        })
+        for (const d of ps.dots) {
+          assert.ok(d.components.every(c => !/warm/i.test(c.label)), `AOT ${l.id} ps component labeled warm`)
+          assert.ok(d.codeItems.every(it => !/\bwarm\b/i.test(it.metrics ?? "")), `AOT ${l.id} ps pick labeled warm`)
+        }
+      }
+    }
+
+    // JIT language with psWarm MUST label warm curve components and picks as warm
+    const java = langById.get("java")!
+    const javaWarm = buildFrontierInspectorState({
+      lang: java,
+      dotIdx: 0,
+      plotTitle: "Perf vs Size",
+      pairKind: "suite-ps",
+      swapped: false,
+      warmJit: true,
+      xLabel: "Size",
+      yLabel: "Perf",
+      fmtX: String,
+      fmtY: String,
+      rawPts: java.d1!.frontierPSWarm!,
+      payload: frontierDetails,
+      bounds: summary.bounds,
+      benchmarkById,
+    })
+    assert.ok(javaWarm.dots[0]!.components.some(c => c.label === "Speed (Warm JIT)"))
+    assert.ok(javaWarm.dots[0]!.codeItems.every(it => (it.metrics ?? "").includes("warm")))
   })
 
   it("evicts failed loadFrontierDetails promise so retry succeeds", async () => {

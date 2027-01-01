@@ -2068,7 +2068,10 @@ function loadLocalSuite() {
   const minOptRatio = Math.min(
     ...suiteJson.pareto.filter(p => p.mode === "opt" && p.geomeanRatio > 0).map(p => p.geomeanRatio),
   )
-  const compileByLang = new Map<string, { compileMs: number; frontierSC: [number, number][]; frontierSCDetails: FrontierDotDetail[] }>()
+  const compileByLang = new Map<
+    string,
+    { compileMs: number; compilePicks: FrontierTaskPick[]; frontierSC: [number, number][]; frontierSCDetails: FrontierDotDetail[] }
+  >()
   const insRatioByLang = new Map<string, number>()
   const compileRssByLang = new Map<string, number>()
   for (const m of LANG_META) {
@@ -2110,9 +2113,11 @@ function loadLocalSuite() {
           ...(tasks.length ? { tasks } : {}),
         }
       })
+      const fastestRtDot = scDots[entries.indexOf(fastestRt)]
       const scFront = paretoMin2dBy(scDots, d => d.x, d => d.y)
       compileByLang.set(m.id, {
         compileMs: +fastestRt.medianCompileMs!.toFixed(1),
+        compilePicks: fastestRtDot?.tasks ?? [],
         frontierSC: scFront.map(d => [d.x, d.y]),
         frontierSCDetails: scFront,
       })
@@ -2170,6 +2175,7 @@ function loadLocalSuite() {
   }
   compileByLang.set("disp-ideal", {
     compileMs: 120,
+    compilePicks: [],
     frontierSC: [[120, 1.0]],
     frontierSCDetails: [
       {
@@ -2998,7 +3004,12 @@ async function main() {
           return tasks?.length ? { ...rest, pickIdx: tasks.map(internPick) } : rest
         })
       }
-      frontierDetailsByLang[meta.id] = { picks, frontiers: compactFrontiers }
+      const compilePickIdx = compInfo?.compilePicks?.length ? compInfo.compilePicks.map(internPick) : undefined
+      frontierDetailsByLang[meta.id] = {
+        picks,
+        ...(compilePickIdx ? { compilePickIdx } : {}),
+        frontiers: compactFrontiers,
+      }
     }
 
     if (meta.hasFormalVerifier && !meta.isDisp && d5Res.taskEntry != null) {

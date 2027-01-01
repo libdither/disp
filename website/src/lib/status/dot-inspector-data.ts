@@ -15,7 +15,6 @@ import type {
   AssuranceEvidenceClass,
   BenchmarkTaskMeta,
   BenchmarkVariantRow,
-  DomainId,
   FrontierDetailsPayload,
   FrontierDotDetail,
   FrontierKey,
@@ -123,13 +122,13 @@ function taskDisplayName(taskKey: string, benchmarkById: Map<string, BenchmarkTa
 function picksToCodeItems(
   picks: FrontierTaskPick[],
   benchmarkById: Map<string, BenchmarkTaskMeta>,
-  warmJit: boolean,
+  isWarmData: boolean,
 ): DotCodeItem[] {
   return picks.map(p => ({
     id: p.task,
     label: taskDisplayName(p.task, benchmarkById),
     sublabel: `${p.backendLabel} · ${p.variant}`,
-    metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${warmJit ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
+    metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${isWarmData ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
     score: p.perfScore,
     scoreLabel: 'Perf',
     assurance: p.assurance,
@@ -139,14 +138,14 @@ function picksToCodeItems(
   }))
 }
 
-function perfComponentsFromDot(dot: FrontierDotDetail, warmJit: boolean): ScoreComponent[] {
+function perfComponentsFromDot(dot: FrontierDotDetail, isWarmData: boolean): ScoreComponent[] {
   const comps: ScoreComponent[] = []
   const hasSt = dot.startupScore != null
   const wSum = 0.5 + 0.2 + (hasSt ? 0.15 : 0) + 0.15
   if (dot.speedScore != null) {
     const w = 0.5 / wSum
     comps.push({
-      label: warmJit ? 'Speed (Warm JIT)' : 'Speed',
+      label: isWarmData ? 'Speed (Warm JIT)' : 'Speed',
       weight: w,
       score: dot.speedScore,
       contribution: +(dot.speedScore * w).toFixed(1),
@@ -251,6 +250,7 @@ export function buildFrontierInspectorState(opts: {
 }): DotInspectorState {
   const { lang, dotIdx, plotTitle, pairKind, swapped, warmJit, xLabel, yLabel, fmtX, fmtY, rawPts, payload, loadError, bounds, benchmarkById } = opts
   const fKey = resolveFrontierKey(pairKind, lang, warmJit)
+  const isWarmCurve = Boolean(fKey?.endsWith('Warm'))
   const langEntry = payload?.byLang[lang.id]
   const details = fKey && langEntry ? langEntry.frontiers[fKey] : undefined
   const picksPool = langEntry?.picks ?? []
@@ -295,7 +295,7 @@ export function buildFrontierInspectorState(opts: {
     let emptyCodeNote: string | undefined
 
     if (pairKind === 'suite-ps' || pairKind === 'suite-pa') {
-      components = perfComponentsFromDot(det, warmJit)
+      components = perfComponentsFromDot(det, isWarmCurve)
       totalLabel = 'Performance'
       totalScore = det.perf ?? null
       formulaNote =
@@ -327,14 +327,14 @@ export function buildFrontierInspectorState(opts: {
           aiAudit: lang.assuranceBreakdown.aiAudit,
         }
       }
-      codeItems = picksToCodeItems(picks, benchmarkById, warmJit)
+      codeItems = picksToCodeItems(picks, benchmarkById, isWarmCurve)
       if (lang.isIdeal) {
         emptyCodeNote = 'Disp (goal) is an unmeasured north-star compiler target — no source code yet.'
       }
     } else if (pairKind === 'clbg-ss' || pairKind === 'clbg-sm') {
       if (det.speedScore != null) {
         components.push({
-          label: warmJit ? 'Speed (Warm JIT)' : 'Speed',
+          label: isWarmCurve ? 'Speed (Warm JIT)' : 'Speed',
           score: det.speedScore,
           rawText: det.speedRatio != null ? `${det.speedRatio.toFixed(2)}× vs fastest` : '—',
           color: '#10b981',
@@ -366,7 +366,7 @@ export function buildFrontierInspectorState(opts: {
         pairKind === 'clbg-ss'
           ? 'Geomean wall-time slowdown and gzipped source size across the 10 chosen numeric task variants.'
           : 'Geomean wall-time slowdown and peak working-set RAM across the 10 chosen numeric task variants.'
-      codeItems = picksToCodeItems(picks, benchmarkById, warmJit)
+      codeItems = picksToCodeItems(picks, benchmarkById, isWarmCurve)
     } else if (pairKind === 'suite-sc') {
       if (det.speedScore != null) {
         components.push({
@@ -388,7 +388,7 @@ export function buildFrontierInspectorState(opts: {
       if (det.nTasks != null) secondaryStats.push({ label: 'Tasks measured', value: `${det.nTasks} (${det.verifiedTasks ?? 0} verified)` })
       if (det.memMb != null) secondaryStats.push({ label: 'Median RAM', value: fmtMb(det.memMb) })
       formulaNote = 'Strict-algorithm cells (with verified fallback for opt formal provers) measured across the core local suite tasks.'
-      codeItems = picksToCodeItems(picks, benchmarkById, warmJit)
+      codeItems = picksToCodeItems(picks, benchmarkById, false)
     } else if (pairKind === 'tfb-web') {
       const rBest = bounds?.d2.taskBestRps.fortune ?? 1_000_000
       const rFloorFrac = bounds?.d2.rpsFloorFrac ?? 0.005
@@ -686,21 +686,27 @@ export function buildSingleBenchmarkInspectorState(opts: {
   }
 }
 
-const METRIC_DOMAINS: Record<MetricId, DomainId[]> = {
-  speed: ['d1', 'd3'],
-  memory: ['d1', 'd3'],
-  size: ['d1'],
-  startup: ['d4'],
-  idleRam: ['d4'],
-  compileTime: ['d1'],
-  compileRssMb: ['d1'],
-  insRatio: ['d1'],
-  changeLocality: ['d6'],
-  webRps: ['d2'],
-  webTail: ['d2'],
-  proofs: ['d5'],
-  tcbLoc: ['d5'],
-  assurance: [],
+function taskPrefixFor(taskKey: string, benchmarkById: Map<string, BenchmarkTaskMeta>): string {
+  if (benchmarkById.has(`d1:${taskKey}`)) return `d1:${taskKey}`
+  if (benchmarkById.has(`d3:${taskKey}`)) return `d3:${taskKey}`
+  if (benchmarkById.has(`d4:${taskKey}`)) return `d4:${taskKey}`
+  return taskKey
+}
+
+/// Whether a single-point axis pair needs `frontier-details.json` for authoritative provenance/scores.
+export function singlePointNeedsFrontierDetails(lang: HvLangRow, chartX: MetricId[], chartY: MetricId[]): boolean {
+  if (lang.isIdeal) return false
+  const isPerf = sameMetricSet(chartY, PERF_Y_SET) || sameMetricSet(chartX, PERF_Y_SET)
+  if (isPerf && lang.d1?.bestPerf != null) return true
+  const nonPerfMetrics = [
+    ...(sameMetricSet(chartY, PERF_Y_SET) ? [] : chartY),
+    ...(sameMetricSet(chartX, PERF_Y_SET) ? [] : chartX),
+  ]
+  for (const m of nonPerfMetrics) {
+    if ((m === 'compileTime' || m === 'compileRssMb' || m === 'insRatio') && lang.compileMs != null) return true
+    if (m === 'size' && lang.d1?.frontierSS?.length) return true
+  }
+  return false
 }
 
 /// Build the Dot Inspector state for any non-frontier single-point 2D scatter plot
@@ -725,17 +731,19 @@ export function buildSinglePointInspectorState(opts: {
   const isXPerf = sameMetricSet(chartX, PERF_Y_SET)
 
   const precomputedPerf = warmJit && lang.d1?.bestPerfWarm != null ? lang.d1.bestPerfWarm : lang.d1?.bestPerf
-  const needsPerfPayload = (isYPerf || isXPerf) && precomputedPerf != null
   const psKey: FrontierKey = warmJit && lang.d1?.frontierPSWarm?.length ? 'psWarm' : 'ps'
+  const isWarmPerf = psKey === 'psWarm'
   const langEntry = payload?.byLang[lang.id]
+  const picksPool = langEntry?.picks ?? []
+  const resolveIdx = (indices?: number[]): FrontierTaskPick[] =>
+    indices ? indices.map(i => picksPool[i]).filter((p): p is FrontierTaskPick => p != null) : []
+
   const psDots = langEntry?.frontiers[psKey]
   const bestPerfDot = psDots && psDots.length > 0 ? psDots[psDots.length - 1]! : null
-  const picksPool = langEntry?.picks ?? []
-  const bestPerfPicks: FrontierTaskPick[] = bestPerfDot
-    ? bestPerfDot.pickIdx
-      ? bestPerfDot.pickIdx.map(idx => picksPool[idx]).filter((p): p is FrontierTaskPick => p != null)
-      : bestPerfDot.tasks ?? []
-    : []
+  const bestPerfPicks = bestPerfDot ? (bestPerfDot.pickIdx ? resolveIdx(bestPerfDot.pickIdx) : bestPerfDot.tasks ?? []) : []
+  const compilePicks = resolveIdx(langEntry?.compilePickIdx)
+  const ssCompactDot = langEntry?.frontiers.ss?.[0]
+  const compactPicks = ssCompactDot ? (ssCompactDot.pickIdx ? resolveIdx(ssCompactDot.pickIdx) : ssCompactDot.tasks ?? []) : []
 
   const buildAxisBreakdown = (
     set: MetricId[],
@@ -750,7 +758,7 @@ export function buildSinglePointInspectorState(opts: {
           title: `${axisTitle} (${axisTag})`,
           totalText: `${precomputedPerf.toFixed(1)}/100`,
           totalScore: bestPerfDot.perf ?? precomputedPerf,
-          components: perfComponentsFromDot(bestPerfDot, warmJit),
+          components: perfComponentsFromDot(bestPerfDot, isWarmPerf),
         }
       }
       if (precomputedPerf != null && !bestPerfDot) {
@@ -762,6 +770,7 @@ export function buildSinglePointInspectorState(opts: {
         }
       }
       // Mirror `axis-composer.ts` fallback exactly (including `jitOverheadMs` for compileTime)
+      const isWarmSpeed = warmJit && Boolean(lang.warmSpeed)
       const spd = readLangMetric(lang, 'speed', strictSafe, warmJit)
       const mem = readLangMetric(lang, 'memory', strictSafe, warmJit)
       const st = readLangMetric(lang, 'startup', strictSafe, warmJit)
@@ -770,7 +779,7 @@ export function buildSinglePointInspectorState(opts: {
         cmpBase.norm ?? (lang.jitOverheadMs != null ? normMinLog100(lang.jitOverheadMs, 10, 30_000) : null)
       const cmpRaw = cmpBase.raw ?? lang.jitOverheadMs ?? null
       const rows: { label: string; w: number; score: number; rawText: string; color: string }[] = []
-      if (spd.norm != null) rows.push({ label: warmJit ? 'Speed (Warm JIT)' : 'Speed', w: 0.5, score: spd.norm, rawText: spd.raw != null ? METRIC_DEFS.speed.fmt(spd.raw) : '—', color: '#10b981' })
+      if (spd.norm != null) rows.push({ label: isWarmSpeed ? 'Speed (Warm JIT)' : 'Speed', w: 0.5, score: spd.norm, rawText: spd.raw != null ? METRIC_DEFS.speed.fmt(spd.raw) : '—', color: '#10b981' })
       if (mem.norm != null) rows.push({ label: 'Memory', w: 0.2, score: mem.norm, rawText: mem.raw != null ? METRIC_DEFS.memory.fmt(mem.raw) : '—', color: '#3b82f6' })
       if (st.norm != null) rows.push({ label: 'Startup', w: 0.15, score: st.norm, rawText: st.raw != null ? METRIC_DEFS.startup.fmt(st.raw) : '—', color: '#06b6d4' })
       if (cmpNorm != null) rows.push({ label: 'Compile / JIT', w: 0.15, score: cmpNorm, rawText: cmpRaw != null ? METRIC_DEFS.compileTime.fmt(cmpRaw) : '—', color: '#f59e0b' })
@@ -819,46 +828,25 @@ export function buildSinglePointInspectorState(opts: {
   const xBreakdown = buildAxisBreakdown(chartX, xSpec.title, 'X', isXPerf)
   const axisBreakdowns = [yBreakdown, xBreakdown].filter(ab => ab.components.length > 0 || ab.totalScore != null)
 
-  // Attach ONLY implementations that actually contribute to the plotted axes
+  // Explicit per-axis / per-metric contributor resolution — zero coarse domain guessing
   const codeItems: DotCodeItem[] = []
   const seenItemIds = new Set<string>()
-  const activeDomains = new Set<DomainId>()
-  for (const mid of [...chartY, ...chartX]) {
-    for (const d of METRIC_DOMAINS[mid]) activeDomains.add(d)
-  }
-
-  if (needsPerfPayload && bestPerfPicks.length > 0) {
-    for (const item of picksToCodeItems(bestPerfPicks, benchmarkById, warmJit)) {
-      const id = `d1:${item.id}`
-      if (!seenItemIds.has(id)) {
-        seenItemIds.add(id)
-        codeItems.push({ ...item, id })
-      }
+  const pushPickItems = (picks: FrontierTaskPick[], isWarmData: boolean) => {
+    for (const item of picksToCodeItems(picks, benchmarkById, isWarmData)) {
+      const id = taskPrefixFor(item.id, benchmarkById)
+      if (seenItemIds.has(id)) continue
+      seenItemIds.add(id)
+      codeItems.push({ ...item, id })
     }
   }
-
-  const domainPriority: DomainId[] = ['d4', 'd2', 'd1', 'd3', 'd6', 'd5']
-  const orderedBmIds = Object.keys(lang.tasks)
-    .filter(bmId => {
-      const dom = bmId.split(':')[0] as DomainId
-      if (!activeDomains.has(dom)) return false
-      if (dom === 'd1' && needsPerfPayload && bestPerfPicks.length > 0) return false
-      return true
-    })
-    .sort((a, b) => {
-      const da = domainPriority.indexOf(a.split(':')[0] as DomainId)
-      const db = domainPriority.indexOf(b.split(':')[0] as DomainId)
-      return (da < 0 ? 99 : da) - (db < 0 ? 99 : db) || a.localeCompare(b)
-    })
-
-  for (const bmId of orderedBmIds) {
-    if (seenItemIds.has(bmId)) continue
+  const pushTaskById = (bmId: string) => {
+    if (seenItemIds.has(bmId)) return
     const te = (strictSafe && lang.tasksSafe?.[bmId]) || lang.tasks[bmId]
-    if (!te) continue
+    if (!te) return
     const bm = benchmarkById.get(bmId)
     const sf = te.provenance.kind === 'local' ? te.provenance.sourceFile : undefined
     const extUrl = te.provenance.kind === 'external' ? te.provenance.url : undefined
-    if (!sf && !extUrl) continue
+    if (!sf && !extUrl) return
     seenItemIds.add(bmId)
     codeItems.push({
       id: bmId,
@@ -871,10 +859,65 @@ export function buildSinglePointInspectorState(opts: {
       codeUrl: sf ? githubUrlForSource(sf) : extUrl,
     })
   }
+  const pushTasksWithPrefix = (prefix: string) => {
+    for (const bmId of Object.keys(lang.tasks).sort()) {
+      if (bmId.startsWith(prefix)) pushTaskById(bmId)
+    }
+  }
+
+  const addAxisContributors = (set: MetricId[], isPerf: boolean) => {
+    if (isPerf && precomputedPerf != null) {
+      if (bestPerfPicks.length > 0) pushPickItems(bestPerfPicks, isWarmPerf)
+      if (bestPerfDot?.startupScore != null) pushTaskById('d4:helloworld')
+      return
+    }
+    for (const m of set) {
+      switch (m) {
+        case 'speed':
+          pushTasksWithPrefix('d1:')
+          pushTasksWithPrefix('d3:')
+          break
+        case 'memory':
+          pushTasksWithPrefix('d1:')
+          pushTasksWithPrefix('d3:')
+          pushTaskById('d4:helloworld')
+          break
+        case 'size':
+          if (compactPicks.length > 0) pushPickItems(compactPicks, false)
+          else pushTasksWithPrefix('d1:')
+          break
+        case 'startup':
+        case 'idleRam':
+          pushTaskById('d4:helloworld')
+          break
+        case 'compileTime':
+        case 'compileRssMb':
+        case 'insRatio':
+          if (compilePicks.length > 0) pushPickItems(compilePicks, false)
+          break
+        case 'changeLocality':
+          pushTasksWithPrefix('d6:')
+          break
+        case 'webRps':
+        case 'webTail':
+          pushTaskById('d2:fortune')
+          break
+        case 'proofs':
+        case 'tcbLoc':
+          pushTaskById('d5:vericoding')
+          break
+        case 'assurance':
+          break
+      }
+    }
+  }
+  addAxisContributors(chartY, isYPerf)
+  addAxisContributors(chartX, isXPerf)
 
   const allMetrics = [...chartY, ...chartX]
   const showAssur = allMetrics.includes('assurance') || allMetrics.includes('proofs')
-  const loadingPerf = needsPerfPayload && payload == null && !loadError
+  const needsPayload = singlePointNeedsFrontierDetails(lang, chartX, chartY)
+  const loadingDetails = needsPayload && payload == null && !loadError
   const dot: DotInspectorDot = {
     dotIdx: 0,
     dotTotal: 1,
@@ -916,7 +959,7 @@ export function buildSinglePointInspectorState(opts: {
     plotTitle,
     dots: [dot],
     activeDotIdx: 0,
-    loading: loadingPerf,
-    loadError: needsPerfPayload ? loadError : null,
+    loading: loadingDetails,
+    loadError: needsPayload ? loadError : null,
   }
 }

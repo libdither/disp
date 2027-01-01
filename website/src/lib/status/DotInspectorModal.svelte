@@ -94,6 +94,7 @@
   let activeRepoPath = $state<string>('')
   let copied = $state(false)
   let projection = $state<string | null>(null)
+  let codeRetryNonce = $state(0)
   let loadSeq = 0
 
   onMount(() => {
@@ -149,6 +150,7 @@
   $effect(() => {
     const m = modal
     const item = activeCodeItem
+    void codeRetryNonce
     if (!m || !item) {
       loadSeq++
       loaded = null
@@ -520,11 +522,14 @@
             {:else if loaded?.error}
               <div class="state-box mono muted">
                 <p>{loaded.error}</p>
-                {#if activeCodeItem.codeUrl}
-                  <a class="act-btn" href={activeCodeItem.codeUrl} target="_blank" rel="noreferrer">
-                    Open original source
-                  </a>
-                {/if}
+                <div class="code-actions">
+                  <button type="button" class="act-btn" onclick={() => (codeRetryNonce++)}>Retry</button>
+                  {#if activeCodeItem.codeUrl}
+                    <a class="act-btn" href={activeCodeItem.codeUrl} target="_blank" rel="noreferrer">
+                      Open original source
+                    </a>
+                  {/if}
+                </div>
               </div>
             {:else if loaded?.code}
               <div class="code-meta mono muted">

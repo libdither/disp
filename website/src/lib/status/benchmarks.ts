@@ -235,6 +235,7 @@ export type FrontierKey = 'ps' | 'psWarm' | 'pa' | 'paWarm' | 'ss' | 'ssWarm' | 
 
 export interface LangFrontierDetails {
   picks: FrontierTaskPick[]
+  compilePickIdx?: number[]
   frontiers: Partial<Record<FrontierKey, FrontierDotDetail[]>>
 }
 

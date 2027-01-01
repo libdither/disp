@@ -20,6 +20,7 @@
     buildSingleBenchmarkInspectorState,
     buildSinglePointInspectorState,
     loadFrontierDetails,
+    singlePointNeedsFrontierDetails,
   } from '$lib/status/dot-inspector-data'
   import { computeCurvedPlotLayout, smoothCurvePath } from '$lib/status/curved-labels'
   import DispLedgerSection, { type LedgerTab } from '$lib/status/DispLedgerSection.svelte'
@@ -43,7 +44,6 @@
     DEFAULT_X_SET,
     DEFAULT_Y_SET,
     METRIC_DEFS,
-    PERF_Y_SET,
     applyZoomWindow,
     autoFitDomain,
     buildAxisSpec,
@@ -1483,11 +1483,9 @@
   function openDotInspector(lang: HvLangRow, dotIdx: number) {
     pinLanguage(lang.id)
     inspectedDot = { langId: lang.id, dotIdx }
-    const needsPerfFrontier =
-      !activeBenchmark &&
-      (Boolean(paretoPair.kind) ||
-        ((sameMetricSet(chartY, PERF_Y_SET) || sameMetricSet(chartX, PERF_Y_SET)) && lang.d1?.bestPerf != null))
-    if (needsPerfFrontier && !frontierDetails) {
+    const needsFrontier =
+      !activeBenchmark && (Boolean(paretoPair.kind) || singlePointNeedsFrontierDetails(lang, chartX, chartY))
+    if (needsFrontier && !frontierDetails) {
       ensureFrontierDetailsLoaded()
     }
   }
