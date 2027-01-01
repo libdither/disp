@@ -1,0 +1,51 @@
+{
+  "case_id": "spectralnorm:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.35,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 144,
+      "summary": "At N=134217728 with 16 workers, the last N times T product is 2^31 before division. The signed 32-bit partition arithmetic can invalidate row ownership despite the 64-bit denominator recurrence."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "Four independent sums and direct divisions change rounding. With sequential final dot products a binary64 model at N=8 gives 1.270046305854077 versus the oracle's 1.2700463058540765. Both print 1.270046306."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 146,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves some destination rows uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 109,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "The four-column recurrence and scalar tail cover all entries for ordinary N. Each phase joins before the next, but signed partition products overflow for large allocated vectors and failed launches can leave output rows undefined.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "48937e4209c15de7d3ecfa84175563f82067cc1531ac1bc466ac69e2a371e3cf",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

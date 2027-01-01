@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:nim:nim:opt:tuned:fast",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 67,
+      "summary": "`parseInt(paramStr(1))` raises `ValueError` on an explicit empty argument `\"\"` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Unrolls all 10 pairwise interactions in exact oracle order on a local fixed-size stack array with `--passC:-ffp-contract=off`, followed by all 5 position updates and 64-bit step counting (`N=0` safe). Uses no unsafe/SIMD/threading constructs, so `[]` badges are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "db10830389c651d26e8526dc2c0d60d47dcc5d3993ea424652370ca07a05bfc6",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

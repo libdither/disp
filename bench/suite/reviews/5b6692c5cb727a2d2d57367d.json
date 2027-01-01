@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:php:php:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 47,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if ($runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Incremental integer denominator recurrence and 4x unrolled sequential summation preserve exact oracle IEEE-754 order across all N >= 1, with proper trim-aware CLI default parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "eac598f2833e5012a3414bd91afc0c580854c6a1e433e1372186e8267708d764",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

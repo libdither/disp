@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.24,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.24,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 23,
+      "summary": "At N=30 the stretch tree needs 4,294,967,295 entries. Math.toIntExact throws on this length before creating the IntArray.",
+      "category": "edge_cases",
+      "severity": "low"
+    }
+  ],
+  "rationale": "Each reset rebuilds the active subtree, zeroes leaves and leaves the retained tree untouched. The arena badge matches the pooled child indices and the check walks actual links. Large stretch trees exceed the array index range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "e19a21ad1effb6e746203910651e421e9597fcb3f82e5b3f9575ebe529125808",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

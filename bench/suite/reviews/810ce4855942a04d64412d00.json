@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:fsharp:fsharp:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "`int args[0]` throws on blank `argv[1]` instead of defaulting to 200."
+    }
+  ],
+  "rationale": "Tail-recursive 50-check `inside` matches the oracle's exact non-contracted IEEE-754 f64 arithmetic, packs MSB-first bits into zero-initialized row buffers, and writes exact ASCII PBM P4 headers and binary rows.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "6b194e4c4396d33bed488117cf33a47814d476702e0a65d429525ce6d18885da",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

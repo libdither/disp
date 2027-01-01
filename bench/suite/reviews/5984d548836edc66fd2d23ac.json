@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:nim:nim:opt:tuned:par",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.015,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "`addr image[0]` indexes an empty string if `n == 0` is passed (outside the spec's `N >= 1` contract), raising `IndexDefect` (or UB under `-d:danger`)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 28,
+      "summary": "`parseInt(paramStr(1))` raises `ValueError` on an explicit empty argument `\"\"` instead of defaulting to 200."
+    }
+  ],
+  "rationale": "Uses exact scalar IEEE-754 Mandelbrot math with `--passC:-ffp-contract=off`, spawns up to `min(n, 6)` threads operating on strictly disjoint rows and byte ranges in zero-initialized `image`, joins all threads before binary `stdout.write(image)`, and declares accurate `[\"par\", \"unsafe\"]` badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "7b7c83ab2f408bbf48a282b88b8e8da63d92ac0d8bfa664803f384e2040f2141",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

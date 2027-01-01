@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.065,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.065,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 50,
+      "summary": "For N=5*2^60, 8N wraps to -2^63 before the period cap and all three section counts wrap negative. The requested output is far beyond ordinary storage limits.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The lookup tables agree for every seed and the measured period is 139968. Starting the last section at 3N and taking at most one period works even when 8N is smaller than the period. Long section counts, padded copies and line-aligned chunks preserve final partial lines.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "430045296d32b1f593ab8fe5d3be8015ac3c8024427e69da23b30137ab7d3e86",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

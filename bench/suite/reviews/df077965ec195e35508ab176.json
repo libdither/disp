@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] yields wrong/negative n (running 0 steps)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 67,
+      "summary": "BenchF64.ToFixed9 uses .NET F9 formatting (round-half-away-from-zero) rather than Python's round-half-to-even, which can differ by 1 ULP only on an exact 10th-digit decimal midpoint."
+    }
+  ],
+  "rationale": "All 35 precomputed solar-system initial values are bit-exact with oracle initial_bodies(), loop fusion updates body i's position only after all pairs (i, j>i) finish reading it, and every BenchF64 expression preserves exact oracle FP evaluation order.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "dbf0fac91186cd3d7cd49f0ee8727d588e8909e1e5e4195d1791aab5321d01b9",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

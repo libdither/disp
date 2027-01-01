@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:typescript:tsc_node:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 41,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Exact CLBG permutation schedule and prefix-flip loop with trim-aware CLI parsing; verified byte-exact against the oracle on N=1..7, empty, padded, and omitted arguments.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "c182fb3e8fc247c927c483abb77c58c94ab94652a58592ac23cd80aff314a915",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

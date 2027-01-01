@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:kotlin:kotlinc:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "`out.newLine()` emits `System.lineSeparator()` (`\\n` on Linux, `\\r\\n` on Windows), whereas `out.appendLine` (lines 20/22/24) always emits `\\n`; exact on Linux, mixed line endings on Windows."
+    }
+  ],
+  "rationale": "Exact ALU/IUB/Homo sapiens constants, 64-bit `Long` sequence lengths, continuous LCG seed, `runningReduce(Double::plus)` verified identical to the oracle across all 139,968 states, and explicit `out.flush()`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "54631f35e92c4045d335b02c18c579057f7ee0c15f24582bc2b0e0f6edc43c0f",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

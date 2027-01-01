@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 43,
+      "summary": "ECMAScript Number.prototype.toFixed rounds half-away-from-zero rather than round-half-to-even on exact 10th-digit decimal ties."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 52,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Incremental denominator recurrence and 4x unrolled sequential summation preserve exact oracle IEEE-754 accumulation order across all N >= 1 and passed all differential tests with zero diffs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "4b90021fef7999ecc1c81ba7d5a44e463efd718cfcd00a48713173188f1f5100",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

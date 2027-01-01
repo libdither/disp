@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 72,
+      "summary": "Accumulates all 240 KiB chunks in `chunks` list in memory until iteration completion (~10.17*N RAM at very large N)."
+    }
+  ],
+  "rationale": "Uses exact 139,968 LCG full-period caching with oracle-exact LUTs, 64-bit `Long` offsets/counts, explicit UTF-8 ASCII header bytes and `10` LF terminators, and handles N=0, small N, and period-crossing N accurately.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "430045296d32b1f593ab8fe5d3be8015ac3c8024427e69da23b30137ab7d3e86",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

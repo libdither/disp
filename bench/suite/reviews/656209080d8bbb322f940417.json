@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:nim:nim:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 21,
+      "summary": "`addr u[0]` and `addr v[0]` (lines 21-22) index empty sequences if `n == 0` is passed (outside the spec's positive-`N` contract), and empty `argv[1]` `\"\"` raises `ValueError` on line 13."
+    }
+  ],
+  "rationale": "Fused `apply` computes `A^T(A src)` row-by-row in the exact same floating-point summation order as the oracle with `--passC:-ffp-contract=off`, 64-bit triangular indices, and disjoint `u`/`v` buffers kept live across all iterations. Badges `[\"unsafe\"]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "4d71e04e977e82338c8586fc1cdfc9f884f992549db3061ec3102c45fb6f33e4",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

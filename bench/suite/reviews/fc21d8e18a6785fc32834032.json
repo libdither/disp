@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:elixir:elixir:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The expression computes x[j]/d instead of (1.0/d)*x[j]. At N=11 the modeled norm is 1.1221938061651016 versus 1.1221938061651013, with the same nine decimals."
+    }
+  ],
+  "rationale": "The triangular index uses j on the transposed pass, and the reductions preserve row and final dot order. Direct division changes the unformatted value even on small inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "551cf9c8f7c6c683ea63783804413d007aada57a8329da2a1009d2dc393ba9eb",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

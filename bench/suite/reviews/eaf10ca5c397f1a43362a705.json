@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.35,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.34,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "The digit loop treats a leading + as -5. The oracle accepts +1, but this parses it as -49."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 18,
+      "summary": "At N=131072 size*stride is 2^31, too large for one byte array on the C# backend."
+    }
+  ],
+  "rationale": "The interior tests are the cardioid and period-two bulb inequalities. Remaining pixels use the oracle update order and correct low-bit padding. The parser and whole-image allocation limit coverage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "644ae6de809f6620d8fb9f949450208dd4800a3f0037fb68238d7da17c50aed6",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

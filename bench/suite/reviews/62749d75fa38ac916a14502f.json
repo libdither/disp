@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:commonlisp:sbcl:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 4,
+      "summary": "Computes u[j] / d instead of the oracle's (1.0 / d) * u[j], differing by up to 1 ULP per term (well within 9-decimal output precision)."
+    }
+  ],
+  "rationale": "Incremental denominator recurrence matches A(i,j) and A^T(i,j) exactly with arbitrary-precision integers under safety 1. Single-rounding u[j]/d stays within ~1e-15 of the oracle and matches all 9 formatted decimal digits.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "cd2986cda0e4bf5acf91d87bc60c8a23d64c2f81a2f23666367529be66d0dea7",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

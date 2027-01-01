@@ -1,0 +1,39 @@
+{
+  "case_id": "lru:lean4:lean:verified:verified",
+  "p_defect": 0.39,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.39
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 61,
+      "summary": "The cache fields bound indices but permit stale positions, duplicate slots and cycles. The get and put theorems prove local effects without showing that all reachable states represent an ordered map or that putEvict removes exactly its oldest key."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 513,
+      "summary": "finalHashGo stops on a sentinel or after size steps. No theorem proves that it visits each live entry once in MRU order. runLru_size_le proves only capacity, leaving the statistics and final hash unproved."
+    }
+  ],
+  "rationale": "runSteps calls the proved get and put directly, including the O(1) array updates, with checked indexing and structural recursion. I found no sorry, axiom, unsafe or partial escape and no runtime discrepancy in the state updates, masking or formatting. The remaining gap is a global recency invariant and its connection to the output.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "backend": "lean",
+  "profile": "verified",
+  "track": "verified",
+  "task": "lru",
+  "source_sha256": "602f2600d81d5c01655daa11d1dce4a6f5aad9f9e4a20ee5551471c208263b1c",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198"
+}

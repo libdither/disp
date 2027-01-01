@@ -1,0 +1,17 @@
+(defun mul (n u out tr)
+  (dotimes (i n out)
+    (let ((s 0.0d0) (d (+ (ash (* i (1+ i)) -1) (if tr 1 (1+ i)))) (st (+ i (if tr 2 1))))
+      (dotimes (j n) (incf s (/ (aref u j) d)) (incf d st) (incf st))
+      (setf (aref out i) s))))
+
+(let* ((a (second sb-ext:*posix-argv*)) (n (if a (parse-integer a) 100))
+       (u (make-array n :initial-element 1.0d0))
+       (v (make-array n :initial-element 0.0d0))
+       (tmp (make-array n :initial-element 0.0d0)))
+  (dotimes (k 10)
+    (declare (ignore k))
+    (mul n (mul n u tmp nil) v t)
+    (mul n (mul n v tmp nil) u t))
+  (format t "~,9f~%"
+          (sqrt (/ (loop for i below n sum (* (aref u i) (aref v i)))
+                   (loop for i below n sum (* (aref v i) (aref v i)))))))

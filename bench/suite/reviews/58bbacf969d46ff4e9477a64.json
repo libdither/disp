@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:php:php:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Copying the working permutation isolates flips from enumeration. Shifting the head and inserting it at r rotates the prefix, and counters carry after r+1 rotations. N=1 and 2 produce the specified lines.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "98337d1a3216aaa95d45391ea1302ca31601af300e55db6403720dd7dd5b0d50",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

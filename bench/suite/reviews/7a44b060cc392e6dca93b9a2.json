@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:odin:odin:opt:tuned:compact",
+  "p_defect": 0.998,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.04,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.998,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 13,
+      "summary": "N=33 immediately indexes past the 32-element permutation and count arrays, causing a bounds failure in this profile."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "Digit accumulation also subtracts the ASCII zero from a leading plus sign. The oracle accepts +2 but this parser produces a negative n, so r starting at 1 cannot reach n."
+    }
+  ],
+  "rationale": "The rotation and sign logic handle one and two elements correctly. The fixed array bound is enforced before any slow factorial work could make the input impractical.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "439eb1184cdc43ae2a610d739dfd72ce0a9733aaee023c910e70c41eeca71080",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

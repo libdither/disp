@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.32,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "The digit loop treats a leading + as -5. The oracle accepts +1, but this parses it as -49 before array allocation."
+    }
+  ],
+  "rationale": "The triangular denominator is computed with mathematical integers before reciprocal multiplication, and transposition changes only the row term. All forty products and the final reductions follow the oracle. The numeric argument loop assumes unsigned digits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "56554f9bcbeaca1949475e80d967fd176eeea1ee7d13fa10c3d5f199c3b9aa76",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

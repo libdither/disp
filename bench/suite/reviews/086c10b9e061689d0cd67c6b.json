@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.39,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.1,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.23,
+    "edge_cases": 0.39,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 46,
+      "summary": "Header scanning stops only at LF. For the bytes >h\\rAC\\r the program echoes the whole input as a header, while the oracle emits >h\\rGT\\n. CRLF works."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 41,
+      "summary": "The single Unbounded_String is limited by Natural length. A generated stream from N=220000000 exceeds the signed 32-bit limit."
+    }
+  ],
+  "rationale": "Empty input and empty records produce no spurious sequence line, and CRLF headers remain verbatim. The reverse traversal and case mappings agree, but a lone CR fails to separate records and the entire file must fit a Natural.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "f074f8d8696d9fe06f4fd9523164434dbb0dce26e9dc18fc811a0d76724b0e87",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

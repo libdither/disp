@@ -1,0 +1,45 @@
+{
+  "case_id": "binarytrees:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.08,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 93,
+      "summary": "Arena sizes ishft(1, n + 2) (line 93), ishft(1, j%depth + 1) (line 38), and node index arrays l/r/top use 32-bit signed integer, overflowing at n >= 29 (negative allocation size / signed overflow UB)."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 112,
+      "summary": "pthread_create return code rc is ignored, risking pthread_join (line 118) on uninitialized threads(t) and lost iterations if thread creation fails. sysconf(84_c_int) (line 91) also hardcodes Linux _SC_NPROCESSORS_ONLN."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 88,
+      "summary": "List-directed read(arg, *) n aborts on an explicit empty argv[1] instead of falling back to 10."
+    }
+  ],
+  "rationale": "Builds and recursively checks real flat-arena binary trees per thread, keeps long-lived ll/lr alive across the depth loop, synchronizes disjoint jobs(t) via pthreads (Tier 5 ASan+UBSan clean), and carries accurate [par, arena, unsafe] badges. Main risks are 32-bit signed integer arena-size/index overflow at n >= 29 and unchecked pthread_create failure.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "c66497e9b80b121ac0872ce3c637cf51f4fa83d049f49c6b37be22ae21dbc1c9",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

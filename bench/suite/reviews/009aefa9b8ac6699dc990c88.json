@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.32,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "The digit loop treats a leading + as -5. The oracle accepts +2, but this parses it as -48 before allocating p."
+    }
+  ],
+  "rationale": "Reversal swaps exactly the mirrored pairs and sign alternates even on zero flips. The carry resets the old count before advancing r. The argument conversion can produce a negative array length.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "10a94afb0b941d2640e190afbd36ac6774796333307370f19e54d2df15bf5472",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

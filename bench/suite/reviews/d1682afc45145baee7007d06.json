@@ -1,0 +1,26 @@
+{
+  "case_id": "nbody:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.022,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.012,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "SoA 5-body implementation matches the oracle constants, momentum offset, pairwise kick order, drift, and energy formula bit-for-bit. Fixed-size 5-element double-float arrays and (safety 0) declarations are sound for all N >= 0 within fixnum range.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "1ff3f7f82915dc098865f58c192aceca7ad92e1f82a1c012afcf2b48968a737a",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

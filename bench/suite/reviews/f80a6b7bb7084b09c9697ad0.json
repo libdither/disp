@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "`(ARGV[0]? || \"100\").to_i` raises `ArgumentError` on an explicit empty string `\"\"` instead of defaulting to 100."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "Crystal `opt` build flags do not explicitly disable FMA contraction (`-fp-contract=off`), though `s = i.to_i64 + j` properly avoids `Int32` index overflow."
+    }
+  ],
+  "rationale": "Uses 64-bit `s = i.to_i64 + j` to prevent triangular-index overflow, preserves exact oracle matrix-vector summation order, and runs 20 fused `v, u = u, A^T(A u)` steps yielding the exact same `(u, v)` vectors as 10 alternating pairs. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "c292b84951d3ba0f6b7a3a024ae9c503925ccde0e00f955075c2fd33e70927ac",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

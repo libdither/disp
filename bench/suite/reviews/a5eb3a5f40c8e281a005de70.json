@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:typescript:tsc_node:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "ECMAScript Number.prototype.toFixed rounds half-away-from-zero rather than Python's round-half-to-even, which can differ by 1 ULP only on an exact 10th-digit decimal tie."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 58,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "All 35 precomputed solar-system constants are bit-exact with the oracle, fused position updates preserve exact IEEE-754 evaluation order, and differential tests passed with zero diffs across N=0, 1, 17, 1000, empty, padded, and omitted args.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "a40308bf9085d1ee84b1a4ca308aca95320a08d4fd51fde7c3460a5b829796a1",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

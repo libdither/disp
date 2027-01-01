@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.996,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.996,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 44,
+      "summary": "At N=429496730, 5*N is 2147483650, exceeding the signed 32-bit section length. A checked Natural cannot pass that count to Emit."
+    }
+  ],
+  "rationale": "The ALU bytes, cumulative probabilities, shared seed and partial last lines agree. The third section can exceed Natural even while N and both earlier section lengths are representable.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "2df1cb42454c48ac93d57a50fc29d2301e32754b120f652d0bd995fec7e54605",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:php:php:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if ($runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Direct strpos/strcspn header scanner with explicit CR/LF lookbehind and guarded chunk_split matches the oracle across empty input, CRLF, lone CR, consecutive headers, headers without trailing newlines, and mid-line '>'.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "d29fc9a8624f38ee579badf6eba8af336ac90833b18e44b8837181c115b909ab",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

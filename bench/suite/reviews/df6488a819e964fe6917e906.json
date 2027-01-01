@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Both lookup tables use the oracle\u2019s two threshold corrections and cover the full generator modulus. Ten groups of six successive states supply each complete line, the scalar tail returns the final seed and the extended repeat buffer covers wraparound.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "049e16dcb7dbc59b559a034e989d1c9b7a0c84a2824e9719f036fdaedbcaf89f",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

@@ -1,0 +1,51 @@
+{
+  "case_id": "fasta:disp:disp:verified:verified",
+  "p_defect": 0.22,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.36
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 325,
+      "summary": "The linear-buffer emitters (`emit_alu` L325, `emit_rand` L343, `fill_fasta` L361) use unchecked `::` annotations, leaving section lengths (`2N`, `3N`, `5N`), header emission, ALU wrap-around, and buffer non-overlap with the ALU scratch region at `alu_off` (L362) unverified by the kernel."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 256,
+      "summary": "`cert_lcg_bound` proves `lcg_next(seed) < 139968` only by splitting on the clamping guard in `lcg_next` (L211-214); it does not prove that the Barrett reduction `lcg_raw` (L202) equals `(seed * 3877 + 29573) % 139968` across all `0..139967` (only 2 concrete steps are checked on L263-268)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 238,
+      "summary": "`fasta_buf_words` (L238) is kernel-checked only for totality (`U64 -> U64`), with no theorem proving that `8 * fasta_buf_words(n)` covers the ALU scratch region (`alu_off + 287`) or that output writes stay below `alu_off`; similarly `pick_iub`/`pick_hs` thresholds are checked only for IUPAC membership, not probability-table equivalence."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "`main.disp` checks `args.is_nil` but not `args.head.is_nil` or whitespace, so an empty `argv[1] = \"\"` parses as `n = 0` instead of defaulting to `1000`."
+    }
+  ],
+  "rationale": "Runtime semantics are exact: the Barrett-reduced LCG and all 19 IUB/Homo-sapiens thresholds match the reference oracle across all 139,968 PRNG states, 60-column wrapping matches at multiples of 60 and `N = 0`, and `fasta_buf_words` plus `alu_off` leave ample non-overlapping headroom. Kernel-checked helpers (`lcg_next`, `pick_iub`, `pick_hs`, `col_next_u64`, `fasta_buf_words`) are directly executed at runtime, but `emit_alu`/`emit_rand`/`fill_fasta` remain unchecked (`::`) and Barrett modulo equivalence is only checked on two concrete seeds.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "fasta",
+  "source_sha256": "75bdb4788e0e0ddcf901a3b482eb35a5f69459b608c64b0e63203bb7e833e615",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

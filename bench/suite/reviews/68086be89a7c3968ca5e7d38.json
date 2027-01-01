@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:commonlisp:sbcl:opt:tuned:par",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.32,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.004,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 20,
+      "summary": "Four direct quotients are summed before adding acc. At N=10 this order models a result of 1.1219578006261832 versus the oracle\u2019s 1.1219578006261837, both printing 1.121957801."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 10,
+      "summary": "The product i(i+1) is asserted to fit before shifting. At N=3,000,000,000 the last worker starts at i=2,250,000,000, already beyond the 64-bit SBCL product bound if the three large arrays fit."
+    }
+  ],
+  "rationale": "The workers have disjoint rows and each dispatch waits for all four semaphore signals before reusing arrays. Both badges are justified. Grouped division changes rounding, and the unchecked triangular product has a finite range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "1ec03c474750164f490ac72e31b1b5d8347844704b5580856b21ca5ff4245636",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

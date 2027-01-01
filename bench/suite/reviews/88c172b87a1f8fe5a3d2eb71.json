@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:php:php:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 34,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if ($runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Exact scalar IEEE-754 f64 Mandelbrot iteration and MSB-first PBM bit packing with zero-padded trailing bits and trim-aware CLI default parsing; clean across all N >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "0bfc1d0cb2fbf94fba026b62a83fbd90dd9235ae6246bbcf680015cd897bf40b",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

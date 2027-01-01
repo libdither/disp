@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:fsharp:fsharp:opt:tuned:par",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 70,
+      "summary": "Interpolated string `$\"{sum}\\nPfannkuchen({n}) = {best}\\n\"` uses `CurrentCulture` rather than `InvariantCulture`, so under locales with a non-ASCII minus sign (e.g. `sv-SE`) a negative `sum` would emit U+2212 instead of ASCII `-`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "`int args[0]` throws on blank `argv[1]` instead of defaulting to 7."
+    }
+  ],
+  "rationale": "Uses `Array.Parallel.init n (block n)` where each task owns completely private `p`, `count`, and `work` arrays and returns `(sum, best)` with zero shared mutable state and deterministic `int64` reduction. Exact CLBG parity for all N >= 1 including N=1 and N=2, and accurate `par` badge.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "4a3765db4f4a8a10479f555965a2e830349ca9400b7902524bdc23d368c59523",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

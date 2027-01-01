@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.13,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.13,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 136,
+      "summary": "At N=2^61 the first section length 2N exceeds the 64-bit SBCL fixnum range before any sequence output. The safety-0 callee assumes a fixnum length, and 5N requires N \u2264 floor((2^62\u22121)/5) for all sections."
+    }
+  ],
+  "rationale": "The table builder applies both boundary corrections and carries the seed through the unrolled blocks and tail. Buffer checks reserve a full line plus LF and the unsafe badge is present. The size declarations still need a bound on N.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "0a5fd1488fad06a4273c144fdf08b60befc028de79cc066d9e426e3d86c412dd",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

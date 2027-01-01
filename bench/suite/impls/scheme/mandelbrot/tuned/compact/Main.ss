@@ -1,0 +1,21 @@
+(import (chezscheme))
+
+(let* ((a (cdr (command-line)))
+       (n (if (null? a) 200 (string->number (car a))))
+       (s (/ 2.0 n))
+       (out (standard-output-port)))
+  (put-bytevector out (string->utf8 (format "P4\n~a ~a\n" n n)))
+  (do ((y 0 (+ y 1))) ((= y n))
+    (let ((ci (- (* y s) 1.0)) (b 0) (k 0))
+      (do ((x 0 (+ x 1))) ((= x n))
+        (let ((cr (- (* x s) 1.5)))
+          (let ((bit (let loop ((i 0) (zr cr) (zi ci))
+                       (if (= i 50) 1
+                           (let ((tr (* zr zr)) (ti (* zi zi)))
+                             (if (> (+ tr ti) 4.0) 0
+                                 (loop (+ i 1) (+ (- tr ti) cr) (+ (* 2.0 zr zi) ci))))))))
+            (set! b (+ (* b 2) bit))
+            (set! k (+ k 1))
+            (when (= k 8) (put-u8 out b) (set! b 0) (set! k 0)))))
+      (when (> k 0) (put-u8 out (ash b (- 8 k))))))
+  (flush-output-port out))

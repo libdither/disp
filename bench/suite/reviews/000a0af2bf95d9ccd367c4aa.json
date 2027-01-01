@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] yields negative n and crashes buffer allocation on line 22."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 22,
+      "summary": "Whole-output single byte[] buffer caps N at ~195M due to .NET 32-bit array length limits (and uses unchecked 64-bit I arithmetic under --no-verify)."
+    }
+  ],
+  "rationale": "139968-entry byte lookup table matches the oracle probability thresholds identically, 60-byte line chunking handles N=0 and non-multiples of 60 cleanly, and LCG arithmetic stays well within 64-bit I. Minor limits are the untrimmed CLI parser and whole-output buffer cap.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "a72a85faecd47d9b7c4ca37c0fa42a8f636e8f90653c1d0efcd62d2dc44a0b48",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

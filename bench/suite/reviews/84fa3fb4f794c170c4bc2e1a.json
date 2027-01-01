@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.12,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "The loop variable advances to 51 only after all 50 tests succeed. The byte is written and reset at every eighth pixel or row end, including N=1, without a whole-image size product.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "21bd217c105fc48096dcc0ef3ec42e50ab2f641aab1a44292cc5aef7043c217b",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

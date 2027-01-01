@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.029,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.026,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 63,
+      "summary": "5*N traps above N=1,844,674,407,370,955,161. For a count near Int.max, start+60 on line 28 can also overflow before the minimum is taken."
+    }
+  ],
+  "rationale": "The lookup tables use the oracle comparison and cover all seed indices, and the inout seed is carried across both random sections. Each buffer flush is aligned to 61-byte lines and the byte writer handles partial writes and interruption. The arithmetic boundary requires output beyond signed 64-bit lengths.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "37ba1a4d614f17635e7107aad8a41045f7cefb2131ddd5539a3c75640e3bc13f",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

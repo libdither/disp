@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "LUT fill relies on `total >= 1.0` without explicitly clamping the final base to `table.count`; verified exact for both CLBG probability tables (all 139,968 slots filled)."
+    }
+  ],
+  "rationale": "Precomputes an oracle-exact 139,968-byte LUT, buffers 60-byte lines into a strictly bounded `61 * 1024`-byte array, and writes all headers and sequences consistently via `Glibc.write` with proper short-write and `EINTR` handling. Badges `[\"unsafe\"]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "37ba1a4d614f17635e7107aad8a41045f7cefb2131ddd5539a3c75640e3bc13f",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

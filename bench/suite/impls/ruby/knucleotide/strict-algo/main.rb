@@ -34,7 +34,7 @@ def extract_three(data)
     pos = idx + 1
   end
 
-  return [] if start == -1 || start >= len
+  return "".b if start == -1 || start >= len
 
   end_idx = len
   scan = start
@@ -54,7 +54,7 @@ def extract_three(data)
     scan = idx + 1
   end
 
-  seq = []
+  seq = String.new("", capacity: end_idx - start, encoding: Encoding::BINARY)
   i = start
   bmap = BASE_MAP
   while i < end_idx
@@ -77,7 +77,7 @@ def pack_pattern(pat)
 end
 
 def count_kmer(seq, k, target)
-  n = seq.length
+  n = seq.bytesize
   return 0 if n < k
 
   mask = (1 << (2 * k)) - 1
@@ -85,13 +85,13 @@ def count_kmer(seq, k, target)
   i = 0
   k1 = k - 1
   while i < k1
-    key = (key << 2) | seq[i]
+    key = (key << 2) | seq.getbyte(i)
     i += 1
   end
 
   counts = Hash.new(0)
   while i < n
-    key = ((key << 2) & mask) | seq[i]
+    key = ((key << 2) & mask) | seq.getbyte(i)
     counts[key] += 1
     i += 1
   end
@@ -105,16 +105,16 @@ end
 
 def solve(data)
   seq = extract_three(data)
-  n = seq.length
+  n = seq.bytesize
 
   c1 = [0, 0, 0, 0]
   c2 = Array.new(16, 0)
   if n > 0
-    prev = seq[0]
+    prev = seq.getbyte(0)
     c1[prev] = 1
     i = 1
     while i < n
-      cur = seq[i]
+      cur = seq.getbyte(i)
       c1[cur] += 1
       c2[(prev << 2) | cur] += 1
       prev = cur

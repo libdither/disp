@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:perl:perl:opt:tuned:compact",
+  "p_defect": 0.997,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.997,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 6,
+      "summary": "For 007 the PBM header contains 007 007 instead of 7 7. The pixel bytes agree."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 4,
+      "summary": "An explicit empty argument bypasses the default and causes division by zero on line 5. The oracle uses 200."
+    }
+  ],
+  "rationale": "The 50 escape checks and MSB-first pack agree with the oracle, including partial rows. Two argument cases fail before or during header production.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "e2b58525f8faac37497901d1c0e645c858b48fda7b12d70a748021c0b1f5a447",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

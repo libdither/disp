@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:ada:gnat:opt:tuned:par",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.3,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.25,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 117,
+      "summary": "At N=134217728 with 16 workers, the last N times T product is 2^31 before division. The signed 32-bit partition arithmetic can invalidate row ownership despite the 64-bit denominator recurrence."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "Four independent sums and direct divisions change rounding. With sequential final dot products a binary64 model at N=8 gives 1.270046305854077 versus the oracle's 1.2700463058540765. Both print 1.270046306."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 119,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves some destination rows uncomputed and join errors also go unchecked."
+    }
+  ],
+  "rationale": "The two denominator recurrences, four-column loop and tail implement the intended rows. Separate worker ranges are sound when partition products fit, but 32-bit arithmetic can overflow before the first multiply starts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "c72fe9bf8a3eb796b00c509e4ce21e27decb0bc2e84f3d4184f158d48dfb0d32",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

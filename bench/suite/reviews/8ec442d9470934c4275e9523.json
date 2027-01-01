@@ -1,0 +1,45 @@
+{
+  "case_id": "binarytrees:disp:disp:verified:verified",
+  "p_defect": 0.86,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.86
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 209,
+      "summary": "The general checksum equivalence requires a homomorphism preserving one and the node step. No proof supplies it for U64.of_nat. Only depths 0 and 4 get concrete equalities, while the closed form at line 178 concerns the Nat checksum."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 233,
+      "summary": "sum_trees_u64, depth_lines and solve_binarytrees use unchecked :: annotations. The iteration count, accumulation and agreement of the separate U64 and Nat depth clamps are outside the checked tree results."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 235,
+      "summary": "At N=60 the depth-4 total is 31 times 2^60, which exceeds U64. The accumulator wraps even though the individual checks fit. This is beyond practical tree sizes."
+    }
+  ],
+  "rationale": "The driver really builds and traverses the checked trees, retains the long-lived tree across the loop and uses the expected depths, tabs and spaces. The executed U64 recurrence is checked, but exact totals for arbitrary depths do not follow from the Nat theorem. There is no local raw declaration, though the driver uses raw library helpers.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "binarytrees",
+  "source_sha256": "455de854079d57fdaa2fbec824f8df004a526b1c861c0239f7b43cae824f0dbb",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

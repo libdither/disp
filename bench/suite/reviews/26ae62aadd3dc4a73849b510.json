@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:crystal:crystal:opt:tuned:par",
+  "p_defect": 0.48,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.28,
+    "memory_ub": 0.36,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.46,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "concurrency_determinism",
+      "severity": "high",
+      "line": 46,
+      "summary": "Spawns `n` raw OS threads via Crystal's internal undocumented `Thread.new` API without `-Dpreview_mt` (`crystal build --threads 2` only configures compiler codegen threads, not runtime multithreading). Concurrent GC allocations (`Slice.new`, `order.dup` on lines 2-4) and shared `Array` writes (`results[rotation] = ...`) execute against Crystal's single-threaded runtime assumptions."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 46,
+      "summary": "Uses Crystal's internal unsafe `Thread` API (listed alongside `to_unsafe`/`pointerof` in Crystal's safety ban) while declaring only `badges = [\"par\"]` without `\"unsafe\"` (unlike Nim and Swift `par` variants)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "`(ARGV[0]? || \"7\").to_i` raises `ArgumentError` on an empty argument string `\"\"` instead of defaulting to 7."
+    }
+  ],
+  "rationale": "The mathematical partitioning into `n` even-length `(n-1)!` rotation blocks (for `n >= 3`) and the in-register `k` flip loop match the oracle exactly with 64-bit checksums. However, spawning raw `Thread.new` OS threads that perform GC allocations without `-Dpreview_mt` relies on an unsupported, non-thread-safe Crystal runtime mode and omits the `unsafe` badge.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "16a7f9c2b586383bdbd8190b48befc0ec2a52cd3402b734b1b9ec89d0f61c36e",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

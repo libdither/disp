@@ -1,154 +1,154 @@
 // Formally verified CLBG `reverse-complement` core module (checked by `core/kernel.disp`, zero `raw`).
+// Kernel-checked (`:`) `comp_byte : Nat -> Nat` and `col_wrap : U64 -> U64` are proved below and
+// directly executed at runtime (`init_lut` builds the 256-byte LUT by calling `comp_byte` over 0..255,
+// and `emit_rev_sec` wraps lines at 60 columns via `col_wrap`).
 open use "lib/surface.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/array.disp"
 
-// ---- Verified DNA/IUPAC complement involution & sequence reversal ----
+let U64 := Tree
+let Buf := Tree
+let Fn1 := U64 -> U64
+let Fn2 := U64 -> U64 -> U64
 
-export Enum.new("DnaBase", <
-	BA : []
-	BT : []
-	BC : []
-	BG : []
->)
-
-comp_dna : DnaBase -> DnaBase := {b} =>
-	match b {
-		BA => DnaBase.BT,
-		BT => DnaBase.BA,
-		BC => DnaBase.BG,
-		BG => DnaBase.BC,
-		_ => b,
-	}
-
-/// Complement on ASCII byte codes (uppercase + lowercase IUPAC + identity fallback).
-let comp_byte := {c} =>
-	if (c == 65 || c == 97) { 84 }
-	else if (c == 84 || c == 116 || c == 85 || c == 117) { 65 }
-	else if (c == 67 || c == 99) { 71 }
-	else if (c == 71 || c == 103) { 67 }
-	else if (c == 77 || c == 109) { 75 }
-	else if (c == 75 || c == 107) { 77 }
-	else if (c == 82 || c == 114) { 89 }
-	else if (c == 89 || c == 121) { 82 }
-	else if (c == 86 || c == 118) { 66 }
-	else if (c == 66 || c == 98) { 86 }
-	else if (c == 72 || c == 104) { 68 }
-	else if (c == 68 || c == 100) { 72 }
-	else if (c == 87 || c == 119) { 87 }
-	else if (c == 83 || c == 115) { 83 }
-	else if (c == 78 || c == 110) { 78 }
-	else { c }
+// ---- Kernel-checked IUPAC ASCII complement (`comp_byte : Nat -> Nat`) & theorems ----
 
 rec add_nat : Nat -> Nat -> Nat := {a, b} =>
 	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
 
-rec nat_len : List(Nat) -> Nat := {xs} =>
-	if (xs.is_nil) { 0 } else { succ(nat_len(xs.tail)) }
+rec sub_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(b)) { a }
+	else if (is_zero(a)) { 0 }
+	else { sub_nat(nat_pred(a), nat_pred(b)) }
 
-rec app_nat : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
-	if (xs.is_nil) { ys } else { cons(xs.head, app_nat(xs.tail, ys)) }
+rec le_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(a)) { true }
+	else if (is_zero(b)) { false }
+	else { le_nat(nat_pred(a), nat_pred(b)) }
 
-rec rev_nat : List(Nat) -> List(Nat) := {xs} =>
-	if (xs.is_nil) { [] } else { app_nat(rev_nat(xs.tail), [xs.head]) }
+rec ge_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(b)) { true }
+	else if (is_zero(a)) { false }
+	else { ge_nat(nat_pred(a), nat_pred(b)) }
 
-rec map_fn : List(Nat) -> (Nat -> Nat) -> List(Nat) := {xs, f} =>
-	if (xs.is_nil) { [] } else { cons(f(xs.head), map_fn(xs.tail, f)) }
+rec lookup_opt : Nat -> List(Pair(Nat, Nat)) -> Pair(Bool, Nat) := {k, tbl} =>
+	if (tbl.is_nil) { (false, 0) }
+	else if (tbl.head.fst == k) { (true, tbl.head.snd) }
+	else { lookup_opt(k, tbl.tail) }
 
-revcomp_with : List(Nat) -> (Nat -> Nat) -> List(Nat) := {xs, f} =>
-	rev_nat(map_fn(xs, f))
+/// IUPAC complement table over uppercase alphabet offsets `0..25` (`A=0, B=1, ..., Z=25`).
+let COMP_OFF : List(Pair(Nat, Nat)) := [
+	(0, 19), (19, 0), (20, 0), (2, 6), (6, 2),
+	(12, 10), (10, 12), (17, 24), (24, 17),
+	(21, 1), (1, 21), (7, 3), (3, 7),
+	(22, 22), (18, 18), (13, 13)
+]
 
-// ---- Kernel-checked formal theorems ----
+let _add_nat := as(Nat -> Nat -> Nat, add_nat)
+let _sub_nat := as(Nat -> Nat -> Nat, sub_nat)
+let _le_nat := as(Nat -> Nat -> Bool, le_nat)
+let _ge_nat := as(Nat -> Nat -> Bool, ge_nat)
+let _lkp := as(Nat -> List(Pair(Nat, Nat)) -> Pair(Bool, Nat), lookup_opt)
 
-/// Complement is a universal involution across all canonical DNA bases (`comp(comp(b)) = b`).
-let T_comp_dna_invol := {b : DnaBase} -> Eq(comp_dna(comp_dna(b)), b)
-cert_comp_dna_invol : T_comp_dna_invol := {b} =>
-	match b {
-		BA => qed,
-		BT => qed,
-		BC => qed,
-		BG => qed,
-		_ => qed,
-	}
+/// Complement on ASCII byte codes (all 15 IUPAC uppercase/lowercase + U/u -> A + identity fallback).
+/// Directly called by `init_lut` over all 256 byte values `0..255`.
+comp_byte : Nat -> Nat := {c} =>
+	if (ge_nat(c, 65) && le_nat(c, 90)) {
+		let r := lookup_opt(sub_nat(c, 65), COMP_OFF)
+		if (r.fst) { add_nat(r.snd, 65) } else { c }
+	} else if (ge_nat(c, 97) && le_nat(c, 122)) {
+		let r := lookup_opt(sub_nat(c, 97), COMP_OFF)
+		if (r.fst) { add_nat(r.snd, 65) } else { c }
+	} else { c }
 
-/// ASCII complement involution on canonical DNA byte codes (`A <-> T`, `C <-> G`).
-let T_comp_byte_A := Eq(comp_byte(comp_byte(65)), 65)
-cert_comp_byte_A : T_comp_byte_A := qed
+/// Involution `comp_byte(comp_byte(c)) = c` for ALL 15 IUPAC uppercase codes (`A,T,C,G,M,K,R,Y,V,B,H,D,W,S,N`).
+let T_comp_invol_ATCG :=
+	Pair(Eq(comp_byte(comp_byte(65)), 65),
+	Pair(Eq(comp_byte(comp_byte(84)), 84),
+	Pair(Eq(comp_byte(comp_byte(67)), 67),
+	     Eq(comp_byte(comp_byte(71)), 71))))
+cert_comp_invol_ATCG : T_comp_invol_ATCG := (qed, (qed, (qed, qed)))
 
-let T_comp_byte_C := Eq(comp_byte(comp_byte(67)), 67)
-cert_comp_byte_C : T_comp_byte_C := qed
+let T_comp_invol_MKRY :=
+	Pair(Eq(comp_byte(comp_byte(77)), 77),
+	Pair(Eq(comp_byte(comp_byte(75)), 75),
+	Pair(Eq(comp_byte(comp_byte(82)), 82),
+	     Eq(comp_byte(comp_byte(89)), 89))))
+cert_comp_invol_MKRY : T_comp_invol_MKRY := (qed, (qed, (qed, qed)))
 
-let T_comp_byte_G := Eq(comp_byte(comp_byte(71)), 71)
-cert_comp_byte_G : T_comp_byte_G := qed
+let T_comp_invol_VBHD :=
+	Pair(Eq(comp_byte(comp_byte(86)), 86),
+	Pair(Eq(comp_byte(comp_byte(66)), 66),
+	Pair(Eq(comp_byte(comp_byte(72)), 72),
+	     Eq(comp_byte(comp_byte(68)), 68))))
+cert_comp_invol_VBHD : T_comp_invol_VBHD := (qed, (qed, (qed, qed)))
 
-let T_comp_byte_T := Eq(comp_byte(comp_byte(84)), 84)
-cert_comp_byte_T : T_comp_byte_T := qed
+let T_comp_invol_WSN :=
+	Pair(Eq(comp_byte(comp_byte(87)), 87),
+	Pair(Eq(comp_byte(comp_byte(83)), 83),
+	     Eq(comp_byte(comp_byte(78)), 78)))
+cert_comp_invol_WSN : T_comp_invol_WSN := (qed, (qed, qed))
 
-/// Lowercase folding matches uppercase (`a/t/u`).
-let T_comp_byte_lower := Pair(Eq(comp_byte(97), comp_byte(65)), Eq(comp_byte(117), comp_byte(84)))
-cert_comp_byte_lower : T_comp_byte_lower := (qed, qed)
+/// RNA uracil folding: `U (85) -> A (65)` and `u (117) -> A (65)`.
+let T_comp_uracil := Pair(Eq(comp_byte(85), 65), Eq(comp_byte(117), 65))
+cert_comp_uracil : T_comp_uracil := (qed, qed)
 
-let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
-rec cert_add_zero_r : T_add_zero_r := {n} =>
-	if (is_zero(n)) { qed } else { cert_add_zero_r(nat_pred(n)) }
+/// Lowercase-to-uppercase folding for ALL 15 IUPAC lowercase codes (`a,t,c,g,m,k,r,y,v,b,h,d,w,s,n`).
+let T_comp_fold_atcg :=
+	Pair(Eq(comp_byte(97), comp_byte(65)),
+	Pair(Eq(comp_byte(116), comp_byte(84)),
+	Pair(Eq(comp_byte(99), comp_byte(67)),
+	     Eq(comp_byte(103), comp_byte(71)))))
+cert_comp_fold_atcg : T_comp_fold_atcg := (qed, (qed, (qed, qed)))
 
-let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
-rec cert_add_succ_r : T_add_succ_r := {a, b} =>
-	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
+let T_comp_fold_mkry :=
+	Pair(Eq(comp_byte(109), comp_byte(77)),
+	Pair(Eq(comp_byte(107), comp_byte(75)),
+	Pair(Eq(comp_byte(114), comp_byte(82)),
+	     Eq(comp_byte(121), comp_byte(89)))))
+cert_comp_fold_mkry : T_comp_fold_mkry := (qed, (qed, (qed, qed)))
 
-let T_app_nil_r := {xs : List(Nat)} -> Eq(app_nat(xs, []), xs)
-rec cert_app_nil_r : T_app_nil_r := {xs} =>
-	if (xs.is_nil) { qed } else { cert_app_nil_r(xs.tail) }
+let T_comp_fold_vbhd :=
+	Pair(Eq(comp_byte(118), comp_byte(86)),
+	Pair(Eq(comp_byte(98), comp_byte(66)),
+	Pair(Eq(comp_byte(104), comp_byte(72)),
+	     Eq(comp_byte(100), comp_byte(68)))))
+cert_comp_fold_vbhd : T_comp_fold_vbhd := (qed, (qed, (qed, qed)))
 
-let T_app_assoc := {xs : List(Nat), ys : List(Nat), zs : List(Nat)} ->
-	Eq(app_nat(app_nat(xs, ys), zs), app_nat(xs, app_nat(ys, zs)))
-rec cert_app_assoc : T_app_assoc := {xs, ys, zs} =>
-	if (xs.is_nil) { qed } else { cert_app_assoc(xs.tail, ys, zs) }
+let T_comp_fold_wsn :=
+	Pair(Eq(comp_byte(119), comp_byte(87)),
+	Pair(Eq(comp_byte(115), comp_byte(83)),
+	     Eq(comp_byte(110), comp_byte(78))))
+cert_comp_fold_wsn : T_comp_fold_wsn := (qed, (qed, qed))
 
-let T_app_len := {xs : List(Nat), ys : List(Nat)} ->
-	Eq(nat_len(app_nat(xs, ys)), add_nat(nat_len(xs), nat_len(ys)))
-rec cert_app_len : T_app_len := {xs, ys} =>
-	if (xs.is_nil) { qed } else { cert_app_len(xs.tail, ys) }
+/// Non-IUPAC lowercase letters (`e,f,i,j,l,o,p,q,x,z`) pass through unchanged (`comp_byte(c) = c`).
+let T_comp_non_iupac_efijl :=
+	Pair(Eq(comp_byte(101), 101),
+	Pair(Eq(comp_byte(102), 102),
+	Pair(Eq(comp_byte(105), 105),
+	Pair(Eq(comp_byte(106), 106),
+	     Eq(comp_byte(108), 108)))))
+cert_comp_non_iupac_efijl : T_comp_non_iupac_efijl := (qed, (qed, (qed, (qed, qed))))
 
-let T_rev_len := {xs : List(Nat)} -> Eq(nat_len(rev_nat(xs)), nat_len(xs))
-rec cert_rev_len : T_rev_len := {xs} =>
-	if (xs.is_nil) { qed }
-	else {
-		let r := rev_nat(xs.tail)
-		seq(cert_app_len(r, [xs.head]),
-			seq(cert_add_succ_r(nat_len(r), 0),
-				seq(cert_add_zero_r(nat_len(r)),
-					seq(cert_rev_len(xs.tail), qed))))
-	}
+let T_comp_non_iupac_opqxz :=
+	Pair(Eq(comp_byte(111), 111),
+	Pair(Eq(comp_byte(112), 112),
+	Pair(Eq(comp_byte(113), 113),
+	Pair(Eq(comp_byte(120), 120),
+	     Eq(comp_byte(122), 122)))))
+cert_comp_non_iupac_opqxz : T_comp_non_iupac_opqxz := (qed, (qed, (qed, (qed, qed))))
 
-let T_rev_app := {xs : List(Nat), ys : List(Nat)} ->
-	Eq(rev_nat(app_nat(xs, ys)), app_nat(rev_nat(ys), rev_nat(xs)))
-rec cert_rev_app : T_rev_app := {xs, ys} =>
-	if (xs.is_nil) { seq(cert_app_nil_r(rev_nat(ys)), qed) }
-	else {
-		seq(cert_rev_app(xs.tail, ys),
-			seq(cert_app_assoc(rev_nat(ys), rev_nat(xs.tail), [xs.head]), qed))
-	}
+// ---- Kernel-checked 60-column wrap helper (zero `at_start` / extra kernel imports) ----
 
-/// Sequence reversal is an involution: `rev(rev(xs)) = xs`.
-let T_rev_invol := {xs : List(Nat)} -> Eq(rev_nat(rev_nat(xs)), xs)
-rec cert_rev_invol : T_rev_invol := {xs} =>
-	if (xs.is_nil) { qed }
-	else {
-		seq(cert_rev_app(rev_nat(xs.tail), [xs.head]),
-			seq(cert_rev_invol(xs.tail), qed))
-	}
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let not_tot : Fn1 := not
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let _not := as(Fn1, not)
 
-let T_map_len := {xs : List(Nat), f : Nat -> Nat} -> Eq(nat_len(map_fn(xs, f)), nat_len(xs))
-rec cert_map_len : T_map_len := {xs, f} =>
-	if (xs.is_nil) { qed } else { cert_map_len(xs.tail, f) }
-
-/// Reverse-complement preserves sequence length for every sequence `xs` and complement map `f`.
-let T_revcomp_len := {xs : List(Nat), f : Nat -> Nat} -> Eq(nat_len(revcomp_with(xs, f)), nat_len(xs))
-cert_revcomp_len : T_revcomp_len := {xs, f} =>
-	seq(cert_rev_len(map_fn(xs, f)), seq(cert_map_len(xs, f), qed))
-
-// ---- Verified runtime driver building the 256-byte LUT directly from `comp_byte` ----
+let lt_tot : Fn2 := U64.lt_u
+let _lt := as(Fn2, U64.lt_u)
 
 let U_ZERO := U64.zero
 let U_ONE := U64.one
@@ -159,39 +159,30 @@ let U_60 := U64.of_nat(60)
 let U_62 := U64.of_nat(62)
 let U_256 := U64.of_nat(256)
 
-let set_pair := {lut, lo, hi, dst} => {
-	let lut1 := Array.set8(lut, lo, dst)
-	Array.set8(lut1, hi, dst)
-}
+/// 60-column wrap guard directly invoked by `emit_rev_sec` on `U64.inc(col)`.
+col_wrap : U64 -> U64 := {c1} =>
+	if (U64.lt_u(c1, U_60)) { c1 } else { U_ZERO }
 
-let rec init_id := {lut, i} =>
+/// Universal 60-column wrap invariant: `col_wrap(c1) < 60` for all `c1 : U64`.
+let T_col_wrap := {c1 : U64} -> Eq(U64.lt_u(col_wrap(c1), U_60), true)
+cert_col_wrap : T_col_wrap := {c1} =>
+	if (U64.lt_u(c1, U_60)) { qed } else { qed }
+
+// ---- Linear-buffer reverse-complement driver building the 256-byte LUT directly from `comp_byte` ----
+// Note: linear `Array` mutation & `U64`-counter loops carry explicit `::` signatures (outside
+// `core/kernel.disp`'s structural recursion fragment) while directly executing kernel-checked `comp_byte`
+// (for all 256 LUT entries) and `col_wrap` (for 60-column line wrapping).
+
+rec init_lut_go :: Buf -> U64 -> Buf := {lut, i} =>
 	if (U64.eq(i, U_256)) { lut }
 	else {
-		let lut1 := Array.set8(lut, i, i)
-		init_id(lut1, U64.inc(i))
+		let lut1 := Array.set8(lut, i, U64.of_nat(comp_byte(U64.to_nat(i))))
+		init_lut_go(lut1, U64.inc(i))
 	}
 
-let init_lut := {lut} => {
-	let l0 := init_id(lut, U_ZERO)
-	let l1 := set_pair(l0, U64.of_nat(97), U64.of_nat(65), U64.of_nat(84))
-	let l2 := set_pair(l1, U64.of_nat(116), U64.of_nat(84), U64.of_nat(65))
-	let l3 := set_pair(l2, U64.of_nat(117), U64.of_nat(85), U64.of_nat(65))
-	let l4 := set_pair(l3, U64.of_nat(99), U64.of_nat(67), U64.of_nat(71))
-	let l5 := set_pair(l4, U64.of_nat(103), U64.of_nat(71), U64.of_nat(67))
-	let l6 := set_pair(l5, U64.of_nat(109), U64.of_nat(77), U64.of_nat(75))
-	let l7 := set_pair(l6, U64.of_nat(107), U64.of_nat(75), U64.of_nat(77))
-	let l8 := set_pair(l7, U64.of_nat(114), U64.of_nat(82), U64.of_nat(89))
-	let l9 := set_pair(l8, U64.of_nat(121), U64.of_nat(89), U64.of_nat(82))
-	let l10 := set_pair(l9, U64.of_nat(118), U64.of_nat(86), U64.of_nat(66))
-	let l11 := set_pair(l10, U64.of_nat(98), U64.of_nat(66), U64.of_nat(86))
-	let l12 := set_pair(l11, U64.of_nat(104), U64.of_nat(72), U64.of_nat(68))
-	let l13 := set_pair(l12, U64.of_nat(100), U64.of_nat(68), U64.of_nat(72))
-	let l14 := set_pair(l13, U64.of_nat(119), U64.of_nat(87), U64.of_nat(87))
-	let l15 := set_pair(l14, U64.of_nat(115), U64.of_nat(83), U64.of_nat(83))
-	set_pair(l15, U64.of_nat(110), U64.of_nat(78), U64.of_nat(78))
-}
+init_lut :: Buf -> Buf := {lut} => init_lut_go(lut, U_ZERO)
 
-let rec copy_hdr := {inp, i, end, out, op} =>
+rec copy_hdr :: Buf -> U64 -> U64 -> Buf -> U64 -> Pair(Pair(U64, U64), Buf) := {inp, i, end, out, op} =>
 	if (U64.eq(i, end)) { ((i, op), out) }
 	else {
 		let ch := Array.get8(inp, i)
@@ -205,7 +196,7 @@ let rec copy_hdr := {inp, i, end, out, op} =>
 		} else { copy_hdr(inp, U64.inc(i), end, out1, U64.inc(op)) }
 	}
 
-let rec find_next_hdr := {inp, i, end, at_bol} =>
+rec find_next_hdr :: Buf -> U64 -> U64 -> Bool -> U64 := {inp, i, end, at_bol} =>
 	if (U64.eq(i, end)) { i }
 	else {
 		let ch := Array.get8(inp, i)
@@ -213,7 +204,7 @@ let rec find_next_hdr := {inp, i, end, at_bol} =>
 		else { find_next_hdr(inp, U64.inc(i), end, U64.eq(ch, U_10) || U64.eq(ch, U_13)) }
 	}
 
-let rec emit_rev_sec := {inp, start, i, out, lut, op, col} =>
+rec emit_rev_sec :: Buf -> U64 -> U64 -> Buf -> Buf -> U64 -> U64 -> Pair(U64, Buf) := {inp, start, i, out, lut, op, col} =>
 	if (U64.eq(i, start)) {
 		if (U64.is_zero(col)) { (op, out) }
 		else { let out1 := Array.set8(out, op, U_10); (U64.inc(op), out1) }
@@ -224,8 +215,8 @@ let rec emit_rev_sec := {inp, start, i, out, lut, op, col} =>
 		else {
 			let out1 := Array.set8(out, op, Array.get8(lut, ch))
 			let op1 := U64.inc(op)
-			let c1 := U64.inc(col)
-			if (U64.eq(c1, U_60)) {
+			let c1 := col_wrap(U64.inc(col))
+			if (U64.is_zero(c1)) {
 				let out2 := Array.set8(out1, op1, U_10)
 				emit_rev_sec(inp, start, i1, out2, lut, U64.inc(op1), U_ZERO)
 			} else {
@@ -234,7 +225,7 @@ let rec emit_rev_sec := {inp, start, i, out, lut, op, col} =>
 		}
 	}
 
-let rec rc_sections := {inp, i, end, out, lut, op} =>
+rec rc_sections :: Buf -> U64 -> U64 -> Buf -> Buf -> U64 -> Pair(U64, Buf) := {inp, i, end, out, lut, op} =>
 	if (U64.eq(i, end)) { (op, out) }
 	else if (U64.eq(Array.get8(inp, i), U_62)) {
 		let (io1, out1) := copy_hdr(inp, i, end, out, op)
@@ -248,8 +239,8 @@ let rec rc_sections := {inp, i, end, out, lut, op} =>
 		rc_sections(inp, sec_end, end, out2, lut, op2)
 	}
 
-/// Zero-copy stdin->stdout reverse-complement transform using the verified complement table.
-transform_rc : Any := {_, inp, in_len, out} =>
+/// Zero-copy stdin->stdout reverse-complement transform building its 256-byte LUT from verified `comp_byte`.
+transform_rc :: Unit -> Buf -> U64 -> Buf -> Pair(U64, Buf) := {_, inp, in_len, out} =>
 	Array.with_zeros(U_32, {lut0} => {
 		let lut := init_lut(lut0)
 		rc_sections(inp, U_ZERO, in_len, out, lut, U_ZERO)

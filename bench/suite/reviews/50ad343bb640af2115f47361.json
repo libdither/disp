@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:typescript:tsc_node:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 38,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line even though the spec defines the harness for M > 0."
+    }
+  ],
+  "rationale": "Recursive tuple tree allocation/check, trim-aware CLI parsing (correctly handling '0', '', padded strings, and omitted args), and exact CLBG output verified with zero diffs against the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "fd4c1140c3181eafb014e99fc4f3ff344f9c70f20d5fe53879e4bad0348e56f1",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

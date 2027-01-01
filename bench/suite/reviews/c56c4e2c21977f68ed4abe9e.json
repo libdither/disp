@@ -1,0 +1,51 @@
+{
+  "case_id": "fannkuchredux:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 149,
+      "summary": "N=21 reads fact(22) from a 21-element array, before starting any worker."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 155,
+      "summary": "20! fits signed 64 bits but 4 times 20! does not. At N=20 with four or more workers the endpoint multiplication overflows before division."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 163,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a permutation chunk uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 140,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 2, the program reads zero."
+    }
+  ],
+  "rationale": "Chunk-local permutation state and signed parity agree with the oracle for representable partitions. The table and signed range calculations each have an independently reachable limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "1f8dbf9069b0ec59d3dd88122ad326725e13a6c04f3c38118fe64fd543847097",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The identity table maps both cases of each IUB code and preserves unrelated bytes. Short-circuit conditions guard the end and start indices, and the descending traversal excludes the next header. Empty input writes zero bytes and native indices fit the backend arrays.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "7fa2402152fd6d49704dbd8df43d566cb3429bf29809488e6920ed0bc78c1646",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

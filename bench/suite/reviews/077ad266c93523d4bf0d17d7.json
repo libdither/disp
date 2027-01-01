@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Strictly scopes `UnsafeMutableBufferPointer<Node>` lifetimes inside `withPool` closures, keeps the long-lived tree alive across the depth loop, resets leaves on pool reuse, and performs full recursive traversal with 64-bit `Int` and accurate `[\"arena\", \"unsafe\"]` badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "655f76fcc67d488a26ddcfb7a2a853accf774510591c49196862b945e610c00c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

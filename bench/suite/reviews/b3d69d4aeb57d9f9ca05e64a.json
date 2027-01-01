@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:elixir:elixir:opt:tuned:compact",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The recurrence checks before each update and stops after 50 checks from c. The bitstring is built in column order and (\u2212N) AND 7 supplies exactly the trailing zero bits, including for N=1 and multiples of eight.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "78c8f56b10297704c523e290a7925592dd0dab58391c29c65558c8a04b4444ff",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

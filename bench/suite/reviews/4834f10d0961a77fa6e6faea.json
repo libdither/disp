@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:perl:perl:opt:tuned:compact",
+  "p_defect": 0.91,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.91,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 4,
+      "summary": "An explicit empty argument runs zero steps instead of the oracle default of 1000. The second line is -0.169075164 instead of -0.169087605."
+    }
+  ],
+  "rationale": "The state matches the balanced oracle and the energy at 584 steps agreed bit for bit. Advancing each body after its last interaction is safe. The explicit empty-argument case gives different output despite correct omitted and zero cases.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "da628eeb0f0c4a238eac9e8552bfc2f0106f9d2b53a9b32a1a1f8dfc4bba5fa0",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

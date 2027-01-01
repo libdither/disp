@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact ALU sequence, 64-bit `Int` PRNG and counts, sequential `Range.map` evaluation, 60-byte wrapping, and repeated-subtraction probability lookup verified identical to the oracle across all 139,968 PRNG states with `-Xllvm -fp-contract=off`. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "fc4ec3274f73357c581e6ba3ad33b1b2cfef983e8a324aad4af621b77e28b767",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

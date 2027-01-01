@@ -1,0 +1,7 @@
+entry = "main.odin"
+sources = ["main.odin"]
+tracks = ["tuned"]
+variant = "simd"
+badges = ["simd", "unsafe"]
+backends = ["odin"]
+profiles = ["opt"]

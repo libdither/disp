@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:dart:dart_aot:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "`int.parse(args.first)` throws on blank `argv[1]` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Exact ALU sequence, IUB and Homo sapiens cumulative probabilities (verified identical across all 139,968 LCG residues to the oracle LUT), continuous LCG seed across sections TWO and THREE, and exact 60-byte line wrapping with ASCII LF.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "1336956272bc8ff9b372f9659b9720b9eaf056c5bdd5fa7117309174c2065897",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

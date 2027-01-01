@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:odin:odin:opt:tuned:compact",
+  "p_defect": 0.06,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "Hand-rolled digit parser turns an explicit empty argv[1] into n = 0 (producing inv = +Inf on line 9 and P4\\n0 0\\n instead of default 200) and corrupts whitespace-padded input into negative n."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "Odin's -o:speed build flags do not pass an explicit FMA-disable flag (minor theoretical caveat; LLVM defaults to fp-contract=off without fast-math)."
+    }
+  ],
+  "rationale": "Emits exact PBM P4 header and MSB-first packed bytes with zeroed trailing padding bits, runs all 50 Mandelbrot checks with exact parallel zr/zi updates (2*zr*zi bit-identical to (zr+zr)*zi), and carries accurate [] badges. Only the manual CLI digit parser and lack of an explicit FMA-off flag pose minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "c2b945374feccc2371a62c9f96137b0037f7ad51e77d7e68b5f49a0b335ab4c3",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

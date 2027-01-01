@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:dart:dart_aot:opt:tuned:fast",
+  "p_defect": 0.11,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 127,
+      "summary": "`clock.elapsedTicks * 1000000000 ~/ clock.frequency` overflows signed 64-bit `int` when an iteration takes >9.22 s on Linux Dart VM (1 GHz `Stopwatch`), corrupting `ITER_NS` stderr output at large step counts under `BENCH_ITERS > 0`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 118,
+      "summary": "`int.parse(args.first)` throws on blank `argv[1]` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Unrolls all 10 pairwise `interact` calls and 5 `move` calls in exact oracle order with bit-identical IEEE-754 constants and operations, guaranteeing exact energy parity for all N >= 0. Only risk is the 64-bit integer overflow in `BENCH_ITERS` nanosecond scaling above 9.22 s.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "32da3d566f4f1d7f164a5fbb30d64eb9bfa89cd9b80bbf86da72f655c43e144b",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

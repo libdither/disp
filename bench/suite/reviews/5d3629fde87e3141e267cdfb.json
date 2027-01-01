@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:dart:dart_aot:opt:tuned:par",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.003,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 90,
+      "summary": "With BENCH_ITERS enabled, elapsedTicks * 1000000000 wraps at 9,223,372,037 ticks before division. At 1 GHz this can report a negative ITER_NS after 9.23 seconds. Normal stdout is unaffected.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The isolate workers partition rotations by residue and own their buffers. Each block starts positive except for the second singleton at N=2, and tracking the head in k preserves the exact flip count. The checksum reduction is deterministic, with a separate overflow risk in the optional timer.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "bd297f144e9fde190a148d46cbc41c4e368d09c7a556cf7f66a6f9091c4f5f19",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

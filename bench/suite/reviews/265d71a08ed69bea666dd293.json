@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "5 * n (and 2 * n, 3 * n, cnt, i) use 32-bit signed integer, causing signed overflow UB for n > 429,496,729."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "List-directed read(a, *) n aborts on an explicit empty argv[1] instead of falling back to 1000."
+    }
+  ],
+  "rationale": "Exact 287-byte ALU, exact IUB and Homo sapiens cumulative probabilities (with c(size(p)) >= 1.0 > max r for all 139,968 LCG states), exact 60-byte line wrapping (including N=0), and accurate [] badges. Only 32-bit integer length overflow above N = 429M and empty CLI input are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "f9cf28c58d2408ed45dd0713896a23f4f0ecf9925bdb9ad4cfd2532e60deb657",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

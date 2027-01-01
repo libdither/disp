@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.45,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 18,
+      "summary": "A valid FASTA stream from N=110000000 exceeds 1 GiB. Doubling the 32-bit capacity from 2^30 to 2^31 overflows in the allocation length, and tmp(:n) then assumes the new buffer is large enough."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 30,
+      "summary": "Header scanning stops only at LF. For the bytes >h\\rAC\\r the program echoes the whole input as a header, while the oracle emits >h\\rGT\\n. CRLF works."
+    }
+  ],
+  "rationale": "The character lookup, complete reversal and 60-byte wrapping handle empty input and CRLF. On a large generated stream the next storage growth can fail with an invalid copy extent.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "95901cfa09e4bd3796a578736feab9be03eb5a11caf05bedfa1299b50a237548",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

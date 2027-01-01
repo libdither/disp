@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:odin:odin:opt:tuned:par",
+  "p_defect": 0.998,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.998,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 18,
+      "summary": "At N=30 the stretch tree needs 2^32-1 nodes. The i32 cursor wraps after index 2147483647 and subsequent negative indices reach unchecked stores on lines 22 and 24."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 85,
+      "summary": "Odin can return nil when thread creation fails. The caller skips a share of the iterations and later passes the nil handle to thread.join."
+    }
+  ],
+  "rationale": "The arena reset and disjoint jobs preserve independent builds and ordered totals. A 64-bit slice length does not protect the signed 32-bit arena cursor.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "c3556bd97dcd9a7f94d6c405d3448f59118b10557279d1e8640436c37fa45319",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

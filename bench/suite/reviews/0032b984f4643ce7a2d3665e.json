@@ -1,0 +1,45 @@
+{
+  "case_id": "lru:lean4:lean:verified:verified",
+  "p_defect": 0.08,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.15
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 42,
+      "summary": "`LruCache` (L42) verifies array sizes, capacity `size <= 256`, bounds safety (zero panicking indexing), `put_lookup_hit` (L421), and `put_mru`/`get_hit_mru`, but does not formalize doubly-linked list well-formedness/acyclicity, key-slot bijection, frame non-interference (`lookup k'` for `k' != k`), or LRU tail eviction ordering (refinement to an abstract list model)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 298,
+      "summary": "In `putEvict` (L262-315), `np2 := np1.set head.toNat ev` (L298) avoids creating a self-loop on `np[ev]` only because `head != ev` when `size = CAP = 256`, and `finalHashGo` (L513) visits all live nodes in MRU-to-LRU order only because the linked list has exact length `size`; both rely on unformalized structural invariants."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 544,
+      "summary": "`toHex16` uses `String.fromUTF8! bytes` (panicking `!` API, though always valid ASCII hex bytes in practice), and `main` (L547) uses `String.toNat?` without trimming whitespace so whitespace-padded arguments fall back to `2000`."
+    }
+  ],
+  "rationale": "The implementation is a sound, zero-`sorry`/zero-`axiom`/zero-`partial` O(1) array-backed LRU cache whose verified operations (`get`, `put`, `empty`) are executed directly by `runSteps` and `runLru` with statically proved array bounds safety and exact parity with the oracle. The remaining formalization gap is moderate and clearly scoped: functional non-interference for other keys, doubly-linked list well-formedness, and LRU eviction-order refinement against a list model are not encoded in `LruCache`'s invariants.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "backend": "lean",
+  "profile": "verified",
+  "track": "verified",
+  "task": "lru",
+  "source_sha256": "602f2600d81d5c01655daa11d1dce4a6f5aad9f9e4a20ee5551471c208263b1c",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 10,
+      "summary": "Fixed-size arrays p(0:31), w(0:31), c(0:31) (line 3) lack a bounds check, causing stack OOB writes UB in -O2 for n > 32 (and n <= 0 reads uninitialized w(0) on line 13)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "List-directed read(a, *) n aborts on an explicit empty argv[1] instead of falling back to 7."
+    }
+  ],
+  "rationale": "Uses standard-conforming Fortran slice reversal and shift semantics for exact CLBG permutation order and flips, 64-bit integer(8) checksum, and cleanly handles N=1 (via Fortran's post-loop r == 1 value) and N=2 with accurate [] badges. Only fixed 32-element bounds and empty CLI input are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "0f707fcbac070e11e0e1c47f12bb380bf8830bbe1f1280184e51c84449b49c0b",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

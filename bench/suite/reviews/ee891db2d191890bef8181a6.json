@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:typescript:tsc_node:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "ECMAScript Number.prototype.toFixed rounds half-away-from-zero rather than Python's round-half-to-even on exact 10th-digit decimal ties."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 41,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Exact spectral-norm power iteration in Float64Array with exact IEEE-754 summation order and trim-aware CLI parsing; passed all differential checks (N=1..100, empty, padded, omitted) with zero diffs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "16f4fb623721cb0f7d6b2eecaaebd5cbe69b62524765c098d613f073251dddde",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

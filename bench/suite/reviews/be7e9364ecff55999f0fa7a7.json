@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:scheme:chez:opt:tuned:fast",
+  "p_defect": 0.99,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.94,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.95,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 32,
+      "summary": "At N=2^32 the 64-bit Chez fx* computes 2^32 \u00d7 2^29 = 2^61, outside its signed 61-bit range. The preceding coordinate vector needs 32 GiB."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 50,
+      "summary": "If the unchecked size product wraps to zero at N=2^32, the first full-byte store targets an empty image. No size check protects the unrolled writer."
+    }
+  ],
+  "rationale": "The double recurrence and bit order are correct for ordinary images, and the unsafe badge matches level 3. The buffer size calculation can overflow with a coordinate array that still fits on a large machine.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "9ac166f98d4d499a3c3d1a4bac699f76fa24216d0f32246d7896fb8b86695d28",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

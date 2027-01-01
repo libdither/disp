@@ -1,0 +1,51 @@
+{
+  "case_id": "fannkuchredux:disp:disp:verified:verified",
+  "p_defect": 0.34,
+  "confidence": 0.87,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.52
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 241,
+      "summary": "The entire permutation-generation and flip-counting engine (`init_perm` L241, `reverse_w` L249, `flip_pp` L259, `count_flips` L269, `advance` L292, `fk_loop` L306, `solve_fannkuch` L317) uses unchecked `::` annotations; only two trivial scalar helpers (`flip_sign` L171 and `max_u64` L175) bridge kernel-checked code to runtime."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 62,
+      "summary": "The kernel-checked `List(Nat)` prefix-reversal specification (`flip_prefix`, `flip_split`, and their length/involution theorems on L62-146) is never executed at runtime and has no refinement proof linking it to the in-place `Array` routines `reverse_w`/`flip_pp`."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 217,
+      "summary": "`cert_max_u64_ge_r` (L217) and `cert_max_u64_ge_l` (L223) assume irreflexivity and asymmetry of `U64.lt_u` as unproved hypotheses rather than discharging them from the `U64.lt_u` definition."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 318,
+      "summary": "`Bytes.parse_u64(arg)` does not strip whitespace or reject non-digit/negative CLI arguments, so inputs like `\" 7\"` or `\"-1\"` silently compute malformed `n` values rather than matching Python `int(arg)` parsing."
+    }
+  ],
+  "rationale": "The runtime fannkuch-redux algorithm is faithful to the CLBG specification and oracle, including `N = 1, 2` edge cases, the in-place `flip_pp` optimization, and signed `pos - neg` checksum formatting. However, for a `verified` track implementation, a substantial proof-to-runtime gap remains: the `List(Nat)` prefix-reversal proofs are unlinked to the executed `Array` code, and all core loops (`reverse_w`, `flip_pp`, `count_flips`, `advance`, `fk_loop`) stay under unchecked `::` with only `flip_sign` and `max_u64` kernel-checked at runtime.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "fannkuchredux",
+  "source_sha256": "28918464c3f8165dda0290d286c77ef4f0a9142474b7341c0f84bedb0c5bcf0d",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

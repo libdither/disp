@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:elixir:elixir:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses Erlang longest-match binary:match over [\"\\r\\n\", \"\\r\", \"\\n\"] to echo headers verbatim and strip sequence line endings, handles empty stdin and empty sections (0..1//-60 is empty), and maps all 32 IUB codes accurately.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "4880111a77971621dc8e971961662781e5f8cff8ec1b34c89aaa35dfbe8137d4",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

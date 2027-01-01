@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.012,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Mirrors the oracle 139968-entry LUT construction verbatim, unrolls 6x10 PRNG steps per 60-byte line with exact remainder handling, and outputs via single IO.binwrite iodata. Safe across all N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "049e16dcb7dbc59b559a034e989d1c9b7a0c84a2824e9719f036fdaedbcaf89f",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

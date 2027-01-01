@@ -1,0 +1,7 @@
+entry = "main.ts"
+sources = ["main.ts"]
+tracks = ["tuned"]
+variant = "fast"
+profiles = ["opt"]
+badges = []
+jit_harness = true

@@ -1,0 +1,7 @@
+entry = "Main.dfy"
+sources = ["Main.dfy"]
+tracks = ["tuned"]
+variant = "fast"
+backends = ["dafny"]
+profiles = ["opt"]
+badges = []

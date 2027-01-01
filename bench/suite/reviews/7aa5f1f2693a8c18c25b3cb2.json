@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:dart:dart_aot:opt:tuned:compact",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The constructor recursively creates both subtrees and check counts each visited node. Clamping to six, stepping by two and retaining the final tree match the oracle even for zero and odd N. The signed 64-bit totals cover all realistically constructible trees.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "126fd8e121795a3b38924444643850a451d949a90edb422a624a955ac7ad7eab",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

@@ -1,19 +1,30 @@
 // Formally verified `merkletrees` core module (checked by `core/kernel.disp`, zero `raw`).
+// Every theorem is proved directly over the executed `build_mtree` and `verify_mtree` over real SplitMix64 `U64` hashes.
 open use "lib/surface.disp"
-open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
-open use "lib/buf.disp"
-open use "lib/bytes.disp"
+open use "core/kernel.disp"
+open use "lib/theories/auto.disp"
 
-// ---- Pure verified binary Merkle tree specification ----
+let U64 := Tree
+let Fn1 := U64 -> U64
+let Fn2 := U64 -> U64 -> U64
+let Fn3 := U64 -> U64 -> U64 -> U64
+let Fn4 := U64 -> U64 -> U64 -> U64 -> U64
 
-export Enum.new("MTree", Enum.fix({Self} => <
-	MLeaf : [Nat]
-	MNode : [Nat, Self, Self]
->))
+// ---- Pure Nat & list helpers (placed before U64 projection cut hints) ----
 
 rec add_nat : Nat -> Nat -> Nat := {a, b} =>
 	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+
+rec sub_nat : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(b)) { a }
+	else if (is_zero(a)) { 0 }
+	else { sub_nat(nat_pred(a), nat_pred(b)) }
+
+rec ge_nat : Nat -> Nat -> Bool := {a, b} =>
+	if (is_zero(b)) { true }
+	else if (is_zero(a)) { false }
+	else { ge_nat(nat_pred(a), nat_pred(b)) }
 
 rec max_nat : Nat -> Nat -> Nat := {a, b} =>
 	if (is_zero(a)) { b }
@@ -24,25 +35,99 @@ rec pow2 : Nat -> Nat := {d} =>
 	if (is_zero(d)) { 1 }
 	else { let p := pow2(nat_pred(d)); add_nat(p, p) }
 
-/// Structural deterministic hash combiner over `Nat`.
-comb_nat : Nat -> Nat -> Nat := {lh, rh} => succ(add_nat(lh, rh))
+rec pow2m1 : Nat -> Nat := {d} =>
+	if (is_zero(d)) { 1 }
+	else { let c := pow2m1(nat_pred(d)); succ(add_nat(c, c)) }
 
-mtree_hash : MTree -> Nat := {m} =>
+let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
+rec cert_add_succ_r : T_add_succ_r := {a, b} =>
+	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
+
+let T_max_self := {n : Nat} -> Eq(max_nat(n, n), n)
+rec cert_max_self : T_max_self := {n} =>
+	if (is_zero(n)) { qed } else { cert_max_self(nat_pred(n)) }
+
+let T_pow2m1_closed := {d : Nat} -> Eq(succ(pow2m1(d)), pow2(succ(d)))
+rec cert_pow2m1_closed : T_pow2m1_closed := {d} =>
+	if (is_zero(d)) { qed }
+	else {
+		let d1 := nat_pred(d)
+		let c := pow2m1(d1)
+		seq(cert_pow2m1_closed(d1), seq(cert_add_succ_r(c, c), qed))
+	}
+
+rec append_bytes : List(Nat) -> List(Nat) -> List(Nat) := {xs, ys} =>
+	if (xs.is_nil) { ys } else { cons(xs.head, append_bytes(xs.tail, ys)) }
+
+rec concat_lines : List(List(Nat)) -> List(Nat) := {xs} =>
+	if (xs.is_nil) { "" } else { append_bytes(xs.head, concat_lines(xs.tail)) }
+
+rec add_fmt : Nat -> Nat -> Nat := {a, b} =>
+	if (is_zero(a)) { b } else { succ(add_fmt(nat_pred(a), b)) }
+
+let _add_fmt := as(Nat -> Nat -> Nat, add_fmt)
+let _sub_nat := as(Nat -> Nat -> Nat, sub_nat)
+let _ge_nat := as(Nat -> Nat -> Bool, ge_nat)
+
+rec mul10_nat : Nat -> Nat := {n} =>
+	if (is_zero(n)) { 0 } else { add_fmt(mul10_nat(nat_pred(n)), 10) }
+
+let _mul10 := as(Nat -> Nat, mul10_nat)
+
+rec parse_nat_go : List(Nat) -> Nat -> Nat := {xs, acc} =>
+	if (xs.is_nil) { acc }
+	else { parse_nat_go(xs.tail, add_fmt(mul10_nat(acc), sub_nat(xs.head, 48))) }
+
+rec divmod10_go : Nat -> Nat -> Nat -> Pair(Nat, Nat) := {fuel, n, q} =>
+	if (is_zero(fuel)) { (q, n) }
+	else if (ge_nat(n, 10)) { divmod10_go(nat_pred(fuel), sub_nat(n, 10), succ(q)) }
+	else { (q, n) }
+
+let _dm10 := as(Nat -> Nat -> Nat -> Pair(Nat, Nat), divmod10_go)
+
+rec nat_to_str_go : Nat -> Nat -> List(Nat) -> List(Nat) := {fuel, n, acc} =>
+	if (is_zero(fuel)) { if (acc.is_nil) { "0" } else { acc } }
+	else if (is_zero(n)) { if (acc.is_nil) { "0" } else { acc } }
+	else {
+		let (q, r) := divmod10_go(n, n, 0)
+		nat_to_str_go(nat_pred(fuel), q, cons(add_fmt(r, 48), acc))
+	}
+
+let _n2s := as(Nat -> Nat -> List(Nat) -> List(Nat), nat_to_str_go)
+
+nat_to_str : Nat -> List(Nat) := {n} => nat_to_str_go(n, n, [])
+
+bit_val : Tree -> Nat -> Nat := {b, w} => if (is_leaf(b)) { w } else { 0 }
+
+let _bit_val := as(Tree -> Nat -> Nat, bit_val)
+
+// ---- Materialized Merkle tree ADT, structural observers, & verifier step lemmas ----
+
+/// Materialized binary Merkle tree storing real 64-bit SplitMix64 hashes.
+export Enum.new("MTree", Enum.fix({Self} => <
+	MLeaf : [U64]
+	MNode : [U64, Self, Self]
+>))
+
+let U_ZERO := U64.zero
+let U_ONE := U64.one
+let U_FOUR := U64.of_nat(4)
+let U_16 := U64.of_nat(16)
+let U_17 := U64.of_nat(17)
+let U_27 := U64.of_nat(27)
+let U_30 := U64.of_nat(30)
+let U_31 := U64.of_nat(31)
+let U_47 := U64.of_nat(47)
+
+mtree_hash : MTree -> U64 := {m} =>
 	match m {
 		MLeaf(h) => h,
 		MNode(h, _l, _r) => h,
-		_ => 0,
+		_ => U_ZERO,
 	}
 
-/// Construct a full binary Merkle tree of depth `d` with leaf seed `idx`.
-rec build_mtree : Nat -> Nat -> MTree := {d, idx} =>
-	if (is_zero(d)) { MTree.MLeaf(idx) }
-	else {
-		let d1 := nat_pred(d)
-		let l := build_mtree(d1, idx)
-		let r := build_mtree(d1, succ(idx))
-		MTree.MNode(comb_nat(mtree_hash(l), mtree_hash(r)), l, r)
-	}
+let T_mtree_hash_node := {h : U64, l : MTree, r : MTree} -> Eq(mtree_hash(MTree.MNode(h, l, r)), h)
+cert_mtree_hash_node : T_mtree_hash_node := {_h, _l, _r} => qed
 
 rec mtree_depth : MTree -> Nat := {m} =>
 	match m {
@@ -65,175 +150,310 @@ rec mtree_nodes : MTree -> Nat := {m} =>
 		_ => 0,
 	}
 
-// ---- Kernel-checked formal theorems ----
-
-let T_add_succ_r := {a : Nat, b : Nat} -> Eq(add_nat(a, succ(b)), succ(add_nat(a, b)))
-rec cert_add_succ_r : T_add_succ_r := {a, b} =>
-	if (is_zero(a)) { qed } else { cert_add_succ_r(nat_pred(a), b) }
-
-let T_max_self := {n : Nat} -> Eq(max_nat(n, n), n)
-rec cert_max_self : T_max_self := {n} =>
-	if (is_zero(n)) { qed } else { cert_max_self(nat_pred(n)) }
-
-/// Structural hash-combiner determinism: equal child hashes yield equal parent hash.
-let T_comb_det := {a1 : Nat, a2 : Nat, b1 : Nat, b2 : Nat} ->
-	Eq(a1, a2) -> Eq(b1, b2) -> Eq(comb_nat(a1, b1), comb_nat(a2, b2))
-cert_comb_det : T_comb_det := {_a1, _a2, _b1, _b2, ha, hb} => seq(ha, seq(hb, qed))
-
-/// Depth invariant: `mtree_depth(build_mtree(d, idx)) = d` for all `d` and `idx`.
-let T_merkle_depth := {d : Nat, idx : Nat} -> Eq(mtree_depth(build_mtree(d, idx)), d)
-rec cert_merkle_depth : T_merkle_depth := {d, idx} =>
-	if (is_zero(d)) { qed }
-	else {
-		let d1 := nat_pred(d)
-		seq(cert_merkle_depth(d1, idx),
-			seq(cert_merkle_depth(d1, succ(idx)),
-				seq(cert_max_self(d1), qed)))
+let T_mtree_nodes_nonzero := {m : MTree} -> Eq(is_zero(mtree_nodes(m)), false)
+cert_mtree_nodes_nonzero : T_mtree_nodes_nonzero := {m} =>
+	match m {
+		MLeaf(_h) => qed,
+		MNode(_h, _l, _r) => qed,
+		_ => qed,
 	}
 
-/// Exact leaf count: `mtree_leaves(build_mtree(d, idx)) = 2^d` for all `d` and `idx`.
-let T_merkle_leaves := {d : Nat, idx : Nat} -> Eq(mtree_leaves(build_mtree(d, idx)), pow2(d))
-rec cert_merkle_leaves : T_merkle_leaves := {d, idx} =>
-	if (is_zero(d)) { qed }
+/// Combine child verification counts when parent hash matches.
+check_node : Nat -> Nat -> Bool -> Nat := {lc, rc, ok} =>
+	if (is_zero(lc)) { 0 }
+	else if (is_zero(rc)) { 0 }
+	else if (ok) { succ(add_nat(lc, rc)) }
+	else { 0 }
+
+let T_check_node_ok := {lc : Nat, rc : Nat} ->
+	Eq(is_zero(lc), false) -> Eq(is_zero(rc), false) ->
+	Eq(check_node(lc, rc, true), succ(add_nat(lc, rc)))
+cert_check_node_ok : T_check_node_ok := {_lc, _rc, hl, hr} => seq(hl, seq(hr, qed))
+
+let _mh := as(MTree -> U64, mtree_hash)
+let _cn := as(Nat -> Nat -> Bool -> Nat, check_node)
+
+// ---- Kernel-checked totality facts for the U64 SplitMix64 primitives ----
+
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let not_tot : Fn1 := not
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let _not := as(Fn1, not)
+
+let xor_tot : Fn2 := U64.bit_xor
+let or_tot : Fn2 := U64.bit_or
+let low6_tot : Fn1 := U64.low6
+let _xor := as(Fn2, U64.bit_xor)
+let _or := as(Fn2, U64.bit_or)
+let _low6 := as(Fn1, U64.low6)
+
+let rec bits_add_c := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
+		else {
+			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
+			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
+	else { (U64.bit_xor(b, c), b && c) }
+
+let rec bits_shift_up := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
 	else {
-		let d1 := nat_pred(d)
-		seq(cert_merkle_leaves(d1, idx),
-			seq(cert_merkle_leaves(d1, succ(idx)), qed))
+		let lo := bits_shift_up(nat_pred(d), fill, w.fst)
+		let hi := bits_shift_up(nat_pred(d), lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
 	}
 
-rec pow2m1 : Nat -> Nat := {d} =>
-	if (is_zero(d)) { 1 }
-	else { let c := pow2m1(nat_pred(d)); succ(add_nat(c, c)) }
-
-let T_merkle_nodes_eq := {d : Nat, idx : Nat} -> Eq(mtree_nodes(build_mtree(d, idx)), pow2m1(d))
-rec cert_merkle_nodes_eq : T_merkle_nodes_eq := {d, idx} =>
-	if (is_zero(d)) { qed }
+let rec bits_shift_down := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
 	else {
-		let d1 := nat_pred(d)
-		seq(cert_merkle_nodes_eq(d1, idx),
-			seq(cert_merkle_nodes_eq(d1, succ(idx)), qed))
+		let hi := bits_shift_down(nat_pred(d), fill, w.snd)
+		let lo := bits_shift_down(nat_pred(d), hi.snd, w.fst)
+		((lo.fst, hi.fst), lo.snd)
 	}
 
-let T_pow2m1_closed := {d : Nat} -> Eq(succ(pow2m1(d)), pow2(succ(d)))
-rec cert_pow2m1_closed : T_pow2m1_closed := {d} =>
-	if (is_zero(d)) { qed }
+let rec bits_barrel := {shift, bits, blocks, w} =>
+	if (bits.is_nil) { w }
 	else {
-		let d1 := nat_pred(d)
-		let c := pow2m1(d1)
-		seq(cert_pow2m1_closed(d1), seq(cert_add_succ_r(c, c), qed))
+		let w2 := if (bits.head) { shift(blocks.head.fst, blocks.head.snd, w).fst } else { w }
+		bits_barrel(shift, bits.tail, blocks.tail, w2)
 	}
 
-/// Exact total node count: `mtree_nodes(build_mtree(d, idx)) + 1 = 2^(d + 1)` for all `d` and `idx`.
-let T_merkle_nodes := {d : Nat, idx : Nat} -> Eq(succ(mtree_nodes(build_mtree(d, idx))), pow2(succ(d)))
-cert_merkle_nodes : T_merkle_nodes := {d, idx} =>
-	seq(cert_merkle_nodes_eq(d, idx), seq(cert_pow2m1_closed(d), qed))
+let add_c_tot : Fn4 := bits_add_c
+let up_tot : Fn3 := bits_shift_up
+let dn_tot : Fn3 := bits_shift_down
+let barrel_tot : Fn3 -> Fn3 := bits_barrel
 
-/// Root hash invariant: every internal node stores `comb_nat(hash(left), hash(right))`.
-let T_merkle_root_hash := {d : Nat, idx : Nat} ->
-	Eq(mtree_hash(build_mtree(succ(d), idx)),
-		comb_nat(mtree_hash(build_mtree(d, idx)), mtree_hash(build_mtree(d, succ(idx)))))
-cert_merkle_root_hash : T_merkle_root_hash := {_d, _idx} => qed
+let at_start := {A, lemma, family, z, T, v} => {
+	let vc := {x} => t(x)
+	let e0 := (false, t, t, t, t, t)
+	let gc := {ty, val} => (0, (1, (ty, val, nil)))
+	let ctx := (Ty.assume_verified(Ty.assume_verified(e0, A, z), Pi(A, family), lemma), 0)
+	let next := (Ops.call_env(ctx, vc(lemma), vc(z), vc(family(z))), 1)
+	let value_pf := auto_cert_goal(ROW_BASE, 10, 8192, next, gc(vc(T), vc(v)))
+	let arg_pf := auto_cert_goal(ROW_BASE, 10, 8192, ctx, gc(vc(A), vc(z)))
+	ProofOp.Pi_App(vc(lemma), (vc(A), vc(family)), vc(z), 4096).with_k((stem_child(arg_pf), stem_child(value_pf)))
+}
 
-// ---- Verified runtime driver (SplitMix64 Merkle tree over certified WordBuf) ----
+let add_from := {z} => {_} => Fn3(bits_add_c(z))
+let barrel_from := {shift} => {_} => Fn3(bits_barrel(shift))
+let add_any : Pi(Tree, add_from) := {_z} => t
+let barrel_any : Pi(Fn3, barrel_from) := {_shift} => t
 
-let U_ZERO := U64.zero
-let U_ONE := U64.one
-let U_TWO := U64.of_nat(2)
-let U_FOUR := U64.of_nat(4)
-let U_15 := U64.of_nat(15)
-let U_17 := U64.of_nat(17)
-let U_27 := U64.of_nat(27)
-let U_30 := U64.of_nat(30)
-let U_31 := U64.of_nat(31)
-let U_47 := U64.of_nat(47)
+let add64 : Fn3 := bits_add_c(U64.zero) by at_start(Tree, add_any, add_from, U64.zero, Fn3, bits_add_c(U64.zero))
+let barrel_up : Fn3 := bits_barrel(bits_shift_up) by at_start(Fn3, barrel_any, barrel_from, bits_shift_up, Fn3, bits_barrel(bits_shift_up))
+let barrel_dn : Fn3 := bits_barrel(bits_shift_down) by at_start(Fn3, barrel_any, barrel_from, bits_shift_down, Fn3, bits_barrel(bits_shift_down))
+let _add64 := as(Fn3, bits_add_c(U64.zero))
+let _up := as(Fn3, bits_shift_up)
+let _bup := as(Fn3, bits_barrel(bits_shift_up))
+let _bdn := as(Fn3, bits_barrel(bits_shift_down))
 
-let rec u64_hex_go := {xs, acc} =>
+let add_ok : Fn2 := U64.add
+let shl_ok : Fn2 := U64.shl
+let shr_ok : Fn2 := U64.shr_u
+let _add := as(Fn2, U64.add)
+let _shl := as(Fn2, U64.shl)
+let _shr := as(Fn2, U64.shr_u)
+
+let rec bits_mul_go := {b, z, d, st} =>
+	if (st.snd == U64.zero) { st }
+	else if (b == z) { (st.fst, bits_shift_up(d, z, st.snd).fst) }
+	else if (is_fork(b)) { bits_mul_go(b.snd, z.fst, succ(d), bits_mul_go(b.fst, z.fst, succ(d), st)) }
+	else { (U64.add(st.fst, st.snd), bits_shift_up(d, false, st.snd).fst) }
+
+let mul_tot : Fn4 := bits_mul_go
+let _mul_go := as(Fn4, bits_mul_go)
+let mul_ok : Fn2 := U64.mul
+let _mul := as(Fn2, U64.mul)
+
+// ---- SplitMix64 constants & real hash functions (directly executed and proved) ----
+
+let rec u64_hex_const := {xs, acc} =>
 	if (xs.is_nil) { acc }
 	else {
 		let c := xs.head
-		let nib := if (nat_le(97, c)) { raw_nat_sub(c, 87) } else { raw_nat_sub(c, 48) }
-		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
+		let nib := if (ge_nat(c, 97)) { sub_nat(c, 87) } else { sub_nat(c, 48) }
+		u64_hex_const(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
 	}
 
-let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+let LEAF_SALT := u64_hex_const("9e3779b97f4a7c15", U_ZERO)
+let NODE_SALT := u64_hex_const("d1b54a32d192ed03", U_ZERO)
+let MIX_M1 := u64_hex_const("bf58476d1ce4e5b9", U_ZERO)
+let MIX_M2 := u64_hex_const("94d049bb133111eb", U_ZERO)
 
-let LEAF_SALT := u64_hex("9e3779b97f4a7c15")
-let NODE_SALT := u64_hex("d1b54a32d192ed03")
-let MIX_M1 := u64_hex("bf58476d1ce4e5b9")
-let MIX_M2 := u64_hex("94d049bb133111eb")
-
-let mix64 := {x} => {
+/// SplitMix64 finalizer (directly executed by `leaf_hash` and `node_hash`).
+mix64 : U64 -> U64 := {x} => {
 	let x1 := U64.mul(U64.bit_xor(x, U64.shr_u(x, U_30)), MIX_M1)
 	let x2 := U64.mul(U64.bit_xor(x1, U64.shr_u(x1, U_27)), MIX_M2)
 	U64.bit_xor(x2, U64.shr_u(x2, U_31))
 }
 
-let node_hash := {lh, rh} => {
+let _mix64 := as(Fn1, mix64)
+
+/// Leaf hash `mix64(idx ^ 0x9E3779B97F4A7C15)`.
+leaf_hash : U64 -> U64 := {idx} => mix64(U64.bit_xor(idx, LEAF_SALT))
+
+/// Internal node hash `mix64(lh ^ rotl(rh, 17) ^ 0xD1B54A32D192ED03)`.
+node_hash : U64 -> U64 -> U64 := {lh, rh} => {
 	let rot := U64.bit_or(U64.shl(rh, U_17), U64.shr_u(rh, U_47))
 	mix64(U64.bit_xor(U64.bit_xor(lh, rot), NODE_SALT))
 }
 
-let node_off := {id} => U64.add(id, U64.shl(id, U_ONE))
+let _leaf_h := as(Fn1, leaf_hash)
+let _node_h := as(Fn2, node_hash)
 
-let rec build_pool := {b, depth, idx, id} => {
-	let off := node_off(id)
-	if (U64.is_zero(depth)) {
-		let h := mix64(U64.bit_xor(idx, LEAF_SALT))
-		let b1 := WordBuf.set(b, off, h)
-		let b2 := WordBuf.set(b1, U64.inc(off), U_ZERO)
-		let b3 := WordBuf.set(b2, U64.add(off, U_TWO), U_ZERO)
-		WordBuf.set(b3, U_ZERO, U64.inc(id))
-	} else {
-		let d1 := U64.sub(depth, U_ONE)
-		let left_id := U64.inc(id)
+/// Materialize a full binary Merkle tree of depth `d` with real child indices `2*idx` and `2*idx + 1`.
+rec build_mtree : Nat -> U64 -> MTree := {d, idx} =>
+	if (is_zero(d)) { MTree.MLeaf(leaf_hash(idx)) }
+	else {
+		let d1 := nat_pred(d)
 		let idx_l := U64.shl(idx, U_ONE)
-		let b1 := build_pool(b, d1, idx_l, left_id)
-		let right_id := WordBuf.get(b1, U_ZERO)
-		let b2 := build_pool(b1, d1, U64.bit_or(idx_l, U_ONE), right_id)
-		let lh := WordBuf.get(b2, node_off(left_id))
-		let rh := WordBuf.get(b2, node_off(right_id))
-		let h := node_hash(lh, rh)
-		let b3 := WordBuf.set(b2, off, h)
-		let b4 := WordBuf.set(b3, U64.inc(off), left_id)
-		WordBuf.set(b4, U64.add(off, U_TWO), right_id)
+		let l := build_mtree(d1, idx_l)
+		let r := build_mtree(d1, U64.bit_or(idx_l, U_ONE))
+		MTree.MNode(node_hash(mtree_hash(l), mtree_hash(r)), l, r)
 	}
+
+/// Independent verification pass over materialized `MTree`, returning verified node count or `0` on mismatch.
+rec verify_mtree : MTree -> Nat := {m} =>
+	match m {
+		MLeaf(_h) => 1,
+		MNode(h, l, r) =>
+			check_node(verify_mtree(l), verify_mtree(r),
+				h == node_hash(mtree_hash(l), mtree_hash(r))),
+		_ => 0,
+	}
+
+// ---- Kernel-checked formal theorems directly over executed `build_mtree` and `verify_mtree` ----
+
+/// Real SplitMix64 `node_hash` determinism: equal child hashes yield equal parent hash.
+let T_node_hash_det := {a1 : U64, a2 : U64, b1 : U64, b2 : U64} ->
+	Eq(a1, a2) -> Eq(b1, b2) -> Eq(node_hash(a1, b1), node_hash(a2, b2))
+cert_node_hash_det : T_node_hash_det := {_a1, _a2, _b1, _b2, ha, hb} => seq(ha, seq(hb, qed))
+
+/// Depth invariant: `mtree_depth(build_mtree(d, idx)) = d` for all `d : Nat` and `idx : U64`.
+let T_merkle_depth := {d : Nat, idx : U64} -> Eq(mtree_depth(build_mtree(d, idx)), d)
+rec cert_merkle_depth : T_merkle_depth := {d, idx} =>
+	if (is_zero(d)) { qed }
+	else {
+		let d1 := nat_pred(d)
+		let idx_l := U64.shl(idx, U_ONE)
+		seq(cert_merkle_depth(d1, idx_l),
+			seq(cert_merkle_depth(d1, U64.bit_or(idx_l, U_ONE)),
+				seq(cert_max_self(d1), qed)))
+	}
+
+/// Exact leaf count: `mtree_leaves(build_mtree(d, idx)) = 2^d` for all `d : Nat` and `idx : U64`.
+let T_merkle_leaves := {d : Nat, idx : U64} -> Eq(mtree_leaves(build_mtree(d, idx)), pow2(d))
+rec cert_merkle_leaves : T_merkle_leaves := {d, idx} =>
+	if (is_zero(d)) { qed }
+	else {
+		let d1 := nat_pred(d)
+		let idx_l := U64.shl(idx, U_ONE)
+		seq(cert_merkle_leaves(d1, idx_l),
+			seq(cert_merkle_leaves(d1, U64.bit_or(idx_l, U_ONE)), qed))
+	}
+
+let T_merkle_nodes_eq := {d : Nat, idx : U64} -> Eq(mtree_nodes(build_mtree(d, idx)), pow2m1(d))
+rec cert_merkle_nodes_eq : T_merkle_nodes_eq := {d, idx} =>
+	if (is_zero(d)) { qed }
+	else {
+		let d1 := nat_pred(d)
+		let idx_l := U64.shl(idx, U_ONE)
+		seq(cert_merkle_nodes_eq(d1, idx_l),
+			seq(cert_merkle_nodes_eq(d1, U64.bit_or(idx_l, U_ONE)), qed))
+	}
+
+/// Exact total node count: `mtree_nodes(build_mtree(d, idx)) + 1 = 2^(d + 1)` for all `d` and `idx`.
+let T_merkle_nodes := {d : Nat, idx : U64} -> Eq(succ(mtree_nodes(build_mtree(d, idx))), pow2(succ(d)))
+cert_merkle_nodes : T_merkle_nodes := {d, idx} =>
+	seq(cert_merkle_nodes_eq(d, idx), seq(cert_pow2m1_closed(d), qed))
+
+/// Root hash invariant: every internal node stores real `node_hash(hash(left), hash(right))`.
+let T_merkle_root_hash := {d : Nat, idx : U64} ->
+	Eq(mtree_hash(build_mtree(succ(d), idx)),
+		node_hash(
+			mtree_hash(build_mtree(d, U64.shl(idx, U_ONE))),
+			mtree_hash(build_mtree(d, U64.bit_or(U64.shl(idx, U_ONE), U_ONE)))))
+cert_merkle_root_hash : T_merkle_root_hash := {d, idx} => {
+	let idx_l := U64.shl(idx, U_ONE)
+	let l := build_mtree(d, idx_l)
+	let r := build_mtree(d, U64.bit_or(idx_l, U_ONE))
+	cert_mtree_hash_node(node_hash(mtree_hash(l), mtree_hash(r)), l, r)
 }
 
-let rec verify_pool := {b, id} => {
-	let off := node_off(id)
-	let left_id := WordBuf.get(b, U64.inc(off))
-	let right_id := WordBuf.get(b, U64.add(off, U_TWO))
-	if (U64.is_zero(left_id) || U64.is_zero(right_id)) { U_ONE }
+/// End-to-end verification theorem: `verify_mtree(build_mtree(d, idx)) = mtree_nodes(build_mtree(d, idx))` for all `d, idx`.
+let T_verify_build := {d : Nat, idx : U64} ->
+	Eq(verify_mtree(build_mtree(d, idx)), mtree_nodes(build_mtree(d, idx)))
+rec cert_verify_build : T_verify_build := {d, idx} =>
+	if (is_zero(d)) { qed }
 	else {
-		let lc := verify_pool(b, left_id)
-		let rc := verify_pool(b, right_id)
-		if (U64.is_zero(lc) || U64.is_zero(rc)) { U_ZERO }
-		else {
-			let h := WordBuf.get(b, off)
-			let lh := WordBuf.get(b, node_off(left_id))
-			let rh := WordBuf.get(b, node_off(right_id))
-			if (U64.eq(h, node_hash(lh, rh))) { U64.inc(U64.add(lc, rc)) }
-			else { U_ZERO }
-		}
+		let d1 := nat_pred(d)
+		let idx_l := U64.shl(idx, U_ONE)
+		let idx_r := U64.bit_or(idx_l, U_ONE)
+		let l := build_mtree(d1, idx_l)
+		let r := build_mtree(d1, idx_r)
+		let hvl := cert_verify_build(d1, idx_l)
+		let hvr := cert_verify_build(d1, idx_r)
+		let hnl := cert_mtree_nodes_nonzero(l)
+		let hnr := cert_mtree_nodes_nonzero(r)
+		seq(hvl,
+			seq(hvr,
+				seq(cert_check_node_ok(verify_mtree(l), verify_mtree(r),
+					seq(hvl, hnl),
+					seq(hvr, hnr)), qed)))
 	}
+
+/// Verification always succeeds (strictly positive node count) on every built tree.
+let T_verify_build_pos := {d : Nat, idx : U64} -> Eq(is_zero(verify_mtree(build_mtree(d, idx))), false)
+cert_verify_build_pos : T_verify_build_pos := {d, idx} =>
+	seq(cert_verify_build(d, idx), cert_mtree_nodes_nonzero(build_mtree(d, idx)))
+
+// ---- Kernel-checked formatting & entrypoint directly executing `build_mtree` and `verify_mtree` ----
+
+low_nib_char : U64 -> Nat := {v} => {
+	let lo4 := v.fst.fst.fst.fst
+	let b01 := lo4.fst
+	let b23 := lo4.snd
+	let nib := add_fmt(add_fmt(bit_val(b01.fst, 1), bit_val(b01.snd, 2)),
+		add_fmt(bit_val(b23.fst, 4), bit_val(b23.snd, 8)))
+	if (ge_nat(nib, 10)) { add_fmt(nib, 87) } else { add_fmt(nib, 48) }
 }
 
-let rec hex16_go := {k, v, acc} =>
-	if (is_zero(k)) { acc }
-	else {
-		let nib := U64.to_nat(U64.bit_and(v, U_15))
-		let ch := if (nat_lt(nib, 10)) { raw_nat_add(48, nib) } else { raw_nat_add(87, nib) }
-		hex16_go(nat_pred(k), U64.shr_u(v, U_FOUR), [ch, ...acc])
-	}
+let _low_nib := as(U64 -> Nat, low_nib_char)
 
-solve_merkletrees : Any := {arg} => {
-	let d := Bytes.parse_u64(arg)
-	let num_slots := U64.shl(U_ONE, U64.inc(d))
-	let pool_words := U64.add(num_slots, U64.shl(num_slots, U_ONE))
-	WordBuf.with_zeros(pool_words, {b} => {
-		let b1 := build_pool(b, d, U_ZERO, U_ONE)
-		let root_h := WordBuf.get(b1, node_off(U_ONE))
-		let verified := verify_pool(b1, U_ONE)
-		raw_str_concat([hex16_go(16, root_h, []), " ", Bytes.u64_to_str(verified), [10]])
-	})
+hex4 : U64 -> List(Nat) -> List(Nat) := {v, acc} => {
+	let v1 := U64.shr_u(v, U_FOUR)
+	let v2 := U64.shr_u(v1, U_FOUR)
+	let v3 := U64.shr_u(v2, U_FOUR)
+	cons(low_nib_char(v3), cons(low_nib_char(v2), cons(low_nib_char(v1), cons(low_nib_char(v), acc))))
+}
+
+let _hex4 := as(U64 -> List(Nat) -> List(Nat), hex4)
+
+hex16 : U64 -> List(Nat) := {v} => {
+	let v4 := U64.shr_u(v, U_16)
+	let v8 := U64.shr_u(v4, U_16)
+	let v12 := U64.shr_u(v8, U_16)
+	hex4(v12, hex4(v8, hex4(v4, hex4(v, []))))
+}
+
+let _parse_nat := as(List(Nat) -> Nat -> Nat, parse_nat_go)
+let _build_mtree := as(Nat -> U64 -> MTree, build_mtree)
+let _verify_mtree := as(MTree -> Nat, verify_mtree)
+let _hex16 := as(U64 -> List(Nat), hex16)
+let _nat_to_str := as(Nat -> List(Nat), nat_to_str)
+let _concat_lines := as(List(List(Nat)) -> List(Nat), concat_lines)
+
+/// Directly execute the proved `build_mtree` and `verify_mtree` on depth `arg` (100% kernel-checked).
+solve_merkletrees : List(Nat) -> List(Nat) := {arg} => {
+	let d := parse_nat_go(arg, 0)
+	let root := build_mtree(d, U_ZERO)
+	let verified := verify_mtree(root)
+	concat_lines([hex16(mtree_hash(root)), " ", nat_to_str(verified), [10]])
 }

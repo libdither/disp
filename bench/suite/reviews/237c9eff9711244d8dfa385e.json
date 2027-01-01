@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:elixir:elixir:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Exact ALU sequence, IUB and Homo sapiens probability tables, LCG recurrence, and 60-byte wrapping. Explicit positive steps on ranges 1..n//1 and 0..(2*n-1)//60 handle N = 0 cleanly as well as all positive N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "416a503e5d986d93f530fc1d2691ae14d5cad03af023df29c45490ef45affaa7",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:swift:swiftc:opt:tuned:par",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "`Array(rotation..<n)` traps if a negative `n` is passed (outside the spec's `N >= 1` contract)."
+    }
+  ],
+  "rationale": "Each `DispatchQueue.concurrentPerform` worker computes its even-sized rotation block in purely local storage with a scoped `UnsafeMutableBufferPointer` and merges commutative 64-bit `(sum, max)` results through `Synchronization.Mutex`, guaranteeing race-free deterministic output under Swift 6. Badges `[\"par\", \"unsafe\"]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "5bfc60ddb296bb13945e0cb3e04aca54baa34abe5b82fd0756cba9d558a8c33d",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

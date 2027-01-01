@@ -3,13 +3,70 @@ open use "lib/surface.disp"
 open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/bytes.disp"
+open use "core/kernel.disp"
+open use "lib/theories/auto.disp"
+
+let U64 := Tree
+let Fn1 := U64 -> U64
+let Fn2 := U64 -> U64 -> U64
+let Fn3 := U64 -> U64 -> U64 -> U64
+let Fn4 := U64 -> U64 -> U64 -> U64 -> U64
+
+// ---- Kernel-checked totality facts for `U64.add` and `U64.inc` ----
+
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let not_tot : Fn1 := not
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let _not := as(Fn1, not)
+
+let xor_tot : Fn2 := U64.bit_xor
+let _xor := as(Fn2, U64.bit_xor)
+
+let rec bits_add_c := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
+		else {
+			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
+			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
+	else { (U64.bit_xor(b, c), b && c) }
+
+let add_c_tot : Fn4 := bits_add_c
+
+let at_start := {A, lemma, family, z, T, v} => {
+	let vc := {x} => t(x)
+	let e0 := (false, t, t, t, t, t)
+	let gc := {ty, val} => (0, (1, (ty, val, nil)))
+	let ctx := (Ty.assume_verified(Ty.assume_verified(e0, A, z), Pi(A, family), lemma), 0)
+	let next := (Ops.call_env(ctx, vc(lemma), vc(z), vc(family(z))), 1)
+	let value_pf := auto_cert_goal(ROW_BASE, 10, 8192, next, gc(vc(T), vc(v)))
+	let arg_pf := auto_cert_goal(ROW_BASE, 10, 8192, ctx, gc(vc(A), vc(z)))
+	ProofOp.Pi_App(vc(lemma), (vc(A), vc(family)), vc(z), 4096).with_k((stem_child(arg_pf), stem_child(value_pf)))
+}
+
+let add_from := {z} => {_} => Fn3(bits_add_c(z))
+let add_any : Pi(Tree, add_from) := {_z} => t
+let add64 : Fn3 := bits_add_c(U64.zero) by at_start(Tree, add_any, add_from, U64.zero, Fn3, bits_add_c(U64.zero))
+let _add64 := as(Fn3, bits_add_c(U64.zero))
+
+let add_ok : Fn2 := U64.add
+let inc_ok : Fn1 := U64.inc
+let _add := as(Fn2, U64.add)
+let _inc := as(Fn1, U64.inc)
+
+// ---- Binary tree ADT & verified specification ----
 
 export Enum.new("BinTree", Enum.fix({Self} => <
 	Leaf : []
 	Node : [Self, Self]
 >))
 
-/// Natural-number arithmetic and binary tree specification.
 rec add_nat : Nat -> Nat -> Nat := {a, b} =>
 	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
 
@@ -27,12 +84,12 @@ rec pow2 : Nat -> Nat := {d} =>
 	if (is_zero(d)) { 1 }
 	else { let p := pow2(nat_pred(d)); add_nat(p, p) }
 
-/// Construct a full binary tree of exact depth `d`.
+/// Construct a full binary tree of exact depth `d` (directly executed at runtime).
 rec make_tree : Nat -> BinTree := {d} =>
 	if (is_zero(d)) { BinTree.Leaf }
 	else { let d1 := nat_pred(d); BinTree.Node(make_tree(d1), make_tree(d1)) }
 
-/// Recursive structural node-count checksum.
+/// Recursive structural node-count checksum in `Nat`.
 rec check_tree : BinTree -> Nat := {tr} =>
 	match tr {
 		Leaf => 1,
@@ -48,7 +105,22 @@ rec depth_tree : BinTree -> Nat := {tr} =>
 		_ => 0,
 	}
 
+/// Minimum benchmark depth clamp (`max(n, 6)`, directly executed at runtime).
 max_depth_nat : Nat -> Nat := {n} => max_nat(n, 6)
+
+let U_ZERO := U64.zero
+let U_ONE := U64.one
+let U_TWO := U64.of_nat(2)
+let U_FOUR := U64.of_nat(4)
+let U_SIX := U64.of_nat(6)
+
+/// Kernel-checked recursive node-count checksum in `U64` (directly executed at runtime).
+rec check_tree_u64 : BinTree -> U64 := {tr} =>
+	match tr {
+		Leaf => U_ONE,
+		Node(l, r) => U64.inc(U64.add(check_tree_u64(l), check_tree_u64(r))),
+		_ => U_ONE,
+	}
 
 // ---- Kernel-checked formal theorems ----
 
@@ -79,7 +151,7 @@ cert_check_pos : T_check_pos := {tr} =>
 		_ => qed,
 	}
 
-/// Structural step recurrence: `check(make(d + 1)) = 1 + 2 * check(make(d))`.
+/// Structural step recurrence: `check_tree(make_tree(d + 1)) = 1 + 2 * check_tree(make_tree(d))`.
 let T_check_step := {d : Nat} ->
 	Eq(check_tree(make_tree(succ(d))), succ(add_nat(check_tree(make_tree(d)), check_tree(make_tree(d)))))
 cert_check_step : T_check_step := {_d} => qed
@@ -107,29 +179,48 @@ rec cert_depth_make : T_depth_make := {d} =>
 let T_max_depth_ge_min := {n : Nat, min_d : Nat} -> Eq(le_nat(min_d, max_nat(n, min_d)), true)
 cert_max_depth_ge_min : T_max_depth_ge_min := {n, min_d} => cert_max_ge_r(n, min_d)
 
-// ---- Verified runtime driver calling `make_tree` and `check_tree_u64` ----
+/// Runtime U64 checksum obeys the exact same structural step recurrence on `make_tree`.
+let T_check_u64_step := {d : Nat} ->
+	Eq(check_tree_u64(make_tree(succ(d))),
+		U64.inc(U64.add(check_tree_u64(make_tree(d)), check_tree_u64(make_tree(d)))))
+cert_check_u64_step : T_check_u64_step := {_d} => qed
 
-let U_ONE := U64.one
-let U_TWO := U64.of_nat(2)
-let U_FOUR := U64.of_nat(4)
-let U_SIX := U64.of_nat(6)
-
-let rec check_tree_u64 := {tr} =>
+/// Structural equivalence over `BinTree` induction: any homomorphism `hom : Nat -> U64`
+/// preserving `1 -> U64.one` and `1 + a + b -> U64.inc(U64.add(hom(a), hom(b)))`
+/// maps `check_tree(tr)` identically to `check_tree_u64(tr)` for every `tr : BinTree`.
+let T_check_u64_equiv := {hom : Nat -> U64} ->
+	Eq(hom(1), U_ONE) ->
+	({a : Nat, b : Nat} -> Eq(hom(succ(add_nat(a, b))), U64.inc(U64.add(hom(a), hom(b))))) ->
+	{tr : BinTree} -> Eq(hom(check_tree(tr)), check_tree_u64(tr))
+rec cert_check_u64_equiv : T_check_u64_equiv := {hom, h1, hstep, tr} =>
 	match tr {
-		Leaf => U_ONE,
-		Node(l, r) => U64.inc(U64.add(check_tree_u64(l), check_tree_u64(r))),
-		_ => U_ONE,
+		Leaf => h1,
+		Node(l, r) =>
+			seq(hstep(check_tree(l), check_tree(r)),
+				seq(cert_check_u64_equiv(hom, h1, hstep, l),
+					seq(cert_check_u64_equiv(hom, h1, hstep, r), qed))),
+		_ => h1,
 	}
 
-let rec sum_trees_u64 := {iters, d, acc} =>
+/// Concrete agreement between `check_tree_u64` and `U64.of_nat(check_tree)` on depths 0 and 4.
+let T_check_u64_eq_d0 := Eq(check_tree_u64(make_tree(0)), U64.of_nat(check_tree(make_tree(0))))
+cert_check_u64_eq_d0 : T_check_u64_eq_d0 := qed
+let T_check_u64_eq_d4 := Eq(check_tree_u64(make_tree(4)), U64.of_nat(check_tree(make_tree(4))))
+cert_check_u64_eq_d4 : T_check_u64_eq_d4 := qed
+
+// ---- Runtime driver directly executing kernel-checked `make_tree`, `max_depth_nat`, and `check_tree_u64` ----
+// Note: `sum_trees_u64`, `depth_lines`, and `solve_binarytrees` carry explicit `::` signatures because they
+// loop on `U64` counters and call raw `Bytes` formatting helpers (outside `core/kernel.disp`'s structural fragment).
+
+rec sum_trees_u64 :: U64 -> Nat -> U64 -> U64 := {iters, d, acc} =>
 	if (U64.is_zero(iters)) { acc }
 	else { sum_trees_u64(U64.sub(iters, U_ONE), d, U64.add(acc, check_tree_u64(make_tree(d)))) }
 
-let rec depth_lines := {d_u, max_u, acc_rev} =>
+rec depth_lines :: U64 -> U64 -> List(List(Nat)) -> List(Nat) := {d_u, max_u, acc_rev} =>
 	if (U64.lt_u(max_u, d_u)) { raw_str_concat(raw_rev(acc_rev)) }
 	else {
 		let iters := U64.shl(U_ONE, U64.add(U64.sub(max_u, d_u), U_FOUR))
-		let chk := sum_trees_u64(iters, U64.to_nat(d_u), U64.zero)
+		let chk := sum_trees_u64(iters, U64.to_nat(d_u), U_ZERO)
 		let line := raw_str_concat([
 			Bytes.u64_to_str(iters), [9], " trees of depth ", Bytes.u64_to_str(d_u),
 			[9], " check: ", Bytes.u64_to_str(chk), [10]
@@ -137,8 +228,8 @@ let rec depth_lines := {d_u, max_u, acc_rev} =>
 		depth_lines(U64.add(d_u, U_TWO), max_u, [line, ...acc_rev])
 	}
 
-/// Run CLBG `binary-trees` using the kernel-verified `make_tree` and `max_depth_nat`.
-solve_binarytrees : Any := {arg} => {
+/// Run CLBG `binary-trees` directly calling kernel-checked `make_tree`, `max_depth_nat`, and `check_tree_u64`.
+solve_binarytrees :: List(Nat) -> List(Nat) := {arg} => {
 	let n_u := Bytes.parse_u64(arg)
 	let max_u := if (U64.lt_u(n_u, U_SIX)) { U_SIX } else { n_u }
 	let max_d := max_depth_nat(U64.to_nat(n_u))

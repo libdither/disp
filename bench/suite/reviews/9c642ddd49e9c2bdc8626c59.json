@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] corrupts n and crashes array allocation on line 18."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "Whole-image byte[] buffer caps N at ~131,071 due to .NET 32-bit array length limits under unchecked newtype I."
+    }
+  ],
+  "rationale": "Precomputed real-axis coordinates and strict interior cardioid/period-2 bulb early acceptance preserve exact IEEE-754 f64 oracle parity across all tested sizes and boundary points. Only minor edge risks are the untrimmed CLI parser and whole-image buffer cap.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "644ae6de809f6620d8fb9f949450208dd4800a3f0037fb68238d7da17c50aed6",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:php:php:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Empty leaves count as one and both recursive branches are built for each node. The depth floor, iterations, retained tree and tab spacing match the oracle. Tree storage limits precede integer overflow on this profile.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "31f1a73348c018f6533611ee49539e294540a2b37c68213b711eca9bb5e6caaa",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:odin:odin:opt:tuned:fast",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 90,
+      "summary": "Discards strconv.parse_int's ok flag, turning an explicit empty or whitespace-padded argv[1] into n = 0 instead of default 1000."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "os.write(os.stdout, w.buf[:w.used]) discards the returned error (Odin's Linux _write loops on partial writes and EINTR, but terminal write errors like ENOSPC/EPIPE are silently ignored)."
+    }
+  ],
+  "rationale": "Builds a 139,968-byte LUT identical to the oracle on every seed, streams 60-byte FASTA lines through a 64 KiB buffer with 64-bit int counts, handles N=0 cleanly, frees lut, and carries accurate [unsafe] badge for #no_bounds_check. Only unchecked parse_int and ignored terminal I/O errors are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "54c12e0f62f780ba459f5350c994115e743b492b5a40eb813469ac6a3c6e8134",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

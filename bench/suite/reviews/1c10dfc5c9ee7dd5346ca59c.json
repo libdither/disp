@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:odin:odin:opt:tuned:compact",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "Hand-rolled digit loop lacks trimming or validation: an explicit empty argv[1] sets n = 0 (clamped to 6 instead of default 10), and whitespace-padded ' 10' computes a negative n (also clamped to 6)."
+    }
+  ],
+  "rationale": "Constructs real recursive heap nodes, frees every node during recursive traversal, keeps long alive across the depth loop, uses 64-bit i64 shifts and counts, and emits exact CLBG formatting with accurate [] badges. Only the unvalidated manual CLI digit parser mishandles empty or whitespace-padded arguments.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "7dabf6abd41fbb637d18dd9a6c9849b4edeb6e7a75d8dbd54d7606e87fc74551",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

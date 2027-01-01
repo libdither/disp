@@ -1,0 +1,45 @@
+{
+  "case_id": "binarytrees:odin:odin:opt:tuned:par",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.1,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 18,
+      "summary": "Node indices l/r and Arena.top are signed 32-bit i32 (lines 8, 12) while make([]Node, 1 << uint(n + 2)) (line 62) uses 64-bit int; at n >= 30, a.top wraps negative and writes out of bounds under #no_bounds_check (lines 16, 31)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 59,
+      "summary": "Discards strconv.parse_int's ok flag, so an explicit empty or whitespace-padded argv[1] silently becomes n = 0 (clamped to 6 instead of default 10)."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 85,
+      "summary": "Does not check thread.create_and_start_with_poly_data for nil before calling thread.join/thread.destroy (lines 91-92)."
+    }
+  ],
+  "rationale": "Uses per-thread flat Node arenas with recursive build/check, keeps ll_nodes alive across the depth loop, synchronizes disjoint Job structs via core:thread with clean join/destroy, and carries accurate [par, arena, unsafe] badges. Main risk is 32-bit i32 wraparound of Arena.top at n >= 30 under #no_bounds_check.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "c3556bd97dcd9a7f94d6c405d3448f59118b10557279d1e8640436c37fa45319",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

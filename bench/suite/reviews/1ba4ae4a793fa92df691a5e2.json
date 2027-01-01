@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.025,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 4,
+      "summary": "Output capacity n + n/60 + 1 is a tight proven upper bound for all byte inputs, but buffering all stdin/stdout in single .NET byte[] arrays caps input at ~2.1 GB."
+    }
+  ],
+  "rationale": "Exact 256-byte case-insensitive complement table, Dafny half-open descending loop (i downto start), and header/CRLF/LF/CR/empty-input state handling match the oracle across all edge cases without OOB risk. Only limit is the ~2.1 GB single-array cap.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "b73005f61d2cde86f278e50091067bcc1b30e6e155e2bc4256373d346d1820a7",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

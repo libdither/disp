@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:nim:nim:opt:tuned:compact",
+  "p_defect": 0.09,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.087,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 9,
+      "summary": "At N=1,518,500,251 the last diagonal uses s=3,037,000,500. Multiplication by s+1 exceeds signed 64-bit int before division by two, despite a representable final denominator. Reaching that row is computationally impractical."
+    }
+  ],
+  "rationale": "The zero-initialized result and increasing j loop preserve the reciprocal and multiply order. Two multiplications per iteration leave the same two adjacent powers as the oracle and N=1 gives one. The integer numerator has an extreme range limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "870996a72e3a3a43a5e8a557ca80ef022848780f77d7a60edc8ce15bbde87273",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

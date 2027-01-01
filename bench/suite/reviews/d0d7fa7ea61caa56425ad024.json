@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:fsharp:fsharp:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 84,
+      "summary": "Retains all 240 KiB output byte chunks in `ResizeArray<byte[]>` in memory until iteration completion (~10.17*N RAM at very large N)."
+    }
+  ],
+  "rationale": "Caches at most one full 139,968-state LCG cycle with oracle-exact LUTs (`ceil(limit * modulus)` verified zero diffs across all residues), uses 64-bit `int64` indices, emits explicit ASCII LF (`10uy`), and handles small and period-boundary N cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "d6e4cf04468ecf81647cc18268747a788c2ed026d8f0120d91dab699fade4e35",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

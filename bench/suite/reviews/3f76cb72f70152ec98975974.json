@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.026,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.024,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "The unbounded CLI permits N above 1,844,674,407,370,955,161, where 5*N exceeds Int64. Such output would exceed a signed 64-bit byte count."
+    }
+  ],
+  "rationale": "The 287 ALU bytes match, and checking all 139,968 seeds for each distribution found no difference between successive subtraction and the oracle thresholds. Seed state continues across sections and the wrap condition emits one newline per line. Int64 products suffice for any stream whose byte length fits Int64.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "9f91af8265ac8efc228af86a5ff7f2d5e8d3d4be26ba54f41b7b7901af4d106c",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

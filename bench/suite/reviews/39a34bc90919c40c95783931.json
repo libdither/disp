@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:perl:perl:opt:tuned:fast",
+  "p_defect": 0.07,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.065,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "Explicit empty string '' as argv[1] does not fall back to default 1000; it emits integer warnings and outputs N=0 (headers only)."
+    }
+  ],
+  "rationale": "Full-period (139968) LCG cycle caching and state restoration at tail (including exact period multiples like 3*46656 = 139968) match the oracle byte-for-byte under use integer. Only edge quirk is explicit empty-string argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "a9e8467749f725c9ff32c2bc417bf917cdbfa1bc4e5de74fe9860d891383c7ba",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

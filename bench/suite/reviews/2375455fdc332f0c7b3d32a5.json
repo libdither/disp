@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:dart:dart_aot:opt:tuned:compact",
+  "p_defect": 0.065,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.065,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 36,
+      "summary": "With N=5*2^60, the signed 64-bit counts 2N, 3N and 5N all wrap negative. The loops emit only headers. This requires an input whose intended stream is tens of exabytes.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The ALU literal matches all 287 oracle bytes. The cumulative comparisons use a strict upper bound, continue the seed through both random sections and wrap on 60 or the last base. Section lengths fit signed 64-bit arithmetic up to N=floor((2^63-1)/5).",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "1336956272bc8ff9b372f9659b9720b9eaf056c5bdd5fa7117309174c2065897",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

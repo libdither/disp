@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.007,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The specialized reversals and rotations preserve the suffix, and rev_take restores the original prefix before the generic reversal. Each pair scores opposite signs, undoes the swap before carrying at rank two and stops there for N=2.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "09d6ea49aee923776d237ac15ba065cb2f5363050e3b5619ee381e7eb164c5c8",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

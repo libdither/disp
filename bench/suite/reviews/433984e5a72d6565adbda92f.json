@@ -1,0 +1,33 @@
+{
+  "case_id": "knucleotide:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.048,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.048,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 30,
+      "summary": "The header search accepts only LF as a terminator. On >THREE\\rACGT\\r both Ruby and mruby report zero frequencies while the oracle reports 25.000 for each base. The specified FASTA generator uses LF, so this affects broader input only."
+    }
+  ],
+  "rationale": "The binary string preserves codes 0 through 3, and the direct counters, 36-bit rolling keys, tie ordering and integer rounding match the oracle. Ruby with YJIT and mruby with the suite shim each matched all 16 generated inputs plus a single-base and a CRLF multi-record case. Only the extra CR-only case diverged.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "backend": "ruby",
+  "profile": "opt",
+  "track": "strict-algo",
+  "task": "knucleotide",
+  "source_sha256": "a5697064e401a134c88ea4848dc7ca49a6fafdb4d0120873e1f19f426b07d586",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240"
+}

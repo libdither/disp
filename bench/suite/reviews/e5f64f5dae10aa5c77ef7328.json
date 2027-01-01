@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:odin:odin:opt:tuned:compact",
+  "p_defect": 0.05,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "Hand-rolled digit loop lacks trimming or validation, turning an explicit empty argv[1] into n = 0 (0 steps instead of default 1000) and corrupting whitespace-padded input."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "Odin's -o:speed build flags omit an explicit FMA-disable flag (minor theoretical caveat; LLVM defaults to fp-contract=off without fast-math)."
+    }
+  ],
+  "rationale": "All 28 pre-multiplied planetary constants are IEEE-754 bit-identical to the oracle, momentum offset, pairwise velocity updates, position updates, and energy summation follow exact oracle FP order with 64-bit int steps (N=0 safe), and [] badges are accurate. Only the manual CLI parser and explicit FMA-off flag are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "951c070628c606bc971bd50b97c93dbfe3fb204570c000ee2b65f46e1d5d5f18",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

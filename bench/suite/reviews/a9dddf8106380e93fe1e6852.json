@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:gleam:gleam:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 30,
+      "summary": "Computing u/d in a single division changes rounding from the oracle\u2019s reciprocal then multiply. At N=11 this models 1.1221938061651016 versus 1.1221938061651013, both rounding to 1.122193806."
+    }
+  ],
+  "rationale": "Both denominator recurrences and the list reversal preserve matrix order. The final ratio uses the correct vectors, but a direct quotient changes the binary64 reduction.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "b72c7d3185e82b6f64ac8c7d8418febfa9d1b6f5aa8af80ca33ddce377752b3e",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

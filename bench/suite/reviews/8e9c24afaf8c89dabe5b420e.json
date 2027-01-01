@@ -1,0 +1,26 @@
+{
+  "case_id": "nbody:dart:dart_aot:opt:tuned:compact",
+  "p_defect": 0.017,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The scaled constants match the oracle in binary64, and the distance fold adds squared components in order. Moving body i after processing j>i is safe because no later pair references i. The energy-only path leaves the system unchanged at N=0.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "270ad48bc0d614d8c58f0b83fb8ff898ef24a7fa11d10ef4ddeb74baada20c70",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.36,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.33,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 27,
+      "summary": "The digit loop treats a leading + as -5. The oracle accepts +7, but this parses it as -43 and clamps the depth to 6."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 31,
+      "summary": "N=29 requests 2^31 elements for the stretch tree, beyond the supported single-dimensional .NET array length."
+    }
+  ],
+  "rationale": "Each build resets both the interior and leaf ranges, and the retained tree has its own pool. The stretch array also imposes a hard size limit on this C# backend.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "d123242f89a4f3fc0818361e759bc3dd67eaf7594067ec42c865f85b537c4206",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

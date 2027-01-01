@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Reads stdin with `EINTR`-safe `read(0, ...)`, scans headers via `memchr` (only force-unwrapping `data.baseAddress!` when `offset < data.count`), echoes LF/CRLF/CR headers verbatim, and reverse-scans sequences into a strictly bounded `61 * 1024` buffer written via short-write/`EINTR`-safe `write(1, ...)`. Badges `[\"unsafe\"]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "aeb084d7130eb014d02af99338979b0e303fa7b5594e9351bcbc20626fbe7f71",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

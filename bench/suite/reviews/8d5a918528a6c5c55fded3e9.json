@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:swift:swiftc:opt:tuned:par",
+  "p_defect": 0.016,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.006,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Rotations partition the schedule into even-length blocks for N\u22653, with a single block for smaller inputs. The positive first index is held separately, keeping every scratch access inside the borrowed buffer. A mutex serializes the 64-bit sum and maximum before the synchronous dispatch returns.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "5bfc60ddb296bb13945e0cb3e04aca54baa34abe5b82fd0756cba9d558a8c33d",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

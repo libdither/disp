@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:ada:gnat:opt:tuned:fast",
+  "p_defect": 0.07,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 111,
+      "summary": "Under pragma Suppress (All_Checks) (line 5), 5 * N (and 2 * N, 3 * N) are 32-bit signed Natural and silently wrap negative for N > 429,496,729."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "Natural'Value(Argument(1)) raises Constraint_Error on an explicit empty argv[1] instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Precomputed 139,968-byte LUT matches the oracle's exact boundary adjustment on every seed, 64 KiB buffered stream writes preserve exact 60-byte FASTA wrapping (including N=0), and Lut is freed cleanly with accurate [unsafe] badge. The main risk is silent 32-bit Natural overflow of 5 * N at N > 429M under Suppress(All_Checks).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "eea84dc4720133bd4dafb752d757d6ff20c32febf7aadf9a6853c657077f9dd5",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

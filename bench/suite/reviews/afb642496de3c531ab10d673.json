@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:fsharp:fsharp:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 43,
+      "summary": "`input.Length + input.Length/60 + 1` uses unchecked 32-bit `int` and overflows if `input.Length >= 2,112,278,998` (~2.11 GB, near .NET's ~2 GiB max `byte[]` limit)."
+    }
+  ],
+  "rationale": "Uses `Array.IndexOf` with safe `startIndex == input.Length` boundary behavior to locate line-start `>` headers, skips CR/LF in reverse pass, maps via an exact 256-byte table, preserves header endings verbatim, and allocates a mathematically sufficient output buffer with explicit `10uy` LF.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "0e245687e9bf791bb2d4be92cc006a1d1da0f361b21496cd122a1624f9e1a798",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

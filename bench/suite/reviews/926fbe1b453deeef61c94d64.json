@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:odin:odin:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.998,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 95,
+      "summary": "For N=21, fact[n] is outside the 21-element table. This lookup is outside the unchecked block and should trap under the supplied profile."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 103,
+      "summary": "At N=20 with at least eight workers, 20! times 8 wraps u64 before division. The equality-only loop can run past its intended chunk."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 106,
+      "summary": "Odin can return nil when thread creation fails. The caller skips a permutation chunk and later passes the nil handle to thread.join."
+    }
+  ],
+  "rationale": "The optimized flip loop tracks the displaced first element and preserves index parity. Both the initial factorial lookup and the arithmetic used to partition it have hard limits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "5ecb00e12e41280172f6da1cf8f6bc43a8b459ebce2cfa196a8087d59d7e5167",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

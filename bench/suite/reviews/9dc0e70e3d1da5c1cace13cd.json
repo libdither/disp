@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 6,
+      "summary": "Output capacity n + n/60 + 1 is mathematically tight for all inputs, but buffering whole stdin/stdout in single .NET byte[] arrays caps input at ~2.1 GB."
+    }
+  ],
+  "rationale": "Identical sound logic to the compact variant using 64-bit newtype I indices and safe short-circuiting boundary checks; handles empty stdin, CRLF, lone CR, mid-line '>', and headers without trailing newlines identically to the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "7fa2402152fd6d49704dbd8df43d566cb3429bf29809488e6920ed0bc78c1646",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

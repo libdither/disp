@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "matmul(v(:,2:5), m(2:5)) does not formally specify summation order (though gfortran expands it sequentially at -O2 -ffp-contract=off), and 32-bit integer n caps steps at 2^31 - 1."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "Explicit empty argv[1] aborts on list-directed read instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "All 28 pre-multiplied constants are IEEE-754 bit-identical to the oracle, pairwise updates and energy computation preserve exact oracle FP order under -ffp-contract=off, f12.9 formats the conserved energy cleanly, N=0 is safe, and [] badges are accurate. Only matmul order portability and empty CLI input are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "3dedb608a60bcfc5bbf016fcf07777078898ac093487417a5ec8e1f2029db195",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

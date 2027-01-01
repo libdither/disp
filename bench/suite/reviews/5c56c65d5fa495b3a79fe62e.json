@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:odin:odin:opt:tuned:simd-par",
+  "p_defect": 0.34,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.25,
+    "numeric_overflow_fp": 0.17,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 36,
+      "summary": "Even and odd partial sums plus direct division give 1.2700463058540767 at N=8 in a binary64 model, versus 1.2700463058540765 with oracle ordering. Both print 1.270046306."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 73,
+      "summary": "Odin can return nil when thread creation fails. The caller skips a range of destination rows and later passes the nil handle to thread.join."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 47,
+      "summary": "At N=2147483649 the bottom-right triangular denominator exceeds signed i64. The recurrence wraps even though it avoids the full triangular product."
+    }
+  ],
+  "rationale": "The two-lane recurrence, single-column tail and phase joins cover each row once under successful launches. Lane reductions change rounding but the modeled N=8 result still prints the same digits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "a8767830a565bcd04943a452b40f4838513082db7de3ac04ee0fb244c5a0afb0",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:dart:dart_aot:opt:tuned:fast",
+  "p_defect": 0.18,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 96,
+      "summary": "With BENCH_ITERS enabled, elapsedTicks * 1000000000 wraps at 9,223,372,037 ticks before division. At 1 GHz this can report a negative ITER_NS after 9.23 seconds. Normal stdout is unaffected.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The SIMD badge corresponds to parallel byte tests within scalar words. Candidate headers are rechecked at line starts and groups containing CR or LF fall back to byte processing. Bounds, incomplete rows, empty input and unterminated headers agree with the oracle, with a separate risk in optional timing.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "edfc48ebd6474cc4d5e1afac5fdd100fe799ff4a616621c532c13c74fcddff59",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}
