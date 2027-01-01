@@ -12,7 +12,7 @@
 //   - `Linear.add_one_lolli` + `run_add_one`: linear implication `token(1) -o token(2)` via `Day`!
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 // `Day.tensor` / `Linear.no_dup` unpack 4 nested Sigmas plus the two presheaf arguments.
 let elab_settings := cons(("seed_depth", 10), elab_settings)

@@ -10,7 +10,7 @@
 //   - `CartCube.Path`, `PathFun`, `funext`, `Sub`/`SubCof`, `Corner` & `eval_hom_c`.
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 /// Cofibration formula over Cartesian cube coordinates
 export Enum.idx("Cof", Enum.fix({Self} => <

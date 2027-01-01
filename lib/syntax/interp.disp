@@ -9,7 +9,7 @@ raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../option.disp"
 raw open use raw "../raw_util.disp"
-raw open use raw "../char.disp"
+raw open use raw "../data/char.disp"
 raw open use raw "syn.disp"
 
 raw let opt_bind := {o, f} => if (o.fst == "Some") { f(o.snd) } else { None }

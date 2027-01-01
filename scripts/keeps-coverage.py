@@ -53,7 +53,7 @@ HIGHER_ORDER = [
     ("either_elim(Nat, Bool, Nat)", [NN, fn([B], N), eq("EitherT(Nat, Bool)")], N, "data"),
     ("list_map_nat", [NN, eq("List(Nat)")], "List(Nat)", "data"),
     ("compose(Nat, Nat, Nat)", [NN, NN, eq(N)], N, "base"),
-    ("stream_map(Nat, Nat)", [NN, ("Stream(Nat)", "Pointwise(Nat, Nat)"), eq(N)], N, "guarded"),
+    ("stream_map(Nat, Nat)", [NN, ("Stream(Nat)", "Pointwise(Nat, Nat)"), eq(N)], N, "meta/guarded"),
 ]
 FIRST_ORDER = [
     ("List.append", [eq(L), eq(L)], L), ("List.rev", [eq(L)], L), ("List.take", [eq(L), eq(N)], L),
@@ -111,7 +111,7 @@ def main():
     with TemporaryDirectory(prefix="keeps-coverage-") as tmp:
         def check(item):
             i, (_, _, source) = item
-            Path(tmp, f"law{i}.disp").write_text(f'open use "lib/std.disp"\nopen use "lib/keeps.disp"\n{source}')
+            Path(tmp, f"law{i}.disp").write_text(f'open use "lib/std.disp"\nopen use "lib/meta/keeps.disp"\n{source}')
             Path(tmp, f"law{i}.test.disp").write_text(f'open use "lib/surface.disp"\nopen use "law{i}.disp"\ntest 1 = 1\n')
             run = subprocess.run([*command, f"{tmp}/law{i}.test.disp"], capture_output=True, text=True, env=env, cwd=ROOT)
             if run.returncode == 0:

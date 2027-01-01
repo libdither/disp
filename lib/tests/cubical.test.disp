@@ -7,7 +7,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../eq.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "../presheaf/cubical.disp"
 open use "../presheaf/cubical_kan.disp"
 open use "../presheaf/cubical_s1.disp"

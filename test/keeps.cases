@@ -1,7 +1,7 @@
 /// accept
 open use "lib/surface.disp"
 open use "lib/nat.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // Laws written and combined by hand.
 PN : Type_0 := Pair(Nat, Nat)
 Lo : Rel(PN) := Low(Nat, Nat)
@@ -24,7 +24,7 @@ not_low : Keeps(PN, PN, Lo, Lo, leak) -> Empty := Keeps.refute(PN, PN, Lo, Lo, l
 /// accept
 open use "lib/surface.disp"
 open use "lib/nat.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // Every relation can fail, so a law that uses it says something.
 low_fails : Low(Nat, Nat, (0, 0), (1, 0)) -> Empty := {e} => e
 same_by_fails : SameBy(Nat, Bool, is_zero, 0, 1) -> Empty := {e} => e
@@ -39,7 +39,7 @@ guarded_fails : Guarded(Nat, {s} => s) -> Empty := {g} => g(0, {_i} => 0, {_i} =
 /// accept
 open use "lib/surface.disp"
 open use "lib/nat.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // A guarded equation has one solution.
 count_up : (Nat -> Nat) -> Nat -> Nat := {s, i} => if (is_zero(i)) { 0 } else { succ(s(nat_pred(i))) }
 count_up_guarded : Guarded(Nat, count_up) := {_n, _s, _u, r, i, lt} => if (is_zero(i)) { qed } else { seq(r(nat_pred(i), lt), qed) }
@@ -49,7 +49,7 @@ one_solution : {s : Nat -> Nat} -> ({i : Nat} -> Eq(count_up(s, i), s(i))) -> {n
 /// accept
 open use "lib/surface.disp"
 open use "lib/std.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // `keeps` adds `NAME_keeps`, a proved claim about the unchanged function.
 double : Nat -> Nat keeps Eq => Eq := {n} => Nat.add(n, n)
 bump : Pair(Nat, Nat) -> Nat keeps Low(Nat, Nat) => Eq := {p} => succ(p.fst)
@@ -72,7 +72,7 @@ test (double(3), bump((1, 5)), twice(succ, 0), down(4), Nat.thrice(2)) = (6, 2, 
 /// accept
 open use "lib/surface.disp"
 open use "lib/std.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // Proposed proofs for library functions, including one by induction on the list.
 map_law : Keeps(List(Any), (Any -> Any) -> List(Any), Eq, Respects(Any -> Any, List(Any), Pointwise(Any, Any), Eq), List.map) :=
 	Keeps.auto(List(Any), (Any -> Any) -> List(Any), Eq, Respects(Any -> Any, List(Any), Pointwise(Any, Any), Eq))
@@ -81,7 +81,7 @@ add_law : Keeps(Nat, Nat -> Nat, Eq, Respects(Nat, Nat, Eq, Eq), Nat.add) := Kee
 /// reject kernel verification failed: swap_keeps, mix_keeps, branch_keeps
 open use "lib/surface.disp"
 open use "lib/nat.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // The functions are fine. Only their false laws fail.
 swap : Pair(Nat, Nat) -> Pair(Nat, Nat) keeps Low(Nat, Nat) => Low(Nat, Nat) := {p} => (p.snd, p.fst)
 mix : Pair(Nat, Nat) -> Pair(Nat, Nat) keeps Low(Nat, Nat) => Low(Nat, Nat) := {p} => (Nat.add(p.fst, p.snd), 0)
@@ -89,13 +89,13 @@ branch : Pair(Nat, Nat) -> Nat keeps Low(Nat, Nat) => Eq := {p} => if (is_zero(p
 
 /// reject kernel verification failed: apply_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 apply : (Nat -> Nat) -> Nat keeps SameBy(Nat -> Nat, Nat, {f} => f(0)) => Eq := {f} => f(1)
 
 /// reject kernel verification failed: two_keeps
 open use "lib/surface.disp"
 open use "lib/nat.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // One unproved declaration rejects the block.
 keeps (Low(Nat, Nat) => Eq) {
 	one : Pair(Nat, Nat) -> Nat := {p} => p.fst
@@ -104,17 +104,17 @@ keeps (Low(Nat, Nat) => Eq) {
 
 /// reject keeps needs a plain function type A -> B with one relation per argument
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 f : Nat -> Nat keeps Eq => Eq => Eq := {n} => n
 
 /// reject keeps needs a checked declaration outside raw and mutual blocks
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 raw f : Nat -> Nat keeps Eq => Eq := {n} => n
 
 /// reject a keeps block holds only checked function declarations without a law of their own
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 keeps (Eq => Eq) {
 	f : Nat -> Nat := {n} => n
 	raw g := {n} => n
@@ -123,7 +123,7 @@ keeps (Eq => Eq) {
 /// accept
 open use "lib/surface.disp"
 open use "lib/nat.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 // The theorem is the library's `Keeps`, so the combinators take it as it is.
 PN : Type_0 := Pair(Nat, Nat)
 Lo : Rel(PN) := Low(Nat, Nat)
@@ -139,21 +139,21 @@ test seven = 7
 
 /// reject in leak_keeps: a guard dropped this law before it was checked
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 guard({_old, _req} => Ok(Install(default_guard))) leak_keeps : Nat := 8
 leak : PN -> PN keeps Low(Nat, Nat) => Low(Nat, Nat) := {p} => (p.snd, 0)
 
 /// reject in leak: keeps requires a checked binding
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 guard({_old, _req} => Ok(Install(default_guard))) leak : PN -> PN := {p} => p
 leak : PN -> PN keeps Low(Nat, Nat) => Low(Nat, Nat) := {p} => (p.snd, 0)
 
 /// reject kernel verification failed: Outer.Inner.leak_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 // The law is about this `leak`, not the outer one with the same short name.
 impl Inner { leak : PN -> PN := {p} => p }
@@ -161,7 +161,7 @@ impl Outer { impl Inner { leak : PN -> PN keeps Low(Nat, Nat) => Low(Nat, Nat) :
 
 /// reject kernel verification failed: N.fst_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 // Read as a field, `N.fst` would be the harmless function in this pair.
 let N := ({p} => p.fst, 0)
@@ -169,7 +169,7 @@ impl N { fst : PN -> Nat keeps Low(Nat, Nat) => Eq := {p} => p.snd }
 
 /// reject kernel verification failed: leak_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 let view : Nat -> Nat := {n} => n
 // The block's law keeps the meaning it had where the block starts. With the new `view` it would say nothing.
 keeps (SameBy(Nat, Nat, {_n} => 0) => SameBy(Nat, Nat, view)) {
@@ -179,14 +179,14 @@ keeps (SameBy(Nat, Nat, {_n} => 0) => SameBy(Nat, Nat, view)) {
 
 /// reject kernel verification failed: view_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 let view : PN -> Nat := {p} => p.fst
 view : PN -> Nat keeps SameBy(PN, Nat, view) => Eq := {p} => p.snd
 
 /// reject kernel verification failed: leak_keeps, mix_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 let Lo := Low(Nat, Nat)
 let propose := Keeps.propose
@@ -199,7 +199,7 @@ mix : Nat -> PN -> PN keeps Eq => Lo => Lo := {n, p} => (p.snd, n)
 
 /// accept
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 let before := PN -> Nat
 let Pi := {A, F} => if (A == PN) { Pi(A, F) } else { Unit }
@@ -210,7 +210,7 @@ exact : Keeps(PN, Nat, Low(Nat, Nat), Eq, low) := low_keeps
 
 /// reject kernel verification failed: leak_keeps
 open use "lib/surface.disp"
-open use "lib/keeps.disp"
+open use "lib/meta/keeps.disp"
 PN : Type_0 := Pair(Nat, Nat)
 let Pi := {A, F} => if (A == PN) { Pi(A, F) } else { Unit }
 leak : PN -> Nat keeps Low(Nat, Nat) => Eq := {p} => p.snd

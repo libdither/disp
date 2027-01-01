@@ -18,7 +18,7 @@
 //   - `Sep.frame_wand` + `Sep.frame_apply`: Frame-rule magic wand `cell_a -* (cell_a * cell_b)`!
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "linear.disp"
 
 // `Sep.frame_apply` chains `Day.eval` and `Day.intro` through nested `Linear.tensor` Sigmas.

@@ -3,7 +3,7 @@ open use "../surface.disp"
 open use raw "../guards.disp"
 open use "../nat.disp"
 open use "../option.disp"
-open use "../machine.disp"
+open use "../meta/machine.disp"
 open use "scorer.disp"
 open use "evaluator_machine.disp"
 

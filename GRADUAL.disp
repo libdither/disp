@@ -7,12 +7,12 @@
 // the guessing is where the understanding forms.
 //
 // Run with bin/disp test --profile GRADUAL.disp
-// Needs lib/machine.disp, lib/stream.disp and IDEAS.disp (the size-ordered enumeration of all trees).
+// Needs lib/meta/machine.disp, lib/data/stream.disp and IDEAS.disp (the size-ordered enumeration of all trees).
 open use raw "lib/prelude.disp" {}
 open use raw "lib/list.disp" {}
-open use raw "lib/machine.disp" {}
-open use raw "lib/verdict.disp" {}
-open use raw "lib/stream.disp" {}
+open use raw "lib/meta/machine.disp" {}
+open use raw "lib/meta/verdict.disp" {}
+open use raw "lib/data/stream.disp" {}
 open use raw "IDEAS.disp" {}
 
 // ---------------------------------------------------------------- 1. a claim about infinitely many trees
@@ -96,7 +96,7 @@ test run(LoopR, 1, 300) = stuck
 // chopping the RUN: each step of a task runs the application from scratch with
 // `next` of the previous fuel, finishes with the answer if it got one, otherwise
 // keeps running. Restarting is what a run that cannot pause leaves you; with
-// doubling fuel the restarts cost a constant factor. `answers` (lib/stream.disp)
+// doubling fuel the restarts cost a constant factor. `answers` (lib/data/stream.disp)
 // turns a task into an item stream that yields its answer once.
 restart_task :: {f : Tree, x : Tree, first_fuel : Nat, next : Nat -> Nat} -> Task(Tree) :=> Task.new({fuel} => {
 	let r := run(f, x, fuel)
@@ -113,7 +113,7 @@ test Taken.items(Items.take(Items.bounded(Task.answers(restart_task(LoopR, 1, 8,
 //
 // Q: run_s stops when the fuel is gone. Why can a task not CONTINUE from there?
 // A: the work in progress sat on the host's call stack, gone once run_s returned.
-// lib/machine.disp keeps it in a value: the pending application plus a stack of
+// lib/meta/machine.disp keeps it in a value: the pending application plus a stack of
 // frames saying what to do with its result, the loop of step 3 turned inside out.
 // Machine.advance runs such a machine for k steps and hands the state back.
 test Machine.unwrap_result(Machine.advance(Machine.start(succ, 2), 100)) = 3
@@ -127,7 +127,7 @@ test Taken.items(Items.take(Items.bounded(Task.answers(Task.of_call(LoopR, 1, 8)
 // ran 48 steps of a single run and is still 48 deep, ready for the 49th.
 
 // ---------------------------------------------------------------- 5. many tasks at once: the fair merge
-// A stream of streams, flattened fairly: lib/stream.disp's Items.merge_with. Each
+// A stream of streams, flattened fairly: lib/data/stream.disp's Items.merge_with. Each
 // round draws one inner stream from the source, then lets a POLICY step some of
 // the live ones. Answers wait in a buffer and leave one per step. A policy
 // plays a round: the items it found, the survivors, and whether it dropped a
@@ -200,7 +200,7 @@ test Items.ending(Taken.rest(Items.take(Items.bounded(witnesses(NatR, nat_cod, s
 // same ending, so no one peeks into anyone's state. "Ended by
 // exhaustion" and "ended by budget" are different facts, and only the first is
 // a proof. The three verdicts, read off a bounded witness stream
-// (lib/stream.disp's verdict): a witness refutes, an exhausted silence proves,
+// (lib/data/stream.disp's verdict): a witness refutes, an exhausted silence proves,
 // a spent silence is open.
 test Items.verdict(Items.bounded(witnesses_over(bools, Bool, bool_cod, not, Round.advance_head, 64), 50)) = "Proved"
 test Items.verdict(Items.bounded(witnesses_over(bools, Bool, bool_cod, {b} => pair(b, b), Round.advance_head, 64), 50)) = Verdict.refuted(true)
@@ -217,7 +217,7 @@ test Items.verdict(Items.bounded(witnesses(NatR, nat_cod, succ, Round.advance_he
 // spent ending folds to) and an absorbing `zero` (so the fold can stop early) will
 // do. This one combinator is Items.all, the failure count, the worst cost, or the
 // three-valued verdict, depending only on what you hand it. It is one algebra
-// for lib/stream.disp's Coalg.fold, which hands the algebra each step together with
+// for lib/data/stream.disp's Coalg.fold, which hands the algebra each step together with
 // a `recurse` it may skip calling: skipping it is the early exit.
 s_fold_absorb :: {stream : Bounded(Items(V)), times : P -> P -> P, one : P, unknown : P, zero : P, measure : V -> P} -> P :=> Coalg.fold({recurse, step} => {
 	if (Step.is_finished(step)) { if (Ending.is_spent(Step.unwrap_result(step))) { unknown } else { one } }

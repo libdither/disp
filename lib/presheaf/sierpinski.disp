@@ -12,7 +12,7 @@
 //     is provably constant — zero secret or erased data can leak to runtime!
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 // Composition opens three presheaves and two natural transformations.
 let elab_settings := cons(("seed_depth", 10), elab_settings)

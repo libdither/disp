@@ -9,7 +9,7 @@
 // (`lib/transport.disp`), and bridges winners into `View`.
 open use "../surface.disp"
 open use "../eq.disp"
-open use "../transport.disp"
+open use "../hott/transport.disp"
 open use "refine.disp"
 
 // ---- 1. `Bool <-> Bit01`: whole `BoolAlgF` record transported in one `Transport.coe_inv` call ----

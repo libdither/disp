@@ -1,7 +1,7 @@
 // Strict lawfulness of the Cartesian Glue presheaf for Boolean negation.
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "../presheaf/cart_cube.disp"
 open use "../presheaf/cart_cube_laws.disp"
 open use "../presheaf/kan_core.disp"

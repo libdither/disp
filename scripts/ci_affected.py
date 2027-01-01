@@ -64,7 +64,7 @@ GLOBAL_FULL_PREFIXES = (
 
 GLOBAL_FULL_EXACT = frozenset({
     "lib/guards.disp",
-    "lib/cert.disp",
+    "lib/meta/cert.disp",
     "lib/prover/auto.disp",
     "scripts/bootstrap.sh",
     "scripts/capped.sh",
@@ -151,10 +151,10 @@ COMMAND_ROOTS = (
     "lib/search/trial.test.disp",
     "lib/tests/generation.test.disp",
     "lib/tests/native_sugar.test.disp",
-    "lib/array.disp",
-    "lib/bytes.disp",
-    "lib/u64_ops.disp",
-    "lib/hashmap.disp",
+    "lib/data/array.disp",
+    "lib/data/bytes.disp",
+    "lib/data/u64_ops.disp",
+    "lib/data/hashmap.disp",
 )
 
 TARGETS_ROOTS = (
@@ -169,7 +169,7 @@ OPTIMIZER_ROOTS = (
     "lib/legacy_compiler/flywheel/elf_audit.disp",
     "lib/legacy_compiler/flywheel/policy.disp",
     "lib/search/trial.disp",
-    "lib/parser.disp",
+    "lib/data/parser.disp",
 )
 
 COMMAND_SCRIPT_TRIGGERS = frozenset({

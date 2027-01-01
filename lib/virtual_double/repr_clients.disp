@@ -4,7 +4,7 @@
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 open use "../nat.disp"
-open use "../transport.disp"
+open use "../hott/transport.disp"
 open use "../search/refine.disp"
 open use "../search/repr_transport.disp"
 open use "../search/repr_binnat.disp"

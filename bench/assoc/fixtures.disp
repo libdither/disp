@@ -90,7 +90,7 @@ raw fixture := {name, sample} =>
 			IO.pure(raw_append(base, base))
 		} else if (sample == "dedup_std") {
 			a <- artifact("lib/std.disp", false)
-			b <- artifact("lib/verdict.disp", false)
+			b <- artifact("lib/meta/verdict.disp", false)
 			IO.pure(repeat_list(4, raw_append(art_rec_meta(a), art_rec_meta(b)), []))
 		} else if (sample == "dedup_collide") {
 			let base := fan_pref(256, "a_", "_z", [])
@@ -100,7 +100,7 @@ raw fixture := {name, sample} =>
 		if (sample == "small") { IO.pure((fan(16, "", []), fan(16, "", []))) }
 		else if (sample == "guard_std") {
 			a <- artifact("lib/std.disp", false)
-			b <- artifact("lib/verdict.disp", false)
+			b <- artifact("lib/meta/verdict.disp", false)
 			IO.pure((art_export_guards(b), art_export_guards(a)))
 		} else if (sample == "guard_wide") {
 			IO.pure((fan_pref(256, "g", "", []), fan_pref(256, "h", "", [])))
@@ -113,7 +113,7 @@ raw fixture := {name, sample} =>
 			a <- artifact("lib/std.disp", false)
 			IO.pure((art_checked(a), art_exports(a)))
 		} else if (sample == "ce_verdict") {
-			a <- artifact("lib/verdict.disp", false)
+			a <- artifact("lib/meta/verdict.disp", false)
 			IO.pure((art_checked(a), art_exports(a)))
 		} else if (sample == "ce_collide") {
 			IO.pure((checked_facts(256, "fn_", "_suffix", []), fan_pref(256, "fn_", "_suffix", [])))
@@ -207,7 +207,7 @@ raw fixture := {name, sample} =>
 	else if (sample == "core_guards") { core_pair("lib/guards.disp", true, "lib/surface.disp", false) }
 	else if (sample == "core_small") { core_pair("lib/list.disp", true, "lib/surface.disp", false) }
 	else if (sample == "core_std") { core_pair("lib/std.disp", false, "", false) }
-	else if (sample == "core_verdict") { core_pair("lib/verdict.disp", false, "lib/std.disp", false) }
+	else if (sample == "core_verdict") { core_pair("lib/meta/verdict.disp", false, "lib/std.disp", false) }
 	else if (sample == "core_eq") { core_pair("lib/eq.disp", false, "lib/surface.disp", false) }
 	else if (sample == "core_nat") { core_pair("lib/nat.disp", false, "lib/eq.disp", false) }
 	else if (sample == "core_collide") {

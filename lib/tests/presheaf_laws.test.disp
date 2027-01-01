@@ -5,7 +5,7 @@
 // ============================================================================
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "../presheaf/laws.disp"
 
 // Smoke check: construct a bundled lawful product presheaf on the discrete Bool category

@@ -4,7 +4,7 @@
 open use "surface.disp"
 open use raw "guards.disp"
 open use "eq.disp"
-open use "cmp.disp"
+open use "data/cmp.disp"
 open use "monad.disp"
 open use "option.disp"
 open use "result.disp"

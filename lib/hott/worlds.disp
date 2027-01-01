@@ -1,0 +1,80 @@
+// ============================================================================
+// Decidable, finite & total type bundles (`lib/worlds.disp`)
+// lint-allow-file(no-tree-type)
+// Every definition is verified directly by `core/kernel.disp` (`t0-root`).
+// ============================================================================
+open use "../surface.disp"
+open use "../base.disp"
+open use "../data.disp"
+open use "../eq.disp"
+
+// ---- HSet: h-sets with decidable, sound equality ----
+
+HSet : Type_1 :=
+	Sigma(Type_0, {A} =>
+		Sigma(A -> A -> Bool, {eq} =>
+			Pair({x : A} -> Eq(eq(x, x), true), {x : A, y : A} -> Eq(eq(x, y), true) -> Eq(x, y))))
+
+impl HSet {
+	unit : HSet :=
+		(Unit, Unit.eq, {_x} => t, {x, y} =>
+			triage(triage({_e} => t, {_c, _e} => t, {_l, _r, _e} => t, y), {_c, _e} => t, {_l, _r, _e} => t, x))
+
+	bool : HSet :=
+		(Bool, Bool.eq, {x} => if (x) { t } else { t }, {x, y} =>
+			if (x) { if (y) { {_e} => t } else { {_e} => t } }
+			else { if (y) { {_e} => t } else { {_e} => t } })
+
+	nat : HSet :=
+		(Nat, Nat.eq, Nat.eq_refl, Nat.eq_sound)
+}
+
+// ---- TotalPred: decidable tree-predicate types ----
+
+TotalPred : Type_0 := Tree -> Bool
+
+impl TotalPred {
+	as_type : TotalPred -> Type_0 := {P} => Data(P)
+	bool : TotalPred := Bool
+	nat : TotalPred := Nat
+}
+
+// ---- FinType: finite enumerable types with exhaustiveness proof ----
+
+let rec list_mem : Tree -> Tree -> Bool := {xs, x} =>
+	triage(false, {_c} => false, {hd, tl} => if (hd == x) { true } else { list_mem(tl, x) }, xs)
+
+/// A finite type carries a decidable carrier predicate `P`, an explicit list `xs : List(Tree)`,
+/// and a proof that list membership decides `P` (`list_mem(xs, x) == P(x)` for every `x : Tree`).
+FinType : Type_0 :=
+	Sigma(Tree -> Bool, {P} =>
+		Sigma(List(Tree), {xs} => {x : Tree} -> Eq(list_mem(xs, x), P(x))))
+
+impl FinType {
+	let list_all : (Tree -> Bool) -> List(Tree) -> Bool :=
+		{prop} => fix({self, xs} =>
+			triage(true, {_c} => true, {hd, tl} => if (prop(hd)) { self(tl) } else { false }, xs))
+
+	let list_any : (Tree -> Bool) -> List(Tree) -> Bool :=
+		{prop} => fix({self, xs} =>
+			triage(false, {_c} => false, {hd, tl} => if (prop(hd)) { true } else { self(tl) }, xs))
+
+	unit : FinType := (Unit, [t], {x} => triage(t, {_c} => t, {_l, _r} => t, x))
+	bool : FinType := (Bool, [false, true], {x} =>
+		triage(t, {c} => triage(t, {_} => t, {_l, _r} => t, c), {_l, _r} => t, x))
+
+	all : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+		let (xs, _exh) := F.snd
+		as((Tree -> Bool) -> List(Tree) -> Bool, list_all)(prop, xs)
+	}
+
+	exists : FinType -> (Tree -> Bool) -> Bool := {F, prop} => {
+		let (xs, _exh) := F.snd
+		as((Tree -> Bool) -> List(Tree) -> Bool, list_any)(prop, xs)
+	}
+}
+
+/// Functions between ordinary, tree-predicate and finite types
+PureFn : Type_0 -> Type_0 -> Type_0 := {A, B} => A -> B
+TotalFn : TotalPred -> TotalPred -> Type_0 := {P, Q} => Data(P) -> Data(Q)
+FinFn : FinType -> FinType -> Type_0 := {F, G} => Data(F.fst) -> Data(G.fst)

@@ -45,10 +45,10 @@ Everything below comes directly from one checked file ([`lib/tests/by_example.te
 <!-- example: imports -->
 ```rust
 open use "../std.disp"
-open use raw "../verdict.disp"
-open use raw "../stream.disp"
-open use raw "../trees.disp"
-open use raw "../claim.disp"
+open use raw "../meta/verdict.disp"
+open use raw "../data/stream.disp"
+open use raw "../data/trees.disp"
+open use raw "../meta/claim.disp"
 ```
 
 <!-- example: taste -->
@@ -343,7 +343,7 @@ The type system is a library, so these files serve as both implementation and re
 | [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine`. |
 | [`lib/prover/auto.disp`](lib/prover/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). |
 | [`lib/surface.disp`](lib/surface.disp) | Surface types, declaration guards, enum/record builders, and checked loader integration. |
-| [`lib/claim.disp`](lib/claim.disp) | Claims and lenses: honest search, finite checks, implication, and counterexample-guided search. |
+| [`lib/meta/claim.disp`](lib/meta/claim.disp) | Claims and lenses: honest search, finite checks, implication, and counterexample-guided search. |
 
 `.typ` files are [Typst](https://typst.app/) sources compiled to PDFs for the site by [`website/scripts/build-pdfs.mts`](website/scripts/build-pdfs.mts). Historical docs and the retired two-op kernel live under [`archive/`](archive/README.md).
 

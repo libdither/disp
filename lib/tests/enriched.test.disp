@@ -1,7 +1,7 @@
 open use "../surface.disp"
 raw open use raw "../prover/auto.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "../presheaf/enriched.disp"
 
 let hom := {_x, _y} => Unit

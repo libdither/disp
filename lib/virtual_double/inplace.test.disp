@@ -5,7 +5,7 @@
 open use "../surface.disp"
 open use "../raw_util.disp"
 open use raw "../wasm/u64.disp"
-open use raw "../buf.disp"
+open use raw "../data/buf.disp"
 open use "../legacy_compiler/fo_compiler.disp"
 open use "inplace.disp"
 

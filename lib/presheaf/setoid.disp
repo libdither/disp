@@ -19,7 +19,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../eq.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 impl RG {
 	/// Endomorphisms of object `1`: `Leaf` = `id_1`, `Stem(false)` = `src.refl`, `Stem(true)` = `tgt.refl`

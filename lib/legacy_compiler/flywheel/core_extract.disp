@@ -13,8 +13,8 @@ raw open use raw "../../list.disp"
 raw open use raw "../../raw_util.disp"
 raw open use raw "../../frontend/state.disp"
 raw open use raw "../../wasm/u64.disp"
-raw open use raw "../../f64.disp"
-raw open use raw "../../buf.disp"
+raw open use raw "../../data/f64.disp"
+raw open use raw "../../data/buf.disp"
 
 // ---- 1. Prelude Handle Bundle (`mk_fo_prelude`, `fo_default_prelude`)
 

@@ -3,8 +3,8 @@ raw open use raw "../../lib/prelude.disp"
 raw open use raw "../../lib/list.disp"
 raw open use raw "../../lib/io.disp"
 raw open use raw "../../lib/wasm/u64.disp"
-raw open use raw "../../lib/u64_ops.disp"
-raw open use raw "../../lib/array.disp"
+raw open use raw "../../lib/data/u64_ops.disp"
+raw open use raw "../../lib/data/array.disp"
 raw let eff_bind := IO.bind
 
 raw let set_pair := {lut, lo, hi, dst} => {

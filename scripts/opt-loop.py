@@ -78,7 +78,7 @@ def measure_baseline(disp: Path, target: dict[str, Any], *, mod_cache_dir: Path,
         'open use "lib/surface.disp"',
         f'open use "{target["module_path"]}"',
         target.get("extra_imports", ""),
-        'open use "lib/growth.disp"',
+        'open use "lib/meta/growth.disp"',
         f's_steps := steps_of({target["base_bench_expr"]}, {target["step_cap"]})',
     ])
     p = work_dir / f"base_{safe_name(target['name'])}.disp"

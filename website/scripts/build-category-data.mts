@@ -298,8 +298,8 @@ function main() {
     ['List', 'lib/list.disp'],
     ['Nat', 'lib/nat.disp'],
     ['Bool', 'lib/bool.disp'],
-    ['Machine', 'lib/machine.disp'],
-    ['Verdict', 'lib/verdict.disp'],
+    ['Machine', 'lib/meta/machine.disp'],
+    ['Verdict', 'lib/meta/verdict.disp'],
     ['ModuleAST', 'core/kernel.disp'],
   ] as const) {
     if (!rawObjects.has(id)) rawObjects.set(id, { file })
@@ -423,15 +423,15 @@ function main() {
       cod: 'Nat',
       trust: 'PROVED',
       speedup: '3 accumulator-fused rewrites',
-      witness: 'pf_sizes · pf_degree · pf_all_zero (lib/growth.opt.disp)',
-      file: 'lib/growth.opt.disp',
+      witness: 'pf_sizes · pf_degree · pf_all_zero (lib/meta/growth.opt.disp)',
+      file: 'lib/meta/growth.opt.disp',
       square: {
         tl: 'List(Nat)', tr: 'Nat', bl: 'List(Nat)', br: 'Nat',
         top: 'degree / sizes_upto (spec)', bot: 'degree_fast / sizes_fast',
         left: 'id', right: 'id',
       },
-      specCode: 'lib/growth.disp :: polynomial degree & growth-size specs',
-      optCode: 'lib/growth.opt.disp :: accumulator-passing fast versions + T_sizes_inv proof',
+      specCode: 'lib/meta/growth.disp :: polynomial degree & growth-size specs',
+      optCode: 'lib/meta/growth.opt.disp :: accumulator-passing fast versions + T_sizes_inv proof',
     },
     {
       id: 'tc:x86-elf64',
@@ -481,10 +481,10 @@ function main() {
       file: 'core/sym_machine.disp',
       square: {
         tl: 'Tree (Env × Term)', tr: 'Machine (Val)', bl: 'Arena Handle', br: 'Hash-Consed Val',
-        top: 'lib/machine.disp :: m_advance', bot: 'boot/disp-boot/src/machine.rs',
+        top: 'lib/meta/machine.disp :: m_advance', bot: 'boot/disp-boot/src/machine.rs',
         left: 'recognize_machine', right: 'intern_result',
       },
-      specCode: 'core/sym_machine.disp & lib/machine.disp :: symbolic tree machine',
+      specCode: 'core/sym_machine.disp & lib/meta/machine.disp :: symbolic tree machine',
       optCode: 'boot/disp-boot/src/machine.rs :: native m_advance step loop over hash-consed arena',
     },
     {
@@ -513,7 +513,7 @@ function main() {
     { name: 'dl_equiv', dom: 'List', cod: 'DiffList', kind: 'equiv', file: 'lib/search/laws.disp', typeSig: 'Equiv(List(A), DiffList(A))', twoCellIds: ['tc:list-difflist'] },
     { name: 'Nat.opt (4)', dom: 'Nat', cod: 'Nat', kind: 'opt', file: 'lib/nat.opt.disp', typeSig: 'Nat.add · dbl · sat_sub · chk_sub', twoCellIds: ['tc:nat-opt'] },
     { name: 'List.opt (10)', dom: 'List', cod: 'List', kind: 'opt', file: 'lib/list.opt.disp', typeSig: 'List.rev · map · filter · append · …', twoCellIds: ['tc:list-opt'] },
-    { name: 'Growth.opt (3)', dom: 'List', cod: 'Nat', kind: 'opt', file: 'lib/growth.opt.disp', typeSig: 'sizes_upto · degree · all_zero', twoCellIds: ['tc:growth-opt'] },
+    { name: 'Growth.opt (3)', dom: 'List', cod: 'Nat', kind: 'opt', file: 'lib/meta/growth.opt.disp', typeSig: 'sizes_upto · degree · all_zero', twoCellIds: ['tc:growth-opt'] },
     { name: 'x86-64 ELF64', dom: 'U64', cod: 'Machine', kind: 'opt', file: 'lib/x86/elf64.disp', typeSig: 'FO IR -> x86-64 ELF64 (verified)', twoCellIds: ['tc:x86-elf64'] },
     { name: 'check_cert', dom: 'ModuleAST', cod: 'Verdict', kind: 'opt', file: 'core/kernel.disp', typeSig: 'ModuleAST -> Verdict (cached)', twoCellIds: ['tc:kernel-cache'] },
     { name: 'm_advance', dom: 'Tree', cod: 'Machine', kind: 'opt', file: 'boot/disp-boot/src/machine.rs', typeSig: 'Tree -> Machine (native step loop)', twoCellIds: ['tc:sym-machine'] },

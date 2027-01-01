@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-29T00:22:05.963Z",
+  "generatedAt": "2027-01-01T08:27:17.717Z",
   "stats": {
-    "filesParsed": 393,
-    "totalObjects": 219,
+    "filesParsed": 438,
+    "totalObjects": 243,
     "coreObjects": 24,
-    "totalMorphisms": 1441,
-    "homBundles": 417,
+    "totalMorphisms": 1564,
+    "homBundles": 451,
     "optRewrites": 30,
     "optProofs": 72,
-    "eqProofs": 603,
+    "eqProofs": 653,
     "twoCells": 11
   },
   "objects": [
@@ -18,7 +18,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Nat",
-      "degree": 373,
+      "degree": 387,
       "inCore": true
     },
     {
@@ -27,7 +27,7 @@
       "stratum": 0,
       "file": "core/sym_machine.disp",
       "equivClass": "eq:Bool",
-      "degree": 237,
+      "degree": 267,
       "inCore": true
     },
     {
@@ -43,7 +43,7 @@
       "id": "Ordering",
       "kind": "ground",
       "stratum": 0,
-      "file": "lib/cmp.disp",
+      "file": "lib/data/cmp.disp",
       "equivClass": null,
       "degree": 9,
       "inCore": true
@@ -79,7 +79,7 @@
       "id": "Unit",
       "kind": "ground",
       "stratum": 0,
-      "file": "lib/eq.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 7,
       "inCore": false
@@ -99,7 +99,7 @@
       "stratum": 1,
       "file": "lib/bench/verify_pilot.disp",
       "equivClass": "eq:List",
-      "degree": 362,
+      "degree": 364,
       "inCore": true
     },
     {
@@ -115,7 +115,7 @@
       "id": "PSh",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/presheaf.disp",
+      "file": "lib/hott/presheaf.disp",
       "equivClass": null,
       "degree": 79,
       "inCore": false
@@ -124,7 +124,7 @@
       "id": "Option",
       "kind": "functor",
       "stratum": 1,
-      "file": "lib/char.disp",
+      "file": "lib/data/char.disp",
       "equivClass": null,
       "degree": 69,
       "inCore": true
@@ -139,28 +139,28 @@
       "inCore": false
     },
     {
+      "id": "Pair",
+      "kind": "functor",
+      "stratum": 1,
+      "file": "lib/checkers/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 42,
+      "inCore": true
+    },
+    {
       "id": "Hom",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid_s1.disp",
+      "file": "lib/hott/groupoid_s1.disp",
       "equivClass": null,
       "degree": 39,
       "inCore": false
     },
     {
-      "id": "Pair",
-      "kind": "functor",
-      "stratum": 1,
-      "file": "lib/cubical.disp",
-      "equivClass": null,
-      "degree": 38,
-      "inCore": true
-    },
-    {
       "id": "Word",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid_s1.disp",
+      "file": "lib/hott/groupoid_s1.disp",
       "equivClass": "eq:Word",
       "degree": 36,
       "inCore": false
@@ -178,7 +178,7 @@
       "id": "IntC",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid_s1.disp",
+      "file": "lib/data/int_c.disp",
       "equivClass": null,
       "degree": 30,
       "inCore": false
@@ -187,7 +187,7 @@
       "id": "RelType",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
       "equivClass": null,
       "degree": 30,
       "inCore": false
@@ -211,6 +211,24 @@
       "inCore": false
     },
     {
+      "id": "Empty",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/hott/groupoid.disp",
+      "equivClass": null,
+      "degree": 19,
+      "inCore": false
+    },
+    {
+      "id": "Rel",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/meta/keeps.disp",
+      "equivClass": null,
+      "degree": 19,
+      "inCore": false
+    },
+    {
       "id": "Result",
       "kind": "functor",
       "stratum": 1,
@@ -227,24 +245,6 @@
       "equivClass": null,
       "degree": 16,
       "inCore": true
-    },
-    {
-      "id": "Empty",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/groupoid.disp",
-      "equivClass": null,
-      "degree": 16,
-      "inCore": false
-    },
-    {
-      "id": "Rel",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/keeps.disp",
-      "equivClass": null,
-      "degree": 16,
-      "inCore": false
     },
     {
       "id": "BucketEnv",
@@ -304,7 +304,7 @@
       "id": "Lru",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/lru.disp",
+      "file": "lib/data/lru.disp",
       "equivClass": null,
       "degree": 11,
       "inCore": false
@@ -332,6 +332,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 10,
+      "inCore": false
+    },
+    {
+      "id": "Sig",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/core.disp",
       "equivClass": null,
       "degree": 10,
       "inCore": false
@@ -367,7 +376,7 @@
       "id": "Emit",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 9,
       "inCore": false
@@ -376,7 +385,7 @@
       "id": "Eq",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid.disp",
+      "file": "lib/hott/groupoid.disp",
       "equivClass": null,
       "degree": 9,
       "inCore": false
@@ -403,7 +412,7 @@
       "id": "Obj",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/presheaf.disp",
+      "file": "lib/hott/presheaf.disp",
       "equivClass": null,
       "degree": 8,
       "inCore": false
@@ -412,7 +421,7 @@
       "id": "UnivAt",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/presheaf.disp",
+      "file": "lib/hott/presheaf.disp",
       "equivClass": null,
       "degree": 8,
       "inCore": false
@@ -439,7 +448,7 @@
       "id": "ItemsOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 7,
       "inCore": false
@@ -475,7 +484,7 @@
       "id": "Keeps",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/keeps.disp",
+      "file": "lib/meta/keeps.disp",
       "equivClass": null,
       "degree": 6,
       "inCore": false
@@ -485,6 +494,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/virtual_double/memo.disp",
+      "equivClass": null,
+      "degree": 6,
+      "inCore": false
+    },
+    {
+      "id": "ModOn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/checker.disp",
       "equivClass": null,
       "degree": 6,
       "inCore": false
@@ -502,7 +520,7 @@
       "id": "Stream",
       "kind": "functor",
       "stratum": 1,
-      "file": "lib/guarded.disp",
+      "file": "lib/meta/guarded.disp",
       "equivClass": null,
       "degree": 6,
       "inCore": true
@@ -517,10 +535,37 @@
       "inCore": false
     },
     {
+      "id": "CheckerRefines",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/checker.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "Data",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/checkers/checker_refinement.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "E1",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/checkers/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
       "id": "EquivEq",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid.disp",
+      "file": "lib/hott/groupoid.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -571,10 +616,28 @@
       "inCore": false
     },
     {
+      "id": "RefinesType",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/checkers/engine_refinement.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
       "id": "St",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/compiler/x86_steps.disp",
+      "equivClass": null,
+      "degree": 5,
+      "inCore": false
+    },
+    {
+      "id": "Theory",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/core.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -592,7 +655,7 @@
       "id": "V",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -637,7 +700,7 @@
       "id": "Budget",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -646,7 +709,7 @@
       "id": "CallChallenge",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/claim.disp",
+      "file": "lib/meta/claim.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -661,15 +724,6 @@
       "inCore": false
     },
     {
-      "id": "Data",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/checkers/checker_refinement.disp",
-      "equivClass": null,
-      "degree": 4,
-      "inCore": false
-    },
-    {
       "id": "DiffRel",
       "kind": "ground",
       "stratum": 1,
@@ -679,10 +733,10 @@
       "inCore": false
     },
     {
-      "id": "E1",
+      "id": "Eff",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/checkers/engine_refinement.disp",
+      "file": "lib/search/eff.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -691,7 +745,7 @@
       "id": "Fun",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid.disp",
+      "file": "lib/hott/groupoid.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -700,7 +754,7 @@
       "id": "ItemStep",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -718,7 +772,16 @@
       "id": "MergeStateOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "MonoidOn",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/search/repr_binnat.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -736,7 +799,7 @@
       "id": "Outcome",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -763,7 +826,16 @@
       "id": "Pi",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid_s1.disp",
+      "file": "lib/hott/groupoid_s1.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "Prog",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/core.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -778,7 +850,7 @@
       "inCore": false
     },
     {
-      "id": "RefinesType",
+      "id": "R_opt_env",
       "kind": "ground",
       "stratum": 1,
       "file": "lib/checkers/engine_refinement.disp",
@@ -799,7 +871,7 @@
       "id": "RoundOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -811,6 +883,24 @@
       "file": "lib/search/scorer.disp",
       "equivClass": null,
       "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "TheoryMap",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/checker.disp",
+      "equivClass": null,
+      "degree": 4,
+      "inCore": false
+    },
+    {
+      "id": "Alg",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/core.disp",
+      "equivClass": null,
+      "degree": 3,
       "inCore": false
     },
     {
@@ -859,15 +949,6 @@
       "inCore": false
     },
     {
-      "id": "Eff",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/search/eff.disp",
-      "equivClass": null,
-      "degree": 3,
-      "inCore": false
-    },
-    {
       "id": "HandlerCell",
       "kind": "ground",
       "stratum": 1,
@@ -880,7 +961,7 @@
       "id": "Laws",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid.disp",
+      "file": "lib/hott/groupoid.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -898,16 +979,7 @@
       "id": "PathI",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/cubical.disp",
-      "equivClass": null,
-      "degree": 3,
-      "inCore": false
-    },
-    {
-      "id": "R_opt_env",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/checkers/engine_refinement.disp",
+      "file": "lib/hott/cubical.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -925,7 +997,7 @@
       "id": "SoundPredKernel",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/cert.disp",
+      "file": "lib/meta/cert.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -934,7 +1006,7 @@
       "id": "StoppingOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -943,7 +1015,7 @@
       "id": "The",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -964,6 +1036,24 @@
       "file": "lib/wire/search.disp",
       "equivClass": null,
       "degree": 3,
+      "inCore": false
+    },
+    {
+      "id": "Alu",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/x86_acts.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "AluTotal",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/x86_acts.disp",
+      "equivClass": null,
+      "degree": 2,
       "inCore": false
     },
     {
@@ -988,7 +1078,7 @@
       "id": "BoundedFn",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/resources.disp",
+      "file": "lib/meta/resources.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1015,7 +1105,16 @@
       "id": "Cat",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/presheaf.disp",
+      "file": "lib/hott/presheaf.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Code",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/x86_steps.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1033,7 +1132,7 @@
       "id": "CpsFn",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/resources.disp",
+      "file": "lib/meta/resources.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1042,7 +1141,7 @@
       "id": "EffectFn",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/resources.disp",
+      "file": "lib/meta/resources.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1051,7 +1150,7 @@
       "id": "EmitCoalg",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1078,7 +1177,16 @@
       "id": "FinType",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/worlds.disp",
+      "file": "lib/hott/worlds.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "Fn3",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/word_total.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1087,7 +1195,7 @@
       "id": "FunLawful",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid.disp",
+      "file": "lib/hott/groupoid.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1105,7 +1213,7 @@
       "id": "ItemCoalg",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1123,7 +1231,7 @@
       "id": "Later",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/guarded.disp",
+      "file": "lib/meta/guarded.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1132,7 +1240,7 @@
       "id": "Merkle",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/merkle.disp",
+      "file": "lib/data/merkle.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1147,19 +1255,10 @@
       "inCore": false
     },
     {
-      "id": "MonoidOn",
-      "kind": "ground",
-      "stratum": 1,
-      "file": "lib/search/repr_binnat.disp",
-      "equivClass": null,
-      "degree": 2,
-      "inCore": false
-    },
-    {
       "id": "Morph",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1177,7 +1276,7 @@
       "id": "Ob",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/groupoid_s1.disp",
+      "file": "lib/hott/groupoid_s1.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1321,7 +1420,16 @@
       "id": "Tracker",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
+      "equivClass": null,
+      "degree": 2,
+      "inCore": false
+    },
+    {
+      "id": "U8T",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/x86/encoding_proofs.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1348,7 +1456,7 @@
       "id": "Agree",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/keeps.disp",
+      "file": "lib/meta/keeps.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1357,7 +1465,7 @@
       "id": "AnyItemCoalg",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1366,7 +1474,25 @@
       "id": "AnyStoppingOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Blocks",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/run_proofs.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "BlockWith",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/check_proofs.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1417,6 +1543,15 @@
       "inCore": false
     },
     {
+      "id": "CondOps",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/x86_acts.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "DecEq",
       "kind": "ground",
       "stratum": 1,
@@ -1462,10 +1597,19 @@
       "inCore": false
     },
     {
+      "id": "G",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/refines.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "Glue",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/cubical.disp",
+      "file": "lib/hott/cubical.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1492,7 +1636,25 @@
       "id": "InDom",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Instr",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/compiler/x86_steps.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "Interp",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/core.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1501,7 +1663,7 @@
       "id": "Interval",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/cubical.disp",
+      "file": "lib/hott/cubical.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1534,6 +1696,24 @@
       "inCore": false
     },
     {
+      "id": "ModJoin",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/core.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "MovOk",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/block_proofs.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "Op",
       "kind": "ground",
       "stratum": 1,
@@ -1547,6 +1727,15 @@
       "kind": "ground",
       "stratum": 1,
       "file": "lib/search/scorer.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "OracleOp",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/eff_bridge.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1588,10 +1777,28 @@
       "inCore": false
     },
     {
+      "id": "Refines",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/refines.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "RefinesId",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/theory/checker.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
       "id": "RelEquiv",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1618,7 +1825,7 @@
       "id": "RunningItemStep",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1627,7 +1834,16 @@
       "id": "S1",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/cubical.disp",
+      "file": "lib/hott/cubical.disp",
+      "equivClass": null,
+      "degree": 1,
+      "inCore": false
+    },
+    {
+      "id": "SameCheck",
+      "kind": "ground",
+      "stratum": 1,
+      "file": "lib/wire/refines.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1636,7 +1852,7 @@
       "id": "SensitiveFn",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/resources.disp",
+      "file": "lib/meta/resources.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1708,7 +1924,7 @@
       "id": "TakenOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1717,7 +1933,7 @@
       "id": "TaskCoalg",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1726,7 +1942,7 @@
       "id": "UntilItemCoalg",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1744,7 +1960,7 @@
       "id": "WrappedToken",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/cert.disp",
+      "file": "lib/meta/cert.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1762,7 +1978,7 @@
       "id": "YieldPoll",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1771,7 +1987,7 @@
       "id": "Equiv",
       "kind": "effect",
       "stratum": 2,
-      "file": "lib/cubical.disp",
+      "file": "lib/eq.disp",
       "equivClass": null,
       "degree": 25,
       "inCore": true
@@ -1789,7 +2005,7 @@
       "id": "Verdict",
       "kind": "effect",
       "stratum": 2,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 15,
       "inCore": true
@@ -1798,7 +2014,7 @@
       "id": "Ending",
       "kind": "effect",
       "stratum": 2,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 5,
       "inCore": false
@@ -1807,7 +2023,7 @@
       "id": "IsLawful",
       "kind": "proof",
       "stratum": 2,
-      "file": "lib/presheaf.disp",
+      "file": "lib/hott/presheaf.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -1816,7 +2032,7 @@
       "id": "IsTransport",
       "kind": "proof",
       "stratum": 2,
-      "file": "lib/transport.disp",
+      "file": "lib/hott/transport.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -1825,7 +2041,7 @@
       "id": "Claim",
       "kind": "effect",
       "stratum": 2,
-      "file": "lib/claim.disp",
+      "file": "lib/meta/claim.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -1834,7 +2050,7 @@
       "id": "IsPER",
       "kind": "proof",
       "stratum": 2,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -1852,7 +2068,7 @@
       "id": "IsTotal",
       "kind": "proof",
       "stratum": 2,
-      "file": "lib/per.disp",
+      "file": "lib/hott/per.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1861,7 +2077,7 @@
       "id": "Lens",
       "kind": "effect",
       "stratum": 2,
-      "file": "lib/claim.disp",
+      "file": "lib/meta/claim.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1897,7 +2113,7 @@
       "id": "IsSoundModWrapper",
       "kind": "proof",
       "stratum": 2,
-      "file": "lib/cert.disp",
+      "file": "lib/meta/cert.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1917,23 +2133,23 @@
       "stratum": 3,
       "file": "core/sym_machine.disp",
       "equivClass": null,
-      "degree": 383,
+      "degree": 505,
       "inCore": true
     },
     {
       "id": "Step",
       "kind": "machine",
       "stratum": 3,
-      "file": "lib/stream.disp",
+      "file": "lib/compiler/x86_steps.disp",
       "equivClass": null,
-      "degree": 14,
+      "degree": 16,
       "inCore": true
     },
     {
       "id": "Poll",
       "kind": "machine",
       "stratum": 3,
-      "file": "lib/stream.disp",
+      "file": "lib/data/stream.disp",
       "equivClass": null,
       "degree": 13,
       "inCore": true
@@ -1942,7 +2158,7 @@
       "id": "Machine",
       "kind": "machine",
       "stratum": 3,
-      "file": "lib/machine.disp",
+      "file": "lib/meta/machine.disp",
       "equivClass": null,
       "degree": 11,
       "inCore": true
@@ -1969,7 +2185,7 @@
       "id": "RunMachine",
       "kind": "machine",
       "stratum": 3,
-      "file": "lib/machine.disp",
+      "file": "lib/meta/machine.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -1985,6 +2201,268 @@
     }
   ],
   "homBundles": [
+    {
+      "id": "hom:Tree:Tree:fn",
+      "dom": "Tree",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 121,
+      "label": "fold_ops, expand_pf (121)",
+      "morphisms": [
+        {
+          "name": "fold_ops",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "expand_pf",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "d_batch_go",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Bool -> Tree"
+        },
+        {
+          "name": "D_batch",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "apply_to",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "fuel_add",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "elim_stepgoal_pf",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Tree -> Tree"
+        },
+        {
+          "name": "d_no_stepgoal_go",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Bool -> Tree"
+        },
+        {
+          "name": "D_no_stepgoal",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "D_no_memo_with",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree -> … -> … -> Tree -> Tree -> … -> … -> Tree -> Tree"
+        },
+        {
+          "name": "D_prod_with",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree -> … -> … -> Tree -> Tree -> … -> … -> Tree -> Tree"
+        },
+        {
+          "name": "subst_tot",
+          "file": "lib/checkers/store_filters.disp",
+          "typeSig": "Tree -> Tree -> Tree -> Tree"
+        },
+        {
+          "name": "compare_val_tot",
+          "file": "lib/checkers/store_filters.disp",
+          "typeSig": "Tree -> Bool -> Log -> Tree -> Tree"
+        },
+        {
+          "name": "unwrap_env_key",
+          "file": "lib/checkers/trie_fast_ops.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "cert_slot",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "Tree -> Tree"
+        },
+        {
+          "name": "left",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(x: Tree) -> Tree"
+        },
+        {
+          "name": "right",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(x: Tree) -> Tree"
+        },
+        {
+          "name": "tg_of",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(u: Tree) -> Tree"
+        },
+        {
+          "name": "code_of",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(u: Tree) -> Tree"
+        },
+        {
+          "name": "prog_of",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(u: Tree) -> Tree"
+        },
+        {
+          "name": "mach_of",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(u: Tree) -> Tree"
+        },
+        {
+          "name": "maps_of",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(u: Tree) -> Tree"
+        },
+        {
+          "name": "pcs_of",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(u: Tree) -> Tree"
+        },
+        {
+          "name": "skip",
+          "file": "lib/compiler/exits.disp",
+          "typeSig": "(n: Tree) -> (xs: Tree) -> Tree"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Bool:fn",
+      "dom": "Tree",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 84,
+      "label": "v_is_conc, v_is_sym (84)",
+      "morphisms": [
+        {
+          "name": "v_is_conc",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_sym",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_eq1",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_leaf",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_stem",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_is_fork",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "v_k_shaped",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "is_fix_val",
+          "file": "core/sym_machine.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "tree_eq_tot",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "is_cert_node",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "row_has_tot",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "row_subset_tot",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "cert_rows_go",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Bool -> Tree -> Bool"
+        },
+        {
+          "name": "cert_rows_ok",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "same_claim_check",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "cert_shape",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "cert_header_ok",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "batch_header_ok",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "core_mode_ok",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "Tree -> Bool"
+        },
+        {
+          "name": "engine_run_pf",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> E -> Bool -> Tree -> HandlerOf(E) -> Tree -> Tree -> … -> …"
+        },
+        {
+          "name": "check_cert_th_with",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> Tree -> Bool -> Tree -> Tree -> Bool -> E -> … -> … -> … -> …"
+        },
+        {
+          "name": "check_cert_with",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> E -> E -> Bool -> Tree -> … -> … -> … -> … -> … -> …"
+        },
+        {
+          "name": "nat_le_tot",
+          "file": "lib/checkers/store_filters.disp",
+          "typeSig": "Tree -> Tree -> Bool"
+        },
+        {
+          "name": "eff_tot",
+          "file": "lib/checkers/store_refinement.disp",
+          "typeSig": "ReqTy -> Bool -> Tree -> Bool -> Tree -> ReqTy -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
     {
       "id": "hom:List:List:fn",
       "dom": "List",
@@ -2004,9 +2482,64 @@
           "typeSig": "List(Nat) -> Nat -> List(Nat)"
         },
         {
-          "name": "newton_step",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> List(Nat)"
+          "name": "batch_check_spec",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool -> List(Bool)"
+        },
+        {
+          "name": "memo_batch_check_go",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "List(Tree) -> Tree -> Bool -> Tree -> Tree -> CertCache -> List(Bool)"
+        },
+        {
+          "name": "memo_batch_check",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> (cs: List(Tree)) -> List(Bool)"
+        },
+        {
+          "name": "lru_remove",
+          "file": "lib/data/lru.disp",
+          "typeSig": "List(Entry) -> Tree -> List(Entry)"
+        },
+        {
+          "name": "rev_ll",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(List(Tree)) -> List(List(Tree)) -> List(List(Tree))"
+        },
+        {
+          "name": "app_lt",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "concat_lt",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(List(Tree)) -> List(Tree)"
+        },
+        {
+          "name": "map_stems",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "pair_onto",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(Tree) -> Tree -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "cross_pair",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(Tree) -> List(Tree) -> List(Tree)"
+        },
+        {
+          "name": "zip_cross",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(List(Tree)) -> List(List(Tree)) -> List(List(Tree))"
+        },
+        {
+          "name": "Trees.next_level",
+          "file": "lib/data/trees.disp",
+          "typeSig": "List(List(Tree)) -> List(Tree)"
         },
         {
           "name": "fo_opt_assoc_del",
@@ -2029,9 +2562,9 @@
           "typeSig": "List(Tree) -> List(Tree)"
         },
         {
-          "name": "lru_remove",
-          "file": "lib/lru.disp",
-          "typeSig": "List(Entry) -> Tree -> List(Entry)"
+          "name": "newton_step",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "List(Nat) -> List(Nat)"
         },
         {
           "name": "raw_rev_acc",
@@ -2057,61 +2590,6 @@
           "name": "raw_list_set_at",
           "file": "lib/raw_util.disp",
           "typeSig": "(xs: List(Tree)) -> (idx: Nat) -> (val: Tree) -> List(Tree)"
-        },
-        {
-          "name": "raw_str_concat",
-          "file": "lib/raw_util.disp",
-          "typeSig": "(xs: List(List(Tree))) -> List(Tree)"
-        },
-        {
-          "name": "uf_put",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
-        },
-        {
-          "name": "uf_union",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
-        },
-        {
-          "name": "eg_canon_list",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree)"
-        },
-        {
-          "name": "eg_rebuild_go",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
-        },
-        {
-          "name": "eg_class_nodes",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> Tree -> List(Tree)"
-        },
-        {
-          "name": "eg_ematch_pat",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> Tree -> Tree -> …(…) -> …(…)"
-        },
-        {
-          "name": "eg_unique_classes",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
-        },
-        {
-          "name": "eg_cost_put",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> Tree -> Tree -> List(Tree)"
-        },
-        {
-          "name": "eg_cost_pass",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> List(Tree)"
-        },
-        {
-          "name": "eg_cost_fix",
-          "file": "lib/search/egraph.disp",
-          "typeSig": "List(Tree) -> List(Tree) -> List(Tree) -> Nat -> List(Tree)"
         }
       ],
       "twoCellIds": []
@@ -2248,274 +2726,12 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Tree:Tree:fn",
-      "dom": "Tree",
-      "cod": "Tree",
-      "kind": "fn",
-      "count": 77,
-      "label": "find_row, slot_at (77)",
-      "morphisms": [
-        {
-          "name": "find_row",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "slot_at",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree -> Nat -> Tree"
-        },
-        {
-          "name": "shape",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "shape_slot",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "slot",
-          "file": "lib/frontend/assoc_buckets.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "shared",
-          "file": "lib/frontend/assoc_index.disp",
-          "typeSig": "Tree -> Tree -> Nat -> Tree"
-        },
-        {
-          "name": "last_byte",
-          "file": "lib/frontend/assoc_set.disp",
-          "typeSig": "Tree -> Nat -> Tree"
-        },
-        {
-          "name": "row_name",
-          "file": "lib/frontend/assoc_set.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "set_slot1",
-          "file": "lib/frontend/assoc_set.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "set_slot2",
-          "file": "lib/frontend/assoc_set.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "binding_name",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "record_name",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "row_nm",
-          "file": "lib/frontend/checked_shadow.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "row_val",
-          "file": "lib/frontend/checked_shadow.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "owner_name",
-          "file": "lib/frontend/checked_shadow.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "unshadow_one",
-          "file": "lib/frontend/checked_shadow.disp",
-          "typeSig": "(refs: Tree) -> (nm: Tree) -> Tree"
-        },
-        {
-          "name": "slot",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "key",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "remember",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree -> Tree"
-        },
-        {
-          "name": "meta_fst",
-          "file": "lib/frontend/exported_meta.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "meta_snd",
-          "file": "lib/frontend/exported_meta.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "open_key",
-          "file": "lib/frontend/open_meta.disp",
-          "typeSig": "Tree -> Tree"
-        },
-        {
-          "name": "fo_opt_step",
-          "file": "lib/legacy_compiler/fo_opt.disp",
-          "typeSig": "Tree -> List(Tree) -> Tree"
-        },
-        {
-          "name": "fo_opt_expr",
-          "file": "lib/legacy_compiler/fo_opt.disp",
-          "typeSig": "Tree -> Nat -> Tree"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
-      "id": "hom:Tree:Bool:fn",
-      "dom": "Tree",
-      "cod": "Bool",
-      "kind": "fn",
-      "count": 59,
-      "label": "v_is_conc, v_is_sym (59)",
-      "morphisms": [
-        {
-          "name": "v_is_conc",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "v_is_sym",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "v_is_eq1",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "v_is_leaf",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "v_is_stem",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "v_is_fork",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "v_k_shaped",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "is_fix_val",
-          "file": "core/sym_machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "guard_mod_wrap",
-          "file": "lib/cert.disp",
-          "typeSig": "Tree -> Bool -> Tree -> Bool"
-        },
-        {
-          "name": "tree_lt_c",
-          "file": "lib/cmp.disp",
-          "typeSig": "Tree -> Tree -> Bool"
-        },
-        {
-          "name": "is_compound",
-          "file": "lib/frontend/assoc_shape.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "record_match",
-          "file": "lib/frontend/binding_filter.disp",
-          "typeSig": "Tree -> Tree -> Bool"
-        },
-        {
-          "name": "seen_key",
-          "file": "lib/frontend/export_index.disp",
-          "typeSig": "Tree -> Tree -> Bool"
-        },
-        {
-          "name": "seen_key",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree -> Bool"
-        },
-        {
-          "name": "spread",
-          "file": "lib/frontend/export_index_impl.disp",
-          "typeSig": "Tree -> Tree -> Tree -> Tree -> Bool"
-        },
-        {
-          "name": "is_passthrough_meta_tag",
-          "file": "lib/frontend/exported_meta.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "fo_opt_is_pure",
-          "file": "lib/legacy_compiler/fo_opt.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "fo_opt_uses_slot",
-          "file": "lib/legacy_compiler/fo_opt.disp",
-          "typeSig": "Tree -> Nat -> Bool"
-        },
-        {
-          "name": "k_shaped",
-          "file": "lib/machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "Machine.k_shaped",
-          "file": "lib/machine.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "Merkle.check",
-          "file": "lib/merkle.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "is_leaf",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "is_stem",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Bool"
-        },
-        {
-          "name": "is_fork",
-          "file": "lib/prelude.disp",
-          "typeSig": "Tree -> Bool"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
       "id": "hom:Nat:Nat:fn",
       "dom": "Nat",
       "cod": "Nat",
       "kind": "fn",
-      "count": 53,
-      "label": "nat_add, nat_sub (53)",
+      "count": 57,
+      "label": "nat_add, nat_sub (57)",
       "morphisms": [
         {
           "name": "nat_add",
@@ -2533,14 +2749,34 @@
           "typeSig": "Nat -> Nat -> Nat"
         },
         {
-          "name": "Char.from_digit",
-          "file": "lib/char.disp",
-          "typeSig": "(d: Nat) -> Nat"
-        },
-        {
           "name": "list_head_or",
           "file": "lib/data.disp",
           "typeSig": "Nat -> NatList -> Nat"
+        },
+        {
+          "name": "Char.from_digit",
+          "file": "lib/data/char.disp",
+          "typeSig": "(d: Nat) -> Nat"
+        },
+        {
+          "name": "add_nat",
+          "file": "lib/data/merkle.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "Merkle.mix",
+          "file": "lib/data/merkle.disp",
+          "typeSig": "Nat -> Nat -> Nat"
+        },
+        {
+          "name": "nat_mod_go",
+          "file": "lib/data/sieve.disp",
+          "typeSig": "Nat -> Nat -> Nat -> Nat"
+        },
+        {
+          "name": "Sieve.mod",
+          "file": "lib/data/sieve.disp",
+          "typeSig": "Nat -> Nat -> Nat"
         },
         {
           "name": "g_twice",
@@ -2549,17 +2785,12 @@
         },
         {
           "name": "newton_at_go",
-          "file": "lib/growth.disp",
+          "file": "lib/meta/growth.disp",
           "typeSig": "Nat -> List(Nat) -> Nat"
         },
         {
-          "name": "add_nat",
-          "file": "lib/merkle.disp",
-          "typeSig": "Nat -> Nat -> Nat"
-        },
-        {
-          "name": "Merkle.mix",
-          "file": "lib/merkle.disp",
+          "name": "nat_dist",
+          "file": "lib/meta/resources.disp",
           "typeSig": "Nat -> Nat -> Nat"
         },
         {
@@ -2621,21 +2852,6 @@
           "name": "Nat.min",
           "file": "lib/nat.disp",
           "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
-        },
-        {
-          "name": "Nat.max",
-          "file": "lib/nat.disp",
-          "typeSig": "(a: Nat) -> (b: Nat) -> Nat"
-        },
-        {
-          "name": "Nat.pow",
-          "file": "lib/nat.disp",
-          "typeSig": "Nat -> Nat -> Nat"
-        },
-        {
-          "name": "succ",
-          "file": "lib/prelude.disp",
-          "typeSig": "Nat -> Nat"
         }
       ],
       "twoCellIds": []
@@ -2645,38 +2861,58 @@
       "dom": "Nat",
       "cod": "Bool",
       "kind": "fn",
-      "count": 40,
-      "label": "is_ws, is_digit (40)",
+      "count": 43,
+      "label": "trie_run_pf, trie_cert_checker (43)",
       "morphisms": [
         {
+          "name": "trie_run_pf",
+          "file": "lib/checkers/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> Tree -> Tree -> … -> …"
+        },
+        {
+          "name": "trie_cert_checker",
+          "file": "lib/checkers/trie_checker_e2e.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Bool"
+        },
+        {
+          "name": "trie_env_has_typed",
+          "file": "lib/checkers/trie_fast_ops.disp",
+          "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> Bool"
+        },
+        {
           "name": "Char.is_ws",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Bool"
         },
         {
           "name": "Char.is_digit",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Bool"
         },
         {
           "name": "Char.is_lower",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Bool"
         },
         {
           "name": "Char.is_upper",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Bool"
         },
         {
           "name": "Char.is_alpha",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Bool"
         },
         {
           "name": "Char.is_alnum",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Bool"
+        },
+        {
+          "name": "Sieve.not_divisible",
+          "file": "lib/data/sieve.disp",
+          "typeSig": "Nat -> Nat -> Bool"
         },
         {
           "name": "is_even",
@@ -2686,6 +2922,11 @@
         {
           "name": "Nat.eq",
           "file": "lib/eq.disp",
+          "typeSig": "Nat -> Nat -> Bool"
+        },
+        {
+          "name": "nat_le_c",
+          "file": "lib/meta/resources.disp",
           "typeSig": "Nat -> Nat -> Bool"
         },
         {
@@ -2742,31 +2983,6 @@
           "name": "CartCube.vec_pred_at",
           "file": "lib/presheaf/cart_cube.disp",
           "typeSig": "(n: Nat) -> (A: Type_0) -> A -> Bool -> …(…)(A) -> Nat -> Bool"
-        },
-        {
-          "name": "CartCube.eval_eq0",
-          "file": "lib/presheaf/cart_cube.disp",
-          "typeSig": "(n: Nat) -> (m: Nat) -> CartCube.Vec(n)(CartCube.AtomAt(m)) -> Nat -> Bool"
-        },
-        {
-          "name": "CartCube.eval_eq1",
-          "file": "lib/presheaf/cart_cube.disp",
-          "typeSig": "(n: Nat) -> (m: Nat) -> CartCube.Vec(n)(CartCube.AtomAt(m)) -> Nat -> Bool"
-        },
-        {
-          "name": "CartCube.eval_atom_c",
-          "file": "lib/presheaf/cart_cube.disp",
-          "typeSig": "(m: Nat) -> CartCube.AtomAt(m) -> CartCube.Corner(m) -> Bool"
-        },
-        {
-          "name": "CartUA.phi_i0",
-          "file": "lib/presheaf/cart_ua.disp",
-          "typeSig": "(m: Nat) -> CartCube.Hom(m)(num) -> Bool"
-        },
-        {
-          "name": "Cube.lt_nat",
-          "file": "lib/presheaf/cubical.disp",
-          "typeSig": "Nat -> Nat -> Bool"
         }
       ],
       "twoCellIds": []
@@ -3043,7 +3259,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.rep_bool1",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "Nat -> Bool -> S1Gpd.Word"
         },
         {
@@ -3422,17 +3638,27 @@
       "cod": "Bool",
       "kind": "fn",
       "count": 21,
-      "label": "all_zero, cheaper (21)",
+      "label": "all_true, memo_check_all (21)",
       "morphisms": [
         {
-          "name": "all_zero",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Bool"
+          "name": "all_true",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "List(Bool) -> Bool"
         },
         {
-          "name": "cheaper",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> List(Nat) -> Bool"
+          "name": "memo_check_all",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> (cs: List(Tree)) -> Bool"
+        },
+        {
+          "name": "list_all",
+          "file": "lib/hott/worlds.disp",
+          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
+        },
+        {
+          "name": "list_any",
+          "file": "lib/hott/worlds.disp",
+          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
         },
         {
           "name": "is_nil",
@@ -3475,6 +3701,16 @@
           "typeSig": "List(Tree) -> Tree -> Bool"
         },
         {
+          "name": "all_zero",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "List(Nat) -> Bool"
+        },
+        {
+          "name": "cheaper",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "List(Nat) -> List(Nat) -> Bool"
+        },
+        {
           "name": "raw_mem",
           "file": "lib/raw_util.disp",
           "typeSig": "(xs: List(Tree)) -> (key: Tree) -> Bool"
@@ -3505,29 +3741,9 @@
           "typeSig": "List(Tree) -> Tree -> Tree -> Bool"
         },
         {
-          "name": "all_true",
-          "file": "lib/checkers/trie_memo_checker.disp",
-          "typeSig": "List(Bool) -> Bool"
-        },
-        {
-          "name": "memo_check_all",
-          "file": "lib/checkers/trie_memo_checker.disp",
-          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> (cs: List(Tree)) -> Bool"
-        },
-        {
           "name": "single_use",
           "file": "lib/virtual_double/inplace.disp",
           "typeSig": "List(BufOp) -> Bool"
-        },
-        {
-          "name": "list_all",
-          "file": "lib/worlds.disp",
-          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
-        },
-        {
-          "name": "list_any",
-          "file": "lib/worlds.disp",
-          "typeSig": "Tree -> Bool -> List(Tree) -> Bool"
         }
       ],
       "twoCellIds": []
@@ -3542,37 +3758,37 @@
       "morphisms": [
         {
           "name": "PSh.prod",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom)"
         },
         {
           "name": "PSh.sum",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom) -> PSh(Obj)(Hom)"
         },
         {
           "name": "PSh.exp",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> PSh(Obj)(Hom) -> …(…)(Hom) -> …(…)(Hom)"
         },
         {
           "name": "PSh.sigma",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> ….Fam(Obj)(Hom)(X) -> PSh(Obj)(Hom)"
         },
         {
           "name": "PSh.pi",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> (X: PSh(Obj)(Hom)) -> …(…)(X) -> …(…)(Hom)"
         },
         {
           "name": "Day.tensor",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> Obj -> Obj -> Obj -> …(…)(Hom) -> …(…) -> …(…)"
         },
         {
           "name": "Day.wand",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> Hom(x)(x) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…) -> … -> … -> (ten: Obj -> … -> …) -> (a1: …) -> (a2: …) -> (b1: …) -> (b2: …) -> … -> … -> …"
         },
         {
@@ -3763,21 +3979,6 @@
           "typeSig": "List(Bool) -> Nat"
         },
         {
-          "name": "degree",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Nat"
-        },
-        {
-          "name": "newton_at",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Nat -> Nat"
-        },
-        {
-          "name": "bound_of",
-          "file": "lib/growth.disp",
-          "typeSig": "List(Nat) -> Nat -> Nat"
-        },
-        {
           "name": "length",
           "file": "lib/list.disp",
           "typeSig": "[A] List(A) -> Nat"
@@ -3786,6 +3987,21 @@
           "name": "List.len",
           "file": "lib/list.disp",
           "typeSig": "[A] List(A) -> Nat"
+        },
+        {
+          "name": "degree",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "List(Nat) -> Nat"
+        },
+        {
+          "name": "newton_at",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat"
+        },
+        {
+          "name": "bound_of",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "List(Nat) -> Nat -> Nat"
         },
         {
           "name": "raw_len_go",
@@ -3927,22 +4143,12 @@
       "cod": "Tree",
       "kind": "fn",
       "count": 16,
-      "label": "a64_succs, sat_pos (16)",
+      "label": "a64_succs, trie_env_resolve_head (16)",
       "morphisms": [
         {
           "name": "a64_succs",
           "file": "lib/aarch64/proofs.disp",
           "typeSig": "(n: Nat) -> Tree -> Tree"
-        },
-        {
-          "name": "sat_pos",
-          "file": "lib/search/sat.disp",
-          "typeSig": "Nat -> Tree"
-        },
-        {
-          "name": "sat_neg",
-          "file": "lib/search/sat.disp",
-          "typeSig": "Nat -> Tree"
         },
         {
           "name": "trie_env_resolve_head",
@@ -3958,6 +4164,16 @@
           "name": "trie_env_lookup_subst",
           "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
+        },
+        {
+          "name": "sat_pos",
+          "file": "lib/search/sat.disp",
+          "typeSig": "Nat -> Tree"
+        },
+        {
+          "name": "sat_neg",
+          "file": "lib/search/sat.disp",
+          "typeSig": "Nat -> Tree"
         },
         {
           "name": "trie_empty",
@@ -4109,8 +4325,13 @@
       "cod": "Bool",
       "kind": "fn",
       "count": 14,
-      "label": "eq, gxor_bit (14)",
+      "label": "xor5_b, eq (14)",
       "morphisms": [
+        {
+          "name": "xor5_b",
+          "file": "lib/checkers/trie_fast_ops.disp",
+          "typeSig": "Bool -> Bool -> Bool"
+        },
         {
           "name": "Bool.eq",
           "file": "lib/eq.disp",
@@ -4154,11 +4375,6 @@
         {
           "name": "transported_bit_and",
           "file": "lib/search/repr_transport.disp",
-          "typeSig": "Bool -> Bool -> Bool"
-        },
-        {
-          "name": "xor5_b",
-          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Bool -> Bool -> Bool"
         },
         {
@@ -4402,12 +4618,12 @@
       "morphisms": [
         {
           "name": "Gpd.ua_not_ne_refl",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "Eq(…(…)(bool_not_equiv)(true))(…(…)(Bool)(equiv_refl(Bool))(true)) -> Empty"
         },
         {
           "name": "S1Gpd.loop_ne_refl",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "Eq(S1Gpd.loop)(S1Gpd.refl) -> Empty"
         },
         {
@@ -4449,27 +4665,27 @@
       "cod": "Option",
       "kind": "fn",
       "count": 8,
-      "label": "all_some_nat, diffs_go (8)",
+      "label": "lru_lookup, all_some_nat (8)",
       "morphisms": [
         {
+          "name": "lru_lookup",
+          "file": "lib/data/lru.disp",
+          "typeSig": "List(Entry) -> Tree -> Option(Tree)"
+        },
+        {
           "name": "all_some_nat",
-          "file": "lib/growth.disp",
+          "file": "lib/meta/growth.disp",
           "typeSig": "List(Option(Nat)) -> Option(List(Nat))"
         },
         {
           "name": "diffs_go",
-          "file": "lib/growth.disp",
+          "file": "lib/meta/growth.disp",
           "typeSig": "List(Nat) -> Nat -> Option(List(Nat))"
         },
         {
           "name": "diffs",
-          "file": "lib/growth.disp",
+          "file": "lib/meta/growth.disp",
           "typeSig": "List(Nat) -> Option(List(Nat))"
-        },
-        {
-          "name": "lru_lookup",
-          "file": "lib/lru.disp",
-          "typeSig": "List(Entry) -> Tree -> Option(Tree)"
         },
         {
           "name": "shift_step_apply",
@@ -4546,47 +4762,98 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Tree:Pair:fn",
+      "dom": "Tree",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 8,
+      "label": "cert_walk_th_go, cert_walk_go (8)",
+      "morphisms": [
+        {
+          "name": "cert_walk_th_go",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "Tree -> (E: Type_0) -> Tree -> Bool -> Tree -> … -> … -> E -> … -> …"
+        },
+        {
+          "name": "cert_walk_go",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "Tree -> (E: Type_0) -> E -> Tree -> … -> … -> … -> … -> … -> …"
+        },
+        {
+          "name": "cert_walk_with",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E: Type_0) -> E -> E -> Bool -> Tree -> … -> … -> … -> … -> … -> …"
+        },
+        {
+          "name": "d_no_memo_go",
+          "file": "lib/checkers/prod_translator.disp",
+          "typeSig": "Tree -> Bool -> Tree -> Tree -> … -> … -> … -> …"
+        },
+        {
+          "name": "memo_check_step",
+          "file": "lib/checkers/trie_memo_checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> Tree -> CertCache -> Pair(Bool)(CertCache)"
+        },
+        {
+          "name": "init_total",
+          "file": "lib/compiler/x86_total.disp",
+          "typeSig": "Tree -> Tree -> Pair(Tree)(Pair(Tree)(…(…)(…(…))))"
+        },
+        {
+          "name": "size_memo_step",
+          "file": "lib/virtual_double/memo_clients.disp",
+          "typeSig": "Tree -> SizeCache -> Pair(Nat)(SizeCache)"
+        },
+        {
+          "name": "bsize_memo_step",
+          "file": "lib/virtual_double/memo_clients.disp",
+          "typeSig": "Tree -> BucketSizeCache -> Pair(Nat)(BucketSizeCache)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:IntC:IntC:fn",
       "dom": "IntC",
       "cod": "IntC",
       "kind": "fn",
       "count": 7,
-      "label": "S1Gpd.encode, IntC.z_succ (7)",
+      "label": "IntC.z_succ, IntC.z_pred (7)",
       "morphisms": [
         {
-          "name": "S1Gpd.encode",
-          "file": "lib/groupoid_s1.disp",
-          "typeSig": "IntC -> IntC"
-        },
-        {
           "name": "IntC.z_succ",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> IntC"
         },
         {
           "name": "IntC.z_pred",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> IntC"
         },
         {
           "name": "IntC.z_neg",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> IntC"
         },
         {
           "name": "IntC.z_add",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> IntC -> IntC"
         },
         {
           "name": "IntC.z_add_nat",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> IntC -> IntC"
         },
         {
           "name": "IntC.z_sub",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> IntC -> IntC"
+        },
+        {
+          "name": "S1Gpd.encode",
+          "file": "lib/hott/groupoid_s1.disp",
+          "typeSig": "IntC -> IntC"
         }
       ],
       "twoCellIds": []
@@ -4693,37 +4960,37 @@
       "morphisms": [
         {
           "name": "PSh.id_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(X)(X)"
         },
         {
           "name": "PSh.comp_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> (Z: PSh(Obj)(Hom)) -> …(…)(Hom)(Y)(Z) -> …(…)(X)(Y) -> …(…)(X)(Z)"
         },
         {
           "name": "PSh.fst_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(…(…)(X)(Y))(X)"
         },
         {
           "name": "PSh.snd_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(…(…)(X)(Y))(Y)"
         },
         {
           "name": "PSh.pair_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (Z: PSh(Obj)(Hom)) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> …(…)(Hom)(Z)(X) -> …(…)(Z)(Y) -> …(…)(Z)(…(…)(Y))"
         },
         {
           "name": "PSh.inl_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(X)(…(…)(Hom)(X)(Y))"
         },
         {
           "name": "PSh.inr_hom",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (X: PSh(Obj)(Hom)) -> (Y: PSh(Obj)(Hom)) -> ….Hom(Obj)(Hom)(Y)(…(…)(Hom)(X)(Y))"
         }
       ],
@@ -4954,32 +5221,32 @@
       "morphisms": [
         {
           "name": "Keeps.id",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (R: Rel(A)) -> …(…)(A)(R)(R)(x -> x)"
         },
         {
           "name": "Keeps.of_plain",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> (f: A -> B) -> (a: A) -> (b: A) -> …(…)(b) -> …(…)(…(…)) -> …(…)(R)(S)(f)"
         },
         {
           "name": "Keeps.comp",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> (T: Rel(C)) -> (f: A -> B) -> (g: B -> C) -> …(…)(R)(S)(f) -> …(…)(T)(g) -> …(…)(T)(x -> …(…))"
         },
         {
           "name": "Keeps.weaken",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (R1: Rel(A)) -> (S: Rel(B)) -> (S1: Rel(B)) -> (f: A -> B) -> (a: A) -> (b: A) -> …(…)(b) -> …(…)(b) -> (c: B) -> (d: B) -> …(…) -> …(…) -> …(…)(f) -> …(…)(f)"
         },
         {
           "name": "Keeps.both",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (R1: Rel(A)) -> (S: Rel(B)) -> (S1: Rel(B)) -> (f: A -> B) -> …(…)(R)(S)(f) -> …(…)(S1)(f) -> …(…)(…(…))(f)"
         },
         {
           "name": "Keeps.rewrite",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> (f: A -> B) -> (g: A -> B) -> …(…)(B)(f)(g) -> …(…)(S)(f) -> …(…)(S)(g)"
         }
       ],
@@ -4995,32 +5262,32 @@
       "morphisms": [
         {
           "name": "PER.equiv_refl",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> PER.Equiv(P)(P)"
         },
         {
           "name": "PER.equiv_sym",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.Equiv(P)(Q) -> PER.Equiv(Q)(P)"
         },
         {
           "name": "PER.equiv_trans",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> (R: RelType) -> PER.IsPER(P) -> PER.IsPER(R) -> …(…)(Q) -> …(…) -> …(…)"
         },
         {
           "name": "PER.pair_equiv",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P1: RelType) -> (Q1: RelType) -> (P2: RelType) -> (Q2: RelType) -> PER.Equiv(P1)(Q1) -> ….Equiv(P2)(Q2) -> ….Equiv(…(…))(…(…)(Q2))"
         },
         {
           "name": "PER.fn_equiv",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P1: RelType) -> (Q1: RelType) -> (P2: RelType) -> (Q2: RelType) -> PER.IsPER(P1) -> PER.IsPER(Q1) -> ….IsPER(P2) -> …(…) -> … -> …"
         },
         {
           "name": "PER.ho_equiv",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.IsPER(P) -> PER.IsPER(Q) -> …(…)(Q) -> …(…)(…(…))"
         }
       ],
@@ -5109,47 +5376,6 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Tree:Pair:fn",
-      "dom": "Tree",
-      "cod": "Pair",
-      "kind": "fn",
-      "count": 6,
-      "label": "cert_walk_go, cert_walk_with (6)",
-      "morphisms": [
-        {
-          "name": "cert_walk_go",
-          "file": "lib/checkers/engine_refinement.disp",
-          "typeSig": "Tree -> (E: Type_0) -> E -> Tree -> … -> … -> … -> … -> … -> …"
-        },
-        {
-          "name": "cert_walk_with",
-          "file": "lib/checkers/engine_refinement.disp",
-          "typeSig": "(E: Type_0) -> E -> E -> Bool -> Tree -> … -> … -> … -> … -> … -> …"
-        },
-        {
-          "name": "d_no_memo_go",
-          "file": "lib/checkers/prod_translator.disp",
-          "typeSig": "Tree -> Bool -> Tree -> Tree -> … -> … -> … -> …"
-        },
-        {
-          "name": "memo_check_step",
-          "file": "lib/checkers/trie_memo_checker.disp",
-          "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> Tree -> CertCache -> Pair(Bool)(CertCache)"
-        },
-        {
-          "name": "size_memo_step",
-          "file": "lib/virtual_double/memo_clients.disp",
-          "typeSig": "Tree -> SizeCache -> Pair(Nat)(SizeCache)"
-        },
-        {
-          "name": "bsize_memo_step",
-          "file": "lib/virtual_double/memo_clients.disp",
-          "typeSig": "Tree -> BucketSizeCache -> Pair(Nat)(BucketSizeCache)"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
       "id": "hom:BucketEnv:Log:fn",
       "dom": "BucketEnv",
       "cod": "Log",
@@ -5231,27 +5457,27 @@
       "morphisms": [
         {
           "name": "Gpd.equiv_id_l",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (e: Equiv(A)(B)) -> ….EquivEq(A)(B)(…(…)(…(…))(e))(e)"
         },
         {
           "name": "Gpd.equiv_id_r",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (e: Equiv(A)(B)) -> ….EquivEq(A)(B)(…(…)(e)(equiv_refl(B)))(e)"
         },
         {
           "name": "Gpd.equiv_inv_l",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (e: Equiv(A)(B)) -> ….EquivEq(B)(B)(…(…)(…(…))(e))(equiv_refl(B))"
         },
         {
           "name": "Gpd.equiv_inv_r",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (e: Equiv(A)(B)) -> ….EquivEq(A)(A)(…(…)(e)(…(…)(e)))(equiv_refl(A))"
         },
         {
           "name": "Gpd.equiv_assoc",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (e1: Equiv(A)(B)) -> (e2: Equiv(B)(C)) -> (e3: Equiv(C)(D)) -> ….EquivEq(A)(D)(…(…)(…(…))(e3))(…(…)(D)(e1)(…(…)(e2)(e3)))"
         }
       ],
@@ -5339,7 +5565,7 @@
       "morphisms": [
         {
           "name": "Stopping.from_list",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "List(Any) -> Pair(List(Any) -> Nat)(UntilItemCoalg(List(Any))(Any))"
         },
         {
@@ -5519,17 +5745,17 @@
       "morphisms": [
         {
           "name": "IntC.nat_sub_z",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "Nat -> Nat -> IntC"
         },
         {
           "name": "IntC.iter_succ",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "Nat -> IntC -> IntC"
         },
         {
           "name": "IntC.iter_pred",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "Nat -> IntC -> IntC"
         },
         {
@@ -5627,27 +5853,27 @@
       "morphisms": [
         {
           "name": "PER.pair_per",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "RelType -> RelType -> RelType"
         },
         {
           "name": "PER.fn",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "RelType -> RelType -> RelType"
         },
         {
           "name": "PER.support",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "RelType -> RelType"
         },
         {
           "name": "RelType.pair",
-          "file": "lib/transport.disp",
+          "file": "lib/hott/transport.disp",
           "typeSig": "RelType -> RelType -> RelType"
         },
         {
           "name": "RelType.fn",
-          "file": "lib/transport.disp",
+          "file": "lib/hott/transport.disp",
           "typeSig": "Type_0 -> RelType -> RelType"
         }
       ],
@@ -5685,6 +5911,42 @@
           "name": "Result.or_else",
           "file": "lib/result.disp",
           "typeSig": "[T] [E] [F] …(…)(E) -> … -> … -> …(…)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Data:fn",
+      "dom": "Tree",
+      "cod": "Data",
+      "kind": "fn",
+      "count": 5,
+      "label": "translated_refines_m_aux, translated_refines_sc_aux (5)",
+      "morphisms": [
+        {
+          "name": "translated_refines_m_aux",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "(D: Tree -> Tree) -> (M: Tree -> Tree) -> (c: Tree) -> (d: Tree) -> Eq(D(c))(d) -> Data(…(…)(c)) -> Data(…(…)(c))"
+        },
+        {
+          "name": "translated_refines_sc_aux",
+          "file": "lib/checkers/checker_refinement.disp",
+          "typeSig": "(D: Tree -> Tree) -> (h_sc: (c: Tree) -> Eq(…(…))(true) -> Eq(…(…))(true)) -> (M: Tree -> Tree) -> (c: Tree) -> Data(delayed(…(…))(c)) -> Data(delayed(…(…))(c))"
+        },
+        {
+          "name": "e2d",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(P: Tree -> Tree) -> (x: Tree) -> @sugar:Eq(P(x))(true) -> Data(delayed(P)(x))"
+        },
+        {
+          "name": "e2d_tS",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(sc: Tree -> Tree -> Bool) -> (D: Tree -> Tree) -> (c: Tree) -> @sugar:Eq(…(…)(…(…)))(true) -> Data(delayed(…(…))(c))"
+        },
+        {
+          "name": "e2d_bool",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(P: Tree -> Bool) -> (x: Tree) -> @sugar:Eq(P(x))(true) -> Data(delayed(P)(x))"
         }
       ],
       "twoCellIds": []
@@ -5735,27 +5997,27 @@
       "morphisms": [
         {
           "name": "Machine.run",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Tree -> Tree -> List(MFrame) -> Machine"
         },
         {
           "name": "Machine.held",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Tree -> Tree -> List(MFrame) -> Machine"
         },
         {
           "name": "Machine.start",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Tree -> Tree -> Machine"
         },
         {
           "name": "Machine.deliver",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Tree -> List(MFrame) -> Machine"
         },
         {
           "name": "Machine.deliver_settled",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Tree -> List(MFrame) -> Machine"
         }
       ],
@@ -5807,27 +6069,27 @@
       "morphisms": [
         {
           "name": "Verdict.is_proved",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Bool"
         },
         {
           "name": "Verdict.is_refuted",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Bool"
         },
         {
           "name": "Verdict.is_open",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Bool"
         },
         {
           "name": "Verdict.agrees_with",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Bool -> Bool"
         },
         {
           "name": "Verdict.agrees",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Verdict -> Bool"
         }
       ],
@@ -5865,6 +6127,37 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:E1:R_opt_env:fn",
+      "dom": "E1",
+      "cod": "R_opt_env",
+      "kind": "fn",
+      "count": 4,
+      "label": "cert_node_merge, cert_dep_merge (4)",
+      "morphisms": [
+        {
+          "name": "cert_node_merge",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> (b1: Bool) -> (b2: Bool) -> (env1: E1) -> (env2: E2) -> (d_eq: Eq(b1)(b2)) -> (d_ok: (h: Eq(b1)(true)) -> R(env1)(env2)) -> …(…)(E2)(R)(if)(if)"
+        },
+        {
+          "name": "cert_dep_merge",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (b1: Bool) -> (b2: Bool) -> (d_eq: Eq(b1)(b2)) -> (x1: Pair(Bool)(E1)) -> (x2: Pair(Bool)(E2)) -> (x_rel: …(…)(E2)(R)(x1)(x2)) -> …(…)(E2)(R)(if)(if)"
+        },
+        {
+          "name": "cert_walk_th_go_cell",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (mode_ok: Tree -> Bool) -> (mode_le: Tree -> Tree -> Bool) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (node: Tree) -> (is_node: Bool) -> (allowed: Tree) -> (e1: E1) -> (e2: E2) -> (r_e: R(e1)(e2)) -> …(…)(E2)(R)(…(…)(allowed)(e1))(…(…)(is_node)(allowed)(e2))"
+        },
+        {
+          "name": "cert_walk_go_cell",
+          "file": "lib/checkers/engine_refinement.disp",
+          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (node: Tree) -> (is_node: Bool) -> (allowed: Tree) -> (e1: E1) -> (e2: E2) -> (r_e: R(e1)(e2)) -> …(…)(E2)(R)(…(…)(allowed)(e1))(…(…)(is_node)(allowed)(e2))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Emit:Emit:fn",
       "dom": "Emit",
       "cod": "Emit",
@@ -5874,22 +6167,22 @@
       "morphisms": [
         {
           "name": "Emit.fmap",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[T] [X] [Y] X -> Y -> …(…) -> …(…)"
         },
         {
           "name": "Emit.fmap_item",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[T] [U] [X] T -> U -> …(…) -> …(…)"
         },
         {
           "name": "Emit.map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[T] [X] [Y] …(…)(X) -> … -> … -> …(…)"
         },
         {
           "name": "Emit.map_item",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[T] [U] [X] …(…)(X) -> … -> … -> …(…)"
         }
       ],
@@ -5998,22 +6291,22 @@
       "morphisms": [
         {
           "name": "Poll.fmap",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [W] V -> W -> Poll(V) -> Poll(W)"
         },
         {
           "name": "Poll.ffilter",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] V -> Bool -> Poll(V) -> Poll(V)"
         },
         {
           "name": "Poll.map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [W] Poll(V) -> V -> W -> Poll(W)"
         },
         {
           "name": "Poll.filter",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] Poll(V) -> V -> Bool -> Poll(V)"
         }
       ],
@@ -6060,22 +6353,22 @@
       "morphisms": [
         {
           "name": "Respects",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> Rel(A -> B)"
         },
         {
           "name": "Under",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (S: Rel(B)) -> Rel(A -> B)"
         },
         {
           "name": "RelAnd",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (R: Rel(A)) -> (S: Rel(A)) -> Rel(A)"
         },
         {
           "name": "Sides",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> Rel(Pair(A)(B))"
         }
       ],
@@ -6113,32 +6406,32 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Tree:Data:fn",
-      "dom": "Tree",
-      "cod": "Data",
+      "id": "hom:Sig:Prog:fn",
+      "dom": "Sig",
+      "cod": "Prog",
       "kind": "fn",
       "count": 4,
-      "label": "e2d, e2d_tS (4)",
+      "label": "free_pure, free_perform (4)",
       "morphisms": [
         {
-          "name": "e2d",
-          "file": "lib/checkers/checker_refinement.disp",
-          "typeSig": "(P: Tree -> Tree) -> (x: Tree) -> Eq(P(x))(true) -> Data(delayed(P)(x))"
+          "name": "free_pure",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S: Sig) -> (R: Type_0) -> (r: R) -> Prog(S)(R)"
         },
         {
-          "name": "e2d_tS",
-          "file": "lib/checkers/checker_refinement.disp",
-          "typeSig": "(sc: Tree -> Tree -> Bool) -> (D: Tree -> Tree) -> (c: Tree) -> Eq(…(…)(…(…)))(true) -> Data(delayed(…(…))(c))"
+          "name": "free_perform",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S: Sig) -> (o: S.Op) -> Prog(S)(S.Resp(o))"
         },
         {
-          "name": "translated_refines_m_aux",
-          "file": "lib/checkers/checker_refinement.disp",
-          "typeSig": "(D: Tree -> Tree) -> (M: Tree -> Tree) -> (c: Tree) -> (d: Tree) -> Eq(D(c))(d) -> Data(…(…)(c)) -> Data(…(…)(c))"
+          "name": "free_bind",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S: Sig) -> (A: Type_0) -> (B: Type_0) -> (k: A -> Prog(S)(B)) -> Prog(S)(A) -> Prog(S)(B)"
         },
         {
-          "name": "translated_refines_sc_aux",
-          "file": "lib/checkers/checker_refinement.disp",
-          "typeSig": "(D: Tree -> Tree) -> (h_sc: (c: Tree) -> Eq(…(…))(true) -> Eq(…(…))(true)) -> (M: Tree -> Tree) -> (c: Tree) -> Data(delayed(…(…))(c)) -> Data(delayed(…(…))(c))"
+          "name": "peel_free",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S1: Sig) -> (S2: Sig) -> (R: Type_0) -> (tr: SynTrans(S1)(S2)) -> Prog(S1)(R) -> Prog(S2)(R)"
         }
       ],
       "twoCellIds": []
@@ -6184,22 +6477,22 @@
       "morphisms": [
         {
           "name": "Refuted",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Tree -> Verdict"
         },
         {
           "name": "OpenOn",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Tree -> Verdict"
         },
         {
           "name": "Verdict.refuted",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "(witness: Tree) -> Verdict"
         },
         {
           "name": "Verdict.open_on",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "(reason: Tree) -> Verdict"
         }
       ],
@@ -6310,32 +6603,6 @@
           "name": "Category.comp3",
           "file": "lib/traits/algebra.disp",
           "typeSig": "(Obj: Type_1) -> (Hom: Obj -> Obj -> Type_0) -> (C: Category(Obj)(Hom)) -> (A: Obj) -> (B: Obj) -> (D: Obj) -> (E: Obj) -> (f: Hom(A)(B)) -> (g: Hom(B)(D)) -> (h: Hom(D)(E)) -> Hom(A)(E)"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
-      "id": "hom:E1:R_opt_env:fn",
-      "dom": "E1",
-      "cod": "R_opt_env",
-      "kind": "fn",
-      "count": 3,
-      "label": "cert_node_merge, cert_dep_merge (3)",
-      "morphisms": [
-        {
-          "name": "cert_node_merge",
-          "file": "lib/checkers/engine_refinement.disp",
-          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> (b1: Bool) -> (b2: Bool) -> (env1: E1) -> (env2: E2) -> (d_eq: Eq(b1)(b2)) -> (d_ok: (h: Eq(b1)(true)) -> R(env1)(env2)) -> …(…)(E2)(R)(if)(if)"
-        },
-        {
-          "name": "cert_dep_merge",
-          "file": "lib/checkers/engine_refinement.disp",
-          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (b1: Bool) -> (b2: Bool) -> (d_eq: Eq(b1)(b2)) -> (x1: Pair(Bool)(E1)) -> (x2: Pair(Bool)(E2)) -> (x_rel: …(…)(E2)(R)(x1)(x2)) -> …(…)(E2)(R)(if)(if)"
-        },
-        {
-          "name": "cert_walk_go_cell",
-          "file": "lib/checkers/engine_refinement.disp",
-          "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (node: Tree) -> (is_node: Bool) -> (allowed: Tree) -> (e1: E1) -> (e2: E2) -> (r_e: R(e1)(e2)) -> …(…)(E2)(R)(…(…)(allowed)(e1))(…(…)(is_node)(allowed)(e2))"
         }
       ],
       "twoCellIds": []
@@ -6502,22 +6769,22 @@
       "cod": "List",
       "kind": "fn",
       "count": 3,
-      "label": "sizes_upto, size_levels (3)",
+      "label": "size_levels, tried (3)",
       "morphisms": [
         {
-          "name": "sizes_upto",
-          "file": "lib/growth.disp",
-          "typeSig": "Nat -> List(Nat)"
-        },
-        {
           "name": "Trees.size_levels",
-          "file": "lib/trees.disp",
+          "file": "lib/data/trees.disp",
           "typeSig": "Nat -> List(List(Tree))"
         },
         {
           "name": "Trees.tried",
-          "file": "lib/trees.disp",
+          "file": "lib/data/trees.disp",
           "typeSig": "Nat -> List(Tree)"
+        },
+        {
+          "name": "sizes_upto",
+          "file": "lib/meta/growth.disp",
+          "typeSig": "Nat -> List(Nat)"
         }
       ],
       "twoCellIds": []
@@ -6532,7 +6799,7 @@
       "morphisms": [
         {
           "name": "Char.to_digit",
-          "file": "lib/char.disp",
+          "file": "lib/data/char.disp",
           "typeSig": "(c: Nat) -> Option(Nat)"
         },
         {
@@ -6558,7 +6825,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.iter_fn",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(n: Nat) -> (P: Type_0) -> P -> P -> P -> P"
         },
         {
@@ -6662,7 +6929,7 @@
       "morphisms": [
         {
           "name": "PSh.univ_lift",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (comp_m: (x: Obj) -> (y: Obj) -> (z: Obj) -> Hom(y)(z) -> …(…)(y) -> …(…)(z)) -> (c: Obj) -> PSh(Obj)(Hom) -> …(…)(Hom)(comp_m)(c)"
         },
         {
@@ -6716,17 +6983,17 @@
       "morphisms": [
         {
           "name": "Ordering.is_less",
-          "file": "lib/cmp.disp",
+          "file": "lib/data/cmp.disp",
           "typeSig": "Ordering -> Bool"
         },
         {
           "name": "Ordering.is_equal",
-          "file": "lib/cmp.disp",
+          "file": "lib/data/cmp.disp",
           "typeSig": "Ordering -> Bool"
         },
         {
           "name": "Ordering.is_greater",
-          "file": "lib/cmp.disp",
+          "file": "lib/data/cmp.disp",
           "typeSig": "Ordering -> Bool"
         }
       ],
@@ -6785,6 +7052,32 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Rel:Empty:fn",
+      "dom": "Rel",
+      "cod": "Empty",
+      "kind": "fn",
+      "count": 3,
+      "label": "refute, no_hang (3)",
+      "morphisms": [
+        {
+          "name": "Keeps.refute",
+          "file": "lib/meta/keeps.disp",
+          "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> (f: A -> B) -> (a: A) -> (b: A) -> R(a)(b) -> …(…)(…(…)) -> Empty -> …(…)(f) -> Empty"
+        },
+        {
+          "name": "no_hang",
+          "file": "lib/wire/refines.disp",
+          "typeSig": "(R: Rel) -> (pre: Rel) -> (div: Bool) -> (trap: Bool) -> (v: Tree) -> (tr: Tree) -> (tr2: Tree) -> (h: …(…)(div)(trap)(returned(v)(tr))(diverged(tr2))) -> Empty"
+        },
+        {
+          "name": "no_trap",
+          "file": "lib/wire/refines.disp",
+          "typeSig": "(R: Rel) -> (pre: Rel) -> (div: Bool) -> (v: Tree) -> (tr: Tree) -> (tr2: Tree) -> (h: …(…)(div)(false)(returned(v)(tr))(trapped(tr2))) -> Empty"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:RelCell:RelCell:fn",
       "dom": "RelCell",
       "cod": "RelCell",
@@ -6820,17 +7113,17 @@
       "morphisms": [
         {
           "name": "PER.pair_is_per",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.IsPER(P) -> PER.IsPER(Q) -> PER.IsPER(…(…)(Q))"
         },
         {
           "name": "PER.fn_is_per",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.IsPER(P) -> PER.IsPER(Q) -> PER.IsPER(…(…)(Q))"
         },
         {
           "name": "PER.support_is_per",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> PER.IsPER(P) -> PER.IsPER(PER.support(P))"
         }
       ],
@@ -6872,18 +7165,44 @@
       "morphisms": [
         {
           "name": "stream_tail",
-          "file": "lib/guarded.disp",
+          "file": "lib/meta/guarded.disp",
           "typeSig": "(A: Type_0) -> Stream(A) -> Stream(A)"
         },
         {
           "name": "stream_cons",
-          "file": "lib/guarded.disp",
+          "file": "lib/meta/guarded.disp",
           "typeSig": "(A: Type_0) -> A -> Stream(A) -> Stream(A)"
         },
         {
           "name": "stream_map",
-          "file": "lib/guarded.disp",
+          "file": "lib/meta/guarded.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> A -> B -> Stream(A) -> Stream(B)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Theory:TheoryMap:fn",
+      "dom": "Theory",
+      "cod": "TheoryMap",
+      "kind": "fn",
+      "count": 3,
+      "label": "map_id, map_comp (3)",
+      "morphisms": [
+        {
+          "name": "map_id",
+          "file": "lib/theory/core.disp",
+          "typeSig": "(T: Theory) -> TheoryMap(T)(T)"
+        },
+        {
+          "name": "map_comp",
+          "file": "lib/theory/core.disp",
+          "typeSig": "(T1: Theory) -> (T2: Theory) -> (T3: Theory) -> (f: TheoryMap(T1)(T2)) -> (g: TheoryMap(T2)(T3)) -> TheoryMap(T1)(T3)"
+        },
+        {
+          "name": "map_of_trans",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(T1: Theory) -> (T2: Theory) -> (tr: SynTrans(T1.sig)(T2.sig)) -> (pres: PreservesLaws(T1)(T2)(tr)) -> TheoryMap(T1)(T2)"
         }
       ],
       "twoCellIds": []
@@ -7077,6 +7396,27 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Bool:Nat:fn",
+      "dom": "Bool",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 2,
+      "label": "bool_dist, bstep_tot (2)",
+      "morphisms": [
+        {
+          "name": "bool_dist",
+          "file": "lib/meta/resources.disp",
+          "typeSig": "Bool -> Bool -> Nat"
+        },
+        {
+          "name": "bstep_tot",
+          "file": "lib/x86/encoding_proofs.disp",
+          "typeSig": "Bool -> Nat -> Nat -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:CallChallenge:Tree:fn",
       "dom": "CallChallenge",
       "cod": "Tree",
@@ -7086,12 +7426,12 @@
       "morphisms": [
         {
           "name": "CallChallenge.arg",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "CallChallenge -> Tree"
         },
         {
           "name": "CallChallenge.on_result",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "CallChallenge -> Tree"
         }
       ],
@@ -7172,12 +7512,12 @@
       "morphisms": [
         {
           "name": "Ending.is_exhausted",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "Ending -> Bool"
         },
         {
           "name": "Ending.is_spent",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "Ending -> Bool"
         }
       ],
@@ -7193,7 +7533,7 @@
       "morphisms": [
         {
           "name": "PER.of_equiv",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> Equiv(A)(B) -> PER.Equiv(….disc(A))(PER.disc(B))"
         },
         {
@@ -7235,12 +7575,12 @@
       "morphisms": [
         {
           "name": "FinType.all",
-          "file": "lib/worlds.disp",
+          "file": "lib/hott/worlds.disp",
           "typeSig": "FinType -> Tree -> Bool -> Bool"
         },
         {
           "name": "FinType.exists",
-          "file": "lib/worlds.disp",
+          "file": "lib/hott/worlds.disp",
           "typeSig": "FinType -> Tree -> Bool -> Bool"
         }
       ],
@@ -7298,12 +7638,12 @@
       "morphisms": [
         {
           "name": "IntC.z_pos_part",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> Nat"
         },
         {
           "name": "IntC.z_neg_part",
-          "file": "lib/int_c.disp",
+          "file": "lib/data/int_c.disp",
           "typeSig": "IntC -> Nat"
         }
       ],
@@ -7340,12 +7680,12 @@
       "morphisms": [
         {
           "name": "Transport.fn",
-          "file": "lib/transport.disp",
+          "file": "lib/hott/transport.disp",
           "typeSig": "(F: Type_0 -> RelType) -> IsTransport(F) -> IsTransport(X -> …(…)(…(…)))"
         },
         {
           "name": "Transport.fn_const",
-          "file": "lib/transport.disp",
+          "file": "lib/hott/transport.disp",
           "typeSig": "(C: Type_0) -> (F: Type_0 -> RelType) -> IsTransport(F) -> IsTransport(X -> …(…)(…(…)))"
         }
       ],
@@ -7382,12 +7722,12 @@
       "morphisms": [
         {
           "name": "Lens.fwd",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "Lens -> Tree -> Tree"
         },
         {
           "name": "Lens.back",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "Lens -> Tree -> Tree -> Tree"
         }
       ],
@@ -7403,12 +7743,12 @@
       "morphisms": [
         {
           "name": "deliver_go",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "List(MFrame) -> Tree -> Machine"
         },
         {
           "name": "deliver_settled_go",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "List(MFrame) -> Tree -> Machine"
         }
       ],
@@ -7424,12 +7764,12 @@
       "morphisms": [
         {
           "name": "Outcome.split_into",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [I] List(I) -> Outcome(V)(I)"
         },
         {
           "name": "SplitInto",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [I] List(I) -> Outcome(V)(I)"
         }
       ],
@@ -7445,12 +7785,12 @@
       "morphisms": [
         {
           "name": "Lru.put_entry",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Entry -> Lru"
         },
         {
           "name": "Lru.put",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Tree -> Tree -> Lru"
         }
       ],
@@ -7466,12 +7806,12 @@
       "morphisms": [
         {
           "name": "Lru.capacity",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Nat"
         },
         {
           "name": "Lru.size",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Nat"
         }
       ],
@@ -7592,12 +7932,12 @@
       "morphisms": [
         {
           "name": "MergeState.live",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[S1] [S2] [V] …(…)(V) -> List(…(…))"
         },
         {
           "name": "MergeState.buffer",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[S1] [S2] [V] …(…)(V) -> List(V)"
         }
       ],
@@ -7676,12 +8016,12 @@
       "morphisms": [
         {
           "name": "bounded_const",
-          "file": "lib/resources.disp",
+          "file": "lib/meta/resources.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (budget: Nat) -> B -> BoundedFn(A)(B)(budget)"
         },
         {
           "name": "bounded_step",
-          "file": "lib/resources.disp",
+          "file": "lib/meta/resources.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (budget: Nat) -> A -> B -> BoundedFn(A)(B)(succ(budget))"
         }
       ],
@@ -7781,12 +8121,12 @@
       "morphisms": [
         {
           "name": "refute",
-          "file": "lib/guarded.disp",
+          "file": "lib/meta/guarded.disp",
           "typeSig": "(fuel: Nat) -> (A: Type_0) -> (prop: A -> Bool) -> (s: Stream(A)) -> (idx: Nat) -> OptionT(Nat)"
         },
         {
           "name": "stream_refute",
-          "file": "lib/guarded.disp",
+          "file": "lib/meta/guarded.disp",
           "typeSig": "(A: Type_0) -> (fuel: Nat) -> (prop: A -> Bool) -> (s: Stream(A)) -> OptionT(Nat)"
         }
       ],
@@ -7802,7 +8142,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.iter_fn_fix",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(n: Nat) -> (P: Type_0) -> (f: P -> P) -> (b: P) -> Pi(…(…)(b))(delayed(g -> …)(f))"
         },
         {
@@ -7970,12 +8310,12 @@
       "morphisms": [
         {
           "name": "PSh.yoneda",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> Obj -> PSh(Obj)(Hom)"
         },
         {
           "name": "Day.unit",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (x: Obj) -> (y: Obj) -> (z: Obj) -> …(…)(z) -> …(…) -> …(…) -> Obj -> PSh(Obj)(Hom)"
         }
       ],
@@ -8012,12 +8352,12 @@
       "morphisms": [
         {
           "name": "Ordering.reverse",
-          "file": "lib/cmp.disp",
+          "file": "lib/data/cmp.disp",
           "typeSig": "Ordering -> Ordering"
         },
         {
           "name": "Ordering.then_cmp",
-          "file": "lib/cmp.disp",
+          "file": "lib/data/cmp.disp",
           "typeSig": "Ordering -> Ordering -> Ordering"
         }
       ],
@@ -8096,12 +8436,12 @@
       "morphisms": [
         {
           "name": "Poll.is_yield",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] Poll(V) -> Bool"
         },
         {
           "name": "Poll.is_skip",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] Poll(V) -> Bool"
         }
       ],
@@ -8201,12 +8541,12 @@
       "morphisms": [
         {
           "name": "PER.pair_total",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.IsTotal(P) -> PER.IsTotal(Q) -> PER.IsTotal(…(…)(Q))"
         },
         {
           "name": "PER.support_total",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> PER.IsTotal(PER.support(P))"
         }
       ],
@@ -8222,12 +8562,12 @@
       "morphisms": [
         {
           "name": "PER.of_quot_map",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (B: Type_0) -> QuotMap(….fst)(P.snd)(B) -> PER.Morph(P)(PER.disc(B))"
         },
         {
           "name": "PER.compose",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> (R: RelType) -> PER.Morph(Q)(R) -> ….Morph(P)(Q) -> ….Morph(P)(R)"
         }
       ],
@@ -8243,12 +8583,12 @@
       "morphisms": [
         {
           "name": "PER.tracker_id",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> PER.Tracker(P)(P)"
         },
         {
           "name": "PER.tracker_of_equiv",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.Equiv(P)(Q) -> PER.Tracker(P)(Q)"
         }
       ],
@@ -8306,12 +8646,12 @@
       "morphisms": [
         {
           "name": "Round.found",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] RoundOf(St)(V) -> List(V)"
         },
         {
           "name": "Round.survivors",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] RoundOf(St)(V) -> List(…(…)(V))"
         }
       ],
@@ -8348,12 +8688,12 @@
       "morphisms": [
         {
           "name": "Machine.fn",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "RunMachine -> Tree"
         },
         {
           "name": "Machine.arg",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "RunMachine -> Tree"
         }
       ],
@@ -8423,6 +8763,27 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Sig:Alg:fn",
+      "dom": "Sig",
+      "cod": "Alg",
+      "kind": "fn",
+      "count": 2,
+      "label": "free_op, pull_alg (2)",
+      "morphisms": [
+        {
+          "name": "free_op",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S: Sig) -> (R: Type_0) -> Alg(S)(Prog(S)(R))"
+        },
+        {
+          "name": "pull_alg",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S1: Sig) -> (S2: Sig) -> (C: Type_0) -> (tr: SynTrans(S1)(S2)) -> (alg2: Alg(S2)(C)) -> Alg(S1)(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:SimSquare:SimSquare:fn",
       "dom": "SimSquare",
       "cod": "SimSquare",
@@ -8474,12 +8835,12 @@
       "morphisms": [
         {
           "name": "Step.result",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[R] [X] Step(R)(X) -> Option(R)"
         },
         {
           "name": "Step.next",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[R] [X] Step(R)(X) -> Option(X)"
         }
       ],
@@ -8495,12 +8856,12 @@
       "morphisms": [
         {
           "name": "Step.halt_map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[R] [X] [Y] X -> Y -> …(…) -> …(…)"
         },
         {
           "name": "Step.map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[R] [X] [Y] …(…)(X) -> … -> … -> …(…)"
         }
       ],
@@ -8516,12 +8877,12 @@
       "morphisms": [
         {
           "name": "Stopping.measure",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] StoppingOf(St)(V) -> St -> Nat"
         },
         {
           "name": "Stopping.fuel",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] StoppingOf(St)(V) -> Nat"
         }
       ],
@@ -8558,12 +8919,12 @@
       "morphisms": [
         {
           "name": "Coalg.new",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] The(Any)(Items.item_map) -> St -> …(…) -> St -> …(…)"
         },
         {
           "name": "Coalg.hoist",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] [W] …(…)(….item_map) -> … -> … -> … -> …"
         }
       ],
@@ -8579,12 +8940,12 @@
       "morphisms": [
         {
           "name": "CallChallenge.new",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "Tree -> Tree -> CallChallenge"
         },
         {
           "name": "call_with",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "Tree -> Tree -> CallChallenge"
         }
       ],
@@ -8600,12 +8961,12 @@
       "morphisms": [
         {
           "name": "Ending.spent_on",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "Tree -> Ending"
         },
         {
           "name": "SpentOn",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "Tree -> Ending"
         }
       ],
@@ -8621,12 +8982,12 @@
       "morphisms": [
         {
           "name": "Noted",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [I] Tree -> Outcome(V)(I)"
         },
         {
           "name": "SplitOn",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [I] Tree -> List(I) -> …(…)(I)"
         }
       ],
@@ -8747,12 +9108,12 @@
       "morphisms": [
         {
           "name": "Verdict.counterexample",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Option(Any)"
         },
         {
           "name": "Verdict.reason",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Option(Any)"
         }
       ],
@@ -8780,6 +9141,54 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Alu:MovOk:fn",
+      "dom": "Alu",
+      "cod": "MovOk",
+      "kind": "fn",
+      "count": 1,
+      "label": "mov_ok",
+      "morphisms": [
+        {
+          "name": "mov_ok",
+          "file": "lib/wire/block_proofs.disp",
+          "typeSig": "(alu: Alu) -> (w: Look) -> (o: Bool) -> (base: Tree) -> (V: ValOk(alu)(w)(o)(base)) -> MovOk(alu)(w)(o)(base)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:AluTotal:Alu:fn",
+      "dom": "AluTotal",
+      "cod": "Alu",
+      "kind": "fn",
+      "count": 1,
+      "label": "ops_total",
+      "morphisms": [
+        {
+          "name": "ops_total",
+          "file": "lib/compiler/x86_acts.disp",
+          "typeSig": "AluTotal -> Alu"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:AluTotal:CondOps:fn",
+      "dom": "AluTotal",
+      "cod": "CondOps",
+      "kind": "fn",
+      "count": 1,
+      "label": "cond_is",
+      "morphisms": [
+        {
+          "name": "cond_is",
+          "file": "lib/compiler/x86_acts.disp",
+          "typeSig": "(alu: AluTotal) -> CondOps(word_ops(alu))(XAlu.fl_sub(alu))(x86_cond_holds)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:AnyItemCoalg:ItemCoalg:fn",
       "dom": "AnyItemCoalg",
       "cod": "ItemCoalg",
@@ -8789,7 +9198,7 @@
       "morphisms": [
         {
           "name": "Items.map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] [W] …(…)(V) -> … -> … -> …(…)"
         }
       ],
@@ -8805,7 +9214,7 @@
       "morphisms": [
         {
           "name": "Stopping.map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] [W] …(…)(V) -> … -> … -> …(…)"
         }
       ],
@@ -9036,22 +9445,6 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Bool:Nat:fn",
-      "dom": "Bool",
-      "cod": "Nat",
-      "kind": "fn",
-      "count": 1,
-      "label": "bool_dist",
-      "morphisms": [
-        {
-          "name": "bool_dist",
-          "file": "lib/resources.disp",
-          "typeSig": "Bool -> Bool -> Nat"
-        }
-      ],
-      "twoCellIds": []
-    },
-    {
       "id": "hom:Bool:SensitiveFn:fn",
       "dom": "Bool",
       "cod": "SensitiveFn",
@@ -9061,7 +9454,7 @@
       "morphisms": [
         {
           "name": "sensitive_const_bool",
-          "file": "lib/resources.disp",
+          "file": "lib/meta/resources.disp",
           "typeSig": "(A: Type_0) -> (dA: A -> A -> Nat) -> Bool -> …(…)(dA)(bool_dist)(num)"
         }
       ],
@@ -9285,7 +9678,7 @@
       "morphisms": [
         {
           "name": "Budget.fuel",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] Budget(St) -> Nat"
         }
       ],
@@ -9301,7 +9694,7 @@
       "morphisms": [
         {
           "name": "Budget.state",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] Budget(St) -> St"
         }
       ],
@@ -9317,7 +9710,7 @@
       "morphisms": [
         {
           "name": "Budget.out_of_fuel",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] Budget(St) -> Step(Unit)(Unit)"
         }
       ],
@@ -9429,8 +9822,56 @@
       "morphisms": [
         {
           "name": "Cat.prod",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "Cat -> Cat -> Cat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:CheckerRefines:ModOn:fn",
+      "dom": "CheckerRefines",
+      "cod": "ModOn",
+      "kind": "fn",
+      "count": 1,
+      "label": "checker_mod",
+      "morphisms": [
+        {
+          "name": "checker_mod",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (same: Tree -> Tree -> Bool) -> (F: Tree -> Bool) -> (D: Tree -> Tree) -> (sound: CheckerRefines(M)(same)(F)(D)) -> ModOn(CheckerTh(M)(same))(Bool)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:CheckerRefines:RefinesType:fn",
+      "dom": "CheckerRefines",
+      "cod": "RefinesType",
+      "kind": "fn",
+      "count": 1,
+      "label": "checker_refines_to_transfer",
+      "morphisms": [
+        {
+          "name": "checker_refines_to_transfer",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (sc: Tree -> Tree -> Bool) -> (F: Tree -> Bool) -> (D: Tree -> Tree) -> …(…)(sc)(F)(D) -> …(…)(F)(D)(sc)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:CheckerRefines:TheoryMap:fn",
+      "dom": "CheckerRefines",
+      "cod": "TheoryMap",
+      "kind": "fn",
+      "count": 1,
+      "label": "transfer_map",
+      "morphisms": [
+        {
+          "name": "transfer_map",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (F: Tree -> Bool) -> (same: Tree -> Tree -> Bool) -> (same_trans: (a: Tree) -> (b: Tree) -> (c: Tree) -> @sugar:Eq(…(…))(true) -> …(…)(true) -> …(…)(true)) -> (D1: Tree -> Tree) -> (h1: CheckerRefines(M)(same)(F)(D1)) -> TheoryMap(CheckerTh(M)(same))(CheckerTh(F)(same))"
         }
       ],
       "twoCellIds": []
@@ -9445,7 +9886,7 @@
       "morphisms": [
         {
           "name": "Claim.implies",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "Claim -> Claim -> Lens -> CallChallenge -> Bool"
         }
       ],
@@ -9461,8 +9902,40 @@
       "morphisms": [
         {
           "name": "Lens.holds",
-          "file": "lib/claim.disp",
+          "file": "lib/meta/claim.disp",
           "typeSig": "Claim -> Claim -> Lens -> Claim"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Code:List:fn",
+      "dom": "Code",
+      "cod": "List",
+      "kind": "fn",
+      "count": 1,
+      "label": "steps_total",
+      "morphisms": [
+        {
+          "name": "steps_total",
+          "file": "lib/compiler/x86_steps.disp",
+          "typeSig": "Code -> Tree -> List(Step)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Code:Tree:fn",
+      "dom": "Code",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "plain",
+      "morphisms": [
+        {
+          "name": "plain",
+          "file": "lib/compiler/x86_steps.disp",
+          "typeSig": "(xs: Code) -> Tree"
         }
       ],
       "twoCellIds": []
@@ -9493,7 +9966,7 @@
       "morphisms": [
         {
           "name": "cps_comp",
-          "file": "lib/resources.disp",
+          "file": "lib/meta/resources.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> CpsFn(A)(B) -> CpsFn(B)(C) -> CpsFn(A)(C)"
         }
       ],
@@ -9589,7 +10062,7 @@
       "morphisms": [
         {
           "name": "effect_comp",
-          "file": "lib/resources.disp",
+          "file": "lib/meta/resources.disp",
           "typeSig": "(S: Type_0) -> (A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (pre: S -> Type_0) -> (mid: S -> Type_0) -> (post: S -> Type_0) -> …(…)(B)(pre)(mid) -> …(…)(mid)(post) -> …(…)(pre)(post)"
         }
       ],
@@ -9605,7 +10078,7 @@
       "morphisms": [
         {
           "name": "Stream.as_items",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] EmitCoalg(St)(V) -> ItemCoalg(St)(V)"
         }
       ],
@@ -9621,7 +10094,7 @@
       "morphisms": [
         {
           "name": "Ending.to_verdict",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "Ending -> Verdict"
         }
       ],
@@ -9653,7 +10126,7 @@
       "morphisms": [
         {
           "name": "glue_mk",
-          "file": "lib/cubical.disp",
+          "file": "lib/hott/cubical.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> Equiv(A)(B) -> A -> Glue(A)(B)"
         }
       ],
@@ -9685,7 +10158,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.transport",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(P: Type_0) -> Equiv(P)(P) -> IntC -> P -> P"
         }
       ],
@@ -9701,7 +10174,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.ind",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(P: Type_0) -> (e: Equiv(P)(P)) -> (b: P) -> Pi(Eq(…(…))(b))(delayed(eqv -> (p: …) -> …)(e))"
         }
       ],
@@ -9804,6 +10277,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Fn3:Fn3:fn",
+      "dom": "Fn3",
+      "cod": "Fn3",
+      "kind": "fn",
+      "count": 1,
+      "label": "barrel_total",
+      "morphisms": [
+        {
+          "name": "barrel_total",
+          "file": "lib/wire/word_total.disp",
+          "typeSig": "Fn3 -> Fn3"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Fold:Bool:fn",
       "dom": "Fold",
       "cod": "Bool",
@@ -9845,7 +10334,7 @@
       "morphisms": [
         {
           "name": "Gpd.comp_fun",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(ObA: Type_0) -> (HomA: ObA -> ObA -> Type_0) -> (ObB: Type_0) -> (HomB: ObB -> ObB -> Type_0) -> (ObC: Type_0) -> (HomC: ObC -> ObC -> Type_0) -> …(…)(HomB)(ObC)(HomC) -> …(…)(ObB)(HomB) -> …(…)(ObC)(HomC)"
         }
       ],
@@ -9861,7 +10350,7 @@
       "morphisms": [
         {
           "name": "Gpd.comp_fun_lawful",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(ObA: Type_0) -> (HomA: ObA -> ObA -> Type_0) -> (idA: (x: ObA) -> HomA(x)(x)) -> (compA: (x: ObA) -> (y: ObA) -> (z: ObA) -> HomA(x)(y) -> …(…)(z) -> …(…)(z)) -> (ObB: Type_0) -> (HomB: ObB -> ObB -> Type_0) -> (idB: (x: ObB) -> HomB(x)(x)) -> (compB: (x: ObB) -> (y: ObB) -> (z: ObB) -> HomB(x)(y) -> …(…)(z) -> …(…)(z)) -> (ObC: Type_0) -> (HomC: ObC -> ObC -> Type_0) -> (idC: (x: ObC) -> HomC(x)(x)) -> (compC: (x: ObC) -> (y: ObC) -> (z: ObC) -> HomC(x)(y) -> …(…)(z) -> …(…)(z)) -> (G: ….Fun(ObB)(HomB)(ObC)(HomC)) -> (F: ….Fun(ObA)(HomA)(ObB)(HomB)) -> …(…)(idC)(compC)(G) -> …(…)(compB)(F) -> …(…)(compC)(…(…)(F))"
         }
       ],
@@ -9974,7 +10463,7 @@
         {
           "name": "LawfulFunctor.new",
           "file": "lib/traits/algebra.disp",
-          "typeSig": "(F: TypeFam) -> (map: [A] [B] F(A) -> … -> … -> …(…)) -> (map_id: (_A: SetType_0) -> (fx: F(Any)) -> Eq(…(…)(x -> …))(fx)) -> (map_comp: (_A: SetType_0) -> (_B: SetType_0) -> (_C: SetType_0) -> (fx: F(Any)) -> (f: Any -> Any) -> (g: Any -> Any) -> Eq(…(…)(g))(map(fx)(x -> …(…)))) -> LawfulFunctor(F)"
+          "typeSig": "(F: TypeFam) -> (map: [A] [B] F(A) -> … -> … -> …(…)) -> (map_id: (_A: SetType_0) -> (fx: F(Any)) -> @sugar:Eq(…(…)(x -> …))(fx)) -> (map_comp: (_A: SetType_0) -> (_B: SetType_0) -> (_C: SetType_0) -> (fx: F(Any)) -> (f: Any -> Any) -> (g: Any -> Any) -> @sugar:Eq(…(…)(g))(map(fx)(x -> …(…)))) -> LawfulFunctor(F)"
         }
       ],
       "twoCellIds": []
@@ -9989,8 +10478,24 @@
       "morphisms": [
         {
           "name": "PER.even_nat_not_in_1",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "PER.InDom(PER.EvenNat)(num) -> Empty"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Instr:Tree:fn",
+      "dom": "Instr",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "word",
+      "morphisms": [
+        {
+          "name": "word",
+          "file": "lib/compiler/x86_steps.disp",
+          "typeSig": "(x: Instr) -> Tree"
         }
       ],
       "twoCellIds": []
@@ -10005,7 +10510,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.succ_equiv",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "Equiv(IntC)(IntC)"
         }
       ],
@@ -10021,7 +10526,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.act_raw",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(p: IntC) -> (P: Type_0) -> P -> P -> P -> P -> P -> P"
         }
       ],
@@ -10037,7 +10542,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.act_fix",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(p: IntC) -> (P: Type_0) -> (f: P -> P) -> (fi: P -> P) -> (b: P) -> Pi(…(…)(…(…)))(delayed(fs -> …)(…(…)(fi)))"
         }
       ],
@@ -10053,7 +10558,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.decode_word",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "IntC -> S1Gpd.Word"
         }
       ],
@@ -10069,7 +10574,7 @@
       "morphisms": [
         {
           "name": "S1_loop",
-          "file": "lib/cubical.disp",
+          "file": "lib/hott/cubical.disp",
           "typeSig": "Interval -> S1"
         }
       ],
@@ -10117,7 +10622,7 @@
       "morphisms": [
         {
           "name": "cert_mod_wrap",
-          "file": "lib/cert.disp",
+          "file": "lib/meta/cert.disp",
           "typeSig": "(parent_ref: Any) -> (W: Tree -> Bool -> Tree -> Bool) -> (proof: IsSoundModWrapper(W)) -> WrappedToken"
         }
       ],
@@ -10133,7 +10638,7 @@
       "morphisms": [
         {
           "name": "Coalg.with_state",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] ItemsOf(St)(V) -> St -> …(…)(V)"
         }
       ],
@@ -10149,7 +10654,7 @@
       "morphisms": [
         {
           "name": "Coalg.stepper",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] ItemsOf(St)(V) -> St -> …(…)(St)"
         }
       ],
@@ -10165,7 +10670,7 @@
       "morphisms": [
         {
           "name": "Coalg.state",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] ItemsOf(St)(V) -> St"
         }
       ],
@@ -10181,7 +10686,7 @@
       "morphisms": [
         {
           "name": "Coalg.fmap",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] ItemsOf(St)(V) -> The(Any)(Items.item_map)"
         }
       ],
@@ -10197,7 +10702,7 @@
       "morphisms": [
         {
           "name": "Items.item_map",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [X] [Y] X -> Y -> …(…) -> …(…)"
         }
       ],
@@ -10309,7 +10814,7 @@
       "morphisms": [
         {
           "name": "later_ap",
-          "file": "lib/guarded.disp",
+          "file": "lib/meta/guarded.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> Later(A -> B) -> Later(A) -> Later(B)"
         }
       ],
@@ -10325,7 +10830,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.elim_lawful",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(Ob: Type_0) -> (Hom: Ob -> Ob -> Type_0) -> (id_g: (x: Ob) -> Hom(x)(x)) -> (inv_g: (x: Ob) -> (y: Ob) -> Hom(x)(y) -> Hom(y)(x)) -> (comp_g: (x: Ob) -> (y: Ob) -> (z: Ob) -> Hom(x)(y) -> …(…)(z) -> …(…)(z)) -> …(…)(id_g)(inv_g)(comp_g) -> (on_base: Ob) -> (on_loop: Hom(on_base)(on_base)) -> …(…)(comp_g)(…(…)(on_loop))"
         }
       ],
@@ -10341,7 +10846,7 @@
       "morphisms": [
         {
           "name": "Gpd.prod_lawful",
-          "file": "lib/groupoid.disp",
+          "file": "lib/hott/groupoid.disp",
           "typeSig": "(ObA: Type_0) -> (HomA: ObA -> ObA -> Type_0) -> (idA: (x: ObA) -> HomA(x)(x)) -> (invA: (x: ObA) -> (y: ObA) -> HomA(x)(y) -> HomA(y)(x)) -> (compA: (x: ObA) -> (y: ObA) -> (z: ObA) -> HomA(x)(y) -> …(…)(z) -> …(…)(z)) -> (ObB: Type_0) -> (HomB: ObB -> ObB -> Type_0) -> (idB: (x: ObB) -> HomB(x)(x)) -> (invB: (x: ObB) -> (y: ObB) -> HomB(x)(y) -> HomB(y)(x)) -> (compB: (x: ObB) -> (y: ObB) -> (z: ObB) -> HomB(x)(y) -> …(…)(z) -> …(…)(z)) -> …(…)(idA)(invA)(compA) -> …(…)(invB)(compB) -> …(…)(p -> q -> e -> …)(p -> q -> r -> e1 -> e2 -> …(…))"
         }
       ],
@@ -10425,7 +10930,7 @@
       "morphisms": [
         {
           "name": "Growth.opt (3)",
-          "file": "lib/growth.opt.disp",
+          "file": "lib/meta/growth.opt.disp",
           "typeSig": "sizes_upto · degree · all_zero"
         }
       ],
@@ -10459,7 +10964,7 @@
       "morphisms": [
         {
           "name": "Round.new",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] List(V) -> List(…(…)) -> Bool -> …(…)"
         }
       ],
@@ -10500,6 +11005,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:List:Step:fn",
+      "dom": "List",
+      "cod": "Step",
+      "kind": "fn",
+      "count": 1,
+      "label": "dispatch_total",
+      "morphisms": [
+        {
+          "name": "dispatch_total",
+          "file": "lib/compiler/x86_steps.disp",
+          "typeSig": "List(Step) -> Tree -> Step"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:List:UntilItemCoalg:fn",
       "dom": "List",
       "cod": "UntilItemCoalg",
@@ -10509,7 +11030,7 @@
       "morphisms": [
         {
           "name": "Items.from_list",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] List(V) -> UntilItemCoalg(List(V))(V)"
         }
       ],
@@ -10541,7 +11062,7 @@
       "morphisms": [
         {
           "name": "Lru.contains",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Tree -> Bool"
         }
       ],
@@ -10557,7 +11078,7 @@
       "morphisms": [
         {
           "name": "Lru.keys",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> List(Tree)"
         }
       ],
@@ -10573,7 +11094,7 @@
       "morphisms": [
         {
           "name": "Lru.peek",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Tree -> Option(Tree)"
         }
       ],
@@ -10589,7 +11110,7 @@
       "morphisms": [
         {
           "name": "Lru.get",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Lru -> Tree -> Pair(Option(Tree))(Lru)"
         }
       ],
@@ -10605,7 +11126,7 @@
       "morphisms": [
         {
           "name": "Machine.is_finished",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Machine -> Bool"
         }
       ],
@@ -10621,7 +11142,7 @@
       "morphisms": [
         {
           "name": "Machine.result",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Machine -> Option(Tree)"
         }
       ],
@@ -10685,7 +11206,7 @@
       "morphisms": [
         {
           "name": "MergeState.tainted",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[S1] [S2] [V] …(…)(V) -> Bool"
         }
       ],
@@ -10701,7 +11222,7 @@
       "morphisms": [
         {
           "name": "MergeState.ending",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[S1] [S2] [V] …(…)(V) -> …(…)(Unit)"
         }
       ],
@@ -10717,8 +11238,88 @@
       "morphisms": [
         {
           "name": "Merkle.hash",
-          "file": "lib/merkle.disp",
+          "file": "lib/data/merkle.disp",
           "typeSig": "Merkle -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ModJoin:Empty:fn",
+      "dom": "ModJoin",
+      "cod": "Empty",
+      "kind": "fn",
+      "count": 1,
+      "label": "no_join",
+      "morphisms": [
+        {
+          "name": "no_join",
+          "file": "lib/theory/file_amb.disp",
+          "typeSig": "(C: Type_0) -> (j: ModJoin(FileTh)(AmbTh)(SameUses)(C)) -> Empty"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ModOn:Bool:fn",
+      "dom": "ModOn",
+      "cod": "Bool",
+      "kind": "fn",
+      "count": 1,
+      "label": "checker_run",
+      "morphisms": [
+        {
+          "name": "checker_run",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (sc: Tree -> Tree -> Bool) -> (C: Type_0) -> (m: ModOn(CheckerTh(M)(sc))(C)) -> Tree -> Bool"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ModOn:CheckerRefines:fn",
+      "dom": "ModOn",
+      "cod": "CheckerRefines",
+      "kind": "fn",
+      "count": 1,
+      "label": "checker_mod_refines",
+      "morphisms": [
+        {
+          "name": "checker_mod_refines",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (sc: Tree -> Tree -> Bool) -> (C: Type_0) -> (m: ModOn(CheckerTh(M)(sc))(C)) -> CheckerRefines(M)(sc)(…(…)(C)(m))(…(…)(sc)(C)(m))"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ModOn:MonoidOn:fn",
+      "dom": "ModOn",
+      "cod": "MonoidOn",
+      "kind": "fn",
+      "count": 1,
+      "label": "mod_to_monoid",
+      "morphisms": [
+        {
+          "name": "mod_to_monoid",
+          "file": "lib/theory/monoid.disp",
+          "typeSig": "(T: Type_0) -> (m: ModOn(MonoidTh)(T)) -> MonoidOn(T)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:ModOn:Tree:fn",
+      "dom": "ModOn",
+      "cod": "Tree",
+      "kind": "fn",
+      "count": 1,
+      "label": "checker_trans",
+      "morphisms": [
+        {
+          "name": "checker_trans",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (sc: Tree -> Tree -> Bool) -> (C: Type_0) -> (m: ModOn(CheckerTh(M)(sc))(C)) -> Tree -> Tree"
         }
       ],
       "twoCellIds": []
@@ -10774,6 +11375,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:MonoidOn:ModOn:fn",
+      "dom": "MonoidOn",
+      "cod": "ModOn",
+      "kind": "fn",
+      "count": 1,
+      "label": "monoid_to_mod",
+      "morphisms": [
+        {
+          "name": "monoid_to_mod",
+          "file": "lib/theory/monoid.disp",
+          "typeSig": "(T: Type_0) -> (m: MonoidOn(T)) -> ModOn(MonoidTh)(T)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Nat:Agree:fn",
       "dom": "Nat",
       "cod": "Agree",
@@ -10783,7 +11400,7 @@
       "morphisms": [
         {
           "name": "Guarded.agree",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(n: Nat) -> (A: Type_0) -> (F: Nat -> A -> Nat -> A) -> (s: Nat -> A) -> (u: Nat -> A) -> Guarded(A)(F) -> (i: Nat) -> …(…)(…(…)) -> (i: Nat) -> …(…) -> …(…)(u)"
         }
       ],
@@ -10833,7 +11450,7 @@
       "morphisms": [
         {
           "name": "Budget.new",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] Nat -> St -> Budget(St)"
         }
       ],
@@ -10961,7 +11578,7 @@
       "morphisms": [
         {
           "name": "Lru.empty",
-          "file": "lib/lru.disp",
+          "file": "lib/data/lru.disp",
           "typeSig": "Nat -> Lru"
         }
       ],
@@ -11025,7 +11642,7 @@
       "morphisms": [
         {
           "name": "Merkle.build",
-          "file": "lib/merkle.disp",
+          "file": "lib/data/merkle.disp",
           "typeSig": "Nat -> Nat -> Merkle"
         }
       ],
@@ -11091,7 +11708,7 @@
       "morphisms": [
         {
           "name": "Agree",
-          "file": "lib/keeps.disp",
+          "file": "lib/meta/keeps.disp",
           "typeSig": "(A: Type_0) -> Nat -> Rel(Nat -> A)"
         }
       ],
@@ -11146,6 +11763,22 @@
       "twoCellIds": [
         "tc:nat-u64"
       ]
+    },
+    {
+      "id": "hom:Nat:U8T:fn",
+      "dom": "Nat",
+      "cod": "U8T",
+      "kind": "fn",
+      "count": 1,
+      "label": "dec8_tot",
+      "morphisms": [
+        {
+          "name": "dec8_tot",
+          "file": "lib/x86/encoding_proofs.disp",
+          "typeSig": "Nat -> U8T"
+        }
+      ],
+      "twoCellIds": []
     },
     {
       "id": "hom:Nat:Val:fn",
@@ -11221,7 +11854,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.elim",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(Ob: Type_0) -> (Hom: Ob -> Ob -> Type_0) -> (id_g: (x: Ob) -> Hom(x)(x)) -> (inv_g: (x: Ob) -> (y: Ob) -> Hom(x)(y) -> Hom(y)(x)) -> (comp_g: (x: Ob) -> (y: Ob) -> (z: Ob) -> Hom(x)(y) -> …(…)(z) -> …(…)(z)) -> (on_base: Ob) -> Hom(on_base)(on_base) -> …(…)(_x -> _y -> …)(Ob)(Hom)"
         }
       ],
@@ -11237,7 +11870,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.elim_loop",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(Ob: Type_0) -> (Hom: Ob -> Ob -> Type_0) -> (id_g: (x: Ob) -> Hom(x)(x)) -> (inv_g: (x: Ob) -> (y: Ob) -> Hom(x)(y) -> Hom(y)(x)) -> (comp_g: (x: Ob) -> (y: Ob) -> (z: Ob) -> Hom(x)(y) -> …(…)(z) -> …(…)(z)) -> (on_base: Ob) -> Hom(on_base)(on_base) -> IntC -> Hom(on_base)(on_base)"
         }
       ],
@@ -11253,7 +11886,7 @@
       "morphisms": [
         {
           "name": "PSh.yoneda_from",
-          "file": "lib/presheaf.disp",
+          "file": "lib/hott/presheaf.disp",
           "typeSig": "(Obj: Type_0) -> (Hom: Obj -> Obj -> Type_0) -> (id_m: (x: Obj) -> Hom(x)(x)) -> (comp_m: (x: Obj) -> (y: Obj) -> (z: Obj) -> Hom(y)(z) -> …(…)(y) -> …(…)(z)) -> (c: Obj) -> (X: PSh(Obj)(Hom)) -> …(…)(id_m)(comp_m)(X) -> X.fst(c) -> …(…)(…(…))(X)"
         }
       ],
@@ -11356,6 +11989,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:OracleOp:Pair:fn",
+      "dom": "OracleOp",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 1,
+      "label": "oracle_enc",
+      "morphisms": [
+        {
+          "name": "oracle_enc",
+          "file": "lib/theory/eff_bridge.disp",
+          "typeSig": "(Q: Type_0) -> (o: OracleOp(Q)) -> Pair(Any)(Any)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Pair:Emit:fn",
       "dom": "Pair",
       "cod": "Emit",
@@ -11365,7 +12014,7 @@
       "morphisms": [
         {
           "name": "Trees.step",
-          "file": "lib/trees.disp",
+          "file": "lib/data/trees.disp",
           "typeSig": "Pair(List(List(Tree)))(List(Tree)) -> Emit(Tree)(Pair(List(…(…)))(List(Tree)))"
         }
       ],
@@ -11397,7 +12046,7 @@
       "morphisms": [
         {
           "name": "Machine.unwrap_result",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "Pair(The(Tree)(\"Done\"))(Tree) -> Tree"
         }
       ],
@@ -11445,7 +12094,7 @@
       "morphisms": [
         {
           "name": "S1_loop_endpoints",
-          "file": "lib/cubical.disp",
+          "file": "lib/hott/cubical.disp",
           "typeSig": "(C: Type_0) -> (base: C) -> (loop: PathI(C)(base)(base)) -> Pair(Eq(…(…))(base))(Eq(…(…)(loop))(base))"
         }
       ],
@@ -11461,7 +12110,7 @@
       "morphisms": [
         {
           "name": "pathI_sym",
-          "file": "lib/cubical.disp",
+          "file": "lib/hott/cubical.disp",
           "typeSig": "(A: Type_0) -> (x: A) -> (y: A) -> PathI(A)(x)(y) -> PathI(A)(y)(x)"
         }
       ],
@@ -11477,7 +12126,7 @@
       "morphisms": [
         {
           "name": "Poll.value",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] Poll(V) -> Option(V)"
         }
       ],
@@ -11564,6 +12213,22 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:RefinesId:CheckerRefines:fn",
+      "dom": "RefinesId",
+      "cod": "CheckerRefines",
+      "kind": "fn",
+      "count": 1,
+      "label": "checker_refines_of_id",
+      "morphisms": [
+        {
+          "name": "checker_refines_of_id",
+          "file": "lib/theory/checker.disp",
+          "typeSig": "(M: Tree -> Bool) -> (F: Tree -> Bool) -> RefinesId(M)(F) -> …(…)(_a -> _b -> …)(F)(c -> c)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:ReflectSpec:RelCell:fn",
       "dom": "ReflectSpec",
       "cod": "RelCell",
@@ -11580,17 +12245,17 @@
       "twoCellIds": []
     },
     {
-      "id": "hom:Rel:Empty:fn",
+      "id": "hom:Rel:Refines:fn",
       "dom": "Rel",
-      "cod": "Empty",
+      "cod": "Refines",
       "kind": "fn",
       "count": 1,
-      "label": "Keeps.refute",
+      "label": "exact_weaken",
       "morphisms": [
         {
-          "name": "Keeps.refute",
-          "file": "lib/keeps.disp",
-          "typeSig": "(A: Type_0) -> (B: Type_0) -> (R: Rel(A)) -> (S: Rel(B)) -> (f: A -> B) -> (a: A) -> (b: A) -> R(a)(b) -> …(…)(…(…)) -> Empty -> …(…)(f) -> Empty"
+          "name": "exact_weaken",
+          "file": "lib/wire/refines.disp",
+          "typeSig": "(R: Rel) -> (pre: Rel) -> (s: Tree) -> (c: Tree) -> (h: ExactRefines(R)(pre)(s)(c)) -> (div: Bool) -> (trap: Bool) -> …(…)(div)(trap)(s)(c)"
         }
       ],
       "twoCellIds": []
@@ -11637,7 +12302,7 @@
       "morphisms": [
         {
           "name": "PER.to_rel_equiv",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> (Q: RelType) -> PER.IsTotal(P) -> PER.IsTotal(Q) -> …(…)(Q) -> …(…)(Q)"
         }
       ],
@@ -11653,7 +12318,7 @@
       "morphisms": [
         {
           "name": "PER.to_setoid",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "(P: RelType) -> PER.IsPER(P) -> PER.IsTotal(P) -> Setoid"
         }
       ],
@@ -11719,7 +12384,7 @@
       "morphisms": [
         {
           "name": "Round.dropped_spent",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] RoundOf(St)(V) -> Bool"
         }
       ],
@@ -11783,7 +12448,7 @@
       "morphisms": [
         {
           "name": "Machine.stack",
-          "file": "lib/machine.disp",
+          "file": "lib/meta/machine.disp",
           "typeSig": "RunMachine -> List(MFrame)"
         }
       ],
@@ -11799,8 +12464,24 @@
       "morphisms": [
         {
           "name": "Items.step_draw",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [X] RunningItemStep(V)(X) -> Poll(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:SameCheck:G:fn",
+      "dom": "SameCheck",
+      "cod": "G",
+      "kind": "fn",
+      "count": 1,
+      "label": "try_refines",
+      "morphisms": [
+        {
+          "name": "try_refines",
+          "file": "lib/wire/refines.disp",
+          "typeSig": "(run: Tree -> Tree -> Tree) -> (valid: Tree -> Tree -> Bool) -> (V: SameCheck(run)(valid)) -> (pass: Tree -> Tree) -> (c: Tree) -> (x: Tree) -> (G: Tree -> Type_0) -> (g: G(run(c)(x))) -> G(run(…(…)(c))(x))"
         }
       ],
       "twoCellIds": []
@@ -11847,7 +12528,7 @@
       "morphisms": [
         {
           "name": "PER.from_setoid",
-          "file": "lib/per.disp",
+          "file": "lib/hott/per.disp",
           "typeSig": "Setoid -> RelType"
         }
       ],
@@ -11886,6 +12567,54 @@
       "twoCellIds": []
     },
     {
+      "id": "hom:Sig:Eff:fn",
+      "dom": "Sig",
+      "cod": "Eff",
+      "kind": "fn",
+      "count": 1,
+      "label": "to_eff",
+      "morphisms": [
+        {
+          "name": "to_eff",
+          "file": "lib/theory/eff_bridge.disp",
+          "typeSig": "(S: Sig) -> (R: Type_0) -> (enc: S.Op -> Pair(Any)(Any)) -> Prog(S)(R) -> Eff(R)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Sig:Pair:fn",
+      "dom": "Sig",
+      "cod": "Pair",
+      "kind": "fn",
+      "count": 1,
+      "label": "run_linear",
+      "morphisms": [
+        {
+          "name": "run_linear",
+          "file": "lib/theory/run.disp",
+          "typeSig": "(S: Sig) -> (R: Type_0) -> (St: Type_0) -> (step: (o: S.Op) -> St -> …(…)(St)) -> Prog(S)(R) -> St -> …(…)(St)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Sig:Sig:fn",
+      "dom": "Sig",
+      "cod": "Sig",
+      "kind": "fn",
+      "count": 1,
+      "label": "SumSig",
+      "morphisms": [
+        {
+          "name": "SumSig",
+          "file": "lib/theory/core.disp",
+          "typeSig": "(S1: Sig) -> (S2: Sig) -> Sig"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:SnocList:List:fn",
       "dom": "SnocList",
       "cod": "List",
@@ -11911,7 +12640,7 @@
       "morphisms": [
         {
           "name": "run_sound_kernel",
-          "file": "lib/cert.disp",
+          "file": "lib/meta/cert.disp",
           "typeSig": "SoundPredKernel -> Tree -> Bool -> Tree -> Bool"
         }
       ],
@@ -11927,7 +12656,7 @@
       "morphisms": [
         {
           "name": "and_kernel",
-          "file": "lib/cert.disp",
+          "file": "lib/meta/cert.disp",
           "typeSig": "SoundPredKernel -> SoundPredKernel -> SoundPredKernel"
         }
       ],
@@ -11943,7 +12672,7 @@
       "morphisms": [
         {
           "name": "Stream.new",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [T] St -> …(…)(St) -> St -> …(…)(T)"
         }
       ],
@@ -11959,7 +12688,7 @@
       "morphisms": [
         {
           "name": "Items.new",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] St -> …(…)(St) -> St -> …(…)(…(…))"
         }
       ],
@@ -11975,7 +12704,7 @@
       "morphisms": [
         {
           "name": "Task.new",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [R] St -> …(…)(St) -> St -> …(…)(R)"
         }
       ],
@@ -11991,7 +12720,7 @@
       "morphisms": [
         {
           "name": "Step.is_finished",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[R] [X] Step(R)(X) -> Bool"
         }
       ],
@@ -12007,7 +12736,7 @@
       "morphisms": [
         {
           "name": "Budget.ending",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] [X] Step(Unit)(…(…)(X)) -> ItemStep(V)(X)"
         }
       ],
@@ -12071,8 +12800,72 @@
       "morphisms": [
         {
           "name": "Taken.items",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[St] [V] TakenOf(St)(V) -> List(V)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Theory:Alg:fn",
+      "dom": "Theory",
+      "cod": "Alg",
+      "kind": "fn",
+      "count": 1,
+      "label": "pair_alg",
+      "morphisms": [
+        {
+          "name": "pair_alg",
+          "file": "lib/theory/core.disp",
+          "typeSig": "(T1: Theory) -> (T2: Theory) -> (C: Type_0) -> (p: ModPair(T1)(T2)(C)) -> Alg(SumSig(….sig)(T2.sig))(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Theory:Interp:fn",
+      "dom": "Theory",
+      "cod": "Interp",
+      "kind": "fn",
+      "count": 1,
+      "label": "interp_comp",
+      "morphisms": [
+        {
+          "name": "interp_comp",
+          "file": "lib/theory/core.disp",
+          "typeSig": "(T1: Theory) -> (T2: Theory) -> (T3: Theory) -> (f: Interp(T1)(T2)) -> (g: Interp(T2)(T3)) -> Interp(T1)(T3)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Blocks:fn",
+      "dom": "Tree",
+      "cod": "Blocks",
+      "kind": "fn",
+      "count": 1,
+      "label": "from_laws",
+      "morphisms": [
+        {
+          "name": "from_laws",
+          "file": "lib/compiler/run_proofs.disp",
+          "typeSig": "(k: Tree) -> Blocks(k)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:BlockWith:fn",
+      "dom": "Tree",
+      "cod": "BlockWith",
+      "kind": "fn",
+      "count": 1,
+      "label": "block_with",
+      "morphisms": [
+        {
+          "name": "block_with",
+          "file": "lib/compiler/check_proofs.disp",
+          "typeSig": "(k: Tree) -> BlockWith(k)"
         }
       ],
       "twoCellIds": []
@@ -12169,7 +12962,7 @@
       "morphisms": [
         {
           "name": "tree_cmp",
-          "file": "lib/cmp.disp",
+          "file": "lib/data/cmp.disp",
           "typeSig": "Tree -> Tree -> Ordering"
         }
       ],
@@ -12187,6 +12980,22 @@
           "name": "ReprCell2.to_view",
           "file": "lib/virtual_double/repr.disp",
           "typeSig": "(A: Type_0) -> (B: Type_0) -> (C: Type_0) -> (D: Type_0) -> (label: Tree) -> (eA: Equiv(A)(B)) -> (eC: Equiv(C)(D)) -> (f: A -> A -> C) -> (g: B -> B -> D) -> (cell: …(…)(eA)(eC)(f)(g)) -> ReprView2(A)(C)"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
+      "id": "hom:Tree:Step:fn",
+      "dom": "Tree",
+      "cod": "Step",
+      "kind": "fn",
+      "count": 1,
+      "label": "decode_total",
+      "morphisms": [
+        {
+          "name": "decode_total",
+          "file": "lib/compiler/x86_steps.disp",
+          "typeSig": "Tree -> Instr -> Step"
         }
       ],
       "twoCellIds": []
@@ -12274,6 +13083,22 @@
       ]
     },
     {
+      "id": "hom:U8T:Nat:fn",
+      "dom": "U8T",
+      "cod": "Nat",
+      "kind": "fn",
+      "count": 1,
+      "label": "u8_to_nat_tot",
+      "morphisms": [
+        {
+          "name": "u8_to_nat_tot",
+          "file": "lib/x86/encoding_proofs.disp",
+          "typeSig": "U8T -> Nat"
+        }
+      ],
+      "twoCellIds": []
+    },
+    {
       "id": "hom:Unit:Bool:fn",
       "dom": "Unit",
       "cod": "Bool",
@@ -12347,7 +13172,7 @@
       "morphisms": [
         {
           "name": "Yield",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] V -> Poll(V)"
         }
       ],
@@ -12363,7 +13188,7 @@
       "morphisms": [
         {
           "name": "Verdict.flat",
-          "file": "lib/verdict.disp",
+          "file": "lib/meta/verdict.disp",
           "typeSig": "Verdict -> Verdict"
         }
       ],
@@ -12427,7 +13252,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.word_eval",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "(w: S1Gpd.Word) -> (Ob: Type_0) -> (Hom: Ob -> Ob -> Type_0) -> (id_g: (x: Ob) -> Hom(x)(x)) -> (inv_g: (x: Ob) -> (y: Ob) -> Hom(x)(y) -> Hom(y)(x)) -> (comp_g: (x: Ob) -> (y: Ob) -> (z: Ob) -> Hom(x)(y) -> …(…)(z) -> …(…)(z)) -> (on_base: Ob) -> Hom(on_base)(on_base) -> Hom(on_base)(on_base)"
         }
       ],
@@ -12443,7 +13268,7 @@
       "morphisms": [
         {
           "name": "S1Gpd.word_wind",
-          "file": "lib/groupoid_s1.disp",
+          "file": "lib/hott/groupoid_s1.disp",
           "typeSig": "S1Gpd.Word -> IntC"
         }
       ],
@@ -12507,7 +13332,7 @@
       "morphisms": [
         {
           "name": "Poll.unwrap",
-          "file": "lib/stream.disp",
+          "file": "lib/data/stream.disp",
           "typeSig": "[V] YieldPoll(V) -> V"
         }
       ],
@@ -12661,8 +13486,8 @@
       "cod": "Nat",
       "trust": "PROVED",
       "speedup": "3 accumulator-fused rewrites",
-      "witness": "pf_sizes · pf_degree · pf_all_zero (lib/growth.opt.disp)",
-      "file": "lib/growth.opt.disp",
+      "witness": "pf_sizes · pf_degree · pf_all_zero (lib/meta/growth.opt.disp)",
+      "file": "lib/meta/growth.opt.disp",
       "square": {
         "tl": "List(Nat)",
         "tr": "Nat",
@@ -12673,8 +13498,8 @@
         "left": "id",
         "right": "id"
       },
-      "specCode": "lib/growth.disp :: polynomial degree & growth-size specs",
-      "optCode": "lib/growth.opt.disp :: accumulator-passing fast versions + T_sizes_inv proof"
+      "specCode": "lib/meta/growth.disp :: polynomial degree & growth-size specs",
+      "optCode": "lib/meta/growth.opt.disp :: accumulator-passing fast versions + T_sizes_inv proof"
     },
     {
       "id": "tc:x86-elf64",
@@ -12737,12 +13562,12 @@
         "tr": "Machine (Val)",
         "bl": "Arena Handle",
         "br": "Hash-Consed Val",
-        "top": "lib/machine.disp :: m_advance",
+        "top": "lib/meta/machine.disp :: m_advance",
         "bot": "boot/disp-boot/src/machine.rs",
         "left": "recognize_machine",
         "right": "intern_result"
       },
-      "specCode": "core/sym_machine.disp & lib/machine.disp :: symbolic tree machine",
+      "specCode": "core/sym_machine.disp & lib/meta/machine.disp :: symbolic tree machine",
       "optCode": "boot/disp-boot/src/machine.rs :: native m_advance step loop over hash-consed arena"
     },
     {
@@ -12771,6 +13596,31 @@
   ],
   "optEntries": [
     {
+      "name": "Lru.size",
+      "file": "lib/data/lru.opt.disp",
+      "line": 65
+    },
+    {
+      "name": "Lru.peek",
+      "file": "lib/data/lru.opt.disp",
+      "line": 81
+    },
+    {
+      "name": "Lru.put_entry",
+      "file": "lib/data/lru.opt.disp",
+      "line": 109
+    },
+    {
+      "name": "Lru.get",
+      "file": "lib/data/lru.opt.disp",
+      "line": 150
+    },
+    {
+      "name": "Merkle.hash",
+      "file": "lib/data/merkle.opt.disp",
+      "line": 26
+    },
+    {
       "name": "Either.and_then",
       "file": "lib/either.opt.disp",
       "line": 19
@@ -12779,21 +13629,6 @@
       "name": "Either.map_left",
       "file": "lib/either.opt.disp",
       "line": 33
-    },
-    {
-      "name": "sizes_upto",
-      "file": "lib/growth.opt.disp",
-      "line": 25
-    },
-    {
-      "name": "all_zero",
-      "file": "lib/growth.opt.disp",
-      "line": 34
-    },
-    {
-      "name": "degree",
-      "file": "lib/growth.opt.disp",
-      "line": 42
     },
     {
       "name": "List.is_empty",
@@ -12856,29 +13691,19 @@
       "line": 175
     },
     {
-      "name": "Lru.size",
-      "file": "lib/lru.opt.disp",
-      "line": 65
+      "name": "sizes_upto",
+      "file": "lib/meta/growth.opt.disp",
+      "line": 25
     },
     {
-      "name": "Lru.peek",
-      "file": "lib/lru.opt.disp",
-      "line": 81
+      "name": "all_zero",
+      "file": "lib/meta/growth.opt.disp",
+      "line": 34
     },
     {
-      "name": "Lru.put_entry",
-      "file": "lib/lru.opt.disp",
-      "line": 109
-    },
-    {
-      "name": "Lru.get",
-      "file": "lib/lru.opt.disp",
-      "line": 150
-    },
-    {
-      "name": "Merkle.hash",
-      "file": "lib/merkle.opt.disp",
-      "line": 26
+      "name": "degree",
+      "file": "lib/meta/growth.opt.disp",
+      "line": 42
     },
     {
       "name": "Nat.add",

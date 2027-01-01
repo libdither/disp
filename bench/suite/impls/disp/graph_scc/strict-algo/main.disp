@@ -3,7 +3,7 @@ raw open use raw "lib/list.disp"
 raw open use raw "lib/raw_util.disp"
 raw open use raw "lib/io.disp"
 raw open use raw "lib/wasm/u64.disp"
-raw open use raw "lib/buf.disp"
+raw open use raw "lib/data/buf.disp"
 raw let eff_bind := IO.bind
 
 raw let U_ZERO := U64.zero

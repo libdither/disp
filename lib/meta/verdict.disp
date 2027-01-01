@@ -1,0 +1,45 @@
+// Unified verification verdict (`Verdict`: `"Proved"`, `"Open"`, `Refuted(w)`, `OpenOn(reason)`).
+// `use raw "verdict.disp"` loads the bootstrap `Verdict.*` methods; `use "verdict.disp"`
+// checks them against `Verdict` and adds `Option`-returning accessors and PascalCase constructors.
+open use "../surface.disp"
+open use "../option.disp"
+
+raw open use raw "../prelude.disp"
+raw open use raw "../option.disp"
+
+Verdict : Type := {v} =>
+	if (v == "Proved") { true }
+	else if (v == "Open") { true }
+	else if (is_fork(v)) { v.fst == "Refuted" || v.fst == "Open" }
+	else { false }
+
+Proved : Verdict := "Proved"
+Open : Verdict := "Open"
+// lint-allow(no-tree-type)
+Refuted : Tree -> Verdict := {witness} => ("Refuted", witness)
+// lint-allow(no-tree-type)
+OpenOn : Tree -> Verdict := {reason} => ("Open", reason)
+
+raw impl Verdict {
+	// lint-allow(no-tree-type)
+	refuted : {witness : Tree} -> Verdict :=> ("Refuted", witness)
+	unwrap_refuted : Verdict -> Any := pair_snd
+	// lint-allow(no-tree-type)
+	open_on : {reason : Tree} -> Verdict :=> ("Open", reason)
+	is_proved : Verdict -> Bool := {v} => v == "Proved"
+	is_refuted : Verdict -> Bool := {v} => is_fork(v) && v.fst == "Refuted"
+	is_open : Verdict -> Bool := {v} => v == "Open" || is_fork(v) && v.fst == "Open"
+	counterexample : Verdict -> Option(Any) := {v} =>
+		if (is_fork(v) && v.fst == "Refuted") { Some(v.snd) } else { None }
+	reason : Verdict -> Option(Any) := {v} =>
+		if (is_fork(v) && v.fst == "Open") { Some(v.snd) } else { None }
+	flat : Verdict -> Verdict := {v} => if (Verdict.is_open(v)) { "Open" } else { v }
+	agrees_with : Verdict -> Bool -> Bool := {v, enumerated} =>
+		if (Verdict.is_proved(v)) { enumerated }
+		else if (Verdict.is_open(v)) { true }
+		else { not(enumerated) }
+	agrees : Verdict -> Verdict -> Bool := {a, b} =>
+		if (Verdict.is_open(a)) { true }
+		else if (Verdict.is_open(b)) { true }
+		else { Verdict.is_proved(a) == Verdict.is_proved(b) }
+}

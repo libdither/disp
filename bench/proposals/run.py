@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from perf import CAPPED, sha256_file
 
 # Keep the final race disjoint from the optimizer's own validation and transfer sets.
-TRAIN = ["lib/parser.disp:p_err"]
+TRAIN = ["lib/data/parser.disp:p_err"]
 VALIDATE = ["lib/raw_util.disp:raw_len"]
 TRANSFER = ["lib/nat.disp:Nat.dist", "lib/nat.disp:Nat.dbl"]
 RACE = ["lib/raw_util.disp:" + f for f in ("raw_nat_add", "raw_rev", "raw_nat_mul", "raw_mem")]

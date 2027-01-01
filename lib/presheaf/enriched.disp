@@ -1,7 +1,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../eq.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 let elab_settings := cons(("seed_depth", 12), elab_settings)
 

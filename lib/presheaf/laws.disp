@@ -13,7 +13,7 @@
 //   - Identity laws: `sigma_lawful_id`, `day_wand_lawful_id`
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 // The tensor law opens both presheaves and the nested witness.
 let elab_settings := cons(("seed_depth", 6), elab_settings)

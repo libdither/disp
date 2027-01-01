@@ -52,7 +52,7 @@
     },
     {
       "name": "Lru.size",
-      "module_path": "lib/lru.disp",
+      "module_path": "lib/data/lru.disp",
       "extra_imports": "",
       "orig_ref": "Lru.size",
       "bench_expr": "cand_new, (3, [(1, 10), (2, 20), (3, 30)])",
@@ -64,7 +64,7 @@
     },
     {
       "name": "Lru.put_entry",
-      "module_path": "lib/lru.disp",
+      "module_path": "lib/data/lru.disp",
       "extra_imports": "",
       "orig_ref": "Lru.put_entry",
       "bench_expr": "{c} => cand_new(c, (2, 99)), (3, [(1, 10), (2, 20), (3, 30)])",
@@ -76,7 +76,7 @@
     },
     {
       "name": "Lru.peek",
-      "module_path": "lib/lru.disp",
+      "module_path": "lib/data/lru.disp",
       "extra_imports": "",
       "orig_ref": "Lru.peek",
       "bench_expr": "{c} => cand_new(c, 2), (3, [(1, 10), (2, 20), (3, 30)])",
@@ -88,7 +88,7 @@
     },
     {
       "name": "Lru.get",
-      "module_path": "lib/lru.disp",
+      "module_path": "lib/data/lru.disp",
       "extra_imports": "",
       "orig_ref": "Lru.get",
       "bench_expr": "{c} => cand_new(c, 2), (3, [(1, 10), (2, 20), (3, 30)])",
@@ -148,7 +148,7 @@
     },
     {
       "name": "Merkle.hash",
-      "module_path": "lib/merkle.disp",
+      "module_path": "lib/data/merkle.disp",
       "extra_imports": "",
       "orig_ref": "Merkle.hash",
       "bench_expr": "cand_new, Merkle.build(1, 0)",

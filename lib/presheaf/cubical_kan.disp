@@ -8,7 +8,7 @@
 // `lib/presheaf/cubical_s1.disp`, `lib/presheaf/bridge.disp`, and existing tests.
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "cubical.disp"
 open use "kan_core.disp"
 

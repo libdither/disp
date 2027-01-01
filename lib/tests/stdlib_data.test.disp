@@ -1,0 +1,161 @@
+// Pure unit tests for `Bytes`, `Array`, `HashMap`, `BigInt`, and `IO` buffer combinators (stdio & files).
+open use "../surface.disp"
+open use raw "../wasm/u64.disp"
+open use raw "../data/f64.disp"
+open use raw "../data/buf.disp"
+open use raw "../io.disp"
+open use raw "../data/bytes.disp"
+open use raw "../data/array.disp"
+open use raw "../data/hashmap.disp"
+open use raw "../data/bigint.disp"
+
+// 1. `Bytes` parsing & general numeric formatting
+test Bytes.parse_u64("1234567890") = U64.add(U64.mul(U64.of_nat(123456), U64.of_nat(10000)), U64.of_nat(7890))
+test Bytes.u64_to_str(U64.zero) = "0"
+test Bytes.u64_to_str(Bytes.parse_u64("987654321")) = "987654321"
+test Bytes.i64_to_str(U64.zero) = "0"
+test Bytes.i64_to_str(U64.of_nat(42)) = "42"
+test Bytes.i64_to_str(U64.sub(U64.of_nat(3), U64.of_nat(10))) = "-7"
+test Bytes.i64_to_str(U64.shl(U64.one, U64.of_nat(63))) = "-9223372036854775808"
+test Bytes.fmt_fixed(U64.of_nat(5), U64.of_nat(42)) = "00042"
+test Bytes.fmt_f64(F64.of_dec("-0.169075164"), U64.of_nat(9)) = "-0.169075164"
+test Bytes.fmt_f64(F64.of_dec("1.274224153"), U64.of_nat(9)) = "1.274224153"
+test Bytes.fmt_f64(F64.of_dec("37.5"), U64.of_nat(3)) = "37.500"
+test Bytes.fmt_f64(F64.of_dec("3.7"), U64.zero) = "4"
+test Bytes.fmt_f64(F64.of_dec("0.9996"), U64.of_nat(3)) = "1.000"
+test Bytes.fmt_f64(F64.div(F64.zero, F64.zero), U64.of_nat(3)) = "NaN"
+test Bytes.fmt_f64(F64.div(F64.one, F64.zero), U64.of_nat(3)) = "Inf"
+test Bytes.fmt_f64(F64.div(F64.neg(F64.one), F64.zero), U64.of_nat(3)) = "-Inf"
+test Bytes.fmt_f64(F64.of_dec("1e20"), U64.of_nat(2)) = "1.00e+20"
+test Bytes.fmt_f64(F64.of_dec("-1.5e25"), U64.of_nat(3)) = "-1.500e+25"
+test Bytes.repeat_char(U64.of_nat(4), 32) = "    "
+
+test Array.with_zeros(U64.of_nat(4), {b} => {
+	let (p1, b1) := Bytes.write_str(b, U64.zero, "hello")
+	let idx := Bytes.find_u8(b1, U64.zero, p1, U64.of_nat(108))
+	(idx, Bytes.to_list(b1, U64.zero, p1))
+}) = (U64.of_nat(2), "hello")
+
+// 2. `Array` multi-buffer copy, fill, iota8, reverse8, swap8, inc
+test Array.with_zeros(U64.of_nat(4), {a} => {
+	let a1 := Array.fill(a, U64.zero, U64.of_nat(4), U64.of_nat(7))
+	let a2 := Array.inc(a1, U64.of_nat(2))
+	Array.with_zeros(U64.of_nat(4), {b} => {
+		let b1 := Array.copy(a2, b, U64.zero, U64.of_nat(4))
+		U64.add(Array.get(b1, U64.zero), Array.get(b1, U64.of_nat(2)))
+	})
+}) = U64.of_nat(15)
+
+test Array.with_zeros(U64.of_nat(2), {a} => {
+	let a1 := Array.iota8(a, U64.of_nat(5))
+	let a2 := Array.reverse8(a1, U64.one, U64.of_nat(3))
+	let a3 := Array.swap8(a2, U64.zero, U64.of_nat(4))
+	(Array.get8(a3, U64.zero), Array.get8(a3, U64.one), Array.get8(a3, U64.of_nat(3)), Array.get8(a3, U64.of_nat(4)))
+}) = (U64.of_nat(4), U64.of_nat(3), U64.one, U64.zero)
+
+// 3. Self-describing `HashMap`: full 64-bit keys (`0u`, `U64.max`), `has`/`get_or`, `add`, `inc`, O(1) `clear`, full-table termination
+let hi_key := U64.bit_or(U64.shl(U64.of_nat(255), U64.of_nat(56)), U64.of_nat(42))
+test HashMap.with_cap(U64.of_nat(10), {m} => {
+	let m1 := HashMap.inc(m, U64.zero)
+	let m2 := HashMap.add(m1, U64.zero, U64.of_nat(4))
+	let m3 := HashMap.put(m2, U64.max, U64.zero)
+	let m4 := HashMap.put(m3, hi_key, U64.of_nat(77))
+	let r0 := HashMap.get(m4, U64.zero)
+	let h_max := HashMap.has(m4, U64.max)
+	let r_max := HashMap.get_or(m4, U64.max, U64.of_nat(999))
+	let r_miss := HashMap.get_or(m4, U64.of_nat(1234), U64.of_nat(999))
+	let r_hi := HashMap.get(m4, hi_key)
+	let m5 := HashMap.clear(m4)
+	let h_after := HashMap.has(m5, hi_key)
+	let r_after := HashMap.get(m5, U64.zero)
+	(r0, h_max, r_max, r_miss, r_hi, h_after, r_after)
+}) = (U64.of_nat(5), true, U64.zero, U64.of_nat(999), U64.of_nat(77), false, U64.zero)
+
+// Full-table probe termination + `HashMap.cap`, `try_put`, `try_add` saturation reporting
+test HashMap.with_cap(U64.of_nat(4), {m} => {
+	let cap := HashMap.cap(m)
+	let (ok1, m1) := HashMap.try_put(m, U64.of_nat(1), U64.of_nat(10))
+	let m2 := HashMap.put(m1, U64.of_nat(2), U64.of_nat(20))
+	let m3 := HashMap.put(m2, U64.of_nat(3), U64.of_nat(30))
+	let (ok4, m4) := HashMap.try_add(m3, U64.of_nat(4), U64.of_nat(40))
+	let (ok5, m5) := HashMap.try_put(m4, U64.of_nat(5), U64.of_nat(50))
+	let (ok6, m6) := HashMap.try_add(m5, U64.of_nat(5), U64.one)
+	let (ok_upd, m7) := HashMap.try_add(m6, U64.of_nat(3), U64.of_nat(5))
+	(cap, ok1, ok4, ok5, ok6, ok_upd, HashMap.has(m7, U64.of_nat(5)), HashMap.get(m7, U64.of_nat(3)))
+}) = (U64.of_nat(4), U64.one, U64.one, U64.zero, U64.zero, U64.one, false, U64.of_nat(35))
+
+// 4. `BigInt` multi-buffer arithmetic with unboxed CPR `(len, buf)` returns + zero-denominator guard
+test BigInt.with_cap(U64.of_nat(8), {a} => {
+	let a0 := Array.set(a, U64.zero, U64.of_nat(100000))
+	let (al1, a1) := BigInt.mul_u64(a0, U64.one, U64.of_nat(100000))
+	BigInt.with_cap(U64.of_nat(8), {b} => {
+		let (bl1, b1) := BigInt.copy_mul_u64(a1, al1, b, U64.of_nat(3))
+		let (al2, a2) := BigInt.add_into(a1, al1, b1, bl1)
+		let (q, a3) := BigInt.div_small(a2, al2, b1, bl1)
+		let (q0, _a4) := BigInt.div_small(a3, al2, b1, U64.zero)
+		(al1, bl1, q, q0)
+	})
+}) = (U64.of_nat(2), U64.of_nat(2), U64.one, U64.zero)
+
+// 5. `IO` zero-copy buffer combinators (stdio & filesystem) pure sandbox semantics
+let sb0 := IO.sandbox_state(["abc"], [("in.txt", "hello")], [], "0")
+let wb_prog := IO.write_buf(U64.of_nat(2), "hi!", {s, out} => Bytes.write_str(out, U64.zero, s))
+test { let (_, st) := IO.run_sandbox(sb0, wb_prog); st.fst } = ["hi!"]
+
+let wsb_prog := IO.with_stdin_buf(t, {_, inp, n} => Bytes.to_list(inp, U64.zero, n))
+test IO.run_sandbox(sb0, wsb_prog).fst = "abc"
+
+let psb_prog := IO.pipe_stdin_buf(U64.of_nat(2), t, {_, inp, n, out} => {
+	let out1 := Array.copy8(inp, out, U64.zero, n)
+	(n, Array.reverse8(out1, U64.zero, U64.sub(n, U64.one)))
+})
+test { let (_, st) := IO.run_sandbox(sb0, psb_prog); st.fst } = ["cba"]
+let psb_auto := IO.pipe_stdin_buf(U64.zero, t, {_, inp, n, out} => {
+	let out1 := Array.copy8(inp, out, U64.zero, n)
+	(n, Array.reverse8(out1, U64.zero, U64.sub(n, U64.one)))
+})
+test { let (_, st) := IO.run_sandbox(sb0, psb_auto); st.fst } = ["cba"]
+
+let wfb_prog := IO.with_file_buf("in.txt", t, {_, inp, n} => Bytes.to_list(inp, U64.zero, n))
+test IO.run_sandbox(sb0, wfb_prog).fst = ("Ok", "hello")
+let wfb_miss := IO.with_file_buf("missing.txt", t, {_, inp, n} => n)
+test { let (r, _) := IO.run_sandbox(sb0, wfb_miss); r.fst } = "Err"
+
+let wrf_prog := IO.write_file_buf("out.txt", U64.of_nat(2), "world", {s, out} => Bytes.write_str(out, U64.zero, s))
+test {
+	let (r, st) := IO.run_sandbox(sb0, wrf_prog)
+	(r.fst, st.snd.head)
+} = ("Ok", ("out.txt", "world"))
+
+// Overflow parity in pure sandbox: out_len > cap_bytes rejects without truncating or writing files
+let wb_ovf_sb := IO.write_buf(U64.one, U64.of_nat(9), {n, out} => (n, out))
+test {
+	let (r, st) := IO.run_sandbox(sb0, wb_ovf_sb)
+	(r.fst, st.fst)
+} = ("Err", [])
+
+let psb_ovf_sb := IO.pipe_stdin_buf(U64.one, U64.of_nat(9), {n, _inp, _len, out} => (n, out))
+test {
+	let (r, st) := IO.run_sandbox(sb0, psb_ovf_sb)
+	(r.fst, st.fst)
+} = ("Err", [])
+
+let wrf_ovf_sb := IO.write_file_buf("bad.txt", U64.one, U64.of_nat(9), {n, out} => (n, out))
+test {
+	let (r, st) := IO.run_sandbox(sb0, wrf_ovf_sb)
+	(r.fst, length(st.snd))
+} = ("Err", 1)
+
+// Exact integer & half-up boundary rounding in `Bytes.fmt_f64`
+test Bytes.fmt_f64(F64.of_hex("4330000000000001"), U64.zero) = "4503599627370497"
+test Bytes.fmt_f64(F64.of_hex("4330000000000001"), U64.one) = "4503599627370497.0"
+test Bytes.fmt_f64(F64.of_hex("4330000000000001"), U64.of_nat(9)) = "4503599627370497.000000000"
+test Bytes.fmt_f64(F64.of_hex("3fdfffffffffffff"), U64.zero) = "0"
+test Bytes.fmt_f64(F64.of_hex("432fffffffffffff"), U64.zero) = "4503599627370496"
+test Bytes.fmt_f64(F64.of_hex("432fffffffffffff"), U64.one) = "4503599627370495.5"
+test Bytes.fmt_f64(F64.of_hex("3fc3333333333333"), U64.one) = "0.1"
+test Bytes.fmt_f64(F64.of_hex("3fc3333333333334"), U64.one) = "0.2"
+test Bytes.fmt_f64(F64.of_hex("3fd0000000000000"), U64.one) = "0.3"
+test Bytes.fmt_f64(F64.of_hex("3e012e0be826d694"), U64.of_nat(9)) = "0.000000000"
+test Bytes.fmt_f64(F64.of_hex("3e012e0be826d695"), U64.of_nat(9)) = "0.000000001"
+test Bytes.fmt_f64(F64.div(F64.from_i64(U64.of_nat(1999)), F64.from_i64(U64.of_nat(1000))), U64.of_nat(2)) = "2.00"

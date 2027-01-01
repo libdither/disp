@@ -7,7 +7,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../eq.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "../presheaf/trees.disp"
 open use "../presheaf/setoid.disp"
 open use "../presheaf/sierpinski.disp"

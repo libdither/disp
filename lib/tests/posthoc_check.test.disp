@@ -4,7 +4,7 @@
 // Opening each module non-raw triggers full `core/kernel.disp` (`t0-root`) verification.
 open use "../prelude.disp"
 open use "../option.disp"
-open use "../char.disp"
+open use "../data/char.disp"
 open use "../raw_util.disp"
 open use "../search/eff.disp"
 open use "../io.disp"

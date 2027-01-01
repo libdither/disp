@@ -11,7 +11,7 @@
 // `UnivAt(1)` line, not general arbitrary-dimensional Kan `comp`.)
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "cart_cube.disp"
 open use "kan_core.disp"
 
