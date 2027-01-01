@@ -9,21 +9,24 @@ def argument(args: List<String>) -> U32:
       100
 
 
-# Divide in two 15-bit chunks after extracting the high limb.
+# Divide in 11+15+15+15-bit chunks so every Nat intermediate stays below 2^47.
 def reciprocal(+den: U32) -> F.Real:
   +k = U32.log2(den)
   +d = U32.to_nat(den)
-  +start = Nat.mul(67108864n, U32.to_nat(U32.shln(1, k)))
-  hi = U32.from_nat(Nat.div(start, d))
-  +a = Nat.mul(Nat.mod(start, d), 32768n)
-  +b = Nat.mul(Nat.mod(a, d), 32768n)
-  tail = U32.or(U32.from_nat(Nat.div(b, d)), Bool.to_u32(Nat.is_ne(Nat.mod(b, d), 0n)))
-  low = U32.or(U32.shln(U32.from_nat(Nat.div(a, d)), 15n), tail)
+  +a0 = Nat.mul(2048n, U32.to_nat(U32.shln(1, k)))
+  +q0 = U32.from_nat(Nat.div(a0, d))
+  +a1 = Nat.mul(Nat.mod(a0, d), 32768n)
+  hi = U32.or(U32.shln(q0, 15n), U32.from_nat(Nat.div(a1, d)))
+  +a2 = Nat.mul(Nat.mod(a1, d), 32768n)
+  +a3 = Nat.mul(Nat.mod(a2, d), 32768n)
+  tail = U32.or(U32.from_nat(Nat.div(a3, d)), Bool.to_u32(Nat.is_ne(Nat.mod(a3, d), 0n)))
+  low = U32.or(U32.shln(U32.from_nat(Nat.div(a2, d)), 15n), tail)
   F.rounded(False{}, U32.sub(1023, U32.from_nat(k)), hi, low)
 
 def entry(+i: U32, +j: U32, transpose: Bool) -> F.Real:
   +sum = U32.add(i, j)
-  base = U32.shr(U32.mul(sum, U32.inc(sum)))
+  +next = U32.inc(sum)
+  base = Bool.pick(U32, U32.is_zero(U32.and(sum, 1)), U32.mul(U32.shr(sum), next), U32.mul(sum, U32.shr(next)))
   den = U32.inc(U32.add(base, Bool.pick(U32, transpose, j, i)))
   reciprocal(den)
 

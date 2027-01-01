@@ -11,8 +11,10 @@ def base(c: Char) -> U32:
       1
     case 'G':
       2
-    case _:
+    case 'T':
       3
+    case _:
+      4
 
 type Mode is Data:
   Search{}
@@ -46,8 +48,9 @@ def extract(+s: String, mode: Mode, +i: U32, a: Array<U32>) -> DNA:
     case SCon{'>', _} Start{}:
       DNA{a, i}
     case SCon{c, t} _:
-      a[i] <- base(Char.to_upper(c))
-      extract(t, Bases{}, U32.inc(i), a)
+      +code = base(Char.to_upper(c))
+      a[i] <- code
+      extract(t, Bases{}, U32.add(i, Bool.to_u32((code < 4 : U32))), a)
 
 type Count is Data:
   Count{hi: U32, lo: U32}
@@ -194,15 +197,50 @@ def solve(+s: String) -> IO(Unit):
     query(extract(s, Search{}, 0, Array.new(U32, depth, 0)), bits, 12, code("GGTATTTTAATT", 0n), "GGTATTTTAATT") ++
     query(extract(s, Search{}, 0, Array.new(U32, depth, 0)), bits, 18, code("GGTATTTTAATTTATAGT", 0n), "GGTATTTTAATTTATAGT"))
 
-def input(pair: File & Result<&1, &1, U32 & String, String>) -> IO(String):
+def join_rev(xs: List<String>, acc: String) -> String:
+  match xs:
+    case Nil{}:
+      acc
+    case Con{s, t}:
+      join_rev(t, s ++ acc)
+
+type Chunk is Type:
+  End{file: File}
+  More{file: File, text: String}
+
+def mk_chunk(f: File, s: String) -> Chunk:
+  match s:
+    case SNil{}:
+      End{f}
+    case SCon{c, t}:
+      More{f, SCon{c, t}}
+
+def read_got(pair: File & Result<&1, &1, U32 & String, String>) -> IO(Chunk):
   (f, r) = pair
-  do IO<String>:
-    File.close(f)
-    IO.pass(String, r)
+  do IO<Chunk>:
+    s : String <- IO.pass(String, r)
+    IO.pure(Chunk, mk_chunk(f, s))
+
+def read_loop(fuel: Nat, st: Chunk, acc: List<String>) -> IO(String):
+  match fuel st:
+    case _ End{f}:
+      do IO<String>:
+        File.close(f)
+        IO.pure(String, join_rev(acc, ""))
+    case 0n More{f, _}:
+      do IO<String>:
+        File.close(f)
+        IO.pure(String, join_rev(acc, ""))
+    case 1n+p More{f, text}:
+      do IO<String>:
+        pair : File & Result<&1, &1, U32 & String, String> <- File.read(f, 4194304)
+        next : Chunk <- read_got(pair)
+        read_loop(p, next, text <> acc)
 
 def main() -> IO(Unit):
   do IO<Unit>:
     f : File <- IO.try(File, File.open("/dev/stdin", "r"))
-    p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 16777216)
-    s : String <- input(p)
+    pair : File & Result<&1, &1, U32 & String, String> <- File.read(f, 4194304)
+    first : Chunk <- read_got(pair)
+    s : String <- read_loop(1048576n, first, [])
     solve(s)

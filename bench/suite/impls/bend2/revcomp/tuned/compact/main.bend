@@ -53,15 +53,50 @@ def j(s: String, g: Mode, seq: String, out: String) -> String:
     case SCon{c, t} _:
       j(t, Bases{}, SCon{a(c), seq}, out)
 
-def b(h: File & Result<&1, &1, U32 & String, String>) -> IO(String):
-  (f, r) = h
-  do IO<String>:
-    File.close(f)
-    IO.pass(String, r)
+def r(xs: List<String>, q: String) -> String:
+  match xs:
+    case Nil{}:
+      q
+    case Con{s, t}:
+      r(t, s ++ q)
+
+type C is Type:
+  E{f: File}
+  M{f: File, s: String}
+
+def k(f: File, s: String) -> C:
+  match s:
+    case SNil{}:
+      E{f}
+    case SCon{c, t}:
+      M{f, SCon{c, t}}
+
+def m(h: File & Result<&1, &1, U32 & String, String>) -> IO(C):
+  (f, w) = h
+  do IO<C>:
+    s : String <- IO.pass(String, w)
+    IO.pure(C, k(f, s))
+
+def b(n: Nat, st: C, q: List<String>) -> IO(String):
+  match n st:
+    case _ E{f}:
+      do IO<String>:
+        File.close(f)
+        IO.pure(String, r(q, ""))
+    case 0n M{f, _}:
+      do IO<String>:
+        File.close(f)
+        IO.pure(String, r(q, ""))
+    case 1n+p M{f, s}:
+      do IO<String>:
+        h : File & Result<&1, &1, U32 & String, String> <- File.read(f, 4194304)
+        nx : C <- m(h)
+        b(p, nx, s <> q)
 
 def main() -> IO(Unit):
   do IO<Unit>:
     f : File <- IO.try(File, File.open("/dev/stdin", "r"))
-    p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 16777216)
-    s : String <- b(p)
+    h : File & Result<&1, &1, U32 & String, String> <- File.read(f, 4194304)
+    st : C <- m(h)
+    s : String <- b(1048576n, st, [])
     IO.write(j(s, Start{}, "", ""))

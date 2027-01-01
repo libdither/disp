@@ -75,10 +75,26 @@ def ordered(a: Real, b: Real) -> Real:
   +d = U32.sub(e, f)
   align(s, e, h, U32.shln(l, 3n), x, U32.shln(y, 3n), Bool.not(Bool.xor(s, t)), d, (d >= 30 : U32))
 
-def less(a: Real, b: Real) -> Bool:
+def less_mag(a: Real, b: Real) -> Bool:
   R{_, +e, +h, l} = a
   R{_, +f, +x, y} = b
   (e < f : U32) || (U32.is_eq(e, f) && ((h < x : U32) || (U32.is_eq(h, x) && (l < y : U32))))
+
+def less_sign(s: Bool, t: Bool, ha: U32, hb: U32, a: Real, b: Real) -> Bool:
+  match s t:
+    case True{} False{}:
+      Bool.not(U32.is_zero(ha) && U32.is_zero(hb))
+    case False{} True{}:
+      False{}
+    case False{} False{}:
+      less_mag(a, b)
+    case True{} True{}:
+      less_mag(b, a)
+
+def less(+a: Real, +b: Real) -> Bool:
+  R{s, _, ha, _} = a
+  R{t, _, hb, _} = b
+  less_sign(s, t, ha, hb, a, b)
 
 def combine(a: Real, b: Real, swap: Bool) -> Real:
   match swap:
@@ -88,7 +104,7 @@ def combine(a: Real, b: Real, swap: Bool) -> Real:
       ordered(a, b)
 
 def add(+a: Real, +b: Real) -> Real:
-  combine(a, b, less(a, b))
+  combine(a, b, less_mag(a, b))
 
 def sub(a: Real, b: Real) -> Real:
   add(a, neg(b))
@@ -187,12 +203,30 @@ def sqrt(a: Real) -> Real:
   hi = U32.or(U32.shln(h, odd), U32.shrn(lo, 27n))
   root(56n, U32.add(512, U32.shr(e)), 0, 0, hi, U32.and(lo, 134217727), 0, 0)
 
+def floor_hi(ge27: Bool, +k: Nat, +h: U32, l: U32) -> Nat:
+  match ge27:
+    case True{}:
+      U32.to_nat(U32.shrn(h, Nat.sub(k, 27n)))
+    case False{}:
+      hi_part = Nat.mul(U32.to_nat(h), U32.to_nat(U32.shln(1, Nat.sub(27n, k))))
+      Nat.add(hi_part, U32.to_nat(U32.shrn(l, k)))
+
+def floor_small(is_zero: Bool, e: U32, +h: U32, l: U32) -> Nat:
+  match is_zero:
+    case True{}:
+      0n
+    case False{}:
+      +k = U32.to_nat(U32.sub(1076, e))
+      floor_hi((k >= 27n : Nat), k, h, l)
+
+def floor_nat(+e: U32, +h: U32, l: U32) -> Nat:
+  floor_small((e < 1024 : U32) || U32.is_zero(h), e, h, l)
+
 def fixed(a: Real) -> String:
   R{s, e, h, l} = a
-  +k = U32.to_nat(U32.sub(1076, e))
-  +n = U32.or(U32.shln(h, Nat.sub(27n, k)), U32.shrn(l, k))
-  +frac = U32.show(U32.mod(n, 1000000000))
-  Bool.pick(String, s, "-", "") ++ U32.show(U32.div(n, 1000000000)) ++ "." ++ String.repeat("0", Nat.sub(9n, String.length(frac))) ++ frac
+  +n = floor_nat(e, h, l)
+  +frac = Nat.show(Nat.mod(n, 1000000000n))
+  Bool.pick(String, s, "-", "") ++ Nat.show(Nat.div(n, 1000000000n)) ++ "." ++ String.repeat("0", Nat.sub(9n, String.length(frac))) ++ frac
 
 def show(a: Real) -> String:
   R{s, e, h, l} = a

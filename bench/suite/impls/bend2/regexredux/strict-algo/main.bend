@@ -53,14 +53,28 @@ def count(+id: U32, at: U32, a: Array<U32>, hit: Bool) -> Array<U32>:
 type Scan is Type:
   Scan{data: Array<U32>, n: U32, counts: Array<U32>}
 
-def strip(s: String, header: Bool, +i: U32, w: U32, data: Array<U32>, counts: Array<U32>) -> Scan:
+def has_nl(s: String) -> Bool:
+  match s:
+    case SNil{}:
+      False{}
+    case SCon{'\n', _}:
+      True{}
+    case SCon{_, t}:
+      has_nl(t)
+
+def strip(s: String, header: Bool, +i: U32, +w: U32, data: Array<U32>, counts: Array<U32>) -> Scan:
   match s header:
     case SNil{} _:
       Scan{data, i, counts}
     case SCon{'\n', tail} _:
       strip(tail, False{}, i, w, data, counts)
-    case SCon{'>', tail} _:
-      strip(tail, True{}, i, w, data, counts)
+    case SCon{'>', +tail} False{}:
+      +h = has_nl(tail)
+      +keep = Bool.not(h)
+      +w2 = Bool.pick(U32, h, w, U32.and(U32.or(U32.shln(w, 3n), 4), 16777215))
+      +id = index(w2)
+      data[i] <- 62
+      strip(tail, h, U32.add(i, Bool.to_u32(keep)), w2, data, count(id, i, counts, keep && (id < 9 : U32)))
     case SCon{_, tail} True{}:
       strip(tail, True{}, i, w, data, counts)
     case SCon{+c, tail} False{}:
@@ -167,15 +181,50 @@ def solve_input(+s: String) -> IO(Unit):
   +depth = Nat.add(2n, U32.log2(size))
   solve(strip(s, False{}, 0, 16777215, Array.new(U32, depth, 0), [0 : U32*32n]), size, depth)
 
-def input(pair: File & Result<&1, &1, U32 & String, String>) -> IO(String):
+def join_rev(xs: List<String>, acc: String) -> String:
+  match xs:
+    case Nil{}:
+      acc
+    case Con{s, t}:
+      join_rev(t, s ++ acc)
+
+type Chunk is Type:
+  End{file: File}
+  More{file: File, text: String}
+
+def mk_chunk(f: File, s: String) -> Chunk:
+  match s:
+    case SNil{}:
+      End{f}
+    case SCon{c, t}:
+      More{f, SCon{c, t}}
+
+def read_got(pair: File & Result<&1, &1, U32 & String, String>) -> IO(Chunk):
   (f, r) = pair
-  do IO<String>:
-    File.close(f)
-    IO.pass(String, r)
+  do IO<Chunk>:
+    s : String <- IO.pass(String, r)
+    IO.pure(Chunk, mk_chunk(f, s))
+
+def read_loop(fuel: Nat, st: Chunk, acc: List<String>) -> IO(String):
+  match fuel st:
+    case _ End{f}:
+      do IO<String>:
+        File.close(f)
+        IO.pure(String, join_rev(acc, ""))
+    case 0n More{f, _}:
+      do IO<String>:
+        File.close(f)
+        IO.pure(String, join_rev(acc, ""))
+    case 1n+p More{f, text}:
+      do IO<String>:
+        pair : File & Result<&1, &1, U32 & String, String> <- File.read(f, 4194304)
+        next : Chunk <- read_got(pair)
+        read_loop(p, next, text <> acc)
 
 def main() -> IO(Unit):
   do IO<Unit>:
     f : File <- IO.try(File, File.open("/dev/stdin", "r"))
-    p : File & Result<&1, &1, U32 & String, String> <- File.read(f, 16777216)
-    s : String <- input(p)
+    pair : File & Result<&1, &1, U32 & String, String> <- File.read(f, 4194304)
+    first : Chunk <- read_got(pair)
+    s : String <- read_loop(1048576n, first, [])
     solve_input(s)

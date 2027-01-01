@@ -11,7 +11,8 @@ def argument(args: List<String>) -> U32:
 
 def entry(+i: U32, +j: U32, transpose: Bool) -> F.Real:
   +sum = U32.add(i, j)
-  base = U32.shr(U32.mul(sum, U32.inc(sum)))
+  +next = U32.inc(sum)
+  base = Bool.pick(U32, U32.is_zero(U32.and(sum, 1)), U32.mul(U32.shr(sum), next), U32.mul(sum, U32.shr(next)))
   den = U32.inc(U32.add(base, Bool.pick(U32, transpose, j, i)))
   F.div(F.one(), F.integer(den))
 
