@@ -3,8 +3,10 @@
   /// score makeup (component bars + weights + physical values) and source code.
   import { onMount } from 'svelte'
   import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
+  import type { SyntaxViewId } from '$lib/editor/syntax-options'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import { fetchRawText, loadBenchmarkSource, type LoadedSource, type RepoFile } from '$lib/status/bench-source-loader'
+  import { highlightCode } from '$lib/status/code-highlight'
   import type { HvLangRow } from '$lib/status/benchmarks'
 
   export interface ScoreComponent {
@@ -95,6 +97,7 @@
   let failedRepoFile = $state<RepoFile | null>(null)
   let copied = $state(false)
   let projection = $state<string | null>(null)
+  let projectionSyntax = $state<SyntaxViewId | null>(null)
   let codeRetryNonce = $state(0)
   let loadSeq = 0
 
@@ -127,6 +130,9 @@
   )
 
   const displayedCode = $derived(projection ?? loaded?.code ?? '')
+  const highlightedCode = $derived(
+    displayedCode && loaded ? highlightCode(displayedCode, loaded.filename, projection != null ? projectionSyntax : null) : '',
+  )
   const lineCount = $derived(displayedCode ? displayedCode.replace(/\n$/, '').split('\n').length : 0)
 
   const breakdownSections = $derived.by<AxisBreakdown[]>(() => {
@@ -159,11 +165,13 @@
       failedRepoFile = null
       loadingCode = false
       projection = null
+      projectionSyntax = null
       return
     }
     const seq = ++loadSeq
     copied = false
     projection = null
+    projectionSyntax = null
     loaded = null
     activeRepoPath = ''
     failedRepoFile = null
@@ -186,6 +194,7 @@
     if (!snapshot) return
     const seq = ++loadSeq
     projection = null
+    projectionSyntax = null
     activeRepoPath = f.path
     failedRepoFile = null
     loadingCode = true
@@ -548,14 +557,15 @@
                 <span>{lineCount.toLocaleString()} lines · {displayedCode.length.toLocaleString()} chars</span>
                 {#if loaded.filename.endsWith('.disp')}
                   {#key loaded.filename}
-                    <ReadOnlySyntaxPicker source={loaded.code} onChange={text => {
+                    <ReadOnlySyntaxPicker source={loaded.code} onChange={(text, syntaxId) => {
                       copied = false
                       projection = text
+                      projectionSyntax = text != null ? (syntaxId ?? null) : null
                     }} />
                   {/key}
                 {/if}
               </div>
-              <pre class="code-pre"><code>{displayedCode}</code></pre>
+              <pre class="code-pre"><code>{@html highlightedCode}</code></pre>
             {/if}
           </div>
         </div>

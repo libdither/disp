@@ -2,8 +2,10 @@
   /// Universal implementation code popup modal for any benchmark variant (Disp, CLBG, PLB, TechEmpower).
   import { fade, scale } from 'svelte/transition'
   import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
+  import type { SyntaxViewId } from '$lib/editor/syntax-options'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import { fetchRawText, loadBenchmarkSource, type LoadedSource, type RepoFile } from '$lib/status/bench-source-loader'
+  import { highlightCode } from '$lib/status/code-highlight'
 
   export interface CodeModalTarget {
     title: string
@@ -29,11 +31,16 @@
   let activeFilePath = $state<string>('')
   let copied = $state(false)
   let projection = $state<string | null>(null)
+  let projectionSyntax = $state<SyntaxViewId | null>(null)
   const displayed = $derived(projection ?? loaded?.code ?? '')
+  const highlighted = $derived(
+    displayed && loaded ? highlightCode(displayed, loaded.filename, projection != null ? projectionSyntax : null) : '',
+  )
 
   async function loadTarget(t: CodeModalTarget) {
     copied = false
     projection = null
+    projectionSyntax = null
     loading = true
     loaded = null
     try {
@@ -53,6 +60,7 @@
   async function selectRepoFile(f: RepoFile) {
     if (!loaded) return
     projection = null
+    projectionSyntax = null
     activeFilePath = f.path
     loading = true
     copied = false
@@ -176,15 +184,16 @@
             <span>{loaded.filename}</span>
             {#if loaded.filename.endsWith('.disp')}
               {#key loaded.filename}
-                <ReadOnlySyntaxPicker source={loaded.code} onChange={text => {
+                <ReadOnlySyntaxPicker source={loaded.code} onChange={(text, syntaxId) => {
                   copied = false
                   projection = text
+                  projectionSyntax = text != null ? (syntaxId ?? null) : null
                 }} />
               {/key}
             {/if}
             <span>{lineCount.toLocaleString()} lines · {displayed.length.toLocaleString()} chars</span>
           </div>
-          <pre class="modal-pre"><code>{displayed}</code></pre>
+          <pre class="modal-pre"><code>{@html highlighted}</code></pre>
         {/if}
       </div>
     </div>

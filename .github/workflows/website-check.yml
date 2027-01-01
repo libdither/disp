@@ -78,6 +78,7 @@ jobs:
           npm run snapshot:check
           npm run test:editor
           npm run category-data:check
+          npm run lang-benchmarks:check
           npm run status-graph
           npm run vfs-check
           npm run motion-check

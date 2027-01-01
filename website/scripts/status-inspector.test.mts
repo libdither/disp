@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { describe, it } from "node:test"
@@ -22,6 +22,8 @@ import {
   selectSpeedKey,
 } from "../src/lib/status/axis-composer.ts"
 import { resolveSafeRepoFile } from "../src/lib/status/bench-sources.server.ts"
+import { highlightCode, tokenizeCode } from "../src/lib/status/code-highlight.ts"
+import { checkStatusOutputs } from "./build-lang-benchmarks.mts"
 import type {
   BenchmarkVariantRow,
   BenchmarkVariantsPayload,
@@ -527,12 +529,24 @@ describe("dot-inspector-data scoring identities", () => {
             const mp = entry.metricPicks
             for (const m of checkMetrics) {
               const expectedIdxs =
-                m === "speed" ? (mp?.[selectSpeedKey(l, strictSafe, warmJit)] ?? mp?.speed)
-                : m === "memory" ? (mp?.[selectMemoryKey(l, strictSafe)] ?? mp?.memory)
+                m === "speed" ? mp?.[selectSpeedKey(l, strictSafe, warmJit)]
+                : m === "memory" ? mp?.[selectMemoryKey(l, strictSafe)]
                 : m === "size" ? mp?.size
                 : m === "compileTime" || m === "compileRssMb" || m === "insRatio" ? mp?.compile
                 : m === "startup" || m === "idleRam" ? mp?.startup
                 : undefined
+              if (m === "speed" && readLangMetric(l, "speed", strictSafe, warmJit).raw != null) {
+                assert.ok(
+                  expectedIdxs && expectedIdxs.length > 0,
+                  `${preset.id} ${l.id} safe=${strictSafe} warm=${warmJit}: missing active speed bucket ${selectSpeedKey(l, strictSafe, warmJit)}`,
+                )
+              }
+              if (m === "memory" && readLangMetric(l, "memory", strictSafe, warmJit).raw != null) {
+                assert.ok(
+                  expectedIdxs && expectedIdxs.length > 0,
+                  `${preset.id} ${l.id} safe=${strictSafe} warm=${warmJit}: missing active memory bucket ${selectMemoryKey(l, strictSafe)}`,
+                )
+              }
               for (const idx of expectedIdxs ?? []) {
                 const p = entry.picks[idx]!
                 const expectedKey = `${p.task}::${p.variantId}${p.warmMeasured ? "::warm" : ""}`
@@ -567,6 +581,101 @@ describe("dot-inspector-data scoring identities", () => {
     }
     assert.ok(checkedMeasured > 0, "expected measured preset checks")
     assert.ok(checkedWarmSafeJit > 0, "expected strictSafe+warmJit speed checks across JIT languages")
+
+    // Negative control: omitting an active bucket (e.g. speedWarm) must NOT silently fall back to cold speed
+    const java = langById.get("java")!
+    const javaEntry = frontierDetails.byLang.java!
+    const strippedPayload: FrontierDetailsPayload = {
+      ...frontierDetails,
+      byLang: {
+        ...frontierDetails.byLang,
+        java: {
+          ...javaEntry,
+          metricPicks: { ...javaEntry.metricPicks, speedWarm: undefined },
+        },
+      },
+    }
+    const stripped = buildSinglePointInspectorState({
+      lang: java,
+      plotTitle: "Speed vs Assurance",
+      chartX: ["assurance"],
+      chartY: ["speed"],
+      strictSafe: false,
+      warmJit: true,
+      xText: "Assurance",
+      yText: "2.44×",
+      payload: strippedPayload,
+      benchmarkById,
+    })
+    assert.equal(stripped.dots[0]!.codeItems.length, 0, "missing speedWarm bucket must not silently fall back to cold speed")
+
+    // Synthetic fixture covering speedSafe and memorySafe (both active and missing-bucket negative control)
+    const rust = langById.get("rust")!
+    const rustEntry = frontierDetails.byLang.rust!
+    const safeLang: HvLangRow = {
+      ...rust,
+      qualitiesSafe: {
+        speed: rust.qualities.speed,
+        memory: rust.qualities.memory,
+      },
+    }
+    const safePickIdx = rustEntry.metricPicks!.speed![0]!
+    const safeMemIdx = rustEntry.metricPicks!.memory![0]!
+    const safePayload: FrontierDetailsPayload = {
+      ...frontierDetails,
+      byLang: {
+        ...frontierDetails.byLang,
+        rust: {
+          ...rustEntry,
+          metricPicks: {
+            ...rustEntry.metricPicks,
+            speedSafe: [safePickIdx],
+            memorySafe: [safeMemIdx],
+          },
+        },
+      },
+    }
+    const withSafe = buildSinglePointInspectorState({
+      lang: safeLang,
+      plotTitle: "Speed vs Memory",
+      chartX: ["memory"],
+      chartY: ["speed"],
+      strictSafe: true,
+      warmJit: false,
+      xText: "RAM",
+      yText: "Speed",
+      payload: safePayload,
+      benchmarkById,
+    })
+    assert.equal(withSafe.dots[0]!.codeItems.length, safePickIdx === safeMemIdx ? 1 : 2)
+
+    const missingSafePayload: FrontierDetailsPayload = {
+      ...frontierDetails,
+      byLang: {
+        ...frontierDetails.byLang,
+        rust: {
+          ...rustEntry,
+          metricPicks: {
+            ...rustEntry.metricPicks,
+            speedSafe: undefined,
+            memorySafe: undefined,
+          },
+        },
+      },
+    }
+    const missingSafe = buildSinglePointInspectorState({
+      lang: safeLang,
+      plotTitle: "Speed vs Memory",
+      chartX: ["memory"],
+      chartY: ["speed"],
+      strictSafe: true,
+      warmJit: false,
+      xText: "RAM",
+      yText: "Speed",
+      payload: missingSafePayload,
+      benchmarkById,
+    })
+    assert.equal(missingSafe.dots[0]!.codeItems.length, 0, "missing speedSafe/memorySafe must not silently fall back to unsafe buckets")
   })
 
   it("labels warm ONLY on individual picks with measured jitSteadyMs (never on cold fallbacks or compile dots)", () => {
@@ -781,6 +890,125 @@ describe("bench-sources.server canonical path containment", () => {
       symlinkSync(join(tmp, "secret.txt"), join(tmp, "bench", "suite", "impls", "rust", "escape.rs"))
       assert.ok(resolveSafeRepoFile(tmp, "bench/suite/impls/rust/main.rs"))
       assert.equal(resolveSafeRepoFile(tmp, "bench/suite/impls/rust/escape.rs"), null)
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("code-highlight multi-language tokenizer and HTML renderer", () => {
+  it("tokenizes every distinct benchmark source extension losslessly with real syntax spans", () => {
+    const repoRoot = resolve(import.meta.dirname, "..", "..")
+    const sampleByExt = new Map<string, string>()
+    for (const entry of Object.values(frontierDetails.byLang)) {
+      for (const p of entry.picks) {
+        if (!p.sourceFile) continue
+        const dot = p.sourceFile.lastIndexOf(".")
+        if (dot < 0) continue
+        const ext = p.sourceFile.slice(dot).toLowerCase()
+        if (!sampleByExt.has(ext)) sampleByExt.set(ext, p.sourceFile)
+      }
+    }
+    assert.ok(sampleByExt.size >= 35, `expected >= 35 benchmark extensions, got ${sampleByExt.size}`)
+
+    for (const [ext, relPath] of sampleByExt) {
+      const abs = resolveSafeRepoFile(repoRoot, relPath)
+      assert.ok(abs, `missing source file ${relPath}`)
+      const src = readFileSync(abs, "utf8")
+      const tokens = tokenizeCode(src, relPath)
+      assert.equal(tokens.map(t => t.text).join(""), src, `lossy tokenization on ${relPath}`)
+      const html = highlightCode(src, relPath)
+      assert.ok(html.includes('class="hl-'), `expected syntax spans for ${ext} (${relPath})`)
+      const stripped = html
+        .replaceAll(/<\/?span[^>]*>/g, "")
+        .replaceAll("&#39;", "'")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&amp;", "&")
+      assert.equal(stripped, src, `HTML round-trip mismatch on ${relPath}`)
+    }
+  })
+
+  it("escapes HTML/XSS payloads safely and handles tricky syntax edge cases", () => {
+    const xss = `// <script>alert("xss")</script>\nfn main<'a>() -> &'a str { let x = 0..10; r#"<b>&'</b>"# }\n/* /* nested */ outer */`
+    const rsHtml = highlightCode(xss, "main.rs")
+    assert.ok(!rsHtml.includes("<script>"), "raw <script> leaked into highlighted HTML")
+    assert.ok(!rsHtml.includes("<b>"), "raw <b> leaked into highlighted HTML")
+    assert.ok(rsHtml.includes('<span class="hl-kw">fn</span>'))
+    assert.ok(rsHtml.includes('<span class="hl-type">&#39;a</span>'))
+    assert.ok(rsHtml.includes('<span class="hl-number">0</span><span class="hl-op">..</span><span class="hl-number">10</span>'))
+    assert.ok(rsHtml.includes('<span class="hl-comment">/* /* nested */ outer */</span>'))
+
+    // Unterminated string and unterminated nested comment terminate losslessly
+    const broken = `fn f() { let s = "unterminated\n/* nested /* unclosed`
+    assert.equal(tokenizeCode(broken, "broken.rs").map(t => t.text).join(""), broken)
+
+    // Projected Disp views respect syntaxHint (including non-F# Forth fallback)
+    const pyProj = highlightCode("def f(x):\n  return x + 1", "foo.disp", "python")
+    assert.ok(pyProj.includes('<span class="hl-kw">def</span>'))
+    const forthProj = highlightCode(": f ( x -- y ) <script> ;", "foo.disp", "forth")
+    assert.ok(!forthProj.includes("<script>") && !forthProj.includes('class="hl-'))
+
+    // Oversized input (>150k chars) and oversized .disp (>30k chars) fall back cleanly to escaped plain text
+    const huge = "<tag>" + "a".repeat(160_000)
+    const hugeHtml = highlightCode(huge, "huge.rs")
+    assert.ok(hugeHtml.startsWith("&lt;tag&gt;") && !hugeHtml.includes('class="hl-'))
+    const hugeDisp = "<tag>" + "a { ".repeat(8_000)
+    const hugeDispHtml = highlightCode(hugeDisp, "huge.disp")
+    assert.ok(hugeDispHtml.startsWith("&lt;tag&gt;") && !hugeDispHtml.includes('class="hl-'))
+
+    // Real benchmark syntax edge cases: F# `(*)`, Perl `$#arr`, Lisp `#\"`, and escaped char `'\\'`/`'\''`
+    const fsharp = "let sq x = (*) x x\nlet y = 42"
+    const fsTokens = tokenizeCode(fsharp, "spectralnorm.fs")
+    assert.ok(!fsTokens.some(t => t.cls === "comment"), "F# (*) operator must not open a block comment")
+    const perl = "my $last = $#arr;\nmy $n = 10;"
+    const plTokens = tokenizeCode(perl, "pidigits.pl")
+    assert.ok(!plTokens.some(t => t.cls === "comment"), "Perl $#arr must not start a line comment")
+    const lisp = `(let ((q #\\")) (print q))`
+    const lispTokens = tokenizeCode(lisp, "json_serde.lisp")
+    assert.ok(lispTokens.some(t => t.cls === "kw" && t.text === "let"))
+    assert.ok(lispTokens.some(t => t.cls === "string" && t.text === '#\\"'))
+    assert.ok(lispTokens.some(t => t.cls === "var" && t.text === "print"), "Lisp #\\\" must not swallow subsequent code as a string")
+
+    // Linear-time stress check: 150k-char single line of 30k escaped char literals must not go quadratic
+    const stressLine = `'\\n' `.repeat(30_000)
+    const t0 = performance.now()
+    const stressTokens = tokenizeCode(stressLine, "stress.rs")
+    const elapsedMs = performance.now() - t0
+    assert.equal(stressTokens.map(t => t.text).join(""), stressLine)
+    assert.ok(elapsedMs < 1500, `expected linear-time char-literal scan, took ${elapsedMs.toFixed(1)} ms`)
+  })
+})
+
+describe("build-lang-benchmarks --check output comparator", () => {
+  it("ignores top-level generatedAt and rejects data drift, formatting drift, invalid JSON, and missing files", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "bench-check-unit-"))
+    try {
+      const fOk = join(tmp, "ok.json")
+      const fDrift = join(tmp, "drift.json")
+      const fSpace = join(tmp, "space.json")
+      const fBad = join(tmp, "bad.json")
+      const fMissing = join(tmp, "missing.json")
+      writeFileSync(fOk, JSON.stringify({ generatedAt: "2020-01-01T00:00:00.000Z", v: 1 }, null, 2) + "\n")
+      writeFileSync(fDrift, JSON.stringify({ generatedAt: "2020-01-01T00:00:00.000Z", v: 2 }) + "\n")
+      writeFileSync(fSpace, JSON.stringify({ generatedAt: "2020-01-01T00:00:00.000Z", v: 1 }) + " \n")
+      writeFileSync(fBad, "{not json")
+
+      assert.deepEqual(
+        checkStatusOutputs([{ path: fOk, payload: { generatedAt: "2027-01-01T00:00:00.000Z", v: 1 } as { generatedAt: string }, pretty: true }], tmp),
+        [],
+      )
+      const issues = checkStatusOutputs(
+        [
+          { path: fDrift, payload: { generatedAt: "2027-01-01T00:00:00.000Z", v: 1 } as { generatedAt: string }, pretty: false },
+          { path: fSpace, payload: { generatedAt: "2027-01-01T00:00:00.000Z", v: 1 } as { generatedAt: string }, pretty: false },
+          { path: fBad, payload: { generatedAt: "2027-01-01T00:00:00.000Z", v: 1 } as { generatedAt: string }, pretty: false },
+          { path: fMissing, payload: { generatedAt: "2027-01-01T00:00:00.000Z", v: 1 } as { generatedAt: string }, pretty: false },
+        ],
+        tmp,
+      )
+      assert.deepEqual(issues, ["drift.json", "space.json", "bad.json (invalid JSON)", "missing.json (missing)"])
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }

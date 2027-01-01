@@ -446,7 +446,6 @@ export interface DispD3Run {
   wasmBytes: number
   speedupVsJs: number
   dispSpecFile: string
-  dispSpecGzBytes: number
   sourceFile?: string
 }
 
