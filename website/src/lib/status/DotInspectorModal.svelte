@@ -92,6 +92,7 @@
   let loadingCode = $state(false)
   let loaded = $state<LoadedSource | null>(null)
   let activeRepoPath = $state<string>('')
+  let failedRepoFile = $state<RepoFile | null>(null)
   let copied = $state(false)
   let projection = $state<string | null>(null)
   let codeRetryNonce = $state(0)
@@ -155,6 +156,7 @@
       loadSeq++
       loaded = null
       activeRepoPath = ''
+      failedRepoFile = null
       loadingCode = false
       projection = null
       return
@@ -164,6 +166,7 @@
     projection = null
     loaded = null
     activeRepoPath = ''
+    failedRepoFile = null
     loadingCode = true
     void loadBenchmarkSource({
       langId: m.lang.id,
@@ -184,19 +187,26 @@
     const seq = ++loadSeq
     projection = null
     activeRepoPath = f.path
+    failedRepoFile = null
     loadingCode = true
     copied = false
     try {
       const code = await fetchRawText(f.downloadUrl)
       if (seq !== loadSeq) return
-      loaded = { ...snapshot, filename: f.name, code, error: undefined }
+      loaded = { ...snapshot, filename: f.name, code, error: undefined, retryable: undefined }
     } catch (err) {
       if (seq !== loadSeq) return
       const msg = err instanceof Error ? err.message : String(err)
-      loaded = { ...snapshot, code: '', error: `Couldn’t load ${f.name} (${msg}).` }
+      failedRepoFile = f
+      loaded = { ...snapshot, code: '', error: `Couldn’t load ${f.name} (${msg}).`, retryable: true }
     } finally {
       if (seq === loadSeq) loadingCode = false
     }
+  }
+
+  function retrySourceLoad() {
+    if (failedRepoFile) void selectRepoFile(failedRepoFile)
+    else codeRetryNonce++
   }
 
   async function copyCode() {
@@ -523,7 +533,9 @@
               <div class="state-box mono muted">
                 <p>{loaded.error}</p>
                 <div class="code-actions">
-                  <button type="button" class="act-btn" onclick={() => (codeRetryNonce++)}>Retry</button>
+                  {#if loaded.retryable !== false}
+                    <button type="button" class="act-btn" onclick={retrySourceLoad}>Retry</button>
+                  {/if}
                   {#if activeCodeItem.codeUrl}
                     <a class="act-btn" href={activeCodeItem.codeUrl} target="_blank" rel="noreferrer">
                       Open original source

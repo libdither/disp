@@ -122,13 +122,12 @@ function taskDisplayName(taskKey: string, benchmarkById: Map<string, BenchmarkTa
 function picksToCodeItems(
   picks: FrontierTaskPick[],
   benchmarkById: Map<string, BenchmarkTaskMeta>,
-  isWarmData: boolean,
 ): DotCodeItem[] {
   return picks.map(p => ({
     id: p.task,
     label: taskDisplayName(p.task, benchmarkById),
     sublabel: `${p.backendLabel} · ${p.variant}`,
-    metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${isWarmData ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
+    metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${p.warmMeasured ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
     score: p.perfScore,
     scoreLabel: 'Perf',
     assurance: p.assurance,
@@ -138,14 +137,14 @@ function picksToCodeItems(
   }))
 }
 
-function perfComponentsFromDot(dot: FrontierDotDetail, isWarmData: boolean): ScoreComponent[] {
+function perfComponentsFromDot(dot: FrontierDotDetail, hasWarmMeasured: boolean): ScoreComponent[] {
   const comps: ScoreComponent[] = []
   const hasSt = dot.startupScore != null
   const wSum = 0.5 + 0.2 + (hasSt ? 0.15 : 0) + 0.15
   if (dot.speedScore != null) {
     const w = 0.5 / wSum
     comps.push({
-      label: isWarmData ? 'Speed (Warm JIT)' : 'Speed',
+      label: hasWarmMeasured ? 'Speed (Warm JIT)' : 'Speed',
       weight: w,
       score: dot.speedScore,
       contribution: +(dot.speedScore * w).toFixed(1),
@@ -250,7 +249,6 @@ export function buildFrontierInspectorState(opts: {
 }): DotInspectorState {
   const { lang, dotIdx, plotTitle, pairKind, swapped, warmJit, xLabel, yLabel, fmtX, fmtY, rawPts, payload, loadError, bounds, benchmarkById } = opts
   const fKey = resolveFrontierKey(pairKind, lang, warmJit)
-  const isWarmCurve = Boolean(fKey?.endsWith('Warm'))
   const langEntry = payload?.byLang[lang.id]
   const details = fKey && langEntry ? langEntry.frontiers[fKey] : undefined
   const picksPool = langEntry?.picks ?? []
@@ -284,6 +282,7 @@ export function buildFrontierInspectorState(opts: {
     const picks: FrontierTaskPick[] = det.pickIdx
       ? det.pickIdx.map(idx => picksPool[idx]).filter((p): p is FrontierTaskPick => p != null)
       : det.tasks ?? []
+    const hasWarmMeasured = picks.some(p => p.warmMeasured)
 
     let components: ScoreComponent[] = []
     let formulaNote: string | undefined
@@ -295,7 +294,7 @@ export function buildFrontierInspectorState(opts: {
     let emptyCodeNote: string | undefined
 
     if (pairKind === 'suite-ps' || pairKind === 'suite-pa') {
-      components = perfComponentsFromDot(det, isWarmCurve)
+      components = perfComponentsFromDot(det, hasWarmMeasured)
       totalLabel = 'Performance'
       totalScore = det.perf ?? null
       formulaNote =
@@ -327,14 +326,14 @@ export function buildFrontierInspectorState(opts: {
           aiAudit: lang.assuranceBreakdown.aiAudit,
         }
       }
-      codeItems = picksToCodeItems(picks, benchmarkById, isWarmCurve)
+      codeItems = picksToCodeItems(picks, benchmarkById)
       if (lang.isIdeal) {
         emptyCodeNote = 'Disp (goal) is an unmeasured north-star compiler target — no source code yet.'
       }
     } else if (pairKind === 'clbg-ss' || pairKind === 'clbg-sm') {
       if (det.speedScore != null) {
         components.push({
-          label: isWarmCurve ? 'Speed (Warm JIT)' : 'Speed',
+          label: hasWarmMeasured ? 'Speed (Warm JIT)' : 'Speed',
           score: det.speedScore,
           rawText: det.speedRatio != null ? `${det.speedRatio.toFixed(2)}× vs fastest` : '—',
           color: '#10b981',
@@ -366,7 +365,7 @@ export function buildFrontierInspectorState(opts: {
         pairKind === 'clbg-ss'
           ? 'Geomean wall-time slowdown and gzipped source size across the 10 chosen numeric task variants.'
           : 'Geomean wall-time slowdown and peak working-set RAM across the 10 chosen numeric task variants.'
-      codeItems = picksToCodeItems(picks, benchmarkById, isWarmCurve)
+      codeItems = picksToCodeItems(picks, benchmarkById)
     } else if (pairKind === 'suite-sc') {
       if (det.speedScore != null) {
         components.push({
@@ -388,7 +387,7 @@ export function buildFrontierInspectorState(opts: {
       if (det.nTasks != null) secondaryStats.push({ label: 'Tasks measured', value: `${det.nTasks} (${det.verifiedTasks ?? 0} verified)` })
       if (det.memMb != null) secondaryStats.push({ label: 'Median RAM', value: fmtMb(det.memMb) })
       formulaNote = 'Strict-algorithm cells (with verified fallback for opt formal provers) measured across the core local suite tasks.'
-      codeItems = picksToCodeItems(picks, benchmarkById, false)
+      codeItems = picksToCodeItems(picks, benchmarkById)
     } else if (pairKind === 'tfb-web') {
       const rBest = bounds?.d2.taskBestRps.fortune ?? 1_000_000
       const rFloorFrac = bounds?.d2.rpsFloorFrac ?? 0.005
@@ -686,25 +685,24 @@ export function buildSingleBenchmarkInspectorState(opts: {
   }
 }
 
-function taskPrefixFor(taskKey: string, benchmarkById: Map<string, BenchmarkTaskMeta>): string {
-  if (benchmarkById.has(`d1:${taskKey}`)) return `d1:${taskKey}`
-  if (benchmarkById.has(`d3:${taskKey}`)) return `d3:${taskKey}`
-  if (benchmarkById.has(`d4:${taskKey}`)) return `d4:${taskKey}`
-  return taskKey
-}
+const METRICS_USING_FRONTIER_DETAILS = new Set<MetricId>([
+  'speed',
+  'memory',
+  'size',
+  'startup',
+  'idleRam',
+  'compileTime',
+  'compileRssMb',
+  'insRatio',
+  'webRps',
+  'webTail',
+])
 
 /// Whether a single-point axis pair needs `frontier-details.json` for authoritative provenance/scores.
 export function singlePointNeedsFrontierDetails(lang: HvLangRow, chartX: MetricId[], chartY: MetricId[]): boolean {
   if (lang.isIdeal) return false
-  const isPerf = sameMetricSet(chartY, PERF_Y_SET) || sameMetricSet(chartX, PERF_Y_SET)
-  if (isPerf && lang.d1?.bestPerf != null) return true
-  const nonPerfMetrics = [
-    ...(sameMetricSet(chartY, PERF_Y_SET) ? [] : chartY),
-    ...(sameMetricSet(chartX, PERF_Y_SET) ? [] : chartX),
-  ]
-  for (const m of nonPerfMetrics) {
-    if ((m === 'compileTime' || m === 'compileRssMb' || m === 'insRatio') && lang.compileMs != null) return true
-    if (m === 'size' && lang.d1?.frontierSS?.length) return true
+  for (const m of [...chartY, ...chartX]) {
+    if (METRICS_USING_FRONTIER_DETAILS.has(m)) return true
   }
   return false
 }
@@ -732,18 +730,17 @@ export function buildSinglePointInspectorState(opts: {
 
   const precomputedPerf = warmJit && lang.d1?.bestPerfWarm != null ? lang.d1.bestPerfWarm : lang.d1?.bestPerf
   const psKey: FrontierKey = warmJit && lang.d1?.frontierPSWarm?.length ? 'psWarm' : 'ps'
-  const isWarmPerf = psKey === 'psWarm'
   const langEntry = payload?.byLang[lang.id]
   const picksPool = langEntry?.picks ?? []
+  const mp = langEntry?.metricPicks
+  const wp = langEntry?.webPicks
   const resolveIdx = (indices?: number[]): FrontierTaskPick[] =>
     indices ? indices.map(i => picksPool[i]).filter((p): p is FrontierTaskPick => p != null) : []
 
   const psDots = langEntry?.frontiers[psKey]
   const bestPerfDot = psDots && psDots.length > 0 ? psDots[psDots.length - 1]! : null
   const bestPerfPicks = bestPerfDot ? (bestPerfDot.pickIdx ? resolveIdx(bestPerfDot.pickIdx) : bestPerfDot.tasks ?? []) : []
-  const compilePicks = resolveIdx(langEntry?.compilePickIdx)
-  const ssCompactDot = langEntry?.frontiers.ss?.[0]
-  const compactPicks = ssCompactDot ? (ssCompactDot.pickIdx ? resolveIdx(ssCompactDot.pickIdx) : ssCompactDot.tasks ?? []) : []
+  const bestPerfHasWarm = bestPerfPicks.some(p => p.warmMeasured)
 
   const buildAxisBreakdown = (
     set: MetricId[],
@@ -758,7 +755,7 @@ export function buildSinglePointInspectorState(opts: {
           title: `${axisTitle} (${axisTag})`,
           totalText: `${precomputedPerf.toFixed(1)}/100`,
           totalScore: bestPerfDot.perf ?? precomputedPerf,
-          components: perfComponentsFromDot(bestPerfDot, isWarmPerf),
+          components: perfComponentsFromDot(bestPerfDot, bestPerfHasWarm),
         }
       }
       if (precomputedPerf != null && !bestPerfDot) {
@@ -828,83 +825,133 @@ export function buildSinglePointInspectorState(opts: {
   const xBreakdown = buildAxisBreakdown(chartX, xSpec.title, 'X', isXPerf)
   const axisBreakdowns = [yBreakdown, xBreakdown].filter(ab => ab.components.length > 0 || ab.totalScore != null)
 
-  // Explicit per-axis / per-metric contributor resolution — zero coarse domain guessing
-  const codeItems: DotCodeItem[] = []
-  const seenItemIds = new Set<string>()
-  const pushPickItems = (picks: FrontierTaskPick[], isWarmData: boolean) => {
-    for (const item of picksToCodeItems(picks, benchmarkById, isWarmData)) {
-      const id = taskPrefixFor(item.id, benchmarkById)
-      if (seenItemIds.has(id)) continue
-      seenItemIds.add(id)
-      codeItems.push({ ...item, id })
+  // Key every contributing source by (task, variantId) so distinct variants across axes
+  // (e.g. fastest vs compact vs leanest vs strict-algo) are never dropped, while identical
+  // variants shared across metrics merge their role tags cleanly.
+  const entries = new Map<string, { item: DotCodeItem; baseSub: string; roles: string[] }>()
+  const upsertEntry = (key: string, item: DotCodeItem, role: string) => {
+    const existing = entries.get(key)
+    if (existing) {
+      if (!existing.roles.includes(role)) existing.roles.push(role)
+      return
+    }
+    entries.set(key, { item: { ...item, id: key }, baseSub: item.sublabel ?? '', roles: [role] })
+  }
+  const addPicks = (picks: FrontierTaskPick[], role: string) => {
+    for (const p of picks) {
+      const key = `${p.task}::${p.variantId}${p.warmMeasured ? '::warm' : ''}`
+      upsertEntry(
+        key,
+        {
+          id: key,
+          label: taskDisplayName(p.task, benchmarkById),
+          sublabel: `${p.backendLabel} · ${p.variant}`,
+          metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${p.warmMeasured ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
+          score: p.perfScore,
+          scoreLabel: 'Perf',
+          assurance: p.assurance,
+          track: p.track,
+          sourceFile: p.sourceFile,
+          codeUrl: githubUrlForSource(p.sourceFile),
+        },
+        role,
+      )
     }
   }
-  const pushTaskById = (bmId: string) => {
-    if (seenItemIds.has(bmId)) return
+  const addWebDot = (dot: FrontierDotDetail | undefined, role: string) => {
+    if (!dot?.framework) return
+    const key = `d2:fortune::${dot.framework}`
+    upsertEntry(
+      key,
+      {
+        id: key,
+        label: `Fortunes · ${dot.framework}`,
+        sublabel: 'TechEmpower Round 23',
+        metrics: `${dot.rps != null ? fmtRps(dot.rps) : '—'} · ${dot.latAvgMs != null ? `${dot.latAvgMs.toFixed(2)} ms avg` : ''} · ${dot.latMaxMs != null ? `${dot.latMaxMs.toFixed(1)} ms tail` : ''}`,
+        score: dot.hv ?? null,
+        scoreLabel: 'HV',
+        codeUrl: dot.codeUrl,
+      },
+      role,
+    )
+  }
+  const addTaskEntry = (bmId: string, role: string) => {
     const te = (strictSafe && lang.tasksSafe?.[bmId]) || lang.tasks[bmId]
     if (!te) return
     const bm = benchmarkById.get(bmId)
     const sf = te.provenance.kind === 'local' ? te.provenance.sourceFile : undefined
     const extUrl = te.provenance.kind === 'external' ? te.provenance.url : undefined
     if (!sf && !extUrl) return
-    seenItemIds.add(bmId)
-    codeItems.push({
-      id: bmId,
-      label: bm?.name ?? bmId,
-      sublabel: te.variant ?? te.provenance.label,
-      metrics: [te.primaryDisplay, te.secondaryDisplay].filter(Boolean).join(' · '),
-      score: te.hv,
-      scoreLabel: 'HV',
-      sourceFile: sf,
-      codeUrl: sf ? githubUrlForSource(sf) : extUrl,
-    })
-  }
-  const pushTasksWithPrefix = (prefix: string) => {
-    for (const bmId of Object.keys(lang.tasks).sort()) {
-      if (bmId.startsWith(prefix)) pushTaskById(bmId)
-    }
+    upsertEntry(
+      bmId,
+      {
+        id: bmId,
+        label: bm?.name ?? bmId,
+        sublabel: te.variant ?? te.provenance.label,
+        metrics: [te.primaryDisplay, te.secondaryDisplay].filter(Boolean).join(' · '),
+        score: te.hv,
+        scoreLabel: 'HV',
+        sourceFile: sf,
+        codeUrl: sf ? githubUrlForSource(sf) : extUrl,
+      },
+      role,
+    )
   }
 
   const addAxisContributors = (set: MetricId[], isPerf: boolean) => {
     if (isPerf && precomputedPerf != null) {
-      if (bestPerfPicks.length > 0) pushPickItems(bestPerfPicks, isWarmPerf)
-      if (bestPerfDot?.startupScore != null) pushTaskById('d4:helloworld')
+      addPicks(bestPerfPicks, 'Performance')
+      if (bestPerfDot?.startupScore != null) {
+        addPicks(resolveIdx(mp?.startup), 'Performance')
+      }
       return
     }
     for (const m of set) {
       switch (m) {
-        case 'speed':
-          pushTasksWithPrefix('d1:')
-          pushTasksWithPrefix('d3:')
+        case 'speed': {
+          const idxs = strictSafe
+            ? warmJit
+              ? (mp?.speedWarmSafe ?? mp?.speedSafe ?? mp?.speed)
+              : (mp?.speedSafe ?? mp?.speed)
+            : warmJit
+              ? (mp?.speedWarm ?? mp?.speed)
+              : mp?.speed
+          addPicks(resolveIdx(idxs), 'Speed')
           break
-        case 'memory':
-          pushTasksWithPrefix('d1:')
-          pushTasksWithPrefix('d3:')
-          pushTaskById('d4:helloworld')
+        }
+        case 'memory': {
+          const idxs = (strictSafe ? mp?.memorySafe : undefined) ?? mp?.memory
+          addPicks(resolveIdx(idxs), 'Memory')
           break
+        }
         case 'size':
-          if (compactPicks.length > 0) pushPickItems(compactPicks, false)
-          else pushTasksWithPrefix('d1:')
+          addPicks(resolveIdx(mp?.size), 'Code Size')
           break
         case 'startup':
+          addPicks(resolveIdx(mp?.startup), 'Startup')
+          break
         case 'idleRam':
-          pushTaskById('d4:helloworld')
+          addPicks(resolveIdx(mp?.startup), 'Idle RAM')
           break
         case 'compileTime':
         case 'compileRssMb':
         case 'insRatio':
-          if (compilePicks.length > 0) pushPickItems(compilePicks, false)
-          break
-        case 'changeLocality':
-          pushTasksWithPrefix('d6:')
+          addPicks(resolveIdx(mp?.compile), METRIC_DEFS[m].label)
           break
         case 'webRps':
+          addWebDot(wp?.rps, 'Web RPS')
+          break
         case 'webTail':
-          pushTaskById('d2:fortune')
+          addWebDot(wp?.tail, 'Web Tail')
+          break
+        case 'changeLocality':
+          for (const bmId of Object.keys(lang.tasks).sort()) {
+            if (bmId.startsWith('d6:')) addTaskEntry(bmId, 'Locality')
+          }
           break
         case 'proofs':
         case 'tcbLoc':
-          pushTaskById('d5:vericoding')
+          addTaskEntry('d5:vericoding', METRIC_DEFS[m].label)
           break
         case 'assurance':
           break
@@ -913,6 +960,12 @@ export function buildSinglePointInspectorState(opts: {
   }
   addAxisContributors(chartY, isYPerf)
   addAxisContributors(chartX, isXPerf)
+
+  const showRoleTags = entries.size > 0 && (chartY.length + chartX.length > 1 || isYPerf || isXPerf)
+  const codeItems: DotCodeItem[] = [...entries.values()].map(({ item, baseSub, roles }) => ({
+    ...item,
+    sublabel: showRoleTags ? [baseSub, roles.join(', ')].filter(Boolean).join(' · ') : baseSub,
+  }))
 
   const allMetrics = [...chartY, ...chartX]
   const showAssur = allMetrics.includes('assurance') || allMetrics.includes('proofs')

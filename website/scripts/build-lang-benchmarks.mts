@@ -51,6 +51,7 @@ import type {
   FrontierTaskPick,
   HvLangRow,
   LangFrontierDetails,
+  LangWebPicks,
   QualityDef,
   QualityId,
   QualityScore,
@@ -1033,9 +1034,11 @@ function loadLocalSuite() {
     compMs: number
     sec: number
     speedRatio: number
+    warmMeasured: boolean
   }
   const subPerfDetail = (s: LocalSub, tBest: number, useWarm: boolean, fallbackCompMs?: number | null): SubPerfDetail => {
-    const sec = useWarm ? s.warmElapsedSec : s.elapsedSec
+    const warmMeasured = useWarm && s.jitSteadyMs != null
+    const sec = warmMeasured ? s.warmElapsedSec : s.elapsedSec
     const speedRatio = Math.max(1.0, sec / Math.max(1e-9, tBest))
     const spdN = normMinLog(speedRatio, 1, 100) * 100
     const memN = normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
@@ -1060,7 +1063,7 @@ function loadLocalSuite() {
     ]
     const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
     const perf = parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
-    return { perf, spdN, memN, stN, cmpN, stMs, compMs, sec, speedRatio }
+    return { perf, spdN, memN, stN, cmpN, stMs, compMs, sec, speedRatio, warmMeasured }
   }
 
   const toTaskPick = (s: LocalSub, d: SubPerfDetail): FrontierTaskPick => ({
@@ -1071,6 +1074,7 @@ function loadLocalSuite() {
     track: s.track,
     elapsedSec: +d.sec.toFixed(4),
     speedRatio: +d.speedRatio.toFixed(2),
+    ...(d.warmMeasured ? { warmMeasured: true } : {}),
     memMb: +s.memMb.toFixed(2),
     gzBytes: s.gzBytes,
     compileMs: d.compMs != null ? +d.compMs.toFixed(1) : null,
@@ -1155,6 +1159,10 @@ function loadLocalSuite() {
     warmSpeedRatios: number[] | null
     memNorm: number
     frontierDetails: LangFrontierDetails["frontiers"]
+    fastestPicks: FrontierTaskPick[]
+    warmFastestPicks: FrontierTaskPick[] | null
+    compactPicks: FrontierTaskPick[]
+    leanestPicks: FrontierTaskPick[]
   } | null {
     const byTask = d1SubsByLangTask.get(langId)
     if (!byTask || byTask.size < activeD1Tasks.length) return null
@@ -1172,6 +1180,10 @@ function loadLocalSuite() {
     const memNorms: number[] = []
     const speedRatios: number[] = []
     const warmSpeedRatios: number[] = []
+    const fastestPicks: FrontierTaskPick[] = []
+    const warmFastestPicks: FrontierTaskPick[] = []
+    const compactPicks: FrontierTaskPick[] = []
+    const leanestPicks: FrontierTaskPick[] = []
     const taskEntries: Record<string, TaskEntry> = {}
     let totalSubs = 0
 
@@ -1200,11 +1212,17 @@ function loadLocalSuite() {
         const wRatio = Math.max(1.0, wFastest.warmElapsedSec / tBest)
         warmFastestSpeeds.push(wRatio)
         warmSpeedRatios.push(wRatio)
+        if (langId !== "disp-ideal") warmFastestPicks.push(toTaskPick(wFastest, subPerfDetail(wFastest, tBest, true)))
       }
 
       const fastest = subs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
       const compact = subs.reduce((a, b) => (a.gzBytes <= b.gzBytes ? a : b))
       const leanest = subs.reduce((a, b) => (a.memMb <= b.memMb ? a : b))
+      if (langId !== "disp-ideal") {
+        fastestPicks.push(toTaskPick(fastest, subPerfDetail(fastest, tBest, false)))
+        compactPicks.push(toTaskPick(compact, subPerfDetail(compact, tBest, false)))
+        leanestPicks.push(toTaskPick(leanest, subPerfDetail(leanest, tBest, false)))
+      }
       const spdRatio = Math.max(1.0, fastest.elapsedSec / tBest)
       fastestSpeeds.push(spdRatio)
       speedRatios.push(spdRatio)
@@ -1442,6 +1460,10 @@ function loadLocalSuite() {
       warmSpeedRatios: hasJit ? warmSpeedRatios : null,
       memNorm: mean(memNorms),
       frontierDetails,
+      fastestPicks,
+      warmFastestPicks: hasJit ? warmFastestPicks : null,
+      compactPicks,
+      leanestPicks,
     }
   }
 
@@ -1568,6 +1590,9 @@ function loadLocalSuite() {
     speedRatios: number[]
     warmSpeedRatios: number[] | null
     memNorm: number
+    fastestPicks: FrontierTaskPick[]
+    warmFastestPicks: FrontierTaskPick[] | null
+    leanestPicks: FrontierTaskPick[]
   } | null {
     if (langId === "disp-ideal") {
       const taskEntries: Record<string, TaskEntry> = {}
@@ -1597,6 +1622,9 @@ function loadLocalSuite() {
         speedRatios: activeD3Specs.map(() => 1.0),
         warmSpeedRatios: null,
         memNorm: mean(memNorms),
+        fastestPicks: [],
+        warmFastestPicks: null,
+        leanestPicks: [],
       }
     }
 
@@ -1612,6 +1640,9 @@ function loadLocalSuite() {
     const mems: number[] = []
     const speedRatios: number[] = []
     const warmSpeedRatios: number[] = []
+    const fastestPicks: FrontierTaskPick[] = []
+    const warmFastestPicks: FrontierTaskPick[] = []
+    const leanestPicks: FrontierTaskPick[] = []
     const taskEntries: Record<string, TaskEntry> = {}
     let unsafePresent = false
 
@@ -1631,9 +1662,12 @@ function loadLocalSuite() {
       const spd = Math.max(1.0, fastest.effMs / tBest)
       taskHvs.push(hv)
       speedRatios.push(spd)
+      fastestPicks.push(toTaskPick(fastest, subPerfDetail(fastest, tBest / 1000, false)))
+      leanestPicks.push(toTaskPick(leanest, subPerfDetail(leanest, tBest / 1000, false)))
       if (hasJit) {
         const wFastest = subs.reduce((a, b) => (a.warmMs <= b.warmMs ? a : b))
         warmSpeedRatios.push(Math.max(1.0, wFastest.warmMs / tBest))
+        warmFastestPicks.push(toTaskPick(wFastest, subPerfDetail(wFastest, tBest / 1000, true)))
       }
       mems.push(leanest.memMb)
       memNorms.push(normMinLog(leanest.memMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
@@ -1673,6 +1707,9 @@ function loadLocalSuite() {
       speedRatios,
       warmSpeedRatios: hasJit ? warmSpeedRatios : null,
       memNorm: mean(memNorms),
+      fastestPicks,
+      warmFastestPicks: hasJit ? warmFastestPicks : null,
+      leanestPicks,
     }
   }
 
@@ -1771,7 +1808,7 @@ function loadLocalSuite() {
   }
   const hwBestMs = hwSubs.length > 0 ? Math.min(...hwSubs.map(s => s.effMs)) : 0.8
 
-  function scoreLangD4(langId: string): { stats: D4Stats; taskEntry: TaskEntry; memNorm: number } | null {
+  function scoreLangD4(langId: string): { stats: D4Stats; taskEntry: TaskEntry; memNorm: number; startupPick: FrontierTaskPick | null } | null {
     if (langId === "disp-ideal") {
       const ms = 0.5
       const mb = 0.6
@@ -1789,6 +1826,7 @@ function loadLocalSuite() {
           provenance: { kind: "local", label: "Unmeasured goal target", cellId: "disp-ideal:d4:helloworld" },
         },
         memNorm: normMinLog(mb, D4_MEM_LO, D4_MEM_HI) * 100,
+        startupPick: null,
       }
     }
     const subs = hwByLang.get(langId)
@@ -1822,6 +1860,7 @@ function loadLocalSuite() {
         },
       },
       memNorm: normMinLog(best.memMb, D4_MEM_LO, D4_MEM_HI) * 100,
+      startupPick: toTaskPick(best, subPerfDetail(best, hwBestMs / 1000, false)),
     }
   }
 
@@ -2420,7 +2459,12 @@ async function loadD2TechEmpower() {
 
   const externalSnapshot: ExternalTfbSnapshotRow[] = []
 
-  function scoreLangD2(langId: string): { stats: D2Stats; taskEntries: Record<string, TaskEntry> } | null {
+  function scoreLangD2(langId: string): {
+    stats: D2Stats
+    taskEntries: Record<string, TaskEntry>
+    frontierWebDetails?: FrontierDotDetail[]
+    webPicks?: LangWebPicks
+  } | null {
     if (langId === "disp-ideal") {
       const taskHvs: number[] = []
       const taskEntries: Record<string, TaskEntry> = {}
@@ -2488,6 +2532,8 @@ async function loadD2TechEmpower() {
     let fortuneRps = 0
     let bestFortuneFw: string | null = null
     let fortuneBestTailMs: number | null = null
+    let webRpsPick: FrontierDotDetail | undefined
+    let webTailPick: FrontierDotDetail | undefined
     const fortuneDots: FrontierDotDetail[] = []
 
     for (const t of TFB_TASKS) {
@@ -2527,7 +2573,8 @@ async function loadD2TechEmpower() {
         fortuneRps = Math.round(best.rps)
         bestFortuneFw = best.framework
         const fast = arr.filter(e => e.rps >= best.rps * 0.25)
-        fortuneBestTailMs = +Math.min(...(fast.length ? fast : arr).map(e => e.latMaxMs)).toFixed(1)
+        const bestTailEntry = (fast.length ? fast : arr).reduce((a, b) => (a.latMaxMs <= b.latMaxMs ? a : b))
+        fortuneBestTailMs = +bestTailEntry.latMaxMs.toFixed(1)
         const ghDir = TFB_GITHUB_DIR[langId]
         for (const e of arr) {
           const proj = fwProjectName.get(e.framework) ?? e.framework.split("-")[0]
@@ -2537,7 +2584,7 @@ async function loadD2TechEmpower() {
             normMinLog(e.latAvgMs, 0.2, 100),
             normMinLog(e.latMaxMs, 1.0, 500),
           ]
-          fortuneDots.push({
+          const dot: FrontierDotDetail = {
             x: +e.latMaxMs.toFixed(2),
             y: Math.round(e.rps),
             rps: Math.round(e.rps),
@@ -2549,7 +2596,10 @@ async function loadD2TechEmpower() {
             hv: rootPct(hv3d([pt3]), 3),
             framework: e.framework,
             codeUrl,
-          })
+          }
+          fortuneDots.push(dot)
+          if (e === best) webRpsPick = dot
+          if (e === bestTailEntry) webTailPick = dot
         }
       }
     }
@@ -2567,6 +2617,7 @@ async function loadD2TechEmpower() {
       },
       taskEntries,
       frontierWebDetails: webFront,
+      webPicks: webRpsPick || webTailPick ? { ...(webRpsPick ? { rps: webRpsPick } : {}), ...(webTailPick ? { tail: webTailPick } : {}) } : undefined,
     }
   }
 
@@ -2984,11 +3035,33 @@ async function main() {
       ...(compInfo?.frontierSCDetails?.length ? { sc: compInfo.frontierSCDetails } : {}),
       ...(d2Res?.frontierWebDetails?.length ? { web: d2Res.frontierWebDetails } : {}),
     }
-    if (Object.keys(rawFrontiers).length > 0) {
+    const rawMetricPicks = meta.isIdeal
+      ? {}
+      : {
+          speed: [...(d1Res?.fastestPicks ?? []), ...(d3Res?.fastestPicks ?? [])],
+          speedSafe: d3Res?.stats.unsafePresent ? [...(d1Res?.fastestPicks ?? []), ...(d3SafeRes?.fastestPicks ?? [])] : [],
+          speedWarm:
+            d1Res?.warmFastestPicks || d3Res?.warmFastestPicks
+              ? [...(d1Res?.warmFastestPicks ?? d1Res?.fastestPicks ?? []), ...(d3Res?.warmFastestPicks ?? d3Res?.fastestPicks ?? [])]
+              : [],
+          speedWarmSafe:
+            d3Res?.stats.unsafePresent && (d1Res?.warmFastestPicks || d3SafeRes?.warmFastestPicks)
+              ? [...(d1Res?.warmFastestPicks ?? d1Res?.fastestPicks ?? []), ...(d3SafeRes?.warmFastestPicks ?? d3SafeRes?.fastestPicks ?? [])]
+              : [],
+          memory: [...(d1Res?.leanestPicks ?? []), ...(d3Res?.leanestPicks ?? []), ...(d4Res?.startupPick ? [d4Res.startupPick] : [])],
+          memorySafe: d3Res?.stats.unsafePresent
+            ? [...(d1Res?.leanestPicks ?? []), ...(d3SafeRes?.leanestPicks ?? []), ...(d4Res?.startupPick ? [d4Res.startupPick] : [])]
+            : [],
+          size: d1Res?.compactPicks ?? [],
+          compile: compInfo?.compilePicks ?? [],
+          startup: d4Res?.startupPick ? [d4Res.startupPick] : [],
+        }
+    const hasAnyMetricPicks = Object.values(rawMetricPicks).some(arr => arr && arr.length > 0)
+    if (Object.keys(rawFrontiers).length > 0 || hasAnyMetricPicks || d2Res?.webPicks) {
       const picks: FrontierTaskPick[] = []
       const pickMap = new Map<string, number>()
       const internPick = (p: FrontierTaskPick): number => {
-        const k = `${p.variantId}|${p.elapsedSec}|${p.perfScore}|${p.compileMs ?? ''}`
+        const k = `${p.variantId}|${p.elapsedSec}|${p.warmMeasured ? 1 : 0}|${p.perfScore}|${p.compileMs ?? ''}`
         const existing = pickMap.get(k)
         if (existing != null) return existing
         const idx = picks.length
@@ -3004,10 +3077,14 @@ async function main() {
           return tasks?.length ? { ...rest, pickIdx: tasks.map(internPick) } : rest
         })
       }
-      const compilePickIdx = compInfo?.compilePicks?.length ? compInfo.compilePicks.map(internPick) : undefined
+      const metricPicks: NonNullable<LangFrontierDetails["metricPicks"]> = {}
+      for (const [mk, arr] of Object.entries(rawMetricPicks) as [keyof NonNullable<LangFrontierDetails["metricPicks"]>, FrontierTaskPick[] | undefined][]) {
+        if (arr && arr.length > 0) metricPicks[mk] = arr.map(internPick)
+      }
       frontierDetailsByLang[meta.id] = {
         picks,
-        ...(compilePickIdx ? { compilePickIdx } : {}),
+        ...(Object.keys(metricPicks).length > 0 ? { metricPicks } : {}),
+        ...(d2Res?.webPicks ? { webPicks: d2Res.webPicks } : {}),
         frontiers: compactFrontiers,
       }
     }

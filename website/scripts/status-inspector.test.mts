@@ -6,12 +6,13 @@ import { describe, it } from "node:test"
 import rawSummary from "../src/lib/status/lang-hypervolume.json" with { type: "json" }
 import rawFrontierDetails from "../src/lib/status/frontier-details.json" with { type: "json" }
 import rawStatusNumbers from "../src/lib/status/status-numbers.json" with { type: "json" }
+import rawSuite from "../src/lib/status/bench-suite.json" with { type: "json" }
 import rawD1 from "../src/lib/status/variants/d1.json" with { type: "json" }
 import rawD2 from "../src/lib/status/variants/d2.json" with { type: "json" }
 import rawD3 from "../src/lib/status/variants/d3.json" with { type: "json" }
 import rawD4 from "../src/lib/status/variants/d4.json" with { type: "json" }
 import rawD6 from "../src/lib/status/variants/d6.json" with { type: "json" }
-import { evalAxisSet, PERF_Y_SET, type MetricId } from "../src/lib/status/axis-composer.ts"
+import { AXIS_PRESETS, evalAxisSet, PERF_Y_SET, sameMetricSet } from "../src/lib/status/axis-composer.ts"
 import { resolveSafeRepoFile } from "../src/lib/status/bench-sources.server.ts"
 import type {
   BenchmarkVariantRow,
@@ -323,7 +324,7 @@ describe("dot-inspector-data scoring identities", () => {
     assert.ok(sections[0]!.components.some(c => c.label.startsWith("Speed")), "Speed missing from Y")
     assert.ok(sections[1]!.components.some(c => c.label === "Speed"), "Speed dropped from X when also on Y")
 
-    // Startup vs idle RAM for Rust must ONLY include d4:helloworld (no web frameworks or D1 tasks)
+    // Startup vs idle RAM for Rust must ONLY include helloworld (no web frameworks or D1 tasks)
     const rust = langById.get("rust")!
     const startupSt = buildSinglePointInspectorState({
       lang: rust,
@@ -337,12 +338,10 @@ describe("dot-inspector-data scoring identities", () => {
       payload: frontierDetails,
       benchmarkById,
     })
-    assert.deepEqual(
-      startupSt.dots[0]!.codeItems.map(it => it.id),
-      ["d4:helloworld"],
-    )
+    assert.equal(startupSt.dots[0]!.codeItems.length, 1)
+    assert.ok(startupSt.dots[0]!.codeItems[0]!.id.startsWith("helloworld::"))
 
-    // Performance vs startup for Go must list ONLY the 10 D1 frontier picks + d4:helloworld (zero D3 tasks)
+    // Performance vs startup for Go must list ONLY the 10 D1 frontier picks + helloworld (zero D3 tasks)
     const perfStartupGo = buildSinglePointInspectorState({
       lang: go,
       plotTitle: "Performance vs Startup",
@@ -355,11 +354,10 @@ describe("dot-inspector-data scoring identities", () => {
       payload: frontierDetails,
       benchmarkById,
     })
-    const goIds = perfStartupGo.dots[0]!.codeItems.map(it => it.id)
-    assert.equal(goIds.filter(id => id.startsWith("d1:")).length, 10)
-    assert.equal(goIds.filter(id => id.startsWith("d3:")).length, 0, "D3 tasks leaked into Performance vs Startup")
-    assert.ok(goIds.includes("d4:helloworld"))
-    assert.equal(goIds.length, 11)
+    const goTasks = perfStartupGo.dots[0]!.codeItems.map(it => it.id.split("::")[0]!)
+    assert.equal(goTasks.length, 11)
+    assert.ok(goTasks.includes("helloworld"))
+    assert.ok(!goTasks.some(t => ["lru", "json_serde", "coro", "merkletrees"].includes(t)), "D3 tasks leaked into Performance vs Startup")
 
     // Locality vs compile for Rust must list the 15 exact strict-algo rustc opt cells (zero tuned tracks)
     const locCompileRust = buildSinglePointInspectorState({
@@ -376,13 +374,11 @@ describe("dot-inspector-data scoring identities", () => {
     })
     const rustCompileItems = locCompileRust.dots[0]!.codeItems
     assert.equal(rustCompileItems.length, 15)
-    assert.equal(rustCompileItems.filter(it => it.id.startsWith("d1:")).length, 10)
-    assert.equal(rustCompileItems.filter(it => it.id.startsWith("d3:")).length, 4)
-    assert.ok(rustCompileItems.some(it => it.id === "d4:helloworld"))
+    assert.ok(rustCompileItems.some(it => it.id.startsWith("helloworld::")))
     assert.ok(rustCompileItems.every(it => it.track === "strict-algo"), "tuned track leaked into compileTime")
     assert.ok(rustCompileItems.every(it => !(it.metrics ?? "").includes("warm")), "cold compileTime mislabeled warm")
 
-    // Java & Haskell compilePickIdx work even when opt isn't on the 2D sc frontier
+    // Java & Haskell compile picks work even when opt isn't on the 2D sc frontier
     for (const lid of ["java", "haskell"]) {
       const lang = langById.get(lid)!
       const st = buildSinglePointInspectorState({
@@ -401,8 +397,8 @@ describe("dot-inspector-data scoring identities", () => {
       assert.ok(st.dots[0]!.codeItems.every(it => it.track === "strict-algo"))
     }
 
-    // webRps custom axis must list ONLY d2:fortune (not d2:db or d2:json)
-    const webOnly = buildSinglePointInspectorState({
+    // webRps vs webTail: Rust webRps uses highest-RPS framework; webTail uses xitca-web (2.9 ms), NOT may-minihttp (8.2 ms)
+    const webRpsSt = buildSinglePointInspectorState({
       lang: rust,
       plotTitle: "Web RPS vs Assurance",
       chartX: ["assurance"],
@@ -414,99 +410,197 @@ describe("dot-inspector-data scoring identities", () => {
       payload: frontierDetails,
       benchmarkById,
     })
-    assert.deepEqual(
-      webOnly.dots[0]!.codeItems.map(it => it.id),
-      ["d2:fortune"],
-    )
-
-    // memory custom axis includes d1, d3, and d4:helloworld
-    const memOnly = buildSinglePointInspectorState({
+    assert.equal(webRpsSt.dots[0]!.codeItems.length, 1)
+    assert.ok(webRpsSt.dots[0]!.codeItems[0]!.id.startsWith("d2:fortune::"))
+    const webTailSt = buildSinglePointInspectorState({
       lang: rust,
+      plotTitle: "Web Tail vs Assurance",
+      chartX: ["assurance"],
+      chartY: ["webTail"],
+      strictSafe: false,
+      warmJit: false,
+      xText: "65.2",
+      yText: "2.9 ms",
+      payload: frontierDetails,
+      benchmarkById,
+    })
+    assert.equal(webTailSt.dots[0]!.codeItems.length, 1)
+    assert.ok(webTailSt.dots[0]!.codeItems[0]!.label.includes("xitca-web"), `expected xitca-web for Rust webTail, got ${webTailSt.dots[0]!.codeItems[0]!.label}`)
+    assert.ok((webTailSt.dots[0]!.codeItems[0]!.metrics ?? "").includes("2.9 ms tail"))
+
+    // Go memory axis must include exact leanest-RAM runs (e.g. TinyGo fannkuch-redux <= 1.0 MB, NOT 2.5 MB tuned)
+    const goMem = buildSinglePointInspectorState({
+      lang: go,
       plotTitle: "Memory vs Assurance",
       chartX: ["assurance"],
       chartY: ["memory"],
       strictSafe: false,
       warmJit: false,
-      xText: "65.2",
-      yText: "2 MB",
+      xText: "59.1",
+      yText: "1.0 MB",
       payload: frontierDetails,
       benchmarkById,
     })
-    const memIds = memOnly.dots[0]!.codeItems.map(it => it.id)
-    assert.equal(memIds.filter(id => id.startsWith("d1:")).length, 10)
-    assert.equal(memIds.filter(id => id.startsWith("d3:")).length, 4)
-    assert.ok(memIds.includes("d4:helloworld"))
+    const goFann = goMem.dots[0]!.codeItems.find(it => it.id.startsWith("fannkuchredux::"))
+    assert.ok(goFann, "missing Go fannkuchredux in memory picks")
+    assert.ok((goFann.sublabel ?? "").toLowerCase().includes("tinygo"), `expected TinyGo leanest for Go memory, got ${goFann.sublabel}`)
+    assert.equal(goMem.dots[0]!.codeItems.length, 15) // 10 d1 + 4 d3 + helloworld
+
+    // Warm speed single-point for Java must show warm slowdowns (geomean ~2.44x), NOT cold 44.54x
+    const java = langById.get("java")!
+    const javaWarmSpd = buildSinglePointInspectorState({
+      lang: java,
+      plotTitle: "Speed vs Assurance",
+      chartX: ["assurance"],
+      chartY: ["speed"],
+      strictSafe: false,
+      warmJit: true,
+      xText: "55.1",
+      yText: "2.44×",
+      payload: frontierDetails,
+      benchmarkById,
+    })
+    const javaEntry = frontierDetails.byLang.java!
+    const javaWarmSpeedPicks = (javaEntry.metricPicks?.speedWarm ?? []).map(i => javaEntry.picks[i]!)
+    assert.equal(javaWarmSpd.dots[0]!.codeItems.length, javaWarmSpeedPicks.length)
+    const javaWarmGm = geoMean(javaWarmSpeedPicks.map(p => p.speedRatio))
+    assert.ok(Math.abs(javaWarmGm - (java.warmSpeed?.rawValue ?? 0)) < 0.15, `Java warm speed geomean ${javaWarmGm.toFixed(2)} != ${java.warmSpeed?.rawValue}`)
   })
 
-  it("never labels cold compile-time or AOT fallback curves as warm when Warm JIT is toggled on", () => {
-    for (const l of summary.languages) {
-      if (l.frontierSC?.length) {
-        const sc = buildFrontierInspectorState({
-          lang: l,
-          dotIdx: 0,
-          plotTitle: "Speed vs Compile",
-          pairKind: "suite-sc",
-          swapped: false,
-          warmJit: true,
-          xLabel: "Compile",
-          yLabel: "Speed",
-          fmtX: String,
-          fmtY: String,
-          rawPts: l.frontierSC,
-          payload: frontierDetails,
-          bounds: summary.bounds,
-          benchmarkById,
-        })
-        for (const d of sc.dots) {
-          assert.ok(d.components.every(c => !/warm/i.test(c.label)), `${l.id} sc component labeled warm`)
-          assert.ok(d.codeItems.every(it => !/\bwarm\b/i.test(it.metrics ?? "")), `${l.id} sc pick labeled warm`)
-        }
-      }
-      // AOT language without warm frontier must never label cold ps picks/components as warm
-      if (l.d1?.frontierPS?.length && !l.d1.frontierPSWarm?.length) {
-        const ps = buildFrontierInspectorState({
-          lang: l,
-          dotIdx: 0,
-          plotTitle: "Perf vs Size",
-          pairKind: "suite-ps",
-          swapped: false,
-          warmJit: true,
-          xLabel: "Size",
-          yLabel: "Perf",
-          fmtX: String,
-          fmtY: String,
-          rawPts: l.d1.frontierPS,
-          payload: frontierDetails,
-          bounds: summary.bounds,
-          benchmarkById,
-        })
-        for (const d of ps.dots) {
-          assert.ok(d.components.every(c => !/warm/i.test(c.label)), `AOT ${l.id} ps component labeled warm`)
-          assert.ok(d.codeItems.every(it => !/\bwarm\b/i.test(it.metrics ?? "")), `AOT ${l.id} ps pick labeled warm`)
+  it("preserves every distinct variant across all built-in AXIS_PRESETS and under axis swaps", () => {
+    for (const preset of AXIS_PRESETS) {
+      for (const l of summary.languages) {
+        if (l.isIdeal) continue
+        const entry = frontierDetails.byLang[l.id]
+        if (!entry) continue
+        for (const warmJit of [false, true]) {
+          const normal = buildSinglePointInspectorState({
+            lang: l,
+            plotTitle: preset.label,
+            chartX: preset.x,
+            chartY: preset.y,
+            strictSafe: false,
+            warmJit,
+            xText: "X",
+            yText: "Y",
+            payload: frontierDetails,
+            benchmarkById,
+          })
+          const swapped = buildSinglePointInspectorState({
+            lang: l,
+            plotTitle: preset.label,
+            chartX: preset.y,
+            chartY: preset.x,
+            strictSafe: false,
+            warmJit,
+            xText: "Y",
+            yText: "X",
+            payload: frontierDetails,
+            benchmarkById,
+          })
+          const normalIds = new Set(normal.dots[0]!.codeItems.map(it => it.id))
+          const swappedIds = new Set(swapped.dots[0]!.codeItems.map(it => it.id))
+          assert.deepEqual(normalIds, swappedIds, `${preset.id} ${l.id} warm=${warmJit}: swapping axes changed source set`)
+
+          // Verify every metric's expected variantIds are present (zero silent drops!)
+          const checkMetrics = [...(sameMetricSet(preset.y, PERF_Y_SET) ? [] : preset.y), ...(sameMetricSet(preset.x, PERF_Y_SET) ? [] : preset.x)]
+          const mp = entry.metricPicks
+          for (const m of checkMetrics) {
+            const expectedIdxs =
+              m === "speed" ? (warmJit ? mp?.speedWarm ?? mp?.speed : mp?.speed)
+              : m === "memory" ? mp?.memory
+              : m === "size" ? mp?.size
+              : m === "compileTime" || m === "compileRssMb" || m === "insRatio" ? mp?.compile
+              : m === "startup" || m === "idleRam" ? mp?.startup
+              : undefined
+            for (const idx of expectedIdxs ?? []) {
+              const p = entry.picks[idx]!
+              const expectedKey = `${p.task}::${p.variantId}${p.warmMeasured ? "::warm" : ""}`
+              assert.ok(normalIds.has(expectedKey), `${preset.id} ${l.id} warm=${warmJit}: dropped ${m} pick ${expectedKey}`)
+            }
+          }
         }
       }
     }
+  })
 
-    // JIT language with psWarm MUST label warm curve components and picks as warm
-    const java = langById.get("java")!
-    const javaWarm = buildFrontierInspectorState({
-      lang: java,
-      dotIdx: 0,
-      plotTitle: "Perf vs Size",
-      pairKind: "suite-ps",
-      swapped: false,
-      warmJit: true,
-      xLabel: "Size",
-      yLabel: "Perf",
-      fmtX: String,
-      fmtY: String,
-      rawPts: java.d1!.frontierPSWarm!,
-      payload: frontierDetails,
-      bounds: summary.bounds,
-      benchmarkById,
-    })
-    assert.ok(javaWarm.dots[0]!.components.some(c => c.label === "Speed (Warm JIT)"))
-    assert.ok(javaWarm.dots[0]!.codeItems.every(it => (it.metrics ?? "").includes("warm")))
+  it("labels warm ONLY on individual picks with measured jitSteadyMs (never on cold fallbacks or compile dots)", () => {
+    const suiteVariantHasWarm = new Set<string>()
+    for (const row of (rawSuite as unknown as { runtimeMatrix: { cells: Record<string, { jitSteadyMs?: number | null }>; variants?: { id: string; backend: string; profile: string; track: string; jitSteadyMs?: number | null }[] }[] }).runtimeMatrix) {
+      for (const v of row.variants ?? []) {
+        const cellFb = v.track === "strict-algo" && v.profile === "opt" ? row.cells[v.backend] : undefined
+        const jit = v.jitSteadyMs ?? cellFb?.jitSteadyMs ?? null
+        if (typeof jit === "number" && Number.isFinite(jit) && jit > 0) suiteVariantHasWarm.add(v.id)
+      }
+    }
+
+    let warmPickCount = 0
+    let coldFallbackOnWarmCurve = 0
+    for (const l of summary.languages) {
+      if (l.isIdeal) continue
+      const entry = frontierDetails.byLang[l.id]
+      if (!entry) continue
+
+      // Every compile-time dot and every cold frontier pick must NEVER be warmMeasured
+      for (const dot of entry.frontiers.sc ?? []) {
+        const picks = (dot.pickIdx ?? []).map(i => entry.picks[i]!)
+        assert.ok(picks.every(p => !p.warmMeasured), `${l.id} sc dot marked warmMeasured`)
+      }
+      for (const fk of ["ps", "pa", "ss", "sm"] as const) {
+        for (const dot of entry.frontiers[fk] ?? []) {
+          const picks = (dot.pickIdx ?? []).map(i => entry.picks[i]!)
+          assert.ok(picks.every(p => !p.warmMeasured), `${l.id} cold ${fk} dot marked warmMeasured`)
+        }
+      }
+
+      // Every warm frontier pick's warmMeasured flag MUST match actual jitSteadyMs availability
+      for (const fk of ["psWarm", "paWarm", "ssWarm", "smWarm"] as const) {
+        const pairKind = fk === "psWarm" ? "suite-ps" : fk === "paWarm" ? "suite-pa" : fk === "ssWarm" ? "clbg-ss" : "clbg-sm"
+        const pts = fk === "psWarm" ? l.d1?.frontierPSWarm : fk === "paWarm" ? l.d1?.frontierPAWarm : fk === "ssWarm" ? l.d1?.frontierSSWarm : l.d1?.frontierSMWarm
+        if (!pts?.length) continue
+        const st = buildFrontierInspectorState({
+          lang: l,
+          dotIdx: 0,
+          plotTitle: fk,
+          pairKind,
+          swapped: false,
+          warmJit: true,
+          xLabel: "X",
+          yLabel: "Y",
+          fmtX: String,
+          fmtY: String,
+          rawPts: pts,
+          payload: frontierDetails,
+          bounds: summary.bounds,
+          benchmarkById,
+        })
+        const dots = entry.frontiers[fk] ?? []
+        for (let di = 0; di < dots.length; di++) {
+          const picks = (dots[di]!.pickIdx ?? []).map(i => entry.picks[i]!)
+          const uiDot = st.dots[di]!
+          let anyWarm = false
+          for (let pi = 0; pi < picks.length; pi++) {
+            const p = picks[pi]!
+            const actualWarm = suiteVariantHasWarm.has(p.variantId)
+            assert.equal(Boolean(p.warmMeasured), actualWarm, `${l.id} ${fk}[${di}] ${p.variantId}: warmMeasured mismatch`)
+            const uiLabeledWarm = /\bwarm\b/i.test(uiDot.codeItems[pi]!.metrics ?? "")
+            assert.equal(uiLabeledWarm, actualWarm, `${l.id} ${fk}[${di}] ${p.variantId}: UI warm label mismatch`)
+            if (actualWarm) {
+              anyWarm = true
+              warmPickCount++
+            } else {
+              coldFallbackOnWarmCurve++
+            }
+          }
+          const speedComp = uiDot.components.find(c => c.label.startsWith("Speed"))
+          if (speedComp) {
+            assert.equal(speedComp.label === "Speed (Warm JIT)", anyWarm, `${l.id} ${fk}[${di}]: Speed component warm label mismatch`)
+          }
+        }
+      }
+    }
+    assert.ok(warmPickCount > 0, "expected warm-measured picks")
+    assert.ok(coldFallbackOnWarmCurve > 0, "expected cold fallback picks verified not labeled warm")
   })
 
   it("evicts failed loadFrontierDetails promise so retry succeeds", async () => {

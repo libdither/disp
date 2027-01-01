@@ -12,6 +12,7 @@ export interface LoadedSource {
   code: string
   files?: RepoFile[]
   error?: string
+  retryable?: boolean
 }
 
 const CODE_EXT_RE = /\.(rs|c|cc|cpp|cxx|h|hpp|go|zig|nim|py|js|mjs|ts|java|kt|cs|fs|hs|ml|rb|ex|exs|erl|cr|dart|swift|jl|php|pl|lua|d|adb|ads|chpl|lisp|rkt|disp|omg|rt|gleam|odin|scm|f90|lean|dfy|sml|bl)$/i
@@ -123,7 +124,7 @@ export async function loadBenchmarkSource(opts: {
 
     const url = opts.codeUrl ?? ''
     if (!url) {
-      return { filename: opts.variant, code: '', error: 'No public source URL available for this entry.' }
+      return { filename: opts.variant, code: '', error: 'No public source URL available for this entry.', retryable: false }
     }
 
     // 2. Debian Benchmarks Game HTML page
@@ -154,7 +155,7 @@ export async function loadBenchmarkSource(opts: {
       const apiUrl = `https://api.github.com/repos/${treeMatch[1]}/${treeMatch[2]}/contents/${treeMatch[4]}?ref=${treeMatch[3]}`
       const files = await listGitHubFiles(apiUrl)
       if (files.length === 0) {
-        return { filename: opts.variant, code: '', error: 'Framework directory contains nested sources — open on GitHub to browse.' }
+        return { filename: opts.variant, code: '', error: 'Framework directory contains nested sources — open on GitHub to browse.', retryable: false }
       }
       const first = files[0]!
       const code = await fetchRawText(first.downloadUrl)
@@ -163,13 +164,14 @@ export async function loadBenchmarkSource(opts: {
       return res
     }
 
-    return { filename: opts.variant, code: '', error: 'External reference (PDF / non-source URL) — open directly below.' }
+    return { filename: opts.variant, code: '', error: 'External reference (PDF / non-source URL) — open directly below.', retryable: false }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     return {
       filename: opts.variant,
       code: '',
       error: `Couldn’t fetch source inline (${msg}). Open the original source page instead.`,
+      retryable: true,
     }
   }
 }

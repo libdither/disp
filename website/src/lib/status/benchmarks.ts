@@ -179,6 +179,7 @@ export interface FrontierTaskPick {
   track: string
   elapsedSec: number
   speedRatio: number
+  warmMeasured?: boolean
   memMb: number
   gzBytes: number
   compileMs: number | null
@@ -233,9 +234,27 @@ export interface FrontierDotDetail {
 
 export type FrontierKey = 'ps' | 'psWarm' | 'pa' | 'paWarm' | 'ss' | 'ssWarm' | 'sm' | 'smWarm' | 'sc' | 'web'
 
+export interface LangMetricPicks {
+  speed?: number[]
+  speedSafe?: number[]
+  speedWarm?: number[]
+  speedWarmSafe?: number[]
+  memory?: number[]
+  memorySafe?: number[]
+  size?: number[]
+  compile?: number[]
+  startup?: number[]
+}
+
+export interface LangWebPicks {
+  rps?: FrontierDotDetail
+  tail?: FrontierDotDetail
+}
+
 export interface LangFrontierDetails {
   picks: FrontierTaskPick[]
-  compilePickIdx?: number[]
+  metricPicks?: LangMetricPicks
+  webPicks?: LangWebPicks
   frontiers: Partial<Record<FrontierKey, FrontierDotDetail[]>>
 }
 
