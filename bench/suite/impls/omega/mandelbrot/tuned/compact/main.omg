@@ -1,0 +1,65 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as sa;
+use {omega}/language/core/numeric/numeric_conversion.omg as nc;
+use {omega}/language/core/float/float_operations.omg as fo;
+
+data OB { b: [u8; 4096]; l: u64; }
+machine p64(b: @[u8], i: u64, a: u64) -> u64 requires i <= b.length terminates by b.length - i reaches none {
+    transition i < b.length { false -> a, true -> { let c: u8 = b[i]; transition c >= 48u8 && c <= 57u8 { true -> p64(b, i + 1u64, a *% 10u64 +% |nc|::widen_u8_to_u64(c - 48u8)), false -> a } } }
+}
+machine arg(d: u64) -> u64 reaches |sa|::ProcessArguments {
+    mutable b: [u8; 32];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable b[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 32u64 { true -> p64(@b[0..length], 0u64, 0u64), false -> d },
+        _ -> d
+    }
+}
+machine fl(o: @mutable OB) reaches |sa|::StandardOutput {
+    let n: u64 = o.l;
+    transition n > 0u64 && n <= 4096u64 { true -> { _ = |console|::Console::write_stdout_bytes(@o.b[0..n]); o.l = 0u64; }, false -> {} }
+}
+machine wb(o: @mutable OB, c: u8) reaches |sa|::StandardOutput {
+    match o.l >= 4096u64 { true -> { fl(o); }, false -> {} };
+    let k: u64 = o.l;
+    transition k < 4096u64 { true -> { o.b[k] = c; o.l = k + 1u64; }, false -> {} }
+}
+machine wu(o: @mutable OB, v: u64) reaches |sa|::StandardOutput {
+    transition v == 0u64 { true -> wb(o, 48u8), false -> { mutable t: [u8; 24]; let k: u64 = fr(@mutable t[..], v, 0u64); er(o, @t[..], k); } }
+    machine fr(t: @mutable [u8], v: u64, k: u64) -> u64 requires t.length == 24u64 && k <= 24u64 ensures result <= 24u64 terminates by 24u64 - k reaches none {
+        transition v == 0u64 || k == 24u64 { true -> k, false -> { t[k] = |nc|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64)); fr(t, v / 10u64, k + 1u64) } }
+    }
+    machine er(o: @mutable OB, t: @[u8], r: u64) requires r <= t.length terminates by r reaches |sa|::StandardOutput {
+        transition r == 0u64 { true -> {}, false -> { let j: u64 = r - 1u64; wb(o, t[j]); er(o, t, j) } }
+    }
+}
+machine px(cr: f64, ci: f64, zr: f64, zi: f64, r: u64) -> u64 terminates by r reaches none {
+    transition r == 0u64 { true -> 1u64, false -> { let tr: f64 = zr * zr; let ti: f64 = zi * zi; transition tr + ti > 4.0 { true -> 0u64, false -> px(cr, ci, tr - ti + cr, (zr + zr) * zi + ci, r - 1u64) } } }
+}
+machine row(o: @mutable OB, n: u64, inv: f64, ci: f64, x: u64, acc: u64, bn: u64) requires x <= n terminates by n - x reaches |sa|::StandardOutput {
+    transition x < n {
+        false -> { transition bn > 0u64 && bn < 8u64 { true -> wb(o, |nc|::narrow_u64_to_u8_wrapping(acc <<% (8u64 - bn))), false -> {} } },
+        true -> {
+            let cr: f64 = |fo|::F64::from_u64(x) * inv - 1.5;
+            let na: u64 = (acc <<% 1u64) | px(cr, ci, cr, ci, 50u64);
+            let nb: u64 = bn +% 1u64;
+            transition nb == 8u64 { true -> { wb(o, |nc|::narrow_u64_to_u8_wrapping(na)); row(o, n, inv, ci, x + 1u64, 0u64, 0u64) }, false -> row(o, n, inv, ci, x + 1u64, na, nb) }
+        }
+    }
+}
+machine rows(o: @mutable OB, n: u64, inv: f64, y: u64) requires y <= n terminates by n - y reaches |sa|::StandardOutput {
+    transition y < n { false -> {}, true -> { row(o, n, inv, |fo|::F64::from_u64(y) * inv - 1.0, 0u64, 0u64, 0u64); rows(o, n, inv, y + 1u64) } }
+}
+public machine main() reaches |sa|::StandardOutput + |sa|::ProcessArguments {
+    let n: u64 = arg(200u64);
+    transition n == 0u64 {
+        true -> {},
+        false -> {
+            mutable o: OB; o.l = 0u64;
+            wb(@mutable o, 80u8); wb(@mutable o, 52u8); wb(@mutable o, 10u8);
+            wu(@mutable o, n); wb(@mutable o, 32u8); wu(@mutable o, n); wb(@mutable o, 10u8);
+            rows(@mutable o, n, 2.0 / |fo|::F64::from_u64(n), 0u64);
+            fl(@mutable o);
+        }
+    }
+}

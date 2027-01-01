@@ -1,0 +1,74 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as sa;
+use {omega}/language/core/numeric/numeric_conversion.omg as nc;
+use {omega}/language/core/float/float_operations.omg as fo;
+
+data OB { b: [u8; 8192]; l: u64; }
+machine p64(b: @[u8], i: u64, a: u64) -> u64 requires i <= b.length terminates by b.length - i reaches none {
+    transition i < b.length { false -> a, true -> { let c: u8 = b[i]; transition c >= 48u8 && c <= 57u8 { true -> p64(b, i + 1u64, a *% 10u64 +% |nc|::widen_u8_to_u64(c - 48u8)), false -> a } } }
+}
+machine arg(d: u64) -> u64 reaches |sa|::ProcessArguments {
+    mutable b: [u8; 32];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable b[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 32u64 { true -> p64(@b[0..length], 0u64, 0u64), false -> d },
+        _ -> d
+    }
+}
+machine fl(o: @mutable OB) reaches |sa|::StandardOutput {
+    let n: u64 = o.l;
+    transition n > 0u64 && n <= 8192u64 { true -> { _ = |console|::Console::write_stdout_bytes(@o.b[0..n]); o.l = 0u64; }, false -> {} }
+}
+machine wb(o: @mutable OB, c: u8) reaches |sa|::StandardOutput {
+    match o.l >= 8192u64 { true -> { fl(o); }, false -> {} };
+    let k: u64 = o.l;
+    transition k < 8192u64 { true -> { o.b[k] = c; o.l = k + 1u64; }, false -> {} }
+}
+machine ws(o: @mutable OB, s: @[u8], i: u64) requires i <= s.length terminates by s.length - i reaches |sa|::StandardOutput {
+    transition i < s.length { false -> {}, true -> { wb(o, s[i]); ws(o, s, i + 1u64) } }
+}
+machine rep(o: @mutable OB, s: @[u8], r: u64, p: u64) requires s.length > 0u64 && p < s.length terminates by r reaches |sa|::StandardOutput {
+    transition r == 0u64 {
+        true -> {},
+        false -> { let m: u64 = match r >= 60u64 { true -> 60u64, false -> r }; let np: u64 = el(o, s, p, m); wb(o, 10u8); rep(o, s, r - m, np) }
+    }
+    machine el(o: @mutable OB, s: @[u8], p: u64, c: u64) -> u64 requires s.length > 0u64 && p < s.length ensures result < s.length terminates by c reaches |sa|::StandardOutput {
+        transition c == 0u64 { true -> p, false -> { wb(o, s[p]); let np: u64 = p + 1u64; el(o, s, match np == s.length { true -> 0u64, false -> np }, c - 1u64) } }
+    }
+}
+machine pick(cs: @[u8], ps: @[f64], r: f64, i: u64) -> u8 requires cs.length == ps.length && cs.length > 0u64 && i < cs.length terminates by cs.length - i reaches none {
+    transition i + 1u64 == cs.length || r < ps[i] { true -> cs[i], false -> pick(cs, ps, r, i + 1u64) }
+}
+machine rnd(o: @mutable OB, cs: @[u8], ps: @[f64], r: u64, sd: u64) -> u64 requires cs.length == ps.length && cs.length > 0u64 terminates by r reaches |sa|::StandardOutput {
+    transition r == 0u64 {
+        true -> sd,
+        false -> { let m: u64 = match r >= 60u64 { true -> 60u64, false -> r }; let ns: u64 = el(o, cs, ps, sd, m); wb(o, 10u8); rnd(o, cs, ps, r - m, ns) }
+    }
+    machine el(o: @mutable OB, cs: @[u8], ps: @[f64], sd: u64, c: u64) -> u64 requires cs.length == ps.length && cs.length > 0u64 terminates by c reaches |sa|::StandardOutput {
+        transition c == 0u64 {
+            true -> sd,
+            false -> { let ns: u64 = (sd *% 3877u64 +% 29573u64) % 139968u64; wb(o, pick(cs, ps, |fo|::F64::from_u64(ns) / 139968.0, 0u64)); el(o, cs, ps, ns, c - 1u64) }
+        }
+    }
+}
+machine mkc(p: @mutable [f64], i: u64, a: f64) requires i <= p.length terminates by p.length - i reaches none {
+    transition i < p.length { false -> {}, true -> { let na: f64 = a + p[i]; p[i] = na; mkc(p, i + 1u64, na) } }
+}
+public machine main() reaches |sa|::StandardOutput + |sa|::ProcessArguments {
+    let n: u64 = arg(1000u64);
+    let alu: @[u8] = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA";
+    let ic: @[u8] = "acgtBDHKMNRSVWY";
+    mutable ip: [f64; 15] = [0.27,0.12,0.12,0.27,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02,0.02];
+    let hc: @[u8] = "acgt";
+    mutable hp: [f64; 4] = [0.3029549426680,0.1979883004921,0.1975473066391,0.3015094502008];
+    mkc(@mutable ip[..], 0u64, 0.0);
+    mkc(@mutable hp[..], 0u64, 0.0);
+    mutable o: OB; o.l = 0u64;
+    ws(@mutable o, ">ONE Homo sapiens alu\n", 0u64);
+    rep(@mutable o, alu, n *% 2u64, 0u64);
+    ws(@mutable o, ">TWO IUB ambiguity codes\n", 0u64);
+    let s1: u64 = rnd(@mutable o, ic, @ip[..], n *% 3u64, 42u64);
+    ws(@mutable o, ">THREE Homo sapiens frequency\n", 0u64);
+    _ = rnd(@mutable o, hc, @hp[..], n *% 5u64, s1);
+    fl(@mutable o);
+}

@@ -1,0 +1,379 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/math/math.omg;
+use {omega}/language/core/float/float.omg;
+use {omega}/language/core/float/float_operations.omg as float_ops;
+
+const PI: f64 = 3.141592653589793;
+const SOLAR_MASS: f64 = 4.0 * 3.141592653589793 * 3.141592653589793;
+const DAYS_PER_YEAR: f64 = 365.24;
+
+data Body [copy] {
+    x: f64;
+    y: f64;
+    z: f64;
+    vx: f64;
+    vy: f64;
+    vz: f64;
+    mass: f64;
+}
+
+machine parse_u64(
+    buf: @[u8],
+    idx: u64,
+    acc: u64
+) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine init_bodies(bodies: @mutable [Body])
+    requires bodies.length == 5u64
+    reaches none {
+    let sm: f64 = 4.0 * PI * PI;
+    bodies[0] = Body { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, mass: sm };
+    bodies[1] = Body {
+        x: 4.84143144246472090,
+        y: -1.16032004402742839,
+        z: -0.103622044471123109,
+        vx: 0.00166007664274403694 * DAYS_PER_YEAR,
+        vy: 0.00769901118419740425 * DAYS_PER_YEAR,
+        vz: -0.0000690460016972063023 * DAYS_PER_YEAR,
+        mass: 0.000954791938424326609 * sm
+    };
+    bodies[2] = Body {
+        x: 8.34336671824457987,
+        y: 4.12479856412430479,
+        z: -0.403523417114321381,
+        vx: -0.00276742510726862411 * DAYS_PER_YEAR,
+        vy: 0.00499852801234917238 * DAYS_PER_YEAR,
+        vz: 0.0000230417297573763929 * DAYS_PER_YEAR,
+        mass: 0.000285885980666130812 * sm
+    };
+    bodies[3] = Body {
+        x: 12.8943695621391310,
+        y: -15.1111514016986312,
+        z: -0.223307578892655734,
+        vx: 0.00296460137564761618 * DAYS_PER_YEAR,
+        vy: 0.00237847173959480950 * DAYS_PER_YEAR,
+        vz: -0.0000296589568540237556 * DAYS_PER_YEAR,
+        mass: 0.0000436624404335156298 * sm
+    };
+    bodies[4] = Body {
+        x: 15.3796971148509165,
+        y: -25.9193146099879641,
+        z: 0.179258772950371181,
+        vx: 0.00268067772490389322 * DAYS_PER_YEAR,
+        vy: 0.00162824170038242295 * DAYS_PER_YEAR,
+        vz: -0.0000951592254519715870 * DAYS_PER_YEAR,
+        mass: 0.0000515138902046611451 * sm
+    };
+    offset_momentum(bodies, 0u64, 0.0, 0.0, 0.0, sm);
+
+    machine offset_momentum(
+        bodies: @mutable [Body],
+        i: u64,
+        px: f64,
+        py: f64,
+        pz: f64,
+        sm: f64
+    )
+        requires bodies.length == 5u64 && i <= 5u64
+        terminates by 5u64 - i
+        reaches none {
+        transition i < 5u64 {
+            false -> {
+                bodies[0].vx = (0.0 - px) / sm;
+                bodies[0].vy = (0.0 - py) / sm;
+                bodies[0].vz = (0.0 - pz) / sm;
+            },
+            true -> {
+                let b: Body = bodies[i];
+                offset_momentum(bodies, i + 1u64, px + b.vx * b.mass, py + b.vy * b.mass, pz + b.vz * b.mass, sm)
+            }
+        }
+    }
+}
+
+machine energy(bodies: @[Body]) -> f64
+    requires bodies.length == 5u64
+    reaches none {
+    outer(bodies, 0u64, 0.0)
+
+    machine outer(bodies: @[Body], i: u64, e: f64) -> f64
+        requires bodies.length == 5u64 && i <= 5u64
+        terminates by 5u64 - i
+        reaches none {
+        transition i < 5u64 {
+            false -> e,
+            true -> {
+                let bi: Body = bodies[i];
+                let ke: f64 = e + 0.5 * bi.mass * (bi.vx * bi.vx + bi.vy * bi.vy + bi.vz * bi.vz);
+                let pe: f64 = inner(bodies, bi, i + 1u64, ke);
+                outer(bodies, i + 1u64, pe)
+            }
+        }
+    }
+
+    machine inner(bodies: @[Body], bi: Body, j: u64, e: f64) -> f64
+        requires bodies.length == 5u64 && j <= 5u64
+        terminates by 5u64 - j
+        reaches none {
+        transition j < 5u64 {
+            false -> e,
+            true -> {
+                let bj: Body = bodies[j];
+                let dx: f64 = bi.x - bj.x;
+                let dy: f64 = bi.y - bj.y;
+                let dz: f64 = bi.z - bj.z;
+                let dist: f64 = |math|::sqrt_f64(dx * dx + dy * dy + dz * dz);
+                inner(bodies, bi, j + 1u64, e - (bi.mass * bj.mass) / dist)
+            }
+        }
+    }
+}
+
+machine advance(bodies: @mutable [Body], dt: f64)
+    requires bodies.length == 5u64
+    reaches none {
+    outer(bodies, 0u64, dt);
+    update_pos(bodies, 0u64, dt);
+
+    machine outer(bodies: @mutable [Body], i: u64, dt: f64)
+        requires bodies.length == 5u64 && i <= 5u64
+        terminates by 5u64 - i
+        reaches none {
+        transition i < 5u64 {
+            false -> {},
+            true -> {
+                inner(bodies, i, i + 1u64, dt);
+                outer(bodies, i + 1u64, dt)
+            }
+        }
+    }
+
+    machine inner(bodies: @mutable [Body], i: u64, j: u64, dt: f64)
+        requires bodies.length == 5u64 && i < 5u64 && j <= 5u64
+        terminates by 5u64 - j
+        reaches none {
+        transition j < 5u64 {
+            false -> {},
+            true -> {
+                let bx: f64 = bodies[i].x;
+                let by: f64 = bodies[i].y;
+                let bz: f64 = bodies[i].z;
+                let bm: f64 = bodies[i].mass;
+                let jx: f64 = bodies[j].x;
+                let jy: f64 = bodies[j].y;
+                let jz: f64 = bodies[j].z;
+                let jm: f64 = bodies[j].mass;
+                let dx: f64 = bx - jx;
+                let dy: f64 = by - jy;
+                let dz: f64 = bz - jz;
+                let d2: f64 = dx * dx + dy * dy + dz * dz;
+                let mag: f64 = dt / (d2 * |math|::sqrt_f64(d2));
+                bodies[i].vx = bodies[i].vx - (dx * jm) * mag;
+                bodies[i].vy = bodies[i].vy - (dy * jm) * mag;
+                bodies[i].vz = bodies[i].vz - (dz * jm) * mag;
+                bodies[j].vx = bodies[j].vx + (dx * bm) * mag;
+                bodies[j].vy = bodies[j].vy + (dy * bm) * mag;
+                bodies[j].vz = bodies[j].vz + (dz * bm) * mag;
+                inner(bodies, i, j + 1u64, dt)
+            }
+        }
+    }
+
+    machine update_pos(bodies: @mutable [Body], i: u64, dt: f64)
+        requires bodies.length == 5u64 && i <= 5u64
+        terminates by 5u64 - i
+        reaches none {
+        transition i < 5u64 {
+            false -> {},
+            true -> {
+                bodies[i].x = bodies[i].x + dt * bodies[i].vx;
+                bodies[i].y = bodies[i].y + dt * bodies[i].vy;
+                bodies[i].z = bodies[i].z + dt * bodies[i].vz;
+                update_pos(bodies, i + 1u64, dt)
+            }
+        }
+    }
+}
+
+machine step_loop(bodies: @mutable [Body], rem: u64)
+    requires bodies.length == 5u64
+    terminates by rem
+    reaches none {
+    transition rem == 0u64 {
+        true -> {},
+        false -> {
+            advance(bodies, 0.01);
+            step_loop(bodies, rem - 1u64)
+        }
+    }
+}
+
+machine trunc_f64_u64(v: f64) -> u64
+    reaches none {
+    transition v == v && v > -1.0 && v < 18446744073709551616.0 {
+        true -> |float_ops|::U64::from_f64(v),
+        false -> 0u64
+    }
+}
+
+machine print_f64_9(val: f64)
+    reaches |streams|::StandardOutput {
+    let bits: u64 = |float|::to_bits(val);
+    let neg: bool8 = (bits >>% 63u64) != 0u64;
+    let mag: f64 = |math|::abs_f64(val);
+    let ip0: u64 = trunc_f64_u64(mag);
+    let rem: f64 = mag - |float_ops|::F64::from_u64(ip0);
+    let scaled: f64 = rem * 1000000000.0;
+    let q0: u64 = trunc_f64_u64(scaled);
+    let diff: f64 = scaled - |float_ops|::F64::from_u64(q0);
+    let q1: u64 = match diff > 0.5 || (diff == 0.5 && (q0 & 1u64) == 1u64) {
+        true -> q0 +% 1u64,
+        false -> q0
+    };
+    let ip: u64 = match q1 >= 1000000000u64 {
+        true -> ip0 +% 1u64,
+        false -> ip0
+    };
+    let fp: u64 = match q1 >= 1000000000u64 {
+        true -> q1 -% 1000000000u64,
+        false -> q1
+    };
+    mutable buf: [u8; 48];
+    let p0: u64 = match neg {
+        true -> {
+            buf[0] = 45u8;
+            1u64
+        },
+        false -> 0u64
+    };
+    let p1: u64 = fmt_u64(@mutable buf[..], p0, ip);
+    let p2: u64 = match p1 < 48u64 {
+        true -> {
+            buf[p1] = 46u8;
+            p1 + 1u64
+        },
+        false -> p1
+    };
+    let p3: u64 = fmt_frac9(@mutable buf[..], p2, fp, 100000000u64, 9u64);
+    transition p3 <= 48u64 {
+        true -> { |console|::Console::write_line(@buf[0..p3]); },
+        false -> {}
+    }
+
+    machine fmt_u64(buf: @mutable [u8], pos: u64, v: u64) -> u64
+        requires pos <= buf.length
+        ensures result <= buf.length
+        reaches none {
+        transition v == 0u64 {
+            true -> {
+                transition pos < buf.length {
+                    true -> {
+                        buf[pos] = 48u8;
+                        pos + 1u64
+                    },
+                    false -> pos
+                }
+            },
+            false -> {
+                mutable tmp: [u8; 24];
+                let cnt: u64 = fill_rev(@mutable tmp[..], v, 0u64);
+                copy_rev(buf, pos, @tmp[..], cnt, 0u64)
+            }
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, p: u64) -> u64
+        requires tmp.length == 24u64 && p <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - p
+        reaches none {
+        transition v == 0u64 || p == 24u64 {
+            true -> p,
+            false -> {
+                tmp[p] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, p + 1u64)
+            }
+        }
+    }
+
+    machine copy_rev(buf: @mutable [u8], pos: u64, tmp: @[u8], cnt: u64, i: u64) -> u64
+        requires pos <= buf.length && tmp.length == 24u64 && cnt <= 24u64 && i <= cnt
+        ensures result <= buf.length
+        terminates by cnt - i
+        reaches none {
+        transition i < cnt {
+            false -> pos,
+            true -> {
+                transition pos < buf.length {
+                    true -> {
+                        buf[pos] = tmp[cnt - 1u64 - i];
+                        copy_rev(buf, pos + 1u64, tmp, cnt, i + 1u64)
+                    },
+                    false -> pos
+                }
+            }
+        }
+    }
+
+    machine fmt_frac9(buf: @mutable [u8], pos: u64, rem_val: u64, div: u64, digits: u64) -> u64
+        requires pos <= buf.length
+        ensures result <= buf.length
+        terminates by digits
+        reaches none {
+        transition digits == 0u64 || div == 0u64 {
+            true -> pos,
+            false -> {
+                let d: u64 = (rem_val / div) % 10u64;
+                let next_pos: u64 = match pos < buf.length {
+                    true -> {
+                        buf[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% d);
+                        pos + 1u64
+                    },
+                    false -> pos
+                };
+                fmt_frac9(buf, next_pos, rem_val % div, div / 10u64, digits - 1u64)
+            }
+        }
+    }
+}
+
+public machine main()
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments {
+    let steps: u64 = read_arg_u64(1000u64);
+    mutable bodies: [Body; 5];
+    init_bodies(@mutable bodies[..]);
+    let e0: f64 = energy(@bodies[..]);
+    step_loop(@mutable bodies[..], steps);
+    let e1: f64 = energy(@bodies[..]);
+    print_f64_9(e0);
+    print_f64_9(e1);
+}

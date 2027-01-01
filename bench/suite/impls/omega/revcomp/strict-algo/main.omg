@@ -1,0 +1,232 @@
+use {system}/console/console.omg;
+use {system}/filesystem/filesystem.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+machine init_comp(lut: @mutable [u8], i: u64)
+    requires lut.length == 256u64 && i <= 256u64
+    terminates by 256u64 - i
+    reaches none {
+    transition i < 256u64 {
+        false -> {
+            let src: @[u8] = "ABCDGHKMNRSTUVWYabcdghkmnrstuvwy";
+            let dst: @[u8] = "TVGHCDMKNYSAABWRTVGHCDMKNYSAABWR";
+            apply_pairs(lut, src, dst, 0u64);
+        },
+        true -> {
+            lut[i] = |numeric|::narrow_u64_to_u8_wrapping(i);
+            init_comp(lut, i + 1u64)
+        }
+    }
+
+    machine apply_pairs(lut: @mutable [u8], src: @[u8], dst: @[u8], k: u64)
+        requires lut.length == 256u64 && src.length == dst.length && k <= src.length
+        terminates by src.length - k
+        reaches none {
+        transition k < src.length {
+            false -> {},
+            true -> {
+                let idx: u64 = |numeric|::widen_u8_to_u64(src[k]);
+                lut[idx] = dst[k];
+                apply_pairs(lut, src, dst, k + 1u64)
+            }
+        }
+    }
+}
+
+machine read_all_stdin(dst: @mutable |db|::DynamicBuffer<u8>)
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |vm|::OsPageMemory {
+    mutable chunk: [u8; 65536];
+    blocks? read_loop(dst, @mutable chunk[..]);
+
+    machine read_loop(dst: @mutable |db|::DynamicBuffer<u8>, chunk: @mutable [u8])
+        requires chunk.length == 65536u64
+        terminates?
+        blocks?
+        reaches |streams|::StandardInput + |vm|::OsPageMemory {
+        match blocks? |console|::Console::read_stdin_bytes(chunk) {
+            |filesystem|::IoResult::Ok { count } -> {
+                transition count == 0u64 {
+                    true -> {},
+                    false -> {
+                        match count <= 65536u64 {
+                            true -> { _ = |db|::extend_bytes_in_place(dst, @chunk[0..count]); },
+                            false -> {}
+                        };
+                        blocks? read_loop(dst, chunk)
+                    }
+                }
+            },
+            |filesystem|::IoResult::Error { kind } -> {}
+        }
+    }
+}
+
+machine flush_seq(
+    seq: @mutable |db|::DynamicBuffer<u8>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    lut: @[u8]
+)
+    requires lut.length == 256u64
+    reaches |vm|::OsPageMemory {
+    let s: @[u8] = |db|::as_slice::<u8>(@($seq));
+    let n: u64 = s.length;
+    match n > 0u64 {
+        true -> {
+            mutable line: [u8; 61];
+            emit_chunks(s, out, lut, @mutable line[..], n);
+        },
+        false -> {}
+    };
+    |db|::clear::<u8>(seq);
+
+    machine emit_chunks(
+        s: @[u8],
+        out: @mutable |db|::DynamicBuffer<u8>,
+        lut: @[u8],
+        line: @mutable [u8],
+        rem: u64
+    )
+        requires lut.length == 256u64 && line.length == 61u64 && rem <= s.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let take: u64 = match rem >= 60u64 { true -> 60u64, false -> rem };
+                fill_rev_comp(s, lut, line, rem, 0u64, take);
+                line[take] = 10u8;
+                _ = |db|::extend_bytes_in_place(out, @line[0..take + 1u64]);
+                emit_chunks(s, out, lut, line, rem - take)
+            }
+        }
+    }
+
+    machine fill_rev_comp(
+        s: @[u8],
+        lut: @[u8],
+        line: @mutable [u8],
+        rem: u64,
+        k: u64,
+        take: u64
+    )
+        requires lut.length == 256u64 && line.length == 61u64 && take <= 60u64 && take <= rem && rem <= s.length && k <= take
+        terminates by take - k
+        reaches none {
+        transition k < take {
+            false -> {},
+            true -> {
+                let b: u8 = s[rem - 1u64 - k];
+                let bi: u64 = |numeric|::widen_u8_to_u64(b);
+                line[k] = lut[bi];
+                fill_rev_comp(s, lut, line, rem, k + 1u64, take)
+            }
+        }
+    }
+}
+
+machine find_eol(data: @[u8], pos: u64) -> u64
+    requires pos <= data.length
+    ensures result >= pos && result <= data.length
+    terminates by data.length - pos
+    reaches none {
+    transition pos < data.length {
+        false -> pos,
+        true -> {
+            let b: u8 = data[pos];
+            transition b == 10u8 || b == 13u8 {
+                true -> pos,
+                false -> find_eol(data, pos + 1u64)
+            }
+        }
+    }
+}
+
+machine process_input(
+    data: @[u8],
+    pos: u64,
+    seq: @mutable |db|::DynamicBuffer<u8>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    lut: @[u8]
+)
+    requires pos <= data.length && lut.length == 256u64
+    terminates by data.length - pos
+    reaches |vm|::OsPageMemory {
+    transition pos < data.length {
+        false -> {
+            flush_seq(seq, out, lut);
+        },
+        true -> {
+            let eol: u64 = find_eol(data, pos);
+            let next_pos: u64 = match eol < data.length {
+                false -> eol,
+                true -> match data[eol] == 13u8 {
+                    true -> match eol + 1u64 < data.length && data[eol + 1u64] == 10u8 {
+                        true -> eol + 2u64,
+                        false -> eol + 1u64
+                    },
+                    false -> eol + 1u64
+                }
+            };
+            match data[pos] == 62u8 {
+                true -> {
+                    flush_seq(seq, out, lut);
+                    _ = |db|::extend_bytes_in_place(out, @data[pos..next_pos]);
+                },
+                false -> {
+                    match eol > pos {
+                        true -> { _ = |db|::extend_bytes_in_place(seq, @data[pos..eol]); },
+                        false -> {}
+                    };
+                }
+            };
+            process_input(data, next_pos, seq, out, lut)
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    blocks?
+    reaches |streams|::StandardInput + |streams|::StandardOutput + |vm|::OsPageMemory {
+    mutable lut: [u8; 256];
+    init_comp(@mutable lut[..], 0u64);
+
+    match |db|::allocate::<u8>(65536u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as in_buf } -> {
+            mutable input: |db|::DynamicBuffer<u8> = move in_buf;
+            blocks? read_all_stdin(@mutable input);
+            let in_len: u64 = |db|::len::<u8>(@input);
+            let out_cap: u64 = match in_len > 65536u64 { true -> in_len +% 4096u64, false -> 65536u64 };
+            match |db|::allocate::<u8>(out_cap) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move input); },
+                |db|::CreateOutcome::Ok { buffer as seq_buf } -> {
+                    mutable seq: |db|::DynamicBuffer<u8> = move seq_buf;
+                    match |db|::allocate::<u8>(out_cap) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<u8>(move seq);
+                            |db|::release::<u8>(move input);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as out_buf } -> {
+                            mutable out: |db|::DynamicBuffer<u8> = move out_buf;
+                            process_input(|db|::as_slice::<u8>(@input), 0u64, @mutable seq, @mutable out, @lut[..]);
+                            let res: @[u8] = |db|::as_slice::<u8>(@out);
+                            match res.length > 0u64 {
+                                true -> { _ = |console|::Console::write_stdout_bytes(res); },
+                                false -> {}
+                            };
+                            |db|::release::<u8>(move out);
+                            |db|::release::<u8>(move seq);
+                            |db|::release::<u8>(move input);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

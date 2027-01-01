@@ -1,0 +1,299 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+const NONE: u32 = 0xFFFFFFFFu32;
+
+data Node [copy] {
+    left: u32;
+    right: u32;
+}
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine append_u64(out: @mutable |db|::DynamicBuffer<u8>, val: u64)
+    reaches |vm|::OsPageMemory {
+    transition val == 0u64 {
+        true -> { _ = |db|::push_in_place::<u8>(out, 48u8); },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            emit_rev(out, @tmp[..], cnt);
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, pos: u64) -> u64
+        requires tmp.length == 24u64 && pos <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - pos
+        reaches none {
+        transition v == 0u64 || pos == 24u64 {
+            true -> pos,
+            false -> {
+                tmp[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, pos + 1u64)
+            }
+        }
+    }
+
+    machine emit_rev(out: @mutable |db|::DynamicBuffer<u8>, tmp: @[u8], rem: u64)
+        requires rem <= tmp.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let idx: u64 = rem - 1u64;
+                _ = |db|::push_in_place::<u8>(out, tmp[idx]);
+                emit_rev(out, tmp, idx)
+            }
+        }
+    }
+}
+
+// Fast contiguous heap-indexed tree construction + fixed stack traversal (zero push_in_place).
+machine build_and_check_slice(nodes: @mutable [Node], total: u64, internal: u64) -> u64
+    requires nodes.length == total && internal <= total
+    reaches none {
+    fill_internal(nodes, 0u64, internal, total);
+    fill_leaves(nodes, internal, total);
+    check_stack(@nodes[..], total)
+
+    machine fill_internal(nodes: @mutable [Node], i: u64, limit: u64, total: u64)
+        requires nodes.length == total && limit <= total && i <= limit
+        terminates by limit - i
+        reaches none {
+        transition i < limit {
+            false -> {},
+            true -> {
+                let l: u32 = |numeric|::narrow_u64_to_u32_wrapping((i <<% 1u64) +% 1u64);
+                let r: u32 = |numeric|::narrow_u64_to_u32_wrapping((i <<% 1u64) +% 2u64);
+                nodes[i] = Node { left: l, right: r };
+                fill_internal(nodes, i + 1u64, limit, total)
+            }
+        }
+    }
+
+    machine fill_leaves(nodes: @mutable [Node], i: u64, total: u64)
+        requires nodes.length == total && i <= total
+        terminates by total - i
+        reaches none {
+        transition i < total {
+            false -> {},
+            true -> {
+                nodes[i] = Node { left: NONE, right: NONE };
+                fill_leaves(nodes, i + 1u64, total)
+            }
+        }
+    }
+}
+
+machine check_stack(nodes: @[Node], total: u64) -> u64
+    requires nodes.length == total
+    reaches none {
+    transition total == 0u64 {
+        true -> 0u64,
+        false -> {
+            mutable stk: [u32; 64];
+            stk[0] = 0u32;
+            walk(nodes, @mutable stk[..], 1u64, 0u64, total)
+        }
+    }
+
+    machine walk(nodes: @[Node], stk: @mutable [u32], sp: u64, acc: u64, fuel: u64) -> u64
+        requires stk.length == 64u64 && sp <= 64u64
+        terminates by fuel
+        reaches none {
+        transition sp == 0u64 || fuel == 0u64 {
+            true -> acc,
+            false -> {
+                let nsp: u64 = sp - 1u64;
+                let idx: u64 = |numeric|::widen_u32_to_u64(stk[nsp]);
+                transition idx < nodes.length {
+                    false -> walk(nodes, stk, nsp, acc, fuel - 1u64),
+                    true -> {
+                        let nd: Node = nodes[idx];
+                        transition nd.left == NONE {
+                            true -> walk(nodes, stk, nsp, acc +% 1u64, fuel - 1u64),
+                            false -> {
+                                transition nsp + 1u64 < 64u64 {
+                                    true -> {
+                                        stk[nsp] = nd.right;
+                                        stk[nsp + 1u64] = nd.left;
+                                        walk(nodes, stk, nsp + 2u64, acc +% 1u64, fuel - 1u64)
+                                    },
+                                    false -> walk(nodes, stk, nsp, acc +% 1u64, fuel - 1u64)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+machine build_only(pool: @mutable |db|::DynamicBuffer<Node>, depth: u64) -> u64
+    reaches |vm|::OsPageMemory {
+    let leaves: u64 = 1u64 <<% depth;
+    let total: u64 = (leaves <<% 1u64) -% 1u64;
+    let internal: u64 = leaves -% 1u64;
+    let ok: bool8 = |db|::resize_zeroed_in_place::<Node>(pool, total);
+    transition ok && internal <= total {
+        false -> 0u64,
+        true -> {
+            let s: @mutable [Node] = |db|::as_mut_slice::<Node>(pool);
+            transition s.length == total {
+                true -> build_and_check_slice(s, total, internal),
+                false -> 0u64
+            }
+        }
+    }
+}
+
+machine run_iters(pool: @mutable |db|::DynamicBuffer<Node>, depth: u64, rem: u64, acc: u64) -> u64
+    terminates by rem
+    reaches |vm|::OsPageMemory {
+    let leaves: u64 = 1u64 <<% depth;
+    let total: u64 = (leaves <<% 1u64) -% 1u64;
+    let internal: u64 = leaves -% 1u64;
+    let ok: bool8 = |db|::resize_zeroed_in_place::<Node>(pool, total);
+    transition ok && internal <= total {
+        false -> acc,
+        true -> {
+            let s: @mutable [Node] = |db|::as_mut_slice::<Node>(pool);
+            transition s.length == total {
+                false -> acc,
+                true -> loop_slice(s, total, internal, rem, acc)
+            }
+        }
+    }
+
+    machine loop_slice(s: @mutable [Node], total: u64, internal: u64, rem: u64, acc: u64) -> u64
+        requires s.length == total && internal <= total
+        terminates by rem
+        reaches none {
+        transition rem == 0u64 {
+            true -> acc,
+            false -> {
+                let c: u64 = build_and_check_slice(s, total, internal);
+                loop_slice(s, total, internal, rem - 1u64, acc +% c)
+            }
+        }
+    }
+}
+
+machine depth_loop(
+    pool: @mutable |db|::DynamicBuffer<Node>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    depth: u64,
+    max_depth: u64,
+    min_depth: u64
+)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    transition depth > max_depth {
+        true -> {},
+        false -> {
+            let iters: u64 = 1u64 <<% ((max_depth - depth) +% min_depth);
+            let chk: u64 = run_iters(pool, depth, iters, 0u64);
+            append_u64(out, iters);
+            _ = |db|::extend_bytes_in_place(out, "\t trees of depth ");
+            append_u64(out, depth);
+            _ = |db|::extend_bytes_in_place(out, "\t check: ");
+            append_u64(out, chk);
+            _ = |db|::push_in_place::<u8>(out, 10u8);
+            depth_loop(pool, out, depth +% 2u64, max_depth, min_depth)
+        }
+    }
+}
+
+machine run_bt(
+    pool: @mutable |db|::DynamicBuffer<Node>,
+    long_pool: @mutable |db|::DynamicBuffer<Node>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    n: u64
+)
+    terminates?
+    reaches |streams|::StandardOutput + |vm|::OsPageMemory {
+    let min_depth: u64 = 4u64;
+    let max_depth: u64 = match n > 6u64 { true -> n, false -> 6u64 };
+    let stretch_depth: u64 = max_depth +% 1u64;
+    let schk: u64 = build_only(pool, stretch_depth);
+    _ = |db|::extend_bytes_in_place(out, "stretch tree of depth ");
+    append_u64(out, stretch_depth);
+    _ = |db|::extend_bytes_in_place(out, "\t check: ");
+    append_u64(out, schk);
+    _ = |db|::push_in_place::<u8>(out, 10u8);
+
+    _ = build_only(long_pool, max_depth);
+    depth_loop(pool, out, min_depth, max_depth, min_depth);
+    let ls: @[Node] = |db|::as_slice::<Node>(@($long_pool));
+    let lchk: u64 = check_stack(ls, ls.length);
+    _ = |db|::extend_bytes_in_place(out, "long lived tree of depth ");
+    append_u64(out, max_depth);
+    _ = |db|::extend_bytes_in_place(out, "\t check: ");
+    append_u64(out, lchk);
+    _ = |db|::push_in_place::<u8>(out, 10u8);
+    _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@($out)));
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = read_arg_u64(10u64);
+    match |db|::allocate::<Node>(4096u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as p_buf } -> {
+            mutable pool: |db|::DynamicBuffer<Node> = move p_buf;
+            match |db|::allocate::<Node>(4096u64) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<Node>(move pool); },
+                |db|::CreateOutcome::Ok { buffer as l_buf } -> {
+                    mutable long_pool: |db|::DynamicBuffer<Node> = move l_buf;
+                    match |db|::allocate::<u8>(4096u64) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<Node>(move long_pool);
+                            |db|::release::<Node>(move pool);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as o_buf } -> {
+                            mutable out: |db|::DynamicBuffer<u8> = move o_buf;
+                            run_bt(@mutable pool, @mutable long_pool, @mutable out, n);
+                            |db|::release::<u8>(move out);
+                            |db|::release::<Node>(move long_pool);
+                            |db|::release::<Node>(move pool);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

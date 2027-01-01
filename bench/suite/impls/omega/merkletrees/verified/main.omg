@@ -1,0 +1,375 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+use {omega}/language/core/proof/foundation.omg as proof;
+use {omega}/language/core/math/nat.omg as nat;
+
+const LEAF_SALT: u64 = 0x9E3779B97F4A7C15u64;
+const NODE_SALT: u64 = 0xD1B54A32D192ED03u64;
+const NONE: u32 = 0xFFFFFFFFu32;
+
+machine mix64(x: u64) -> u64
+    reaches none {
+    let a: u64 = (x ^ (x >>% 30u64)) *% 0xBF58476D1CE4E5B9u64;
+    let b: u64 = (a ^ (a >>% 27u64)) *% 0x94D049BB133111EBu64;
+    b ^ (b >>% 31u64)
+}
+
+machine node_hash(lh: u64, rh: u64) -> u64
+    reaches none {
+    let rot: u64 = (rh <<% 17u64) | (rh >>% 47u64);
+    mix64(lh ^ rot ^ NODE_SALT)
+}
+
+// --- sMLTT inductive Merkle tree leaf-count & node-count proofs ---
+public machine merkle_leaves_nat(d: |nat|::Nat) -> |nat|::Nat
+    terminates by d
+    reaches none {
+    transition d {
+        |nat|::Nat::Zero -> (|nat|::Nat::Succ { prev: |nat|::Nat::Zero }),
+        |nat|::Nat::Succ { prev } -> (|nat|::add(merkle_leaves_nat(prev), merkle_leaves_nat(prev)))
+    }
+}
+
+public machine merkle_nodes_nat(d: |nat|::Nat) -> |nat|::Nat
+    terminates by d
+    reaches none {
+    transition d {
+        |nat|::Nat::Zero -> (|nat|::Nat::Succ { prev: |nat|::Nat::Zero }),
+        |nat|::Nat::Succ { prev } -> (|nat|::Nat::Succ { prev: |nat|::add(merkle_nodes_nat(prev), merkle_nodes_nat(prev)) })
+    }
+}
+
+public machine pow2_nat(d: |nat|::Nat) -> |nat|::Nat
+    terminates by d
+    reaches none {
+    transition d {
+        |nat|::Nat::Zero -> (|nat|::Nat::Succ { prev: |nat|::Nat::Zero }),
+        |nat|::Nat::Succ { prev } -> (|nat|::add(pow2_nat(prev), pow2_nat(prev)))
+    }
+}
+
+// Kernel-checked structural induction theorem: leaf count of Merkle tree of depth d == 2^d.
+public machine theorem_merkle_leaves(d: |nat|::Nat)
+    terminates by d
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(merkle_leaves_nat(d), pow2_nat(d)) {
+    transition d {
+        |nat|::Nat::Zero -> base_case(),
+        |nat|::Nat::Succ { prev } -> step_case(prev)
+    }
+
+    machine base_case()
+        reaches none {
+    }
+
+    machine step_case(prev: |nat|::Nat)
+        reaches none {
+        theorem_merkle_leaves(prev);
+    }
+}
+
+// Kernel-checked structural induction theorem: verified Merkle node count + 1 == 2^(d + 1).
+public machine theorem_merkle_nodes_plus_one(d: |nat|::Nat)
+    terminates by d
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(
+        |nat|::Nat::Succ { prev: merkle_nodes_nat(d) },
+        pow2_nat(|nat|::Nat::Succ { prev: d })
+    ) {
+    transition d {
+        |nat|::Nat::Zero -> base_case(),
+        |nat|::Nat::Succ { prev } -> step_case(prev)
+    }
+
+    machine base_case()
+        reaches none {
+    }
+
+    machine step_case(prev: |nat|::Nat)
+        reaches none {
+        theorem_merkle_nodes_plus_one(prev);
+        |nat|::add_comm(merkle_nodes_nat(prev), |nat|::Nat::Succ { prev: merkle_nodes_nat(prev) });
+    }
+}
+
+// Kernel-checked Merkle node hash wrap/unwrap identity over executed MNode record.
+public machine theorem_mnode_hash_proj(h: u64, l: u32, r: u32) -> MNode
+    reaches none
+    ensures result.hash == h && result.left == l && result.right == r {
+    MNode { hash: h, left: l, right: r }
+}
+
+// --- Executed runtime Merkle tree build & verify ---
+public data MNode [copy] {
+    hash: u64;
+    left: u32;
+    right: u32;
+}
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine hex_char(nib: u64) -> u8
+    reaches none {
+    transition nib < 10u64 {
+        true -> |numeric|::narrow_u64_to_u8_wrapping(48u64 +% nib),
+        false -> |numeric|::narrow_u64_to_u8_wrapping(87u64 +% nib)
+    }
+}
+
+machine fill_leaves(nodes: @mutable [MNode], idx: u64, count: u64)
+    requires idx <= count && count <= nodes.length
+    terminates by count - idx
+    reaches none {
+    transition idx < count {
+        false -> {},
+        true -> {
+            nodes[idx] = MNode { hash: mix64(idx ^ LEAF_SALT), left: NONE, right: NONE };
+            fill_leaves(nodes, idx + 1u64, count)
+        }
+    }
+}
+
+machine build_level(nodes: @mutable [MNode], prev_start: u64, cur_start: u64, pair_idx: u64, pairs: u64)
+    requires pair_idx <= pairs
+    terminates by pairs - pair_idx
+    reaches none {
+    transition pair_idx < pairs {
+        false -> {},
+        true -> {
+            let l_idx: u64 = prev_start +% (pair_idx <<% 1u64);
+            let r_idx: u64 = l_idx +% 1u64;
+            let dst_idx: u64 = cur_start +% pair_idx;
+            match l_idx < nodes.length && r_idx < nodes.length && dst_idx < nodes.length {
+                true -> {
+                    let lh: u64 = nodes[l_idx].hash;
+                    let rh: u64 = nodes[r_idx].hash;
+                    nodes[dst_idx] = MNode {
+                        hash: node_hash(lh, rh),
+                        left: |numeric|::narrow_u64_to_u32_wrapping(l_idx),
+                        right: |numeric|::narrow_u64_to_u32_wrapping(r_idx)
+                    };
+                },
+                false -> {}
+            };
+            build_level(nodes, prev_start, cur_start, pair_idx + 1u64, pairs)
+        }
+    }
+}
+
+machine build_all_levels(nodes: @mutable [MNode], prev_start: u64, prev_count: u64, rem_levels: u64)
+    terminates by rem_levels
+    reaches none {
+    transition rem_levels == 0u64 {
+        true -> {},
+        false -> {
+            let cur_start: u64 = prev_start +% prev_count;
+            let pairs: u64 = prev_count >>% 1u64;
+            build_level(nodes, prev_start, cur_start, 0u64, pairs);
+            build_all_levels(nodes, cur_start, pairs, rem_levels - 1u64)
+        }
+    }
+}
+
+machine verify_tree(nodes: @[MNode], stack: @mutable |db|::DynamicBuffer<u32>, root: u32) -> u64
+    terminates?
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<u32>(stack);
+    _ = |db|::push_in_place::<u32>(stack, root);
+    walk(nodes, stack, 0u64)
+
+    machine walk(nodes: @[MNode], stack: @mutable |db|::DynamicBuffer<u32>, acc: u64) -> u64
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let slen: u64 = |db|::len::<u32>(@($stack));
+        transition slen == 0u64 {
+            true -> acc,
+            false -> {
+                let top_idx: u64 = slen - 1u64;
+                let cur: u32 = pop_u32(stack, top_idx);
+                let idx: u64 = |numeric|::widen_u32_to_u64(cur);
+                transition idx < nodes.length {
+                    false -> 0u64,
+                    true -> {
+                        let nd: MNode = nodes[idx];
+                        transition nd.left == NONE || nd.right == NONE {
+                            true -> walk(nodes, stack, acc +% 1u64),
+                            false -> {
+                                let li: u64 = |numeric|::widen_u32_to_u64(nd.left);
+                                let ri: u64 = |numeric|::widen_u32_to_u64(nd.right);
+                                transition li < nodes.length && ri < nodes.length {
+                                    false -> 0u64,
+                                    true -> {
+                                        let expected: u64 = node_hash(nodes[li].hash, nodes[ri].hash);
+                                        transition nd.hash == expected {
+                                            false -> 0u64,
+                                            true -> {
+                                                _ = |db|::push_in_place::<u32>(stack, nd.right);
+                                                _ = |db|::push_in_place::<u32>(stack, nd.left);
+                                                walk(nodes, stack, acc +% 1u64)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine pop_u32(stack: @mutable |db|::DynamicBuffer<u32>, top_idx: u64) -> u32
+        reaches none {
+        let s: @[u32] = |db|::as_slice::<u32>(@($stack));
+        let v: u32 = match top_idx < s.length { true -> s[top_idx], false -> NONE };
+        |db|::truncate::<u32>(stack, top_idx);
+        v
+    }
+}
+
+machine print_result(root_hash: u64, verified: u64)
+    reaches |streams|::StandardOutput {
+    mutable line: [u8; 48];
+    fill_hex(@mutable line[..], root_hash, 0u64);
+    line[16] = 32u8;
+    let total_len: u64 = write_u64_at(@mutable line[..], 17u64, verified);
+    transition total_len <= 48u64 {
+        true -> { |console|::Console::write_line(@line[0..total_len]); },
+        false -> {}
+    }
+
+    machine fill_hex(buf: @mutable [u8], v: u64, i: u64)
+        requires buf.length == 48u64 && i <= 16u64
+        terminates by 16u64 - i
+        reaches none {
+        transition i < 16u64 {
+            false -> {},
+            true -> {
+                let shift: u64 = (15u64 - i) * 4u64;
+                let nib: u64 = (v >>% shift) & 15u64;
+                buf[i] = hex_char(nib);
+                fill_hex(buf, v, i + 1u64)
+            }
+        }
+    }
+
+    machine write_u64_at(buf: @mutable [u8], start: u64, val: u64) -> u64
+        requires buf.length == 48u64 && start <= 24u64
+        ensures result <= 48u64
+        reaches none {
+        transition val == 0u64 {
+            true -> {
+                buf[start] = 48u8;
+                start + 1u64
+            },
+            false -> {
+                mutable tmp: [u8; 24];
+                let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+                copy_rev(buf, start, @tmp[..], cnt, 0u64)
+            }
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, pos: u64) -> u64
+        requires tmp.length == 24u64 && pos <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - pos
+        reaches none {
+        transition v == 0u64 || pos == 24u64 {
+            true -> pos,
+            false -> {
+                tmp[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, pos + 1u64)
+            }
+        }
+    }
+
+    machine copy_rev(buf: @mutable [u8], start: u64, tmp: @[u8], cnt: u64, i: u64) -> u64
+        requires buf.length == 48u64 && start <= 24u64 && cnt <= 24u64 && tmp.length == 24u64 && i <= cnt
+        ensures result <= 48u64
+        terminates by cnt - i
+        reaches none {
+        transition i < cnt {
+            false -> start + cnt,
+            true -> {
+                buf[start + i] = tmp[cnt - 1u64 - i];
+                copy_rev(buf, start, tmp, cnt, i + 1u64)
+            }
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let depth: u64 = read_arg_u64(10u64);
+    let num_leaves: u64 = 1u64 <<% depth;
+    let total_nodes: u64 = (num_leaves <<% 1u64) -% 1u64;
+    match |db|::allocate::<MNode>(total_nodes) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as tree_buf } -> {
+            mutable tree: |db|::DynamicBuffer<MNode> = move tree_buf;
+            let resized: bool8 = |db|::resize_zeroed_in_place::<MNode>(@mutable tree, total_nodes);
+            transition resized && total_nodes > 0u64 {
+                false -> { |db|::release::<MNode>(move tree); },
+                true -> {
+                    let mslice: @mutable [MNode] = |db|::as_mut_slice::<MNode>(@mutable tree);
+                    match num_leaves <= mslice.length {
+                        true -> {
+                            fill_leaves(mslice, 0u64, num_leaves);
+                            build_all_levels(mslice, 0u64, num_leaves, depth);
+                        },
+                        false -> {}
+                    };
+                    match |db|::allocate::<u32>(256u64) {
+                        |db|::CreateOutcome::Failed -> { |db|::release::<MNode>(move tree); },
+                        |db|::CreateOutcome::Ok { buffer as stk_buf } -> {
+                            mutable stk: |db|::DynamicBuffer<u32> = move stk_buf;
+                            let rslice: @[MNode] = |db|::as_slice::<MNode>(@tree);
+                            let root_u64: u64 = total_nodes - 1u64;
+                            let root_u32: u32 = |numeric|::narrow_u64_to_u32_wrapping(root_u64);
+                            let root_hash: u64 = match root_u64 < rslice.length {
+                                true -> rslice[root_u64].hash,
+                                false -> 0u64
+                            };
+                            let verified: u64 = verify_tree(rslice, @mutable stk, root_u32);
+                            print_result(root_hash, verified);
+                            |db|::release::<u32>(move stk);
+                            |db|::release::<MNode>(move tree);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

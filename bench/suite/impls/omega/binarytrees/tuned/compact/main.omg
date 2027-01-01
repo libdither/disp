@@ -1,0 +1,128 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as sa;
+use {omega}/language/core/numeric/numeric_conversion.omg as nc;
+
+machine p64(b: @[u8], i: u64, a: u64) -> u64 requires i <= b.length terminates by b.length - i reaches none {
+    transition i < b.length { false -> a, true -> { let c: u8 = b[i]; transition c >= 48u8 && c <= 57u8 { true -> p64(b, i + 1u64, a *% 10u64 +% |nc|::widen_u8_to_u64(c - 48u8)), false -> a } } }
+}
+machine arg(d: u64) -> u64 reaches |sa|::ProcessArguments {
+    mutable b: [u8; 32];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable b[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 32u64 { true -> p64(@b[0..length], 0u64, 0u64), false -> d },
+        _ -> d
+    }
+}
+machine pu(o: @mutable [u8], p: u64, v: u64) -> u64 requires p <= o.length ensures result <= o.length reaches none {
+    transition v == 0u64 {
+        true -> { transition p < o.length { true -> { o[p] = 48u8; p + 1u64 }, false -> p } },
+        false -> { mutable t: [u8; 24]; let k: u64 = fr(@mutable t[..], v, 0u64); cr(o, p, @t[..], k, 0u64) }
+    }
+    machine fr(t: @mutable [u8], v: u64, k: u64) -> u64 requires t.length == 24u64 && k <= 24u64 ensures result <= 24u64 terminates by 24u64 - k reaches none {
+        transition v == 0u64 || k == 24u64 { true -> k, false -> { t[k] = |nc|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64)); fr(t, v / 10u64, k + 1u64) } }
+    }
+    machine cr(o: @mutable [u8], p: u64, t: @[u8], k: u64, i: u64) -> u64 requires p <= o.length && t.length == 24u64 && k <= 24u64 && i <= k ensures result <= o.length terminates by k - i reaches none {
+        transition i < k { false -> p, true -> { transition p < o.length { true -> { o[p] = t[k - 1u64 - i]; cr(o, p + 1u64, t, k, i + 1u64) }, false -> p } } }
+    }
+}
+machine ps(o: @mutable [u8], p: u64, s: @[u8], i: u64) -> u64 requires p <= o.length && i <= s.length ensures result <= o.length terminates by s.length - i reaches none {
+    transition i < s.length { false -> p, true -> { transition p < o.length { true -> { o[p] = s[i]; ps(o, p + 1u64, s, i + 1u64) }, false -> p } } }
+}
+machine mk(a: @mutable [u8], i: u64, n: u64) requires n <= a.length && i <= n terminates by n - i reaches none {
+    transition i < n { false -> {}, true -> { a[i] = 1u8; mk(a, i + 1u64, n) } }
+}
+machine ck(a: @[u8], n: u64) -> u64 requires n <= a.length terminates? reaches none {
+    mutable st: [u64; 64];
+    transition n == 0u64 { true -> 0u64, false -> { st[0] = 0u64; wk(a, n, @mutable st[..], 1u64, 0u64) } }
+    machine wk(a: @[u8], n: u64, st: @mutable [u64], sp: u64, acc: u64) -> u64 requires n <= a.length && st.length == 64u64 && sp <= 64u64 terminates? reaches none {
+        transition sp == 0u64 {
+            true -> acc,
+            false -> {
+                let i: u64 = st[sp - 1u64];
+                let sp1: u64 = sp - 1u64;
+                let v: u64 = match i < n { true -> |nc|::widen_u8_to_u64(a[i]), false -> 0u64 };
+                let l: u64 = i *% 2u64 +% 1u64;
+                let r: u64 = l +% 1u64;
+                transition r < n && sp1 + 2u64 <= 64u64 {
+                    true -> { st[sp1] = r; st[sp1 + 1u64] = l; wk(a, n, st, sp1 + 2u64, acc +% v) },
+                    false -> wk(a, n, st, sp1, acc +% v)
+                }
+            }
+        }
+    }
+}
+machine iters(a: @mutable [u8], n: u64, r: u64, s: u64) -> u64 requires n <= a.length terminates? reaches none {
+    transition r == 0u64 { true -> s, false -> { mk(a, 0u64, n); iters(a, n, r - 1u64, s +% ck(@a[..], n)) } }
+}
+machine dl(a: @mutable [u8], o: @mutable [u8], p: u64, d: u64, mx: u64) -> u64 requires p <= o.length ensures result <= o.length terminates? reaches none {
+    transition d > mx {
+        true -> p,
+        false -> {
+            let it: u64 = 1u64 <<% ((mx - d) +% 4u64);
+            let nn: u64 = (1u64 <<% (d +% 1u64)) -% 1u64;
+            let chk: u64 = match nn <= a.length { true -> iters(a, nn, it, 0u64), false -> 0u64 };
+            let p1: u64 = pu(o, p, it);
+            let p2: u64 = ps(o, p1, "\t trees of depth ", 0u64);
+            let p3: u64 = pu(o, p2, d);
+            let p4: u64 = ps(o, p3, "\t check: ", 0u64);
+            let p5: u64 = pu(o, p4, chk);
+            let p6: u64 = ps(o, p5, "\n", 0u64);
+            dl(a, o, p6, d +% 2u64, mx)
+        }
+    }
+}
+machine run(pb: @mutable |db|::DynamicBuffer<u8>, lb: @mutable |db|::DynamicBuffer<u8>, mx: u64) terminates? reaches |sa|::StandardOutput + |vm|::OsPageMemory {
+    let sd: u64 = mx +% 1u64;
+    let sn: u64 = (1u64 <<% (sd +% 1u64)) -% 1u64;
+    let ln: u64 = (1u64 <<% (mx +% 1u64)) -% 1u64;
+    let ok1: bool8 = |db|::resize_zeroed_in_place::<u8>(pb, sn);
+    let ok2: bool8 = |db|::resize_zeroed_in_place::<u8>(lb, ln);
+    transition ok1 && ok2 {
+        false -> {},
+        true -> {
+            let a: @mutable [u8] = |db|::as_mut_slice::<u8>(pb);
+            let l: @mutable [u8] = |db|::as_mut_slice::<u8>(lb);
+            transition a.length == sn && l.length == ln {
+                false -> {},
+                true -> {
+                    mutable o: [u8; 4096];
+                    mk(a, 0u64, sn);
+                    let p1: u64 = ps(@mutable o[..], 0u64, "stretch tree of depth ", 0u64);
+                    let p2: u64 = pu(@mutable o[..], p1, sd);
+                    let p3: u64 = ps(@mutable o[..], p2, "\t check: ", 0u64);
+                    let p4: u64 = pu(@mutable o[..], p3, ck(@a[..], sn));
+                    let p5: u64 = ps(@mutable o[..], p4, "\n", 0u64);
+                    mk(l, 0u64, ln);
+                    let p6: u64 = dl(a, @mutable o[..], p5, 4u64, mx);
+                    let p7: u64 = ps(@mutable o[..], p6, "long lived tree of depth ", 0u64);
+                    let p8: u64 = pu(@mutable o[..], p7, mx);
+                    let p9: u64 = ps(@mutable o[..], p8, "\t check: ", 0u64);
+                    let p10: u64 = pu(@mutable o[..], p9, ck(@l[..], ln));
+                    let p11: u64 = ps(@mutable o[..], p10, "\n", 0u64);
+                    transition p11 <= 4096u64 { true -> { _ = |console|::Console::write_stdout_bytes(@o[0..p11]); }, false -> {} }
+                }
+            }
+        }
+    }
+}
+public machine main() terminates? reaches |sa|::StandardOutput + |sa|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = arg(10u64);
+    let mx: u64 = match n > 6u64 { true -> n, false -> 6u64 };
+    match |db|::allocate::<u8>(128u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as b1 } -> {
+            mutable pb: |db|::DynamicBuffer<u8> = move b1;
+            match |db|::allocate::<u8>(128u64) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move pb); },
+                |db|::CreateOutcome::Ok { buffer as b2 } -> {
+                    mutable lb: |db|::DynamicBuffer<u8> = move b2;
+                    run(@mutable pb, @mutable lb, mx);
+                    |db|::release::<u8>(move lb);
+                    |db|::release::<u8>(move pb);
+                }
+            }
+        }
+    }
+}

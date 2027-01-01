@@ -1,0 +1,81 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as sa;
+use {omega}/language/core/numeric/numeric_conversion.omg as nc;
+
+data Res [copy] { ck: i64; mx: u64; }
+machine p64(b: @[u8], i: u64, a: u64) -> u64 requires i <= b.length terminates by b.length - i reaches none {
+    transition i < b.length { false -> a, true -> { let c: u8 = b[i]; transition c >= 48u8 && c <= 57u8 { true -> p64(b, i + 1u64, a *% 10u64 +% |nc|::widen_u8_to_u64(c - 48u8)), false -> a } } }
+}
+machine arg(d: u64) -> u64 reaches |sa|::ProcessArguments {
+    mutable b: [u8; 32];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable b[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 32u64 { true -> p64(@b[0..length], 0u64, 0u64), false -> d },
+        _ -> d
+    }
+}
+machine ini(p: @mutable [u64], c: @mutable [u64], i: u64, n: u64) requires p.length == 32u64 && c.length == 32u64 && n <= 32u64 && i <= n terminates by n - i reaches none {
+    transition i < n { false -> {}, true -> { p[i] = i; c[i] = i + 1u64; ini(p, c, i + 1u64, n) } }
+}
+machine cpy(s: @[u64], d: @mutable [u64], i: u64, n: u64) requires s.length == 32u64 && d.length == 32u64 && n <= 32u64 && i <= n terminates by n - i reaches none {
+    transition i < n { false -> {}, true -> { d[i] = s[i]; cpy(s, d, i + 1u64, n) } }
+}
+machine rev(p: @mutable [u64], l: u64, h: u64) requires p.length == 32u64 && h < 32u64 terminates? reaches none {
+    transition l < h && l < 32u64 { false -> {}, true -> { let t: u64 = p[l]; p[l] = p[h]; p[h] = t; rev(p, l + 1u64, h - 1u64) } }
+}
+machine flp(p: @mutable [u64], k: u64, f: u64) -> u64 requires p.length == 32u64 terminates? reaches none {
+    transition k == 0u64 || k >= 32u64 { true -> f, false -> { rev(p, 0u64, k); flp(p, p[0], f +% 1u64) } }
+}
+machine rot(p: @mutable [u64], i: u64, r: u64) requires p.length == 32u64 && r < 32u64 && i <= r terminates by r - i reaches none {
+    transition i < r { false -> {}, true -> { p[i] = p[i + 1u64]; rot(p, i + 1u64, r) } }
+}
+machine adv(p: @mutable [u64], c: @mutable [u64], r: u64, n: u64) -> bool8 requires p.length == 32u64 && c.length == 32u64 && n <= 32u64 && r <= n terminates by n - r reaches none {
+    transition r == n {
+        true -> false,
+        false -> {
+            let t: u64 = p[0]; rot(p, 0u64, r); p[r] = t;
+            let v: u64 = c[r] -% 1u64; c[r] = v;
+            transition v > 0u64 { true -> true, false -> { c[r] = r + 1u64; adv(p, c, r + 1u64, n) } }
+        }
+    }
+}
+machine lp(p1: @mutable [u64], p: @mutable [u64], c: @mutable [u64], n: u64, idx: u64, ck: i64, mx: u64) -> Res requires p1.length == 32u64 && p.length == 32u64 && c.length == 32u64 && n <= 32u64 && n > 1u64 terminates? reaches none {
+    let k: u64 = p1[0];
+    let f: u64 = match k != 0u64 { true -> { cpy(@p1[..], p, 0u64, n); flp(p, k, 0u64) }, false -> 0u64 };
+    let nm: u64 = match f > mx { true -> f, false -> mx };
+    let fi: i64 = |nc|::narrow_u64_to_i64_wrapping(f);
+    let nc1: i64 = match (idx & 1u64) == 0u64 { true -> ck +% fi, false -> ck -% fi };
+    transition adv(p1, c, 1u64, n) { false -> Res { ck: nc1, mx: nm }, true -> lp(p1, p, c, n, idx +% 1u64, nc1, nm) }
+}
+machine pu(o: @mutable [u8], p: u64, v: u64) -> u64 requires p <= o.length ensures result <= o.length reaches none {
+    transition v == 0u64 {
+        true -> { transition p < o.length { true -> { o[p] = 48u8; p + 1u64 }, false -> p } },
+        false -> { mutable t: [u8; 24]; let k: u64 = fr(@mutable t[..], v, 0u64); cr(o, p, @t[..], k, 0u64) }
+    }
+    machine fr(t: @mutable [u8], v: u64, k: u64) -> u64 requires t.length == 24u64 && k <= 24u64 ensures result <= 24u64 terminates by 24u64 - k reaches none {
+        transition v == 0u64 || k == 24u64 { true -> k, false -> { t[k] = |nc|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64)); fr(t, v / 10u64, k + 1u64) } }
+    }
+    machine cr(o: @mutable [u8], p: u64, t: @[u8], k: u64, i: u64) -> u64 requires p <= o.length && t.length == 24u64 && k <= 24u64 && i <= k ensures result <= o.length terminates by k - i reaches none {
+        transition i < k { false -> p, true -> { transition p < o.length { true -> { o[p] = t[k - 1u64 - i]; cr(o, p + 1u64, t, k, i + 1u64) }, false -> p } } }
+    }
+}
+machine ps(o: @mutable [u8], p: u64, s: @[u8], i: u64) -> u64 requires p <= o.length && i <= s.length ensures result <= o.length terminates by s.length - i reaches none {
+    transition i < s.length { false -> p, true -> { transition p < o.length { true -> { o[p] = s[i]; ps(o, p + 1u64, s, i + 1u64) }, false -> p } } }
+}
+public machine main() terminates? reaches |sa|::StandardOutput + |sa|::ProcessArguments {
+    let n: u64 = arg(7u64);
+    let r: Res = match n <= 1u64 || n > 32u64 {
+        true -> Res { ck: 0i64, mx: 0u64 },
+        false -> { mutable p1: [u64; 32]; mutable p: [u64; 32]; mutable c: [u64; 32]; ini(@mutable p1[..], @mutable c[..], 0u64, n); lp(@mutable p1[..], @mutable p[..], @mutable c[..], n, 0u64, 0i64, 0u64) }
+    };
+    mutable o: [u8; 96];
+    let p0: u64 = match r.ck < 0i64 {
+        true -> { o[0] = 45u8; pu(@mutable o[..], 1u64, 0u64 -% |nc|::narrow_i64_to_u64_wrapping(r.ck)) },
+        false -> pu(@mutable o[..], 0u64, |nc|::narrow_i64_to_u64_wrapping(r.ck))
+    };
+    let p1: u64 = ps(@mutable o[..], p0, "\nPfannkuchen(", 0u64);
+    let p2: u64 = pu(@mutable o[..], p1, n);
+    let p3: u64 = ps(@mutable o[..], p2, ") = ", 0u64);
+    let p4: u64 = pu(@mutable o[..], p3, r.mx);
+    transition p4 <= 96u64 { true -> { |console|::Console::write_line(@o[0..p4]); }, false -> {} }
+}

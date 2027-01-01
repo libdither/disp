@@ -1,0 +1,891 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+const FNV_OFFSET: u64 = 0xCBF29CE484222325u64;
+const FNV_PRIME: u64 = 1099511628211u64;
+const NONE: u32 = 0xFFFFFFFFu32;
+
+// AST node kinds: 0=Null, 1=Bool, 2=Int, 3=Str, 4=Arr, 5=Obj
+data JsonNode [copy] {
+    kind: u8;
+    bval: bool8;
+    ival: i64;
+    str_off: u32;
+    str_len: u32;
+    first_child: u32;
+    last_child: u32;
+    next_sibling: u32;
+    key_off: u32;
+    key_len: u32;
+}
+
+data ParseFrame [copy] {
+    node_idx: u32;
+    is_obj: bool8;
+    expect_first: bool8;
+}
+
+data SerFrame [copy] {
+    node_idx: u32;
+    phase: u8; // 0=enter, 1=close_arr, 2=close_obj, 3=comma
+}
+
+data WalkRes [copy] {
+    nodes: u64;
+    int_sum: i64;
+}
+
+data StrSpan [copy] {
+    off: u32;
+    len: u32;
+    next_pos: u64;
+}
+
+data IntScan [copy] {
+    val: i64;
+    next_pos: u64;
+}
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine append_u64(out: @mutable |db|::DynamicBuffer<u8>, val: u64)
+    reaches |vm|::OsPageMemory {
+    transition val == 0u64 {
+        true -> { _ = |db|::push_in_place::<u8>(out, 48u8); },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            emit_rev(out, @tmp[..], cnt);
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, pos: u64) -> u64
+        requires tmp.length == 24u64 && pos <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - pos
+        reaches none {
+        transition v == 0u64 || pos == 24u64 {
+            true -> pos,
+            false -> {
+                tmp[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, pos + 1u64)
+            }
+        }
+    }
+
+    machine emit_rev(out: @mutable |db|::DynamicBuffer<u8>, tmp: @[u8], rem: u64)
+        requires rem <= tmp.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let idx: u64 = rem - 1u64;
+                _ = |db|::push_in_place::<u8>(out, tmp[idx]);
+                emit_rev(out, tmp, idx)
+            }
+        }
+    }
+}
+
+machine append_i64(out: @mutable |db|::DynamicBuffer<u8>, val: i64)
+    reaches |vm|::OsPageMemory {
+    transition val < 0i64 {
+        true -> {
+            _ = |db|::push_in_place::<u8>(out, 45u8);
+            let mag: u64 = 0u64 -% |numeric|::narrow_i64_to_u64_wrapping(val);
+            append_u64(out, mag);
+        },
+        false -> {
+            append_u64(out, |numeric|::narrow_i64_to_u64_wrapping(val));
+        }
+    }
+}
+
+machine generate_json(out: @mutable |db|::DynamicBuffer<u8>, n: u64)
+    reaches |vm|::OsPageMemory {
+    _ = |db|::extend_bytes_in_place(out, "{\"items\":[");
+    emit_items(out, 0u64, n);
+    _ = |db|::extend_bytes_in_place(out, "],\"count\":");
+    append_u64(out, n);
+    _ = |db|::push_in_place::<u8>(out, 125u8);
+
+    machine emit_items(out: @mutable |db|::DynamicBuffer<u8>, i: u64, n: u64)
+        requires i <= n
+        terminates by n - i
+        reaches |vm|::OsPageMemory {
+        transition i < n {
+            false -> {},
+            true -> {
+                match i > 0u64 {
+                    true -> { _ = |db|::push_in_place::<u8>(out, 44u8); },
+                    false -> {}
+                };
+                _ = |db|::extend_bytes_in_place(out, "{\"id\":");
+                append_u64(out, i);
+                match (i % 2u64) == 0u64 {
+                    true -> { _ = |db|::extend_bytes_in_place(out, ",\"active\":true,\"name\":\"item_"); },
+                    false -> { _ = |db|::extend_bytes_in_place(out, ",\"active\":false,\"name\":\"item_"); }
+                };
+                append_u64(out, i);
+                _ = |db|::extend_bytes_in_place(out, "\",\"tags\":[");
+                append_u64(out, i % 7u64);
+                _ = |db|::push_in_place::<u8>(out, 44u8);
+                append_u64(out, (i +% 1u64) % 7u64);
+                _ = |db|::push_in_place::<u8>(out, 44u8);
+                append_u64(out, (i +% 2u64) % 7u64);
+                _ = |db|::extend_bytes_in_place(out, "],\"meta\":{\"score\":");
+                let score: u64 = (i *% 37u64 +% 11u64) % 10000u64;
+                append_u64(out, score);
+                _ = |db|::extend_bytes_in_place(out, ",\"opt\":");
+                match (i % 5u64) == 0u64 {
+                    true -> { _ = |db|::extend_bytes_in_place(out, "null}}"); },
+                    false -> {
+                        let opt: u64 = (i *% 17u64 +% 3u64) % 1000u64;
+                        append_u64(out, opt);
+                        _ = |db|::extend_bytes_in_place(out, "}}");
+                    }
+                };
+                emit_items(out, i + 1u64, n)
+            }
+        }
+    }
+}
+
+machine skip_ws(raw: @[u8], pos: u64) -> u64
+    requires pos <= raw.length
+    ensures result >= pos && result <= raw.length
+    terminates by raw.length - pos
+    reaches none {
+    transition pos < raw.length {
+        false -> pos,
+        true -> {
+            let b: u8 = raw[pos];
+            transition b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+                true -> skip_ws(raw, pos + 1u64),
+                false -> pos
+            }
+        }
+    }
+}
+
+machine scan_string(raw: @[u8], pos: u64) -> StrSpan
+    requires pos <= raw.length
+    reaches none {
+    transition pos < raw.length && raw[pos] == 34u8 {
+        false -> StrSpan { off: 0u32, len: 0u32, next_pos: pos },
+        true -> {
+            let start: u64 = pos + 1u64;
+            let end_p: u64 = find_quote(raw, start);
+            let np: u64 = match end_p < raw.length { true -> end_p + 1u64, false -> end_p };
+            StrSpan {
+                off: |numeric|::narrow_u64_to_u32_wrapping(start),
+                len: |numeric|::narrow_u64_to_u32_wrapping(end_p - start),
+                next_pos: np
+            }
+        }
+    }
+
+    machine find_quote(raw: @[u8], p: u64) -> u64
+        requires p <= raw.length
+        ensures result >= p && result <= raw.length
+        terminates by raw.length - p
+        reaches none {
+        transition p < raw.length {
+            false -> p,
+            true -> {
+                transition raw[p] == 34u8 {
+                    true -> p,
+                    false -> find_quote(raw, p + 1u64)
+                }
+            }
+        }
+    }
+}
+
+machine scan_int(raw: @[u8], pos: u64) -> IntScan
+    requires pos <= raw.length
+    reaches none {
+    let neg: bool8 = pos < raw.length && raw[pos] == 45u8;
+    let start: u64 = match neg { true -> pos + 1u64, false -> pos };
+    let res: IntScan = scan_digits(raw, start, 0u64);
+    let sval: i64 = match neg {
+        true -> 0i64 -% res.val,
+        false -> res.val
+    };
+    IntScan { val: sval, next_pos: res.next_pos }
+
+    machine scan_digits(raw: @[u8], p: u64, acc: u64) -> IntScan
+        requires p <= raw.length
+        terminates by raw.length - p
+        reaches none {
+        transition p < raw.length {
+            false -> IntScan { val: |numeric|::narrow_u64_to_i64_wrapping(acc), next_pos: p },
+            true -> {
+                let b: u8 = raw[p];
+                transition b >= 48u8 && b <= 57u8 {
+                    true -> scan_digits(raw, p + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                    false -> IntScan { val: |numeric|::narrow_u64_to_i64_wrapping(acc), next_pos: p }
+                }
+            }
+        }
+    }
+}
+
+machine attach_child(
+    nodes: @mutable |db|::DynamicBuffer<JsonNode>,
+    parent_idx: u32,
+    child_idx: u32
+)
+    reaches none {
+    let pi: u64 = |numeric|::widen_u32_to_u64(parent_idx);
+    let ns: @mutable [JsonNode] = |db|::as_mut_slice::<JsonNode>(nodes);
+    match pi < ns.length {
+        true -> {
+            let last: u32 = ns[pi].last_child;
+            match last == NONE {
+                true -> {
+                    ns[pi].first_child = child_idx;
+                    ns[pi].last_child = child_idx;
+                },
+                false -> {
+                    let li: u64 = |numeric|::widen_u32_to_u64(last);
+                    match li < ns.length {
+                        true -> { ns[li].next_sibling = child_idx; },
+                        false -> {}
+                    };
+                    ns[pi].last_child = child_idx;
+                }
+            };
+        },
+        false -> {}
+    }
+}
+
+machine pop_pframe(stk: @mutable |db|::DynamicBuffer<ParseFrame>)
+    reaches none {
+    let slen: u64 = |db|::len::<ParseFrame>(@($stk));
+    transition slen > 0u64 {
+        true -> { |db|::truncate::<ParseFrame>(stk, slen - 1u64); },
+        false -> {}
+    }
+}
+
+machine parse_json_ast(
+    raw: @[u8],
+    nodes: @mutable |db|::DynamicBuffer<JsonNode>,
+    stk: @mutable |db|::DynamicBuffer<ParseFrame>
+) -> u32
+    terminates?
+    reaches |vm|::OsPageMemory {
+    let p0: u64 = skip_ws(raw, 0u64);
+    let root: u32 = parse_value_into(raw, p0, NONE, 0u32, 0u32, nodes, stk);
+    root
+
+    machine parse_value_into(
+        raw: @[u8],
+        pos0: u64,
+        parent: u32,
+        koff: u32,
+        klen: u32,
+        nodes: @mutable |db|::DynamicBuffer<JsonNode>,
+        stk: @mutable |db|::DynamicBuffer<ParseFrame>
+    ) -> u32
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let root_idx: u32 = |numeric|::narrow_u64_to_u32_wrapping(|db|::len::<JsonNode>(@($nodes)));
+        let _end_p: u64 = drive(raw, pos0, parent, koff, klen, true, nodes, stk);
+        root_idx
+    }
+
+    machine drive(
+        raw: @[u8],
+        pos0: u64,
+        cur_parent: u32,
+        koff: u32,
+        klen: u32,
+        expect_val: bool8,
+        nodes: @mutable |db|::DynamicBuffer<JsonNode>,
+        stk: @mutable |db|::DynamicBuffer<ParseFrame>
+    ) -> u64
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let pos: u64 = match pos0 <= raw.length { true -> skip_ws(raw, pos0), false -> raw.length };
+        transition expect_val {
+            true -> {
+                transition pos >= raw.length {
+                    true -> pos,
+                    false -> {
+                        let b: u8 = raw[pos];
+                        let nid: u32 = |numeric|::narrow_u64_to_u32_wrapping(|db|::len::<JsonNode>(@($nodes)));
+                        match b {
+                            123u8 -> {
+                                // '{'
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 5u8, bval: false, ival: 0i64,
+                                    str_off: 0u32, str_len: 0u32,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                _ = |db|::push_in_place::<ParseFrame>(stk, ParseFrame { node_idx: nid, is_obj: true, expect_first: true });
+                                drive(raw, pos + 1u64, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            91u8 -> {
+                                // '['
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 4u8, bval: false, ival: 0i64,
+                                    str_off: 0u32, str_len: 0u32,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                _ = |db|::push_in_place::<ParseFrame>(stk, ParseFrame { node_idx: nid, is_obj: false, expect_first: true });
+                                drive(raw, pos + 1u64, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            34u8 -> {
+                                // '"'
+                                let sp: StrSpan = scan_string(raw, pos);
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 3u8, bval: false, ival: 0i64,
+                                    str_off: sp.off, str_len: sp.len,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                drive(raw, sp.next_pos, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            116u8 -> {
+                                // 'true'
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 1u8, bval: true, ival: 0i64,
+                                    str_off: 0u32, str_len: 0u32,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                drive(raw, pos +% 4u64, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            102u8 -> {
+                                // 'false'
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 1u8, bval: false, ival: 0i64,
+                                    str_off: 0u32, str_len: 0u32,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                drive(raw, pos +% 5u64, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            110u8 -> {
+                                // 'null'
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 0u8, bval: false, ival: 0i64,
+                                    str_off: 0u32, str_len: 0u32,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                drive(raw, pos +% 4u64, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            _ -> {
+                                let sc: IntScan = scan_int(raw, pos);
+                                _ = |db|::push_in_place::<JsonNode>(nodes, JsonNode {
+                                    kind: 2u8, bval: false, ival: sc.val,
+                                    str_off: 0u32, str_len: 0u32,
+                                    first_child: NONE, last_child: NONE, next_sibling: NONE,
+                                    key_off: koff, key_len: klen
+                                });
+                                match cur_parent != NONE {
+                                    true -> { attach_child(nodes, cur_parent, nid); },
+                                    false -> {}
+                                };
+                                drive(raw, sc.next_pos, NONE, 0u32, 0u32, false, nodes, stk)
+                            }
+                        }
+                    }
+                }
+            },
+            false -> {
+                let slen: u64 = |db|::len::<ParseFrame>(@($stk));
+                transition slen == 0u64 || pos >= raw.length {
+                    true -> pos,
+                    false -> {
+                        let f: ParseFrame = peek_pframe(stk, slen - 1u64);
+                        let b: u8 = raw[pos];
+                        transition (f.is_obj && b == 125u8) || (!f.is_obj && b == 93u8) {
+                            true -> {
+                                pop_pframe(stk);
+                                drive(raw, pos + 1u64, NONE, 0u32, 0u32, false, nodes, stk)
+                            },
+                            false -> {
+                                let p1: u64 = match !f.expect_first && b == 44u8 {
+                                    true -> match pos + 1u64 <= raw.length {
+                                        true -> skip_ws(raw, pos + 1u64),
+                                        false -> raw.length
+                                    },
+                                    false -> pos
+                                };
+                                mark_not_first(stk, slen - 1u64);
+                                transition f.is_obj {
+                                    true -> {
+                                        let ksp: StrSpan = match p1 <= raw.length {
+                                            true -> scan_string(raw, p1),
+                                            false -> StrSpan { off: 0u32, len: 0u32, next_pos: raw.length }
+                                        };
+                                        let p2: u64 = match ksp.next_pos <= raw.length {
+                                            true -> skip_ws(raw, ksp.next_pos),
+                                            false -> raw.length
+                                        };
+                                        let p3: u64 = match p2 < raw.length && raw[p2] == 58u8 {
+                                            true -> p2 + 1u64,
+                                            false -> p2
+                                        };
+                                        drive(raw, p3, f.node_idx, ksp.off, ksp.len, true, nodes, stk)
+                                    },
+                                    false -> drive(raw, p1, f.node_idx, 0u32, 0u32, true, nodes, stk)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine peek_pframe(stk: @mutable |db|::DynamicBuffer<ParseFrame>, idx: u64) -> ParseFrame
+        reaches none {
+        let s: @[ParseFrame] = |db|::as_slice::<ParseFrame>(@($stk));
+        match idx < s.length {
+            true -> s[idx],
+            false -> ParseFrame { node_idx: NONE, is_obj: false, expect_first: false }
+        }
+    }
+
+    machine mark_not_first(stk: @mutable |db|::DynamicBuffer<ParseFrame>, idx: u64)
+        reaches none {
+        let s: @mutable [ParseFrame] = |db|::as_mut_slice::<ParseFrame>(stk);
+        match idx < s.length {
+            true -> { s[idx].expect_first = false; },
+            false -> {}
+        }
+    }
+}
+
+machine walk_ast(
+    nodes: @[JsonNode],
+    stk: @mutable |db|::DynamicBuffer<u32>,
+    root: u32
+) -> WalkRes
+    terminates?
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<u32>(stk);
+    _ = |db|::push_in_place::<u32>(stk, root);
+    step(nodes, stk, 0u64, 0i64)
+
+    machine step(
+        nodes: @[JsonNode],
+        stk: @mutable |db|::DynamicBuffer<u32>,
+        cnt: u64,
+        sum: i64
+    ) -> WalkRes
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let slen: u64 = |db|::len::<u32>(@($stk));
+        transition slen == 0u64 {
+            true -> WalkRes { nodes: cnt, int_sum: sum },
+            false -> {
+                let idx_u32: u32 = pop_u32(stk, slen - 1u64);
+                let idx: u64 = |numeric|::widen_u32_to_u64(idx_u32);
+                transition idx < nodes.length {
+                    false -> step(nodes, stk, cnt, sum),
+                    true -> {
+                        let nd: JsonNode = nodes[idx];
+                        let next_sum: i64 = match nd.kind == 2u8 {
+                            true -> sum +% nd.ival,
+                            false -> sum
+                        };
+                        push_children(nodes, stk, nd.first_child);
+                        step(nodes, stk, cnt +% 1u64, next_sum)
+                    }
+                }
+            }
+        }
+    }
+
+    machine push_children(nodes: @[JsonNode], stk: @mutable |db|::DynamicBuffer<u32>, child: u32)
+        terminates?
+        reaches |vm|::OsPageMemory {
+        transition child == NONE {
+            true -> {},
+            false -> {
+                let ci: u64 = |numeric|::widen_u32_to_u64(child);
+                transition ci < nodes.length {
+                    false -> {},
+                    true -> {
+                        _ = |db|::push_in_place::<u32>(stk, child);
+                        push_children(nodes, stk, nodes[ci].next_sibling)
+                    }
+                }
+            }
+        }
+    }
+
+    machine pop_u32(stk: @mutable |db|::DynamicBuffer<u32>, top: u64) -> u32
+        reaches none {
+        let s: @[u32] = |db|::as_slice::<u32>(@($stk));
+        let v: u32 = match top < s.length { true -> s[top], false -> NONE };
+        |db|::truncate::<u32>(stk, top);
+        v
+    }
+}
+
+machine serialize_ast(
+    raw: @[u8],
+    nodes: @[JsonNode],
+    stk: @mutable |db|::DynamicBuffer<SerFrame>,
+    tmp_children: @mutable |db|::DynamicBuffer<u32>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    root: u32
+)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<SerFrame>(stk);
+    _ = |db|::push_in_place::<SerFrame>(stk, SerFrame { node_idx: root, phase: 0u8 });
+    step(raw, nodes, stk, tmp_children, out);
+
+    machine step(
+        raw: @[u8],
+        nodes: @[JsonNode],
+        stk: @mutable |db|::DynamicBuffer<SerFrame>,
+        tmp_children: @mutable |db|::DynamicBuffer<u32>,
+        out: @mutable |db|::DynamicBuffer<u8>
+    )
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let slen: u64 = |db|::len::<SerFrame>(@($stk));
+        transition slen == 0u64 {
+            true -> {},
+            false -> {
+                let f: SerFrame = pop_sf(stk, slen - 1u64);
+                match f.phase {
+                    1u8 -> {
+                        _ = |db|::push_in_place::<u8>(out, 93u8);
+                        step(raw, nodes, stk, tmp_children, out)
+                    },
+                    2u8 -> {
+                        _ = |db|::push_in_place::<u8>(out, 125u8);
+                        step(raw, nodes, stk, tmp_children, out)
+                    },
+                    3u8 -> {
+                        _ = |db|::push_in_place::<u8>(out, 44u8);
+                        step(raw, nodes, stk, tmp_children, out)
+                    },
+                    _ -> {
+                        let idx: u64 = |numeric|::widen_u32_to_u64(f.node_idx);
+                        transition idx < nodes.length {
+                            false -> step(raw, nodes, stk, tmp_children, out),
+                            true -> {
+                                let nd: JsonNode = nodes[idx];
+                                match nd.key_len > 0u32 {
+                                    true -> {
+                                        let ko: u64 = |numeric|::widen_u32_to_u64(nd.key_off);
+                                        let kl: u64 = |numeric|::widen_u32_to_u64(nd.key_len);
+                                        _ = |db|::push_in_place::<u8>(out, 34u8);
+                                        match ko <= raw.length && kl <= raw.length - ko {
+                                            true -> { _ = |db|::extend_bytes_in_place(out, @raw[ko..ko + kl]); },
+                                            false -> {}
+                                        };
+                                        _ = |db|::extend_bytes_in_place(out, "\":");
+                                    },
+                                    false -> {}
+                                };
+                                match nd.kind {
+                                    0u8 -> {
+                                        _ = |db|::extend_bytes_in_place(out, "null");
+                                        step(raw, nodes, stk, tmp_children, out)
+                                    },
+                                    1u8 -> {
+                                        match nd.bval {
+                                            true -> { _ = |db|::extend_bytes_in_place(out, "true"); },
+                                            false -> { _ = |db|::extend_bytes_in_place(out, "false"); }
+                                        };
+                                        step(raw, nodes, stk, tmp_children, out)
+                                    },
+                                    2u8 -> {
+                                        append_i64(out, nd.ival);
+                                        step(raw, nodes, stk, tmp_children, out)
+                                    },
+                                    3u8 -> {
+                                        let so: u64 = |numeric|::widen_u32_to_u64(nd.str_off);
+                                        let sl: u64 = |numeric|::widen_u32_to_u64(nd.str_len);
+                                        _ = |db|::push_in_place::<u8>(out, 34u8);
+                                        match so <= raw.length && sl <= raw.length - so {
+                                            true -> { _ = |db|::extend_bytes_in_place(out, @raw[so..so + sl]); },
+                                            false -> {}
+                                        };
+                                        _ = |db|::push_in_place::<u8>(out, 34u8);
+                                        step(raw, nodes, stk, tmp_children, out)
+                                    },
+                                    4u8 -> {
+                                        _ = |db|::push_in_place::<u8>(out, 91u8);
+                                        _ = |db|::push_in_place::<SerFrame>(stk, SerFrame { node_idx: NONE, phase: 1u8 });
+                                        push_children_rev(nodes, stk, tmp_children, nd.first_child);
+                                        step(raw, nodes, stk, tmp_children, out)
+                                    },
+                                    _ -> {
+                                        _ = |db|::push_in_place::<u8>(out, 123u8);
+                                        _ = |db|::push_in_place::<SerFrame>(stk, SerFrame { node_idx: NONE, phase: 2u8 });
+                                        push_children_rev(nodes, stk, tmp_children, nd.first_child);
+                                        step(raw, nodes, stk, tmp_children, out)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine push_children_rev(
+        nodes: @[JsonNode],
+        stk: @mutable |db|::DynamicBuffer<SerFrame>,
+        tmp: @mutable |db|::DynamicBuffer<u32>,
+        first: u32
+    )
+        terminates?
+        reaches |vm|::OsPageMemory {
+        |db|::clear::<u32>(tmp);
+        collect(nodes, tmp, first);
+        let cnt: u64 = |db|::len::<u32>(@($tmp));
+        emit_back(stk, |db|::as_slice::<u32>(@($tmp)), cnt);
+
+        machine collect(nodes: @[JsonNode], tmp: @mutable |db|::DynamicBuffer<u32>, cur: u32)
+            terminates?
+            reaches |vm|::OsPageMemory {
+            transition cur == NONE {
+                true -> {},
+                false -> {
+                    let ci: u64 = |numeric|::widen_u32_to_u64(cur);
+                    transition ci < nodes.length {
+                        false -> {},
+                        true -> {
+                            _ = |db|::push_in_place::<u32>(tmp, cur);
+                            collect(nodes, tmp, nodes[ci].next_sibling)
+                        }
+                    }
+                }
+            }
+        }
+
+        machine emit_back(stk: @mutable |db|::DynamicBuffer<SerFrame>, arr: @[u32], rem: u64)
+            requires rem <= arr.length
+            terminates by rem
+            reaches |vm|::OsPageMemory {
+            transition rem == 0u64 {
+                true -> {},
+                false -> {
+                    let idx: u64 = rem - 1u64;
+                    _ = |db|::push_in_place::<SerFrame>(stk, SerFrame { node_idx: arr[idx], phase: 0u8 });
+                    match idx > 0u64 {
+                        true -> { _ = |db|::push_in_place::<SerFrame>(stk, SerFrame { node_idx: NONE, phase: 3u8 }); },
+                        false -> {}
+                    };
+                    emit_back(stk, arr, idx)
+                }
+            }
+        }
+    }
+
+    machine pop_sf(stk: @mutable |db|::DynamicBuffer<SerFrame>, top: u64) -> SerFrame
+        reaches none {
+        let s: @[SerFrame] = |db|::as_slice::<SerFrame>(@($stk));
+        let v: SerFrame = match top < s.length {
+            true -> s[top],
+            false -> SerFrame { node_idx: NONE, phase: 0u8 }
+        };
+        |db|::truncate::<SerFrame>(stk, top);
+        v
+    }
+}
+
+machine fnv1a_64(data: @[u8], i: u64, h: u64) -> u64
+    requires i <= data.length
+    terminates by data.length - i
+    reaches none {
+    transition i < data.length {
+        false -> h,
+        true -> fnv1a_64(data, i + 1u64, (h ^ |numeric|::widen_u8_to_u64(data[i])) *% FNV_PRIME)
+    }
+}
+
+machine hex_char(nib: u64) -> u8
+    reaches none {
+    transition nib < 10u64 {
+        true -> |numeric|::narrow_u64_to_u8_wrapping(48u64 +% nib),
+        false -> |numeric|::narrow_u64_to_u8_wrapping(87u64 +% nib)
+    }
+}
+
+machine append_hex16(out: @mutable |db|::DynamicBuffer<u8>, v: u64, i: u64)
+    requires i <= 16u64
+    terminates by 16u64 - i
+    reaches |vm|::OsPageMemory {
+    transition i < 16u64 {
+        false -> {},
+        true -> {
+            let shift: u64 = (15u64 - i) * 4u64;
+            let nib: u64 = (v >>% shift) & 15u64;
+            _ = |db|::push_in_place::<u8>(out, hex_char(nib));
+            append_hex16(out, v, i + 1u64)
+        }
+    }
+}
+
+machine run_json_serde(
+    raw: @mutable |db|::DynamicBuffer<u8>,
+    nodes: @mutable |db|::DynamicBuffer<JsonNode>,
+    pstk: @mutable |db|::DynamicBuffer<ParseFrame>,
+    wstk: @mutable |db|::DynamicBuffer<u32>,
+    sstk: @mutable |db|::DynamicBuffer<SerFrame>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    n: u64
+)
+    terminates?
+    reaches |streams|::StandardOutput + |vm|::OsPageMemory {
+    generate_json(raw, n);
+    let raw_s: @[u8] = |db|::as_slice::<u8>(@($raw));
+    let root: u32 = parse_json_ast(raw_s, nodes, pstk);
+    let nodes_s: @[JsonNode] = |db|::as_slice::<JsonNode>(@($nodes));
+    let wr: WalkRes = walk_ast(nodes_s, wstk, root);
+    serialize_ast(raw_s, nodes_s, sstk, wstk, out, root);
+    let out_s: @[u8] = |db|::as_slice::<u8>(@($out));
+    let ser_len: u64 = out_s.length;
+    let h: u64 = fnv1a_64(out_s, 0u64, FNV_OFFSET);
+    |db|::clear::<u8>(out);
+    append_u64(out, ser_len);
+    _ = |db|::push_in_place::<u8>(out, 32u8);
+    append_u64(out, wr.nodes);
+    _ = |db|::push_in_place::<u8>(out, 32u8);
+    append_i64(out, wr.int_sum);
+    _ = |db|::push_in_place::<u8>(out, 32u8);
+    append_hex16(out, h, 0u64);
+    _ = |db|::push_in_place::<u8>(out, 10u8);
+    _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@($out)));
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = read_arg_u64(50u64);
+    match |db|::allocate::<u8>(n *% 128u64 +% 256u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as b_raw } -> {
+            mutable raw: |db|::DynamicBuffer<u8> = move b_raw;
+            match |db|::allocate::<JsonNode>(n *% 16u64 +% 64u64) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u8>(move raw); },
+                |db|::CreateOutcome::Ok { buffer as b_nodes } -> {
+                    mutable nodes: |db|::DynamicBuffer<JsonNode> = move b_nodes;
+                    match |db|::allocate::<ParseFrame>(64u64) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<JsonNode>(move nodes);
+                            |db|::release::<u8>(move raw);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as b_pstk } -> {
+                            mutable pstk: |db|::DynamicBuffer<ParseFrame> = move b_pstk;
+                            match |db|::allocate::<u32>(n +% 64u64) {
+                                |db|::CreateOutcome::Failed -> {
+                                    |db|::release::<ParseFrame>(move pstk);
+                                    |db|::release::<JsonNode>(move nodes);
+                                    |db|::release::<u8>(move raw);
+                                },
+                                |db|::CreateOutcome::Ok { buffer as b_wstk } -> {
+                                    mutable wstk: |db|::DynamicBuffer<u32> = move b_wstk;
+                                    match |db|::allocate::<SerFrame>(n *% 2u64 +% 64u64) {
+                                        |db|::CreateOutcome::Failed -> {
+                                            |db|::release::<u32>(move wstk);
+                                            |db|::release::<ParseFrame>(move pstk);
+                                            |db|::release::<JsonNode>(move nodes);
+                                            |db|::release::<u8>(move raw);
+                                        },
+                                        |db|::CreateOutcome::Ok { buffer as b_sstk } -> {
+                                            mutable sstk: |db|::DynamicBuffer<SerFrame> = move b_sstk;
+                                            match |db|::allocate::<u8>(n *% 128u64 +% 256u64) {
+                                                |db|::CreateOutcome::Failed -> {
+                                                    |db|::release::<SerFrame>(move sstk);
+                                                    |db|::release::<u32>(move wstk);
+                                                    |db|::release::<ParseFrame>(move pstk);
+                                                    |db|::release::<JsonNode>(move nodes);
+                                                    |db|::release::<u8>(move raw);
+                                                },
+                                                |db|::CreateOutcome::Ok { buffer as b_out } -> {
+                                                    mutable out: |db|::DynamicBuffer<u8> = move b_out;
+                                                    run_json_serde(@mutable raw, @mutable nodes, @mutable pstk, @mutable wstk, @mutable sstk, @mutable out, n);
+                                                    |db|::release::<u8>(move out);
+                                                    |db|::release::<SerFrame>(move sstk);
+                                                    |db|::release::<u32>(move wstk);
+                                                    |db|::release::<ParseFrame>(move pstk);
+                                                    |db|::release::<JsonNode>(move nodes);
+                                                    |db|::release::<u8>(move raw);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

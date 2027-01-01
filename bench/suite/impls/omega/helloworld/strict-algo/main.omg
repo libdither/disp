@@ -1,0 +1,7 @@
+use {system}/console/console.omg;
+use {omega}/language/core/authority/process_authority.omg as streams;
+
+public machine main()
+    reaches |streams|::StandardOutput {
+    |console|::Console::write_line("Hello world!");
+}

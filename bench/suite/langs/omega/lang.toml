@@ -1,0 +1,212 @@
+id = "omega"
+label = "Omega"
+family = "verified"
+safety_tier = 4
+runtime_kind = "aot"
+source_extensions = [".omg"]
+nix_shell = "omega"
+stress_emitter = "stress_funcs_emitter.py"
+
+[stress_emitters]
+scale_funcs = "stress_funcs_emitter.py"
+scale_generics = "stress_generics_emitter.py"
+scale_types = "stress_types_emitter.py"
+
+[policy]
+strict_algo_ban = [
+    "\\bBuild::enable_unsafe\\b",
+    "\\bBuild::accept_boundary\\b",
+    "\\bBuild::bind_native\\b",
+    "\\bForeignBinding\\b",
+    "\\basm\\s+machine\\b",
+    "\\bsorry\\b",
+    "\\baxiom\\b",
+    "\\badmit\\b",
+    "\\bbelieve_me\\b",
+    "\\bProgramLaunch\\b",
+    "\\bNetwork\\b",
+    "\\bFilesystemContentRead\\b",
+    "\\bFilesystemContentWrite\\b",
+]
+idiomatic_safe_ban = [
+    "\\bBuild::enable_unsafe\\b",
+    "\\bBuild::accept_boundary\\b",
+    "\\bBuild::bind_native\\b",
+    "\\bForeignBinding\\b",
+    "\\basm\\s+machine\\b",
+    "\\bsorry\\b",
+    "\\baxiom\\b",
+    "\\badmit\\b",
+    "\\bbelieve_me\\b",
+    "\\bProgramLaunch\\b",
+]
+allowed_shared_libs_strict = [
+    "libc\\.so",
+    "libm\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+allowed_shared_libs_idiomatic = [
+    "libc\\.so",
+    "libm\\.so",
+    "ld-linux",
+    "linux-vdso",
+]
+
+[backends.omega]
+label = "Omega 0.1.0 (Direct Native + sMLTT + PCC)"
+binary = "omega"
+arches = ["x86_64", "aarch64"]
+version_cmd = ["omega", "--version"]
+cache_env = {}
+incr_cache_env = {}
+
+[backends.omega.profiles.check]
+kind = "check"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--check",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--check",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--", "{srcs}",
+]
+
+[backends.omega.profiles.dev]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--no-opt",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--no-opt",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--no-opt",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.omega.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[backends.omega.profiles.verified]
+ub_checks_enabled = "full"
+kind = "compile"
+requires_verified_source = true
+build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--verified",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+multi_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--verified",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+incr_build_cmd = [
+    "python",
+    "{repo_root}/bench/suite/langs/omega/build_omega.py",
+    "--verified",
+    "--incr",
+    "--build-dir", "{build_dir}",
+    "--src-dir", "{src_dir}",
+    "--entry", "{src}",
+    "--out", "{out}",
+    "--", "{srcs}",
+]
+run_cmd = ["{out}"]
+
+[assurance]
+memory_model = "ownership-affine"
+type_soundness = "dependent-verified"
+null_safety = "option-typed"
+int_overflow = "checked-trap"
+race_freedom = "static-send-sync"
+
+[backends.omega.assurance]
+compiler_verified = "small-kernel"
+tcb_loc = 22400
+speculative_jit = false
+known_miscompile_class = "moderate"

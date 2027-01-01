@@ -1,0 +1,320 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+data ResultPair [copy] {
+    checksum: i64;
+    max_flips: u64;
+}
+
+machine parse_u64(
+    buf: @[u8],
+    idx: u64,
+    acc: u64
+) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine init_arrays(
+    perm1: @mutable [u64],
+    count: @mutable [u64],
+    i: u64,
+    n: u64
+)
+    requires perm1.length == 64u64 && count.length == 64u64 && n <= 64u64 && i <= n
+    terminates by n - i
+    reaches none {
+    transition i < n {
+        false -> {},
+        true -> {
+            perm1[i] = i;
+            count[i] = i + 1u64;
+            init_arrays(perm1, count, i + 1u64, n)
+        }
+    }
+}
+
+machine copy_perm(
+    src: @[u64],
+    dst: @mutable [u64],
+    i: u64,
+    n: u64
+)
+    requires src.length == 64u64 && dst.length == 64u64 && n <= 64u64 && i <= n
+    terminates by n - i
+    reaches none {
+    transition i < n {
+        false -> {},
+        true -> {
+            dst[i] = src[i];
+            copy_perm(src, dst, i + 1u64, n)
+        }
+    }
+}
+
+machine reverse_prefix(
+    perm: @mutable [u64],
+    lo: u64,
+    hi: u64
+)
+    requires perm.length == 64u64 && hi < 64u64
+    terminates?
+    reaches none {
+    transition lo < hi && lo < 64u64 {
+        false -> {},
+        true -> {
+            let tmp: u64 = perm[lo];
+            perm[lo] = perm[hi];
+            perm[hi] = tmp;
+            reverse_prefix(perm, lo + 1u64, hi - 1u64)
+        }
+    }
+}
+
+machine count_flips(
+    perm: @mutable [u64],
+    k: u64,
+    flips: u64
+) -> u64
+    requires perm.length == 64u64
+    terminates?
+    reaches none {
+    transition k == 0u64 || k >= 64u64 {
+        true -> flips,
+        false -> {
+            reverse_prefix(perm, 0u64, k);
+            count_flips(perm, perm[0], flips +% 1u64)
+        }
+    }
+}
+
+machine rotate_left(
+    perm1: @mutable [u64],
+    i: u64,
+    r: u64
+)
+    requires perm1.length == 64u64 && r < 64u64 && i <= r
+    terminates by r - i
+    reaches none {
+    transition i < r {
+        false -> {},
+        true -> {
+            perm1[i] = perm1[i + 1u64];
+            rotate_left(perm1, i + 1u64, r)
+        }
+    }
+}
+
+machine advance_perm(
+    perm1: @mutable [u64],
+    count: @mutable [u64],
+    r: u64,
+    n: u64
+) -> bool8
+    requires perm1.length == 64u64 && count.length == 64u64 && n <= 64u64 && r <= n
+    terminates by n - r
+    reaches none {
+    transition r == n {
+        true -> false,
+        false -> {
+            let p0: u64 = perm1[0];
+            rotate_left(perm1, 0u64, r);
+            perm1[r] = p0;
+            let c: u64 = count[r] -% 1u64;
+            count[r] = c;
+            transition c > 0u64 {
+                true -> true,
+                false -> {
+                    count[r] = r + 1u64;
+                    advance_perm(perm1, count, r + 1u64, n)
+                }
+            }
+        }
+    }
+}
+
+machine solve_fannkuch(n: u64) -> ResultPair
+    terminates?
+    reaches none {
+    transition n <= 1u64 || n > 64u64 {
+        true -> ResultPair { checksum: 0i64, max_flips: 0u64 },
+        false -> {
+            mutable perm1: [u64; 64];
+            mutable perm: [u64; 64];
+            mutable count: [u64; 64];
+            init_arrays(@mutable perm1[..], @mutable count[..], 0u64, n);
+            loop_perms(@mutable perm1[..], @mutable perm[..], @mutable count[..], n, 0u64, 0i64, 0u64)
+        }
+    }
+
+    machine loop_perms(
+        perm1: @mutable [u64],
+        perm: @mutable [u64],
+        count: @mutable [u64],
+        n: u64,
+        perm_idx: u64,
+        checksum: i64,
+        max_flips: u64
+    ) -> ResultPair
+        requires perm1.length == 64u64 && perm.length == 64u64 && count.length == 64u64 && n <= 64u64 && n > 1u64
+        terminates?
+        reaches none {
+        let k: u64 = perm1[0];
+        let flips: u64 = match k != 0u64 {
+            true -> {
+                copy_perm(@perm1[..], perm, 0u64, n);
+                count_flips(perm, k, 0u64)
+            },
+            false -> 0u64
+        };
+        let next_max: u64 = match flips > max_flips {
+            true -> flips,
+            false -> max_flips
+        };
+        let flips_i64: i64 = |numeric|::narrow_u64_to_i64_wrapping(flips);
+        let next_chk: i64 = match (perm_idx & 1u64) == 0u64 {
+            true -> checksum +% flips_i64,
+            false -> checksum -% flips_i64
+        };
+        transition advance_perm(perm1, count, 1u64, n) {
+            false -> ResultPair { checksum: next_chk, max_flips: next_max },
+            true -> loop_perms(perm1, perm, count, n, perm_idx +% 1u64, next_chk, next_max)
+        }
+    }
+}
+
+machine fmt_u64(buf: @mutable [u8], pos: u64, val: u64) -> u64
+    requires pos <= buf.length
+    ensures result <= buf.length
+    reaches none {
+    transition val == 0u64 {
+        true -> {
+            transition pos < buf.length {
+                true -> {
+                    buf[pos] = 48u8;
+                    pos + 1u64
+                },
+                false -> pos
+            }
+        },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            copy_rev(buf, pos, @tmp[..], cnt, 0u64)
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, p: u64) -> u64
+        requires tmp.length == 24u64 && p <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - p
+        reaches none {
+        transition v == 0u64 || p == 24u64 {
+            true -> p,
+            false -> {
+                tmp[p] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, p + 1u64)
+            }
+        }
+    }
+
+    machine copy_rev(buf: @mutable [u8], pos: u64, tmp: @[u8], cnt: u64, i: u64) -> u64
+        requires pos <= buf.length && tmp.length == 24u64 && cnt <= 24u64 && i <= cnt
+        ensures result <= buf.length
+        terminates by cnt - i
+        reaches none {
+        transition i < cnt {
+            false -> pos,
+            true -> {
+                transition pos < buf.length {
+                    true -> {
+                        buf[pos] = tmp[cnt - 1u64 - i];
+                        copy_rev(buf, pos + 1u64, tmp, cnt, i + 1u64)
+                    },
+                    false -> pos
+                }
+            }
+        }
+    }
+}
+
+machine fmt_i64(buf: @mutable [u8], pos: u64, val: i64) -> u64
+    requires pos <= buf.length
+    ensures result <= buf.length
+    reaches none {
+    transition val < 0i64 {
+        true -> {
+            let p1: u64 = match pos < buf.length {
+                true -> {
+                    buf[pos] = 45u8;
+                    pos + 1u64
+                },
+                false -> pos
+            };
+            let mag: u64 = 0u64 -% |numeric|::narrow_i64_to_u64_wrapping(val);
+            fmt_u64(buf, p1, mag)
+        },
+        false -> fmt_u64(buf, pos, |numeric|::narrow_i64_to_u64_wrapping(val))
+    }
+}
+
+machine fmt_str(buf: @mutable [u8], pos: u64, s: @[u8], i: u64) -> u64
+    requires pos <= buf.length && i <= s.length
+    ensures result <= buf.length
+    terminates by s.length - i
+    reaches none {
+    transition i < s.length {
+        false -> pos,
+        true -> {
+            transition pos < buf.length {
+                true -> {
+                    buf[pos] = s[i];
+                    fmt_str(buf, pos + 1u64, s, i + 1u64)
+                },
+                false -> pos
+            }
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments {
+    let n: u64 = read_arg_u64(7u64);
+    let res: ResultPair = solve_fannkuch(n);
+    mutable out: [u8; 128];
+    let p0: u64 = fmt_i64(@mutable out[..], 0u64, res.checksum);
+    let p1: u64 = fmt_str(@mutable out[..], p0, "\nPfannkuchen(", 0u64);
+    let p2: u64 = fmt_u64(@mutable out[..], p1, n);
+    let p3: u64 = fmt_str(@mutable out[..], p2, ") = ", 0u64);
+    let p4: u64 = fmt_u64(@mutable out[..], p3, res.max_flips);
+    transition p4 <= 128u64 {
+        true -> { |console|::Console::write_line(@out[0..p4]); },
+        false -> {}
+    }
+}

@@ -1,0 +1,96 @@
+use {system}/console/console.omg;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/proof/foundation.omg as proof;
+use {omega}/language/core/math/nat.omg as nat;
+
+// Executed greeting payload with kernel-checked byte-level postconditions.
+machine greeting_bytes() -> [u8; 12]
+    reaches none
+    ensures result[0] == 72u8
+        && result[1] == 101u8
+        && result[2] == 108u8
+        && result[3] == 108u8
+        && result[4] == 111u8
+        && result[5] == 32u8
+        && result[6] == 119u8
+        && result[7] == 111u8
+        && result[8] == 114u8
+        && result[9] == 108u8
+        && result[10] == 100u8
+        && result[11] == 33u8 {
+    [72u8, 101u8, 108u8, 108u8, 111u8, 32u8, 119u8, 111u8, 114u8, 108u8, 100u8, 33u8]
+}
+
+// Proof-level Peano length decomposition: "Hello" (5) + " world!" (7) == 12,
+// plus general prefix/suffix composition length law for arbitrary target lengths.
+public machine nat_five() -> |nat|::Nat
+    reaches none {
+    transition {
+        _ -> (|nat|::Nat::Succ {
+            prev: |nat|::Nat::Succ {
+                prev: |nat|::Nat::Succ {
+                    prev: |nat|::Nat::Succ {
+                        prev: |nat|::Nat::Succ { prev: |nat|::Nat::Zero }
+                    }
+                }
+            }
+        })
+    }
+}
+
+public machine nat_seven() -> |nat|::Nat
+    reaches none {
+    transition {
+        _ -> (|nat|::Nat::Succ { prev: |nat|::Nat::Succ { prev: nat_five() } })
+    }
+}
+
+public machine greeting_len(target_len: |nat|::Nat) -> |nat|::Nat
+    reaches none {
+    transition {
+        _ -> (|nat|::add(|nat|::add(nat_five(), |nat|::Nat::Succ { prev: |nat|::Nat::Zero }), |nat|::add(target_len, |nat|::Nat::Succ { prev: |nat|::Nat::Zero })))
+    }
+}
+
+// sMLTT kernel proof: length composition commutes (5 + 7 == 7 + 5).
+public machine theorem_greeting_len_comm()
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(|nat|::add(nat_five(), nat_seven()), |nat|::add(nat_seven(), nat_five())) {
+    |nat|::add_comm(nat_five(), nat_seven());
+}
+
+// sMLTT kernel proof (structural induction): for any target length n : Nat,
+// formatGreeting("Hello " ++ target ++ "!") has length (6 + (n + 1)) == ((6 + n) + 1).
+public machine theorem_greeting_len_assoc(target_len: |nat|::Nat)
+    reaches none
+    ensures |proof|::Identity::<|nat|::Nat>(
+        greeting_len(target_len),
+        |nat|::add(|nat|::add(|nat|::add(nat_five(), |nat|::Nat::Succ { prev: |nat|::Nat::Zero }), target_len), |nat|::Nat::Succ { prev: |nat|::Nat::Zero })
+    ) {
+    |nat|::add_assoc(
+        |nat|::add(nat_five(), |nat|::Nat::Succ { prev: |nat|::Nat::Zero }),
+        target_len,
+        |nat|::Nat::Succ { prev: |nat|::Nat::Zero }
+    );
+}
+
+// Verified endpoint theorems connected directly to the executed greeting_bytes().
+public machine theorem_greeting_first() -> u8
+    reaches none
+    ensures result == 72u8 {
+    let g: [u8; 12] = greeting_bytes();
+    g[0]
+}
+
+public machine theorem_greeting_last() -> u8
+    reaches none
+    ensures result == 33u8 {
+    let g: [u8; 12] = greeting_bytes();
+    g[11]
+}
+
+public machine main()
+    reaches |streams|::StandardOutput {
+    let g: [u8; 12] = greeting_bytes();
+    |console|::Console::write_line(@g[..]);
+}

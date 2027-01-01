@@ -1,0 +1,369 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+const NONE: u32 = 0xFFFFFFFFu32;
+
+data Node [copy] {
+    left: u32;
+    right: u32;
+}
+
+data BuildFrame [copy] {
+    node_idx: u32;
+    depth: u64;
+}
+
+machine parse_u64(
+    buf: @[u8],
+    idx: u64,
+    acc: u64
+) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine append_u64(
+    out: @mutable |db|::DynamicBuffer<u8>,
+    val: u64
+)
+    reaches |vm|::OsPageMemory {
+    transition val == 0u64 {
+        true -> {
+            _ = |db|::push_in_place::<u8>(out, 48u8);
+        },
+        false -> {
+            mutable tmp: [u8; 24];
+            let count: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            emit_rev(out, @tmp[..], count);
+        }
+    }
+
+    machine fill_rev(
+        tmp: @mutable [u8],
+        v: u64,
+        pos: u64
+    ) -> u64
+        requires tmp.length == 24u64 && pos <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - pos
+        reaches none {
+        transition v == 0u64 || pos == 24u64 {
+            true -> pos,
+            false -> {
+                let d: u64 = v % 10u64;
+                tmp[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% d);
+                fill_rev(tmp, v / 10u64, pos + 1u64)
+            }
+        }
+    }
+
+    machine emit_rev(
+        out: @mutable |db|::DynamicBuffer<u8>,
+        tmp: @[u8],
+        rem: u64
+    )
+        requires rem <= tmp.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let idx: u64 = rem - 1u64;
+                _ = |db|::push_in_place::<u8>(out, tmp[idx]);
+                emit_rev(out, tmp, idx)
+            }
+        }
+    }
+}
+
+machine build_tree(
+    pool: @mutable |db|::DynamicBuffer<Node>,
+    stack: @mutable |db|::DynamicBuffer<BuildFrame>,
+    depth: u64
+) -> u32
+    terminates?
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<Node>(pool);
+    |db|::clear::<BuildFrame>(stack);
+    _ = |db|::push_in_place::<Node>(pool, Node { left: NONE, right: NONE });
+    _ = |db|::push_in_place::<BuildFrame>(stack, BuildFrame { node_idx: 0u32, depth: depth });
+    expand(pool, stack);
+    0u32
+
+    machine expand(
+        pool: @mutable |db|::DynamicBuffer<Node>,
+        stack: @mutable |db|::DynamicBuffer<BuildFrame>
+    )
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let slen: u64 = |db|::len::<BuildFrame>(@($stack));
+        transition slen == 0u64 {
+            true -> {},
+            false -> {
+                let top_idx: u64 = slen - 1u64;
+                let frame: BuildFrame = pop_frame(stack, top_idx);
+                transition frame.depth > 0u64 {
+                    false -> expand(pool, stack),
+                    true -> {
+                        let l_idx_u64: u64 = |db|::len::<Node>(@($pool));
+                        let l_idx: u32 = |numeric|::narrow_u64_to_u32_wrapping(l_idx_u64);
+                        _ = |db|::push_in_place::<Node>(pool, Node { left: NONE, right: NONE });
+                        let r_idx_u64: u64 = |db|::len::<Node>(@($pool));
+                        let r_idx: u32 = |numeric|::narrow_u64_to_u32_wrapping(r_idx_u64);
+                        _ = |db|::push_in_place::<Node>(pool, Node { left: NONE, right: NONE });
+                        set_children(pool, frame.node_idx, l_idx, r_idx);
+                        let next_d: u64 = frame.depth - 1u64;
+                        _ = |db|::push_in_place::<BuildFrame>(stack, BuildFrame { node_idx: r_idx, depth: next_d });
+                        _ = |db|::push_in_place::<BuildFrame>(stack, BuildFrame { node_idx: l_idx, depth: next_d });
+                        expand(pool, stack)
+                    }
+                }
+            }
+        }
+    }
+
+    machine pop_frame(
+        stack: @mutable |db|::DynamicBuffer<BuildFrame>,
+        top_idx: u64
+    ) -> BuildFrame
+        reaches none {
+        let s: @[BuildFrame] = |db|::as_slice::<BuildFrame>(@($stack));
+        let f: BuildFrame = match top_idx < s.length {
+            true -> s[top_idx],
+            false -> BuildFrame { node_idx: 0u32, depth: 0u64 }
+        };
+        |db|::truncate::<BuildFrame>(stack, top_idx);
+        f
+    }
+
+    machine set_children(
+        pool: @mutable |db|::DynamicBuffer<Node>,
+        parent: u32,
+        l_idx: u32,
+        r_idx: u32
+    )
+        reaches none {
+        let idx: u64 = |numeric|::widen_u32_to_u64(parent);
+        let nodes: @mutable [Node] = |db|::as_mut_slice::<Node>(pool);
+        transition idx < nodes.length {
+            true -> {
+                nodes[idx] = Node { left: l_idx, right: r_idx };
+            },
+            false -> {}
+        }
+    }
+}
+
+machine check_tree(
+    pool: @|db|::DynamicBuffer<Node>,
+    stack: @mutable |db|::DynamicBuffer<u32>,
+    root: u32
+) -> u64
+    terminates?
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<u32>(stack);
+    _ = |db|::push_in_place::<u32>(stack, root);
+    let nodes: @[Node] = |db|::as_slice::<Node>(pool);
+    walk(nodes, stack, 0u64)
+
+    machine walk(
+        nodes: @[Node],
+        stack: @mutable |db|::DynamicBuffer<u32>,
+        acc: u64
+    ) -> u64
+        terminates?
+        reaches |vm|::OsPageMemory {
+        let slen: u64 = |db|::len::<u32>(@($stack));
+        transition slen == 0u64 {
+            true -> acc,
+            false -> {
+                let top_idx: u64 = slen - 1u64;
+                let cur: u32 = pop_u32(stack, top_idx);
+                let idx: u64 = |numeric|::widen_u32_to_u64(cur);
+                transition idx < nodes.length {
+                    false -> walk(nodes, stack, acc),
+                    true -> {
+                        let nd: Node = nodes[idx];
+                        transition nd.left == NONE {
+                            true -> walk(nodes, stack, acc +% 1u64),
+                            false -> {
+                                _ = |db|::push_in_place::<u32>(stack, nd.right);
+                                _ = |db|::push_in_place::<u32>(stack, nd.left);
+                                walk(nodes, stack, acc +% 1u64)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    machine pop_u32(
+        stack: @mutable |db|::DynamicBuffer<u32>,
+        top_idx: u64
+    ) -> u32
+        reaches none {
+        let s: @[u32] = |db|::as_slice::<u32>(@($stack));
+        let v: u32 = match top_idx < s.length {
+            true -> s[top_idx],
+            false -> NONE
+        };
+        |db|::truncate::<u32>(stack, top_idx);
+        v
+    }
+}
+
+machine run_iters(
+    pool: @mutable |db|::DynamicBuffer<Node>,
+    bstack: @mutable |db|::DynamicBuffer<BuildFrame>,
+    cstack: @mutable |db|::DynamicBuffer<u32>,
+    depth: u64,
+    rem: u64,
+    acc: u64
+) -> u64
+    terminates?
+    reaches |vm|::OsPageMemory {
+    transition rem == 0u64 {
+        true -> acc,
+        false -> {
+            let root: u32 = build_tree(pool, bstack, depth);
+            let c: u64 = check_tree(@($pool), cstack, root);
+            run_iters(pool, bstack, cstack, depth, rem - 1u64, acc +% c)
+        }
+    }
+}
+
+machine depth_loop(
+    pool: @mutable |db|::DynamicBuffer<Node>,
+    bstack: @mutable |db|::DynamicBuffer<BuildFrame>,
+    cstack: @mutable |db|::DynamicBuffer<u32>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    depth: u64,
+    max_depth: u64,
+    min_depth: u64
+)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    transition depth > max_depth {
+        true -> {},
+        false -> {
+            let shift: u64 = (max_depth - depth) +% min_depth;
+            let iters: u64 = 1u64 <<% shift;
+            let chk: u64 = run_iters(pool, bstack, cstack, depth, iters, 0u64);
+            append_u64(out, iters);
+            _ = |db|::extend_bytes_in_place(out, "\t trees of depth ");
+            append_u64(out, depth);
+            _ = |db|::extend_bytes_in_place(out, "\t check: ");
+            append_u64(out, chk);
+            _ = |db|::push_in_place::<u8>(out, 10u8);
+            depth_loop(pool, bstack, cstack, out, depth +% 2u64, max_depth, min_depth)
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = read_arg_u64(10u64);
+    let min_depth: u64 = 4u64;
+    let max_depth: u64 = match n > 6u64 {
+        true -> n,
+        false -> 6u64
+    };
+    let stretch_depth: u64 = max_depth +% 1u64;
+
+    match |db|::allocate::<Node>(1024u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as pool_buf } -> {
+            mutable pool: |db|::DynamicBuffer<Node> = move pool_buf;
+            match |db|::allocate::<Node>(1024u64) {
+                |db|::CreateOutcome::Failed -> {
+                    |db|::release::<Node>(move pool);
+                },
+                |db|::CreateOutcome::Ok { buffer as long_buf } -> {
+                    mutable long_pool: |db|::DynamicBuffer<Node> = move long_buf;
+                    match |db|::allocate::<BuildFrame>(256u64) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<Node>(move long_pool);
+                            |db|::release::<Node>(move pool);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as bstack_buf } -> {
+                            mutable bstack: |db|::DynamicBuffer<BuildFrame> = move bstack_buf;
+                            match |db|::allocate::<u32>(256u64) {
+                                |db|::CreateOutcome::Failed -> {
+                                    |db|::release::<BuildFrame>(move bstack);
+                                    |db|::release::<Node>(move long_pool);
+                                    |db|::release::<Node>(move pool);
+                                },
+                                |db|::CreateOutcome::Ok { buffer as cstack_buf } -> {
+                                    mutable cstack: |db|::DynamicBuffer<u32> = move cstack_buf;
+                                    match |db|::allocate::<u8>(4096u64) {
+                                        |db|::CreateOutcome::Failed -> {
+                                            |db|::release::<u32>(move cstack);
+                                            |db|::release::<BuildFrame>(move bstack);
+                                            |db|::release::<Node>(move long_pool);
+                                            |db|::release::<Node>(move pool);
+                                        },
+                                        |db|::CreateOutcome::Ok { buffer as out_buf } -> {
+                                            mutable out: |db|::DynamicBuffer<u8> = move out_buf;
+                                            let sroot: u32 = build_tree(@mutable pool, @mutable bstack, stretch_depth);
+                                            let schk: u64 = check_tree(@pool, @mutable cstack, sroot);
+                                            _ = |db|::extend_bytes_in_place(@mutable out, "stretch tree of depth ");
+                                            append_u64(@mutable out, stretch_depth);
+                                            _ = |db|::extend_bytes_in_place(@mutable out, "\t check: ");
+                                            append_u64(@mutable out, schk);
+                                            _ = |db|::push_in_place::<u8>(@mutable out, 10u8);
+
+                                            let lroot: u32 = build_tree(@mutable long_pool, @mutable bstack, max_depth);
+                                            depth_loop(@mutable pool, @mutable bstack, @mutable cstack, @mutable out, min_depth, max_depth, min_depth);
+                                            let lchk: u64 = check_tree(@long_pool, @mutable cstack, lroot);
+                                            _ = |db|::extend_bytes_in_place(@mutable out, "long lived tree of depth ");
+                                            append_u64(@mutable out, max_depth);
+                                            _ = |db|::extend_bytes_in_place(@mutable out, "\t check: ");
+                                            append_u64(@mutable out, lchk);
+                                            _ = |db|::push_in_place::<u8>(@mutable out, 10u8);
+
+                                            _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@out));
+                                            |db|::release::<u8>(move out);
+                                            |db|::release::<u32>(move cstack);
+                                            |db|::release::<BuildFrame>(move bstack);
+                                            |db|::release::<Node>(move long_pool);
+                                            |db|::release::<Node>(move pool);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

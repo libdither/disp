@@ -1,0 +1,562 @@
+use {system}/console/console.omg;
+use {system}/arguments/arguments.omg;
+use {system}/virtual_memory/dynamic_buffer.omg as db;
+use {system}/virtual_memory/virtual_memory.omg as vm;
+use {omega}/language/core/authority/process_authority.omg as streams;
+use {omega}/language/core/numeric/numeric_conversion.omg as numeric;
+
+machine parse_u64(buf: @[u8], idx: u64, acc: u64) -> u64
+    requires idx <= buf.length
+    terminates by buf.length - idx
+    reaches none {
+    transition idx < buf.length {
+        false -> acc,
+        true -> {
+            let b: u8 = buf[idx];
+            transition b >= 48u8 && b <= 57u8 {
+                true -> parse_u64(buf, idx + 1u64, acc *% 10u64 +% |numeric|::widen_u8_to_u64(b - 48u8)),
+                false -> acc
+            }
+        }
+    }
+}
+
+machine read_arg_u64(default_val: u64) -> u64
+    reaches |streams|::ProcessArguments {
+    mutable arg_buf: [u8; 64];
+    match |arguments|::ProcessArgumentReader::read_argument(1u64, @mutable arg_buf[..]) {
+        |arguments|::ArgumentRead::Ok { length } -> match length > 0u64 && length <= 64u64 {
+            true -> parse_u64(@arg_buf[0..length], 0u64, 0u64),
+            false -> default_val
+        },
+        _ -> default_val
+    }
+}
+
+machine big_trim(a: @mutable |db|::DynamicBuffer<u32>)
+    terminates?
+    reaches none {
+    let n: u64 = |db|::len::<u32>(@($a));
+    transition n == 0u64 {
+        true -> {},
+        false -> {
+            let last_zero: bool8 = check_last(a, n - 1u64);
+            transition last_zero {
+                false -> {},
+                true -> {
+                    |db|::truncate::<u32>(a, n - 1u64);
+                    big_trim(a)
+                }
+            }
+        }
+    }
+
+    machine check_last(a: @mutable |db|::DynamicBuffer<u32>, idx: u64) -> bool8
+        reaches none {
+        let s: @[u32] = |db|::as_slice::<u32>(@($a));
+        match idx < s.length {
+            true -> s[idx] == 0u32,
+            false -> false
+        }
+    }
+}
+
+machine big_set_u32(a: @mutable |db|::DynamicBuffer<u32>, v: u32)
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<u32>(a);
+    match v != 0u32 {
+        true -> { _ = |db|::push_in_place::<u32>(a, v); },
+        false -> {}
+    }
+}
+
+machine big_copy(dst: @mutable |db|::DynamicBuffer<u32>, src: @|db|::DynamicBuffer<u32>)
+    reaches |vm|::OsPageMemory {
+    |db|::clear::<u32>(dst);
+    _ = |db|::extend_from_slice_in_place::<u32>(dst, |db|::as_slice::<u32>(src));
+}
+
+// Compare a vs b: -1 if a < b, 0 if a == b, 1 if a > b
+machine big_cmp(a: @[u32], b: @[u32]) -> i32
+    reaches none {
+    transition a.length < b.length {
+        true -> -1i32,
+        false -> {
+            transition a.length > b.length {
+                true -> 1i32,
+                false -> cmp_rev(a, b, a.length)
+            }
+        }
+    }
+
+    machine cmp_rev(a: @[u32], b: @[u32], rem: u64) -> i32
+        requires a.length == b.length && rem <= a.length
+        terminates by rem
+        reaches none {
+        transition rem == 0u64 {
+            true -> 0i32,
+            false -> {
+                let idx: u64 = rem - 1u64;
+                let av: u32 = a[idx];
+                let bv: u32 = b[idx];
+                transition av < bv {
+                    true -> -1i32,
+                    false -> {
+                        transition av > bv {
+                            true -> 1i32,
+                            false -> cmp_rev(a, b, idx)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// In-place a *= m (m < 2^32)
+machine big_mul_u64(a: @mutable |db|::DynamicBuffer<u32>, m: u64)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    transition m == 0u64 {
+        true -> { |db|::clear::<u32>(a); },
+        false -> {
+            let carry: u64 = mul_limbs(a, m);
+            match carry != 0u64 {
+                true -> { _ = |db|::push_in_place::<u32>(a, |numeric|::narrow_u64_to_u32_wrapping(carry)); },
+                false -> {}
+            };
+        }
+    }
+
+    machine mul_limbs(a: @mutable |db|::DynamicBuffer<u32>, m: u64) -> u64
+        reaches none {
+        let s: @mutable [u32] = |db|::as_mut_slice::<u32>(a);
+        step(s, m, 0u64, 0u64)
+    }
+
+    machine step(s: @mutable [u32], m: u64, i: u64, carry: u64) -> u64
+        requires i <= s.length
+        terminates by s.length - i
+        reaches none {
+        transition i < s.length {
+            false -> carry,
+            true -> {
+                let prod: u64 = |numeric|::widen_u32_to_u64(s[i]) *% m +% carry;
+                s[i] = |numeric|::narrow_u64_to_u32_wrapping(prod & 0xFFFFFFFFu64);
+                step(s, m, i + 1u64, prod >>% 32u64)
+            }
+        }
+    }
+}
+
+// In-place dst += src * m (m <= 16)
+machine big_add_mul(dst: @mutable |db|::DynamicBuffer<u32>, src: @[u32], m: u64)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    let dl: u64 = |db|::len::<u32>(@($dst));
+    let sl: u64 = src.length;
+    let target_len: u64 = match dl >= sl { true -> dl, false -> sl };
+    _ = |db|::resize_zeroed_in_place::<u32>(dst, target_len);
+    let carry: u64 = add_limbs(dst, src, m);
+    match carry != 0u64 {
+        true -> { _ = |db|::push_in_place::<u32>(dst, |numeric|::narrow_u64_to_u32_wrapping(carry)); },
+        false -> {}
+    };
+
+    machine add_limbs(dst: @mutable |db|::DynamicBuffer<u32>, src: @[u32], m: u64) -> u64
+        reaches none {
+        let ds: @mutable [u32] = |db|::as_mut_slice::<u32>(dst);
+        step(ds, src, m, 0u64, 0u64)
+    }
+
+    machine step(ds: @mutable [u32], src: @[u32], m: u64, i: u64, carry: u64) -> u64
+        requires i <= ds.length
+        terminates by ds.length - i
+        reaches none {
+        transition i < ds.length {
+            false -> carry,
+            true -> {
+                let sv: u64 = match i < src.length {
+                    true -> |numeric|::widen_u32_to_u64(src[i]),
+                    false -> 0u64
+                };
+                let sum: u64 = |numeric|::widen_u32_to_u64(ds[i]) +% sv *% m +% carry;
+                ds[i] = |numeric|::narrow_u64_to_u32_wrapping(sum & 0xFFFFFFFFu64);
+                step(ds, src, m, i + 1u64, sum >>% 32u64)
+            }
+        }
+    }
+}
+
+// In-place dst -= src * m (assuming dst >= src * m, m <= 16)
+machine big_sub_mul(dst: @mutable |db|::DynamicBuffer<u32>, src: @[u32], m: u64)
+    terminates?
+    reaches none {
+    sub_limbs(dst, src, m);
+    big_trim(dst);
+
+    machine sub_limbs(dst: @mutable |db|::DynamicBuffer<u32>, src: @[u32], m: u64)
+        reaches none {
+        let ds: @mutable [u32] = |db|::as_mut_slice::<u32>(dst);
+        step(ds, src, m, 0u64, 0u64);
+    }
+
+    machine step(ds: @mutable [u32], src: @[u32], m: u64, i: u64, borrow: u64)
+        requires i <= ds.length
+        terminates by ds.length - i
+        reaches none {
+        transition i < ds.length {
+            false -> {},
+            true -> {
+                let sv: u64 = match i < src.length {
+                    true -> |numeric|::widen_u32_to_u64(src[i]),
+                    false -> 0u64
+                };
+                let sub_val: u64 = sv *% m +% borrow;
+                let dv: u64 = |numeric|::widen_u32_to_u64(ds[i]);
+                let sub_lo: u64 = sub_val & 0xFFFFFFFFu64;
+                let sub_hi: u64 = sub_val >>% 32u64;
+                transition dv >= sub_lo {
+                    true -> {
+                        ds[i] = |numeric|::narrow_u64_to_u32_wrapping(dv - sub_lo);
+                        step(ds, src, m, i + 1u64, sub_hi)
+                    },
+                    false -> {
+                        let diff: u64 = (dv +% 4294967296u64) -% sub_lo;
+                        ds[i] = |numeric|::narrow_u64_to_u32_wrapping(diff);
+                        step(ds, src, m, i + 1u64, sub_hi +% 1u64)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Compute dst = |src * m - dst| when dst < src * m
+machine big_rev_sub_mul(
+    dst: @mutable |db|::DynamicBuffer<u32>,
+    src: @|db|::DynamicBuffer<u32>,
+    scratch: @mutable |db|::DynamicBuffer<u32>,
+    m: u64
+)
+    terminates?
+    reaches |vm|::OsPageMemory {
+    big_copy(scratch, src);
+    big_mul_u64(scratch, m);
+    big_sub_mul(scratch, |db|::as_slice::<u32>(@($dst)), 1u64);
+    big_copy(dst, @($scratch));
+}
+
+// Compute floor(target / den) using doubling + binary search (exact for any small quotient)
+machine big_div_small(
+    target: @[u32],
+    den: @|db|::DynamicBuffer<u32>,
+    scratch: @mutable |db|::DynamicBuffer<u32>
+) -> u64
+    terminates?
+    reaches |vm|::OsPageMemory {
+    let hi: u64 = find_hi(target, den, scratch, 1u64);
+    bsearch(target, den, scratch, 0u64, hi)
+
+    machine prod_le(
+        target: @[u32],
+        den: @|db|::DynamicBuffer<u32>,
+        scratch: @mutable |db|::DynamicBuffer<u32>,
+        q: u64
+    ) -> bool8
+        terminates?
+        reaches |vm|::OsPageMemory {
+        big_copy(scratch, den);
+        big_mul_u64(scratch, q);
+        big_cmp(|db|::as_slice::<u32>(@($scratch)), target) <= 0i32
+    }
+
+    machine find_hi(
+        target: @[u32],
+        den: @|db|::DynamicBuffer<u32>,
+        scratch: @mutable |db|::DynamicBuffer<u32>,
+        hi: u64
+    ) -> u64
+        terminates?
+        reaches |vm|::OsPageMemory {
+        transition prod_le(target, den, scratch, hi) {
+            false -> hi,
+            true -> find_hi(target, den, scratch, hi <<% 1u64)
+        }
+    }
+
+    machine bsearch(
+        target: @[u32],
+        den: @|db|::DynamicBuffer<u32>,
+        scratch: @mutable |db|::DynamicBuffer<u32>,
+        lo: u64,
+        hi: u64
+    ) -> u64
+        terminates?
+        reaches |vm|::OsPageMemory {
+        transition lo +% 1u64 >= hi {
+            true -> lo,
+            false -> {
+                let mid: u64 = lo +% ((hi -% lo) >>% 1u64);
+                transition prod_le(target, den, scratch, mid) {
+                    true -> bsearch(target, den, scratch, mid, hi),
+                    false -> bsearch(target, den, scratch, lo, mid)
+                }
+            }
+        }
+    }
+}
+
+machine append_u64(out: @mutable |db|::DynamicBuffer<u8>, val: u64)
+    reaches |vm|::OsPageMemory {
+    transition val == 0u64 {
+        true -> { _ = |db|::push_in_place::<u8>(out, 48u8); },
+        false -> {
+            mutable tmp: [u8; 24];
+            let cnt: u64 = fill_rev(@mutable tmp[..], val, 0u64);
+            emit_rev(out, @tmp[..], cnt);
+        }
+    }
+
+    machine fill_rev(tmp: @mutable [u8], v: u64, pos: u64) -> u64
+        requires tmp.length == 24u64 && pos <= 24u64
+        ensures result <= 24u64
+        terminates by 24u64 - pos
+        reaches none {
+        transition v == 0u64 || pos == 24u64 {
+            true -> pos,
+            false -> {
+                tmp[pos] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% (v % 10u64));
+                fill_rev(tmp, v / 10u64, pos + 1u64)
+            }
+        }
+    }
+
+    machine emit_rev(out: @mutable |db|::DynamicBuffer<u8>, tmp: @[u8], rem: u64)
+        requires rem <= tmp.length
+        terminates by rem
+        reaches |vm|::OsPageMemory {
+        transition rem == 0u64 {
+            true -> {},
+            false -> {
+                let idx: u64 = rem - 1u64;
+                _ = |db|::push_in_place::<u8>(out, tmp[idx]);
+                emit_rev(out, tmp, idx)
+            }
+        }
+    }
+}
+
+machine push_spaces(out: @mutable |db|::DynamicBuffer<u8>, rem: u64)
+    terminates by rem
+    reaches |vm|::OsPageMemory {
+    transition rem == 0u64 {
+        true -> {},
+        false -> {
+            _ = |db|::push_in_place::<u8>(out, 32u8);
+            push_spaces(out, rem - 1u64)
+        }
+    }
+}
+
+machine run_spigot(
+    acc: @mutable |db|::DynamicBuffer<u32>,
+    den: @mutable |db|::DynamicBuffer<u32>,
+    num: @mutable |db|::DynamicBuffer<u32>,
+    tmp: @mutable |db|::DynamicBuffer<u32>,
+    scr: @mutable |db|::DynamicBuffer<u32>,
+    out: @mutable |db|::DynamicBuffer<u8>,
+    n: u64
+)
+    terminates?
+    reaches |streams|::StandardOutput + |vm|::OsPageMemory {
+    big_set_u32(acc, 0u32);
+    big_set_u32(den, 1u32);
+    big_set_u32(num, 1u32);
+    mutable line: [u8; 10];
+    spigot_loop(acc, false, den, num, tmp, scr, out, @mutable line[..], 0u64, 0u64, 0u64, n);
+    _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@($out)));
+
+    machine spigot_loop(
+        acc: @mutable |db|::DynamicBuffer<u32>,
+        acc_neg: bool8,
+        den: @mutable |db|::DynamicBuffer<u32>,
+        num: @mutable |db|::DynamicBuffer<u32>,
+        tmp: @mutable |db|::DynamicBuffer<u32>,
+        scr: @mutable |db|::DynamicBuffer<u32>,
+        out: @mutable |db|::DynamicBuffer<u8>,
+        line: @mutable [u8],
+        line_len: u64,
+        k: u64,
+        i: u64,
+        n: u64
+    )
+        requires line.length == 10u64 && line_len <= 10u64
+        terminates?
+        reaches |vm|::OsPageMemory {
+        transition i >= n {
+            true -> {
+                match line_len > 0u64 {
+                    true -> {
+                        _ = |db|::extend_bytes_in_place(out, @line[0..line_len]);
+                        push_spaces(out, 10u64 - line_len);
+                        _ = |db|::extend_bytes_in_place(out, "\t:");
+                        append_u64(out, i);
+                        _ = |db|::push_in_place::<u8>(out, 10u8);
+                    },
+                    false -> {}
+                };
+            },
+            false -> {
+                let k1: u64 = k +% 1u64;
+                let k2: u64 = k1 *% 2u64 +% 1u64;
+                let next_neg0: bool8 = match acc_neg {
+                    false -> {
+                        big_add_mul(acc, |db|::as_slice::<u32>(@($num)), 2u64);
+                        false
+                    },
+                    true -> {
+                        big_copy(scr, @($num));
+                        big_mul_u64(scr, 2u64);
+                        match big_cmp(|db|::as_slice::<u32>(@($scr)), |db|::as_slice::<u32>(@($acc))) >= 0i32 {
+                            true -> {
+                                big_sub_mul(scr, |db|::as_slice::<u32>(@($acc)), 1u64);
+                                big_copy(acc, @($scr));
+                                false
+                            },
+                            false -> {
+                                big_sub_mul(acc, |db|::as_slice::<u32>(@($scr)), 1u64);
+                                true
+                            }
+                        }
+                    }
+                };
+                big_mul_u64(acc, k2);
+                big_mul_u64(den, k2);
+                big_mul_u64(num, k1);
+                let skip: bool8 = next_neg0 || (big_cmp(|db|::as_slice::<u32>(@($num)), |db|::as_slice::<u32>(@($acc))) > 0i32);
+                transition skip {
+                    true -> spigot_loop(acc, next_neg0, den, num, tmp, scr, out, line, line_len, k1, i, n),
+                    false -> {
+                        // t3 = 3*num + acc
+                        big_copy(tmp, @($acc));
+                        big_add_mul(tmp, |db|::as_slice::<u32>(@($num)), 3u64);
+                        let d3: u64 = big_div_small(|db|::as_slice::<u32>(@($tmp)), @($den), scr);
+                        // t4 = 4*num + acc = t3 + num
+                        big_add_mul(tmp, |db|::as_slice::<u32>(@($num)), 1u64);
+                        // d3 == d4 iff t4 < (d3 + 1) * den
+                        big_copy(scr, @($den));
+                        big_mul_u64(scr, d3 +% 1u64);
+                        let same_digit: bool8 = big_cmp(|db|::as_slice::<u32>(@($tmp)), |db|::as_slice::<u32>(@($scr))) < 0i32;
+                        transition same_digit {
+                            false -> spigot_loop(acc, false, den, num, tmp, scr, out, line, line_len, k1, i, n),
+                            true -> {
+                                let i1: u64 = i +% 1u64;
+                                let next_ll: u64 = match line_len < 10u64 {
+                                    true -> {
+                                        line[line_len] = |numeric|::narrow_u64_to_u8_wrapping(48u64 +% d3);
+                                        line_len + 1u64
+                                    },
+                                    false -> line_len
+                                };
+                                let final_ll: u64 = match next_ll == 10u64 {
+                                    true -> {
+                                        _ = |db|::extend_bytes_in_place(out, @line[0..10]);
+                                        _ = |db|::extend_bytes_in_place(out, "\t:");
+                                        append_u64(out, i1);
+                                        _ = |db|::push_in_place::<u8>(out, 10u8);
+                                        0u64
+                                    },
+                                    false -> next_ll
+                                };
+                                big_copy(scr, @($den));
+                                big_mul_u64(scr, d3);
+                                let next_neg1: bool8 = match big_cmp(|db|::as_slice::<u32>(@($acc)), |db|::as_slice::<u32>(@($scr))) >= 0i32 {
+                                    true -> {
+                                        big_sub_mul(acc, |db|::as_slice::<u32>(@($scr)), 1u64);
+                                        false
+                                    },
+                                    false -> {
+                                        big_sub_mul(scr, |db|::as_slice::<u32>(@($acc)), 1u64);
+                                        big_copy(acc, @($scr));
+                                        true
+                                    }
+                                };
+                                big_mul_u64(acc, 10u64);
+                                big_mul_u64(num, 10u64);
+                                spigot_loop(acc, next_neg1, den, num, tmp, scr, out, line, final_ll, k1, i1, n)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public machine main()
+    terminates?
+    reaches |streams|::StandardOutput + |streams|::ProcessArguments + |vm|::OsPageMemory {
+    let n: u64 = read_arg_u64(30u64);
+    match |db|::allocate::<u32>(256u64) {
+        |db|::CreateOutcome::Failed -> {},
+        |db|::CreateOutcome::Ok { buffer as b_acc } -> {
+            mutable acc: |db|::DynamicBuffer<u32> = move b_acc;
+            match |db|::allocate::<u32>(256u64) {
+                |db|::CreateOutcome::Failed -> { |db|::release::<u32>(move acc); },
+                |db|::CreateOutcome::Ok { buffer as b_den } -> {
+                    mutable den: |db|::DynamicBuffer<u32> = move b_den;
+                    match |db|::allocate::<u32>(256u64) {
+                        |db|::CreateOutcome::Failed -> {
+                            |db|::release::<u32>(move den);
+                            |db|::release::<u32>(move acc);
+                        },
+                        |db|::CreateOutcome::Ok { buffer as b_num } -> {
+                            mutable num: |db|::DynamicBuffer<u32> = move b_num;
+                            match |db|::allocate::<u32>(256u64) {
+                                |db|::CreateOutcome::Failed -> {
+                                    |db|::release::<u32>(move num);
+                                    |db|::release::<u32>(move den);
+                                    |db|::release::<u32>(move acc);
+                                },
+                                |db|::CreateOutcome::Ok { buffer as b_tmp } -> {
+                                    mutable tmp: |db|::DynamicBuffer<u32> = move b_tmp;
+                                    match |db|::allocate::<u32>(256u64) {
+                                        |db|::CreateOutcome::Failed -> {
+                                            |db|::release::<u32>(move tmp);
+                                            |db|::release::<u32>(move num);
+                                            |db|::release::<u32>(move den);
+                                            |db|::release::<u32>(move acc);
+                                        },
+                                        |db|::CreateOutcome::Ok { buffer as b_scr } -> {
+                                            mutable scr: |db|::DynamicBuffer<u32> = move b_scr;
+                                            match |db|::allocate::<u8>(n *% 2u64 +% 256u64) {
+                                                |db|::CreateOutcome::Failed -> {
+                                                    |db|::release::<u32>(move scr);
+                                                    |db|::release::<u32>(move tmp);
+                                                    |db|::release::<u32>(move num);
+                                                    |db|::release::<u32>(move den);
+                                                    |db|::release::<u32>(move acc);
+                                                },
+                                                |db|::CreateOutcome::Ok { buffer as b_out } -> {
+                                                    mutable out: |db|::DynamicBuffer<u8> = move b_out;
+                                                    run_spigot(@mutable acc, @mutable den, @mutable num, @mutable tmp, @mutable scr, @mutable out, n);
+                                                    |db|::release::<u8>(move out);
+                                                    |db|::release::<u32>(move scr);
+                                                    |db|::release::<u32>(move tmp);
+                                                    |db|::release::<u32>(move num);
+                                                    |db|::release::<u32>(move den);
+                                                    |db|::release::<u32>(move acc);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

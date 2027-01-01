@@ -1,0 +1,5 @@
+entry = "main.omg"
+sources = ["main.omg"]
+tracks = ["verified"]
+badges = []
+is_verified_source = true

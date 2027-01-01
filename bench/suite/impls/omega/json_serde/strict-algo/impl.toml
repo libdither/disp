@@ -1,0 +1,5 @@
+entry = "main.omg"
+sources = ["main.omg"]
+tracks = ["strict-algo"]
+badges = []
+is_verified_source = false
