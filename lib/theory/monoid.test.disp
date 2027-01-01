@@ -1,0 +1,24 @@
+// Tests for `lib/theory/monoid.disp`: MonoidTh models and roundtrip with `MonoidOn`.
+open use "../surface.disp"
+open use "../traits/algebra.disp"
+open use "core.disp"
+open use "monoid.disp"
+
+let bool_or : MonoidOn(Bool) := MonoidOn(Bool) {
+	zero  := false
+	op    := {a, b} => a || b
+	lid   := {_x} => t
+	rid   := {x} => if (x) { t } else { t }
+	assoc := {a, b, c} => if (a) { t } else if (b) { t } else if (c) { t } else { t }
+}
+
+let m : ModOn(MonoidTh, Bool) := monoid_to_mod(bool_or)
+test @mon_zero(Bool, m.alg) = false
+test @mon_op(Bool, m.alg, false, true) = true
+test @mon_op(Bool, m.alg, false, false) = false
+
+let roundtrip : MonoidOn(Bool) := mod_to_monoid(m)
+test MonoidOn.zero(Bool, roundtrip) = false
+test MonoidOn.op(Bool, roundtrip, true, false) = true
+test MonoidOn.concat_all(Bool, roundtrip, [false, true, false]) = true
+test MonoidOn.concat_all(Bool, roundtrip, [false, false]) = false

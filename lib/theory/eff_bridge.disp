@@ -1,0 +1,63 @@
+// Typed bridge from `lib/theory/` free programs (`Prog(S, R)`) to runtime `Eff(R)` (`lib/search/eff.disp`),
+// plus a typed `OracleSig` / `OracleTh` for search & oracle programs executed via replay or budgeted handlers.
+// lint-allow-file(no-raw-tag-pair)
+open use "../surface.disp"
+open use "../search/eff.disp"
+open use "core.disp"
+open use "run.disp"
+raw let elab_settings := { ...elab_settings, seed_row := ROW_ELIM }
+
+/// Lower any typed `Prog(S, R)` into a runtime `Eff(R)` tree for `Eff.handle` / `Eff.handle_replay` / `Eff.handle_budget`.
+to_eff : [S : Sig, R : Type_0] -> {enc : S.Op -> Pair(Any, Any)} -> Prog(S, R) -> Eff(R) :=>
+	fold_sig({r} => ("Pure", r), {o, k} => {
+		let (tag, arg) := enc(o)
+		("Op", tag, arg, k)
+	})
+
+/// Typed operations for an oracle/search effect: query an oracle or emit a numeric trace note.
+data OracleOp(Q : Type_0) := Ask(q : Q) | Note(code : Nat)
+
+/// Typed signature for oracle queries (`Ask(q) -> A`) and trace notes (`Note(code) -> Unit`).
+OracleSig : {Q : Type_0, A : Type_0} -> Sig :=> Sig {
+	Op   := OracleOp(Q)
+	Resp := {o} => match o { Ask(_) => A, Note(_) => Unit }
+}
+
+/// Encode `OracleOp` requests into `(tag, arg)` pairs for `Eff.handle_replay` and `Eff.handle_budget`.
+oracle_enc : [Q : Type_0] -> {o : OracleOp(Q)} -> Pair(Any, Any) :=>
+	match o {
+		Ask(q)  => ("Oracle", q)
+		Note(n) => ("Note", n)
+	}
+
+/// Laws for an oracle model: a pure evaluator `eval : Q -> A` determines every `Ask`, and `Note` is a no-op on result.
+OracleLaw : {Q : Type_0, A : Type_0, R : Type_0, C : Type_0, alg : Alg(OracleSig(Q, A), C)} -> Type_0 :=> Record {
+	eval    : Q -> A
+	run     : C -> R
+	ret     : R -> C
+	ret_ok  : {r : R} -> run(ret(r)) = r
+	ask_ok  : {q : Q, k : A -> C} -> run(alg(Ask(q), k)) = run(k(eval(q)))
+	note_ok : {n : Nat, k : Unit -> C} -> run(alg(Note(n), k)) = run(k(t))
+}
+
+/// Theory of a deterministic oracle with side-effect-free trace notes.
+OracleTh : {Q : Type_0, A : Type_0, R : Type_0} -> Theory :=> Theory {
+	sig := OracleSig(Q, A)
+	law := {C, alg} => OracleLaw(Q, A, R, C, alg)
+}
+
+/// Direct model of `OracleTh` backed by a pure oracle function `eval : Q -> A`.
+oracle_mod : {Q : Type_0, A : Type_0, R : Type_0, eval : Q -> A} -> ModOn(OracleTh(Q, A, R), R) :=> ModOn(OracleTh(Q, A, R), R) {
+	alg := {o, k} => match o {
+		Ask(q)  => k(eval(q))
+		Note(_) => k(t)
+	}
+	ok  := OracleLaw(Q, A, R, R, {o, k} => match o { Ask(q) => k(eval(q)), Note(_) => k(t) }) {
+		eval    := eval
+		run     := {r} => r
+		ret     := {r} => r
+		ret_ok  := {_r} => t
+		ask_ok  := {_q, _k} => t
+		note_ok := {_n, _k} => t
+	}
+}

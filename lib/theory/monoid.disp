@@ -1,0 +1,61 @@
+// Classical algebraic `Monoid` expressed directly as a `Theory` (`MonoidTh`),
+// with a verified bidirectional bridge to `MonoidOn` in `lib/traits/algebra.disp`.
+open use "../surface.disp"
+open use "../traits/algebra.disp"
+open use "core.disp"
+raw let elab_settings := { ...elab_settings, seed_row := ROW_DATA }
+
+/// Nullary unit and binary multiplication operations of a monoid.
+data MonoidOp := Zero | Mul
+
+/// Lawvere-style algebraic signature for monoids (`Zero` has arity `Empty`, `Mul` has arity `Bool`).
+MonoidSig : Sig := Sig {
+	Op   := MonoidOp
+	Resp := {o} => match o { Zero => Empty, Mul => Bool }
+}
+
+/// Extract the unit element from a `MonoidSig` algebra.
+mon_zero : [C : Type_0] -> {alg : Alg(MonoidSig, C)} -> C :=> alg(Zero, {_e} => t)
+
+/// Extract the binary operation from a `MonoidSig` algebra.
+mon_op : [C : Type_0] -> {alg : Alg(MonoidSig, C), x : C, y : C} -> C :=>
+	alg(Mul, {b} => if (b) { x } else { y })
+
+/// Equational monoid laws over any `MonoidSig` algebra.
+MonoidLaw : {C : Type_0, alg : Alg(MonoidSig, C)} -> Type_0 :=> Record {
+	lid   : {x : C} -> @mon_op(C, alg, @mon_zero(C, alg), x) = x
+	rid   : {x : C} -> @mon_op(C, alg, x, @mon_zero(C, alg)) = x
+	assoc : {a : C, b : C, c : C} -> @mon_op(C, alg, @mon_op(C, alg, a, b), c) = @mon_op(C, alg, a, @mon_op(C, alg, b, c))
+}
+
+/// Monoids as a `Theory`: every `ModOn(MonoidTh, C)` is a lawful monoid on `C`.
+MonoidTh : Theory := Theory {
+	sig := MonoidSig
+	law := MonoidLaw
+}
+
+/// Convert a `MonoidOn(T)` record (`lib/traits/algebra.disp`) into a `MonoidTh` model.
+monoid_to_mod : [T : Type_0] -> {m : MonoidOn(T)} -> ModOn(MonoidTh, T) :=> {
+	let MonoidOn { zero, op, lid, rid, assoc } := m
+	let alg : Alg(MonoidSig, T) := {o, k} => match o {
+		Zero => zero
+		Mul  => op(k(true), k(false))
+	}
+	ModOn(MonoidTh, T) {
+		alg := alg
+		ok  := MonoidLaw(T, alg) { lid := lid, rid := rid, assoc := assoc }
+	}
+}
+
+/// Convert a `MonoidTh` model back into a `MonoidOn(T)` record.
+mod_to_monoid : [T : Type_0] -> {m : ModOn(MonoidTh, T)} -> MonoidOn(T) :=> {
+	let { alg, ok } := m
+	let MonoidLaw { lid, rid, assoc } := ok
+	MonoidOn(T) {
+		zero  := @mon_zero(T, alg)
+		op    := {x, y} => @mon_op(T, alg, x, y)
+		lid   := lid
+		rid   := rid
+		assoc := assoc
+	}
+}

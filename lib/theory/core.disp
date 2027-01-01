@@ -61,6 +61,13 @@ TheoryMap : {T1 : Theory, T2 : Theory} -> Type_1 :=> {C : Type_0} -> ModOn(T2, C
 Interp : {T1 : Theory, T2 : Theory} -> Type_1 :=> Mod(T2) -> Mod(T1)
 map_id : {T : Theory} -> TheoryMap(T, T) :=> {_C, m} => m
 map_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : TheoryMap(T1, T2), g : TheoryMap(T2, T3)} -> TheoryMap(T1, T3) :=> {C, m3} => f(C, g(C, m3))
+map_id_left : {T1 : Theory, T2 : Theory, f : TheoryMap(T1, T2), C : Type_0, m : ModOn(T2, C)} ->
+	map_comp(T1, T1, T2, map_id(T1), f, C, m) = f(C, m) :=> t
+map_id_right : {T1 : Theory, T2 : Theory, f : TheoryMap(T1, T2), C : Type_0, m : ModOn(T2, C)} ->
+	map_comp(T1, T2, T2, f, map_id(T2), C, m) = f(C, m) :=> t
+map_comp_assoc : {T1 : Theory, T2 : Theory, T3 : Theory, T4 : Theory,
+	f : TheoryMap(T1, T2), g : TheoryMap(T2, T3), h : TheoryMap(T3, T4), C : Type_0, m : ModOn(T4, C)} ->
+	map_comp(T1, T3, T4, map_comp(T1, T2, T3, f, g), h, C, m) = map_comp(T1, T2, T4, f, map_comp(T2, T3, T4, g, h), C, m) :=> t
 interp_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : Interp(T1, T2), g : Interp(T2, T3)} -> Interp(T1, T3) :=> {m3} => f(g(m3))
 
 /// Translates each operation into a program over another signature; says nothing about laws.

@@ -1,0 +1,42 @@
+// Tests for `lib/theory/eff_bridge.disp`: lowering typed `Prog(OracleSig, R)` to `Eff(R)`
+// and running the same program via `run_mod`, `Eff.handle_replay`, and `Eff.handle_budget`.
+// lint-allow-file(no-raw-tag-pair)
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../option.disp"
+open use "../search/eff.disp"
+open use "core.disp"
+open use "run.disp"
+open use "eff_bridge.disp"
+raw let elab_settings := { ...elab_settings, seed_row := ROW_HYBRID }
+
+let OS := OracleSig(Nat, Nat)
+
+// Typed program: ask(3), emit note(1), ask(4), return sum.
+let prog : Prog(OS, Nat) :=
+	@free_bind(OS, Nat, Nat, {a} =>
+		@free_bind(OS, Unit, Nat, {_u} =>
+			@free_bind(OS, Nat, Nat, {b} => @free_pure(OS, Nat, Nat.add(a, b)),
+				@free_perform(OS, Ask(4))),
+			@free_perform(OS, Note(1))),
+		@free_perform(OS, Ask(3)))
+
+// 1. Run via the verified `OracleTh` model (`eval(n) = n + 10`)
+let m := oracle_mod(Nat, Nat, Nat, {n} => Nat.add(n, 10))
+test @run_mod(OracleTh(Nat, Nat, Nat), Nat, Nat, {r} => r, m, prog) = 27
+
+// 2. Lower the exact same typed program to runtime `Eff(Nat)` via `to_eff`
+let eff_prog := @to_eff(OS, Nat, @oracle_enc(Nat), prog)
+
+// 3. Deterministic replay via `Eff.handle_replay`
+let log := [(("Oracle", 3), 13), (("Note", 1), t), (("Oracle", 4), 14)]
+test Eff.handle_replay(log, eff_prog) = Some(27)
+test Eff.handle_replay([(("Oracle", 3), 13)], eff_prog) = None
+
+// 4. Budgeted execution via `Eff.handle_budget` (meters only `"Oracle"` queries, notes are free)
+let eval_op := {tag, arg} => if (tag == "Oracle") { Nat.add(arg, 10) } else { t }
+test Eff.handle_budget("Oracle", 2, eval_op, eff_prog) = Some(27)
+test Eff.handle_budget("Oracle", 1, eval_op, eff_prog) = None
+
+// 5. Pure program lowers to `Eff.pure`
+test Eff.run_pure(@to_eff(OS, Nat, @oracle_enc(Nat), @free_pure(OS, Nat, 42))) = Some(42)
