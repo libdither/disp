@@ -19,7 +19,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { gzipSync } from "node:zlib"
 import type {
   AssuranceBreakdown,
   AssuranceEvidenceClass,
@@ -79,7 +78,7 @@ interface DispSelfRunsFile {
   recordedAt: string
   note: string
   dispClbg: DispClbgRun[]
-  dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
+  dispD3: (Omit<DispD3Run, "sourceFile"> & { dispSpecFile: string })[]
   dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
   dispD5Pilot: DispD5Theorem[]
 }
@@ -2243,15 +2242,10 @@ function loadLocalSuite() {
     ...d,
     sourceFile: "website/src/lib/status/disp-self-runs.json",
   }))
-  const dispD3Detail: DispD3Run[] = selfRuns.dispD3.map(d => {
-    const abs = resolve(REPO, d.dispSpecFile)
-    const gz = existsSync(abs) ? gzipSync(readFileSync(abs)).length : 0
-    return {
-      ...d,
-      dispSpecGzBytes: gz,
-      sourceFile: "website/src/lib/status/disp-self-runs.json",
-    }
-  })
+  const dispD3Detail: DispD3Run[] = selfRuns.dispD3.map(d => ({
+    ...d,
+    sourceFile: "website/src/lib/status/disp-self-runs.json",
+  }))
   const dispHw = scoreLangD4("disp-today")
   const dispD4: DispD4Run[] = dispHw
     ? [
@@ -2261,7 +2255,7 @@ function loadLocalSuite() {
           startupMs: dispHw.stats.startupMs,
           minRamMb: dispHw.stats.minRamMb,
           sourceFile: "lib/bench/helloworld.disp",
-          note: `Direct local bench/suite measurement on ${suiteJson.primaryMachine} (${suiteJson.totalTrials.toLocaleString()} total suite trials).`,
+          note: `Direct local bench/suite measurement on ${suiteJson.primaryMachine} (${suiteJson.totalTrials.toLocaleString("en-US")} total suite trials).`,
         },
       ]
     : []
@@ -3244,7 +3238,7 @@ async function main() {
       dims: 3,
       axes: "Wall Time × Peak RSS × Gzipped Code Size (same hardware)",
       plain: `10 CPU & memory algorithms run locally through bench/suite (${suiteJson.workload} workload, ${localPack.localMeasuredLangs.size} languages, paired against GCC -O2 on ${suiteJson.primaryMachine}).`,
-      source: `Local bench/suite (${localPack.localMeasuredLangs.size} languages · ${suiteJson.workload} · ${suiteJson.totalTrials.toLocaleString()} suite trials)`,
+      source: `Local bench/suite (${localPack.localMeasuredLangs.size} languages · ${suiteJson.workload} · ${suiteJson.totalTrials.toLocaleString("en-US")} suite trials)`,
       sourceUrl: SUITE_README_URL,
     },
     {
@@ -3337,7 +3331,7 @@ async function main() {
   }
   const d5MinTcb = d5VariantRows.filter(r => r.tcbLoc != null).reduce<BenchmarkVariantRow | null>((a, b) => (!a || b.tcbLoc! < a.tcbLoc! ? b : a), null)
   if (d5MinTcb) {
-    d5Winners.push({ category: "Smallest Kernel", langId: d5MinTcb.langId, langLabel: d5MinTcb.langLabel, valueDisplay: `${d5MinTcb.tcbLoc!.toLocaleString()} LOC`, variant: d5MinTcb.variant })
+    d5Winners.push({ category: "Smallest Kernel", langId: d5MinTcb.langId, langLabel: d5MinTcb.langLabel, valueDisplay: `${d5MinTcb.tcbLoc!.toLocaleString("en-US")} LOC`, variant: d5MinTcb.variant })
   }
 
   const benchmarks: BenchmarkTaskMeta[] = [
@@ -3466,7 +3460,7 @@ async function main() {
     ...(assuranceMeta ? { assuranceMeta } : {}),
     sources: [
       { domain: "Metric", name: "Auger, Bader, Brockhoff & Zitzler (TCS 2012)", url: "https://inria.hal.science/inria-00638989/document#page=3" },
-      { domain: "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)", name: `Local bench/suite (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString()} trials)`, url: SUITE_README_URL },
+      { domain: "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)", name: `Local bench/suite (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString("en-US")} trials)`, url: SUITE_README_URL },
       { domain: "Web (D2)", name: "TechEmpower Framework Benchmarks Round 23 (ph.json, realistic)", url: TFB_URL },
       { domain: "Proofs (D5)", name: "Vericoding Benchmark (Bursuc et al., Sep 2025, Table 3)", url: VERICODING_URL },
       { domain: "Safety", name: "Chromium Memory Safety (~70% high-severity bugs)", url: "https://www.chromium.org/Home/chromium-security/memory-safety/" },
@@ -3485,7 +3479,7 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      `D1 Numeric (10 tasks), D3 Dynamic (${localPack.d3TaskMetas.length} tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (${localPack.d6TaskMetas.length} compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString()} total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.`,
+      `D1 Numeric (10 tasks), D3 Dynamic (${localPack.d3TaskMetas.length} tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (${localPack.d6TaskMetas.length} compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString("en-US")} total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.`,
     bounds,
     dispClbg: localPack.dispClbgDetail,
     dispD3: localPack.dispD3Detail,
@@ -3536,35 +3530,17 @@ async function main() {
     })
   }
 
-  const allOutputs: { path: string; payload: { generatedAt: string }; pretty: boolean }[] = [
+  const allOutputs: StatusOutputSpec[] = [
     { path: OUT_SUMMARY_PATH, payload: summaryPayload, pretty: true },
     { path: OUT_NUMBERS_PATH, payload: numbersPayload, pretty: true },
     { path: OUT_FRONTIER_DETAILS_PATH, payload: frontierDetailsPayload, pretty: false },
     ...domainOutputs.map(d => ({ path: d.path, payload: d.payload, pretty: false })),
   ]
 
+  // Offline consistency check across all 9 generated status JSON files against the committed
+  // local bench-suite, disp-self-runs, assurance scores, and D2 TechEmpower snapshot (`variants/d2.json`).
   if (CHECK) {
-    const drifted: string[] = []
-    for (const { path, payload, pretty } of allOutputs) {
-      const rel = relative(REPO, path)
-      if (!existsSync(path)) {
-        drifted.push(`${rel} (missing)`)
-        continue
-      }
-      const diskText = readFileSync(path, "utf8")
-      let diskGeneratedAt = payload.generatedAt
-      try {
-        const parsed = JSON.parse(diskText) as { generatedAt?: unknown }
-        if (typeof parsed.generatedAt === "string") diskGeneratedAt = parsed.generatedAt
-      } catch {
-        drifted.push(`${rel} (invalid JSON)`)
-        continue
-      }
-      const expectedText = JSON.stringify({ ...payload, generatedAt: diskGeneratedAt }, null, pretty ? 2 : undefined) + "\n"
-      if (diskText !== expectedText) {
-        drifted.push(rel)
-      }
-    }
+    const drifted = checkStatusOutputs(allOutputs, REPO)
     if (drifted.length > 0) {
       console.error(`lang-benchmarks check failed: ${drifted.length} stale status JSON file(s):`)
       for (const rel of drifted) console.error(`  - ${rel}`)
@@ -3600,7 +3576,41 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error(err)
-  process.exit(1)
-})
+export interface StatusOutputSpec {
+  path: string
+  payload: { generatedAt: string }
+  pretty: boolean
+}
+
+/// Compare generated status payloads against files on disk, ignoring only top-level `generatedAt`.
+export function checkStatusOutputs(outputs: StatusOutputSpec[], repoRoot = REPO): string[] {
+  const drifted: string[] = []
+  for (const { path, payload, pretty } of outputs) {
+    const rel = relative(repoRoot, path)
+    if (!existsSync(path)) {
+      drifted.push(`${rel} (missing)`)
+      continue
+    }
+    const diskText = readFileSync(path, "utf8")
+    let diskGeneratedAt = payload.generatedAt
+    try {
+      const parsed = JSON.parse(diskText) as { generatedAt?: unknown }
+      if (typeof parsed.generatedAt === "string") diskGeneratedAt = parsed.generatedAt
+    } catch {
+      drifted.push(`${rel} (invalid JSON)`)
+      continue
+    }
+    const expectedText = JSON.stringify({ ...payload, generatedAt: diskGeneratedAt }, null, pretty ? 2 : undefined) + "\n"
+    if (diskText !== expectedText) {
+      drifted.push(rel)
+    }
+  }
+  return drifted
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(err => {
+    console.error(err)
+    process.exit(1)
+  })
+}

@@ -1,6 +1,6 @@
-/// Lightweight, zero-dependency, O(n) syntax highlighter for benchmark source viewers.
-/// Uses the site's global `.hl-*` CSS classes (`app.css`) and delegates canonical `.disp`
-/// files to `highlightDisp`.
+/// Lightweight, zero-dependency syntax highlighter for benchmark source viewers.
+/// Uses a strictly O(n) scanner for non-Disp languages and delegates canonical `.disp`
+/// files (up to `MAX_DISP_HIGHLIGHT_CHARS`) to `highlightDisp`, styled with global `.hl-*` classes (`app.css`).
 
 import { highlightDisp } from '../editor/highlight'
 import type { SyntaxViewId } from '../editor/syntax-options'
@@ -46,6 +46,7 @@ interface LangSpec {
 }
 
 const MAX_HIGHLIGHT_CHARS = 150_000
+const MAX_DISP_HIGHLIGHT_CHARS = 30_000
 
 const wordSet = (s: string) => new Set(s.trim().split(/\s+/).filter(Boolean))
 
@@ -659,10 +660,36 @@ export function tokenizeCode(
       continue
     }
 
-    // Block comment (checked before line comment for e.g. Lua `--[[` vs `--` and Julia `#=` vs `#`)
-    if (spec.blockComment && code.startsWith(spec.blockComment[0], i)) {
+    // Block comment (checked before line comment for e.g. Lua `--[[` vs `--` and Julia `#=` vs `#`).
+    // In ML/F#, `(*)` is the multiply operator rather than a block comment opener.
+    if (spec.blockComment && code.startsWith(spec.blockComment[0], i) && !(spec === LANG_ML && code.startsWith('(*)', i))) {
       const end = scanBlockComment(code, i, spec.blockComment[0], spec.blockComment[1], Boolean(spec.nestedBlock))
       push('comment', code.slice(i, end))
+      lineStart = false
+      i = end
+      continue
+    }
+
+    // Perl `$#array` last-index sigil (must not trigger `#` line comments)
+    if (spec === LANG_PERL && ch === '$' && code[i + 1] === '#') {
+      IDENT_STD_RE.lastIndex = i + 2
+      const pm = IDENT_STD_RE.exec(code)
+      const end = pm ? i + 2 + pm[0].length : i + 2
+      push('var', code.slice(i, end))
+      lineStart = false
+      i = end
+      continue
+    }
+
+    // Lisp/Scheme character literals (`#\"`, `#\Space`, `#\(`, etc.) before quote scanning
+    if (spec.lispIdent && ch === '#' && code[i + 1] === '\\' && i + 2 < n) {
+      let end = i + 3
+      if (/[A-Za-z]/.test(code[i + 2]!)) {
+        IDENT_STD_RE.lastIndex = i + 2
+        const cm = IDENT_STD_RE.exec(code)
+        if (cm) end = i + 2 + cm[0].length
+      }
+      push('string', code.slice(i, end))
       lineStart = false
       i = end
       continue
@@ -746,10 +773,18 @@ export function tokenizeCode(
         continue
       }
       if (spec.charOrLifetime) {
-        if (code[i + 1] === '\\') {
-          const close = code.indexOf("'", i + 2)
-          const nl = code.indexOf('\n', i)
-          if (close > i + 1 && close - i <= 12 && (nl < 0 || close < nl)) {
+        if (code[i + 1] === '\\' && i + 2 < n && code[i + 2] !== '\n') {
+          let close = -1
+          const lim = Math.min(n, i + 13)
+          for (let j = i + 3; j < lim; j++) {
+            const cj = code[j]
+            if (cj === '\n') break
+            if (cj === "'") {
+              close = j
+              break
+            }
+          }
+          if (close > i + 2) {
             push('string', code.slice(i, close + 1))
             i = close + 1
             continue
@@ -886,7 +921,7 @@ export function highlightCode(
   if (!code) return ''
   if (code.length > MAX_HIGHLIGHT_CHARS) return escHtml(code)
   const resolved = resolveSpec(filename, syntaxHint)
-  if (resolved === 'disp') return highlightDisp(code)
+  if (resolved === 'disp') return code.length > MAX_DISP_HIGHLIGHT_CHARS ? escHtml(code) : highlightDisp(code)
   if (!resolved) return escHtml(code)
   const tokens = tokenizeCode(code, filename, syntaxHint)
   let out = ''
