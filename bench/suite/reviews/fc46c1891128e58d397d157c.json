@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Removing the first element and inserting it at k\u22121 rotates just the active prefix after each nested traversal. Copy-on-write isolates the flip scratch array, and every permutation changes the sign. The first two sizes give the required checksums of zero and minus one.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "779730af0919f3a6ce85a58e229e6d20d189eed51e148ac0a55af926a19b4828",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

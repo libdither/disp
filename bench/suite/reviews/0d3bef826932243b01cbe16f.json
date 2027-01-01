@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.012,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.009,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The depth clamp handles N=0 and odd maxima correctly. Each internal node allocates two children, the recursive sum includes the root, and the retained tree is checked last. Int64 totals cover all physically realizable trees, with a mathematical limit at N=59 for the depth-four total.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "8403768d2fa790815155c4b677878671f078779277734b53e5450850d1375b31",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

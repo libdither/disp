@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:odin:odin:opt:tuned:simd-par",
+  "p_defect": 0.08,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "Combines 2-lane SIMD division with even/odd accumulator reassociation a[0] + a[1] (lines 33-36, 48-51), differing by ~1 ULP (~2.2e-16, far below 1e-9) from the oracle's sequential (1.0 / d) * u[j]; -o:speed also omits an explicit FMA-disable flag."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 85,
+      "summary": "Discards strconv.parse_int's ok flag, so empty or whitespace-padded argv[1] sets n = 0 (printing NaN on line 103) and negative n panics in make on line 86."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 73,
+      "summary": "Does not check thread.create_and_start_with_poly_data for nil before calling thread.join/thread.destroy (lines 78-79)."
+    }
+  ],
+  "rationale": "Exact 64-bit incremental denominator recurrence, 2-lane #simd[2]f64 vectorized divisions with odd-tail scalar step, disjoint row partitions across core:thread workers with clean join/destroy, and accurate [simd, par, unsafe] badges. Minor risks are 2-way FP reassociation (~2.2e-16, far below 9 decimal places), unchecked parse_int, and nil-thread handling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "a8767830a565bcd04943a452b40f4838513082db7de3ac04ee0fb244c5a0afb0",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,45 @@
+{
+  "case_id": "revcomp:odin:odin:opt:tuned:fast",
+  "p_defect": 0.39,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.09,
+    "memory_ub": 0.24,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.29,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 87,
+      "summary": "Header scanning stops only at LF. For the bytes >h\\rAC\\r the program echoes the whole input as a header, while the oracle emits >h\\rGT\\n. CRLF works."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 93,
+      "summary": "An interior > also starts a new section, unlike the oracle's line-start check. This affects irregular data outside the generated FASTA alphabet."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 104,
+      "summary": "Odin can return nil when thread creation fails. The caller skips a section and later passes the nil handle to thread.join."
+    }
+  ],
+  "rationale": "Output allocations include enough space for all line breaks and are released even for newline-only bodies. Sections are stable before dispatch, and emission after joining preserves order. The parser differs on bare CR and the thread path assumes launch success.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "d6cac14ba005bc7c11da9c8f361250eb31d1c7f635beb6043b9339da06e32345",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

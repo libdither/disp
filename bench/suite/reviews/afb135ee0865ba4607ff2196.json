@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "List-directed read(a, *) n aborts with an EOF/format runtime error on an explicit empty or non-numeric argv[1] instead of falling back to 10."
+    }
+  ],
+  "rationale": "Allocates real recursive pointer nodes with null-initialized children, recursively counts and deallocates every node, keeps long alive across the depth loop, uses 64-bit integer(8) shifts and sums, and emits exact CLBG formatting with accurate [] badges. Only explicit empty CLI input diverges from the oracle fallback.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "421b034fda00551301b7021001f5174d42c9cc00e8a1baa83af61129e4194a9d",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

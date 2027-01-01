@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:commonlisp:sbcl:opt:tuned:compact",
+  "p_defect": 0.012,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Allocates real cons binary trees and recursively sums nodes with arbitrary-precision integers under SBCL safety 1. Matches the oracle depth bounds (max(6, N)), stretch/long-lived lifetimes, and exact tab-space formatting across N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "a374738ab84137085ae39240627f3e067df081f5114ee772863d46ce35dda3c1",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

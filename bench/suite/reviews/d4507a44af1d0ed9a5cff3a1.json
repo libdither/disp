@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:nim:nim:opt:tuned:compact",
+  "p_defect": 0.013,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.009,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The two recursive child calls construct distinct subtrees, and newSeqWith evaluates the check anew per iteration. The depth sequence, minimum of six and final retained-tree check match the oracle. The depth-four total exceeds signed 64 bits only from N=59, beyond feasible tree storage.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "3ca995fdf549b80ed081300e9a8376df6f89e078663dab211dcdead2003ac2ae",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

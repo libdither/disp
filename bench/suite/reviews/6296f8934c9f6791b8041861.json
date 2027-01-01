@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:nim:nim:opt:tuned:fast",
+  "p_defect": 0.09,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.04,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "At N=62 the stretch depth is 63, so the pool length uses a shift by 64 on a 64-bit int. The node count cannot fit, and the byte capacity of 16-byte nodes is exceeded even earlier."
+    }
+  ],
+  "rationale": "For representable pools the cursor visits exactly one slot per node and no sequence is resized while its pointers are live. The stretch allocation computes its length directly from the argument without verifying the shift or storage size.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "960dda59c23805d0f98ae41ba8ed8597448e46bafbf9dbcfb7cbefdb64383692",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

@@ -1,0 +1,7 @@
+entry = "main.gleam"
+sources = ["main.gleam"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["gleam"]
+profiles = ["opt"]

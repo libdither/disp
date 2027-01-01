@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "Natural'Value(Argument(1)) raises Constraint_Error on an explicit empty argv[1] instead of falling back to 10 as the oracle does."
+    }
+  ],
+  "rationale": "Allocates genuine recursive heap Node trees, recursively counts and frees them with Ada.Unchecked_Deallocation, keeps Long alive through the depth loop, uses 64-bit Long_Long_Integer counts and shifts, and emits exact CLBG tab-space formatting with accurate [] badges. Only an explicit empty CLI argument string diverges from the oracle's default fallback.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "9dd22336137497c5aba052059dae5792f6faff9d5dbc743205a12934d9bf9fd1",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

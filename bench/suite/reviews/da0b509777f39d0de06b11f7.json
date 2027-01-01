@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:gleam:gleam:opt:tuned:fast",
+  "p_defect": 0.055,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.035,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.055,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 49,
+      "summary": "With the suite\u2019s Latin-1 device, io:get_chars followed by file:write changes header bytes C3 A9 to C3 83 C2 A9 on OTP 29. The oracle copies bytes verbatim. This lies outside the generator\u2019s ASCII output."
+    }
+  ],
+  "rationale": "The lookup tuple maps byte b at index b+1, and the six-byte unrolling only runs for complete lines. The section walk preserves CRLF and empty records for ASCII FASTA, including an unterminated last header.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "0b2db38003df57cb095f5e842a69ded23bb7d65dae90be7ac33868bbb742e365",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

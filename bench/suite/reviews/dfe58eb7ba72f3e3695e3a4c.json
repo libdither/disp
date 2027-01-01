@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.996,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.97,
+    "memory_ub": 0.75,
+    "numeric_overflow_fp": 0.996,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 16,
+      "summary": "21! exceeds SBCL\u2019s 64-bit fixnum maximum 2^62\u22121. Asserting that product is a fixnum at safety 0 invalidates the loop bound for legal N=21."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 15,
+      "summary": "For N=257 initialization stores 256 into an unsigned-byte 8 slot at safety 0. The representation cannot hold a permutation of this size."
+    }
+  ],
+  "rationale": "The flip loop tracks the head separately and the parity swaps implement the first two rotations, including the final N=2 guard. The unsafe badge is accurate, but the factorial bound can overflow before enumeration begins.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "45acf028c27cd129a792283b4a019703be92dbe47231d1c7dbf50986cfc8660b",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

@@ -1,0 +1,7 @@
+entry = "Main.ss"
+sources = ["Main.ss"]
+tracks = ["tuned"]
+variant = "par"
+badges = ["par", "unsafe"]
+backends = ["chez"]
+profiles = ["opt"]

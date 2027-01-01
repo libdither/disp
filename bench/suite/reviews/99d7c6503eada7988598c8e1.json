@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:gleam:gleam:opt:tuned:compact",
+  "p_defect": 0.01,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Type-safe Gleam/BEAM implementation allocating real algebraic Tree nodes and traversing recursively with arbitrary-precision integers. Matches oracle depth bounds, lifetimes, and exact tab-space output.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "4bedef7192e88c03e2d3a148a475a4c1b709d7320f0a661a96fcf57bb5c8ab4e",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

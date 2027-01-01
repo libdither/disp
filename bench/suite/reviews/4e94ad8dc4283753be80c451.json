@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 34,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] yields negative n and crashes array allocation on line 38."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 52,
+      "summary": "BenchF64.ToFixed9 uses .NET F9 (round-half-away-from-zero) instead of round-half-to-even on exact decimal midpoints."
+    }
+  ],
+  "rationale": "Incremental 64-bit unsigned bv64 triangular-number recurrence and 4x loop unrolling compute exact matrix denominators and preserve exact sequential IEEE-754 f64 summation order. Only minor risks are the untrimmed CLI parser and .NET F9 tie-breaking.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "75e704d32fc01381d18cdfe2929ccb0618909a8755e86a522f1471ff5b762fd1",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

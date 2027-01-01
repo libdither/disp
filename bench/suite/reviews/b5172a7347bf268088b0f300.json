@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:perl:perl:opt:tuned:fast",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "All 139968 states are visited before the seed returns to 42. Saving the state at the remainder, including the incoming seed for a zero remainder, correctly starts the next section. Exact-cycle and one-past-cycle sizes matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "a9e8467749f725c9ff32c2bc417bf917cdbfa1bc4e5de74fe9860d891383c7ba",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

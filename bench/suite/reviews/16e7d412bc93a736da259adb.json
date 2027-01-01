@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 46,
+      "summary": "Line splitting only checks ASCII.LF, so a bare-CR (\\r-only) header line would not be split as Python's splitlines(keepends=True) does."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 43,
+      "summary": "Indices I, S, and N use 32-bit Natural, capping stdin size at < 2 GiB."
+    }
+  ],
+  "rationale": "Implements the exact case-insensitive IUB complement table with non-IUB passthrough, line-start '>' detection, verbatim header echoing, \\r/\\n stripping, 60-byte wrapping, and empty-stdin handling with accurate [] badges. Only bare-CR line endings and 32-bit index limits are minor edge caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "f074f8d8696d9fe06f4fd9523164434dbb0dce26e9dc18fc811a0d76724b0e87",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

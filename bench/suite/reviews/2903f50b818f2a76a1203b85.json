@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.14,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.08,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 16,
+      "summary": "Under (safety 0), (the fixnum (* total (the fixnum (1+ i)))) silently overflows 63-bit SBCL fixnum at N >= 21 (21! > 2^62-1) during startup, corrupting the loop bound and potentially exiting immediately with 0."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 15,
+      "summary": "p, s, and cnt are (unsigned-byte 8) arrays compiled with (safety 0), so N > 256 silently truncates permutation indices without bounds or type checks."
+    }
+  ],
+  "rationale": "The fast-advance permutation schedule and k-in-register prefix flip are mathematically exact for all 2 <= N <= 20 (including N = 2, where p[2] is never touched). However, (safety 0) fixnum factorial initialization overflows silently at N >= 21 right at startup, and u8 arrays cap N at 256.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "45acf028c27cd129a792283b4a019703be92dbe47231d1c7dbf50986cfc8660b",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

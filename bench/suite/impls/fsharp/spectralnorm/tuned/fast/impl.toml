@@ -1,0 +1,8 @@
+entry = "Main.fs"
+sources = ["../../../Benchmark.fs", "Main.fs"]
+tracks = ["tuned"]
+variant = "fast"
+badges = ["simd"]
+backends = ["fsharp"]
+profiles = ["opt"]
+jit_harness = true

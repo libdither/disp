@@ -1,0 +1,7 @@
+entry = "main.pl"
+sources = ["main.pl"]
+tracks = ["tuned"]
+variant = "compact"
+backends = ["perl"]
+profiles = ["opt"]
+badges = []

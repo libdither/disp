@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:nim:nim:opt:tuned:par",
+  "p_defect": 0.04,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.025,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 45,
+      "summary": "`parseInt(paramStr(1))` raises `ValueError` on an explicit empty argument `\"\"` instead of defaulting to 7, and negative `n` would raise `RangeDefect` in `newSeq[int](n)` (line 11)."
+    }
+  ],
+  "rationale": "Partitions `n >= 3` into `n` disjoint even-sized rotation blocks (`1` block for `n < 3`) with thread-local sequences under `--mm:orc`, disjoint `jobs[i]` slots initialized before `createThread`, and `joinThread` before deterministic reduction. Badges `[\"par\", \"unsafe\"]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "f1deb62e7cf1efc374dc41aea2d3f18131daa1939dd23e87189d437b2fd05e0f",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

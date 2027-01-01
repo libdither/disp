@@ -1,0 +1,51 @@
+{
+  "case_id": "spectralnorm:disp:disp:verified:verified",
+  "p_defect": 0.3,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.48
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 240,
+      "summary": "All numerical loops and drivers (`row_sum_A` L240, `mul_A` L248, `mul_At` L256, `mul_AtA` L264, `dot_prod` L270, `pow_iter` L277, `solve_spectralnorm` L286) use unchecked `::` annotations; only four 1-line `U64` step helpers (`step_col_d` L141, `step_inc`, `step_row_A_d`, `step_row_At_d`) are kernel-checked at runtime."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 228,
+      "summary": "There is no inductive refinement proof tying the runtime `U64` recurrence state `(d, step)` initialized at `(1, 1)`/`(1, 2)` in `mul_AtA` (L264-266) to the `Nat` theorems `denom_A`/`denom_At` (only four concrete single-step checks from `(0, 0)` are proved in `cert_step_u64_agree` at L228), nor any proof that `d` never overflows signed `i64` in `F64.from_i64(d)` (L243) or that `dot(v, v) > 0`."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 296,
+      "summary": "`Bytes.fmt_f64(val, U_NINE)` uses half-up decimal rounding rather than Python/IEEE-754 round-half-to-even (`f\"{val:.9f}\"`), creating a slight tie-rounding divergence risk if a result lands on an exact `5e-10` decimal midpoint; also `F64.from_i64(d)` (L243) treats `U64` `d` as signed `i64` (overflows for `N >= 2^31`, unreachable in RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 287,
+      "summary": "If `argv[1]` is `\"0\"`, `dot_prod` yields `0.0 / 0.0 = NaN` and prints `NaN\\n` (oracle raises `ZeroDivisionError` since spec requires positive `N`); `Bytes.parse_u64` also lacks whitespace/non-digit validation."
+    }
+  ],
+  "rationale": "The triangular denominator recurrences, exact IEEE-754 `f64` evaluation order (no FMA/reassociation), 10 power iterations, and empty-argument default (`100`) match the oracle faithfully. However, proof coverage is partial: the `Nat` positivity and recurrence theorems are only connected to the runtime through four trivial 1-line `U64` step helpers and four concrete checks at `(0, 0)`, leaving the inductive loop invariants, `F64` arithmetic, and `mul_AtA`/`pow_iter` driver unverified under `::`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "spectralnorm",
+  "source_sha256": "5dddade237ba0459914df98a0c18bfdebb8d857dfc4450a7f1448cd86b5f07ad",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

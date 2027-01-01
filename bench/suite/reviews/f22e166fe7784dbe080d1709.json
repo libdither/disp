@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:php:php:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if ($runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Exact CLBG permutation schedule and prefix-flip loop with proper trim-aware default CLI parsing; handles N=1 and N=2 cleanly with zero defects.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "98337d1a3216aaa95d45391ea1302ca31601af300e55db6403720dd7dd5b0d50",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

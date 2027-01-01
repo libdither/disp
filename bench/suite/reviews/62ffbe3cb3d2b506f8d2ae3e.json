@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.32,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.32,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "The digit loop treats a leading + as -5. The oracle accepts +7, but this parses it as -43 and clamps the depth to 6."
+    }
+  ],
+  "rationale": "Build and Check recurse on both branches and the retained tree survives every depth. The 64-bit shift covers feasible depths. The parser only handles bare digits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "b0e9f0f2e2d25d6e5e42b8c9c2a83208b996b7afe9a1029efd4034ee89d33829",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

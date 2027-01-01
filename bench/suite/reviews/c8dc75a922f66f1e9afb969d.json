@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:fsharp:fsharp:opt:tuned:compact",
+  "p_defect": 0.095,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.095,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 6,
+      "summary": "At N=1518500251 the final k is 3037000500. The product k*(k+1) exceeds signed 64-bit range before division by two, although the denominator fits. This is far beyond practical quadratic workloads.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The composed multiplications use the correct transpose index and the first step replaces the initial v alias. Both dot products follow index order, including the single-element case. Widening the indices prevents 32-bit overflow but leaves an extreme 64-bit product limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "901321f524008ff392e56bcf88c41613404c11097b5fc3df78a78eef75d148cf",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

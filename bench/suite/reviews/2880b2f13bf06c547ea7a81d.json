@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:fortran:gfortran:opt:tuned:fast",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 31,
+      "summary": "At N=429496730, 5*N is 2147483650, exceeding the signed 32-bit section length. The multiplication overflows before write_random, potentially making rem negative."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 19,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "The extended ALU and lookup intervals cover each legal byte and seed. A bounded output buffer does not widen the section counts.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "abd24e3ea9a9d72ebee66e9d2a02529e4874550bec172886c369f0049742cf94",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

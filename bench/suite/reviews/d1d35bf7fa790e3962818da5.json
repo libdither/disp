@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.04,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "Computes src(j) / real(denom, 8) instead of the oracle's (1.0 / denom) * src(j), introducing <= 1 ULP (~2.2e-16) rounding difference well below 9 decimal places."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "Explicit empty argv[1] aborts on list-directed read, and n <= 0 produces NaN via 0.0 / 0.0 on line 16."
+    }
+  ],
+  "rationale": "Uses 64-bit integer(8) matrix denominator arithmetic, heap-allocated vectors, exact 10-iteration power method under -ffp-contract=off, f0.9 formatting (safe since spectral norm >= 1.0 for all N >= 1), and accurate [] badges. Only single-division rounding (<= 1 ULP) and empty/non-positive CLI input are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "a33654e818a1e851e6559a400d81ac7291b95599e45b463390ab888fe3603302",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

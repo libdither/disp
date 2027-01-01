@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:scheme:chez:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Buffered bytevector output with exact blim = 65536 - 61 checks, oversized-header fallback, 4x15 unrolled reverse-complement emission, and full CRLF/CR/LF/empty-input handling matches the oracle. Unsafe badge accurately reflects (optimize-level 3).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "023002528a10b3c9362ce42c201798ad70b9f4364083b52e007e70cab07bdaec",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

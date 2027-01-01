@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:scheme:chez:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Produces exact PBM P4 output with 50-check Mandelbrot loop and MSB-first byte packing under optimize-level 2. Even though (* 0 s) yields exact 0 in Chez, subtracting inexact 1.0/1.5 restores flonums -1.0/-1.5, and (* 2.0 zr zi) is bit-identical to (zr + zr) * zi inside |zr| <= 2.0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "d4bcecf41a4b84a4b3097256c7b149dcff869de3732fbbafd14327f27ade948f",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

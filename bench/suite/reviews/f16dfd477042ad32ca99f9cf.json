@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.21,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "Direct division rounds differently from multiplying by a rounded reciprocal. A binary64 model at N=3 gives 1.2336445009884913 versus 1.233644500988491 in the oracle. Both print 1.233644501."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 28,
+      "summary": "At N=1518500251, the final diagonal has i+j=3037000500. Its product with i+j+1 exceeds signed 64 bits before division by two."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "Zero-based dummy arrays and MERGE select the correct denominator for each transpose. Direct division and intrinsic dot products offer no guarantee of identical internal rounding, though the small modeled difference vanishes at nine places.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "a33654e818a1e851e6559a400d81ac7291b95599e45b463390ab888fe3603302",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

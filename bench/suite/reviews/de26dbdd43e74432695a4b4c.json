@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 27,
+      "summary": "ASCII digit-only CLI parser does not trim whitespace or validate digits, so whitespace-padded argv[1] produces a corrupted n (clamped to 6)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 31,
+      "summary": "Flat pool allocation uses a single .NET array of length 2^(n+2) and unchecked 64-bit newtype I under --no-verify, hitting .NET int32 array length limits at n >= 29 (16+ GiB RAM)."
+    }
+  ],
+  "rationale": "Flat breadth-first pool Build and recursive Check faithfully construct and traverse every tree node and match the oracle for all feasible N. Under opt (--no-verify), newtype I compiles to unchecked 64-bit C# long and the CLI parser assumes clean ASCII digits.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "d123242f89a4f3fc0818361e759bc3dd67eaf7594067ec42c865f85b537c4206",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

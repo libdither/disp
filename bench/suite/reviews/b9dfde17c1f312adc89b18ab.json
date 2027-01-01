@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:perl:perl:opt:tuned:compact",
+  "p_defect": 0.996,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.997,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 25,
+      "summary": "With 007 the final line prints depth 007 where the oracle prints 7. Confirmed by byte comparison."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "An empty argument is defined and gets clamped to 6. The oracle defaults to 10."
+    }
+  ],
+  "rationale": "Recursive construction and checks give the right totals for ordinary decimal arguments. The final line preserves the original spelling of the argument, and an explicit empty argument misses the oracle default.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "fe0f5d6f9f86daf12ad6f5e2a26a8861f5431589ab8a691b1971b3533cc9ee1d",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

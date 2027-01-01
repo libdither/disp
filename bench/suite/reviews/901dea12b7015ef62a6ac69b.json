@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:kotlin:kotlinc:opt:tuned:compact",
+  "p_defect": 0.008,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The recursive prefix schedule returns the list to its initial order after every complete cycle. The half-open reversal includes the head index, and alternating the sign on every visit yields the required N=1 and N=2 results. The total uses Long.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "d7a80a846b2f96a30f1ee13e06eb82de911da83d7b22d5ed3ce869df259d6902",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

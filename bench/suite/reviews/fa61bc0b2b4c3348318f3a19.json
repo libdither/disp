@@ -1,0 +1,26 @@
+{
+  "case_id": "spectralnorm:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses 64-bit `Int` triangular indices, strict IEEE-754 `Double` arithmetic with `-Xllvm -fp-contract=off`, exact oracle summation order, 20 `v = u; u = mul(mul(v), true)` steps matching 10 alternating oracle pairs, and clean empty-arg defaulting. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "fdeca41b2dc192ad06a22a713c2d20ed96326fb2406e7694621d0be155da3b11",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

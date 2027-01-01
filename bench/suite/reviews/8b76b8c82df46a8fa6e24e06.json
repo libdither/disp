@@ -1,0 +1,45 @@
+{
+  "case_id": "lru:disp:disp:verified:verified",
+  "p_defect": 0.35,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.07,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.54
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 282,
+      "summary": "All core O(1) LRU cache mutations and traversals (`move_to_front` L282, `put_new` L300, `final_hash_go` L335, `run_steps` L346, `solve_lru` L390) use unchecked `::` annotations; none of the doubly-linked list well-formedness/acyclicity (termination of `final_hash_go`), key-slot bijection, lookup-after-put, or LRU tail eviction invariants are kernel-verified."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 223,
+      "summary": "The kernel-checked runtime helpers (`classify_slot` L195, `cap_size_step` L199, `node_off` L206) and layout checks (`cert_layout_nodes_buf` L245) prove only local clamp/offset properties (`cap_size_step(sz) <= 256` and `node_off(256) + 4 <= BUF_WORDS`), not that runtime `WordBuf` slots stay in `1..256` or that `W_SIZE` matches the live linked-list length."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "`main.disp` checks `args.is_nil` but not `args.head.is_nil` or whitespace, so an empty `argv[1] = \"\"` parses via `Bytes.parse_u64` as `0` instead of defaulting to `2000`."
+    }
+  ],
+  "rationale": "The O(1) `WordBuf`-backed direct-mapped lookup table and doubly-linked recency list match the spec and oracle across misses, hits, updates, evictions, and final FNV-1a hex formatting. Although `classify_slot`, `cap_size_step`, `node_off`, and buffer layout inequalities are kernel-checked (`:`) and invoked at runtime, the entire doubly-linked list manipulation, map maintenance, and benchmark loop remain under unchecked `::` with no proof of list acyclicity, key-slot bijection, or LRU eviction semantics.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "lru",
+  "source_sha256": "e701859c7bb61bd867073c8d01e5add5ba791df11f2cbcadede90030953fdd2f",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198"
+}

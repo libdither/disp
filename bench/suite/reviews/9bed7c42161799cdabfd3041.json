@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:perl:perl:opt:tuned:fast",
+  "p_defect": 0.12,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.115,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 4,
+      "summary": "Uncoerced $ARGV[0] // 200 crashes with fatal 'Illegal division by zero' on line 5 when argv[1] is '' and corrupts the PBM header ('P4\\n 16   16 \\n') on whitespace-padded argv[1] like ' 16 '."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "STDOUT is not explicitly set to binmode before writing raw binary PBM bytes."
+    }
+  ],
+  "rationale": "Precomputed real coordinates and strict interior cardioid/period-2 bulb skip preserve exact oracle output on all canonical integer sizes and omitted argv[1]. Like the compact variant, empty argv[1] crashes on 2/$n and padded argv[1] corrupts the PBM header.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "068106c8e1f005c1c80512457ed8511c69d61fe7e10118458e93c2b5706e4197",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

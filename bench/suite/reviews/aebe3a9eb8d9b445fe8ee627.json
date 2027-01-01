@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:kotlin:kotlinc:opt:tuned:par",
+  "p_defect": 0.011,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.003,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "One Callable owns each rotated starting permutation and all mutable storage is block-local. The interior reversal and saved head reproduce full flips, with the negative sign applied to the second N=2 block. invokeAll and get finish before the Long and maximum reductions.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "f259c601d19670183ca110171f7148d3c68b3387c53b37056ab9861e7065e46b",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

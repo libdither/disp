@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "For N=67108872, i=67108860 and block start j=67108868, d+step evaluates to 9007199523176444 instead of 9007199523176446. The second reciprocal differs from the oracle."
+    }
+  ],
+  "rationale": "The four-term expansion and scalar tail preserve summation order. At very large rows, updating the denominator in Number arithmetic loses low bits before the next block. This is an intermediate divergence only.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "4b90021fef7999ecc1c81ba7d5a44e463efd718cfcd00a48713173188f1f5100",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.027,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "5*N traps above N=1,844,674,407,370,955,161. Even the last representable multiples near Int.max can overflow start+60 on line 13 before min clamps it."
+    }
+  ],
+  "rationale": "The ALU is identical and the two subtractive selections agree with the oracle at every possible seed. Each stride prints a full or final partial line, with the last base serving as the residual probability. The only arithmetic boundary identified involves streams larger than signed 64-bit lengths.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "fc4ec3274f73357c581e6ba3ad33b1b2cfef983e8a324aad4af621b77e28b767",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

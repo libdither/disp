@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:odin:odin:opt:tuned:simd",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 83,
+      "summary": "Discards strconv.parse_int's ok flag, turning an explicit empty or whitespace-padded argv[1] into n = 0 instead of default 1000."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 64,
+      "summary": "Odin's -o:speed build flags omit an explicit FMA-disable flag (minor theoretical FP-contraction caveat)."
+    }
+  ],
+  "rationale": "Uses IEEE-754 bit-identical planetary constants, computes lane-independent pairwise magnitudes 2-at-a-time in #simd[2]f64 (dt2 / (d2 * simd.sqrt(d2))), applies all 10 velocity updates in exact oracle pair order on #simd[4]f64 vectors (with dot3 summing lanes 0..2 sequentially and lane 3 staying +-0.0), supports 64-bit N including N=0, and carries accurate [simd, unsafe] badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "ef02be9fd69b83af983ca4242d255aafc6b816323bda922f89c93fb231aa2e91",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

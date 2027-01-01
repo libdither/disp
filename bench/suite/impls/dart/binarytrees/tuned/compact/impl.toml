@@ -1,0 +1,7 @@
+entry = "main.dart"
+sources = ["main.dart"]
+tracks = ["tuned"]
+variant = "compact"
+badges = []
+backends = ["dart_aot"]
+profiles = ["opt"]

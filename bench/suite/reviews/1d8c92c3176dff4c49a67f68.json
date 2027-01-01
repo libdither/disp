@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:fsharp:fsharp:opt:tuned:compact",
+  "p_defect": 0.075,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.075,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 13,
+      "summary": "N=2147483647 makes n+7 overflow before dividing by eight. The correct row length 268435456 fits in int32, although computing the full image would be impractical.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The escape test precedes the left=1 return, so the recursive call starting at c checks the fiftieth value too. The ASCII header and zero-initialized rows preserve MSB order and low-bit padding for widths such as 1, 7 and 9.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "6b194e4c4396d33bed488117cf33a47814d476702e0a65d429525ce6d18885da",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

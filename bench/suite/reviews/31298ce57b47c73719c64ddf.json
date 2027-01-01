@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:crystal:crystal:opt:tuned:fast",
+  "p_defect": 0.035,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "`Slice.new((1_i64 << (depth + 1)) - 1, ...)` converts the slice length to `Int32` in Crystal, which traps with `OverflowError` at `depth >= 30` (stretch depth 31 exceeds `Int32::MAX` nodes, though unreachable without >32 GiB RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 33,
+      "summary": "`ARGV[0]?.try(&.to_i) || 10` raises `ArgumentError` on an explicit empty string `\"\"` instead of defaulting to 10."
+    }
+  ],
+  "rationale": "Uses a safe flat `Slice(Tuple(Int64, Int64))` pre-order arena that builds and recursively checks every node with exact CLBG output and accurate `[\"arena\"]` badge. All indices and sums are `Int64`, with only a benign `Int32` `Slice` length cap at `depth >= 30` and strict empty-arg parsing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "f058fcac2f2666f5192737ded4c69dc7f1491e0ab8129c40b922d41422e9a613",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

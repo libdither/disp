@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:fsharp:fsharp:opt:tuned:par",
+  "p_defect": 0.011,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.003,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Array.Parallel.init gives every rotation private permutation, count and flip arrays. Fixing the old head at k and reversing the interior implements a prefix flip, and the sign accounts for the odd block length at N=2. Summing int64 partials after completion and taking the maximum are deterministic.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "4a3765db4f4a8a10479f555965a2e830349ca9400b7902524bdc23d368c59523",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

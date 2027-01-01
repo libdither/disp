@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 10,
+      "summary": "N=33 writes p(32) and c(32) outside arrays declared with upper bound 31. This occurs before permutation enumeration."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 2, the program reads zero."
+    }
+  ],
+  "rationale": "The prefix reversal uses array assignment semantics and the sign toggles even for zero flips. The fixed storage fails during initialization for a positive input allowed by the spec.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "0f707fcbac070e11e0e1c47f12bb380bf8830bbe1f1280184e51c84449b49c0b",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

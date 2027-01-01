@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Streams stdin via `UInt8(exactly: getchar())` (cleanly handling `EOF` and all byte values `0..255`), tracks LF/CRLF/bare-CR header boundaries accurately, maps all 16 IUB letters via a 256-byte LUT while leaving other bytes intact, and wraps reverse-complement lines at 60 bytes cleanly. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "9bf1ddeb4a450390ca08a6fa98281e669268abfd440d36444ff9155906d5f560",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

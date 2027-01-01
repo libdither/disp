@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.011,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.005,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The memchr search stays within the borrowed input and only accepts markers at line starts. Header terminators are copied verbatim, empty buffers avoid forced pointer access, and the reverse scan skips both newline bytes. The writer handles partial writes and emits exactly one newline for a partial final line.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "aeb084d7130eb014d02af99338979b0e303fa7b5594e9351bcbc20626fbe7f71",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

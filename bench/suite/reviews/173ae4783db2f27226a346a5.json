@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:commonlisp:sbcl:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 4,
+      "summary": "Dividing u[j] by d skips the rounding of 1/d before multiplication. At N=11 the modeled final double is 1.1221938061651016 versus 1.1221938061651013, both printing 1.122193806."
+    }
+  ],
+  "rationale": "The triangular recurrence has the correct initial denominator and increment for both orientations. Ten alternating passes and the final dot products are in order, but the per-term rounding differs from the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "cd2986cda0e4bf5acf91d87bc60c8a23d64c2f81a2f23666367529be66d0dea7",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

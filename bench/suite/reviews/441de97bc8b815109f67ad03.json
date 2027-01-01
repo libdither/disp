@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:gleam:gleam:opt:tuned:compact",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 101,
+      "summary": "At N=196214537 the final energy is -0.1690534754999999944580 to 22 places. OTP 28 and 29 float_to_binary with decimals=9 emit -0.169053476, whereas Python prints -0.169053475."
+    }
+  ],
+  "rationale": "Moving a completed head body is safe because subsequent kicks use only the remaining bodies. The initialization and arithmetic agree with the oracle, but the Erlang decimal conversion changes the last output digit on a reachable value.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "6470c0c48f248413b75028970f7692ab0fa7cef441fce104b3b7798c3a82cb29",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

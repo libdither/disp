@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.009,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Each of 25 passes checks both iterates with the original double-operation order. The eight-column loop stops at the rounded-down width and the zero-initialized partial byte fits the ceiling stride for allocated images. Safety 0 is disclosed.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "b8b6a8378451a70e59ba9c968afe9db56ba975c5c734407b0b778f72e8dc8638",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

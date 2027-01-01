@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The PRNG returns to 42 after 139968 updates, making the reduced skip of 3*N valid. Each pattern wraps independently of the output columns and the allocated byte array covers all headers and newlines. Cycle-boundary outputs matched.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "04e3986feb49ce9428019d0230ef2cd81454631b248f735147d0759d9366e2a1",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

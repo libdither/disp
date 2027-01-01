@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:nim:nim:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 29,
+      "summary": "`root` holds untracked raw `ptr Node` pointers into `kept`'s `seq` buffer across the depth loop (lines 30-33); sound under `--mm:orc` because module-level `kept` is never resized or destroyed until exit, though unchecked by the compiler."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 25,
+      "summary": "`parseInt(paramStr(1))` raises `ValueError` if an explicit empty string `\"\"` is passed as `argv[1]` instead of defaulting to 10."
+    }
+  ],
+  "rationale": "Pre-allocates exact `(1 shl (depth + 1)) - 1` node arenas, resets leaf pointers on pool reuse, recursively checks all nodes without closed-form shortcuts, and carries accurate `[\"arena\", \"unsafe\"]` badges. All `addr pool[cursor]` pointers remain strictly within fixed-capacity buffers.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "960dda59c23805d0f98ae41ba8ed8597448e46bafbf9dbcfb7cbefdb64383692",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:nim:nim:opt:tuned:compact",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Complex absolute square and multiplication use the two squared components and two equal cross terms. Starting at c, the loop sets a bit only after the 50th test succeeds. Flushing on either a full byte or the final pixel keeps padding zero, including N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "d2d418e0a84a4fa23732324ec6543123fc68a93f7507f929f997625f9b0f6a4b",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

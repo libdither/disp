@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:nim:nim:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "`splitLines(keepEol = true)` splits on LF, CRLF, and bare CR while echoing header lines verbatim, strips `\\r`/`\\n` from sequences, applies the exact 16-letter case-insensitive IUB complement table (leaving other bytes unchanged), and wraps reverse-complement output at 60 bytes cleanly even on empty input. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "464c09bc0e2a3fbd7f91a50d2f0904ce8fd5e7862e31fc4c28b052247f7b9c7e",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

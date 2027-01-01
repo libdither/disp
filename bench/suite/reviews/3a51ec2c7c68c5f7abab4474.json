@@ -1,0 +1,45 @@
+{
+  "case_id": "binarytrees:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 93,
+      "summary": "At N=29, ishft(1,31) sets the sign bit of a default integer. Both extents become zero and build immediately starts assigning positive subscripts."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 112,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a share of the sum uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 87,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 10, the program reads zero."
+    }
+  ],
+  "rationale": "Worker-local arrays and the recursive checks implement the required work. The stretch tree can write outside both arrays before any threads start.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "c66497e9b80b121ac0872ce3c637cf51f4fa83d049f49c6b37be22ae21dbc1c9",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

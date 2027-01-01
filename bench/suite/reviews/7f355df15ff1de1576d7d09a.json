@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:fsharp:fsharp:opt:tuned:compact",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The recursive union represents both children and counts each Leaf occurrence separately. The inclusive 64-bit sequence runs exactly the specified number of checks per depth and the retained tree is checked last. The minimum depth handles N=0.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "62064a73ae68d5fbe5f28408a65f8cae1c915e9ca43e2cfd70f461c063bec93f",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

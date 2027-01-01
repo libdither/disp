@@ -1,0 +1,26 @@
+{
+  "case_id": "spectralnorm:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Precomputes `A[i, j]` with 64-bit indices and fuses `A^T(A input)` using lane-independent `SIMD2` multiplies with an odd-tail scalar step, preserving exact oracle summation order under `-Xllvm -fp-contract=off`. Scoped `UnsafeMutableBufferPointer` accesses stay strictly in bounds, and `[\"simd\", \"unsafe\"]` badges are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "b9aff2d0a835bf11e8c59cde340408395874b7d7a902b9d7a50fedd95218ee4e",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

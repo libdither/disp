@@ -1,0 +1,18 @@
+(import (chezscheme))
+
+(define (mul n u tr)
+  (let ((out (make-vector n 0.0)))
+    (do ((i 0 (+ i 1))) ((= i n) out)
+      (do ((j 0 (+ j 1)) (s 0.0 (+ s (/ (vector-ref u j) d)))
+           (d (+ (quotient (* i (+ i 1)) 2) (if tr 1 (+ i 1))) (+ d st))
+           (st (+ i (if tr 2 1)) (+ st 1)))
+          ((= j n) (vector-set! out i s))))))
+
+(let* ((a (cdr (command-line))) (n (if (null? a) 100 (string->number (car a))))
+       (u (make-vector n 1.0)) (v (make-vector n 0.0)))
+  (do ((k 0 (+ k 1))) ((= k 10))
+    (set! v (mul n (mul n u #f) #t))
+    (set! u (mul n (mul n v #f) #t)))
+  (let* ((dot (lambda (x y) (let loop ((i 0) (s 0.0)) (if (= i n) s (loop (+ i 1) (+ s (* (vector-ref x i) (vector-ref y i))))))))
+         (s (round (* (exact (sqrt (/ (dot u v) (dot v v)))) 1000000000))))
+    (printf "~a.~9,'0d\n" (quotient s 1000000000) (remainder s 1000000000))))

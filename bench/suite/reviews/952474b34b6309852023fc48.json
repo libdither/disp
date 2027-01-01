@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.36,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.07,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.35,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "The digit loop treats a leading + as -5. The oracle accepts +1, but this parses it as -49."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 22,
+      "summary": "At N=200000000 the 11*N+100 buffer exceeds the .NET array length limit although the wrapped output is under 2^31 bytes."
+    }
+  ],
+  "rationale": "The table covers all seeds and the update fits signed 64-bit arithmetic. ALU wrapping and cross-section state agree with the oracle. Signed arguments and single-array capacity limit the implementation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "a72a85faecd47d9b7c4ca37c0fa42a8f636e8f90653c1d0efcd62d2dc44a0b48",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

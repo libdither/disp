@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:scheme:chez:opt:tuned:par",
+  "p_defect": 0.16,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.08,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 84,
+      "summary": "Under (optimize-level 3), (fx* (fxvector-ref fact (fx- i 1)) i) silently overflows Chez Scheme's 61-bit signed fixnum (max 2^60-1 ~ 1.15e18) starting at N >= 20 (20! ~ 2.43e18), corrupting total/chunk bounds before execution."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 18,
+      "summary": "bytevector (u8) permutation/count arrays under (optimize-level 3) omit range and bounds checks (truncating if N > 256)."
+    }
+  ],
+  "rationale": "Factorial unranking, even-aligned chunk partitioning, fast-advance loop, and mutex/condvar parallel aggregation are mathematically exact and race-free for 1 <= N <= 19, and badges [par, unsafe] are accurate. However, unchecked 61-bit fx* overflows immediately in the factorial table at N >= 20.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "bcf412fd938e272f3e20452ec450845d7834d5e478b2824fe3c837ebd86ecaed",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

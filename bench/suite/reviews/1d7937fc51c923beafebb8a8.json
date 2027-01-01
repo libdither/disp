@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:nim:nim:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "`parseInt((commandLineParams() & \"100\")[0])` raises `ValueError` on an explicit empty argument `\"\"` instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Computes exact `A(i, j)` in 64-bit `int` + `float64` with `--passC:-ffp-contract=off`, preserves exact oracle summation order, and runs 20 `v = u; u = v.mul.mul(true)` steps matching the oracle's 10 alternating pairs bit-for-bit. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "870996a72e3a3a43a5e8a557ca80ef022848780f77d7a60edc8ce15bbde87273",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

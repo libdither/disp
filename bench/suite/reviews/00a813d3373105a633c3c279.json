@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:perl:perl:opt:tuned:compact",
+  "p_defect": 0.08,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.075,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 4,
+      "summary": "Empty argv[1] ('') is defined so it warns and outputs 'Pfannkuchen() = 0' instead of default N=7, and whitespace-padded argv[1] like ' 4 ' interpolates literal spaces into 'Pfannkuchen( 4 ) = 4'."
+    }
+  ],
+  "rationale": "CLBG permutation rotation and prefix-flip loop match the oracle across N=1..8 and omitted argv[1]. Only defect is uncoerced $ARGV[0] // 7 handling of explicit empty or whitespace-padded CLI strings.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "72ff5e38c4e8297338903aa8d5fa27b773e6cd921580f7d9881b9d18580f1cee",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

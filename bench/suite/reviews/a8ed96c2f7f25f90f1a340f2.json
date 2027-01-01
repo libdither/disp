@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:commonlisp:sbcl:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The byte loop copies headers through CR, LF or CRLF and retains the lookahead after a lone CR. Reverse traversal uses the populated length and the identity-based complement table, so empty input and exact 60-byte multiples add no spurious line.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "2928bd799fc7ffbf1a7239a436194f7b8fb9bafb1e03e171b27727bd812a7a58",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

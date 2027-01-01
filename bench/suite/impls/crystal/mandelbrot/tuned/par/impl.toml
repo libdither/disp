@@ -1,0 +1,7 @@
+entry = "main.cr"
+sources = ["main.cr"]
+tracks = ["tuned"]
+variant = "par"
+badges = ["par", "unsafe"]
+backends = ["crystal"]
+profiles = ["opt"]

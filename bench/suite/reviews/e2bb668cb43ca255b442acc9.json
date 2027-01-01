@@ -1,0 +1,39 @@
+{
+  "case_id": "lru:disp:disp:verified:verified",
+  "p_defect": 0.94,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.94
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 282,
+      "summary": "move_to_front and put_new use ::. The checked endpoint layout inequalities and cap_size_step bound do not establish that live map slots match keys, links are reciprocal, or the tail is the least recently used key after reuse."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 346,
+      "summary": "run_steps calls classify_slot and is_miss, but a nonzero slot is only a hit if the map invariant holds. The :: operation loop and final_hash_go have no proof of hit, miss, eviction or checksum equivalence."
+    }
+  ],
+  "rationale": "The direct map ends at word 527 and the last slot ends at 1571 within 2048 words. Promotion, tail reuse, state generation and the MRU-first hash match the oracle by inspection. Checked helpers run in the driver, which relies on raw WordBuf operations without declaring raw code locally or proving the full transition.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "lru",
+  "source_sha256": "e701859c7bb61bd867073c8d01e5add5ba791df11f2cbcadede90030953fdd2f",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198"
+}

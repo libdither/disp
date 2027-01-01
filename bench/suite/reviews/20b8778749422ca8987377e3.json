@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:fsharp:fsharp:opt:tuned:fast",
+  "p_defect": 0.24,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.24,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 30,
+      "summary": "N=30 requests a stretch arena of 2^32-1 nodes. Checked.int throws before allocation even with enough memory for the links.",
+      "category": "edge_cases",
+      "severity": "low"
+    }
+  ],
+  "rationale": "Build resets the cursor, reserves adjacent children and rewrites leaves, so using the scratch arena repeatedly cannot retain stale links. Traversal and accumulation use int64, but the arena's size conversion limits supported depth.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "58639686e2fe42211a96492185e96a3d31c376f5e409fcfaaed049618522d295",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

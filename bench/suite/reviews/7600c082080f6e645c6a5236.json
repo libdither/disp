@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:scheme:chez:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Matches oracle ALU string, IUB/HS probability tables, LCG recurrence, and 60-char wrapping under safe Chez optimize-level 2. Handles N = 0, 1, 60, 61 cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "faa3c228e0efc243dae94a8360cd1b8275c1167db6c289756b7909327467e5d6",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

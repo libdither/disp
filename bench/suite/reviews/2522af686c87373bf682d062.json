@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:commonlisp:sbcl:opt:tuned:compact",
+  "p_defect": 0.012,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Implements exact CLBG permutation order using standard overlapping-safe CL replace, arbitrary-precision integers, and safety 1. Handles N <= 1 and N = 2 cleanly with exact checksum parity and output format.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "94f427d5a70f5342060c42e2e01980c928676deec5db66b6f7caaed169c7d36b",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

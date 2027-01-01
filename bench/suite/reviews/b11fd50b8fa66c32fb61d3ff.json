@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.09,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.087,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 5,
+      "summary": "For N=1,518,500,251 and i=j=N\u22121, s=3,037,000,500. The product s*(s+1) exceeds Int64 before division by two even though the denominator fits. This requires an impractically large computation."
+    }
+  ],
+  "rationale": "The 20 applications retain powers 19 and 20 for the quotient, and the transposed denominator uses j in the additive term. The sum is an ordered reduction of reciprocal products. Widening the index sum to Int64 avoids the usual 32-bit failure but still leaves an extreme product limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "c292b84951d3ba0f6b7a3a024ae9c503925ccde0e00f955075c2fd33e70927ac",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

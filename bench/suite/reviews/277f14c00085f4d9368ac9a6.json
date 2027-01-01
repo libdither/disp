@@ -1,0 +1,39 @@
+{
+  "case_id": "knucleotide:ruby:ruby:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 30,
+      "summary": "`extract_three` checks for both LF (`10`) and CR (`13`) before `>` headers (L24, L50), but L30 searches only for `\"\\n\".b` to find the end of the `>THREE` header line; a bare-CR-only (`\\r`) header line would skip sequence bytes or return empty, diverging from Python `splitlines()`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 61,
+      "summary": "Non-`ACGTacgt` bytes inside `>THREE` are silently dropped via `BASE_MAP` (code `255`), whereas the oracle retains non-whitespace characters and includes them in `n` (harmless on standard `fasta` `>THREE` inputs which contain only `a/c/g/t` and newlines)."
+    }
+  ],
+  "rationale": "The updated binary-String `seq` implementation cleanly satisfies the `strict-algo` specification and matches the oracle on 1-mer/2-mer frequency tables, descending-count/lexicographic tie-breaking, exact integer half-up percentage rounding, rolling 2-bit packed k-mer counts (36-bit max key for `k = 18`), empty/short-sequence safety (`denom1`/`denom2`), and deterministic `BENCH_ITERS` timing. Only minor edge-case divergences exist for bare-CR line endings or non-ACGT characters inside `>THREE`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ruby",
+  "backend": "ruby",
+  "profile": "opt",
+  "track": "strict-algo",
+  "task": "knucleotide",
+  "source_sha256": "a5697064e401a134c88ea4848dc7ca49a6fafdb4d0120873e1f19f426b07d586",
+  "spec_sha256": "f7fb214004b82817fa1b8ed78f14919289820a10de4e05d6feeaa797a7bea215",
+  "oracle_sha256": "a4a2bba1c1f7e68c78678ed85393fe5b25526ca113ea9531814ce71d58e0e240"
+}

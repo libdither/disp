@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:odin:odin:opt:tuned:compact",
+  "p_defect": 0.28,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.26,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 31,
+      "summary": "When n <= 0 (including explicit empty argv[1] '' or whitespace-padded ' 7' from the unvalidated digit loop on line 10), r starts at 1, skips the r < n loop, and if r == n never triggers\u2014hanging in an infinite loop."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "Fixed-size [32]int buffers panic on n > 32."
+    }
+  ],
+  "rationale": "Exact CLBG permutation rotation (copy uses overlap-safe memmove), prefix-flip loop, 64-bit int checksum, and N=1/N=2 outputs match the oracle with accurate [] badges. However, the unvalidated digit parser on line 10 turns an empty or whitespace-padded CLI arg into n <= 0, which enters an infinite loop because r = 1 never equals n on line 31.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "439eb1184cdc43ae2a610d739dfd72ce0a9733aaee023c910e70c41eeca71080",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

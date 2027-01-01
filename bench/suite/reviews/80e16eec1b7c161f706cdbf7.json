@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:gleam:gleam:opt:tuned:compact",
+  "p_defect": 0.022,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 42,
+      "summary": "read_all expects io:get_chars to return binaries (checking is_binary), relying on the harness's io:setopts([binary, {encoding,latin1}]); invoked standalone without binary stdio it would return empty output."
+    }
+  ],
+  "rationale": "All 32 IUB ASCII complement cases, Erlang longest-match binary:matches over CRLF/CR/LF, verbatim header preservation, and 60-char reverse wrapping match the oracle across empty, partial, and multi-section inputs under the Gleam harness.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "a36a9996781ff36e6b4ef99e4f1479c3d9a64bea00a3dbf5ff3745b8a0ac1612",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

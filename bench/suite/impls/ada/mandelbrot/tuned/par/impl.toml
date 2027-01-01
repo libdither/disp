@@ -1,0 +1,7 @@
+entry = "main.adb"
+sources = ["main.adb"]
+tracks = ["tuned"]
+variant = "par"
+badges = ["par", "unsafe"]
+backends = ["gnat"]
+profiles = ["opt"]

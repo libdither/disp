@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:scheme:chez:opt:tuned:par",
+  "p_defect": 0.998,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.97,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.97,
+    "concurrency_determinism": 0.004,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 84,
+      "summary": "20! exceeds the 64-bit Chez fixnum maximum 2^60\u22121. The unchecked fx* and fxvector table can corrupt the total and chunk boundaries at N=20. With wrapping arithmetic, 64! becomes zero, so the launch loop at line 96 would skip all permutations."
+    }
+  ],
+  "rationale": "Factorial digits initialize the chunk permutation and absolute index parity controls signs. Workers own their bytevectors and update shared counts and results under one mutex, consistent with both badges. The factorial table exceeds its representation before workers launch.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "bcf412fd938e272f3e20452ec450845d7834d5e478b2824fe3c837ebd86ecaed",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:kotlin:kotlinc:opt:tuned:compact",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.19,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 46,
+      "summary": "At N=196214537 the final energy is -0x1.5a38b564618fap-3. JVM 21 Formatter rounds the short decimal -0.1690534755 to -0.169053476, whereas Python formats the binary64 value as -0.169053475.",
+      "category": "numeric_overflow_fp",
+      "severity": "high"
+    },
+    {
+      "line": 45,
+      "summary": "The nonnegative step count is parsed as signed Int32. N=2147483648 fails to parse even though the calculation uses constant storage and the contract sets no 32-bit limit.",
+      "category": "edge_cases",
+      "severity": "low"
+    }
+  ],
+  "rationale": "The compact loop has matching constants and moves a body only after its last interaction. A JVM reproduction of the ordered arithmetic found a final energy just below a decimal rounding boundary in magnitude, so printf changes the last digit compared with Python.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "cafe811e584ad37f2b61d2ff3e927b78d5664e167a5b4f561d0c8b8470422e8c",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

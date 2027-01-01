@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:dart:dart_aot:opt:tuned:fast",
+  "p_defect": 0.08,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 96,
+      "summary": "`clock.elapsedTicks * 1000000000 ~/ clock.frequency` overflows signed 64-bit `int` if an iteration exceeds ~9.22 s on Linux Dart VM (`frequency == 1_000_000_000`), corrupting `ITER_NS` under `BENCH_ITERS > 0`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 40,
+      "summary": "Allocates full output buffer `n + n ~/ 60 + 1` up front alongside full input bytes (mathematically sufficient for all valid/pathological inputs, but doubles peak RAM on multi-GiB streams)."
+    }
+  ],
+  "rationale": "8-byte Mycroft SWAR header scan (`0x3e`) and 4-byte SWAR control-byte guard (`0x0e0e0e0e`) have zero false negatives across all byte combinations (including non-ASCII 0x80..0xFF and CR/LF), and the `n + n ~/ 60 + 1` output bound is tight and sound for all edge cases (empty input, CRLF, bare CR, mid-line `>`, missing trailing newline). Conservatively tagged `simd` for SWAR bit-parallel operations.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "edfc48ebd6474cc4d5e1afac5fdd100fe799ff4a616621c532c13c74fcddff59",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

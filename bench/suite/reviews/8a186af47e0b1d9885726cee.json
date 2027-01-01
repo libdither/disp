@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:nim:nim:opt:tuned:par",
+  "p_defect": 0.016,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.006,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.006,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each thread receives a stable pointer to a separate job, uses private sequences and publishes its result before join returns. Only positive k indexes the scratch copy, so omitting element zero is valid. The full single block for N\u22642 and even block lengths thereafter preserve checksum parity.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "f1deb62e7cf1efc374dc41aea2d3f18131daa1939dd23e87189d437b2fd05e0f",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

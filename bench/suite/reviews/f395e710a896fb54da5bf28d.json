@@ -1,0 +1,45 @@
+{
+  "case_id": "mandelbrot:ada:gnat:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 106,
+      "summary": "N=131072 needs 2147483648 pixel bytes before the header. The String upper bound overflows 32-bit Integer with checks suppressed and workers write unchecked offsets into the resulting buffer."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 125,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a range of image rows uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 51,
+      "summary": "The seven-step blocks keep updating escaped lanes alongside bounded lanes. For example, at N=16 on row 8 the x=12 orbit stays bounded while x=15 diverges to nonfinite values. Ordered comparisons still reject those lanes under normal IEEE handling."
+    }
+  ],
+  "rationale": "Seven blocks of seven updates from c reach the correct final test. Padding and the high-bit mask handle partial bytes, but a 32-bit allocation bound cannot describe all feasible images.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "6c6ba45f660ae71a614c0617b9e65ab1e54b2703bce89cb5d7b6a696689368ec",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

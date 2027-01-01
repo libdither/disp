@@ -1,0 +1,45 @@
+{
+  "case_id": "nbody:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.21,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 26,
+      "summary": "For n=2147483647 the default-integer DO variable must advance to 2147483648 at normal termination. That increment is not representable and larger counts already fail at input."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "MATMUL allows a different reduction order from the sequential oracle sum for the Sun's momentum. No printed divergence was established with these flags."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "The initial constants are exact and array operations preserve each pair's force grouping. The loop counter cannot represent the terminal increment at the maximum signed count, and MATMUL leaves the order of momentum addition implicit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "3dedb608a60bcfc5bbf016fcf07777078898ac093487417a5ec8e1f2029db195",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.24,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.18,
+    "numeric_overflow_fp": 0.19,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 149,
+      "summary": "fact(21) is populated up to min(n, 20) (line 146), but total = fact(n + 1) reads out of bounds without guards for any n > 20 (and p(0:31) overflows on line 25 for n > 32)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 155,
+      "summary": "total, lo, and hi are signed 64-bit integer(8), so total * int(t, 8) triggers signed 64-bit overflow UB at n = 20 as soon as t >= 4 (20! * 4 = 9.73e18 > 2^63 - 1), corrupting chunk bounds and hanging run_chunk."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 163,
+      "summary": "pthread_create return code rc is ignored, risking pthread_join (line 168) on uninitialized threads(t) if thread creation fails."
+    }
+  ],
+  "rationale": "Factorial-unranked parallel chunking, prefix flips, 64-bit checksum/max_flips, and N=1/N=2 handling match the oracle exactly with Tier 5 ASan+UBSan passing and accurate [par, unsafe] badges. However, n > 20 performs an unguarded OOB read on fact(n + 1) and n = 20 triggers signed 64-bit overflow UB in total * t.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "1f8dbf9069b0ec59d3dd88122ad326725e13a6c04f3c38118fe64fd543847097",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

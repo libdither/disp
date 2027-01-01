@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:kotlin:kotlinc:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Buffers entire stdin in memory as a UTF-16 `String` (~2x input size); safe within JVM heap limits, though O(N) memory."
+    }
+  ],
+  "rationale": "Uses lossless `Charsets.ISO_8859_1`, preserves headers verbatim across CRLF/CR/LF/EOF, applies the exact 16-entry IUB complement map without non-ASCII false uppercase matches, wraps reversed sequences at 60 bytes with ASCII LF, and flushes stdout.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "56aa0db8bd8119ee711028962155e517db280de4a67922fbd3de47d33eea3cc7",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:dart:dart_aot:opt:tuned:par",
+  "p_defect": 0.14,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 90,
+      "summary": "`clock.elapsedTicks * 1000000000 ~/ clock.frequency` overflows signed 64-bit `int` when an iteration takes >9.22 s on Linux Dart VM (1 GHz `Stopwatch`), which is reachable at benchmark scale (e.g. N=12) and corrupts `ITER_NS` stderr timing under `BENCH_ITERS > 0`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 81,
+      "summary": "`int.parse(args.first)` throws on blank `argv[1]` instead of defaulting to 7."
+    }
+  ],
+  "rationale": "Partitions the N! permutations into N cyclic-rotation blocks of (N-1)! permutations each with exact parity (`n == 2 && offset == 1 ? -1 : 1`), running workers in isolated Dart `Isolate.run` contexts with zero shared mutable state and deterministic 64-bit reduction. Stdout matches the oracle for all N >= 1, and `par` badge is accurate; the main defect risk is 64-bit overflow in the `BENCH_ITERS` nanosecond conversion past 9.22 s.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "bd297f144e9fde190a148d46cbc41c4e368d09c7a556cf7f66a6f9091c4f5f19",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

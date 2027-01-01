@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:scheme:chez:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 6,
+      "summary": "Computes u[j] / d instead of the oracle's (1.0 / d) * u[j], differing by up to 1 ULP per term (well within 9-decimal output formatting)."
+    }
+  ],
+  "rationale": "Exact incremental denominator recurrences for A and A^T with arbitrary-precision integers and exact rational round-half-to-even output formatting under optimize-level 2. Matches all 9 decimal digits of the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "fc3c51c89cc7860e0ca109489fa4835380a58e726b09b8e0a2f56d4144281889",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,7 @@
+entry = "Main.lisp"
+sources = ["Main.lisp"]
+tracks = ["tuned"]
+variant = "par"
+badges = ["par", "unsafe"]
+backends = ["sbcl"]
+profiles = ["opt"]

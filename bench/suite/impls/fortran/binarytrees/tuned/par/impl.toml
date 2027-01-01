@@ -1,0 +1,7 @@
+entry = "main.f90"
+sources = ["main.f90"]
+tracks = ["tuned"]
+variant = "par"
+badges = ["par", "arena", "unsafe"]
+backends = ["gfortran"]
+profiles = ["opt"]

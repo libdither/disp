@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:perl:perl:opt:tuned:compact",
+  "p_defect": 0.07,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.065,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 4,
+      "summary": "Explicit empty string '' as argv[1] does not fall back to default 1000; it emits a non-numeric warning on line 34 and executes 0 steps."
+    }
+  ],
+  "rationale": "All 35 precomputed solar-system constants are bit-exact with the oracle, fused position updates preserve exact symplectic Euler semantics, and printf %.9f matches oracle output for N=0, 1, 17, 1000 and omitted argv[1]. Only minor risk is empty-string argv[1].",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "da628eeb0f0c4a238eac9e8552bfc2f0106f9d2b53a9b32a1a1f8dfc4bba5fa0",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

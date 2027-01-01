@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.997,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.2,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.996,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 25,
+      "summary": "A valid fasta(430000000) stream has 2,150,000,000 bases in section THREE alone. Crystal Array size and capacity are Int32, so this append loop cannot complete that section."
+    }
+  ],
+  "rationale": "Header state correctly retains the LF of CRLF and preserves a final unterminated header. Empty input, case folding and wrapping match, but the implementation buffers each entire sequence in one Crystal array.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "bdf8502d6b9dab595bf8dbbea0e2de45c0a29ac5801d5a979dae0d380bfadc13",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

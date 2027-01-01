@@ -1,0 +1,26 @@
+{
+  "case_id": "nbody:scheme:chez:opt:tuned:compact",
+  "p_defect": 0.008,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.008,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All shortened body constants parse to the oracle doubles. The ordered velocity kicks precede the position loop, and converting the magnitude to an exact rational before decimal scaling avoids double rounding, including at N=0.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "b0d89540830eb4618ce7007dbb2833a9b9a0fe00934c3a674a66a1b0b83bbab7",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

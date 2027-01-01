@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:nim:nim:opt:tuned:fast",
+  "p_defect": 0.046,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.009,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 14,
+      "summary": "n*n exceeds signed 64-bit int at N=3,037,000,500. Even N=1,073,741,824 already requires 2^63 bytes of doubles, before sequence metadata."
+    }
+  ],
+  "rationale": "The flat matrix uses exactly n entries per row and the two vectors are distinct and stable across applications. The row dot products and successive transpose additions preserve both reduction orders. Size arithmetic becomes a limit only for matrices beyond target address space.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "4d71e04e977e82338c8586fc1cdfc9f884f992549db3061ec3102c45fb6f33e4",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

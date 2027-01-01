@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:ada:gnat:opt:tuned:par",
+  "p_defect": 0.997,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.98,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.92,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 84,
+      "summary": "N=29 requests an upper bound of 2^31 for a Positive-indexed array. This exceeds GNAT Integer'Last with checks suppressed, so the following unchecked build has no valid storage guarantee."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 101,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a share of the sum uncomputed and join errors also go unchecked."
+    }
+  ],
+  "rationale": "Each successful worker rebuilds its own tree and contributes a disjoint share of the iterations. The 32-bit stretch allocation fails well before the 64-bit check totals would overflow.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "fa77dbd89d23a3480331ce5aa64727a9215e00c310a32e3c32ff7110257896dc",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:disp:disp:verified:verified",
+  "p_defect": 0.21,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.34
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 189,
+      "summary": "All linear-buffer runtime routines (`init_lut_go` L189, `copy_hdr` L198, `find_next_hdr` L212, `emit_rev_sec` L220, `rc_sections` L241, `transform_rc` L256) use unchecked `::` annotations, leaving LUT population, reverse-traversal correctness, header preservation, output buffer capacity safety (`IO.pipe_stdin_buf` auto-sizing at L10), and loop termination unverified."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 78,
+      "summary": "The `comp_byte` theorems (L78-152) prove involution (`comp(comp(c)) = c`), lowercase-to-uppercase folding, uracil `U/u -> A`, and non-IUPAC passthrough, but do not explicitly assert the specific IUPAC pairing equations (e.g., `comp_byte(65) = 84`, `comp_byte(67) = 71`, `comp_byte(66) = 86`)."
+    }
+  ],
+  "rationale": "Runtime behavior matches the oracle across all 256 byte values, LF/CRLF/CR header endings, empty/headerless inputs, 60-column wrapping, and auto-sized output buffer capacity (`iw + (iw >> 5) + 2` exceeds the worst-case `+1/60` newline expansion). The proof-to-runtime gap is meaningfully closed by populating the runtime 256-byte LUT directly from kernel-checked `comp_byte` and wrapping columns via kernel-checked `col_wrap`, while the section scanner, reversal driver, and explicit IUPAC base-pair identities remain unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "revcomp",
+  "source_sha256": "b7fa5eb9d298aa281bd4560a9292e72df1ddf1cc5a4c5e24f1fa145e159c4bcb",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

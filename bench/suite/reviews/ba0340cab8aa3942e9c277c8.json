@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.15,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.016,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "Direct division rounds differently from multiplying by a rounded reciprocal. A binary64 model at N=3 gives 1.2336445009884913 versus 1.233644500988491 in the oracle. Both print 1.233644501."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "At N=1518500251, the final diagonal has i+j=3037000500. Its product with i+j+1 exceeds signed 64 bits before division by two."
+    }
+  ],
+  "rationale": "Both transpose choices and all forty matrix passes are correct. The shorter division expression changes the unformatted result at N=3, with no observed nine-place difference.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "80e971449ff60ee10d6c5c33b9b4feb650fecda70941fadfadd5f117da6eda49",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

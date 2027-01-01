@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.09,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.087,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "At N=1,518,500,251 the last diagonal gives s=3,037,000,500, so s*(s+1) overflows Int before the division even though the denominator would fit. The required computation is impractical."
+    }
+  ],
+  "rationale": "The transpose switches the additive index and each multiplication follows the oracle's reciprocal-first order. Twenty iterations leave v one power behind u and the final reduction is sequential. A very large triangular numerator traps before conversion to Double.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "fdeca41b2dc192ad06a22a713c2d20ed96326fb2406e7694621d0be155da3b11",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

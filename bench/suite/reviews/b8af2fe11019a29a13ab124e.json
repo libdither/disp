@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:kotlin:kotlinc:opt:tuned:compact",
+  "p_defect": 0.075,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.075,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 18,
+      "summary": "N=2147483647 makes n+7 overflow before dividing by eight. The correct row length 268435456 fits in int32, although computing the full image would be impractical.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "Starting at c and testing before each update matches the 50 oracle checks. Each mask is added once in descending bit order, so signed Byte conversion preserves the intended eight bits. Streaming one zeroed row at a time handles partial bytes without a full-image size product.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "72538db7ae7ea61e4ad564bd62bcf2bd657d31a9a2c81b4e95859120adb1ab7e",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

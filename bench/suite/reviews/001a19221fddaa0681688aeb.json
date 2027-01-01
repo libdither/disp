@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] yields negative n and crashes array allocation on line 25."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 39,
+      "summary": "BenchF64.ToFixed9 uses .NET F9 formatting (round-half-away-from-zero) vs Python's round-half-to-even, affecting only exact 10th-digit decimal ties."
+    }
+  ],
+  "rationale": "Exact spectral-norm power iteration with arbitrary-precision Dafny int matrix index arithmetic and exact left-to-right BenchF64 accumulation order. Only minor risks are the untrimmed CLI digit parser and .NET F9 tie-breaking.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "56554f9bcbeaca1949475e80d967fd176eeea1ee7d13fa10c3d5f199c3b9aa76",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

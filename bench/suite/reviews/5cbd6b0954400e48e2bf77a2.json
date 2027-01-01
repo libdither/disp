@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:dafny:dafny:opt:tuned:compact",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 16,
+      "summary": "ASCII digit-only CLI parser does not trim whitespace or validate digits, so whitespace-padded or negative argv[1] produces a corrupted n (clamped to 6) instead of matching oracle int(arg)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 24,
+      "summary": "Under --no-verify, bv64 left shift masks shift amounts >= 64 in C# if n >= 64, though allocating depth-65 trees is infeasible in memory first."
+    }
+  ],
+  "rationale": "Recursive algebraic datatype Tree, Build, and Check match the CLBG binarytrees contract with arbitrary-precision Dafny int sums and exact formatting. Only minor edge-case risk is the untrimmed digit-only CLI parser on non-canonical whitespace inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "b0e9f0f2e2d25d6e5e42b8c9c2a83208b996b7afe9a1029efd4034ee89d33829",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

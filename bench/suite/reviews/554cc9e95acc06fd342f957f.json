@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:ada:gnat:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 124,
+      "summary": "N=21 reads Fact(21) beyond 0..20 with checks suppressed. Limiting initialization to 20 does not limit the subsequent lookup."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 129,
+      "summary": "For N=20 and at least eight workers, 20! times 8 wraps modulo 2^64 before division. A chunk end can fall below its start."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 132,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a permutation chunk uncomputed and join errors also go unchecked."
+    }
+  ],
+  "rationale": "Factorial unranking initializes the right prefix rotations and the checksum uses global index parity. Table bounds and the multiplication before division independently break larger inputs.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "6c78d7ecd3f7e5c7143f0d52d911bb6b81f2c66afa4a86923bd0c04f7e6edab0",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

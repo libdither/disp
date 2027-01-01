@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.032,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "Unchecked (safety 0) fixnum additions in sum-depth/check-tree and CLI parse-integer fixnum declaration would overflow silently for depths m >= 58 or bignum CLI args (unreachable in RAM)."
+    }
+  ],
+  "rationale": "Two-level unrolled recursive tree check and real cons-cell allocation match the oracle exactly, and the unsafe badge accurately reflects (safety 0). Fixnum declarations are sound for all physically allocatable tree depths, leaving only theoretical overflow under extreme unchecked CLI inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "aa376ebd9ad4b9effc86d8504f58c7349db348fe841263d338356a7f15523271",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

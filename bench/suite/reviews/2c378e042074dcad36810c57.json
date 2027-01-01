@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.012,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Unrolls px by 2 with explicit k == 1 and k == 2 termination, precomputes cr tuple, and packs 8-pixel bytes plus MSB-aligned tail cleanly. Matches oracle IEEE-754 arithmetic and PBM P4 output bit-for-bit.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "de764a4564ebfc6c3d48984c5f344d2df5d8a49592791808cc0b9538494723d4",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}
