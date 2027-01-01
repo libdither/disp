@@ -1,7 +1,7 @@
 <script lang="ts">
   import WheelPicker from '$lib/components/WheelPicker.svelte'
   import Evidence from './Evidence.svelte'
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { MediaQuery } from 'svelte/reactivity'
   import { pushState } from '$app/navigation'
   import { isInViewTransition } from '$lib/afterTransition'
@@ -12,8 +12,22 @@
   import InfoTip from '$lib/status/InfoTip.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import BenchmarkExplorer from '$lib/status/BenchmarkExplorer.svelte'
+  import CrossoverView from '$lib/status/CrossoverView.svelte'
   import CodeModal, { type CodeModalTarget } from '$lib/status/CodeModal.svelte'
   import DispLedgerSection, { type LedgerTab } from '$lib/status/DispLedgerSection.svelte'
+  import {
+    AMORTIZATION_PRESETS,
+    computeAmortizedTime,
+    extractAmortizationProfile,
+    fmtDurationSec,
+    rankLanguagesAmortized,
+    resolveBaselineSpeed,
+    type AmortizationParams,
+    type AmortizationPreset,
+    type AmortizationPresetId,
+    type AmortizationProfile,
+    type CrossoverSweepAxis,
+  } from '$lib/status/amortization'
   import {
     ALL_METRIC_IDS,
     AXIS_PRESETS,
@@ -93,7 +107,7 @@
   const KEY_CURVES = new Set([
     'disp-today', 'disp-ideal', 'nim', 'zig', 'crystal', 'c', 'rust', 'go',
     'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript', 'typescript',
-    'lean4', 'dafny', 'verus',
+    'lean4', 'dafny', 'verus', 'blood', 'cakeml', 'omega', 'rattle',
   ])
 
   // ── Composable Plot State: 2D (Y set vs X set) · Multi-Axis Profile · 3D Cube · Single Benchmark ──
@@ -109,7 +123,33 @@
     { id: '2d', label: 'Scatter', path: 'M3 3v14h14M7 11h.5v.5H7zM10 7h.5v.5H10zM14 9h.5v.5H14zM16 4h.5v.5H16z' },
     { id: 'profile', label: 'Profile', path: 'M3 3v14m7-14v14m7-14v14M3 12l7-6 7 3M3 7l7 7 7-2' },
     { id: '3d', label: '3D', path: 'M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4m-7 4v8' },
+    { id: 'crossover', label: 'Crossover', path: 'M3 16L17 4M3 11L17 12' },
   ] as const
+
+  // Crossover amortization state
+  let crossoverPresetId = $state<AmortizationPresetId | null>(AMORTIZATION_PRESETS[0]!.id)
+  let crossoverParams = $state<AmortizationParams>({ ...AMORTIZATION_PRESETS[0]!.params })
+  let crossoverSweep = $state<CrossoverSweepAxis>(AMORTIZATION_PRESETS[0]!.defaultSweep)
+  let crossoverAssuranceFloor = $state<boolean>(false)
+
+  function selectCrossoverPreset(preset: AmortizationPreset) {
+    crossoverPresetId = preset.id
+    crossoverParams = { ...preset.params }
+    crossoverSweep = preset.defaultSweep
+    crossoverAssuranceFloor = preset.minAssurance >= 65
+  }
+
+  function updateCrossoverParams(next: AmortizationParams) {
+    crossoverParams = next
+    const matched = AMORTIZATION_PRESETS.find(
+      p =>
+        p.params.edits === next.edits &&
+        p.params.runs === next.runs &&
+        Math.abs(p.params.workSec - next.workSec) < 1e-6 &&
+        (p.minAssurance >= 65) === crossoverAssuranceFloor,
+    )
+    crossoverPresetId = matched?.id ?? null
+  }
   type Drawer = 'axes' | 'filters' | 'guide'
   let drawer = $state<Drawer | null>(null)
   function toggleDrawer(next: Drawer) {
@@ -173,30 +213,75 @@
   let pinnedLangId = $state<string>(defaultLanguage)
   let hoveredLangId = $state<string | null>(null)
 
-  // Lazy-loaded full per-benchmark variants (zero parse cost on initial /status load)
-  let variantsByBm = $state<Record<string, BenchmarkVariantRow[]> | null>(null)
-  let variantsLoading = $state(false)
+  // Per-domain lazy-loaded benchmark variants (splits ~2 MiB monolithic JSON into 6 chunks)
+  const domainVariantCache = new Map<DomainId, Promise<BenchmarkVariantsPayload>>()
+  const inFlightVariantDomains = new Set<DomainId>()
+  let variantsByBm = $state<Record<string, BenchmarkVariantRow[]>>({})
+  let loadedVariantDomains = $state<Record<string, boolean>>({})
+  let activeVariantLoads = $state(0)
+  const variantsLoading = $derived(activeVariantLoads > 0)
 
-  async function ensureVariantsLoaded() {
-    if (variantsByBm || variantsLoading) return
-    variantsLoading = true
+  function loadDomainVariants(domain: DomainId): Promise<BenchmarkVariantsPayload> {
+    const cached = domainVariantCache.get(domain)
+    if (cached) return cached
+    let loader: Promise<{ default: BenchmarkVariantsPayload }>
+    switch (domain) {
+      case 'd1':
+        loader = import('./variants/d1.json') as Promise<{ default: BenchmarkVariantsPayload }>
+        break
+      case 'd2':
+        loader = import('./variants/d2.json') as Promise<{ default: BenchmarkVariantsPayload }>
+        break
+      case 'd3':
+        loader = import('./variants/d3.json') as Promise<{ default: BenchmarkVariantsPayload }>
+        break
+      case 'd4':
+        loader = import('./variants/d4.json') as Promise<{ default: BenchmarkVariantsPayload }>
+        break
+      case 'd5':
+        loader = import('./variants/d5.json') as Promise<{ default: BenchmarkVariantsPayload }>
+        break
+      case 'd6':
+        loader = import('./variants/d6.json') as Promise<{ default: BenchmarkVariantsPayload }>
+        break
+    }
+    const promise = loader.then(mod => mod.default)
+    domainVariantCache.set(domain, promise)
+    return promise
+  }
+
+  async function ensureVariantsLoadedFor(bmId: string) {
+    const dom = (benchmarkById.get(bmId)?.domain ?? bmId.split(':')[0]) as DomainId | undefined
+    if (!dom || !(dom === 'd1' || dom === 'd2' || dom === 'd3' || dom === 'd4' || dom === 'd5' || dom === 'd6')) return
+    if (loadedVariantDomains[dom] || inFlightVariantDomains.has(dom)) return
+    inFlightVariantDomains.add(dom)
+    activeVariantLoads += 1
     try {
-      const mod = (await import('$lib/status/benchmark-variants.json')) as { default: BenchmarkVariantsPayload }
-      variantsByBm = mod.default.byBenchmark
+      const payload = await loadDomainVariants(dom)
+      variantsByBm = { ...variantsByBm, ...payload.byBenchmark }
+      loadedVariantDomains = { ...loadedVariantDomains, [dom]: true }
     } finally {
-      variantsLoading = false
+      inFlightVariantDomains.delete(dom)
+      activeVariantLoads = Math.max(0, activeVariantLoads - 1)
     }
   }
 
   $effect(() => {
-    if (activeBenchmarkId) void ensureVariantsLoaded()
+    const bmId = activeBenchmarkId
+    if (bmId) {
+      untrack(() => {
+        void ensureVariantsLoadedFor(bmId)
+      })
+    }
   })
 
   const activeBenchmark = $derived<BenchmarkTaskMeta | null>(
     activeBenchmarkId ? benchmarkById.get(activeBenchmarkId) ?? null : null,
   )
   const activeVariants = $derived<BenchmarkVariantRow[] | null>(
-    activeBenchmarkId && variantsByBm ? (variantsByBm[activeBenchmarkId] ?? []) : null,
+    activeBenchmarkId && activeBenchmark && loadedVariantDomains[activeBenchmark.domain]
+      ? (variantsByBm[activeBenchmarkId] ?? [])
+      : null,
   )
 
   async function openLedger(tab: LedgerTab) {
@@ -241,10 +326,10 @@
     const bmParam = sp.get('bm') || ''
     const nextBm = bmParam && benchmarkById.has(bmParam) ? bmParam : ''
     activeBenchmarkId = nextBm
-    if (nextBm) void ensureVariantsLoaded()
+    if (nextBm) void ensureVariantsLoadedFor(nextBm)
 
     const modeParam = sp.get('mode')
-    if (!nextBm && (modeParam === 'profile' || modeParam === '3d')) {
+    if (!nextBm && (modeParam === 'profile' || modeParam === '3d' || modeParam === 'crossover')) {
       plotMode = modeParam
     } else {
       plotMode = '2d'
@@ -269,7 +354,7 @@
     }
 
     if (plotMode === 'profile') profileOrder = parseMetricList(sp.get('axes'), DEFAULT_PROFILE_ORDER, 2)
-    if (drawer === 'axes' && (nextBm || plotMode === '3d')) drawer = null
+    if (drawer === 'axes' && (nextBm || plotMode === '3d' || plotMode === 'crossover')) drawer = null
     if (sp.get('bmAxis') === 'sm') singleBmAxis = 'sm'
     else singleBmAxis = 'ss'
   }
@@ -446,7 +531,7 @@
     if (id) {
       if (drawer === 'axes') drawer = null
       plotMode = '2d'
-      void ensureVariantsLoaded()
+      void ensureVariantsLoadedFor(id)
     }
     pushUrlState()
   }
@@ -524,6 +609,31 @@
   const dispTodayRow = $derived(allLangs.find(l => l.id === 'disp-today') ?? null)
   const dispIdealRow = $derived(allLangs.find(l => l.id === 'disp-ideal') ?? null)
 
+  // Crossover amortization derived rankings and eligible profiles
+  const crossoverBaselineSpeed = $derived(resolveBaselineSpeed(allLangs, { strictSafe, warmJit }))
+  const crossoverEffectiveMinAssur = $derived(Math.max(minAssurance, crossoverAssuranceFloor ? 65 : 0))
+  const crossoverAllProfiles = $derived.by<AmortizationProfile[]>(() => {
+    const out: AmortizationProfile[] = []
+    for (const l of visibleLangs) {
+      if (l.assurance < crossoverEffectiveMinAssur) continue
+      const prof = extractAmortizationProfile(l, {
+        baselineSpeed: crossoverBaselineSpeed,
+        strictSafe,
+        warmJit,
+      })
+      if (prof) out.push(prof)
+    }
+    return out
+  })
+  const crossoverRanked = $derived(
+    rankLanguagesAmortized(crossoverAllProfiles, crossoverParams, {
+      minAssurance: crossoverEffectiveMinAssur,
+      includeIdeal: false,
+    }),
+  )
+  const crossoverRankById = $derived(new Map(crossoverRanked.map(r => [r.profile.id, r])))
+  const crossoverBestSec = $derived(crossoverRanked[0]?.breakdown.totalSec ?? 0)
+
   const domainOrder: DomainId[] = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']
   const benchmarkOptions = $derived([
     { id: '', label: plotMode === '3d' ? 'Numeric suite' : 'All benchmarks' },
@@ -547,8 +657,11 @@
       : null,
   )
   const plotAxes = ['y', 'x'] as const
-  const unusedMetrics = $derived(ALL_METRIC_IDS.filter(id => !ySet.includes(id) && !xSet.includes(id)))
-  const inactiveProfileMetrics = $derived(ALL_METRIC_IDS.filter(id => !profileOrder.includes(id)))
+  const populatedMetricIds = $derived(
+    ALL_METRIC_IDS.filter(id => allLangs.some(l => readLangMetric(l, id, strictSafe, warmJit).raw != null)),
+  )
+  const unusedMetrics = $derived(populatedMetricIds.filter(id => !ySet.includes(id) && !xSet.includes(id)))
+  const inactiveProfileMetrics = $derived(populatedMetricIds.filter(id => !profileOrder.includes(id)))
 
   const effRankSort = $derived<'y' | 'x' | 'combined'>(
     rankSortMode !== 'auto' ? rankSortMode : 'combined',
@@ -1947,6 +2060,38 @@
       }
     }
 
+    if (plotMode === 'crossover') {
+      const hit = crossoverRankById.get(l.id)
+      const prof =
+        hit?.profile ??
+        extractAmortizationProfile(l, {
+          baselineSpeed: crossoverBaselineSpeed,
+          strictSafe,
+          warmJit,
+        })
+      if (!prof || (!l.isIdeal && prof.assurance < crossoverEffectiveMinAssur)) {
+        return { lang: l, primary: '—', sub: !prof ? 'missing startup or speed' : `assurance < ${crossoverEffectiveMinAssur}`, barPct: 0, sortKey: null }
+      }
+      const b = hit?.breakdown ?? computeAmortizedTime(prof, crossoverParams)
+      const domLabel =
+        b.dominant === 'compute'
+          ? 'compute'
+          : b.dominant === 'edits'
+            ? 'edits'
+            : b.dominant === 'cold'
+              ? 'cold build'
+              : 'startup'
+      const domPct = Math.round(b.shares[b.dominant] * 100)
+      const relBar = crossoverBestSec > 0 && b.totalSec > 0 ? Math.max(8, Math.min(100, (crossoverBestSec / b.totalSec) * 100)) : 50
+      return {
+        lang: l,
+        primary: fmtDurationSec(b.totalSec),
+        sub: `${domPct}% ${domLabel} · ${prof.isCompiled ? 'compiled' : 'zero-build'}`,
+        barPct: +relBar.toFixed(1),
+        sortKey: -b.totalSec,
+      }
+    }
+
     if (plotMode === '3d') {
       if (!l.d1) return { lang: l, primary: '—', sub: 'no local Numeric data', barPct: 0, sortKey: null }
       const hv3 = warmJit && l.d1.warmHv != null ? l.d1.warmHv : l.d1.hv
@@ -2005,7 +2150,7 @@
       const task = effTask(lang, activeBenchmark.id)
       return task ? (task.calibrated ? 'Calibrated' : 'Direct') : null
     }
-    if (plotMode === '3d') return 'Direct'
+    if (plotMode === '3d' || plotMode === 'crossover') return 'Direct'
     const metrics = plotMode === 'profile' ? profileOrder
       : ranking && effRankSort === 'y' ? ySet
       : ranking && effRankSort === 'x' ? xSet
@@ -2073,6 +2218,12 @@
         .join(' · ')
     }
     if (plotMode === '3d') return rankEntryFor(l).sub
+    if (plotMode === 'crossover') {
+      const hit = crossoverRankById.get(l.id)
+      if (!hit) return 'excluded by filters or missing startup/speed'
+      const b = hit.breakdown
+      return `${fmtDurationSec(b.totalSec)} total · Cold ${fmtDurationSec(b.coldSec)} + Edits ${fmtDurationSec(b.editsSec)} + Startup ${fmtDurationSec(b.startupSec)} + Compute ${fmtDurationSec(b.computeSec)}`
+    }
     const ev = composedEvalByLang.get(l.id)
     const parts: string[] = []
     if (ev?.y) parts.push(`${ySpec.title} ${ev.y.text}`)
@@ -2173,7 +2324,7 @@
               onSelect={id => { singleBmAxis = id; pushUrlState() }} />
           {/if}
           <button type="button" class="action" onclick={() => pickBenchmark('')}>← All<span class="wide">benchmarks</span></button>
-        {:else if plotMode !== '3d'}
+        {:else if plotMode !== '3d' && plotMode !== 'crossover'}
           {#if plotMode === '2d'}
             <WheelPicker ariaLabel="Comparison" value={activePreset?.id} placeholder="Custom axes"
               items={AXIS_PRESETS} onSelect={applyPreset} />
@@ -2295,6 +2446,7 @@
         <p><strong>Scatter</strong> compares two axes, auto-fitted to visible points. Drag a box, double-click, or pinch/Ctrl+scroll to zoom; drag to pan when zoomed, and press <kbd>Esc</kbd> to reset. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
         <p><strong>Profile</strong> compares each metric on a 0–100 scale. Drag the axes or use the arrows to reorder them.</p>
         <p><strong>3D</strong> compares speed, memory and code size. Choose an individual benchmark to see its scatter plot.</p>
+        <p><strong>Crossover</strong> plots total amortized time <code>T_cold + E·T_incr + N·(T_startup + W·T_steady)</code> on a log-log scale to expose exact break-even points between scripting/JIT and compiled languages.</p>
         <p>Averages use available scores. In Filters, toggle <em>Local bench/suite languages only</em> or <em>Require all metrics</em> to compare strictly complete results.</p>
       </div>
       <div>
@@ -2346,6 +2498,13 @@
                 align="left"
                 title="Multi-Axis Profile"
                 text="Each vertical bar is one metric normalized 0–100 (higher = better). Reorder axes in the bar above to place any two dimensions side by side and inspect their correlation."
+              />
+            {:else if plotMode === 'crossover'}
+              Amortized total time · Break-even crossover
+              <InfoTip
+                align="left"
+                title="Use-Case Amortization & Crossover"
+                text="Models total developer + runtime wall time across E incremental edits, N process runs, and W C-equivalent compute seconds per run. Lower curves are faster; diamonds mark exact algebraic break-even crossovers."
               />
             {:else}
               Speed, memory and code size
@@ -2406,6 +2565,8 @@
             {plot2dMeta.why}{#if warmJit && hasAnyWarmJit}{' '}Showing warmed steady-state JIT speeds (AOT languages unchanged).{/if}
           {:else if plotMode === 'profile'}
             Higher scores are better. Select a language to see its measurements.{#if warmJit && hasAnyWarmJit}{' '}Speed axis uses warmed JIT steady-state medians.{/if}
+          {:else if plotMode === 'crossover'}
+            Pick a preset or tune edits (E), runs (N), and compute work (W) to see where fast-build runtimes cross over to AOT native speed.{#if warmJit && hasAnyWarmJit}{' '}Compute term uses warmed JIT steady-state speeds.{/if}
           {:else}
             Drag to rotate. Each point combines results from 10 numeric benchmarks.{#if warmJit && hasAnyWarmJit}{' '}Speed uses warmed JIT steady-state medians.{/if}
           {/if}
@@ -2644,6 +2805,36 @@
           {/each}
         </svg>
 
+      {:else if plotMode === 'crossover'}
+        <CrossoverView
+          ranked={crossoverRanked}
+          allEligibleProfiles={crossoverAllProfiles}
+          params={crossoverParams}
+          activePresetId={crossoverPresetId}
+          sweepAxis={crossoverSweep}
+          assuranceFloorOn={crossoverAssuranceFloor}
+          pinnedLangId={pinnedLang?.id ?? null}
+          hoveredLangId={hoveredLang?.id ?? null}
+          {familyColor}
+          compactPhone={phone.current}
+          onSelectPreset={selectCrossoverPreset}
+          onChangeParams={updateCrossoverParams}
+          onChangeSweep={axis => (crossoverSweep = axis)}
+          onToggleAssuranceFloor={on => {
+            crossoverAssuranceFloor = on
+            const matched = AMORTIZATION_PRESETS.find(
+              p =>
+                p.params.edits === crossoverParams.edits &&
+                p.params.runs === crossoverParams.runs &&
+                Math.abs(p.params.workSec - crossoverParams.workSec) < 1e-6 &&
+                (p.minAssurance >= 65) === on,
+            )
+            crossoverPresetId = matched?.id ?? null
+          }}
+          onHoverLang={id => (hoveredLangId = id)}
+          onPinLang={pinLanguage}
+        />
+
       {:else}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <svg
@@ -2813,8 +3004,8 @@
               onSelect={id => { rankSortMode = id; pushUrlState() }} />
           </label>
         {:else}
-          <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : '3D numeric balance')}</strong>
-          <span class="mono muted rank-unit">{activeBenchmark ? activeBenchmark.primaryMetric.label : '0–100'}</span>
+          <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : plotMode === 'crossover' ? 'Amortized total time' : '3D numeric balance')}</strong>
+          <span class="mono muted rank-unit">{activeBenchmark ? activeBenchmark.primaryMetric.label : plotMode === 'crossover' ? 'lower = faster' : '0–100'}</span>
         {/if}
       </div>
       {#if activeBenchmark}

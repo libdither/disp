@@ -31,6 +31,10 @@
     lean4: { bg: '#2563eb', fg: '#fff', text: 'L4', shape: 'hex' },
     dafny: { bg: '#0d9488', fg: '#fff', text: 'Df', shape: 'hex' },
     verus: { bg: '#0f766e', fg: '#fff', text: 'Vr', shape: 'hex' },
+    blood: { bg: '#b91c1c', fg: '#fff', text: 'Bl', shape: 'round' },
+    cakeml: { bg: '#9333ea', fg: '#fff', text: 'CM', shape: 'hex' },
+    omega: { bg: '#4f46e5', fg: '#fff', text: 'Ω', shape: 'hex' },
+    rattle: { bg: '#c2410c', fg: '#fff', text: 'Rt', shape: 'hex' },
   }
 
   const badge = $derived(BADGES[id] ?? null)
@@ -140,6 +144,39 @@
       <circle cx="10" cy="10" r="8.2" fill="#3e5ba9" />
       <path d="M10 1.8A8.2 8.2 0 0 0 2.5 13.4L10 10V1.8z" fill="#9f1d20" />
       <path d="M7 15.2l3-6.2 3 6.2M8.2 5.4l1.8 3.6" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else if id === 'blood'}
+    <!-- Blood crimson droplet + generational ring -->
+    <svg viewBox="0 0 20 20" width={size} height={size}>
+      <path d="M10 2.2C10 2.2 4.4 8.6 4.4 12.6a5.6 5.6 0 0 0 11.2 0C15.6 8.6 10 2.2 10 2.2z" fill="#b91c1c" />
+      <circle cx="10" cy="12.5" r="2.6" fill="none" stroke="#fecaca" stroke-width="1.35" />
+    </svg>
+  {:else if id === 'verus'}
+    <!-- Verus verified shield -->
+    <svg viewBox="0 0 20 20" width={size} height={size}>
+      <path d="M10 2L17 4.8V10.2C17 14.3 14 17.2 10 18.4C6 17.2 3 14.3 3 10.2V4.8L10 2Z" fill="#0f766e" />
+      <path d="M6.8 10.1L9.1 12.4L13.5 7.7" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else if id === 'cakeml'}
+    <!-- CakeML stacked mechanized layers -->
+    <svg viewBox="0 0 20 20" width={size} height={size}>
+      <rect width="20" height="20" rx="4" fill="#9333ea" />
+      <rect x="4" y="12.6" width="12" height="3.2" rx="1" fill="#fff" />
+      <rect x="5.4" y="8.4" width="9.2" height="3" rx="1" fill="#e9d5ff" />
+      <rect x="7" y="4.5" width="6" height="2.7" rx="1" fill="#fff" />
+    </svg>
+  {:else if id === 'omega'}
+    <!-- Omega sMLTT linear emblem -->
+    <svg viewBox="0 0 20 20" width={size} height={size}>
+      <polygon points="10,1.4 17.6,5.7 17.6,14.3 10,18.6 2.4,14.3 2.4,5.7" fill="#4f46e5" />
+      <path d="M5.6 14h2.8v-1.2a4.1 4.1 0 1 1 3.2 0V14h2.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else if id === 'rattle'}
+    <!-- Rattle AnTT proved Rust gear-diamond -->
+    <svg viewBox="0 0 20 20" width={size} height={size}>
+      <polygon points="10,1.6 18.2,10 10,18.4 1.8,10" fill="#c2410c" />
+      <polygon points="10,5.2 14.6,10 10,14.8 5.4,10" fill="none" stroke="#ffedd5" stroke-width="1.5" />
+      <circle cx="10" cy="10" r="1.7" fill="#fff" />
     </svg>
   {:else if badge}
     <svg viewBox="0 0 20 20" width={size} height={size}>
