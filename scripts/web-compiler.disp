@@ -51,9 +51,9 @@ raw let expression := {env, source} => {
 }
 
 raw let warmup := raw_append(
-	map(["surface", "cmp", "option", "result", "nat", "list", "std"], {name} =>
+	map(["surface", "data/cmp", "option", "result", "nat", "list", "std"], {name} =>
 		raw_str_concat(["open use ", [34], "../", name, ".disp", [34]])),
-	map(["../prelude", "../verdict", "../stream", "../trees", "../claim", "fixtures", "../../IDEAS", "../syntax/module_syn"], {name} =>
+	map(["../prelude", "../meta/verdict", "../data/stream", "../data/trees", "../meta/claim", "fixtures", "../../IDEAS", "../syntax/module_syn"], {name} =>
 		raw_str_concat(["open use raw ", [34], name, ".disp", [34]]))
 )
 

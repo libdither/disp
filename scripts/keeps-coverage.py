@@ -53,7 +53,7 @@ HIGHER_ORDER = [
     ("either_elim(Nat, Bool, Nat)", [NN, fn([B], N), eq("EitherT(Nat, Bool)")], N, "data"),
     ("list_map_nat", [NN, eq("List(Nat)")], "List(Nat)", "data"),
     ("compose(Nat, Nat, Nat)", [NN, NN, eq(N)], N, "base"),
-    ("stream_map(Nat, Nat)", [NN, ("Stream(Nat)", "Pointwise(Nat, Nat)"), eq(N)], N, "guarded"),
+    ("stream_map(Nat, Nat)", [NN, ("Stream(Nat)", "Pointwise(Nat, Nat)"), eq(N)], N, "meta/guarded"),
 ]
 FIRST_ORDER = [
     ("List.append", [eq(L), eq(L)], L), ("List.rev", [eq(L)], L), ("List.take", [eq(L), eq(N)], L),
