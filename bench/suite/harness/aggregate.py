@@ -407,6 +407,7 @@ def aggregate_runs(
     bootstrap_iters: int = 2000,
     export_status_json: Path | None = None,
     export_status_suite: Path | None = None,
+    base_status_suite: Path | None = None,
 ) -> dict[str, Any]:
     """Refresh campaign summaries, compute multi-machine dynamics, and emit merged.json + report.html."""
     runs_dir = Path(runs_dir)
@@ -625,6 +626,12 @@ def aggregate_runs(
 
     if export_status_suite is not None:
         suite_summary = build_status_suite_summary(merged)
+        if base_status_suite is not None:
+            base_payload = json.loads(Path(base_status_suite).read_text(encoding="utf-8"))
+            suite_summary = merge_status_suite(base_payload, suite_summary)
+            ok_up, reasons = check_suite_upgrade(suite_summary, base_payload)
+            if not ok_up:
+                raise RuntimeError("delta status-suite merge failed upgrade guard: " + "; ".join(reasons))
         export_status_suite.parent.mkdir(parents=True, exist_ok=True)
         export_status_suite.write_text(json.dumps(suite_summary, separators=(",", ":")) + "\n")
 
@@ -1436,6 +1443,220 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     if scale_typ_rows:
         payload["scaleTypes"] = {"sizes": scale_typ_sizes, "minTrials": scale_typ_min_n, "metric": scale_typ_metric, "rows": scale_typ_rows}
     return payload
+
+
+def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str, Any]:
+    """Merge a same-machine delta bench-suite-status-v1 export onto an existing base payload."""
+    if base.get("schema") != "bench-suite-status-v1" or delta.get("schema") != "bench-suite-status-v1":
+        raise ValueError("merge_status_suite requires bench-suite-status-v1 payloads")
+    if base.get("workload") != delta.get("workload"):
+        raise ValueError(f"workload mismatch: base={base.get('workload')!r} vs delta={delta.get('workload')!r}")
+    if base.get("primaryMachine") != delta.get("primaryMachine"):
+        raise ValueError(
+            f"primaryMachine mismatch: base={base.get('primaryMachine')!r} vs delta={delta.get('primaryMachine')!r}"
+        )
+
+    out = json.loads(json.dumps(base))
+    out["generatedAt"] = delta.get("generatedAt") or base.get("generatedAt")
+    out["latestRecordedAt"] = max(str(base.get("latestRecordedAt") or ""), str(delta.get("latestRecordedAt") or ""))
+    if HEX40_RE.match(str(delta.get("gitRev") or "")):
+        out["gitRev"] = delta["gitRev"]
+    out["totalTrials"] = int(base.get("totalTrials") or 0) + int(delta.get("totalTrials") or 0)
+    out["nCampaigns"] = int(base.get("nCampaigns") or 0) + int(delta.get("nCampaigns") or 0)
+
+    # 1. Machine scorecard (accumulate campaigns/trials, preserve untouched machines).
+    sc_map: dict[tuple[str, str], dict[str, Any]] = {
+        (str(s["machine"]), str(s["arch"])): dict(s) for s in (out.get("machineScorecard") or [])
+    }
+    verdict_rank = {"CLEAN": 0, "MODERATE": 1, "NOISY": 2, "NO_DATA": 3}
+    for dsc in delta.get("machineScorecard") or []:
+        key = (str(dsc["machine"]), str(dsc["arch"]))
+        if key not in sc_map:
+            sc_map[key] = dict(dsc)
+            continue
+        bsc = sc_map[key]
+        bc = int(bsc.get("campaigns") or 0)
+        dc = int(dsc.get("campaigns") or 0)
+        bt = int(bsc.get("trials") or 0)
+        dt = int(dsc.get("trials") or 0)
+        bsc["campaigns"] = bc + dc
+        bsc["trials"] = bt + dt
+        if bsc.get("aaHalfWidthPct") is not None and dsc.get("aaHalfWidthPct") is not None and (bc + dc) > 0:
+            bsc["aaHalfWidthPct"] = round(
+                (float(bsc["aaHalfWidthPct"]) * bc + float(dsc["aaHalfWidthPct"]) * dc) / (bc + dc), 3
+            )
+        elif dsc.get("aaHalfWidthPct") is not None:
+            bsc["aaHalfWidthPct"] = dsc["aaHalfWidthPct"]
+        if bsc.get("aaHalfWidthPct") is not None:
+            hw = float(bsc["aaHalfWidthPct"])
+            bsc["noiseVerdict"] = "CLEAN" if hw <= 3.0 else ("MODERATE" if hw <= 8.0 else "NOISY")
+        else:
+            bv = str(bsc.get("noiseVerdict") or "NO_DATA")
+            dv = str(dsc.get("noiseVerdict") or "NO_DATA")
+            if dv != "NO_DATA" and (bv == "NO_DATA" or verdict_rank.get(dv, 3) > verdict_rank.get(bv, 3)):
+                bsc["noiseVerdict"] = dv
+    out["machineScorecard"] = list(sc_map.values())
+    out["nMachines"] = len(out["machineScorecard"])
+
+    # 2. Coverage union (preserve order).
+    bcov = out.get("coverage") or {}
+    dcov = delta.get("coverage") or {}
+    seen_tasks = {str(t["id"]) for t in (bcov.get("tasks") or [])}
+    for dt in dcov.get("tasks") or []:
+        if str(dt["id"]) not in seen_tasks:
+            bcov.setdefault("tasks", []).append(dt)
+            seen_tasks.add(str(dt["id"]))
+    seen_bkds = {(str(b["lang"]), str(b["backend"])) for b in (bcov.get("backends") or [])}
+    for db in dcov.get("backends") or []:
+        k = (str(db["lang"]), str(db["backend"]))
+        if k not in seen_bkds:
+            bcov.setdefault("backends", []).append(db)
+            seen_bkds.add(k)
+    bcov["tracks"] = sorted(set(bcov.get("tracks") or []) | set(dcov.get("tracks") or []))
+    bcov["profiles"] = sorted(set(bcov.get("profiles") or []) | set(dcov.get("profiles") or []))
+    bcov["scaleSizes"] = sorted(set(bcov.get("scaleSizes") or []) | set(dcov.get("scaleSizes") or []))
+    for prop in dcov.get("propertiesMeasured") or []:
+        if prop not in (bcov.get("propertiesMeasured") or []):
+            bcov.setdefault("propertiesMeasured", []).append(prop)
+    out["coverage"] = bcov
+
+    # 3. Runtime matrix (merge variants by cell_id; merge cells without clobbering strict-algo or gcc anchor).
+    mat_by_task: dict[str, dict[str, Any]] = {str(r["task"]): r for r in (out.get("runtimeMatrix") or [])}
+    delta_strict_tasks_by_bkd: dict[str, set[str]] = defaultdict(set)
+    for dr in delta.get("runtimeMatrix") or []:
+        tid = str(dr["task"])
+        if tid not in mat_by_task:
+            out.setdefault("runtimeMatrix", []).append(json.loads(json.dumps(dr)))
+            mat_by_task[tid] = out["runtimeMatrix"][-1]
+            continue
+        br = mat_by_task[tid]
+        vmap: dict[str, dict[str, Any]] = {str(v["id"]): dict(v) for v in (br.get("variants") or [])}
+        for dv in dr.get("variants") or []:
+            vid = str(dv["id"])
+            if dv.get("backend") == "gcc" and dv.get("profile") == "opt" and dv.get("track") == "strict-algo" and vid in vmap:
+                continue
+            merged_v = dict(dv)
+            prev_v = vmap.get(vid)
+            if prev_v is not None and merged_v.get("jitSteadyMs") is None and prev_v.get("jitSteadyMs") is not None:
+                merged_v["jitSteadyMs"] = prev_v["jitSteadyMs"]
+                if prev_v.get("jitClass") is not None:
+                    merged_v["jitClass"] = prev_v["jitClass"]
+            vmap[vid] = merged_v
+        br["variants"] = sorted(vmap.values(), key=lambda v: (float(v.get("ratio") or 1e9), str(v.get("id") or "")))
+
+        cmap = br.setdefault("cells", {})
+        for bkd, dc in (dr.get("cells") or {}).items():
+            if bkd == "gcc" and "gcc" in cmap:
+                continue
+            prev_c = cmap.get(bkd)
+            if prev_c is not None and prev_c.get("track") == "strict-algo" and dc.get("track") == "verified":
+                continue
+            merged_c = dict(dc)
+            if prev_c is not None and merged_c.get("jitSteadyMs") is None and prev_c.get("jitSteadyMs") is not None:
+                merged_c["jitSteadyMs"] = prev_c["jitSteadyMs"]
+                if prev_c.get("jitClass") is not None:
+                    merged_c["jitClass"] = prev_c["jitClass"]
+            cmap[bkd] = merged_c
+            if merged_c.get("track") == "strict-algo":
+                delta_strict_tasks_by_bkd[bkd].add(tid)
+
+    # 4. Pareto points (accept complete delta backend:mode points; recompute partial updates over full core tasks).
+    core_rows = [r for r in (out.get("runtimeMatrix") or []) if not r.get("optional")]
+    n_core = len(core_rows)
+    pmap: dict[str, dict[str, Any]] = {str(p["id"]): dict(p) for p in (out.get("pareto") or [])}
+    bkd_meta_by_id = {str(b["backend"]): b for b in (bcov.get("backends") or [])}
+
+    for dp in delta.get("pareto") or []:
+        pid = str(dp["id"])
+        if pid == "gcc:opt" and "gcc:opt" in pmap:
+            continue
+        if int(dp.get("nTasks") or 0) >= n_core:
+            pmap[pid] = dict(dp)
+            continue
+        # Partial delta (e.g. fixing 1 failing task like mruby:knucleotide): recompute from merged core variants.
+        lang = str(dp["lang"])
+        bkd = str(dp["backend"])
+        mode = str(dp["mode"])
+        prev_p = pmap.get(pid)
+        ratios: list[float] = []
+        rss_vals: list[float] = []
+        verified_tasks = 0
+        for row in core_rows:
+            chosen = None
+            for trk in ("strict-algo", "verified"):
+                cand = [
+                    v
+                    for v in (row.get("variants") or [])
+                    if v.get("lang") == lang
+                    and v.get("backend") == bkd
+                    and v.get("profile") == mode
+                    and v.get("track") == trk
+                    and _positive_finite(v.get("ratio"))
+                ]
+                if cand:
+                    chosen = cand[0]
+                    break
+            if chosen is None:
+                continue
+            ratios.append(float(chosen["ratio"]))
+            if chosen.get("track") == "verified":
+                verified_tasks += 1
+            if chosen.get("rssMb") is not None:
+                rss_vals.append(float(chosen["rssMb"]))
+        if ratios and (prev_p is None or len(ratios) >= int(prev_p.get("nTasks") or 0)):
+            gm = math.exp(sum(math.log(r) for r in ratios) / len(ratios))
+            bm = bkd_meta_by_id.get(bkd, {})
+            lbl = bm.get("label") or dp.get("label") or bkd
+            if mode == "dev" and not str(lbl).endswith("(dev)"):
+                lbl = f"{lbl} (dev)"
+            pmap[pid] = {
+                "id": pid,
+                "lang": lang,
+                "backend": bkd,
+                "label": lbl,
+                "mode": mode,
+                "safetyTier": dp.get("safetyTier", prev_p.get("safetyTier") if prev_p else None),
+                "nTasks": len(ratios),
+                "verifiedTasks": verified_tasks,
+                "geomeanRatio": round(gm, 3),
+                "medianCompileMs": prev_p.get("medianCompileMs") if prev_p is not None else dp.get("medianCompileMs"),
+                "medianRssMb": round(stats._median(rss_vals), 2) if rss_vals else None,
+                "isParetoOptimal": False,
+            }
+
+    pareto_list = list(pmap.values())
+    eligible = [p for p in pareto_list if p.get("medianCompileMs") is not None and int(p.get("nTasks") or 0) == n_core]
+    frontier_ids = {p["id"] for p in stats.pareto_frontier_2d(eligible, "medianCompileMs", "geomeanRatio")}
+    for p in pareto_list:
+        p["isParetoOptimal"] = p["id"] in frontier_ids
+    out["pareto"] = pareto_list
+
+    # 5. PMU Disp vs GCC (only refresh tasks where delta measured Disp strict-algo).
+    pmu_map: dict[str, dict[str, Any]] = {str(r["task"]): dict(r) for r in (out.get("pmuDispVsGcc") or [])}
+    disp_strict_delta = delta_strict_tasks_by_bkd.get("disp", set())
+    for pr in delta.get("pmuDispVsGcc") or []:
+        pt = str(pr["task"])
+        if pt not in pmu_map or pt in disp_strict_delta:
+            pmu_map[pt] = dict(pr)
+    out["pmuDispVsGcc"] = list(pmu_map.values())
+
+    # 6. Merge any new scale rows if delta included compile-stress runs.
+    for field in ("scaleFuncs", "scaleGenerics", "scaleTypes"):
+        ds = delta.get(field)
+        if not isinstance(ds, dict) or not ds.get("rows"):
+            continue
+        bs = out.setdefault(field, {"sizes": [], "minTrials": ds.get("minTrials"), "metric": ds.get("metric"), "rows": []})
+        bs["sizes"] = sorted(set(bs.get("sizes") or []) | set(ds.get("sizes") or []))
+        rmap = {(r["lang"], r["backend"], r["profile"]): dict(r) for r in (bs.get("rows") or [])}
+        for dr in ds.get("rows") or []:
+            rk = (dr["lang"], dr["backend"], dr["profile"])
+            if rk not in rmap:
+                rmap[rk] = dict(dr)
+            else:
+                rmap[rk]["sizes"] = {**(rmap[rk].get("sizes") or {}), **(dr.get("sizes") or {})}
+        bs["rows"] = list(rmap.values())
+
+    return out
 
 
 def _positive_finite(v: Any) -> bool:
@@ -2280,6 +2501,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--export-status-json", type=Path, default=None)
     ap.add_argument("--export-status-suite", type=Path, default=None)
     ap.add_argument(
+        "--base-status-suite",
+        type=Path,
+        default=None,
+        help="Optional existing bench-suite-status-v1 JSON to merge delta runs onto (validated by check_suite_upgrade)",
+    )
+    ap.add_argument(
         "--check-upgrade",
         nargs=2,
         metavar=("INCOMING_JSON", "CURRENT_JSON"),
@@ -2309,6 +2536,7 @@ def main(argv: list[str] | None = None) -> int:
         bootstrap_iters=args.bootstrap_iters,
         export_status_json=args.export_status_json,
         export_status_suite=args.export_status_suite,
+        base_status_suite=args.base_status_suite,
     )
     print(
         f"Aggregated {merged['n_campaigns']} campaign(s) across {merged['n_machines']} machine(s) "

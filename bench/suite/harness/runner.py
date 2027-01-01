@@ -2502,6 +2502,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="With --skip-cached, also require matching harness_sha256",
     )
+    ap.add_argument(
+        "--pair-gcc",
+        action="store_true",
+        help="Always include c:gcc:opt:strict-algo as same-campaign paired baseline for every active runtime task",
+    )
     return ap
 
 
@@ -2713,6 +2718,47 @@ def main(argv: list[str] | None = None) -> int:
                             toolchain_bin=tc_bin,
                         )
                     )
+
+        if args.pair_gcc and runtime_cells_by_task:
+            c_lang = all_langs.get("c")
+            gcc_bkd = c_lang.backends.get("gcc") if c_lang else None
+            gcc_opt = gcc_bkd.profiles.get("opt") if gcc_bkd else None
+            if c_lang and gcc_bkd and gcc_opt:
+                if ("c", "gcc") not in probed_backends:
+                    ginfo = probe_backend(c_lang, gcc_bkd, arch=machine["arch"])
+                    if ginfo is not None:
+                        toolchains_manifest["c:gcc"] = {
+                            "version": ginfo["version"],
+                            "binary_path": ginfo["binary_path"],
+                            "binary_sha256": ginfo["binary_sha256"],
+                            "nix_store_path": ginfo["nix_store_path"],
+                        }
+                        probed_backends[("c", "gcc")] = (c_lang, gcc_bkd, Path(ginfo["binary_path"]))
+                if ("c", "gcc") in probed_backends:
+                    _, _, gcc_bin = probed_backends[("c", "gcc")]
+                    c_impls = {
+                        im.task: im
+                        for im in discover_impls(
+                            langs=["c"],
+                            tasks=list(runtime_cells_by_task.keys()),
+                            tracks=["strict-algo"],
+                        )
+                    }
+                    for tid, cells in runtime_cells_by_task.items():
+                        base_cid = make_cell_id(tid, "c", "gcc", "opt", "strict-algo")
+                        if all(c.cell_id != base_cid for c in cells) and tid in c_impls:
+                            cells.insert(
+                                0,
+                                RuntimeCell(
+                                    cell_id=base_cid,
+                                    task=all_tasks[tid],
+                                    lang=c_lang,
+                                    backend=gcc_bkd,
+                                    profile=gcc_opt,
+                                    impl=c_impls[tid],
+                                    toolchain_bin=gcc_bin,
+                                ),
+                            )
 
         cached_skipped: list[str] = []
         if args.skip_cached and runtime_cells_by_task:
